@@ -13,7 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
@@ -24,12 +24,13 @@ import (
 
 // Executor runs one orchestration_v1 group's Actions in this process. Its broker route uses this service's own
 // authority over Environments through EnvironmentService, PolicySets and Identities through PolicyService, the Session
-// Dispatcher and the History Service. Supported caller_identity profiles forward the authenticated caller Identity
-// and Action provenance to EnvironmentService, the Session Dispatcher and the History Service. Either route reaches
+// Dispatcher. Supported caller_identity profiles forward the authenticated caller Identity
+// and Action provenance to EnvironmentService, the Session Dispatcher. Either route reaches
 // those services only after the operator's or a rule's Decision. Launcher grants are bound to ExecutionRequest.Caller,
 // which the authenticated admission path sets and no argument can reach.
 type Executor struct {
 	launchAdmission *catalog.ActionDefinition
+	cleanupBudget   time.Duration
 	// group is the catalog key the group is configured under, which the launcher grants' rules name.
 	group             string
 	binding           catalog.OrchestrationBinding
@@ -37,12 +38,9 @@ type Executor struct {
 	policy            policypb.PolicyServiceClient
 	environment       environmentpb.EnvironmentServiceClient
 	dispatcher        dispatcherpb.SessionDispatcherClient
-	history           historypb.HistoryServiceClient
 	callerEnvironment environmentpb.EnvironmentServiceClient
 	callerDispatcher  dispatcherpb.SessionDispatcherClient
-	callerHistory     historypb.HistoryServiceClient
 	inputs            contract.Inputs
-	readBudget        time.Duration
 }
 
 // NewExecutor is the Executor of the group under key. environment serves binding.Namespace; policy reads, creates and
@@ -50,9 +48,9 @@ type Executor struct {
 func NewExecutor(
 	group string, binding catalog.OrchestrationBinding, policy policypb.PolicyServiceClient,
 	environment environmentpb.EnvironmentServiceClient, dispatcher dispatcherpb.SessionDispatcherClient,
-	history historypb.HistoryServiceClient, directWait, patternBudget time.Duration,
+	directWait, patternBudget time.Duration,
 ) (*Executor, error) {
-	return NewExecutorWithProfiles(group, binding, policy, environment, dispatcher, history, nil, nil, nil, directWait, patternBudget)
+	return NewExecutorWithProfiles(group, binding, policy, environment, dispatcher, nil, nil, directWait, patternBudget)
 }
 
 // NewExecutorWithProfiles also receives delegated peers for caller_identity Actions. Existing brokered
@@ -60,8 +58,8 @@ func NewExecutor(
 func NewExecutorWithProfiles(
 	group string, binding catalog.OrchestrationBinding, policy policypb.PolicyServiceClient,
 	environment environmentpb.EnvironmentServiceClient, dispatcher dispatcherpb.SessionDispatcherClient,
-	history historypb.HistoryServiceClient, callerEnvironment environmentpb.EnvironmentServiceClient,
-	callerDispatcher dispatcherpb.SessionDispatcherClient, callerHistory historypb.HistoryServiceClient,
+	callerEnvironment environmentpb.EnvironmentServiceClient,
+	callerDispatcher dispatcherpb.SessionDispatcherClient,
 	directWait, patternBudget time.Duration,
 ) (*Executor, error) {
 	presets, err := parsePresets(binding.Presets)
@@ -73,16 +71,10 @@ func NewExecutorWithProfiles(
 		return nil, err
 	}
 	return &Executor{
-		group: group, binding: binding, presets: presets, policy: policy, environment: environment, dispatcher: dispatcher, history: history,
-		callerEnvironment: callerEnvironment, callerDispatcher: callerDispatcher, callerHistory: callerHistory,
-		inputs: inputs, readBudget: directWait - time.Second,
+		group: group, binding: binding, presets: presets, policy: policy, environment: environment, dispatcher: dispatcher,
+		callerEnvironment: callerEnvironment, callerDispatcher: callerDispatcher,
+		inputs: inputs, cleanupBudget: directWait - time.Second,
 	}, nil
-}
-
-var callerIdentityActions = map[string]struct{}{
-	contract.ActionCreateSession: {}, contract.ActionSubmitInput: {}, contract.ActionInterruptTurn: {},
-	contract.ActionChangeModel: {}, contract.ActionChangeReasoningEffort: {}, contract.ActionGetSession: {},
-	contract.ActionListSessions: {}, contract.ActionReadTurns: {}, contract.ActionWaitForTurn: {},
 }
 
 // SupportsExecutionProfile reports the authority modes this executor actually applies.
@@ -92,24 +84,21 @@ func (e *Executor) SupportsExecutionProfile(action string, mode executionprofile
 	}
 	switch mode {
 	case executionprofile.ActionService:
-		return true
+		return action == contract.ActionSubmitInput || action == contract.ActionLaunchSandbox
 	case executionprofile.CallerIdentity:
-		_, supported := callerIdentityActions[action]
-		return supported
+		return action == contract.ActionSubmitInput
 	default:
 		return false
 	}
 }
 
 type backendClients struct {
-	environment    environmentpb.EnvironmentServiceClient
-	dispatcher     dispatcherpb.SessionDispatcherClient
-	history        historypb.HistoryServiceClient
-	callerIdentity *identitypb.Identity
+	environment environmentpb.EnvironmentServiceClient
+	dispatcher  dispatcherpb.SessionDispatcherClient
 }
 
 func (e *Executor) executionBackend(ctx context.Context, request store.ExecutionRequest) (context.Context, backendClients, error) {
-	service := backendClients{environment: e.environment, dispatcher: e.dispatcher, history: e.history}
+	service := backendClients{environment: e.environment, dispatcher: e.dispatcher}
 	if request.ExecutionProfile == nil || request.ExecutionProfile.Mode == executionprofile.ActionService {
 		if request.ExecutionProfile != nil && !e.SupportsExecutionProfile(request.Action.Name, executionprofile.ActionService) {
 			return nil, backendClients{}, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "this Action does not support an action_service profile")
@@ -119,7 +108,7 @@ func (e *Executor) executionBackend(ctx context.Context, request store.Execution
 	if request.ExecutionProfile.Mode != executionprofile.CallerIdentity || !e.SupportsExecutionProfile(request.Action.Name, executionprofile.CallerIdentity) {
 		return nil, backendClients{}, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "this Action does not support the selected execution profile")
 	}
-	if e.callerEnvironment == nil || e.callerDispatcher == nil || e.callerHistory == nil {
+	if e.callerEnvironment == nil || e.callerDispatcher == nil {
 		return nil, backendClients{}, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "the selected caller_identity profile is not configured")
 	}
 	if request.RequestID == uuid.Nil || request.ExecutionID == uuid.Nil {
@@ -140,8 +129,7 @@ func (e *Executor) executionBackend(ctx context.Context, request store.Execution
 		return nil, backendClients{}, err
 	}
 	return delegated, backendClients{
-		environment: e.callerEnvironment, dispatcher: e.callerDispatcher, history: e.callerHistory,
-		callerIdentity: &identitypb.Identity{Name: caller.Identity.Name, Uid: caller.Identity.UID},
+		environment: e.callerEnvironment, dispatcher: e.callerDispatcher,
 	}, nil
 }
 
@@ -166,7 +154,7 @@ func (e *Executor) ConfigureAdmission(patternBudget time.Duration, hidden map[st
 }
 
 // Execute makes one attempt at request, holding the lease for as long as the attempt takes: a few EnvironmentService,
-// PolicyService, Session Dispatcher and History Service calls, each bounded by its client.
+// PolicyService, Session Dispatcher calls, each bounded by its client.
 func (e *Executor) Execute(ctx context.Context, request store.ExecutionRequest, lease *worker.Lease) (store.ExecutionOutcome, error) {
 	return worker.Hold(ctx, lease, func(ctx context.Context) (store.ExecutionOutcome, error) {
 		return e.attempt(ctx, request)
@@ -190,41 +178,9 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		return run(ctx, request, e.inputs.LaunchSandbox, func(ctx context.Context, args contract.LaunchArgs) (Launched, error) {
 			return e.launch(ctx, request.Caller, args)
 		})
-	case contract.ActionCreateSession:
-		return run(ctx, request, e.inputs.CreateSession, func(ctx context.Context, args contract.CreateSessionArgs) (json.RawMessage, error) {
-			return e.createSession(ctx, backend, request.Caller, args)
-		})
 	case contract.ActionSubmitInput:
 		return run(ctx, request, e.inputs.SubmitInput, func(ctx context.Context, args contract.SubmitInputArgs) (json.RawMessage, error) {
 			return e.submitInput(ctx, backend, args)
-		})
-	case contract.ActionInterruptTurn:
-		return run(ctx, request, e.inputs.InterruptTurn, func(ctx context.Context, args contract.InterruptTurnArgs) (json.RawMessage, error) {
-			return e.interruptTurn(ctx, backend, args)
-		})
-	case contract.ActionChangeModel:
-		return run(ctx, request, e.inputs.ChangeModel, func(ctx context.Context, args contract.ChangeModelArgs) (json.RawMessage, error) {
-			return e.changeModel(ctx, backend, args)
-		})
-	case contract.ActionChangeReasoningEffort:
-		return run(ctx, request, e.inputs.ChangeReasoningEffort, func(ctx context.Context, args contract.ChangeReasoningEffortArgs) (json.RawMessage, error) {
-			return e.changeReasoningEffort(ctx, backend, args)
-		})
-	case contract.ActionReadTurns:
-		return run(ctx, request, e.inputs.ReadTurns, func(ctx context.Context, args contract.ReadTurnsArgs) (Turns, error) {
-			return e.readTurns(ctx, backend, args)
-		})
-	case contract.ActionWaitForTurn:
-		return run(ctx, request, e.inputs.WaitForTurn, func(ctx context.Context, args contract.WaitForTurnArgs) (TurnWait, error) {
-			return e.waitForTurn(ctx, backend, args)
-		})
-	case contract.ActionGetSession:
-		return run(ctx, request, e.inputs.GetSession, func(ctx context.Context, args contract.SessionTarget) (SessionState, error) {
-			return e.getSession(ctx, backend, args)
-		})
-	case contract.ActionListSessions:
-		return run(ctx, request, e.inputs.ListSessions, func(ctx context.Context, args contract.ListSessionsArgs) (SessionList, error) {
-			return e.listSessions(ctx, backend, args)
 		})
 	default:
 		// The catalog admitted it, so this is a roster that grew without a branch here.

@@ -187,7 +187,6 @@ py_library(
         "//props/core:splits",
         "//props/core/models:examples",
         "//props/db:database",
-        "//props/db:examples",
         "//props/db:models",
         "//props/db:query_builders",
         "//props/orchestration:agent_registry",

@@ -5,7 +5,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
@@ -47,7 +47,8 @@ func TestEmbeddingDoesNotRequireInferenceConfigOrModelKeyWhenDisabled(t *testing
 }
 
 func TestEmbeddedInferenceUsesTheEgressReaderAndServedNamespaces(t *testing.T) {
-	policy, peer := workloadauthtesting.PolicyWithWorkloadReader(t, api, testPolicyNamespace, peertls.SessionsURI, peertls.EgressProxyURI, []string{testNamespace})
+	policy := policyservice.NewWithWorkloadReader(t, testPolicyNamespace, peertls.SessionsURI, peertls.EgressProxyURI, []string{testNamespace})
+	peer := policy.PeerFor(peertls.EgressProxyURI)
 	workload := workloadauthtesting.NewWorkload(t, api, policy, testNamespace, "embedded-current")
 	outside := workloadauthtesting.NewWorkload(t, api, policy, "embedded-outside", "embedded-other")
 	connection, err := peer.Dial()
@@ -57,11 +58,10 @@ func TestEmbeddedInferenceUsesTheEgressReaderAndServedNamespaces(t *testing.T) {
 	t.Cleanup(func() { _ = connection.Close() })
 	ca := transporttesting.NewCA(t)
 	cert := ca.Issue(t, peertls.LLMIngressURI)
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
+	backend := newFakeLiteLLM(t)
 	service := &EmbeddedService{config: config{
 		AllowedServiceAccountNamespaces: []string{testNamespace},
-		LiteLLMURL:                      backendServer.URL,
+		LiteLLMURL:                      backend.URL,
 		LiteLLMKey:                      testBackendKey,
 		Attribution:                     defaultAttribution(),
 		RPC: listener.Config{
@@ -95,15 +95,7 @@ func TestEmbeddedInferenceUsesTheEgressReaderAndServedNamespaces(t *testing.T) {
 		}
 		client := &http.Client{Transport: &http.Transport{TLSClientConfig: clientTLS}}
 		defer client.CloseIdleConnections()
-		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://"+address.Addr().String()+"/v1/responses", strings.NewReader(`{"model":"test"}`))
-		if err != nil {
-			t.Fatal(err)
-		}
-		response, err := client.Do(request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer response.Body.Close()
+		response, _ := request(t, client, http.MethodPost, "https://"+address.Addr().String()+"/v1/responses", `{"model":"test"}`, http.Header{})
 		if response.StatusCode != want {
 			t.Fatalf("embedded workload response = %s, want %d", response.Status, want)
 		}

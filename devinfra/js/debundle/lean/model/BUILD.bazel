@@ -64,9 +64,11 @@ _TEST262_OBJECT_DEFINE_PROPERTY_CASES = [
     "@test262//:test/built-ins/Object/defineProperty/15.2.3.6-4-14.js",
     "@test262//:test/built-ins/Object/defineProperty/15.2.3.6-4-15.js",
     "@test262//:test/built-ins/Object/defineProperty/15.2.3.6-4-19.js",
+    "@test262//:test/built-ins/Object/defineProperty/15.2.3.6-4-21.js",
 ]
 
 _TEST262_STRING_CODE_POINT_AT_CASES = [
+    "@test262//:test/built-ins/String/prototype/codePointAt/return-single-code-unit.js",
     "@test262//:test/built-ins/String/prototype/codePointAt/return-utf16-decode.js",
 ]
 
@@ -74,6 +76,11 @@ _TEST262_CATCH_CASES = [
     "@test262//:test/language/statements/try/S12.14_A18_T6.js",
     "@test262//:test/language/statements/try/S12.14_A9_T1.js",
     "@test262//:test/language/statements/try/optional-catch-binding-throws.js",
+]
+
+_TEST262_ERROR_BASICS_CASES = [
+    "@test262//:test/built-ins/Error/name.js",
+    "@test262//:test/built-ins/Error/the-initial-value-of-errorprototypemessage-is-the-empty-string.js",
 ]
 
 _TEST262_COMMON_DATA = [
@@ -117,6 +124,15 @@ js_test(
     copy_data_to_bin = False,
     data = _TEST262_CATCH_CASES + _TEST262_COMMON_DATA,
     entry_point = "test262_catch_throw_test.mjs",
+    env = _TEST262_COMMON_ENV,
+)
+
+js_test(
+    name = "test262_error_basics_test",
+    args = ["$(rootpath %s)" % case for case in _TEST262_ERROR_BASICS_CASES],
+    copy_data_to_bin = False,
+    data = _TEST262_ERROR_BASICS_CASES + _TEST262_COMMON_DATA,
+    entry_point = "test262_error_basics_test.mjs",
     env = _TEST262_COMMON_ENV,
 )
 
@@ -187,6 +203,16 @@ test_runner(
     src = "ArrayConstructorTest.lean",
     module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "proxy_own_keys_differential_test",
+    data = [
+        "//devinfra/js/debundle/lean:corejs",
+        "//devinfra/js/debundle/lean/frontend:parser",
+    ],
+    entry_point = "proxy_own_keys_differential_test.mjs",
+    env = {"COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)"},
 )
 
 js_test(

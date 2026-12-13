@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -68,6 +69,11 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 	if len(match.Filters) == 0 || len(match.Fences) == 0 {
 		return nil, errors.New("a GitHub match needs filters and fences")
 	}
+	started := time.Now()
+	defer func() {
+		transaction.RecordPhase(ctx, transaction.OperationPagePreparation, transaction.PhaseRawMatching, time.Since(started))
+	}()
+	family := matchingEventFamily(match.Filters)
 	var args argList
 	accessible := make([]string, len(match.Fences))
 	for i, fence := range match.Fences {
@@ -98,22 +104,64 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		}
 		selected[i] += ")"
 	}
-	ci := make([]string, len(githubmodel.CIEvents()))
-	for i, event := range githubmodel.CIEvents() {
-		ci[i] = args.add(string(event))
+	selectedCIEvents := make(map[githubmodel.EventName]struct{})
+	for _, filter := range match.Filters {
+		selectedCIEvents[filter.Event] = struct{}{}
+	}
+	ci := make([]string, 0, len(selectedCIEvents))
+	for _, event := range githubmodel.CIEvents() {
+		if _, selected := selectedCIEvents[event]; selected {
+			ci = append(ci, args.add(string(event)))
+		}
 	}
 	repository, kind, key := args.add(match.Subject.RepositoryID), args.add(match.Subject.Kind), args.add(match.Subject.Key)
-	about := "(d.event IN (" + strings.Join(ci, ", ") + `) AND EXISTS (
+	subscription := args.add(match.SubscriptionID)
+	app := args.add(match.AppID)
+	start := `(SELECT github_start_position FROM subscription WHERE id = ` + subscription + `)`
+	var candidate, about string
+	from := "github_delivery d"
+	if match.Subject.Kind == "branch" && len(ci) > 0 {
+		// For a busy branch, the delivery index can produce a full page long before
+		// visiting all retained revisions. Keep this path ordered by delivery position.
+		about = `AND (EXISTS (
+			SELECT 1 FROM github_delivery_subject ds
+			WHERE ds.delivery_position = d.position AND ds.repository_id = ` + repository + `
+				AND ds.kind = ` + kind + ` AND ds.subject_key = ` + key + `
+		) OR (d.event IN (` + strings.Join(ci, ", ") + `) AND EXISTS (
 			SELECT 1 FROM github_subject_revision r
 			WHERE r.repository_id = ` + repository + ` AND r.kind = ` + kind + ` AND r.subject_key = ` + key + `
-				AND r.head_repository_id = d.repository_id AND r.sha = d.head_sha))`
-	if match.Subject.Kind != "commit" {
-		about = `EXISTS (
-			SELECT 1 FROM github_delivery_subject ds
-			WHERE ds.delivery_position = d.position AND ds.repository_id = ` + repository + ` AND ds.kind = ` + kind + `
-				AND ds.subject_key = ` + key + `) OR ` + about
+				AND r.head_repository_id = d.repository_id AND r.sha = d.head_sha
+		)))`
+	} else {
+		candidates := make([]string, 0, 2)
+		if match.Subject.Kind != "commit" {
+			candidates = append(candidates, `SELECT d.position
+				FROM github_delivery_subject ds
+				JOIN github_delivery d ON d.position = ds.delivery_position
+				WHERE ds.repository_id = `+repository+` AND ds.kind = `+kind+` AND ds.subject_key = `+key+`
+					AND d.app_id = `+app+` AND d.position > `+start)
+		}
+		if len(ci) > 0 {
+			candidates = append(candidates, `SELECT ci.position
+				FROM github_subject_revision r
+				JOIN github_delivery ci ON ci.app_id = `+app+` AND ci.repository_id = r.head_repository_id AND ci.head_sha = r.sha
+				WHERE r.repository_id = `+repository+` AND r.kind = `+kind+` AND r.subject_key = `+key+`
+					AND ci.event IN (`+strings.Join(ci, ", ")+`) AND ci.position > `+start)
+		}
+		if len(candidates) == 0 {
+			return nil, nil
+		}
+
+		// Deduplicate direct and CI matches before applying the shared predicates and page limit.
+		// A branch with only ref events has one candidate arm; inlining lets the planner
+		// use the event index and page limit alongside its subject link.
+		materialization := " MATERIALIZED"
+		if match.Subject.Kind == "branch" {
+			materialization = ""
+		}
+		candidate = "WITH candidate AS" + materialization + " (" + strings.Join(candidates, " UNION ") + ")"
+		from = "candidate c JOIN github_delivery d ON d.position = c.position"
 	}
-	subscription := args.add(match.SubscriptionID)
 	excludeNormalizedCommit := ""
 	if match.Subject.Kind == "pull_request" {
 		var excluded []string
@@ -127,16 +175,16 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 			excludeNormalizedCommit = "AND NOT (" + strings.Join(excluded, " OR ") + ")"
 		}
 	}
-	rows, err := c.db.QueryContext(ctx, `
+	rows, err := c.db.QueryContext(ctx, candidate+`
 		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.fact
-		FROM github_delivery d
-		WHERE d.app_id = `+args.add(match.AppID)+`
+		FROM `+from+`
+		WHERE d.app_id = `+app+`
 			AND d.fact <> 'null'::jsonb
 			AND (`+strings.Join(accessible, " OR ")+`)
 			AND (`+strings.Join(selected, " OR ")+`)
-			AND (`+about+`)
 			`+excludeNormalizedCommit+`
-			AND d.position > (SELECT github_start_position FROM subscription WHERE id = `+subscription+`)
+			`+about+`
+			AND d.position > `+start+`
 			AND NOT EXISTS (SELECT 1 FROM github_subscription_delivery given
 				WHERE given.subscription_id = `+subscription+` AND given.delivery_position = d.position)
 		ORDER BY d.position LIMIT `+strconv.Itoa(DeliveryPageSize), args...)
@@ -161,7 +209,26 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		delivery.Fact = payload
 		deliveries = append(deliveries, delivery)
 	}
-	return deliveries, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	transaction.RecordMatch(ctx, family, len(deliveries))
+	return deliveries, nil
+}
+
+func matchingEventFamily(filters []githubmodel.EventFilter) transaction.EventFamily {
+	var family transaction.EventFamily
+	for _, filter := range filters {
+		current := githubEventFamily(string(filter.Event))
+		if family == transaction.EventFamilyUnknown {
+			family = current
+			continue
+		}
+		if family != current {
+			return transaction.EventFamilyOther
+		}
+	}
+	return family
 }
 
 // Recording is the outcome of matching a GitHub subscription, to be recorded under the worker's claim.
@@ -189,6 +256,7 @@ type recordingCheck struct {
 	// skip says the subscription was cancelled, expired or changed, so there is nothing to do for it. Otherwise
 	// current says the fences and the subject refresh still hold, so the recording may be written.
 	current, skip                          bool
+	shadowCandidate                        sql.NullBool
 	version, generation, subjectGeneration int64
 }
 
@@ -206,8 +274,8 @@ func (c *Coordinator) checkRecording(ctx context.Context, tx transaction.Tx, cla
 	var cancelled bool
 	var check recordingCheck
 	var expiresAt time.Time
-	if err := tx.QueryRowContext(ctx, `SELECT cancelled, version, generation, expires_at FROM subscription WHERE id = $1 FOR UPDATE`,
-		recording.SubscriptionID).Scan(&cancelled, &check.version, &check.generation, &expiresAt); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT cancelled, version, generation, expires_at, github_shadow_candidate FROM subscription WHERE id = $1 FOR UPDATE`,
+		recording.SubscriptionID).Scan(&cancelled, &check.version, &check.generation, &expiresAt, &check.shadowCandidate); err != nil {
 		return recordingCheck{}, fmt.Errorf("subscription %s: %w", recording.SubscriptionID, err)
 	}
 	if cancelled || check.version != recording.Version || !expiresAt.After(now()) {
@@ -239,7 +307,7 @@ func (c *Coordinator) checkRecording(ctx context.Context, tx transaction.Tx, cla
 func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim, recording Recording) error {
 	var allowed recordingCheck
 	var pending page
-	if err := c.runner.Run(ctx, func(tx transaction.Tx) error {
+	if err := c.runner.RunNamed(ctx, transaction.OperationPagePreparation, func(tx transaction.Tx) error {
 		var err error
 		allowed, err = c.checkRecording(ctx, tx, claim, recording)
 		if err != nil || !allowed.current {
@@ -266,7 +334,12 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 			}
 		}
 	}
-	return c.runner.Run(ctx, func(tx transaction.Tx) error {
+	checkpointStarted := time.Now()
+	defer func() {
+		transaction.RecordPhase(ctx, transaction.OperationCheckpoint, transaction.PhaseCheckpointWork, time.Since(checkpointStarted))
+	}()
+	checkpointed := false
+	err := c.runner.RunNamed(ctx, transaction.OperationCheckpoint, func(tx transaction.Tx) error {
 		check, err := c.checkRecording(ctx, tx, claim, recording)
 		if err != nil || check.skip {
 			return err
@@ -292,11 +365,12 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 		}
 		// Ingress that committed since the subscription was read must not be overwritten by an idle schedule.
 		next := recording.RetryAt
-		if recording.More || pending.more || generation != recording.Generation {
+		drained := !recording.More && !pending.more && generation == recording.Generation
+		if !drained {
 			due := now()
 			next = &due
 		}
-		if err := c.subscriptions.SourceSucceededTx(ctx, tx, recording.SubscriptionID, next, now()); err != nil {
+		if err := c.subscriptions.SourceSucceededTx(ctx, tx, recording.SubscriptionID, next, now(), drained); err != nil {
 			return err
 		}
 		// Recheck every time-sensitive fence after appending and scheduling so expiry rolls the whole page back.
@@ -327,8 +401,18 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 		if !valid || !recording.RepairAt.After(now()) {
 			return &githubstate.RefreshDeferredError{Until: now()}
 		}
+		checkpointed = true
 		return postgres.Notify(ctx, tx, wakeup.WorkChannel, "")
 	})
+	if err == nil && checkpointed && c.publication.Mode == "shadow" && allowed.shadowCandidate.Valid {
+		matched := len(recording.Matched) + len(pending.entries)
+		c.publication.ObservePage(ctx, allowed.shadowCandidate.Bool, matched > 0)
+		if matched > 0 && !allowed.shadowCandidate.Bool {
+			slog.WarnContext(ctx, "GitHub shadow routing missed a nonempty page", "subscription_id", recording.SubscriptionID,
+				"generation", recording.Generation, "raw", len(recording.Matched), "generated", len(pending.entries))
+		}
+	}
+	return err
 }
 
 // readPending reads what the subscription is owed besides its webhook deliveries: current-state snapshots and

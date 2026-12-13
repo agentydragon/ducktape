@@ -233,7 +233,7 @@ func TestMailboxStatusWatchResendsOnlyChanges(t *testing.T) {
 func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-dispatcher-mailbox-send"
-	policy := policyservicetesting.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
+	policy := policyservicetesting.New(t, policyNamespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "mailbox-owner")
 	sender := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "mailbox-sender")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}

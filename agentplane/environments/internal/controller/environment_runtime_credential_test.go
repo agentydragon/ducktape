@@ -125,7 +125,7 @@ func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconcile
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjectTracker(tracker).
 		WithObjects(others...).
 		WithInterceptorFuncs(interceptor.Funcs{Create: fakeCertManagerCreate}).Build()
-	policy := policyservicetesting.New(t, c, credentialTestNamespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, credentialTestNamespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
 	for _, sandbox := range sandboxes {
 		recorded := sandbox.DeepCopy()

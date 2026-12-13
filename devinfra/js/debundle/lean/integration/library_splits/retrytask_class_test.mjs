@@ -1,78 +1,68 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
-import { parseModule } from "../../native_js/parse_module.mjs";
 
-const input = path.resolve(process.argv[2], "dist/retrier.js");
-const inputBytes = readFileSync(input);
-assert.equal(
-  createHash("sha256").update(inputBytes).digest("hex"),
-  "86a1ccc63d7cce261886d404d4e3aa38dd40bbf802d9c3e9340ca047e5e86e66"
-);
-const text = inputBytes.toString("utf8");
-const root = process.env.TEST_TMPDIR;
-const original = parseModule(input).body[7];
-assert.equal(original.type, "ClassDeclaration");
-assert.equal(original.id.name, "RetryTask");
-const exactClass = text.slice(original.start, original.end);
-const project = (name, cls) => {
-  const file = path.join(root, name + ".mjs");
-  writeFileSync(file, cls + "\nexport { RetryTask };\n");
-  return file;
-};
-const projection = project("projected", exactClass);
-const draw = "Math.random().toString(36).slice(2)";
-const altered = (from, to) => {
-  const mutant = exactClass.replace(from, to);
-  assert.notEqual(mutant, exactClass);
-  return mutant;
-};
-const eager = project("eager", altered("id = " + draw, "static id = " + draw));
-async function trace(url) {
-  const events = [];
-  const originalMath = globalThis.Math;
-  const originalDate = globalThis.Date;
+const tmp = process.env.TEST_TMPDIR;
+const host = path.join(tmp, "host.mjs");
+writeFileSync(
+  host,
+  `
   const draws = [0.5, 0.75];
-  let cursor = 0;
-  const math = {
+  globalThis.clock = {
     get random() {
-      events.push("random lookup");
+      console.log("lookup");
       return function () {
-        assert.equal(this, math);
-        events.push("draw");
-        return draws[cursor++];
+        if (this !== clock) throw new Error("wrong receiver");
+        console.log("draw");
+        return draws.shift();
       };
     },
+    now() { console.log("timestamp"); return 23; }
   };
-  globalThis.Math = math;
-  globalThis.Date = { now: () => 23 };
-  try {
-    const cls = (await import(pathToFileURL(url).href)).RetryTask;
-    const creation = events.slice();
-    const first = new cls(null, null, null, null);
-    const afterFirst = events.slice();
-    const second = new cls(null, null, null, null);
-    return {
-      creation,
-      afterFirst,
-      events,
-      ids: [first.id, second.id],
-      timestamps: [first.timestamp, second.timestamp],
-    };
-  } finally {
-    globalThis.Math = originalMath;
-    globalThis.Date = originalDate;
-  }
+`
+);
+
+const setup = 'console.log("setup");';
+const task = `class Task {
+  id = clock.random().toString(36).slice(2);
+  timestamp = clock.now();
+}`;
+const consume = `
+  console.log("defined");
+  const first = new Task();
+  const second = new Task();
+  console.log(first.id, first.timestamp, second.id, second.timestamp);
+`;
+const entry = path.join(tmp, "entry.mjs");
+const move = path.join(tmp, "move.json");
+writeFileSync(move, JSON.stringify([{ source: "entry.mjs", target: "task.mjs", units: [1] }]));
+
+function split(out, status) {
+  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, move, out], { encoding: "utf8" });
+  assert.ifError(run.error);
+  assert.equal(run.status, status, run.stdout + run.stderr);
+  assert.equal(existsSync(out), status === 0);
+  return JSON.parse(run.stdout);
 }
-const expected = {
-  creation: [],
-  afterFirst: ["random lookup", "draw"],
-  events: ["random lookup", "draw", "random lookup", "draw"],
-  ids: ["i", "r"],
-  timestamps: [23, 23],
-};
-assert.deepEqual(await trace(projection), expected);
-assert.deepEqual((await trace(eager)).creation, ["random lookup", "draw"]);
-assert.deepEqual(readFileSync(input), inputBytes);
+
+function trace(file) {
+  return execFileSync(process.execPath, ["--import", host, file], { encoding: "utf8" });
+}
+
+writeFileSync(entry, [setup, task, consume].join("\n"));
+const out = path.join(tmp, "out");
+assert.deepEqual(split(out, 0).modules.toSorted(), ["entry.mjs", "task.mjs"]);
+const expected = "setup\ndefined\nlookup\ndraw\ntimestamp\nlookup\ndraw\ntimestamp\ni 23 r 23\n";
+assert.equal(trace(entry), expected);
+assert.equal(trace(path.join(out, "entry.mjs")), expected);
+
+// The same move would advance a static field's lookup and draw before setup.
+const eager = task.replace("id =", "static id =");
+writeFileSync(entry, [setup, eager, consume].join("\n"));
+const rejected = split(path.join(tmp, "rejected"), 1);
+assert.match(rejected.reason, /cannot exchange units 0 and 1/);
+assert.equal(trace(entry), "setup\nlookup\ndraw\ndefined\ntimestamp\ntimestamp\nundefined 23 undefined 23\n");
+const early = path.join(tmp, "early.mjs");
+writeFileSync(early, [eager, setup, consume].join("\n"));
+assert.equal(trace(early), "lookup\ndraw\nsetup\ndefined\ntimestamp\ntimestamp\nundefined 23 undefined 23\n");

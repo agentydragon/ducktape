@@ -14,6 +14,28 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// ExecutorSessionToResume returns the session pinned by live remote process handles.
+// Check both under the same owner lock. Unread output from exited processes is local.
+func (s *Store) ExecutorSessionToResume(ctx context.Context, owner Owner) (string, error) {
+	var sessionID string
+	err := s.transaction(ctx, "sampler.executor_session_to_resume", func(ctx context.Context, tx *sql.Tx) error {
+		var retained sql.NullString
+		if err := lockOwnerField(ctx, tx, owner, "executor_session", &retained); err != nil {
+			return err
+		}
+		live, err := hasLiveProcess(ctx, tx, owner.ConversationID)
+		if err != nil || !live {
+			return err
+		}
+		if !retained.Valid {
+			return &protocol.UnknownEffectError{Reason: "live execution handles have no retained execution session; session substitution is unsafe"}
+		}
+		sessionID = retained.String
+		return nil
+	})
+	return sessionID, err
+}
+
 // BindInitialExecutorSession atomically stores the verified first-open incarnation and native
 // session. Older configuration rows already carry an incarnation and continue using that fence.
 func (s *Store) BindInitialExecutorSession(ctx context.Context, owner Owner, sandboxUID, incarnationUID, sessionID string, shell *string) error {

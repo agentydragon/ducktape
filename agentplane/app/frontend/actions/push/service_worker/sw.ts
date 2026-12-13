@@ -4,30 +4,22 @@ import {
   type ActionRequest,
 } from "../../../../../action_service/api/contracts/action_service_pb";
 import { decideActionById, getAction, getIntegrationPreviewNames, listActionRequests } from "../../client";
-import { actionIdentity } from "../../presentation";
 import { notificationDecision } from "../../notifications/decision";
 import { formatActionNotification, notificationPreviewKind } from "../../notifications";
 import { notificationPreviewsEnabled } from "../preview_preference";
 
-interface PushShow {
+// A push only invalidates the pending list. Clicks use the version shown by this worker.
+interface PushMessage {
+  kind: "show" | "retract";
+}
+
+interface DecisionNotice {
   kind: "show";
   action_id: string;
-  action_group: string;
-  action_name: string;
   version: string;
-  url: string;
 }
 
-interface PushRetract {
-  kind: "retract";
-  action_id: string;
-}
-
-type PushMessage = PushShow | PushRetract;
-interface PushReview {
-  kind: "review";
-  url: string;
-}
+type NoticeData = DecisionNotice | { kind: "review"; url: string } | { kind: "summary" };
 
 // The worker is checked against WebWorker globals, not the frontend's document globals.
 declare const self: ServiceWorkerGlobalScope;
@@ -48,8 +40,8 @@ const PENDING_TAG = "agentplane-pending";
 const LISTED_TITLES = 3;
 let pendingRevision = 0;
 
-interface PendingSummary {
-  kind: "summary";
+function detailsUrl(requestId: string): string {
+  return `/#/actions/${encodeURIComponent(requestId)}`;
 }
 
 async function fetchPending(): Promise<ActionRequest[] | null> {
@@ -68,23 +60,31 @@ async function showPending(message: PushMessage): Promise<void> {
   const revision = ++pendingRevision;
   const pending = await fetchPending();
   if (revision !== pendingRevision) return;
-  const options: NotificationOptions = { tag: PENDING_TAG, requireInteraction: true };
+  const options: NotificationOptions = {
+    tag: PENDING_TAG,
+    requireInteraction: true,
+    renotify: message.kind === "show",
+  };
   if (pending === null) {
     await self.registration.showNotification("Agentplane", {
       ...options,
       body: "Open Agentplane to review waiting Actions",
-      renotify: message.kind === "show",
-      data: { kind: "summary" } satisfies PendingSummary,
+      data: { kind: "summary" } satisfies NoticeData,
     });
-  } else if (pending.length === 0) {
+    return;
+  }
+  if (pending.length === 0) {
     // Every push must show something, or Chrome shows its own "updated in the background" notice.
     await self.registration.showNotification("Agentplane", { tag: PENDING_TAG, silent: true });
     const notices = await self.registration.getNotifications({ tag: PENDING_TAG });
     if (revision !== pendingRevision) return;
     for (const notification of notices) notification.close();
-  } else if (pending.length === 1) {
+    return;
+  }
+
+  options.silent = message.kind === "retract";
+  if (pending.length === 1) {
     const [request] = pending;
-    const action = actionIdentity(request);
     const kind = notificationPreviewKind(request);
     const names =
       kind && (await notificationPreviewsEnabled())
@@ -100,29 +100,18 @@ async function showPending(message: PushMessage): Promise<void> {
         body: !request.executionProfile
           ? "Open Agentplane to review the full request"
           : `${content.text}\nExecution profile: ${request.executionProfile.id}. Open Agentplane to review the selected principal before deciding.`,
-        renotify: message.kind === "show",
-        silent: message.kind === "retract",
-        data: { kind: "review", url: `/#/actions/${encodeURIComponent(request.id)}` } satisfies PushReview,
+        data: { kind: "review", url: detailsUrl(request.id) } satisfies NoticeData,
       });
       return;
     }
     await self.registration.showNotification(content.title, {
       ...options,
       body: decision.body ?? content.text,
-      renotify: message.kind === "show",
-      silent: message.kind === "retract",
       actions: [
         { action: "approve", title: "Approve" },
         { action: "deny", title: "Deny" },
       ],
-      data: {
-        kind: "show",
-        action_id: request.id,
-        action_group: action.group,
-        action_name: action.name,
-        version: request.version.toString(),
-        url: `/#/actions/${request.id}`,
-      } satisfies PushShow,
+      data: { kind: "show", action_id: request.id, version: request.version.toString() } satisfies NoticeData,
     });
   } else {
     await self.registration.showNotification(`${pending.length} Actions waiting`, {
@@ -131,9 +120,7 @@ async function showPending(message: PushMessage): Promise<void> {
         .slice(0, LISTED_TITLES)
         .map((request) => formatActionNotification(request).title)
         .join("\n"),
-      renotify: message.kind === "show",
-      silent: message.kind === "retract",
-      data: { kind: "summary" } satisfies PendingSummary,
+      data: { kind: "summary" } satisfies NoticeData,
     });
   }
 }
@@ -143,44 +130,36 @@ self.addEventListener("push", (event) => {
   event.waitUntil(showPending(event.data.json() as PushMessage));
 });
 
+async function decideFromNotice(notice: DecisionNotice, verdict: Verdict): Promise<void> {
+  try {
+    // A saved notification can outlive a change in scope or principal, including a newly required profile.
+    const current = await getAction(notice.action_id, fetch);
+    const reviewedVersion = BigInt(notice.version);
+    if (
+      current.id === notice.action_id &&
+      current.state === ActionState.DECISION_PENDING &&
+      current.version === reviewedVersion &&
+      notificationDecision(current)
+    ) {
+      await decideActionById(notice.action_id, reviewedVersion, verdict, fetch);
+      return;
+    }
+  } catch {
+    // A failed read or decision also needs review in the app.
+  }
+  await self.clients.openWindow(detailsUrl(notice.action_id));
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const message = event.notification.data as PushShow | PushReview | PendingSummary | null;
-  if (message?.kind === "review") {
-    event.waitUntil(self.clients.openWindow(message.url));
-    return;
-  }
-  if (!message || message.kind !== "show" || (event.action !== "approve" && event.action !== "deny")) {
+  const notice = event.notification.data as NoticeData | null;
+  if (notice?.kind === "review") {
+    event.waitUntil(self.clients.openWindow(notice.url));
+  } else if (notice?.kind === "show" && (event.action === "approve" || event.action === "deny")) {
+    event.waitUntil(decideFromNotice(notice, event.action === "approve" ? Verdict.ALLOW : Verdict.DENY));
+  } else {
     event.waitUntil(self.clients.openWindow("/#/actions"));
-    return;
   }
-  event.waitUntil(
-    (async () => {
-      const detailsUrl = `/#/actions/${encodeURIComponent(message.action_id)}`;
-      try {
-        // An older installed worker may leave a decision notification behind after a request gains
-        // a profile. Check the current scope and principal again before deciding.
-        const current = await getAction(message.action_id, fetch);
-        if (
-          current.id !== message.action_id ||
-          current.state !== ActionState.DECISION_PENDING ||
-          current.version !== BigInt(message.version) ||
-          !notificationDecision(current)
-        ) {
-          await self.clients.openWindow(detailsUrl);
-          return;
-        }
-        await decideActionById(
-          message.action_id,
-          BigInt(message.version),
-          event.action === "approve" ? Verdict.ALLOW : Verdict.DENY,
-          fetch
-        );
-      } catch {
-        await self.clients.openWindow(detailsUrl);
-      }
-    })()
-  );
 });
 
 self.addEventListener("install", (event) => event.waitUntil(self.skipWaiting()));

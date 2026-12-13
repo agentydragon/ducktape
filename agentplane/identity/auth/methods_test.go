@@ -9,75 +9,27 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
-// callerHealth stands in for a served API: it answers SERVING and records the caller each call was admitted as.
-type callerHealth struct {
-	healthpb.UnimplementedHealthServer
-	callers chan auth.Principal
-}
-
-func (h callerHealth) record(ctx context.Context) {
-	principal, err := auth.Caller(ctx)
-	if err == nil {
-		h.callers <- principal
-	}
-}
-
-func (h callerHealth) Check(ctx context.Context, _ *healthpb.HealthCheckRequest) (*healthpb.HealthCheckResponse, error) {
-	h.record(ctx)
-	return &healthpb.HealthCheckResponse{Status: healthpb.HealthCheckResponse_SERVING}, nil
-}
-
-func (h callerHealth) Watch(_ *healthpb.HealthCheckRequest, stream grpc.ServerStreamingServer[healthpb.HealthCheckResponse]) error {
-	h.record(stream.Context())
-	return stream.Send(&healthpb.HealthCheckResponse{Status: healthpb.HealthCheckResponse_SERVING})
-}
-
-// serveHealth serves callerHealth behind methods and returns a client and the callers the calls were admitted as.
-func serveHealth(t *testing.T, methods auth.Methods, admissionTimeout time.Duration) (healthpb.HealthClient, <-chan auth.Principal) {
+func checkAnonymousCalls(t *testing.T, methods auth.Methods, admissionTimeout time.Duration, want codes.Code) {
 	t.Helper()
-	callers := make(chan auth.Principal, 8)
 	server := grpc.NewServer(methods.ServerOptions(admissionTimeout)...)
-	healthpb.RegisterHealthServer(server, callerHealth{callers: callers})
-	address := grpcserver.Serve(t, server)
-	connection, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = connection.Close() })
-	return healthpb.NewHealthClient(connection), callers
-}
-
-func bearing(t *testing.T, token string) context.Context {
-	t.Helper()
+	grpcserver.RegisterHealthProbe(server, func(ctx context.Context) error {
+		if caller, err := auth.Caller(ctx); err == nil {
+			t.Errorf("anonymous call carried caller %+v", caller)
+		}
+		return nil
+	})
+	client := healthpb.NewHealthClient(grpcserver.ConnectInMemory(t, server))
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	t.Cleanup(cancel)
-	if token == "" {
-		return ctx
-	}
-	return metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
-}
-
-// checkAndWatch is the codes of a unary Check and of a Watch's first frame.
-func checkAndWatch(ctx context.Context, client healthpb.HealthClient) (codes.Code, codes.Code) {
-	_, checked := client.Check(ctx, &healthpb.HealthCheckRequest{})
-	stream, err := client.Watch(ctx, &healthpb.HealthCheckRequest{})
-	if err == nil {
-		_, err = stream.Recv()
-	}
-	return status.Code(checked), status.Code(err)
-}
-
-func both(t *testing.T, ctx context.Context, client healthpb.HealthClient, want codes.Code) {
-	t.Helper()
-	if check, watch := checkAndWatch(ctx, client); check != want || watch != want {
-		t.Errorf("Check %v, Watch %v; want %v", check, watch, want)
+	defer cancel()
+	for _, rpc := range grpcserver.HealthCalls(client) {
+		if err := rpc.Call(ctx); status.Code(err) != want {
+			t.Errorf("%s returned %v, want %v", rpc.Method, err, want)
+		}
 	}
 }
 
@@ -88,8 +40,7 @@ func TestAMethodNoRuleListsIsRefusedBeforeResolvingItsSubject(t *testing.T) {
 		"the zero Rule": {healthpb.Health_Check_FullMethodName: {}, healthpb.Health_Watch_FullMethodName: {}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			client, _ := serveHealth(t, methods, 0)
-			both(t, bearing(t, ""), client, codes.PermissionDenied)
+			checkAnonymousCalls(t, methods, 0, codes.PermissionDenied)
 		})
 	}
 	if calls := resolver.calls.Load(); calls != 0 {
@@ -98,13 +49,7 @@ func TestAMethodNoRuleListsIsRefusedBeforeResolvingItsSubject(t *testing.T) {
 }
 
 func TestHealthMethodsNeedNoBearer(t *testing.T) {
-	client, callers := serveHealth(t, auth.HealthMethods(), 0)
-	both(t, bearing(t, ""), client, codes.OK)
-	select {
-	case caller := <-callers:
-		t.Fatalf("a public call carried caller %+v", caller)
-	default:
-	}
+	checkAnonymousCalls(t, auth.HealthMethods(), 0, codes.OK)
 }
 
 type waitingSubjectResolver struct{}
@@ -116,10 +61,9 @@ func (waitingSubjectResolver) ResolveSubject(ctx context.Context) (auth.Subject,
 
 func TestTheAdmissionTimeoutBoundsSubjectResolution(t *testing.T) {
 	rule := auth.AnySubject(waitingSubjectResolver{})
-	client, _ := serveHealth(t, auth.Methods{
+	checkAnonymousCalls(t, auth.Methods{
 		healthpb.Health_Check_FullMethodName: rule, healthpb.Health_Watch_FullMethodName: rule,
-	}, 50*time.Millisecond)
-	both(t, bearing(t, ""), client, codes.DeadlineExceeded)
+	}, 50*time.Millisecond, codes.DeadlineExceeded)
 }
 
 func TestCallerRefusesACallWithoutAccountProof(t *testing.T) {

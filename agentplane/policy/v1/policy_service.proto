@@ -679,9 +679,14 @@ message StandingWorkloadRegistration {
 message EnsureStandingWorkloadRegistrationRequest {
   StandingWorkloadRegistration owner = 1;
   string identity_name = 2;
+  // Older providers omit this. PolicyService resolves the live UID before creating a record.
+  string identity_uid = 3;
+  // Required to pin a legacy registration in place. Never create a missing update target.
+  string record_uid = 4;
 }
 message EnsureStandingWorkloadRegistrationResponse {
   PolicyResourceIdentity registration = 1;
+  string identity_uid = 2;
 }
 message RevokeStandingWorkloadRegistrationRequest {
   StandingWorkloadRegistration owner = 1;
@@ -693,4 +698,5 @@ message StandingWorkloadRegistrationView {
   PolicyResourceIdentity registration = 1;
   string identity_name = 2;
   bool ready = 3;
+  string identity_uid = 4;
 }

@@ -25,6 +25,12 @@ type PolicyBindingReferencePolicies struct {
 	PolicySets map[string]ReferencePolicy `json:"policySets,omitempty"`
 }
 
+// StandingWorkloadRegistrationReferencePolicies controls resolution of the registered Identity.
+type StandingWorkloadRegistrationReferencePolicies struct {
+	// Identity controls resolution of forProvider.identityName.
+	Identity *ReferencePolicy `json:"identity,omitempty"`
+}
+
 // PolicySetReferencePolicies overrides resolution for the references in a PolicySet.
 type PolicySetReferencePolicies struct {
 	// Credentials controls resolution for each credentialRef.name in forProvider.rules.

@@ -1,4 +1,4 @@
-"""Datasource substitution for authored Grafana dashboards."""
+"""Provisioning and datasource substitution for authored Grafana dashboards."""
 
 import json
 import re
@@ -41,6 +41,14 @@ def test_embedded_dashboard_inputs_resolve_to_provisioned_datasource_uids(scratc
                     panel["id"],
                     target["refId"],
                 )
+
+
+def test_agentplane_dashboard_links_and_folder(scratch_app: App) -> None:
+    resources = grafana_instance.chart(scratch_app).to_json()
+    dashboards = {doc["metadata"]["name"]: doc["spec"] for doc in resources if doc["kind"] == "GrafanaDashboard"}
+    for name in ("agentplane", "agentplane-notifications"):
+        assert dashboards[name]["folder"] == "Agentplane"
+        assert json.loads(dashboards[name]["json"])["uid"] == name
 
 
 if __name__ == "__main__":

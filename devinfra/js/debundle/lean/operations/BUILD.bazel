@@ -1288,6 +1288,21 @@ lean_library(
 )
 
 executable_test(
+    name = "operations_rename_readback_test",
+    src = "Operations/RenameReadbackTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_rename",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:estree_output_check",
+        "//devinfra/js/debundle/lean:estree_print",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
     name = "operations_initializer_output_test",
     src = "Operations/InitializerOutputTest.lean",
     module_system = True,
@@ -1508,6 +1523,19 @@ executable_test(
     ],
 )
 
+executable_test(
+    name = "operations_graph_host_reply_test",
+    src = "Operations/GraphHostReplyTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 lean_library(
     name = "operations_retained_witness",
     srcs = ["Operations/RetainedWitness.lean"],
@@ -1570,6 +1598,19 @@ executable_test(
         "//devinfra/js/debundle/lean:corejs_private_call",
         "//devinfra/js/debundle/lean:corejs_private_chain",
         "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
+    name = "operations_move_host_reply_test",
+    src = "Operations/MoveHostReplyTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_move",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean/native_js:input",
     ],

@@ -122,7 +122,7 @@ type testWorld struct {
 
 func newWorld(t *testing.T) testWorld {
 	t.Helper()
-	policy := policyservice.New(t, objects, policyNamespace, peertls.SessionsURI)
+	policy := policyservice.New(t, policyNamespace, peertls.SessionsURI)
 	return testWorld{policy: policy, identity: policy.CreateIdentityAndWait(t, subjectIdentity)}
 }
 
@@ -237,9 +237,7 @@ func TestADeletedIdentityRevokesItsCredentials(t *testing.T) {
 	requireRefused(t, resolves, record.leaf)
 }
 
-// Naming the Identity's UID is the requester's choice. A standing record rendered from git cannot
-// know it, so it names the Identity by name alone and follows a same-named successor, which git
-// applies as deliberately as the first; a bound record may choose the same.
+// Legacy registrations follow names until their owners pin them.
 func TestARecordNamingNoUIDFollowsTheLiveIdentity(t *testing.T) {
 	ctx := t.Context()
 	ca := transporttesting.NewCA(t)

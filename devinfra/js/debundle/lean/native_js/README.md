@@ -22,11 +22,6 @@ bb run //devinfra/js/debundle/lean/native_js:native_js -- parse-with-import-writ
 bbr test //devinfra/js/debundle/lean/native_js:differential_test
 ```
 
-`native_js object-spread-sites FILE` reports UTF-16 ranges for brace expressions
-with a spread and for each of their direct members. Ranges exclude separators
-and use an exclusive end. This syntax-only query runs before resolution, so it
-can include cover grammar later interpreted as a destructuring target.
-
 The differential test compares the annotated nodes, source ranges, bindings
 and captures against the pinned Acorn and ESLint frontend. It uses the
 existing minified Excalidraw build, the bundled Acorn and SemVer libraries,

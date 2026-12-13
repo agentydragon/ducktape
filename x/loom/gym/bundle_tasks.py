@@ -18,12 +18,14 @@ Families per (series, anchor), horizon 12 months:
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from itertools import pairwise
 
-from x.loom.gym.monthly_series import MonthlySeries, add_months, month_end
+from finance.calendar_months import offset_calendar_month
+from x.loom.gym.monthly_series import QUARTERLY, AnchorGrid, MonthlySeries, month_end
 from x.loom.gym.task import (
     BinaryOutcome,
     BinaryQuestion,
@@ -59,18 +61,20 @@ def default_bundle_specs(series: Sequence[MonthlySeries]) -> tuple[BundleSpec, .
     )
 
 
-def bucket_labels(edges: tuple[float, ...]) -> tuple[str, ...]:
-    labels = [f"under {edges[0]:,.2f}"]
-    labels += [f"{low:,.2f} to under {high:,.2f}" for low, high in pairwise(edges)]
-    labels.append(f"at or above {edges[-1]:,.2f}")
+def series_bundle_id(series: MonthlySeries, anchor: date) -> str:
+    return f"{series.series_id}-bundle-{anchor:%Y-%m}"
+
+
+def bucket_labels(edges: tuple[float, ...], *, percent: bool = False) -> tuple[str, ...]:
+    bounds = [f"{edge:.1f}%" if percent else f"{edge:,.2f}" for edge in edges]
+    labels = [f"under {bounds[0]}"]
+    labels += [f"{low} to under {high}" for low, high in pairwise(bounds)]
+    labels.append(f"at or above {bounds[-1]}")
     return tuple(labels)
 
 
 def bucket_for(value: float, edges: tuple[float, ...], labels: tuple[str, ...]) -> str:
-    for edge, label in zip(edges, labels, strict=False):
-        if value < edge:
-            return label
-    return labels[-1]
+    return labels[bisect_right(edges, value)]
 
 
 def tasks_for_bundle(spec: BundleSpec, anchor: date) -> list[Task]:
@@ -78,16 +82,14 @@ def tasks_for_bundle(spec: BundleSpec, anchor: date) -> list[Task]:
     anchor_level = series.values.get(anchor)
     if anchor_level is None:
         return []
-    target = add_months(anchor, HORIZON_MONTHS)
-    target_value = series.values.get(target)
-    band = None
-    if (high := series.max_observed_between(after=anchor, through=target)) is not None:
-        low = min(value for month, value in series.values.items() if anchor < month <= target)
-        band = high - low
+    target = offset_calendar_month(anchor, HORIZON_MONTHS)
     if target > series.last_month():
         return []
+    target_value = series.values.get(target)
+    window = series.observed_after(anchor, HORIZON_MONTHS)
+    band = max(window) - min(window) if window else None
 
-    bundle_id = f"{series.series_id}-bundle-{anchor:%Y-%m}"
+    bundle_id = series_bundle_id(series, anchor)
     header = f"As of {anchor:%Y-%m} the {series.description} is {anchor_level:,.2f}."
     source = f"computed from {series.provenance}"
     resolution = month_end(target)
@@ -101,7 +103,7 @@ def tasks_for_bundle(spec: BundleSpec, anchor: date) -> list[Task]:
         tasks.append(
             Task(
                 task_id=f"{bundle_id}-level",
-                as_of=add_months(anchor, 1),
+                as_of=offset_calendar_month(anchor, 1),
                 resolution_date=resolution,
                 question=CategoricalQuestion(
                     text=f"{header} Into which range ({series.unit}) will its value for {target:%Y-%m} fall?",
@@ -117,7 +119,7 @@ def tasks_for_bundle(spec: BundleSpec, anchor: date) -> list[Task]:
         tasks.append(
             Task(
                 task_id=f"{bundle_id}-dir",
-                as_of=add_months(anchor, 1),
+                as_of=offset_calendar_month(anchor, 1),
                 resolution_date=resolution,
                 question=BinaryQuestion(
                     text=f"{header} Will its value for {target:%Y-%m} be at or above {anchor_level:,.2f}?"
@@ -132,7 +134,7 @@ def tasks_for_bundle(spec: BundleSpec, anchor: date) -> list[Task]:
         tasks.append(
             Task(
                 task_id=f"{bundle_id}-band",
-                as_of=add_months(anchor, 1),
+                as_of=offset_calendar_month(anchor, 1),
                 resolution_date=resolution,
                 question=CategoricalQuestion(
                     text=(
@@ -160,7 +162,7 @@ def tasks_for_bundle(spec: BundleSpec, anchor: date) -> list[Task]:
         tasks.append(
             Task(
                 task_id=f"{bundle_id}-joint",
-                as_of=add_months(anchor, 1),
+                as_of=offset_calendar_month(anchor, 1),
                 resolution_date=resolution,
                 question=CategoricalQuestion(
                     text=(
@@ -179,20 +181,9 @@ def tasks_for_bundle(spec: BundleSpec, anchor: date) -> list[Task]:
     return tasks
 
 
-def tasks_for_bundle_spec(spec: BundleSpec, anchor_start: date, anchor_step_months: int) -> list[Task]:
-    tasks: list[Task] = []
-    anchor = anchor_start
-    while anchor <= spec.series.last_month():
-        tasks.extend(tasks_for_bundle(spec, anchor))
-        anchor = add_months(anchor, anchor_step_months)
-    return tasks
+def tasks_for_bundle_spec(spec: BundleSpec, grid: AnchorGrid) -> list[Task]:
+    return [task for anchor in grid.through(spec.series.last_month()) for task in tasks_for_bundle(spec, anchor)]
 
 
-def bundle_tasks(
-    series: Sequence[MonthlySeries], anchor_start: date = date(2016, 3, 1), anchor_step_months: int = 3
-) -> tuple[Task, ...]:
-    return tuple(
-        task
-        for spec in default_bundle_specs(series)
-        for task in tasks_for_bundle_spec(spec, anchor_start, anchor_step_months)
-    )
+def bundle_tasks(series: Sequence[MonthlySeries], grid: AnchorGrid = QUARTERLY) -> tuple[Task, ...]:
+    return tuple(task for spec in default_bundle_specs(series) for task in tasks_for_bundle_spec(spec, grid))

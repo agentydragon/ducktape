@@ -30,7 +30,6 @@ from pathlib import Path
 
 import numpy as np
 
-from finance.augur.study.trinity.evidence_snapshot import snapshot_evidence
 from finance.augur.x.models.macro_var import MacroVarFit
 from finance.augur.x.models.structural_macro_fit import (
     LONG_RECORD_MACRO_SOURCES,
@@ -39,6 +38,7 @@ from finance.augur.x.models.structural_macro_fit import (
     macro_fit_sources,
 )
 from finance.evidence import sources
+from finance.scraper.http_fetch import write_sources
 
 logger = logging.getLogger(__name__)
 
@@ -95,5 +95,5 @@ async def compare_windows() -> dict[MacroFitWindow, MacroVarFit]:
 
     with tempfile.TemporaryDirectory() as directory:
         evidence_dir = Path(directory)
-        await snapshot_evidence(evidence_dir, EVIDENCE)
+        await write_sources(evidence_dir, EVIDENCE)
         return {window: fit_macro_var_for_window(evidence_dir, macro_window=window) for window in MacroFitWindow}

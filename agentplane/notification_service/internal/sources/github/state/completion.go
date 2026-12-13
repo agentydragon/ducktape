@@ -8,13 +8,15 @@ import (
 	"slices"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
+
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 )
 
 // completeRefresh validates the lease and access fences in the same transaction as its writes.
 func (g *State) completeRefresh(ctx context.Context, lease RefreshLease, fences []AccessFence, write func(transaction.Tx) error) error {
-	return g.runner.Run(ctx, func(tx transaction.Tx) error {
+	return g.runner.RunNamed(ctx, transaction.OperationRefreshComplete, func(tx transaction.Tx) error {
 		if err := Lock(ctx, tx); err != nil {
 			return err
 		}
@@ -95,7 +97,7 @@ func (g *State) completeCommit(ctx context.Context, lease RefreshLease, fences [
 		if err := settleRefresh(ctx, tx, lease.Key, at); err != nil {
 			return err
 		}
-		changed := false
+		var changes publication.Changes
 		observe := func(repositoryID int64, sha string, record func(int64) (bool, error)) error {
 			if sha != headSHA {
 				return &RefreshDeferredError{Until: now()}
@@ -128,14 +130,19 @@ func (g *State) completeCommit(ctx context.Context, lease RefreshLease, fences [
 			if err != nil {
 				return err
 			}
-			changed = changed || didChange
+			if didChange {
+				head := publication.Revision{RepositoryID: repositoryID, SHA: sha}
+				if !slices.Contains(changes.Revisions, head) {
+					changes.Revisions = append(changes.Revisions, head)
+				}
+			}
 			return nil
 		}
 		if err := record(tx, commit, at, observe); err != nil {
 			return err
 		}
-		if changed {
-			return g.publication.Publish(ctx, tx, commit.AppID)
+		if len(changes.Revisions) != 0 {
+			return g.publication.Publish(ctx, tx, commit.AppID, changes)
 		}
 		return nil
 	})
@@ -193,7 +200,7 @@ func (g *State) CompleteReviews(ctx context.Context, lease RefreshLease, fences 
 			return err
 		}
 		if changed {
-			return g.publication.Publish(ctx, tx, review.AppID)
+			return g.publication.Publish(ctx, tx, review.AppID, publication.ForSubject(publication.Subject(review.Subject)))
 		}
 		return nil
 	})
@@ -216,10 +223,9 @@ func (g *State) CompleteSubject(ctx context.Context, lease RefreshLease, fences 
 		if !ok {
 			return errors.New("subject observations require a subject refresh lease")
 		}
-		if len(observation.Revisions) > 0 {
-			if err := AddRevisionsTx(ctx, tx, subject, observation.Revisions); err != nil {
-				return err
-			}
+		changed, err := AddRevisionsTx(ctx, tx, subject, observation.Revisions)
+		if err != nil {
+			return err
 		}
 		at := now()
 		if observation.Branch != nil {
@@ -236,7 +242,24 @@ func (g *State) CompleteSubject(ctx context.Context, lease RefreshLease, fences 
 			return err
 		}
 		if observation.PullRequest != nil {
-			return g.observePullRequest(ctx, tx, subject, fences, *observation.PullRequest, at)
+			if err := observePullRequest(ctx, tx, subject, fences, *observation.PullRequest, at, &changed); err != nil {
+				return err
+			}
+		}
+		if !changed && branchChange == nil {
+			return nil
+		}
+		changes := publication.ForSubject(publication.Subject(subject))
+		if branchChange != nil {
+			if err := invalidateBasePullRequests(ctx, tx, subject); err != nil {
+				return err
+			}
+			changes.Bases = changes.Subjects
+		}
+		for _, fence := range fences {
+			if fence.Key.RepositoryID == subject.RepositoryID {
+				return g.publication.Publish(ctx, tx, fence.Key.AppID, changes)
+			}
 		}
 		return nil
 	})

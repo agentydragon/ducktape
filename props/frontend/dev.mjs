@@ -14,7 +14,7 @@ const __dirname = dirname(__filename);
 // Tailwind's CSS resolver reads NODE_PATH at module load; these are Bazel's linked npm trees.
 const nodePaths = [resolve(__dirname, "node_modules"), resolve(__dirname, "../../node_modules")];
 process.env.NODE_PATH = [...nodePaths, process.env.NODE_PATH].filter(Boolean).join(delimiter);
-const { default: tailwindcss } = await import("esbuild-plugin-tailwindcss");
+const { default: buildOptions } = await import("./esbuild_config.mjs");
 
 const FRONTEND_PORT = 5173;
 const BACKEND_PORT = 8000;
@@ -73,21 +73,15 @@ const CONTENT_TYPES = {
 
 // Start esbuild in watch mode
 const ctx = await esbuild.context({
+  ...buildOptions,
   entryPoints: [resolve(__dirname, "src/main.tsx")],
   bundle: true,
   nodePaths,
   outdir: resolve(__dirname, "dist"),
   format: "esm",
-  jsx: "automatic",
   splitting: true,
   sourcemap: true,
   target: ["es2022"],
-  plugins: [tailwindcss()],
-  alias: {
-    $lib: resolve(__dirname, "src/lib"),
-    $components: resolve(__dirname, "src/components"),
-  },
-  conditions: ["browser", "module", "import"],
   logLevel: "info",
 });
 
@@ -141,12 +135,6 @@ if (!skipBackend) {
       console.error(`${C.cyan}[backend]${C.reset} Process exited (code: ${code})`);
     }
   });
-}
-
-// Wait for backend health (if started)
-let backendHealthy = skipBackend;
-if (!skipBackend) {
-  backendHealthy = await waitForBackend();
 }
 
 const DIST_ROOT = resolve(__dirname, "dist");
@@ -222,6 +210,21 @@ const server = createServer(async (req, res) => {
   }
 });
 
+// Handle shutdown even while the child is still starting.
+async function shutdown() {
+  console.log("\nShutting down...");
+  if (backendProcess && !backendProcess.killed) {
+    backendProcess.kill("SIGTERM");
+  }
+  if (server.listening) server.close();
+  await ctx.dispose();
+  process.exit(0);
+}
+
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);
+
+const backendHealthy = skipBackend || (await waitForBackend());
 server.listen(FRONTEND_PORT, HOST, () => {
   console.log(`\n${"=".repeat(50)}`);
   console.log(`${C.green}Dev servers ready:${C.reset}`);
@@ -231,24 +234,4 @@ server.listen(FRONTEND_PORT, HOST, () => {
     console.log(`  Backend:  http://127.0.0.1:${BACKEND_PORT}/ ${status}`);
   }
   console.log(`${"=".repeat(50)}\n`);
-});
-
-// Handle shutdown
-process.on("SIGINT", async () => {
-  console.log("\nShutting down...");
-  if (backendProcess && !backendProcess.killed) {
-    backendProcess.kill("SIGTERM");
-  }
-  await ctx.dispose();
-  server.close();
-  process.exit(0);
-});
-
-process.on("SIGTERM", async () => {
-  if (backendProcess && !backendProcess.killed) {
-    backendProcess.kill("SIGTERM");
-  }
-  await ctx.dispose();
-  server.close();
-  process.exit(0);
 });

@@ -134,7 +134,7 @@ func newReconciler(t *testing.T, running bool, template *recordstore.Template, o
 			}
 			return fakeCertManagerCreate(ctx, c, obj, opts...)
 		}}).Build()
-	policy := policyservicetesting.New(t, c, namespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
 	// The fixture Sandbox stores the exact Identity created through PolicyService.
 	sandbox := &sandboxapi.Sandbox{

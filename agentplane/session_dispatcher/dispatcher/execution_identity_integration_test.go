@@ -178,7 +178,7 @@ func TestSessionExecutesAsTheIdentityItsSandboxNamedAtCreation(t *testing.T) {
 func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-identity-policies"
-	policy := policyservice.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
+	policy := policyservice.New(t, policyNamespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "identity-owner")
 	other := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "identity-other")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
@@ -269,7 +269,7 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 func TestAnIdentityRunSandboxNeedsNoManagedServiceAccount(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-identity-run-policies"
-	policy := policyservice.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
+	policy := policyservice.New(t, policyNamespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "identity-run")
 	named := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	sandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}

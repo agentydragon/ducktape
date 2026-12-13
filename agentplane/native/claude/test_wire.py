@@ -123,12 +123,13 @@ def test_streamed_tool_use_carries_its_own_id() -> None:
 
 
 def test_outbound_frames_serialize_the_wire_shape_the_harness_reads() -> None:
-    user = json.loads(driver.user_frame("hi", message_uuid="fixed").model_dump_json(by_alias=True))
+    frame = driver.user_frame("hi")
+    user = json.loads(frame.model_dump_json(by_alias=True))
     assert user == {
         "type": "user",
         "message": {"role": "user", "content": "hi"},
         "parent_tool_use_id": None,
-        "uuid": "fixed",
+        "uuid": frame.uuid,
     }
     interrupt = json.loads(driver.interrupt(cancel_queued=True).model_dump_json(by_alias=True))
     assert interrupt["request"] == {"subtype": "interrupt", "reason": "capture", "cancel_queued": True}

@@ -4,6 +4,12 @@ load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 py_library(
+    name = "async_cleanup",
+    srcs = ["async_cleanup.py"],
+    visibility = ["//visibility:public"],
+)
+
+py_library(
     name = "otel",
     srcs = ["otel.py"],
     visibility = ["//visibility:public"],
@@ -175,6 +181,7 @@ py_test(
         "//:conftest",
         "//testing:asgi",
         "//testing:mock_oidc",
+        "//testing:oidc_session",
         "@pypi//fastapi",
         "@pypi//httpx",
         "@pypi//itsdangerous",

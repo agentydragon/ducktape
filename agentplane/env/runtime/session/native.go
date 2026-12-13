@@ -321,7 +321,7 @@ func (s *Session) dispatch(ctx context.Context, c *commandpb.Command) error {
 		}
 	}
 	if interrupt := c.GetInterruptTurn(); interrupt != nil {
-		if s.Session().ActiveTurnID != interrupt.TurnId {
+		if s.nativeTurnID() != interrupt.TurnId {
 			return s.NoopCommand(ctx, c.CommandId, "the target turn is no longer active", nil)
 		}
 	}
@@ -457,10 +457,8 @@ func (s *Session) harnessEnded(ctx context.Context, code int) error {
 	s.connection.end(code)
 	// History may end its stream at HarnessExited. Publish the lost turn and its
 	// recovery evidence before exposing that terminal boundary.
-	if turn := s.Session().ActiveTurnID; turn != "" {
-		if err := s.completeTurn(ctx, &eventpb.TurnCompleted{TurnId: turn, Status: eventpb.TurnStatus_TURN_STATUS_PROCESS_LOST, Error: fmt.Sprintf("the harness exited with exit_code=%d during the turn", code)}, nil); err != nil {
-			return err
-		}
+	if err := s.loseActiveTurn(ctx, fmt.Sprintf("the harness exited with exit_code=%d during the turn", code)); err != nil {
+		return err
 	}
 	if err := s.Emit(ctx, harness.Observation(&eventpb.HarnessExited{ExitCode: int32(code), StoppedByRunner: stoppedByRuntime}), nil); err != nil {
 		return err

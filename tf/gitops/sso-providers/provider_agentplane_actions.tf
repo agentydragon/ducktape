@@ -18,7 +18,7 @@ resource "authentik_provider_oauth2" "agentplane_actions" {
 
   jwt_federation_providers = [authentik_provider_oauth2.providers["agentplane_staging"].id]
   jwt_federation_sources   = []
-  property_mappings        = [data.authentik_property_mapping_provider_scope.openid.id]
+  property_mappings        = local.oidc_property_mappings.openid
   # No interactive redirects. The generated client secret is never distributed.
 }
 

@@ -70,10 +70,7 @@ func dialActions(t *testing.T, resolve actionclient.GrantResolver, useSVID bool)
 			t.Fatal(err)
 		}
 		options = append(options, grpc.Creds(serverCredentials))
-		transport = &peertls.ClientTLS{
-			CAFile: ca.RootFile, ServerURI: peertls.ActionsURI,
-			CertFile: clientCertificate.CertFile, KeyFile: clientCertificate.KeyFile, ClientURI: peertls.MCPEdgeURI,
-		}
+		transport = peertlstesting.ClientTLS(clientCertificate, peertls.MCPEdgeURI, peertls.ActionsURI)
 	} else {
 		tokenPath = filepath.Join(t.TempDir(), "action-token")
 		if err := os.WriteFile(tokenPath, []byte(projectedToken), 0o600); err != nil {

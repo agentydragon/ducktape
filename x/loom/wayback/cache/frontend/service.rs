@@ -69,7 +69,7 @@ impl ArchiveInputService {
         self.wait_for_fill(&fill).await
     }
 
-    pub async fn metrics(&self) -> Result<String> {
+    pub fn metrics(&self) -> Result<String> {
         let registry = Registry::new();
         registry.register(Box::new(self.fill_wait_duration.clone()))?;
         crate::metrics::encode(&registry)

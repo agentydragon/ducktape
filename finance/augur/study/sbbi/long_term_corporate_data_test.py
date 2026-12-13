@@ -9,17 +9,14 @@ import pytest
 import pytest_bazel
 
 from finance.augur.study.sbbi.long_term_corporate import reproduce
+from finance.calendar_months import month_starts
 from finance.evidence import loading, sources
 
 
 def test_reproduction_reads_only_aaa_and_keeps_the_original_study_span(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    months: list[date] = []
-    year, month = 1926, 7
-    while (year, month) <= (1987, 12):
-        months.append(date(year, month, 1))
-        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    months = month_starts(date(1926, 7, 1), date(1987, 12, 1))
     rows = "\n".join(f"{observed.isoformat()},6.0" for observed in months)
     (tmp_path / sources.FRED_AAA.output_filename).write_text(f"observation_date,AAA\n{rows}\n")
 

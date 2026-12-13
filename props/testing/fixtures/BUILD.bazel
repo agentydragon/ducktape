@@ -86,7 +86,6 @@ py_library(
     srcs = ["ground_truth.py"],
     deps = [
         "//props/core:ids",
-        "//props/db:examples",
         "//props/db:models",
         "@pypi//pytest",
         "@pypi//sqlalchemy",
@@ -115,7 +114,6 @@ py_library(
         "//props/core:ids",
         "//props/core/models:examples",
         "//props/db:database",
-        "//props/db:examples",
         "//props/db:models",
         "//props/db:snapshots",
         "//props/testing:models",

@@ -60,13 +60,15 @@ private def checkPrimitiveInputs : IO Unit := do
         throw (IO.userError "primitive boxing did not return an empty array")
     | _ => throw (IO.userError "primitive boxing did not complete")
 
-private def checkProxyKeys : IO Unit := do
+private def checkProxyReflection : IO Unit := do
   let proxy (handler : Expr) := Expr.new (.prim (.globalRef "Proxy") [])
     [.obj [.init (.str "ordinary") (.num 1)], handler]
   let names := Expr.get objectCtor (.str "getOwnPropertyNames")
   let ownKeys := Expr.get (.prim (.globalRef "Reflect") []) (.str "ownKeys")
-  let trap := Expr.func (.mk (.fixed "") .normal true [] [.ret (.arr [])])
-  for (query, count) in [(method, 0), (names, 1), (ownKeys, 1)] do
+  let token := Expr.get (.prim (.globalRef "Symbol") []) (.str "iterator")
+  let trap := Expr.func (.mk (.fixed "") .normal true [] [.ret (.arr [token, .str "virtual"])])
+  for (query, count, activeCount, first) in
+      [(method, 0, 1, token), (names, 1, 1, Expr.str "virtual"), (ownKeys, 1, 2, token)] do
     let body := [
       Stmt.decl .const "symbols" (.call query [proxy (.obj [])]),
       expect "wrong key count" (.get result (.str "length")) (.num count),
@@ -75,13 +77,21 @@ private def checkProxyKeys : IO Unit := do
     | .ok .. => pure ()
     | _ => throw (IO.userError "key reflection did not forward through an empty handler")
     let custom := proxy (.obj [.init (.str "ownKeys") trap])
-    match evalExpr 100 ⟨[], .undef, none⟩ (.call query [custom]) (initialState world 1 []) with
-    | .unknown (.model "unsupported Proxy ownKeys trap") _ => pure ()
-    | _ => throw (IO.userError "key reflection did not stop at a custom ownKeys trap")
+    let active := [
+      Stmt.decl .const "symbols" (.call query [custom]),
+      expect "filtered count" (.get result (.str "length")) (.num activeCount),
+      expect "filtered key" (.get result (.str "0")) first]
+    match runProgram world [] 1000 (.single active) with
+    | .ok .. => pure ()
+    | _ => throw (IO.userError "key reflection did not call the custom ownKeys trap")
+  let frozen : Obj := { proto := none, props := [("locked", .data .undef false false false)], frozen := true }
+  match checkProxyKeys frozen ["locked"], checkProxyKeys frozen ["locked", "extra"] with
+  | .ok _, .error (.error .type _) => pure ()
+  | _, _ => throw (IO.userError "a frozen target requires an exact key set")
 
 def main : IO Unit := do
   checkOwnSymbols
   checkPrimitiveInputs
-  checkProxyKeys
+  checkProxyReflection
 
 end

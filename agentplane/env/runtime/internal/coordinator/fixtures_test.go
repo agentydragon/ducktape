@@ -189,6 +189,20 @@ func waitForFile(t *testing.T, path string) {
 	eventually.PathExists(t, path, time.Millisecond, lifecycleTestTimeout)
 }
 
+// Buffer the result so a test can hold a lifecycle barrier and inspect the
+// runtime without also blocking the caller when its operation returns.
+func closeAsync(ctx context.Context, r *Runtime) <-chan error {
+	done := make(chan error, 1)
+	go func() { done <- r.Close(ctx) }()
+	return done
+}
+
+func adoptAsync(ctx context.Context, r *Runtime, uid string) <-chan error {
+	done := make(chan error, 1)
+	go func() { done <- r.adoptIncarnation(ctx, uid) }()
+	return done
+}
+
 func waitSignal[T any](t *testing.T, ch <-chan T, failure string) {
 	t.Helper()
 	select {
@@ -198,15 +212,25 @@ func waitSignal[T any](t *testing.T, ch <-chan T, failure string) {
 	}
 }
 
-func waitClose(t *testing.T, done <-chan error) error {
+// Require an explicit result. A receive from a closed error channel would otherwise return nil.
+func waitResult[T any](t *testing.T, ch <-chan T, operation string) T {
 	t.Helper()
 	select {
-	case err := <-done:
-		return err
+	case value, ok := <-ch:
+		if !ok {
+			t.Fatalf("%s closed its channel without a result", operation)
+		}
+		return value
 	case <-time.After(lifecycleTestTimeout):
-		t.Fatal("Runtime close did not complete")
-		return nil
+		t.Fatalf("timed out waiting for %s", operation)
+		var zero T
+		return zero
 	}
+}
+
+func waitClose(t *testing.T, done <-chan error) error {
+	t.Helper()
+	return waitResult(t, done, "Runtime.Close")
 }
 
 // Injected controller states are ephemeral; hold a separate real COSI database

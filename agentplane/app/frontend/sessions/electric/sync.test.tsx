@@ -5,8 +5,8 @@
  * what these pin is which requests the store makes and what it keeps of the answers.
  */
 import { act, type JSX, type ReactNode } from "react";
-import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import { cleanupMounted, mountReact } from "../../../../../util/frontend/testing/react";
 import { create, fromJson, toJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
 
 import { deferred } from "../../../../../util/frontend/testing/deferred";
@@ -17,7 +17,7 @@ import { VIEW_STATE } from "./subsets";
 import { ELECTRIC_SCHEMAS, electricEntityVariant } from "../testing/electric_entity";
 import { Operation } from "../../../../proto/command_pb";
 import { ItemKind } from "../../../../proto/event_pb";
-import { type ThreadSync, type ThreadWindow } from "../thread_sync";
+import type { ThreadWindow } from "../thread_sync";
 import {
   ReadThreadEntitiesRequestSchema,
   ReadThreadEntitiesResponseSchema,
@@ -433,16 +433,6 @@ class FakeSync {
   }
 }
 
-let root: ReturnType<typeof createRoot> | undefined;
-
-async function render(element: ReactNode): Promise<HTMLDivElement> {
-  const container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-  await act(async () => root?.render(element));
-  return container;
-}
-
 function stubSync(): FakeSync {
   const sync = new FakeSync();
   vi.stubGlobal("fetch", sync.fetch);
@@ -450,33 +440,28 @@ function stubSync(): FakeSync {
 }
 
 afterEach(async () => {
-  await act(async () => root?.unmount());
-  root = undefined;
-  document.body.replaceChildren();
+  await cleanupMounted();
   vi.unstubAllGlobals();
 });
 
-function renderThread(
-  children: ReactNode,
-  threads: ThreadSync = createThreadSync(),
-  threadId = "thread"
-): Promise<HTMLDivElement> {
-  return render(
-    <threads.Thread key={threadId} threadId={threadId}>
-      {children}
-    </threads.Thread>
+async function mountThread(children: ReactNode) {
+  const { Thread } = createThreadSync();
+  // Keep the sync store across visits and remount the reader by ID, as the app does.
+  const page = (threadId: string, content: ReactNode) => (
+    <Thread key={threadId} threadId={threadId}>
+      {content}
+    </Thread>
   );
+  const { container, rerender, unmount } = await mountReact(page("thread", children));
+  return {
+    container,
+    unmount,
+    switchThread: (threadId: string, content = children) => rerender(page(threadId, content)),
+  };
 }
 
-/** The reader moves to another thread in the same view, as the app's `key` on the thread makes it. */
-async function switchThread(threads: ThreadSync, threadId: string, children: ReactNode): Promise<void> {
-  await act(async () =>
-    root?.render(
-      <threads.Thread key={threadId} threadId={threadId}>
-        {children}
-      </threads.Thread>
-    )
-  );
+async function renderThread(children: ReactNode): Promise<HTMLDivElement> {
+  return (await mountThread(children)).container;
 }
 
 /** What a view shows of the thread: nothing until its window opens, and no rows until that has caught up. */
@@ -1321,11 +1306,10 @@ it("aborts an in-flight command subset when its thread is left", async () => {
     }
     return sync.fetch(input, init);
   });
-  await renderThread(<Shown>{() => <Commands ids={["test-pending-command"]} />}</Shown>);
+  const { unmount } = await mountThread(<Shown>{() => <Commands ids={["test-pending-command"]} />}</Shown>);
   await vi.waitFor(() => expect(pending).toBeDefined());
 
-  await act(async () => root?.unmount());
-  root = undefined;
+  await unmount();
   expect(aborted).toBe(true);
 });
 
@@ -1335,30 +1319,26 @@ function since(sync: FakeSync, mark: number, threadId: string): FakeSync["reques
 }
 
 /** A thread of 130 rows, opened on its tail and paged back once, with its live log followed. */
-async function pagedThread(
-  sync: FakeSync,
-  threads: ThreadSync
-): Promise<{ container: HTMLDivElement; reading: string | null }> {
+async function pagedThread(sync: FakeSync) {
   thread(sync, 130);
-  const container = await renderThread(itemsView, threads);
+  const { container, switchThread } = await mountThread(itemsView);
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
   await act(async () => container.querySelector("button")!.click());
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(120));
-  return { container, reading: await sync.liveOffset("entities") };
+  return { container, switchThread, reading: await sync.liveOffset("entities") };
 }
 
 it("reads only what changed when the reader comes back to a thread, keeping the pages it had loaded", async () => {
   const sync = stubSync();
-  const threads = createThreadSync();
-  const { container, reading } = await pagedThread(sync, threads);
+  const { container, reading, switchThread } = await pagedThread(sync);
   const retainedItems = itemsShown(container);
-  await switchThread(threads, "other", itemsView);
+  await switchThread("other");
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
   const left = sync.requests.length;
 
   // The thread moved on while the reader was away.
   sync.through = "71";
-  await switchThread(threads, "thread", itemsView);
+  await switchThread("thread");
   await vi.waitFor(() => expect(since(sync, left, "thread").some((request) => request.path === "entities")).toBe(true));
   // The saved pages stay visible until the live log delivers the new item.
   expect(itemsShown(container)).toEqual(retainedItems);
@@ -1379,13 +1359,12 @@ it("reads only what changed when the reader comes back to a thread, keeping the 
 
 it("shows the rows it held at once on coming back to a thread that has not moved", async () => {
   const sync = stubSync();
-  const threads = createThreadSync();
-  const { container } = await pagedThread(sync, threads);
-  await switchThread(threads, "other", itemsView);
+  const { container, switchThread } = await pagedThread(sync);
+  await switchThread("other");
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
   const left = sync.requests.length;
 
-  await switchThread(threads, "thread", itemsView);
+  await switchThread("thread");
 
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(120));
   expect(
@@ -1395,15 +1374,14 @@ it("shows the rows it held at once on coming back to a thread that has not moved
 
 it("opens a new window on coming back to a thread whose epoch changed while the reader was away", async () => {
   const sync = stubSync();
-  const threads = createThreadSync();
-  const { container } = await pagedThread(sync, threads);
-  await switchThread(threads, "other", itemsView);
+  const { container, switchThread } = await pagedThread(sync);
+  await switchThread("other");
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
   const left = sync.requests.length;
 
   sync.epoch = "epoch-2";
   thread(sync, 4, "epoch-2");
-  await switchThread(threads, "thread", itemsView);
+  await switchThread("thread");
 
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(4));
   expect(since(sync, left, "thread").filter((request) => request.query.get("projection_epoch") === "epoch-1")).toEqual(
@@ -1413,14 +1391,13 @@ it("opens a new window on coming back to a thread whose epoch changed while the 
 
 it("reads as many rows as it held when the log it was to follow on from has been retired meanwhile", async () => {
   const sync = stubSync();
-  const threads = createThreadSync();
-  const { container } = await pagedThread(sync, threads);
-  await switchThread(threads, "other", itemsView);
+  const { container, switchThread } = await pagedThread(sync);
+  await switchThread("other");
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
 
   sync.retire("entities-1", "entities-2");
   sync.entities = sync.entities.filter((row) => row.entity_id !== "item-50");
-  await switchThread(threads, "thread", itemsView);
+  await switchThread("thread");
 
   await vi.waitFor(() => expect(itemsShown(container)).not.toContain("item-50@50"));
   expect(itemsShown(container)).toHaveLength(120);
@@ -1441,14 +1418,13 @@ function threadWithBody(sync: FakeSync): void {
 it("keeps the bodies it held when the reader leaves a thread, and follows their appends on coming back", async () => {
   const sync = stubSync();
   threadWithBody(sync);
-  const threads = createThreadSync();
-  const container = await renderThread(bodiesView, threads);
+  const { container, switchThread } = await mountThread(bodiesView);
   await vi.waitFor(() => expect(bodyText(container)).toBe("Hello"));
   await sync.liveOffset("chunks/text");
-  await switchThread(threads, "other", <></>);
+  await switchThread("other", <></>);
   const left = sync.requests.length;
 
-  await switchThread(threads, "thread", bodiesView);
+  await switchThread("thread", bodiesView);
 
   await vi.waitFor(() => expect(bodyText(container)).toBe("Hello"));
   await sync.send("chunks/text", (relation) => [change(relation, "insert", chunk("item-1", 2, " there"))]);
@@ -1464,16 +1440,15 @@ it("keeps the bodies it held when the reader leaves a thread, and follows their 
 it("reads the bodies it held again on coming back when their log was retired meanwhile", async () => {
   const sync = stubSync();
   threadWithBody(sync);
-  const threads = createThreadSync();
-  const container = await renderThread(bodiesView, threads);
+  const { container, switchThread } = await mountThread(bodiesView);
   await vi.waitFor(() => expect(bodyText(container)).toBe("Hello"));
   await sync.liveOffset("chunks/text");
-  await switchThread(threads, "other", <></>);
+  await switchThread("other", <></>);
   const left = sync.requests.length;
 
   sync.retire("chunks/text-1", "chunks/text-2");
   sync.chunks.push(chunk("item-1", 2, " there"));
-  await switchThread(threads, "thread", bodiesView);
+  await switchThread("thread", bodiesView);
   await sync.send("entities", (relation) => [
     change(relation, "update", item(1, "epoch-1", { textRef: textRef("item-1", 3) })),
   ]);
@@ -1569,11 +1544,10 @@ it("reads a stopped body again by itself", async () => {
 it("retains the windows of the last few threads the reader left, not every one", async () => {
   const sync = stubSync();
   thread(sync, 3);
-  const threads = createThreadSync();
-  const container = await renderThread(itemsView, threads);
+  const { container, switchThread } = await mountThread(itemsView);
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(3));
   const visit = async (threadId: string) => {
-    await switchThread(threads, threadId, itemsView);
+    await switchThread(threadId);
     await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(3));
   };
   for (let n = 1; n <= 9; n++) await visit(`other-${n}`);
@@ -1615,12 +1589,11 @@ function threadWithBodies(sync: FakeSync, owners: readonly string[]): void {
 it("reads the bodies of every row it holds, not only the ones in view, and has them when a reader shows one", async () => {
   const sync = stubSync();
   threadWithBodies(sync, ["a", "b", "c"]);
-  const threads = createThreadSync();
   // Nothing in this view shows a body.
-  await renderThread(itemsView, threads);
+  const { switchThread } = await mountThread(itemsView);
   await vi.waitFor(() => expect([...ownersRead(sync)].sort()).toEqual(["item-1", "item-2", "item-3"]));
 
-  await switchThread(threads, "thread", bodiesView);
+  await switchThread("thread", bodiesView);
   await vi.waitFor(() => expect(bodyText(document.body)).toBe("text of a"));
   expect(sync.posted("chunks/text")).toHaveLength(1);
 });
@@ -1649,13 +1622,11 @@ it("reads a body a reader shows ahead of the ones waiting to be read ahead, whic
   sync.beforeBodyRead = async (read) => {
     if (read === 2) await held.promise;
   };
-  const threads = createThreadSync();
-  await renderThread(itemsView, threads);
+  const { switchThread } = await mountThread(itemsView);
   await vi.waitFor(() => expect(sync.posted("chunks/text")).toHaveLength(2));
 
   // The oldest row is among the last the reads ahead would reach.
   await switchThread(
-    threads,
     "thread",
     <Shown>
       {(rows) => {

@@ -14,6 +14,7 @@ from python.runfiles import Runfiles
 
 from agentplane.system_tests.deployment import certificates, rendered_fixture, stack
 from agentplane.system_tests.k3s import baseline, pki_infrastructure
+from agentplane.system_tests.k3s.image_manifest import ImageManifest
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 
@@ -40,8 +41,7 @@ def test_fixture_cas_are_fresh_on_the_same_controllers(tmp_path: Path) -> None:
     controllers: dict[str, str] = {}
     evidence: list[dict[str, Any]] = []
     try:
-        images = json.loads((runfiles / os.environ["K3S_IMAGE_MANIFEST_RLOCATION"]).read_text())["pki"]
-        node.import_images({name: runfiles / path for name, path in images.items()})
+        node.import_images(ImageManifest(runfiles).layouts("pki"))
         pki_infrastructure.install(node.kubectl, cert_manager, trust_manager)
         for doc in cert_manager + trust_manager:
             if doc["kind"] == "Deployment":

@@ -1193,10 +1193,49 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	newStanding := row.Record
-	if newStanding.Spec.Subject.Identity.UID != "" || newStanding.Spec.Subject.Identity.Name != subject.Name ||
+	// A provider from before the rollout sends only the name. New records still get a pin.
+	if string(newStanding.Spec.Subject.Identity.UID) != subject.UID || newStanding.Spec.Subject.Identity.Name != subject.Name ||
 		newStanding.Spec.Binding != nil || newStanding.Labels[standingOwnerLabel] != sandboxUID {
-		t.Fatalf("standing registration was pinned or missing provenance: %+v", newStanding)
+		t.Fatalf("standing registration missing pin or provenance: %+v", newStanding)
 	}
+	legacy := newStanding.DeepCopy()
+	legacy.Name, legacy.UID, legacy.ResourceVersion = "legacy-standing", "", ""
+	legacy.Spec.Subject.Identity.UID = ""
+	legacy.Status.CredentialID = boxCredential
+	legacy.Status.URI = "spiffe://agentplane/" + legacy.Namespace + "/" + legacy.Name + "/" + boxCredential
+	seedRegistration(t, kube.policies, legacy)
+	standingRequest.Owner.Name = legacy.Name
+	standingRequest.IdentityUid = subject.UID
+	standingRequest.RecordUid = newUID
+	_, err = standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest)
+	wantCode(t, "stale registration UID", err, codes.Aborted)
+	standingRequest.RecordUid = string(legacy.UID)
+	standingRequest.IdentityUid = oldUID
+	_, err = standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest)
+	wantCode(t, "wrong live Identity UID", err, codes.FailedPrecondition)
+	standingRequest.IdentityUid = subject.UID
+	for range 2 {
+		result, err := standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest)
+		if err != nil || result.GetIdentityUid() != subject.UID {
+			t.Fatalf("pin legacy registration: %v, %v", result, err)
+		}
+	}
+	view, err := standingWriter.GetStandingWorkloadRegistration(ctx, standingRequest.Owner)
+	if err != nil || view.GetIdentityUid() != subject.UID || view.GetRegistration().GetUid() != string(legacy.UID) {
+		t.Fatalf("pinned registration view: %v, %v", view, err)
+	}
+	pinned, err := kube.policies.WorkloadRegistration(ctx, legacy.Namespace, legacy.Name)
+	if err != nil || pinned.Record.Generation != 2 || !reflect.DeepEqual(pinned.Record.Status, legacy.Status) {
+		t.Fatalf("pin should preserve the issued credential and change generation once: %+v, %v", pinned, err)
+	}
+	_, err = standingWriter.RevokeStandingWorkloadRegistration(ctx, &policypb.RevokeStandingWorkloadRegistrationRequest{
+		Owner: standingRequest.Owner, RecordUid: string(legacy.UID),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest)
+	wantCode(t, "stale update cannot recreate a revoked registration", err, codes.Aborted)
 }
 
 func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {

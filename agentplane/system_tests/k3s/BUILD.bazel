@@ -2,10 +2,16 @@
 # gazelle:resolve py cert_manager_clusterissuer_crds //cluster/cdk8s/providers/cert_manager:clusterissuer
 # gazelle:resolve py trust_manager_crds //cluster/cdk8s/providers/cert_manager:bundle
 load("@rules_oci//oci:defs.bzl", "oci_image")
-load("//agentplane/system_tests/k3s:defs.bzl", "K3S_BINARY", "K3S_EXEC_PROPERTIES", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "PKI_INSTALL_DATA", "PKI_INSTALL_ENV", "image_manifest")
+load("//agentplane/system_tests/k3s:defs.bzl", "K3S_EXEC_PROPERTIES", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "K3S_TOOL", "RELEASE_MANIFESTS", "fixture_runfiles", "image_manifest")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 package(default_testonly = True)
+
+py_library(
+    name = "image_manifest",
+    srcs = ["image_manifest.py"],
+    visibility = ["//agentplane/system_tests:__subpackages__"],
+)
 
 image_manifest(
     name = "test_image_manifest_data",
@@ -29,22 +35,19 @@ image_manifest(
     fixture = {":retained_store_probe_image": "git.allegedly.works/ducktape-ci/retained-store-probe:v1"},
 )
 
+RETAINED_STORE_INPUTS = fixture_runfiles(K3S_TOOL | {"K3S_IMAGE_MANIFEST_RLOCATION": ":retained_store_image_manifest"})
+
 py_test(
     name = "test_retained_store",
     size = "medium",
     srcs = ["test_retained_store.py"],
-    data = [
-        ":retained_store_image_manifest",
-        K3S_BINARY,
-    ],
-    env = {
-        "K3S_BINARY_RLOCATION": "$(rlocationpath " + K3S_BINARY + ")",
-        "IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :retained_store_image_manifest)",
-    },
+    data = RETAINED_STORE_INPUTS.data,
+    env = RETAINED_STORE_INPUTS.env,
     exec_properties = K3S_EXEC_PROPERTIES | {"test.workload-isolation-type": "firecracker"},
     tags = K3S_TAGS + ["manual"],
     deps = [
         ":baseline",
+        ":image_manifest",
         "//:conftest",
         "//agentplane/system_tests:conftest",
         "//devinfra/testing:undeclared_outputs",
@@ -53,12 +56,15 @@ py_test(
     ],
 )
 
+MANIFEST_TEST_INPUTS = fixture_runfiles({"K3S_IMAGE_MANIFEST_RLOCATION": ":test_image_manifest_data"})
+
 py_test(
     name = "test_image_manifest",
     srcs = ["test_image_manifest.py"],
-    data = [":test_image_manifest_data"],
-    env = {"IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :test_image_manifest_data)"},
+    data = MANIFEST_TEST_INPUTS.data,
+    env = MANIFEST_TEST_INPUTS.env,
     deps = [
+        ":image_manifest",
         "//:conftest",
         "//agentplane/system_tests:conftest",
         "@pypi//pytest_bazel",
@@ -79,18 +85,14 @@ py_test(
     ],
 )
 
+PINNED_IMAGE_INPUTS = fixture_runfiles(K3S_TOOL | {"K3S_TEST_IMAGE_RLOCATION": "//agentplane/egress:sidecar_image"})
+
 py_test(
     name = "test_pinned_images",
     size = "enormous",
     srcs = ["test_pinned_images.py"],
-    data = [
-        "//agentplane/egress:sidecar_image",
-        K3S_BINARY,
-    ],
-    env = {
-        "K3S_BINARY_RLOCATION": "$(rlocationpath " + K3S_BINARY + ")",
-        "K3S_TEST_IMAGE_RLOCATION": "$(rlocationpath //agentplane/egress:sidecar_image)",
-    },
+    data = PINNED_IMAGE_INPUTS.data,
+    env = PINNED_IMAGE_INPUTS.env,
     exec_properties = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
         "test.runner-recycling-key": "k3s-pinned-image-probe-v1",
     },
@@ -108,14 +110,8 @@ py_test(
 py_test(
     name = "test_release_manifests",
     srcs = ["test_release_manifests.py"],
-    data = PKI_INSTALL_DATA + [
-        "@kubevirt_operator_bundle//file",
-        "@kyverno_install//file",
-    ],
-    env = PKI_INSTALL_ENV | {
-        "KUBEVIRT_OPERATOR_RLOCATION": "$(rlocationpath @kubevirt_operator_bundle//file)",
-        "KYVERNO_INSTALL_RLOCATION": "$(rlocationpath @kyverno_install//file)",
-    },
+    data = RELEASE_MANIFESTS.data,
+    env = RELEASE_MANIFESTS.env,
     deps = [
         ":release_manifests",
         "//:conftest",
@@ -150,11 +146,13 @@ py_library(
     visibility = ["//agentplane/system_tests/deployment:__pkg__"],
 )
 
+IPTABLES_INPUTS = fixture_runfiles(K3S_TOOL)
+
 py_test(
     name = "test_iptables_rule",
     srcs = ["test_iptables_rule.py"],
-    data = [K3S_BINARY],
-    env = {"K3S_BINARY_RLOCATION": "$(rlocationpath " + K3S_BINARY + ")"},
+    data = IPTABLES_INPUTS.data,
+    env = IPTABLES_INPUTS.env,
     exec_properties = K3S_EXEC_PROPERTIES,
     tags = K3S_TAGS,
     deps = [

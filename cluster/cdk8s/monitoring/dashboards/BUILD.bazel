@@ -113,7 +113,10 @@ grafana_dashboard_visual_test(
 py_library(
     name = "foundation",
     srcs = ["foundation.py"],
-    deps = ["@pypi//grafana_foundation_sdk"],
+    deps = [
+        "//cluster/cdk8s/monitoring:pod_nodes",
+        "@pypi//grafana_foundation_sdk",
+    ],
 )
 
 grafana_dashboard(
@@ -157,6 +160,7 @@ grafana_dashboard(
     srcs = ["node_memory.py"],
     deps = [
         ":foundation",
+        "//cluster/cdk8s/monitoring:pod_nodes",
         "@pypi//grafana_foundation_sdk",
     ],
 )
@@ -166,6 +170,7 @@ grafana_dashboard(
     srcs = ["cluster_storage_io.py"],
     deps = [
         ":foundation",
+        "//cluster/cdk8s/monitoring:pod_nodes",
         "@pypi//grafana_foundation_sdk",
     ],
 )
@@ -202,6 +207,7 @@ grafana_dashboard(
     srcs = ["storage_service_details.py"],
     deps = [
         ":foundation",
+        "//cluster/cdk8s/monitoring:pod_nodes",
         "@pypi//grafana_foundation_sdk",
     ],
 )
@@ -211,6 +217,7 @@ grafana_dashboard(
     srcs = ["io_pressure.py"],
     deps = [
         ":foundation",
+        "//cluster/cdk8s/monitoring:pod_nodes",
         "@pypi//grafana_foundation_sdk",
     ],
 )
@@ -309,4 +316,19 @@ grafana_dashboard_visual_test(
     name = "agentplane_dashboard_visual_test",
     src = "test_agentplane_dashboard_visual.py",
     dashboard = ":agentplane.json",
+)
+
+grafana_dashboard(
+    name = "agentplane_notifications",
+    srcs = ["agentplane_notifications.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard_visual_test(
+    name = "agentplane_notifications_dashboard_visual_test",
+    src = "test_agentplane_notifications_dashboard_visual.py",
+    dashboard = ":agentplane-notifications.json",
 )

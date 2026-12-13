@@ -337,11 +337,10 @@ func TestRunServesTheReadAPIAndTheIngressOnOneConfiguredListener(t *testing.T) {
 	c := svidConfig(t, ca)
 	c.RPC.ListenAddress = readerAddressFD
 	// The PolicyService is never dialed successfully; the view only starts.
-	policyClient := ca.Issue(t, peertls.HistoryIngressURI)
-	c.PolicyService = identitycache.Peer{Target: "127.0.0.1:1", TLS: peertls.ClientTLS{
-		CAFile: policyClient.CAFile, ServerURI: peertls.PolicyControllerURI,
-		CertFile: policyClient.CertFile, KeyFile: policyClient.KeyFile, ClientURI: peertls.HistoryIngressURI,
-	}}
+	c.PolicyService = identitycache.Peer{
+		Target: listenertest.RefusingAddress(t),
+		TLS:    *ca.IssueClientTLS(t, peertls.HistoryIngressURI, peertls.PolicyControllerURI),
+	}
 	grpcserver.StartService(t, callDeadline, func(ctx context.Context) error { return run(ctx, c) })
 	readTarget := readerListener.Addr().String()
 	clientTLS := peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.HistoryIngressURI}

@@ -35,7 +35,6 @@ func TestSystemStatusUsesConnectionServiceAppSVID(t *testing.T) {
 	healthpb.RegisterHealthServer(connectionServer, connectionHealth)
 	connectionTarget := grpcserver.Serve(t, connectionServer)
 
-	appCertificate := ca.Issue(t, peertls.AppURI)
 	config := settings.Config{
 		SystemStatusTimeoutSeconds: 5,
 		EnvironmentService:         &settings.EnvironmentServicePeer{Target: plainTarget},
@@ -44,12 +43,9 @@ func TestSystemStatusUsesConnectionServiceAppSVID(t *testing.T) {
 			ServiceURL: "http://" + plainTarget,
 		},
 		ConnectionServiceURL: "http://" + connectionTarget,
-		ConnectionServiceTLS: &peertls.ClientTLS{
-			CAFile: ca.RootFile, ServerURI: peertls.MCPEdgeURI,
-			CertFile: appCertificate.CertFile, KeyFile: appCertificate.KeyFile, ClientURI: peertls.AppURI,
-		},
-		NotificationsURL: "http://" + plainTarget,
-		EgressAdminURL:   "http://" + plainTarget,
+		ConnectionServiceTLS: ca.IssueClientTLS(t, peertls.AppURI, peertls.MCPEdgeURI),
+		NotificationsURL:     "http://" + plainTarget,
+		EgressAdminURL:       "http://" + plainTarget,
 	}
 	checker, connections, err := newSystemStatus(config, &http.Client{}, nil)
 	if err != nil {

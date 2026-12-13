@@ -143,9 +143,15 @@ func (cols pendingIntentColumns) value() (*PendingIntent, error) {
 
 func loadConversationItems(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
 	if checkpoint := turnCheckpoint(ctx); checkpoint != nil {
-		if source := checkpoint.Load(); source != nil && conversation.reuseNativeContexts(source) {
-			return nil
+		source := "empty"
+		if snapshot := checkpoint.Load(); snapshot != nil {
+			source = snapshot.source
+			if conversation.reuseNativeContexts(snapshot.conversation) {
+				samplermetrics.TurnCheckpointLookup(ctx, source, true)
+				return nil
+			}
 		}
+		samplermetrics.TurnCheckpointLookup(ctx, source, false)
 	}
 	store := newContentDB(ctx, tx)
 	conversation.executionSnapshots = map[protocol.Context]*modelExecutionSnapshot{}
@@ -287,6 +293,19 @@ func lockOwnerWithContextRefs(ctx context.Context, tx *sql.Tx, owner Owner) (*Co
 		return nil, ownerReadError(err)
 	}
 	return row, nil
+}
+
+// lockOwnerField reads a single conversation column under the lease fence.
+// Host setup runs outside the turn checkpoint and needs no transcript items.
+func lockOwnerField(ctx context.Context, tx *sql.Tx, owner Owner, column string, dest any) error {
+	held, err := owner.lease()
+	if err != nil {
+		return err
+	}
+	if err := ownership.FenceRow(ctx, tx, held, column).Scan(dest); err != nil {
+		return ownerReadError(err)
+	}
+	return nil
 }
 
 // lockOwnerHeader fences an owner while reading the mutable fields needed by header-only paths.

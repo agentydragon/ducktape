@@ -9,7 +9,7 @@ from study_casino.actions import BlackjackHandStateResult, BlackjackSettlement
 from study_casino.credit_award import MILLIS_PER_CREDIT, base_session_credits, millis_from_credits
 from study_casino.events import BlackjackOutcome, Card, GameEventMutation
 from study_casino.games import dump_cards, hand_value, load_cards, settle_blackjack
-from study_casino.models import BalanceRow, BlackjackHandRow
+from study_casino.models import BalanceRow, BlackjackHandRow, PrizeRow, SessionRow
 from study_casino.rng import RngActionAudit
 from study_casino.store import ActionMutation, ActionRejectedError
 
@@ -25,6 +25,34 @@ def debit_wager(balance: BalanceRow, wager_credits: int) -> None:
             "insufficient_credits", f"need {wager_credits} credits; have {balance.credits / MILLIS_PER_CREDIT:g}"
         )
     balance.credits -= wager_credits * MILLIS_PER_CREDIT
+
+
+def add_session(
+    s: Session, balance: BalanceRow, session_id: str, *, subject: str, seconds: int, ended_at_ms: int
+) -> None:
+    if s.get(SessionRow, (balance.user_id, session_id)) is not None:
+        raise ActionRejectedError("session_id", "session id already exists")
+    # Even a zero-duration completion must check the ID, but leaves no row.
+    if seconds > 0:
+        s.add(
+            SessionRow(
+                id=session_id, user_id=balance.user_id, subject=subject, seconds=seconds, ended_at_ms=ended_at_ms
+            )
+        )
+
+
+def require_session(s: Session, balance: BalanceRow, session_id: str) -> SessionRow:
+    row = s.get(SessionRow, (balance.user_id, session_id))
+    if row is None:
+        raise ActionRejectedError("session", "completed session not found")
+    return row
+
+
+def require_prize(s: Session, balance: BalanceRow, prize_id: str) -> PrizeRow:
+    row = s.get(PrizeRow, (balance.user_id, prize_id))
+    if row is None:
+        raise ActionRejectedError("prize", "prize not found")
+    return row
 
 
 def session_millis(seconds: int) -> int:

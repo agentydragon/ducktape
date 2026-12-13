@@ -115,6 +115,9 @@ class Notifications(Construct):
         )
         settings_model = Settings(
             namespace=env.namespace,
+            source_workers=4,
+            database_max_open=16,
+            database_max_idle=8,
             operator_reader_services=[APP_URI],
             actions=ActionsSettings(
                 url=AnyHttpUrl(f"https://{actions.authority}"),
@@ -128,7 +131,19 @@ class Notifications(Construct):
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=NOTIFICATIONS_URI),
             ),
-            github=GitHubSettings(app_id=github.app_id) if github is not None else None,
+            github=GitHubSettings(
+                app_id=github.app_id,
+                pr_repair_interval_seconds=600,
+                pr_api_requests_per_hour=3600,
+                pr_api_request_burst=32,
+                wake_mode="shadow",
+                webhook_concurrency=8,
+                webhook_queue_size=16,
+                webhook_queue_wait_ms=500,
+                webhook_timeout_ms=10000,
+            )
+            if github is not None
+            else None,
             http_port=http.pod_port,
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
         )

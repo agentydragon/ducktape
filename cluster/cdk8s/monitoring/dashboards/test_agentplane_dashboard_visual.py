@@ -36,11 +36,29 @@ def _samples() -> str:
                 value = round(value)
             lines.append(f"{metric}{{{labels}}} {value} {timestamp}")
 
-    series("sampler_pending_provider_events", job, 12)
+    # A newly started sampler exports target_info before its first turn initializes the pending gauge.
+    lines.extend(
+        f'target_info{{{job},instance="{instance}"}} 1 {timestamp}'
+        for instance in ("active", "idle")
+        for timestamp in range(_START - 300, _END + 1, 30)
+    )
+    series("sampler_pending_provider_events", f'{job},instance="active"', 12)
     series("sampler_oldest_unpersisted_event_age_seconds", job, 2)
     for stage, rate in [("received", 90), ("parsed", 75), ("persisted", 60)]:
         series("sampler_provider_events_total", f'{job},stage="{stage}"', rate, counter=True)
+    for source, outcome, count in [
+        ("empty", "reload", 3),
+        ("settlement", "reuse", 20),
+        ("steering", "reuse", 5),
+        ("notification", "reuse", 2),
+    ]:
+        series(
+            "sampler_turn_checkpoint_lookups_total", f'{job},source="{source}",outcome="{outcome}"', count, counter=True
+        )
+    series("sampler_terminal_wire_reads_count", job, 10, counter=True)
+    series("sampler_terminal_wire_reads_bucket", f'{job},le="1"', 6, counter=True)
     for metric, extra, scale in [
+        ("terminal_first_read_to_commit", "", 0.25),
         ("provider_generation", "", 10),
         ("provider_completion_lag", "", 30),
         ("wire_to_projection", "", 2),
@@ -123,9 +141,18 @@ async def test_agentplane_dashboard_visual(tmp_path: Path, test_outputs: BoundTe
         page = view.page
         await page.goto(url, wait_until="domcontentloaded")
         await expect(page.get_by_text("Completion lag", exact=True)).to_be_visible()
+        exporters = page.get_by_role("region", name="Sampler exporters", exact=True)
+        await expect(exporters.get_by_text("2", exact=True)).to_be_visible()
         await capture_dashboard(view)
         await expect(page.get_by_text("No data", exact=True)).to_have_count(0)
         await expect(page.get_by_text("Tool result → model dispatch", exact=True)).to_be_visible()
+        for legend in ("empty · reload", "settlement · reuse", "steering · reuse", "notification · reuse"):
+            await expect(page.get_by_text(legend, exact=True)).to_be_visible()
+        for legend in ("Completions", "Single read"):
+            await expect(page.get_by_text(legend, exact=True)).to_be_visible()
+        latency = page.get_by_role("region", name="Completion · first read to commit", exact=True)
+        for legend in ("Median", "p95"):
+            await expect(latency.get_by_text(legend, exact=True)).to_be_visible()
         for operation in ("execute", "wait", "other"):
             title = f"JavaScript SEND · {operation} · mean time per phase"
             panel = page.get_by_role("region", name=title, exact=True)

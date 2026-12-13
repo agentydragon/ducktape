@@ -71,7 +71,7 @@ func newFixture(t *testing.T) fixture {
 	t.Helper()
 	f := fixture{t: t, namespace: fmt.Sprintf("test-%d", namespaces.Add(1))}
 	f.create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: f.namespace}})
-	f.policy = policyservicetesting.New(t, apiClient, f.namespace, peertls.SandboxControllerURI)
+	f.policy = policyservicetesting.New(t, f.namespace, peertls.SandboxControllerURI)
 	f.rows, f.db = recordstoretesting.Listening(t)
 	return f
 }

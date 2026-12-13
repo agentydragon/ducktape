@@ -4,8 +4,6 @@ Household-agnostic: cluster/cdk8s/grocy/user_perms.py renders the same Job, Cron
 into each grocy household's namespace.
 """
 
-load("@aspect_rules_py//py:defs.bzl", aspect_py_binary = "py_binary")
-load("@rules_oci//oci:defs.bzl", "oci_load")
 load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
@@ -33,19 +31,8 @@ py_test(
     ],
 )
 
-aspect_py_binary(
-    name = "provision_bin",
-    main = "provision.py",
-    deps = [":provision"],
-)
-
 py_oci_image(
     name = "image",
-    binary_name = "provision_bin",
-)
-
-oci_load(
-    name = "load",
-    image = ":image",
-    repo_tags = ["grocy-user-perms-provisioner:latest"],
+    local_repo = "grocy-user-perms-provisioner",
+    module = "provision",
 )

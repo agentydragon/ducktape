@@ -133,22 +133,16 @@ func (c *Client) pushOnce(ctx context.Context, source Source) (bool, error) {
 	lastReceived, lastSent := time.Now(), time.Now()
 	ticker := time.NewTicker(heartbeatInterval)
 	defer ticker.Stop()
-	var waiter *journalWaiter
-	stopWaiter := func() error {
-		if waiter == nil {
-			return nil
-		}
-		err := waiter.stop()
-		waiter = nil
-		return err
-	}
-	defer func() { _ = stopWaiter() }()
+	var journalWake <-chan struct{}
 	for {
-		if !sealedSent && sent < acknowledged+inFlightLimit {
+		if journalWake == nil && !sealedSent && sent < acknowledged+inFlightLimit {
 			limit := pageSize
 			if remaining := acknowledged + inFlightLimit - sent; remaining < uint64(limit) {
 				limit = int(remaining)
 			}
+			// Subscribe before reading so an append or seal after an empty
+			// page wakes us even if it precedes the select below.
+			changed := source.Journal.ChangesSince()
 			entries, err := source.Journal.Since(ctx, sent, limit)
 			if err != nil {
 				return progressed, &localError{err}
@@ -172,22 +166,15 @@ func (c *Client) pushOnce(ctx context.Context, source Source) (bool, error) {
 				if err := stream.CloseSend(); err != nil {
 					return progressed, err
 				}
-			} else if waiter == nil {
-				waiter = newJournalWaiter(ctx, source.Journal, sent)
+			} else {
+				journalWake = changed
 			}
 		}
 
-		var journalWake <-chan error
-		if waiter != nil {
-			journalWake = waiter.done
-		}
 		select {
 		case <-ctx.Done():
 			return progressed, ctx.Err()
 		case message := <-received:
-			if err := stopWaiter(); err != nil {
-				return progressed, &localError{err}
-			}
 			if message.err != nil {
 				if message.err == io.EOF {
 					message.err = errors.New("ingress ended before acknowledging the seal")
@@ -216,14 +203,8 @@ func (c *Client) pushOnce(ctx context.Context, source Source) (bool, error) {
 			if ack.Sealed {
 				return true, nil
 			}
-		case err := <-journalWake:
-			_ = stopWaiter()
-			if err != nil {
-				if ctx.Err() != nil {
-					return progressed, ctx.Err()
-				}
-				return progressed, &localError{err}
-			}
+		case <-journalWake:
+			journalWake = nil
 		case <-ticker.C:
 			if time.Since(lastReceived) > streamLiveness {
 				return progressed, errors.New("no frame from ingress")
@@ -236,34 +217,4 @@ func (c *Client) pushOnce(ctx context.Context, source Source) (bool, error) {
 			}
 		}
 	}
-}
-
-type journalWaiter struct {
-	cancel context.CancelFunc
-	done   chan error
-	wait   sync.WaitGroup
-}
-
-func newJournalWaiter(ctx context.Context, source *journal.Journal, cursor uint64) *journalWaiter {
-	waitCtx, cancel := context.WithCancel(ctx)
-	w := &journalWaiter{cancel: cancel, done: make(chan error, 1)}
-	w.wait.Add(1)
-	go func() {
-		defer w.wait.Done()
-		w.done <- source.WaitBeyond(waitCtx, cursor)
-	}()
-	return w
-}
-
-func (w *journalWaiter) stop() error {
-	w.cancel()
-	w.wait.Wait()
-	select {
-	case err := <-w.done:
-		if !errors.Is(err, context.Canceled) {
-			return err
-		}
-	default:
-	}
-	return nil
 }

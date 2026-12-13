@@ -3,7 +3,7 @@
 # gazelle:resolve py agentplane.sampler.api.sampler_admin_pb2_grpc //agentplane/sampler/api:sampler_admin_pb2_grpc
 # gazelle:exclude test_live_provider.py
 # gazelle:exclude test_live_anthropic_provider.py
-load("//agentplane/env/e2e/testing:exec_properties.bzl", "NATIVE_RUNNER_DOCKER_ENV", "NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES")
+load("//agentplane/env/e2e:defs.bzl", "runtime_integration_test")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 load("//openai_utils/testing:testing.bzl", "live_openai_py_test")
 
@@ -44,7 +44,6 @@ live_openai_py_test(
     # A real model samples several times per turn over the network; bounded by the test's turn timeout.
     size = "large",
     srcs = ["test_live_provider.py"],
-    data = ["@agentplane_codex_cli_linux_x64//:files"],
     requires_docker = True,
     tags = ["manual"],
     deps = [
@@ -75,7 +74,6 @@ live_openai_py_test(
     size = "large",
     srcs = ["test_live_anthropic_provider.py"],
     credential_secret = "ANTHROPIC_API_KEY",
-    data = ["@agentplane_codex_cli_linux_x64//:files"],
     live_env = ["ANTHROPIC_MODEL"],
     requires_docker = True,
     tags = ["manual"],
@@ -106,7 +104,6 @@ py_test(
     name = "test_service",
     size = "medium",
     srcs = ["test_service.py"],
-    data = ["@agentplane_codex_cli_linux_x64//:files"],
     requires_docker = True,
     deps = [
         ":settings",
@@ -136,7 +133,6 @@ py_test(
     srcs = ["test_action_wait.py"],
     data = [
         "//agentplane/action_service/cmd:actions",
-        "@agentplane_codex_cli_linux_x64//:files",
     ],
     requires_docker = True,
     deps = [
@@ -181,7 +177,6 @@ py_test(
     name = "test_anthropic_service",
     size = "medium",
     srcs = ["test_anthropic_service.py"],
-    data = ["@agentplane_codex_cli_linux_x64//:files"],
     requires_docker = True,
     deps = [
         ":settings",
@@ -205,7 +200,7 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_gateway_integration",
     size = "medium",
     srcs = ["test_gateway_integration.py"],
@@ -213,13 +208,6 @@ py_test(
         "//agentplane/action_service/cmd:actions",
         "//agentplane/cli/cmd:agentplane",
         "//agentplane/egress/sidecar:egress-sidecar",
-    ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
     ],
     deps = [
         ":parent_actions_fixture",
@@ -279,7 +267,6 @@ py_test(
     name = "test_setup",
     size = "medium",
     srcs = ["test_setup.py"],
-    data = ["@agentplane_codex_cli_linux_x64//:files"],
     requires_docker = True,
     deps = [
         ":settings",
@@ -303,7 +290,6 @@ py_test(
     name = "test_session_correctness",
     size = "medium",
     srcs = ["test_session_correctness.py"],
-    data = ["@agentplane_codex_cli_linux_x64//:files"],
     requires_docker = True,
     deps = [
         ":settings",

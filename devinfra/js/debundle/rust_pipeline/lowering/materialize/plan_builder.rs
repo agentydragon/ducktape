@@ -110,11 +110,6 @@ pub(super) struct ChunkPlanBuilder {
     /// bindings claimed only for re-export. Module plans retain export/name
     /// decisions; syntax placement reads this catalogue.
     bindings_catalogue: HashMap<Id, BindingKind>,
-    /// Index into `module_plans` of the "catchall" plan that
-    /// unclaimed bindings sweep into, when one exists. `None` when
-    /// the chunk has no residual landing site (default `InlineInEntry` with
-    /// no fallback request, `PerAtomicGroup`, or `CoarseAtomicGroups`).
-    residual_plan_index: Option<usize>,
     /// Spec claims that named a binding for which no top-level
     /// declaration exists in this chunk. Materialization keeps
     /// running with the missing claim treated as if absent; the
@@ -153,7 +148,6 @@ impl ChunkPlanBuilder {
             generated_residual_plans: BTreeSet::new(),
             atomic_group_owner_completions: Vec::new(),
             bindings_catalogue: HashMap::new(),
-            residual_plan_index: None,
             unmatched_spec_claims: Vec::new(),
             catalogue_index_by_name: HashMap::new(),
             deferred_binding_claims_by_name: HashMap::new(),
@@ -171,10 +165,6 @@ impl ChunkPlanBuilder {
     /// Partial selections remove derived sibling/anonymous binding owners;
     /// the caller reapplies the existing placement rules after filtering.
     pub(super) fn retain_modules(&mut self, selected: &BTreeSet<SelectedModule>) -> Result<()> {
-        ensure!(
-            self.residual_plan_index.is_none(),
-            "cannot retain an ownership subset while a residual plan exists"
-        );
         if let Some(plan) = self
             .module_plans
             .iter()
@@ -352,7 +342,7 @@ impl ChunkPlanBuilder {
     pub(super) fn add_explicit_request(
         &mut self,
         index: usize,
-        request: &mut LogicalRequest,
+        request: &LogicalRequest,
         ctx: &ExplicitRequestContext<'_>,
         imported_binding_resolver: &mut ArtifactSourceImportResolutionCache<'_>,
         imported_source_by_src: &mut BTreeMap<String, ImportedSourceTarget>,
@@ -783,12 +773,8 @@ impl ChunkPlanBuilder {
         ))
     }
 
-    /// Claim a binding the global selector solver resolved to: record an
-    /// unmatched-claim if the binding has no top-level declaration; error / record a
-    /// duplicate if already claimed; otherwise move it out of the residual sweep and
-    /// into module `index`, registering its export name, claim origin, and comment.
-    /// The binding was parked at the residual plan when the pre-analysis sweep ran,
-    /// before the solver knew its identity.
+    /// Apply a resolved claim before residual routing. Record unmatched and
+    /// duplicate claims before registering the export and its provenance.
     #[allow(clippy::too_many_arguments)]
     fn claim_binding_after_chunk_analysis(
         &mut self,
@@ -840,17 +826,6 @@ impl ChunkPlanBuilder {
             self.record(duplicate)?;
             return Ok(false);
         }
-        // The residual sweep ran before chunk analysis (before this pass), so the target
-        // binding — unclaimed at sweep time — was parked at the residual plan. Move
-        // it out: overwrite its assignment and prune the residual plan's export
-        // list, so the residual module doesn't keep `export { <binding> }` for a
-        // declaration that now lives in the explicit module.
-        if let Some(prev) = owned_destination(&self.bindings_catalogue, &binding_id)
-            && Some(prev) == self.residual_plan_index
-            && let Some(residual_idx) = self.residual_plan_index
-        {
-            self.module_plans[residual_idx].bindings.remove(binding);
-        }
         let kind = BindingKind::Owned { module: module_id };
         self.catalogue_index_by_name
             .insert(binding.to_string(), binding_id.clone());
@@ -889,7 +864,9 @@ impl ChunkPlanBuilder {
         layout: &SourceUnitLayout,
     ) -> Result<(usize, BTreeSet<SourceUnitOrdinal>)> {
         ensure!(
-            self.residual_plan_index.is_none(),
+            self.module_plans
+                .iter()
+                .all(|plan| plan.role == ModuleRole::Specified),
             "placement claims must precede residual routing"
         );
         ensure!(
@@ -956,74 +933,32 @@ impl ChunkPlanBuilder {
         loop {
             let mut moved_sibling = false;
             for group in destructuring_groups {
-                // The request-planning check intentionally sees explicit owners
-                // only. A residual-owned sibling is still movable and is pulled
-                // together with an unclaimed sibling below, matching the existing
-                // plan-construction behavior.
                 let explicit_owners = group.bindings.iter().filter_map(|binding| {
                     owned_destination(&self.bindings_catalogue, binding)
-                        .filter(|destination| Some(*destination) != self.residual_plan_index)
                         .map(|destination| (binding.clone(), ModuleId(destination)))
                 });
                 let decision = classify_destructuring_group_owners(group, explicit_owners);
-                match &decision.classification {
-                    DestructuringGroupOwnerClassification::Unclaimed => {}
-                    // Keep every authored owner request for final projection.
-                    // Do not turn the planning classifier into a second veto.
-                    DestructuringGroupOwnerClassification::Split { .. } => {}
-                    DestructuringGroupOwnerClassification::OneOwner { destination } => {
-                        let already_owned: BTreeSet<_> = decision
-                            .owners
-                            .iter()
-                            .filter(|(_, owner)| owner == destination)
-                            .map(|(binding, _)| binding.clone())
-                            .collect();
-                        let bindings: Vec<_> = group
-                            .bindings
-                            .iter()
-                            .filter(|binding| !already_owned.contains(*binding))
-                            .collect();
-                        let owner_index = destination.0;
-                        for sibling_id in bindings {
-                            let sibling = sibling_id.0.to_string();
-                            match owned_destination(&self.bindings_catalogue, sibling_id) {
-                                None => {
-                                    self.bindings_catalogue.insert(
-                                        sibling_id.clone(),
-                                        BindingKind::Owned {
-                                            module: *destination,
-                                        },
-                                    );
-                                    self.module_plans[owner_index]
-                                        .bindings
-                                        .insert(sibling.clone(), sibling);
-                                    moved_sibling = true;
-                                }
-                                Some(other_index)
-                                    if Some(other_index) == self.residual_plan_index =>
-                                {
-                                    self.bindings_catalogue.insert(
-                                        sibling_id.clone(),
-                                        BindingKind::Owned {
-                                            module: *destination,
-                                        },
-                                    );
-                                    self.module_plans[other_index].bindings.remove(&sibling);
-                                    self.module_plans[owner_index]
-                                        .bindings
-                                        .insert(sibling.clone(), sibling);
-                                    moved_sibling = true;
-                                }
-                                Some(other_index) if other_index == owner_index => {}
-                                Some(other_index) => {
-                                    unreachable!(
-                                        "shared destructuring decision missed explicit destination {} for binding {sibling}",
-                                        other_index
-                                    );
-                                }
-                            }
-                        }
+                let DestructuringGroupOwnerClassification::OneOwner { destination } =
+                    decision.classification
+                else {
+                    // Leave split claims intact for the final projection to diagnose.
+                    continue;
+                };
+                for sibling in &group.bindings {
+                    if owned_destination(&self.bindings_catalogue, sibling).is_some() {
+                        continue;
                     }
+                    self.bindings_catalogue.insert(
+                        sibling.clone(),
+                        BindingKind::Owned {
+                            module: destination,
+                        },
+                    );
+                    let name = sibling.0.to_string();
+                    self.module_plans[destination.0]
+                        .bindings
+                        .insert(name.clone(), name);
+                    moved_sibling = true;
                 }
             }
             if !moved_sibling {
@@ -1037,9 +972,7 @@ impl ChunkPlanBuilder {
     /// to the module that claims the statement: the declaration is
     /// emitted there, so binding ownership, exports, and
     /// cross-module import wiring must follow it. Runs after global
-    /// selector resolution; bindings already swept into residual are
-    /// moved out so the residual file does not export declarations
-    /// emitted in another module.
+    /// selector resolution, before any catchall assignment.
     pub(super) fn adopt_bindings_of_claimed_anonymous_statements(
         &mut self,
         declarations: &[TopLevelDecl],
@@ -1051,25 +984,15 @@ impl ChunkPlanBuilder {
             let module = ModuleId(plan_index);
             for id in &decl.bindings {
                 let name = id.0.as_str();
-                let existing = owned_destination(&self.bindings_catalogue, id);
-                let already_adopted_here = self.module_plans[plan_index]
-                    .anonymous_binding_statement_origins
-                    .contains_key(name);
-                if let Some(existing) = existing {
-                    if Some(existing) == self.residual_plan_index {
-                        if let Some(residual_index) = self.residual_plan_index {
-                            self.module_plans[residual_index].bindings.remove(name);
-                        }
-                    } else if existing == plan_index && already_adopted_here {
-                        self.module_plans[plan_index]
+                if let Some(existing) = owned_destination(&self.bindings_catalogue, id) {
+                    if existing == plan_index
+                        && let Some(origins) = self.module_plans[plan_index]
                             .anonymous_binding_statement_origins
-                            .entry(name.to_owned())
-                            .or_default()
-                            .insert(decl.statement);
-                        continue;
-                    } else {
-                        continue;
+                            .get_mut(name)
+                    {
+                        origins.insert(decl.statement);
                     }
+                    continue;
                 }
                 let has_explicit_claim = self.module_plans[plan_index]
                     .binding_claim_origins
@@ -1141,15 +1064,12 @@ impl ChunkPlanBuilder {
     /// Route unclaimed bindings only after all explicit claims and optional
     /// ownership filtering. A retained explicit catchall plan is reused; when
     /// omitted, the same request supplies only its residual destination.
-    pub(super) fn add_residual_sweep(
+    pub(super) fn assign_catchall_bindings(
         &mut self,
-        catchall_request: Option<&LogicalRequest>,
+        request: &LogicalRequest,
         declarations: &[TopLevelDecl],
         target_dir: &str,
-    ) -> Result<()> {
-        let Some(request) = catchall_request else {
-            return Ok(());
-        };
+    ) -> Result<Option<usize>> {
         let unclaimed: Vec<_> = declarations
             .iter()
             .flat_map(|declaration| &declaration.bindings)
@@ -1163,7 +1083,7 @@ impl ChunkPlanBuilder {
             Some(index) => index,
             None => {
                 if unclaimed.is_empty() {
-                    return Ok(());
+                    return Ok(None);
                 }
                 let index = self.module_plans.len();
                 self.module_plans.push(ModulePlan {
@@ -1199,8 +1119,7 @@ impl ChunkPlanBuilder {
                 },
             );
         }
-        self.residual_plan_index = Some(owner_index);
-        Ok(())
+        Ok(Some(owner_index))
     }
 
     /// Move anonymous source units into the catchall when their atomic group already
@@ -1210,12 +1129,10 @@ impl ChunkPlanBuilder {
     /// the realizability gate rejects an order that cannot be represented.
     pub(super) fn route_unclaimed_anonymous_to_catchall(
         &mut self,
+        index: usize,
         precomputed: &DependencyGraphAndAtomicGroups,
         layout: &SourceUnitLayout,
     ) -> Result<()> {
-        let Some(index) = self.residual_plan_index else {
-            return Ok(());
-        };
         let graph = &precomputed.dependency_graph;
         let source_unit_statements: HashMap<SourceUnitId, StatementId> = graph
             .iter_nodes()

@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -59,10 +58,6 @@ const (
 	// readHeaderTimeout bounds a request's headers. There is no other server timeout: the operator's watches
 	// stream for their lease, and the webhook handler bounds itself.
 	readHeaderTimeout = 10 * time.Second
-	// workers is how many goroutines claim source work.
-	workers = 4
-	// databaseConnections bounds the pool the workers, the servicers and the webhook handler share.
-	databaseConnections = 16
 )
 
 // run serves on the configured address, authenticating workload and service SVIDs.
@@ -81,14 +76,6 @@ func run(ctx context.Context, c config) error {
 	}
 	defer httpListener.Close()
 	return serve(ctx, c, grpcListener, httpListener)
-}
-
-func openDatabase(ctx context.Context, databaseURL string) (*sql.DB, error) {
-	db, err := postgres.Open(ctx, databaseURL, databaseConnections, databaseConnections/2)
-	if err != nil {
-		return nil, fmt.Errorf("Notification Service PostgreSQL unavailable: %w", err)
-	}
-	return db, nil
 }
 
 // newRoutes keeps the HTTP listener for the signed GitHub webhook only. Workload methods are gRPC.
@@ -112,9 +99,9 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	if err != nil {
 		return err
 	}
-	db, err := openDatabase(ctx, c.DatabaseURL)
+	db, err := postgres.Open(ctx, c.DatabaseURL, c.DatabaseMaxOpen, c.DatabaseMaxIdle)
 	if err != nil {
-		return err
+		return fmt.Errorf("Notification Service PostgreSQL unavailable: %w", err)
 	}
 	defer db.Close()
 	poolMetrics, err := registerDatabasePoolMetrics(otel.Meter("agentplane/notification_service/database"), db.Stats)
@@ -149,7 +136,8 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	defer actionsConnection.Close()
 	runner := transaction.New(db)
 	subscriptions := subscriptionstore.New(db, runner, c.Quotas)
-	githubFanout := fanout.New(db, runner, subscriptions, dispatcherpb.NewSessionDispatcherClient(dispatcherConnection))
+	publisher := publication.Adapter{Mode: c.GitHub.WakeMode}
+	githubFanout := fanout.New(db, runner, subscriptions, dispatcherpb.NewSessionDispatcherClient(dispatcherConnection), publisher)
 	actionsSource := &actions.Source{
 		Service: actionpb.NewActionServiceClient(actionsConnection), Store: subscriptions,
 		Mailbox: dispatcherpb.NewSessionDispatcherClient(dispatcherConnection),
@@ -159,11 +147,16 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	providers := map[string]sources.Provider{"actions": actionsSource}
 	var webhookHandler http.Handler
 	if c.githubEnabled() {
+		if publisher.Mode == "app" {
+			if err := githubFanout.CatchUp(ctx, c.GitHub.AppID); err != nil {
+				return fmt.Errorf("schedule GitHub catch-up: %w", err)
+			}
+		}
 		githubClient, err := githubclient.New(c.GitHub.Settings)
 		if err != nil {
 			return err
 		}
-		sharedState := githubstate.New(db, runner, time.Duration(c.GitHub.FreshnessSeconds)*time.Second, publication.Adapter{})
+		sharedState := githubstate.New(db, runner, time.Duration(c.GitHub.FreshnessSeconds)*time.Second, publisher)
 		provider, err := github.NewProvider(githubClient, githubFanout, sharedState, c.GitHub.Settings)
 		if err != nil {
 			return err
@@ -205,6 +198,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	server := &http.Server{Handler: observability.HTTPHandler(routes), ReadHeaderTimeout: readHeaderTimeout}
 
 	// Each worker follows the commits on its own signal.
+	workers := c.SourceWorkers
 	signals := make([]<-chan struct{}, workers)
 	for i := range signals {
 		changes, unsubscribe, err := hub.Subscribe(wakeup.WorkChannel)
@@ -218,6 +212,8 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	maintenance := github.Maintenance{Fanout: githubFanout, Retention: c.GitHub.Retention}
 	if c.githubEnabled() {
 		maintenance.BranchRefreshInterval = time.Duration(c.GitHub.FreshnessSeconds) * time.Second
+		maintenance.PRRepairInterval = c.GitHub.PRRepairInterval()
+		maintenance.AppID = c.GitHub.AppID
 	}
 	failed := make(chan error, workers+4)
 	// The workers outlive the listeners, so a claim in progress is released before the database closes: the

@@ -44,6 +44,13 @@ with bind_http_server() as idp, bind_http_server() as api:
         await exercise_login(api.origin)
 ```
 
+# OIDC browser sessions
+
+For tests that start after login, `testing.oidc_session.login_cookie` returns the
+signed cookie value for the `user` session in `util.oidc_login`. Supply the app's
+test secret and identity, and set the cookie under the name the browser uses.
+Use `testing.mock_oidc` to exercise the login flow itself.
+
 # Docker tests
 
 When a fixture preloads Testcontainers' cleanup sidecar, use `testing.ryuk.load_ryuk_image()`

@@ -132,6 +132,12 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := WithTurnCheckpoint(t.Context())
+	checkSource := func(want string) {
+		t.Helper()
+		if snapshot := turnCheckpoint(ctx).Load(); snapshot == nil || snapshot.source != want {
+			t.Fatalf("expected a %s checkpoint, got %+v", want, snapshot)
+		}
+	}
 	sampling, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
@@ -140,6 +146,7 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 	if err := store.Finish(ctx, owner, sampling, map[string]any{}, []json.RawMessage{record}, nil); err != nil {
 		t.Fatal(err)
 	}
+	checkSource("settlement")
 	var id string
 	var original []byte
 	if err := store.DB().QueryRowContext(ctx, `SELECT b.id,b.payload FROM sampler_content b
@@ -185,6 +192,7 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 	if drained, err := store.DrainSteeringInput(ctx, owner, session.ID); err != nil || !drained {
 		t.Fatalf("steering drain=%v err=%v", drained, err)
 	}
+	checkSource("steering")
 	step, err := store.ReadAdvance(ctx, owner, session.ID, true)
 	if err != nil || step.Conversation == nil || step.Conversation.Transcript.RecordCount() != after.Transcript.RecordCount()+1 {
 		t.Fatalf("advance after steering: %v", err)
@@ -195,6 +203,7 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 	if drained, err := store.DrainNotifications(ctx, owner); err != nil || !drained {
 		t.Fatalf("notification drain=%v err=%v", drained, err)
 	}
+	checkSource("notification")
 	after, err = store.Read(ctx, owner)
 	if err != nil || after.Transcript.RecordCount() != step.Conversation.Transcript.RecordCount()+1 {
 		t.Fatalf("read after notification: %v", err)
@@ -220,6 +229,66 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 	fresh, err := store.Read(ctx, owner)
 	if err != nil || fresh.Transcript.RecordCount() != after.Transcript.RecordCount()+1 {
 		t.Fatalf("changed context head must invalidate the checkpoint: %v", err)
+	}
+}
+
+func TestNativeContextCloneBranches(t *testing.T) {
+	for api, modelCall := range map[protocol.APIStyle]json.RawMessage{
+		protocol.APIStyleResponses:         json.RawMessage(`{"type":"function_call","call_id":"async-call","name":"exec","arguments":"{\"code\":\"text(1)\"}"}`),
+		protocol.APIStyleAnthropicMessages: json.RawMessage(`{"id":"msg_async","role":"assistant","content":[{"type":"tool_use","id":"async-call","name":"exec","input":{"code":"text(1)"}}],"stop_reason":"tool_use"}`),
+		protocol.APIStyleChatCompletions:   json.RawMessage(`{"role":"assistant","tool_calls":[{"id":"async-call","type":"function","function":{"name":"exec","arguments":"{\"code\":\"text(1)\"}"}}]}`),
+	} {
+		t.Run(string(api), func(t *testing.T) {
+			base, err := newNativeContext(api)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := range 32 {
+				if err := base.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "user"}}, protocol.RecordOrigin{}); err != nil {
+					t.Fatal(i, err)
+				}
+			}
+			if err := base.AppendRecords([]json.RawMessage{modelCall}); err != nil {
+				t.Fatal(err)
+			}
+			call, err := base.FindCall("async-call")
+			if err != nil || call.SourceRecord != 33 {
+				t.Fatalf("call=%+v err=%v", call, err)
+			}
+			left, right := base.Clone(), base.Clone()
+			finish := func(branch protocol.Context, text string) {
+				t.Helper()
+				if err := branch.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: text}}, protocol.RecordOrigin{Kind: protocol.RecordOriginToolResult, SourceID: text}); err != nil {
+					t.Fatal(err)
+				}
+				if err := branch.CheckSettled(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			finish(left, "first")
+			finish(right, "second")
+			finish(base, "third")
+			for i, branch := range []protocol.Context{left, right, base} {
+				text := []string{"first", "second", "third"}[i]
+				records, err := branch.RecordsFrom(33)
+				if err != nil || len(records) != 1 || !bytes.Contains(records[0], []byte(text)) || branch.OriginAt(33).SourceID != text {
+					t.Fatalf("branch %s records=%s err=%v", text, records, err)
+				}
+				second := bytes.ReplaceAll(modelCall, []byte("async-call"), []byte("other-call"))
+				if err := branch.AppendRecords([]json.RawMessage{second, json.RawMessage("invalid")}); err == nil {
+					t.Fatal("accepted invalid batch")
+				}
+				if _, err := branch.FindCall("other-call"); !errors.Is(err, protocol.ErrMissing) {
+					t.Fatalf("failed append left a call behind: %v", err)
+				}
+				if err := branch.AppendRecords([]json.RawMessage{second}); err != nil {
+					t.Fatal(err)
+				}
+				if pending, err := branch.PendingCalls(); err != nil || len(pending) != 1 || pending[0].SourceRecord != 35 {
+					t.Fatalf("pending=%+v err=%v", pending, err)
+				}
+			}
+		})
 	}
 }
 

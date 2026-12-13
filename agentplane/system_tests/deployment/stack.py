@@ -37,8 +37,8 @@ from agentplane.system_tests.deployment.virtualization import (
     WorkspaceStorage,
 )
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment_records import DATABASE, records_query
-from agentplane.system_tests.driver.fixture_database import POSTGRES, psql
+from agentplane.system_tests.driver.environment_records import records_command
+from agentplane.system_tests.driver.fixture_database import POSTGRES
 from agentplane.system_tests.driver.identity import create_scenario_identity
 from agentplane.system_tests.driver.native_platform import template_writer_client
 from agentplane.system_tests.driver.policy_service import policy_manager_client
@@ -238,8 +238,7 @@ def _ready_fixture_postgres_pod(
     ]
     if len(ready_pods) != 1:
         raise RuntimeError(
-            "expected one Ready, non-terminating fixture PostgreSQL Pod owned by Deployment/postgres, "
-            f"found {len(ready_pods)}"
+            f"expected one Ready, non-terminating fixture PostgreSQL Pod owned by {POSTGRES}, found {len(ready_pods)}"
         )
     return ready_pods[0]
 
@@ -255,7 +254,7 @@ def _baseline_evidence(
     workspace_storage: WorkspaceStorage | None,
 ) -> dict[str, Any]:
     pods = json.loads(k3s.kubectl("get", "pods", "-n", fixture.namespace, "-o", "json"))["items"]
-    deployment = json.loads(k3s.kubectl("get", "deployment", "postgres", "-n", fixture.namespace, "-o", "json"))
+    deployment = json.loads(k3s.kubectl("get", POSTGRES, "-n", fixture.namespace, "-o", "json"))
     replica_sets = json.loads(k3s.kubectl("get", "replicasets", "-n", fixture.namespace, "-o", "json"))["items"]
     postgres = _ready_fixture_postgres_pod(pods, replica_sets, deployment["metadata"]["uid"])
     controllers = {
@@ -298,9 +297,7 @@ def _baseline_evidence(
 @tracer.start_as_current_span("system_test.stack.baseline.clean")
 def _no_sandboxes_left(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> None:
     """Refuse to recycle a fixture whose Environments database still holds a Sandbox."""
-    sandboxes = json.loads(
-        k3s.kubectl("exec", "-n", fixture.namespace, POSTGRES, "--", *psql(DATABASE, records_query(fixture.namespace)))
-    )
+    sandboxes = json.loads(k3s.kubectl("-n", fixture.namespace, *records_command(fixture.namespace)))
     if sandboxes:
         raise RuntimeError(f"fixture left {len(sandboxes)} Sandboxes; refusing to recycle it")
 

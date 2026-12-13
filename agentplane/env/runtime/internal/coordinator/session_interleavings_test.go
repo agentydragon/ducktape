@@ -94,7 +94,7 @@ func runLifecycleBarrierTrace(t *testing.T, operation string, trace []string) {
 	}
 
 	released := map[string]bool{}
-	var completed chan error
+	var completed <-chan error
 	for _, event := range trace {
 		switch event {
 		case "admission":
@@ -110,8 +110,7 @@ func runLifecycleBarrierTrace(t *testing.T, operation string, trace []string) {
 		case "setup":
 			finishSetup()
 		case "close":
-			completed = make(chan error, 1)
-			go func() { completed <- r.Close(context.Background()) }()
+			completed = closeAsync(context.Background(), r)
 			if !released["admission"] || !released["setup"] {
 				waitLifecycle(t, r, func() bool {
 					return environmentDesired(r).Mode == lifecycle.Closing

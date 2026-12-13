@@ -22,7 +22,7 @@ func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *test
 	sandbox := sandboxObject(sandboxUID)
 	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "test-agent"}
 	objects := readerWithObjects(t, sandbox)
-	policy := newPolicy(t, objects)
+	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, "test-agent")
 	sandbox.Spec.Identity.UID = identity.UID
 	objects.record(t, sandbox)

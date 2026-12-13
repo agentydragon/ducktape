@@ -24,11 +24,8 @@ import IconRefresh from "@tabler/icons-react/dist/esm/icons/IconRefresh.mjs";
 import IconSettings from "@tabler/icons-react/dist/esm/icons/IconSettings.mjs";
 import IconTrash from "@tabler/icons-react/dist/esm/icons/IconTrash.mjs";
 import type { ReactNode } from "react";
-import type { components } from "./schema";
+import type { ItemInventory as Item, LinkSummary as Link } from "./schema";
 
-type Schema = components["schemas"];
-type Link = Schema["LinkSummary"];
-type Item = Schema["ItemInventory"];
 export type InventoryAccount = Item["accounts"][number];
 export type UpdateReason = "select_accounts" | "add_scope";
 

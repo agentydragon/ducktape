@@ -27,7 +27,7 @@ from cluster.cdk8s.agentplane import (
     app,
     egress,
     environment_sandbox,
-    history_service,
+    mounted_settings,
     notifications,
     runner_gateway,
     runner_gateway_workload,
@@ -35,7 +35,7 @@ from cluster.cdk8s.agentplane import (
     staging,
 )
 from cluster.cdk8s.agentplane.environment import ServiceActionGroupProps
-from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
+from cluster.cdk8s.testing.manifests import find_resource
 
 
 def test_dispatcher_serves_and_dials_with_its_respective_identities(
@@ -50,8 +50,7 @@ def test_dispatcher_serves_and_dials_with_its_respective_identities(
 
     env = {entry["name"]: entry for entry in container["env"] if entry["name"].startswith("AGENTPLANE_SESSIONS_")}
     assert env.keys() <= {Settings.config_file_env, Settings.dispatcher_database_url_env}
-    path = PurePosixPath(env[Settings.config_file_env]["value"])
-    settings = config_map_yaml(docs, mounts[path.parent]["configMap"]["name"], path.name)
+    settings = mounted_settings.sessions(docs)
 
     rpc = settings["rpc"]
     auth = one(rpc["auth"])
@@ -93,7 +92,7 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     container = one(c for c in pod["containers"] if c["name"] == runner_gateway.NAME)
     assert pod["serviceAccountName"] == runner_gateway.NAME
     listener_ports = {port["name"]: port["containerPort"] for port in container["ports"]}
-    settings = config_map_yaml(docs, f"{runner_gateway.NAME}-settings", "settings.yaml")
+    settings = mounted_settings.sessions(docs)
     assert settings["policy_namespace"] == staging.ENV.namespace
     assert settings["rpc"]["listen_address"] == "0.0.0.0:8080"
     assert int(settings["rpc"]["listen_address"].rsplit(":", 1)[1]) == listener_ports["grpc"]
@@ -130,8 +129,8 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
 
 
 def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manifests: list[dict[str, Any]]) -> None:
-    gateway = config_map_yaml(staging_manifests, f"{runner_gateway.NAME}-settings", "settings.yaml")
-    history = config_map_yaml(staging_manifests, f"{history_service.NAME}-config", "config.yaml")
+    gateway = mounted_settings.sessions(staging_manifests)
+    history = mounted_settings.history(staging_manifests)
     gateway_delegation = gateway["dispatcher_service_delegation"]
     assert gateway_delegation["actors"] == [{"spiffe_id": ACTIONS_URI, "connection_provenance": False}]
     assert gateway_delegation["methods"] == [
@@ -243,7 +242,7 @@ def test_runner_mtls_is_direct_and_outside_platform_routes(staging_manifests: li
 def test_dispatcher_senders_have_credentials_and_egress(staging_manifests: list[dict[str, Any]]) -> None:
     pod = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)["spec"]["template"]["spec"]
     container = one(pod["containers"])
-    settings = config_map_yaml(staging_manifests, f"{runner_gateway.NAME}-settings", "settings.yaml")
+    settings = mounted_settings.sessions(staging_manifests)
     callers = set(settings["dispatcher_service_callers"])
     senders = (app.NAME, notifications.NAME, actions.NAME)
     assert callers == {
@@ -280,7 +279,7 @@ def test_app_uses_dispatcher_grpc_target(staging_manifests: list[dict[str, Any]]
     service = find_resource(staging_manifests, "Service", runner_gateway.sessions_service(staging.ENV.namespace).name)
     grpc_port = one(port for port in service["spec"]["ports"] if port["name"] == "grpc")
     endpoint = f"{service['metadata']['name']}.{staging.ENV.namespace}.svc.cluster.local:{grpc_port['port']}"
-    app_config = config_map_yaml(staging_manifests, "app-config", "config.yaml")
+    app_config = mounted_settings.app(staging_manifests)
     assert app_config["session_dispatcher_target"] == endpoint
 
 

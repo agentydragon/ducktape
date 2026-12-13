@@ -41,7 +41,7 @@ import (
 func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-delegated-identity-policies"
-	policy := policyservicetesting.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
+	policy := policyservicetesting.New(t, policyNamespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "delegated-identity-owner")
 	other := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "delegated-identity-other")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
@@ -83,11 +83,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		Hub: hub, WatchLease: 10 * time.Second, CentralTarget: &CentralTarget{Target: "sampler.example:8080"},
 	})
 	serverAddr := grpcserver.Serve(t, server)
-	leaf := ca.Issue(t, actor)
-	clientTLS := &peertls.ClientTLS{
-		CAFile: leaf.CAFile, ServerURI: peertls.SessionDispatcherURI,
-		CertFile: leaf.CertFile, KeyFile: leaf.KeyFile, ClientURI: actor,
-	}
+	clientTLS := ca.IssueClientTLS(t, actor, peertls.SessionDispatcherURI)
 	connection, err := workloadgrpc.DialDelegated(serverAddr, "", 10*time.Second, clientTLS, workloadgrpc.ClientInterceptors{})
 	if err != nil {
 		t.Fatal(err)

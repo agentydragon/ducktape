@@ -87,11 +87,11 @@ func ParseSessionSpec(defaults *sessionpb.SessionSpec, fields map[string]any) (*
 	merged := proto.CloneOf(defaults)
 	encoded, err := json.Marshal(fields)
 	if err != nil {
-		return nil, &MalformedMessageError{Cause: err}
+		return nil, fmt.Errorf("not a SessionSpec: %w", err)
 	}
 	partial := &sessionpb.SessionSpec{}
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: false}).Unmarshal(encoded, partial); err != nil {
-		return nil, &MalformedMessageError{Cause: err}
+		return nil, fmt.Errorf("not a SessionSpec: %w", err)
 	}
 	// protojson.Unmarshal resets its destination, but request fields merge into the
 	// preset. Copy only keys present in the request, including explicitly supplied
