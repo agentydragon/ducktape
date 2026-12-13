@@ -71,10 +71,10 @@ func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Deli
 	excludeNormalizedCommit := ""
 	if match.Subject.Kind == "pull_request" {
 		var excluded []string
-		if match.ObserveCheckRuns {
+		if match.Observations.CheckRuns {
 			excluded = append(excluded, `(d.commit_normalized AND d.event = 'check_run')`)
 		}
-		if match.ObserveCommitStatuses {
+		if match.Observations.CommitStatuses {
 			excluded = append(excluded, `(d.commit_normalized AND d.event = 'status')`)
 		}
 		if len(excluded) > 0 {
@@ -165,6 +165,7 @@ func TestSubjectFirstDeliveryPagesMatchDeliveryFirstQuery(t *testing.T) {
 		AppID:          g.app,
 		Subject:        sub.Subject,
 		Filters:        sub.Source.Filters(),
+		Observations:   sub.Source.CommitObservationSelection(),
 		Fences: []githubstate.AccessFence{
 			g.validate(t, g.access()),
 			g.validate(t, secondBaseGrant),
@@ -256,13 +257,12 @@ func TestSubjectFirstDeliveryPagesPreserveCommitObservationSuppression(t *testin
 		g.app, generatedStatus.DeliveryID)
 
 	match := Match{
-		SubscriptionID:        sub.ID,
-		AppID:                 g.app,
-		Subject:               sub.Subject,
-		Filters:               sub.Source.Filters(),
-		ObserveCheckRuns:      sub.Source.CheckRunObservationsSelected(),
-		ObserveCommitStatuses: sub.Source.CommitStatusObservationsSelected(),
-		Fences:                []githubstate.AccessFence{g.validate(t, g.access())},
+		SubscriptionID: sub.ID,
+		AppID:          g.app,
+		Subject:        sub.Subject,
+		Filters:        sub.Source.Filters(),
+		Observations:   sub.Source.CommitObservationSelection(),
+		Fences:         []githubstate.AccessFence{g.validate(t, g.access())},
 	}
 	want, err := deliveryFirstPage(t.Context(), g.coordinator, match)
 	if err != nil {

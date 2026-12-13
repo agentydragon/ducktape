@@ -37,8 +37,7 @@ type Match struct {
 	Filters []githubmodel.EventFilter
 	// Observation selection controls raw suppression for native commit events. Explicit check-run action filters
 	// keep matching raw webhook actions and do not select generated check-run facts.
-	ObserveCheckRuns      bool
-	ObserveCommitStatuses bool
+	Observations githubmodel.CommitObservationSelection
 	// Fences are the grants the subscription may read under: a delivery of a repository outside them is not
 	// owed, however it matches.
 	Fences []githubstate.AccessFence
@@ -165,10 +164,10 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 	excludeNormalizedCommit := ""
 	if match.Subject.Kind == "pull_request" {
 		var excluded []string
-		if match.ObserveCheckRuns {
+		if match.Observations.CheckRuns {
 			excluded = append(excluded, `(d.commit_normalized AND d.event = 'check_run')`)
 		}
-		if match.ObserveCommitStatuses {
+		if match.Observations.CommitStatuses {
 			excluded = append(excluded, `(d.commit_normalized AND d.event = 'status')`)
 		}
 		if len(excluded) > 0 {
