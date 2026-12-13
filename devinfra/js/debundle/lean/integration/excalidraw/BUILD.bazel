@@ -145,6 +145,26 @@ js_test(
 )
 
 js_test(
+    name = "operations_preview_bindings_test",
+    data = [
+        "chunk_paths.mjs",
+        "//:node_modules/yaml",
+        "//devinfra/js/debundle/excalidraw:inputs",
+        "//devinfra/js/debundle/excalidraw:operations_placement_preview",
+        "//devinfra/js/debundle/excalidraw:operations_placement_preview.json",
+        "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
+        "//devinfra/js/debundle/lean/frontend:parser",
+    ],
+    entry_point = "operations_preview_bindings_test.mjs",
+    env = {
+        "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
+        "EXCALIDRAW_OPERATIONS_REPORT": "$(rootpath //devinfra/js/debundle/excalidraw:operations_placement_preview.json)",
+        "EXCALIDRAW_OPERATIONS_TREE": "$(rootpath //devinfra/js/debundle/excalidraw:operations_placement_preview)",
+        "EXCALIDRAW_SPEC_FILES": "$(rootpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
+    },
+)
+
+js_test(
     name = "operations_browser_entry_test",
     size = "medium",
     data = _STATEMENT_DATA + ["//devinfra/js/debundle/lean:operations"],
