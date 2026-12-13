@@ -74,6 +74,18 @@ func (s Source) CommitObservationSelection() CommitObservationSelection {
 	return selection
 }
 
+// SelectedCIEvents returns distinct CI event names in a stable order for revision matching.
+// A non-nil empty slice distinguishes a known empty selection from an uninitialized projection.
+func SelectedCIEvents(filters []EventFilter) []string {
+	events := make([]string, 0, len(ciEvents))
+	for _, event := range ciEvents {
+		if slices.ContainsFunc(filters, func(f EventFilter) bool { return f.Event == event }) {
+			events = append(events, string(event))
+		}
+	}
+	return events
+}
+
 // CIEvents returns the GitHub events that can match a commit's CI observations.
 func CIEvents() []EventName {
 	return slices.Clone(ciEvents)

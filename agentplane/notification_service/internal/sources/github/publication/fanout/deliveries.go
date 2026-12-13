@@ -89,15 +89,9 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		}
 		selected[i] += ")"
 	}
-	selectedCIEvents := make(map[githubmodel.EventName]struct{})
-	for _, filter := range match.Filters {
-		selectedCIEvents[filter.Event] = struct{}{}
-	}
-	ci := make([]string, 0, len(selectedCIEvents))
-	for _, event := range githubmodel.CIEvents() {
-		if _, selected := selectedCIEvents[event]; selected {
-			ci = append(ci, args.Add(string(event)))
-		}
+	ci := githubmodel.SelectedCIEvents(match.Filters)
+	for i, event := range ci {
+		ci[i] = args.Add(event)
 	}
 	repository, kind, key := args.Add(match.Subject.RepositoryID), args.Add(match.Subject.Kind), args.Add(match.Subject.Key)
 	subscription := args.Add(match.SubscriptionID)
@@ -224,6 +218,7 @@ type Recording struct {
 	Version    int64
 	Generation int64
 	Matched    []Delivery
+	Filters    []githubmodel.EventFilter
 	// More says the page was full: the subscription is due again at once.
 	More bool
 	// Fences are the grants the match was read under, and Subject and SubjectGeneration the subject refresh.
@@ -365,7 +360,7 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 			due := now()
 			next = &due
 		}
-		if err := c.subscriptions.SourceSucceededTx(ctx, tx, recording.SubscriptionID, next, now(), drained); err != nil {
+		if err := c.subscriptions.GitHubSucceededTx(ctx, tx, recording.SubscriptionID, next, now(), drained, githubmodel.SelectedCIEvents(recording.Filters)); err != nil {
 			return err
 		}
 		// A page that lapsed during scheduling must roll back its checkpoint and schedule together.
@@ -379,12 +374,12 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 		checkpointed = true
 		return postgres.Notify(ctx, tx, wakeup.WorkChannel, "")
 	})
-	if err == nil && checkpointed && c.publication.Mode == "shadow" && allowed.shadowCandidate.Valid {
+	if err == nil && checkpointed && (c.publication.Mode == "shadow" || c.publication.Mode == "targeted") && allowed.shadowCandidate.Valid {
 		matched := len(recording.Matched) + len(pending.entries)
 		c.publication.ObservePage(ctx, allowed.shadowCandidate.Bool, matched > 0)
 		if matched > 0 && !allowed.shadowCandidate.Bool {
 			slog.WarnContext(ctx, "GitHub shadow routing missed a nonempty page", "subscription_id", recording.SubscriptionID,
-				"generation", recording.Generation, "raw", len(recording.Matched), "generated", len(pending.entries))
+				"wake_mode", c.publication.Mode, "generation", recording.Generation, "raw", len(recording.Matched), "generated", len(pending.entries))
 		}
 	}
 	return err

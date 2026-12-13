@@ -244,6 +244,91 @@ func (g githubFixture) shadowCandidate(t *testing.T, sub githubSubscription) sql
 	return v
 }
 
+func (g githubFixture) drainAndRelease(t *testing.T, sub githubSubscription) {
+	t.Helper()
+	claim := g.claimSubscription(t, sub.ID)
+	if err := g.reconcile(t, claim, sub); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Store.ReleaseSource(t.Context(), claim); err != nil {
+		t.Fatal(err)
+	}
+	if g.shadowCandidate(t, sub).Valid {
+		t.Fatal("comparison window survived a complete drain")
+	}
+}
+
+func TestEventShadowKeepsRealWakesAndCoalescesUntilDrain(t *testing.T) {
+	g := routedFixture(t, "targeted")
+	sub := g.follow(t, g.source(githubmodel.BranchSubject{Name: "devel"}, githubmodel.EventFilter{Event: githubmodel.EventPush}), "push-only")
+	g.addRevisions(t, sub.Subject, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA})
+	g.parkFollowers(t)
+	g.deliver(t, "check_suite", atCommit(commitA))
+	if got := g.shadowCandidate(t, sub); !got.Valid || !got.Bool {
+		t.Fatalf("unknown filters must stay eligible: %v", got)
+	}
+	g.drainAndRelease(t, sub)
+	for _, event := range githubmodel.CIEvents() {
+		g.parkFollowers(t)
+		options := []deliveryOption{atCommit(commitA)}
+		if event != githubmodel.EventStatus {
+			options = append(options, withAction("completed"))
+		}
+		if event == githubmodel.EventWorkflowJob || event == githubmodel.EventWorkflowRun {
+			options = append(options, onBranch("devel"))
+		}
+		if ok, err := g.coordinator.Receive(t.Context(), g.delivery(string(event), options...), true); err != nil || !ok {
+			t.Fatalf("receive %s: %v, %v", event, ok, err)
+		}
+		if ok, err := g.coordinator.applyNext(t.Context()); err != nil || !ok {
+			t.Fatalf("apply %s: %v, %v", event, ok, err)
+		}
+		g.checkSchedule(t, true, sub)
+		if got := g.shadowCandidate(t, sub); !got.Valid || got.Bool {
+			t.Fatalf("%s predicted a wake for a push-only follower: %v", event, got)
+		}
+		g.drainAndRelease(t, sub)
+	}
+	g.requireDelivered(t)
+	g.parkFollowers(t)
+	g.deliver(t, "check_run", atCommit(commitA))
+	before := g.wakeState(t, sub)
+	g.deliver(t, "push", onBranch("devel"), atCommit(commitB), labelled("actual push"))
+	g.deliver(t, "status", atCommit(commitA))
+	if got := g.shadowCandidate(t, sub); !got.Valid || !got.Bool || g.wakeState(t, sub) != before {
+		t.Fatalf("a coalesced push must promote the prediction without another wake: %v", got)
+	}
+	g.drainAndRelease(t, sub)
+	g.requireDelivered(t, "actual push")
+}
+
+func TestEventShadowIncludesNewLinksAndSelectedRevisions(t *testing.T) {
+	g := routedFixture(t, "targeted")
+	sub := g.follow(t, g.source(githubmodel.BranchSubject{Name: "main"}), "default")
+	g.drainAndRelease(t, sub)
+	g.parkFollowers(t)
+	g.deliver(t, "check_run", atCommit(commitA), withAction("completed"), labelled("early CI"))
+	g.checkSchedule(t, false, sub)
+	// A workflow is outside the default selection but makes the earlier check visible.
+	g.deliver(t, "workflow_run", onBranch("main"), atCommit(commitA))
+	if got := g.shadowCandidate(t, sub); !got.Valid || !got.Bool {
+		t.Fatalf("lost new association: %v", got)
+	}
+	g.drainAndRelease(t, sub)
+	g.requireDelivered(t, "early CI")
+	g.parkFollowers(t)
+	g.deliver(t, "workflow_job", atCommit(commitA))
+	if got := g.shadowCandidate(t, sub); !got.Valid || got.Bool {
+		t.Fatalf("unselected revision-only event: %v", got)
+	}
+	g.deliver(t, "status", atCommit(commitA), labelled("status"))
+	if got := g.shadowCandidate(t, sub); !got.Valid || !got.Bool {
+		t.Fatalf("default status selection: %v", got)
+	}
+	g.drainAndRelease(t, sub)
+	g.requireDelivered(t, "early CI", "status")
+}
+
 func TestShadowTracksCandidateUntilDrainAndFallbackPreservesBackoff(t *testing.T) {
 	g := routedFixture(t, "shadow")
 	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")

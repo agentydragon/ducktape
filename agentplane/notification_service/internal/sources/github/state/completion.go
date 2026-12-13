@@ -88,7 +88,7 @@ func completeCommit[T any](ctx context.Context, g *State, lease RefreshLease, fe
 		for _, target := range targets {
 			current[publication.Revision{RepositoryID: target.Repository.ID, SHA: target.SHA}] = struct{}{}
 		}
-		var changes publication.Changes
+		changes := publication.Changes{CIEvent: event}
 		var repositories, installations, ids []int64
 		for _, observation := range observations {
 			head, checkID := revision(observation)
