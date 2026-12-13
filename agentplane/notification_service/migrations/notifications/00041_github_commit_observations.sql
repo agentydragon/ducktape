@@ -40,18 +40,9 @@ END;
 $$;
 -- +goose StatementEnd
 
--- +goose StatementBegin
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'github_commit_current'::regclass
-            AND tgname = 'github_commit_current_project_payload' AND NOT tgisinternal) THEN
-        CREATE TRIGGER github_commit_current_project_payload
-            BEFORE INSERT OR UPDATE OF event, payload ON github_commit_current
-            FOR EACH ROW EXECUTE FUNCTION project_github_commit_current();
-    END IF;
-END
-$$;
--- +goose StatementEnd
+CREATE OR REPLACE TRIGGER github_commit_current_project_payload
+    BEFORE INSERT OR UPDATE OF event, payload ON github_commit_current
+    FOR EACH ROW EXECUTE FUNCTION project_github_commit_current();
 
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION project_github_commit_event() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -66,18 +57,9 @@ END;
 $$;
 -- +goose StatementEnd
 
--- +goose StatementBegin
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'github_commit_event'::regclass
-            AND tgname = 'github_commit_event_project_payload' AND NOT tgisinternal) THEN
-        CREATE TRIGGER github_commit_event_project_payload
-            BEFORE INSERT OR UPDATE OF event, payload ON github_commit_event
-            FOR EACH ROW EXECUTE FUNCTION project_github_commit_event();
-    END IF;
-END
-$$;
--- +goose StatementEnd
+CREATE OR REPLACE TRIGGER github_commit_event_project_payload
+    BEFORE INSERT OR UPDATE OF event, payload ON github_commit_event
+    FOR EACH ROW EXECUTE FUNCTION project_github_commit_event();
 
 -- Backfill in resumable 500-row transactions. Trigger installation precedes the first batch,
 -- so writes by overlapping old binaries are projected and need no separate catch-up window.

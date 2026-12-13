@@ -144,19 +144,13 @@ func observeGitHubCommitFact(ctx context.Context, tx transaction.Tx, appID, inst
 		if !ok {
 			return false, errors.New("check-run fact has an invalid payload type")
 		}
-		projection := checkRun.CheckRun
-		checkAppID := sql.NullInt64{Int64: projection.AppID, Valid: projection.AppID != 0}
-		checkConclusion := sql.NullString{}
-		if projection.Conclusion != nil {
-			checkConclusion = sql.NullString{String: *projection.Conclusion, Valid: true}
-		}
+		checkAppID := sql.NullInt64{Int64: checkRun.AppID, Valid: checkRun.AppID != 0}
 		skip = `provider_id = $8
 			AND check_app_id IS NOT DISTINCT FROM $9
 			AND check_name IS NOT DISTINCT FROM $10
 			AND check_status IS NOT DISTINCT FROM $11
 			AND check_conclusion IS NOT DISTINCT FROM $12`
-		args = append(args, projection.ID, checkAppID, sql.NullString{String: projection.Name, Valid: true},
-			sql.NullString{String: string(projection.Status), Valid: true}, checkConclusion)
+		args = append(args, checkRun.ID, checkAppID, checkRun.Name, string(checkRun.Status), checkRun.Conclusion)
 	case githubmodel.EventStatus:
 		// Status IDs increase within a context. Even an identical outcome with a newer ID is a transition.
 		status, ok := fact.(githubCommitStatusEventPayload)

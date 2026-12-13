@@ -272,3 +272,40 @@ func TestBaselineAddsBranchObservationsToVersion35(t *testing.T) {
 		t.Fatal("unexpected observation after upgrade")
 	}
 }
+
+func TestCommitObservationBackfillResumesAfterFailedBatch(t *testing.T) {
+	db := cloneDatabase(t)
+	migratetest.UpTo(t, db, schema, 40)
+	postgres.Exec(t, db, "INSERT INTO github_repository (repository_id, full_name) VALUES (1, 'owner/restart')")
+	// Sort the malformed timestamp into the second batch. The first batch must
+	// commit independently, without marking the migration as applied.
+	postgres.Exec(t, db, `INSERT INTO github_commit_current
+		(app_id, installation_id, repository_id, head_sha, event, entity_key, last_sequence, payload)
+		SELECT 1, 2, 1, repeat('a', 40), 'check_run', i::text, i,
+			jsonb_build_object('id', i, 'name', 'ci', 'status', 'completed',
+				'observedAt', CASE WHEN i = 1600 THEN 'invalid' ELSE '2026-12-12T10:00:00Z' END)
+		FROM generate_series(1000, 1600) i`)
+	postgres.Exec(t, db, `INSERT INTO github_commit_event
+		(app_id, installation_id, repository_id, head_sha, event, payload)
+		SELECT app_id, installation_id, repository_id, head_sha, event, payload FROM github_commit_current`)
+	if err := Up(t.Context(), db); err == nil {
+		t.Fatal("migration accepted a malformed observation time")
+	}
+	if got := postgres.Count(t, db, "SELECT count(*) FROM github_commit_current WHERE provider_id IS NOT NULL"); got != 500 {
+		t.Fatalf("committed %d current rows before interruption, want 500", got)
+	}
+	postgres.Exec(t, db, `UPDATE github_commit_current SET payload = jsonb_set(payload, '{observedAt}', '"2026-12-12T10:00:00Z"')
+		WHERE entity_key = '1600'`)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal("resume commit observation migration:", err)
+	}
+	assertApplied(t, db, 41)
+	for _, query := range []string{
+		"SELECT count(*) FROM github_commit_current WHERE provider_id = entity_key::bigint AND observed_at IS NOT NULL",
+		"SELECT count(*) FROM github_commit_event WHERE check_status = 'completed'",
+	} {
+		if got := postgres.Count(t, db, query); got != 601 {
+			t.Fatalf("%s returned %d, want 601", query, got)
+		}
+	}
+}
