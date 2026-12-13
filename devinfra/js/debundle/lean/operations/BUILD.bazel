@@ -175,7 +175,10 @@ js_test(
 
 js_test(
     name = "deployment_test",
-    data = ["//devinfra/js/debundle/lean:operations"],
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
     entry_point = "deployment_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
@@ -979,6 +982,7 @@ js_test(
 js_test(
     name = "opaque_var_blocks_test",
     data = [
+        "check_move.mjs",
         "fixtures/opaque_var_blocks/consumer.mjs",
         "fixtures/opaque_var_blocks/entry.mjs",
         "fixtures/opaque_var_blocks/operations.json",
@@ -1015,6 +1019,7 @@ js_test(
 js_test(
     name = "retained_requests_test",
     data = [
+        "exchange_checks.mjs",
         "fixtures/retained_requests/entry.mjs",
         "fixtures/retained_requests/operations.json",
         "fixtures/retained_requests/shared.mjs",
@@ -1027,6 +1032,7 @@ js_test(
 js_test(
     name = "retained_declaration_test",
     data = [
+        "check_move.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],

@@ -67,11 +67,11 @@ export function refuseStagedSchedule(args, obligation = "structural_non_local_al
 }
 
 // Use the same recipe and host promises in both modes, with distinct output paths.
-export function previewAfterRefusal(args, { level, stop }) {
+export function previewAfterRefusal(args, { level, stop, reason = stop && "unsupported host reference " + stop }) {
   const strict = strictRefusal([...args.slice(0, -1), args.at(-1) + "-strict"]);
   assert.equal(strict.guarantee, level);
-  assert.equal(strict.reference.end, stop ? "stopped" : "normal");
-  if (stop) assert.equal(strict.reference.reason, "unsupported host reference " + stop);
+  assert.equal(strict.reference.end, reason ? "stopped" : "normal");
+  if (reason) assert.equal(strict.reference.reason, reason);
   if (level === "up-to-stop") {
     assert.equal(strict.reason, "startup requires all-outcomes equivalence; the final layout proves up-to-stop");
   } else {

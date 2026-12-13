@@ -1,23 +1,12 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
+import { previewAfterRefusal, strictRefusal } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "opaque_var_blocks");
 const entry = path.join(fixture, "entry.mjs");
-
-function split(operations, expectedExit) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "opaque-var-blocks-"));
-  const log = path.join(root, "operations.json");
-  writeFileSync(log, JSON.stringify(operations));
-  const out = path.join(root, "out");
-  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, log, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, expectedExit, run.stdout + run.stderr);
-  return { out, verdict: JSON.parse(run.stdout) };
-}
 
 const original = observeModule(path.join(fixture, "consumer.mjs"));
 
@@ -26,7 +15,11 @@ test("the fixture observes vars declared in if, try and their writers", () => {
 });
 
 test("move an if with its writer and the constants that retained if and try blocks read", () => {
-  const { out, verdict } = split(JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8")), 0);
+  const out = path.join(process.env.TEST_TMPDIR, "split");
+  const verdict = previewAfterRefusal([entry, path.join(fixture, "operations.json"), out], {
+    level: "all-outcomes",
+    reason: "opaque code",
+  });
   assert.deepEqual(verdict.modules.toSorted(), ["counter.mjs", "entry.mjs", "values.mjs"]);
   assert.deepEqual(
     { end: verdict.reference.end, cause: verdict.reference.cause, reason: verdict.reference.reason },
@@ -37,7 +30,10 @@ test("move an if with its writer and the constants that retained if and try bloc
 });
 
 test("refuse to move an if away from the writer of its var", () => {
-  const { out, verdict } = split([{ source: "entry.mjs", target: "worker.mjs", units: [0, 1] }], 1);
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "opaque-var-blocks-"));
+  const log = path.join(root, "operations.json");
+  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units: [0, 1] }]));
+  const verdict = strictRefusal([entry, log, path.join(root, "out")]);
+  assert.equal(verdict.refusal.operation, 1);
   assert.match(verdict.reason, /assignment to imported binding counter/);
-  assert.equal(existsSync(out), false);
 });

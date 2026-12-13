@@ -1,39 +1,23 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
+import { previewAfterRefusal, refuseMove, stageMove } from "./check_move.mjs";
 
-function split(source, units) {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "retained-"));
-  const entry = path.join(tmp, "entry.mjs");
-  const ops = path.join(tmp, "operations.json");
-  const out = path.join(tmp, "split");
-  writeFileSync(entry, source);
-  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
-  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, ops, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  return { entry, out, run };
-}
-
-function accept(source, units) {
-  const { entry, out, run } = split(source, units);
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  assert.deepEqual(JSON.parse(run.stdout).modules.toSorted(), ["entry.mjs", "worker.mjs"]);
+function accept(source, units, stop = "console") {
+  const { entry, operation, out } = stageMove(source, units);
+  const verdict = previewAfterRefusal([entry, operation, out], { level: "all-outcomes", stop });
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
 }
 
 function refuse(source, units, reason) {
-  const { out, run } = split(source, units);
-  assert.equal(run.status, 1, run.stdout + run.stderr);
-  assert.match(JSON.parse(run.stdout).reason, reason);
-  assert.equal(existsSync(out), false);
+  assert.match(refuseMove(source, units).reason, reason);
 }
 
 const kinds = [
-  ["`new C()`", "const b = new Array(a, a);", "console.log(b);"],
-  ["object literal that calls", "const b = { x: a, y: String(a) };", "console.log(b);"],
+  ["`new C()`", "const b = new Array(a, a);", "console.log(b);", "Array"],
+  ["object literal that calls", "const b = { x: a, y: String(a) };", "console.log(b);", "String"],
   ["function expression", "const f = function () { return a + 1; };", "console.log(f());"],
   ["async arrow", "const f = async () => a + 1;", "f().then(console.log);"],
   ["destructuring", "const { x, y: [z] } = { x: a, y: [a + 1] };", "console.log(x, z);"],
@@ -41,15 +25,17 @@ const kinds = [
   ["template literal with an expression", "const b = `v${a}`;", "console.log(b);"],
 ];
 
-for (const [kind, declaration, observe] of kinds) {
+for (const [kind, declaration, observe, stop] of kinds) {
   test(`move a constant past a retained ${kind}`, () => {
-    accept(`const a = 2; ${declaration} ${observe}`, [0]);
+    accept(`const a = 2; ${declaration} ${observe}`, [0], stop);
   });
 }
 
 // Each declaration moves with the constant it reads; the `let` also with its writer.
-for (const [kind, declaration, observe, units] of [
-  ...kinds.filter(([kind]) => !kind.startsWith("`let`")).map((row) => [...row, [0, 1]]),
+for (const [kind, declaration, observe, units, stop] of [
+  ...kinds
+    .filter(([kind]) => !kind.startsWith("`let`"))
+    .map(([kind, declaration, observe, stop]) => [kind, declaration, observe, [0, 1], stop]),
   ["`let` and its writer", "let b = [a]; b = [...b, a];", "console.log(b);", [0, 1, 2]],
   [
     "arrow with an opaque body",
@@ -59,7 +45,8 @@ for (const [kind, declaration, observe, units] of [
   ],
   ["generator function expression", "const g = function* () { yield a; };", "console.log([...g()]);", [0, 1]],
 ]) {
-  test(`move a ${kind} with the constant it reads`, () => accept(`const a = 2; ${declaration} ${observe}`, units));
+  test(`move a ${kind} with the constant it reads`, () =>
+    accept(`const a = 2; ${declaration} ${observe}`, units, stop));
 }
 
 // `C` logs when constructed; `note` logs when the object literal calls it.

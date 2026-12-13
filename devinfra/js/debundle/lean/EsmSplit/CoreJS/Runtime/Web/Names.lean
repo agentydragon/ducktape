@@ -11,6 +11,7 @@ identities. These are stable encodings, shared by property and call dispatch. -/
 
 @[match_pattern] abbrev abortController : String := "AbortController"
 @[match_pattern] abbrev requestAnimationFrame : String := "requestAnimationFrame"
+@[match_pattern] abbrev consoleLog : String := "console.log"
 @[match_pattern] abbrev queueMicrotask : String := "queueMicrotask"
 @[match_pattern] abbrev messageChannel : String := "MessageChannel"
 @[match_pattern] abbrev documentGetElementById : String := "Document.prototype.getElementById"
