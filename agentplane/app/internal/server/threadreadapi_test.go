@@ -153,9 +153,12 @@ func TestListThreadMetadataPagesAppRowsWithoutHistory(t *testing.T) {
 }
 
 type threadMetadataChangesFake struct {
+	connected    atomic.Bool
 	updates      chan struct{}
 	unsubscribed chan struct{}
 }
+
+func (f *threadMetadataChangesFake) Connected() bool { return f.connected.Load() }
 
 func (f *threadMetadataChangesFake) Subscribe(...string) (<-chan struct{}, func(), error) {
 	return f.updates, func() { close(f.unsubscribed) }, nil
@@ -167,11 +170,10 @@ func TestThreadMetadataWatchStreamsUpdatesAndCloses(t *testing.T) {
 			fixture := testauth.New(t)
 			authentication := fixture.Auth
 			changes := &threadMetadataChangesFake{updates: make(chan struct{}, 1), unsubscribed: make(chan struct{})}
-			var connected atomic.Bool
-			connected.Store(true)
+			changes.connected.Store(true)
 			server := newHTTPServer(authentication)
 			threadMetadata := threadhttp.NewHandler(threadhttp.Dependencies{
-				Store: &threadReadStoreFake{}, Updates: changes, UpdatesConnected: connected.Load, DrainDone: server.DrainDone(),
+				Store: &threadReadStoreFake{}, Updates: changes, DrainDone: server.DrainDone(),
 			})
 			if err := threadMetadata.RegisterRoutes(server); err != nil {
 				t.Fatal(err)
@@ -212,9 +214,12 @@ func TestThreadMetadataWatchStreamsUpdatesAndCloses(t *testing.T) {
 				}
 			}
 			readFrame(true)
-			connected.Store(false)
+			changes.connected.Store(false)
 			changes.updates <- struct{}{}
 			readFrame(false)
+			changes.connected.Store(true)
+			changes.updates <- struct{}{}
+			readFrame(true)
 			if stop == "cancel" {
 				cancel()
 			} else {

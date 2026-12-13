@@ -10,7 +10,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -20,11 +19,8 @@ import (
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
-	gatewayruntime "github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -44,18 +40,18 @@ type SessionReader interface {
 	GetSession(context.Context, *dispatcherpb.GetSessionRequest) (*dispatcherpb.GetSessionResponse, error)
 }
 
-// Updates subscribes to app-owned database change notifications.
+// Updates reports the state of the connection that delivers database notifications.
 type Updates interface {
+	Connected() bool
 	Subscribe(channels ...string) (<-chan struct{}, func(), error)
 }
 
 // Dependencies are the concrete inputs needed to serve app-owned Thread metadata.
 type Dependencies struct {
-	Store            Store
-	Dispatcher       SessionReader
-	Updates          Updates
-	UpdatesConnected func() bool
-	DrainDone        <-chan struct{}
+	Store      Store
+	Dispatcher SessionReader
+	Updates    Updates
+	DrainDone  <-chan struct{}
 }
 
 // Handler implements the app's Thread metadata RPCs and its typed watch stream.
@@ -64,19 +60,19 @@ type Handler struct {
 	// intentionally implements only Thread methods; all other RPCs stay unimplemented here and are
 	// not mounted by RegisterRoutes.
 	apppb.UnimplementedAppServiceServer
-	store            Store
-	dispatcher       SessionReader
-	updates          Updates
-	updatesConnected func() bool
-	drainDone        <-chan struct{}
+	store      Store
+	dispatcher SessionReader
+	updates    Updates
+	drainDone  <-chan struct{}
 }
 
 // NewHandler creates a Thread metadata handler from its owning stores and readers.
 func NewHandler(dependencies Dependencies) *Handler {
 	return &Handler{
-		store: dependencies.Store, dispatcher: dependencies.Dispatcher,
-		updates: dependencies.Updates, updatesConnected: dependencies.UpdatesConnected,
-		drainDone: dependencies.DrainDone,
+		store:      dependencies.Store,
+		dispatcher: dependencies.Dispatcher,
+		updates:    dependencies.Updates,
+		drainDone:  dependencies.DrainDone,
 	}
 }
 
@@ -86,24 +82,6 @@ type threadPageToken struct {
 	Listing   *struct{}  `json:"listing"`
 	CreatedAt *time.Time `json:"created_at"`
 	ID        *uuid.UUID `json:"id"`
-}
-
-// WatchHandler streams Thread metadata updates with the generated gateway's ProtoJSON encoder.
-func (h *Handler) WatchHandler(mux *gatewayruntime.ServeMux) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
-		ctx := gatewayruntime.NewServerMetadataContext(request.Context(), gatewayruntime.ServerMetadata{})
-		_, marshaler := gatewayruntime.MarshalerForRequest(mux, request)
-		watch, err := h.newThreadMetadataWatch(ctx)
-		if watch != nil {
-			defer watch.unsubscribe()
-		}
-		gatewayruntime.ForwardResponseStream(ctx, mux, marshaler, w, request, func() (proto.Message, error) {
-			if err != nil {
-				return nil, err
-			}
-			return watch.next()
-		})
-	})
 }
 
 func threadTargetID(value string) (uuid.UUID, error) {
@@ -180,42 +158,6 @@ func (h *Handler) ListThreadMetadata(ctx context.Context, request *apppb.ListThr
 		}
 	}
 	return response, nil
-}
-
-type threadMetadataWatch struct {
-	ctx         context.Context
-	updates     <-chan struct{}
-	unsubscribe func()
-	handler     *Handler
-	initial     bool
-}
-
-func (h *Handler) newThreadMetadataWatch(ctx context.Context) (*threadMetadataWatch, error) {
-	if h.updates == nil {
-		return nil, status.Error(codes.Unavailable, "Thread metadata updates are unavailable")
-	}
-	updates, unsubscribe, err := h.updates.Subscribe(threadstore.UpdatesChannel)
-	if err != nil {
-		return nil, status.Error(codes.Internal, "subscribe to Thread metadata updates")
-	}
-	return &threadMetadataWatch{ctx: ctx, updates: updates, unsubscribe: unsubscribe, handler: h, initial: true}, nil
-}
-
-func (w *threadMetadataWatch) next() (*apppb.WatchThreadMetadataResponse, error) {
-	if !w.initial {
-		select {
-		case <-w.ctx.Done():
-			return nil, status.FromContextError(w.ctx.Err()).Err()
-		case <-w.handler.drainDone:
-			return nil, io.EOF
-		case <-w.updates:
-		}
-	}
-	w.initial = false
-	connected := w.handler.updatesConnected != nil && w.handler.updatesConnected()
-	return &apppb.WatchThreadMetadataResponse{
-		Changed: &emptypb.Empty{}, UpdatesConnected: connected,
-	}, nil
 }
 
 func threadMetadataProto(thread threadstore.Thread) *apppb.ThreadMetadata {
