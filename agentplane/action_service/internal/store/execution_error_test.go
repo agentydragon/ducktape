@@ -7,6 +7,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/protobuf/proto"
 )
@@ -70,7 +71,7 @@ func TestStoredExecutionErrorsKeepTheirShape(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			sameJSON(t, encoded, []byte(test.stored))
+			jsonassert.SameValue(t, encoded, []byte(test.stored))
 		})
 	}
 }

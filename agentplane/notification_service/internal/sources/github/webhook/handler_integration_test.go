@@ -32,6 +32,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
@@ -196,20 +197,6 @@ func (r route) storedPayload(t *testing.T, id string) []byte {
 	return payload
 }
 
-func sameJSON(t *testing.T, got, want []byte) {
-	t.Helper()
-	var gotValue, wantValue any
-	if err := json.Unmarshal(got, &gotValue); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(want, &wantValue); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(gotValue, wantValue) {
-		t.Fatalf("stored payload %s, want %s", got, want)
-	}
-}
-
 func issueComment(number int, comment string) []byte {
 	return fmt.Appendf(nil,
 		`{"action":"created","installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},"issue":{"number":%d},"comment":{"body":%q}}`,
@@ -281,7 +268,7 @@ func TestAcceptedDeliveryIsStoredOnceAndRedeliveredAsDuplicate(t *testing.T) {
 	if contentType := first.header.Get("Content-Type"); contentType != "application/json" {
 		t.Errorf("Content-Type %q", contentType)
 	}
-	sameJSON(t, r.storedPayload(t, d.id), d.body)
+	jsonassert.SameValue(t, r.storedPayload(t, d.id), d.body)
 
 	d.post(t, r.URL).expect(t, http.StatusAccepted, receipt{Accepted: true, Duplicate: true})
 	if count := r.stored(t, d.id); count != 1 {
@@ -336,7 +323,7 @@ func TestRedeliveryWithOtherContentIsAConflict(t *testing.T) {
 	changed := signedDelivery("issue_comment", issueComment(7, "changed"))
 	changed.id = first.id
 	changed.post(t, r.URL).expect(t, http.StatusConflict, refusal{Detail: githubstate.ErrDeliveryReused.Error()})
-	sameJSON(t, r.storedPayload(t, first.id), first.body)
+	jsonassert.SameValue(t, r.storedPayload(t, first.id), first.body)
 }
 
 func TestPingIsAcceptedUnparsedAndStoresNothing(t *testing.T) {

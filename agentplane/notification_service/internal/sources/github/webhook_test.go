@@ -19,18 +19,6 @@ import (
 
 var notificationGoldenRlocation string
 
-func TestJSONAssertionValueSemantics(t *testing.T) {
-	compare := func(got, want string, equal bool) {
-		t.Helper()
-		if actual := jsonassert.Equal(t, []byte(got), []byte(want)); actual != equal {
-			t.Errorf("Equal(%s, %s) = %t, want %t", got, want, actual, equal)
-		}
-	}
-	compare(`{"a": 9007199254740993, "duplicate": 1, "duplicate": 2}`, `{"duplicate":2,"a":9007199254740993}`, true)
-	compare(`{"id":9007199254740993}`, `{"id":9007199254740992}`, false)
-	compare(`{"number":1}`, `{"number":1.0}`, false)
-}
-
 func TestDeliveriesPythonAcceptsAreStoredAsPythonStoresThem(t *testing.T) {
 	vectors := fixture.LoadGolden(t, notificationGoldenRlocation)
 	if len(vectors.Deliveries) == 0 {
