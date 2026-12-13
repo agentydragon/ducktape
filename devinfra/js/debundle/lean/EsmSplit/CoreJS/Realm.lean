@@ -30,6 +30,17 @@ def realmSlotObject : RealmSlot → Obj
   | .promisePrototype => Promise.prototype objectProto
   | .collectionPrototype k => collectionPrototype k
   | .chromium slot => chromiumRealmSlotObject slot
+  | .errorFamilyProto node none => errorPrototypeFor objectProto (.obj (errorFamilyCtor node none))
+  | .errorFamilyProto node (some k) =>
+    nativeErrorPrototypeFor (errorFamilyProto node none) (errorFamilyCtor node (some k)) k
+  | .errorFamilyCtor node none =>
+    let ctor := errorConstructorFor functionProto (errorFamilyProto node none)
+    if node then
+      { ctor with props := ctor.props ++ hostMembers "Error" ["captureStackTrace"] ++
+          [(.str "stackTraceLimit", .data (.num 10) true true true)] }
+    else ctor
+  | .errorFamilyCtor node (some k) =>
+    nativeErrorConstructorFor (errorFamilyCtor node none) (errorFamilyProto node (some k)) k
   | .integerViewGlobals => integerViewGlobalObject
   | .integerViewBase => integerViewBaseObject
   | .integerViewBaseConstructor => integerViewBaseConstructorObject

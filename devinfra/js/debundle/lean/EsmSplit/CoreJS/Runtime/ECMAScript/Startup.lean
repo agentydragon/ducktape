@@ -159,6 +159,8 @@ def hostRef (config : Config) : HostRef → State → Option (HostValue × State
     let value := (referenceMathMember? owner key).orElse fun _ =>
       (s.finalizationRegistries.ref owner key).orElse fun _ => TypedArrays.read s.memory owner key
     value.map (·, s)
+  -- A reference-world binding, independent of the typeof-only host promise.
+  | .binding "BigInt", s => some (.identity "%BigInt%", s)
   | .binding name, s => (errorConstructor config name).map (·, s)
   | _, _ => none
 
@@ -177,7 +179,8 @@ def hostGetValue (owner key : String) (s : State) : Option (WVal × State) :=
   ).map (·, s)
 
 def hostObject (name : String) : Option HostObjectIdentity :=
-  if callable name || BoundFunctions.isIdentity name || name == Array.prototypeAtHandle ||
+  if callable name || BoundFunctions.isIdentity name || name == "%BigInt%" || name == "Error.captureStackTrace" ||
+      name == Array.prototypeAtHandle ||
       name == IntrinsicName.object || (CollectionKind.ofHostHandle? name).isSome ||
       FinalizationRegistry.isIdentity name || name == IntrinsicName.finalizationRegistry ||
       name.startsWith "callable proxy " || name.startsWith "object proxy " then
@@ -186,7 +189,7 @@ def hostObject (name : String) : Option HostObjectIdentity :=
 
 def hostTypeof (name : String) : Option String :=
   if callable name || BoundFunctions.isIdentity name || name.startsWith "callable proxy " ||
-      name == "Error.captureStackTrace" || (errorRealmConstructor? name).isSome then some "function"
+      name == "%BigInt%" || name == "Error.captureStackTrace" || (errorRealmConstructor? name).isSome then some "function"
   else if FinalizationRegistry.isIdentity name || name.startsWith "object proxy " ||
       (HostErrors.identity? name).isSome then some "object"
   else none
