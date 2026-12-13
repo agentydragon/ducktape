@@ -51,11 +51,14 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
 - `spec.referencePolicies` accepts per-reference `resolve: IfNotPresent|Always`; omission means `IfNotPresent`. That default
   keeps the first successful UID pin across reconciles. A new name-only reference waits and retries while its target is
   missing. Use `uid` on an Identity or on each entry in `policySetRefs` or `roleSetRefs` to pin a target explicitly.
-  During rollout keep the ordered names in `policySets` or `roleSets` consistent with the references. The provider also
-  accepts the previous `policySetUids` and `roleSetUids` maps. Changing an explicit UID in the declaration
+  Keep the ordered names in `policySets` or `roleSets` consistent with the references. Declarations can also supply
+  `policySetUids` and `roleSetUids` maps. Changing an explicit UID in the declaration
   can rebind the reference. `Always` follows the current record behind the name and updates the pin when the target is
   replaced. A stored all-zero UUID is a known-missing pin and is not adopted under `IfNotPresent`; use `Always` to adopt a
   later target. `Always` cannot be combined with an explicit UID.
+- The provider sends and compares ordered set references. It ignores any name lists and UID maps returned by
+  PolicyService. If a stored binding or grant lacks those references or a stored reference lacks a UID, the default
+  policy refuses to look up a replacement by name. Supply an explicit UID or select `Always` to resolve it.
 - The policy overrides are `spec.referencePolicies.identity`, `policySets.<name>`, `credentials.<name>` and
   `roleSets.<name>` on PolicyBinding, PolicySet and ServiceAccountGrant as applicable. Ducktape declarations that should
   follow Git-managed same-name targets set `Always`; external or intentionally pinned targets use the default.

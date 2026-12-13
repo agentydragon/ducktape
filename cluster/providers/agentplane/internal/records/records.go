@@ -158,6 +158,9 @@ func (e external[M, S]) Update(ctx context.Context, cr M) (managed.ExternalUpdat
 		if current.UID != key.UID {
 			return managed.ExternalUpdate{}, fmt.Errorf("%s %q changed from UID %q to %q before its update", e.ops.Kind.Kind, key.Name, key.UID, current.UID)
 		}
+		if !current.Spec.ProtoReflect().IsValid() {
+			return managed.ExternalUpdate{}, fmt.Errorf("the service returned an incomplete %s %q before its update", e.ops.Kind.Kind, key.Name)
+		}
 		previous = current.Spec
 	}
 	spec, err := e.ops.Desired(ctx, cr, previous)
