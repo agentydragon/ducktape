@@ -47,6 +47,7 @@ go_test(
         "@agentplane_provider_grpc//status",
         "@agentplane_provider_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@agentplane_provider_k8s_apimachinery//pkg/types",
+        "@org_golang_google_protobuf//encoding/protowire",
         "@org_golang_google_protobuf//proto",
     ],
 )
