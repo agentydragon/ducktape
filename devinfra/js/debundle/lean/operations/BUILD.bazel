@@ -53,6 +53,7 @@ js_test(
 js_test(
     name = "initializer_effects_test",
     data = [
+        "check_move.mjs",
         "fixtures/array_spread/advance.json",
         "fixtures/array_spread/advance.mjs",
         "fixtures/array_spread/entry.mjs",
