@@ -94,6 +94,7 @@ here or in the owning service's `testing/`.
   settings file, `FileLoader` for per-case overrides and `WithoutKubernetes` to disable cluster discovery.
 - [`metrics`](metrics/) collects OpenTelemetry measurements with a manual reader. Use `New` for injected meters and `Global` for process-wide instruments.
 - [`jsonassert`](jsonassert/): `RequireEqual` preserves number spelling. `SameValue` compares numeric values exactly.
+  Use `SameMarshaledValue` for Go values and `Decode` to reshape fixtures without rounding large IDs.
 - [`yamltest`](yamltest/): `JSONInput`, normalize JSON so yaml.v3 sees code points, not surrogate pairs.
 
 ## Per-service helpers used across services
