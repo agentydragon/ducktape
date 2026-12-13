@@ -125,33 +125,34 @@ theorem stopEquivalent_of_runs {worlds : World → Prop} {a b : Program}
   intro w hw display out world view
   simp only [StopsWith, runs w hw display]
 
-/-- What a check established, strongest first. -/
+/-- What a check established, strongest first. `label` is the verdict's
+`guarantee` string, and each constructor is named after it. -/
 inductive Strength where
   /-- Equal runs at every bound, in every outcome and state. -/
-  | runs
+  | allOutcomes
   /-- `Preserves` and `StopEquivalent`: equal endings, and equal effects up to a stop. -/
-  | stops
+  | upToStop
   /-- `Preserves` only: nothing is said about runs that stop. -/
   | endings
   deriving DecidableEq, Repr
 
 def Strength.label : Strength → String
-  | .runs => "all-outcomes"
-  | .stops => "up-to-stop"
+  | .allOutcomes => "all-outcomes"
+  | .upToStop => "up-to-stop"
   | .endings => "endings"
 
 /-- The weaker of two strengths. -/
 def Strength.meet : Strength → Strength → Strength
   | .endings, _ | _, .endings => .endings
-  | .stops, _ | _, .stops => .stops
-  | .runs, .runs => .runs
+  | .upToStop, _ | _, .upToStop => .upToStop
+  | .allOutcomes, .allOutcomes => .allOutcomes
 
 theorem Strength.meet_comm (s t : Strength) : s.meet t = t.meet s := by
   cases s <;> cases t <;> rfl
 
 def Strength.Holds : Strength → (World → Prop) → Program → Program → Prop
-  | .runs, worlds, a, b => ScheduleEquivalent .allOutcomes worlds a b
-  | .stops, worlds, a, b => Preserves worlds a b ∧ StopEquivalent worlds a b
+  | .allOutcomes, worlds, a, b => ScheduleEquivalent .allOutcomes worlds a b
+  | .upToStop, worlds, a, b => Preserves worlds a b ∧ StopEquivalent worlds a b
   | .endings, worlds, a, b => Preserves worlds a b
 
 theorem Strength.Holds.preserves {s : Strength} {worlds : World → Prop} {a b : Program}
@@ -188,8 +189,8 @@ theorem Strength.Holds.symm {s : Strength} {worlds : World → Prop} {a b : Prog
 theorem Strength.Holds.trans_same {s : Strength} {worlds : World → Prop} {a b c : Program}
     (ab : s.Holds worlds a b) (bc : s.Holds worlds b c) : s.Holds worlds a c := by
   cases s with
-  | runs => exact fun w hw d n => (ab w hw d n).trans (bc w hw d n)
-  | stops => exact ⟨ab.1.trans bc.1, ab.2.trans bc.2⟩
+  | allOutcomes => exact fun w hw d n => (ab w hw d n).trans (bc w hw d n)
+  | upToStop => exact ⟨ab.1.trans bc.1, ab.2.trans bc.2⟩
   | endings => exact ab.trans bc
 
 theorem Strength.Holds.trans {s t : Strength} {worlds : World → Prop} {a b c : Program}

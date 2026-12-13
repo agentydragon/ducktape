@@ -246,7 +246,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
   sink.report.set (some { report with
     allOutcomesFailure := if sink.placementOnly && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
   if preview : sink.placementOnly then return ⟨fun h => by simp [preview] at h⟩
-  let .isTrue exactProof := (inferInstance : Decidable (strength = .runs)) |
+  let .isTrue exactProof := (inferInstance : Decidable (strength = .allOutcomes)) |
     throw (IO.userError s!"startup requires all-outcomes equivalence; the final layout proves {strength.label}")
   let ⟨completed⟩ ← IO.ofExcept run.certificate
   return ⟨fun _ => completed.transfer holds exactProof⟩
