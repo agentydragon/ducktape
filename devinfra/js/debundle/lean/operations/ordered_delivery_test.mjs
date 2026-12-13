@@ -34,7 +34,8 @@ function check(label, text, { binding = "flag", flags = [], reason } = {}) {
   assert.equal(run.status, reason ? 1 : 0, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);
   if (reason) {
-    assert.match(verdict.reason, reason);
+    if (typeof reason === "function") reason(verdict);
+    else assert.match(verdict.reason, reason);
     assert.equal(verdict.certificateStartup, undefined);
     assert.equal(existsSync(out), false);
   } else {
@@ -81,7 +82,26 @@ check("different-writer", source.replace("listen(update)", "listen(other)"), {
   reason: /argument is not the configured export/,
 });
 check("different-write", source.replace("flag = bit", "spare = bit"), { reason: /unexpected callback body/ });
-check("observable-name", source, { binding: "update", reason: /renamed declaration does not own the export/ });
+// A private scalar passes the name guard but must own the live export.
+function wrongOwner(verdict) {
+  assert.equal(verdict.refusal, undefined);
+  assert.equal(verdict.reason, "renamed declaration does not own the export");
+}
+check("wrong-private-rename", source, { binding: "spare", reason: wrongOwner });
+
+// The observable-name guard can reject the rename before callback validation.
+check("observable-name", source, {
+  binding: "update",
+  reason(verdict) {
+    const { refusal } = verdict;
+    if (refusal === undefined) return wrongOwner(verdict);
+    assert.equal(refusal.operation, 2);
+    assert.equal(
+      refusal.reason,
+      "`update` supplies the observable name of a function or class; cannot certify a change to `changed`"
+    );
+  },
+});
 // Both deliveries still succeed if only the observable function name changes.
 const renamed = path.join(root, "renamed.mjs");
 writeFileSync(renamed, source.replaceAll("update", "changed"));
