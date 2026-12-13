@@ -823,8 +823,8 @@ def main (args : List String) : IO UInt32 := do
       return 1
   let callback ← try
     flagged.callback.mapM fun file => do
-      if flagged.deployment.isSome || flagged.errorRealm.isSome || !flagged.host.entries.isEmpty || flagged.placementOnly ||
-          flagged.keepGoing || args.length != 3 || args.head? == some "--spec-config" then
+      if flagged.deployment.isSome || flagged.errorRealm.isSome || !flagged.host.entries.isEmpty || flagged.emptyMap ||
+          flagged.placementOnly || flagged.keepGoing || args.length != 3 || args.head? == some "--spec-config" then
         throw (IO.userError "callback registration requires an atomic certified source log without other hosts")
       IO.ofExcept (CallbackStartup.parse (← readJson file))
     catch e =>

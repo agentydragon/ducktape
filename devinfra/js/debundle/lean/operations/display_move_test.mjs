@@ -232,6 +232,10 @@ export { ${binding} as current, spare, update as send };`;
     refused("preview", spec, text, 5, atomic, ["--placement-only"]);
     refused("realm", spec, text, 5, atomic, ["--reference-error-realm", "node"]);
     refused("partial", spec, text, 5, atomic, ["--keep-going"]);
+    // The browser premise would let the move relocate this deferred bare request.
+    const bare = text.replace("subscribe(update);", 'function load() { return import("library"); } subscribe(update);');
+    refused("pinned", spec, bare, 6, /unit 3 uses import\(\) or import.meta and must stay/);
+    refused("browser", spec, bare, 6, atomic, ["--browser-empty-import-map"]);
   }
   const args = ["--callback-registration", config, input, ops, output];
   const run = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });

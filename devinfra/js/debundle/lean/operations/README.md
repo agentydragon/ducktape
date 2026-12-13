@@ -55,8 +55,8 @@ and initialization.
 The checker derives the writer, argument and snapshot from the linked graph.
 Another function with an identical body cannot substitute for the named
 export. The option requires an atomic certified source log with no additional
-host promises, error realm or deployment. Without the option the default
-world stops at the unresolved `subscribe` binding.
+host promises, error realm, browser import map assumption or deployment.
+Without the option the default world stops at the unresolved `subscribe` binding.
 
 ## Standalone ECMAScript deployment
 
