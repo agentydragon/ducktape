@@ -106,14 +106,36 @@ func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, install
 	if err != nil {
 		return prObservation{}, err
 	}
-	left, right := prStateCanonicalExpression(event, "payload"), prStateCanonicalExpression(event, "$7::jsonb")
 	var sameState bool
 	var previousState, previousAction string
-	err = tx.QueryRowContext(ctx, `SELECT payload->>'state', `+left+` = `+right+`, COALESCE(payload->>'action', '')
-		FROM github_pr_state_current WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3
-			AND pull_request_number = $4 AND event = $5 AND entity_id = $6`,
-		appID, installationID, repositoryID, pullRequestNumber, event, entityID, string(encoded)).
-		Scan(&previousState, &sameState, &previousAction)
+	switch event {
+	case githubmodel.EventPullRequest:
+		lifecycle, ok := payload.(githubPRLifecyclePayload)
+		if !ok {
+			return prObservation{}, errors.New("pull request lifecycle payload has the wrong type")
+		}
+		err = tx.QueryRowContext(ctx, `SELECT pr_state,
+				pr_state = $7 AND head_sha = $8 AND base_ref = $9, COALESCE(action, '')
+			FROM github_pr_state_current WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3
+				AND pull_request_number = $4 AND event = $5 AND entity_id = $6`,
+			appID, installationID, repositoryID, pullRequestNumber, event, entityID,
+			string(lifecycle.State), lifecycle.HeadSHA, lifecycle.BaseRef).
+			Scan(&previousState, &sameState, &previousAction)
+	case githubmodel.EventPullRequestReview:
+		review, ok := payload.(githubPRStatePayload)
+		if !ok {
+			return prObservation{}, errors.New("pull request review payload has the wrong type")
+		}
+		err = tx.QueryRowContext(ctx, `SELECT review_state,
+				reviewer_id = $7 AND review_state = $8 AND commit_sha = $9, COALESCE(action, '')
+			FROM github_pr_state_current WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3
+				AND pull_request_number = $4 AND event = $5 AND entity_id = $6`,
+			appID, installationID, repositoryID, pullRequestNumber, event, entityID,
+			review.Reviewer.ID, string(review.State), review.CommitSHA).
+			Scan(&previousState, &sameState, &previousAction)
+	default:
+		return prObservation{}, errors.New("unsupported pull request observation event")
+	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return prObservation{}, err
 	}
@@ -146,13 +168,6 @@ func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, install
 		RETURNING COALESCE(payload->>'action', '')`,
 		appID, installationID, repositoryID, pullRequestNumber, event, entityID, sequence, string(encoded)).Scan(&result.action)
 	return result, err
-}
-
-func prStateCanonicalExpression(event githubmodel.EventName, payload string) string {
-	if event == githubmodel.EventPullRequest {
-		return "jsonb_strip_nulls(" + payload + " - 'observedAt' - 'action')"
-	}
-	return "jsonb_strip_nulls((" + payload + " #- '{reviewer,login}') - 'observedAt' - 'htmlUrl' - 'submittedAt' - 'action' - 'body')"
 }
 
 func observeGitHubPRReview(ctx context.Context, tx transaction.Tx, appID, installationID, repositoryID,
