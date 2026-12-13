@@ -1081,6 +1081,8 @@ js_test(
 js_test(
     name = "retained_var_loop_test",
     data = [
+        "check_move.mjs",
+        "exchange_checks.mjs",
         "fixtures/retained_var_loop/consumer.mjs",
         "fixtures/retained_var_loop/entry.mjs",
         "fixtures/retained_var_loop/move_loop.json",

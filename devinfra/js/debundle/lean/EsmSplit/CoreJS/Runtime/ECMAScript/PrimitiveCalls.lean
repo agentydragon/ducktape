@@ -162,12 +162,16 @@ def primitiveCall (fn : String) (self : Primitive) (args : List Primitive) : Opt
     | .error (.unknown why) => .unknown why
   match fn, self, args with
   | IntrinsicName.stringFromCharCode, _, args => some (stringResult (stringFromCharCode args))
+  | "String.prototype.charAt", .str text, args
   | "String.prototype.charCodeAt", .str text, args =>
     match toNumber (args.headD .undef).val with
     | .ok n =>
       let i := Num.truncInt n
       let unit := if n.isInf || i < 0 then none else text.units[i.toNat]?
-      some (.ret (.num (unit.map (fun c => Float.ofNat c.toNat) |>.getD Num.nan)))
+      if fn == "String.prototype.charAt" then
+        some (.ret (.str (JSString.ofUnits unit.toList)))
+      else
+        some (.ret (.num (unit.map (fun c => Float.ofNat c.toNat) |>.getD Num.nan)))
     | .error (.error k msg) => some (.error k msg)
     | .error (.unknown why) => some (.unknown why)
   | "String.prototype.codePointAt", .str text, args =>

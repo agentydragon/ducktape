@@ -1149,6 +1149,23 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_block_hoisting",
+    srcs = ["EsmSplit/CoreJS/BlockHoisting.lean"],
+    module_system = True,
+    deps = [":corejs_eval"],
+)
+
+lean_proof_test(
+    name = "corejs_block_hoisting_axioms_test",
+    modules = ["EsmSplit.CoreJS.BlockHoisting"],
+    required_theorems = [
+        "CoreJS.BlockHoisting.bindings",
+        "CoreJS.BlockHoisting.singleVar",
+    ],
+    deps = [":corejs_block_hoisting"],
+)
+
+lean_library(
     name = "corejs_linked_input",
     srcs = ["EsmSplit/CoreJS/LinkedInput.lean"],
     module_system = True,

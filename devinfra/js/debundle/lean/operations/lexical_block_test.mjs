@@ -40,6 +40,52 @@ test("a block updates its local and reads the moved binding again outside", () =
   );
 });
 
+test("escaped closures keep the same nested cell after the block moves", () => {
+  check(
+    `const n = 7;
+     const callbacks = [];
+     { let n = 1;
+       { callbacks.push(() => ++n, () => n); }
+     }
+     export const result = [callbacks[0](), callbacks[1](), n];`,
+    [0, 1, 2],
+    { result: [2, 2, 7] }
+  );
+});
+
+test("catch and finally keep separate bindings for escaping readers", () => {
+  check(
+    `const n = 7;
+     const readers = [];
+     try { throw 3; }
+     catch (n) { readers.push(() => n); }
+     finally { readers.push(() => n); }
+     export const result = [readers[0](), readers[1]()];`,
+    [0],
+    { result: [3, 7] }
+  );
+});
+
+test("each iteration captures its own loop and body cells", () => {
+  check(
+    `const i = 7;
+     const readers = [];
+     for (let i = 0; i < 2; i++) {
+       let n = i + 10;
+       readers.push(() => [i, n]);
+     }
+     export const result = [readers[0](), readers[1](), i];`,
+    [0],
+    { result: [[0, 10], [1, 11], 7] }
+  );
+});
+
+test("a closure invoked before the local declaration cannot read the outer binding", () => {
+  const args = stage("const n = 7; { const read = () => n; { read(); } let n = 1; } export { n };", [0]);
+  assert.deepEqual(observeModule(args[0]), { output: "", error: "ReferenceError" });
+  assert.equal(strictRefusal(args).reference.end, "threw");
+});
+
 test("a premature read sees the uninitialized local, not the moved binding", () => {
   const args = stage("const tag = 7; { tag; let tag = 1; } export { tag };", [0]);
   assert.deepEqual(observeModule(args[0]), { output: "", error: "ReferenceError" });
@@ -60,7 +106,47 @@ test("refuse to move a block past an earlier write to the same array", () => {
   assert.deepEqual(observeModule(args[0]).exports, { trace: ["block", "before"] });
 });
 
-for (const block of ["{ var x = 1; }", "{ function f() {} f(); }"]) {
+test("a moved block sees its hoisted var, then initializes it in order", () => {
+  check(
+    `const trace = [x === undefined];
+    { let n = 2; var x = n; trace.push(x); }
+    export { trace, x };`,
+    [0, 1],
+    { trace: [true, 2], x: 2 }
+  );
+});
+
+test("a skipped branch still declares its var and a bare var preserves an early write", () => {
+  check(
+    `x = 3; { var x; } if (false) { var y = 1; }
+    export const result = [x, y === undefined];`,
+    [0, 1, 2],
+    { result: [3, true] }
+  );
+});
+
+test("refuse to move the block away from its var writer", () => {
+  const args = stage("{ var x = 1; } x++; export { x };", [0]);
+  assert.deepEqual(observeModule(args[0]).exports, { x: 2 });
+  const verdict = strictRefusal(args);
+  assert.equal(verdict.refusal.operation, 1);
+  assert.match(verdict.reason, /assignment to imported binding x/);
+});
+
+test("a catch parameter redirects the initializer write away from the module cell", () => {
+  const args = stage(
+    `const trace=[];
+    try { throw 4; } catch (x) { var x=5; trace.push(x); }
+    trace.push(x === undefined); export {trace};`,
+    [0]
+  );
+  assert.deepEqual(observeModule(args[0]).exports, { trace: [5, true] });
+  const verdict = strictRefusal(args);
+  assert.equal(verdict.reference.end, "stopped");
+  assert.equal(verdict.reference.reason, "opaque code");
+});
+
+for (const block of ["{ { var x = 1; } }", "{ function f() {} f(); }"]) {
   test("retain unsupported block: " + block, () => {
     const verdict = strictRefusal(stage("const tag = 7; " + block + " export { tag };", [0]));
     assert.equal(verdict.reference.end, "stopped");
