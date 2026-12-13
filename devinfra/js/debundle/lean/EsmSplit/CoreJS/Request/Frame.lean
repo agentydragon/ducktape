@@ -45,7 +45,7 @@ theorem Res.Accessible.bind {cells : List (Option Addr)} {A : HeapNode → Prop}
 continues to bypass the caller exactly as it does in `attempt`. -/
 theorem Res.Accessible.attempt {cells : List (Option Addr)} {A : HeapNode → Prop} {P : α → Prop}
     {m : M W α} {s : State W} (hm : (m s).Accessible cells A P) :
-    (attempt m s).Accessible cells A
+    (CoreJS.attempt m s).Accessible cells A
       (fun result => match result with | .ok a => P a | .error v => SafeVal A v) := by
   unfold CoreJS.attempt
   cases h : m s with
@@ -173,7 +173,7 @@ theorem ReachFrame.attempt {r R cells A P} {m : M W α} (hm : ReachFrame G r R c
         match result with
         | .ok a => P a
         | .error v => SafeVal A v)
-      (attempt m) := by
+      (CoreJS.attempt m) := by
   constructor
   · intro s H C hs hr
     unfold CoreJS.attempt
@@ -191,7 +191,7 @@ theorem ReachFrame.request {r R cells A P Q} {m : M W α} {resume : Except Val �
     (hf : ∀ result,
       (match result with | .ok a => P a | .error v => SafeVal A v) →
         ReachFrame G r R cells A Q (resume result)) :
-    ReachFrame G r R cells A Q (attempt m >>= resume) :=
+    ReachFrame G r R cells A Q (CoreJS.attempt m >>= resume) :=
   hm.attempt.bind hf
 
 theorem reachFrame_pure (r R cells A) {P : α → Prop} (a : α) (hp : P a) :

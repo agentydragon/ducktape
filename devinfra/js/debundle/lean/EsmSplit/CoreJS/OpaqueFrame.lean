@@ -70,15 +70,24 @@ def Res.Abrupt {α : Type} : Res W α → Prop
   | .ok _ _ => False
   | .throw _ _ | .unknown _ _ | .fuel | .violated _ => True
 
-/-- Binding an abrupt result returns it unchanged. -/
+/-- Re-express an abrupt outcome at another result type. The successful case is an unreachable
+placeholder, justified by `Res.Abrupt`. -/
+def Res.abruptAs {α β : Type} : Res W α → Res W β
+  | .ok _ _ => .fuel
+  | .throw v s => .throw v s
+  | .unknown why s => .unknown why s
+  | .fuel => .fuel
+  | .violated promise => .violated promise
+
+/-- Binding carries an abrupt result through unchanged apart from its result type. -/
 theorem M.bind_abrupt {α β : Type} {m : M W α} {f : α → M W β} {s : State W}
-    (abrupt : (m s).Abrupt) : (m >>= f) s = m s := by
+    (abrupt : (m s).Abrupt) : (m >>= f) s = Res.abruptAs (m s) := by
   cases h : m s with
-  | ok a t => simp [Res.Abrupt, h] at abrupt
-  | throw v t => simp [M.bind_apply, h]
-  | unknown why t => simp [M.bind_apply, h]
-  | fuel => simp [M.bind_apply, h]
-  | violated promise => simp [M.bind_apply, h]
+  | ok a t => simp [h, Res.Abrupt] at abrupt
+  | throw v t => simp [M.bind_apply, h, Res.abruptAs]
+  | unknown why t => simp [M.bind_apply, h, Res.abruptAs]
+  | fuel => simp [M.bind_apply, h, Res.abruptAs]
+  | violated promise => simp [M.bind_apply, h, Res.abruptAs]
 
 /-- A computation outside region `r` ignores replacements of that region and preserves the cells `R`.
 The allocation guard is needed because requests can allocate objects in the current region. -/
@@ -136,15 +145,24 @@ theorem Res.Preserves.bind {r : Nat} {R : Addr → Prop} {m : M W α} {f : α �
     rw [M.bind_apply, h]
     simp only [h, Res.Preserves] at hm
     exact Res.Preserves.trans hm (hf a t h hm)
-  | throw _ _ | unknown _ _ =>
+  | throw v t =>
+    have abrupt : (m s).Abrupt := by simp [h, Res.Abrupt]
+    have preserved : CoreJS.Preserves r R s t := by simpa [h, Res.Preserves] using hm
+    rw [M.bind_abrupt abrupt]
+    simpa [h, Res.abruptAs, Res.Preserves] using preserved
+  | unknown why t =>
+    have abrupt : (m s).Abrupt := by simp [h, Res.Abrupt]
+    have preserved : CoreJS.Preserves r R s t := by simpa [h, Res.Preserves] using hm
+    rw [M.bind_abrupt abrupt]
+    simpa [h, Res.abruptAs, Res.Preserves] using preserved
+  | fuel | violated _ =>
     have abrupt : (m s).Abrupt := by simp [h, Res.Abrupt]
     rw [M.bind_abrupt abrupt]
-    simpa only [h, Res.Preserves] using hm
-  | fuel | violated _ => trivial
+    simp [h, Res.abruptAs, Res.Preserves]
 
 /-- Catching a throw changes the value outcome, but preserves the same state guarantee. -/
 theorem Res.Preserves.attempt {r : Nat} {R : Addr → Prop} {m : M W α} {s : State W}
-    (hm : (m s).Preserves r R s) : (attempt m s).Preserves r R s := by
+    (hm : (m s).Preserves r R s) : (CoreJS.attempt m s).Preserves r R s := by
   unfold CoreJS.attempt
   cases h : m s with
   | ok a t => simpa only [h, Res.Preserves] using hm
@@ -194,7 +212,7 @@ theorem Frames.bind' {r : Nat} {R : Addr → Prop} {m : M W α} {f : α → M W 
   hm.bind fun a _ => hf a
 
 theorem Frames.attempt {r : Nat} {R : Addr → Prop} {m : M W α} (hm : Frames r R m) :
-    Frames r R (attempt m) := by
+    Frames r R (CoreJS.attempt m) := by
   constructor
   · intro s H C hr
     unfold CoreJS.attempt
@@ -207,7 +225,7 @@ theorem Frames.attempt {r : Nat} {R : Addr → Prop} {m : M W α} (hm : Frames r
 theorem Frames.request {r : Nat} {R : Addr → Prop} {α β : Type} {m : M W α}
     {resume : Except Val α → M W β} (hm : Frames r R m)
     (hf : ∀ result, Frames r R (resume result)) :
-    Frames r R (attempt m >>= resume) :=
+    Frames r R (CoreJS.attempt m >>= resume) :=
   hm.attempt.bind' hf
 
 theorem frames_talk (r : Nat) (R : Addr → Prop) (told : Told) :
