@@ -106,11 +106,11 @@ async def test_upward_wheel_stays_detached_after_expanding_nested_toolsteps(visu
         finally:
             await cdp.detach()
 
-        await page.evaluate("() => { window.__historyScrollTrace.gestureDone = true; }")
-        await page.wait_for_function("() => window.__historyScrollTrace?.stable === true")
+        await page.evaluate("() => { window.__historyScrollTrace.trace.gestureDone = true; }")
+        await page.wait_for_function("() => window.__historyScrollTrace.trace.stable === true")
         await expect(history).to_have_attribute("data-layout-settled", "true")
         await expect(history).to_have_attribute("data-scroll-mode", "reading")
-        trace = await page.evaluate("() => window.__historyScrollTrace")
+        trace = await page.evaluate("() => window.__historyScrollTrace.stop()")
         samples = trace["samples"]
         sampled_tops = [sample["top"] for sample in samples]
         assert trace["scrollEnds"] >= 1, trace
