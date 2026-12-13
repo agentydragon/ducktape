@@ -12,6 +12,7 @@ import (
 	"errors"
 	"math/big"
 	"net"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
@@ -399,7 +400,7 @@ func TestServeConnReportsSanitizedUpstreamFailureCategories(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			port := uint16(0)
 			if test.refuseTCP {
-				port = unusedTCPPort(t)
+				port = netip.MustParseAddrPort(listenertest.RefusingAddress(t)).Port()
 			} else {
 				port = pgtest.Start(t, certificate, test.script)
 			}
@@ -448,16 +449,6 @@ func TestServeConnReportsSanitizedUpstreamFailureCategories(t *testing.T) {
 			}
 		})
 	}
-}
-
-func unusedTCPPort(t *testing.T) uint16 {
-	t.Helper()
-	listener := listenertest.Loopback(t)
-	port := listener.Addr().(*net.TCPAddr).Port
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return uint16(port)
 }
 
 const (
