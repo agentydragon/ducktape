@@ -48,96 +48,13 @@ bbr test --nocache_test_results --test_output=all \
   "$p:operations_semver_test" "$p:operations_d3_shape_test" "$p:acorn_strict_layout_test"
 ```
 
-Each layout must pass the [Operations checker](../../operations/README.md#certified-startup)
-on its pinned bundle and moves. [SemVer and D3 Shape](operations_ladder/replay.mjs)
-invoke `//devinfra/js/debundle/lean:operations` through the shared replay;
-[Acorn](acorn_strict_layout_test.mjs) invokes it directly. The tests require
-`accepted` in `certified-startup` mode, `all-outcomes` overall and coverage at
-that level for every move, normal reference completion and
-`candidateCertifiedNormal: true`. A placement preview cannot satisfy these checks.
-
-- **SemVer 7.8.6:** 48 moves, 50 reference units, 49 modules. The
-  [replay](operations_ladder/semver.mjs) checks all 47 bundled wrappers against
-  the metafile, tracks Range as it moves out of Comparator and requires
-  every move target in entry import order, even after the last named use moves.
-- **D3 Shape 1.3.7:** 52 moves, 151 reference units, 53 modules per layout.
-  The [replay](operations_ladder/d3_shape.mjs) checks both the authored recipe
-  with `src/index.mjs` and a recipe derived from the source map with `entry.mjs`
-  and full upstream paths. It checks both against bundle path comments and the
-  metafile, including the implementation from d3-path.
-- **Acorn 8.19.0:** 25 moves, 446 reference units, 26 modules. This is the
-  [pinned](source_pins.json) 204,565-byte esbuild bundle, distinct from the
-  published entry below. Composing the esbuild and Rollup maps assigns units
-  0–445 to 25 source files. The public export list stays in `entry.mjs`.
-  The test predicts the entry requests from input bindings and each prefix
-  of this dependency-first move order before reading any output. The joint run
-  retains the generated recipe as `test.outputs/moves.json`.
-
-The proof compares modeled runs at every fuel bound under the selected
-[host promises](../../operations/README.md#host-promises). Normal completion
-comes from a reference run in one satisfying world and transfers to the candidate
-in that world. All three use `ecmascript`; SemVer additionally requires
-`typeof-undefined:process` and `native-object-freeze`, matching its
-[isolated VM](entry_graph.mjs). This covers synchronous initialization,
-including calls made during it. It does not certify arbitrary Node environments,
-queued jobs or later API calls. The tests check source ownership, emitted syntax,
-ordered providers, imported/local name pairs and sample API behavior separately.
-
-### Acorn refusal before publication
-
-The [negative control](acorn_strict_layout_test.mjs) changes only move 25.
-Leave `var version` (441) in the entry and have the index import it from
-there. Operations exits 1 without creating the output directory. The first
-schedule also reorders earlier providers. With entry requests retained,
-`refusal.retainedRequestsFailure` identifies the failed exchange of 441 and
-442: the index builds `Parser.acorn` before the entry initializes `version`.
-
-An independent Node reconstruction of that cycle loads all 26 modules.
-The live entry export still reads `8.19.0`, but `Parser.acorn.version` captured
-`undefined`. The [run](https://app.buildbuddy.io/invocation/28b7937c-2ca8-4e66-8ebf-b6cd8d9cce16)
-retains both recipes as `moves.json` and `early-index.json`.
-
-### Mutation controls after publication
-
-These edits affect copies of accepted output. They test the readback and
-consumers; the tests do not submit the copies to Operations for rejection.
-
-- [SemVer](operations_ladder/semver_test.mjs): deleting the first bare entry
-  import fails the import order check. The test parses the edit without running it.
-- [D3 Shape](operations_ladder/d3_shape_test.mjs): in the authored layout,
-  importing `y as x` from `./point.mjs` in `src/line.mjs` keeps the provider and
-  local names. Node still loads the entry, but the line path changes and the
-  binding check fails.
-- [Acorn](acorn_strict_layout_test.mjs): deleting the bare import of
-  `parseutil.js.mjs` or `regexp.js.mjs` in separate copies preserves reachability
-  of all 26 modules, depth-first evaluation order and the Node probes. Only
-  the exact entry request comparison catches each omission. Separately,
-  replacing `nextLineBreak` in the whitespace provider with a function returning
-  `-1` changes `getLineInfo("a\r\nb", 3)` from line 2, column 0 to line 1,
-  column 3 through the live import.
-
-### SemVer refusal before publication
-
-The [recipe](operations_ladder/semver.json) explicitly lists Comparator's
-remaining imports after Range moves out, including Range itself. This keeps
-the same dependencies when the [test](operations_ladder/semver_test.mjs)
-declares one extra import on move 48: the runtime requests constants.
-Operations refuses to exchange units 1 and 2, with no output or startup
-certificate. Adding just that import to a copy of the successful split makes
-Node throw `TypeError: __commonJS is not a function` during initialization.
-Constants calls the helper before the runtime assigns it.
-
-### D3 Shape refusal before publication
-
-On move 52 of the full source-map layout, the [test](operations_ladder/d3_shape_test.mjs)
-adds one import from the wye module back to the module that builds `symbols`.
-Operations refuses to exchange units 75 and 76, with no output or startup
-certificate. A copy of the emitted graph with that import loads in Node.
-The first six elements still match their public symbols and `symbolWye.draw`
-is callable, but the last array element captured `undefined`.
-
-The [joint run](https://app.buildbuddy.io/invocation/1438b23c-8638-4f40-b6cd-52e0092fc9b9)
-exercises both refusals alongside the strict positive layouts.
+The tests run the complete move requests through Operations, require certified
+startup and exercise the emitted entry against the original. They parse a snippet
+with [Acorn](acorn_strict_layout_test.mjs), check ranges with
+[SemVer](operations_ladder/semver.mjs), and draw a line with
+[D3 Shape](operations_ladder/d3_shape.mjs) using both authored and source-map
+derived moves. They report module counts. Use the [ownership audit](SOURCE_OWNERSHIP.md)
+for layout measurements. The results below are historical checkpoints.
 
 ## Operations CLI on two full package entries
 
@@ -241,11 +158,6 @@ and [`internal/re.js`](https://github.com/npm/node-semver/blob/b37b033b585ad5e57
 The regex module imports the other two. Moving it first would exchange the
 initialization calls at units 3 and 4, which the checker refuses.
 
-The [Node test](operations_ladder/semver_test.mjs) checks the package's public
-keys, range matching, and coercion on either side of the component length
-limit shared by constants and regex. It also checks that the emitted modules
-and public API share the constants and regex objects.
-
 The complete 70,852-byte input accepted both layouts at `d73adf069e`.
 All 24 timed runs passed the Node checks. Measurements use the same host and
 12-run procedure above.
@@ -270,18 +182,6 @@ wrappers. Move both units into `classes/comparator.mjs` first, then move the
 range unit from there into `classes/range.mjs`. Both intermediate moves preserve
 the public entry's exports. Keeping a side-effect import when the last named
 reference moves preserves the registration order.
-
-The [Node test](operations_ladder/semver.mjs) obtains the expected upstream paths
-from esbuild's input metafile. It compares the full declaration syntax of each
-emitted wrapper with the bundle's wrapper for that path, as well as the helpers
-and entry call. It also exercises the Range–Comparator cycle and checks that
-the public API exposes the class objects from the reconstructed files.
-
-Both SemVer recipes require certified startup. The full replay checks all
-48 moves at `all-outcomes`, coverage of every move, normal reference startup
-over 50 units and the candidate certificate. The test loads only the entry
-in each fresh Node VM context. It compares the bytes reached by imports and
-uses those same module instances for the binding identity checks.
 
 The contexts start with standard ECMAScript intrinsics, native
 `Object.freeze` and no `process` binding. The CLI receives these assumptions
@@ -317,18 +217,6 @@ The dependency's `src/index.js` only re-exports `path` and contributes no
 statement to the bundle. The split retains the bundle's internal binding names
 and generates imports and exports between the recovered files.
 
-The [Node test](operations_ladder/d3_shape.mjs) checks the output paths
-against upstream and compares each file's statement syntax with the original
-bundle. Its consumers compare the split and unsplit public APIs on curves,
-symbols, arcs, links, and stacks. A drawing context also checks the receiver,
-arguments, and order of the calls made by a basis curve.
-
-The replay requires certified startup under the ECMAScript host promise.
-It checks all 52 moves at `all-outcomes`, normal reference execution of the
-151 units and the candidate's normal certificate. The reference realm
-supplies `Math.atan2`, `cos`, `sin` and `sqrt` by identity. Those member
-reads do not become stability assumptions for the move proof.
-
 The earlier CLI run took **1,407 ms median** (1,264–1,994 ms over 12 runs)
 on the same Ryzen 9 9950X3D using the timing procedure above. Each invocation
 read the bundle, checked the moves, and published all 53 modules to a fresh
@@ -361,10 +249,7 @@ two embedded Wasm binaries, their bindings and lazy loaders, and the shared
 subsetting API. The [move list](../excalidraw/font_subset_operations.json)
 places all 19 declarations under their original `subset/` paths.
 Excalidraw publishes a source map for the development build. All seven embedded
-TypeScript sources match the v0.18.1 source tree byte for byte. The placement
-test aligns the two pinned builds by declaration order, kind, and references
-to module bindings, then checks the emitted syntax against the production
-declarations at each destination.
+TypeScript sources match the v0.18.1 source tree byte for byte.
 
 The [Node consumer](../excalidraw/operations_font_subset.mjs) runs the
 real WOFF2 and HarfBuzz Wasm code on the package's 20,232-byte Assistant font.

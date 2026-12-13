@@ -56,7 +56,7 @@ files and run the browser checks on the tree the checker actually accepted.
 
 The [v0.18.1 allocation audit](audits/allocation_v0181/README.md) records historical Rust output counts by input chunk and known original owner, with emitted bytes and historical overlap reported separately.
 
-The [unchanged-artifact baseline](identity_baseline.md) compares the original
+The [historical unchanged-artifact baseline](identity_baseline.md) compared the original
 Excalidraw and library files byte for byte. The [main renderer trial](main.md)
 describes the proof obligations for retained module metadata and bare imports.
 
@@ -73,8 +73,7 @@ accounts for 1,656 units and main for 1,161. These counts measure the requested
 placements. A recovery rate also needs an inventory of retained, misplaced,
 generated and unattributed implementations.
 
-- [Chromium](browser_smoke_test.py) compares the original editor and the
-  placement preview with the same startup inputs. The [smoke tests passed](https://app.buildbuddy.io/invocation/ddb80972-ebc1-4ac1-af81-795ef3aeb58a).
+- [Chromium](browser_smoke_test.py) draws a rectangle with the split editor and checks Undo.
 - [Default publication refused](https://app.buildbuddy.io/invocation/3795bae1-d8fb-45ad-9bd1-61578951295d)
   before producing a tree. [The test](operations_resolved.mjs) permits this
   outcome and checks the reason. Run it with `--test_output=all` to see the verdict.
@@ -86,9 +85,8 @@ generated and unattributed implementations.
 
 The production Operations build requires `all-outcomes` and normal modeled
 startup for the complete [active spec](../../../excalidraw/spec). The current
-full layout earns `up-to-stop`. The browser replay uses a test-only placement
-preview, so it can still compare each requested owner and readable rename with
-the active module YAMLs. Code outside those requests stays in the original chunks.
+full layout earns `up-to-stop`. The browser smoke uses a test-only placement
+preview. Code outside the requested moves stays in the original chunks.
 
 The [restoration backlog](../../../excalidraw/deferred_placements.md) tracks
 remaining declarations from the original 61 deferred owners. The [strict placement pin](operations_accepted_placements.json) lists
@@ -181,20 +179,16 @@ The [visible-elements fixture](visible_elements_region.md) isolates the
 filter called by `calculateScrollCenter` (#1338) and exercises its linked
 predicates in Node.
 
-## Browser deployment replay
+## Browser smoke
 
-The smoke serves the test-only `operations_placement_preview` at the original
-bundle routes. It checks the report against the authored owners, requested
-renames and [pinned source units](operations_accepted_placements.json).
-Chromium runs the original first, then reuses its clock and random inputs for
-the preview. The test compares startup effects through synchronous module
-return, including listener changes, scheduler calls, DOM markers and image
-sources. It also checks file-system requests, drawing, namespace and geometry.
-The paired observations are in `startup-observations.json`.
+Serve the test-only `operations_placement_preview` over the original app routes. Chromium
+must fetch a split module, render the toolbar, draw a rectangle and enable Undo without
+console, page or network errors. The optional original-editor target runs the same interaction.
+Use small standalone inputs for browser module semantics such as bare imports.
 
 `operations_publication_test` exercises the production gate separately. It runs
 the full spec with the [Window deployment](../../../excalidraw/spec/deployment.json)
-and checks that refusal leaves no output tree. The browser comparison supplies
+and checks that refusal leaves no output tree. The browser smoke supplies
 no startup certificate.
 
 ```sh
@@ -211,15 +205,6 @@ executes an allocation in the declaration's own region and proves it has the
 same result and state as the linked statement. The replay rejects a recognized
 site for which it cannot establish that lookup. Other placement obligations,
 including visibility of the initialized binding, still apply.
-
-For pinned main unit 1560 (`YOUTUBE_VIDEO_STATES = new Map()`), run
-`bbr test //devinfra/js/debundle/lean/integration/excalidraw:video_state_map_site_test`.
-It instruments the original and emitted initializer in fresh Chromium contexts.
-At each site it checks the global's own data property, the actual lexical
-constructor, and the native map size. A getter returning native Map and a
-replacement constructor exercise the two ways that check can fail. The browser
-observations cover those two executions; the page model supplies its binding
-data independently.
 
 ### Synchronous editor page
 
