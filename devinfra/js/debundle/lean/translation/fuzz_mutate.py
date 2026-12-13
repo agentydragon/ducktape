@@ -990,8 +990,9 @@ MUTANTS = {
 
 def copy_lean_project(dest: pathlib.Path) -> None:
     dest.mkdir()
-    for name in ("lakefile.toml", "lake-manifest.json", "lean-toolchain"):
+    for name in ("lake-manifest.json", "lean-toolchain"):
         shutil.copy2(ROOT / name, dest)
+    # Includes `lakefile.lean`.
     for source in ROOT.glob("*.lean"):
         shutil.copy2(source, dest)
     shutil.copytree(ROOT / "EsmSplit", dest / "EsmSplit", symlinks=True)

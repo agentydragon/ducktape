@@ -72,6 +72,8 @@ Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused 
 | Run the broad CoreJS comparison                     | `bbr test "$p/model:corejs_differential_sweep_test"`                                  |
 | Lower public library bundles and check their splits | [Bundle commands](experiments/README.md#6-lower-the-ast-into-lean)                    |
 
+Without Bazel, `lake build operations native_js` builds both CLIs into `.lake/build/bin/`. [`lakefile.lean`](lakefile.lean) generates `Selector/Globals.lean` from the resolver's `globals.json`, as the Bazel genrule does.
+
 The Lake manifest uses `hash-lakefile.toml` to compile the pinned `lean4-hash` dependency with Lean 4.36: upstream's Lake config makes deprecation warnings fatal. After `lake update`, restore the `hash` entry's `configFile` to `../../../hash-lakefile.toml` in `lake-manifest.json` and keep its revision in sync with `MODULE.bazel`. Remove this override when upstream supports our Lean version.
 
 ## Frontend and printer

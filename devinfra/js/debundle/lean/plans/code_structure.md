@@ -12,7 +12,7 @@ Start with the [layout](../README.md#layout) and [proof glossary](../docs/proof_
 
 The remaining proposals from #22250 are grouped below for reference. Revisit broad moves only for a specific dependency or naming conflict.
 
-For a necessary move, change one module and its callers together. Update imports, Bazel labels, [Lake roots](../lakefile.toml) and links. Compare `lean_proof_test` modules and required theorems before and after the rename, then run the affected tests and axiom audits. Keep proof changes separate.
+For a necessary move, change one module and its callers together. Update imports, Bazel labels, [Lake roots](../lakefile.lean) and links. Compare `lean_proof_test` modules and required theorems before and after the rename, then run the affected tests and axiom audits. Keep proof changes separate.
 
 Paths relative to `devinfra/js/debundle/lean/`.
 
@@ -45,7 +45,7 @@ Paths relative to `devinfra/js/debundle/lean/`.
 ## 3. Vocabulary from dead designs (after 2; one PR per term)
 
 - Treat checker renames as internal cleanup. Keep public refusal codes stable.
-- Decide whether to keep the executable targets in [`lakefile.toml`](../lakefile.toml) or retain only the `lean_lib`s editors need.
+- Decide whether to keep the executable targets in [`lakefile.lean`](../lakefile.lean) or retain only the `lean_lib`s editors need.
 
 ## 4. Research tracks → `x/`, frontend split
 
