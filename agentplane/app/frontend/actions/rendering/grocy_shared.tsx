@@ -98,25 +98,17 @@ export function grocyRequest<S extends z.ZodType>(
   result: ResultPreview,
   summary?: (props: PreviewProps<z.infer<S>>) => ReactNode
 ): ActionPresentation {
-  const Preview = preview;
-  const argumentsPreview = definePreview(schema, ({ args, requestId }) => (
-    <GrocyReview requestId={requestId}>
-      <Preview args={args} requestId={requestId} />
-    </GrocyReview>
-  ));
-  const collapsed =
-    summary &&
-    definePreview(schema, function GrocySummary({ args, requestId }) {
-      const Summary = summary;
-      return (
-        <GrocyReview requestId={requestId}>
-          <Summary args={args} requestId={requestId} />
-        </GrocyReview>
-      );
-    });
+  function withReferences(Preview: (props: PreviewProps<z.infer<S>>) => ReactNode) {
+    return definePreview(schema, (props) => (
+      <GrocyReview requestId={props.requestId}>
+        <Preview {...props} />
+      </GrocyReview>
+    ));
+  }
+  const argumentsPreview = withReferences(preview);
   return {
     fallbackLabel: label,
-    pane: { collapsed, opened: argumentsPreview },
+    pane: { collapsed: summary && withReferences(summary), opened: argumentsPreview },
     details: { arguments: argumentsPreview, result, pendingPreviewOnly: true },
   };
 }

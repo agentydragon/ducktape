@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { z } from "zod";
 
 import { Line } from "../../ui/line";
-import { definePreview, defineReceiptPreview } from "./entry";
+import { definePreview, defineReceiptPreview, type PreviewProps } from "./entry";
 import { apiId, batchError, batchOutcome, displayRef, grocyRequest, objectLink, reference } from "./grocy_shared";
 import type { ActionPresentation } from "./presentation";
 import { defineResultPreview, type ResultPreview } from "./result_entry";
@@ -448,6 +448,18 @@ const openedReceipt = defineResultPreview(
   )
 );
 
+function OpenStock({ args }: PreviewProps<z.infer<typeof openArgs>>): ReactNode {
+  return (
+    <Stack gap={4}>
+      <Line>
+        {args.amount} stock units of {displayRef(args.productId, "products")}
+      </Line>
+      {args.stock_entry_id && <Line>Exact stock entry · {args.stock_entry_id}</Line>}
+      {args.allow_subproduct_substitution && <Line>Use variant stock if needed</Line>}
+    </Stack>
+  );
+}
+
 const undoReceipt = defineResultPreview(z.null(), () => <Line>Transaction undone</Line>);
 const undoReview = definePreview(undoArgs, ({ args }) => <Line>Transaction · {args.transactionId}</Line>);
 
@@ -706,32 +718,7 @@ export const grocyStockRenderers: ReadonlyMap<string, ActionPresentation> = new 
       volatileResult
     ),
   ],
-  [
-    "open_product_stock",
-    grocyRequest(
-      "Mark Grocy stock as opened",
-      openArgs,
-      ({ args }) => (
-        <Stack gap={4}>
-          <Line>
-            {args.amount} stock units of {displayRef(args.productId, "products")}
-          </Line>
-          {args.stock_entry_id && <Line>Exact stock entry · {args.stock_entry_id}</Line>}
-          {args.allow_subproduct_substitution && <Line>Use variant stock if needed</Line>}
-        </Stack>
-      ),
-      openedReceipt,
-      ({ args }) => (
-        <Stack gap={4}>
-          <Line>
-            {args.amount} stock units of {displayRef(args.productId, "products")}
-          </Line>
-          {args.stock_entry_id && <Line>Exact stock entry · {args.stock_entry_id}</Line>}
-          {args.allow_subproduct_substitution && <Line>Use variant stock if needed</Line>}
-        </Stack>
-      )
-    ),
-  ],
+  ["open_product_stock", grocyRequest("Mark Grocy stock as opened", openArgs, OpenStock, openedReceipt, OpenStock)],
   [
     "transaction_undo",
     {
