@@ -54,6 +54,22 @@ def _samples() -> str:
         # A blocked queue head stalls publication for three minutes before the workers catch up.
         stalled = 90 <= i < 96
         applied = 0 if stalled else min(pending + accepted, accepted + 100)
+        # After the stall, old receipts finish first. Charge their delay when they are published.
+        delayed = min(pending, applied)
+        fresh = applied - delayed
+        slow = min(fresh, pressure // 3)
+        publication = f"{_GITHUB}_receipt_queue_publication_seconds"
+        sample(f"{publication}_count", applied)
+        for bound, count in [
+            ("0.1", fresh // 2),
+            ("1.0", fresh - slow),
+            ("10.0", fresh),
+            ("30.0", fresh + delayed // 4),
+            ("120.0", fresh + delayed // 2),
+            ("300.0", applied),
+            ("+Inf", applied),
+        ]:
+            sample(f"{publication}_bucket", count, f',le="{bound}"')
         pending += accepted - applied
         sample(f"{_GITHUB}_receipt_queue_enqueued_total", accepted)
         sample(f"{_GITHUB}_receipt_queue_applied_total", applied)
@@ -127,6 +143,12 @@ async def test_notifications_dashboard_visual(tmp_path: Path, test_outputs: Boun
             "Enqueued",
             "Applied",
             "Failed attempts",
+            "p50",
+            "p95",
+            "p99",
+            "Over 1 s",
+            "Over 10 s",
+            "Over 30 s",
         ):
             await expect(page.get_by_text(legend, exact=True)).to_be_visible()
         for legend in ("Predicted wake", "No predicted wake"):
