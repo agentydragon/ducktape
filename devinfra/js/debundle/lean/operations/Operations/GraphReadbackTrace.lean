@@ -37,6 +37,7 @@ theorem GraphState.applyKeepGoing_startupReadback {ps entry input} {state next :
     (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
       ((next, levels), refused))
     (exactRun : next.layout.strength = .allOutcomes)
+    {actual : Except String Program} (decoded : actual = .ok next.checked.program)
     {w : World} {fuel : Nat} {final : State w} {ending : Except Val Unit}
     (admitted : HostPromise.Worlds ps w)
     (source : CheckedLink state.installed w next.startupDisplay)
@@ -45,11 +46,14 @@ theorem GraphState.applyKeepGoing_startupReadback {ps entry input} {state next :
     {cells : EntryExports.Bindings}
     (resolved : EntryExports.resolve original.name source.linked = .ok cells)
     {name : String} {addr : Addr} (member : (name, addr) ∈ cells) :
-    LinkedInput.installTemplates next.checked.program next.templates = .ok next.layout.installed ∧
+    (actual >>= (LinkedInput.installTemplates · next.templates)) = .ok next.layout.installed ∧
       StartupTraceReadback next.layout.installed next.startupDisplay fuel original.name name addr
         final ending (readCell addr final) := by
   have accepted := GraphState.applyKeepGoing_accepted run
-  have installed := GraphState.applyAll_installation initialized accepted
+  have installedGraph := GraphState.applyAll_installation initialized accepted
+  have installed : (actual >>= (LinkedInput.installTemplates · next.templates)) =
+      .ok next.layout.installed := by
+    simpa only [decoded, bind, Except.bind] using installedGraph
   have baseline := GraphState.applyKeepGoing_baseline run
   have context := GraphState.applyKeepGoing_context run
   have promiseBaseline : next.promises = ps :=
