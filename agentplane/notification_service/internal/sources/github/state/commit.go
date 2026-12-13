@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"strconv"
 	"time"
 
@@ -113,12 +112,8 @@ func observeGitHubCheckRun(ctx context.Context, tx transaction.Tx, appID, instal
 	if err != nil {
 		return false, err
 	}
-	payload, err := json.Marshal(githubCheckRunEventPayload{CheckRun: run, ObservedAt: at})
-	if err != nil {
-		return false, err
-	}
 	return observeGitHubCommitFact(ctx, tx, appID, installationID, githubmodel.EventCheckRun, run.RepositoryID, run.HeadSHA,
-		strconv.FormatInt(run.ID, 10), run.ID, string(payload))
+		strconv.FormatInt(run.ID, 10), githubCheckRunEventPayload{CheckRun: run, ObservedAt: at})
 }
 
 // observeGitHubCommitStatus stores the newest status row for its context. Older status IDs cannot replace it.
@@ -127,81 +122,59 @@ func observeGitHubCommitStatus(ctx context.Context, tx transaction.Tx, appID, in
 	if err != nil {
 		return false, err
 	}
-	payload, err := json.Marshal(githubCommitStatusEventPayload{CommitStatus: status, ObservedAt: at})
+	return observeGitHubCommitFact(ctx, tx, appID, installationID, githubmodel.EventStatus, status.RepositoryID, status.SHA,
+		status.Context, githubCommitStatusEventPayload{CommitStatus: status, ObservedAt: at})
+}
+
+// The GitHub lock serializes both webhook and poll writers. Only an appended event
+// advances the current row, using the exact sequence and payload returned by the insert.
+func observeGitHubCommitFact(ctx context.Context, tx transaction.Tx, appID, installationID int64, event githubmodel.EventName,
+	repositoryID int64, sha, entityKey string, fact any,
+) (bool, error) {
+	payload, err := json.Marshal(fact)
 	if err != nil {
 		return false, err
 	}
-	return observeGitHubCommitFact(ctx, tx, appID, installationID, githubmodel.EventStatus, status.RepositoryID, status.SHA,
-		status.Context, status.ID, string(payload))
-}
-
-func observeGitHubCommitFact(ctx context.Context, tx transaction.Tx, appID, installationID int64, event githubmodel.EventName,
-	repositoryID int64, sha, entityKey string, id int64, payload string,
-) (bool, error) {
-	var previousID int64
-	var sameState bool
-	var sequence int64
-	query := `SELECT (payload->>'id')::bigint,
-		` + canonicalGitHubCommitFactExpression(event, "payload") + ` = ` + canonicalGitHubCommitFactExpression(event, "$7::jsonb") + `,
-		last_sequence
-		FROM github_commit_current
-		WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3 AND head_sha = $4
-			AND event = $5 AND entity_key = $6`
-	err := tx.QueryRowContext(ctx, query, appID, installationID, repositoryID, sha, string(event), entityKey, payload).
-		Scan(&previousID, &sameState, &sequence)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return false, err
-	}
-	found := err == nil
-	if found {
-		if event == githubmodel.EventStatus && id <= previousID {
-			return false, nil
-		}
-		if sameState {
-			return false, nil
-		}
-	}
-	if err := tx.QueryRowContext(ctx, `INSERT INTO github_commit_event
-		(app_id, installation_id, repository_id, head_sha, event, payload)
-		VALUES ($1, $2, $3, $4, $5, $6::jsonb) RETURNING sequence`,
-		appID, installationID, repositoryID, sha, string(event), payload).Scan(&sequence); err != nil {
-		return false, err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO github_commit_current
-		(app_id, installation_id, repository_id, head_sha, event, entity_key, last_sequence, payload)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
-		ON CONFLICT (app_id, installation_id, repository_id, head_sha, event, entity_key) DO UPDATE SET
-			last_sequence = EXCLUDED.last_sequence, payload = EXCLUDED.payload`,
-		appID, installationID, repositoryID, sha, string(event), entityKey, sequence, payload); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-// canonicalGitHubCommitFactExpression compares the native state fields while accepting the legacy aggregate
-// payload keys copied by migration 00007. It intentionally excludes descriptive URLs, timestamps, and the old
-// webhook event/action fields so polling and webhooks keep sharing one immutable transition identity.
-func canonicalGitHubCommitFactExpression(event githubmodel.EventName, payload string) string {
+	var skip string
 	switch event {
 	case githubmodel.EventCheckRun:
-		return `jsonb_strip_nulls(jsonb_build_object(
-			'repositoryId', ` + payload + `->'repositoryId',
-			'headSha', ` + payload + `->'headSha',
-			'id', ` + payload + `->'id',
-			'appId', COALESCE(` + payload + `->'appId', ` + payload + `->'checkAppId'),
-			'name', ` + payload + `->'name',
-			'status', ` + payload + `->'status',
-			'conclusion', ` + payload + `->'conclusion'))`
+		skip = checkRunState("payload") + " = " + checkRunState("$7::jsonb")
 	case githubmodel.EventStatus:
-		return `jsonb_strip_nulls(jsonb_build_object(
-			'repositoryId', ` + payload + `->'repositoryId',
-			'sha', COALESCE(` + payload + `->'sha', ` + payload + `->'headSha'),
-			'id', ` + payload + `->'id',
-			'context', COALESCE(` + payload + `->'context', ` + payload + `->'name'),
-			'state', COALESCE(` + payload + `->'state', ` + payload + `->'status')))`
+		// Status IDs increase within a context. Even an identical outcome with a newer ID is a transition.
+		skip = `(payload->>'id')::bigint >= ($7::jsonb->>'id')::bigint`
 	default:
 		panic("unexpected GitHub commit fact event: " + string(event))
 	}
+	result, err := tx.ExecContext(ctx, `WITH appended AS (
+		INSERT INTO github_commit_event (app_id, installation_id, repository_id, head_sha, event, payload)
+		SELECT $1, $2, $3, $4, $5, $7::jsonb
+		WHERE NOT EXISTS (
+			SELECT 1 FROM github_commit_current
+			WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3 AND head_sha = $4
+				AND event = $5 AND entity_key = $6 AND `+skip+`
+		)
+		RETURNING app_id, installation_id, repository_id, head_sha, event, sequence, payload
+	)
+	INSERT INTO github_commit_current
+		(app_id, installation_id, repository_id, head_sha, event, entity_key, last_sequence, payload)
+		SELECT app_id, installation_id, repository_id, head_sha, event, $6, sequence, payload FROM appended
+		ON CONFLICT (app_id, installation_id, repository_id, head_sha, event, entity_key) DO UPDATE SET
+			last_sequence = EXCLUDED.last_sequence, payload = EXCLUDED.payload`,
+		appID, installationID, repositoryID, sha, string(event), entityKey, string(payload))
+	if err != nil {
+		return false, err
+	}
+	count, err := result.RowsAffected()
+	return count != 0, err
+}
+
+// Check runs can change state without changing ID. Ignore URLs and timestamps,
+// and accept the legacy checkAppId field in stored observations.
+func checkRunState(payload string) string {
+	return `jsonb_build_array(
+		` + payload + `->'repositoryId', ` + payload + `->'headSha', ` + payload + `->'id',
+		COALESCE(` + payload + `->'appId', ` + payload + `->'checkAppId'),
+		` + payload + `->'name', ` + payload + `->'status', ` + payload + `->'conclusion')`
 }
 
 func ensureGitHubCommitRefresh(ctx context.Context, tx transaction.Tx, key CommitRefreshKey) error {
