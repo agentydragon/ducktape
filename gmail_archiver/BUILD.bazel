@@ -8,11 +8,11 @@ py_library(
     deps = [
         ":event_classifier",
         ":fmt",
+        ":gmail_client",
         ":inbox",
         ":models",
         ":plan",
         ":plan_display",
-        "//gmail_api:labels",
         "//gmail_archiver/cli:filters",
         "//gmail_archiver/cli:labels",
         "//gmail_archiver/cli:options",
@@ -285,5 +285,21 @@ py_test(
         "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_main",
+    srcs = ["test_main.py"],
+    deps = [
+        ":gmail_api_models",
+        ":gmail_client",
+        ":main",
+        ":models",
+        "//:conftest",
+        "//gmail_api:labels",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//typer",
     ],
 )

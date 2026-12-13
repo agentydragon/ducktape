@@ -14,7 +14,7 @@ from typing import TypeGuard, cast
 from googleapiclient.errors import HttpError
 from tenacity import RetryCallState, Retrying, retry_if_result, stop_after_attempt, wait_exponential
 
-from gmail_api.labels import CreateLabelRequest, GmailLabel
+from gmail_api.labels import CreateLabelRequest, GmailLabel, is_system_label
 from gmail_api.service import build_gmail_service
 from gmail_archiver.gmail_api_models import (
     CreateFilterRequest,
@@ -148,7 +148,6 @@ class GmailClient:
 
     def __init__(self, token_file: Path):
         self.service = build_gmail_service(token_file)
-        self._label_cache: dict[str, str] | None = None  # name -> id
 
     def list_messages_by_query(self, query: str, max_results: int | None = None) -> list[str]:
         return self._list_messages({"q": query}, max_results)
@@ -322,30 +321,10 @@ class GmailClient:
 
         return _MessageBatchAttempt(results, errors, individual_retry_ids)
 
-    def get_label_id(self, label_name: str) -> str | None:
-        self._refresh_label_cache_if_needed()
-        assert self._label_cache is not None  # _refresh_label_cache_if_needed ensures this
-        return self._label_cache.get(label_name)
-
-    def get_or_create_label(self, label_name: str) -> str:
-        if label_id := self.get_label_id(label_name):
-            return label_id
-
-        body = CreateLabelRequest(name=label_name).to_gmail()
+    def create_label(self, name: str) -> str:
+        body = CreateLabelRequest(name=name).to_gmail()
         result = self.service.users().labels().create(userId="me", body=body).execute()
-
-        self._label_cache = None
-
         return str(result["id"])
-
-    def _refresh_label_cache_if_needed(self) -> None:
-        if self._label_cache is not None:
-            return
-
-        results = self.service.users().labels().list(userId="me").execute()
-        labels = results.get("labels", [])
-
-        self._label_cache = {label["name"]: label["id"] for label in labels}
 
     def list_filters(self) -> list[GmailFilter]:
         """List all Gmail filters."""
@@ -381,3 +360,33 @@ class GmailClient:
             if remove_label_ids:
                 body["removeLabelIds"] = list(remove_label_ids)
             self.service.users().messages().batchModify(userId="me", body=body).execute()
+
+
+class LabelMaps:
+    """One command's Gmail labels. Preview reads the names, execution can create missing IDs."""
+
+    def __init__(self, client: GmailClient) -> None:
+        self._client = client
+        labels = client.list_labels_full()
+        self.by_id = {label.id: label.name for label in labels}
+        self.by_name = {label.name: label.id for label in labels}
+
+    def ensure_label(self, name: str) -> str:
+        if is_system_label(name):
+            return name
+        if name not in self.by_name:
+            try:
+                label_id = self._client.create_label(name)
+            except HttpError as error:
+                # Another client may have created the label while the operator reviewed the diff.
+                if error.resp.status != 409:
+                    raise
+                for label in self._client.list_labels_full():
+                    if label.name == name:
+                        label_id = label.id
+                        break
+                else:
+                    raise
+            self.by_name[name] = label_id
+            self.by_id[label_id] = name
+        return self.by_name[name]

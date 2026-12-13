@@ -16,12 +16,12 @@ from rich.console import Console
 from rich.progress import BarColumn, Progress, SpinnerColumn, TaskProgressColumn, TextColumn
 from rich.table import Table
 
-from gmail_api.labels import SystemLabel
 from gmail_archiver.cli.filters import filters_app
 from gmail_archiver.cli.labels import labels_app
 from gmail_archiver.cli.options import DryRunDefaultTrueOption, TokenFileOption, get_client
 from gmail_archiver.event_classifier import EmailTemplateExtractor
 from gmail_archiver.fmt import format_truncation_suffix
+from gmail_archiver.gmail_client import LabelMaps
 from gmail_archiver.inbox import GmailInbox
 from gmail_archiver.models import Email
 from gmail_archiver.plan import Plan, Planner
@@ -84,41 +84,26 @@ def autoclean_inbox(dry_run: DryRunDefaultTrueOption = True, token_file: TokenFi
 
     display_plan(combined, inbox, console, dry_run=dry_run, group_by_category=True)
 
-    if not dry_run and combined.count_operations() > 0:
+    operation_count = combined.count_operations()
+    if not dry_run and operation_count:
         console.print("Executing label operations...")
 
-        # batchModify takes label IDs, not names: resolve names once, creating missing user labels.
-        label_name_to_id: dict[str, str] = {}
-
-        system_label_ids = set(SystemLabel)
-
-        def ensure_label_id(label_name: str) -> str:
-            if label_name in label_name_to_id:
-                return label_name_to_id[label_name]
-            # System labels are already IDs; user labels need to exist to obtain an ID
-            if label_name in system_label_ids:
-                label_name_to_id[label_name] = label_name
-            else:
-                label_name_to_id[label_name] = client.get_or_create_label(label_name)
-            return label_name_to_id[label_name]
-
-        # Pre-resolve all labels we plan to touch to avoid surprises mid-batch
-        for planned_action in combined.actions.values():
-            for lbl in planned_action.action.labels_to_add | planned_action.action.labels_to_remove:
-                ensure_label_id(lbl)
-
-        total_processed = 0
-        for sig, msg_ids in combined.group_by_signature().items():
-            client.modify_labels_batch(
-                msg_ids,
-                add_label_ids=[ensure_label_id(lbl) for lbl in sig.labels_to_add],
-                remove_label_ids=[ensure_label_id(lbl) for lbl in sig.labels_to_remove],
+        labels = LabelMaps(client)
+        # Resolve every name before changing the first message.
+        batches = [
+            (
+                ids,
+                [labels.ensure_label(name) for name in sig.labels_to_add],
+                [labels.ensure_label(name) for name in sig.labels_to_remove],
             )
-            total_processed += len(msg_ids)
+            for sig, ids in combined.group_by_signature().items()
+        ]
+        for ids, add, remove in batches:
+            client.modify_labels_batch(ids, add_label_ids=add, remove_label_ids=remove)
 
-        console.print(f"[green]✓[/green] Executed {total_processed} label operation(s)")
+        console.print(f"[green]✓[/green] Executed {operation_count} label operation(s)")
     elif dry_run:
-        console.print(f"[yellow]DRY RUN:[/yellow] Would perform {combined.count_operations()} label operation(s)")
+        console.print(f"[yellow]DRY RUN:[/yellow] Would perform {operation_count} label operation(s)")
 
     console.print(f"\n{summarize_plan(combined)}")
 
