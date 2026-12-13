@@ -3,11 +3,14 @@ package graceful_test
 import (
 	"context"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -148,4 +151,58 @@ func TestStopEndsTheCallsLeftWhenItsContextEnds(t *testing.T) {
 		t.Fatal("the call left open did not end")
 	}
 	waitServed(t, served)
+}
+
+func TestHTTPHandlerCanFinishItsRPCDuringShutdown(t *testing.T) {
+	service, shutdown := context.WithCancel(t.Context())
+	shutdown()
+	ctx, cancel := graceful.DrainContext(service)
+	defer cancel()
+	server := grpc.NewServer()
+	grpcserver.RegisterHealthProbe(server, func(context.Context) error { return nil })
+	client := healthpb.NewHealthClient(grpcserver.ConnectInMemory(t, server))
+
+	draining := make(chan struct{})
+	stopped := make(chan error, 1)
+	facade := httptest.NewUnstartedServer(nil)
+	facade.Config.RegisterOnShutdown(func() { close(draining) })
+	facade.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		go func() { stopped <- graceful.StopAfterHTTP(ctx, facade.Config, server) }()
+		select {
+		case <-draining:
+		case <-r.Context().Done():
+			return
+		}
+		if _, err := client.Check(r.Context(), &healthpb.HealthCheckRequest{}); err != nil {
+			t.Errorf("RPC during HTTP drain: %v", err)
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	facade.Start()
+	defer facade.Close()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, facade.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := facade.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("HTTP status = %s", resp.Status)
+	}
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("servers did not stop after the HTTP request finished")
+	}
+	if _, err := client.Check(ctx, &healthpb.HealthCheckRequest{}); err == nil {
+		t.Fatal("gRPC still accepted a call after shutdown")
+	}
 }

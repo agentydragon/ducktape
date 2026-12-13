@@ -190,16 +190,12 @@ func (caller environmentCaller) valid() bool {
 
 func (caller environmentCaller) isIdentity() bool { return caller.identity != nil }
 
-func identityMatches(left *auth.Identity, right *identitypb.Identity) bool {
-	return left != nil && right != nil && left.Name == right.GetName() && left.UID == right.GetUid()
-}
-
-func (s *Service) ownsSandbox(ctx context.Context, identity *auth.Identity, target *sandboxreader.Identity) (bool, error) {
-	acting, found, err := s.sandboxes.ExecutionIdentity(ctx, target)
+func (s *Service) canReadSandbox(ctx context.Context, identity *auth.Identity, target *sandboxreader.Identity) (bool, error) {
+	bound, found, err := s.sandboxes.ExecutionIdentity(ctx, target)
 	if err != nil || !found {
 		return false, err
 	}
-	return identityMatches(identity, acting), nil
+	return s.lifecycle.CanRead(ctx, &identitypb.EnvironmentTarget{Namespace: target.Namespace, Name: target.Name, Uid: target.Uid}, &identitypb.Identity{Name: identity.Name, Uid: identity.UID}, bound)
 }
 
 // broadReader applies only to direct credentials; delegated actors never lend their grants to a caller.
@@ -236,7 +232,7 @@ func (s *Service) ListEnvironments(ctx context.Context, request *environmentpb.L
 	return s.listIdentityEnvironments(ctx, request, identity)
 }
 
-// listIdentityEnvironments filters against the Sandbox's current named Identity and then fences
+// listIdentityEnvironments filters by self or explicit read access and then fences
 // every descriptor against the exact Sandbox UID and Identity UID again after projection. The
 // page token is only a lexical cursor; it cannot select or expose a Sandbox outside this Identity's
 // live binding.
@@ -255,16 +251,16 @@ func (s *Service) listIdentityEnvironments(
 	response := &environmentpb.ListEnvironmentsResponse{Items: []*environmentpb.EnvironmentDescriptor{}}
 	for i := range list.Items {
 		object := &list.Items[i]
-		if object.Name <= request.GetPageToken() || deleting(object) || object.Spec.Identity == nil || object.Spec.Identity.Name != caller.identity.Name {
+		if object.Name <= request.GetPageToken() || deleting(object) {
 			continue
 		}
 		target := &sandboxreader.Identity{Namespace: object.Namespace, Name: object.Name, Uid: string(object.UID)}
-		owned, err := s.ownsSandbox(ctx, caller.identity, target)
+		readable, err := s.canReadSandbox(ctx, caller.identity, target)
 		if err != nil {
 			slog.ErrorContext(ctx, "Environment inventory acting Identity read failed", "error", err)
 			return nil, status.Error(codes.Unavailable, "Sandbox Identity is unavailable")
 		}
-		if !owned {
+		if !readable {
 			continue
 		}
 		if len(response.Items) == int(request.GetLimit()) {
@@ -401,12 +397,12 @@ func (s *Service) readEnvironment(ctx context.Context, name, expectedUID string,
 		if identity.identity == nil {
 			return nil, "", status.Error(codes.NotFound, "environment not found")
 		}
-		owned, err := s.ownsSandbox(ctx, identity.identity, view.Identity)
+		readable, err := s.canReadSandbox(ctx, identity.identity, view.Identity)
 		if err != nil {
 			slog.ErrorContext(ctx, "Environment discovery owner read failed", "error", err)
 			return nil, "", status.Error(codes.Unavailable, "Sandbox Identity is unavailable")
 		}
-		if !owned {
+		if !readable {
 			return nil, "", status.Error(codes.NotFound, "environment not found")
 		}
 	}
@@ -470,11 +466,11 @@ func (s *Service) revalidateDescriptor(
 		if caller.identity == nil {
 			return false, nil
 		}
-		owned, err := s.ownsSandbox(ctx, caller.identity, current.Identity)
+		readable, err := s.canReadSandbox(ctx, caller.identity, current.Identity)
 		if err != nil {
 			return false, err
 		}
-		if !owned {
+		if !readable {
 			return false, nil
 		}
 	}

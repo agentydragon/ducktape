@@ -93,7 +93,9 @@ async def _owned_native_sandbox(
     async with AsyncExitStack() as cleanup:
         identity = await create_scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
         target = await environment.create_environment(
-            CreateEnvironmentRequest(name=name, template=template, identity=identity["name"])
+            CreateEnvironmentRequest(
+                name=name, template=template, identity=identity["name"], identity_uid=identity["uid"]
+            )
         )
         owned: list[EnvironmentTarget] = []
         remember_sandbox(owned, target)

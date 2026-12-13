@@ -157,19 +157,13 @@ func fixtureExecutionIdentity() *identitypb.Identity {
 func openStoreSession(t *testing.T, store *Store, request *sessionconfig.Configuration, ownerKey string, api protocol.APIStyle) (*Session, error) {
 	t.Helper()
 	testsupport.FillSessionConfigurationDefaults(request)
-	platformInstructions := fixturePlatformInstructions
+	platformInstructions := testsupport.PlatformInstructions
 	return store.CreateSession(t.Context(), request, ownerKey, api, &platformInstructions)
 }
 
 func openSessionForStore(t *testing.T, store *Store, setup string) *Session {
 	t.Helper()
-	request := &sessionconfig.Configuration{
-		SessionId: uuid.NewString(),
-		Spec: &sessionpb.SessionSpec{
-			Cwd: "/fixture", Model: "fixture-model",
-		},
-		SetupScript: &setup,
-	}
+	request := testsupport.SessionConfig(setup)
 	session, err := openStoreSession(t, store, request, "fixture-account", protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)

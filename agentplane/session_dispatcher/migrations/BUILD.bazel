@@ -24,7 +24,13 @@ go_test(
     ],
     embed = [":migrations"],
     tags = ["requires_docker"],
-    deps = ["//agentplane/testing/postgres"],
+    deps = [
+        "//agentplane/postgres/migrate/migratetest",
+        "//agentplane/proto:session_go_proto",
+        "//agentplane/session_dispatcher/internal/store",
+        "//agentplane/testing/postgres",
+        "@org_golang_google_protobuf//proto",
+    ],
 )
 
 py_library(

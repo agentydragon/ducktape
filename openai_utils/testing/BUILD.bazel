@@ -24,13 +24,6 @@ py_library(
 )
 
 py_library(
-    name = "openai_mock",
-    srcs = ["openai_mock.py"],
-    visibility = ["//:__subpackages__"],
-    deps = ["//openai_utils:model"],
-)
-
-py_library(
     name = "strict_mode_models",
     srcs = ["strict_mode_models.py"],
     visibility = ["//:__subpackages__"],

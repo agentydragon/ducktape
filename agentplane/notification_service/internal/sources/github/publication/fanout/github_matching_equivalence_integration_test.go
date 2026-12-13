@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state"
@@ -124,7 +123,7 @@ func insertMatchingNoise(t *testing.T, g githubFixture, count int) {
 	err := g.runner.Run(t.Context(), func(tx transaction.Tx) error {
 		for range count {
 			noise := g.delivery("check_run", withAction("completed"), atCommit(commitC), labelled("unrelated commit"))
-			created, err := githubstate.IngestTx(t.Context(), tx, noise, time.Now())
+			created, _, err := githubstate.ReceiveTx(t.Context(), tx, noise, false)
 			if err != nil {
 				return err
 			}

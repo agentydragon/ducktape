@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
@@ -175,10 +176,15 @@ func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscripti
 		updated, err = notifyIfChanged(ctx, tx, result)
 		return err
 	})
-	if err == nil && updated && kind == model.FailureProcessingError {
+	if err != nil || !updated {
+		return err
+	}
+	slog.WarnContext(ctx, "notification source retry", "subscription", source.ID,
+		"provider", source.SourceProvider, "kind", kind, "cause", message, "retry_seconds", retryAfter.Seconds())
+	if kind == model.FailureProcessingError {
 		s.recordMailboxRetry(ctx, source.SourceProvider, message)
 	}
-	return err
+	return nil
 }
 
 // SourceDeferred postpones the subscription's next attempt to until, without recording a failure.

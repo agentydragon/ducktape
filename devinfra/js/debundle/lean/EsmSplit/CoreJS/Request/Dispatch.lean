@@ -181,7 +181,7 @@ private theorem reachFrame_forInLevels {r R cells A} (away : Away r R A) (watch 
   | zero => exact reachFrame_unknown r R cells A _ _
   | succ n ih =>
     simp only [forInLevels]
-    apply (reachFrame_getNonProxyObj away address).bind
+    apply (reachFrame_getForKeyOrder away address true).bind
     intro obj safe
     split
     · exact reachFrame_unknown r R cells A _ _
@@ -323,26 +323,39 @@ private theorem reachFrame_stringSplit {r R cells A} (away : Away r R A) (call :
     (receiverSafe : SafeVal A receiver) (separatorSafe : SafeVal A separator)
     (limitSafe : SafeVal A limit) :
     ReachFrame G r R cells A (SafeVal A) (stringSplit call receiver separator limit) := by
+  have fieldsFrame (fields : List JSString) :
+      ReachFrame G r R cells A (SafeVal A) (splitFields fields limit : M W Val) := by
+    unfold splitFields
+    have limitFrame :
+      ReachFrame G r R cells A (fun _ => True) (stringSplitLimit limit : M W Nat) := by
+      cases limit <;> simp only [stringSplitLimit] <;>
+        first
+        | exact reachFrame_pure r R cells A _ trivial
+        | exact reachFrame_unknown r R cells A _ _
+    apply limitFrame.bind
+    intro max _
+    have partsSafe : ∀ v ∈ (fields.take max).map Val.str, SafeVal A v := by
+      intro value mem
+      obtain ⟨part, _, rfl⟩ := List.mem_map.1 mem
+      simp [SafeVal, Val.nodes]
+    exact (reachFrame_alloc _ (sparseArray_nodes arrayRoot [] _ partsSafe) objects).bind fun address found =>
+      reachFrame_pure r R cells A _ (safeVal_obj.2 found)
   cases receiver <;> cases separator <;> simp only [stringSplit] <;>
     try exact reachFrame_unknown r R cells A _ _
+  case str.obj text a =>
+    unfold splitRegExp
+    apply (reachFrame_getNonProxyObj away (safeVal_obj.1 separatorSafe)).bind
+    intro obj _
+    apply (reachFrame_getNonProxyObj away (intrinsic _)).bind
+    intro proto _
+    split
+    · exact fieldsFrame _
+    · exact reachFrame_unknown r R cells A _ _
   case str.str text delimiter =>
     apply (reachFrame_getProp away call framed objectRoot arrayRoot intrinsic _ _ separatorSafe).bind
     intro method methodSafe
     split
-    · have limitFrame :
-        ReachFrame G r R cells A (fun _ => True) (stringSplitLimit limit : M W Nat) := by
-        cases limit <;> simp only [stringSplitLimit] <;>
-          first
-          | exact reachFrame_pure r R cells A _ trivial
-          | exact reachFrame_unknown r R cells A _ _
-      apply limitFrame.bind
-      intro max _
-      have partsSafe : ∀ v ∈ ((text.split delimiter).take max).map Val.str, SafeVal A v := by
-        intro value mem
-        obtain ⟨part, _, rfl⟩ := List.mem_map.1 mem
-        simp [SafeVal, Val.nodes]
-      exact (reachFrame_alloc _ (sparseArray_nodes arrayRoot [] _ partsSafe) objects).bind fun address found =>
-        reachFrame_pure r R cells A _ (safeVal_obj.2 found)
+    · exact fieldsFrame _
     · apply framed method _ _ methodSafe separatorSafe
       intro value member
       simp only [List.mem_cons, List.not_mem_nil, or_false] at member
@@ -464,6 +477,9 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
   | isConcatSpreadable =>
     exact reachFrame_concatSpreadable away call hf root arrayRoot intrinsic _ (safe_arg safe 0)
   | globalTypeof name => exact reachFrame_observeGlobalTypeof r R cells A name
+  | integerViewGlobals =>
+    exact reachFrame_pure r R cells A (P := SafeVal A) (.obj CoreJS.integerViewGlobals)
+      (safeVal_obj.2 (intrinsic _))
   | globalRef name => exact reachFrame_readObservedRef intrinsic (.binding name)
   | importMeta key => exact reachFrame_readHostRef r R cells A (.importMeta key)
   | wellKnownSymbol
@@ -651,9 +667,15 @@ theorem perform_reachFrame {r R cells A} (away : Away r R A)
       (reachFrame_readNumericArray away (intrinsic _) v safe).bind fun numbers _ =>
         reachFrame_pure r R cells A (P := fun _ => True) (Told.numbers numbers) trivial
   | setEntry receiver index =>
-    exact (reachFrame_fromW r R cells A receiver).bind fun value safe =>
-      (reachFrame_readPrimitiveSet away value safe).bind fun entries _ =>
-        reachFrame_pure r R cells A (P := fun _ => True) (Told.setEntry entries[index]?) trivial
+    apply (reachFrame_fromW r R cells A receiver).bind
+    intro value safe
+    apply (reachFrame_readSet away value safe).bind
+    intro entries accessible
+    split
+    · rename_i key found
+      exact (reachFrame_toW r R cells A key.val (accessible key (List.mem_of_getElem? found))).bind
+        fun v _ => reachFrame_pure r R cells A (Told.setEntry (some v)) trivial
+    · exact reachFrame_pure r R cells A (Told.setEntry none) trivial
   | set o k v => exact perform_set away call construct code hf o k v
   | delete o k => exact perform_delete away call construct code o k
   | has k o => exact perform_has away call construct code k o

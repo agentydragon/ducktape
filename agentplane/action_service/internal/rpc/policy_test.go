@@ -1,9 +1,7 @@
 package rpc
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -23,6 +21,7 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -129,20 +128,10 @@ func TestWatchActionPolicyUsesGetAuthorizationAndHTTPFacade(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
-	lines := bufio.NewScanner(response.Body)
-	if !lines.Scan() {
-		t.Fatalf("HTTP watch: status %d, %v", response.StatusCode, lines.Err())
-	}
-	var envelope struct {
-		Result json.RawMessage `json:"result"`
-	}
-	if err := json.Unmarshal(lines.Bytes(), &envelope); err != nil {
-		t.Fatal(err)
-	}
 	frame := &action_servicepb.GetActionPolicyResponse{}
-	if err := protojson.Unmarshal(envelope.Result, frame); err != nil || response.StatusCode != http.StatusOK ||
-		!proto.Equal(frame.GetActionPolicy().GetSubject(), accountView(callerAccount)) {
-		t.Fatalf("HTTP watch = %d %v, %v", response.StatusCode, frame, err)
+	grpcstream.Gateway(t, response).Read(frame)
+	if !proto.Equal(frame.GetActionPolicy().GetSubject(), accountView(callerAccount)) {
+		t.Fatalf("HTTP watch = %v", frame)
 	}
 }
 

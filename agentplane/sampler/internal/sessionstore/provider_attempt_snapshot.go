@@ -108,6 +108,7 @@ func (s *Store) beginPreparedSampling(ctx context.Context, tx *sql.Tx, owner Own
 
 // SamplingHandoff describes a possible fresh request after the last tool result.
 type SamplingHandoff struct {
+	Drain        <-chan struct{}
 	HostInstance string
 	SessionID    string
 	CommandID    string
@@ -125,19 +126,38 @@ type toolSettlement struct {
 
 // FinishToolAndBeginSampling returns a snapshot only for a committed handoff.
 // A nil snapshot leaves the next decision to the ordinary advance loop. A
-// rendering error after commit leaves the provider intent for recovery.
+// rendering error after commit or an inconclusive commit readback leaves
+// recovery to the driver without authorizing a provider request.
 func (s *Store) FinishToolAndBeginSampling(ctx context.Context, owner Owner, intentID string, call protocol.ToolInvocation, result ToolResult, next SamplingHandoff) (string, []byte, *ProviderAttemptSnapshot, error) {
 	if next.Request.Kind != PendingIntentSampling || next.Request.ProviderRequest == nil || next.Preparation == nil || next.Preparation.Compaction || next.Policy.validate() != nil {
 		return "", nil, nil, s.FinishTool(ctx, owner, intentID, call, result)
 	}
 	tool := &toolSettlement{SamplingHandoff: next}
-	if err := s.finishTool(ctx, owner, intentID, call, result, tool); err != nil {
-		// Never repeat the tool. A failed preparation must not lose its output.
-		// A fresh transaction checks the exact pending intent again, so even an
-		// ambiguous COMMIT cannot authorize a second settlement or a request.
+	err := s.finishTool(ctx, owner, intentID, call, result, tool)
+	if err != nil && tool.snapshot != nil {
+		// A lost COMMIT reply can hide a successful settlement. The exact
+		// new intent is unique to this transaction. Verify it under the
+		// owner fence before rendering the request for its first send.
+		state, readErr := s.ReadProviderFinish(ctx, owner, tool.snapshot.intentID)
+		switch {
+		case readErr == nil && state.Open:
+			s.publishTurnCheckpoint(ctx, tool.snapshot.conversation, "settlement")
+			err = nil
+		case errors.Is(readErr, protocol.ErrMissing):
+			// The transaction rolled back. Save just the result below.
+		default:
+			if readErr == nil {
+				readErr = protocol.ErrPrecondition
+			}
+			return "", nil, nil, &ProviderAdvanceReadError{Cause: errors.Join(err, readErr)}
+		}
+	}
+	if err != nil {
 		if !tool.attempted || ctx.Err() != nil {
 			return "", nil, nil, err
 		}
+		// Never repeat the tool. A fresh transaction checks the exact pending
+		// cell intent again before recording its result without a new dispatch.
 		if retryErr := s.FinishTool(ctx, owner, intentID, call, result); retryErr != nil {
 			return "", nil, nil, errors.Join(err, retryErr)
 		}
@@ -195,6 +215,14 @@ func (tool *toolSettlement) canBeginSampling(ctx context.Context, tx *sql.Tx, ow
 	}
 	if state.Frontier != nil || state.CheckLiveCells(true) != nil || state.CommandsQueued || state.NotificationsQueued {
 		return false, nil
+	}
+	// Drain may have started while settlement waited for the owner lock.
+	// Leave the tool result committed on its own so the driver can check
+	// whether live cells or processes still require this owner.
+	select {
+	case <-tool.Drain:
+		return false, nil
+	default:
 	}
 	if conversation.API == protocol.APIStyleResponses {
 		preparation := *tool.Preparation

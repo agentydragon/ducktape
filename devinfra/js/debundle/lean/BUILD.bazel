@@ -697,6 +697,42 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_integer_view_read",
+    srcs = ["EsmSplit/CoreJS/IntegerViewRead.lean"],
+    module_system = True,
+    deps = [":corejs_class_parents"],
+)
+
+lean_proof_test(
+    name = "integer_view_read_axioms_test",
+    modules = ["EsmSplit.CoreJS.IntegerViewRead"],
+    required_theorems = ["CoreJS.getProp_integerView"],
+    deps = [":corejs_integer_view_read"],
+)
+
+lean_library(
+    name = "corejs_writable_global",
+    srcs = ["EsmSplit/CoreJS/WritableGlobal.lean"],
+    module_system = True,
+    deps = [":corejs_class_parents"],
+)
+
+lean_proof_test(
+    name = "writable_global_axioms_test",
+    modules = ["EsmSplit.CoreJS.WritableGlobal"],
+    required_theorems = [
+        "CoreJS.WritableGlobal.initial",
+        "CoreJS.WritableGlobal.initialIdentity",
+        "CoreJS.WritableGlobal.objectReference",
+        "CoreJS.WritableGlobal.overwrite",
+        "CoreJS.WritableGlobal.privateRecord",
+        "CoreJS.WritableGlobal.read",
+        "CoreJS.WritableGlobal.savedComparison",
+    ],
+    deps = [":corejs_writable_global"],
+)
+
+lean_library(
     name = "corejs_window_guard",
     srcs = ["EsmSplit/CoreJS/WindowGuard.lean"],
     module_system = True,
@@ -1194,6 +1230,26 @@ lean_library(
     deps = [":corejs_reachability"],
 )
 
+lean_proof_test(
+    name = "corejs_frame_outcomes_axioms_test",
+    allow_empty = True,
+    modules = [
+        "EsmSplit.CoreJS.OpaqueFrame",
+        "EsmSplit.CoreJS.Request.Frame",
+    ],
+    required_theorems = [
+        "CoreJS.Res.Abrupt",
+        "CoreJS.M.bind_abrupt",
+        "CoreJS.Res.Preserves.attempt",
+        "CoreJS.Frames.request",
+        "CoreJS.Res.Accessible.bind",
+        "CoreJS.Res.Accessible.attempt",
+        "CoreJS.ReachFrame.framesAt",
+        "CoreJS.ReachFrame.request",
+    ],
+    deps = [":corejs_request_frame"],
+)
+
 lean_library(
     name = "corejs_runtime_ecmascript_native_calls",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/NativeCalls.lean"],
@@ -1222,7 +1278,20 @@ lean_library(
     name = "corejs_runtime_ecmascript_regexp_test",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExp/Test.lean"],
     module_system = True,
-    deps = [":corejs_runtime"],
+    deps = [
+        ":corejs_runtime",
+        ":corejs_runtime_ecmascript_regexp_anchored",
+    ],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_regexp_anchored",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExp/Anchored.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_jsstring",
+        ":corejs_number",
+    ],
 )
 
 lean_library(
@@ -1231,6 +1300,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_number",
+        ":corejs_runtime_ecmascript_regexp_anchored",
         ":corejs_world",
     ],
 )
@@ -2610,6 +2680,7 @@ lean_proof_test(
         "Operations.DeploymentStartup",
         "Operations.Graph",
         "Operations.GraphTrace",
+        "Operations.Reference",
         "Operations.Rename",
         "Operations.UnitTrace",
         "Operations.Schedule",
@@ -2624,7 +2695,10 @@ lean_proof_test(
         "CoreJS.LinkedBehavior.Strength.Holds.trans",
         "CoreJS.LinkedBehavior.runUnits_pivot_stop",
         "EsmSplit.Approaches.Operations.deploymentFinal",
+        "EsmSplit.Approaches.Operations.preferRequests_checked",
+        "EsmSplit.Approaches.Operations.preferRequests_exact",
         "EsmSplit.Approaches.Operations.DeploymentStartup.readback",
+        "EsmSplit.Approaches.Operations.ReferenceRun.of",
         "EsmSplit.Approaches.Operations.traceUnits_normal",
         "EsmSplit.Approaches.Operations.traceProgram_normal",
         "EsmSplit.Approaches.Operations.certifiedStartup",
@@ -2680,6 +2754,7 @@ lean_proof_test(
         "//devinfra/js/debundle/lean/operations:operations_graph",
         "//devinfra/js/debundle/lean/operations:operations_graph_trace",
         "//devinfra/js/debundle/lean/operations:operations_move",
+        "//devinfra/js/debundle/lean/operations:operations_reference",
         "//devinfra/js/debundle/lean/operations:operations_rename",
         "//devinfra/js/debundle/lean/operations:operations_unit_trace",
     ],
@@ -3035,6 +3110,7 @@ lean_library(
     deps = [
         ":corejs_number",
         ":corejs_runtime_ecmascript_array_prototype",
+        ":corejs_runtime_ecmascript_collections",
         ":corejs_runtime_ecmascript_function_prototypes",
         ":corejs_runtime_ecmascript_object_prototype",
         ":corejs_runtime_ecmascript_typed_array_prototypes",
@@ -3134,6 +3210,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_runtime_ecmascript_array_construction",
+        ":corejs_runtime_ecmascript_reg_exp_prototype",
         ":corejs_runtime_object_access",
     ],
 )
@@ -3233,6 +3310,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/TypedArrays/Operations.lean"],
     module_system = True,
     deps = [
+        ":corejs_runtime_ecmascript_typed_array_prototypes",
         ":corejs_runtime_host",
         ":corejs_runtime_operators",
     ],
@@ -3291,6 +3369,7 @@ lean_library(
         ":corejs_runtime_ecmascript_premises",
         ":corejs_runtime_ecmascript_primitive_calls",
         ":corejs_runtime_ecmascript_promise_setup",
+        ":corejs_runtime_ecmascript_reg_exp_prototype",
         ":corejs_runtime_ecmascript_regexp_match",
         ":corejs_runtime_ecmascript_regexp_test",
         ":corejs_runtime_ecmascript_set_for_each",
@@ -3666,6 +3745,9 @@ lean_proof_test(
         "CoreJS.reachFrame_fromWorld",
         "CoreJS.reachFrame_allocSymbol",
         "CoreJS.reachFrame_hostCall",
+        "CoreJS.reachFrame_objectHasOwn",
+        "CoreJS.reachFrame_readSet",
+        "CoreJS.reachFrame_collectionCall",
         "CoreJS.reachFrame_fromWList",
         "CoreJS.reachFrame_toWList",
         "CoreJS.reachFrame_replayArraySort",
@@ -3799,6 +3881,7 @@ lean_proof_test(
         "CoreJS.reachFrame_objectCreate",
         "CoreJS.perform_newObject",
         "CoreJS.perform_newFunction",
+        "CoreJS.reachFrame_getForKeyOrder",
         "CoreJS.perform_bindingOrKeys",
         "CoreJS.reachFrame_newCell",
         "CoreJS.reachFrame_declare",
@@ -3841,6 +3924,7 @@ lean_proof_test(
         "CoreJS.publish_alias_frame",
         "CoreJS.ReachabilityExamples.prototype_reachable",
         "CoreJS.ReachabilityExamples.accessor_reachable",
+        "CoreJS.ReachabilityExamples.set_key_reachable",
         "CoreJS.ReachabilityExamples.closure_cell_reachable",
         "CoreJS.ReachabilityExamples.closure_this_reachable",
         "CoreJS.ReachabilityExamples.opaque_cell_reachable",

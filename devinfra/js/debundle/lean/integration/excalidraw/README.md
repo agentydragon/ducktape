@@ -66,6 +66,24 @@ describes the proof obligations for retained module metadata and bare imports.
 
 ## Active spec and deferred placements
 
+On [`d920bb76b7`](https://github.com/agentydragon/ducktape/commit/d920bb76b717bdb9bb12b3355d87491e82617c07),
+the [placement pin](operations_accepted_placements.json) lists 399 chunk/owner
+entries and 2,947 distinct (chunk, unit) pairs across nine chunks. The editor
+accounts for 1,656 units and main for 1,161. These counts measure the requested
+placements. A recovery rate also needs an inventory of retained, misplaced,
+generated and unattributed implementations.
+
+- [Chromium](browser_smoke_test.py) compares the original editor and the
+  placement preview with the same startup inputs. The [smoke tests passed](https://app.buildbuddy.io/invocation/ddb80972-ebc1-4ac1-af81-795ef3aeb58a).
+- [Default publication refused](https://app.buildbuddy.io/invocation/3795bae1-d8fb-45ad-9bd1-61578951295d)
+  before producing a tree. [The test](operations_resolved.mjs) permits this
+  outcome and checks the reason. Run it with `--test_output=all` to see the verdict.
+- Next, identify the first exchange requiring weaker evidence. Try an
+  order-preserving placement for the same owners. If an exchange remains
+  necessary, reproduce its proof obligation in a small, independent JavaScript
+  fixture with an unsafe variation. Rerun the complete spec after fixing the
+  general rule. Compare readable placement and execute the published tree.
+
 The production Operations build requires `all-outcomes` and normal modeled
 startup for the complete [active spec](../../../excalidraw/spec). The current
 full layout earns `up-to-stop`. The browser replay uses a test-only placement

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -172,8 +173,8 @@ func TestRequestViewsDoNotDependOnTheReader(t *testing.T) {
 		WHERE request_id = $1`, request.ID, result, failure)
 
 	want := f.get(t, request.ID)
-	sameJSON(t, want.Arguments, body.Arguments)
-	sameJSON(t, want.Execution.Result, []byte(result))
+	jsonassert.SameValue(t, want.Arguments, body.Arguments)
+	jsonassert.SameValue(t, want.Execution.Result, []byte(result))
 	if got := want.Execution.Error; got.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN || got.GetMessage() != "test message" {
 		t.Errorf("an error stored under a kind this release does not name reads %v", got)
 	}

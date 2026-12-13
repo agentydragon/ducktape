@@ -20,7 +20,7 @@ def resolveSourceWithConstructorOffsets (source : String) (identifierSpans := fa
   let resolved ← resolve parsed
   return { resolved, constructorOffsets }
 
-private def readSource (path : System.FilePath) : IO String := do
+def readSource (path : System.FilePath) : IO String := do
   let bytes ← IO.FS.readBinFile path
   let some source := String.fromUTF8? bytes
     | throw (IO.userError s!"{path}: source is not UTF-8")

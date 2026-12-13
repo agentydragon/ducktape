@@ -22,12 +22,17 @@ private def mathExtremum (maximum : Bool) (args : List Primitive) : Except Abort
 
 inductive NumericOperation where
   | max | min | parseFloat | abs | sign | floor | trunc | imul | number | clz32
+  | atan2 | cos | sin | sqrt
   deriving BEq
 
 def numericOperation? : String → Option NumericOperation
   | "%Math.max%" => some .max
   | "%Math.min%" => some .min
   | "parseFloat" => some .parseFloat
+  | "%Math.atan2%" => some .atan2
+  | "%Math.cos%" => some .cos
+  | "%Math.sin%" => some .sin
+  | "%Math.sqrt%" => some .sqrt
   | "%Math.abs%" => some .abs
   | "%Math.sign%" => some .sign
   | "%Math.floor%" => some .floor
@@ -35,6 +40,16 @@ def numericOperation? : String → Option NumericOperation
   | "%Math.imul%" => some .imul
   | "Number" => some .number
   | "%Math.clz32%" => some .clz32
+  | _ => none
+
+/-- Writable methods provided by the reference realm itself. A different
+world can answer the same property read with a different function. This
+does not add a stable-read premise to the layout checker. -/
+def referenceMathMember? (owner key : String) : Option HostValue := do
+  guard (owner == IntrinsicName.math)
+  let fn := (IntrinsicIdentity.member "Math" key).handle
+  match ← numericOperation? fn with
+  | .atan2 | .cos | .sin | .sqrt => return .identity fn
   | _ => none
 
 private def evalNumeric (op : NumericOperation) (args : List Primitive) : Except Abort Float := do
@@ -45,6 +60,18 @@ private def evalNumeric (op : NumericOperation) (args : List Primitive) : Except
   | .parseFloat =>
     let text ← toStr first.val
     return Num.parseFloat (text.units.map (Char.ofNat ∘ UInt16.toNat))
+  | .atan2 =>
+    -- [Math.atan2](https://tc39.es/ecma262/#sec-math.atan2) converts y
+    -- then x, even when y is NaN. Binary64 atan2 preserves the signs of
+    -- both zeros and implements the quadrant rules for infinite arguments.
+    let y ← toNumber first.val
+    let x ← toNumber (args[1]?.getD Primitive.undef).val
+    return Float.atan2 y x
+  -- Use the platform binary64 operations for the implementation-approximated
+  -- results. In particular, sin and sqrt preserve -0 and cos(±0) is 1.
+  | .cos => return (← toNumber first.val).cos
+  | .sin => return (← toNumber first.val).sin
+  | .sqrt => return (← toNumber first.val).sqrt
   | .abs => return (← toNumber first.val).abs
   | .sign =>
     let n ← toNumber first.val
@@ -150,6 +177,12 @@ def primitiveCall (fn : String) (self : Primitive) (args : List Primitive) : Opt
     | .error (.error kind message) => some (.error kind message)
     | .error (.unknown why) => some (.unknown why)
   | IntrinsicName.stringPrototypeSubstring, .str text, args => some (stringResult (stringSubstring text args))
+  | "String.prototype.trim", .str text, [] =>
+    -- All WhiteSpace and LineTerminator characters are BMP code points.
+    -- Keep the remaining UTF-16 units intact, including lone surrogates.
+    let space := fun u : UInt16 => Num.isSpace (Char.ofNat u.toNat)
+    let units := ((text.units.dropWhile space).reverse.dropWhile space).reverse
+    some (.ret (.str (JSString.ofUnits units)))
   | "String.prototype.slice", .str text, args => some (stringResult (stringSlice text args))
   | _, _, _ =>
     ((numericCall fn args).orElse fun _ => stringSearch fn self args).orElse fun _ => asciiCase fn self args

@@ -6,17 +6,6 @@ load("@image_pins//:pins.bzl", "BLACKBOX_EXPORTER_DIGEST", "BLACKBOX_EXPORTER_IM
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 py_library(
-    name = "flux_kustomizations",
-    srcs = ["flux_kustomizations.py"],
-    visibility = ["//cluster/cdk8s:__pkg__"],
-    deps = [
-        "//cluster/cdk8s:flux",
-        "//cluster/cdk8s/providers/flux:kustomization",
-        "@pypi//cdk8s",
-    ],
-)
-
-py_library(
     name = "alloy_otlp_bearer_token",
     srcs = ["alloy_otlp_bearer_token.py"],
     data = ["//tf/gitops/alloy-otlp-bearer-token:inline_source"],

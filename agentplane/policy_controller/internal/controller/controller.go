@@ -170,7 +170,10 @@ func (r *Reconciler) expand(ctx context.Context, binding *policyapi.PolicyBindin
 	}
 	var natives []native
 	missing := unavailableSets{reason: policyapi.PolicySetUnavailable, kind: "PolicySets"}
-	for _, ref := range spec.References() {
+	if len(spec.PolicySetRefs) == 0 {
+		return expansion{reason: policyapi.PolicySetUnavailable, message: "missing PolicySet references"}, nil
+	}
+	for _, ref := range spec.PolicySetRefs {
 		setName := ref.Name
 		var set policyapi.PolicySet
 		record, err := r.Policies.ReferencedSet(ctx, identitystore.Set, ref.UID)

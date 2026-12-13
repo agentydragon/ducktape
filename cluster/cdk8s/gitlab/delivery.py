@@ -27,7 +27,6 @@ from flux_imageupdateautomation_crds.io.fluxcd.toolkit.image import (
     ImageUpdateAutomationSpecUpdate,
     ImageUpdateAutomationSpecUpdateStrategy,
 )
-from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecSourceRef, KustomizationSpecSourceRefKind
 from flux_receiver_crds.io.fluxcd.toolkit.notification import (
     Receiver,
     ReceiverSpec,
@@ -133,9 +132,7 @@ def chart(app: App) -> Chart:
     flux.flux_kustomization(
         chart,
         "gitlab-demo",
-        KustomizationSpecSourceRef(
-            kind=KustomizationSpecSourceRefKind.GIT_REPOSITORY, name=source.name, namespace=source.metadata.namespace
-        ),
+        source,
         path="./k8s",
         interval="1m",
         target_namespace=DEMO_NAMESPACE,

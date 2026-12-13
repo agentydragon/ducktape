@@ -11,30 +11,34 @@ import (
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/google/uuid"
 )
 
 func (g githubFixture) creation(source githubmodel.Source, key string) sourceadapter.Subscribe {
 	return sourceadapter.Subscribe{SessionID: g.sessionID, IdempotencyKey: key, Source: sourceadapter.WrapGitHubSource(source), LifetimeDays: 7}
 }
 
+func (g githubFixture) actionsCreation() sourceadapter.Subscribe {
+	return sourceadapter.Subscribe{SessionID: g.sessionID, IdempotencyKey: "actions", Source: sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()}), LifetimeDays: 7}
+}
+
 func TestAGitHubSubscriptionIsBoundToTheAccessItWasAuthorizedUnder(t *testing.T) {
-	f := newFixture(t, defaultQuotas())
-	github := f.body("github")
-	github.Source = sourceadapter.WrapGitHubSource(githubmodel.Source{Repository: "owner/repository", Subject: githubmodel.PullRequestSubject{Number: 1}})
+	f := newGitHubFixture(t)
+	github := f.creation(githubmodel.Source{Repository: "owner/repository", Subject: githubmodel.PullRequestSubject{Number: 1}}, "github")
 	access := githubstate.AccessKey{AppID: 1, InstallationID: 2, RepositoryID: 3}
 	invalidAccess := []githubstate.AccessKey{{InstallationID: 2, RepositoryID: 3}, {AppID: 1, RepositoryID: 3}, {AppID: 1, InstallationID: 2}}
 	for _, bad := range invalidAccess {
-		if _, err := f.Subscribe(t.Context(), f.incarnation(), github, sourceadapter.GitHubAuthorization{Access: bad}); !errors.Is(err, model.ErrInvalid) {
+		if _, err := f.Subscribe(t.Context(), f.owner, github, sourceadapter.GitHubAuthorization{Access: bad}); !errors.Is(err, model.ErrInvalid) {
 			t.Errorf("access %+v: error = %v, want model.ErrInvalid", bad, err)
 		}
 	}
-	if _, err := f.Subscribe(t.Context(), f.incarnation(), github, nil); err == nil {
+	if _, err := f.Subscribe(t.Context(), f.owner, github, nil); err == nil {
 		t.Error("a GitHub subscription was created without the access it was authorized under")
 	}
-	if _, err := f.Subscribe(t.Context(), f.incarnation(), f.body("actions"), sourceadapter.GitHubAuthorization{Access: access}); err == nil {
+	if _, err := f.Subscribe(t.Context(), f.owner, f.actionsCreation(), sourceadapter.GitHubAuthorization{Access: access}); err == nil {
 		t.Error("an Actions subscription was created bound to GitHub access")
 	}
-	if subscriptions := postgres.Count(t, f.db, `SELECT count(*) FROM subscription WHERE owner_identity_name = $1 AND owner_identity_uid = $2`, f.identity.Name, f.identity.UID); subscriptions != 0 {
+	if subscriptions := postgres.Count(t, f.db, `SELECT count(*) FROM subscription WHERE owner_identity_name = $1 AND owner_identity_uid = $2`, f.owner.Identity.Name, f.owner.Identity.UID); subscriptions != 0 {
 		t.Fatalf("%d subscriptions, want none", subscriptions)
 	}
 }
@@ -116,7 +120,7 @@ func TestFilterOrderAndDuplicatesDoNotChangeTheSubscriptionIdentity(t *testing.T
 		githubmodel.EventFilter{Event: githubmodel.EventCheckRun, Actions: []string{"completed"}},
 	), "follow")
 	authorization := sourceadapter.GitHubAuthorization{Access: g.access()}
-	original, err := g.Subscribe(t.Context(), g.incarnation(), created, authorization)
+	original, err := g.Subscribe(t.Context(), g.owner, created, authorization)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +141,7 @@ func TestFilterOrderAndDuplicatesDoNotChangeTheSubscriptionIdentity(t *testing.T
 		githubmodel.EventFilter{Event: githubmodel.EventIssueComment, Actions: []string{"edited", "created", "edited"}},
 		githubmodel.EventFilter{Event: githubmodel.EventCheckRun, Actions: []string{"completed"}},
 	))
-	replayed, err := g.Subscribe(t.Context(), g.incarnation(), reordered, authorization)
+	replayed, err := g.Subscribe(t.Context(), g.owner, reordered, authorization)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,13 +149,13 @@ func TestFilterOrderAndDuplicatesDoNotChangeTheSubscriptionIdentity(t *testing.T
 		t.Fatalf("a replay with the filters reordered and repeated made subscription %s, not %s", replayed.ID, original.ID)
 	}
 
-	stored, err := g.GetSubscription(t.Context(), g.incarnation(), original.ID)
+	stored, err := g.GetSubscription(t.Context(), g.owner, original.ID)
 	if err != nil || !sourceadapter.SourcesEqual(stored.Source, created.Source) {
 		t.Fatalf("stored typed GitHub creation = %+v, %v; want %+v", stored.Source, err, created.Source)
 	}
 
 	// Idempotency still compares normalized filter sets regardless of their order or duplicates.
-	if again, err := g.Subscribe(t.Context(), g.incarnation(), created, authorization); err != nil || again.ID != original.ID {
+	if again, err := g.Subscribe(t.Context(), g.owner, created, authorization); err != nil || again.ID != original.ID {
 		t.Fatalf("a normalized replay = %+v, %v; want subscription %s", again, err, original.ID)
 	}
 
@@ -161,7 +165,7 @@ func TestFilterOrderAndDuplicatesDoNotChangeTheSubscriptionIdentity(t *testing.T
 		githubmodel.EventFilter{Event: githubmodel.EventIssueComment, Actions: []string{"deleted"}},
 		githubmodel.EventFilter{Event: githubmodel.EventCheckRun, Actions: []string{"completed"}},
 	))
-	if _, err := g.Subscribe(t.Context(), g.incarnation(), changed, authorization); !errors.Is(err, subscriptionstore.ErrIdempotencyKeyReused) {
+	if _, err := g.Subscribe(t.Context(), g.owner, changed, authorization); !errors.Is(err, subscriptionstore.ErrIdempotencyKeyReused) {
 		t.Fatalf("error = %v, want ErrIdempotencyKeyReused", err)
 	}
 }
@@ -184,7 +188,10 @@ func TestADueSubscriptionCarriesTheGitHubAccessItWasAuthorizedUnder(t *testing.T
 		t.Fatalf("sourceadapter.Source after ingress = %+v, %v; want generation 1", due, err)
 	}
 
-	actions := g.subscribe(t, g.body("actions"))
+	actions, err := g.Subscribe(t.Context(), g.owner, g.actionsCreation(), sourceadapter.ActionsAuthorization{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	postgres.Exec(t, g.db, `UPDATE subscription SET cancelled = true WHERE id = $1`, subscription.ID)
 	actionsClaim := g.claimSubscription(t, actions.ID)
 	if due, err = g.Source(t.Context(), actionsClaim); err != nil || due == nil {

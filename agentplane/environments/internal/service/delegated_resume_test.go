@@ -81,8 +81,8 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 				rules.PutBinding(&policyapi.PolicyBinding{
 					ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: "test-binding"},
 					Spec: policyapi.PolicyBindingSpec{
-						Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name, UID: caller.UID}},
-						PolicySets: []string{"test-resume"}, PolicySetUIDs: map[string]string{"test-resume": policySetUID},
+						Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name, UID: caller.UID}},
+						PolicySetRefs: []policyapi.SetReference{{Name: "test-resume", UID: policySetUID}},
 					},
 				})
 			}
@@ -191,7 +191,7 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 		{name: "ungranted-direct", actor: peertls.CentralSamplerURI, code: codes.PermissionDenied},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			request := &environmentpb.CreateEnvironmentRequest{Name: tc.name, Template: "test", Identity: identity.Name}
+			request := &environmentpb.CreateEnvironmentRequest{Name: tc.name, Template: "test", Identity: identity.Name, IdentityUid: identity.UID}
 			if tc.origin {
 				request.LaunchOrigin = &environmentpb.EnvironmentLaunchOrigin{CallerIdentity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}, ActionGroup: "test"}
 			}

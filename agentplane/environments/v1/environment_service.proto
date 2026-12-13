@@ -109,10 +109,11 @@ message CreateEnvironmentRequest {
   reserved 3, 4, 5, 6, 8;
   reserved "egress_policies", "action_policy_sets", "kubernetes_grants", "session_defaults", "policy_sets";
   string bootstrap = 7;
-  // The Identity the Environment acts as; it must exist. A launch creates the Identity and
-  // grants it PolicySets before this call (PolicyService CreateIdentity, GrantIdentityPolicyBinding).
+  // The Identity the Environment acts as; it must exist and match identity_uid. A launch creates
+  // the Identity and grants it PolicySets before this call (PolicyService CreateIdentity,
+  // GrantIdentityPolicyBinding).
   string identity = 14;
-  // The caller's observed Identity incarnation. When present, creation requires this exact UID.
+  // Required. The caller's selected Identity incarnation; creation requires this exact UID.
   string identity_uid = 15;
   // The app's preset this Environment was made from, recorded as a label; the controller never resolves it.
   optional string preset = 9;
@@ -155,9 +156,9 @@ message SetEnvironmentIdleSuspendRequest {
 
 message SetEnvironmentIdentityRequest {
   agentplane.proto.EnvironmentTarget target = 1;
-  // Empty clears spec.identity. The Identity is resolved by name in the Sandbox namespace.
+  // Empty clears spec.identity. For a nonempty name, identity_uid is required and must still match.
   string identity_name = 2;
-  // When present, the named Identity must still have this UID.
+  // Required when identity_name is nonempty; it pins the selected Identity incarnation.
   string identity_uid = 3;
 }
 

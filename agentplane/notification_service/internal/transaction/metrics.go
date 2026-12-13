@@ -17,6 +17,7 @@ type Operation uint8
 const (
 	OperationOther Operation = iota
 	OperationIngest
+	OperationApplyReceipt
 	OperationSubscribe
 	OperationRefreshAcquire
 	OperationRefreshComplete
@@ -33,6 +34,8 @@ const (
 
 func (operation Operation) String() string {
 	switch operation {
+	case OperationApplyReceipt:
+		return "github.apply_receipt"
 	case OperationIngest:
 		return "github.ingest"
 	case OperationSubscribe:

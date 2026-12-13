@@ -82,6 +82,7 @@ inductive RealmSlot where
   | domExceptionConstructorLink
   | domExceptionHostPrototype
   | functionToString
+  | integerViewGlobals
   deriving DecidableEq, BEq, Repr
 
 /-- The same ordered list determines addresses and materializes the corresponding objects. -/
@@ -94,10 +95,13 @@ def realmSlots : List RealmSlot :=
     NativeErrorKind.all.map (fun kind => .chromium (.nativeErrorPrototype kind)) ++
     NativeErrorKind.all.map (fun kind => .chromium (.nativeErrorConstructor kind)) ++
     [.mapIteratorPrototype, .objectConstructorLink, .functionToString, .errorConstructorLink,
-      .domExceptionConstructorLink, .domExceptionHostPrototype]
+      .domExceptionConstructorLink, .domExceptionHostPrototype, .integerViewGlobals]
 
 def realmSlotAddr (slot : RealmSlot) (_present : realmSlots.contains slot = true) : Addr :=
   ⟨0, arrayIteratorProto.index + 1 + realmSlots.idxOf slot⟩
+
+/-- The mutable object record is distinct from the intrinsic constructors. -/
+def integerViewGlobals : Addr := realmSlotAddr .integerViewGlobals (by decide)
 
 def integerViewBase : Addr := realmSlotAddr .integerViewBase (by decide)
 

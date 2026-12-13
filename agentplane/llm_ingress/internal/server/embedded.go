@@ -196,12 +196,7 @@ func (s *EmbeddedService) Shutdown(ctx context.Context, server *http.Server, grp
 		s.stopHealthGate = nil
 		s.healthStatus.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	}
-	err := server.Shutdown(ctx)
-	if err != nil {
-		_ = server.Close()
-	}
-	graceful.Stop(ctx, grpcServer)
-	return err
+	return graceful.StopAfterHTTP(ctx, server, grpcServer)
 }
 
 func rpcHandler(grpcServer *grpc.Server, httpHandler http.Handler) http.Handler {

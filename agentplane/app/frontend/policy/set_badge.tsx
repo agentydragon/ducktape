@@ -136,7 +136,7 @@ export function PolicySetBadge({
 }: {
   name: string;
   policySet: PolicySet | undefined;
-  status?: "missing" | "invalid for egress" | "resolution unavailable";
+  status?: "missing" | "stale" | "invalid for egress" | "resolution unavailable";
   egressLabel: (index: number) => string;
   diagnostic?: string;
   expiry?: number | null;
@@ -145,7 +145,12 @@ export function PolicySetBadge({
   const modalId = useId();
   const [opened, setOpened] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const unavailable = status === "missing" ? "Policy set is missing." : "Rule details unavailable.";
+  const unavailable =
+    status === "missing"
+      ? "Policy set is missing."
+      : status === "stale"
+        ? "The binding's PolicySet UID is missing or no longer matches this name."
+        : "Rule details unavailable.";
   const close = () => setOpened(false);
   return (
     <>
@@ -179,7 +184,7 @@ export function PolicySetBadge({
           component="button"
           type="button"
           variant="light"
-          color={status === "missing" || status === "invalid for egress" ? "red" : undefined}
+          color={status === "missing" || status === "stale" || status === "invalid for egress" ? "red" : undefined}
           aria-haspopup="dialog"
           style={{ cursor: "pointer", height: "auto", minHeight: "1.25rem" }}
           styles={{
@@ -230,9 +235,12 @@ export function PolicySetBadge({
                 <SetDefinition policySet={policySet} egressLabel={egressLabel} />
               </>
             ) : (
-              <Text size="sm" c="dimmed">
-                {unavailable}
-              </Text>
+              <Stack gap="xs">
+                {diagnostic && <Text size="sm">{diagnostic}</Text>}
+                <Text size="sm" c="dimmed">
+                  {unavailable}
+                </Text>
+              </Stack>
             )}
             {!!bindings?.length && <ContributingBindings bindings={bindings} onFollow={close} />}
           </Stack>

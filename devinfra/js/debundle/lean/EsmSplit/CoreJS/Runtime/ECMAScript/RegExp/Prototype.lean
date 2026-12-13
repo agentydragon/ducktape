@@ -8,6 +8,8 @@ public import EsmSplit.CoreJS.RealmLayout
 
 namespace CoreJS
 
+def regexpSplitHandle : String := "RegExp.prototype[Symbol.split]"
+
 def regexpPrototype : Obj :=
   let getters :=
     regexpGetters.zipIdx.map fun ((name, _), i) =>
@@ -20,7 +22,8 @@ def regexpPrototype : Obj :=
         [(.wellKnownSymbol .matchSymbol,
             .data (.host "RegExp.prototype[Symbol.match]") true false true),
          (.wellKnownSymbol .replace,
-            .data (.host "RegExp.prototype[Symbol.replace]") true false true)] }
+            .data (.host "RegExp.prototype[Symbol.replace]") true false true),
+         (.wellKnownSymbol .split, .data (.host regexpSplitHandle) true false true)] }
 
 def regexpGetterObject (name : String) (getter : RegExpGetter) : Obj :=
   let label := "get " ++ name

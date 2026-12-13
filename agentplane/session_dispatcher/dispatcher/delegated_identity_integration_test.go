@@ -190,8 +190,8 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 	bind := func() {
 		sessionRules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "sessions"}, Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: otherIdentity.GetName(), UID: otherIdentity.GetUid()}},
-			PolicySets: []string{"sessions"}, PolicySetUIDs: map[string]string{"sessions": sessionPolicySetUID},
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: otherIdentity.GetName(), UID: otherIdentity.GetUid()}},
+			PolicySetRefs: []policyapi.SetReference{{Name: "sessions", UID: sessionPolicySetUID}},
 		}})
 	}
 	bind()
@@ -242,12 +242,12 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	rules.PutPolicySet(&policyapi.PolicySet{
 		ObjectMeta: metav1.ObjectMeta{Name: "delegated-bind-session", UID: types.UID(bindSessionPolicySetUID)},
 		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: "environment", Operations: []string{"bind_session"}, Environments: []policyapi.EnvironmentSelector{{
-			BoundIdentity: &policyapi.BoundIdentitySelector{Name: ownerIdentity.GetName()},
+			BoundIdentity: &policyapi.BoundIdentitySelector{Name: ownerIdentity.GetName(), UID: ownerIdentity.GetUid()},
 		}}}}},
 	})
 	rules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "delegated-bind-session"}, Spec: policyapi.PolicyBindingSpec{
-		Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: otherIdentity.GetName(), UID: otherIdentity.GetUid()}},
-		PolicySets: []string{"delegated-bind-session"}, PolicySetUIDs: map[string]string{"delegated-bind-session": bindSessionPolicySetUID},
+		Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: otherIdentity.GetName(), UID: otherIdentity.GetUid()}},
+		PolicySetRefs: []policyapi.SetReference{{Name: "delegated-bind-session", UID: bindSessionPolicySetUID}},
 	}})
 	createdID := uuid.NewString()
 	createAsOther := &dispatcherpb.CreateSessionRequest{SessionId: createdID, Identity: ownerIdentity, Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{

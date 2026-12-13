@@ -35,6 +35,7 @@ def _samples() -> str:
         for bound, count in [(scale, 98 - pressure), (scale * 5, 100), ("+Inf", 100)]:
             sample(f"{metric}_bucket", count, f'{labels},le="{bound}"')
 
+    pending = 0
     for timestamp in range(_START - 300, _END + 1, 30):
         i = (timestamp - _START + 300) // 30
         pressure = round(
@@ -50,6 +51,17 @@ def _samples() -> str:
         sample(f"{_GITHUB}_webhook_failures_total", overflow, ',reason="ingress_busy"')
         sample(f"{_GITHUB}_webhook_active", min(8, 1 + pressure // 4), gauge=True)
         sample(f"{_GITHUB}_webhook_waiting", min(16, max(0, pressure - 28)), gauge=True)
+        # A blocked queue head stalls publication for three minutes before the workers catch up.
+        stalled = 90 <= i < 96
+        applied = 0 if stalled else min(pending + accepted, accepted + 100)
+        pending += accepted - applied
+        sample(f"{_GITHUB}_receipt_queue_enqueued_total", accepted)
+        sample(f"{_GITHUB}_receipt_queue_applied_total", applied)
+        sample(f"{_GITHUB}_receipt_queue_failures_total", 6 if stalled else 0)
+        for replica in ("a", "b"):
+            instance = f',instance="{replica}"'
+            sample(f"{_GITHUB}_receipt_queue_depth", pending, instance, gauge=True)
+            sample(f"{_GITHUB}_receipt_queue_oldest_seconds", round(30 * pending / accepted), instance, gauge=True)
         sample("agentplane_notifications_database_connections_in_use", min(16, 3 + pressure // 4), gauge=True)
         sample("agentplane_notifications_database_connections_open", min(16, 8 + pressure // 4), gauge=True)
         sample("agentplane_notifications_database_connections_limit", 16, gauge=True)
@@ -110,6 +122,11 @@ async def test_notifications_dashboard_visual(tmp_path: Path, test_outputs: Boun
             "actions · no_mailbox",
             "Subscriptions · session_closed",
             "Sessions · no_mailbox",
+            "Pending receipts",
+            "Queue head age",
+            "Enqueued",
+            "Applied",
+            "Failed attempts",
         ):
             await expect(page.get_by_text(legend, exact=True)).to_be_visible()
         for legend in ("Predicted wake", "No predicted wake"):

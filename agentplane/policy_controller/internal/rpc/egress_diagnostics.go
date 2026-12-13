@@ -28,9 +28,6 @@ func egressDiagnostics(records []identitystore.PolicyRecord) (func(*policypb.Pol
 		for _, ref := range spec.GetPolicySetRefs() {
 			refs = append(refs, policyapi.SetReference{Name: ref.GetName(), UID: ref.GetUid()})
 		}
-		if refs == nil {
-			refs = policyapi.SetReferences(spec.GetPolicySets(), spec.GetPolicySetUids())
-		}
 		resolved := catalog.ResolvePinned(refs)
 		diagnostics := &policypb.EgressBindingDiagnostics{MissingSets: resolved.Missing}
 		for _, set := range resolved.Refused {

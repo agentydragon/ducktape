@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,7 +8,6 @@ import (
 	"strings"
 
 	bbapipb "github.com/agentydragon/ducktape/devinfra/buildbuddy/bbapi/proto"
-	bespb "github.com/buildbuddy-io/buildbuddy/proto/build_event_stream"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/proto"
 )
@@ -66,50 +64,14 @@ func toolLogCatCmd() *cobra.Command {
 }
 
 func toolLogDownloadCmd() *cobra.Command {
-	var output string
-	var all bool
-	cmd := &cobra.Command{
-		Use:   "download <invocation-id> [name-pattern]",
-		Short: "Download build tool log(s)",
-		Long: `Download Build Event Stream build tool logs.
+	const help = `Download Build Event Stream build tool logs.
 
 With --all and multiple child invocations, output filenames are prefixed with
 the invocation ID to avoid collisions.
 
   bbapi tool-log download <id> command.profile.gz
-  bbapi tool-log download <runner-id> command.profile.gz --all -o profiles`,
-		Args: cobra.RangeArgs(1, 2),
-		RunE: withClient(func(c *client, args []string) error {
-			logs, err := listToolLogsResolved(c, args[0])
-			if err != nil {
-				return err
-			}
-			if all {
-				matches := logs
-				if len(args) == 2 {
-					matches = filterToolLogs(logs, args[1])
-				}
-				if len(matches) == 0 {
-					if len(args) == 2 {
-						return fmt.Errorf("no tool logs matching %q", args[1])
-					}
-					return fmt.Errorf("no tool logs found")
-				}
-				return downloadAll(c, matches, output)
-			}
-			if len(args) != 2 {
-				return fmt.Errorf("requires a name-pattern (or use --all with no pattern)")
-			}
-			match, err := resolveToolLog(logs, args[1])
-			if err != nil {
-				return err
-			}
-			return saveOutput(c, match, output)
-		}),
-	}
-	cmd.Flags().StringVarP(&output, "output", "o", "", "output directory for --all, or file path for single download")
-	cmd.Flags().BoolVar(&all, "all", false, "download all matching logs (default: first match only)")
-	return cmd
+  bbapi tool-log download <runner-id> command.profile.gz --all -o profiles`
+	return downloadCmd("tool logs", help, listToolLogsResolved, filterToolLogs, resolveToolLog)
 }
 
 func printToolLogs(logs []toolLog) error {
@@ -192,23 +154,14 @@ func listToolLogs(c *client, invocationID string) ([]toolLog, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fetch BES event stream: %w", err)
 	}
-	var rawEvents []json.RawMessage
-	if err := json.Unmarshal(data, &rawEvents); err != nil {
-		return nil, fmt.Errorf("parse BES event stream: %w", err)
-	}
 	var result []toolLog
-	for _, raw := range rawEvents {
-		var ev bespb.BuildEvent
-		if err := unmarshalJSON(raw, &ev); err != nil {
-			return nil, fmt.Errorf("parse BES event: %w", err)
-		}
-		logs := ev.GetBuildToolLogs()
-		if logs == nil {
-			continue
-		}
-		for _, f := range logs.GetLog() {
+	err = visitBuildEvents(data, func(event decodedBuildEvent) {
+		for _, f := range event.GetBuildToolLogs().GetLog() {
 			result = append(result, toolLog{&bbapipb.ToolLog{InvocationId: invocationID, File: f}})
 		}
+	})
+	if err != nil {
+		return nil, err
 	}
 	return result, nil
 }

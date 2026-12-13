@@ -124,9 +124,16 @@ Session creation creates one mailbox record in the Dispatcher transaction. Dispa
 admission, entry cursors, acknowledgements, entry idempotency, quotas, retention, and watches.
 Notification Service owns provider subscriptions and source-specific authorization and retry state.
 
-`AppendInboxEvent` is the provider-ingestion path. It accepts a source identity, provider event key,
-matched subscription identifiers, and immutable payload. Dispatcher deduplicates the provider key
-and assigns the mailbox cursor. `AppendInboxMessage` is the direct-message path. It accepts sender
+[`AppendMailboxEvent`](api/session/session_dispatcher.proto) accepts a provider, event key,
+matched subscription identifiers, and immutable payload. Within a Session, the provider and event key
+identify one entry. Replaying the same payload adds any new subscription IDs at the original cursor.
+The Dispatcher rejects different payload bytes under the same key.
+
+Acknowledging an entry advances the acknowledgement cursor and keeps the payload. Mailbox entries have no
+time-based expiry or total entry cap. Expiring a provider's source data leaves the mailbox copy intact.
+See [mailbox limits and retention](../../plans/task_dag.md#dispatcher_mailbox_limits--consider-mailbox-entry-limits-and-retention).
+
+`AppendMailboxMessage` is the direct-message path. It accepts sender
 identity, sender idempotency key, and message body, then applies sender access policy and the
 per-sender unacknowledged-message quota. Both paths use the mailbox admission check and append to
 the same cursor sequence.

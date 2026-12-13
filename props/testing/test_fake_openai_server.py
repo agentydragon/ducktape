@@ -2,9 +2,16 @@ import httpx
 import pytest
 import pytest_bazel
 
-from openai_utils.model import Model, ResponsesRequest, ResponsesResult
-from props.testing.fake_openai_server import FakeOpenAIServer
+from openai_utils.model import AssistantMessage, Model, ResponsesRequest, ResponsesResult
+from props.testing.fake_openai_server import FakeOpenAIServer, result_to_sdk_response
 from testing.asgi import bind_http_server
+
+
+def test_mock_assistant_message_round_trip() -> None:
+    message = AssistantMessage.text("hello")
+    message.id = "msg_round_trip"
+    response = result_to_sdk_response(ResponsesResult(id="resp_test", output=[message]))
+    assert ResponsesResult.from_sdk(response).output == [message]
 
 
 class RaisingOpenAIModel(Model):
