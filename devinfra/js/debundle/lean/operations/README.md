@@ -34,6 +34,28 @@ uses only a complete proof.
 
 For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](certified_startup_test.mjs)
 
+## Standalone ECMAScript deployment
+
+Pass `--deployment deployment.json` with this complete JSON object to check
+startup in a fresh realm with writable integer typed-array globals.
+
+```json
+{ "version": 1, "profile": "standalone-ecmascript" }
+```
+
+Every module shares the initial bindings of `Uint8Array`, `Uint16Array`,
+`Int32Array` and `Uint32Array`. Replacing a binding changes subsequent reads.
+A saved constructor retains its identity and uses its own intrinsic semantics.
+Operations decodes the source and rereads the emitted files under this same
+profile. The default and Window deployments still use ambient observations.
+
+This profile assumes a private global record with no global object aliases.
+It supplies no Window, replay inputs or other host promises. An unanswered
+read such as `globalThis` stops startup. The CLI refuses extra fields,
+`--host-promise` (including stable ECMAScript reads), `--browser-empty-import-map`
+and `--placement-only` with this profile. Publication requires the usual
+all-outcomes proof and a normal startup certificate.
+
 ## Window deployment configuration
 
 Pass a versioned JSON file as a leading flag to run the startup check in a configured Window.

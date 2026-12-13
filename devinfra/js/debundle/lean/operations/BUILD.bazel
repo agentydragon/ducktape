@@ -1666,6 +1666,7 @@ test_runner(
     deps = [
         ":operations_move",
         ":operations_reference",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean/native_js:input",
