@@ -120,6 +120,37 @@ def editor_providers(runfiles: Runfiles, editor_source: Path) -> list[str]:
     ]
 
 
+def eager_chunks(runfiles: Runfiles) -> set[str]:
+    """Walk original static entry edges, excluding dynamic imports and file assets."""
+    outputs = json.loads(bundled_file(runfiles, "EXCALIDRAW_OUTPUTS", "bundle_metadata.json").read_text())["outputs"]
+    (entry,) = (path for path in outputs if PurePosixPath(path).name == "main.js")
+    pending = [entry]
+    seen: set[str] = set()
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        pending.extend(
+            edge["path"]
+            for edge in outputs[name]["imports"]
+            if edge["kind"] == "import-statement" and not edge.get("external")
+        )
+    return {PurePosixPath(name).relative_to(PurePosixPath(entry).parent).as_posix() for name in seen}
+
+
+async def check_modules(origin: str, responses: dict[str, Response], required: dict[str, Path]) -> None:
+    missing = sorted(name for name in required if f"{origin}/{name}" not in responses)
+    assert not missing, f"missing eager modules: {missing}"
+    for name, file in required.items():
+        response = responses[f"{origin}/{name}"]
+        assert response.status == 200, name
+        assert response.request.resource_type == "script", name
+        actual = await response.body()
+        assert actual, name
+        assert actual == file.read_bytes(), f"unexpected module bytes: {name}"
+
+
 async def smoke(
     playwright_driver: Playwright,
     origin: str,
@@ -127,6 +158,7 @@ async def smoke(
     providers: list[str],
     *,
     served_files: dict[str, Path] | None = None,
+    eager: set[str] | None = None,
     trace_startup: bool = False,
     replay_startup_inputs: StartupInputs | None = None,
 ) -> dict[str, object]:
@@ -451,6 +483,10 @@ async def smoke(
         await page.goto(origin)
         assert await page.evaluate("location.origin") == origin
         await expect(page.locator(".App-toolbar")).to_be_visible()
+        # Require all eager scripts before any test-driven dynamic import.
+        if eager is not None:
+            available = served_files or {}
+            await check_modules(origin, responses, {name: available.get(name, source.parent / name) for name in eager})
         startup = await page.evaluate(
             """async () => ({
                 calls: globalThis.__debundleStartupCalls ?? null,
@@ -517,13 +553,17 @@ async def smoke(
         await page.wait_for_load_state("networkidle")
         assert errors == []
         required_files = {name: source.parent / name for name in ["main.js", editor, *providers]}
-        expected_files = required_files | imported_files | (served_files or {})
-        for name in required_files:
-            assert f"{origin}/{name}" in responses, name
-        for name, file in expected_files.items():
-            if f"{origin}/{name}" not in responses:
-                continue
-            assert await responses[f"{origin}/{name}"].body() == file.read_bytes(), name
+        # Lazy scripts are optional. Validate each one Chromium actually chose,
+        # including original-only assets served by the static fallback.
+        scripts = {
+            url.removeprefix(f"{origin}/")
+            for url, response in responses.items()
+            if url.startswith(f"{origin}/") and response.request.resource_type == "script"
+        }
+        expected_files = {name: source.parent / name for name in scripts} | required_files | imported_files
+        await check_modules(
+            origin, responses, {name: (served_files or {}).get(name, file) for name, file in expected_files.items()}
+        )
         probe = await page.evaluate(
             """async entry => {
                 const editor = await import(entry);
@@ -645,7 +685,9 @@ def operations_overlay(bundle: Path, files: dict[str, Path], replacement_inputs:
     return overlay
 
 
-def operations_preview(editor_source: Path, runfiles: Runfiles) -> tuple[dict[str, Path], set[str]]:
+def operations_preview(
+    editor_source: Path, runfiles: Runfiles, eager: set[str]
+) -> tuple[dict[str, Path], set[str], set[str]]:
     """Check the test-only preview against the authored owners and pinned source units."""
     spec, module_roots, source_paths = operations_inputs(runfiles)
     replacement_inputs = set(source_paths.values())
@@ -672,13 +714,24 @@ def operations_preview(editor_source: Path, runfiles: Runfiles) -> tuple[dict[st
         for module in (modules / root).rglob("*.yaml")
     }
     assert set(actual) == authored
+    routes = {
+        (chunk, owner): (PurePosixPath(source_paths[chunk]).parent / chunk / f"{owner}.mjs").as_posix()
+        for chunk, owner in authored
+    }
+    assert len(set(routes.values())) == len(routes)
+    for move in moves:
+        assert move["target"] == routes[move["chunk"], move["owner"]]
+    eager_owners = {route for (chunk, _), route in routes.items() if source_paths[chunk] in eager}
+    assert eager_owners
     fixture = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
     pinned = {(row["chunk"], row["owner"]): set(row["units"]) for row in json.loads(fixture.read_text())}
     assert actual == pinned, "update the placement pin for every change to an accepted owner or its source units"
 
     materialized = output_files(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"]))
     assert materialized[editor_source.name].read_bytes() != editor_source.read_bytes()
-    return operations_overlay(editor_source.parent, materialized, replacement_inputs), replacement_inputs
+    overlay = operations_overlay(editor_source.parent, materialized, replacement_inputs)
+    assert set(overlay) == replacement_inputs | set(routes.values())
+    return overlay, replacement_inputs, eager_owners
 
 
 def save_startup_observations(original: object, split: object) -> None:
@@ -841,6 +894,37 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
     app.router.routes[0] = serve_file("", wrapper, headers={"Permissions-Policy": "unload=(self)"})
 
 
+@pytest.mark.parametrize("stale", [False, True], ids=["disconnected", "stale"])
+async def test_operations_split_editor_provider_control(
+    playwright_driver: Playwright, tmp_path: Path, stale: bool
+) -> None:
+    index = tmp_path / "index.html"
+    index.write_text('<script type="module" src="/main.js"></script>')
+    (tmp_path / "main.js").write_text('import "./live.mjs";' + ('import "./second.mjs";' if stale else ""))
+    live = tmp_path / "live.mjs"
+    live.write_text("globalThis.live = true;")
+    second = tmp_path / "second.mjs"
+    second.write_text("export const version = 1;")
+    expected = tmp_path / "expected.mjs"
+    expected.write_text("export const version = 2;")
+    app = replay_app(tmp_path, index, tmp_path)
+    async with (
+        serve_app_in_loop(app) as origin,
+        deterministic_browser_context(
+            playwright_driver, viewport={"width": 800, "height": 600}, frozen_now_ms=None
+        ) as context,
+    ):
+        page = await context.new_page()
+        responses: dict[str, Response] = {}
+        page.on("response", lambda response: responses.update({response.url: response}))
+        await page.goto(origin)
+        assert await page.evaluate("globalThis.live")
+        await check_modules(origin, responses, {live.name: live})
+        failure = "unexpected module bytes" if stale else "missing eager modules"
+        with pytest.raises(AssertionError, match=f"{failure}.*second.mjs"):
+            await check_modules(origin, responses, {live.name: live, second.name: expected if stale else second})
+
+
 async def test_operations_split_editor(
     playwright_driver: Playwright,
     editor_app: Starlette,
@@ -850,11 +934,14 @@ async def test_operations_split_editor(
     tmp_path: Path,
 ) -> None:
     """Compare the original and placement preview in Chromium with the same startup inputs."""
-    overlay, replacements = operations_preview(editor_source, runfiles)
+    eager = eager_chunks(runfiles)
+    overlay, replacements, eager_owners = operations_preview(editor_source, runfiles, eager)
     install_startup_wrapper(editor_app, runfiles, tmp_path)
 
     async with serve_app_in_loop(editor_app) as origin:
-        original = await smoke(playwright_driver, origin, editor_source, editor_providers, trace_startup=True)
+        original = await smoke(
+            playwright_driver, origin, editor_source, editor_providers, trace_startup=True, eager=eager
+        )
         original_startup = original["startup"]
         assert isinstance(original_startup, dict)
         startup_inputs = original_startup["inputs"]
@@ -879,6 +966,7 @@ async def test_operations_split_editor(
             editor_source,
             editor_providers,
             served_files=overlay,
+            eager=eager | eager_owners,
             trace_startup=True,
             replay_startup_inputs=startup_inputs,
         )
@@ -953,10 +1041,6 @@ async def test_operations_split_editor(
         ("window", "test", 2),
     ]
     assert split["startup"] == startup
-    # This comparison is evidence about the emitted files, not only a CLI verdict.
-    fetched = split["fetched"]
-    assert isinstance(fetched, list)
-    assert any(f"{origin}/{name}" in fetched for name in overlay if name.endswith(".mjs"))
 
 
 # Capture these methods in a fresh Chromium realm, before any application code.
