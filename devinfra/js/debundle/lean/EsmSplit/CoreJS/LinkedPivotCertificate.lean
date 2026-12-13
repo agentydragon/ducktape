@@ -914,6 +914,10 @@ private def checkGroup? (promises : List HostPromise) (ready : State World.probe
               List.cons_append, List.nil_append] at before moveB moveGroup after ⊢
             exact before.symm.trans (moveB.trans (moveGroup.trans after))⟩⟩
         | none =>
+          -- A prefix capture can block the rotation's stop proof even when
+          -- postponing observers justifies each exchange in the requested order.
+          if let some ⟨run⟩ := checkRun? (checkMove promises ready incoming) pre crossed suffix (group ++ [b]) then
+            return ⟨true, ⟨by simpa only [List.append_assoc] using run⟩⟩
           return ⟨false, ⟨by
             simp only [original, List.map_append, List.map_cons, List.append_assoc,
               List.cons_append, List.nil_append] at before moveB moveGroup after ⊢
