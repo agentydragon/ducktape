@@ -10,7 +10,6 @@ import argparse
 import asyncio
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -32,11 +31,7 @@ from skills.info_gathering.evals.harness import (
     save_summary,
 )
 from skills.info_gathering.evals.twenty_questions.direct_provider import DirectToolProvider
-from skills.info_gathering.evals.twenty_questions.prompts import (
-    first_user_message as build_first_user_message,
-    load_scratch_system_note,
-    load_sim_prompt,
-)
+from skills.info_gathering.evals.twenty_questions.prompts import VARIANTS, load_scratch_system_note
 from skills.info_gathering.evals.twenty_questions.result_types import Correct, LogEntry, Player, RunSummary, Timeout
 
 logger = logging.getLogger(__name__)
@@ -48,23 +43,6 @@ _MAX_SCRATCH_STEPS = 20
 class AnswerInput(BaseModel):
     response: Literal["yes", "no", "sort_of"]
     model_config = ConfigDict(extra="forbid")
-
-
-@dataclass
-class Variant:
-    domain_description: str
-    secret: str
-    turn_limit: int = 20
-
-
-VARIANTS: dict[str, Variant] = {
-    "states": Variant(domain_description="a US state", secret="New Mexico"),
-    "wide": Variant(
-        domain_description="a thing — could be anything: object, place, concept, activity, anything",
-        secret="a sourdough starter",
-        turn_limit=25,
-    ),
-}
 
 
 async def run_twenty_questions(
@@ -168,9 +146,9 @@ async def _async_main(args: argparse.Namespace) -> None:
     model = model_from_args(args)
     output_dir = output_dir_from_args(args)
 
-    sim_system = load_sim_prompt(secret=v.secret, turn_limit=v.turn_limit)
+    sim_system = v.sim_prompt()
 
-    first_user_message = build_first_user_message(domain_description=v.domain_description, turn_limit=v.turn_limit)
+    first_user_message = v.first_user_message()
 
     logger.info("=" * 60)
     logger.info("  %s  |  %s", name, model.model)

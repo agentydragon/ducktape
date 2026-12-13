@@ -26,15 +26,10 @@ from skills.eval_infra.docker_exec import scratch_exec_server
 from skills.eval_infra.eval_sandbox import SKILL_PATH
 from skills.eval_infra.skill_staging import StagedSkill, stage_skill
 from skills.info_gathering.evals.harness import output_dir_from_args, run_output_paths, save_summary
-from skills.info_gathering.evals.twenty_questions.prompts import (
-    build_guesser_system,
-    first_user_message,
-    load_sim_prompt,
-)
+from skills.info_gathering.evals.twenty_questions.prompts import build_guesser_system, comparison_variant
 from skills.info_gathering.evals.twenty_questions.result_types import Correct, LogEntry, Player, Result, RunSummary
 from skills.info_gathering.evals.twenty_questions.x.shared.cli import add_common_args, resolve_args
 from skills.info_gathering.evals.twenty_questions.x.shared.game_record import GameRecord, write_transcript
-from skills.info_gathering.evals.twenty_questions.x.shared.variants import VARIANTS
 from skills.info_gathering.info_gathering_skill_spec import SPEC as INFO_GATHERING_SKILL_SPEC
 
 logger = logging.getLogger(__name__)
@@ -207,12 +202,12 @@ async def run_twenty_questions(
     staged: StagedSkill,
     exec_server: ContainerExecServer | None = None,
 ) -> RunSummary:
-    variant = VARIANTS[variant_name]
+    variant = comparison_variant(variant_name)
     calls_path, summary_path = run_output_paths(name, output_dir)
 
-    sim_instructions = load_sim_prompt(secret=variant.secret, turn_limit=variant.turn_limit)
+    sim_instructions = variant.sim_prompt()
     guesser_instructions = build_guesser_system(skill=staged.md_text)
-    opening = first_user_message(variant.domain_description, variant.turn_limit)
+    opening = variant.first_user_message()
 
     guesser_toolsets: list[AbstractToolset[None]] | None = None
     if exec_server is not None:

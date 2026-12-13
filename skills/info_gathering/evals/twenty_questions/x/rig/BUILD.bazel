@@ -10,15 +10,14 @@ rust_binary(
         "game/simulator.rs",
         "game/state.rs",
         "game/tool_error.rs",
-        "game/variant.rs",
         "main.rs",
     ],
     crate_root = "main.rs",
     data = [
-        "//skills/info_gathering:SKILL.md",
         "//skills/info_gathering/evals/twenty_questions:first_user_message.txt",
         "//skills/info_gathering/evals/twenty_questions:scratch_system_note.txt",
         "//skills/info_gathering/evals/twenty_questions:sim.txt",
+        "//skills/info_gathering/evals/twenty_questions:variants.json",
     ],
     edition = "2024",
     deps = [
