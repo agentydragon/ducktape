@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Prototypes
 public import EsmSplit.CoreJS.Runtime.Operators
 public import EsmSplit.CoreJS.Runtime.Host.Interaction
 
@@ -124,11 +125,14 @@ def construct (memory : Memory) (kind : Kind) (target : WVal) (args : List WVal)
     bufferView memory kind target name (some offset) (some length)
   | _ => (.unknown "unsupported typed-array constructor arguments", memory)
 
-/-- A whole-buffer constructor or the answer to its verified numeric-array snapshot. -/
+/-- [TypedArray constructors](https://tc39.es/ecma262/#sec-typedarray-constructors).
+A call without NewTarget throws before inspecting the already evaluated arguments.
+Construction can suspend for a verified numeric-array snapshot. -/
 def talk (message : Told) (memory : Memory) : Option (Request × Memory) :=
   match message with
-  | .host name target args true => do
-    let kind ← IntegerViewKind.ofName? name
+  | .host handle target args constructCall => do
+    let kind ← IntegerViewKind.ofHostHandle? handle
+    if !constructCall then return (.throw (.error .type s!"{kind.name} requires new"), memory)
     return construct memory kind target args
   | .numbers values => do
     let (kind, target) ← memory.pendingCopy

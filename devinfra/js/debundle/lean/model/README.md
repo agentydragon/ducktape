@@ -20,6 +20,17 @@ fixture runner in this directory: [`ErrorRealmTest.lean`](ErrorRealmTest.lean)
 for `model:error_realm_differential_test` and
 [`GlobalEnvTest.lean`](GlobalEnvTest.lean) for `model:global_env_differential_test`.
 
+[`model:writable_global_test`](writable_global_test.mjs) compares a saved
+`Uint8Array` with a fresh read after a callback replaces the global. Node and
+`corejs --ast-ecmascript` run the [same module](fixtures/writable_global/entry.mjs)
+in fresh realms. The test also checks both linked programs for an ordered
+Operations move and a refusal to hoist the fresh read ahead of the callback.
+
+In this standalone profile, the four modeled integer typed-array names refer
+to writable data properties in a private object record. The profile assumes
+a fresh realm with no global object alias. It leaves `globalThis` unsupported.
+The Operations CLI continues to use world observations for these names.
+
 | Landed model feature                                              | Hand-written oracle                                                                                                                                                                                                                                                    | Generated execution                                                                                                                                  |
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Primitive expressions, conversions, assignments, evaluation order | [`cases.mjs`](cases.mjs): numbers, conversions, assignment targets, calls                                                                                                                                                                                              | Recursive expressions including negation; every unary, binary and logical operator in the frontend tables executes on generated operands.            |
