@@ -109,7 +109,7 @@ A site at the top level is outside every function body: it runs when the module 
 
 ## Limits recorded in the November 2026 experiment
 
-These results describe the tools at the time of the scan. See the [Operations contract](SPEC.md) for current guarantees. "Refused" means a tool stops with an error; "not detected" means nothing checks it, so it is an assumption about the input.
+These results describe the tools at the time of the scan. `lowersplit` was [retired](https://github.com/agentydragon/ducktape/pull/22924); the Operations CLI does not reproduce its exit codes. See the [Operations contract](SPEC.md) for current guarantees and the [Operations manual](operations/README.md) for its refusals. "Refused" means a tool stops with an error; "not detected" means nothing checks it, so it is an assumption about the input.
 
 Decided, not planned:
 
