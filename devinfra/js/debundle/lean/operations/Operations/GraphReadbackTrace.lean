@@ -47,9 +47,14 @@ theorem GraphState.applyKeepGoing_startupReadback {ps entry input} {state next :
   have installed := GraphState.applyAll_installation initialized accepted
   have baselines := GraphState.applyKeepGoing_baselines run
   have publicExports : PreservesPublicExports state.before.modules state.installed next.layout.installed := by
-    simpa only [baselines.1, baselines.2] using next.preservesPublicExports
+    have public := next.preservesPublicExports
+    rw [baselines.2.1, baselines.1] at public
+    exact public
   have runs : Strength.Holds .allOutcomes (HostPromise.Worlds ps) state.installed next.layout.installed :=
-    exactRun ▸ next.layout.holds
+    by
+      have exactHolds := exactRun ▸ next.layout.holds
+      rw [baselines.1, baselines.2.2] at exactHolds
+      exact exactHolds
   obtain ⟨target, targetTrace⟩ := StartupTrace.transfer runs admitted source trace
   obtain ⟨published, targetResolved, sameCells⟩ :=
     publicExports source target original originalMember cells resolved
