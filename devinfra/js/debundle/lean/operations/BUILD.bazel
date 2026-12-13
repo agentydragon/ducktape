@@ -1519,6 +1519,26 @@ lean_proof_test(
     deps = [":operations_ordered_delivery"],
 )
 
+lean_library(
+    name = "operations_second_site",
+    testonly = False,
+    srcs = ["Operations/SecondSite.lean"],
+    module_system = True,
+    deps = [":operations_ordered_delivery"],
+)
+
+lean_proof_test(
+    name = "second_site_axioms_test",
+    modules = ["Operations.SecondSite"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SecondSite.Pair.observe",
+        "EsmSplit.Approaches.Operations.SecondSite.integrated",
+        "EsmSplit.Approaches.Operations.SecondSite.published",
+        "EsmSplit.Approaches.Operations.SecondSite.Pair.secondCall",
+    ],
+    deps = [":operations_second_site"],
+)
+
 lean_proof_test(
     name = "callback_startup_axioms_test",
     modules = ["Operations.CallbackStartup"],

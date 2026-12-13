@@ -267,6 +267,22 @@ theorem Derived.retained (e : Derived copy) (h : Delivery r w [.prim (.bool firs
     rw [State.cellAt_assign_self, thrown, kept _ _ copy.separate copy.uninitialized]
     rfl
 
+theorem Derived.savedAfter (e : Derived copy) (h : Delivery r w [.prim (.bool first)]) (d : Display) :
+    (e.done h d).cellAt c.fnCell = some ⟨some (.obj c.fn), c.mutable⟩ := by
+  have different : c.fnCell ≠ c.cell := by
+    intro eq
+    have same := c.saved
+    rw [eq, c.live] at same
+    cases same
+  have separate : c.fnCell ≠ copy.delayed := by
+    intro eq
+    have same := c.saved
+    rw [eq, copy.uninitialized] at same
+    cases same
+  change ((e.thrown h d).assign copy.delayed (.bool first)).cellAt c.fnCell = _
+  rw [State.cellAt_assign_other _ _ _ _ separate]
+  exact (survives (s := r.entered w d h.calling) e.active c.live first).2 _ _ different c.saved
+
 variable {copy : LateCopy r}
 
 theorem Derived.resume (e : Derived copy) (h : Delivery r w [.prim (.bool first)]) (d : Display)
@@ -310,20 +326,7 @@ theorem Derived.ready (e : Derived copy) (h : Delivery r w [.prim (.bool first)]
   have size : s.cells.size = c.ready.cells.size := by
     simp [s, done, thrown, store, frame, frameValue, State.assign, withHostState, Registration.entered,
       Registration.atHost, linkState, Array.set!_eq_setIfInBounds]
-  have saved : s.cellAt c.fnCell = some ⟨some (.obj c.fn), c.mutable⟩ := by
-    have different : c.fnCell ≠ c.cell := by
-      intro eq
-      have same := c.saved
-      rw [eq, c.live] at same
-      cases same
-    have separate : c.fnCell ≠ copy.delayed := by
-      intro eq
-      have same := c.saved
-      rw [eq, copy.uninitialized] at same
-      cases same
-    change ((e.thrown h d).assign copy.delayed (.bool first)).cellAt c.fnCell = _
-    rw [State.cellAt_assign_other _ _ _ _ separate]
-    exact (survives (s := r.entered w d h.calling) e.active c.live first).2 _ _ different c.saved
+  have saved : s.cellAt c.fnCell = some ⟨some (.obj c.fn), c.mutable⟩ := e.savedAfter h d
   have valid : s.region < s.cells.size := by rw [size]; exact e.root
   exact ⟨live, snapshot, saved, rfl, c.present, spelling, valid⟩
 
