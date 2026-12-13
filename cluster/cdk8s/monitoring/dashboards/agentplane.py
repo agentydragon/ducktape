@@ -4,6 +4,7 @@ from grafana_foundation_sdk.models import dashboard
 
 from cluster.cdk8s.monitoring.dashboards.agentplane_panels import AgentplaneDashboard
 
+_DIRECTIONS = (("model_to_cell", "Model → tool"), ("cell_to_model", "Tool → model"))
 _JOB = 'job="agentplane/central-sampler"'
 _NS = 'namespace="agentplane-staging"'
 _SERVICES = "central-sampler|actions|history-service|llm-ingress|app"
@@ -163,7 +164,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "Container working set summed across replicas.",
         (f"sum by (container) (container_memory_working_set_bytes{{{_CONTAINERS}}})", "{{container}}"),
     )
-    for offset, (direction, label) in enumerate([("model_to_cell", "Model → tool"), ("cell_to_model", "Tool → model")]):
+    for offset, (direction, label) in enumerate(_DIRECTIONS):
         selector = f'{_JOB},direction="{direction}"'
         count = f'sum(rate(sampler_handoff_phase_seconds_count{{{selector},phase="result_transaction_finish"}}[5m]))'
         result.chart(
@@ -278,4 +279,34 @@ def build_dashboard() -> dashboard.Dashboard:
         (_quantile("terminal_first_read_to_commit", 0.5), "Median"),
         (_quantile("terminal_first_read_to_commit"), "p95"),
     )
+    for offset, (direction, label) in enumerate(_DIRECTIONS):
+        selector = f'{_JOB},direction="{direction}"'
+        phases = "sampler_shared_handoff_phase_seconds"
+        shared = f'{selector},commit_path="shared"'
+        sends = f"sum(increase(sampler_handoff_to_request_seconds_count{{{shared}}}[5m]))"
+        result.chart(
+            30 + offset,
+            f"{label} · shared commit · mean time per phase",
+            "s",
+            "Five-minute means from result receipt to the first matching send. The four phases cover preparation "
+            "before the result mark, time between journal marks, remaining writes through commit and preparation "
+            "after commit. They add up to the shared mean when every send has a breakdown.",
+            (f"sum(increase(sampler_handoff_to_request_seconds_sum{{{shared}}}[5m])) / {sends}", "Shared mean"),
+            (
+                f"sum by (phase) (rate({phases}_sum{{{selector}}}[5m]))"
+                f" / sum by (phase) (rate({phases}_count{{{selector}}}[5m]))",
+                "{{phase}}",
+            ),
+        )
+        # The sampler publishes all four phases together or none. Count each measured send once.
+        measured = f'sum(increase({phases}_count{{{selector},phase="ready_to_result"}}[5m]))'
+        result.chart(
+            32 + offset,
+            f"{label} · shared commit coverage · 5 min",
+            "short",
+            "Estimated shared sends and the subset missing a phase breakdown. Older replicas and out-of-order "
+            "timestamps can leave a send unmeasured. Scrape timing can cause small differences during rollout.",
+            (sends, "Shared sends"),
+            (f"clamp_min({sends} - ({measured} or vector(0)), 0)", "Without phases"),
+        )
     return result.build()
