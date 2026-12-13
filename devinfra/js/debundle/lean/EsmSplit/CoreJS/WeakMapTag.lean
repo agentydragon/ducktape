@@ -16,8 +16,8 @@ levels. No descriptor value is needed for a present result. -/
     host.htmlDda = false ∧ intrinsicType? name = some .function ∧ host.ownFunctionTag = some own ∧
     s.objAt functionProto = some fn ∧ fn.proxy = none ∧ fn.proto = some objectProto ∧
     s.objAt objectProto = some root ∧ root.proxy = none ∧ root.proto = none ∧
-    (present = false ↔ own = false ∧ fn.props.lookup (.wellKnownSymbol .toStringTag) = none ∧
-      root.props.lookup (.wellKnownSymbol .toStringTag) = none)
+    (present = false ↔ own = false ∧ fn.props.lookup (.symbol (.wellKnown .toStringTag)) = none ∧
+      root.props.lookup (.symbol (.wellKnown .toStringTag)) = none)
 
 theorem functionTag?_evidence {s : State W} {name : String} {present : Bool}
     (found : functionTag? s name = some present) : FunctionTagResult s name present := by
@@ -50,11 +50,11 @@ theorem weakMapTag?_evidence {s : State W} {name : String} {present : Bool}
 
 /-- The actual in-operator only accepts the observed tag. The whole state
 is unchanged, including when an inherited descriptor has a getter. -/
-theorem hasProp_host_symbol {s t : State W} {name : String} {key : WellKnownSymbol} {v : Val}
-    (ok : hasProp (.wellKnownSymbol key) (.host name) s = .ok v t) :
-    key = .toStringTag ∧ t = s ∧ ∃ found, v = .bool found ∧ FunctionTagResult s name found := by
-  change hasHostSymbol name (.wellKnownSymbol key) s = .ok v t at ok
-  by_cases same : key = .toStringTag
+theorem hasProp_host_symbol {s t : State W} {name : String} {key : SymbolId} {v : Val}
+    (ok : hasProp (.symbol key) (.host name) s = .ok v t) :
+    key = .wellKnown .toStringTag ∧ t = s ∧ ∃ found, v = .bool found ∧ FunctionTagResult s name found := by
+  change hasHostSymbol name (.symbol key) s = .ok v t at ok
+  by_cases same : key = .wellKnown .toStringTag
   · subst key
     cases result : functionTag? s name with
     | none => simp [hasHostSymbol, result] at ok
@@ -68,10 +68,10 @@ the same state. Starting on Function.prototype with the observed callable
 as receiver returns undefined without invoking a getter or changing state. -/
 theorem FunctionTagResult.absent_getFrom {s : State W} {name : String} (call : Call W)
     (absent : FunctionTagResult s name false) :
-    getFrom call functionProto (.host name) (.wellKnownSymbol .toStringTag) s = .ok .undef s := by
+    getFrom call functionProto (.host name) (.symbol (.wellKnown .toStringTag)) s = .ok .undef s := by
   obtain ⟨_, _, fn, root, _, _, _, _, _, f, plain, parent, r, ordinary, last, missing⟩ := absent
   obtain ⟨_, noFn, noRoot⟩ := missing.mp rfl
-  let key := PropertyKey.wellKnownSymbol .toStringTag
+  let key := PropertyKey.symbol (.wellKnown .toStringTag)
   have noSlot (o : Obj) (h : o.props.lookup key = none) : propertyAt s o key = none := by
     unfold propertyAt
     rw [h]
@@ -97,13 +97,13 @@ theorem FunctionTagResult.absent_getFrom {s : State W} {name : String} (call : C
 
 theorem weakMapTag?_absent_getFrom {s : State W} {name : String} (call : Call W)
     (absent : weakMapTag? s name = some false) :
-    getFrom call functionProto (.host name) (.wellKnownSymbol .toStringTag) s = .ok .undef s :=
+    getFrom call functionProto (.host name) (.symbol (.wellKnown .toStringTag)) s = .ok .undef s :=
   (weakMapTag?_evidence absent).2.absent_getFrom call
 
 /-- A fact about the inherited lookup never licenses a direct read on a
 host value. This remains a separate operation at the evaluator boundary. -/
 theorem getProp_host_tag (s : State W) (name : String) (call : Call W) :
-    getProp call (.host name) (.wellKnownSymbol .toStringTag) s =
+    getProp call (.host name) (.symbol (.wellKnown .toStringTag)) s =
       .unknown (.model s!"a symbol property of host value {name}") s := rfl
 
 end CoreJS

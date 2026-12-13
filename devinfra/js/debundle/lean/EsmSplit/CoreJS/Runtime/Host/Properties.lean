@@ -90,7 +90,7 @@ def functionTag? (s : State W) (name : String) : Option Bool := do
   let fn ← s.objAt functionProto
   let root ← s.objAt objectProto
   guard (fn.proxy.isNone && fn.proto == some objectProto && root.proxy.isNone && root.proto.isNone)
-  let key := PropertyKey.wellKnownSymbol .toStringTag
+  let key := PropertyKey.symbol (.wellKnown .toStringTag)
   return own || (fn.props.lookup key).isSome || (root.props.lookup key).isSome
 
 /-- Only the WeakMap constructor has a separate builtin toString observation. -/
@@ -98,7 +98,7 @@ def weakMapTag? (s : State W) (name : String) : Option Bool :=
   if name == CollectionKind.weakMap.identity then functionTag? s name else none
 
 def hasHostSymbol (name : String) (key : PropertyKey) : M W Val := fun s =>
-  match if key == .wellKnownSymbol .toStringTag then functionTag? s name else none with
+  match if key == .symbol (.wellKnown .toStringTag) then functionTag? s name else none with
   | some found => .ok (.bool found) s
   | none => .unknown (.model s!"a symbol property of host value {name}") s
 
@@ -107,10 +107,10 @@ observation. The host answers whether its intrinsic has a newer one. -/
 def symbolMember (k : String) : M W Val :=
   match WellKnownSymbol.ofMember? k with
   | some sym =>
-    if sym.inEveryRealm then pure (.wellKnownSymbol sym)
+    if sym.inEveryRealm then pure (.symbol (.wellKnown sym))
     else do
       if (← readHostRef (.property IntrinsicName.symbol k)) == .host sym.description then
-        pure (.wellKnownSymbol sym)
+        pure (.symbol (.wellKnown sym))
       else unknown s!"ambient {sym.description} has an unsupported identity"
   | none => unknown "a property of host value %Symbol%"
 

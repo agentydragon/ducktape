@@ -34,7 +34,7 @@ def integerViewBaseObject : Obj :=
          "sort", "subarray", "toLocaleString", "toReversed", "toSorted", "values", "with"] ++
       [((PropertyKey.str "toString"), .data (.host "Array.prototype.toString") true false true),
        hostIterator "TypedArray.prototype.values",
-       (.wellKnownSymbol .toStringTag, .accessor (.host "get TypedArray.prototype.[Symbol.toStringTag]") .undef false true)] }
+       (.symbol (.wellKnown .toStringTag), .accessor (.host "get TypedArray.prototype.[Symbol.toStringTag]") .undef false true)] }
 
 def integerViewBaseConstructorObject : Obj :=
   { proto := some functionProto, code := some (.host "%TypedArray%"),

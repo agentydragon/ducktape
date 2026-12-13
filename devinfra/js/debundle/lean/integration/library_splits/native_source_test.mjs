@@ -170,6 +170,7 @@ test("the measured constructor chain answers presence without authorizing a symb
     ["ctor[Symbol.toStringTag]", undefined, missingTag],
     ["Symbol.iterator in ctor", false, missingTag],
     ['Symbol("Symbol.toStringTag") in ctor', false, missingTag],
+    ['Symbol.for("Symbol.toStringTag") in ctor', false, missingTag],
     ["Symbol.toStringTag in Map", false, "a symbol property of host value %Map%"],
   ]) {
     const file = input(`const ctor = WeakMap; export const result = ${expression};`);

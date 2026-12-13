@@ -10,19 +10,19 @@ variable {W : World}
 
 /-- Neither native descriptor call has to hand a symbol key to the world. -/
 theorem define_symbol_dispatch (n : Nat) (self target desc : Val) (key : WellKnownSymbol) :
-    callFn (W := W) (n + 1) (.host Object.definePropertyHandle) self [target, .wellKnownSymbol key, desc] =
-      prim (callFn n) .defineProperty [target, .wellKnownSymbol key, desc] := by
+    callFn (W := W) (n + 1) (.host Object.definePropertyHandle) self [target, .symbol (.wellKnown key), desc] =
+      prim (callFn n) .defineProperty [target, .symbol (.wellKnown key), desc] := by
   rfl
 
 theorem read_symbol_dispatch (n : Nat) (self target : Val) (key : WellKnownSymbol) :
-    callFn (W := W) (n + 1) (.host IntrinsicName.objectGetOwnPropertyDescriptor) self [target, .wellKnownSymbol key] =
-      prim (callFn n) .getOwnPropertyDescriptor [target, .wellKnownSymbol key] := by
+    callFn (W := W) (n + 1) (.host IntrinsicName.objectGetOwnPropertyDescriptor) self [target, .symbol (.wellKnown key)] =
+      prim (callFn n) .getOwnPropertyDescriptor [target, .symbol (.wellKnown key)] := by
   rfl
 
 /-- Use the state *after* the property read: a getter can run code.
 A noncallable receiver of the actual intrinsic gives false. -/
 theorem instance_read_intrinsic (call : Call W) (value : Val) (ctor : Addr) {s t : State W}
-    (read : getProp call (.obj ctor) (.wellKnownSymbol .hasInstance) s =
+    (read : getProp call (.obj ctor) (.symbol (.wellKnown .hasInstance)) s =
       .ok (.host "Function.prototype[Symbol.hasInstance]") t) :
     instanceOf call value (.obj ctor) s =
       if isCallable t (.obj ctor) then ordinaryInstance call value (.obj ctor) t
@@ -32,7 +32,7 @@ theorem instance_read_intrinsic (call : Call W) (value : Val) (ctor : Addr) {s t
     simp [M.bind_apply, read, getState, h] <;> rfl
 
 theorem instance_missing_noncallable (call : Call W) (value : Val) (ctor : Addr) {s t : State W}
-    (read : getProp call (.obj ctor) (.wellKnownSymbol .hasInstance) s = .ok .undef t)
+    (read : getProp call (.obj ctor) (.symbol (.wellKnown .hasInstance)) s = .ok .undef t)
     (absent : isCallable t (.obj ctor) = false) :
     instanceOf call value (.obj ctor) s =
       throwErr .type "right-hand side of instanceof is not callable" t := by

@@ -924,6 +924,17 @@ js_test(
 )
 
 executable_test(
+    name = "intrinsic_truthiness_test",
+    src = "IntrinsicTruthinessTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+    ],
+)
+
+executable_test(
     name = "proxy_test",
     src = "ProxyTest.lean",
     module_system = True,

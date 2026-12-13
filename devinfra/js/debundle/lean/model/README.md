@@ -62,7 +62,7 @@ reference (`Prim.wellKnownSymbol`).
 `Symbol.for` and `Symbol.keyFor` are writable members, so their reads are host observations
 (`%Symbol.for%`, `%Symbol.keyFor%`); the Node recording confirms them as
 `forRegistry` and `keyForRegistry`. Calls of those intrinsics follow ECMA-262. A registered symbol
-is a function of its string key (`Val.registeredSymbol`), because the GlobalSymbolRegistry is
+is a function of its string key (`SymbolId.registered`), because the GlobalSymbolRegistry is
 shared by every module and never drops an entry. A key that needs user code to become a string,
 such as an object, ends the run.
 

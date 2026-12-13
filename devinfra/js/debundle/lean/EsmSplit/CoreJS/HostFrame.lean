@@ -108,8 +108,8 @@ theorem reachFrame_symbolFor (r R cells A) (key : Val) :
 theorem reachFrame_symbolKeyFor (r R cells A) (v : Val) :
     ReachFrame G r R cells A (SafeVal A) (symbolKeyFor v : M W Val) := by
   cases v
-  case registeredSymbol | wellKnownSymbol | symbol =>
-    exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+  case symbol id =>
+    cases id <;> exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
   case host => exact reachFrame_unknown r R cells A _ _
   all_goals
     exact

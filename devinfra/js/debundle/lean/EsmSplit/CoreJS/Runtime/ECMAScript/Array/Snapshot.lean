@@ -47,7 +47,7 @@ index accessors require the full iterator protocol. -/
 def readDenseArrayWith (read : Val → M W α) (bound : Nat) (why : String)
     (v : Val) : M W (List α) := do
   let .obj address := v | unknown "expected a modeled Array"
-  let iterator ← lookupProp address (.wellKnownSymbol .iterator)
+  let iterator ← lookupProp address (.symbol (.wellKnown .iterator))
   if iterator matches some (.data (.host "Array.prototype.values") ..) then
     checkArrayIteratorNext
     let obj ← getNonProxyObj address

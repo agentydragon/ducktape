@@ -22,7 +22,7 @@ def toBoolean (v : Val) (hostObject : String → Option HostObjectIdentity := fu
   | .bigint n => pure (n != 0)
   | .num n => pure (!(n == 0.0 || n.isNaN))
   | .str s => pure (!s.isEmpty)
-  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ | .obj _ | .error .. => pure true
+  | .symbol _ | .obj _ | .error .. => pure true
   | .host name =>
     match hostObject name with
     | some object => pure (!object.htmlDda)
@@ -35,7 +35,7 @@ def toNumber : Val → Except Abort Float
   | .bigint _ => .error (.unknown "numeric conversion of BigInt")
   | .num n => pure n
   | .str s => pure ((Num.ofString <$> s.toString?).getD Num.nan)
-  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => .error (.error .type "cannot convert a symbol to a number")
+  | .symbol _ => .error (.error .type "cannot convert a symbol to a number")
   | .obj _ | .error .. => needsPrimitive
   | .host name => inspectsHost name
 
@@ -59,7 +59,7 @@ def toStr : Val → Except Abort JSString
   | .bigint n => pure (toString n : String)
   | .num n => pure (Num.toString n : String)
   | .str s => pure s
-  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => .error (.error .type "cannot convert a symbol to a string")
+  | .symbol _ => .error (.error .type "cannot convert a symbol to a string")
   | .obj _ | .error .. => needsPrimitive
   | .host name => inspectsHost name
 

@@ -19,7 +19,7 @@ theorem weakMapToStringEligible_read {s : State W} {this : Val} {args : List Val
       host.identity = CollectionKind.weakMap.identity ∧ host.htmlDda = false ∧
       host.ownFunctionTag = some false ∧ host.builtinFunctionTag = true) ∧
     weakMapTag? s CollectionKind.weakMap.identity = some false ∧
-    getFrom call functionProto this (.wellKnownSymbol .toStringTag) s = .ok .undef s := by
+    getFrom call functionProto this (.symbol (.wellKnown .toStringTag)) s = .ok .undef s := by
   unfold weakMapToStringEligible at eligible
   split at eligible
   · rename_i name

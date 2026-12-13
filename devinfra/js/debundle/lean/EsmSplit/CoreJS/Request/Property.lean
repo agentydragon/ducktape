@@ -420,7 +420,7 @@ theorem reachFrame_readDenseArrayWith_result {r R cells A α} (away : Away r R A
     try exact reachFrame_unknown r R cells A _ _
   case obj address =>
     have ha := safeVal_obj.1 safe
-    apply (reachFrame_lookupProp away ha (.wellKnownSymbol .iterator)).bind
+    apply (reachFrame_lookupProp away ha (.symbol (.wellKnown .iterator))).bind
     intro iterator _
     split
     · apply (reachFrame_checkArrayIteratorNext away root).bind
@@ -662,7 +662,7 @@ private theorem reachFrame_protoProp {r R cells A} (away : Away r R A) (call : C
     (root : A (.obj objectProto)) (owner : String) (names : List String) (base : Val)
     (hb : SafeVal A base) (key : PropertyKey) :
     ReachFrame G r R cells A (SafeVal A) (protoProp call owner names base key) := by
-  cases key <;> simp only [protoProp, protoPropWith] <;> try split
+  rcases key with _ | (_ | _ | _) <;> simp only [protoProp, protoPropWith] <;> try split
   all_goals
     first
     | exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
@@ -779,9 +779,7 @@ private theorem reachFrame_hostMember {r R cells A} (away : Away r R A) (root : 
 
 private theorem stringOwn_safe {A s key v} (h : stringOwn s key = some (.ok v)) : SafeVal A v := by
   cases key with
-  | wellKnownSymbol _
-  | symbol _
-  | registeredSymbol _ => cases h
+  | symbol _ => cases h
   | str key =>
     simp only [stringOwn] at h
     split at h
@@ -831,9 +829,7 @@ theorem reachFrame_getProp {r R cells A} (away : Away r R A) (call : Call W)
     intro k _
     cases k with
     | str k => exact reachFrame_hostMember away root arrayRoot intrinsic name k
-    | wellKnownSymbol _
-    | symbol _
-    | registeredSymbol _ => exact reachFrame_unknown r R cells A _ _
+    | symbol _ => exact reachFrame_unknown r R cells A _ _
 
 /-- Reading a property preserves reachability when calls to retrieved getters do. -/
 theorem perform_get {r R cells A} (away : Away r R A) (call : Call W)
@@ -1340,12 +1336,7 @@ private theorem reachFrame_setOnReceiverWithOutcome {r R cells A} (away : Away r
   | bigint n => exact reachFrame_setOnReceiverOutcome away (.bigint n) safeReceiver key value safeValue
   | num n => exact reachFrame_setOnReceiverOutcome away (.num n) safeReceiver key value safeValue
   | str s => exact reachFrame_setOnReceiverOutcome away (.str s) safeReceiver key value safeValue
-  | wellKnownSymbol sym =>
-    exact reachFrame_setOnReceiverOutcome away (.wellKnownSymbol sym) safeReceiver key value safeValue
-  | symbol identity =>
-    exact reachFrame_setOnReceiverOutcome away (.symbol identity) safeReceiver key value safeValue
-  | registeredSymbol registryKey =>
-    exact reachFrame_setOnReceiverOutcome away (.registeredSymbol registryKey) safeReceiver key value safeValue
+  | symbol id => exact reachFrame_setOnReceiverOutcome away (.symbol id) safeReceiver key value safeValue
   | error kind msg => exact reachFrame_setOnReceiverOutcome away (.error kind msg) safeReceiver key value safeValue
   | host name => exact reachFrame_setOnReceiverOutcome away (.host name) safeReceiver key value safeValue
 
@@ -1841,9 +1832,7 @@ private theorem reachFrame_definePropertiesOwnProperty {r R cells A} (away : Awa
   | bool b => exact reachFrame_pure r R cells A none (by intro p hp; cases hp)
   | bigint _ => exact reachFrame_pure r R cells A none (by intro p hp; cases hp)
   | num n => exact reachFrame_pure r R cells A none (by intro p hp; cases hp)
-  | wellKnownSymbol symbol => exact reachFrame_pure r R cells A none (by intro p hp; cases hp)
-  | symbol identity => exact reachFrame_pure r R cells A none (by intro p hp; cases hp)
-  | registeredSymbol key => exact reachFrame_pure r R cells A none (by intro p hp; cases hp)
+  | symbol id => exact reachFrame_pure r R cells A none (by intro p hp; cases hp)
   | error kind message => exact reachFrame_unknown r R cells A _ _
   | host name => exact reachFrame_unknown r R cells A _ _
 

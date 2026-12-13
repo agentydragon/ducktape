@@ -62,7 +62,7 @@ private def replacementFallbackWorld : World :=
 private def shadowedSymbolReplace : M replacementFallbackWorld Val := do
   let regexp ← regexpLiteral "\\bcat\\b" "g"
   let call := callFn 80
-  let _ ← setProp call regexp (.wellKnownSymbol .replace) (.host "custom replace")
+  let _ ← setProp call regexp (.symbol (.wellKnown .replace)) (.host "custom replace")
   let method ← getProp call (.str "cat") (.str "replace")
   call method (.str "cat") [regexp, .str "x"]
 
@@ -77,7 +77,7 @@ private def inheritedReplaceAccessor : M replacementFallbackWorld Val := do
   let prototype ← alloc
     { proto := some objectProto,
       props :=
-        [(.wellKnownSymbol .replace,
+        [(.symbol (.wellKnown .replace),
           .accessor (.host "inherited Symbol.replace getter") .undef false true)] }
   let search ← alloc { proto := some prototype, props := [] }
   let call := callFn 80

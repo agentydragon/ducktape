@@ -482,9 +482,9 @@ def describe {W : World} (s : State W) : Val → String
   | .bigint n => "bigint:" ++ toString n
   | .num n => "number:" ++ Num.toString n
   | .str x => "string:" ++ toString x
-  | .wellKnownSymbol sym => s!"symbol:Symbol({sym.description})"
-  | .symbol _ => "symbol"
-  | .registeredSymbol key => s!"symbol:Symbol({key})"
+  | .symbol (.wellKnown sym) => s!"symbol:Symbol({sym.description})"
+  | .symbol (.fresh _) => "symbol"
+  | .symbol (.registered key) => s!"symbol:Symbol({key})"
   | .obj a => if isCallable s (.obj a) then "function" else "object"
   | .error .type _ => "TypeError"
   | .error .reference _ => "ReferenceError"
@@ -504,18 +504,18 @@ def showVal : Val → String
   | .bigint n => s!"bigint:{n}"
   | .num n => s!"#{n.toBits}"
   | .str x => x.quote
-  | .wellKnownSymbol sym => sym.description
-  | .symbol a => showSymbol a
-  | .registeredSymbol key => s!"Symbol.for({key.quote})"
+  | .symbol (.wellKnown sym) => sym.description
+  | .symbol (.fresh a) => showSymbol a
+  | .symbol (.registered key) => s!"Symbol.for({key.quote})"
   | .obj a => s!"@{a.region}.{a.index}"
   | .error kind msg => s!"error {reprStr kind} {msg}"
   | .host name => s!"host {name}"
 
 private def showKey : PropertyKey → String
   | .str k => (Json.str k).compress
-  | .wellKnownSymbol sym => sym.description
-  | .symbol a => showSymbol a
-  | .registeredSymbol key => s!"Symbol.for({key.quote})"
+  | .symbol (.wellKnown sym) => sym.description
+  | .symbol (.fresh a) => showSymbol a
+  | .symbol (.registered key) => s!"Symbol.for({key.quote})"
 
 def showAddr (a : Addr) : String :=
   s!"@{a.region}.{a.index}"
