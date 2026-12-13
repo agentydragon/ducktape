@@ -288,9 +288,9 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous any) error {
 	case *policyapi.ServiceAccountGrant:
 		var prior map[string]string
 		if old, ok := previous.(*policyapi.ServiceAccountGrant); ok {
-			prior = priorPins(old.Spec.References())
+			prior = priorPins(old.Spec.RoleSetRefs)
 		}
-		refs := obj.Spec.References()
+		refs := requestedSetReferences(obj.Spec.RoleSetRefs, obj.Spec.RoleSets, obj.Spec.RoleSetUIDs)
 		if err := pinSets(tx, identitystore.RoleSet, refs, prior); err != nil {
 			return err
 		}
@@ -377,15 +377,28 @@ func pinBinding(tx *identitystore.PolicyTx, spec, previous *policyapi.PolicyBind
 	}
 	var prior map[string]string
 	if previous != nil {
-		prior = priorPins(previous.References())
+		prior = priorPins(previous.PolicySetRefs)
 	}
-	refs := spec.References()
+	refs := requestedSetReferences(spec.PolicySetRefs, spec.PolicySets, spec.PolicySetUIDs)
 	if err := pinSets(tx, identitystore.Set, refs, prior); err != nil {
 		return err
 	}
 	spec.PolicySetRefs = refs
 	spec.PolicySetUIDs = nil
 	return spec.ProjectReferences()
+}
+
+// Accept legacy declarations only at the authoring boundary. Never recover
+// stored references from a name list or UID map.
+func requestedSetReferences(refs []policyapi.SetReference, names []string, pins map[string]string) []policyapi.SetReference {
+	if refs != nil {
+		return refs
+	}
+	requested := make([]policyapi.SetReference, len(names))
+	for i, name := range names {
+		requested[i] = policyapi.SetReference{Name: name, UID: pins[name]}
+	}
+	return requested
 }
 
 // Keep omitted pins distinct from new references. An unrelated edit must
@@ -402,6 +415,9 @@ func priorPins(refs []policyapi.SetReference) map[string]string {
 func pinSets(tx *identitystore.PolicyTx, kind identitystore.PolicyKind, refs []policyapi.SetReference, prior map[string]string) error {
 	for i, ref := range refs {
 		name, want := ref.Name, ref.UID
+		if prior != nil && len(prior) == 0 && want == "" {
+			return status.Errorf(codes.FailedPrecondition, "stored record lacks %s references, supply UIDs explicitly", kind)
+		}
 		if old, ok := prior[name]; ok && (want == "" || want == old) {
 			if old == "" {
 				return status.Errorf(codes.FailedPrecondition, "stored %s reference %q lacks a UID, supply one explicitly", kind, name)

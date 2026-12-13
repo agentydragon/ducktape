@@ -150,12 +150,12 @@ func testCredentialUID(name string) string { return "test-credential-" + name }
 
 func testPolicySetUID(name string) types.UID { return types.UID("test-policy-set-" + name) }
 
-func testPolicySetUIDs(names []string) map[string]string {
-	uids := make(map[string]string, len(names))
-	for _, name := range names {
-		uids[name] = string(testPolicySetUID(name))
+func testPolicySetRefs(names []string) []policyapi.SetReference {
+	refs := make([]policyapi.SetReference, len(names))
+	for i, name := range names {
+		refs[i] = policyapi.SetReference{Name: name, UID: string(testPolicySetUID(name))}
 	}
-	return uids
+	return refs
 }
 
 // failWatch makes kind's list or watch fail, as an unreachable API server does.
@@ -295,8 +295,8 @@ func (l *lab) allow(rules ...policyapi.Rule) {
 	l.index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "runner", Namespace: policyNamespace},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}},
-			PolicySets: []string{"egress"}, PolicySetUIDs: testPolicySetUIDs([]string{"egress"}),
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}},
+			PolicySetRefs: testPolicySetRefs([]string{"egress"}),
 		},
 	})
 }

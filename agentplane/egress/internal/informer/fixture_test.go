@@ -113,14 +113,14 @@ func (f *fixture) policySet(name string, rules ...policyapi.Rule) *policyapi.Pol
 }
 
 func (f *fixture) policyBinding(name string, sets ...string) *policyapi.PolicyBinding {
-	setUIDs := make(map[string]string, len(sets))
-	for _, set := range sets {
-		setUIDs[set] = string(f.policy.DatabasePolicySet(f.t, set).UID)
+	refs := make([]policyapi.SetReference, len(sets))
+	for i, set := range sets {
+		refs[i] = policyapi.SetReference{Name: set, UID: string(f.policy.DatabasePolicySet(f.t, set).UID)}
 	}
 	return &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.rules, Name: name},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySets: sets, PolicySetUIDs: setUIDs,
+			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: refs,
 		},
 	}
 }

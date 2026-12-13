@@ -289,8 +289,8 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	sendRules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "mailbox-send"},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: sender.Identity.Name, UID: string(sender.Identity.UID)}},
-			PolicySets: []string{"mailbox-send"}, PolicySetUIDs: map[string]string{"mailbox-send": "00000000-0000-4000-8000-00000000000f"},
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: sender.Identity.Name, UID: string(sender.Identity.UID)}},
+			PolicySetRefs: []policyapi.SetReference{{Name: "mailbox-send", UID: "00000000-0000-4000-8000-00000000000f"}},
 		},
 	})
 	granted, err := send(sender.URI, "granted")

@@ -826,8 +826,8 @@ func (c identityCaller) bind(l *lab, binding string, sets ...string) {
 	l.index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: binding, Namespace: policyNamespace},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: c.Identity.Name, UID: string(c.Identity.UID)}},
-			PolicySets: sets, PolicySetUIDs: testPolicySetUIDs(sets),
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: c.Identity.Name, UID: string(c.Identity.UID)}},
+			PolicySetRefs: testPolicySetRefs(sets),
 		},
 	})
 }
@@ -851,8 +851,8 @@ func TestAnIdentityIsDecidedByItsOwnBindingsAndRecordedByName(t *testing.T) {
 	l.index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "namesake", Namespace: policyNamespace},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Namespace: runner.Namespace, Name: agent.Identity.Name},
-			PolicySets: []string{"egress"}, PolicySetUIDs: testPolicySetUIDs([]string{"egress"}),
+			Subject:       policyapi.Subject{Namespace: runner.Namespace, Name: agent.Identity.Name},
+			PolicySetRefs: testPolicySetRefs([]string{"egress"}),
 		},
 	})
 	if response := send("/allowed", presenting); response.StatusCode != 403 ||

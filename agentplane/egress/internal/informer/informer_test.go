@@ -116,8 +116,7 @@ func TestACredentialThatDoesNotParseIsRemoved(t *testing.T) {
 	index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-grant"},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySets: []string{"test-egress"},
-			PolicySetUIDs: map[string]string{"test-egress": string(set.UID)},
+			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: []policyapi.SetReference{{Name: "test-egress", UID: string(set.UID)}},
 		},
 	})
 	index.PutSecret(resources.NewSecret("test-secret", map[string]string{"token": "test-value"}))

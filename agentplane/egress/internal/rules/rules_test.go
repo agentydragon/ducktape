@@ -60,15 +60,15 @@ func testCredentialUID(name string) string { return "test-credential-" + name }
 func testPolicySetUID(name string) string { return "test-policy-set-" + name }
 
 func binding(namespace string, identity auth.Identity, name string, sets ...string) *policyapi.PolicyBinding {
-	setUIDs := make(map[string]string, len(sets))
-	for _, set := range sets {
-		setUIDs[set] = testPolicySetUID(set)
+	refs := make([]policyapi.SetReference, len(sets))
+	for i, set := range sets {
+		refs[i] = policyapi.SetReference{Name: set, UID: testPolicySetUID(set)}
 	}
 	return &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name, UID: identity.UID}},
-			PolicySets: sets, PolicySetUIDs: setUIDs,
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name, UID: identity.UID}},
+			PolicySetRefs: refs,
 		},
 	}
 }

@@ -47,12 +47,12 @@ func credentialRef(name string) *policyapi.CredentialRef {
 	return &policyapi.CredentialRef{Name: name, UID: testCredentialUID(name)}
 }
 
-func policySetUIDs(names []string) map[string]string {
-	uids := make(map[string]string, len(names))
-	for _, name := range names {
-		uids[name] = testPolicySetUID(name)
+func policySetRefs(names []string) []policyapi.SetReference {
+	refs := make([]policyapi.SetReference, len(names))
+	for i, name := range names {
+		refs[i] = policyapi.SetReference{Name: name, UID: testPolicySetUID(name)}
 	}
-	return uids
+	return refs
 }
 
 func egress(hosts []string, methods []string, paths []string, credential string) policyapi.Rule {
@@ -85,7 +85,7 @@ func bindingFor(subject reader.ServiceAccount, name string, sets ...string) *pol
 	return &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Generation: 3},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySets: sets, PolicySetUIDs: policySetUIDs(sets),
+			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: policySetRefs(sets),
 		},
 	}
 }

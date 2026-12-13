@@ -31,7 +31,7 @@ func TestIdentityGrants(t *testing.T) {
 			{Type: RuleType, Operations: []string{op}, TargetIdentity: &policyapi.SessionIdentity{Name: worker.Name, UID: types.UID(worker.UID)}},
 		}}})
 		index.PutBinding(&policyapi.PolicyBinding{ObjectMeta: meta, Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name, UID: caller.UID}}, PolicySets: []string{op}, PolicySetUIDs: map[string]string{op: string(meta.UID)},
+			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name, UID: caller.UID}}, PolicySetRefs: []policyapi.SetReference{{Name: op, UID: string(meta.UID)}},
 		}})
 	}
 	check(0)

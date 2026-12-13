@@ -643,6 +643,18 @@ func TestEditCannotRepairMissingPinsByName(t *testing.T) {
 		if err := pinBinding(tx, &binding, binding.DeepCopy()); status.Code(err) != codes.FailedPrecondition {
 			t.Fatalf("missing set pin: %v", err)
 		}
+		binding.PolicySetUIDs = map[string]string{"missing": uuid.NewString()}
+		desired := policyapi.PolicyBindingSpec{PolicySets: []string{"missing"}}
+		if err := pinBinding(tx, &desired, &binding); status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("legacy map supplied a stored pin: %v", err)
+		}
+		grant := &policyapi.ServiceAccountGrant{Spec: policyapi.ServiceAccountGrantSpec{
+			RoleSets: []string{"missing"}, RoleSetUIDs: map[string]string{"missing": uuid.NewString()},
+		}}
+		desiredGrant := &policyapi.ServiceAccountGrant{Spec: policyapi.ServiceAccountGrantSpec{RoleSets: []string{"missing"}}}
+		if err := pinReferences(tx, desiredGrant, grant); status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("legacy map supplied a stored role pin: %v", err)
+		}
 		set := policyapi.PolicySetSpec{Rules: []policyapi.Rule{{CredentialRef: &policyapi.CredentialRef{Name: "missing"}}}}
 		if err := tx.PinPolicySetCredentials(&set, set.DeepCopy()); !errors.Is(err, identitystore.ErrCredentialReference) {
 			t.Fatalf("missing credential pin: %v", err)

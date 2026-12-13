@@ -105,11 +105,50 @@ fields, stale pins and unresolved zero UUIDs. A missing pin stops the migration.
 Investigate the affected record before retrying. Never infer a historical UID from a
 current name.
 
-Check that every binding and grant has one reference per name with the same UID as
-the corresponding map entry. Keep the maps and name lists through the rollback
-window. A rollback to a map-only writer can drop direct references on edit. Check
-again after restoring the newer release and backfill any affected records before
-removing the old fields.
+### Retiring the old set fields
+
+Before deploying readers that require direct references, verify migration 22 in
+`policy_controller_goose_version`. Every serving and rollback Policy Controller
+must write both representations. Run this read-only check against the policy
+database. It must return no rows. A query error also blocks rollout.
+
+```sql
+WITH records AS (
+    SELECT kind, name, object->'spec' AS spec,
+           CASE kind WHEN 'PolicyBinding' THEN 'policySet' ELSE 'roleSet' END AS prefix
+    FROM policy_object WHERE kind IN ('PolicyBinding', 'ServiceAccountGrant')
+), fields AS (
+    SELECT kind, name, spec->(prefix || 's') AS names,
+           spec->(prefix || 'Uids') AS pins, spec->(prefix || 'Refs') AS refs
+    FROM records
+)
+SELECT kind, name FROM fields
+WHERE coalesce(json_array_length(refs), 0) = 0
+   OR json_array_length(names) IS DISTINCT FROM json_array_length(refs)
+   OR EXISTS (
+       SELECT FROM json_array_elements(refs) WITH ORDINALITY AS r(ref, pos)
+       WHERE coalesce(ref->>'name', '') = '' OR coalesce(ref->>'uid', '') = ''
+          OR ref->>'name' IS DISTINCT FROM names->>(pos::int - 1)
+          OR ref->>'uid' IS DISTINCT FROM pins->>(ref->>'name')
+   )
+   OR EXISTS (
+       SELECT FROM json_object_keys(pins) AS p(key)
+       WHERE NOT EXISTS (SELECT FROM json_array_elements_text(names) AS n(value) WHERE n.value = p.key)
+   );
+```
+
+After rollout check PolicyService watch health, reader conditions and realized
+RBAC. Roll back to the dual-write release with migration 22 applied if necessary.
+A map-only writer can erase direct references on edit. If one ran, repeat the
+check and repair affected rows from their recorded pins before proceeding.
+
+Keep the wire and storage projections while the app reads binding names and
+Crossplane compares both representations. Move those consumers and their
+rollback images to direct references before stopping projection. After the last
+dual writer retires, remove stored lists and maps in a new migration under the
+policy writer lock. Preserve reference order, duplicate names, stale pins and
+zero UUIDs. Reserve the retired wire numbers. Keep name-based declarations and
+their lookup policy separate from authorization.
 
 ### Running the catalog without Kubernetes
 
