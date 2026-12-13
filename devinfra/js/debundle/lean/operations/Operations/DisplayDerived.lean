@@ -163,13 +163,15 @@ def derive (state : GraphState) : Except String (Evidence state) := do
 
 variable {first : Bool}
 
-def Derived.thrown (e : Derived copy) (h : Delivery r w [.prim (.bool first)]) (d : Display) :=
+def Derived.thrown {propagate : Bool} (e : Derived copy)
+    (h : Delivery r w [.prim (.bool first)] propagate) (d : Display) :=
   store (r.entered w d h.calling) e.firstRow c.cell first
 
 def Derived.done (e : Derived copy) (h : Delivery r w [.prim (.bool first)]) (d : Display) :=
   {(withHostState (e.thrown h d) h.returned).assign copy.delayed (.bool first) with region := 0}
 
-theorem Derived.early (e : Derived copy) (h : Delivery r w [.prim (.bool first)]) (d : Display) (n : Nat) :
+theorem Derived.early {propagate : Bool} (e : Derived copy)
+    (h : Delivery r w [.prim (.bool first)] propagate) (d : Display) (n : Nat) :
     (attempt (request (n + 5) first) >>= toldOf) (r.entered w d h.calling) =
       .ok (.threw (.error .reference (diagnostic late))) (e.thrown h d) := by
   let s := r.entered w d h.calling

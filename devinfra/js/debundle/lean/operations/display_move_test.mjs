@@ -236,6 +236,23 @@ export { ${binding} as current, spare, update as send };`;
     const bare = text.replace("subscribe(update);", 'function load() { return import("library"); } subscribe(update);');
     refused("pinned", spec, bare, 6, /unit 3 uses import\(\) or import.meta and must stay/);
     refused("browser", spec, bare, 6, atomic, ["--browser-empty-import-map"]);
+    refused("promise", spec, text, 5, atomic, ["--host-promise", "ecmascript"]);
+    refused("deployment", spec, text, 5, atomic, ["--deployment", config]);
+    refused("duplicate", spec, text, 5, /can be specified only once/, ["--callback-registration", config]);
+    refused("renames", spec, text, 5, /requires --spec-config/, ["--renames=on"]);
+    for (const route of [
+      [input, ops],
+      ["--spec-config", config, "--modules-root", root, input, output],
+    ]) {
+      const denied = spawnSync(process.env.OPERATIONS, ["--callback-registration", config, ...route], {
+        encoding: "utf8",
+      });
+      assert.equal(denied.status, 1, denied.stdout + denied.stderr);
+      const rejection = JSON.parse(denied.stdout);
+      assert.match(rejection.reason, atomic);
+      assert.equal(rejection.certificateStartup, undefined);
+      assert.equal(existsSync(output), false);
+    }
   }
   const args = ["--callback-registration", config, input, ops, output];
   const run = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
@@ -290,4 +307,129 @@ export { ${binding} as current, spare, update as send };`;
       delete globalThis[spec.binding];
     }
   }
+}
+
+// A failed import does not return a namespace. Keep the actual Node module
+// record so we can inspect the surviving write even on rejected evaluation.
+const observeRecord = `
+  import assert from "node:assert/strict";
+  import { readFileSync } from "node:fs";
+  import { SourceTextModule } from "node:vm";
+  const [, input, settings] = process.argv;
+  const spec = JSON.parse(readFileSync(settings, "utf8"));
+  const record = new SourceTextModule(readFileSync(input, "utf8"));
+  await record.link(() => assert.fail("unexpected import"));
+  const ns = record.namespace;
+  let saved;
+  let error;
+  globalThis[spec.binding] = (fn) => {
+    assert.equal(saved, undefined);
+    assert.equal(fn, ns[spec.callback]);
+    assert.notEqual(fn, ns.other);
+    saved = fn;
+    try {
+      fn(spec.first);
+    } catch (e) {
+      assert.ok(e instanceof ReferenceError);
+      assert.ok(e.message.includes(spec.late));
+      error = e;
+      if (spec.propagate) throw e;
+    }
+  };
+  if (spec.propagate) await assert.rejects(record.evaluate(), e => e === error);
+  else await record.evaluate();
+  assert.ok(error);
+  const observations = { callback: spec.callback, first: ns.current, tdz: spec.late };
+  assert.equal(ns.current, spec.first);
+  if (spec.propagate) {
+    assert.throws(() => ns.snapshot, ReferenceError);
+  } else {
+    observations.result = saved(!spec.first);
+    observations.second = ns.current;
+    assert.equal(ns.snapshot, spec.first);
+  }
+  console.log(JSON.stringify(observations));
+`;
+
+const reentry = path.join(process.env.TEST_TMPDIR, "reentry");
+mkdirSync(reentry);
+const file = path.join(reentry, "entry.mjs");
+const settings = path.join(reentry, "host.json");
+const log = path.join(reentry, "log.json");
+const program = `let flag = false;
+let spare = false;
+function update(bit) { flag = bit; return snapshot; }
+function other(bit) { flag = bit; return snapshot; }
+listen(update);
+let snapshot = flag;
+export { flag as current, update as send, update as alias, other, snapshot };`;
+writeFileSync(file, program);
+writeFileSync(
+  log,
+  JSON.stringify([
+    { source: "entry.mjs", target: "cells.mjs", units: [0, 1, 2, 3, 4, 5] },
+    { op: "rename", module: "cells.mjs", binding: "flag", to: "changed" },
+  ])
+);
+const host = { binding: "listen", callback: "alias", first: true, late: "snapshot" };
+function registration(label, spec, success) {
+  const target = path.join(reentry, label);
+  writeFileSync(settings, JSON.stringify(spec));
+  const run = spawnSync(process.env.OPERATIONS, ["--callback-registration", settings, file, log, target], {
+    encoding: "utf8",
+  });
+  assert.equal(run.status, success ? 0 : 1, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  if (!success) {
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(target), false);
+  }
+  return verdict;
+}
+
+for (const propagate of [false, true]) {
+  const spec = { ...host, propagate };
+  const verdict = registration(propagate ? "uncaught" : "caught", spec, !propagate);
+  assert.equal(verdict.reference.end, propagate ? "threw" : "normal");
+  assert.deepEqual(verdict.callbackRegistration, propagate ? spec : host);
+  if (propagate) assert.equal(verdict.reference.position, 4);
+  else assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const audit = JSON.parse(execFileSync(process.env.DISPLAY_MOVE_RUNNER, [file, settings, "audit"]));
+  const native = JSON.parse(
+    execFileSync(process.execPath, [
+      "--experimental-vm-modules",
+      "--input-type=module",
+      "-e",
+      observeRecord,
+      file,
+      settings,
+    ])
+  );
+  assert.deepEqual(audit, native);
+  const wrong = registration("wrong-" + propagate, { ...spec, callback: "other" }, false);
+  assert.match(wrong.reason, /argument is not the configured export/);
+}
+
+// Calling the very same writer for the first time *after* initialization
+// reads the original Boolean instead of throwing. The TDZ contract must
+// not certify this different schedule.
+writeFileSync(file, program.replace("listen(update);\nlet snapshot = flag;", "let snapshot = flag;\nlisten(update);"));
+const lateVerdict = registration("late", host, false);
+assert.match(lateVerdict.reason, /expected registration followed by a lexical copy/);
+let lateCallback;
+globalThis.listen = (fn) => {
+  assert.equal(lateCallback, undefined);
+  lateCallback = fn;
+  assert.equal(fn(true), false);
+};
+try {
+  const mod = await load(file);
+  assert.equal(lateCallback, mod.alias);
+  assert.notEqual(lateCallback, mod.other);
+  assert.equal(mod.current, true);
+  assert.equal(mod.snapshot, false);
+  assert.equal(lateCallback(false), false);
+  assert.equal(mod.current, false);
+} finally {
+  delete globalThis.listen;
 }

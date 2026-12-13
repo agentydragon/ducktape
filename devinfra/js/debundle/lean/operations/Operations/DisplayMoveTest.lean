@@ -1,6 +1,7 @@
 module
 
 import Operations.CallbackStartup
+import Operations.Reference
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.ESTree.OutputCheck
 import EsmSplit.ESTree.Print
@@ -122,7 +123,52 @@ private def derived (binding printed : String) (source : String) : Except String
     | throw "accepted a snapshot of the other Boolean"
   return state
 
+/-- Read the retained handle and both captured cells from the evaluator's
+actual result. Only the caught run can deliver again after initialization. -/
+private def audit (source settings : String) : Except String Lean.Json := do
+  let cfg ← CallbackStartup.parse (← Lean.Json.parse settings)
+  let spec := cfg.spec
+  let state ← plan source "flag" [0, 1, 2, 3, 4, 5] "changed"
+  let v ← CallbackStartup.validate state spec
+  let e := v.evidence
+  let w := CallbackStartup.world spec cfg.propagate
+  let run (d : CoreJS.Display) (p : CoreJS.Program) : Except String Lean.Json := do
+    let s ← match CoreJS.runProgram w d referenceFuel p with
+      | .ok () s =>
+        unless !cfg.propagate && (show CallbackStartup.Phase from s.world.state) == CallbackStartup.Phase.completed do
+          throw "expected a caught TDZ error"
+        pure s
+      | .throw (.error .reference msg) s =>
+        unless cfg.propagate && (show CallbackStartup.Phase from s.world.state) == CallbackStartup.Phase.propagated &&
+            msg == DisplayWriter.diagnostic spec.late do throw "unexpected throw"
+        pure s
+      | _ => throw "unexpected registration outcome"
+    let some addr := e.checked.names.lookup spec.callback | throw "missing configured export"
+    let some ⟨some (.obj fn), _⟩ := s.cellAt addr | throw "missing function"
+    unless s.world.handed == #[fn] && fn == e.checked.fn do throw "wrong retained function"
+    let some ⟨some (.bool first), _⟩ := s.cellAt e.checked.cell | throw "missing first write"
+    let mut fields := [("callback", Lean.Json.str spec.callback), ("first", .bool first),
+      ("tdz", .str spec.late)]
+    if cfg.propagate then
+      let some ⟨none, _⟩ := s.cellAt e.snapshot.delayed | throw "initialized after throw"
+    else
+      let some ⟨some (.bool snapshot), _⟩ := s.cellAt e.snapshot.delayed | throw "no snapshot"
+      let .ok (.value (.prim (.bool result))) after := DisplayMove.request referenceFuel (!spec.first) s
+        | throw "late delivery failed"
+      let some ⟨some (.bool second), _⟩ := after.cellAt e.checked.cell | throw "missing second write"
+      unless result == snapshot do throw "snapshot changed"
+      fields := [("result", Lean.Json.bool result), ("second", .bool second)] ++ fields
+    return Lean.Json.mkObj fields
+  let original ← run [] state.installed
+  let emitted ← run [(e.checked.scalar, e.checked.printed)] state.layout.installed
+  unless original == emitted do throw "different reentry observations"
+  return emitted
+
 public def main (args : List String) : IO Unit := do
+  if let [input, settings, "audit"] := args then
+    let observations ← IO.ofExcept (audit (← IO.FS.readFile input) (← IO.FS.readFile settings))
+    IO.println observations.compress
+    return
   let (input, dir, validate) ← match args with
     | [input, dir] => pure (input, dir, checked)
     | [input, dir, "tdz"] => pure (input, dir, duringStartup)

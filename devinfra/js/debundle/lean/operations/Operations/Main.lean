@@ -215,7 +215,7 @@ private structure ReportSink where
   reportExchanges : Bool
   startup : IO.Ref (Option Json)
   deployment : Deployment
-  callback : Option CallbackStartup.Spec
+  callback : Option CallbackStartup.Config
 
 private def ReportSink.worldName (sink : ReportSink) : String :=
   if sink.callback.isSome then "callback-registration"
@@ -232,13 +232,13 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
     (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none)
-    (registration : Option (CallbackStartup.Certified before) := none) :
+    (registration : Option (CallbackStartup.CheckedHost before) := none) :
     IO (PLift (sink.placementOnly = false → MatchedStartup ps before after)) := do
   let original ← IO.ofExcept link
   if sink.callback.isSome && registration.isNone then
     throw (IO.userError "callback registration requires a checked graph")
   let base := match registration with
-    | some host => CallbackStartup.world host.spec
+    | some host => CallbackStartup.world host.config.spec host.config.propagate
     | none => sink.deployment.world
   let run ← ReferenceRun.bounded original sink.budgetMs ps base
   let report := guaranteeReport run strength locate ids levels sink.worldName
@@ -258,7 +258,7 @@ private abbrev ReportedGraph (sink : ReportSink) :=
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
     IO (PLift (sink.placementOnly = false →
       MatchedStartup state.promises state.installed state.layout.installed)) := do
-  let registration ← sink.callback.mapM fun spec => IO.ofExcept (CallbackStartup.certify state spec)
+  let registration ← sink.callback.mapM fun spec => IO.ofExcept (CallbackStartup.checkHost state spec)
   sink.check state.layout.strength state.layout.holds (state.originalLink.map (·.link)) state.locate
     state.unitIds levels state.layout.allOutcomesFailure registration
 

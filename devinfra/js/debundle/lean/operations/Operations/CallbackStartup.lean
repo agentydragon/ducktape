@@ -18,21 +18,35 @@ structure Spec where
   first : Bool
   deriving Lean.ToJson
 
-def parse (json : Lean.Json) : Except String Spec := do
+/-- The legacy four-field contract catches the exact TDZ error. The only
+alternative propagates that error and cannot certify normal startup. -/
+structure Config where
+  spec : Spec
+  propagate : Bool
+
+instance : Lean.ToJson Config where
+  toJson c := if c.propagate then (Lean.toJson c.spec).setObjVal! "propagate" (.bool true)
+    else Lean.toJson c.spec
+
+def parse (json : Lean.Json) : Except String Config := do
   for (key, _) in (← json.getObj?).toList do
-    unless ["binding", "callback", "late", "first"].contains key do
+    unless ["binding", "callback", "late", "first", "propagate"].contains key do
       throw s!"unknown callback registration field {key}"
   let name (key : String) : Except String String := do
     let value ← json.getObjValAs? String key
     if value.isEmpty then throw s!"empty callback registration field {key}"
     return value
-  return ⟨← name "binding", ← name "callback", ← name "late", ← json.getObjValAs? Bool "first"⟩
+  let propagate ← match json.getObjVal? "propagate" with
+    | .ok flag => flag.getBool?
+    | .error _ => pure false
+  return ⟨⟨← name "binding", ← name "callback", ← name "late", ← json.getObjValAs? Bool "first"⟩, propagate⟩
 
 inductive Phase where
   | initial
   | resolved
   | calling
   | completed
+  | propagated
   | failed
   deriving DecidableEq
 
@@ -55,11 +69,18 @@ def dispatch (spec : Spec) : Told → Phase → Request × Phase
     if msg = DisplayWriter.diagnostic spec.late then (.done (.prim .undef), .completed) else reject
   | _, _ => reject
 
-def world (spec : Spec) : World where
+/-- Only a checked TDZ report can become a propagated exception. -/
+def propagateThrow (spec : Spec) (msg : Told) (phase : Phase) : Request × Phase :=
+  match dispatch spec msg phase with
+  | (.done (.prim .undef), .completed) =>
+    (.throw (.error .reference (DisplayWriter.diagnostic spec.late)), .propagated)
+  | other => other
+
+def world (spec : Spec) (propagate : Bool := false) : World where
   σ := Phase
   init := .initial
   hostRef := lookup spec
-  talk := dispatch spec
+  talk := if propagate then propagateThrow spec else dispatch spec
   step := fun _ _ _ _ => (.unknown "unexpected primitive host call", .failed)
 
 theorem lookupOnly (spec : Spec) (ref : HostRef) (phase : Phase) (answer : HostValue × Phase)
@@ -122,7 +143,7 @@ def Validated.delivery (v : Validated state spec) :
   lookup := by simp [world, lookup, v.binding]
   external := v.external
   ask := by simp [world, dispatch]
-  catchThrow := by simp [world, dispatch, v.expected]
+  onThrow := by simp [world, dispatch, v.expected]
 
 /-- Both actual runs consume the registration, catching the first write's
 TDZ throw. The second delivery uses the resulting state and handle. -/
@@ -145,16 +166,96 @@ theorem Validated.completed (v : Validated state spec) (n : Nat) :
   exact ⟨runs [], (layout.equalRuns (world spec) d _).symm.trans (runs d), rfl, rfl,
     e.derived.observe v.delivery [] rfl n, e.derived.observe v.delivery d stable n⟩
 
-/-- Tie the host selected for the reference run to its exact input
-program. Completing initialization must consume the declared interaction. -/
-structure Certified (program : Program) where
-  spec : Spec
-  consumed : ∀ n, ∃ final, runProgram (world spec) [] (n + 7 + 2) program = .ok () final ∧
-    final.world.state = Phase.completed
+def Validated.propagating (v : Validated state spec) :
+    Delivery v.evidence.site (world spec true) [.prim (.bool spec.first)] true where
+  handle := identity
+  registered := Phase.resolved
+  calling := Phase.calling
+  returned := Phase.propagated
+  lookup := by simp [world, lookup, v.binding]
+  external := v.external
+  ask := by simp [world, propagateThrow, dispatch]
+  onThrow := by simp [world, propagateThrow, dispatch, v.expected]
 
-def certify (state : GraphState) (spec : Spec) : Except String (Certified state.installed) := do
-  let v ← validate state spec
-  return ⟨spec, fun n => ⟨_, (v.completed n).1, (v.completed n).2.2.1⟩⟩
+/-- Propagation ends both schedules before the snapshot declaration. The
+first write survives even though the import will reject. -/
+theorem Validated.uncaught (v : Validated state spec) (n : Nat) :
+    let e := v.evidence
+    let d : Display := [(e.checked.scalar, e.checked.printed)]
+    let final := fun display => RetainedCallback.withHostState
+      (e.derived.thrown v.propagating display) Phase.propagated
+    let err := Val.error .reference (DisplayWriter.diagnostic spec.late)
+    runProgram (world spec true) [] (n + 7 + 2) state.installed = .throw err (final []) ∧
+    runProgram (world spec true) d (n + 7 + 2) state.layout.installed = .throw err (final d) ∧
+    ∀ display, (final display).cellAt e.checked.cell = some ⟨some (.bool spec.first), true⟩ ∧
+      (final display).cellAt e.snapshot.delayed = some ⟨none, true⟩ := by
+  intro e d final err
+  have runs (display : Display) : runProgram (world spec true) display (n + 7 + 2) state.installed =
+      .throw err (final display) := by
+    have route : hostFallback (e.site.atHost (world spec true) display v.propagating.registered)
+        v.propagating.handle e.checked.fn := v.route
+    have stopped := v.propagating.conversationAfter display n (e.derived.thrown v.propagating display)
+      rfl (e.derived.early v.propagating display n)
+    rw [e.site.start, v.propagating.atCall display route n, M.bind_apply, stopped]
+    simp only [↓reduceIte, v.expected]
+    rfl
+  have layout := state.orderedLinks e.checked.ordered
+  refine ⟨runs [], (layout.equalRuns (world spec true) d _).symm.trans (runs d), ?_⟩
+  intro display
+  obtain ⟨live, kept⟩ := survives (s := e.site.entered (world spec true) display Phase.calling)
+    e.derived.active e.checked.live spec.first
+  exact ⟨live, kept _ _ e.snapshot.separate e.snapshot.uninitialized⟩
+
+/-- Both policies are validated against the same program. A validated
+propagating host witnesses a throw, never a normal startup certificate. -/
+structure CheckedHost (program : Program) where
+  config : Config
+  consumed : ∀ n, ∃ final : State (world config.spec config.propagate),
+    if config.propagate then
+      runProgram (world config.spec config.propagate) [] (n + 7 + 2) program =
+        .throw (.error .reference (DisplayWriter.diagnostic config.spec.late)) final ∧
+      final.world.state = Phase.propagated
+    else
+      runProgram (world config.spec config.propagate) [] (n + 7 + 2) program = .ok () final ∧
+      final.world.state = Phase.completed
+
+def checkHost (state : GraphState) (config : Config) : Except String (CheckedHost state.installed) := do
+  let v ← validate state config.spec
+  return ⟨config, by
+    intro n
+    obtain ⟨spec, flag⟩ := config
+    cases flag
+    · exact ⟨_, (v.completed n).1, (v.completed n).2.2.1⟩
+    · exact ⟨_, (v.uncaught n).1, rfl⟩⟩
+
+/-- Resolve the configured export, not just the name inferred by the
+graph scan. Before initialization the registered object throws; after
+startup handle zero still resolves to that export and returns the snapshot. -/
+theorem Validated.reentry (v : Validated state spec) (n : Nat) (second : Bool) :
+    let e := v.evidence
+    let d : Display := [(e.checked.scalar, e.checked.printed)]
+    let s := e.derived.done v.delivery d
+    let thrown := e.derived.thrown v.delivery d
+    e.site.host = spec.binding ∧
+    e.checked.names.lookup spec.callback = some e.checked.fnCell ∧
+    e.site.env.vars.lookup e.site.arg = some e.checked.fnCell ∧
+    (attempt (request (n + 5) spec.first) >>= toldOf) (e.site.entered (world spec) d Phase.calling) =
+      .ok (.threw (.error .reference (DisplayWriter.diagnostic spec.late))) thrown ∧
+    readCell e.checked.cell thrown = .ok (.bool spec.first) thrown ∧
+    runProgram (world spec) d (n + 7 + 2) state.layout.installed = .ok () s ∧
+    fromW (.handle 0) s = .ok (.obj e.checked.fn) s ∧
+    readCell e.checked.fnCell s = .ok (.obj e.checked.fn) s ∧
+    readCell e.checked.cell s = .ok (.bool spec.first) s ∧
+    ∃ after, request (n + 5) second s = .ok (.value (.prim (.bool spec.first))) after ∧
+      readCell e.checked.cell after = .ok (.bool second) after ∧
+      after.cellAt e.snapshot.delayed = some ⟨some (.bool spec.first), true⟩ := by
+  intro e d s thrown
+  obtain ⟨_, run, _, _, _, early, live, again⟩ := v.completed n
+  obtain ⟨held, saved, before, after, call, written, _, snap⟩ := again second Phase.completed
+  have message := congrArg (fun name =>
+    Res.ok (Told.threw (.error .reference (DisplayWriter.diagnostic name))) thrown) v.expected
+  exact ⟨v.binding, v.argument, e.site.target, early.trans message, live, run, held, saved, before,
+    after, call, written, snap⟩
 
 end EsmSplit.Approaches.Operations.CallbackStartup
 

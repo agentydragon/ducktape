@@ -1428,6 +1428,7 @@ lean_proof_test(
     name = "display_two_axioms_test",
     modules = ["Operations.DisplayTwo"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.DisplayMove.Delivery.atCall",
         "EsmSplit.Approaches.Operations.DisplayMove.Delivery.conversation",
         "EsmSplit.Approaches.Operations.DisplayMove.Delivery.conversationAfter",
         "EsmSplit.Approaches.Operations.DisplayMove.Delivery.live",
@@ -1483,6 +1484,8 @@ lean_proof_test(
     modules = ["Operations.CallbackStartup"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.CallbackStartup.dispatchOnly",
+        "EsmSplit.Approaches.Operations.CallbackStartup.Validated.reentry",
+        "EsmSplit.Approaches.Operations.CallbackStartup.Validated.uncaught",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.completed",
         "EsmSplit.Approaches.Operations.CallbackStartup.lookupOnly",
     ],
@@ -1986,6 +1989,7 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_callback_startup",
+        ":operations_reference",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:estree_output_check",
