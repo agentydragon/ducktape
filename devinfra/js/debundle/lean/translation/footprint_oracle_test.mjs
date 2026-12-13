@@ -151,6 +151,43 @@ let t = 0;
   );
 }
 
+// ---- a successful child exit alone does not establish that any units were compared
+{
+  await assert.rejects(checkProgram("process.exit(0); const later = 1;", { runs: 1 }), /observed 0 of 2 units/);
+  await assert.rejects(observe("const x = 1;", { runs: 0 }), /positive integer/);
+  assert.match((await checkProgram("export {};")).invalid, /no units/);
+}
+
+// ---- only expected input refusals may be skipped
+{
+  for (const source of ["const x;", "await null;", "export default 1;"])
+    assert.match((await observe(source)).invalid, /cannot be run unit by unit/);
+
+  const bug = new TypeError("instrumentation failed");
+  const broken = {
+    toString: () => "let x = 1;",
+    slice() {
+      throw bug;
+    },
+  };
+  await assert.rejects(observe(broken), (error) => error === bug);
+  await assert.rejects(observe('process.kill(process.pid, "SIGTERM");'), /SIGTERM/);
+  await assert.rejects(observe("process.exit(1);"), /exit 1/);
+  await assert.rejects(observe('import "./absent.mjs"; const x = 1;'), /ERR_MODULE_NOT_FOUND/);
+  const corrupt = `import { writeFileSync } from "node:fs";
+    process.on("exit", () => writeFileSync(process.env.ORACLE_OUT, "{"));`;
+  await assert.rejects(observe(corrupt), SyntaxError);
+
+  // Reusing the directory must not let a stale report hide missing output.
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR ?? os.tmpdir(), "footprint_missing_"));
+  try {
+    await changes("let x = 1;", { dir });
+    await assert.rejects(observe('process.env.ORACLE_OUT += ".other";', { dir, runs: 1 }), { code: "ENOENT" });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // ---- the units are the front end's: a declarator is a unit, an export is its declaration, an import and an export list are none
 {
   const { units, names } = instrument(`
@@ -217,6 +254,8 @@ export { z as w };
       [5, "foreign-definition", "b"],
     ]
   );
+  assert.throws(() => compare(units, footprints, { units: [] }), /cannot compare/);
+  assert.throws(() => compare([], [], { units: [] }), /cannot compare/);
   // a name the unit declares or writes is fine, and so is a unit that is an effect and prints
   assert.deepEqual(compare(units.slice(0, 1), [fp(["a"], [], false)], { units: [report.units[0]] }), []);
   assert.deepEqual(compare([units[4]], [fp([], [], true)], { units: [report.units[4]] }), []);
