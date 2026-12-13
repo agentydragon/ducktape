@@ -506,6 +506,7 @@ func TestIngestWakesWorkersOnlyForADeliveryItStores(t *testing.T) {
 
 func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) {
 	g := newGitHubFixture(t)
+	collect := observeReceiptQueue(t, g.coordinator)
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
 	before := g.wakeState(t, sub)
 	postgres.Exec(t, g.db, `
@@ -530,6 +531,10 @@ func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) 
 	if applied, err := g.coordinator.applyNext(t.Context()); err == nil || applied {
 		t.Fatalf("apply with a failing publication = %v, %v", applied, err)
 	}
+	failed := collect()
+	requireEqual(t, failed[queuePrefix+"failures_total"], float64(1))
+	requireEqual(t, failed[queuePrefix+"applied_total"], float64(0))
+	requireEqual(t, failed[queuePrefix+"depth"], float64(1))
 	_, position := g.storedDelivery(t, g.app, d.DeliveryID)
 	if len(g.links(t, position)) != 0 {
 		t.Fatal("failed publication left matchable links")
