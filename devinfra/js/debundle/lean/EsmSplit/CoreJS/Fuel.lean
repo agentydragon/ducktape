@@ -151,6 +151,7 @@ theorem reflectedGetWith_le {call call' : Call W} (h : Call.le call call') (args
     | undef => exact M.le_refl _
     | null => exact M.le_refl _
     | bool _ => exact M.le_refl _
+    | bigint _ => exact M.le_refl _
     | num _ => exact M.le_refl _
     | str _ => exact M.le_refl _
     | wellKnownSymbol _ => exact M.le_refl _

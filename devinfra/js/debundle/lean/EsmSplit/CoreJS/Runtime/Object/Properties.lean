@@ -677,7 +677,7 @@ def deleteProp (base key : Val) : M W Val := do
       throwErr .type s!"cannot delete property {k}"
     else
       pure (.bool true)
-  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
+  | .bigint _ | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
     unknown "a property of a primitive is deleted"
   | .error .. =>
     unknown "a property of an engine error"
@@ -797,7 +797,7 @@ def copySpread (call : Call W) (target : Addr) (excluded : List Name) : Val → 
   | .obj source => do
     let keys ← ownKeys (.obj source)
     copySpreadKeys call target source (keys.filter fun k => !k.string?.any excluded.contains)
-  | .undef | .null | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure ()
+  | .undef | .null | .bigint _ | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure ()
   | .str s => do
     for (unit, i) in s.units.zipIdx.filter (fun item => !excluded.contains (toString item.2)) do
       createData target (toString i) (.str (JSString.ofUnits [unit]))

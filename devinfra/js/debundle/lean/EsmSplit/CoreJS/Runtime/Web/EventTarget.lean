@@ -76,6 +76,7 @@ def truth : WVal → Option Bool
   | .prim .undef | .prim .null => some false
   | .prim (.bool b) => some b
   | .prim (.str s) => some (!s.isEmpty)
+  | .prim (.bigint n) => some (n != 0)
   | .prim (.num x) => some (!(x == 0 || x.isNaN))
   | .handle _ | .error .. | .wellKnownSymbol _ => some true
   | .host _ => none

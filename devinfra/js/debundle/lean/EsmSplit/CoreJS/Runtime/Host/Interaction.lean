@@ -145,6 +145,7 @@ def toW (v : Val) : M W WVal :=
   | .undef => pure (.prim .undef)
   | .null => pure (.prim .null)
   | .bool b => pure (.prim (.bool b))
+  | .bigint n => pure (.prim (.bigint n))
   | .num n => pure (.prim (.num n))
   | .str x => pure (.prim (.str x))
   | .wellKnownSymbol sym => unknown s!"{sym.description} crosses the opaque host boundary"

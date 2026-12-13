@@ -32,7 +32,7 @@ def symbolKeyFor : Val → M W Val
   | .registeredSymbol key => pure (.str key)
   | .wellKnownSymbol _ | .symbol _ => pure .undef
   | .host name => unknown s!"host value {name} is inspected"
-  | .undef | .null | .bool _ | .num _ | .str _ | .obj _ | .error .. =>
+  | .undef | .null | .bool _ | .num _ | .bigint _ | .str _ | .obj _ | .error .. =>
     throwErr .type "Symbol.keyFor needs a symbol"
 
 end CoreJS
