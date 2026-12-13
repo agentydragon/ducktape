@@ -327,3 +327,71 @@ test("authored chunk imports preserve provider order and refuse missing or reord
   assert.equal(swapped.verdict.status, "rejected");
   assert.equal(existsSync(swapped.out), false);
 });
+
+test("authored startup reconciles ambient promises with represented Window values", () => {
+  const deployment = path.join(tmp, "promises.json");
+  const entry = path.join(tmp, "main.js");
+  const declarations = readFileSync(source, "utf8").replace('console.log("start");', "");
+  const check = (name, startup, promise, checkValue) => {
+    writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup }));
+    writeFileSync(entry, declarations + checkValue);
+    return run(name, { entry, flags: ["--lower-all", "--deployment", deployment, "--host-promise", promise] });
+  };
+  const string = { windowStrings: { mode: "demo" } };
+  const promised = "window-property-undefined:mode";
+  const probe = "if (window.mode !== undefined) throw 1;";
+  for (const [name, code] of [
+    ["read", probe],
+    ["unused", ""],
+  ]) {
+    const { status, verdict, out } = check(name, string, promised, code);
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.match(verdict.reason, /window\.mode/);
+    assert.equal(verdict.reference, undefined);
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(out), false);
+  }
+  for (const { status, verdict } of [
+    check("matching", { windowUndefined: ["mode"] }, promised, probe),
+    check("distinct", string, "window-property-undefined:other", 'if (window.mode !== "demo") throw 1;'),
+  ]) {
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.equal(verdict.certificateStartup.candidateReplayMatched, true);
+  }
+});
+
+test("a written document expando supersedes its initial absence, even after writing undefined", () => {
+  const deployment = path.join(tmp, "expando.json");
+  const entry = path.join(tmp, "main.js");
+  const declarations = readFileSync(source, "utf8").replace('console.log("start");', "");
+  const expandos = [
+    { owner: "document", key: "_x", kind: "primitive" },
+    { owner: "document", key: "_obj", kind: "handle" },
+  ];
+  const dom = { documentPresence: { _x: false, _obj: false, _other: false } };
+  writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", dom, startup: { expandos } }));
+  const writes = `
+    if ("_x" in document || document._x !== undefined) throw 1;
+    document._x = 7;
+    if (document._x !== 7 || !("_x" in document)) throw 2;
+    document._x = undefined;
+    if (document._x !== undefined || !("_x" in document)) throw 3;
+    const obj = {};
+    document._obj = obj;
+    if (document._obj !== obj || !("_obj" in document) || "_other" in document) throw 4;
+  `;
+  const flags = ["--lower-all", "--deployment", deployment];
+  writeFileSync(entry, declarations + writes);
+  const { status, verdict } = run("expando", { entry, flags });
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal(verdict.certificateStartup.candidateReplayMatched, true);
+
+  writeFileSync(entry, declarations + 'document._x = 7; if ("_x" in document) throw 5;');
+  const stale = run("stale", { entry, flags });
+  assert.equal(stale.status, 1, JSON.stringify(stale.verdict));
+  assert.match(stale.verdict.reason, /threw/);
+  assert.equal(stale.verdict.certificateStartup, undefined);
+  assert.equal(existsSync(stale.out), false);
+});

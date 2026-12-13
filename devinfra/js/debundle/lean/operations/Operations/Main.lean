@@ -814,7 +814,11 @@ def main (args : List String) : IO UInt32 := do
     | none => pure (Deployment.reference flagged.errorRealm)
     | some file =>
       let json ← readJson file
-      IO.ofExcept ((Deployment.parse json).mapError fun error => s!"{file}: {error}")
+      let deployment ← IO.ofExcept ((Deployment.parse json).mapError fun error => s!"{file}: {error}")
+      if let .window window := deployment then
+        let facts := CoreJS.HostPromise.premisesFor (flagged.host.entries.map Prod.fst)
+        IO.ofExcept (window.checkPromises facts)
+      pure deployment
     catch e =>
       IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
       return 1

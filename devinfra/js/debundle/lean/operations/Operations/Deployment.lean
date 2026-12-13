@@ -276,6 +276,41 @@ for optional observations come from the deployment. -/
 @[expose] def WindowDeployment.world (deployment : WindowDeployment) : World :=
   deployment.window.specialize (HostPremises.windowStartup.specialize (Startup.worldWith deployment.startup deployment.replay.services))
 
+/-- Compare the promised observations with the Window before applying them.
+An incompatible initial answer refutes a promise. Agreement or missing evidence
+does not establish stability: the promise remains an explicit assumption. -/
+def WindowDeployment.checkPromises (deployment : WindowDeployment) (facts : HostPremises) :
+    Except String Unit := do
+  let w := deployment.world
+  for (name, tag) in facts.typeofBindings do
+    let conflict := s!"host promise contradicts deployment: typeof {name}"
+    if let some (.ret (.str actual), _) := w.globalTypeof name w.init then
+      unless actual == JSString.text tag.text do throw conflict
+    if let some (value, _) := w.hostRef (.binding name) w.init then
+      if (value.typeof? w.hostTypeof).any (· != tag.text) then throw conflict
+  for (identity, tag) in facts.typeofIdentities do
+    if (w.hostTypeof identity).any (· != tag.text) then
+      throw s!"host promise contradicts deployment: typeof host value {identity}"
+  for (ref, expected) in facts.refs do
+    if let some (answer, _) := w.observeRef ref w.init then
+      let agrees := match answer with
+        | .inl actual => actual == expected
+        | .inr (.prim actual) => actual.val == expected.val
+        | _ => false
+      unless agrees do
+        let key := match ref with
+          | .binding name => name
+          | .property owner key => owner ++ "." ++ key
+          | .importMeta key => "import.meta." ++ key
+        throw s!"host promise contradicts deployment: {key}"
+    if let .binding name := ref then
+      if let some (.ret (.str actual), _) := w.globalTypeof name w.init then
+        if (expected.typeof? w.hostTypeof).any (fun tag => JSString.text tag != actual) then
+          throw s!"host promise contradicts deployment: typeof {name}"
+    if let .property owner key := ref then
+      if expected != .undef && (w.hostIn owner key w.init).map Prod.fst == some false then
+        throw s!"host promise contradicts deployment: {owner}.{key} is absent"
+
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom", "startup"] json
   let version ← (json.getObjValAs? Nat "version").mapError fun error => s!"deployment.version: {error}"
@@ -298,6 +333,11 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   -- Check the composed world: profile, feature and DOM answers can mask
   -- startup data even when the two startup maps are disjoint.
   let w := deployment.world
+  for (name, present) in window.windowPresence do
+    if !present then
+      if let some (value, _) := w.hostRef (.property "window" name) w.init then
+        unless value == .undef do
+          throw s!"features.windowPresence.{name}: conflicts with the deployed Window value"
   for (ref, expected) in config.readOnlyRefs do
     let .property _ key := ref | throw "expected a Window property"
     unless (w.hostRef ref w.init).map Prod.fst == some expected do
