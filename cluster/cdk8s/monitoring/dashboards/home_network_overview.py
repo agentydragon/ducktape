@@ -1,5 +1,6 @@
 """Home network overview dashboard."""
 
+from grafana_foundation_sdk.cog.variants import Dataquery
 from grafana_foundation_sdk.models import common, dashboard, logs, loki
 
 from cluster.cdk8s.monitoring.dashboards.foundation import (
@@ -78,6 +79,27 @@ def _traffic_fields() -> dashboard.FieldConfigSource:
             )
         ],
     )
+
+
+def _warning_fields(
+    threshold: float, *, unit: str | None = None, decimals: int | None = None
+) -> dashboard.FieldConfigSource:
+    return dashboard.FieldConfigSource(
+        defaults=dashboard.FieldConfig(
+            unit=unit,
+            decimals=decimals,
+            thresholds=dashboard.ThresholdsConfig(
+                steps=[dashboard.Threshold(color="green"), dashboard.Threshold(value=threshold, color="orange")]
+            ),
+        )
+    )
+
+
+def _optics_queries(metric: str, legend: str) -> list[Dataquery]:
+    return [
+        mimir_query(metric, legend=legend).build(),
+        mimir_query(f"{metric}_threshold", legend="{{level}} ({{bound}})", ref_id="B").build(),
+    ]
 
 
 def _optics_fields(unit: str = "dBm") -> dashboard.FieldConfigSource:
@@ -237,14 +259,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 mimir_query("resets((max(att_gateway_uptime_seconds))[7d:1m])", legend="").instant(),
                 description="Observed decreases in the gateway's uptime in the last 7 days, sampled each minute. Gaps can hide reboots.",
                 grid_pos=dashboard.GridPos(h=4, w=4, x=16, y=1),
-                field_config=dashboard.FieldConfigSource(
-                    defaults=dashboard.FieldConfig(
-                        decimals=0,
-                        thresholds=dashboard.ThresholdsConfig(
-                            steps=[dashboard.Threshold(color="green"), dashboard.Threshold(value=1, color="orange")]
-                        ),
-                    )
-                ),
+                field_config=_warning_fields(1, decimals=0),
             ),
             stat_panel(
                 7,
@@ -254,14 +269,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 ),
                 description="Largest delay between the newest sample a home Alloy has collected and the newest it has delivered to Mimir. Grows while home is cut off, drains after it reconnects.",
                 grid_pos=dashboard.GridPos(h=4, w=4, x=20, y=1),
-                field_config=dashboard.FieldConfigSource(
-                    defaults=dashboard.FieldConfig(
-                        unit="s",
-                        thresholds=dashboard.ThresholdsConfig(
-                            steps=[dashboard.Threshold(color="green"), dashboard.Threshold(value=300, color="orange")]
-                        ),
-                    )
-                ),
+                field_config=_warning_fields(300, unit="s"),
             ),
             dashboard.RowPanel(title="Connectivity", grid_pos=dashboard.GridPos(h=1, w=24, y=5), id_val=8),
             link_timeline(
@@ -478,12 +486,7 @@ def build_dashboard() -> dashboard.Dashboard:
             dashboard.Panel(
                 type_val="timeseries",
                 id_val=13,
-                targets=[
-                    mimir_query("att_gateway_optical_rx_power_dbm", legend="Rx power").build(),
-                    mimir_query(
-                        "att_gateway_optical_rx_power_dbm_threshold", legend="{{level}} ({{bound}})", ref_id="B"
-                    ).build(),
-                ],
+                targets=_optics_queries("att_gateway_optical_rx_power_dbm", "Rx power"),
                 title="Fiber Rx power",
                 description="Optical power the gateway receives from the fiber, against the gateway's own warning and alarm bounds. A slow drift toward the low bound points at the fiber or a connector.",
                 datasource=mimir(),
@@ -493,12 +496,7 @@ def build_dashboard() -> dashboard.Dashboard:
             dashboard.Panel(
                 type_val="timeseries",
                 id_val=14,
-                targets=[
-                    mimir_query("att_gateway_optical_tx_power_dbm", legend="Tx power").build(),
-                    mimir_query(
-                        "att_gateway_optical_tx_power_dbm_threshold", legend="{{level}} ({{bound}})", ref_id="B"
-                    ).build(),
-                ],
+                targets=_optics_queries("att_gateway_optical_tx_power_dbm", "Tx power"),
                 title="Fiber Tx power",
                 description="Optical power the gateway transmits, against its warning and alarm bounds.",
                 datasource=mimir(),
@@ -508,12 +506,7 @@ def build_dashboard() -> dashboard.Dashboard:
             dashboard.Panel(
                 type_val="timeseries",
                 id_val=15,
-                targets=[
-                    mimir_query("att_gateway_optical_temperature_celsius", legend="Temperature").build(),
-                    mimir_query(
-                        "att_gateway_optical_temperature_celsius_threshold", legend="{{level}} ({{bound}})", ref_id="B"
-                    ).build(),
-                ],
+                targets=_optics_queries("att_gateway_optical_temperature_celsius", "Temperature"),
                 title="Optics temperature",
                 description="Temperature of the gateway's optical module, against its warning and alarm bounds.",
                 datasource=mimir(),
@@ -623,14 +616,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 mimir_query(f"max(mktxp_system_cpu_load{{{_SWITCH}}})", legend=""),
                 description="",
                 grid_pos=dashboard.GridPos(h=4, w=6, x=12, y=94),
-                field_config=dashboard.FieldConfigSource(
-                    defaults=dashboard.FieldConfig(
-                        unit="percent",
-                        thresholds=dashboard.ThresholdsConfig(
-                            steps=[dashboard.Threshold(color="green"), dashboard.Threshold(value=80, color="orange")]
-                        ),
-                    )
-                ),
+                field_config=_warning_fields(80, unit="percent"),
             ),
             stat_panel(
                 28,
@@ -638,14 +624,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 mimir_query(f"max(mktxp_system_cpu_temperature{{{_SWITCH}}})", legend=""),
                 description="",
                 grid_pos=dashboard.GridPos(h=4, w=6, x=18, y=94),
-                field_config=dashboard.FieldConfigSource(
-                    defaults=dashboard.FieldConfig(
-                        unit="celsius",
-                        thresholds=dashboard.ThresholdsConfig(
-                            steps=[dashboard.Threshold(color="green"), dashboard.Threshold(value=70, color="orange")]
-                        ),
-                    )
-                ),
+                field_config=_warning_fields(70, unit="celsius"),
             ),
             dashboard.Panel(
                 type_val="timeseries",
