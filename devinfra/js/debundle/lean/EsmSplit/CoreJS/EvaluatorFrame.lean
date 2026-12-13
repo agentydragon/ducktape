@@ -221,6 +221,9 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
             reachFrame_prim away (callFn n) (prev.call cells) object objectRoot arrayRoot
               (intrinsic _) intrinsic .defineProperties args safe)
           (runBody cells)
+          (fun f closed this args promise safe ht ha hp =>
+            (enterCall cells f closed this args .undef safe ht ha (fun _ h => by cases h)).bind fun env henv =>
+              runAsyncBody_reachFrame away object (intrinsic _) (intrinsic _) (prev.stmts cells) hp henv f.body)
       · intro cells
         exact
           constructTarget_reachFrame_of_steps away (intrinsic _) objectRoot (fun _ => intrinsic _)
