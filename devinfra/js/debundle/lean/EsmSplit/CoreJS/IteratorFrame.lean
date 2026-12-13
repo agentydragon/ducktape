@@ -43,7 +43,7 @@ theorem getIterator_reachFrame {r R cells A} (away : Away r R A) (call : Call W)
     ReachFrame G r R cells A (IteratorCursor.Safe A) (getIterator call value) := by
   unfold getIterator
   refine
-    (reachFrame_getProp away call framed objectRoot arrayRoot intrinsic value (.wellKnownSymbol .iterator)
+    (reachFrame_getProp away call framed objectRoot arrayRoot intrinsic value (.symbol (.wellKnown .iterator))
           safe).bind
       fun method hm => ?_
   split

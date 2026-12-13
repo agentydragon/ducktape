@@ -25,14 +25,14 @@ private def scenario : M World.probe (List Bool) := do
 
   let inheritedGetter ← getter [.ret (.num 1)]
   let inheritedPrototype ← alloc { proto := some objectProto, props := [] }
-  defineOwn inheritedPrototype (.wellKnownSymbol .isConcatSpreadable)
+  defineOwn inheritedPrototype (.symbol (.wellKnown .isConcatSpreadable))
     { get := some inheritedGetter, configurable := some true }
   let inherited ← alloc { proto := some inheritedPrototype, props := [] }
   let inheritedBrand ← spreadable (.obj inherited)
 
   let throwingGetter ← getter [.throw (.str "concat hook")]
   let throwingPrototype ← alloc { proto := some objectProto, props := [] }
-  defineOwn throwingPrototype (.wellKnownSymbol .isConcatSpreadable)
+  defineOwn throwingPrototype (.symbol (.wellKnown .isConcatSpreadable))
     { get := some throwingGetter, configurable := some true }
   let throwingObject ← alloc { proto := some throwingPrototype, props := [] }
   let throwingBrand ← attempt (spreadable (.obj throwingObject))
@@ -41,7 +41,7 @@ private def scenario : M World.probe (List Bool) := do
     | _ => false
 
   let overriddenArray ← construct 30 (.host "%Array%") [.str "array element"]
-  setProp (callFn 30) overriddenArray (.wellKnownSymbol .isConcatSpreadable) (.bool false)
+  setProp (callFn 30) overriddenArray (.symbol (.wellKnown .isConcatSpreadable)) (.bool false)
   let overriddenBrand ← spreadable overriddenArray
 
   let primitiveBrand ← spreadable (.num 42)

@@ -400,8 +400,10 @@ theorem makeClassMethod_keeps (env : Env) (home : Addr) (key : PropertyKey) (aff
     (makeClassMethod env home key affix f s).Keeps base := by
   cases key with
   | str => exact makeFunc_keeps _ f hb _
-  | wellKnownSymbol => exact makeFunc_keeps _ f hb _
-  | symbol | registeredSymbol => exact (inert_unknown _).keeps hb
+  | symbol id =>
+    cases id with
+    | wellKnown => exact makeFunc_keeps _ f hb _
+    | registered | fresh => exact (inert_unknown _).keeps hb
 
 /-- A property defined on an object that `base` does not have. -/
 theorem defineOwn_keeps (a : Addr) (k : PropertyKey) (d : Desc) {base s : State W}

@@ -1639,7 +1639,7 @@ call before relaxing today's stable-read premise.
 `%Symbol%.for` is writable, so `unreplaced-Symbol` premises both reads. What
 the intrinsic returns is ECMAScript's, not a premise: the GlobalSymbolRegistry
 holds one symbol per string for the whole agent, so CoreJS makes a registered
-symbol a function of its key (`Val.registeredSymbol`). `Symbol.for` reads and
+symbol a function of its key (`SymbolId.registered`). `Symbol.for` reads and
 writes no state, and which unit registers a key first is unobservable. The
 [symbol registry fixture](fixtures/symbol_registry/) moves two
 `Symbol.for("app.element")` declarations, together and the second alone, into

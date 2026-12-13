@@ -148,14 +148,14 @@ def toW (v : Val) : M W WVal :=
   | .bigint n => pure (.prim (.bigint n))
   | .num n => pure (.prim (.num n))
   | .str x => pure (.prim (.str x))
-  | .wellKnownSymbol sym => unknown s!"{sym.description} crosses the opaque host boundary"
-  | .symbol _ => unknown "a fresh symbol crosses the opaque host boundary"
-  | .registeredSymbol _ => unknown "a registered symbol crosses the opaque host boundary"
+  | .symbol (.wellKnown sym) => unknown s!"{sym.description} crosses the opaque host boundary"
+  | .symbol (.fresh _) => unknown "a fresh symbol crosses the opaque host boundary"
+  | .symbol (.registered _) => unknown "a registered symbol crosses the opaque host boundary"
 
 /-- The value the world names. -/
 def fromW : WVal → M W Val
   | .prim p => pure p.val
-  | .wellKnownSymbol sym => pure (.wellKnownSymbol sym)
+  | .wellKnownSymbol sym => pure (.symbol (.wellKnown sym))
   | .handle k => fun s =>
     match s.world.handed[k]? with
     | some a => .ok (.obj a) s

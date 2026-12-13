@@ -189,8 +189,10 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
           have available := safe.setHome (some home) (by simpa using h)
           cases key with
           | str name => exact make cells _ available f (.fixed (affix ++ name))
-          | wellKnownSymbol sym => exact make cells _ available f (.fixed (affix ++ s!"[{sym.description}]"))
-          | symbol | registeredSymbol => exact reachFrame_unknown r R cells A _ _
+          | symbol id =>
+            cases id with
+            | wellKnown sym => exact make cells _ available f (.fixed (affix ++ s!"[{sym.description}]"))
+            | registered | fresh => exact reachFrame_unknown r R cells A _ _
         exact
           evalProps_reachFrame_step away env ha (prev.call cells)
             (fun e => prev.expr cells env e safe) makeMethod
@@ -202,8 +204,10 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
           have available := safe.setHome (some home) (by simpa using h)
           cases key with
           | str name => exact make cells _ available f (.fixed (affix ++ name))
-          | wellKnownSymbol sym => exact make cells _ available f (.fixed (affix ++ s!"[{sym.description}]"))
-          | symbol | registeredSymbol => exact reachFrame_unknown r R cells A _ _
+          | symbol id =>
+            cases id with
+            | wellKnown sym => exact make cells _ available f (.fixed (affix ++ s!"[{sym.description}]"))
+            | registered | fresh => exact reachFrame_unknown r R cells A _ _
         exact
           evalMembers_reachFrame_step away env hp hc (fun e => prev.expr cells env e safe)
             makeMethod (fun ms => prev.members cells env p c ms safe hp hc) ms
