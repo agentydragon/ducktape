@@ -277,6 +277,29 @@ doc - deciding consistent policy / policies on how deletions should work with li
 why". Each delete path chose its own rule when it was built. This section sorts the links into four
 kinds and proposes one rule per kind. The rules remain open. The initial inventory was traced on `devel` at ba306a4d.
 
+### What should stop, and what should disappear?
+
+Start with the operator's goal for each resource. What harm would keeping the record cause
+once it can no longer authorize work or cause a controller to create anything? Conversely,
+what would we lose by erasing it? Use these cases to decide which operations to offer:
+
+- **Retire an Identity.** A closed Session may still need to show who ran it. Could we keep
+  the Identity readable by UID while refusing new binds and revoking existing access? Review
+  [which claims should still block retirement](#when-is-a-distributed-identity-claim-worth-keeping).
+- **Withdraw a Kubernetes grant.** Keep a record of who had access and when it ended.
+  Stop reconciling the grant as desired, remove its RoleBindings and ClusterRoleBindings,
+  and prevent a standing declaration from recreating them. If Kubernetes is unreachable,
+  distinguish a recorded withdrawal request from confirmed removal of the grant's effects.
+- **Retire a Sandbox.** Prevent wake and reprovisioning, stop compute and preserve undelivered
+  journals. Decide separately whether to keep the workspace for recovery or reclaim its storage.
+- **Purge Session data.** If the goal is to erase sensitive content or reclaim space, specify
+  which [stored copies](#which-records-can-stay-as-stubs-and-which-data-needs-a-real-delete)
+  must go, when, and what evidence of the Session can remain.
+
+For each case, state who can read the retained record, whether it can be reactivated and
+what proves the operation finished. If “archive” only hides an item from a list, it cannot
+promise that access or reconciliation has stopped.
+
 ### When does deletion favor keeping records together?
 
 For each cascade option, name the intermediate state that would be unacceptable and who
@@ -1092,6 +1115,35 @@ projections, including rollback images, have retired.
 [Task](task_dag.md#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup)
 
 ### When is a distributed Identity claim worth keeping?
+
+**Current mechanism.** [Staging](../../cluster/cdk8s/agentplane/service_database.py) puts
+Identities, Sandbox records and Sessions in three databases: `policy`, `environments` and
+`session_dispatcher`. A [claim](../policy_controller/SPEC.md#identity-claims) reserves an
+exact Identity UID against deletion. It neither grants privileges nor makes the claimant
+an owner of the Identity. Multiple claimants can use the same Identity.
+
+- [Environments](../environments/internal/service/management/access.go) creates the Sandbox
+  first to obtain its UID, then registers the claim. The [controller](../environments/internal/controller/identity_claim.go)
+  gates workload start on the claim. If registration fails, creation attempts to delete the Sandbox.
+- [Dispatcher](../session_dispatcher/dispatcher/session_claims.go) registers before committing
+  a Session and releases on a failed commit. Its [claim query](../session_dispatcher/internal/store/claims.go)
+  tests `environment_deleted_at IS NULL`, not `closed_at`. Closing a Session alone therefore
+  leaves its claim blocking Identity deletion. Both services periodically reconcile claims.
+
+**Open case: only closed Sessions remain.** Suppose the Sandbox has switched Identities
+and nothing else needs the old UID. Compare keeping a blocking claim until the last Session
+is purged, retaining a nonblocking record of the former claim by UID, and keeping just the
+UID on the Session. Could a [deactivated Identity](#should-a-deleted-identity-stay-readable-as-a-deactivated-record)
+remain readable for attribution while it cannot authenticate, receive grants or authorize
+work? Decide what a reopen would require and how to prevent a same-name replacement from
+inheriting the old relationship.
+
+**Placement and coordination.** Compare combining deployments, sharing a database across
+services, and moving just the binding and Identity under one transactional owner. Combining
+deployments alone does not make two database writes atomic. A foreign key alone cannot
+prevent setting `deleted_at` on a referenced row. For each option, show how a concurrent
+bind and deactivation are ordered. If the records stay separate, compare refusing deletion
+while claims exist with accepting deletion, fencing new binds and waiting on finalizers.
 
 If deletion blocks, put the authoritative facts that block it within reach of one transaction
 where practical. For a Session that might be its Identity UID and whether the Session is open.

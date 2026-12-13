@@ -4044,6 +4044,9 @@ candidate rules:
 `SANDBOX_DELETE_OPEN_SESSIONS`, `POLICY_DELETE_REFERENCED` and the Identity rule in
 `RECORD_COLOCATION_DESIGN` each apply the chosen rule to one target.
 
+First ask [what should stop and what should disappear](service_and_storage_boundaries.md#what-should-stop-and-what-should-disappear)
+for each resource. Distinguish retiring access and removing runtime effects from erasing data.
+
 **Exit:** record the operator's rule for each kind of link and for retaining bulky data in an ADR
 that the per-target nodes cite. Define one ownership model, including how grants with multiple
 links end. Describe how to migrate [existing ownership mechanisms](service_and_storage_boundaries.md#existing-ownership-mechanisms-to-review)
@@ -4231,8 +4234,9 @@ transaction instead of straddling authorities. Seams seen so far:
 - Session deletion vs provider subscriptions: the Dispatcher owns the inbox and Notification Service
   owns subscriptions. Decide how explicit Session deletion retires those subscriptions
   (`SESSION_AND_INBOX_LIFETIME`).
-- Teardown order across Identity, Sandbox and Session, and the delete rule's reference check, which
-  spans Kubernetes and the Dispatcher non-transactionally (`IDENTITY_OWNERSHIP_DESIGN`).
+- Teardown order across Identity, Sandbox and Session (`IDENTITY_OWNERSHIP_DESIGN`). Review
+  [claims across the three databases](service_and_storage_boundaries.md#when-is-a-distributed-identity-claim-worth-keeping),
+  including whether closed Sessions need a blocking claim or only historical attribution.
 - Sandbox-owned launcher grants and Session-owned inbox, History and receipts: decide how deletion
   reaches each owner. Identity-owned policy bindings already retire in the Identity transaction.
 - Read-your-writes across services: a watch-fed reader misses a just-created Identity (#20298).
