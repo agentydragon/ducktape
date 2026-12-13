@@ -20,7 +20,7 @@ structure Branch where
 
 /-- Read literal ASCII up to the first metacharacter. Quoting a syntax
 character consumes it, so escaped bars and parentheses never split groups. -/
-private def literal : List Char → Option (Units × List Char)
+def literal : List Char → Option (Units × List Char)
   | [] => some ([], [])
   | '\\' :: c :: rest => do
     guard (NativeJs.RegExp.syntaxCharacter.contains c)

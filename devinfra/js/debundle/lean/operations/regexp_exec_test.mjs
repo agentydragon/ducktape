@@ -205,3 +205,92 @@ test("an inherited result setter cannot substitute for an own data property", ()
     { refusal: /inherited RegExp result field/ }
   );
 });
+
+test("anchored test accepts a lazy wildcard but declines greedy dot and lazy class repeats", () => {
+  const body = String.raw`
+    export const result = [re.test("ab()"), re.test("a()"), re.test("a\nb()")];
+    if (!result[0] || !result[1] || result[2]) throw 1;
+  `;
+  const expected = { result: [true, true, false] };
+  check(String.raw`/^a[a-z]*\(\)$/`, body, expected);
+  check(String.raw`/^a.*?\(\)$/`, body, expected);
+  for (const pattern of [String.raw`/^a[a-z]*?\(\)$/`, String.raw`/^a.*\(\)$/`]) {
+    check(pattern, body, expected, { refusal: /unsupported regular expression or input to RegExp\.test/ });
+  }
+});
+
+// Ask Node for the answers independently, then require both CoreJS startup
+// runs to check each one before observing the emitted graph again in Node.
+function compareTest(re, inputs) {
+  const result = inputs.map((input) => re.test(input));
+  const calls = inputs.map((input) => `re.test(${JSON.stringify(input)})`);
+  const checks = result.map((answer, i) => `if (result[${i}] !== ${answer}) throw ${i};`);
+  check(
+    re.toString(),
+    `export const result = [${calls.join(", ")}];
+     ${checks.join("\n")}
+     if (re.lastIndex !== 0) throw -1;`,
+    { result }
+  );
+}
+
+test("anchored literals cannot overlap and dot excludes all four UTF-16 line terminators", () => {
+  compareTest(/^ab.*?bc$/, ["", "abc", "abbc", "abbc-bc", "zabbc", "abbcz", "abbc\n", "abBc"]);
+  compareTest(
+    /^a\..*?\[b\]\{c\}\$$/,
+    ["", "😀", "\ud800", "\udfff", "\t", "\u0085", "\n", "\r", "\u2028", "\u2029"].map((mid) => `a.${mid}[b]{c}$`)
+  );
+});
+
+test("the Boolean fragment declines unsupported syntax, flags and over-budget matches", () => {
+  const refusal = /unsupported regular expression or input to RegExp\.test/;
+  for (const pattern of [
+    /^a.+?b$/,
+    /^a.*?x.*?b$/,
+    /^a.*?(b)$/,
+    /^.*?b$/,
+    /^a.*?$/,
+    /a.*?b$/,
+    /^a.*?b/,
+    /^a.*?b/i,
+    /^a.*?b/s,
+    /^a.*?b/g,
+  ]) {
+    check(pattern.toString(), 'export const result = re.test("axb");', { result: true }, { refusal });
+  }
+  check(
+    "/^a.*?b$/",
+    'export const value = re.exec("ab")[0];',
+    { value: "ab" },
+    { refusal: /unsupported RegExp exec pattern/ }
+  );
+  // Exactly 256 source characters and 1024 UTF-16 units, then one extra of each.
+  const head = "a".repeat(250);
+  const input = head + "😀".repeat(386) + "xb";
+  compareTest(new RegExp(`^${head}.*?b$`), [input]);
+  for (const [pattern, text] of [
+    [`/^${head}x.*?b$/`, head + "xb"],
+    ["/^a.*?b$/", "a" + input],
+  ]) {
+    check(pattern, `export const result = re.test("${text}");`, { result: true }, { refusal });
+  }
+});
+
+test("test still requires zero lastIndex and the original exec for a supported wildcard", () => {
+  check(
+    "/^a.*?b$/",
+    're.lastIndex = 1; export const result = [re.test("ab"), re.lastIndex];',
+    { result: [true, 1] },
+    { refusal: /RegExp\.test with a nonzero lastIndex/ }
+  );
+  check(
+    "/^a.*?b$/",
+    `
+      let calls = 0;
+      re.exec = () => { calls++; return null; };
+      export const result = [re.test("ab"), calls];
+    `,
+    { result: [false, 1] },
+    { refusal: /RegExp\.test with a replaced exec/ }
+  );
+});

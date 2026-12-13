@@ -1205,7 +1205,15 @@ lean_library(
     deps = [
         ":corejs_runtime",
         ":corejs_runtime_ecmascript_regexp_anchored",
+        ":corejs_runtime_ecmascript_regexp_capture",
     ],
+)
+
+lean_proof_test(
+    name = "corejs_regexp_test_axioms_test",
+    modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Test"],
+    required_theorems = ["CoreJS.RegExpTest.regexpSearch_lazy"],
+    deps = [":corejs_runtime_ecmascript_regexp_test"],
 )
 
 lean_library(
