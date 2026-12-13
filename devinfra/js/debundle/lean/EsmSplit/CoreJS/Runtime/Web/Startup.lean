@@ -176,6 +176,9 @@ def resume (config : Config) (frame : Frame) (reply : Told) (s : State) : Next :
 
 def windowRef (config : Config) (r : HostRef) (s : State) : Option (HostValue × State) := do
   if let .property owner key := r then
+    -- A stored expando supersedes initial DOM absence. Defer to
+    -- windowGetValue so handed objects keep their original handles.
+    guard (s.expando? owner key).isNone
     if let some value := s.mutationObservers.ref owner key then return (value, s)
     if let some value := MessageChannels.portRef s.channels owner key then
       return (value, {s with calls := s.calls.push key})
@@ -252,8 +255,10 @@ continuation stack, so calls can cross the boundary in either direction. -/
     some (tag.map (fun t => .ret (.str t)) |>.getD (.unknown s!"typeof {n}"), s)
   hostObject := fun name => (ECMAScriptStartup.hostObject name).orElse fun _ => windowObject config name
   hostTypeof := fun name => (ECMAScriptStartup.hostTypeof name).orElse fun _ => windowTypeof config name
-  hostInObject := DOM.canObserveIn
-  hostIn := fun owner key s => (DOM.inProperty config.dom s.dom owner key).map (·, s)
+  hostInObject := fun owner => DOM.canObserveIn owner || config.expandos.any (·.owner == owner)
+  hostIn := fun owner key s =>
+    if (s.toWindow.expando? owner key).isSome then some (true, s)
+    else (DOM.inProperty config.dom s.dom owner key).map (·, s)
   step := fun fn self args s =>
     let (result, js, input) := ECMAScriptStartup.step services fn self args s.toWindow.toState s.input
     (result, {s with toWindow := {s.toWindow with toState := js}, input})
