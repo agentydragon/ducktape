@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.HostCalls
+public import EsmSplit.CoreJS.Runtime.ECMAScript.BigInt
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Error.Calls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.FinalizationRegistry
@@ -117,14 +118,13 @@ def step (services : Services Input) (fn : String) (self : Primitive)
     ((primitiveCall fn self args).getD (.unknown s!"unimplemented host function {fn}"), s, input)
 
 inductive Call where
-  | object | error | bind | typedArrayBase | objectIs | encodeURIComponent | localeUpperCase
+  | object | bind | typedArrayBase | objectIs | encodeURIComponent | localeUpperCase
   | proxy | assign | setForEach | apply | mapValues | mapNext | iterator | dateNow | arraySort
 
 /-- Resolve the calls owned by this dispatcher before inspecting the receiver
 or arguments. Other families supply their own identity lookup. -/
 def call? : String → Option Call
   | IntrinsicName.object => some .object
-  | Error.identity => some .error
   | Function.prototypeBindHandle => some .bind
   | "%TypedArray%" => some .typedArrayBase
   | Object.isHandle => some .objectIs
@@ -142,11 +142,12 @@ def call? : String → Option Call
   | _ => none
 
 def callable (name : String) : Bool :=
-  (call? name).isSome || name == Object.hasOwnHandle ||
+  (call? name).isSome || name == Error.identity || name == Object.hasOwnHandle ||
     name == Array.isArrayHandle || ArrayHostCalls.recognizes name ||
     name == IntrinsicName.stringFromCharCode || name == IntrinsicName.mathRandom ||
     name == IntrinsicName.numberPrototypeToString ||
-    name == RegExpTest.identity || name == regexpSplitHandle || PromiseSetup.recognizes name ||
+    name == RegExpTest.identity || name == RegExpMatch.execIdentity || name == regexpSplitHandle ||
+    PromiseSetup.recognizes name ||
     (numericOperation? name).isSome || (OwnEnumeration.kindFor name).isSome ||
     (NativeCalls.operation? name).isSome
 
@@ -164,7 +165,7 @@ def hostRef (config : Config) : HostRef → State → Option (HostValue × State
   | .binding name, s => (errorConstructor config name).map (·, s)
   | _, _ => none
 
-def integerElement (view : IntegerView) (index : Nat) (s : State) : Option Float :=
+@[expose] def integerElement (view : IntegerView) (index : Nat) (s : State) : Option Float :=
   TypedArrays.element s.memory view index
 
 def boundIdentities (s : State) : List String :=
@@ -178,8 +179,9 @@ def hostGetValue (owner key : String) (s : State) : Option (WVal × State) :=
    else BoundFunctions.read s.boundFunctions owner key
   ).map (·, s)
 
+/-- Every intrinsic with a known type is an ordinary object or function, never [[IsHTMLDDA]]. -/
 def hostObject (name : String) : Option HostObjectIdentity :=
-  if callable name || BoundFunctions.isIdentity name || name == "%BigInt%" || name == "Error.captureStackTrace" ||
+  if callable name || (intrinsicType? name).isSome || BoundFunctions.isIdentity name || name == "%BigInt%" || name == "Error.captureStackTrace" ||
       name == Array.prototypeAtHandle ||
       name == IntrinsicName.object || (CollectionKind.ofHostHandle? name).isSome ||
       FinalizationRegistry.isIdentity name || name == IntrinsicName.finalizationRegistry ||
@@ -196,8 +198,52 @@ def hostTypeof (name : String) : Option String :=
 
 open HostDispatch (continueWith)
 
+private def intrinsicErrorTarget : WVal → Bool
+  | .host name => name == Error.identity
+  | _ => false
+
+private def startError (s : State) (target : WVal) (args : List WVal) (construct : Bool) : Next :=
+  -- A plain call ignores its receiver. On construction it is newTarget:
+  -- only %Error% has the fixed prototype used by HostErrors.create.
+  if construct && !intrinsicErrorTarget target then
+    ⟨.unknown "Error construction requires the intrinsic Error new target", s, none⟩
+  else
+    match HostErrors.create s.errors args with
+    | some (next, errors) => ⟨next, {s with errors}, none⟩
+    | none => ⟨.unknown "unsupported Error message coercion or options", s, none⟩
+
+/-- BigInt() on primitive arguments. Object conversion would need a
+ToPrimitive call and can run user code. -/
+private def bigIntCall (arg : WVal) : Request :=
+  match arg with
+  | .prim (.bigint i) => .done (.prim (.bigint i))
+  | .prim (.bool b) => .done (.prim (.bigint (if b then 1 else 0)))
+  | .prim (.num n) =>
+    match BigInt.ofNumber? n with
+    | some i => .done (.prim (.bigint i))
+    | none => .throw (.error .range "BigInt requires an integral Number")
+  | .prim (.str text) =>
+    match BigInt.ofString? text with
+    | some i => .done (.prim (.bigint i))
+    | none => .throw (.error .syntax "invalid BigInt string")
+  | .prim .undef | .prim .null | .wellKnownSymbol _ =>
+    .throw (.error .type "cannot convert to BigInt")
+  | _ => .unknown "BigInt requires primitive conversion"
+
 def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : Option Next := do
   let .host fn receiver args construct := msg | none
+  if fn == Error.identity then return startError s receiver args construct
+  -- Return an engine error value, not a throw. A subclass can supply a
+  -- different prototype, and options or non-string messages can run code.
+  if fn == NativeErrorKind.type.identity && construct then
+    let .host target := receiver | return ⟨.unknown "TypeError requires its intrinsic new target", s, none⟩
+    unless target == fn do return ⟨.unknown "TypeError requires its intrinsic new target", s, none⟩
+    let [.prim (.str message)] := args | return ⟨.unknown "TypeError requires one string message", s, none⟩
+    let some text := message.toString? | return ⟨.unknown "TypeError requires a well-formed string", s, none⟩
+    return ⟨.done (.error .type text), s, none⟩
+  if fn == "%BigInt%" then
+    if construct then return ⟨.throw (.error .type "BigInt is not a constructor"), s, none⟩
+    return ⟨bigIntCall (args.headD (.prim .undef)), s, none⟩
   if let some next := PromiseSetup.start fn receiver args construct s.promises then
     return promiseStep s next
   if let some (next, memory) := TypedArrays.talk msg s.memory then
@@ -210,10 +256,6 @@ def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : 
   | some .object, target@(.handle _), _, true =>
     -- A different new target allocates from its prototype without coercing the first argument.
     return request s (.get target (.prim (.str "prototype"))) .objectNewTargetPrototype
-  | some .error, _, args, _ =>
-    match HostErrors.create s.errors args with
-    | some (next, errors) => return ⟨next, {s with errors}, none⟩
-    | none => return ⟨.unknown "unsupported Error message coercion or options", s, none⟩
   | some .bind, target, args, false =>
     return bindStep s (BoundFunctions.start s.boundFunctions target args)
   | some .typedArrayBase, _, _, _ =>
@@ -254,6 +296,48 @@ def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : 
     if let some next := ArrayHostCalls.start fn self args then return continueWith .array s next
     return request s (← NativeCalls.request? fn self args)
   | _, _, _, _ => none
+
+/-- Only a subsequent JavaScript throw raises this exact value. -/
+theorem typeError_message (platform : String → Bool) (s : State) (text : String) :
+    startNative platform (.host NativeErrorKind.type.identity (.host NativeErrorKind.type.identity)
+        [.prim (.str (.text text))] true) s = some ⟨.done (.error .type text), s, none⟩ := by
+  rfl
+
+/-- Exact conversion through native dispatch, without a frame or host effects. -/
+theorem bigint_from_string (platform : String → Bool) (s : State) (receiver : WVal)
+    (text : JSString) (rest : List WVal) (n : Int) (parsed : BigInt.ofString? text = some n) :
+    startNative platform (.host "%BigInt%" receiver (.prim (.str text) :: rest) false) s =
+      some ⟨.done (.prim (.bigint n)), s, none⟩ := by
+  change some (⟨bigIntCall (.prim (.str text)), s, none⟩ : Next) = _
+  simp [bigIntCall, parsed]
+
+theorem bigint_not_constructor (platform : String → Bool) (s : State) (target : WVal) (args : List WVal) :
+    startNative platform (.host "%BigInt%" target args true) s =
+      some ⟨.throw (.error .type "BigInt is not a constructor"), s, none⟩ := by
+  rfl
+
+theorem bigint_object_refused (platform : String → Bool) (s : State) (receiver : WVal)
+    (key : Nat) (rest : List WVal) :
+    startNative platform (.host "%BigInt%" receiver (.handle key :: rest) false) s =
+      some ⟨.unknown "BigInt requires primitive conversion", s, none⟩ := by
+  rfl
+
+/-- An alternate new target can supply a different prototype or throw during
+lookup. Refusal leaves the native state intact and installs no continuation. -/
+theorem error_alternate_target (platform : String → Bool) (s : State) (args : List WVal)
+    (target : WVal) (other : target ≠ .host Error.identity) :
+    startNative platform (.host Error.identity target args true) s =
+      some ⟨.unknown "Error construction requires the intrinsic Error new target", s, none⟩ := by
+  have h : intrinsicErrorTarget target = false := by
+    cases target <;> simp_all [intrinsicErrorTarget]
+  change some (startError s target args true) = _
+  simp [startError, h]
+
+/-- A plain call uses the intrinsic prototype even with an arbitrary receiver. -/
+theorem error_call_receiver (platform : String → Bool) (s : State) (args : List WVal) (receiver : WVal) :
+    startNative platform (.host Error.identity receiver args false) s =
+      startNative platform (.host Error.identity (.host Error.identity) args true) s := by
+  rfl
 
 def start (services : Services Input) (platformCallable : String → Bool) (msg : Told)
     (s : State) (input : Input) : Option (HostDispatch.Next (State × Input) Frame) :=

@@ -316,6 +316,18 @@ private def constCallInitializer : ESTree.Stmt → Bool
     | _ => false
   | _ => false
 
+/-- Only direct identifier vars in a module block. The module binder checks the annotation,
+and `Stmt.bindings` hoists the cell before the body runs. Do not cross a nested scope
+(e.g. a catch parameter can redirect an initializer write). -/
+private def simpleBlockVars : ESTree.Stmt → Bool
+  | .block body => body.all fun
+    | .declaration (.variable { kind := .var, declarations, .. }) =>
+      -- Keep inferred names on the opaque path: renaming the var would also
+      -- change the observable name of an anonymous function or class.
+      declarations.all fun d => (d.id matches .identifier _) && !FromESTree.isAnonymousDefinition d.init
+    | stmt => (Lower.varNames stmt).isEmpty
+  | stmt => (Lower.varNames stmt).isEmpty
+
 /-- `declaring` is as for `FromESTree.linkedUnit`. -/
 private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (imports : List Name)
     (declaring : Std.HashMap Name Nat) (origin : Nat) (providerSite : Option (String × Nat)) (j : ESTree.Stmt) (exported : Bool) :
@@ -399,13 +411,11 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
         if let .ok stmt := FromESTree.linkedUnit imports declaring ast profile none format.absent then
           return (stmt, [], [])
       return ← retain none
-    -- For a var header, linkedBlockDeclarations uses module bindings and
-    -- Stmt.bindings hoists the initializer's vars. Keep compound body vars
-    -- on the existing retained path.
     let simpleControl := located.isNone && (match j with
-      | .for_ (some (.variable { kind := .var, .. })) _ _ body =>
-        (Lower.topDefs (.statement body)).isEmpty
-      | .if_ .. | .try_ .. | .for_ .. => (Lower.topDefs (.statement j)).isEmpty
+      | .block _ => simpleBlockVars j
+      | .if_ _ yes no => simpleBlockVars yes && no.all simpleBlockVars
+      | .for_ (some (.variable { kind := .var, .. })) _ _ body => simpleBlockVars body
+      | .try_ .. | .for_ .. => (Lower.topDefs (.statement j)).isEmpty
       | _ => false)
     if !exported && (simpleControl || (j matches .switch .. | .labeled .. | .throw _)) then
       let contextCheck := checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located format.absent

@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.CaughtAllocation
 public import EsmSplit.CoreJS.CellFootprint
 public import EsmSplit.CoreJS.EvaluatorFrame
 public import EsmSplit.CoreJS.LinkedPivotReads
@@ -303,6 +304,74 @@ theorem swapVarUndefinedAcrossCall {ready : State World.probe} {pre : List Linke
         | fuel => simp [runUnits_cons_apply, unitStep, pivotRun, callRun]
         | violated promise => simp [runUnits_cons_apply, unitStep, pivotRun, callRun]
 
+/-- A direct call initializer has no extra structural promise here: its
+effects and abrupt completion remain arbitrary. -/
+@[expose] def IsDirectCallInitializer (unit : LinkedUnit) : Prop :=
+  ∃ callId callKind callName callEnv callee args,
+    unit = (callId, .decl callKind callName (.call callee args), callEnv)
+
+private theorem equalRuns_appendSuffix {ready : State World.probe} {before after suffix : List LinkedUnit}
+    (runs : EqualRuns ready before after) :
+    EqualRuns ready (before ++ suffix) (after ++ suffix) := by
+  intro w display fuel
+  simp only [runUnits_append, M.bind_apply]
+  rw [runs w display fuel]
+
+/-- Move one linked `var x = undefined` initializer across a consecutive list
+of independent direct-call initializers. The ordinary prefix is included in
+the frame check, and the arbitrary suffix runs only after the same successful
+state. A call may throw or exhaust its bound; both schedules retain that early
+completion. The theorem quantifies over every fuel bound, including bounds too
+small to execute either initializer. -/
+theorem swapVarUndefinedAcrossCalls {ready : State World.probe} {pre calls suffix : List LinkedUnit}
+    {id : Nat} {name : Name} {env : Env} {cell : Addr}
+    (linked : env.vars.lookup name = some cell) (cellRegion : cell.region = id + 1)
+    (initialized : ready.cellAt cell = some ⟨some .undef, true⟩)
+    (root : ready.region = 0) (access : Access [] (Outside (id + 1)) ready)
+    (direct : ∀ call ∈ calls, IsDirectCallInitializer call)
+    (safe : ∀ unit ∈ pre ++ calls, IsolatedUnit (id + 1) unit) :
+    EqualRuns ready
+      (pre ++ [(id, .decl .var name .undef, env)] ++ calls ++ suffix)
+      (pre ++ calls ++ [(id, .decl .var name .undef, env)] ++ suffix) := by
+  induction calls generalizing pre with
+  | nil =>
+    intro w display fuel
+    simp [List.append_assoc]
+  | cons call calls ih =>
+    rcases direct call (List.mem_cons_self ..) with
+      ⟨callId, callKind, callName, callEnv, callee, args, rfl⟩
+    let callUnit : LinkedUnit :=
+      (callId, .decl callKind callName (.call callee args), callEnv)
+    have safePair : ∀ unit ∈ pre ++ [callUnit], IsolatedUnit (id + 1) unit := by
+      intro unit member
+      rcases List.mem_append.mp member with before | current
+      · exact safe unit (List.mem_append_left _ before)
+      · simp only [List.mem_singleton] at current
+        subst unit
+        exact safe callUnit (List.mem_append_right _ (List.mem_cons_self ..))
+    have directRest : ∀ unit ∈ calls, IsDirectCallInitializer unit := by
+      intro unit member
+      exact direct unit (List.mem_cons_of_mem callUnit member)
+    have safeRest : ∀ unit ∈ (pre ++ [callUnit]) ++ calls, IsolatedUnit (id + 1) unit := by
+      intro unit member
+      rcases List.mem_append.mp member with before | after
+      · exact safePair unit before
+      · exact safe unit (List.mem_append_right pre (List.mem_cons_of_mem callUnit after))
+    have first := swapVarUndefinedAcrossCall linked cellRegion initialized root access safePair
+    have firstWithTail := equalRuns_appendSuffix (suffix := calls ++ suffix) first
+    have rest := ih directRest safeRest
+    intro w display fuel
+    let pivot : LinkedUnit := (id, .decl .var name .undef, env)
+    have firstStep :
+        runUnits fuel (pre ++ [pivot, callUnit] ++ calls ++ suffix) (linkState w display ready) =
+          runUnits fuel (pre ++ [callUnit, pivot] ++ calls ++ suffix) (linkState w display ready) := by
+      simpa [List.append_assoc, pivot, callUnit] using firstWithTail w display fuel
+    have restStep :
+        runUnits fuel (pre ++ [callUnit, pivot] ++ calls ++ suffix) (linkState w display ready) =
+          runUnits fuel (pre ++ [callUnit] ++ calls ++ [pivot] ++ suffix) (linkState w display ready) := by
+      simpa [List.append_assoc, pivot, callUnit] using rest w display fuel
+    simpa [List.append_assoc, pivot, callUnit] using firstStep.trans restStep
+
 /-- Recognize the deliberately narrow idempotent-var/call exchange. The
 whole pre-prefix and call must be isolated from the binding in the actual
 linked state, so callback reentry cannot observe it. -/
@@ -329,12 +398,182 @@ private def varUndefinedCallSwap? (ready : State World.probe) (pre : List Linked
                 rw [units]
                 exact member
               exact isolated u preparedMember
-            have exchanged := swapVarUndefinedAcrossCall linked cellRegion initialized root access safe
+            have directCalls : ∀ u ∈ [call], IsDirectCallInitializer u := by
+              intro u member
+              simp only [List.mem_singleton] at member
+              subst u
+              exact ⟨callId, callKind, callName, callEnv, callee, args, rfl⟩
+            have exchanged := swapVarUndefinedAcrossCalls linked cellRegion initialized root access
+              directCalls safe
             return ⟨by simpa using exchanged⟩
           else none
         else none
     else none
   | _, _ => none
+
+private structure GroupedVarCallExchange (ready : State World.probe)
+    (units : List LinkedUnit) (indices : List Nat) where
+  remaining : List Nat
+  out : List LinkedUnit
+  shorter : remaining.length < indices.length
+  runs : EqualRuns ready units out
+
+/-- Count only adjacent direct calls crossed by this pivot. An insertion
+script can continue in the same direction across unrelated initializers.
+Stop at that boundary before preparing or checking the isolation frame. -/
+private def callRun (forward : Bool) (expected : Nat) : List Nat → List LinkedUnit → Nat
+  | index :: rest, (_, .decl _ _ (.call ..), _) :: calls =>
+    if index != expected then 0
+    else 1 + callRun forward (if forward then expected + 1 else expected - 1) rest calls
+  | _, _ => 0
+
+private def directCallInitializer? (unit : LinkedUnit) :
+    Option (PLift (IsDirectCallInitializer unit)) :=
+  match unit with
+  | (callId, .decl callKind callName (.call callee args), callEnv) =>
+    some ⟨⟨callId, callKind, callName, callEnv, callee, args, rfl⟩⟩
+  | _ => none
+
+private def directCallInitializers? : (calls : List LinkedUnit) →
+    Option (PLift (∀ call ∈ calls, IsDirectCallInitializer call))
+  | [] => some ⟨by simp⟩
+  | call :: calls => do
+    let ⟨callProof⟩ ← directCallInitializer? call
+    let ⟨restProof⟩ ← directCallInitializers? calls
+    return ⟨by
+      intro unit member
+      simp only [List.mem_cons] at member
+      rcases member with same | member
+      · cases same
+        exact callProof
+      · exact restProof unit member⟩
+
+/-- Apply the list theorem only to a contiguous direct-call run whose full
+prefix and calls stay outside the moving binding's frame. -/
+private def checkVarUndefinedCallGroup (ready : State World.probe)
+    (pre calls suffix : List LinkedUnit) (pivot : LinkedUnit) :
+    Option (PLift (EqualRuns ready (pre ++ [pivot] ++ calls ++ suffix)
+      (pre ++ calls ++ [pivot] ++ suffix))) := do
+  match pivotEq : pivot with
+  | (id, .decl .var name .undef, env) =>
+    if root : ready.region = 0 then
+      match linked : env.vars.lookup name with
+      | none => none
+      | some cell => do
+        if cellRegion : cell.region = id + 1 then
+          if initialized : ready.cellAt cell = some ⟨some .undef, true⟩ then
+            let prepared := PreparedUnit.ofUnits (pre ++ calls)
+            let some ⟨isolation⟩ := checkIsolated? ready (id + 1) prepared | none
+            let ⟨_, access, isolated⟩ := isolation
+            have preparedUnits : prepared.map PreparedUnit.unit = pre ++ calls :=
+              PreparedUnit.ofUnits_units (pre ++ calls)
+            have safe : ∀ unit ∈ pre ++ calls, IsolatedUnit (id + 1) unit := by
+              intro unit member
+              have preparedMember : unit ∈ prepared.map PreparedUnit.unit := by
+                rw [preparedUnits]
+                exact member
+              exact isolated unit preparedMember
+            let some ⟨directCalls⟩ := directCallInitializers? calls | none
+            let exchanged := swapVarUndefinedAcrossCalls (pre := pre) (calls := calls)
+              (suffix := suffix) linked cellRegion initialized root access directCalls safe
+            return ⟨by simpa [pivotEq] using exchanged⟩
+          else none
+        else none
+    else none
+  | _ => none
+
+private def groupedVarCallForward? (ready : State World.probe) (units : List LinkedUnit)
+    (first : Nat) (rest : List Nat) : Option (GroupedVarCallExchange ready units (first :: rest)) := do
+  let indices := first :: rest
+  let (_, .decl .var _ .undef, _) :: following := units.drop first | none
+  let count := callRun true first indices following
+  if countEnough : 2 ≤ count then
+    let pre := units.take first
+    match dropEq : units.drop first with
+    | pivot :: afterPivot => do
+      let calls := afterPivot.take count
+      if callsLength : calls.length = count then
+        let suffix := afterPivot.drop count
+        let some ⟨groupRuns⟩ := checkVarUndefinedCallGroup ready pre calls suffix pivot | none
+        have sourceSplit : units = pre ++ [pivot] ++ calls ++ suffix := by
+          have callsSplit := (List.take_append_drop count afterPivot).symm
+          calc
+          units = pre ++ units.drop first := by simp [pre]
+            _ = pre ++ pivot :: afterPivot := by rw [dropEq]
+            _ = pre ++ pivot :: (calls ++ suffix) := by rw [callsSplit]
+            _ = pre ++ [pivot] ++ calls ++ suffix := by simp [List.append_assoc]
+        have shorter : (indices.drop count).length < indices.length := by
+          simp only [List.length_drop]
+          have positive : 0 < indices.length := by simp [indices]
+          omega
+        return {
+          remaining := indices.drop count
+          out := pre ++ calls ++ [pivot] ++ suffix
+          shorter
+          runs := by
+            intro w display fuel
+            rw [sourceSplit]
+            exact groupRuns w display fuel
+        }
+      else none
+    | [] => none
+  else none
+
+private def groupedVarCallBackward? (ready : State World.probe) (units : List LinkedUnit)
+    (first : Nat) (rest : List Nat) : Option (GroupedVarCallExchange ready units (first :: rest)) := do
+  let indices := first :: rest
+  let (_, .decl _ _ (.call ..), _) :: (_, .decl .var _ .undef, _) :: _ := units.drop first | none
+  let count := callRun false first indices (units.take (first + 1)).reverse
+  if countEnough : 2 ≤ count then
+    let start := first + 1 - count
+    if endpoint : start + count = first + 1 then
+      let pre := units.take start
+      let segment := units.drop start
+      let calls := segment.take count
+      let tail := segment.drop count
+      if callsLength : calls.length = count then
+        match tailEq : tail with
+        | pivot :: suffix => do
+          let some ⟨groupRuns⟩ := checkVarUndefinedCallGroup ready pre calls suffix pivot | none
+          have segmentSplit : segment = calls ++ pivot :: suffix := by
+            calc
+              segment = segment.take count ++ segment.drop count :=
+                (List.take_append_drop count segment).symm
+              _ = calls ++ pivot :: suffix := by
+                have tailValue : segment.drop count = pivot :: suffix := by simpa [tail] using tailEq
+                exact congrArg (fun rest => segment.take count ++ rest) tailValue
+          have sourceSplit : units = pre ++ calls ++ [pivot] ++ suffix := by
+            calc
+              units = pre ++ units.drop start := by simp [pre]
+              _ = pre ++ segment := by simp [segment]
+              _ = pre ++ calls ++ pivot :: suffix := by rw [segmentSplit]; simp [List.append_assoc]
+              _ = pre ++ calls ++ [pivot] ++ suffix := by simp [List.append_assoc]
+          have shorter : (indices.drop count).length < indices.length := by
+            simp only [List.length_drop]
+            have positive : 0 < indices.length := by simp [indices]
+            omega
+          return {
+            remaining := indices.drop count
+            out := pre ++ [pivot] ++ calls ++ suffix
+            shorter
+            runs := by
+              intro w display fuel
+              rw [sourceSplit]
+              exact (groupRuns w display fuel).symm
+          }
+        | [] => none
+      else none
+    else none
+  else none
+
+private def groupedVarCallExchange? (ready : State World.probe) (units : List LinkedUnit)
+    (indices : List Nat) : Option (GroupedVarCallExchange ready units indices) :=
+  match indices with
+  | first :: second :: rest =>
+    if second == first + 1 then groupedVarCallForward? ready units first (second :: rest)
+    else if first == second + 1 then groupedVarCallBackward? ready units first (second :: rest)
+    else none
+  | _ => none
 
 /-- The common prefix can end abruptly. When the swap is reached, each
 initializer either exhausts its bound or writes its own distinct cell. If
@@ -914,6 +1153,7 @@ private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
     (a b : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) :=
   checkLocalSwap ready pre a b <|>
+    CaughtAllocation.check? ready pre a b <|>
     varUndefinedCallSwap? ready pre a b <|>
     ((varUndefinedCallSwap? ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
     checkAliasSwap ready pre a b <|>
@@ -941,39 +1181,58 @@ def diagnoseExchanges (ready : State World.probe) (before after : List LinkedUni
 /-- Prove each step in its current prefix. Its untouched suffix receives the
 same bounded result, even if the prefix throws or exhausts fuel. -/
 private def replay (ready : State World.probe) (units : List LinkedUnit) :
-    List Nat → Except ExchangeRefusal (Σ out : List LinkedUnit, PLift (EqualRuns ready units out))
-  | [] => return ⟨units, ⟨fun _ _ _ => rfl⟩⟩
+    List Nat →
+    Except ExchangeRefusal (Σ out : List LinkedUnit, Nat × PLift (EqualRuns ready units out))
+  | [] => .ok ⟨units, 0, ⟨fun _ _ _ => rfl⟩⟩
   | index :: rest => do
-    match restEq : units.drop index with
-    | a :: b :: tail =>
-      let pre := units.take index
-      let some ⟨step⟩ := checkExchange ready pre a b |
-        throw { reason := s!"move changes executable source order: cannot exchange units {a.id} and {b.id}"
-                units := [a.id, b.id] }
-      let next := pre ++ b :: a :: tail
-      let ⟨out, ⟨more⟩⟩ ← replay ready next rest
-      return ⟨out, ⟨by
+    match groupedVarCallExchange? ready units (index :: rest) with
+    | some grouped => do
+      let ⟨out, steps, ⟨more⟩⟩ ← replay ready grouped.out grouped.remaining
+      return ⟨out, steps + 1, ⟨by
         intro w display n
-        refine Eq.trans ?_ (more w display n)
-        have h := List.take_append_drop index units
-        -- Expose the common suffix so the checked prefix equality rewrites the bind.
-        rw [restEq] at h
-        have split : units = (pre ++ [a, b]) ++ tail := by simpa [pre] using h.symm
-        have moved : next = (pre ++ [b, a]) ++ tail := by simp [next]
-        rw [split, moved]
-        rw [runUnits_append n (pre ++ [a, b]) tail, runUnits_append n (pre ++ [b, a]) tail]
-        simp only [M.bind_apply, step w display n]⟩⟩
-    | _ => throw ("exchange index outside linked schedule" : ExchangeRefusal)
+        exact (grouped.runs w display n).trans (more w display n)⟩⟩
+    | none => do
+      match restEq : units.drop index with
+      | a :: b :: tail =>
+        let pre := units.take index
+        match checkExchange ready pre a b with
+        | some ⟨step⟩ => do
+          let next := pre ++ b :: a :: tail
+          let ⟨out, steps, ⟨more⟩⟩ ← replay ready next rest
+          return ⟨out, steps + 1, ⟨by
+            intro w display n
+            refine Eq.trans ?_ (more w display n)
+            have h := List.take_append_drop index units
+            -- Expose the common suffix so the checked prefix equality rewrites the bind.
+            rw [restEq] at h
+            have split : units = (pre ++ [a, b]) ++ tail := by simpa [pre] using h.symm
+            have moved : next = (pre ++ [b, a]) ++ tail := by simp [next]
+            rw [split, moved]
+            rw [runUnits_append n (pre ++ [a, b]) tail, runUnits_append n (pre ++ [b, a]) tail]
+            simp only [M.bind_apply, step w display n]⟩⟩
+        | none =>
+          throw { reason := s!"move changes executable source order: cannot exchange units {a.id} and {b.id}"
+                  units := [a.id, b.id] }
+      | _ => throw ("exchange index outside linked schedule" : ExchangeRefusal)
+termination_by indices => indices.length
+decreasing_by
+  · exact grouped.shorter
+  · simp_wf
 
 /-- Check the complete requested schedule and its final lexical captures.
+The step count distinguishes a grouped proof from singleton fallback.
 Projected expressions are discarded after each proof. -/
-def checkSchedule (ready : State World.probe) (before after : List LinkedUnit) :
-    Except ExchangeRefusal (PLift (EqualRuns ready before after)) := do
+def checkScheduleSteps (ready : State World.probe) (before after : List LinkedUnit) :
+    Except ExchangeRefusal (Nat × PLift (EqualRuns ready before after)) := do
   let some script := exchanges (before.map (·.id)) 0 (after.map (·.id)) |
     throw ("move does not enumerate the original executable units" : ExchangeRefusal)
-  let ⟨out, ⟨runs⟩⟩ ← replay ready before script
+  let ⟨out, steps, ⟨runs⟩⟩ ← replay ready before script
   let some ⟨same⟩ := sameUnits? out after |
     throw ("move changes executable source order or captures" : ExchangeRefusal)
-  return ⟨fun w display n => (runs w display n).trans (congrFun (runUnits_same n same) _)⟩
+  return (steps, ⟨fun w display n => (runs w display n).trans (congrFun (runUnits_same n same) _)⟩)
+
+def checkSchedule (ready : State World.probe) (before after : List LinkedUnit) :
+    Except ExchangeRefusal (PLift (EqualRuns ready before after)) :=
+  (checkScheduleSteps ready before after).map Prod.snd
 
 end CoreJS.ExactProjectedSwap

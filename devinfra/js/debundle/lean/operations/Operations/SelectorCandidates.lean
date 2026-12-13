@@ -742,7 +742,8 @@ def generate (inputs : Array ChunkProgram) (budget := 100000) (useIndex := true)
 /-- Resolve ordinary candidates, then replay guarded candidates as their named
 anchors settle. The source program is retained by `ChunkCandidates`, so replay
 uses the exact AST and selector context from candidate generation. -/
-def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.Resolution.Result) := do
+def settleWithEntities (chunk : ChunkCandidates) :
+    Except String (Array Selector.Resolution.Entity × Array Selector.Resolution.Result) := do
   let deferred := chunk.entities.zipIdx.filterMap fun (candidate, entityIndex) =>
     candidate.deferred.map fun replay => ⟨entityIndex, replay.anchors⟩
   /- Most chunks have no guarded selector. Their projected rows are already
@@ -798,7 +799,10 @@ def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.R
     let parts ← patternParts boundPattern
     makeRows context data.template data.targets data.freeNames parts data.mode data.budget
       data.claim data.useIndex
-  Selector.Deferred.settle (chunk.entities.map (·.entity)) deferred resolveAnchor replay
+  Selector.Deferred.settleWithEntities (chunk.entities.map (·.entity)) deferred resolveAnchor replay
+
+def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.Resolution.Result) :=
+  (settleWithEntities chunk).map Prod.snd
 
 /-- Differential audit for the conservative subject index. Compare both the
 candidate rows and the settled results, including deferred anchor replays. This

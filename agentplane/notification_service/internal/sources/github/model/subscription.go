@@ -3,6 +3,7 @@ package model
 import (
 	"cmp"
 	"slices"
+	"strconv"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 )
@@ -30,6 +31,34 @@ func (PullRequestSubject) isSubject() {}
 func (IssueSubject) isSubject()       {}
 func (BranchSubject) isSubject()      {}
 func (CommitSubject) isSubject()      {}
+
+// SubjectIdentity validates a subject and returns its kind and key within a repository.
+func SubjectIdentity(subject Subject) (kind, key string, err error) {
+	switch subject := subject.(type) {
+	case PullRequestSubject:
+		if subject.Number <= 0 {
+			return "", "", model.Invalid("pull request number must be positive")
+		}
+		return "pull_request", strconv.FormatInt(subject.Number, 10), nil
+	case IssueSubject:
+		if subject.Number <= 0 {
+			return "", "", model.Invalid("issue number must be positive")
+		}
+		return "issue", strconv.FormatInt(subject.Number, 10), nil
+	case BranchSubject:
+		if err := model.CheckText("branch name", subject.Name, 1, 255); err != nil {
+			return "", "", err
+		}
+		return "branch", subject.Name, nil
+	case CommitSubject:
+		if !IsCommitSHA(subject.SHA) {
+			return "", "", model.Invalid("commit SHA must be 40 lowercase hexadecimal characters")
+		}
+		return "commit", subject.SHA, nil
+	default:
+		return "", "", model.Invalid("subject must be a pull request, issue, branch or commit")
+	}
+}
 
 // EventName is a GitHub event selector this service accepts; some selectors name Agentplane observations.
 type EventName string
@@ -80,29 +109,8 @@ func (s Source) Validate() error {
 	if !repositoryPattern.MatchString(s.Repository) {
 		return model.Invalid("repository must be owner/name")
 	}
-	allowed := slices.Clone(ciEvents)
-	switch subject := s.Subject.(type) {
-	case PullRequestSubject:
-		if subject.Number <= 0 {
-			return model.Invalid("pull request number must be positive")
-		}
-		allowed = append(allowed, prEvents...)
-	case IssueSubject:
-		if subject.Number <= 0 {
-			return model.Invalid("issue number must be positive")
-		}
-		allowed = issueEvents
-	case BranchSubject:
-		if err := model.CheckText("branch name", subject.Name, 1, 255); err != nil {
-			return err
-		}
-		allowed = append(allowed, refEvents...)
-	case CommitSubject:
-		if !shaPattern.MatchString(subject.SHA) {
-			return model.Invalid("commit SHA must be 40 lowercase hexadecimal characters")
-		}
-	default:
-		return model.Invalid("subject must be a pull request, issue, branch or commit")
+	if _, _, err := SubjectIdentity(s.Subject); err != nil {
+		return err
 	}
 	if s.Events == nil {
 		return nil
@@ -116,8 +124,9 @@ func (s Source) Validate() error {
 	if len(filters) < 1 || len(filters) > 32 {
 		return model.Invalid("events must hold 1 to 32 filters")
 	}
+	specific, ci := s.subjectEvents()
 	for _, filter := range filters {
-		if !slices.Contains(allowed, filter.Event) {
+		if !slices.Contains(specific, filter.Event) && !(ci && filter.Event.IsCI()) {
 			return model.Invalid("event %q is not supported for this GitHub subject", filter.Event)
 		}
 		if filter.Event == EventMergeabilityChanged && filter.Actions != nil {

@@ -37,19 +37,6 @@ func (g *State) Subject(ctx context.Context, key SubjectKey) (SubjectState, erro
 	return state, nil
 }
 
-// ValidUntil is when the access's last validation stops holding. It fails with *RefreshDeferredError, naming now,
-// while the access was never validated or its validation failed.
-func (g *State) ValidUntil(ctx context.Context, key AccessKey) (time.Time, error) {
-	row, err := loadRefresh(ctx, g.db, key)
-	if err != nil {
-		return time.Time{}, err
-	}
-	if !row.validUntil.Valid {
-		return time.Time{}, &RefreshDeferredError{Until: now()}
-	}
-	return row.validUntil.Time, nil
-}
-
 // RepositoryName is the name last seen for the repository.
 func (g *State) RepositoryName(ctx context.Context, repositoryID int64) (string, error) {
 	var name string
@@ -60,14 +47,19 @@ func (g *State) RepositoryName(ctx context.Context, repositoryID int64) (string,
 	return name, nil
 }
 
+// Both reconciliation and status add grants only for other repositories.
+// A revision in the base repository never expands the subscription's installation binding.
+const forkGrant = `repository_id != $2 AND repository_id IN (
+	SELECT head_repository_id FROM github_subject_revision
+	WHERE repository_id = $2 AND kind = $3 AND subject_key = $4)`
+
 // RevisionGrants are the App's grants on the repositories, other than the subject's own, that hold a commit the
 // subject has been seen at: a pull request's fork. Deliveries of those repositories are owed to the subject's
 // subscriptions only under a valid grant.
 func (g *State) RevisionGrants(ctx context.Context, appID int64, subject SubjectKey) ([]AccessKey, error) {
 	rows, err := g.db.QueryContext(ctx, `
 		SELECT installation_id, repository_id FROM github_repository_access
-		WHERE app_id = $1 AND repository_id != $2 AND repository_id IN (
-			SELECT head_repository_id FROM github_subject_revision WHERE repository_id = $2 AND kind = $3 AND subject_key = $4)
+		WHERE app_id = $1 AND `+forkGrant+`
 		ORDER BY installation_id, repository_id`, appID, subject.RepositoryID, subject.Kind, subject.Key)
 	if err != nil {
 		return nil, err
@@ -97,29 +89,31 @@ func (g *State) Grant(ctx context.Context, key AccessKey, repositoryName string)
 
 // GrantTx writes the rows of a grant that are not there. The caller holds the GitHub lock.
 func GrantTx(ctx context.Context, tx transaction.Tx, key AccessKey, repositoryName string) error {
-	for _, statement := range []struct {
-		query string
-		args  []any
-	}{
-		{
-			`INSERT INTO github_installation (app_id, installation_id, generation) VALUES ($1, $2, 0) ON CONFLICT DO NOTHING`,
-			[]any{key.AppID, key.InstallationID},
-		},
-		{
-			`INSERT INTO github_repository (repository_id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-			[]any{key.RepositoryID, repositoryName},
-		},
-		{
-			`INSERT INTO github_repository_access (app_id, installation_id, repository_id, generation) VALUES ($1, $2, $3, 0)
-				ON CONFLICT DO NOTHING`,
-			[]any{key.AppID, key.InstallationID, key.RepositoryID},
-		},
-	} {
-		if _, err := tx.ExecContext(ctx, statement.query, statement.args...); err != nil {
-			return err
-		}
+	if err := ensureInstallation(ctx, tx, key.AppID, key.InstallationID); err != nil {
+		return err
 	}
-	return nil
+	if err := ensureRepository(ctx, tx, key.RepositoryID, repositoryName); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO github_repository_access (app_id, installation_id, repository_id, generation) VALUES ($1, $2, $3, 0)
+		ON CONFLICT DO NOTHING`, key.AppID, key.InstallationID, key.RepositoryID)
+	return err
+}
+
+func ensureInstallation(ctx context.Context, tx transaction.Tx, appID, installationID int64) error {
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO github_installation (app_id, installation_id, generation) VALUES ($1, $2, 0) ON CONFLICT DO NOTHING`,
+		appID, installationID)
+	return err
+}
+
+// Only a successful access refresh may rename a known repository.
+func ensureRepository(ctx context.Context, tx transaction.Tx, repositoryID int64, name string) error {
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO github_repository (repository_id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+		repositoryID, name)
+	return err
 }
 
 // SubjectGenerationTx reads the generation fenced by a recorded source page in its publication transaction.

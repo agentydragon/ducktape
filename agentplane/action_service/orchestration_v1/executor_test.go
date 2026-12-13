@@ -91,14 +91,14 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 	}
 	grant := f.identityGrant(t, identity)
 	if grant.Spec.Subject.Identity == nil || grant.Spec.Subject.Identity.Name != "test-worker" ||
-		!slices.Equal(grant.Spec.PolicySets, []string{testExtraPolicy}) ||
+		len(grant.Spec.PolicySetRefs) != 1 || grant.Spec.PolicySetRefs[0].Name != testExtraPolicy || grant.Spec.PolicySetRefs[0].UID == "" ||
 		len(grant.OwnerReferences) != 0 || grant.Labels[policyapi.IdentityUIDLabel] != string(identity.UID) {
 		t.Errorf("the Identity grant is %+v owned by %v, labels %v", grant.Spec, grant.OwnerReferences, grant.Labels)
 	}
 
 	binding := f.policyBinding(t, "test-worker.launcher")
 	if binding.Spec.Subject != (policyapi.Subject{Namespace: f.caller.Namespace, Name: f.caller.Name}) ||
-		!slices.Equal(binding.Spec.PolicySets, []string{"test-worker.launcher"}) {
+		len(binding.Spec.PolicySetRefs) != 1 || binding.Spec.PolicySetRefs[0].Name != "test-worker.launcher" || binding.Spec.PolicySetRefs[0].UID == "" {
 		t.Errorf("the launcher grant binds %+v", binding.Spec)
 	}
 	set := f.policySet(t, "test-worker.launcher")
@@ -204,7 +204,7 @@ func TestLauncherGrantsFollowTheSandboxThroughDatabasePolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 	grants := frame.GetSnapshot().GetBindings()
-	if len(grants) != 1 || !slices.Equal(grants[0].GetSpec().GetPolicySets(), []string{"test-worker.launcher"}) {
+	if len(grants) != 1 || len(grants[0].GetSpec().GetPolicySetRefs()) != 1 || grants[0].GetSpec().GetPolicySetRefs()[0].GetUid() != launcher.GetIdentity().GetUid() {
 		t.Fatalf("launcher's bindings = %v, want one binding of test-worker.launcher", grants)
 	}
 	owners := grants[0].GetOwnerReferences()

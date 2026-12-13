@@ -63,11 +63,89 @@ func TestFreshBaselineSupportsNotificationStore(t *testing.T) {
 	assertApplied(t, db, 38)
 	assertApplied(t, db, 39)
 	assertApplied(t, db, 40)
+	assertApplied(t, db, 41)
 	if err := migratetest.Through(t, schema, 36).Up(t.Context(), db); err != nil {
 		t.Fatal("startup of older binary:", err)
 	}
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal("second startup:", err)
+	}
+}
+
+func TestCommitObservationMigrationBackfillsAndSupportsOldWriters(t *testing.T) {
+	db := cloneDatabase(t)
+	migratetest.UpTo(t, db, schema, 40)
+	postgres.Exec(t, db, `INSERT INTO github_repository (repository_id, full_name) VALUES (7001, 'owner/commit-observations')`)
+
+	const sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	checkPayload := `{"repositoryId":7001,"headSha":"` + sha + `","id":11,"checkAppId":701,"name":"build","status":"completed","conclusion":"success","detailsUrl":"https://checks.example/11","observedAt":"2026-12-12T10:00:00Z"}`
+	statusPayload := `{"repositoryId":7001,"headSha":"` + sha + `","id":12,"name":"ci/unit","status":"success","targetUrl":"https://statuses.example/12","observedAt":"2026-12-12T10:01:00Z"}`
+	missingAppPayload := `{"repositoryId":7001,"headSha":"` + sha + `","id":13,"name":"external","status":"in_progress","observedAt":"2026-12-12T10:02:00Z"}`
+	postgres.Exec(t, db, `INSERT INTO github_commit_current
+		(app_id, installation_id, repository_id, head_sha, event, entity_key, last_sequence, payload)
+		VALUES (1, 2, 7001, $1, 'check_run', '11', 1, $2::jsonb),
+			(1, 2, 7001, $1, 'status', 'ci/unit', 2, $3::jsonb),
+			(1, 2, 7001, $1, 'check_run', '13', 3, $4::jsonb)`, sha, checkPayload, statusPayload, missingAppPayload)
+	postgres.Exec(t, db, `INSERT INTO github_commit_event
+		(app_id, installation_id, repository_id, head_sha, event, payload)
+		VALUES (1, 2, 7001, $1, 'check_run', $2::jsonb), (1, 2, 7001, $1, 'status', $3::jsonb)`, sha, checkPayload, statusPayload)
+
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal("upgrade to typed commit observations:", err)
+	}
+
+	var providerID int64
+	var appID sql.NullInt64
+	var name, status, conclusion sql.NullString
+	var observedAt time.Time
+	if err := db.QueryRowContext(t.Context(), `SELECT provider_id, check_app_id, check_name, check_status, check_conclusion, observed_at
+		FROM github_commit_current WHERE event = 'check_run' AND entity_key = '11'`).Scan(
+		&providerID, &appID, &name, &status, &conclusion, &observedAt); err != nil {
+		t.Fatal("read backfilled check run:", err)
+	}
+	if providerID != 11 || !appID.Valid || appID.Int64 != 701 || name.String != "build" || status.String != "completed" ||
+		conclusion.String != "success" || !observedAt.Equal(time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)) {
+		t.Fatalf("backfilled check run = id %d app %v name %q status %q conclusion %q observed %s", providerID, appID, name.String, status.String, conclusion.String, observedAt)
+	}
+	if err := db.QueryRowContext(t.Context(), `SELECT check_app_id FROM github_commit_current WHERE event = 'check_run' AND entity_key = '13'`).Scan(&appID); err != nil {
+		t.Fatal("read backfilled check without an App ID:", err)
+	}
+	if appID.Valid {
+		t.Fatalf("missing legacy App ID backfilled as %d", appID.Int64)
+	}
+	var contextKey, commitState string
+	if err := db.QueryRowContext(t.Context(), `SELECT entity_key, commit_state FROM github_commit_current WHERE event = 'status'`).Scan(&contextKey, &commitState); err != nil {
+		t.Fatal("read backfilled commit status:", err)
+	}
+	if contextKey != "ci/unit" || commitState != "success" {
+		t.Fatalf("backfilled commit status = %q/%q, want context key ci/unit and success", contextKey, commitState)
+	}
+	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_event WHERE event = 'check_run' AND check_status = 'completed'`); got != 1 {
+		t.Fatalf("backfilled completed event projections = %d, want one", got)
+	}
+	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_current WHERE payload = $1::jsonb`, checkPayload); got != 1 {
+		t.Fatalf("migration changed opaque check-run payload count to %d", got)
+	}
+
+	// An older binary writes only payload. The trigger projects both inserts and later payload updates.
+	oldWriterPayload := `{"repositoryId":7001,"headSha":"` + sha + `","id":14,"appId":702,"name":"old-writer","status":"completed","conclusion":"failure","observedAt":"2026-12-12T10:03:00Z"}`
+	postgres.Exec(t, db, `INSERT INTO github_commit_event (app_id, installation_id, repository_id, head_sha, event, payload)
+		VALUES (1, 2, 7001, $1, 'check_run', $2::jsonb)`, sha, oldWriterPayload)
+	postgres.Exec(t, db, `INSERT INTO github_commit_current
+		(app_id, installation_id, repository_id, head_sha, event, entity_key, last_sequence, payload)
+		VALUES (1, 2, 7001, $1, 'check_run', '14', 4, $2::jsonb)`, sha, oldWriterPayload)
+	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_current
+		WHERE entity_key = '14' AND provider_id = 14 AND check_app_id = 702 AND check_status = 'completed' AND check_conclusion = 'failure'`); got != 1 {
+		t.Fatalf("old-writer insert projection rows = %d, want one", got)
+	}
+	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_event WHERE event = 'check_run' AND check_status = 'completed'`); got != 2 {
+		t.Fatalf("old-writer event projection rows = %d, want two", got)
+	}
+	postgres.Exec(t, db, `UPDATE github_commit_current SET payload = (payload - 'appId') || jsonb_build_object('checkAppId', payload->'appId')
+		WHERE entity_key = '14'`)
+	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_current
+		WHERE entity_key = '14' AND check_app_id = 702 AND payload ? 'checkAppId'`); got != 1 {
+		t.Fatalf("old-writer update projection rows = %d", got)
 	}
 }
 
@@ -192,5 +270,42 @@ func TestBaselineAddsBranchObservationsToVersion35(t *testing.T) {
 		VALUES ($1,nextval('github_branch_observation_version'))`, subscription.ID)
 	if postgres.Count(t, db, `SELECT count(*) FROM github_branch_observation`) != 0 {
 		t.Fatal("unexpected observation after upgrade")
+	}
+}
+
+func TestCommitObservationBackfillResumesAfterFailedBatch(t *testing.T) {
+	db := cloneDatabase(t)
+	migratetest.UpTo(t, db, schema, 40)
+	postgres.Exec(t, db, "INSERT INTO github_repository (repository_id, full_name) VALUES (1, 'owner/restart')")
+	// Sort the malformed timestamp into the second batch. The first batch must
+	// commit independently, without marking the migration as applied.
+	postgres.Exec(t, db, `INSERT INTO github_commit_current
+		(app_id, installation_id, repository_id, head_sha, event, entity_key, last_sequence, payload)
+		SELECT 1, 2, 1, repeat('a', 40), 'check_run', i::text, i,
+			jsonb_build_object('id', i, 'name', 'ci', 'status', 'completed',
+				'observedAt', CASE WHEN i = 1600 THEN 'invalid' ELSE '2026-12-12T10:00:00Z' END)
+		FROM generate_series(1000, 1600) i`)
+	postgres.Exec(t, db, `INSERT INTO github_commit_event
+		(app_id, installation_id, repository_id, head_sha, event, payload)
+		SELECT app_id, installation_id, repository_id, head_sha, event, payload FROM github_commit_current`)
+	if err := Up(t.Context(), db); err == nil {
+		t.Fatal("migration accepted a malformed observation time")
+	}
+	if got := postgres.Count(t, db, "SELECT count(*) FROM github_commit_current WHERE provider_id IS NOT NULL"); got != 500 {
+		t.Fatalf("committed %d current rows before interruption, want 500", got)
+	}
+	postgres.Exec(t, db, `UPDATE github_commit_current SET payload = jsonb_set(payload, '{observedAt}', '"2026-12-12T10:00:00Z"')
+		WHERE entity_key = '1600'`)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal("resume commit observation migration:", err)
+	}
+	assertApplied(t, db, 41)
+	for _, query := range []string{
+		"SELECT count(*) FROM github_commit_current WHERE provider_id = entity_key::bigint AND observed_at IS NOT NULL",
+		"SELECT count(*) FROM github_commit_event WHERE check_status = 'completed'",
+	} {
+		if got := postgres.Count(t, db, query); got != 601 {
+			t.Fatalf("%s returned %d, want 601", query, got)
+		}
 	}
 }

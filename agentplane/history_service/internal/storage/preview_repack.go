@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 )
 
@@ -36,7 +37,8 @@ func (s *Store) previewHistorySession(ctx context.Context, sessionID uuid.UUID,
 	kinds []historypb.EventKind, before RepackBeforeBatch,
 ) (CompactionResult, error) {
 	var total CompactionResult
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	options := postgres.SnapshotOptions()
+	tx, err := s.db.BeginTx(ctx, &options)
 	if err != nil {
 		return total, err
 	}

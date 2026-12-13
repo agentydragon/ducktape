@@ -57,43 +57,26 @@ type Status struct {
 // the generic subscription; all GitHub-owned row reads stay behind this package boundary.
 func LoadStatus(ctx context.Context, q Querier, appID, installationID int64, subject SubjectKey) (Status, error) {
 	rows, err := q.QueryContext(ctx, `
-		SELECT installation_id, repository_id FROM github_repository_access
-		WHERE app_id = $1 AND ((repository_id = $2 AND installation_id = $3) OR repository_id IN (
-			SELECT head_repository_id FROM github_subject_revision
-			WHERE repository_id = $2 AND kind = $4 AND subject_key = $5))
-		ORDER BY repository_id, installation_id`, appID, subject.RepositoryID, installationID, subject.Kind, subject.Key)
+		SELECT installation_id, repository_id, `+accessColumns+` FROM github_repository_access
+		WHERE app_id = $1 AND ((repository_id = $2 AND installation_id = $5) OR (`+forkGrant+`))
+		ORDER BY repository_id, installation_id`, appID, subject.RepositoryID, subject.Kind, subject.Key, installationID)
 	if err != nil {
 		return Status{}, err
 	}
-	var keys []AccessKey
-	for rows.Next() {
-		key := AccessKey{AppID: appID}
-		if err := rows.Scan(&key.InstallationID, &key.RepositoryID); err != nil {
-			rows.Close()
-			return Status{}, err
-		}
-		keys = append(keys, key)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return Status{}, err
-	}
-
+	defer rows.Close()
 	status := Status{Subject: SubjectStatus{Key: subject}}
 	at := now()
-	for _, key := range keys {
-		row, err := loadRefresh(ctx, q, key)
-		if err != nil {
+	for rows.Next() {
+		key := AccessKey{AppID: appID}
+		var row refreshRow
+		if err := rows.Scan(append([]any{&key.InstallationID, &key.RepositoryID}, row.accessDestinations()...)...); err != nil {
 			return Status{}, err
 		}
 		refresh, err := row.status()
 		if err != nil {
 			return Status{}, err
 		}
-		valid, err := accessValid(ctx, q, key, row, at)
-		if err != nil {
-			return Status{}, err
-		}
-		access := AccessStatus{RefreshStatus: refresh, Key: key, CurrentlyValid: valid}
+		access := AccessStatus{RefreshStatus: refresh, Key: key, CurrentlyValid: row.accessValid(at)}
 		if row.checkedAt.Valid {
 			access.CheckedAt = utc(row.checkedAt.Time)
 		}
@@ -101,6 +84,10 @@ func LoadStatus(ctx context.Context, q Querier, appID, installationID int64, sub
 			access.ValidUntil = utc(row.validUntil.Time)
 		}
 		status.Access = append(status.Access, access)
+	}
+
+	if err := rows.Err(); err != nil {
+		return Status{}, err
 	}
 
 	row, err := loadRefresh(ctx, q, subject)

@@ -12,7 +12,7 @@ Strict-mode module code: closures, objects with prototypes and accessors, base a
 What the front end rewrites, so that one construct here has one rule:
 
 - `while (c) s` is `for (; c; ) s`;
-- a template literal and `String(e)` are `+` over strings and `UnOp.toString`;
+- a template literal is `+` over strings and `UnOp.toString`; `String(e)` is `UnOp.string`;
 - `o.k` is `o["k"]`, and a declaration list is one declaration per name;
 - `try … catch … finally` is a `tryCatch` inside a `tryFinally`;
 - an assignment to a name that an `import` binds has the target `Target.frozen`: which declaration a name means is
@@ -64,6 +64,9 @@ inductive UnOp where
   | typeof
   | void
   | toString
+  /-- `String(value)` (ECMA-262 § 22.1.1.1): `ToString`, except that a symbol gives
+  `SymbolDescriptiveString` instead of throwing. -/
+  | string
   deriving DecidableEq, Repr
 
 inductive BinOp where
@@ -78,6 +81,8 @@ inductive BinOp where
   | shl
   | shr
   | ushr
+  /-- `**`. -/
+  | exp
   | eq
   | ne
   | strictEq
@@ -165,8 +170,18 @@ inductive PrivateOp where
   | has
   deriving DecidableEq, Repr
 
+/-- Where an `await` statement at the top level of an async function body puts the awaited value when the
+function resumes: nowhere (`await e;`), an assignment (`x = await e`) or a declaration (`const x = await e`). -/
+inductive AwaitTarget where
+  | discard
+  | assign (x : Name)
+  | declare (kind : DeclKind) (x : Name)
+  deriving DecidableEq, Repr
+
 /-- Primitive operations and opaque ambient references used by the interpreter. -/
 inductive Prim where
+  /-- A BigInt literal. -/
+  | bigint (n : Int)
   | regExpGet (getter : RegExpGetter)
   | globalTypeof (binding : String)
   | valueTypeof
@@ -226,10 +241,17 @@ inductive Prim where
   | isPromise
   /-- Settle a pending Promise once. Object-valued resolutions require thenable semantics. -/
   | settlePromise (reject : Bool)
+  /-- `Promise.prototype.then`'s PerformPromiseThen: arguments are the promise, the two handlers, and the derived
+  promise's capability (promise, resolve, reject). Non-callable handlers become empty. -/
+  | performPromiseThen
   /-- A literal request the loader model cannot continue. With no `importer`, a native browser's
   empty import map guarantees rejection independently of the referrer. Both cases stop modeling
   at the call, before promise resolution or reactions. -/
   | unresolvedImport (importer : Option String) (specifier : String)
+  /-- An `await` statement of an async function body: its one argument reads the awaited value, which a
+  statement before it computed. Only the async function's own body runner (`runAsyncBody`) suspends here;
+  evaluating it anywhere else stops. -/
+  | await (target : AwaitTarget)
   deriving DecidableEq, Repr
 
 /-- `normal` can be called and constructed, `methods and arrows only called, `classCtor` only constructed. -/
@@ -281,6 +303,17 @@ inductive ChainStep (α : Type) where
   | get (key : α)
   | call (args : List α)
   | boundary
+
+/-- What calling deferred code (`Func.opaque`) does. -/
+inductive Invocation where
+  /-- The world runs it, given the callee, receiver and raw arguments. -/
+  | world
+  /-- Evaluation stops for `reason`. -/
+  | refused (reason : String)
+  /-- A generator whose parameters are plain identifiers, so binding them runs no code: the call makes a
+  generator object suspended at its start (GeneratorStart, ECMA-262 § 27.5.3.1). Resuming it stops. -/
+  | suspended
+  deriving DecidableEq, Repr
 
 mutual
 inductive Expr where
@@ -370,12 +403,11 @@ inductive Func where
   |
   withRest (name : DisplayName) (kind : FuncKind) (self : Bool) (fixed : List Name) (rest : Name)
     (body : List Stmt)
-    /-- Deferred code: creation captures `free` cells. Invocation either refuses for the given
-  reason or gives the world the callee, receiver and raw arguments. `code` is the containing
-  source unit's stable ID; `part` identifies a lexical function within it. -/
+    /-- Deferred code: creation captures `free` cells, and `invocation` says what a call does. `code` is the
+  containing source unit's stable ID; `part` identifies a lexical function within it. -/
   |
   opaque (name : DisplayName) (kind : FuncKind) (self : Bool) (length code part : Nat) (free : List Name)
-    (refusal : Option String)
+    (invocation : Invocation)
 /-- A binding pattern initializes cells in its enclosing scope. Object properties
 evaluate their keys and bind their values from left to right. -/
 inductive BindingPattern where
@@ -455,8 +487,8 @@ def Func.body : Func → List Stmt
   | .mk _ _ _ _ b | .withDefaults _ _ _ _ _ b | .withRest _ _ _ _ _ b => b
   | .opaque .. => []
 
-def Func.opaqueBody : Func → Option (Nat × Nat × List Name × Option String)
-  | .opaque _ _ _ _ code part free refusal => some (code, part, free, refusal)
+def Func.opaqueBody : Func → Option (Nat × Nat × List Name × Invocation)
+  | .opaque _ _ _ _ code part free invocation => some (code, part, free, invocation)
   | .mk .. | .withDefaults .. | .withRest .. => none
 
 /-! ## Modules -/

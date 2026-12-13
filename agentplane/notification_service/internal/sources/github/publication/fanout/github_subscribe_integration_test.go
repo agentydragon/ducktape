@@ -199,3 +199,28 @@ func TestADueSubscriptionCarriesTheGitHubAccessItWasAuthorizedUnder(t *testing.T
 	}
 	requireEqual(t, due.SourceState, sourceadapter.ActionsDueState{AfterSequence: ptr(int64(0))})
 }
+
+func TestReplayRequiresAuthorizationWithoutGrantingAnotherInstallation(t *testing.T) {
+	g := newGitHubFixture(t)
+	creation := g.creation(g.source(githubmodel.PullRequestSubject{Number: 7}), "replay")
+	original, err := g.Subscribe(t.Context(), g.owner, creation, sourceadapter.GitHubAuthorization{Access: g.access()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Subscribe(t.Context(), g.owner, creation, sourceadapter.ActionsAuthorization{}); err == nil {
+		t.Fatal("replayed a GitHub subscription with Action authorization")
+	}
+
+	// The caller now has access through a different installation. A retry
+	// returns the existing subscription without registering the new grant.
+	other := g.access()
+	other.InstallationID++
+	replay, err := g.Subscribe(t.Context(), g.owner, creation, sourceadapter.GitHubAuthorization{Access: other})
+	if err != nil || replay.ID != original.ID {
+		t.Fatalf("replay = %v, %v, want %v", replay.ID, err, original.ID)
+	}
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_repository_access
+		WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3`, other.AppID, other.InstallationID, other.RepositoryID); got != 0 {
+		t.Fatal("replay created a grant for the new installation")
+	}
+}

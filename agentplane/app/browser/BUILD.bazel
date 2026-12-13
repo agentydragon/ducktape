@@ -40,6 +40,7 @@ py_test(
         "-o",
         "faulthandler_timeout=200",
     ],
+    data = ["//agentplane/app/frontend/testing:cache_probe.js"],
     exec_properties = _BROWSER_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     shard_count = 16,
@@ -77,6 +78,7 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
+        "@rules_python//python/runfiles",
     ],
 )
 

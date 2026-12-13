@@ -85,10 +85,10 @@ observation. The host answers whether its intrinsic has a newer one. -/
 def symbolMember (k : String) : M W Val :=
   match WellKnownSymbol.ofMember? k with
   | some sym =>
-    if sym.inEveryRealm then pure (.wellKnownSymbol sym)
+    if sym.inEveryRealm then pure (.symbol (.wellKnown sym))
     else do
       if (← readHostRef (.property IntrinsicName.symbol k)) == .host sym.description then
-        pure (.wellKnownSymbol sym)
+        pure (.symbol (.wellKnown sym))
       else unknown s!"ambient {sym.description} has an unsupported identity"
   | none => unknown "a property of host value %Symbol%"
 
@@ -179,7 +179,8 @@ def hostMember (name k : String) : M W Val :=
           readIntrinsicPrototype "DOMException" DOMException.identity DOMException.prototypeHandle domExceptionHostProto
         else if name == IntrinsicName.object && k == "toString" then
           readObjectToString
-        else if (k == "apply" && (name == Object.assignHandle || name == IntrinsicName.stringFromCharCode)) ||
+        else if (k == "call" && (name == Object.prototypeHasOwnPropertyHandle || name == IntrinsicName.arrayPrototypeSlice)) ||
+            (k == "apply" && (name == Object.assignHandle || name == IntrinsicName.stringFromCharCode)) ||
             (k == "bind" && name == Object.setPrototypeOfHandle) then
           readInheritedHostMethod name k
         -- [Set.prototype](https://tc39.es/ecma262/#sec-set.prototype) is

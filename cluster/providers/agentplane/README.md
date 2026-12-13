@@ -37,7 +37,8 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
 
 ## PolicySet and PolicyBinding
 
-- `spec.forProvider` uses the policy API spec, including its rule and subject validation. The record name is `metadata.name`.
+- `spec.forProvider` is the Crossplane declaration form, with the policy API's rule and subject validation plus
+  Crossplane-only set names and UID pin maps. The record name is `metadata.name`.
 - Crossplane creates the policy record through the same CRUD API as any authorized client. It uses the Kubernetes
   object's UID as part of a stable create idempotency key. After an interrupted create it can look up that request's
   record and recover the UID. Updates and deletes require the observed record UID.
@@ -56,8 +57,8 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
   can rebind the reference. `Always` follows the current record behind the name and updates the pin when the target is
   replaced. A stored all-zero UUID is a known-missing pin and is not adopted under `IfNotPresent`; use `Always` to adopt a
   later target. `Always` cannot be combined with an explicit UID.
-- The provider sends and compares ordered set references. It ignores any name lists and UID maps returned by
-  PolicyService. If a stored binding or grant lacks those references or a stored reference lacks a UID, the default
+- The provider resolves the declaration fields into ordered UID-pinned references. PolicyService stores and returns
+  only those references. If a stored binding or grant lacks those references or a stored reference lacks a UID, the default
   policy refuses to look up a replacement by name. Supply an explicit UID or select `Always` to resolve it.
 - The policy overrides are `spec.referencePolicies.identity`, `policySets.<name>`, `credentials.<name>` and
   `roleSets.<name>` on PolicyBinding, PolicySet and ServiceAccountGrant as applicable. Ducktape declarations that should
@@ -80,12 +81,11 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
 
 ## Kubernetes account intent
 
-ManagedServiceAccount, ServiceAccountGrant and KubernetesRoleSet use the same name, UID,
+ServiceAccountGrant and KubernetesRoleSet use the same name, UID,
 authorization and create recovery rules as policy sets and bindings. Synced records can
-still be waiting for Kubernetes: account and grant Ready reflects PolicyService's
+still be waiting for Kubernetes: grant Ready reflects PolicyService's
 `KubernetesReady` for the current generation. Deletion remains pending until PolicyService
-observes target cleanup. Keep Git declarations free of expiry timestamps for standing accounts
-and grants.
+observes target cleanup. Keep Git declarations free of expiry timestamps for standing grants.
 
 ## EnvironmentTemplate
 

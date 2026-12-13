@@ -151,11 +151,10 @@ theorem reflectedGetWith_le {call call' : Call W} (h : Call.le call call') (args
     | undef => exact M.le_refl _
     | null => exact M.le_refl _
     | bool _ => exact M.le_refl _
+    | bigint _ => exact M.le_refl _
     | num _ => exact M.le_refl _
     | str _ => exact M.le_refl _
-    | wellKnownSymbol _ => exact M.le_refl _
     | symbol _ => exact M.le_refl _
-    | registeredSymbol _ => exact M.le_refl _
     | error _ _ => exact M.le_refl _
     | host _ => exact M.le_refl _
 
@@ -184,7 +183,7 @@ theorem copySpread_le {call call' : Call W} (h : Call.le call call') (target : A
 theorem protoProp_le {call call' : Call W} (h : Call.le call call') (owner : String)
     (names : List String) (base : Val) (k : PropertyKey) :
     protoProp call owner names base k ⊑ protoProp call' owner names base k := by
-  cases k <;> simp only [protoProp, protoPropWith] <;> try split
+  rcases k with _ | (_ | _ | _) <;> simp only [protoProp, protoPropWith] <;> try split
   all_goals
     first
     | exact M.le_refl _
@@ -687,10 +686,19 @@ macro_rules
 
 section step
 
-theorem AsyncPrefix.invokeBody_le (prototype : Addr) {body body' : M W Val} (h : body ⊑ body') :
+theorem AsyncPrefix.invokeBody_le (prototype : Addr) {body body' : Addr → M W (Option Val)}
+    (h : ∀ promise, body promise ⊑ body' promise) :
     invokeBody prototype body ⊑ invokeBody prototype body' := by
   unfold invokeBody
-  exact M.le_bind (M.le_refl _) fun _ => M.le_bind (attempt_le h) fun _ => M.le_refl _
+  exact M.le_bind (M.le_refl _) fun promise => M.le_bind (attempt_le (h promise)) fun _ => M.le_refl _
+
+theorem runAsyncBody_le {body body' : Env → List Stmt → M W Flow}
+    (h : ∀ env stmts, body env stmts ⊑ body' env stmts) (promise : Addr) (env : Env) (stmts : List Stmt) :
+    runAsyncBody body promise env stmts ⊑ runAsyncBody body' promise env stmts := by
+  unfold runAsyncBody
+  split
+  · exact M.le_bind (h _ _) fun _ => M.le_refl _
+  · exact M.le_bind (h _ _) fun _ => M.le_refl _
 
 variable {n m : Nat} (ih : Mono W n m)
 
@@ -785,7 +793,8 @@ theorem Mono.call_succ (callee this : Val) (args : List Val) :
     unfold dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
     mono ih
     apply AsyncPrefix.invokeBody_le
-    mono ih
+    intro promise
+    exact M.le_bind (M.le_refl _) fun env => runAsyncBody_le (fun env stmts => ih.stmts env stmts) promise env _
   cases callee with
   | host name =>
     by_cases reflectSet : name = IntrinsicName.reflectSet
@@ -802,7 +811,13 @@ theorem Mono.call_succ (callee this : Val) (args : List Val) :
         · subst name
           change prim (callFn n) .defineProperties args ⊑ prim (callFn m) .defineProperties args
           exact prim_le ih.callLe .defineProperties args
-        · simpa [callFn, reflectSet, reflectGet, special] using
+        · by_cases define : name = Object.definePropertyHandle
+          · subst name
+            exact prim_le ih.callLe .defineProperty args
+          by_cases read : name = IntrinsicName.objectGetOwnPropertyDescriptor
+          · subst name
+            exact prim_le ih.callLe .getOwnPropertyDescriptor args
+          simpa [callFn, reflectSet, reflectGet, special, define, read] using
             withKeyReflection_le ih.callLe (.host name) (args.headD .undef) (regular (.host name))
   | _ => exact regular _
 

@@ -1,21 +1,44 @@
 module
 
 public import EsmSplit.CoreJS.Syntax
-import NativeJs.RegExp
+public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Substitution
+public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Capture
+public import NativeJs.RegExp
 
 public section
 
 namespace CoreJS
 
-private def sourceSafe : List Char → Bool
-  | [] => true
-  | '\\' :: c :: rest => !(['\n', '\r', Char.ofNat 0x2028, Char.ofNat 0x2029].contains c) && sourceSafe rest
-  | c :: rest => !(['/', '\n', '\r', Char.ofNat 0x2028, Char.ofNat 0x2029].contains c) && sourceSafe rest
+private def lineTerminator (c : Char) : Bool :=
+  ['\n', '\r', Char.ofNat 0x2028, Char.ofNat 0x2029].contains c
+
+/-- EscapeRegExpPattern leaves a slash inside a character class unchanged.
+In the supported non-v grammar classes do not nest. Escapes consume the
+following character, including brackets, without changing class state. -/
+private def sourceSafe (inClass : Bool) : List Char → Bool
+  | [] => !inClass
+  | '\\' :: c :: rest => !lineTerminator c && sourceSafe inClass rest
+  | '[' :: rest => sourceSafe true rest
+  | ']' :: rest => sourceSafe false rest
+  | '/' :: rest => inClass && sourceSafe inClass rest
+  | c :: rest => !lineTerminator c && sourceSafe inClass rest
 
 /-- Validate construction independently of whether the evaluator can execute a
 match. Restrict to source text whose observable spelling is unchanged. -/
 def validConstructedSource (source flags : String) : Bool :=
-  !source.isEmpty && sourceSafe source.toList && (NativeJs.RegExp.validate source flags).isOk
+  !source.isEmpty && sourceSafe false source.toList && (NativeJs.RegExp.validate source flags).isOk
+
+/-- The class slash passes the spelling check; validity still comes from
+the same grammar as every other constructor pattern. -/
+theorem classSlash_validation (flags : String) :
+    validConstructedSource "[/]" flags = (NativeJs.RegExp.validate "[/]" flags).isOk := by
+  rfl
+
+/-- A slash after a class closes must be escaped, whatever follows. -/
+theorem outsideSlash_rejected (source flags : String) (rest : List Char)
+    (starts : source.toList = '[' :: '/' :: ']' :: '/' :: rest) :
+    validConstructedSource source flags = false := by
+  simp [validConstructedSource, starts, sourceSafe]
 
 private def classEndpoint (unit : UInt16) : Bool :=
   let n := unit.toNat
@@ -150,41 +173,35 @@ private def wordPatternAlternatives? (source : String) : Option (List String) :=
   guard (alternatives.all fun s => !s.isEmpty && s.toList.all (fun c => c.toNat < 128 && word c))
   return alternatives
 
+/-- In a non-Unicode class, syntax characters such as . and [ denote
+themselves. A backslash can quote a syntax character or a hyphen. Leave
+ranges, shorthand sets and character escapes to a more general matcher. -/
 private def literalClassUnits : List Char → Option (List UInt16)
   | [] => some []
   | '\\' :: c :: rest => do
-    guard (c == '[' || c == ']')
+    guard (NativeJs.RegExp.syntaxCharacter.contains c || c == '-')
     return c.toNat.toUInt16 :: (← literalClassUnits rest)
   | c :: rest => do
-    guard (c.toNat < 128 && (c.isAlphanum || c == '|' || c == '_'))
+    guard (32 ≤ c.toNat && c.toNat < 127 && !"-]\\".contains c)
     return c.toNat.toUInt16 :: (← literalClassUnits rest)
 
-/-- A single PatternCharacter, or a class of literal code units. Reject
-syntax such as `.` and `|` and characters that span two UTF-16 units. -/
-private def literalMatchUnits (pattern : String) : Option (List UInt16) := do
+/-- A single PatternCharacter, escaped syntax character, or positive class.
+Each successful match consumes exactly one UTF-16 unit. -/
+def literalMatchUnits (pattern : String) : Option (List UInt16) := do
   if let [c] := pattern.toList then
     guard (!NativeJs.RegExp.syntaxCharacter.contains c)
     let [u] := JSString.encodeChar c | none
     return [u]
+  if let ['\\', c] := pattern.toList then
+    guard (NativeJs.RegExp.syntaxCharacter.contains c)
+    return [c.toNat.toUInt16]
   let body ← pattern.dropPrefix? "["
   let body ← body.toString.dropSuffix? "]"
-  let units ← literalClassUnits body.toString.toList
-  guard (!units.isEmpty)
-  return units
+  guard (!body.isEmpty && !body.startsWith "^")
+  literalClassUnits body.toString.toList
 
-/-- [RegExp.prototype[@@replace]](https://tc39.es/ecma262/#sec-regexp.prototype-@@replace)
-with only the global flag and a literal replacement. Each match consumes one
-code unit, so a single pass finds every match without scanning inserted text.
-The caller guards the matcher, the prototype and the initial lastIndex. -/
-private def RegExpData.replaceLiteralUnits (rx : RegExpData) (text replacement : JSString) : Option JSString := do
-  guard (rx.flags == "g" && !replacement.units.contains 36)
-  let units ← literalMatchUnits rx.pattern
-  return JSString.ofUnits (text.units.flatMap fun c => if units.contains c then replacement.units else [c])
-
-/-- Replace supported code units or whole ASCII words. Replacement strings containing
-`$` are left unsupported because replacement substitutions are outside this model. -/
-def RegExpData.replaceLiteral (rx : RegExpData) (text replacement : JSString) : Option JSString := do
-  if let some result := rx.replaceLiteralUnits text replacement then return result
+/-- Whole ASCII words support literal replacement only. -/
+private def RegExpData.replaceWords (rx : RegExpData) (text replacement : JSString) : Option JSString := do
   let input ← text.toString?
   let literal ← replacement.toString?
   guard (!literal.contains '$' && input.toList.all (·.toNat < 128))
@@ -205,5 +222,27 @@ def RegExpData.replaceLiteral (rx : RegExpData) (text replacement : JSString) : 
         let (piece, matched) := flush part used
         scan [] ((out ++ piece).push c) matched rest
   return scan [] "" false input.toList
+
+/-- Global unit and single-capture matchers support substitution. The caller checks
+the instance, prototype, writable lastIndex and initial positive zero. -/
+def RegExpData.replaceString (rx : RegExpData) (text replacement : JSString) : Option JSString := do
+  if rx.flags == "g" then
+    if let some units := literalMatchUnits rx.pattern then
+      return ← RegExpSubstitution.replace units text replacement
+    if let some alternatives := RegExpCapture.compile rx.pattern then
+      return ← RegExpCapture.replace alternatives text replacement
+  rx.replaceWords text replacement
+
+theorem RegExpData.replaceString_units {rx : RegExpData} {units : List UInt16}
+    (global : rx.flags = "g") (matcher : literalMatchUnits rx.pattern = some units)
+    (text replacement : JSString) :
+    rx.replaceString text replacement = RegExpSubstitution.replace units text replacement := by
+  simp [RegExpData.replaceString, global, matcher]
+
+theorem RegExpData.replaceString_capture {rx : RegExpData} {choices : List RegExpCapture.Branch}
+    (global : rx.flags = "g") (multi : literalMatchUnits rx.pattern = none)
+    (matcher : RegExpCapture.compile rx.pattern = some choices) (text replacement : JSString) :
+    rx.replaceString text replacement = RegExpCapture.replace choices text replacement := by
+  simp [RegExpData.replaceString, global, multi, matcher]
 
 end CoreJS

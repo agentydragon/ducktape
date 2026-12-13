@@ -34,7 +34,7 @@ def ecmascript : HostPremises := Id.run do
   let members := fun owner (rows : List (String × String)) =>
     rows.map fun (key, handle) => member owner key handle
   let fromCharCode := IntrinsicName.stringFromCharCode
-  let mathMethods := ["abs", "clz32", "floor", "log", "max", "min", "random", "round", "sign"].map fun key =>
+  let mathMethods := ["abs", "ceil", "clz32", "floor", "log", "max", "min", "random", "round", "sign"].map fun key =>
     member IntrinsicName.math key (IntrinsicIdentity.member "Math" key).handle
   return {
     typeofBindings := types .function ["BigInt"]
@@ -50,11 +50,16 @@ def ecmascript : HostPremises := Id.run do
       [member IntrinsicName.reflect "get" IntrinsicName.reflectGet,
        member IntrinsicName.reflect "set" IntrinsicName.reflectSet,
        member IntrinsicName.reflect "ownKeys" IntrinsicName.reflectOwnKeys,
+       member IntrinsicName.reflect "isExtensible" IntrinsicName.reflectIsExtensible,
+       member IntrinsicName.reflect "preventExtensions" IntrinsicName.reflectPreventExtensions,
        member IntrinsicName.symbol "for" IntrinsicName.symbolFor] ++
       members IntrinsicName.object [
         ("assign", Object.assignHandle), ("create", Object.createHandle),
         ("defineProperties", Object.definePropertiesHandle), ("defineProperty", Object.definePropertyHandle),
         ("hasOwn", Object.hasOwnHandle), ("is", Object.isHandle),
+        ("isExtensible", Object.isExtensibleHandle), ("isFrozen", Object.isFrozenHandle),
+        ("isSealed", Object.isSealedHandle), ("preventExtensions", Object.preventExtensionsHandle),
+        ("seal", Object.sealHandle),
         ("getOwnPropertyDescriptor", (IntrinsicIdentity.member "Object" "getOwnPropertyDescriptor").handle),
         ("getOwnPropertyDescriptors", Object.getOwnPropertyDescriptorsHandle),
         ("getOwnPropertyNames", Object.getOwnPropertyNamesHandle),

@@ -6,7 +6,6 @@ import { useQuery } from "@tanstack/react-query";
 import { getGitHubLabelSummaries } from "../../client";
 
 import { TextBlock } from "../../../ui/text_block";
-import type { ActionPresentation } from "../presentation";
 import { definePreview } from "../entry";
 import { defineResultPreview, type ResultPreviewProps } from "../result_entry";
 import {
@@ -15,6 +14,7 @@ import {
   displayState,
   Field,
   githubPresentation,
+  type GitHubRenderer,
   GitHubItem,
   pageInput,
   pagination,
@@ -475,19 +475,14 @@ function IssueWriteArguments({
   );
 }
 
-export const issueRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
+export const issueRenderers: GitHubRenderer[] = [
   [
     "issue_read",
     githubPresentation({
-      label: "Read GitHub issue",
       schema: read,
       result: issueReadResult,
       cardDecision: true,
-      compact: ({ args }) => (
-        <Text size="sm">
-          {args.owner}/{args.repo}#{args.issue_number} · {readMethods[args.method]}
-        </Text>
-      ),
+      compact: ({ args }) => <RepoSlug args={args} number={args.issue_number} detail={readMethods[args.method]} />,
       request: ({ args }) => (
         <Stack gap={4}>
           <IssueTarget args={args} />
@@ -500,7 +495,6 @@ export const issueRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   [
     "list_issues",
     githubPresentation({
-      label: "List GitHub issues",
       schema: readList,
       cardDecision: true,
       compact: RepoSlug,
@@ -541,7 +535,6 @@ export const issueRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   [
     "search_issues",
     githubPresentation({
-      label: "Search GitHub issues",
       schema: issueSearchArgs,
       request: ({ args }) => (
         <Stack gap={4}>
@@ -571,7 +564,6 @@ export const issueRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
     "issue_write",
     {
       ...githubPresentation({
-        label: "Change GitHub issue",
         schema: write,
         outcome: awaitingGitHubSubmission,
         compact: (props) => <IssueWriteArguments {...props} collapsed />,
@@ -586,7 +578,6 @@ export const issueRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   [
     "sub_issue_write",
     githubPresentation({
-      label: "Change GitHub sub-issue relationship",
       schema: relation,
       compact: ({ args }) => <Text size="sm">{relationLabels[args.method]}</Text>,
       request: ({ args }) => (
@@ -620,13 +611,8 @@ export const issueRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   [
     "add_issue_comment",
     githubPresentation({
-      label: "Comment or react on GitHub issue",
       schema: addComment,
-      compact: ({ args }) => (
-        <Text size="sm">
-          {args.owner}/{args.repo}#{args.issue_number}
-        </Text>
-      ),
+      compact: ({ args }) => <RepoSlug args={args} number={args.issue_number} />,
       request: ({ args }) => (
         <Stack gap={4}>
           <IssueTarget args={args} />
@@ -662,7 +648,6 @@ export const issueRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   [
     "update_issue_comment",
     githubPresentation({
-      label: "Edit GitHub issue comment",
       schema: editComment,
       compact: RepoSlug,
       request: ({ args }) => (
@@ -680,7 +665,6 @@ export const issueRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   [
     "list_issue_fields",
     githubPresentation({
-      label: "List GitHub issue fields",
       schema: metaTarget,
       request: ({ args }) => <MetaTarget args={args} />,
       compact: ({ args }) => <Field name="Owner" value={args.owner} />,
@@ -702,7 +686,6 @@ export const issueRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   [
     "list_issue_types",
     githubPresentation({
-      label: "List GitHub issue types",
       schema: metaTarget,
       request: ({ args }) => <MetaTarget args={args} />,
       compact: ({ args }) => <Field name="Owner" value={args.owner} />,
@@ -722,14 +705,9 @@ export const issueRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   [
     "get_label",
     githubPresentation({
-      label: "Read GitHub issue label",
       schema: repoInput.extend({ name: z.string().min(1) }),
       cardDecision: true,
-      compact: ({ args }) => (
-        <Text size="sm">
-          {args.owner}/{args.repo} · {args.name}
-        </Text>
-      ),
+      compact: ({ args }) => <RepoSlug args={args} detail={args.name} />,
       request: ({ args }) => (
         <Stack gap={4}>
           <RepoTarget repo={args} path="/labels" />
@@ -745,4 +723,4 @@ export const issueRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
       }),
     }),
   ],
-]);
+];

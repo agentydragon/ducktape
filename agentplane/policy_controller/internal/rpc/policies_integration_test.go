@@ -185,7 +185,7 @@ func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
 	request := &policypb.CreatePolicyBindingRequest{
 		Name: "standing", IdempotencyKey: "standing",
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent"}}, PolicySets: []string{"base"},
+			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent"}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}},
 		},
 	}
 	first, err := f.provider.CreatePolicyBinding(ctx, request)
@@ -225,7 +225,7 @@ func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
 		conditions[0].GetMessage() != report.Condition.Message {
 		t.Fatalf("reader status event = %v, %v", frame, err)
 	}
-	request.Spec.PolicySets = []string{"other"}
+	request.Spec.PolicySetRefs = []*resourcepb.SetReference{{Name: "other"}}
 	changed, err := f.provider.UpdatePolicyBinding(ctx, &policypb.UpdatePolicyBindingRequest{
 		Name: request.Name, RecordUid: uid, Spec: request.Spec,
 	})
@@ -283,17 +283,14 @@ func TestGrantAndIdentityDeletionFenceAcrossReplicas(t *testing.T) {
 	}
 }
 
-func TestLauncherBindingReplayAcrossProjectionRetirement(t *testing.T) {
+func TestLauncherBindingReplayUsesPinnedReferences(t *testing.T) {
 	stored := policyapi.PolicyBindingSpec{
 		Subject:       policyapi.Subject{Namespace: "agents", Name: "launcher"},
 		PolicySetRefs: []policyapi.SetReference{{Name: "target.launcher", UID: uuid.NewString()}},
 	}
 	previous := stored.DeepCopy()
-	if err := previous.ProjectReferences(); err != nil {
-		t.Fatal(err)
-	}
 	if !sameLauncherBinding(stored, *previous) || !sameLauncherBinding(*previous, stored) {
-		t.Fatal("replay depends on legacy set projections")
+		t.Fatal("matching references were not recognized as a replay")
 	}
 	stored.PolicySetRefs[0].UID = uuid.NewString()
 	if sameLauncherBinding(stored, *previous) {
@@ -347,13 +344,13 @@ func TestKubernetesIntentAPIUsesUIDsAndLeavesPendingRemovalVisible(t *testing.T)
 	ctx := testContext(t)
 	spec := &resourcepb.ServiceAccountGrantSpec{
 		ServiceAccount: &resourcepb.ServiceAccountTarget{Namespace: "test", Name: "reader"},
-		RoleSets:       []string{"read"},
+		RoleSetRefs:    []*resourcepb.SetReference{{Name: "read"}},
 	}
 	request := &policypb.CreateServiceAccountGrantRequest{Name: "grant", Spec: spec, IdempotencyKey: "declaration"}
 	_, err := f.operator.CreateServiceAccountGrant(ctx, request)
 	wantCode(t, "a regular writer cannot create native RBAC intent", err, codes.PermissionDenied)
 	invalid := proto.CloneOf(request)
-	invalid.Spec.RoleSets = nil
+	invalid.Spec.RoleSetRefs = nil
 	_, err = f.provider.CreateServiceAccountGrant(ctx, invalid)
 	wantCode(t, "empty role sets", err, codes.InvalidArgument)
 
@@ -363,9 +360,6 @@ func TestKubernetesIntentAPIUsesUIDsAndLeavesPendingRemovalVisible(t *testing.T)
 	}
 	if refs := created.GetRecord().GetSpec().GetRoleSetRefs(); len(refs) != 1 || refs[0].Name != "read" || refs[0].Uid != uuid.Nil.String() {
 		t.Fatalf("direct role refs: %v", refs)
-	}
-	if got := created.GetRecord().GetSpec().GetRoleSetUids()["read"]; got != uuid.Nil.String() {
-		t.Fatalf("missing RoleSet should be unresolved: %q", got)
 	}
 	uid := created.GetRecord().GetIdentity().GetUid()
 	if _, err := uuid.Parse(uid); err != nil {
@@ -549,7 +543,7 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 	}})
 	created, err := f.provider.CreatePolicyBinding(ctx, &policypb.CreatePolicyBindingRequest{
 		Name: "mixed", Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent"}}, PolicySets: []string{"good", "postgres", "bad", "absent"},
+			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent"}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "good"}, {Name: "postgres"}, {Name: "bad"}, {Name: "absent"}},
 		},
 	})
 	if err != nil {
@@ -650,21 +644,18 @@ func TestEditCannotRepairMissingPinsByName(t *testing.T) {
 		if err := pinBinding(tx, &binding, binding.DeepCopy()); status.Code(err) != codes.FailedPrecondition {
 			t.Fatalf("missing subject pin: %v", err)
 		}
-		binding = policyapi.PolicyBindingSpec{PolicySets: []string{"missing"}}
+		binding = policyapi.PolicyBindingSpec{PolicySetRefs: []policyapi.SetReference{{Name: "missing"}}}
 		if err := pinBinding(tx, &binding, binding.DeepCopy()); status.Code(err) != codes.FailedPrecondition {
 			t.Fatalf("missing set pin: %v", err)
 		}
-		binding.PolicySetUIDs = map[string]string{"missing": uuid.NewString()}
-		desired := policyapi.PolicyBindingSpec{PolicySets: []string{"missing"}}
+		desired := policyapi.PolicyBindingSpec{PolicySetRefs: []policyapi.SetReference{{Name: "missing"}}}
 		if err := pinBinding(tx, &desired, &binding); status.Code(err) != codes.FailedPrecondition {
-			t.Fatalf("legacy map supplied a stored pin: %v", err)
+			t.Fatalf("unresolved stored reference was repaired by name: %v", err)
 		}
-		grant := &policyapi.ServiceAccountGrant{Spec: policyapi.ServiceAccountGrantSpec{
-			RoleSets: []string{"missing"}, RoleSetUIDs: map[string]string{"missing": uuid.NewString()},
-		}}
-		desiredGrant := &policyapi.ServiceAccountGrant{Spec: policyapi.ServiceAccountGrantSpec{RoleSets: []string{"missing"}}}
+		grant := &policyapi.ServiceAccountGrant{Spec: policyapi.ServiceAccountGrantSpec{RoleSetRefs: []policyapi.SetReference{{Name: "missing"}}}}
+		desiredGrant := &policyapi.ServiceAccountGrant{Spec: policyapi.ServiceAccountGrantSpec{RoleSetRefs: []policyapi.SetReference{{Name: "missing"}}}}
 		if err := pinReferences(tx, desiredGrant, grant); status.Code(err) != codes.FailedPrecondition {
-			t.Fatalf("legacy map supplied a stored role pin: %v", err)
+			t.Fatalf("unresolved stored role reference was repaired by name: %v", err)
 		}
 		set := policyapi.PolicySetSpec{Rules: []policyapi.Rule{{CredentialRef: &policyapi.CredentialRef{Name: "missing"}}}}
 		if err := tx.PinPolicySetCredentials(&set, set.DeepCopy()); !errors.Is(err, identitystore.ErrCredentialReference) {
@@ -694,7 +685,7 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 	}
 	first := createSet("base")
 	request := &policypb.CreatePolicyBindingRequest{Name: "binding", IdempotencyKey: "one", Spec: &resourcepb.PolicyBindingSpec{
-		Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent"}}, PolicySets: []string{"base", "missing"},
+		Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent"}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}, {Name: "missing"}},
 	}}
 	check := func(binding *policypb.PolicyBinding, expected string) {
 		t.Helper()
@@ -702,8 +693,7 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 		if len(refs) != 2 || refs[0].Name != "base" || refs[0].Uid != expected || refs[1].Name != "missing" || refs[1].Uid != uuid.Nil.String() {
 			t.Fatalf("direct refs: %v", refs)
 		}
-		pins := binding.GetSpec().GetPolicySetUids()
-		if binding.GetSpec().GetSubject().GetIdentity().GetUid() != subject.GetIdentity().GetIdentity().GetUid() || len(pins) != 2 || pins["base"] != expected || pins["missing"] != uuid.Nil.String() {
+		if binding.GetSpec().GetSubject().GetIdentity().GetUid() != subject.GetIdentity().GetIdentity().GetUid() {
 			t.Fatalf("binding lost UID references: %v", binding)
 		}
 	}
@@ -712,6 +702,14 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(created.GetBinding(), first)
+	record, err := f.store.Policy(ctx, identitystore.Binding, request.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := string(record.Object)
+	if strings.Contains(raw, `"policySets"`) || strings.Contains(raw, `"policySetUids"`) || !strings.Contains(raw, `"policySetRefs"`) {
+		t.Fatalf("expected only direct references in storage: %s", raw)
+	}
 	if _, err := f.provider.DeletePolicySet(ctx, &policypb.DeletePolicySetRequest{Name: "base", RecordUid: first}); err != nil {
 		t.Fatal(err)
 	}
@@ -730,10 +728,10 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 	}
 	check(updated.GetBinding(), first)
 	edit.Spec.PolicySetRefs = []*resourcepb.SetReference{{Name: "base", Uid: second}, {Name: "missing"}}
-	edit.Spec.PolicySetUids = map[string]string{"base": first}
+	edit.Spec.PolicySetRefs = append(edit.Spec.PolicySetRefs, &resourcepb.SetReference{Name: "base", Uid: first})
 	_, err = f.provider.UpdatePolicyBinding(ctx, edit)
-	wantCode(t, "conflicting projections", err, codes.InvalidArgument)
-	edit.Spec.PolicySets, edit.Spec.PolicySetUids = nil, nil
+	wantCode(t, "conflicting pins for the same name", err, codes.InvalidArgument)
+	edit.Spec.PolicySetRefs = edit.Spec.PolicySetRefs[:2]
 	rebound, err := f.provider.UpdatePolicyBinding(ctx, edit)
 	if err != nil {
 		t.Fatal(err)
@@ -742,4 +740,25 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 	edit.Spec.PolicySetRefs[0].Uid = first
 	_, err = f.provider.UpdatePolicyBinding(ctx, edit)
 	wantCode(t, "stale rebind", err, codes.Aborted)
+}
+
+func TestRetiredSetFieldsStayReserved(t *testing.T) {
+	binding := (&resourcepb.PolicyBindingSpec{}).ProtoReflect().Descriptor()
+	grant := (&resourcepb.ServiceAccountGrantSpec{}).ProtoReflect().Descriptor()
+	for _, spec := range []proto.Message{&resourcepb.PolicyBindingSpec{}, &resourcepb.ServiceAccountGrantSpec{}} {
+		desc := spec.ProtoReflect().Descriptor()
+		if !desc.ReservedRanges().Has(2) || !desc.ReservedRanges().Has(4) {
+			t.Errorf("%s must reserve the former set list and UID map numbers", desc.FullName())
+		}
+	}
+	if !binding.ReservedNames().Has("policy_sets") || !binding.ReservedNames().Has("policy_set_uids") ||
+		!grant.ReservedNames().Has("role_sets") || !grant.ReservedNames().Has("role_set_uids") {
+		t.Error("the former set list and UID map names must remain reserved")
+	}
+	if refs := binding.Fields().ByName("policy_set_refs"); refs == nil || refs.Number() != 5 {
+		t.Error("policy_set_refs must remain field 5")
+	}
+	if refs := grant.Fields().ByName("role_set_refs"); refs == nil || refs.Number() != 5 {
+		t.Error("role_set_refs must remain field 5")
+	}
 }

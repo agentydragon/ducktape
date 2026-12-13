@@ -18,12 +18,12 @@ abbrev protoPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W �
   | .str k =>
     if names.contains k then pure (.host (IntrinsicName.prototypeMethod owner k))
     else getFromWith sync call objectProto base (.str k)
-  | .wellKnownSymbol sym =>
+  | .symbol (.wellKnown sym) =>
     if sym == .iterator && owner == "String.prototype" then
       sync (unknown "String.prototype[Symbol.iterator] is a host method")
-    else getFromWith sync call objectProto base (.wellKnownSymbol sym)
-  | .symbol identity => getFromWith sync call objectProto base (.symbol identity)
-  | .registeredSymbol key => getFromWith sync call objectProto base (.registeredSymbol key)
+    else getFromWith sync call objectProto base (.symbol (.wellKnown sym))
+  | .symbol (.fresh identity) => getFromWith sync call objectProto base (.symbol (.fresh identity))
+  | .symbol (.registered key) => getFromWith sync call objectProto base (.symbol (.registered key))
 
 def protoProp (call : Call W) (owner : String) (names : List String) (base : Val)
     (key : PropertyKey) : M W Val :=
@@ -45,11 +45,12 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
       sync (lift v)
     | none =>
       protoPropWith sync call "String.prototype" stringProtoNames base k
+  | .bigint _ => sync (unknown "BigInt prototype lookup")
   | .num _ =>
     protoPropWith sync call "Number.prototype" numberProtoNames base (← sync (toKey key))
   | .bool _ =>
     protoPropWith sync call "Boolean.prototype" booleanProtoNames base (← sync (toKey key))
-  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
+  | .symbol _ =>
     sync (unknown "a property of a symbol primitive")
   | .error .. =>
     sync (unknown "a property of an engine error")
@@ -57,7 +58,7 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
     match ← sync (toKey key) with
     | .str k =>
       sync (hostMember name k)
-    | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
+    | .symbol _ =>
       sync (unknown s!"a symbol property of host value {name}")
 
 /-- State-only instantiation for existing callers. -/
@@ -87,7 +88,7 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
       throwErr .type s!"cannot assign to read only property {k}"
     else
       unknown "a property is set on a primitive"
-  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
+  | .bigint _ | .num _ | .bool _ | .symbol _ =>
     unknown "a property is set on a primitive"
   | .error .. =>
     unknown "a property of an engine error"

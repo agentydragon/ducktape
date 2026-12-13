@@ -30,7 +30,23 @@ def declares (key : DisplayKey) (cell : Addr) (u : LinkedUnit) : Bool :=
     u.id == key.unit && name == key.spelling && u.env.vars.lookup name == some cell
   | _ => false
 
-structure Checked (state : GraphState) (valueName callback : Name) where
+def through (cut : Option Nat) (units : List LinkedUnit) : List LinkedUnit :=
+  match cut with
+  | some k => units.take k
+  | none => units
+
+def failGuard (param : Name) : CoreJS.Stmt :=
+  .ite (.binary .strictEq (.unary .typeof (.var param)) (.str "string"))
+    (.throw (.var param)) (.block [])
+
+/-- The parameterized shape reads the actual argument on every call. -/
+def writerFor (key : DisplayKey) (target : Name) (old : Bool) (mode : Exit) : Option Name → Bool → Func
+  | none, _ => writer key target (!old) mode
+  | some param, guarded => .mk (.binding key) .normal false [param]
+      ((if guarded then [failGuard param] else []) ++ .expr (.assign (.var target) (.var param)) :: mode.tail)
+
+structure Checked (state : GraphState) (valueName callback : Name) (mode : Exit) (cut : Option Nat)
+    (param : Option Name := none) where
   ordered : (state.layout.proof matches .ordered _) = true
   scalar : DisplayKey
   printed : String
@@ -45,7 +61,8 @@ structure Checked (state : GraphState) (valueName callback : Name) where
   callable : (callback, fnCell) ∈ names
   owner : (unitsOf link.linked).any (declares scalar cell) = true
   ready : State World.probe
-  startup : initializeCells (unitsOf link.linked) link.ready = some ready
+  startup : initializeCells (through cut (unitsOf link.linked)) link.ready = some ready
+  fresh : ready.world.handed = #[]
   old : Bool
   live : ready.cellAt cell = some ⟨some (.bool old), true⟩
   fn : Addr
@@ -58,10 +75,12 @@ structure Checked (state : GraphState) (valueName callback : Name) where
   field : object.props.lookup (.str "name") = some (.named key false false true)
   distinct : key.spelling ≠ scalar.spelling
   closed : Env
-  code : object.code = some (.closure (writer key scalar.spelling (!old)) closed [])
+  guarded : Bool
+  code : object.code = some (.closure (writerFor key scalar.spelling old mode param guarded) closed [])
+  pending : mode.Pending closed ready.cellAt
   capture : closed.vars.lookup scalar.spelling = some cell
-  args : (freeStmts (writer key scalar.spelling (!old)).body).contains "arguments" = false
-  nt : (freeStmts (writer key scalar.spelling (!old)).body).contains newTargetName = false
+  args : (freeStmts (writerFor key scalar.spelling old mode param guarded).body).contains "arguments" = false
+  nt : (freeStmts (writerFor key scalar.spelling old mode param guarded).body).contains newTargetName = false
 
 def verify (p : Prop) [Decidable p] (why : String) : Except String (PLift p) :=
   if h : p then .ok ⟨h⟩ else .error why
@@ -73,10 +92,20 @@ def result {α : Type} (x : Except String α) : Except String {y // x = .ok y} :
 
 def inspectValue {α : Type} (x : α) : {y // x = y} := ⟨x, rfl⟩
 
-/-- Check the post-move graph. The export must refer to the one renamed
-Boolean and the closure must write through precisely that address. -/
-def check (state : GraphState) (valueName callback : Name) :
-    Except String (Checked state valueName callback) := do
+def pendingCapture (mode : Exit) (closed : Env) (s : State World.probe) :
+    Except String (PLift (mode.Pending closed s.cellAt)) :=
+  match mode with
+  | .tdz late => do
+    let ⟨some a, bound⟩ := inspectValue (closed.vars.lookup late) | throw "missing late capture"
+    let ⟨uninit⟩ ← verify (s.cellAt a = some ⟨none, true⟩) "expected an uninitialized lexical"
+    return ⟨⟨a, bound, uninit⟩⟩
+  | .normal | .raise _ => .ok ⟨trivial⟩
+
+/-- Inspect either the whole startup or the linked prefix preceding a
+registration. The renamed Boolean must be the callback's captured export. -/
+def check (state : GraphState) (valueName callback : Name) (mode := Exit.normal)
+    (cut : Option Nat := none) (param : Option Name := none) (guarded : Bool := false) :
+    Except String (Checked state valueName callback mode cut param) := do
   if state.layout.moves.isEmpty then throw "expected a move"
   let ⟨ordered⟩ ← verify ((state.layout.proof matches .ordered _) = true) "expected an ordered move"
   let ⟨(scalar, printed), table⟩ ← result (presentation state)
@@ -89,8 +118,9 @@ def check (state : GraphState) (valueName callback : Name) :
   let ⟨callable⟩ ← verify ((callback, fnCell) ∈ names) "callback not exported"
   let ⟨owner⟩ ← verify ((unitsOf link.linked).any (declares scalar cell) = true)
     "renamed declaration does not own the export"
-  let ⟨some ready, startup⟩ := inspectValue (initializeCells (unitsOf link.linked) link.ready)
+  let ⟨some ready, startup⟩ := inspectValue (initializeCells (through cut (unitsOf link.linked)) link.ready)
     | throw "unsupported initializer"
+  let ⟨fresh⟩ ← verify (ready.world.handed = #[]) "unexpected previous host interaction"
   let ⟨some ⟨some (.bool old), true⟩, live⟩ := inspectValue (ready.cellAt cell)
     | throw "expected a mutable Boolean export"
   let ⟨some ⟨some (.obj fn), mutable⟩, saved⟩ := inspectValue (ready.cellAt fnCell)
@@ -101,49 +131,80 @@ def check (state : GraphState) (valueName callback : Name) :
     | throw "missing binding name"
   let ⟨distinct⟩ ← verify (key.spelling ≠ scalar.spelling) "callback name changed"
   let ⟨some (.closure f closed []), closure⟩ := inspectValue object.code | throw "expected a closure"
-  let expected := writer key scalar.spelling (!old)
+  let expected := writerFor key scalar.spelling old mode param guarded
   let some ⟨same⟩ := SyntaxMatch.funcEq f expected | throw "unexpected callback body"
   let code := closure.trans (congrArg (fun g => some (Code.closure g closed [])) same)
   let ⟨capture⟩ ← verify (closed.vars.lookup scalar.spelling = some cell) "wrong captured cell"
+  let ⟨pending⟩ ← pendingCapture mode closed ready
   let ⟨args⟩ ← verify ((freeStmts expected.body).contains "arguments" = false) "implicit arguments"
   let ⟨nt⟩ ← verify ((freeStmts expected.body).contains newTargetName = false) "implicit new target"
   return {
     ordered, scalar, printed, table, changed, link, names, resolved, cell, fnCell, exported, callable,
-    owner, ready, startup, old, live, fn, mutable, saved, object, present, plain, key, field, distinct, closed,
-    code, capture, args, nt }
+    owner, ready, startup, fresh, old, live, fn, mutable, saved, object, present, plain, key, field, distinct, closed,
+    guarded, code, capture, pending, args, nt }
 
-variable {state : GraphState} {valueName callback : Name}
+variable {cut : Option Nat} {mode : Exit} {state : GraphState} {valueName callback : Name}
+
+/-- Give the host the exported function, then let it deliver a no-argument
+call with any private state. The reply and namespace reflect the same write
+even when the callback throws. -/
+def Reentry (c : Checked state valueName callback mode cut) (n : Nat) {w : World} (s : State w) : Prop :=
+  ∃ handed, toW (.obj c.fn) s = .ok (.handle 0) handed ∧
+    ∀ st : w.σ, let entered := RetainedCallback.withHostState handed st
+      let after := entered.assign c.cell (.bool (!c.old))
+      (attempt (RetainedCallback.invoke (n + 5) 0) >>= toldOf) entered = .ok mode.report after ∧
+      getProp (callFn n) (.obj c.fn) (.str "name") after = .ok (.str c.key.spelling) after ∧
+      readCell c.cell after = .ok (.bool (!c.old)) after
 
 /-- Observe a live namespace before and after invoking its exported writer. -/
-def Observed (c : Checked state valueName callback) (w : World) (n : Nat) (s : State w) : Prop :=
+def Observed (c : Checked state valueName callback mode cut) (w : World) (n : Nat) (s : State w) : Prop :=
   readCell c.cell s = .ok (.bool c.old) s ∧
   readCell c.fnCell s = .ok (.obj c.fn) s ∧
   getProp (callFn n) (.obj c.fn) (.str "name") s = .ok (.str c.key.spelling) s ∧
   let after := s.assign c.cell (.bool (!c.old))
-  callFn (n + 5) (.obj c.fn) .undef [] s = .ok .undef after ∧
+  callFn (n + 5) (.obj c.fn) .undef [] s = mode.finish after ∧
   readCell c.cell after = .ok (.bool (!c.old)) after ∧
-  ∀ other, other ≠ c.cell → after.cellAt other = s.cellAt other
+  (∀ other, other ≠ c.cell → after.cellAt other = s.cellAt other) ∧
+  Reentry c n s
 
-theorem Checked.observe (c : Checked state valueName callback) (w : World) (n : Nat)
-    (d : Display) (spelling : d.render c.key = c.key.spelling) :
-    Observed c w n (linkState w d c.ready) := by
-  let s := linkState w d c.ready
+theorem Checked.observeAt (c : Checked state valueName callback mode cut) (w : World) (n : Nat)
+    (d : Display) (spelling : d.render c.key = c.key.spelling) (region : Nat) (st : w.σ) :
+    Observed c w n (RetainedCallback.withHostState {linkState w d c.ready with region} st) := by
+  let s := RetainedCallback.withHostState {linkState w d c.ready with region} st
   have obj : s.objAt c.fn = some c.object := c.present
   have live : s.cellAt c.cell = some ⟨some (.bool c.old), true⟩ := c.live
   have saved : s.cellAt c.fnCell = some ⟨some (.obj c.fn), c.mutable⟩ := c.saved
   have label : s.display.render c.key = c.key.spelling := spelling
   change Observed c w n s
-  refine ⟨?_, ?_, ?_, invoke obj c.plain c.code c.capture live c.args c.nt n, ?_,
-    fun other ne => s.cellAt_assign_other _ _ _ ne⟩
+  refine ⟨?_, ?_, ?_, invoke obj c.plain c.code c.capture live c.pending c.args c.nt n, ?_,
+    (fun other ne => s.cellAt_assign_other _ _ _ ne), ?_⟩
   · simp only [readCell, M.bind_apply, getState, live]; rfl
   · simp only [readCell, M.bind_apply, getState, saved]; rfl
   · rw [readName obj c.plain c.field, label]
   · simp only [readCell, M.bind_apply, getState, State.cellAt_assign_self, live]; rfl
+  · let handed : State w := { s with world := { s.world with handed := #[c.fn] } }
+    have fresh : s.world.handed = #[] := c.fresh
+    refine ⟨handed, ?_, ?_⟩
+    · simp [toW, fresh, handed]
+    intro st entered after
+    have live' : entered.cellAt c.cell = some ⟨some (.bool c.old), true⟩ := live
+    have held : entered.world.handed[0]? = some c.fn := rfl
+    have called := invoke (s := entered) obj c.plain c.code c.capture live' c.pending c.args c.nt n
+    refine ⟨report held called, ?_, ?_⟩
+    · have present : after.objAt c.fn = some c.object := obj
+      have stable : after.display.render c.key = c.key.spelling := spelling
+      rw [readName present c.plain c.field, stable]
+    · simp only [after, readCell, M.bind_apply, getState, State.cellAt_assign_self, live']; rfl
+
+theorem Checked.observe (c : Checked state valueName callback mode cut) (w : World) (n : Nat)
+    (d : Display) (spelling : d.render c.key = c.key.spelling) :
+    Observed c w n (linkState w d c.ready) :=
+  c.observeAt w n d spelling c.ready.region w.init
 
 /-- Two different presentations and one linked namespace. Every world
 gets the same startup state except for its display. Calling the exported
 writer through either namespace changes the same live cell. -/
-theorem Checked.transfer (c : Checked state valueName callback) (w : World) (n : Nat) :
+theorem Checked.transfer (c : Checked state valueName callback mode none) (w : World) (n : Nat) :
     let d : Display := [(c.scalar, c.printed)]
     let before := linkState w [] c.ready
     let after := linkState w d c.ready
@@ -175,7 +236,7 @@ empty table used by the linker's export comparison. -/
 def Published (p : Program) (w : World) (d : Display) (names : EntryExports.Bindings) : Prop :=
   ∃ linked : CheckedLink p w d, EntryExports.resolve p.entry linked.linked = .ok names
 
-private theorem published_of_exports {p : Program} {w : World} {names : EntryExports.Bindings}
+theorem published_of_exports {p : Program} {w : World} {names : EntryExports.Bindings}
     (probe : CheckedLink p World.probe []) (d : Display) (found : exports w p = some names) :
     Published p w d names := by
   rw [exports, link_from_probe probe w [], readExports] at found
@@ -190,7 +251,7 @@ and the changed cell. -/
 theorem Checked.fromLog {initial : GraphState} {move : MoveOperation} {rename : RenameOperation}
     {existing : List String}
     (accepted : applyAll (·.apply · existing) initial [.move move, .rename rename] = .ok state)
-    (c : Checked state valueName callback) (w : World) (n : Nat) :
+    (c : Checked state valueName callback mode none) (w : World) (n : Nat) :
     let d : Display := [(c.scalar, c.printed)]
     let before := linkState w [] c.ready
     let after := linkState w d c.ready

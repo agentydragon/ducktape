@@ -274,7 +274,16 @@ let previous = null;
 let last = null;
 let printedBefore = 0;
 
+// Only an uncaught exception from the program is a P4 refusal. Loader and
+// snapshot failures must reach the caller as harness failures.
+let inProgram = false;
+let programThrew = false;
+process.on("uncaughtExceptionMonitor", () => {
+  programThrew = inProgram;
+});
+
 globalThis.__oracle = (unit, snapshotFn) => {
+  inProgram = false;
   const names = snapshotFn.names;
   const digests = snapshot(names, snapshotFn(), addedGlobals());
   const entry = { unit, printed: printed - printedBefore, changed: [], initialized: [] };
@@ -287,18 +296,21 @@ globalThis.__oracle = (unit, snapshotFn) => {
   previous = digests;
   last = snapshotFn;
   if (unit >= 0) units.push(entry);
+  inProgram = true;
 };
 
 let tail = null;
 process.on("beforeExit", () => {
   // what asynchronous continuations changed after the last unit
   if (last === null || tail !== null) return;
+  inProgram = false;
   const digests = snapshot(last.names, last(), addedGlobals());
   tail = Object.keys(digests).filter((name) => previous[name] !== ABSENT && digests[name] !== previous[name]);
+  inProgram = true;
 });
 
 process.on("exit", (code) => {
   const after = standardDigests();
   const patched = [...standardBefore].filter(([label, digest]) => after.get(label) !== digest).map(([label]) => label);
-  writeFileSync(process.env.ORACLE_OUT, stringify({ code, units, tail: tail ?? [], patched }));
+  writeFileSync(process.env.ORACLE_OUT, stringify({ code, programThrew, units, tail: tail ?? [], patched }));
 });

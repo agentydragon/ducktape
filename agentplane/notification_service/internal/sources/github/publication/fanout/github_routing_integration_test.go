@@ -74,6 +74,52 @@ func TestTargetedWakeFollowsDirectLinksAndQualifiedRevisionsOnce(t *testing.T) {
 	}
 }
 
+func TestEmptyPublicationSkipsOnlyForTargetedWake(t *testing.T) {
+	g := routedFixture(t, "targeted")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
+	observe := observeFanoutWakeups(t, g)
+	for _, test := range []struct {
+		name string
+		mode string
+		wake bool
+	}{
+		{name: "targeted", mode: "targeted"},
+		{name: "legacy", wake: true},
+		{name: "app", mode: "app", wake: true},
+		{name: "shadow", mode: "shadow", wake: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			g.coordinator.publication = publication.Adapter{Mode: test.mode}
+			g.parkFollowers(t)
+			before := g.wakeState(t, sub)
+			observe("empty publication", test.wake, func() {
+				if err := g.runner.Run(t.Context(), func(tx transaction.Tx) error {
+					return g.coordinator.publication.Publish(t.Context(), tx, g.app, publication.Changes{})
+				}); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if test.wake {
+				g.checkSchedule(t, true, sub)
+				return
+			}
+			if got := g.wakeState(t, sub); got != before {
+				t.Fatalf("empty targeted publication changed subscription: %+v -> %+v", before, got)
+			}
+		})
+	}
+	g.coordinator.publication = publication.Adapter{Mode: "targeted"}
+	g.parkFollowers(t)
+	observe("all targeted publication", true, func() {
+		if err := g.runner.Run(t.Context(), func(tx transaction.Tx) error {
+			return g.coordinator.publication.Publish(t.Context(), tx, g.app, publication.Changes{All: true})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	g.checkSchedule(t, true, sub)
+}
+
 func TestWakeFencesClaimCommittingDuringPublication(t *testing.T) {
 	for _, mode := range []string{"targeted", "shadow"} {
 		t.Run(mode, func(t *testing.T) {
@@ -176,17 +222,21 @@ func TestTargetedBranchWakeIncludesUnknownAndRacingBases(t *testing.T) {
 func TestTargetedPollWakesSameHeadAcrossPullRequests(t *testing.T) {
 	g := routedFixture(t, "targeted")
 	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
-	other := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 8}), "same-head")
+	other := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 8}, githubmodel.EventFilter{Event: githubmodel.EventStatus}), "same-head")
 	unrelated := g.follow(t, g.source(githubmodel.IssueSubject{Number: 8}), "issue")
 	g.parkFollowers(t)
 	g.observePullRequest(t, pr, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting})
 	g.checkSchedule(t, true, pr)
 	g.checkSchedule(t, false, other, unrelated)
 	g.addRevisions(t, other.Subject, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA})
+	g.drainAndRelease(t, other)
 	g.parkFollowers(t)
 	g.pollCheckRuns(t, pr.Subject, []githubmodel.CheckRun{checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")})
 	g.checkSchedule(t, true, pr, other)
 	g.checkSchedule(t, false, unrelated)
+	if got := g.shadowCandidate(t, other); !got.Valid || got.Bool {
+		t.Fatalf("polled check predicted a wake for a status-only PR: %v", got)
+	}
 }
 
 func (g githubFixture) shadowCandidate(t *testing.T, sub githubSubscription) sql.NullBool {
@@ -196,6 +246,91 @@ func (g githubFixture) shadowCandidate(t *testing.T, sub githubSubscription) sql
 		t.Fatal(err)
 	}
 	return v
+}
+
+func (g githubFixture) drainAndRelease(t *testing.T, sub githubSubscription) {
+	t.Helper()
+	claim := g.claimSubscription(t, sub.ID)
+	if err := g.reconcile(t, claim, sub); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Store.ReleaseSource(t.Context(), claim); err != nil {
+		t.Fatal(err)
+	}
+	if g.shadowCandidate(t, sub).Valid {
+		t.Fatal("comparison window survived a complete drain")
+	}
+}
+
+func TestEventShadowKeepsRealWakesAndCoalescesUntilDrain(t *testing.T) {
+	g := routedFixture(t, "targeted")
+	sub := g.follow(t, g.source(githubmodel.BranchSubject{Name: "devel"}, githubmodel.EventFilter{Event: githubmodel.EventPush}), "push-only")
+	g.addRevisions(t, sub.Subject, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA})
+	g.parkFollowers(t)
+	g.deliver(t, "check_suite", atCommit(commitA))
+	if got := g.shadowCandidate(t, sub); !got.Valid || !got.Bool {
+		t.Fatalf("unknown filters must stay eligible: %v", got)
+	}
+	g.drainAndRelease(t, sub)
+	for _, event := range githubmodel.CIEvents() {
+		g.parkFollowers(t)
+		options := []deliveryOption{atCommit(commitA)}
+		if event != githubmodel.EventStatus {
+			options = append(options, withAction("completed"))
+		}
+		if event == githubmodel.EventWorkflowJob || event == githubmodel.EventWorkflowRun {
+			options = append(options, onBranch("devel"))
+		}
+		if ok, err := g.coordinator.Receive(t.Context(), g.delivery(string(event), options...), true); err != nil || !ok {
+			t.Fatalf("receive %s: %v, %v", event, ok, err)
+		}
+		if ok, err := g.coordinator.applyNext(t.Context()); err != nil || !ok {
+			t.Fatalf("apply %s: %v, %v", event, ok, err)
+		}
+		g.checkSchedule(t, true, sub)
+		if got := g.shadowCandidate(t, sub); !got.Valid || got.Bool {
+			t.Fatalf("%s predicted a wake for a push-only follower: %v", event, got)
+		}
+		g.drainAndRelease(t, sub)
+	}
+	g.requireDelivered(t)
+	g.parkFollowers(t)
+	g.deliver(t, "check_run", atCommit(commitA))
+	before := g.wakeState(t, sub)
+	g.deliver(t, "push", onBranch("devel"), atCommit(commitB), labelled("actual push"))
+	g.deliver(t, "status", atCommit(commitA))
+	if got := g.shadowCandidate(t, sub); !got.Valid || !got.Bool || g.wakeState(t, sub) != before {
+		t.Fatalf("a coalesced push must promote the prediction without another wake: %v", got)
+	}
+	g.drainAndRelease(t, sub)
+	g.requireDelivered(t, "actual push")
+}
+
+func TestEventShadowIncludesNewLinksAndSelectedRevisions(t *testing.T) {
+	g := routedFixture(t, "targeted")
+	sub := g.follow(t, g.source(githubmodel.BranchSubject{Name: "main"}), "default")
+	g.drainAndRelease(t, sub)
+	g.parkFollowers(t)
+	g.deliver(t, "check_run", atCommit(commitA), withAction("completed"), labelled("early CI"))
+	g.checkSchedule(t, false, sub)
+	// A workflow is outside the default selection but makes the earlier check visible.
+	g.deliver(t, "workflow_run", onBranch("main"), atCommit(commitA))
+	if got := g.shadowCandidate(t, sub); !got.Valid || !got.Bool {
+		t.Fatalf("lost new association: %v", got)
+	}
+	g.drainAndRelease(t, sub)
+	g.requireDelivered(t, "early CI")
+	g.parkFollowers(t)
+	g.deliver(t, "workflow_job", atCommit(commitA))
+	if got := g.shadowCandidate(t, sub); !got.Valid || got.Bool {
+		t.Fatalf("unselected revision-only event: %v", got)
+	}
+	g.deliver(t, "status", atCommit(commitA), labelled("status"))
+	if got := g.shadowCandidate(t, sub); !got.Valid || !got.Bool {
+		t.Fatalf("default status selection: %v", got)
+	}
+	g.drainAndRelease(t, sub)
+	g.requireDelivered(t, "early CI", "status")
 }
 
 func TestShadowTracksCandidateUntilDrainAndFallbackPreservesBackoff(t *testing.T) {
@@ -238,5 +373,45 @@ func TestShadowTracksCandidateUntilDrainAndFallbackPreservesBackoff(t *testing.T
 	g.checkSchedule(t, true, pr)
 	if g.wakeState(t, unrelated) != before || before.nextAttempt.Before(time.Now()) {
 		t.Fatal("catch-up shortened failure backoff")
+	}
+}
+
+func TestReviewNewPublishBeatsBusyDeferral(t *testing.T) {
+	g := routedFixture(t, "targeted")
+	ctx := t.Context()
+	sub := g.follow(t, g.source(githubmodel.BranchSubject{Name: "devel"}), "branch")
+	other, err := g.state.Acquire(ctx, sub.Subject)
+	if err != nil || other == nil {
+		t.Fatalf("competing refresh = %v, %v", other, err)
+	}
+	claim := g.claimSubscription(t, sub.ID)
+	due, err := g.Store.Source(ctx, claim)
+	if err != nil || due == nil {
+		t.Fatalf("read = %v, %v", due, err)
+	}
+	_, err = g.state.Acquire(ctx, sub.Subject)
+	busy, ok := err.(*githubstate.RefreshDeferredError)
+	if !ok || !busy.Until.After(now()) {
+		t.Fatalf("expected deferred, got %v", err)
+	}
+	receipt := g.delivery("push", onBranch("devel"), atCommit(commitA))
+	if ok, err := g.coordinator.Receive(ctx, receipt, true); !ok || err != nil {
+		t.Fatalf("receive: %v %v", ok, err)
+	}
+	if ok, err := g.coordinator.applyNext(ctx); !ok || err != nil {
+		t.Fatalf("apply: %v %v", ok, err)
+	}
+	after := g.wakeState(t, sub)
+	if after.generation == due.Generation || after.nextAttempt.After(now()) {
+		t.Fatalf("not woken: %+v", after)
+	}
+	if err := g.Store.SourceDeferred(ctx, claim, *due, busy.Until); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Store.ReleaseSource(ctx, claim); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.wakeState(t, sub); got.nextAttempt.After(now()) {
+		t.Errorf("push advanced generation %d to %d but stale defer postponed next_attempt by %s", due.Generation, got.generation, time.Until(got.nextAttempt))
 	}
 }

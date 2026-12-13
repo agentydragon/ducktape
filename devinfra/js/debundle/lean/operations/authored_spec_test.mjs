@@ -10,7 +10,7 @@ const config = path.join(import.meta.dirname, "fixtures/resolved/config.yaml");
 const modules = path.join(import.meta.dirname, "fixtures/resolved/modules");
 const tmp = process.env.TEST_TMPDIR;
 
-function run(name, { entry = source, flags = ["--placement-only"], selectorFlags = [] } = {}) {
+function run(name, { entry = source, flags = [], selectorFlags = [] } = {}) {
   const out = path.join(tmp, name);
   const result = spawnSync(
     process.env.OPERATIONS,
@@ -33,6 +33,46 @@ function run(name, { entry = source, flags = ["--placement-only"], selectorFlags
   return { out, status: result.status, verdict: JSON.parse(result.stdout) };
 }
 
+// Run the untouched logging fixture in a Window with the modeled primitive logger.
+const logger = path.join(tmp, "authored-console.json");
+writeFileSync(logger, JSON.stringify({ version: 1, profile: "window" }));
+const logging = ["--deployment", logger];
+
+function certified({ status, verdict }, expected = 0) {
+  assert.equal(status, expected, JSON.stringify(verdict));
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+}
+
+// Moving text/describe hoists label past console.log("start"). Even a normal
+// deployment run cannot upgrade this exchange from up-to-stop.
+function refusedExchange({ status, verdict, out }) {
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.status, "rejected");
+  assert.match(verdict.reason, /startup requires all-outcomes/);
+  assert.equal(verdict.guarantee, "up-to-stop");
+  assert.match(verdict.allOutcomesFailure.reason, /cannot exchange/);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
+}
+
+function observe(entry) {
+  const probe = `
+    const api = await import(process.argv[1]);
+    console.log(JSON.stringify({ keys: Object.keys(api), description: api.describe(), width: api.width }));
+  `;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", probe, pathToFileURL(entry).href], {
+    encoding: "utf8",
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout;
+}
+
 function tree(dir, prefix = "") {
   const files = {};
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -48,6 +88,65 @@ async function load(dir, file) {
   writeFileSync(path.join(dir, "package.json"), '{"type":"module"}\n');
   return import(pathToFileURL(path.join(dir, file)));
 }
+
+test("an import priority cannot silently lose a selector before resolution", async () => {
+  const root = path.join(tmp, "requested-pair");
+  const entry = path.join(root, "entry.mjs");
+  const spec = path.join(root, "config.yaml");
+  mkdirSync(root);
+  writeFileSync(entry, "const a = 5; const b = 9; export const result = a + b;");
+  writeFileSync(path.join(root, "js-files.txt"), "entry.mjs\n");
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+module_roots: {input: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: inline_in_entry}}
+import_order: {main: [left, right]}
+`
+  );
+  for (const name of ["missing", "right.yml", "wrong.yaml", "right.yaml"]) {
+    const dir = path.join(root, name);
+    const out = path.join(dir, "out");
+    mkdirSync(path.join(dir, "input"), { recursive: true });
+    writeFileSync(
+      path.join(dir, "input/left.yaml"),
+      "source_matches:\n  - match: 'const first = 5;'\n    bindings: [first]\n"
+    );
+    if (name !== "missing") {
+      writeFileSync(
+        path.join(dir, "input", name),
+        "members:\n  - name: second\n    selector: {binding: {name: b, kind: variable_declarator}}\n"
+      );
+    }
+    const args = [
+      "--renames=on",
+      "--spec-config",
+      spec,
+      "--modules-root",
+      dir,
+      "--chunk",
+      "main=entry.mjs",
+      entry,
+      out,
+    ];
+    const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
+    assert.ifError(result.error);
+    const verdict = JSON.parse(result.stdout);
+    if (name !== "right.yaml") {
+      assert.equal(result.status, 1, result.stdout);
+      assert.match(verdict.reason, /main::right.*selector module/);
+      assert.equal(verdict.certificateStartup, undefined);
+      assert.equal(existsSync(out), false);
+      continue;
+    }
+    assert.equal(result.status, 0, result.stdout);
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.equal((await load(out, "main/left.mjs")).first, 5);
+    assert.equal((await load(out, "main/right.mjs")).second, 9);
+    assert.equal((await load(out, "entry.mjs")).result, 14);
+  }
+});
 
 test("both graph routes certify a literal exchange beside a live tagged template", async () => {
   const root = path.join(tmp, "template-exchange");
@@ -94,9 +193,19 @@ import_order: {main: [right]}
   }
 });
 
-test("authored selectors resolve in Lean and preserve the input module's behavior", async () => {
-  const { out, status, verdict } = run("authored");
+test("the full authored layout is a preview in both batch and sequential order", () => {
+  refusedExchange(run("authored", { flags: logging }));
+  refusedExchange(run("authored-sequential", { flags: logging, selectorFlags: ["--sequential"] }));
+  const flags = [...logging, "--placement-only"];
+  const { out, status, verdict } = run("authored-preview", { flags });
+  const sequential = run("sequential-preview", { flags, selectorFlags: ["--sequential"] });
   assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(sequential.status, 0, JSON.stringify(sequential.verdict));
+  for (const preview of [verdict, sequential.verdict]) {
+    assert.equal(preview.mode, "placement-only");
+    assert.equal(preview.certificateStartup, undefined);
+  }
+  assert.deepEqual(tree(sequential.out), tree(out));
   assert.deepEqual(
     verdict.moves.map(({ owner, target, units, importOrder }) => ({ owner, target, units, importOrder })),
     [
@@ -116,27 +225,44 @@ test("authored selectors resolve in Lean and preserve the input module's behavio
     ]
   );
 
-  const original = path.join(tmp, "original");
-  mkdirSync(original);
-  copyFileSync(source, path.join(original, "main.js"));
-  const before = await load(original, "main.js");
-  const after = await load(out, "main.js");
-  assert.deepEqual(Object.keys(after).sort(), Object.keys(before).sort());
-  assert.equal(after.describe(), before.describe());
-  assert.equal(after.width, before.width);
+  assert.equal(observe(path.join(out, "main.js")), observe(source));
 });
 
-test("authored keep-going publishes accepted moves and reports a refused rename", () => {
-  const { out, status, verdict } = run("keep-going", { flags: ["--placement-only", "--keep-going"] });
-  assert.equal(status, 2, JSON.stringify(verdict));
-  assert.equal(verdict.status, "partial");
+test("an atomic rename collision reports the refusal without claiming the planned edits", () => {
+  const { out, status, verdict } = run("atomic-collision", { flags: ["--renames=on"] });
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.status, "rejected");
+  assert.equal(verdict.mode, "certified-startup");
+  assert.match(verdict.reason, /label/);
+  assert.ok(verdict.refusal.operation > verdict.moves.length);
+  assert.equal(existsSync(out), false);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(verdict.renames, undefined);
+});
+
+test("authored keep-going certifies the accepted edits and reports a refused rename", () => {
+  const flags = [...logging, "--keep-going"];
+  const partial = run("keep-going", { flags, selectorFlags: ["--exclude", "main::text/describe"] });
+  certified(partial, 2);
+  assert.equal(observe(path.join(partial.out, "main.js")), observe(source));
+
+  const denied = run("keep-full", { flags });
+  refusedExchange(denied);
+  const preview = run("keep-preview", { flags: [...flags, "--placement-only"] });
+  assert.equal(preview.status, 2, JSON.stringify(preview.verdict));
+  assert.equal(preview.verdict.mode, "placement-only");
+  assert.equal(preview.verdict.certificateStartup, undefined);
+  for (const { verdict } of [partial, preview]) {
+    assert.equal(verdict.status, "partial");
+    assert.ok(verdict.renames.length > 0);
+    assert.ok(verdict.refused.some(({ category }) => category === "collision"));
+  }
   assert.deepEqual(
-    verdict.moves.map(({ owner }) => owner),
+    preview.verdict.moves.map(({ owner }) => owner),
     ["geometry/size", "geometry/area", "text/describe"]
   );
-  assert.ok(verdict.renames.length > 0);
-  assert.ok(verdict.refused.some(({ category }) => category === "collision"));
-  assert.ok(existsSync(path.join(out, "main/geometry/size.mjs")));
+  assert.ok(existsSync(path.join(preview.out, "main/geometry/size.mjs")));
+  assert.equal(observe(path.join(preview.out, "main.js")), observe(source));
 });
 
 test("a string read implies Window presence, but an undefined read does not", () => {
@@ -241,15 +367,24 @@ test("a model stop blocks certified publication after a rename collision", () =>
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.reference.end, "stopped");
   assert.equal(verdict.reference.cause, "model");
+  assert.match(verdict.reference.reason, /array length/);
   assert.equal(verdict.certificateStartup, undefined);
   assert.equal(existsSync(out), false);
 });
 
 test("sequential authored steps publish the same modules as one batch", () => {
-  const batch = run("batch");
-  const sequential = run("sequential", { selectorFlags: ["--sequential"] });
-  assert.equal(batch.status, 0, JSON.stringify(batch.verdict));
-  assert.equal(sequential.status, 0, JSON.stringify(sequential.verdict));
+  const selectorFlags = ["--exclude", "main::text/describe"];
+  const batch = run("batch", { flags: logging, selectorFlags });
+  const sequential = run("sequential", { flags: logging, selectorFlags: [...selectorFlags, "--sequential"] });
+  const original = observe(source);
+  for (const result of [batch, sequential]) {
+    certified(result);
+    assert.deepEqual(
+      result.verdict.moves.map(({ owner }) => owner),
+      ["geometry/size", "geometry/area"]
+    );
+    assert.equal(observe(path.join(result.out, "main.js")), original);
+  }
   assert.deepEqual(tree(sequential.out), tree(batch.out));
 });
 
@@ -257,6 +392,7 @@ test("a move that needs an excluded authored owner is refused", () => {
   const { out, status, verdict } = run("excluded", { selectorFlags: ["--exclude", "main::geometry/area"] });
   assert.equal(status, 1, JSON.stringify(verdict));
   assert.equal(verdict.status, "rejected");
+  assert.equal(verdict.certificateStartup, undefined);
   assert.equal(verdict.refusal.primaryCause, "excluded-dependency");
   assert.deepEqual(
     verdict.refusal.missingDependencies.map(({ owner, readerOwner, status }) => [owner, readerOwner, status]),
@@ -277,7 +413,7 @@ test("authored chunk imports preserve provider order and refuse missing or reord
   const providerOwner = { chunk: "provider", module: "text/describe" };
   const provider = { chunk: "provider" };
 
-  function runChunk(name, imports) {
+  function runChunk(name, imports, { flags = logging, selectorFlags = [] } = {}) {
     const spec = path.join(dir, `${name}.yaml`);
     writeFileSync(
       spec,
@@ -287,7 +423,7 @@ test("authored chunk imports preserve provider order and refuse missing or reord
     const result = spawnSync(
       process.env.OPERATIONS,
       [
-        "--placement-only",
+        ...flags,
         "--spec-config",
         spec,
         "--modules-root",
@@ -298,6 +434,7 @@ test("authored chunk imports preserve provider order and refuse missing or reord
         "before=before.js",
         "--chunk",
         "provider=lib/input.js",
+        ...selectorFlags,
         entry,
         out,
       ],
@@ -308,8 +445,21 @@ test("authored chunk imports preserve provider order and refuse missing or reord
     return { out, status: result.status, verdict: JSON.parse(result.stdout) };
   }
 
-  const accepted = runChunk("ordered", [before, providerOwner, provider]);
+  const original = observe(entry);
+  const area = { chunk: "provider", module: "geometry/area" };
+  const strict = runChunk("ordered-area", [before, area, provider], {
+    selectorFlags: ["--exclude", "provider::text/describe"],
+  });
+  certified(strict);
+  assert.ok(strict.verdict.moves.some(({ owner, chunk }) => owner === "geometry/area" && chunk === "provider"));
+  assert.equal(observe(path.join(strict.out, "main.js")), original);
+
+  const ordered = [before, providerOwner, provider];
+  refusedExchange(runChunk("ordered", ordered));
+  const accepted = runChunk("ordered-preview", ordered, { flags: [...logging, "--placement-only"] });
   assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
+  assert.equal(accepted.verdict.mode, "placement-only");
+  assert.equal(accepted.verdict.certificateStartup, undefined);
   const emitted = readFileSync(path.join(accepted.out, "main.js"), "utf8");
   assert.deepEqual(
     [...emitted.matchAll(/^import .*?["'](.+?)["']/gm)].map((match) => match[1]),
@@ -320,11 +470,15 @@ test("authored chunk imports preserve provider order and refuse missing or reord
   const missing = runChunk("missing-provider", [before, providerOwner]);
   assert.equal(missing.status, 1, JSON.stringify(missing.verdict));
   assert.equal(missing.verdict.status, "rejected");
+  assert.match(missing.verdict.reason, /missing lib\/input\.js/);
+  assert.equal(missing.verdict.certificateStartup, undefined);
   assert.equal(existsSync(missing.out), false);
 
   const swapped = runChunk("reordered-providers", [providerOwner, provider, before]);
   assert.equal(swapped.status, 1, JSON.stringify(swapped.verdict));
   assert.equal(swapped.verdict.status, "rejected");
+  assert.match(swapped.verdict.reason, /cannot exchange/);
+  assert.equal(swapped.verdict.certificateStartup, undefined);
   assert.equal(existsSync(swapped.out), false);
 });
 

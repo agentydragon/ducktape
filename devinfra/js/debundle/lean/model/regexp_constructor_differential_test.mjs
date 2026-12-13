@@ -21,6 +21,8 @@ const node = [
   ...observe(new RegExp("[a-z]", "g")),
   ...observe(RegExp("^[A-Z][a-z]*$")),
   ...observe(new RegExp("^(?:" + "cat|dog" + ")$", "i")),
+  ...observe(new RegExp("[/]", "g")),
+  ...observe(RegExp("[\\]/]", "i")),
 ];
 const model = execFileSync(process.env.REGEXP_CONSTRUCTOR_TEST, { encoding: "utf8" }).trimEnd().split("\n");
 assert.deepEqual(model.slice(0, node.length), node);

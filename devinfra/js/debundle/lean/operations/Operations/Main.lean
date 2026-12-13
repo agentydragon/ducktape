@@ -8,10 +8,15 @@ public import Operations.Graph
 public import Operations.GraphTrace
 public import Operations.FrameMap
 public import Operations.Move
+public import Operations.OrderedDelivery
 public import Operations.Reference
+public import Operations.RegistrationConfig
 public import Operations.Resolved
 public import Operations.SelectorCandidates
+public import Operations.SelectorCoverage
 public import Operations.SelectorOutput
+public import Operations.SelectorReadback
+public import Operations.SelectorResolution
 public import Operations.SelectorSpecTree
 public import Operations.UnitTrace
 public import Hash.Sha256.Fast
@@ -94,19 +99,14 @@ private def operations (json : Json) : Except String (List Operation) := do
   rows.toList.zipIdx.mapM fun (item, i) =>
     (operation item).mapError fun why => s!"operation {i + 1}: {why}"
 
-/-- The import-free constructor has no template registry and checks every
-move. A source with tagged template sites, or a log with a batch, takes the
-one-file graph route. `nodes` are the units of the input at path `name`; units with
-nonrelocatable `import()` or `import.meta` uses stay in it. -/
-private def standalone? (name : String) (nodes : Array ESTree.TopLevel) (requests : List Operation)
-    (absentKeys : List String) (emptyMap : Bool) (profile : CoreJS.HostProfile) :
-    Except String (Option (CoreJS.LinkedInput.DecodedSource × LocationUses)) := do
+/-- The module name of a dependency-free input at path `name`: its first operation's module.
+An input that uses `import()` or `import.meta` resolves against its path, so it keeps it. -/
+private def logicalEntry (name : String) (nodes : Array ESTree.TopLevel) (requests : List Operation) :
+    Except String String := do
   let some module := requests.head?.bind (·.modules.head?) | throw "expected at least one operation"
-  let uses ← LocationUses.scan [(name, nodes)]
-  if uses.dependent && module != name then
+  if module != name && (← LocationUses.scan [(name, nodes)]).dependent then
     throw s!"the operation module `{module}` must name the input `{name}`, which uses import() or import.meta"
-  let source ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes module absentKeys emptyMap profile
-  return if source.hasTemplates || requests.any (· matches .batch .. | .phases ..) then none else some (source, uses)
+  return module
 
 /-- Record a refused operation in `refusal` before failing. -/
 private def ofLog (refusal : IO.Ref (Option LogRefusal)) : Except LogRefusal α → IO α
@@ -214,9 +214,11 @@ private structure ReportSink where
   reportExchanges : Bool
   startup : IO.Ref (Option Json)
   deployment : Deployment
+  callback : Option RegistrationConfig.Config
 
 private def ReportSink.worldName (sink : ReportSink) : String :=
-  if sink.deployment.json?.isSome then "deployment" else "reference"
+  if sink.callback.isSome then "callback-registration"
+  else if sink.deployment.json?.isSome then "deployment" else "reference"
 
 private def ReportSink.recordStartup {ps before after} (sink : ReportSink)
     (_ : sink.placementOnly = false → MatchedStartup ps before after) : IO Unit := do
@@ -228,73 +230,84 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     (holds : strength.Holds (CoreJS.HostPromise.Worlds ps) before after)
     (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
     (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
-    (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none) :
+    (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none)
+    (registration : Option { host : RegistrationConfig.Host before // sink.callback = some host.config } := none) :
     IO (PLift (sink.placementOnly = false → MatchedStartup ps before after)) := do
   let original ← IO.ofExcept link
-  let base := sink.deployment.world
+  if sink.callback.isSome && registration.isNone then
+    throw (IO.userError "callback registration requires a checked graph")
+  let base := match registration with
+    | some ⟨host, _⟩ => host.runtime
+    | none => sink.deployment.world
   let run ← ReferenceRun.bounded original sink.budgetMs ps base
   let report := guaranteeReport run strength locate ids levels sink.worldName
   sink.report.set (some { report with
     allOutcomesFailure := if sink.placementOnly && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
   if preview : sink.placementOnly then return ⟨fun h => by simp [preview] at h⟩
-  let .isTrue exactProof := (inferInstance : Decidable (strength = .runs)) |
+  let .isTrue exactProof := (inferInstance : Decidable (strength = .allOutcomes)) |
     throw (IO.userError s!"startup requires all-outcomes equivalence; the final layout proves {strength.label}")
   let ⟨completed⟩ ← IO.ofExcept run.certificate
   return ⟨fun _ => completed.transfer holds exactProof⟩
 
-private abbrev ReportedGraph (sink : ReportSink) :=
-  { state : GraphState // sink.placementOnly = false →
-    MatchedStartup state.promises state.installed state.layout.installed }
+/-- Keep registration tied to the state passed to the selector and output checks. -/
+private structure GraphReport (sink : ReportSink) (state : GraphState) : Prop where
+  matched : sink.placementOnly = false → MatchedStartup state.promises state.installed state.layout.installed
+  registered : ∀ config, sink.callback = some config → Nonempty (RegistrationConfig.Checked state config)
 
-/-- Record the guarantee report for `levels` checked against `state`'s original graph. -/
+private abbrev ReportedGraph (sink : ReportSink) := { state : GraphState // GraphReport sink state }
+
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
-    IO (ReportedGraph sink) := do
-  let ⟨matched⟩ ← sink.check state.layout.strength state.layout.holds (state.originalLink.map (·.link)) state.locate
-    state.unitIds levels state.layout.allOutcomesFailure
-  return ⟨state, matched⟩
-
-/-- One operation on an import-free input. `existing` is as for `GraphState.apply`.
-Renames change only the display table of the input's bindings, which is kept
-beside the proven program. A batch takes the graph route (`standalone?`). -/
-private def checkedStep (uses : LocationUses) (facts : RenameFacts) (existing : List String)
-    (state : ProvenCoreJS × Renames) (operation : Operation) : Except Refusal (ProvenCoreJS × Renames) :=
-  match operation with
-  | .move request => do
-    (uses.checkTarget existing request.target).mapError Refusal.ofReason
-    let next ← (applyCheckedNaming state.1 request).mapError fun why =>
-      { reason := why.reason, scheduleFailure := why.scheduleFailure, retainedFailure := why.retainedFailure }
-    return (next, state.2)
-  | .rename op => do
-    let some current := state.1.program.find op.module |
-      throw (Refusal.ofReason s!"the rename module `{op.module}` does not name a current module")
-    let identity ←
-      (op.check facts state.2 (fun unit => current.body.any (·.1 == unit))
-        (opaqueMeans state.1.program.modules)).mapError (Refusal.ofReason ∘ RenameRefusal.reason)
-    return (state.1, state.2.set identity op.to)
-  | .batch .. | .phases .. => throw (Refusal.ofReason "multi-module operations take the graph route")
-
-private def checked (promises : List CoreJS.HostPromise) (emptyMap : Bool)
-    (source : CoreJS.LinkedInput.DecodedSource × LocationUses)
-    (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
-    (guarantees : ReportSink) :
-    IO ((ProvenCoreJS × Renames) × List LogRefusal) := do
-  let (source, uses) := source
-  let ((state, renames), levels, refused) ← checkLog keepGoing refusal (·.1.strength)
-    (checkedStep uses (RenameFacts.ofNodes source.nodes) existing)
-    (← IO.ofExcept (initialDecoded promises source emptyMap), []) requests
-  -- One module: a move's units are the linked unit ids.
-  let ⟨matched⟩ ← guarantees.check state.strength state.holds (CoreJS.LinkedBehavior.checkLink state.baseline)
-    (fun id => some (state.baseline.entry, id)) (·.units)
-    levels (allOutcomesFailure := state.allOutcomesFailure)
-  guarantees.recordStartup matched
-  return ((state, renames), refused)
+    IO (PLift (GraphReport sink state)) := do
+  let check registration := sink.check state.layout.strength state.layout.holds
+    (state.originalLink.map (·.link)) state.locate state.unitIds levels state.layout.allOutcomesFailure registration
+  match h : sink.callback with
+  | none =>
+    let ⟨matched⟩ ← check none
+    return ⟨matched, by simp [h]⟩
+  | some config =>
+    let v ← IO.ofExcept (RegistrationConfig.validate state config)
+    let ⟨host, same⟩ := v.host
+    let ⟨matched⟩ ← check (some ⟨host, by rw [same, h]⟩)
+    return ⟨matched, by
+      intro other same
+      cases Option.some.inj (same.symm.trans h)
+      exact ⟨v⟩⟩
 
 private def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input : GraphInput)
     (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
-    (guarantees : ReportSink) : IO (ReportedGraph guarantees × List LogRefusal) := do
-  let (state, levels, refused) ← checkLog keepGoing refusal (·.layout.strength) (·.apply · existing)
-    (← IO.ofExcept (GraphState.init promises entry input)) requests
-  return (← state.report guarantees levels, refused)
+    (guarantees : ReportSink) (record : List LogRefusal → IO Unit := fun _ => pure ())
+    (expected : Option (List Nat) := none) :
+    IO { result : ReportedGraph guarantees × List LogRefusal //
+      OrderedDelivery.Accepted promises entry input requests existing keepGoing result.1.val ∧
+      (keepGoing = true → OrderedDelivery.Ran promises entry input requests existing result.2 result.1.val ∧
+        ∀ ids, expected = some ids → OrderedDelivery.Pinned requests result.2 ids) } := do
+  let start ← IO.ofExcept (show Except String { s // GraphState.init promises entry input = .ok s } from
+    match GraphState.init promises entry input with
+    | .error why => .error why
+    | .ok init => .ok ⟨init, rfl⟩)
+  if partialLog : keepGoing then
+    match run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (start.val, #[]) requests with
+    | ((state, levels), refused) =>
+      -- Save the refusal rows even when a pinned callback subsequently throws.
+      let ⟨pinned⟩ ← show IO (PLift (∀ ids, expected = some ids →
+          OrderedDelivery.Pinned requests refused ids)) from do
+        match chosen : expected with
+        | none => return ⟨by simp [chosen]⟩
+        | some ids =>
+          record refused
+          let ⟨proof⟩ ← IO.ofExcept (OrderedDelivery.pin requests refused ids)
+          return ⟨by intro other eq; cases Option.some.inj (chosen.symm.trans eq); exact proof⟩
+      let ⟨report⟩ ← state.report guarantees (numberLevels (acceptedNumbers requests.length refused) levels)
+      if expected.isNone then record refused
+      return ⟨(⟨state, report⟩, refused), fun h => by simp [partialLog] at h,
+        fun _ => ⟨⟨start.val, levels, start.property, run⟩, pinned⟩⟩
+  else
+    match run : applyAll (leveled (·.layout.strength) (·.apply · existing)) (start.val, #[]) requests with
+    | .error why => ofLog refusal (.error why)
+    | .ok (state, levels) =>
+      let ⟨report⟩ ← state.report guarantees (numberLevels (acceptedNumbers requests.length []) levels)
+      return ⟨(⟨state, report⟩, []), fun _ => ⟨start.val, start.property, GraphState.applyAll_accepted run⟩,
+        fun h => False.elim (partialLog h)⟩
 
 /-- The modules on the ES module linker's depth-first stack at its deepest, entry first
 (the walk of `Program.evalOrder`). Linking and evaluating need host stack for this many
@@ -406,49 +419,59 @@ private def graphOutput (state : GraphState) (profile : CoreJS.HostProfile)
 installed layout passed the publication gate. -/
 private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
     (out work : System.FilePath) (maxImportDepth : Option Nat) (absentKeys : List String)
-    (emptyMap : Bool) (parsed : Option NativeJs.ResolvedProgram := none) : IO CoreJS.Program := do
-  let ⟨state, matched⟩ := checked
+    (emptyMap : Bool) (parsed : Option NativeJs.ResolvedProgram := none)
+    (selection : Except String CoreJS.Program → Prop := fun _ => True)
+    (selected : ∀ actual, actual = .ok checked.val.checked.program → selection actual := by
+      intros; trivial)
+    (delivery : ∀ {spec}, RegistrationConfig.Checked checked.val spec → Except String CoreJS.Program → Prop :=
+      fun _ _ => True)
+    (delivered : ∀ {spec} (v : RegistrationConfig.Checked checked.val spec) {actual},
+      checked.val.Readback false actual → delivery v actual := by intros; trivial) : IO CoreJS.Program := do
+  let state := checked.val
+  let report := checked.property
   let ⟨layout, prepared⟩ ← graphOutput state sink.deployment.profile parsed
-  let stage := publish layout out work maxImportDepth absentKeys emptyMap sink.frameMap
+  let stage (post : Except String CoreJS.Program → Prop)
+      (verify : (actual : Except String CoreJS.Program) → actual = .ok state.checked.program →
+        Except String (PLift (post actual))) :
+      IO (PLift (∃ files, post (layout.decode absentKeys emptyMap files))) := do
+    let ⟨both⟩ ← publish layout out work maxImportDepth absentKeys emptyMap sink.frameMap
+      (fun actual => post actual ∧ selection actual) fun actual read => do
+        let same := read.trans (congrArg Except.ok prepared)
+        let ⟨evidence⟩ ← verify actual same
+        return ⟨evidence, selected actual same⟩
+    return ⟨by
+      obtain ⟨files, evidence, _⟩ := both
+      exact ⟨files, evidence⟩⟩
   if let some d := sink.deployment.startup? then
     let startup ← state.boundedDeploymentStartup d sink.budgetMs
     let ⟨published⟩ ← stage startup.Verified fun _ read =>
-      .ok ⟨startup.readback (read.trans (congrArg Except.ok prepared))⟩
+      .ok ⟨startup.readback read⟩
     sink.startup.set (some (startup.report (layout.decode absentKeys emptyMap) published))
   else
-    let ⟨published⟩ ← stage (state.Readback sink.placementOnly) fun actual read => do
+    -- The stage conjoins this evidence with the selector proof on the
+    -- same decoded files, before promoting the output directory.
+    let post := fun actual => state.Readback sink.placementOnly actual ∧
+      (sink.placementOnly = false → ∀ config, sink.callback = some config → config.propagate = false →
+        ∃ v : RegistrationConfig.Checked state config, v.Output actual ∧ delivery v actual)
+    let ⟨published⟩ ← stage post fun actual read => do
       let ⟨installed⟩ ← state.checkInstallation actual
-      return ⟨state.readback (read.trans (congrArg Except.ok prepared)) installed matched⟩
+      let verified := state.readback read installed report.matched
+      return ⟨verified, by
+        intro certified config selectedConfig _
+        obtain ⟨v⟩ := report.registered config selectedConfig
+        exact ⟨v, v.readback (certified ▸ verified), delivered v (certified ▸ verified)⟩⟩
     sink.recordStartup (ps := state.promises) (before := state.installed) (after := state.layout.installed)
       fun certified => by
-        obtain ⟨_, verified⟩ := published
+        obtain ⟨_, verified, _⟩ := published
         exact verified.startup certified _ verified.installed
   return layout.program
-
-private def standaloneOutput (entry : GraphModule) (profile : CoreJS.HostProfile)
-    (program : CoreJS.Program) (renames : Renames) : IO { layout : OutputLayout // layout.program = program } := do
-  let name := entry.name
-  let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes entry.source (some name) renames.display)
-  let worker (module : String) := module != name && (program.find module).isSome
-  return ⟨{
-    profile
-    program
-    parts := [{
-      programs
-      source := entry.source
-      sourceNodes := entry.nodes
-      constructorOffsets := entry.constructorOffsets
-      renames }]
-    nodes := .single name entry.nodes
-    restore := restoreProgram renames.restore worker
-    pinned := [name] }, rfl⟩
 
 /-- `record` receives the refused operations once all are checked, before
 anything is published. Without `keepGoing`, `refusal` receives the refusal. -/
 private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out work : System.FilePath)
     (requests : List Operation) (standIns keepGoing : Bool) (maxImportDepth : Option Nat)
     (refusal : IO.Ref (Option LogRefusal)) (guarantees : ReportSink)
-    (record : List LogRefusal → IO Unit) : IO CoreJS.Program := do
+    (record : List LogRefusal → IO Unit) (expected : Option (List Nat)) : IO CoreJS.Program := do
   let parsed ← loadModule path (collectConstructorOffsets := guarantees.frameMap.isSome)
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let entry ← IO.ofExcept
@@ -458,21 +481,26 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
   let existing ← (requests.flatMap (·.targets)).filterM fun (target : String) => (root / target).pathExists
   let absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises
   let profile := guarantees.deployment.profile
-  if deps.isEmpty then
-    if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests absentKeys emptyMap profile) then
-      let ((state, renames), refused) ← checked promises emptyMap decoded requests existing keepGoing refusal guarantees
-      record refused
-      let ⟨layout, prepared⟩ ← standaloneOutput entry profile state.program renames
-      let _ ← publish layout out work maxImportDepth absentKeys emptyMap guarantees.frameMap
-        (StandaloneStartup state) fun _ read =>
-          .ok ⟨standaloneStartup_readback state (read.trans (congrArg Except.ok prepared))⟩
-      return layout.program
+  -- Without dependencies, the first operation's module names the input, as in annotated AST mode.
+  let name ← if deps.isEmpty then IO.ofExcept (logicalEntry name entry.nodes requests) else pure name
+  let entry := { entry with name }
   IO.ofExcept (validateModulePaths [name])
   let files ← discover entry deps root standIns (requests.flatMap (·.modules))
     absentKeys emptyMap guarantees.frameMap.isSome profile
-  let (graph, refused) ← checkedGraphLog promises name files requests existing keepGoing refusal guarantees
-  record refused
+  let ⟨(graph, refused), strict, partialRun⟩ ←
+    checkedGraphLog promises name files requests existing keepGoing refusal guarantees record expected
+  if selected : expected.isSome then
+    if h : keepGoing then
+      let ids := expected.get selected
+      let ⟨ran, agreed⟩ := partialRun h
+      let pinned := agreed ids (Option.some_get selected).symm
+      return ← publishGraph guarantees graph out work maxImportDepth absentKeys emptyMap
+        (delivery := RegistrationConfig.Checked.Replayed promises name files requests existing refused ids)
+        (delivered := fun {_} v {_} read => RegistrationConfig.Checked.replayed ran pinned v read)
+    else throw (IO.userError "accepted callback IDs require --keep-going")
   publishGraph guarantees graph out work maxImportDepth absentKeys emptyMap
+    (delivery := RegistrationConfig.Checked.PublishedLog promises name files requests existing keepGoing)
+    (delivered := fun {_} v {_} read => RegistrationConfig.Checked.published strict v read)
 
 /-- A refusal: the operation's number (from 1), its request, why it was
 refused and, for a batch, the implicated moves. -/
@@ -528,22 +556,23 @@ private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String Resolv
 
 /-- Apply selector placements derived from the exact `GraphInput` the caller supplies. -/
 private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
-    (root out work : System.FilePath) (files : GraphInput) (chunks : List Resolved.ChunkPlacement)
+    (root out work : System.FilePath) (files : GraphInput) (authored : List (SelectorResolution.Checked files))
     (chunkModules : List Resolved.ChunkModule) (excluded : List ChunkOwner)
     (sequentialMode keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (originalParse : Option NativeJs.ResolvedProgram)
     (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
     (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
     (guarantees : ReportSink) : IO CoreJS.Program := do
+  let chunks := authored.map (·.chunk)
   let steps ← IO.ofExcept (Resolved.steps files chunks chunkModules excluded)
   let resolved := steps.flatMap (·.moves)
   -- Targets do not depend on which earlier moves were applied.
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
-  let init ← IO.ofExcept (GraphState.init promises name files)
-  let publish (state : GraphState) (levels : List (Nat × Level)) := do
-    let checked ← state.report guarantees levels
-    publishGraph guarantees checked out work maxImportDepth
-      (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap originalParse
+  let initResult ← IO.ofExcept (show Except String { s // GraphState.init promises name files = .ok s } from
+    match GraphState.init promises name files with
+    | .error why => .error why
+    | .ok init => .ok ⟨init, rfl⟩)
+  let init := initResult.val
   -- Every rename names a chunk's binding, so scan each chunk once.
   let chunkFacts : Std.HashMap String RenameFacts := Std.HashMap.ofList <| files.files.toList.filterMap
     fun (file, _, _) => if chunks.any (·.file == file.name) then some (file.name, RenameFacts.ofNodes file.nodes)
@@ -553,12 +582,21 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     | some facts => facts
     | none => RenameFacts.ofNodes file.nodes
   let renamesOf (accepted : List Resolved.Move) := if renameMembers then Resolved.renames accepted else []
-  let rename (claims : Resolved.RenameClaims) (state : GraphState) (rename : Resolved.Rename) :
-      Except RenameRefusal GraphState := do
-    Resolved.distinct claims rename
-    state.rename facts rename.operation
-  let operations := if sequentialMode then steps.map (·.operation)
-    else if steps.isEmpty then [] else [Resolved.Step.batch steps]
+  let publish {mode : Bool} {claims : Resolved.RenameClaims}
+      (run : SelectorReadback.Selection init existing mode)
+      (failed : SelectorCoverage.Refusals run)
+      (names : SelectorReadback.Names run.state facts claims) (levels : List (Nat × Level)) := do
+    let ⟨covered⟩ ← IO.ofExcept (SelectorCoverage.check authored excluded resolved run failed)
+    let ⟨agree⟩ ← IO.ofExcept (SelectorReadback.check chunks run.moves
+      (SelectorReadback.operations mode run.steps.toList) names.state)
+    let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained authored run.moves = true)) |
+      throw (IO.userError "accepted move differs from the authored binding or alias")
+    let ⟨evidence⟩ ← names.state.report guarantees levels
+    publishGraph guarantees ⟨names.state, evidence⟩ out work maxImportDepth
+      (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap originalParse
+      (fun actual => SelectorCoverage.Covers authored excluded resolved run failed ∧
+        SelectorResolution.Published authored run names actual)
+      (fun _ read => ⟨covered, SelectorResolution.published initResult.property run names agree kept read⟩)
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
   let explain (refused : List (ChunkOwner × String)) (why : Refusal) :=
     ({ excluded, refused } : Resolved.Progress).explainRefusal chunks resolved why
@@ -573,77 +611,76 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   unless keepGoing do
     moves.set resolved
     let renames := renamesOf resolved
-    renamed.set renames
-    let (state, found) ← ofLog refusal
-      (← IO.ofExcept (explainLog (applyAll (leveled (·.layout.strength) (·.apply · existing)) (init, #[]) operations)))
+    let (run, found) ← ofLog refusal
+      (← IO.ofExcept (explainLog (SelectorReadback.execute init existing sequentialMode steps)))
     -- Renames are numbered after the moves, one per move even in a batch.
     let claims := Resolved.renameClaims renames
-    let state ← ofLog refusal (renames.zipIdx.foldlM (init := state) fun state (next, i) =>
-      (rename claims state next).mapError fun (why : RenameRefusal) =>
+    let names ← ofLog refusal (renames.zipIdx.foldlM (init := SelectorReadback.unchanged run.state facts claims)
+      fun names (next, i) => (names.push next).mapError fun (why : RenameRefusal) =>
         { operation := resolved.length + i + 1, refusal := Refusal.ofReason why.reason })
-    return ← publish state (numberLevels (acceptedNumbers operations.length []) found)
+    -- An atomic refusal discards the entire rename batch, including any valid prefix.
+    renamed.set names.kept.toList
+    return ← publish run (SelectorCoverage.noneRefused run) names (numberLevels (acceptedNumbers found.size []) found)
   -- The state also holds each refused owner and its refusal, for later explanations.
-  let step (step : Resolved.Step) (known : Option Refusal) :
-      StateT (GraphState × Array Resolved.Move × KeepGoingReport × Array (ChunkOwner × String))
-        (Except String) (Option Refusal) := do
-    let (state, accepted, report, owners) ← get
+  let Progress := Σ run : SelectorReadback.Selection init existing true,
+    SelectorCoverage.Refusals run × KeepGoingReport × Array (ChunkOwner × String)
+  let step (step : Resolved.Step) : StateT Progress (Except String) (Option Refusal) := do
+    let ⟨run, failed, report, owners⟩ ← get
     let number := report.accepted.length + report.refused.length + 1
-    let result : Except Refusal GraphState := match known with
-      | some refusal => .error refusal
-      | none => state.apply step.operation existing
-    match result with
+    match outcome : run.push step with
     | .ok next =>
-      set (next, accepted ++ step.moves.toArray,
+      set (σ := Progress) ⟨next, failed.advance outcome,
         { report with accepted := report.accepted ++ [number]
-                      levels := report.levels ++ [(number, next.layout.strength, step.operation.moveOps)] }, owners)
+                      levels := report.levels ++ [(number, next.state.layout.strength, step.operation.moveOps)] }, owners⟩
       return none
     | .error raw =>
       let why := step.hint (← explain owners.toList raw)
       let pairs := step.moves.map fun move => ({ chunk := move.chunk, owner := move.owner } : ChunkOwner)
       if pairs.length > 1 then
-        set (state, accepted, { report with cycleSteps := report.cycleSteps ++ [(pairs, why.reason)] }, owners)
+        set (σ := Progress) ⟨run, failed, { report with cycleSteps := report.cycleSteps ++ [(pairs, why.reason)] }, owners⟩
         return some raw
       -- The owner's import-cycle step was refused first: a note on its final refusal.
       let note := (report.cycleSteps.find? fun (members, _) => pairs.all members.contains).map fun (_, reason) =>
         ("cycleStepRefusal", Json.str reason)
       let refused := Json.mkObj ([("operation", Lean.toJson number), ("request", step.toJson)] ++
         why.fields ++ note.toList)
-      set (state, accepted, { report with refused := report.refused ++ [refused] },
-        owners ++ (pairs.map (·, why.reason)).toArray)
+      set (σ := Progress) ⟨run, failed.record outcome, { report with refused := report.refused ++ [refused] },
+        owners ++ (pairs.map (·, why.reason)).toArray⟩
       return some raw
-  let sequential : IO (GraphState × Array Resolved.Move × KeepGoingReport) := do
-    let ((), (state, accepted, checked, _)) ←
-      IO.ofExcept ((Resolved.convert files chunks chunkModules excluded step).run (init, #[], {}, #[]))
-    pure (state, accepted, checked)
-  let (state, accepted, checked) ← if sequentialMode then sequential else
-    match ← IO.ofExcept (explainLog (applyAll (·.apply · existing) init operations)) with
-    | .ok state =>
+  let sequential : IO (Σ mode, Σ run : SelectorReadback.Selection init existing mode,
+      SelectorCoverage.Refusals run × KeepGoingReport) := do
+    let start := SelectorReadback.empty init existing
+    let ((), ⟨run, failed, checked, _⟩) ← IO.ofExcept ((Resolved.convert files chunks chunkModules excluded step).run
+      ⟨start, SelectorCoverage.noneRefused start, {}, #[]⟩)
+    pure ⟨true, run, failed, checked⟩
+  let ⟨_, run, failed, checked⟩ ← if sequentialMode then sequential else
+    match ← IO.ofExcept (explainLog (SelectorReadback.execute init existing false steps)) with
+    | .ok (run, _) =>
       let accepted := (List.range resolved.length).map (· + 1)
-      pure (state, resolved.toArray,
-        { accepted, levels := (accepted.zip resolved).map fun (n, move) => (n, state.layout.strength, [move.operation]) })
+      pure ⟨false, run, SelectorCoverage.noneRefused run,
+        { accepted, levels := (accepted.zip resolved).map fun (n, move) => (n, run.state.layout.strength, [move.operation]) }⟩
     | .error refused => do
       batchRefusal.set (some refused)
       sequential
   if checked.accepted.isEmpty && !checked.refused.isEmpty then
     report.set checked
     throw (IO.userError "every operation was refused")
-  let renames := renamesOf accepted.toList
+  let accepted := run.moves
+  let renames := renamesOf accepted
   let claims := Resolved.renameClaims renames
-  let mut state := state
+  let mut names := SelectorReadback.unchanged run.state facts claims
   let mut checked := checked
-  let mut kept := #[]
   for request in renames do
     let number := checked.accepted.length + checked.refused.length + 1
-    match rename claims state request with
+    match names.push request with
     | .ok next =>
-      state := next
-      kept := kept.push request
+      names := next
       checked := { checked with accepted := checked.accepted ++ [number] }
     | .error why => checked := { checked with refused := checked.refused ++ [renameRefusal number request why] }
-  moves.set accepted.toList
-  renamed.set kept.toList
+  moves.set accepted
+  renamed.set names.kept.toList
   report.set checked
-  publish state checked.levels
+  publish run failed names checked.levels
 
 /-- Resolve authored selectors against the very same ASTs used by Operations.
 The resulting placements stay in memory throughout the matching and move path. -/
@@ -661,6 +698,13 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
   IO.ofExcept (validateModulePaths [name])
   let root := path.parent.getD "."
+  -- Resolution filters import priority to owners with claims. Check the
+  -- roster first, including chunks missing from the loaded tree entirely.
+  let loaded := Std.HashSet.ofList (tree.modules.toList.map fun m => (m.chunk, m.canonicalPath))
+  for (chunk, owners) in tree.config.importOrder do
+    for owner in owners do
+      unless loaded.contains (chunk, owner) do
+        throw (IO.userError s!"{chunk}::{owner}: import_order names a missing selector module (.yaml)")
   let sources := (tree.modules.toList.map (·.chunk) ++ tree.config.chunkImports.toList.map (·.1)).eraseDups
   let boundSources ← sources.mapM fun chunk => do
     let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
@@ -668,7 +712,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
   let files ← discover entry deps root standIns boundSources
     (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome guarantees.deployment.profile
-  let mut chunks : List Resolved.ChunkPlacement := []
+  let mut chunks : List (SelectorResolution.Checked files) := []
   for chunk in sources do
     let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
     let some (source, _, _) := files.files.find? (fun (source, _, _) => source.name == file)
@@ -692,12 +736,13 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
       importOrder := priority
       chunkImports
     }
-    let resolved ← match SelectorOutput.resolveChunkWithDiagnostics input with
+    let (resolved, matched) ← match SelectorOutput.resolveChunkWithDiagnostics input with
       | .ok resolved => pure resolved
       | .error failure => do
         selectorFailure.set failure.selectorFailure
         throw (IO.userError failure.reason)
-    chunks := chunks ++ [{ chunk, file, placement := resolved }]
+    let checked ← IO.ofExcept (SelectorResolution.certify files modules { chunk, file, placement := resolved } matched)
+    chunks := chunks ++ [checked]
   applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
     maxImportDepth renameMembers parsed.resolvedWithSpans moves renamed report refusal batchRefusal guarantees
 
@@ -718,7 +763,8 @@ private def usage : String :=
     "--spec-config CONFIG.yaml --modules-root DIR " ++
     "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
     "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
-      "--deployment FILE.json, --reference-error-realm node|standard, --max-import-depth N, --reference-budget-ms N and --report-exchanges"
+      "--deployment FILE.json, --callback-registration FILE.json, --reference-error-realm node|standard, " ++
+      "--max-import-depth N, --reference-budget-ms N and --report-exchanges"
 
 /-- The verdict field listing every host promise in force: the given ones and what they imply. -/
 private def hostPromisesJson (a : CoreJS.HostPromises) : Json :=
@@ -738,6 +784,7 @@ private structure Flags where
   host : CoreJS.HostPromises := {}
   deployment : Option System.FilePath := none
   errorRealm : Option CoreJS.ErrorRealmSnapshot := none
+  callback : Option System.FilePath := none
   /-- `--browser-empty-import-map`: require a native browser without effective import mappings. -/
   emptyMap : Bool := false
   /-- `--max-import-depth N`: refuse to emit an output deeper than `N` nested modules. -/
@@ -746,7 +793,7 @@ private structure Flags where
   referenceBudgetMs : UInt32 := 20000
 
 /-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-promise ID` (repeatable),
-`--browser-empty-import-map`, `--deployment FILE.json`, `--max-import-depth N`,
+`--browser-empty-import-map`, `--deployment FILE.json`, `--callback-registration FILE.json`, `--max-import-depth N`,
 `--reference-budget-ms N`, and `--report-exchanges`, in any order. -/
 private partial def flags (acc : Flags) : List String → Except String (Flags × List String)
   | "--placement-only" :: rest => flags { acc with placementOnly := true } rest
@@ -766,6 +813,10 @@ private partial def flags (acc : Flags) : List String → Except String (Flags �
       | "standard" => pure CoreJS.ErrorRealmSnapshot.standard
       | _ => throw "expected --reference-error-realm node or standard"
     flags { acc with errorRealm := some snapshot } rest
+  | "--callback-registration" :: file :: rest => do
+    if acc.callback.isSome then throw "--callback-registration can be specified only once"
+    flags { acc with callback := some file } rest
+  | ["--callback-registration"] => throw "expected --callback-registration FILE.json"
   | "--deployment" :: file :: rest => do
     if acc.deployment.isSome then throw "--deployment can be specified only once"
     flags { acc with deployment := some file } rest
@@ -808,6 +859,17 @@ def main (args : List String) : IO UInt32 := do
     | .error why =>
       IO.println (verdict "rejected" [("reason", .str why)]).compress
       return 1
+  let registration ← try
+    flagged.callback.mapM fun file => do
+      if flagged.deployment.isSome || flagged.errorRealm.isSome || !flagged.host.entries.isEmpty || flagged.emptyMap ||
+          flagged.placementOnly || args.length != 3 || args.head? == some "--spec-config" then
+        throw (IO.userError "callback registration requires an atomic certified source log without other hosts")
+      IO.ofExcept (RegistrationConfig.parseLog (← readJson file) flagged.keepGoing)
+    catch e =>
+      IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
+      return 1
+  let callback := registration.map Prod.fst
+  let expected := registration.bind Prod.snd
   if flagged.errorRealm.isSome && flagged.deployment.isSome then
     IO.println (verdict "rejected" [("reason", .str "--reference-error-realm conflicts with --deployment")]).compress
     return 1
@@ -830,11 +892,12 @@ def main (args : List String) : IO UInt32 := do
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported
       frameMap := if flagged.frameMap then some frameMap else none
-      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, startup, deployment }
+      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, startup, deployment, callback }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
+    let fields := fields ++ callback.toList.map fun spec => ("callbackRegistration", Lean.toJson spec)
     let fields := fields ++ flagged.errorRealm.toList.map fun snapshot =>
       ("referenceErrorRealm", Json.str (match snapshot with
         | .node => "node" | .standard => "standard" | .chromium => "chromium"))
@@ -868,7 +931,12 @@ def main (args : List String) : IO UInt32 := do
       else fields
   let finish (fields : List (String × Json)) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty
-    let evidence := (← startup.get).toList.map fun result => ("certificateStartup", result)
+    let evidence := (← startup.get).toList.map fun result =>
+      -- The Window logger belongs to the execution witness, not the equivalence premises.
+      let certificate := match deployment with
+        | .window _ => result.setObjVal! "modeledConsoleLog" (.str "primitive-output-then-undefined")
+        | _ => result
+      ("certificateStartup", certificate)
     let evidence := evidence ++ (← frameMap.get).toList.map fun result => ("frameMap", result)
     IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
     return if refusedAny then 2 else 0
@@ -923,27 +991,22 @@ def main (args : List String) : IO UInt32 := do
         if flagged.frameMap then throw (IO.userError "--frame-map needs an output directory")
         if keepGoing then throw (IO.userError "--keep-going needs an output directory")
         let ast ← readProgram sourcePath
-        let nodes ← IO.ofExcept (ESTreeUnits.nodes ast)
         let some module := requests.head?.bind (·.modules.head?) |
           throw (IO.userError "expected at least one operation")
         -- The AST has no file path. The first operation's module names the input.
-        match ← IO.ofExcept (standalone? module nodes requests
-            (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap deployment.profile) with
-        | some decoded => return (← checked promises emptyMap decoded requests [] false refusal guarantees).1.1.program
-        | none =>
-          let file ← IO.ofExcept (GraphModule.fromAST module ast)
-          let graph : GraphInput := {
-            absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises
-            emptyMap
-            profile := deployment.profile }
-          let input ← IO.ofExcept (graph.push file)
-          let (⟨state, matched⟩, _) ← checkedGraphLog promises module input requests [] false refusal guarantees
-          guarantees.recordStartup matched
-          return state.checked.program
+        let file ← IO.ofExcept (GraphModule.fromAST module ast)
+        let graph : GraphInput := {
+          absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises
+          emptyMap
+          profile := deployment.profile }
+        let input ← IO.ofExcept (graph.push file)
+        let ⟨(⟨state, evidence⟩, _), _⟩ ← checkedGraphLog promises module input requests [] false refusal guarantees
+        guarantees.recordStartup evidence.matched
+        return state.checked.program
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
         runSource promises emptyMap sourcePath out work requests standIns keepGoing flagged.maxImportDepth refusal guarantees
-          record
+          record expected
     let single := match requests with
       | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]
       | _ => []

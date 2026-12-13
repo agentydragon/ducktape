@@ -50,7 +50,7 @@ diffs, keeping the checker independent of the recorded answers.
 
 ## The footprint analysis is the weak input
 
-The checker reads one footprint per unit: what it declares, reads, may write, and whether it touches the world. [`Effects.lean`](../EsmSplit/Effects.lean) computes them by abstract interpretation. It is about 2,150 lines, tested and not proved.
+The checker reads one footprint per unit: what it declares, reads, may write, and whether it touches the world. [`Effects.lean`](../x/translation_validation/Effects.lean) computes them by abstract interpretation. It is about 2,150 lines, tested and not proved.
 
 - **Every independent attack found dozens of wrong rules.** Three attempts of about half an hour each found 24 wrong accepts (patches of standard objects), then 63 (the table of standard functions), then 29 (the core language). Each looked at a different area and each batch was fixed, so the counts do not show a trend; they show that no area we looked at was clean.
 - **Most units only allocate.** 7,123 of the large bundle's 9,707 top-level units are built from literals, object and array literals, function expressions and plain classes, with no call and no property read. The analysis calls none of them an effect. A rule for this one shape, proved against a model, would cover 73% of the units.

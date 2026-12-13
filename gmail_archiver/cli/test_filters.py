@@ -39,7 +39,7 @@ def test_filter_commands_preview_or_apply_expected_changes(
     client = Mock(spec=GmailClient)
     client.list_labels_full.return_value = []
     client.list_filters.return_value = [GmailFilter(id="F_old", criteria=FilterCriteria(subject="Obsolete"))]
-    client.get_or_create_label.return_value = "Label_1"
+    client.create_label.return_value = "Label_1"
     client.create_filter.side_effect = [ValueError("Synthetic failure"), GmailFilter(id="F_new")]
     monkeypatch.setattr(filters, "get_client", lambda token_file: client)
 
@@ -61,7 +61,7 @@ def test_filter_commands_preview_or_apply_expected_changes(
     assert "Synthetic failure" in result.output
     assert mutations == [
         *([call.delete_filter("F_old")] if command == "sync" else []),
-        call.get_or_create_label("Test receipts"),
+        call.create_label("Test receipts"),
         call.create_filter(
             CreateFilterRequest(
                 criteria=FilterCriteria(subject="Fails"), action=FilterAction(add_label_ids=["Label_1"])

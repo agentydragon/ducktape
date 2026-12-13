@@ -1,0 +1,18 @@
+export const gmailTitles = {
+  drafts_delete: "Delete Gmail draft",
+  drafts_get: "Read Gmail draft",
+  drafts_list: "Search Gmail drafts",
+  drafts_update: "Replace Gmail draft",
+  filters_create: "Create Gmail filter",
+  filters_delete: "Delete Gmail filter",
+  filters_get: "Read Gmail filter",
+  filters_list: "List Gmail filters",
+  labels_create: "Create Gmail label",
+  labels_delete: "Delete Gmail label",
+  labels_get: "Read Gmail label",
+  labels_list: "List Gmail labels",
+  labels_patch: "Update Gmail label",
+  messages_get: "Read Gmail message",
+  threads_get: "Read Gmail thread",
+  threads_list: "Gmail: Search threads",
+} as const;

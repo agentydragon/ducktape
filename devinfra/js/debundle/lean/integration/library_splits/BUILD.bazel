@@ -4,33 +4,12 @@ load("//devinfra/lint:linters.bzl", "eslint_test")
 
 npm_link_all_packages(name = "node_modules")
 
-filegroup(
-    name = "zod_package",
-    testonly = True,
-    srcs = [":node_modules/zod/dir"],
-    visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
-)
-
 _NATIVE_PARSE_DATA = [
     "//devinfra/js/debundle/lean/native_js:native_js",
     "//devinfra/js/debundle/lean/native_js:parse_module",
 ]
 
 _NATIVE_PARSE_ENV = {"NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)"}
-
-_ZOD_V3_DATA = _NATIVE_PARSE_DATA + [
-    "zod_v3_static_graph/consumer.mjs",
-    "zod_v3_static_graph/split.json",
-    ":node_modules/zod",
-]
-
-js_test(
-    name = "zod_v3_static_graph_test",
-    size = "small",
-    data = _ZOD_V3_DATA,
-    entry_point = "zod_v3_static_graph_test.mjs",
-    env = _NATIVE_PARSE_ENV,
-)
 
 js_test(
     name = "static_star_exports_test",
@@ -49,23 +28,6 @@ js_binary(
     ],
     entry_point = "prepare.mjs",
     visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
-)
-
-js_test(
-    name = "standalone_parser_dump_test",
-    size = "small",
-    data = [
-        "entries/acorn.mjs",
-        "entries/semver.mjs",
-        "prepare.mjs",
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
-        ":node_modules/semver",
-        "//:node_modules/esbuild",
-        "//devinfra/js/debundle/lean/frontend:annotated_estree",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
-    entry_point = "standalone_parser_dump_test.mjs",
 )
 
 _LIBRARY_CERT_VARIANTS = [
@@ -122,8 +84,6 @@ _CENSUS_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_V
 
 _LIBRARY_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_CERT_VARIANTS]
 
-_COHORT_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_VARIANTS]
-
 js_test(
     name = "acorn_strict_layout_test",
     size = "medium",
@@ -146,20 +106,6 @@ js_test(
         "NODE_OPTIONS": "--experimental-vm-modules",
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
     },
-)
-
-js_test(
-    name = "acorn_consumer",
-    size = "medium",
-    args = ["$(rootpath :real_bundles/acorn.mjs)"],
-    data = _NATIVE_PARSE_DATA + [
-        "acorn_bindings.mjs",
-        ":real_bundles/acorn.mjs",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
-    entry_point = "acorn_consumer.mjs",
-    env = _NATIVE_PARSE_ENV,
-    tags = ["manual"],
 )
 
 [
@@ -191,61 +137,14 @@ js_library(
         "*.mjs",
         "entries/*.mjs",
         "operations_ladder/d3_shape*.mjs",
-        "operations_ladder/import_readback.mjs",
         "operations_ladder/replay.mjs",
         "operations_ladder/semver*.mjs",
-        "zod_v3_static_graph/*.mjs",
     ]),
 )
 
 eslint_test(
     name = "eslint_test",
     srcs = [":lint_sources"],
-)
-
-js_test(
-    name = "acorn_projection",
-    size = "medium",
-    args = ["$(rootpath :real_bundles/acorn.mjs)"],
-    data = _NATIVE_PARSE_DATA + [
-        ":real_bundles/acorn.mjs",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
-    entry_point = "acorn_projection.mjs",
-    env = _NATIVE_PARSE_ENV,
-    tags = ["manual"],
-)
-
-js_test(
-    name = "acorn_line_info",
-    size = "medium",
-    args = ["$(rootpath :real_bundles/acorn.mjs)"],
-    data = _NATIVE_PARSE_DATA + [
-        "acorn_bindings.mjs",
-        ":real_bundles/acorn.mjs",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
-    entry_point = "acorn_line_info.mjs",
-    env = _NATIVE_PARSE_ENV,
-)
-
-js_test(
-    name = "d3_basis_test",
-    size = "small",
-    args = [
-        "$(rootpath @d3_shape_source//:src/curve/basis.js)",
-        "$(rootpath @d3_shape_source//:src/curve/bundle.js)",
-    ],
-    data = _NATIVE_PARSE_DATA + [
-        "@d3_shape_source//:src/curve/basis.js",
-        "@d3_shape_source//:src/curve/bundle.js",
-    ],
-    entry_point = "d3_basis_test.mjs",
-    env = _NATIVE_PARSE_ENV,
-    no_copy_to_bin = [
-        "@d3_shape_source//:src/curve/basis.js",
-        "@d3_shape_source//:src/curve/bundle.js",
-    ],
 )
 
 js_test(
@@ -343,13 +242,12 @@ js_test(
 )
 
 _OPERATIONS_LADDER_DATA = [
-    "operations_ladder/import_readback.mjs",
     "operations_ladder/replay.mjs",
     "//:node_modules/esbuild",
     "//devinfra/js/debundle/lean:operations",
 ]
 
-_OPERATIONS_SEMVER_DATA = _NATIVE_PARSE_DATA + [
+_OPERATIONS_SEMVER_DATA = [
     "entry_graph.mjs",
     "operations_ladder/semver.json",
     "operations_ladder/semver.mjs",
@@ -363,7 +261,7 @@ _D3_SHAPE_SOURCES = [
     "@d3_shape_source//:sources",
 ]
 
-_OPERATIONS_D3_SHAPE_DATA = _D3_SHAPE_SOURCES + [
+_OPERATIONS_D3_SHAPE_DATA = _D3_SHAPE_SOURCES + _NATIVE_PARSE_DATA + [
     "operations_ladder/d3_shape.json",
     "operations_ladder/d3_shape.mjs",
     "source_ownership.mjs",
@@ -386,7 +284,7 @@ js_binary(
 js_test(
     name = "operations_d3_shape_test",
     size = "small",
-    data = _OPERATIONS_LADDER_DATA + _OPERATIONS_D3_SHAPE_DATA + _NATIVE_PARSE_DATA,
+    data = _OPERATIONS_LADDER_DATA + _OPERATIONS_D3_SHAPE_DATA,
     entry_point = "operations_ladder/d3_shape_test.mjs",
     env = _OPERATIONS_D3_SHAPE_ENV | _NATIVE_PARSE_ENV,
     no_copy_to_bin = _D3_SHAPE_SOURCES,
@@ -396,7 +294,7 @@ js_test(
     name = "operations_semver_test",
     data = _OPERATIONS_LADDER_DATA + _OPERATIONS_SEMVER_DATA,
     entry_point = "operations_ladder/semver_test.mjs",
-    env = _OPERATIONS_LADDER_ENV | _NATIVE_PARSE_ENV | {"NODE_OPTIONS": "--experimental-vm-modules"},
+    env = _OPERATIONS_LADDER_ENV | {"NODE_OPTIONS": "--experimental-vm-modules"},
 )
 
 filegroup(

@@ -29,8 +29,8 @@
       "sha256": "f+Ik7zjcLsfNyfVYpDAHh2OYvncl3Vr1xBWT65dsuRo="
     },
     "gmail-archiver": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fgmail-archiver%2Fsha256-66863b54cce0/gmail_archiver-0.1.0-py3-none-any.whl",
-      "sha256": "ZoY7VMzguxJrg4KdUjf8Io5LsDIQ0p3SmIZKdHYRVFs="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fgmail-archiver%2Fsha256-273ad10c1564/gmail_archiver-0.1.0-py3-none-any.whl",
+      "sha256": "JzrRDBVkCYC/P9dVvuimDNXqWYE15X+IMP/IAQ4Tya8="
     },
     "vm-interact": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fvm-interact%2Fsha256-acc38ab506a1/vm_interact-0.1.0-py3-none-any.whl",
@@ -209,11 +209,11 @@
       "sha256": "y1dN8F+DoJwS0yExTwSbAjptaI01M4+TBhhT+MQ0wXk="
     },
     "plaid-spend-desktop": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fplaid-spend-desktop%2Fsha256-b90fbbd9e16e/plaid_spend_desktop-0.1.0-py3-none-any.whl",
-      "sha256": "DZjgF69h4t1p8U0oXciCEwKyAAWDG6IRXKWuZzxwRJs="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fplaid-spend-desktop%2Fsha256-226e476da6be/plaid_spend_desktop-0.1.0-py3-none-any.whl",
+      "sha256": "3XlnM3j7E25VLIxOw80183HJIh63UonK1V+0waHDIjY="
     },
     "plaid-spend-desktop-extension": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fplaid-spend-desktop%2Fsha256-b90fbbd9e16e/plaid-spend-desktop.zip",
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fplaid-spend-desktop%2Fsha256-226e476da6be/plaid-spend-desktop.zip",
       "sha256": "wDVBe0rPdz8EKnN9L8DsVQ1VD41Yuw0bvp5sTV1rnJ0="
     },
     "pr-visuals": {

@@ -23,13 +23,58 @@ func TestIsCommitSHA(t *testing.T) {
 	}
 }
 
+func TestSubscriptionRejectsInvalidSubjectsBeforeSelectingDefaults(t *testing.T) {
+	for _, subject := range []Subject{
+		nil,
+		PullRequestSubject{Number: -1},
+		IssueSubject{Number: 0},
+		BranchSubject{Name: ""},
+		BranchSubject{Name: strings.Repeat("a", 256)},
+		CommitSubject{SHA: strings.Repeat("A", 40)},
+	} {
+		source := Source{Repository: "owner/repo", Subject: subject}
+		if err := source.Validate(); err == nil {
+			t.Errorf("accepted subject %+v", subject)
+		}
+	}
+}
+
+func TestSelectedCIEventsDistinguishesUnknownAndEmpty(t *testing.T) {
+	if got := SelectedCIEvents(nil); got != nil {
+		t.Errorf("missing filters produced a known selection: %v", got)
+	}
+	if got := SelectedCIEvents([]EventFilter{{Event: EventPush}}); got == nil || len(got) != 0 {
+		t.Errorf("push-only filter should have a known empty CI selection: %#v", got)
+	}
+}
+
+func TestWorkflowRunsAreOptInForRevisionSubjects(t *testing.T) {
+	for _, subject := range []Subject{
+		PullRequestSubject{Number: 7}, BranchSubject{Name: "main"}, CommitSubject{SHA: strings.Repeat("a", 40)},
+	} {
+		source := Source{Repository: "owner/repo", Subject: subject}
+		for _, filter := range source.Filters() {
+			if filter.Event == EventWorkflowRun {
+				t.Errorf("%T receives workflow runs by default", subject)
+			}
+		}
+		source.Events = []EventFilter{{Event: EventWorkflowRun}}
+		if err := source.Validate(); err != nil {
+			t.Errorf("%T cannot opt into workflow runs: %v", subject, err)
+		}
+	}
+	issue := Source{Repository: "owner/repo", Subject: IssueSubject{Number: 7}, Events: []EventFilter{{Event: EventWorkflowRun}}}
+	if err := issue.Validate(); err == nil {
+		t.Error("an issue cannot select CI events")
+	}
+}
+
 func TestMergeabilityChangedIsAPullRequestOnlyActionlessSelector(t *testing.T) {
 	pr := Source{Repository: "test-owner/test-repo", Subject: PullRequestSubject{Number: 7}}
-	for _, subject := range []Subject{PullRequestSubject{Number: 7}} {
-		source := Source{Repository: pr.Repository, Subject: subject, Events: []EventFilter{{Event: EventMergeabilityChanged}}}
-		if err := source.Validate(); err != nil {
-			t.Fatalf("pull request selector: %v", err)
-		}
+	explicit := pr
+	explicit.Events = []EventFilter{{Event: EventMergeabilityChanged}}
+	if err := explicit.Validate(); err != nil {
+		t.Fatalf("pull request selector: %v", err)
 	}
 	for _, actions := range [][]string{{"opened"}, {}} {
 		source := Source{Repository: pr.Repository, Subject: pr.Subject, Events: []EventFilter{{Event: EventMergeabilityChanged, Actions: actions}}}

@@ -1100,15 +1100,19 @@ private def finishProjected {promises : List HostPromise} {source candidate : Pr
         (by simp) 0 fun n _ => and_congr_left fun _ => middle.1.1 w hw display n final
     · intro w hw display v out world view
       obtain ⟨minimum, thrown⟩ := middle.1.2
-      exact bridge hw display (fun r => ∃ t, r = .throw v t ∧ t.out = out ∧ t.world = world ∧ View t v = view)
-        (by simp) minimum fun n enough => thrown w hw display n enough ⟨v, out, world, view⟩
+      exact and_congr_right fun _ =>
+        bridge hw display (fun r => ∃ t, r = .throw v t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t v = view)
+          (by simp) minimum fun n enough => thrown w hw display n enough ⟨v, out, world, view⟩
   if enabled : stops = true then
-    refine ⟨.stops, exports, preserved, ?_⟩
+    refine ⟨.upToStop, exports, preserved, ?_⟩
     intro w hw display out world view
     obtain ⟨minimum, stopped⟩ := middle.2 enabled
-    exact bridge hw display
-      (fun r => ∃ why t, r = .unknown why t ∧ t.out = out ∧ t.world = world ∧ View t .undef = view)
-      (by simp) minimum fun n enough => stopped w hw display n enough ⟨out, world, view⟩
+    obtain ⟨thrownMinimum, thrown⟩ := middle.1.2
+    exact bridge hw display (fun r => r.StopsWith out world view) (by simp [Res.StopsWith])
+      (max minimum thrownMinimum) fun n enough =>
+        or_congr (stopped w hw display n (by omega) ⟨out, world, view⟩)
+          (exists_congr fun kind => exists_congr fun msg =>
+            thrown w hw display n (by omega) ⟨.error kind msg, out, world, view⟩)
   else
     exact ⟨.endings, exports, preserved⟩
 
@@ -1143,7 +1147,7 @@ private def checkSchedulesWith (promises : List HostPromise) {source candidate :
   let finishExact (runs : ∀ w display n,
       runUnits n sourceUnits (linkState w display before.ready) =
         runUnits n candidateUnits (linkState w display before.ready)) : ScheduleResult promises source candidate :=
-    ⟨.runs, sameExports, by
+    ⟨.allOutcomes, sameExports, by
       intro w _ display n
       rw [run_after_link n (before.forWorld w display), run_after_link n (after.forWorld w display)]
       change runUnits n sourceUnits (linkState w display before.ready) =

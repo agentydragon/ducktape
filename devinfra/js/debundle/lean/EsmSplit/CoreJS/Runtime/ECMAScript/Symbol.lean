@@ -12,7 +12,7 @@ variable {W : World}
 
 /-- Allocate an identity for an unregistered symbol in the current unit's region. -/
 def allocSymbol : M W Val :=
-  .symbol <$> alloc { proto := none, props := [] }
+  (fun a => .symbol (.fresh a)) <$> alloc { proto := none, props := [] }
 
 /-- `Symbol(description)` converts a supplied description before allocating. The evaluator records the identity;
 reading the description is outside its fragment. -/
@@ -24,15 +24,15 @@ def symbolCreate : Val → M W Val
 that needs user code to convert (an object) ends the run, as every such conversion does (`needsPrimitive`). -/
 def symbolFor (key : Val) : M W Val := do
   let key ← lift (toStr key)
-  pure (.registeredSymbol key)
+  pure (.symbol (.registered key))
 
 /-- `Symbol.keyFor(sym)` (ECMA-262 § Symbol.keyFor): the key of a registered symbol; `undefined` for any other symbol,
 the well-known ones included. -/
 def symbolKeyFor : Val → M W Val
-  | .registeredSymbol key => pure (.str key)
-  | .wellKnownSymbol _ | .symbol _ => pure .undef
+  | .symbol (.registered key) => pure (.str key)
+  | .symbol (.wellKnown _) | .symbol (.fresh _) => pure .undef
   | .host name => unknown s!"host value {name} is inspected"
-  | .undef | .null | .bool _ | .num _ | .str _ | .obj _ | .error .. =>
+  | .undef | .null | .bool _ | .num _ | .bigint _ | .str _ | .obj _ | .error .. =>
     throwErr .type "Symbol.keyFor needs a symbol"
 
 end CoreJS

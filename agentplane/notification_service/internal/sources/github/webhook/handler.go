@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -38,6 +37,10 @@ const (
 	// maxLoggedEvent bounds the event name a rejection logs; the header is untrusted even under a valid signature.
 	maxLoggedEvent = 64
 
+	ingressBusy        = "ingress_busy"
+	admissionTimeout   = "admission_timeout"
+	admissionCancelled = "admission_cancelled"
+
 	invalidDelivery = "invalid GitHub delivery"
 	backendDown     = "backend temporarily unavailable"
 	internalFault   = "internal server error"
@@ -45,6 +48,7 @@ const (
 
 // Handler bounds both readers holding a body through commit and requests waiting to start a read.
 type Handler struct {
+	metrics       requestMetrics
 	asyncReceipts bool
 	appID         int64
 	secret        []byte
@@ -60,6 +64,7 @@ type Handler struct {
 // New is the handler for the App that settings name. The settings are validated by their owner.
 func New(appSettings settings.Settings, retention settings.Retention, database *fanout.Coordinator) *Handler {
 	return &Handler{
+		metrics:       newRequestMetrics(),
 		asyncReceipts: appSettings.AsyncReceipts,
 		appID:         appSettings.AppID,
 		secret:        []byte(appSettings.WebhookSecret),
@@ -99,11 +104,11 @@ func (h *Handler) admit(ctx context.Context) string {
 	case h.waiting <- struct{}{}:
 		defer func() { <-h.waiting }()
 	default:
-		return "ingress_busy"
+		return ingressBusy
 	}
 	wait, cancel := context.WithTimeout(ctx, h.queueWait)
 	defer cancel()
-	count := webhookMetrics().waiting
+	count := h.metrics.waiting
 	count.Add(ctx, 1)
 	defer count.Add(context.WithoutCancel(ctx), -1)
 	select {
@@ -119,19 +124,19 @@ func (h *Handler) admit(ctx context.Context) string {
 
 func admissionFailure(ctx context.Context) string {
 	if errors.Is(ctx.Err(), context.Canceled) {
-		return "admission_cancelled"
+		return admissionCancelled
 	}
-	return "admission_timeout"
+	return admissionTimeout
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), h.bound)
 	defer cancel()
-	m := webhookMetrics()
+	m := &h.metrics
 	m.attempts.Add(ctx, 1)
 	if reason := h.admit(ctx); reason != "" {
 		w.Header().Set("Retry-After", busyRetryAfter)
-		reject(ctx, w, r.Header, http.StatusServiceUnavailable, reason, "GitHub ingress busy", nil)
+		h.reject(ctx, w, r.Header, http.StatusServiceUnavailable, reason, "GitHub ingress busy", nil)
 		return
 	}
 	defer func() { <-h.slots }()
@@ -140,19 +145,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	deadline, _ := ctx.Deadline()
 	// The bound covers a body that never finishes, which no context can interrupt.
 	if err := http.NewResponseController(w).SetReadDeadline(deadline); err != nil {
-		reject(ctx, w, r.Header, http.StatusInternalServerError, "body_deadline_unavailable", internalFault, nil)
+		h.reject(ctx, w, r.Header, http.StatusInternalServerError, "body_deadline_unavailable", internalFault, nil)
 		return
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, h.maxBodyBytes+1))
 	switch {
 	case timedOut(ctx, err):
-		reject(ctx, w, r.Header, http.StatusServiceUnavailable, "body_timeout", backendDown, nil)
+		h.reject(ctx, w, r.Header, http.StatusServiceUnavailable, "body_timeout", backendDown, nil)
 		return
 	case err != nil:
-		reject(ctx, w, r.Header, http.StatusBadRequest, "body_unreadable", "request body unreadable", nil)
+		h.reject(ctx, w, r.Header, http.StatusBadRequest, "body_unreadable", "request body unreadable", nil)
 		return
 	case int64(len(raw)) > h.maxBodyBytes:
-		reject(ctx, w, r.Header, http.StatusRequestEntityTooLarge, "body_too_large", "GitHub payload exceeds configured limit", nil)
+		h.reject(ctx, w, r.Header, http.StatusRequestEntityTooLarge, "body_too_large", "GitHub payload exceeds configured limit", nil)
 		return
 	}
 	h.receive(ctx, w, r.Header, raw)
@@ -164,31 +169,31 @@ func (h *Handler) receive(ctx context.Context, w http.ResponseWriter, header htt
 	event := header.Get("X-GitHub-Event")
 	deliveryID, err := uuid.Parse(header.Get("X-GitHub-Delivery"))
 	if err != nil {
-		reject(ctx, w, header, http.StatusBadRequest, "invalid_delivery_id", invalidDelivery, nil)
+		h.reject(ctx, w, header, http.StatusBadRequest, "invalid_delivery_id", invalidDelivery, nil)
 		return
 	}
 	if !h.signed(raw, header.Get("X-Hub-Signature-256")) {
-		reject(ctx, w, header, http.StatusUnauthorized, "invalid_signature", "invalid GitHub signature", nil)
+		h.reject(ctx, w, header, http.StatusUnauthorized, "invalid_signature", "invalid GitHub signature", nil)
 		return
 	}
 	if event == "ping" {
-		recordAccepted(ctx, "ping")
+		h.recordAccepted(ctx, "ping")
 		respond(ctx, w, http.StatusAccepted, receipt{Accepted: true})
 		return
 	}
 	ingest, err := github.ParseDelivery(h.appID, event, deliveryID, raw)
 	switch {
 	case errors.Is(err, github.ErrUnsupportedEvent):
-		reject(ctx, w, header, http.StatusBadRequest, "unsupported_event", invalidDelivery, nil)
+		h.reject(ctx, w, header, http.StatusBadRequest, "unsupported_event", invalidDelivery, nil)
 		return
 	case errors.Is(err, github.ErrMissingRepository):
-		reject(ctx, w, header, http.StatusBadRequest, "missing_repository", invalidDelivery, nil)
+		h.reject(ctx, w, header, http.StatusBadRequest, "missing_repository", invalidDelivery, nil)
 		return
 	case errors.Is(err, github.ErrInvalidPayload):
-		reject(ctx, w, header, http.StatusBadRequest, "payload_validation", invalidDelivery, err)
+		h.reject(ctx, w, header, http.StatusBadRequest, "payload_validation", invalidDelivery, err)
 		return
 	case err != nil:
-		reject(ctx, w, header, http.StatusInternalServerError, "payload_unreadable", internalFault, nil)
+		h.reject(ctx, w, header, http.StatusInternalServerError, "payload_unreadable", internalFault, nil)
 		return
 	}
 	if h.payloadHours != nil && *h.payloadHours == 0 {
@@ -197,18 +202,18 @@ func (h *Handler) receive(ctx context.Context, w http.ResponseWriter, header htt
 	created, err := h.database.Receive(ctx, ingest, h.asyncReceipts)
 	switch {
 	case errors.Is(err, githubstate.ErrDeliveryReused):
-		reject(ctx, w, header, http.StatusConflict, "delivery_reused", githubstate.ErrDeliveryReused.Error(), nil)
+		h.reject(ctx, w, header, http.StatusConflict, "delivery_reused", githubstate.ErrDeliveryReused.Error(), nil)
 	case errors.Is(err, context.DeadlineExceeded) || (err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded)):
-		reject(ctx, w, header, http.StatusServiceUnavailable, "ingest_timeout", backendDown, nil)
+		h.reject(ctx, w, header, http.StatusServiceUnavailable, "ingest_timeout", backendDown, nil)
 	case unavailable(ctx, err):
-		reject(ctx, w, header, http.StatusServiceUnavailable, "ingest_unavailable", backendDown, nil)
+		h.reject(ctx, w, header, http.StatusServiceUnavailable, "ingest_unavailable", backendDown, nil)
 	case err != nil:
-		reject(ctx, w, header, http.StatusInternalServerError, "ingest_failed", internalFault, nil)
+		h.reject(ctx, w, header, http.StatusInternalServerError, "ingest_failed", internalFault, nil)
 	default:
 		if created {
-			recordAccepted(ctx, "new")
+			h.recordAccepted(ctx, "new")
 		} else {
-			recordAccepted(ctx, "duplicate")
+			h.recordAccepted(ctx, "duplicate")
 		}
 		respond(ctx, w, http.StatusAccepted, receipt{Accepted: true, Duplicate: !created})
 	}
@@ -238,7 +243,7 @@ type requestMetrics struct {
 	active, waiting              metric.Int64UpDownCounter
 }
 
-var webhookMetrics = sync.OnceValue(func() requestMetrics {
+func newRequestMetrics() requestMetrics {
 	meter := otel.Meter("agentplane/notification_service/github")
 	const prefix = "agentplane_notifications_github_webhook_"
 	counter := func(name, description string) metric.Int64Counter {
@@ -255,23 +260,37 @@ var webhookMetrics = sync.OnceValue(func() requestMetrics {
 		}
 		return c
 	}
-	return requestMetrics{
+	m := requestMetrics{
 		attempts: counter("attempts_total", "Requests before admission and signature validation"),
 		accepted: counter("accepted_total", "Accepted webhook requests by outcome"),
 		failures: counter("failures_total", "GitHub webhook failures by fixed reason"),
 		active:   gauge("active", "Admitted requests holding capacity"),
 		waiting:  gauge("waiting", "Requests waiting for admission before reading the body"),
 	}
-})
+	// A rate or increase needs a sample before the first refusal. The handler
+	// starts exporting these fixed admission series even on a quiet replica.
+	ctx := context.Background()
+	m.attempts.Add(ctx, 0)
+	m.active.Add(ctx, 0)
+	m.waiting.Add(ctx, 0)
+	for _, reason := range []string{ingressBusy, admissionTimeout, admissionCancelled} {
+		m.recordFailure(ctx, reason, 0)
+	}
+	return m
+}
 
-func recordAccepted(ctx context.Context, outcome string) {
-	webhookMetrics().accepted.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(attribute.String("outcome", outcome)))
+func (m *requestMetrics) recordFailure(ctx context.Context, reason string, count int64) {
+	m.failures.Add(context.WithoutCancel(ctx), count, metric.WithAttributes(attribute.String("reason", reason)))
+}
+
+func (h *Handler) recordAccepted(ctx context.Context, outcome string) {
+	h.metrics.accepted.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(attribute.String("outcome", outcome)))
 }
 
 // reject records only fixed reasons and bounded, untrusted headers. The
 // payload, signature and raw transport errors never enter logs or metric labels.
-func reject(ctx context.Context, w http.ResponseWriter, header http.Header, status int, reason, detail string, problem error) {
-	webhookMetrics().failures.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(attribute.String("reason", reason)))
+func (h *Handler) reject(ctx context.Context, w http.ResponseWriter, header http.Header, status int, reason, detail string, problem error) {
+	h.metrics.recordFailure(ctx, reason, 1)
 	event, truncated := boundedEvent(header.Get("X-GitHub-Event"))
 	attributes := []any{"event", event, "event_truncated", truncated, "status", status, "reason", reason}
 	if id, err := uuid.Parse(header.Get("X-GitHub-Delivery")); err == nil {

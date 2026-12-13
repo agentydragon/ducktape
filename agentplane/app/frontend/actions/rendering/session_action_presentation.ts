@@ -6,26 +6,30 @@ import type { ArgumentsPreview } from "./entry";
 import type { ResultPreview } from "./result_entry";
 
 export const name: z.ZodString = z.string().min(1);
-const targetSchema: z.ZodObject<{ name: z.ZodString; namespace: z.ZodString; uid: z.ZodString }> = z.object({
+export const target: z.ZodObject<{ name: z.ZodString; namespace: z.ZodString; uid: z.ZodString }> = z.object({
   name,
   namespace: name,
   uid: name,
 });
-export const target: typeof targetSchema = targetSchema;
-const sessionIdSchema: z.ZodObject<{ session_id: z.ZodString }> = z.object({ session_id: name });
-export const sessionId: typeof sessionIdSchema = sessionIdSchema;
-const sessionCommandSchema: z.ZodObject<{ session_id: z.ZodString; command_id: z.ZodString }> = sessionIdSchema.extend({
-  command_id: name,
-});
-export const sessionCommand: typeof sessionCommandSchema = sessionCommandSchema;
-const sourceErrorSchema: z.ZodObject<{ message: z.ZodString }> = z.object({ message: z.string() });
-export const sourceError: typeof sourceErrorSchema = sourceErrorSchema;
-const dispatchSchema: z.ZodObject<{
+export const sessionId: z.ZodObject<{ session_id: z.ZodString }> = z.object({ session_id: name });
+
+export const sessionSpec: z.ZodObject<{
+  harness: z.ZodString;
+  model: z.ZodString;
+  cwd: z.ZodString;
+  reasoning_effort: z.ZodOptional<z.ZodString>;
+}> = z.strictObject({ harness: name, model: name, cwd: name, reasoning_effort: name.optional() });
+
+export const materialization: z.ZodType<{ materialization?: string | undefined; reason?: string | undefined }> =
+  z.object({ materialization: name.optional(), reason: z.string().optional() });
+export const sessionRecord: z.ZodType<{ session_id: string; status?: z.infer<typeof materialization> | undefined }> =
+  sessionId.extend({ status: materialization.optional() });
+
+export const dispatch: z.ZodObject<{
   session_id: z.ZodString;
   state: z.ZodOptional<z.ZodString>;
   reason: z.ZodOptional<z.ZodString>;
-}> = z.object({ session_id: name, state: z.string().optional(), reason: z.string().optional() });
-export const dispatch: typeof dispatchSchema = dispatchSchema;
+}> = sessionId.extend({ state: z.string().optional(), reason: z.string().optional() });
 
 export function presentation(label: string, args: ArgumentsPreview, result: ResultPreview): ActionPresentation {
   return { fallbackLabel: label, pane: { opened: args }, details: { arguments: args, nativeResult: result } };

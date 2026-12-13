@@ -51,11 +51,17 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == IntrinsicName.symbol then symbolCreate (args.headD .undef)
   else if name == IntrinsicName.symbolFor then symbolFor (args.headD .undef)
   else if name == IntrinsicName.symbolKeyFor then symbolKeyFor (args.headD .undef)
+  -- The evaluator has already evaluated every argument. Only an absent
+  -- first argument defaults to the empty string; explicit undefined does not.
+  else if name == (IntrinsicIdentity.constructor "String").handle then do
+    let text ← lift (stringCallText (args.headD (.str "")))
+    pure (.str text)
   else if name == IntrinsicName.array then constructArray args
   else if name == Array.isArrayHandle then arrayIsArray (args.headD .undef)
   else if name == IntrinsicName.regExp then constructRegExp args
   else if name == Object.createHandle then objectCreate args
   else if name == Object.freezeHandle then objectFreeze (args.headD .undef)
+  else if let some call := IntegrityCall.ofIntrinsic? name then integrityCall call (args.headD .undef)
   else if let some kind := OwnKeyKind.ofIntrinsic? name then reflectedOwnKeys kind (args.headD .undef)
   else hostCallRemaining name this args
 
@@ -64,11 +70,12 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
 def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val) : Bool :=
   name == IntrinsicName.throwTypeError || name == IntrinsicName.symbol ||
     name == IntrinsicName.symbolFor || name == IntrinsicName.symbolKeyFor ||
-    name == IntrinsicName.array ||
+    name == (IntrinsicIdentity.constructor "String").handle || name == IntrinsicName.array ||
     (name == Array.isArrayHandle && !(args.headD .undef matches .host _)) ||
     name == IntrinsicName.regExp ||
     name == Object.createHandle ||
     (name == Object.freezeHandle && !(args.headD .undef matches .host _ | .error ..)) ||
+    ((IntegrityCall.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
     ((OwnKeyKind.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
     name.startsWith "get TypedArray.prototype." ||
     regexpWordReplaceEligible state name this args ||
@@ -94,24 +101,53 @@ def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : Li
     | some .set, .host target, iterable :: _ =>
       if target == name then constructPrimitiveSet iterable else other
     | some .map, .host target, iterable :: _ =>
-      if target == name then constructPrimitiveMap iterable else other
+      if target == name then constructMap iterable else other
+    | some .weakSet, .host target, iterable :: _ =>
+      if target == name then constructWeakSet iterable else other
     | some .weakMap, .host target, iterable :: _ =>
       if target == name then constructEmptyWeakMap iterable else other
     | _, _, _ => other
 
 /-- How `console.log` writes a primitive. An object is written by the host. -/
 def logArg : Val → Except Abort String
+  | .bigint n => pure (toString n ++ "n")
   | .num n => pure (if Num.isNegZero n then "-0" else Num.toString n)
-  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => .error (.unknown "console.log writes a symbol")
+  | .symbol _ => .error (.unknown "console.log writes a symbol")
   | .obj _ | .error .. => .error (.unknown "console.log writes an object")
   | v => do
     match (← toStr v).toString? with
     | some text => pure text
     | none => .error (.unknown "console.log writes an isolated UTF-16 surrogate")
 
+/-- Add `reaction` to a pending slot; a settled slot is unchanged. -/
+def PromiseSlot.react (reaction : PromiseReaction) : PromiseSlot → PromiseSlot
+  | .pending reactions => .pending (reactions ++ [reaction])
+  | slot => slot
+
+/-- FulfillPromise or RejectPromise (§ 27.2.1.4, § 27.2.1.7) of a promise that `pending` says is pending with
+`reactions`: record the result, then TriggerPromiseReactions (§ 27.2.1.8) enqueues one job for each reaction. -/
+def settlePending (promise : Addr) (reactions : List PromiseReaction) (reject : Bool) (value : Val) : M W Unit := do
+  modifyObj promise fun o => { o with promise := some (if reject then .rejected value else .fulfilled value) }
+  enqueueJobs (reactions.map (·.job (if reject then .reject else .fulfill) value))
+
+/-- A `then` handler (§ 27.2.5.4 steps 3–4): kept when callable, else empty. -/
+def promiseHandler (v : Val) : M W (Option Val) := do
+  let type ← lift (unop (← getState) .typeof v)
+  pure (if type = .str "function" then some v else none)
+
+/-- PerformPromiseThen (§ 27.2.5.4.1) with handlers already checked. A pending promise keeps the reaction; a
+settled one enqueues its job now. -/
+def performPromiseThen (promise : Addr) (reaction : PromiseReaction) : M W Unit := do
+  match (← getNonProxyObj promise).promise with
+  | some (.pending _) => modifyObj promise fun o => { o with promise := o.promise.map (PromiseSlot.react reaction) }
+  | some (.fulfilled value) => enqueueJobs [reaction.job .fulfill value]
+  | some (.rejected reason) => enqueueJobs [reaction.job .reject reason]
+  | none => unknown "PerformPromiseThen requires a modeled Promise"
+
 def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   let arg (i : Nat) : Val := args.getD i .undef
   match p with
+  | .bigint n => pure (.bigint n)
   | .regExpGet getter =>
     readRegExp call getter (arg 0)
   | .valueTypeof => lift (unop (← getState) .typeof (arg 0))
@@ -126,7 +162,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .wellKnownSymbol sym =>
     let value ← readHostRef (.property "Symbol" sym.member)
     if value == .host sym.description then
-      pure (.wellKnownSymbol sym)
+      pure (.symbol (.wellKnown sym))
     else
       unknown s!"ambient {sym.description} has an unsupported identity"
   | .freshSymbol =>
@@ -162,10 +198,10 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     let v := arg 0
     let .obj a := v | unknown "Array.from source needs a modeled iterable"
     let o ← getNonProxyObj a
-    if !(o.array && o.frozen) then
+    if !(o.array && o.testIntegrity .frozen) then
       unknown "Array.from source is not a template array"
     else
-      match ← lookupProp a (.wellKnownSymbol .iterator) with
+      match ← lookupProp a (.symbol (.wellKnown .iterator)) with
       | some (.data (.host "Array.prototype.values") ..) =>
         pure v
       | _ =>
@@ -193,18 +229,26 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     let value := arg 1
     let obj ← getNonProxyObj promise
     match obj.promise with
-    | some .pending =>
+    | some (.pending reactions) =>
       if reject then
-        modifyObj promise (fun o => { o with promise := some (.rejected value) })
+        settlePending promise reactions true value
         pure .undef
       else
         match value with
         | .obj _ | .host _ | .error .. => unknown "Promise resolution requires thenable semantics"
         | _ =>
-          modifyObj promise (fun o => { o with promise := some (.fulfilled value) })
+          settlePending promise reactions false value
           pure .undef
     | some _ => pure .undef
     | none => unknown "settlement requires a modeled Promise"
+  | .await _ => unknown "await outside the top level of an async function body"
+  | .performPromiseThen => do
+    let .obj promise := arg 0 | unknown "PerformPromiseThen requires a modeled Promise"
+    let onFulfilled ← promiseHandler (arg 1)
+    let onRejected ← promiseHandler (arg 2)
+    performPromiseThen promise
+      { capability := some { promise := arg 3, resolve := arg 4, reject := arg 5 }, onFulfilled, onRejected }
+    pure .undef
   | .dynamicImport target => do
     -- EvaluateImportCall creates the Promise capability before HostLoadImportedModule.
     let promise ← alloc (Promise.pendingObject promiseProto)

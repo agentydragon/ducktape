@@ -110,9 +110,9 @@ def makeClassMethod (env : Env) (home : Addr) (key : PropertyKey) (affix : Strin
     M W Val :=
   match key with
   | .str name => makeFunc { env with home := some home } f (.fixed (affix ++ name))
-  | .wellKnownSymbol sym =>
+  | .symbol (.wellKnown sym) =>
     makeFunc { env with home := some home } f (.fixed (affix ++ s!"[{sym.description}]"))
-  | .symbol _ | .registeredSymbol _ => unknown "computed class method needs an unmodeled symbol description"
+  | .symbol (.fresh _) | .symbol (.registered _) => unknown "computed class method needs an unmodeled symbol description"
 
 /-- A function whose body is part `part` of the opaque code `code`, closed over `cells`. -/
 def makeOpaque (code part : Nat) (cells : List (Option Addr)) (name : DisplayName) (length : Nat)
@@ -140,6 +140,23 @@ def makeOpaqueGenerator (code part : Nat) (cells : List (Option Addr)) (name : D
               ("name", name.property)] }
   addPrototype a (if async then .asyncGenerator else .generator)
   pure (.obj a)
+
+/-- GeneratorStart (ECMA-262 § 27.5.3.1) for `Invocation.suspended`: the generator object inherits from the
+callee's current `prototype` (OrdinaryCreateFromConstructor, § 10.1.13). A generator function's `prototype` is
+a nonconfigurable data property, so reading it runs no code. When it holds no object, JavaScript falls back to
+%GeneratorPrototype%; the model stops there. -/
+def startGenerator (callee : Addr) (this : Val) (args : List Val) : M W Val := do
+  let f ← getNonProxyObj callee
+  match f.props.lookup (.str "prototype") with
+  | some (.data (.obj proto) ..) =>
+    pure (.obj (← alloc { proto := some proto, props := [], kind := .generator ⟨callee, this, args⟩ }))
+  | _ => unknown "a generator function's prototype is not a modeled object"
+
+/-- Whether `this` is a program generator object, which `%GeneratorPrototype%.next`, `return` and `throw`
+would resume. -/
+def State.programGenerator (s : State W) : Val → Bool
+  | .obj a => (s.objAt a).any (·.generator.isSome)
+  | _ => false
 
 /-- Ordinary call expressions keep callee and argument evaluation in order. -/
 abbrev directExprCall {m : Type → Type} [Monad m] (call : Val → Val → List Val → m Val)
@@ -214,7 +231,7 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
       unknown "unsupported typed array new target"
     let addr ← alloc {
       proto := some (integerViewProto kind), props := [],
-      integerView := some { backing, length, kind } }
+      kind := .integerView { backing, length, kind } }
     pure (.value (← toW (.obj addr)))
   | .newFunction part name length constructor => do
     pure (.value (← toW (← makeOpaque code part cells (.fixed name) length constructor)))
@@ -270,7 +287,7 @@ def enterBlock (env : Env) (ss : List Stmt) : M W Env := do
 def arrayObject (vs : List Val) : Obj :=
   let items :=
     vs.zipIdx.map fun (v, i) => (PropertyKey.str (toString i), Property.data v true true true)
-  { proto := some arrayProto, array := true,
+  { proto := some arrayProto, kind := .array,
     props :=
       items ++
         [(PropertyKey.str "length",
@@ -305,7 +322,7 @@ def strictArgumentsObject (vs : List Val) : Obj :=
       indices ++
         [(PropertyKey.str "length", Property.data (.num (Float.ofNat vs.length)) true false true),
           (PropertyKey.str "callee", Property.accessor poison poison false false),
-          (PropertyKey.wellKnownSymbol .iterator,
+          (PropertyKey.symbol (.wellKnown .iterator),
             Property.data (.host "Array.prototype.values") true false true)] }
 
 /-- Arrow functions resolve arguments through the environment captured at creation. -/
@@ -357,7 +374,7 @@ def isConstructor (v : Val) : M W Bool := do
         unknown "host constructor capability"
     | some (.opaque _ _ _ constructor) =>
       pure constructor
-    | none =>
+    | some (.awaitResume ..) | none =>
       pure false
   | .host name =>
     if name == IntrinsicName.object || name == DOMException.identity || name == Error.identity then pure true
@@ -606,15 +623,29 @@ abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α �
     sync (op.run this args)
   else do
     let state ← sync getState
-    if hostAnswers state name this args then sync (hostCall name this args)
+    if state.programGenerator this && IntrinsicName.resumesGenerator name then
+      sync (unknown "resuming a generator requires suspension semantics")
+    else if hostAnswers state name this args then sync (hostCall name this args)
     else
       opaqueBody hostCode [] (.host name (← sync (toW this)) (← sync (args.mapM toW)) false)
+
+/-- An explicit Error realm exposes its intrinsic constructor as a heap object.
+Preserve that exact identity on the return trip to native construction; an
+arbitrary handed object cannot be distinguished from it by handle number. -/
+def hostNewTarget (snapshot : Option ErrorRealmSnapshot) (name : String) (target : Val) : Val :=
+  if snapshot.isSome &&
+      ((name == Error.identity && target == .obj (snapshotConstructor snapshot chromiumErrorConstructor)) ||
+       (name == NativeErrorKind.type.identity &&
+        target == .obj (snapshotConstructor snapshot (nativeErrorConstructor .type)))) then
+    .host name
+  else target
 
 /-- `new` of the host value `name`: a conversation in which the world is handed the new target as `this`, and the
 arguments. -/
 abbrev hostNew (opaqueBody : Nat → List (Option Addr) → Told → M W Val) (name : String) (newTarget : Val)
     (args : List Val) : M W Val := do
-  hostConstructed name (← opaqueBody hostCode [] (.host name (← toW newTarget) (← args.mapM toW) true))
+  hostConstructed name (← opaqueBody hostCode [] (.host name
+    (← toW (hostNewTarget W.errorRealm name newTarget)) (← args.mapM toW) true))
 
 /-- The dispatch table for a resolved call. Capability checks, object lookup
 and host conversions are the same in each observation of the evaluator.
@@ -635,9 +666,11 @@ def dispatchCallWithDeferred {m : Type → Type} [Monad m] (sync : {α : Type} �
         sync (throwErr .type "class constructor cannot be invoked without 'new'")
       else
         match f.opaqueBody with
-        | some (_, _, _, some reason) =>
+        | some (_, _, _, .refused reason) =>
           deferred f closed this args reason
-        | some (code, part, free, none) =>
+        | some (_, _, _, .suspended) =>
+          sync (startGenerator a this args)
+        | some (code, part, free, .world) =>
           opaqueBody code (free.map (closed.vars.lookup ·))
               (.run code part (← sync (toW callee))
                 (← sync (toW (if f.kind.isArrow then closed.this else this)))
@@ -649,6 +682,8 @@ def dispatchCallWithDeferred {m : Type → Type} [Monad m] (sync : {α : Type} �
     | some (.opaque code part cells _) =>
       opaqueBody code cells
           (.run code part (← sync (toW callee)) (← sync (toW this)) (← sync (args.mapM toW)) false)
+    | some (.awaitResume ..) =>
+      sync (unknown "resuming an async function runs only as a job")
     | none =>
       sync (throwErr .type "not a function")
   | .host name => hostInvoke sync opaqueBody name this args
@@ -709,12 +744,66 @@ abbrev conversationStep {m : Type → Type} [Monad m] (sync : {α : Type} → M 
     let answer ← attemptRequest (request req)
     next (← sync (toldOf answer))
 
-/-- Enter and run a local closure; async completion still settles the Promise
+/-- The first `await` statement of `stmts` (`Prim.await`): the statements before it, its target, the name holding
+the awaited value, and the statements after it. -/
+def splitAwait : List Stmt → Option (List Stmt × AwaitTarget × Name × List Stmt)
+  | [] => none
+  | .expr (.prim (.await target) [.var x]) :: rest => some ([], target, x, rest)
+  | stmt :: rest => (splitAwait rest).map fun (before, target, x, after) => (stmt :: before, target, x, after)
+
+/-- `promise` is an intrinsic Promise whose `constructor` lookup reaches the intrinsic `Promise` (§ 27.2.4.7.1
+PromiseResolve's `SameValue(xConstructor, C)` check). -/
+def standardPromise (o proto : Obj) : Bool :=
+  o.promise.isSome && o.proto == some promiseProto && (o.props.lookup (.str "constructor")).isNone &&
+    match proto.props.lookup (.str "constructor") with
+    | some (.data (.host name) ..) => name == Promise.identity
+    | _ => false
+
+/-- PromiseResolve(%Promise%, value) (ECMA-262 § 27.2.4.7.1) for an `await`. A primitive gets a new fulfilled
+promise. An intrinsic promise whose `constructor` is %Promise%, read as a data property of
+%Promise.prototype%, is itself. Any other object would read `then` and may queue a job, so the model stops. -/
+def awaitedPromise (value : Val) : M W Addr := do
+  match value with
+  | .obj a =>
+    if standardPromise (← getNonProxyObj a) (← getNonProxyObj promiseProto) then pure a
+    else unknown "await of an object other than an intrinsic Promise requires thenable semantics"
+  | .host _ | .error .. => unknown "await of an opaque value requires thenable semantics"
+  | _ => alloc { proto := some promiseProto, props := [], promise := some (.fulfilled value) }
+
+/-- A handler that resumes `rest` in `env` once the awaited promise settles. -/
+def awaitHandler (rest : List Stmt) (env : Env) (target : AwaitTarget) (promise : Addr) (rejected : Bool) : Obj :=
+  { proto := some functionProto, props := [], code := some (.awaitResume rest env target promise rejected) }
+
+/-- Await (§ 27.7.5.3) at the top level of an async function body: the awaited promise gets two handlers, which
+resume `rest` in `env` once a job runs them. -/
+def awaitValue (promise : Addr) (env : Env) (target : AwaitTarget) (rest : List Stmt) (value : Val) : M W Unit := do
+  let awaited ← awaitedPromise value
+  let onFulfilled ← alloc (awaitHandler rest env target promise false)
+  let onRejected ← alloc (awaitHandler rest env target promise true)
+  performPromiseThen awaited
+    { capability := none, onFulfilled := some (.obj onFulfilled), onRejected := some (.obj onRejected) }
+
+/-- Run an async function's body, whose promise is `promise`, up to its first `await` statement. `none`: it
+suspended there. -/
+def runAsyncBody (body : Env → List Stmt → M W Flow) (promise : Addr) (env : Env) (stmts : List Stmt) :
+    M W (Option Val) :=
+  match splitAwait stmts with
+  | none => do pure (some (← Flow.functionResult (← body env stmts)))
+  | some (before, target, operand, rest) => do
+    match ← body env before with
+    | .normal =>
+      awaitValue promise env target rest (← readVar env operand)
+      pure none
+    | flow => pure (some (← Flow.functionResult flow))
+
+/-- Enter and run a local closure. An async body runs to its first `await`; its completion settles the Promise
 using the synchronous prefix rules. A deferred body never reaches here. -/
 def runLocalCall (body : Env → List Stmt → M W Flow) (f : Func) (closed : Env) (this : Val)
     (args : List Val) : M W Val :=
-  let run := ordinaryCallBody (m := M W) (fun run => run) body f closed this args
-  if f.kind.isAsync then AsyncPrefix.invokeBody promiseProto run else run
+  if f.kind.isAsync then
+    AsyncPrefix.invokeBody promiseProto fun promise => do
+      runAsyncBody body promise (← enterFunction f closed this args) f.body
+  else ordinaryCallBody (m := M W) (fun run => run) body f closed this args
 
 /-- Class construction after the inner lexical name has been allocated. -/
 @[inline] abbrev buildBaseClass (eval : Env → Expr → M W Val)
@@ -842,10 +931,16 @@ def evalExpr : Nat → Env → Expr → M W Val
         pure v
     | .update t inc pre => do
       let r ← evalTarget n env t
-      let old ← lift (toNumber (← getRef (callFn n) env r))
-      let new := if inc then old + 1.0 else old - 1.0
-      putRef (callFn n) env r (.num new)
-      pure (.num (if pre then new else old))
+      match ← getRef (callFn n) env r with
+      | .bigint old =>
+        let new := if inc then old + 1 else old - 1
+        putRef (callFn n) env r (.bigint new)
+        pure (.bigint (if pre then new else old))
+      | value =>
+        let old ← lift (toNumber value)
+        let new := if inc then old + 1.0 else old - 1.0
+        putRef (callFn n) env r (.num new)
+        pure (.num (if pre then new else old))
     | .call f args => directExprCall (callFn n) (evalExpr n env f) (evalArgs n env args)
     | .callMethod o k args => do
       let base ← evalExpr n env o
@@ -997,6 +1092,12 @@ def callFn : Nat → Val → Val → List Val → M W Val
     reflectedSetWith (fun run => run) (callFn n) args
   | n + 1, .host IntrinsicName.reflectGet, _, args =>
     reflectedGetWith (fun run => run) (callFn n) args
+  -- Descriptor operations consume PropertyKeys inside the engine. Keep
+  -- symbols intact and let descriptor getters use the smaller call fuel.
+  | n + 1, .host Object.definePropertyHandle, _, args =>
+    prim (callFn n) .defineProperty args
+  | n + 1, .host IntrinsicName.objectGetOwnPropertyDescriptor, _, args =>
+    prim (callFn n) .getOwnPropertyDescriptor args
   | n + 1, .host Object.definePropertiesHandle, _, args =>
     prim (callFn n) .defineProperties args
   | n + 1, .host name, this, args =>
@@ -1103,9 +1204,11 @@ def constructTarget : Nat → Val → Val → List Val → M W Val
             evalFields n { closed with this := .obj this } this fields
             let result ←
               match f.opaqueBody with
-              | some (_, _, _, some reason) =>
+              | some (_, _, _, .refused reason) =>
                 unknown s!"deferred function {f.name}: {reason}"
-              | some (code, part, free, none) =>
+              | some (_, _, _, .suspended) =>
+                unknown "model: a generator is not a constructor"
+              | some (code, part, free, .world) =>
                 converse n code (free.map (closed.vars.lookup ·))
                     (.run code part (← toW callee) (← toW (.obj this)) (← args.mapM toW) true)
               | none =>
@@ -1128,7 +1231,7 @@ def constructTarget : Nat → Val → Val → List Val → M W Val
           baseConstructorResult (.obj this) result
       | some (.host name) =>
         hostNew (converse n) name newTarget args
-      | none =>
+      | some (.awaitResume ..) | none =>
         throwErr .type "not a constructor"
     | .host name => constructHost (hostNew (converse n) name newTarget args) name newTarget args
     | _ => throwErr .type "not a constructor"

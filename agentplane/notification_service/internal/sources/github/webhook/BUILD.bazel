@@ -46,3 +46,14 @@ go_test(
         "@com_github_google_uuid//:uuid",
     ],
 )
+
+go_test(
+    name = "metrics_test",
+    srcs = ["metrics_test.go"],
+    embed = [":webhook"],
+    deps = [
+        "//agentplane/notification_service/internal/sources/github/settings",
+        "//agentplane/testing/metrics",
+        "@io_opentelemetry_go_otel_sdk_metric//metricdata",
+    ],
+)

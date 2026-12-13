@@ -35,7 +35,6 @@ go_library(
         "//agentplane/sampler/internal/residentruntime",
         "//agentplane/sampler/internal/residentruntime/session",
         "//agentplane/sampler/internal/rpc",
-        "//agentplane/sampler/internal/samplermetrics",
         "//agentplane/sampler/internal/sessionstore",
         "//agentplane/sampler/internal/settings",
         "//agentplane/sampler/migrations",

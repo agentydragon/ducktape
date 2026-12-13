@@ -86,7 +86,7 @@ private def checkDescriptors (call : Call realm) (error dom domPrototype : Val) 
   let codes := domExceptionConstants.map Prod.fst
   unless (← ownKeys dom) == ["length", "name", "prototype"].map .str ++ codes &&
       (← ownKeys domPrototype) == ["code", "name", "message"].map .str ++ codes ++
-        [.str "constructor", .wellKnownSymbol .toStringTag] do
+        [.str "constructor", .symbol (.wellKnown .toStringTag)] do
     unknown "pinned DOMException own keys changed"
   let name ← getOwnPropertyDescriptor domPrototype (.str "name")
   unless (← getProp call name (.str "get")) == .host "get DOMException.prototype.name" &&
@@ -107,7 +107,7 @@ private def modeledHeritage : M realm (List Bool) := do
   let domProtoParent ← prim call .getPrototypeOf [domPrototype]
   let abortCode ← getProp call domException (.str "ABORT_ERR")
   let protoCode ← getProp call domPrototype (.str "ABORT_ERR")
-  let tag ← getProp call domPrototype (.wellKnownSymbol .toStringTag)
+  let tag ← getProp call domPrototype (.symbol (.wellKnown .toStringTag))
   let stackTraceLimit ← getProp call error (.str "stackTraceLimit")
   let captureStackTrace ← getProp call error (.str "captureStackTrace")
   checkDescriptors call error domException domPrototype
@@ -270,6 +270,33 @@ private def checkConstructionBoundaries : IO Unit := do
     | .unknown _ _ => pure ()
     | _ => throw (IO.userError "unsupported Error coercion or options crossed its boundary")
 
+private def checkErrorTargets : IO Unit := do
+  let state := { initialState errorInstanceWorld 1 [] with region := 1 }
+  let error := Val.host Error.identity
+  let call := callFn (W := errorInstanceWorld) 100
+  let fn := Expr.func (.mk (.fixed "Alternate") .normal true [] [])
+  let trap := Expr.func (.mk (.fixed "") .normal true [] [.throw (.str "lookup")])
+  let proxy := Expr.new (binding "Proxy") [fn, .obj [.init (.str "get") trap]]
+  let prepare : M errorInstanceWorld (Val × Val) := do
+    let eval := evalExpr 100 ⟨[], .undef, none⟩
+    let alternate ← eval fn
+    let proto ← getProp call alternate (.str "prototype")
+    setProp call proto (.str "message") (.str "alternate")
+    return (alternate, ← eval proxy)
+  let .ok (alternate, throwing) ready := prepare state |
+    throw (IO.userError "could not prepare Error targets")
+  let .throw (.str "lookup") _ := getProp call throwing (.str "prototype") ready |
+    throw (IO.userError "control prototype lookup did not throw")
+  for target in [alternate, throwing, .host IntrinsicName.object] do
+    let .unknown (.world "Error construction requires the intrinsic Error new target") _ :=
+        constructTarget 100 target error [] ready |
+      throw (IO.userError "alternate Error construction must stop at native dispatch")
+  for run in [call error throwing [], constructTarget 100 error error []] do
+    let .ok result after := run ready |
+      throw (IO.userError "plain call or ordinary Error construction failed")
+    let .ok (.str "") _ := getProp call result (.str "message") after |
+      throw (IO.userError "expected the intrinsic Error message")
+
 private def checkEngineErrorBoundary : IO Unit := do
   let state : State errorInstanceWorld := initialState errorInstanceWorld 1 []
   let engineError := Val.error .type "same payload"
@@ -313,6 +340,7 @@ def main : IO Unit := do
   checkBoundaries
   checkECMAScriptPrototype
   checkEngineErrorBoundary
+  checkErrorTargets
   checkConstructionBoundaries
   match errorIdentityScenario { initialState errorInstanceWorld 1 [] with region := 1 } with
   | .ok identities _ => IO.println (String.intercalate "\n" (identities.map toString))

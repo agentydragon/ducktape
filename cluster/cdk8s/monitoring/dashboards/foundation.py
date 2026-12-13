@@ -114,10 +114,6 @@ def stat_options(color_mode: common.BigValueColorMode = common.BigValueColorMode
     return stat.Options(graph_mode=common.BigValueGraphMode.NONE, color_mode=color_mode, reduce_options=last_value())
 
 
-def hide_time() -> dashboard.DataTransformerConfig:
-    return dashboard.DataTransformerConfig(id_val="organize", options={"excludeByName": {"Time": True}})
-
-
 def merged_table(
     columns: Mapping[str, str], *, sort_by: str, positions: Mapping[str, int] | None = None
 ) -> list[dashboard.DataTransformerConfig]:
@@ -227,6 +223,36 @@ def mimir_multi_query_variable(name: str, label: str, query: str) -> QueryVariab
     )
 
 
+def storage_panel(
+    panel_id: int,
+    title: str,
+    expr: str,
+    *,
+    legend: str,
+    description: str,
+    position: dashboard.GridPos,
+    table_view: bool = False,
+    field: dashboard.FieldConfig | None = None,
+) -> dashboard.Panel:
+    query = mimir_table_query(expr, legend=legend) if table_view else mimir_query(expr, legend=legend)
+    return dashboard.Panel(
+        type_val="table" if table_view else "timeseries",
+        id_val=panel_id,
+        title=title,
+        description=description,
+        datasource=mimir(),
+        grid_pos=position,
+        targets=[query.build()],
+        transformations=[dashboard.DataTransformerConfig(id_val="organize", options={"excludeByName": {"Time": True}})]
+        if table_view
+        else None,
+        options=None if table_view else series_options(sort=common.SortOrder.DESCENDING),
+        field_config=dashboard.FieldConfigSource(
+            defaults=field if field is not None else dashboard.FieldConfig(unit="bytes")
+        ),
+    )
+
+
 def storage_bar_options(axis: str) -> barchart.Options:
     return barchart.Options(
         x_field=axis,
@@ -254,6 +280,11 @@ def storage_bar_fields(overrides: list[dashboard.DashboardFieldConfigSourceOverr
     )
 
 
+STORAGE_MACHINE_HELP = (
+    "The Storage tier selector filters by node labels; Machine filters node-owned panels. This is node-level "
+    "filtering. If a node later has both SSD and HDD, per-device media labels will be needed to separate "
+    "those disks."
+)
 STORAGE_TIER_LABEL = "label_storage_allegedly_works_tier"
 STORAGE_TIER_MATCHER = f'{STORAGE_TIER_LABEL}=~"$storage_tier"'
 

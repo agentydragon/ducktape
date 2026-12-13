@@ -39,7 +39,7 @@ func (s *Store) transaction(ctx context.Context, f func(*sql.Tx) error) error {
 
 // read runs f on one snapshot, so a request, its Decision, its Execution and its Events agree.
 func (s *Store) read(ctx context.Context, f func(*sql.Tx) error) error {
-	return postgres.ReadTransaction(ctx, s.db, sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}, f)
+	return postgres.ReadTransaction(ctx, s.db, postgres.SnapshotOptions(), f)
 }
 
 // Errors the store distinguishes. Every failure of a request that is not one of these is the database's.

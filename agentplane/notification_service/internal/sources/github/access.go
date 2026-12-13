@@ -3,7 +3,6 @@ package github
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
@@ -25,10 +24,15 @@ func (p *Provider) access(ctx context.Context, repository string) (githubstate.A
 	return githubstate.AccessKey{AppID: p.appID, InstallationID: installation, RepositoryID: read.ID}, nil
 }
 
+type forkGrant struct {
+	access githubstate.AccessKey
+	name   string
+}
+
 // forkAccess is the App's access to the repository a pull request's head is in, or nil while the App is not
 // installed there: an installation on the base repository does not extend to a fork, so a fork the App cannot see
 // is left out, not an error. A suspended installation is an error.
-func (p *Provider) forkAccess(ctx context.Context, fork githubmodel.Repository) (*githubstate.AccessKey, error) {
+func (p *Provider) forkAccess(ctx context.Context, fork githubmodel.Repository) (*forkGrant, error) {
 	access, err := p.access(ctx, fork.Name)
 	var notInstalled *client.NotInstalledError
 	switch {
@@ -40,7 +44,7 @@ func (p *Provider) forkAccess(ctx context.Context, fork githubmodel.Repository) 
 	case access.RepositoryID != fork.ID:
 		return nil, &client.SourceChangedError{Reason: "GitHub fork repository identity changed"}
 	}
-	return &access, nil
+	return &forkGrant{access: access, name: fork.Name}, nil
 }
 
 // Authorize checks that the App can read the source, and returns the access it reads the source under: the
@@ -50,27 +54,8 @@ func (p *Provider) Authorize(ctx context.Context, source githubmodel.Source) (gi
 	if err != nil {
 		return githubstate.AccessKey{}, err
 	}
-	switch subject := source.Subject.(type) {
-	case githubmodel.PullRequestSubject:
-		pullRequest, err := p.client.PullRequest(ctx, source.Repository, int(subject.Number), access.InstallationID)
-		if err != nil {
-			return githubstate.AccessKey{}, err
-		}
-		if pullRequest.HeadRepository != nil && pullRequest.HeadRepository.ID != access.RepositoryID {
-			if _, err := p.forkAccess(ctx, *pullRequest.HeadRepository); err != nil {
-				return githubstate.AccessKey{}, err
-			}
-		}
-	case githubmodel.IssueSubject:
-		err = p.client.CheckIssue(ctx, source.Repository, int(subject.Number), access.InstallationID)
-	case githubmodel.BranchSubject:
-		_, _, err = p.client.Branch(ctx, source.Repository, subject.Name, access.InstallationID)
-	case githubmodel.CommitSubject:
-		err = p.client.CheckCommit(ctx, source.Repository, subject.SHA, access.InstallationID)
-	default:
-		err = fmt.Errorf("unsupported GitHub subject %T", subject)
-	}
-	if err != nil {
+	// Authorization checks the fork too, but never persists a grant or observation.
+	if _, _, err := p.readSubject(ctx, source.Repository, source.Subject, access); err != nil {
 		return githubstate.AccessKey{}, err
 	}
 	return access, nil

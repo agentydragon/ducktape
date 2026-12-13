@@ -9,28 +9,33 @@ type CommitObservationSelection struct {
 	CommitStatuses         bool
 }
 
+// subjectEvents lists the subject-specific events, all selected by default.
+// Subjects with revisions also support CI, with narrower defaults.
+func (s Source) subjectEvents() (specific []EventName, ci bool) {
+	switch s.Subject.(type) {
+	case PullRequestSubject:
+		return prEvents, true
+	case IssueSubject:
+		return issueEvents, false
+	case BranchSubject:
+		return refEvents, true
+	default: // A fixed commit has only CI events.
+		return nil, true
+	}
+}
+
 // Filters returns the named event filters, or the defaults for the subject when Events is nil.
 func (s Source) Filters() []EventFilter {
 	if s.Events != nil {
 		return s.Events
 	}
-	if _, ok := s.Subject.(IssueSubject); ok {
-		return unfiltered(issueEvents)
+	specific, ci := s.subjectEvents()
+	var filters []EventFilter
+	if ci {
+		filters = []EventFilter{{Event: EventStatus}, {Event: EventCheckRun, Actions: []string{"completed"}}}
 	}
-	filters := []EventFilter{{Event: EventStatus}, {Event: EventCheckRun, Actions: []string{"completed"}}}
-	switch s.Subject.(type) {
-	case PullRequestSubject:
-		filters = append(filters, unfiltered(prEvents)...)
-	case BranchSubject:
-		filters = append(filters, unfiltered(refEvents)...)
-	}
-	return filters
-}
-
-func unfiltered(events []EventName) []EventFilter {
-	filters := make([]EventFilter, len(events))
-	for i, event := range events {
-		filters[i] = EventFilter{Event: event}
+	for _, event := range specific {
+		filters = append(filters, EventFilter{Event: event})
 	}
 	return filters
 }
@@ -67,6 +72,21 @@ func (s Source) CommitObservationSelection() CommitObservationSelection {
 		}
 	}
 	return selection
+}
+
+// SelectedCIEvents returns distinct CI event names in a stable order for revision matching.
+// Missing filters leave the projection unknown. A known selection without CI returns an empty array.
+func SelectedCIEvents(filters []EventFilter) []string {
+	if filters == nil {
+		return nil
+	}
+	events := make([]string, 0, len(ciEvents))
+	for _, event := range ciEvents {
+		if slices.ContainsFunc(filters, func(f EventFilter) bool { return f.Event == event }) {
+			events = append(events, string(event))
+		}
+	}
+	return events
 }
 
 // CIEvents returns the GitHub events that can match a commit's CI observations.

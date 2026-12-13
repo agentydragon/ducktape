@@ -74,6 +74,20 @@ _TEST262_OBJECT_DEFINE_PROPERTY_CASES = [
     "@test262//:test/built-ins/Object/defineProperty/15.2.3.6-4-21.js",
 ]
 
+_TEST262_OBJECT_INTEGRITY_CASES = [
+    "@test262//:test/built-ins/Object/isExtensible/15.2.3.13-2-21.js",
+    "@test262//:test/built-ins/Object/isFrozen/15.2.3.12-2-a-1.js",
+    "@test262//:test/built-ins/Object/isFrozen/15.2.3.12-2-c-1.js",
+    "@test262//:test/built-ins/Object/isFrozen/15.2.3.12-3-28.js",
+    "@test262//:test/built-ins/Object/isSealed/15.2.3.11-4-3.js",
+    "@test262//:test/built-ins/Object/preventExtensions/15.2.3.10-3-22.js",
+    "@test262//:test/built-ins/Object/preventExtensions/15.2.3.10-3-24.js",
+    "@test262//:test/built-ins/Object/seal/object-seal-o-is-an-array-object.js",
+    "@test262//:test/built-ins/Object/seal/object-seal-the-extension-of-o-is-prevented-already.js",
+    "@test262//:test/built-ins/Reflect/isExtensible/return-boolean.js",
+    "@test262//:test/built-ins/Reflect/preventExtensions/always-return-true-from-ordinary-object.js",
+]
+
 _TEST262_STRING_CODE_POINT_AT_CASES = [
     "@test262//:test/built-ins/String/prototype/codePointAt/return-single-code-unit.js",
     "@test262//:test/built-ins/String/prototype/codePointAt/return-utf16-decode.js",
@@ -153,6 +167,15 @@ js_test(
 )
 
 js_test(
+    name = "test262_object_integrity_test",
+    args = ["$(rootpath %s)" % case for case in _TEST262_OBJECT_INTEGRITY_CASES],
+    copy_data_to_bin = False,
+    data = _TEST262_OBJECT_INTEGRITY_CASES + _TEST262_COMMON_DATA,
+    entry_point = "test262_object_integrity_test.mjs",
+    env = _TEST262_COMMON_ENV,
+)
+
+js_test(
     name = "test262_string_codepoint_at_test",
     args = ["$(rootpath %s)" % case for case in _TEST262_STRING_CODE_POINT_AT_CASES],
     copy_data_to_bin = False,
@@ -221,6 +244,16 @@ js_test(
     data = [":typed_arrays_test_runner"],
     entry_point = "typed_arrays_differential_test.mjs",
     env = {"TYPED_ARRAYS_TEST": "$(rootpath :typed_arrays_test_runner)"},
+)
+
+executable_test(
+    name = "promise_resolve_test",
+    src = "PromiseResolveTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+    ],
 )
 
 executable_test(
@@ -445,6 +478,13 @@ js_test(
 )
 
 executable_test(
+    name = "object_integrity_test",
+    src = "ObjectIntegrityTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+executable_test(
     name = "ordinary_set_test",
     src = "OrdinarySetTest.lean",
     module_system = True,
@@ -533,6 +573,20 @@ js_test(
     ],
     entry_point = "own_enumeration_differential_test.mjs",
     env = {"OWN_ENUMERATION_TEST": "$(rootpath :own_enumeration_test_runner)"},
+)
+
+test_runner(
+    name = "bigint_conversion_test_runner",
+    src = "BigIntConversionTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_runtime_ecmascript_big_int"],
+)
+
+js_test(
+    name = "bigint_conversion_differential_test",
+    data = [":bigint_conversion_test_runner"],
+    entry_point = "bigint_conversion_differential_test.mjs",
+    env = {"BIGINT_CONVERSION": "$(rootpath :bigint_conversion_test_runner)"},
 )
 
 test_runner(
@@ -867,6 +921,17 @@ js_test(
     entry_point = "linked_async_differential_test.mjs",
     env = {"LINKED_ASYNC_TEST": "$(rootpath :linked_async_test_runner)"},
     no_copy_to_bin = ["//devinfra/js/debundle/cases:emission/syntactic_holes/memoized_sequence_tail/static/app.js"],
+)
+
+executable_test(
+    name = "intrinsic_truthiness_test",
+    src = "IntrinsicTruthinessTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+    ],
 )
 
 executable_test(

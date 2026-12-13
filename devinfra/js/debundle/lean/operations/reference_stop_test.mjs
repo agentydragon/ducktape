@@ -120,6 +120,39 @@ test("the reference world forwards Function.prototype.call", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+for (const target of ["Object.prototype.hasOwnProperty", "Array.prototype.slice"]) {
+  test(`a fresh ${target}.call must see a temporary Function.prototype replacement`, () => {
+    const flags = ["--host-promise", "ecmascript"];
+    const setup = `const marker = 1;
+      const saved = ${target}.call;
+      Function.prototype.call = function call() { throw 23; };`;
+    const read = `const fresh = ${target}.call;`;
+    const restore = "Function.prototype.call = saved;";
+    const check = "if (fresh !== saved) throw 17;";
+    const restored = [setup, restore, read, check].join("\n");
+    const ok = runSplit({ "entry.mjs": restored }, [0], flags);
+    assert.equal(ok.verdict.guarantee, "all-outcomes");
+    assert.equal(ok.verdict.reference.end, "normal");
+    assert.equal(ok.verdict.certificateStartup.candidateCertifiedNormal, true);
+    // Keep the temporary change to Function.prototype out of the test runner.
+    for (const dir of [ok.root, path.join(ok.root, "out")]) {
+      const run = spawnSync(process.execPath, [path.join(dir, "entry.mjs")], { encoding: "utf8" });
+      assert.ifError(run.error);
+      assert.equal(run.status, 0, run.stderr);
+    }
+    const changed = [setup, read, restore, check].join("\n");
+    assert.throws(
+      () => vm.runInNewContext(changed),
+      (value) => value === 17
+    );
+    const { verdict, root } = runSplit({ "entry.mjs": changed }, [0], flags, 1);
+    assert.equal(verdict.reference.end, "stopped");
+    assert.match(verdict.reference.reason, /Function\.prototype\.call changed/);
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(path.join(root, "out")), false);
+  });
+}
+
 test("the reference world calls bound functions with their saved receiver and arguments", () => {
   const files = {
     "entry.mjs": `const marker = 1;
@@ -221,8 +254,13 @@ test("the reference world declines Promise resolution requiring thenable semanti
       Promise.resolve({ then() {} });
       export { marker };`,
   };
-  const verdict = split(files, [0], ["--placement-only", "--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"], 1);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.status, "rejected");
+  assert.equal(verdict.certificateStartup, undefined);
   assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict.reference));
+  assert.equal(verdict.reference.cause, "model");
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "before-stop" }]);
   assert.match(verdict.reference.reason, /thenable semantics/);
 });
 

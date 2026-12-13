@@ -368,17 +368,11 @@ type PolicyBindingSpec struct {
 	// The subject this binding grants to. Native bindings also carry a ServiceAccount subject's UID so
 	// that recreating a same-named account replaces the grant.
 	Subject Subject `json:"subject" proto:"1"`
-	// PolicySet names in this binding's namespace.
-	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:items:MinLength=1
-	PolicySets []string `json:"policySets" proto:"2"`
 	// The Policy Controller deletes the binding at this instant. Do not set it on a GitOps-owned
 	// binding, which GitOps would recreate.
 	ExpiresAt *metav1.Time `json:"expiresAt,omitempty" proto:"3"`
-	// PolicySetUIDs records the incarnation of each named set. A missing target
-	// stays unresolved until the binding is explicitly updated.
-	PolicySetUIDs map[string]string `json:"policySetUids,omitempty" proto:"4"`
-	PolicySetRefs []SetReference    `json:"policySetRefs,omitempty" proto:"5"`
+	// PolicySetRefs names the exact set incarnations this binding grants.
+	PolicySetRefs []SetReference `json:"policySetRefs,omitempty" proto:"5"`
 }
 
 // +genclient
@@ -449,17 +443,11 @@ type ServiceAccountTarget struct {
 
 type ServiceAccountGrantSpec struct {
 	ServiceAccount ServiceAccountTarget `json:"serviceAccount" proto:"1"`
-	// RoleSets names KubernetesRoleSets in this grant's namespace. Grants on one ServiceAccount combine additively.
-	// +listType=set
-	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:items:MinLength=1
-	RoleSets []string `json:"roleSets" proto:"2"`
 	// The Policy Controller deletes the grant at this instant. Do not set it on a GitOps-owned grant, which GitOps
 	// would recreate.
 	ExpiresAt *metav1.Time `json:"expiresAt,omitempty" proto:"3"`
-	// RoleSetUIDs pins the referenced KubernetesRoleSet records.
-	RoleSetUIDs map[string]string `json:"roleSetUids,omitempty" proto:"4"`
-	RoleSetRefs []SetReference    `json:"roleSetRefs,omitempty" proto:"5"`
+	// RoleSetRefs names the exact KubernetesRoleSet incarnations this grant attaches.
+	RoleSetRefs []SetReference `json:"roleSetRefs,omitempty" proto:"5"`
 }
 
 type ServiceAccountGrantStatus struct {
@@ -477,38 +465,4 @@ type ServiceAccountGrant struct {
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 	Spec              ServiceAccountGrantSpec   `json:"spec"`
 	Status            ServiceAccountGrantStatus `json:"status,omitempty"`
-}
-
-// The ServiceAccount is created on the apiserver the egress proxy and the Policy Controller themselves authenticate to: impersonation
-// only works there. A named apiserver field is the intended extension for remote clusters, left out because no
-// use case needs one yet, and additive when one does.
-type ManagedServiceAccountSpec struct {
-	// The Policy Controller deletes the account, and with it everything it owns, at this instant.
-	ExpiresAt *metav1.Time `json:"expiresAt,omitempty" proto:"2"`
-}
-
-// CreatedServiceAccount is the ServiceAccount incarnation the Policy Controller created.
-type CreatedServiceAccount struct {
-	// +kubebuilder:validation:MinLength=1
-	Namespace string `json:"namespace" proto:"1"`
-	// +kubebuilder:validation:MinLength=1
-	Name string `json:"name" proto:"2"`
-	// +kubebuilder:validation:Format=uuid
-	UID types.UID `json:"uid" proto:"3"`
-}
-
-type ManagedServiceAccountStatus struct {
-	ServiceAccount *CreatedServiceAccount `json:"serviceAccount,omitempty" proto:"1"`
-	// +listType=map
-	// +listMapKey=type
-	Conditions []metav1.Condition `json:"conditions,omitempty" proto:"2"`
-}
-
-// ManagedServiceAccount is a ServiceAccount Agentplane creates and deletes, holding the expiry and owner the
-// ServiceAccount itself cannot carry across namespaces or apiservers.
-type ManagedServiceAccount struct {
-	metav1.TypeMeta   `json:",inline"`
-	metav1.ObjectMeta `json:"metadata,omitempty"`
-	Spec              ManagedServiceAccountSpec   `json:"spec"`
-	Status            ManagedServiceAccountStatus `json:"status,omitempty"`
 }

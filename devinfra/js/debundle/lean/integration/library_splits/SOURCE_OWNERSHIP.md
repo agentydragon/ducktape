@@ -123,7 +123,7 @@ the child-process deadline in fastbuild. The target writes
 ```sh
 p=//devinfra/js/debundle/lean/integration/library_splits
 bbr test -c opt "$p:source_ownership_test" "$p:source_ownership_unit_test" \
-  "$p:standalone_parser_dump_test" "$p:eslint_test" \
+  "$p:eslint_test" \
   --test_output=all --remote_build_event_upload=all
 ```
 

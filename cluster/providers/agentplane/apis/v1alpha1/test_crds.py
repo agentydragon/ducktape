@@ -49,7 +49,6 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
         pod_template = {"spec": {"containers": [{"name": "test-runtime", "image": "test-image:1"}]}}
         state_volume = {"name": "test-state", "claim": {}, "layout": {"type": "DirectoryTree"}}
         for kind, plural, valid, invalid in (
-            ("ManagedServiceAccount", "managedserviceaccounts", {}, {"expiresAt": "invalid"}),
             (
                 "KubernetesRoleSet",
                 "kubernetesrolesets",

@@ -54,7 +54,7 @@ async def seeded(namespace: SandboxNamespace, policy_controllers: PolicyControll
         )
         for name, account in (("runner-1-picked", "runner-1"), ("elsewhere", "shelved")):
             await manager.create_policy_binding(
-                name, {"subject": {"namespace": namespace.name, "name": account}, "policySets": ["github"]}
+                name, {"subject": {"namespace": namespace.name, "name": account}, "policySetRefs": [{"name": "github"}]}
             )
 
 

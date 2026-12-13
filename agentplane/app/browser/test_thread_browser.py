@@ -28,6 +28,7 @@ from playwright.async_api import (
     TimeoutError as PlaywrightTimeoutError,
     expect,
 )
+from python.runfiles import Runfiles
 from sqlalchemy import func, select, update
 
 from agentplane.app.frontend.testing.history_interactions import frames, holding_still, read_at, tool_call_in, wheel
@@ -237,9 +238,7 @@ async def test_switching_threads_starts_at_each_threads_tail(page: Page, navigat
     # The eager initial load holds message 40 (well up from the tail) but not the thread's start;
     # scrolling all the way up lands at the top of what's already loaded -- mounting message 40 --
     # and, being within a screen of that top, triggers the fetch for the page before it.
-    async with page.expect_request(
-        lambda request: request.method == "POST" and "entity_index < $1" in (request.post_data or "")
-    ):
+    async with page.expect_request(lambda request: _older_page_bound(request) is not None):
         await page.mouse.wheel(0, -10_000)
     await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_visible()
     for number in (1, 0):
@@ -272,10 +271,10 @@ def _older_page_bound(request: Request) -> int | None:
     """The `entity_index` a read of the page before the oldest row held is bounded by; None for any other request."""
     if request.method != "POST" or not urlsplit(request.url).path.endswith("/sync/entities"):
         return None
-    body = request.post_data or ""
-    if "entity_index < $1" not in body:
+    body = json.loads(request.post_data or "{}")
+    if body.get("where") != "entity_index < $1":
         return None
-    return int(json.loads(body)["params"]["1"])
+    return int(body["params"]["1"])
 
 
 def _entity_handles(requests: list[Request]) -> set[str]:
@@ -287,85 +286,34 @@ def _entity_handles(requests: list[Request]) -> set[str]:
     }
 
 
-def _bodies_read(requests: list[Request]) -> int:
-    """How many bodies the requests' reads of payload chunks named."""
-    return sum(
-        len(json.loads(request.post_data or "{}")["params"]) // 2
-        for request in requests
-        if request.method == "POST" and "/sync/chunks/" in request.url
+def _body_owners_read(requests: list[Request]) -> list[str]:
+    """Read the owner bindings from chunk subsets, preserving duplicate reads."""
+    owners: list[str] = []
+    for request in requests:
+        if request.method == "POST" and "/sync/chunks/" in request.url:
+            subset = json.loads(request.post_data or "{}")
+            bindings = re.findall(r"owner_id\s*=\s*\$(\d+)", subset["where"])
+            assert bindings, subset
+            owners.extend(subset["params"][key] for key in bindings)
+    return owners
+
+
+async def install_cache_probe(page: Page) -> None:
+    await page.add_init_script(
+        path=Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/frontend/testing/cache_probe.js"
     )
 
 
 @pytest.mark.parametrize("missing", ["oldest", "interior", "legacy"])
 async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Navigation, missing: str) -> None:
+    await install_cache_probe(page)
     threads, _, ingress = navigation
     thread = str(threads[0])
     await page.goto(f"{ingress.url}/#/threads/{thread}")
     tail = page.get_by_text("Thread 0 message 129", exact=True)
     await tail.wait_for(state="visible")
-    await page.wait_for_function(
-        """async (thread) => {
-      const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
-      const db = await new Promise(resolve => {
-        const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
-      });
-      const entries = await new Promise(resolve => {
-        const r = db.transaction("entries").objectStore("entries").getAll();
-        r.onsuccess = () => resolve(r.result);
-      });
-      db.close();
-      return entries.some(e => e.id.includes(thread) && e.id.endsWith("window") && e.value.rows.length > 1);
-    }""",
-        arg=thread,
-    )
-    # Keep the boundary in the interior case, so the old boundary-only check cannot catch it.
-    await page.evaluate(
-        """async ({thread, missing}) => {
-      const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
-      const db = await new Promise(resolve => {
-        const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
-      });
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction("entries", "readwrite");
-        const store = tx.objectStore("entries");
-        const request = store.openCursor();
-        request.onsuccess = () => {
-          const cursor = request.result;
-          if (!cursor) return;
-          if (cursor.key.includes(thread) && cursor.key.endsWith("window")) {
-            const entry = cursor.value;
-            if (missing === "oldest") {
-              entry.value.rows = entry.value.rows.filter(([, row]) => row.viewState);
-            } else if (missing === "legacy") {
-              // A legacy page with a contiguous missing suffix looks valid if its upper
-              // boundary is inferred from the rows that remain.
-              const highest = BigInt(entry.value.highest);
-              entry.value.rows = entry.value.rows.filter(([, row]) => BigInt(row.entityIndex ?? "0") < highest);
-              delete entry.value.highest;
-            } else {
-              const lowest = BigInt(entry.value.lowest);
-              const newest = entry.value.rows.reduce((max, [, row]) => {
-                const index = BigInt(row.entityIndex ?? "0");
-                return index > max ? index : max;
-              }, 0n);
-              const hole = entry.value.rows.findIndex(([, row]) => {
-                const index = BigInt(row.entityIndex ?? "0");
-                return row.item && index > lowest && index < newest;
-              });
-              if (hole < 0) throw new Error("No interior item in saved window");
-              entry.value.rows.splice(hole, 1);
-            }
-            cursor.update(entry);
-          }
-          cursor.continue();
-        };
-        tx.oncomplete = resolve;
-        tx.onabort = () => reject(tx.error);
-      });
-      db.close();
-    }""",
-        {"thread": thread, "missing": missing},
-    )
+    await page.wait_for_function("thread => window.cacheProbe.ready(thread)", arg=thread)
+    await page.evaluate("args => window.cacheProbe.corrupt(args)", {"thread": thread, "missing": missing})
     requests: list[Request] = []
 
     def record(request: Request) -> None:
@@ -382,21 +330,7 @@ async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Na
     )
     if missing == "legacy":
         # The fresh checkpoint must replace the old entry despite the compare-and-swap guard.
-        await page.wait_for_function(
-            """async (thread) => {
-          const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
-          const db = await new Promise(resolve => {
-            const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
-          });
-          const entries = await new Promise(resolve => {
-            const r = db.transaction("entries").objectStore("entries").getAll();
-            r.onsuccess = () => resolve(r.result);
-          });
-          db.close();
-          return entries.some(e => e.id.includes(thread) && e.id.endsWith("window") && e.value.highest !== undefined);
-        }""",
-            arg=thread,
-        )
+        await page.wait_for_function("thread => window.cacheProbe.repaired(thread)", arg=thread)
         requests.clear()
         await page.reload(wait_until="domcontentloaded")
         await tail.wait_for(state="visible")
@@ -408,53 +342,32 @@ async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Na
         )
 
 
-async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(
-    review_view: VisualPage, navigation: Navigation
-) -> None:
-    page = review_view.page
+async def _open_cached_thread(page: Page, navigation: Navigation) -> None:
+    await install_cache_probe(page)
     threads, _, ingress = navigation
-    thread = threads[0]
-    await page.goto(f"{ingress.url}/#/threads/{thread}")
-    tail = page.get_by_text("Thread 0 message 129", exact=True)
-    await tail.wait_for(state="visible")
-    # Wait for the first checkpoint and the 90 complete bodies. Opening a second document below
-    # discards all in-memory thread windows.
-    await page.wait_for_function("""async () => {
-      if (!(await navigator.storageBuckets.keys()).includes("agentplane-history")) return false;
-      const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
-      if (!(await indexedDB.databases()).some(db => db.name === "agentplane-history-v1")) return false;
-      const db = await new Promise(resolve => {
-        const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
-      });
-      const ids = await new Promise(resolve => {
-        const r = db.transaction("entries").objectStore("entries").getAllKeys();
-        r.onsuccess = () => resolve(r.result);
-      });
-      db.close();
-      return ids.length >= 91 && ids.some(id => id.endsWith("window"));
-    }""")
+    await page.goto(f"{ingress.url}/#/threads/{threads[0]}")
+    await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
+    # One checkpoint and the 90 complete bodies in the initial window.
+    await page.wait_for_function("() => window.cacheProbe.populated(91)")
+
+
+async def test_storage_settings_show_cached_thread_usage(review_view: VisualPage, navigation: Navigation) -> None:
+    page = review_view.page
+    await _open_cached_thread(page, navigation)
     await page.get_by_role("button", name="Settings", exact=True).click()
     await page.get_by_role("tab", name="Storage", exact=True).click()
     storage = page.get_by_role("tabpanel", name="Storage", exact=True)
     await expect(storage.get_by_text("1 thread window · 90 message bodies", exact=True)).to_be_visible()
     await review_view.capture(name="settings-thread-cache", target=page.get_by_role("dialog"))
-    await page.keyboard.press("Escape")
+
+
+async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(page: Page, navigation: Navigation) -> None:
+    await _open_cached_thread(page, navigation)
+    threads, _, _ = navigation
+    thread = threads[0]
+    tail = page.get_by_text("Thread 0 message 129", exact=True)
     # Drop one complete revision while leaving its row in the saved window.
-    await page.evaluate("""async () => {
-      const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
-      const db = await new Promise(resolve => {
-        const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
-      });
-      const tx = db.transaction(["entries", "usage"], "readwrite");
-      const req = tx.objectStore("entries").getAllKeys();
-      req.onsuccess = () => {
-        const id = req.result.find(key => key.includes('"test-navigation-item-128"'));
-        tx.objectStore("entries").delete(id);
-        tx.objectStore("usage").delete(id);
-      };
-      await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = reject; });
-      db.close();
-    }""")
+    await page.evaluate("item => window.cacheProbe.dropBody(item)", "test-navigation-item-128")
     requests: list[Request] = []
 
     def record(request: Request) -> None:
@@ -477,10 +390,16 @@ async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(
         await expect(tail).to_be_visible()
         await expect(page.get_by_text("Thread 0 message 128", exact=True)).to_be_visible()
         assert not any(request.method == "POST" and "/sync/entities?" in request.url for request in requests)
-        assert _bodies_read(requests) == 1
+        assert _body_owners_read(requests) == ["test-navigation-item-128"]
     finally:
         release.set()
 
+
+async def test_cross_tab_logout_clears_history_but_preserves_drafts(page: Page, navigation: Navigation) -> None:
+    await _open_cached_thread(page, navigation)
+    _, _, ingress = navigation
+    await page.reload(wait_until="domcontentloaded")
+    await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
     # Sign out from another tab while the restored window still has an open database.
     logout = await page.context.new_page()
     await logout.goto(f"{ingress.url}/auth/me")
@@ -523,25 +442,26 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
     await page.goto(f"{ingress.url}/#/threads/{threads[0]}")
     await expect_projected_cursor(page, sources[0].entries[-1].cursor)
     await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
-    # Before the reader scrolls: the window reads the bodies of every row it holds (its 90 rows are messages),
-    # not only those the view mounted.
-    async with asyncio.timeout(30):
-        while _bodies_read(of(threads[0])) < 60:
-            await chunks_read.wait()
-            chunks_read.clear()
+
+    async def expect_preloaded(indices: range) -> None:
+        expected = {f"test-navigation-item-{index}" for index in indices}
+        async with asyncio.timeout(30):
+            while True:
+                chunks_read.clear()
+                actual = set(_body_owners_read(of(threads[0])))
+                if len(actual) >= len(expected):
+                    assert actual == expected
+                    return
+                await chunks_read.wait()
+
+    # Include bodies outside the short viewport.
+    await expect_preloaded(range(40, 130))
     await page.set_viewport_size(DESKTOP.size)
     await region.hover()
     async with page.expect_request(lambda request: _older_page_bound(request) is not None):
         await page.mouse.wheel(0, -10_000)
     await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_visible()
-    # The older page's rows are read ahead like the first window's: leave once the reader holds every body
-    # of the window, the first window's 90 and the page's 30.
-    while True:
-        chunks_read.clear()
-        if _bodies_read(of(threads[0])) >= 120:
-            break
-        async with asyncio.timeout(30):
-            await chunks_read.wait()
+    await expect_preloaded(range(10, 130))
     first_visit = of(threads[0])
     held_down_to = min(bound for request in first_visit if (bound := _older_page_bound(request)) is not None)
     (handle,) = _entity_handles(first_visit)
@@ -592,7 +512,7 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
     query = parse_qs(urlsplit(read.url).query)
     assert (query["handle"], query["offset"][0] not in {"now", "-1"}) == ([handle], True)
     # Nor is a body already held: the one read is the message that arrived.
-    assert _bodies_read(returned) <= 1
+    assert _body_owners_read(returned) in ([], ["test-navigation-item-away"])
 
     # The pages loaded before the reader left are still held: the next one is the page before them.
     await region.hover()
@@ -766,21 +686,21 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
     )
     source.append(event_pb2.Event(tool_arguments_delta=event_pb2.ToolArgumentsDelta(item_id="tool", partial_json="{")))
     requests: list[str] = []
-    body_reads: list[str] = []
+    body_reads: list[Request] = []
     closed_disclosures_read = asyncio.Event()
 
     def observe(request: Request) -> None:
         requests.append(request.url)
         if request.method == "POST" and "/sync/chunks/" in request.url:
-            body_reads.append(request.post_data or "")
-            if all(any(f'"{owner}"' in read for read in body_reads) for owner in ("reasoning", "tool")):
+            body_reads.append(request)
+            if {"reasoning", "tool"}.issubset(_body_owners_read(body_reads)):
                 closed_disclosures_read.set()
 
-    successful_body_reads: list[str] = []
+    successful_body_reads: list[Request] = []
 
     def record_body_response(response: Response) -> None:
         if response.ok and response.request.method == "POST" and "/sync/chunks/" in response.url:
-            successful_body_reads.append(response.request.post_data or "")
+            successful_body_reads.append(response.request)
 
     page.on("response", record_body_response)
     page.on("request", observe)
@@ -898,7 +818,9 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
         reconnect_reads = successful_body_reads[reads_before_disconnect:]
         assert len(reconnect_reads) <= 1
         if reconnect_reads:
-            owner, generation = json.loads(reconnect_reads[0])["params"].values()
+            body = reconnect_reads[0].post_data_json
+            assert isinstance(body, dict)
+            owner, generation = body["params"].values()
             assert owner == "first"
             assert int(generation) > 0
         # Once following this payload, subsequent deltas arrive without further subset requests.
@@ -1033,11 +955,11 @@ async def test_browser_replays_streams_and_reloads_one_exact_thread(thread_brows
     source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text=" and live suffix")))
     complete_text = "Test retained prefix and live suffix"
     await expect(page.get_by_text(complete_text, exact=True)).to_be_visible()
-    body_reads: list[str] = []
+    body_reads: list[Request] = []
 
     def observe(request: Request) -> None:
         if request.method == "POST" and "/sync/chunks/" in request.url:
-            body_reads.append(request.post_data or "")
+            body_reads.append(request)
 
     page.on("request", observe)
     source.append(
@@ -1052,9 +974,10 @@ async def test_browser_replays_streams_and_reloads_one_exact_thread(thread_brows
     )
     source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-later", text="Test later item")))
     await expect(page.get_by_text("Test later item", exact=True)).to_be_visible()
-    assert any('"test-browser-later"' in read for read in body_reads)
-    # Completed with the text that streamed, the body the reader holds is not read again.
-    assert not any('"test-browser-item"' in read for read in body_reads)
+    owners = _body_owners_read(body_reads)
+    assert "test-browser-later" in owners
+    # Completing with the streamed text must not fetch the same body again.
+    assert "test-browser-item" not in owners
     source.attached.active_turn_id = ""
     source.append(
         event_pb2.Event(

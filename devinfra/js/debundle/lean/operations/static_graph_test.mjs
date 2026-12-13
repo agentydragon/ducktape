@@ -24,9 +24,9 @@ function split(input, out, entry = "consumer.mjs", flags = []) {
   );
 }
 
-test("an all-outcomes placement with a BigInt stand-in cannot certify startup", () => {
-  const input = copyInput("bigint", "stand_in");
-  const preview = path.join(tmp, "bigint-preview");
+test("an all-outcomes placement with a stand-in cannot certify startup", () => {
+  const input = copyInput("stand-in", "stand_in");
+  const preview = path.join(tmp, "stand-in-preview");
   const placed = split(input, preview, "entry.mjs", ["--placement-only", "--keep-going"]);
   assert.equal(placed.status, 0, placed.stdout + placed.stderr);
   const verdict = JSON.parse(placed.stdout);
@@ -47,11 +47,15 @@ test("an all-outcomes placement with a BigInt stand-in cannot certify startup", 
   assert.equal(execute(input), "total 18\n");
   assert.equal(execute(preview), "total 18\n");
 
+  // A checked-in array hole would trip eslint's no-sparse-arrays.
+  const dependency = path.join(input, "dependency.mjs");
+  const source = readFileSync(dependency, "utf8");
+  writeFileSync(dependency, source.replace("(() => 2)?.();", "[, ...[2]];").replace("* parts;", "* parts[1];"));
   for (const flags of [[], ["--placement-only", "--lower-all"]]) {
-    const out = path.join(tmp, flags.length ? "bigint-lower-all" : "bigint-certified");
+    const out = path.join(tmp, flags.length ? "stand-in-lower-all" : "stand-in-certified");
     const refused = split(input, out, "entry.mjs", flags);
     assert.equal(refused.status, 1, refused.stdout + refused.stderr);
-    assert.match(JSON.parse(refused.stdout).reason, /dependency\.mjs: statement 0: unsupported literal/);
+    assert.match(JSON.parse(refused.stdout).reason, /dependency\.mjs: statement 0: unsupported array hole/);
     assert.equal(existsSync(out), false);
   }
 });
@@ -244,14 +248,14 @@ for (const [name, change, refusal] of [
   [
     "stale-owner",
     (requests) => [...requests, { source: "lib/api.mjs", target: "stale.mjs", units: [1] }],
-    /operation 4: lib\/api.mjs: source unit 1 belongs to `shared\/tick.mjs`/,
+    /operation 4: source unit 1 belongs to `shared\/tick.mjs`/,
   ],
   [
     "introduced-cycle",
     // `advance` reads the hoisted `tick` declared after it, which stays behind.
     ([first, second, third]) => [first, { ...second, units: [0], importOrder: ["lib/api.mjs"] }, third],
     // The worker's lazy read closes a cycle, but `lib/api.mjs` would have to export `tick`.
-    /operation 2: lib\/api\.mjs: entry exports resolve to different linked cells; extra 1: "tick"/,
+    /operation 2: move would create an import cycle between shared\/advance\.mjs and lib\/api\.mjs; lib\/api\.mjs: entry exports resolve to different linked cells; extra 1: "tick"/,
   ],
   [
     "writer-left-behind",
