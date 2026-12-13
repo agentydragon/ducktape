@@ -441,7 +441,7 @@ private theorem reachFrame_mapIteratorNext {r R cells A} (away : Away r R A)
           apply (reachFrame_modifyObj away address ha (fun o => {o with mapValueCursor := some {cursor with index := cursor.index + 1} }) ?_ (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl, rfl⟩)).bind
           · intro _ _
             exact reachFrame_iteratorResult root objects value false
-              (entriesSafe _ (List.mem_of_getElem? found))
+              (entriesSafe _ (List.mem_of_getElem? found)).2
           · intro o n member
             simp only [Obj.nodes, Obj.internalNodes, List.mem_append, Option.toList_some,
               List.flatMap_cons, List.flatMap_nil, List.append_nil, hs, List.map_cons, List.map_nil] at member

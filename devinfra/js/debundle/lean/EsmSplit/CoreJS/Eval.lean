@@ -1007,6 +1007,12 @@ def callFn : Nat → Val → Val → List Val → M W Val
     reflectedSetWith (fun run => run) (callFn n) args
   | n + 1, .host IntrinsicName.reflectGet, _, args =>
     reflectedGetWith (fun run => run) (callFn n) args
+  -- Descriptor operations consume PropertyKeys inside the engine. Keep
+  -- symbols intact and let descriptor getters use the smaller call fuel.
+  | n + 1, .host Object.definePropertyHandle, _, args =>
+    prim (callFn n) .defineProperty args
+  | n + 1, .host IntrinsicName.objectGetOwnPropertyDescriptor, _, args =>
+    prim (callFn n) .getOwnPropertyDescriptor args
   | n + 1, .host Object.definePropertiesHandle, _, args =>
     prim (callFn n) .defineProperties args
   | n + 1, .host name, this, args =>

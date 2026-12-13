@@ -1618,6 +1618,36 @@ lean_library(
     ],
 )
 
+lean_proof_test(
+    name = "corejs_map_key_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.HostFrame",
+        "EsmSplit.CoreJS.InvocationFrame",
+        "EsmSplit.CoreJS.Reachability",
+        "EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Operations",
+    ],
+    required_theorems = [
+        "CoreJS.Obj.allNodes_eq",
+        "CoreJS.Obj.mapEntry_nodes",
+        "CoreJS.Reachable.mapEntry",
+        "CoreJS.SetKey.engineError_unrepresented",
+        "CoreJS.SetKey.object_identity",
+        "CoreJS.insertMapEntry_safe",
+        "CoreJS.mapEntries_fold_safe",
+        "CoreJS.reachFrame_constructMap",
+        "CoreJS.reachFrame_mapSet",
+        "CoreJS.reachFrame_readMap",
+        "CoreJS.reachFrame_readMapPair",
+        "CoreJS.setKey_safe",
+    ],
+    deps = [
+        ":corejs_host_frame",
+        ":corejs_invocation_frame",
+        ":corejs_reachability",
+        ":corejs_runtime_ecmascript_collections_operations",
+    ],
+)
+
 lean_library(
     name = "corejs_expression_frame",
     srcs = ["EsmSplit/CoreJS/ExpressionFrame.lean"],
@@ -2812,6 +2842,16 @@ lean_library(
     ],
 )
 
+lean_proof_test(
+    name = "corejs_regexp_source_axioms_test",
+    modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Pattern"],
+    required_theorems = [
+        "CoreJS.classSlash_validation",
+        "CoreJS.outsideSlash_rejected",
+    ],
+    deps = [":corejs_runtime_ecmascript_regexp"],
+)
+
 lean_library(
     name = "corejs_primitive_rhs",
     srcs = ["EsmSplit/CoreJS/PrimitiveRhs.lean"],
@@ -3152,10 +3192,61 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_ecmascript_collections_weak_set_proof",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Collections/WeakSetProof.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_class_origin",
+        ":corejs_state_match",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_weak_set_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.HostFrame",
+        "EsmSplit.CoreJS.InvocationFrame",
+        "EsmSplit.CoreJS.Runtime.ECMAScript.Collections.WeakSetProof",
+    ],
+    required_theorems = [
+        "CoreJS.reachFrame_collectionCall",
+        "CoreJS.reachFrame_constructHost",
+        "CoreJS.weakSet_construct_has",
+        "CoreJS.weakSet_integrity",
+        "CoreJS.weakSet_match_rejects",
+        "CoreJS.weakSet_other_target",
+    ],
+    deps = [
+        ":corejs_host_frame",
+        ":corejs_invocation_frame",
+        ":corejs_runtime_ecmascript_collections_weak_set_proof",
+    ],
+)
+
+lean_library(
     name = "corejs_runtime_ecmascript_function_instance",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Function/Instance.lean"],
     module_system = True,
     deps = [":corejs_runtime_object_access"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_function_instance_proof",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Function/InstanceProof.lean"],
+    module_system = True,
+    deps = [":corejs_eval"],
+)
+
+lean_proof_test(
+    name = "corejs_instance_dispatch_axioms_test",
+    modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.Function.InstanceProof"],
+    required_theorems = [
+        "CoreJS.define_symbol_dispatch",
+        "CoreJS.instance_missing_noncallable",
+        "CoreJS.instance_read_intrinsic",
+        "CoreJS.read_symbol_dispatch",
+    ],
+    deps = [":corejs_runtime_ecmascript_function_instance_proof"],
 )
 
 lean_library(
