@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -82,23 +83,26 @@ func TestRenameCreatesMetadataAndListPageOrdersByCursor(t *testing.T) {
 	store, _, _ := openStore(t)
 	createdAt := time.Date(2026, 11, 16, 9, 0, 0, 0, time.UTC)
 	store.now = func() time.Time { return createdAt }
-	first, second := uuid.New(), uuid.New()
+	first, second, third := uuid.UUID{15: 4}, uuid.UUID{15: 2}, uuid.UUID{15: 3}
 	name := "Test Session"
 	row, err := store.Rename(t.Context(), first, &name)
 	if err != nil || row.Name == nil || *row.Name != name {
 		t.Fatalf("rename first write: %+v %v", row, err)
 	}
 	createdAt = createdAt.Add(time.Minute)
-	if err := store.OpenThread(t.Context(), second); err != nil {
-		t.Fatal(err)
+	// Two rows share the timestamp at a page boundary. The older row has a larger UUID.
+	for _, id := range []uuid.UUID{second, third} {
+		if err := store.OpenThread(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
 	}
-	page, err := store.ListPage(t.Context(), 1, nil)
-	if err != nil || len(page.Threads) != 1 || page.Threads[0].ID != second || page.Next == nil {
-		t.Fatalf("first page: %+v %v", page, err)
-	}
-	page, err = store.ListPage(t.Context(), 1, page.Next)
-	if err != nil || len(page.Threads) != 1 || page.Threads[0].ID != first || page.Next != nil {
-		t.Fatalf("second page: %+v %v", page, err)
+	var cursor *PageCursor
+	for i, want := range []uuid.UUID{third, second, first} {
+		page, err := store.ListPage(t.Context(), 1, cursor)
+		if err != nil || len(page.Threads) != 1 || page.Threads[0].ID != want || (page.Next == nil) != (want == first) {
+			t.Fatalf("page %d after %v: got %+v, %v, want %v", i, cursor, page, err, want)
+		}
+		cursor = page.Next
 	}
 }
 
@@ -123,7 +127,7 @@ func assertQuiet(t *testing.T, wakeup <-chan struct{}) {
 func TestCommandNoticeAcknowledgementsRemainScopedToExactRevisions(t *testing.T) {
 	store, _, _ := openStore(t)
 	ctx := t.Context()
-	session := NoticeScope{ThreadID: uuid.New(), Issuer: "https://operator.test/identity", Subject: "user/1"}
+	session := OperatorScope{ThreadID: uuid.New(), Operator: Operator{Issuer: "https://operator.test/identity", Subject: "user/1"}}
 	otherSession := session
 	otherSession.ThreadID = uuid.New()
 	secondOperator := session
@@ -152,6 +156,13 @@ func TestCommandNoticeAcknowledgementsRemainScopedToExactRevisions(t *testing.T)
 	})
 	if err != nil || len(found) != 2 {
 		t.Fatalf("independent delivery and execution revisions: %v, %v", found, err)
+	}
+	history, err := store.ListExecutionFailureAcknowledgements(ctx, session, nil, 1)
+	if err != nil || len(history) != 1 || history[0].NoticeRevision != execution {
+		t.Fatalf("execution history: %v, %v", history, err)
+	}
+	if !slices.Contains(found, history[0]) {
+		t.Fatalf("batch %v does not contain the execution acknowledgement from history %v", found, history[0])
 	}
 	if rows, err := store.FindNoticeAcknowledgements(ctx, secondOperator, []NoticeRevision{execution}); err != nil || len(rows) != 0 {
 		t.Fatalf("another operator's execution lookup: %v, %v", rows, err)
@@ -183,7 +194,7 @@ func TestCommandNoticeAcknowledgementsRemainScopedToExactRevisions(t *testing.T)
 	if err != nil || len(page) != 2 || page[0].NoticeRevision != changed || page[1].NoticeRevision != other {
 		t.Fatalf("first page and lookahead: %v, %v", page, err)
 	}
-	for _, scope := range []NoticeScope{otherSession, secondOperator, otherIssuer} {
+	for _, scope := range []OperatorScope{otherSession, secondOperator, otherIssuer} {
 		if _, err := store.ListNoticeAcknowledgements(ctx, scope, &page[0].ID, 2); !errors.Is(err, ErrNoticeCursor) {
 			t.Fatalf("cross-scope cursor: %v", err)
 		}
@@ -204,7 +215,7 @@ func TestCommandNoticeAcknowledgementsRemainScopedToExactRevisions(t *testing.T)
 func TestDraftsForkWithoutResurrectingRetiredText(t *testing.T) {
 	store, _, _ := openStore(t)
 	ctx := t.Context()
-	scope := NoticeScope{ThreadID: uuid.New(), Issuer: "https://issuer.example", Subject: "operator"}
+	scope := OperatorScope{ThreadID: uuid.New(), Operator: Operator{Issuer: "https://issuer.example", Subject: "operator"}}
 	root, left, right := uuid.New(), uuid.New(), uuid.New()
 
 	write := func(base, id uuid.UUID, text string, wantSeparated bool) {
@@ -213,7 +224,7 @@ func TestDraftsForkWithoutResurrectingRetiredText(t *testing.T) {
 			t.Fatalf("write separated=%v, err=%v; want separated=%v", separated, err, wantSeparated)
 		}
 	}
-	assertTexts := func(scope NoticeScope, want ...string) {
+	assertTexts := func(scope OperatorScope, want ...string) {
 		t.Helper()
 		drafts, err := store.ListDrafts(ctx, scope)
 		if err != nil || len(drafts) != len(want) {
@@ -245,16 +256,16 @@ func TestDraftsForkWithoutResurrectingRetiredText(t *testing.T) {
 	other = scope
 	other.ThreadID = uuid.New()
 	assertTexts(other)
-	ids, err := store.DraftThreads(ctx, scope.Issuer, scope.Subject)
+	ids, err := store.DraftThreads(ctx, scope.Operator)
 	if err != nil || len(ids) != 1 || ids[0] != scope.ThreadID.String() {
 		t.Fatalf("draft presence=%v, err=%v", ids, err)
 	}
-	ids, err = store.DraftThreads(ctx, scope.Issuer, "another operator")
+	ids, err = store.DraftThreads(ctx, Operator{Issuer: scope.Issuer, Subject: "another operator"})
 	if err != nil || len(ids) != 0 {
 		t.Fatalf("other operator presence=%v, err=%v", ids, err)
 	}
 	write(right, uuid.New(), "  \t\n", false)
-	ids, err = store.DraftThreads(ctx, scope.Issuer, scope.Subject)
+	ids, err = store.DraftThreads(ctx, scope.Operator)
 	if err != nil || len(ids) != 0 {
 		t.Fatalf("blank draft presence=%v, err=%v", ids, err)
 	}
@@ -263,7 +274,7 @@ func TestDraftsForkWithoutResurrectingRetiredText(t *testing.T) {
 func TestCompactDraftReplay(t *testing.T) {
 	store, db, _ := openStore(t)
 	ctx := t.Context()
-	scope := NoticeScope{ThreadID: uuid.New(), Issuer: "https://issuer.example", Subject: "operator"}
+	scope := OperatorScope{ThreadID: uuid.New(), Operator: Operator{Issuer: "https://issuer.example", Subject: "operator"}}
 	revision := func(n byte) uuid.UUID {
 		id := uuid.MustParse("77777777-7777-8777-8777-777700000000")
 		id[15] = n
@@ -330,7 +341,7 @@ func TestDraftReplayWaitingForRetirement(t *testing.T) {
 	store, db, _ := openStore(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	scope := NoticeScope{ThreadID: uuid.New(), Issuer: "https://issuer.example", Subject: "operator"}
+	scope := OperatorScope{ThreadID: uuid.New(), Operator: Operator{Issuer: "https://issuer.example", Subject: "operator"}}
 	id := uuid.MustParse("77777777-7777-8777-8777-7777ffffffff")
 	if _, err := store.WriteDraft(ctx, scope, uuid.Nil, id, "original"); err != nil {
 		t.Fatal(err)
@@ -376,7 +387,7 @@ func TestDraftReplayWaitingForRetirement(t *testing.T) {
 func TestDraftSequence(t *testing.T) {
 	store, db, _ := openStore(t)
 	ctx := t.Context()
-	scope := NoticeScope{ThreadID: uuid.New(), Issuer: "issuer", Subject: "operator"}
+	scope := OperatorScope{ThreadID: uuid.New(), Operator: Operator{Issuer: "issuer", Subject: "operator"}}
 	id := func(n byte) uuid.UUID {
 		revision := uuid.MustParse("77777777-7777-8777-8777-777700000000")
 		revision[15] = n
@@ -436,7 +447,7 @@ func TestDraftSequenceFencesConcurrentInsert(t *testing.T) {
 	store, db, _ := openStore(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	scope := NoticeScope{ThreadID: uuid.New(), Issuer: "issuer", Subject: "operator"}
+	scope := OperatorScope{ThreadID: uuid.New(), Operator: Operator{Issuer: "issuer", Subject: "operator"}}
 	first := uuid.MustParse("77777777-7777-8777-8777-777700000000")
 	last := uuid.MustParse("77777777-7777-8777-8777-777700000001")
 	sequence, err := db.BeginTx(ctx, nil)
