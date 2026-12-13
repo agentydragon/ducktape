@@ -22,6 +22,26 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "separation",
+    srcs = ["GuaranteeAudit/Separation.lean"],
+    module_system = True,
+    deps = [":vacuity"],
+)
+
+lean_proof_test(
+    name = "separation_axioms_test",
+    modules = ["GuaranteeAudit.Separation"],
+    required_theorems = [
+        "GuaranteeAudit.Separation.immediate_unknown",
+        "GuaranteeAudit.Separation.logged_unknown",
+        "GuaranteeAudit.Separation.spin_fuel",
+        "GuaranteeAudit.Separation.endings_without_stops",
+        "GuaranteeAudit.Separation.output_before_stop",
+    ],
+    deps = [":separation"],
+)
+
+lean_library(
     name = "probe_modules",
     srcs = ["GuaranteeAudit/Probe.lean"],
     module_system = True,
