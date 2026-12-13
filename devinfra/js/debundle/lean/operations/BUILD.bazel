@@ -321,6 +321,25 @@ js_test(
 )
 
 js_test(
+    name = "exchanged_export_read_test",
+    data = [
+        "exchanged_export_read_test.mjs",
+        "fixtures/certified_exchanged_export_read/changed_order/entry.mjs",
+        "fixtures/certified_exchanged_export_read/changed_order/operations.json",
+        "fixtures/certified_exchanged_export_read/changed_order/prefix.mjs",
+        "fixtures/certified_exchanged_export_read/entry.mjs",
+        "fixtures/certified_exchanged_export_read/operations.json",
+        "fixtures/certified_exchanged_export_read/prefix.mjs",
+        "fixtures/exchanged_export_read/entry.mjs",
+        "fixtures/exchanged_export_read/operations.json",
+        "fixtures/exchanged_export_read/prefix.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "exchanged_export_read_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "import_cycles_test",
     data = [
         "fixtures/import_cycles/constructor/entry.mjs",
@@ -2040,6 +2059,20 @@ executable_test(
         "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean:estree_node",
         "//devinfra/js/debundle/lean:lower_module",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
+    name = "operations_exchanged_export_read_test",
+    src = "Operations/ExchangedExportReadTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_graph_trace",
+        ":operations_schedule",
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
