@@ -1804,7 +1804,9 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.StartupTrace.transfer",
-        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_baselines",
+        "EsmSplit.Approaches.Operations.GraphState.init_promises",
+        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_baseline",
+        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_context",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_startupReadback",
     ],
     deps = [

@@ -749,13 +749,6 @@ private theorem GraphState.init_installed {ps entry input state}
   cases initialized
   exact ⟨⟨‹LinkedInput.installTemplates _ _ = .ok _›, ‹PLift _›.down⟩, rfl, rfl⟩
 
-theorem GraphState.init_promises_eq_input {ps entry input state}
-    (initialized : GraphState.init ps entry input = .ok state) : state.promises = ps := by
-  simp only [GraphState.init, bind, Except.bind, pure, Except.pure] at initialized
-  repeat' first | contradiction | split at initialized
-  cases initialized
-  rfl
-
 /-- Apply a rename to the part that holds its module. `facts` gives an
 original module's rename facts, so a caller renaming many bindings can scan
 each module once. -/

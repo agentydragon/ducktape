@@ -50,26 +50,32 @@ theorem GraphState.applyKeepGoing_startupReadback {ps entry input} {state next :
         final ending (readCell addr final) := by
   have accepted := GraphState.applyKeepGoing_accepted run
   have installed := GraphState.applyAll_installation initialized accepted
-  have baselines := GraphState.applyKeepGoing_baselines run
+  have baseline := GraphState.applyKeepGoing_baseline run
+  have context := GraphState.applyKeepGoing_context run
   have promiseBaseline : next.promises = ps :=
-    baselines.2.2.trans (GraphState.init_promises_eq_input initialized)
+    context.2.trans (GraphState.init_promises initialized)
   have admittedNext : HostPromise.Worlds next.promises w := by
     rw [promiseBaseline]
     exact admitted
   have runs : Strength.Holds .allOutcomes (HostPromise.Worlds next.promises) state.installed next.layout.installed := by
     have exactHolds := exactRun ▸ next.layout.holds
-    exact baselines.1 ▸ exactHolds
+    rw [baseline, promiseBaseline] at exactHolds
+    exact exactHolds
+  have publicExports : PreservesPublicExports state.before.modules state.installed next.layout.installed := by
+    have public := next.preservesPublicExports
+    rw [context.1, baseline] at public
+    exact public
   obtain ⟨target, targetTrace⟩ := StartupTrace.transfer runs admittedNext source trace
   have sourceEquation : link next.installed (initialState w next.installed.regions next.startupDisplay) =
       .ok source.linked source.ready := by
-    simpa only [baselines.1] using source.equation
+    simpa only [baseline] using source.equation
   let sourceNext : CheckedLink next.installed w next.startupDisplay :=
     ⟨source.linked, source.ready, sourceEquation⟩
   have originalMemberNext : original ∈ next.before.modules := by
-    rw [baselines.2.1]
+    rw [context.1]
     exact originalMember
   obtain ⟨published, targetResolved, sameCells⟩ :=
-    next.preservesPublicExports sourceNext target original originalMemberNext cells resolved
+    publicExports sourceNext target original originalMemberNext cells resolved
   refine ⟨installed, ?_⟩
   refine ⟨target, published, targetResolved, sameCells.mem_iff.mp member, targetTrace, ?_, rfl⟩
   cases ending with
