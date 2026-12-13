@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strconv"
@@ -18,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
+	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
 	fixture "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing" // Shared fake API server; avoids colliding with Go testing.
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
@@ -107,36 +107,12 @@ func githubSubscription(t *testing.T, service running, id string) map[string]any
 	return at(t, result, "subscription").(map[string]any)
 }
 
-// mailboxEvent is an event the Session Dispatcher holds for the Session: the first payload appended under its
-// source event key, and every subscription that appended it.
-type mailboxEvent struct {
-	key             string
-	subscriptionIDs []string
-	payload         map[string]any
-}
-
-// mailboxEvents are the events appended so far, in order, as the Dispatcher stores them: an append of a key already
-// stored adds its subscriptions to the entry and stores nothing new.
-func mailboxEvents(t *testing.T, dispatcher *losingDispatcher) []mailboxEvent {
+func mailboxEvents(t *testing.T, dispatcher *mailboxDispatcher) []mailboxtesting.Entry {
 	t.Helper()
-	var events []mailboxEvent
-	index := map[string]int{}
-	for _, request := range dispatcher.appended() {
-		event := request.GetEvent()
-		i, seen := index[event.GetSourceEventKey()]
-		if !seen {
-			var payload map[string]any
-			if err := json.Unmarshal(event.GetPayload(), &payload); err != nil {
-				t.Fatalf("payload of %q: %v", event.GetSourceEventKey(), err)
-			}
-			i = len(events)
-			index[event.GetSourceEventKey()] = i
-			events = append(events, mailboxEvent{key: event.GetSourceEventKey(), payload: payload})
-		}
-		for _, id := range event.GetSubscriptionIds() {
-			if !slices.Contains(events[i].subscriptionIDs, id) {
-				events[i].subscriptionIDs = append(events[i].subscriptionIDs, id)
-			}
+	events := dispatcher.mailbox.Entries()
+	for _, event := range events {
+		if event.SessionID != testSession || event.Provider != "github" {
+			t.Fatalf("unexpected mailbox destination %q or provider %q", event.SessionID, event.Provider)
 		}
 	}
 	return events
@@ -186,25 +162,29 @@ func queueGitHubAcceptanceCatchup(t *testing.T, service running, subscriptionID 
 
 // recoveredGitHubFactSet is the payload of each observation by event name, checked to be of this App's repository and
 // to name the subscription.
-func recoveredGitHubFactSet(t *testing.T, events []mailboxEvent, subscriptionID string) map[string]map[string]any {
+func recoveredGitHubFactSet(t *testing.T, events []mailboxtesting.Entry, subscriptionID string) map[string]map[string]any {
 	t.Helper()
 	facts := make(map[string]map[string]any, len(events))
 	for _, event := range events {
-		parts := strings.Split(event.key, ":")
+		parts := strings.Split(event.SourceEventKey, ":")
 		if len(parts) != 5 || parts[0] != "observation" || parts[1] != "42" || parts[2] != "100" {
-			t.Errorf("source event key = %q, want an observation of App 42, repository 100", event.key)
+			t.Errorf("source event key = %q, want an observation of App 42, repository 100", event.SourceEventKey)
 			continue
 		}
 		if _, exists := facts[parts[3]]; exists {
 			t.Fatalf("duplicate %s observation in the mailbox: %v", parts[3], events)
 		}
 		if sequence, err := strconv.ParseInt(parts[4], 10, 64); err != nil || sequence <= 0 {
-			t.Errorf("observation sequence in %q", event.key)
+			t.Errorf("observation sequence in %q", event.SourceEventKey)
 		}
-		if !slices.Contains(event.subscriptionIDs, subscriptionID) {
-			t.Errorf("observation %s did not name subscription %s: %v", event.key, subscriptionID, event.subscriptionIDs)
+		if !slices.Contains(event.SubscriptionIDs, subscriptionID) {
+			t.Errorf("observation %s did not name subscription %s: %v", event.SourceEventKey, subscriptionID, event.SubscriptionIDs)
 		}
-		facts[parts[3]] = event.payload
+		var payload map[string]any
+		if err := json.Unmarshal(event.Payload, &payload); err != nil {
+			t.Fatalf("payload of %q: %v", event.SourceEventKey, err)
+		}
+		facts[parts[3]] = payload
 	}
 	return facts
 }
@@ -213,13 +193,12 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 	clearGitHubAcceptanceState(t)
 	api := fixture.NewFake(t)
 	api.Respond(acceptancePRPath, http.StatusOK, nil, acceptanceOpenPullRequest())
-	apiServer := httptest.NewServer(api)
-	t.Cleanup(apiServer.Close)
+	apiSettings := api.Serve()
 
-	dispatcher := &losingDispatcher{}
+	dispatcher := &mailboxDispatcher{}
 	dispatcherAddress := grpcserver.ServeRegistered(t, func(server *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(server, dispatcher) })
 	tune := func(c *config) {
-		c.GitHub.Settings = fixture.Settings(apiServer.URL)
+		c.GitHub.Settings = apiSettings
 		c.GitHub.WebhookSecret = acceptanceWebhookKey
 		c.GitHub.AsyncReceipts = true
 		c.SessionDispatcher.Target = dispatcherAddress
@@ -275,7 +254,7 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 
 	// Startup must discover the recorded catch-up job without a new webhook, database notification or worker wake.
 	service = restart(t, tune)
-	var recovered []mailboxEvent
+	var recovered []mailboxtesting.Entry
 	eventually.Eventually(t, "four current GitHub facts read by the restarted source worker", func() bool {
 		recovered = mailboxEvents(t, dispatcher)
 		return len(recovered) == 4
