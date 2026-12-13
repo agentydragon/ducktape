@@ -291,7 +291,7 @@ private theorem templateArray_nodes {A : HeapNode → Prop} (root : A (.obj arra
     (values : List Val) (raw : Option Val) (safe : ∀ v ∈ values, SafeVal A v)
     (rawSafe : ∀ v ∈ raw, SafeVal A v) : ∀ n ∈ (templateArrayObject values raw).nodes, A n := by
   intro node hn
-  simp only [templateArrayObject, Obj.nodes, Obj.internalNodes, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, List.nil_append, List.mem_append, List.mem_flatMap, List.mem_map,
+  simp only [templateArrayObject, Obj.nodes, Obj.internalNodes, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?, List.nil_append, List.mem_append, List.mem_flatMap, List.mem_map,
     Option.toList_some, List.mem_singleton, Option.toList_none, List.flatMap_nil, List.mem_nil_iff,
     or_false] at hn
   rcases hn with hroot | ⟨p, hmem, hnode⟩
@@ -306,7 +306,7 @@ theorem sparseArray_nodes {A : HeapNode → Prop} (root : A (.obj arrayProto)) (
     (values : List Val) (safe : ∀ v ∈ values, SafeVal A v) :
     ∀ n ∈ (sparseArrayObject holes values).nodes, A n := by
   intro node hn
-  simp only [sparseArrayObject, Obj.nodes, Obj.internalNodes, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, List.nil_append, List.mem_append, List.mem_flatMap, List.mem_map,
+  simp only [sparseArrayObject, Obj.nodes, Obj.internalNodes, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?, List.nil_append, List.mem_append, List.mem_flatMap, List.mem_map,
     List.mem_filter, Option.toList_some, List.mem_singleton, Option.toList_none, List.flatMap_nil,
     List.mem_nil_iff, or_false] at hn
   rcases hn with hroot | ⟨p, hmem, hnode⟩
@@ -366,7 +366,7 @@ private theorem reachFrame_stringSplit {r R cells A} (away : Away r R A) (call :
 private theorem pendingPromiseObject_edges {A : HeapNode → Prop} (root : A (.obj promiseProto)) :
     ∀ node ∈ (Promise.pendingObject promiseProto).nodes, A node := by
   intro node h
-  simp [Promise.pendingObject, Obj.nodes, PromiseSlot.nodes] at h
+  simp [Promise.pendingObject, Obj.nodes, Obj.promise, PromiseSlot.nodes] at h
   subst node
   exact root
 
@@ -430,13 +430,12 @@ private theorem reachFrame_mapIteratorNext {r R cells A} (away : Away r R A)
             unfold Obj.withMapValueCursor at member
             split at member
             · simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy,
-                ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, List.mem_append,
+                ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?, List.mem_append,
                 Option.toList_some, Option.toList_none, List.flatMap_cons, List.flatMap_nil, List.append_nil,
                 List.nil_append, List.map_cons, List.map_nil, List.mem_singleton, hs] at member
               simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
-              rcases member with old | promise | new
+              rcases member with old | new
               · exact Or.inl (Or.inl old)
-              · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl (Or.inr promise)))))
               · subst n
                 exact Or.inr sourceSafe
             · exact Or.inl member
@@ -448,28 +447,24 @@ private theorem reachFrame_mapIteratorNext {r R cells A} (away : Away r R A)
             unfold Obj.withMapValueCursor at member
             split at member
             · simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy,
-                ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, List.mem_append,
+                ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?, List.mem_append,
                 Option.toList_some, Option.toList_none, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-                List.nil_append, List.map_nil] at member
+                List.map_nil] at member
               simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
-              rcases member with old | promise
-              · exact Or.inl (Or.inl old)
-              · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl (Or.inr promise)))))
+              exact Or.inl (Or.inl member)
             · exact Or.inl member
       · exact finished
     · exact reachFrame_typeError _
 
 private theorem react_nodes (reaction : PromiseReaction) (o : Obj) (n : HeapNode)
-    (h : n ∈ ({ o with promise := o.promise.map (PromiseSlot.react reaction) }).nodes) :
+    (h : n ∈ (o.mapPromise (PromiseSlot.react reaction)).nodes) :
     n ∈ o.nodes ∨ n ∈ reaction.nodes := by
-  by_cases added : n ∈ reaction.nodes
-  · exact Or.inr added
-  · left
-    cases hp : o.promise with
-    | none => simpa [Obj.nodes, Obj.internalNodes, hp] using h
-    | some slot =>
-      cases slot <;>
-        simpa [Obj.nodes, Obj.internalNodes, hp, PromiseSlot.react, PromiseSlot.nodes, added] using h
+  rcases Obj.mapPromise_nodes h with old | ⟨slot, found, mem⟩
+  · exact Or.inl old
+  · by_cases added : n ∈ reaction.nodes
+    · exact Or.inr added
+    · refine Or.inl (Obj.promise_nodes found ?_)
+      cases slot <;> simpa [PromiseSlot.react, PromiseSlot.nodes, added] using mem
 
 private theorem reachFrame_performPromiseThen {r R cells A} (away : Away r R A) {promise : Addr}
     (hp : A (.obj promise)) (reaction : PromiseReaction) (safe : ∀ n ∈ reaction.nodes, A n) :
@@ -479,7 +474,8 @@ private theorem reachFrame_performPromiseThen {r R cells A} (away : Away r R A) 
   intro obj _
   split
   · exact reachFrame_modifyObj away promise hp _
-      (fun o n h => (react_nodes reaction o n h).imp id (safe n)) (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl, rfl⟩)
+      (fun o n h => (react_nodes reaction o n h).imp id (safe n))
+        (fun _ o => by simp [Obj.propertySnapshot]) (fun _ o => by simp)
   · exact reachFrame_enqueueJobs _
   · exact reachFrame_enqueueJobs _
   · exact reachFrame_unknown r R cells A _ _
@@ -505,7 +501,7 @@ private theorem reachFrame_awaitedPromise {r R cells A} (away : Away r R A)
   all_goals
     refine reachFrame_alloc _ ?_ outside
     intro node member
-    simp [Obj.nodes, Obj.internalNodes, PromiseSlot.nodes, Val.nodes] at member
+    simp [Obj.nodes, Obj.internalNodes, Obj.promise, PromiseSlot.nodes, Val.nodes] at member
     subst node
     exact promiseRoot
 
@@ -541,7 +537,7 @@ theorem runAsyncBody_reachFrame {r R cells A} (away : Away r R A)
       have handler (rejected : Bool) : ∀ node ∈ (awaitHandler rest env target promise rejected).nodes, A node := by
         intro node member
         simp only [awaitHandler, Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy,
-          Obj.generator, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?,
+          Obj.generator, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?,
           Code.nodes, Option.toList_some, Option.toList_none,
           List.map_cons, List.map_nil, List.flatMap_cons, List.flatMap_nil, List.append_nil,
           List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at member
