@@ -1752,6 +1752,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SelectorResolution.Checked.binding",
         "EsmSplit.Approaches.Operations.SelectorResolution.Checked.matched",
+        "EsmSplit.Approaches.Operations.SelectorResolution.Checked.witness",
         "EsmSplit.Approaches.Operations.SelectorResolution.certify",
         "EsmSplit.Approaches.Operations.SelectorResolution.published",
         "EsmSplit.Approaches.Operations.SelectorResolution.Published.selected",
@@ -2293,6 +2294,18 @@ lean_library(
         "//devinfra/js/debundle/lean/selectors:export",
         "//devinfra/js/debundle/lean/selectors:resolution",
     ],
+)
+
+lean_proof_test(
+    name = "selector_decision_axioms_test",
+    modules = ["Operations.SelectorOutput"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SelectorOutput.projectGroup",
+        "EsmSplit.Approaches.Operations.SelectorOutput.projectAll",
+        "EsmSplit.Approaches.Operations.SelectorOutput.Projected.backed",
+        "EsmSplit.Approaches.Operations.SelectorOutput.resolveChunkWithDiagnostics",
+    ],
+    deps = [":operations_selector_output"],
 )
 
 executable_test(
