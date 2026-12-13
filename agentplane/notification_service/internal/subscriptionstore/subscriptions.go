@@ -153,19 +153,13 @@ func (s *Store) checkActiveSubscriptionQuota(ctx context.Context, tx transaction
 //
 // Authorization records the successful source authorization. A replay returns the subscription it made and writes no rows.
 func (s *Store) Subscribe(ctx context.Context, owner Owner, body sourceadapter.Subscribe, authorization sourceadapter.Authorization) (Subscription, error) {
-	if err := body.Validate(); err != nil {
-		return Subscription{}, err
-	}
-	if err := sourceadapter.CheckAuthorization(body.Source, authorization); err != nil {
-		return Subscription{}, err
-	}
-	creationProto, sourceProvider, err := sourceadapter.EncodeSubscriptionCreation(body)
+	prepared, err := sourceadapter.PrepareSubscription(body, authorization)
 	if err != nil {
 		return Subscription{}, err
 	}
 	var subscription Subscription
 	err = s.runner.RunNamed(ctx, transaction.OperationSubscribe, func(tx transaction.Tx) error {
-		if err := sourceadapter.LockSubscriptionTx(ctx, tx, body.Source, authorization); err != nil {
+		if err := prepared.LockTx(ctx, tx); err != nil {
 			return err
 		}
 		if owner.Identity.Name == "" || owner.Identity.UID == "" {
@@ -217,7 +211,7 @@ func (s *Store) Subscribe(ctx context.Context, owner Owner, body sourceadapter.S
 		if err := s.checkActiveSubscriptionQuota(ctx, tx, body.SessionID, written); err != nil {
 			return err
 		}
-		binding, err := sourceadapter.BindSubscriptionTx(ctx, tx, body.Source, authorization)
+		binding, err := prepared.BindTx(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -230,14 +224,14 @@ func (s *Store) Subscribe(ctx context.Context, owner Owner, body sourceadapter.S
 				github_mergeability_after_sequence, generation, cancelled, expires_at, next_attempt,
 				owner_identity_name, owner_identity_uid)
 			VALUES ($1, $2, $3, $4, $5, 1, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 0, false, $16, $17, $18, $19)`,
-			id, body.SessionID, body.IdempotencyKey, creationProto, sourceProvider, binding.ActionsAfterSequence,
+			id, body.SessionID, body.IdempotencyKey, prepared.CreationProto, prepared.SourceProvider, binding.ActionsAfterSequence,
 			binding.GitHubStartPosition, binding.GitHubApp, binding.GitHubInstallation, binding.GitHubRepository,
 			binding.GitHubSubjectKind, binding.GitHubSubjectKey, binding.GitHubCommitAfterSequence,
 			binding.GitHubPRStateAfterSequence, binding.GitHubMergeabilityAfterSequence, expiry(written, body.LifetimeDays), written,
 			owner.Identity.Name, owner.Identity.UID); err != nil {
 			return err
 		}
-		if err := sourceadapter.InitializeSubscriptionTx(ctx, tx, id, body.Source, authorization); err != nil {
+		if err := prepared.InitializeTx(ctx, tx, id); err != nil {
 			return err
 		}
 		if err := notify(ctx, tx); err != nil {

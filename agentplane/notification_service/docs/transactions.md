@@ -32,8 +32,9 @@ shared runner, `internal/subscriptionstore.Store` and the `internal/mailbox` app
 Source-owned projectors build the event to append and the checkpoint step in the same operation.
 
 Subscription creation accepts the closed `sourceadapter.Authorization` sum:
-`ActionsAuthorization` or `GitHubAuthorization`. Sourceadapter dispatches source
-locking, binding and initialization explicitly. `internal/subscriptionstore` owns
+`ActionsAuthorization` or `GitHubAuthorization`. Before taking locks, `sourceadapter.PrepareSubscription`
+checks the authorization against the source and encodes the creation. The resulting
+value carries the same GitHub access and subject through locking, binding and initialization. `internal/subscriptionstore` owns
 idempotency replay, quotas and the subscription insert. Replay returns before
 source grants or snapshots are written; new GitHub subscriptions establish their
 grant before the subscription insert. Binding values use the existing relational
