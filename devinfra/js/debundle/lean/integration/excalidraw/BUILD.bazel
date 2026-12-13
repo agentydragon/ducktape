@@ -359,6 +359,17 @@ _EXCALIDRAW_BROWSER_DEPS = [
 ]
 
 py_test(
+    name = "split_script_browser_test",
+    srcs = [_EXCALIDRAW_BROWSER_PY],
+    args = [
+        "-k",
+        "test_split_script",
+    ],
+    main = _EXCALIDRAW_BROWSER_PY,
+    deps = _EXCALIDRAW_BROWSER_DEPS,
+)
+
+py_test(
     name = "excalidraw_original_editor_browser_smoke",
     srcs = [_EXCALIDRAW_BROWSER_PY],
     args = [

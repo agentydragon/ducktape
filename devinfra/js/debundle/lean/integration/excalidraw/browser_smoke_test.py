@@ -82,19 +82,27 @@ def editor_app(runfiles: Runfiles, editor_source: Path) -> Starlette:
     )
 
 
-async def smoke(playwright_driver: Playwright, origin: str) -> set[str]:
+async def check_split_scripts(responses: list[Response], targets: dict[str, Path]) -> None:
+    loaded = False
+    for response in responses:
+        if response.ok and response.request.resource_type == "script" and response.url in targets:
+            assert await response.body() == targets[response.url].read_bytes(), f"stale split script: {response.url}"
+            loaded = True
+    assert loaded, "no split module loaded as a script"
+
+
+async def smoke(playwright_driver: Playwright, origin: str, targets: dict[str, Path] | None = None) -> set[str]:
     async with deterministic_browser_context(
         playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
     ) as context:
         page = await context.new_page()
         errors: list[str] = []
-        fetched: set[str] = set()
+        responses: list[Response] = []
 
         def on_response(response: Response) -> None:
             if response.status >= 400:
                 errors.append(f"{response.status}: {response.url}")
-            if response.ok:
-                fetched.add(response.url)
+            responses.append(response)
 
         def on_console(message: ConsoleMessage) -> None:
             if message.type == "error":
@@ -126,7 +134,46 @@ async def smoke(playwright_driver: Playwright, origin: str) -> set[str]:
 
         await page.wait_for_load_state("networkidle")
         assert errors == []
-        return fetched
+        if targets is not None:
+            await check_split_scripts(responses, targets)
+        return {response.url for response in responses if response.ok and response.request.resource_type == "script"}
+
+
+@pytest.mark.parametrize("case", ["script", "fetch", "stale"])
+async def test_split_script(playwright_driver: Playwright, tmp_path: Path, case: str) -> None:
+    source = tmp_path / "entry.js"
+    index = tmp_path / "index.html"
+    index.write_text('<script type="module" src="/entry.js"></script>')
+    source.write_text('await fetch("./part.js");' if case == "fetch" else 'import "./part.js";')
+    emitted = tmp_path / "emitted.js"
+    emitted.write_text("export const value = 1;")
+    stale = tmp_path / "stale.js"
+    stale.write_text("export const value = 2;")
+    app = Starlette(routes=[serve_file("", index)])
+    install_editor_overlay(app, source, {source.name: source, "part.js": stale if case == "stale" else emitted})
+    async with (
+        serve_app_in_loop(app) as origin,
+        deterministic_browser_context(
+            playwright_driver, viewport={"width": 800, "height": 600}, frozen_now_ms=None
+        ) as context,
+    ):
+        page = await context.new_page()
+        responses: list[Response] = []
+
+        def collect(response: Response) -> None:
+            responses.append(response)
+
+        page.on("response", collect)
+        await page.goto(origin, wait_until="networkidle")
+        url = f"{origin}/part.js"
+        assert url in {response.url for response in responses if response.ok}
+        targets = {url: emitted}
+        if case == "script":
+            await check_split_scripts(responses, targets)
+        else:
+            reason = "stale split script" if case == "stale" else "no split module loaded as a script"
+            with pytest.raises(AssertionError, match=reason):
+                await check_split_scripts(responses, targets)
 
 
 async def test_original_editor_replacement_routes(tmp_path: Path) -> None:
@@ -186,9 +233,8 @@ async def test_operations_split_editor(
     overlay = {name: tree / name for name in replacements | targets}
     install_editor_overlay(editor_app, editor_source, overlay, replacements=replacements)
     async with serve_app_in_loop(editor_app) as origin:
-        fetched = await smoke(playwright_driver, origin)
-        assert f"{origin}/{editor_source.name}" in fetched
-        assert any(f"{origin}/{name}" in fetched for name in targets), "no split module loaded"
+        scripts = await smoke(playwright_driver, origin, {f"{origin}/{name}": overlay[name] for name in targets})
+        assert f"{origin}/{editor_source.name}" in scripts
 
 
 @pytest.fixture
