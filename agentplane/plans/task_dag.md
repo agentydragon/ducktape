@@ -4328,6 +4328,20 @@ tag semantics and launcher-grant lifetime under `SESSION_ACCESS_GROUPING_DESIGN`
 decide to retain Sandbox/tag targets. Then track the consumer/schema and grant migration (or
 deliberate retention) as source work with tests; correcting this plan alone does not close the node.
 
+**Open design option for Identity-to-Identity mail.** Consider one send RPC that takes
+one opaque payload and one or more Session recipients. Authenticate the sender once and check
+permission for each recipient Identity. Producers own content schemas and subscription matching.
+Keep recipient lists and subscription IDs out of the shared payload so recipients cannot see
+each other's delivery metadata.
+
+Store one immutable message per logical send and give each receiving mailbox its own entry
+pointing to it. Each mailbox keeps its own cursor, acknowledgement, wakeup and retention rules.
+Retain the payload while any delivery needs it. A retry of the same send must not duplicate
+successful deliveries. Two intentional sends with identical bytes still get distinct message IDs.
+Decide whether to return per-recipient results or require atomic delivery, how long retries are
+safe after pruning, and whether producers need to add recipients in later batches. This can
+follow the current Dispatcher append consolidation independently.
+
 ### `WAKE_ON_DELIVERY_DESIGN` — whether delivering Session work wakes its environment
 
 The scheduled-agent use case is consolidated in
