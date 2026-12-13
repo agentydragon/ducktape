@@ -13,10 +13,10 @@ const baseline = await smoke(library, input);
 assert.ok(baseline.ok, baseline.error);
 
 const recipes = {
-  acorn: { worker: "whitespace", names: ["isNewLine", "nextLineBreak"], aliases: ["isNewLine"] },
-  lodash: { worker: "array", names: ["arrayMap", "baseSlice"], aliases: [] },
+  acorn: { moduleName: "whitespace", names: ["isNewLine", "nextLineBreak"], aliases: ["isNewLine"] },
+  lodash: { moduleName: "array", names: ["arrayMap", "baseSlice"], aliases: [] },
   semver: {
-    worker: "commonjs",
+    moduleName: "commonjs",
     names: [
       "__commonJS",
       "__create",
@@ -28,10 +28,10 @@ const recipes = {
     ],
     aliases: [],
   },
-  zod: { worker: "format", names: ["joinValues", "stringifyPrimitive"], aliases: [] },
+  zod: { moduleName: "format", names: ["joinValues", "stringifyPrimitive"], aliases: [] },
 };
-const { worker, names, aliases } = recipes[library];
-const target = `main/${worker}.mjs`;
+const { moduleName, names, aliases } = recipes[library];
+const target = `main/${moduleName}.mjs`;
 const original = await entryGraph(input);
 assert.deepEqual(exercise(library, original.api), baseline.value);
 
@@ -84,7 +84,7 @@ assert.deepEqual(Object.keys(graph.api), Object.keys(original.api));
 assert.deepEqual(exercise(library, graph.api), baseline.value);
 assert.deepEqual(await smoke(library, entry), baseline);
 
-// A disconnected copy passes ordinary API comparison with the real worker beside it.
+// A copy of the original entry passes API comparison even if it never loads the new module.
 const control = path.join(process.env.TEST_TMPDIR, "control");
 mkdirSync(path.join(control, "main"), { recursive: true });
 const copy = path.join(control, path.basename(input));

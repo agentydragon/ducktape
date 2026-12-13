@@ -11,8 +11,8 @@ namespace EsmSplit.Approaches.Operations.PlacementIntent
 open CoreJS
 
 /-- Replay only ownership. Each source starts with a disjoint range of original
-top-level ordinals, including the gaps for imports and export lists. A worker
-inherits that range, never a new numbering of the selected statements.
+top-level ordinals, including the gaps for imports and export lists. The target
+module inherits that range; the selected statements keep their original ordinals.
 Neither a planned split nor any output module is an input to this replay. -/
 def replay (source : Program) (widths : List Nat) (moves : List MoveOperation) :
     Except String (List UnitPlacement) := do
