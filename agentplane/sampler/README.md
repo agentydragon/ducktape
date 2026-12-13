@@ -427,6 +427,17 @@ definitions remain in the [task DAG](../plans/task_dag.md).
 Langfuse export is an independent deferred follow-up; native exchanges are already retained in
 the sampler DB.
 
+Set `models.<route>.responses.store` to `true` to request provider-side storage for new
+Responses calls on that route, including Lite compaction. The default sends `store: false`.
+Enable this only where the provider and any proxies support it and the deployment permits
+retention of the full active context. A route change can send earlier turns to that provider.
+Deploy reader support before adding the key to a running installation. Remove the key before
+rolling back to a strict reader that predates it.
+
+Each prepared request pins its own `store` value, including on retry. Changing the setting
+does not erase previously stored responses, change local retention or enable
+`previous_response_id` chaining. The sampler still sends the full active context.
+
 `responses.dialect` and `exec_encoding` are independent; all four combinations are supported. `lite` uses Codex's
 Responses Lite header, `additional_tools` input item and all-turn reasoning context. `standard`
 declares top-level Responses `tools` and omits the private Lite header, reasoning context and

@@ -59,7 +59,7 @@ func BuildRequest(params RequestParams, config Config, encoding protocol.ExecEnc
 	}
 	input = append(input, adapted...)
 	body := Request{
-		Model: params.Model, Instructions: protocol.BaseInstructions, Input: input, Stream: true, Store: false,
+		Model: params.Model, Instructions: protocol.BaseInstructions, Input: input, Stream: true, Store: config.Store,
 		PromptCacheKey: params.Attribution.SessionID, ParallelToolCalls: false,
 	}
 	if config.Dialect == DialectLite {

@@ -800,6 +800,11 @@ func TestModelConfigCompatibilityTracksContinuationSemantics(t *testing.T) {
 	if !responsesModel.Compatible(responsesModel, false) {
 		t.Fatal("identical Responses routes should be compatible")
 	}
+	storing := responsesModel
+	storing.Responses.Store = true
+	if !responsesModel.Compatible(storing, false) {
+		t.Fatal("provider storage does not change the continuation format")
+	}
 	incompatibleResponses := responsesModel
 	incompatibleResponses.Responses.Dialect = responses.DialectStandard
 	if responsesModel.Compatible(incompatibleResponses, false) {

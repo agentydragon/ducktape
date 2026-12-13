@@ -115,6 +115,7 @@ class ResponsesConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     dialect: Literal["lite", "standard"]
+    store: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
 
 
 class AnthropicBlockBindingConfig(BaseModel):

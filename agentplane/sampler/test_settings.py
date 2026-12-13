@@ -53,6 +53,17 @@ def settings_data() -> dict[str, Any]:
     }
 
 
+def test_responses_storage_requires_explicit_opt_in() -> None:
+    data = settings_data()
+    route = data["models"]["fixture-model"]["responses"]
+    assert "store" not in Settings.model_validate(data).model_dump()["models"]["fixture-model"]["responses"]
+    route["store"] = True
+    assert Settings.model_validate(data).model_dump()["models"]["fixture-model"]["responses"]["store"] is True
+    route["store"] = "true"
+    with pytest.raises(ValidationError):
+        Settings.model_validate(data)
+
+
 def test_context_compatibility_group_requires_one_api_shape() -> None:
     data = settings_data()
     source = data["models"]["fixture-model"]

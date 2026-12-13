@@ -90,12 +90,51 @@ func TestPreparationFreezesAuthoredPrefixAcrossRequests(t *testing.T) {
 	}
 }
 
+func TestResponsesStorageFollowsRouteAndIsPinnedPerRequest(t *testing.T) {
+	for _, dialect := range []responses.Dialect{responses.DialectLite, responses.DialectStandard} {
+		t.Run(string(dialect), func(t *testing.T) {
+			memory := providertest.MemoryContent{}
+			config := samplersettings.ModelConfig{
+				API: protocol.APIStyleResponses, ProviderModel: "fixture-model", ExecEncoding: protocol.ExecEncodingJSON,
+				Responses: responses.Config{Dialect: dialect, Store: true},
+			}
+			first, err := Prepare(memory, Snapshot{API: config.API}, Preparation{ModelConfig: config})
+			if err != nil {
+				t.Fatal(err)
+			}
+			config.Responses.Store = false
+			next, err := Prepare(memory, Snapshot{API: config.API, PreviousProfileID: first.ProfileID}, Preparation{ModelConfig: config})
+			if err != nil {
+				t.Fatal(err)
+			}
+			check := func(recipe Recipe, want bool) {
+				t.Helper()
+				wire, err := Render(memory, config.API, recipe.ProfileID, recipe.PrefixIDs)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var body struct {
+					Store *bool `json:"store"`
+				}
+				if err := json.Unmarshal(wire, &body); err != nil {
+					t.Fatal(err)
+				}
+				if body.Store == nil || *body.Store != want {
+					t.Fatalf("want explicit store=%t in %s", want, wire)
+				}
+			}
+			check(next, false)
+			check(first, true)
+		})
+	}
+}
+
 func TestResponsesCompactionFollowsProjectedHistory(t *testing.T) {
 	memory := providertest.MemoryContent{}
 	instructions := "current instructions"
 	config := samplersettings.ModelConfig{
 		API: protocol.APIStyleResponses, ProviderModel: "fixture-model", ExecEncoding: protocol.ExecEncodingJSON,
-		Responses: responses.Config{Dialect: responses.DialectLite},
+		Responses: responses.Config{Dialect: responses.DialectLite, Store: true},
 	}
 	recipe, err := Prepare(memory, Snapshot{API: config.API, Instructions: &instructions}, Preparation{ModelConfig: config, Compaction: true})
 	if err != nil {
@@ -112,9 +151,13 @@ func TestResponsesCompactionFollowsProjectedHistory(t *testing.T) {
 	}
 	var restored struct {
 		Input []responses.Item `json:"input"`
+		Store bool             `json:"store"`
 	}
 	if err := json.Unmarshal(wire, &restored); err != nil {
 		t.Fatal(err)
+	}
+	if !restored.Store {
+		t.Fatal("compaction lost the route's provider storage setting")
 	}
 	input := restored.Input
 	if len(input) != 4 || input[0].Type != responses.ItemAdditionalTools || input[1].Role != "developer" ||

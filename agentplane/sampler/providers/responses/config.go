@@ -11,6 +11,7 @@ const (
 
 type Config struct {
 	Dialect Dialect `json:"dialect"`
+	Store   bool    `json:"store,omitempty"`
 }
 
 func (config Config) Validate() error {
@@ -21,5 +22,5 @@ func (config Config) Validate() error {
 }
 
 func (config Config) Compatible(other Config) bool {
-	return config == other
+	return config.Dialect == other.Dialect
 }
