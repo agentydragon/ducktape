@@ -21,7 +21,7 @@ def arrayProtoMethods : List String :=
     "toSpliced", "with", "toLocaleString", "toString"]
 
 def arrayPrototype : Obj :=
-  { proto := some objectProto, array := true,
+  { proto := some objectProto, kind := .array,
     props :=
       ("length", .data (.num 0) true false false) ::
         ([intrinsicLink "constructor" .array] ++ hostMembers "Array.prototype" arrayProtoMethods ++
