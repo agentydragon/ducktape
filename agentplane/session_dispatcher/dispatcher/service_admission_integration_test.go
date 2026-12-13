@@ -147,10 +147,10 @@ func TestUnattributedRowsStayReadable(t *testing.T) {
 	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, sandboxName, sandboxUID, input(commandID, "test legacy input")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := queueStore.DB.ExecContext(ctx, `UPDATE session SET service_attribution=NULL WHERE session_id=$1`, sessionID); err != nil {
+	if _, err := queueStore.DB.ExecContext(ctx, `UPDATE session SET service_spiffe_id=NULL,service_attribution=NULL WHERE session_id=$1`, sessionID); err != nil {
 		t.Fatal("seed unattributed Session:", err)
 	}
-	if _, err := queueStore.DB.ExecContext(ctx, `UPDATE dispatch SET service_attribution=NULL WHERE command_id=$1`, commandID); err != nil {
+	if _, err := queueStore.DB.ExecContext(ctx, `UPDATE dispatch SET service_spiffe_id=NULL,service_attribution=NULL WHERE command_id=$1`, commandID); err != nil {
 		t.Fatal("seed unattributed Dispatch:", err)
 	}
 	if row, err := queueStore.GetSession(ctx, sessionID); err != nil || row.Attribution != nil {
