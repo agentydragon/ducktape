@@ -72,20 +72,19 @@ func (o standingWorkloads) Observe(ctx context.Context, cr *v1alpha1.StandingWor
 	if response.GetIdentityName() != cr.Spec.ForProvider.IdentityName {
 		return managed.ExternalObservation{}, fmt.Errorf("registration Identity name %q differs from forProvider.identityName %q; replace this declaration to change the subject", response.GetIdentityName(), cr.Spec.ForProvider.IdentityName)
 	}
-	desiredUID, err := desiredStandingIdentityUID(ctx, o.service, cr, response.GetIdentityUid())
-	if err != nil {
+	if response.GetIdentityUid() == "" {
+		return managed.ExternalObservation{}, fmt.Errorf("standing registration has no Identity UID pin; revoke and recreate it")
+	}
+	if _, err := desiredStandingIdentityUID(ctx, o.service, cr, response.GetIdentityUid()); err != nil {
 		return managed.ExternalObservation{}, err
 	}
-	upToDate := response.GetIdentityUid() == desiredUID
-	if !upToDate {
-		cr.SetConditions(xpv2.Unavailable().WithMessage("Waiting for the Identity UID pin"))
-	} else if response.GetReady() {
+	if response.GetReady() {
 		cr.SetConditions(xpv2.Available())
 	} else {
 		cr.SetConditions(xpv2.Unavailable().WithMessage("Waiting for the workload issuer"))
 	}
 	return managed.ExternalObservation{
-		ResourceExists: true, ResourceUpToDate: upToDate,
+		ResourceExists: true, ResourceUpToDate: true,
 	}, nil
 }
 
@@ -110,7 +109,20 @@ func (o standingWorkloads) Update(ctx context.Context, cr *v1alpha1.StandingWork
 	if cr.Status.AtProvider.UID == "" {
 		return managed.ExternalUpdate{}, fmt.Errorf("updating a standing registration requires an observed UID")
 	}
-	identityUID, err := desiredStandingIdentityUID(ctx, o.service, cr, "")
+	observed, err := o.service.GetStandingWorkloadRegistration(ctx, declarationOwner(cr))
+	if err != nil {
+		return managed.ExternalUpdate{}, err
+	}
+	if observed.GetRegistration().GetUid() != cr.Status.AtProvider.UID {
+		return managed.ExternalUpdate{}, fmt.Errorf("registration was replaced")
+	}
+	if observed.GetIdentityName() != cr.Spec.ForProvider.IdentityName {
+		return managed.ExternalUpdate{}, fmt.Errorf("registration Identity name %q differs from forProvider.identityName %q; replace this declaration to change the subject", observed.GetIdentityName(), cr.Spec.ForProvider.IdentityName)
+	}
+	if observed.GetIdentityUid() == "" {
+		return managed.ExternalUpdate{}, fmt.Errorf("standing registration has no Identity UID pin; revoke and recreate it")
+	}
+	identityUID, err := desiredStandingIdentityUID(ctx, o.service, cr, observed.GetIdentityUid())
 	if err != nil {
 		return managed.ExternalUpdate{}, err
 	}
