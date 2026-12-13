@@ -77,7 +77,7 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool
 	if !json.Valid(ingest.Fact) {
 		return false, false, errors.New("GitHub delivery fact is not valid JSON")
 	}
-	fence := ingest.Event == "installation" || ingest.Event == "installation_repositories"
+	fence := facts.IsInstallationEvent(ingest.Event)
 	if !async || fence {
 		if err := Lock(ctx, tx); err != nil {
 			return false, false, err
@@ -86,60 +86,70 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool
 	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", receiptLock); err != nil {
 		return false, false, err
 	}
-	var digest []byte
-	err := tx.QueryRowContext(ctx, `SELECT digest FROM github_delivery WHERE app_id = $1 AND delivery_id = $2`,
-		ingest.AppID, ingest.DeliveryID).Scan(&digest)
-	if err == nil {
-		if !bytes.Equal(digest, ingest.Digest) {
-			return false, false, ErrDeliveryReused
-		}
-		return false, false, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return false, false, err
-	}
 	if !async {
 		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM github_delivery_work)").Scan(&async); err != nil {
 			return false, false, err
 		}
 	}
-	var repositoryID sql.NullInt64
-	if ingest.Repository != nil {
-		repositoryID = sql.NullInt64{Int64: ingest.Repository.ID, Valid: true}
+	var projection *string
+	if async {
+		data, err := json.Marshal(ingest.Projection)
+		if err != nil {
+			return false, false, err
+		}
+		projection = new(string(data))
 	}
+	var repositoryID *int64
+	if ingest.Repository != nil {
+		repositoryID = &ingest.Repository.ID
+	}
+	var rawPayload *string
+	if len(ingest.Payload) != 0 {
+		rawPayload = new(string(ingest.Payload))
+	}
+
+	// Take the statement snapshot after acquiring receiptLock so a waiting
+	// redelivery sees the previous commit. Only a new receipt can produce work.
+	// Cast through jsonb to reject values native event rows cannot store (e.g. escaped NUL).
 	var position int64
 	var receivedAt time.Time
-	var rawPayload any
-	if len(ingest.Payload) != 0 {
-		rawPayload = string(ingest.Payload)
-	}
-	if err := tx.QueryRowContext(ctx, `
-        INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, digest, payload, fact)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb) RETURNING position, received_at`,
+	var priorDigest []byte
+	err := tx.QueryRowContext(ctx, `
+		WITH prior AS (
+			SELECT position, received_at, digest FROM github_delivery WHERE app_id = $1 AND delivery_id = $2
+		), inserted AS (
+			INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, digest, payload, fact)
+			SELECT $1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9::text::jsonb
+			WHERE NOT EXISTS (SELECT FROM prior)
+			RETURNING position, received_at
+		), queued AS (
+			INSERT INTO github_delivery_work (delivery_position, projection)
+			SELECT position, $10::text::jsonb::json FROM inserted WHERE $10::text IS NOT NULL
+		)
+		SELECT position, received_at, digest FROM prior
+		UNION ALL
+		SELECT position, received_at, NULL FROM inserted`,
 		ingest.AppID, ingest.DeliveryID, ingest.InstallationID, repositoryID, ingest.Event, ingest.Action,
-		ingest.Digest, rawPayload, string(ingest.Fact)).Scan(&position, &receivedAt); err != nil {
+		ingest.Digest, rawPayload, string(ingest.Fact), projection).Scan(&position, &receivedAt, &priorDigest)
+	if err != nil {
 		return false, false, err
+	}
+	if priorDigest != nil {
+		if !bytes.Equal(priorDigest, ingest.Digest) {
+			return false, false, ErrDeliveryReused
+		}
+		return false, false, nil
 	}
 	// Revocation must fence cached grants and in-flight refreshes before HTTP 202.
 	if fence {
-		if err := ensureInstallation(ctx, tx, ingest); err != nil {
-			return false, false, err
-		}
 		if err := invalidateInstallation(ctx, tx, ingest.AppID, ingest.InstallationID); err != nil {
 			return false, false, err
 		}
 	}
-	if !async {
-		return true, false, applyDelivery(ctx, tx, position, ingest, receivedAt)
+	if async {
+		return true, true, nil
 	}
-	projection, err := json.Marshal(ingest.Projection)
-	if err != nil {
-		return false, false, err
-	}
-	// Native event rows use jsonb. Reject values they cannot store (such as
-	// escaped NUL) before acknowledging, even with raw body retention off.
-	_, err = tx.ExecContext(ctx, "INSERT INTO github_delivery_work (delivery_position, projection) VALUES ($1, $2::jsonb::json)", position, string(projection))
-	return true, true, err
+	return true, false, applyDelivery(ctx, tx, position, ingest, receivedAt)
 }
 
 // QueuedReceipt carries the original receipt timestamp through the publication transaction.
@@ -183,21 +193,24 @@ func ApplyNextTx(ctx context.Context, tx transaction.Tx) (*QueuedReceipt, error)
 	return &QueuedReceipt{Delivery: d, ReceivedAt: at}, err
 }
 
-func ensureInstallation(ctx context.Context, tx transaction.Tx, ingest Ingest) error {
-	_, err := tx.ExecContext(ctx,
-		`INSERT INTO github_installation (app_id, installation_id, generation) VALUES ($1, $2, 0) ON CONFLICT DO NOTHING`,
-		ingest.AppID, ingest.InstallationID)
-	return err
+// A matching action also covers duplicate webhooks, except edits that can
+// change descriptive fields without changing the tracked PR state.
+func (r prObservation) coverage(action *string) (bool, *string) {
+	if action != nil && r.action != "" && r.action == *action && (r.changed || *action != "edited") {
+		return true, action
+	}
+	return r.changed, nil
 }
 
 func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, ingest Ingest, at time.Time) error {
-	if err := ensureInstallation(ctx, tx, ingest); err != nil {
-		return err
+	// Installation changes already created or advanced the installation at receipt.
+	if !facts.IsInstallationEvent(ingest.Event) {
+		if err := ensureInstallation(ctx, tx, ingest.AppID, ingest.InstallationID); err != nil {
+			return err
+		}
 	}
 	if ingest.Repository != nil {
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO github_repository (repository_id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-			ingest.Repository.ID, ingest.Repository.Name); err != nil {
+		if err := ensureRepository(ctx, tx, ingest.Repository.ID, ingest.Repository.Name); err != nil {
 			return err
 		}
 	}
@@ -216,7 +229,7 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 	}
 	commitNormalized := false
 	prNormalized := false
-	var prNormalizedAction any
+	var prNormalizedAction *string
 	if ingest.Review != nil {
 		if ingest.Repository == nil || ingest.Event != string(githubmodel.EventPullRequestReview) {
 			return errors.New("a normalized review delivery needs its repository and pull_request_review event")
@@ -228,33 +241,19 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 		if reviewObservation.Action == nil {
 			reviewObservation.Action = ingest.Action
 		}
-		changed, err := observeGitHubPRReview(ctx, tx, ingest.AppID, ingest.InstallationID, ingest.Repository.ID,
+		result, err := observeGitHubPRReview(ctx, tx, ingest.AppID, ingest.InstallationID, ingest.Repository.ID,
 			ingest.Review.PullRequestNumber, reviewObservation, at)
 		if err != nil {
 			return err
 		}
-		if changed {
+		if result.changed {
 			if err := invalidateGitHubReviewForPullRequest(ctx, tx, ingest.Repository.ID,
 				ingest.Review.PullRequestNumber); err != nil {
 				return err
 			}
 		}
-		review, err := githubmodel.NormalizeReview(reviewObservation)
-		if err != nil {
-			return err
-		}
-		covered, action, err := githubPRStateCurrentAction(ctx, tx, ingest.AppID, ingest.InstallationID,
-			ingest.Repository.ID, ingest.Review.PullRequestNumber, review.ID, githubmodel.EventPullRequestReview,
-			githubPRStatePayload{PullRequestNumber: ingest.Review.PullRequestNumber, ReviewObservation: review})
-		if err != nil {
-			return err
-		}
-		if covered && (changed || (ingest.Action != nil && action.Valid && action.String == *ingest.Action)) &&
-			(ingest.Action == nil || *ingest.Action == "submitted" || *ingest.Action == "dismissed") {
-			prNormalized = true
-			if ingest.Action != nil && action.Valid && action.String == *ingest.Action {
-				prNormalizedAction = *ingest.Action
-			}
+		if ingest.Action == nil || *ingest.Action == "submitted" || *ingest.Action == "dismissed" {
+			prNormalized, prNormalizedAction = result.coverage(ingest.Action)
 		}
 	}
 	if ingest.Lifecycle != nil {
@@ -268,24 +267,12 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 		if lifecycle.Action == nil {
 			lifecycle.Action = ingest.Action
 		}
-		changed, err := observeGitHubPRLifecycle(ctx, tx, ingest.AppID, ingest.InstallationID,
+		result, err := observeGitHubPRLifecycle(ctx, tx, ingest.AppID, ingest.InstallationID,
 			ingest.Repository.ID, lifecycle, at)
 		if err != nil {
 			return err
 		}
-		covered, action, err := githubPRStateCurrentAction(ctx, tx, ingest.AppID, ingest.InstallationID,
-			ingest.Repository.ID, ingest.Lifecycle.PullRequestNumber, ingest.Lifecycle.PullRequestNumber,
-			githubmodel.EventPullRequest, githubPRLifecyclePayload{PRLifecycleObservation: lifecycle})
-		if err != nil {
-			return err
-		}
-		if covered && (changed || (ingest.Action != nil && action.Valid && action.String == *ingest.Action &&
-			*ingest.Action != "edited")) {
-			prNormalized = true
-			if ingest.Action != nil && action.Valid && action.String == *ingest.Action {
-				prNormalizedAction = *ingest.Action
-			}
-		}
+		prNormalized, prNormalizedAction = result.coverage(ingest.Action)
 	}
 	if run := ingest.CheckRun; run != nil {
 		if ingest.Repository == nil {
@@ -342,7 +329,8 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 // under it, and drops the leases on them, so that a refresh in flight records nothing.
 func invalidateInstallation(ctx context.Context, tx transaction.Tx, appID, installationID int64) error {
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE github_installation SET generation = generation + 1 WHERE app_id = $1 AND installation_id = $2`,
+		`INSERT INTO github_installation (app_id, installation_id, generation) VALUES ($1, $2, 1)
+		ON CONFLICT (app_id, installation_id) DO UPDATE SET generation = github_installation.generation + 1`,
 		appID, installationID); err != nil {
 		return err
 	}

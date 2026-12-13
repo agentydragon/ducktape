@@ -151,12 +151,12 @@ func (g *State) CompleteReviews(ctx context.Context, lease RefreshLease, fences 
 		at := now()
 		changed := false
 		for _, observation := range reviews {
-			didChange, err := observeGitHubPRReview(ctx, tx, review.AppID, review.InstallationID,
+			result, err := observeGitHubPRReview(ctx, tx, review.AppID, review.InstallationID,
 				review.Subject.RepositoryID, PRNumber(review.Subject), observation, at)
 			if err != nil {
 				return err
 			}
-			changed = changed || didChange
+			changed = changed || result.changed
 		}
 		if changed {
 			if err := invalidateOtherGitHubReviewRefreshes(ctx, tx, review.AppID, review.InstallationID,

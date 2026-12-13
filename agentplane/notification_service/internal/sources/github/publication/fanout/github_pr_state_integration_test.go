@@ -353,3 +353,55 @@ func TestGitHubPRStateRetentionKeepsCurrentAndMailboxCopies(t *testing.T) {
 		t.Errorf("late post-retention snapshots = %+v, want current identity sequence %d", lateEntries, sequence)
 	}
 }
+
+func TestPRWebhookCoverageMatchesTheStoredTransition(t *testing.T) {
+	for _, async := range []bool{false, true} {
+		t.Run(fmt.Sprintf("async=%t", async), func(t *testing.T) {
+			g := newGitHubFixture(t)
+			approved := testPRReview(101, githubmodel.ReviewApproved, commitA)
+			dismissed := testPRReview(101, githubmodel.ReviewDismissed, commitA)
+			for _, test := range []struct {
+				name     string
+				delivery githubstate.Ingest
+				covered  bool
+			}{
+				{"opened", lifecycleDelivery(g, 7, githubmodel.PullRequestOpen, commitA, "main", "opened"), true},
+				{"duplicate open", lifecycleDelivery(g, 7, githubmodel.PullRequestOpen, commitA, "main", "opened"), true},
+				{"different action", lifecycleDelivery(g, 7, githubmodel.PullRequestOpen, commitA, "main", "reopened"), false},
+				{"base edit", lifecycleDelivery(g, 7, githubmodel.PullRequestOpen, commitA, "next", "edited"), true},
+				{"same-state edit", lifecycleDelivery(g, 7, githubmodel.PullRequestOpen, commitA, "next", "edited"), false},
+				{"approval", reviewDelivery(g, 7, approved, "submitted"), true},
+				{"duplicate approval", reviewDelivery(g, 7, approved, "submitted"), true},
+				{"review edit", reviewDelivery(g, 7, approved, "edited"), false},
+				{"dismissal", reviewDelivery(g, 7, dismissed, "dismissed"), true},
+				{"late approval", reviewDelivery(g, 7, approved, "submitted"), false},
+			} {
+				d := test.delivery
+				if created, err := g.coordinator.Receive(t.Context(), d, async); err != nil || !created {
+					t.Fatalf("%s receipt = %t, %v", test.name, created, err)
+				}
+				if async {
+					if applied, err := g.coordinator.applyNext(t.Context()); err != nil || !applied {
+						t.Fatalf("%s applied = %t, %v", test.name, applied, err)
+					}
+				}
+				var covered bool
+				var action string
+				if err := g.db.QueryRowContext(t.Context(), `SELECT pr_normalized, coalesce(pr_normalized_action, '')
+					FROM github_delivery WHERE app_id = $1 AND delivery_id = $2`, g.app, d.DeliveryID).Scan(&covered, &action); err != nil {
+					t.Fatal(err)
+				}
+				wantAction := ""
+				if test.covered {
+					wantAction = *d.Action
+				}
+				if covered != test.covered || action != wantAction {
+					t.Errorf("%s coverage = %t %q, want %t %q", test.name, covered, action, test.covered, wantAction)
+				}
+			}
+			if got := postgres.Count(t, g.db, "SELECT count(*) FROM github_pr_state_event WHERE app_id = $1", g.app); got != 4 {
+				t.Errorf("transitions = %d, want open, base edit, approval and dismissal", got)
+			}
+		})
+	}
+}

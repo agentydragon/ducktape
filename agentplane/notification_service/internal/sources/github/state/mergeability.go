@@ -132,7 +132,7 @@ func observePullRequest(ctx context.Context, tx transaction.Tx, subject SubjectK
 			return err
 		}
 	}
-	lifecycleChanged, err := observeGitHubPRLifecycle(ctx, tx, access.AppID, access.InstallationID,
+	lifecycle, err := observeGitHubPRLifecycle(ctx, tx, access.AppID, access.InstallationID,
 		subject.RepositoryID, githubmodel.PRLifecycleObservation{
 			PullRequestNumber: number, State: observation.State, HeadSHA: observation.HeadSHA,
 			BaseRef: observation.BaseRef, Action: lifecycleAction,
@@ -140,7 +140,7 @@ func observePullRequest(ctx context.Context, tx transaction.Tx, subject SubjectK
 	if err != nil {
 		return err
 	}
-	*changed = *changed || lifecycleChanged
+	*changed = *changed || lifecycle.changed
 	if recheckAt != nil {
 		_, err := tx.ExecContext(ctx, `UPDATE github_subject SET next_attempt = $4
 			WHERE repository_id = $1 AND kind = $2 AND subject_key = $3`,

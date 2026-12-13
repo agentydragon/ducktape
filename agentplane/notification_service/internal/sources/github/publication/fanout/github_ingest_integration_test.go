@@ -108,6 +108,61 @@ func TestRedeliveryStoresNothingAndReusedIDIsRefused(t *testing.T) {
 	}
 }
 
+func TestConcurrentRetriesQueueOneReceipt(t *testing.T) {
+	g := newGitHubFixture(t)
+	d := g.delivery("issue_comment", onPullRequest(7))
+	type result struct {
+		created bool
+		err     error
+	}
+	start := make(chan struct{})
+	results := make(chan result, 8)
+	for range cap(results) {
+		go func() {
+			<-start
+			created, err := g.coordinator.Receive(t.Context(), d, true)
+			results <- result{created, err}
+		}()
+	}
+	close(start)
+	var created int
+	for range cap(results) {
+		r := <-results
+		if r.err != nil {
+			t.Error(r.err)
+		}
+		if r.created {
+			created++
+		}
+	}
+	if created != 1 || g.deliveries(t) != 1 {
+		t.Fatalf("%d requests reported a new receipt, %d stored", created, g.deliveries(t))
+	}
+	for _, want := range []bool{true, false} {
+		if applied, err := g.coordinator.applyNext(t.Context()); err != nil || applied != want {
+			t.Fatalf("apply = %t, %v, want %t", applied, err, want)
+		}
+	}
+}
+
+func TestUnstorableWorkDoesNotReserveDeliveryID(t *testing.T) {
+	g := newGitHubFixture(t)
+	d := g.delivery("issue_comment", onPullRequest(7))
+	d.Payload = nil
+	d.Fact = []byte("{}")
+	d.HeadSHA = new("bad\x00value")
+	if created, err := g.coordinator.Receive(t.Context(), d, true); err == nil || created {
+		t.Fatalf("unpublishable work accepted = %t, %v", created, err)
+	}
+	if got := g.deliveries(t); got != 0 {
+		t.Fatalf("%d receipts left after queue failure", got)
+	}
+	d.HeadSHA = nil
+	if created, err := g.coordinator.Receive(t.Context(), d, true); err != nil || !created {
+		t.Fatalf("retry = %t, %v", created, err)
+	}
+}
+
 func TestBodyExpirySkipsLockedReceiptWhileIngressHoldsGitHubLock(t *testing.T) {
 	g := newGitHubFixture(t)
 	first := g.deliver(t, "issue_comment", onPullRequest(7), labelled("first"))
@@ -291,8 +346,8 @@ func TestInstallationEventNamingNoRepositoryIsStoredWithoutOne(t *testing.T) {
 	if stored.repository.Valid {
 		t.Errorf("repository_id = %d, want none", stored.repository.Int64)
 	}
-	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_installation WHERE app_id = $1 AND installation_id = $2`, g.app, g.installation); got != 1 {
-		t.Errorf("%d installation rows, want 1", got)
+	if got := postgres.Count(t, g.db, `SELECT generation FROM github_installation WHERE app_id = $1 AND installation_id = $2`, g.app, g.installation); got != 1 {
+		t.Errorf("first installation generation = %d, want 1", got)
 	}
 }
 
@@ -361,10 +416,32 @@ func TestInstallationEventsInvalidateWhatWasLearnedUnderTheInstallation(t *testi
 			if _, err := g.state.Fence(t.Context(), g.access()); err == nil {
 				t.Error("a fence was taken on an invalidated grant")
 			}
+			// A worker can revalidate access after acknowledgement but before publication.
+			// Neither a retry from an inline replica nor queued processing may revoke it again.
+			g.validate(t, g.access())
+			renewed := g.invalidationState(t, sub.Subject)
+			if renewed.accessValidUntil == nil {
+				t.Fatal("expected a revalidated grant")
+			}
+			conflict := d
+			digest := sha256.Sum256([]byte("different installation change"))
+			conflict.Digest = digest[:]
+			for _, async := range []bool{false, true} {
+				if created, err := g.coordinator.Receive(t.Context(), d, async); err != nil || created {
+					t.Fatalf("installation retry = %t, %v", created, err)
+				}
+				if _, err := g.coordinator.Receive(t.Context(), conflict, async); !errors.Is(err, githubstate.ErrDeliveryReused) {
+					t.Fatalf("installation ID reuse = %v, want conflict", err)
+				}
+				requireEqual(t, g.invalidationState(t, sub.Subject), renewed)
+			}
 			if applied, err := g.coordinator.applyNext(t.Context()); err != nil || !applied {
 				t.Fatalf("apply installation = %v, %v", applied, err)
 			}
-			requireEqual(t, g.invalidationState(t, sub.Subject), after)
+			requireEqual(t, g.invalidationState(t, sub.Subject), renewed)
+			if applied, err := g.coordinator.applyNext(t.Context()); err != nil || applied {
+				t.Fatalf("queue after installation retries = %t, %v, want empty", applied, err)
+			}
 		})
 	}
 }

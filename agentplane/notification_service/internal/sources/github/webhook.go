@@ -220,8 +220,7 @@ type webhookPullRequest struct {
 // in the body.
 type correlator func(body object) (correlation, error)
 
-// correlators are the events this service takes, with how each is read. The installation events carry the
-// envelope alone.
+// Repository events add subject correlation to the envelope. Installation events use the envelope alone.
 var correlators = map[string]correlator{
 	string(githubmodel.EventPullRequest):              pullRequestEvent,
 	string(githubmodel.EventPullRequestReview):        pullRequestEvent,
@@ -236,8 +235,6 @@ var correlators = map[string]correlator{
 	string(githubmodel.EventPush):                     pushEvent,
 	string(githubmodel.EventCreate):                   refEvent,
 	string(githubmodel.EventDelete):                   refEvent,
-	"installation":                                    func(object) (correlation, error) { return correlation{}, nil },
-	"installation_repositories":                       func(object) (correlation, error) { return correlation{}, nil },
 }
 
 func pullRequestEvent(body object) (correlation, error) {
@@ -417,8 +414,8 @@ func refEvent(body object) (correlation, error) {
 // A body is a JSON object, and the fields read have exact types and names: an ID or a number must be a JSON
 // integer, and a timestamp RFC 3339.
 func ParseDelivery(appID int64, event string, deliveryID uuid.UUID, raw []byte) (githubstate.Ingest, error) {
-	correlate, ok := correlators[event]
-	if !ok {
+	correlate := correlators[event]
+	if correlate == nil && !facts.IsInstallationEvent(event) {
 		return githubstate.Ingest{}, ErrUnsupportedEvent
 	}
 	if !utf8.Valid(raw) || !json.Valid(raw) {
@@ -432,12 +429,15 @@ func ParseDelivery(appID int64, event string, deliveryID uuid.UUID, raw []byte) 
 	if err != nil {
 		return githubstate.Ingest{}, err
 	}
-	found, err := correlate(body)
-	if err != nil {
-		return githubstate.Ingest{}, err
-	}
-	if common.repository == nil && event != "installation" && event != "installation_repositories" {
-		return githubstate.Ingest{}, ErrMissingRepository
+	var found correlation
+	if correlate != nil {
+		found, err = correlate(body)
+		if err != nil {
+			return githubstate.Ingest{}, err
+		}
+		if common.repository == nil {
+			return githubstate.Ingest{}, ErrMissingRepository
+		}
 	}
 	fact, err := facts.Project(event, raw)
 	if err != nil {
