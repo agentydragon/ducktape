@@ -4,19 +4,19 @@ images:
   - name: git.allegedly.works/ducktape-ci/agentplane-frontend
     newTag: devel-20261213112443-7b20f9f # {"$imagepolicy": "flux-system:agentplane-frontend:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-policy-controller
-    newTag: devel-20261213112435-7b20f9f # {"$imagepolicy": "flux-system:agentplane-policy-controller:tag"}
+    newTag: devel-20261213113408-97bd5a4 # {"$imagepolicy": "flux-system:agentplane-policy-controller:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-environments
-    newTag: devel-20261213112450-7b20f9f # {"$imagepolicy": "flux-system:agentplane-environments:tag"}
+    newTag: devel-20261213113407-97bd5a4 # {"$imagepolicy": "flux-system:agentplane-environments:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-llm-ingress
     newTag: devel-20261213112447-7b20f9f # {"$imagepolicy": "flux-system:agentplane-llm-ingress:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-egress-proxy
-    newTag: devel-20261213112459-7b20f9f # {"$imagepolicy": "flux-system:agentplane-egress-proxy:tag"}
+    newTag: devel-20261213113409-97bd5a4 # {"$imagepolicy": "flux-system:agentplane-egress-proxy:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-central-sampler
-    newTag: devel-20261213101012-1c65ecb # {"$imagepolicy": "flux-system:agentplane-central-sampler:tag"}
+    newTag: devel-20261213113405-97bd5a4 # {"$imagepolicy": "flux-system:agentplane-central-sampler:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-app
-    newTag: devel-20261213112456-7b20f9f # {"$imagepolicy": "flux-system:agentplane-app:tag"}
+    newTag: devel-20261213113426-97bd5a4 # {"$imagepolicy": "flux-system:agentplane-app:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-sessions
-    newTag: devel-20261213112449-7b20f9f # {"$imagepolicy": "flux-system:agentplane-sessions:tag"}
+    newTag: devel-20261213113412-97bd5a4 # {"$imagepolicy": "flux-system:agentplane-sessions:tag"}
   - name: git.allegedly.works/ducktape-ci/environment-tools
     newTag: devel-20261213064756-d581dd8 # {"$imagepolicy": "flux-system:environment-tools:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-sandbox
@@ -28,11 +28,11 @@ images:
   - name: git.allegedly.works/ducktape-ci/agentplane-mcp-edge
     newTag: devel-20261213113346-97bd5a4 # {"$imagepolicy": "flux-system:agentplane-mcp-edge:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-action-service
-    newTag: devel-20261213112452-7b20f9f # {"$imagepolicy": "flux-system:agentplane-action-service:tag"}
+    newTag: devel-20261213113408-97bd5a4 # {"$imagepolicy": "flux-system:agentplane-action-service:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-notification-service
-    newTag: devel-20261213112438-7b20f9f # {"$imagepolicy": "flux-system:agentplane-notification-service:tag"}
+    newTag: devel-20261213113357-97bd5a4 # {"$imagepolicy": "flux-system:agentplane-notification-service:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-history-service
-    newTag: devel-20261213112437-7b20f9f # {"$imagepolicy": "flux-system:agentplane-history-service:tag"}
+    newTag: devel-20261213113404-97bd5a4 # {"$imagepolicy": "flux-system:agentplane-history-service:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-environment-firecracker
     newTag: devel-20261213065442-d581dd8 # {"$imagepolicy": "flux-system:agentplane-environment-firecracker:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-firecracker-launcher
