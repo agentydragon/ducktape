@@ -38,7 +38,7 @@ export function followMailboxStatus(
 
 /**
  * A Session's mailbox entries after `afterCursor`, in cursor order, then new ones, as the Dispatcher's `WatchMailbox`
- * sends them with their stored content. A reconnect resumes after the last entry received, so no entry repeats.
+ * sends them with their stored content. A reconnect resumes after the last entry the consumer accepted.
  */
 export function followMailboxEntries(
   sessionId: string,
@@ -56,8 +56,8 @@ export function followMailboxEntries(
       onFrame: (json) => {
         const { frame } = fromJson(WatchMailboxResponseSchema, json);
         if (frame.case !== "entry") return;
-        last = frame.value.cursor;
         onEntry(frame.value);
+        last = frame.value.cursor;
       },
       initialFrameTimeoutMs: 5000,
     }

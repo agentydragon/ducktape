@@ -58,6 +58,16 @@ ts_library(
     ],
 )
 
+agentplane_vitest_test(
+    name = "mailbox_watch_test",
+    srcs = ["mailbox_watch.test.ts"],
+    deps = [
+        ":mailbox_watch",
+        "//:node_modules/vitest",
+        "//agentplane/app/frontend/testing:watch",
+    ],
+)
+
 ts_library(
     name = "thread_notices",
     srcs = ["thread_notices.tsx"],
