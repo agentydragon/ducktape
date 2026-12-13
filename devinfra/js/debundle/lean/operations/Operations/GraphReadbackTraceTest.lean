@@ -7,6 +7,11 @@ import NativeJs.Input
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
 private def checkEnding (shouldThrow : Bool) : IO Unit := do
+  let promises := [HostPromise.ecmascript]
+  let world := HostPremises.ecmascript.specialize World.probe
+  let .ok ⟨admitted⟩ := HostPromise.admitObservations
+      (HostPremises.satisfied_specialize HostPremises.ecmascript World.probe) promises
+    | throw (IO.userError "could not establish the ECMAScript host promise")
   let sourceText :=
     "const left = 40; const right = 2; let progress = 0; progress = progress + 1; " ++
       "function tag(strings) { return 7; } " ++
@@ -17,7 +22,7 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program
     (some parsed.writtenImports.toList))
   let input ← IO.ofExcept (({} : GraphInput).push file)
-  match initialized : GraphState.init [] "entry.mjs" input with
+  match initialized : GraphState.init promises "entry.mjs" input with
   | .error why => throw (IO.userError why)
   | .ok graph =>
     match sourceModuleFound : graph.before.modules.find? (·.name == graph.entry) with
@@ -48,14 +53,14 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
           throw (IO.userError "the exchange unexpectedly retained ordered links")
         let .isTrue exactRun := (inferInstance : Decidable (next.layout.strength = .allOutcomes))
           | throw (IO.userError "the exchanged move lost its all-outcomes proof")
-        let sourceStart := initialState World.probe graph.installed.regions next.startupDisplay
+        let sourceStart := initialState world graph.installed.regions next.startupDisplay
         match sourceLink : link graph.installed sourceStart with
         | .unknown why _ => throw (IO.userError s!"the source did not link: {why}")
         | .throw _ _ => throw (IO.userError "the source threw while linking")
         | .fuel => throw (IO.userError "the source ran out of fuel while linking")
         | .violated promise => throw (IO.userError s!"the source violated {promise} while linking")
         | .ok linked ready =>
-          let source : CheckedLink graph.installed World.probe next.startupDisplay :=
+          let source : CheckedLink graph.installed world next.startupDisplay :=
             ⟨linked, ready, sourceLink⟩
           match resolved : EntryExports.resolve sourceModule.name source.linked with
           | .error why => throw (IO.userError why)
@@ -72,7 +77,6 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
                   let answerMember : ("answer", answerAddr) ∈ sourceCells := CoreJS.lookup_mem answerFound
                   let progressMember : ("progress", progressAddr) ∈ sourceCells := CoreJS.lookup_mem progressFound
                   let nameMember : ("functionName", nameAddr) ∈ sourceCells := CoreJS.lookup_mem nameFound
-                  let admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
                   let fuel := 128
                   let raw : Except String Program := .ok next.checked.program
                   let ⟨_readbackInstalled⟩ ← IO.ofExcept (next.checkInstallation raw)
@@ -93,7 +97,7 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
                       initialized run exactRun admitted source trace
                       (original := sourceModule) sourceMember (cells := sourceCells) resolved nameMember
                     let .ok () candidateFinal :=
-                        runProgram World.probe next.startupDisplay fuel next.layout.installed
+                        runProgram world next.startupDisplay fuel next.layout.installed
                       | throw (IO.userError "the installed candidate did not complete")
                     let .ok (.num 42) _ := readCell answerAddr candidateFinal
                       | throw (IO.userError "the candidate lost the live answer cell")
@@ -120,7 +124,7 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
                       (original := sourceModule) sourceMember (cells := sourceCells) resolved nameMember
                     let .num 42 := value | throw (IO.userError "the source threw the wrong exported value")
                     let .throw (.num 42) candidateFinal :=
-                        runProgram World.probe next.startupDisplay fuel next.layout.installed
+                        runProgram world next.startupDisplay fuel next.layout.installed
                       | throw (IO.userError "the installed candidate did not preserve the throw")
                     let .ok (.num 42) _ := readCell answerAddr candidateFinal
                       | throw (IO.userError "the throwing candidate lost the live answer")
