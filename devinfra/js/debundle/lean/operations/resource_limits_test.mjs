@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -19,7 +19,7 @@ async function checkMove(body, expected, stop) {
     if (result !== ${JSON.stringify(expected)}) throw "wrong result";
     export { result };`
   );
-  writeFileSync(log, JSON.stringify([{ source: "provider.mjs", target: "worker.mjs", units: [0] }]));
+  writeFileSync(log, JSON.stringify([{ source: "provider.mjs", target: "result.mjs", units: [0] }]));
   const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, log, out], {
     encoding: "utf8",
   });
@@ -39,9 +39,17 @@ async function checkMove(body, expected, stop) {
     return;
   }
   assert.equal(verdict.reference.end, "normal");
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "provider.mjs", "worker.mjs"]);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "provider.mjs", "result.mjs"]);
   assert.equal((await import(pathToFileURL(path.join(out, "entry.mjs")))).result, expected);
+
+  // A copied provider and an unused result module would pass the API check.
+  // Only change the moved binding, then require the importer to see it.
+  const changed = path.join(root, "changed");
+  cpSync(out, changed, { recursive: true });
+  writeFileSync(path.join(changed, "result.mjs"), "export const result = null;");
+  await assert.rejects(import(pathToFileURL(path.join(changed, "entry.mjs"))), (error) => error === "wrong result");
 }
 
 test("apply visits a throwing index before spending fuel on the rest of a sparse list", async () => {
