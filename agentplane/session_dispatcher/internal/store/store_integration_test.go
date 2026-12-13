@@ -14,6 +14,7 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
@@ -465,16 +466,13 @@ func TestSandboxCleanupWaitsForInFlightSession(t *testing.T) {
 }
 
 func TestSessionRejectionSerializesWithAdmissionAndFencesSessionLeases(t *testing.T) {
-	for _, kind := range []string{"native", "central"} {
-		t.Run(kind, func(t *testing.T) {
+	for _, harness := range []sessionpb.Harness{sessionpb.Harness_HARNESS_CODEX, sessionpb.Harness_HARNESS_CENTRAL_SAMPLER} {
+		t.Run(harness.String(), func(t *testing.T) {
 			store, databaseURL := testStoreWithURL(t, 3)
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			sessionID, uid, commandID := uuid.NewString(), uuid.NewString(), uuid.NewString()
-			spec := &sessionpb.SessionSpec{}
-			if kind == "central" {
-				spec.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: "test-rejection-race", Uid: uid}}}}
-			}
+			spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, &sessionpb.ExactEnvironment{Name: "test-rejection-race", Uid: uid})}
 			if _, err := createSession(store, ctx, sessionID, "test-rejection-race", uid, spec, nil); err != nil {
 				t.Fatal(err)
 			}

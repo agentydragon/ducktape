@@ -280,16 +280,7 @@ func TestDispatcherServiceAccountSVIDDoesNotOwnSandboxIdentitySessions(t *testin
 	requireRejectedLeavesAndMixedAuthentication(t, authority, owner.URI)
 	ownerClient := authority.client(t, owner.URI, authority.ca.Issue(t, owner.URI))
 	sessionID := uuid.NewString()
-	request := &dispatcherpb.CreateSessionRequest{
-		SessionId: sessionID,
-		Identity:  ownerIdentity,
-		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
-			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-				Environment: &sessionpb.ExactEnvironment{Name: ownerSandbox.Name, Uid: ownerSandbox.UID},
-				Harness:     sessionpb.Harness_HARNESS_CODEX,
-			},
-		}}},
-	}
+	request := nativeCreateRequest(sessionID, ownerSandbox.Name, ownerSandbox.UID, ownerIdentity)
 	if _, err := ownerClient.CreateSession(authoritySVIDContext(t), request); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ServiceAccount SVID created a Session: %v, want PermissionDenied", err)
 	}
@@ -323,16 +314,7 @@ func TestDispatcherIdentitySVIDDoesNotInheritSameNamedAccountAuthority(t *testin
 	requireRejectedLeavesAndMixedAuthentication(t, authority, owner.URI)
 	ownerClient := authority.client(t, owner.URI, authority.ca.Issue(t, owner.URI))
 	sessionID := uuid.NewString()
-	_, err := ownerClient.CreateSession(authoritySVIDContext(t), &dispatcherpb.CreateSessionRequest{
-		SessionId: sessionID,
-		Identity:  ownerIdentity,
-		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
-			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-				Environment: &sessionpb.ExactEnvironment{Name: ownerSandbox.Name, Uid: ownerSandbox.UID},
-				Harness:     sessionpb.Harness_HARNESS_CODEX,
-			},
-		}}},
-	})
+	_, err := ownerClient.CreateSession(authoritySVIDContext(t), nativeCreateRequest(sessionID, ownerSandbox.Name, ownerSandbox.UID, ownerIdentity))
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("Identity SVID inherited its same-named ServiceAccount's CreateSession authority: %v", err)
 	}
@@ -361,10 +343,7 @@ func TestRPCIdentityOnlyOwnershipKeepsServiceBackendReads(t *testing.T) {
 	peers := authorityClients(t, queueStore, inventory, hub)
 	client := peers.component
 
-	spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-		Environment: &sessionpb.ExactEnvironment{Name: caller.Name, Uid: authoritySandboxUID}, Harness: sessionpb.Harness_HARNESS_CODEX,
-	}}}}
-	request := &dispatcherpb.CreateSessionRequest{SessionId: uuid.NewString(), Identity: ownerIdentity, Spec: spec}
+	request := nativeCreateRequest(uuid.NewString(), caller.Name, authoritySandboxUID, ownerIdentity)
 	if _, err := peers.sameNamedIdentity.CreateSession(authoritySVIDContext(t), request); status.Code(err) != codes.NotFound {
 		t.Fatalf("same-named workload Identity created a Session: %v, want NotFound", err)
 	}
@@ -399,13 +378,7 @@ func TestCreateSessionRejectsMissingIdentityEvenWhenSandboxLookupSucceeds(t *tes
 	}
 	peers := authorityClients(t, queueStore, inventory, nil)
 	client := peers.component
-	request := &dispatcherpb.CreateSessionRequest{
-		SessionId: uuid.NewString(),
-		Identity:  &identitypb.Identity{Name: "unbound-identity", Uid: uuid.NewString()},
-		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-			Environment: &sessionpb.ExactEnvironment{Name: caller.Name, Uid: authoritySandboxUID}, Harness: sessionpb.Harness_HARNESS_CODEX,
-		}}}},
-	}
+	request := nativeCreateRequest(uuid.NewString(), caller.Name, authoritySandboxUID, &identitypb.Identity{Name: "unbound-identity", Uid: uuid.NewString()})
 	if _, err := client.CreateSession(authoritySVIDContext(t), request); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("CreateSession with a successful lookup but no Identity = %v, want FailedPrecondition", err)
 	}
@@ -422,17 +395,8 @@ func TestSessionRetryReadsDurableReceiptWithoutOwnerInventory(t *testing.T) {
 	peers := authorityClients(t, queueStore, inventory, nil)
 	client := peers.component
 	setup := "echo retained"
-	request := &dispatcherpb.CreateSessionRequest{
-		SessionId: uuid.NewString(),
-		Identity:  identity,
-		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
-			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-				Environment: &sessionpb.ExactEnvironment{Name: snapshot.Name, Uid: snapshot.UID},
-				Harness:     sessionpb.Harness_HARNESS_CODEX,
-			},
-		}}},
-		SetupScript: &setup,
-	}
+	request := nativeCreateRequest(uuid.NewString(), snapshot.Name, snapshot.UID, identity)
+	request.SetupScript = &setup
 	if _, err := peers.sameNamedIdentity.CreateSession(authoritySVIDContext(t), request); status.Code(err) != codes.NotFound {
 		t.Fatalf("same-named workload Identity created a Session: %v, want NotFound", err)
 	}
@@ -532,10 +496,7 @@ func TestSessionDiscoveryUsesRetainedAuthorityAndStablePages(t *testing.T) {
 		{foreignID, sessionpb.Harness_HARNESS_CENTRAL_SAMPLER},
 		{queuedID, sessionpb.Harness_HARNESS_CODEX},
 	} {
-		spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: "discovery-sandbox", Uid: uid}, Harness: row.harness}}}}
-		if row.harness == sessionpb.Harness_HARNESS_CENTRAL_SAMPLER {
-			spec.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: "discovery-sandbox", Uid: uid}}}}
-		}
+		spec := sessionSpecFor(row.harness, "discovery-sandbox", uid)
 		if _, err := createSession(queueStore, t.Context(), row.id, "discovery-sandbox", uid, spec, nil); err != nil {
 			t.Fatal(err)
 		}

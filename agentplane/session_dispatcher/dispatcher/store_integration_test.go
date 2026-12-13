@@ -23,6 +23,7 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -999,7 +1000,7 @@ func TestWorkerSerializesCommandsPerSession(t *testing.T) {
 func TestCentralCommandsAndInterruptIgnoreExecutorReadiness(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)
-	spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: "sandbox-api", Uid: sandboxUID}}}}}
+	spec := sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, "sandbox-api", sandboxUID)
 	opening, err := createSession(queueStore, ctx, "central-unready-session", "sandbox-api", sandboxUID, spec, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -1030,7 +1031,13 @@ func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)
 	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Sandboxes: oneSandbox{blocker: "sandbox_suspended"}, CentralTarget: &CentralTarget{Target: "configured", TokenFile: "configured"}}
-	request := &dispatcherpb.CreateSessionRequest{SessionId: uuid.NewString(), Identity: testExecutionIdentity(), Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: "sandbox-api", Uid: sandboxUID}}}}, Model: "test-model", Cwd: "/test"}}
+	request := &dispatcherpb.CreateSessionRequest{
+		SessionId: uuid.NewString(), Identity: testExecutionIdentity(),
+		Spec: &sessionpb.SessionSpec{
+			Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, &sessionpb.ExactEnvironment{Name: "sandbox-api", Uid: sandboxUID}),
+			Model:     "test-model", Cwd: "/test",
+		},
+	}
 	opened, err := service.CreateSession(ctx, request)
 	if err != nil {
 		t.Fatal(err)
@@ -1132,7 +1139,7 @@ func TestSandboxCleanupFencesStaleAdmissionAcrossReplicas(t *testing.T) {
 					},
 				},
 			}
-			_, err := service.CreateSession(ctx, &dispatcherpb.CreateSessionRequest{SessionId: sessionID, Identity: testExecutionIdentity(), Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: "sandbox-api", Uid: uid}, Harness: sessionpb.Harness_HARNESS_CODEX}}}}})
+			_, err := service.CreateSession(ctx, nativeCreateRequest(sessionID, "sandbox-api", uid, testExecutionIdentity()))
 			if status.Code(err) != codes.FailedPrecondition {
 				t.Fatalf("opening after cleanup: %v", err)
 			}
@@ -1256,20 +1263,17 @@ func TestSessionOutcomesFenceQueuedWork(t *testing.T) {
 		{"lost reservation response", codes.DeadlineExceeded, store.SessionWaitingState, store.QueueState},
 		{"admitted", codes.OK, store.SessionAcceptedState, store.AdmittedState},
 	}
-	for _, kind := range []string{"native", "central"} {
+	for _, harness := range []sessionpb.Harness{sessionpb.Harness_HARNESS_CODEX, sessionpb.Harness_HARNESS_CENTRAL_SAMPLER} {
 		for _, test := range cases {
-			t.Run(kind+"/"+test.name, func(t *testing.T) {
-				if kind == "central" && (test.code == codes.InvalidArgument || test.code == codes.AlreadyExists) {
+			t.Run(harness.String()+"/"+test.name, func(t *testing.T) {
+				if harness == sessionpb.Harness_HARNESS_CENTRAL_SAMPLER && (test.code == codes.InvalidArgument || test.code == codes.AlreadyExists) {
 					test.openingState, test.commandState = store.SessionUnknownState, store.QueueState
 				}
 				ctx := t.Context()
 				queueStore := testStore(t, 3)
 				sessionID, uid, commandID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 				sandbox := SandboxSnapshot{Name: "test-materialization", Namespace: "test-namespace", UID: uid, Incarnation: "test-incarnation"}
-				spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: sandbox.Name, Uid: uid}, Harness: sessionpb.Harness_HARNESS_CODEX}}}}
-				if kind == "central" {
-					spec.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: sandbox.Name, Uid: uid}}}}
-				}
+				spec := sessionSpecFor(harness, sandbox.Name, uid)
 				if _, err := createSession(queueStore, ctx, sessionID, sandbox.Name, uid, spec, nil); err != nil {
 					t.Fatal(err)
 				}
@@ -1281,7 +1285,7 @@ func TestSessionOutcomesFenceQueuedWork(t *testing.T) {
 				worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{sandbox: sandbox}, Delivery: runtime}
 				worker.init()
 				defer worker.queue.ShutDown()
-				if kind == "central" && test.code == codes.InvalidArgument {
+				if harness == sessionpb.Harness_HARNESS_CENTRAL_SAMPLER && test.code == codes.InvalidArgument {
 					// An earlier request may have reserved the Session before its response was lost.
 					runtime.err = status.Error(codes.DeadlineExceeded, "lost reservation response")
 					if err := worker.processSession(ctx, sessionID); err != nil {
@@ -1370,16 +1374,13 @@ func TestSessionOutcomesFenceQueuedWork(t *testing.T) {
 }
 
 func TestUnprovenSessionFailureHoldsCommandsAndPreservesOtherPaths(t *testing.T) {
-	for _, kind := range []string{"native", "central"} {
-		t.Run(kind, func(t *testing.T) {
+	for _, harness := range []sessionpb.Harness{sessionpb.Harness_HARNESS_CODEX, sessionpb.Harness_HARNESS_CENTRAL_SAMPLER} {
+		t.Run(harness.String(), func(t *testing.T) {
 			ctx := t.Context()
 			queueStore := testStore(t, 3)
 			sessionID, uid, commandID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 			sandbox := SandboxSnapshot{Name: "test-unproven", Namespace: "test-namespace", UID: uid, Incarnation: "test-incarnation"}
-			spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: sandbox.Name, Uid: uid}, Harness: sessionpb.Harness_HARNESS_CODEX}}}}
-			if kind == "central" {
-				spec.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: sandbox.Name, Uid: uid}}}}
-			}
+			spec := sessionSpecFor(harness, sandbox.Name, uid)
 			if _, err := createSession(queueStore, ctx, sessionID, sandbox.Name, uid, spec, nil); err != nil {
 				t.Fatal(err)
 			}
