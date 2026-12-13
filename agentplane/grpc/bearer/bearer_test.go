@@ -165,3 +165,38 @@ func TestServiceSVIDCallsHaveNoBearerForUnaryAndStream(t *testing.T) {
 		t.Fatal("accepted configured bearer plus SVID")
 	}
 }
+
+func TestCallerInterceptorsKeepCredentialsAndUnaryTimeout(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "token")
+	writeToken(t, path, "test-token")
+	server := grpc.NewServer()
+	grpcserver.RegisterHealthProbe(server, func(ctx context.Context) error {
+		method, _ := grpc.Method(ctx)
+		if got := metadata.ValueFromIncomingContext(ctx, "authorization"); len(got) != 1 || got[0] != "Bearer test-token" {
+			t.Errorf("%s lost the bearer", method)
+		}
+		if got := metadata.ValueFromIncomingContext(ctx, "test-method"); len(got) != 1 || got[0] != method {
+			t.Errorf("%s lost the caller's metadata", method)
+		}
+		if _, bounded := ctx.Deadline(); bounded != (method == healthpb.Health_Check_FullMethodName) {
+			t.Errorf("%s has deadline = %v, only the unary call should be bounded", method, bounded)
+		}
+		return nil
+	})
+	conn, err := Dial(grpcserver.Serve(t, server), path, time.Second, nil,
+		grpc.WithUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoke grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+			return invoke(metadata.AppendToOutgoingContext(ctx, "test-method", method), method, req, reply, cc, opts...)
+		}),
+		grpc.WithStreamInterceptor(func(ctx context.Context, desc *grpc.StreamDesc, cc *grpc.ClientConn, method string, start grpc.Streamer, opts ...grpc.CallOption) (grpc.ClientStream, error) {
+			return start(metadata.AppendToOutgoingContext(ctx, "test-method", method), desc, cc, method, opts...)
+		}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	for _, rpc := range grpcserver.HealthCalls(healthpb.NewHealthClient(conn)) {
+		if err := rpc.Call(t.Context()); err != nil {
+			t.Fatalf("%s: %v", rpc.Method, err)
+		}
+	}
+}

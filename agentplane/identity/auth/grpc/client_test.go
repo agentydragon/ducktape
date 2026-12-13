@@ -81,12 +81,18 @@ func testDelegatedActor(t *testing.T, svid bool) {
 	})
 	address := grpcserver.Serve(t, server)
 
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	callerDeadline, _ := ctx.Deadline()
 	attach := func(ctx context.Context) (context.Context, error) {
 		return workloadgrpc.WithDelegation(ctx, connectionDelegation)
 	}
 	connection, err := workloadgrpc.DialDelegated(address, tokenPath, time.Second, transport,
 		workloadgrpc.ClientInterceptors{
 			Unary: func(ctx context.Context, method string, request, reply any, connection *grpc.ClientConn, invoke grpc.UnaryInvoker, options ...grpc.CallOption) error {
+				if deadline, ok := ctx.Deadline(); !ok || !deadline.Before(callerDeadline) {
+					t.Error("delegation interceptor did not receive the unary deadline")
+				}
 				delegated, err := attach(ctx)
 				if err != nil {
 					return err
@@ -94,6 +100,9 @@ func testDelegatedActor(t *testing.T, svid bool) {
 				return invoke(delegated, method, request, reply, connection, options...)
 			},
 			Stream: func(ctx context.Context, description *grpc.StreamDesc, connection *grpc.ClientConn, method string, start grpc.Streamer, options ...grpc.CallOption) (grpc.ClientStream, error) {
+				if deadline, ok := ctx.Deadline(); !ok || !deadline.Equal(callerDeadline) {
+					t.Error("delegation interceptor lost the stream caller's deadline")
+				}
 				delegated, err := attach(ctx)
 				if err != nil {
 					return nil, err
@@ -110,8 +119,6 @@ func testDelegatedActor(t *testing.T, svid bool) {
 		t.Fatal(err)
 	}
 	defer bare.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
 	explicit, err := attach(ctx)
 	if err != nil {
 		t.Fatal(err)
