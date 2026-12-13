@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export async function replay(output, name, source, expectedHash, observe, outputEntry = "entry.mjs") {
+export async function replay(output, name, source, expectedHash, observe, flags, outputEntry = "entry.mjs") {
   // A bundle change requires reviewing the ordinal-to-upstream-file mapping.
   assert.equal(createHash("sha256").update(source).digest("hex"), expectedHash, name);
   const dir = path.join(output, name);
@@ -15,7 +15,7 @@ export async function replay(output, name, source, expectedHash, observe, output
   const original = observe(await import(pathToFileURL(entry)));
   const operations = fileURLToPath(new URL(name + ".json", import.meta.url));
   const out = path.join(dir, "split");
-  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, operations, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, [...flags, entry, operations, out], { encoding: "utf8" });
   assert.ifError(run.error);
   const verdict = JSON.parse(run.stdout);
   if (verdict.status === "rejected") {
