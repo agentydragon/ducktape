@@ -78,24 +78,28 @@ func (c *Coordinator) Receive(ctx context.Context, ingest githubstate.Ingest, as
 }
 
 func (c *Coordinator) applyNext(ctx context.Context) (bool, error) {
-	var applied bool
+	var receipt *githubstate.QueuedReceipt
 	err := c.runner.RunNamed(ctx, transaction.OperationApplyReceipt, func(tx transaction.Tx) error {
-		d, err := githubstate.ApplyNextTx(ctx, tx)
-		if err != nil || d == nil {
+		var err error
+		receipt, err = githubstate.ApplyNextTx(ctx, tx)
+		if err != nil || receipt == nil {
 			return err
 		}
-		applied = true
-		return c.publication.Publish(ctx, tx, d.AppID, deliveryChanges(*d))
+		return c.publication.Publish(ctx, tx, receipt.Delivery.AppID, deliveryChanges(receipt.Delivery))
 	})
+	applied := err == nil && receipt != nil
 	if c.receiptMetrics != nil {
 		switch {
-		case err == nil && applied:
+		case applied:
+			// Observe once after commit. PostgreSQL and the worker can have slightly different clocks.
+			elapsed := max(0, time.Since(receipt.ReceivedAt).Seconds())
+			c.receiptMetrics.publication.Record(context.WithoutCancel(ctx), elapsed)
 			c.receiptMetrics.applied.Add(context.WithoutCancel(ctx), 1)
 		case err != nil && ctx.Err() == nil:
 			c.receiptMetrics.failures.Add(context.WithoutCancel(ctx), 1)
 		}
 	}
-	return applied && err == nil, err
+	return applied, err
 }
 
 // RunReceipts starts after LISTEN subscription. Startup, reconnect and coalesced

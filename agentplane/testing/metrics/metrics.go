@@ -56,8 +56,14 @@ func Collect(t testing.TB, reader *sdk.ManualReader) map[string]metricdata.Metri
 // Scalars collects counters and gauges that each have one unlabelled value.
 func Scalars(t testing.TB, reader *sdk.ManualReader) map[string]float64 {
 	t.Helper()
+	return ScalarValues(t, Collect(t, reader))
+}
+
+// ScalarValues extracts unlabelled counters and gauges from an already collected export.
+func ScalarValues(t testing.TB, instruments map[string]metricdata.Metrics) map[string]float64 {
+	t.Helper()
 	values := make(map[string]float64)
-	for name, m := range Collect(t, reader) {
+	for name, m := range instruments {
 		switch data := m.Data.(type) {
 		case metricdata.Gauge[int64]:
 			values[name] = scalar(t, name, data.DataPoints)
