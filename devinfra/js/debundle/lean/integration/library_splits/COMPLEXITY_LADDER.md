@@ -83,6 +83,20 @@ including calls made during it. It does not certify arbitrary Node environments,
 queued jobs or later API calls. The tests check source ownership, emitted syntax,
 ordered providers, imported/local name pairs and sample API behavior separately.
 
+### Acorn refusal before publication
+
+The [negative control](acorn_strict_layout_test.mjs) changes only move 25.
+Leave `var version` (441) in the entry and have the index import it from
+there. Operations exits 1 without creating the output directory. The first
+schedule also reorders earlier providers. With entry requests retained,
+`refusal.retainedRequestsFailure` identifies the failed exchange of 441 and
+442: the index builds `Parser.acorn` before the entry initializes `version`.
+
+An independent Node reconstruction of that cycle loads all 26 modules.
+The live entry export still reads `8.19.0`, but `Parser.acorn.version` captured
+`undefined`. The [run](https://app.buildbuddy.io/invocation/28b7937c-2ca8-4e66-8ebf-b6cd8d9cce16)
+retains both recipes as `moves.json` and `early-index.json`.
+
 ### Mutation controls after publication
 
 These edits affect copies of accepted output. They test the readback and
