@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import type { ActionPresentation } from "../presentation";
 import { defineResultPreview } from "../result_entry";
-import { haAction } from "./secondary_common";
+import { haActions } from "./secondary_common";
 
 const cameraResult = defineResultPreview(
   z.object({
@@ -32,11 +32,10 @@ const cameraResult = defineResultPreview(
   )
 );
 
-export const homeAssistantHistoryRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
+export const homeAssistantHistoryRenderers: readonly [string, ActionPresentation][] = haActions([
   [
     "ha_get_history",
-    haAction({
-      title: "Read Home Assistant history",
+    {
       target: ["entity_ids"],
       fields: [
         "end_time",
@@ -54,12 +53,11 @@ export const homeAssistantHistoryRenderers: ReadonlyMap<string, ActionPresentati
       ],
       required: ["entity_ids"],
       result: { fields: ["source", "period", "time_range", "period_type", "warnings"], rows: ["entities"] },
-    }),
+    },
   ],
   [
     "ha_get_logs",
-    haAction({
-      title: "Read Home Assistant logs",
+    {
       target: ["entity_id", "slug"],
       fields: [
         "compact",
@@ -81,12 +79,11 @@ export const homeAssistantHistoryRenderers: ReadonlyMap<string, ActionPresentati
         rows: ["entries", "loggers", "issues"],
         text: ["log"],
       },
-    }),
+    },
   ],
   [
     "ha_get_automation_traces",
-    haAction({
-      title: "Read automation traces",
+    {
       target: ["automation_id"],
       fields: ["automation_id", "deduplicate", "detailed", "limit", "offset", "order", "run_id", "sections"],
       required: ["automation_id"],
@@ -95,22 +92,20 @@ export const homeAssistantHistoryRenderers: ReadonlyMap<string, ActionPresentati
         rows: ["traces", "actions", "conditions"],
         objects: ["config_summary", "diagnostics"],
       },
-    }),
+    },
   ],
   [
     "ha_get_camera_image",
-    haAction({
-      title: "Capture Home Assistant camera image",
+    {
       target: ["entity_id"],
       fields: ["entity_id", "height", "width"],
       required: ["entity_id"],
       envelopeResult: cameraResult,
-    }),
+    },
   ],
   [
     "ha_get_system_health",
-    haAction({
-      title: "Read Home Assistant health",
+    {
       target: ["config_entry_id", "device_id"],
       fields: [
         "config_entry_id",
@@ -128,12 +123,11 @@ export const homeAssistantHistoryRenderers: ReadonlyMap<string, ActionPresentati
         rows: ["health_info", "repairs"],
         objects: ["config_check", "diagnostics", "zha_network", "zwave_network", "thread_network", "matter_network"],
       },
-    }),
+    },
   ],
   [
     "ha_get_operation_status",
-    haAction({
-      title: "Check Home Assistant operation status",
+    {
       target: ["operation_id"],
       fields: ["operation_id", "timeout_seconds"],
       required: ["operation_id"],
@@ -154,24 +148,22 @@ export const homeAssistantHistoryRenderers: ReadonlyMap<string, ActionPresentati
         rows: ["detailed_results"],
         reportsPhase: true,
       },
-    }),
+    },
   ],
   [
     "ha_get_entity_exposure",
-    haAction({
-      title: "Read voice assistant exposure",
+    {
       target: ["entity_id"],
       fields: ["assistant", "entity_id"],
       result: {
         fields: ["is_exposed_anywhere", "has_custom_settings", "note"],
         rows: ["exposed_to", "exposed_entities", "summary"],
       },
-    }),
+    },
   ],
   [
     "ha_get_integration",
-    haAction({
-      title: "Read Home Assistant integration",
+    {
       target: ["domain", "entry_id"],
       fields: [
         "device_id",
@@ -201,64 +193,58 @@ export const homeAssistantHistoryRenderers: ReadonlyMap<string, ActionPresentati
         rows: ["entries", "subentries"],
         objects: ["entry", "config_entry", "diagnostics"],
       },
-    }),
+    },
   ],
   [
     "ha_get_todo",
-    haAction({
-      title: "Read Home Assistant to-do lists",
+    {
       target: ["entity_id"],
       fields: ["entity_id", "status"],
       result: { fields: ["status_filter"], rows: ["items", "todo_lists"] },
       modeTitle: (args) => (args.entity_id ? "Read to-do items" : "List Home Assistant to-do lists"),
-    }),
+    },
   ],
   [
     "ha_set_todo_item",
-    haAction({
-      title: "Change Home Assistant to-do item",
+    {
       target: ["entity_id", "item"],
       fields: ["description", "due_date", "due_datetime", "entity_id", "item", "rename", "status", "summary"],
       required: ["entity_id"],
       result: { fields: ["item", "description", "due_date", "due_datetime"], objects: ["updates"] },
       modeTitle: (args) => (args.item ? "Update to-do item" : "Add to-do item"),
-    }),
+    },
   ],
   [
     "ha_remove_todo_item",
-    haAction({
-      title: "Remove Home Assistant to-do item",
+    {
       target: ["entity_id", "item"],
       fields: ["entity_id", "item"],
       required: ["entity_id", "item"],
       result: { fields: ["item"], outcome: "Item removed" },
-    }),
+    },
   ],
   [
     "ha_config_get_calendar_events",
-    haAction({
-      title: "Read Home Assistant calendar",
+    {
       target: ["entity_id"],
       fields: ["end", "entity_id", "max_results", "start"],
       required: ["entity_id"],
       result: { fields: ["count", "total_available", "time_range"], rows: ["events"] },
-    }),
+    },
   ],
   [
     "ha_config_set_calendar_event",
-    haAction({
-      title: "Create Home Assistant calendar event",
+    {
       target: ["entity_id", "summary"],
       fields: ["description", "end", "entity_id", "location", "rrule", "start", "summary"],
       required: ["entity_id", "summary", "start", "end"],
       result: { objects: ["event"], outcome: "Event created" },
       modeTitle: (args) => (args.rrule ? "Create recurring calendar event" : "Create calendar event"),
-    }),
+    },
   ],
   [
     "ha_config_remove_calendar_event",
-    haAction({
-      title: "Remove Home Assistant calendar event",
+    {
       target: ["entity_id", "uid"],
       fields: ["entity_id", "recurrence_id", "recurrence_range", "uid"],
       required: ["entity_id", "uid"],
@@ -269,6 +255,6 @@ export const homeAssistantHistoryRenderers: ReadonlyMap<string, ActionPresentati
           : args.recurrence_id
             ? "Delete one occurrence"
             : "Delete entire event or series",
-    }),
+    },
   ],
 ]);
