@@ -167,6 +167,16 @@ js_test(
 )
 
 js_test(
+    name = "regexp_exec_test",
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "regexp_exec_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "certified_startup_test",
     data = ["//devinfra/js/debundle/lean:operations"],
     entry_point = "certified_startup_test.mjs",
