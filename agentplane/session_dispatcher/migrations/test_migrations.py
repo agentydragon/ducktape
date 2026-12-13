@@ -13,6 +13,18 @@ _SERVICE = Runfiles.CreateOrRaise().root() / "ducktape/agentplane/session_dispat
 _VERSION = "runner_gateway_dispatcher_goose_version"
 
 
+def test_migration_and_serving_require_different_inputs() -> None:
+    migration = subprocess.run(
+        [_SERVICE, "--migrate-only"], env={}, text=True, capture_output=True, timeout=10, check=False
+    )
+    assert migration.returncode == 1
+    assert "AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL" in migration.stderr
+
+    serving = subprocess.run([_SERVICE], env={}, text=True, capture_output=True, timeout=10, check=False)
+    assert serving.returncode == 2
+    assert "AGENTPLANE_SESSIONS_CONFIG_FILE" in serving.stderr
+
+
 def _run(url: str) -> None:
     result = subprocess.run(
         [_SERVICE, "--migrate-only"],
