@@ -2680,6 +2680,8 @@ lean_proof_test(
         "CoreJS.LinkedBehavior.Strength.Holds.trans",
         "CoreJS.LinkedBehavior.runUnits_pivot_stop",
         "EsmSplit.Approaches.Operations.deploymentFinal",
+        "EsmSplit.Approaches.Operations.preferRequests_checked",
+        "EsmSplit.Approaches.Operations.preferRequests_exact",
         "EsmSplit.Approaches.Operations.DeploymentStartup.readback",
         "EsmSplit.Approaches.Operations.ReferenceRun.of",
         "EsmSplit.Approaches.Operations.traceUnits_normal",
