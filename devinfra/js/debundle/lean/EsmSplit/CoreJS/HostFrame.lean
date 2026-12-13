@@ -182,7 +182,7 @@ theorem reachFrame_readSet {r R cells A} (away : Away r R A)
       apply nodes
       simp only [Obj.nodes, Obj.internalNodes, List.mem_append, found, Option.toList_some, List.flatMap_cons,
         List.flatMap_nil, List.append_nil]
-      exact Or.inr (Or.inl (Or.inl (Or.inl (Or.inl (List.mem_flatMap.2 ⟨key, mem, edge⟩)))))
+      exact Or.inr (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (List.mem_flatMap.2 ⟨key, mem, edge⟩))))))
     · exact reachFrame_typeError _
   all_goals exact reachFrame_typeError _
 
@@ -202,7 +202,7 @@ theorem reachFrame_readMap {r R cells A} (away : Away r R A)
       apply nodes
       simp only [Obj.nodes, Obj.internalNodes, List.mem_append, found, Option.toList_some, List.flatMap_cons,
         List.flatMap_nil, List.append_nil]
-      exact Or.inr (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_flatMap.2 ⟨entry, mem, edge⟩)))))
+      exact Or.inr (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_flatMap.2 ⟨entry, mem, edge⟩))))))
     · exact reachFrame_typeError _
   all_goals exact reachFrame_typeError _
 
@@ -247,14 +247,15 @@ private theorem reachFrame_mapSet {r R cells A} (away : Away r R A)
         simp only [Obj.nodes, Obj.internalNodes, List.mem_append, Option.toList_some, List.flatMap_cons, List.flatMap_nil,
           List.append_nil] at mem
         simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
-        rcases mem with old | ((((set | map) | promise) | cursor) | proxy)
+        rcases mem with old | (((((set | map) | promise) | cursor) | proxy) | generator)
         · exact Or.inl (Or.inl old)
-        · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl (Or.inl set)))))
+        · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl set))))))
         · obtain ⟨e, he, hnode⟩ := List.mem_flatMap.1 map
           exact Or.inr (insertMapEntry_safe k value valueSafe entries entriesSafe e he node hnode)
-        · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inr promise))))
-        · exact Or.inl (Or.inr (Or.inl (Or.inr cursor)))
-        · exact Or.inl (Or.inr (Or.inr proxy))
+        · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl (Or.inr promise)))))
+        · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inr cursor))))
+        · exact Or.inl (Or.inr (Or.inl (Or.inr proxy)))
+        · exact Or.inl (Or.inr (Or.inr generator))
   case host => exact reachFrame_unknown r R cells A _ _
   all_goals exact reachFrame_typeError _
 
@@ -323,17 +324,18 @@ private theorem reachFrame_setAdd {r R cells A} (away : Away r R A) (receiver va
           simp only [Obj.nodes, Obj.internalNodes, List.mem_append, Option.toList_some, List.flatMap_cons,
             List.flatMap_nil, List.append_nil] at mem
           simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
-          rcases mem with old | ((((set | map) | promise) | cursor) | proxy)
+          rcases mem with old | (((((set | map) | promise) | cursor) | proxy) | generator)
           · exact Or.inl (Or.inl old)
           · obtain ⟨entry, he, edge⟩ := List.mem_flatMap.1 set
             rcases List.mem_append.1 he with previous | last
             · exact Or.inr (entriesSafe entry previous node edge)
             · obtain rfl := List.mem_singleton.1 last
               exact Or.inr (setKey_safe valueSafe found node edge)
-          · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl (Or.inr map)))))
-          · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inr promise))))
-          · exact Or.inl (Or.inr (Or.inl (Or.inr cursor)))
-          · exact Or.inl (Or.inr (Or.inr proxy))
+          · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr map))))))
+          · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl (Or.inr promise)))))
+          · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inr cursor))))
+          · exact Or.inl (Or.inr (Or.inl (Or.inr proxy)))
+          · exact Or.inl (Or.inr (Or.inr generator))
     · exact reachFrame_unknown r R cells A _ _
   case host => exact reachFrame_unknown r R cells A _ _
   all_goals exact reachFrame_typeError _

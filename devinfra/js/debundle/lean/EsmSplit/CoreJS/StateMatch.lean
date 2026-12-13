@@ -46,8 +46,10 @@ def codeMatch : MatchEq Code
   | _, _ => none
 
 def objMatch : MatchEq Obj
-  | ⟨proto, props, code, array, view, rx, frozen, promise, setData, mapData, mapValueCursor, revision, snapshot, proxy⟩,
-    ⟨proto', props', code', array', view', rx', frozen', promise', setData', mapData', mapValueCursor', revision', snapshot', proxy'⟩ => do
+  | ⟨proto, props, code, array, view, rx, frozen, promise, setData, mapData, mapValueCursor, revision, snapshot, proxy,
+      generator⟩,
+    ⟨proto', props', code', array', view', rx', frozen', promise', setData', mapData', mapValueCursor', revision', snapshot',
+      proxy', generator'⟩ => do
     let ⟨p⟩ ← scalarEq proto proto'
     let ⟨ps⟩ ← scalarEq props props'
     let ⟨c⟩ ← optionEq codeMatch code code'
@@ -63,7 +65,8 @@ def objMatch : MatchEq Obj
     let ⟨rev⟩ ← scalarEq revision revision'
     let ⟨keys⟩ ← scalarEq snapshot snapshot'
     let ⟨exotic⟩ ← scalarEq proxy proxy'
-    return ⟨p ▸ ps ▸ c ▸ a ▸ iv ▸ r ▸ f ▸ pr ▸ set ▸ map ▸ cursor ▸ rev ▸ keys ▸ exotic ▸ rfl⟩
+    let ⟨g⟩ ← scalarEq generator generator'
+    return ⟨p ▸ ps ▸ c ▸ a ▸ iv ▸ r ▸ f ▸ pr ▸ set ▸ map ▸ cursor ▸ rev ▸ keys ▸ exotic ▸ g ▸ rfl⟩
 
 /- Match a complete state, including heap addresses, objects, the host state,
 and the world's handed handles. -/

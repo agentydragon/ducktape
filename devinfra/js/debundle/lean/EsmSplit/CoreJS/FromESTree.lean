@@ -644,7 +644,7 @@ private def deferredFunction (privates : List String) (location : Option ModuleI
     (newTarget derived : Bool)
     (f : ESTree.Function)
     (kind : FuncKind) (name : DisplayName) (self : Bool) (arity : Nat) (reason : String)
-    (checkPrivateNames := true) (scripted := false) : Except LoweringError Func := do
+    (checkPrivateNames := true) (scripted := false) (suspends := false) : Except LoweringError Func := do
   -- Linked lowering retains the entire parsed method and its lexical arrows. The
   -- closure keeps its home object, and invocation with a refusal always stops replay.
   let refusal (why : String) :=
@@ -669,7 +669,7 @@ private def deferredFunction (privates : List String) (location : Option ModuleI
   let some site := f.site | throw (refusal "missing source unit")
   let privateCells := ((privateNamesIn node).filter privates.contains).eraseDups.map privateTable
   return .opaque name kind self arity site.unit site.part (captures.toList ++ privateCells)
-      (if scripted then none else some reason)
+      (if scripted then .world else if suspends then .suspended else .refused reason)
 
 /-- Each closure reads the selected arm's actual cells. Creating it does not
 evaluate its argument. A spread still attempts iteration at the original argument position. -/
@@ -1189,7 +1189,8 @@ private partial def linkedFunctionParts (cx : Lowering) (kind : FuncKind) (name 
             deferredFunction cx.privates cx.location cx.absent (inner prepared).newTarget (inner prepared).derivedThis f .asyncGenerator name self arity
                 "async generator invocation requires asynchronous suspension semantics")
     return .complete
-        (← deferredFunction cx.privates cx.location cx.absent (inner prepared).newTarget (inner prepared).derivedThis f .generator name self arity "generator invocation requires suspension semantics")
+        (← deferredFunction cx.privates cx.location cx.absent (inner prepared).newTarget (inner prepared).derivedThis f .generator name self arity "generator parameter binding runs code"
+            (suspends := tags.all (· == "Identifier")))
   if async then
     let asyncKind := if arrow then FuncKind.asyncArrow else FuncKind.asyncFn
     if (arrow || (kind == .normal && declaration)) && tags.all (· == "Identifier") && !needsContext prepared then
@@ -1454,8 +1455,10 @@ private partial def linkedDerivedConstructor (cx : Lowering) (name : DisplayName
     return (initializers ++ before, args, .mk name .classCtor false slots body)
   | .complete body =>
     -- An opaque body may depend on the derived constructor's home object or new.target.
-    if let some (_, _, _, why) := body.opaqueBody then
-      throw (why.getD "unsupported derived constructor body")
+    if let some (_, _, _, invocation) := body.opaqueBody then
+      throw (match invocation with
+        | .refused why => why
+        | _ => "unsupported derived constructor body")
     checkFunctionOverlap body.body
     return (before, args, body)
   | .defaults slots arity initializers body =>

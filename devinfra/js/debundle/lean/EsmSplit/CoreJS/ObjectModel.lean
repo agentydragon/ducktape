@@ -146,6 +146,14 @@ inductive PromiseSlot where
   | rejected (reason : Val)
   deriving DecidableEq
 
+/-- The [[GeneratorContext]] of a generator object suspended at its start (`Invocation.suspended`): the call
+that made it. Its parameters are plain identifiers, so binding them can wait for the first resumption. -/
+structure SuspendedStart where
+  callee : Addr
+  this : Val
+  args : List Val
+  deriving DecidableEq
+
 /-- The keyed collections (ECMA-262 § 24.1–24.4). -/
 inductive CollectionKind where
   | map
@@ -233,6 +241,8 @@ structure Obj where
   /-- Revisions attached to a private `for-in` key table, in prototype-chain order. -/
   forInSnapshot : List Nat := []
   proxy : Option ProxySlots := none
+  /-- Present on generator objects suspended at their start. -/
+  generator : Option SuspendedStart := none
 
 def Obj.propertySnapshot (o : Obj) : Option ProxySlots × List (PropertyKey × Property) :=
   (o.proxy, o.props)

@@ -644,7 +644,10 @@ The consumer checks results, `AsyncFunction`/`GeneratorFunction` prototypes,
 Lean does not interpret an opaque body. If module evaluation calls a
 deferred body, both modeled runs stop with the same unknown result, which
 the guarantee does not cover; the Node tests check that
-call.
+call. A generator whose parameters are plain identifiers is the exception:
+calling it runs no code and makes a generator object suspended at its start,
+which keeps the callee, receiver and arguments. Resuming it (`next`, `return`
+or `throw`) stops.
 
 A `const` object literal whose properties are synchronous methods with literal
 string keys can move as one unit. Each method must lower to a concrete CoreJS

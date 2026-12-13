@@ -349,7 +349,7 @@ private def testDirectCallContinuation : IO Unit := do
     [(0, .decl .let_ "live" (.bool false)),
      (1, .funDecl (.mk (.fixed "callback") .normal false []
        [.expr (.assign (.var "live") (.bool true)), .ret (.var "live")])),
-     (2, .funDecl (.opaque (.fixed "host") .normal false 1 2 0 [] (some "test host")))]
+     (2, .funDecl (.opaque (.fixed "host") .normal false 1 2 0 [] (.refused "test host")))]
   let tail (afterCall : Expr) : List (Nat × CoreJS.Stmt) :=
     [(3, .decl .const "reply" (.call (.var "host") [.var "callback"])), (4, .throw afterCall)]
   let before : Program := ⟨"entry", [⟨"entry", [], pre ++ tail (.var "reply"), exported⟩]⟩

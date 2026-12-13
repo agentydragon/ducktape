@@ -68,12 +68,13 @@ theorem settlement_edges {A : HeapNode → Prop} {obj : Obj} {value : Val} (safe
       PromiseSlot.nodes] at h
   all_goals
     simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
-    rcases h with old | (((map | payload) | cursor) | proxy)
+    rcases h with old | ((((map | payload) | cursor) | proxy) | generator)
     · exact Or.inl (Or.inl old)
-    · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl map))))
+    · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl (Or.inl map)))))
     · exact Or.inr (safe _ payload)
-    · exact Or.inl (Or.inr (Or.inl (Or.inr cursor)))
-    · exact Or.inl (Or.inr (Or.inr proxy))
+    · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inr cursor))))
+    · exact Or.inl (Or.inr (Or.inl (Or.inr proxy)))
+    · exact Or.inl (Or.inr (Or.inr generator))
 
 private theorem settle_reachFrame {r R cells A} (away : Away r R A) {promise : Addr}
     (hp : A (.obj promise)) {value : Val} (safe : SafeVal A value) (reject : Bool) :
