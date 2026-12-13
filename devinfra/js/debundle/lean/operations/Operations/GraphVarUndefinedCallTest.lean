@@ -44,7 +44,7 @@ private def sourceText (callbackReadsMovedVar : Bool) : String :=
     "export const result = oracle(update); var moved = undefined; export const seen = live;"
 
 private def moveVar (graph : GraphState) : Operation :=
-  .move ⟨graph.entry, "worker.mjs", [3], .exact []⟩
+  .move ⟨graph.entry, "moved.mjs", [3], .exact []⟩
 
 private def checkReply (throwReply : Bool) (graph moved : GraphState) : IO Unit := do
   let world := replyWorld throwReply
@@ -75,7 +75,7 @@ private def checkReply (throwReply : Bool) (graph moved : GraphState) : IO Unit 
   match throwReply, candidate with
   | false, .ok () final =>
     let hostState : List Bool := final.world.state
-    unless hostState.take 2 == [false, true] do
+    unless hostState == [false, true] do
       throw (IO.userError s!"the normal host trace was {reprStr hostState}")
     unless final.cellAt live == some ⟨some (.bool true), true⟩ do
       throw (IO.userError "the normal callback did not leave live true")
@@ -103,7 +103,9 @@ def test : IO Unit := do
 
   let negative ← parseGraph (sourceText true)
   match negative.apply (moveVar negative) [] with
-  | .error _ => pure ()
+  | .error why =>
+    unless why.reason.contains "cannot exchange units 2 and 3" do
+      throw (IO.userError s!"unexpected callback-read refusal: {why.reason}")
   | .ok _ => throw (IO.userError "the checker moved a var read by a reentrant callback")
 
 end EsmSplit.Approaches.Operations
