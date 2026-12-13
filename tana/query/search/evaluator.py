@@ -4,7 +4,7 @@ from collections.abc import Iterator
 
 from more_itertools import one, unique_everseen
 
-from tana.domain.nodes import BaseNode
+from tana.domain.nodes import Node
 from tana.domain.search import (
     BooleanOperator,
     BooleanSearch,
@@ -24,12 +24,7 @@ class SearchEvaluator:
     """Evaluates search expressions against a TanaGraph."""
 
     def __init__(
-        self,
-        store: TanaGraph,
-        *,
-        skip_trash: bool = True,
-        skip_deleted: bool = True,
-        parent_node: BaseNode | None = None,
+        self, store: TanaGraph, *, skip_trash: bool = True, skip_deleted: bool = True, parent_node: Node | None = None
     ):
         """skip_deleted skips nodes under "Deleted Nodes"; parent_node is used to resolve PARENT references."""
         self.store = store
@@ -37,7 +32,7 @@ class SearchEvaluator:
         self.skip_deleted = skip_deleted
         self.parent_node = parent_node
 
-    def evaluate(self, expression: SearchExpression, context: BaseNode | None = None) -> Iterator[BaseNode]:
+    def evaluate(self, expression: SearchExpression, context: Node | None = None) -> Iterator[Node]:
         """Evaluate a search expression, optionally limited to descendants of context."""
         results = self._evaluate(expression)
 
@@ -47,7 +42,7 @@ class SearchEvaluator:
 
         yield from results
 
-    def _evaluate(self, expression: SearchExpression) -> Iterator[BaseNode]:
+    def _evaluate(self, expression: SearchExpression) -> Iterator[Node]:
         match expression:
             case TagSearch(tag_id=tag_id):
                 return self._evaluate_tag(tag_id)
@@ -61,26 +56,26 @@ class SearchEvaluator:
                 return self._evaluate_boolean(operator, operands)
         raise ValueError(f"Unknown expression type: {type(expression)}")
 
-    def _evaluate_tag(self, tag_node_id: NodeId) -> Iterator[BaseNode]:
+    def _evaluate_tag(self, tag_node_id: NodeId) -> Iterator[Node]:
         tag_node = self.store.get(tag_node_id)
         if not tag_node or not tag_node.name:
             return
 
         yield from filter_by_tag(self.store, tag_node.name, skip_trash=self.skip_trash, skip_deleted=self.skip_deleted)
 
-    def _evaluate_type(self, type_node_id: NodeId) -> Iterator[BaseNode]:
+    def _evaluate_type(self, type_node_id: NodeId) -> Iterator[Node]:
         type_map = {EVENT_TYPE_ID: "event", MEETING_TYPE_ID: "meeting"}
 
         doc_type = type_map.get(type_node_id)
         if not doc_type:
             raise ValueError(f"Unknown system type: {type_node_id}")
 
-        def matches_type(node: BaseNode) -> bool:
+        def matches_type(node: Node) -> bool:
             return node.props.doc_type == doc_type
 
         yield from filter_nodes(self.store, matches_type, skip_trash=self.skip_trash, skip_deleted=self.skip_deleted)
 
-    def _evaluate_text(self, text: str) -> Iterator[BaseNode]:
+    def _evaluate_text(self, text: str) -> Iterator[Node]:
         # Special cases for unsupported operators
         if text in ("FROM CALENDAR", "<DATE OVERLAPS>", "<Event status>"):
             # For now, return empty results for unsupported operators
@@ -88,12 +83,12 @@ class SearchEvaluator:
 
         text_lower = text.lower()
 
-        def matches_text(node: BaseNode) -> bool:
+        def matches_text(node: Node) -> bool:
             return bool(node.name and text_lower in node.name.lower())
 
         yield from filter_nodes(self.store, matches_text, skip_trash=self.skip_trash, skip_deleted=self.skip_deleted)
 
-    def _evaluate_field(self, field_name: str, values: list[str]) -> Iterator[BaseNode]:
+    def _evaluate_field(self, field_name: str, values: list[str]) -> Iterator[Node]:
         resolved_values = []
         for value in values:
             if value == "PARENT" and self.parent_node and self.parent_node.name:
@@ -109,7 +104,7 @@ class SearchEvaluator:
             skip_deleted=self.skip_deleted,
         )
 
-    def _evaluate_boolean(self, operator: BooleanOperator, operands: list[SearchExpression]) -> Iterator[BaseNode]:
+    def _evaluate_boolean(self, operator: BooleanOperator, operands: list[SearchExpression]) -> Iterator[Node]:
         if not operands:
             return
 
@@ -125,21 +120,21 @@ class SearchEvaluator:
                 matching_ids &= operand_ids
 
             for node_id in matching_ids:
-                result_node: BaseNode | None = self.store.get(node_id)
+                result_node: Node | None = self.store.get(node_id)
                 if result_node is not None:
                     yield result_node
 
         elif operator == BooleanOperator.NOT:
             excluded_ids = {node.id for node in self._evaluate(one(operands))}
 
-            def not_excluded(node: BaseNode) -> bool:
+            def not_excluded(node: Node) -> bool:
                 return node.id not in excluded_ids
 
             yield from filter_nodes(
                 self.store, not_excluded, skip_trash=self.skip_trash, skip_deleted=self.skip_deleted
             )
 
-    def _get_descendants(self, node: BaseNode) -> set[NodeId]:
+    def _get_descendants(self, node: Node) -> set[NodeId]:
         """Get all descendants of a node (including the node itself)."""
         descendants = {node.id}
         to_process = [node]

@@ -88,14 +88,14 @@ func TestGitHubCLIDraft(t *testing.T) {
 	port := portOf(api)
 	origin := "https://" + fixtureHost + ":" + port
 	credential := resources.Credential{
-		Name: "github", Source: resources.SecretKey{Name: "github", Key: "token"},
+		UID: testCredentialUID("github"), Name: "github", Source: resources.SecretKey{Name: "github", Key: "token"},
 		Targets: []resources.Target{resources.SchemeToken{Header: "Authorization", Scheme: "Bearer"}},
 	}
 	l.index.PutCredential(credential)
 	l.index.PutSecret(resources.NewSecret("github", map[string]string{"token": "fixture-token"}))
 	rule := func(repo string) v1alpha1.Rule {
 		return v1alpha1.Rule{
-			Type: resources.GitHubAPIRuleType, CredentialRef: &v1alpha1.CredentialRef{Name: credential.Name},
+			Type: resources.GitHubAPIRuleType, CredentialRef: &v1alpha1.CredentialRef{Name: credential.Name, UID: credential.UID},
 			GitHubAPI: &v1alpha1.GitHubAPIRule{
 				APIBaseURL: origin + "/api/v3", Repository: repo, CredentialPrincipalID: "42",
 				PullRequests: &v1alpha1.GitHubPullRequestRule{

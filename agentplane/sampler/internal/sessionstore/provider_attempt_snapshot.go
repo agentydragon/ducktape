@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"sync/atomic"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
@@ -78,14 +79,7 @@ func (s *Store) BeginPreparedSampling(ctx context.Context, owner Owner, source *
 		if err != nil {
 			return err
 		}
-		if err := s.applySamplingContext(ctx, tx, conversation, session); err != nil {
-			return err
-		}
-		// Request projection needs durable context references for the just-appended records.
-		if err := s.checkpointConversationContexts(ctx, tx, conversation); err != nil {
-			return err
-		}
-		prepared, err = s.beginIntent(ctx, tx, owner, conversation, session, id, request, preparation, &policy)
+		prepared, err = s.beginPreparedSampling(ctx, tx, owner, conversation, session, id, request, preparation, policy)
 		if err != nil {
 			return err
 		}
@@ -97,6 +91,145 @@ func (s *Store) BeginPreparedSampling(ctx context.Context, owner Owner, source *
 	}
 	id, wire, err := s.renderStartedProviderRequest(ctx, owner, id, prepared)
 	return id, wire, snapshot, err
+}
+
+func (s *Store) beginPreparedSampling(ctx context.Context, tx *sql.Tx, owner Owner, conversation *Conversation, session *Session, id string,
+	request IntentPayload, preparation *providerrequest.Preparation, policy ProviderAttemptPolicy,
+) (*ProviderRequest, error) {
+	if err := s.applySamplingContext(ctx, tx, conversation, session); err != nil {
+		return nil, err
+	}
+	// Request projection needs durable context references for the just-appended records.
+	if err := s.checkpointConversationContexts(ctx, tx, conversation); err != nil {
+		return nil, err
+	}
+	return s.beginIntent(ctx, tx, owner, conversation, session, id, request, preparation, &policy)
+}
+
+// SamplingHandoff describes a possible fresh request after the last tool result.
+type SamplingHandoff struct {
+	Drain        <-chan struct{}
+	HostInstance string
+	SessionID    string
+	CommandID    string
+	Request      IntentPayload
+	Preparation  *providerrequest.Preparation
+	Policy       ProviderAttemptPolicy
+}
+
+type toolSettlement struct {
+	SamplingHandoff
+	attempted bool
+	prepared  *ProviderRequest
+	snapshot  *ProviderAttemptSnapshot
+}
+
+// FinishToolAndBeginSampling returns a snapshot only for a committed handoff.
+// A nil snapshot leaves the next decision to the ordinary advance loop. A
+// rendering error after commit or an inconclusive commit readback leaves
+// recovery to the driver without authorizing a provider request.
+func (s *Store) FinishToolAndBeginSampling(ctx context.Context, owner Owner, intentID string, call protocol.ToolInvocation, result ToolResult, next SamplingHandoff) (string, []byte, *ProviderAttemptSnapshot, error) {
+	if next.Request.Kind != PendingIntentSampling || next.Request.ProviderRequest == nil || next.Preparation == nil || next.Preparation.Compaction || next.Policy.validate() != nil {
+		return "", nil, nil, s.FinishTool(ctx, owner, intentID, call, result)
+	}
+	tool := &toolSettlement{SamplingHandoff: next}
+	err := s.finishTool(ctx, owner, intentID, call, result, tool)
+	if err != nil && tool.snapshot != nil {
+		// A lost COMMIT reply can hide a successful settlement. The exact
+		// new intent is unique to this transaction. Verify it under the
+		// owner fence before rendering the request for its first send.
+		state, readErr := s.ReadProviderFinish(ctx, owner, tool.snapshot.intentID)
+		switch {
+		case readErr == nil && state.Open:
+			s.publishTurnCheckpoint(ctx, tool.snapshot.conversation, "settlement")
+			err = nil
+		case errors.Is(readErr, protocol.ErrMissing):
+			// The transaction rolled back. Save just the result below.
+		default:
+			if readErr == nil {
+				readErr = protocol.ErrPrecondition
+			}
+			return "", nil, nil, &ProviderAdvanceReadError{Cause: errors.Join(err, readErr)}
+		}
+	}
+	if err != nil {
+		if !tool.attempted || ctx.Err() != nil {
+			return "", nil, nil, err
+		}
+		// Never repeat the tool. A fresh transaction checks the exact pending
+		// cell intent again before recording its result without a new dispatch.
+		if retryErr := s.FinishTool(ctx, owner, intentID, call, result); retryErr != nil {
+			return "", nil, nil, errors.Join(err, retryErr)
+		}
+		return "", nil, nil, nil
+	}
+	if tool.snapshot == nil {
+		return "", nil, nil, nil
+	}
+	id, wire, err := s.renderStartedProviderRequest(ctx, owner, tool.snapshot.intentID, tool.prepared)
+	return id, wire, tool.snapshot, err
+}
+
+func (s *Store) publishToolSettlement(ctx context.Context, tx *sql.Tx, owner Owner, conversation *Conversation, session *Session, tool *toolSettlement) error {
+	eligible, err := tool.canBeginSampling(ctx, tx, owner, conversation, session)
+	if err != nil {
+		return err
+	}
+	if !eligible {
+		return s.updateConversation(ctx, tx, conversation)
+	}
+	id := uuid.NewString()
+	tool.prepared, err = s.beginPreparedSampling(ctx, tx, owner, conversation, session, id, tool.Request, tool.Preparation, tool.Policy)
+	if err != nil {
+		return err
+	}
+	tool.snapshot = &ProviderAttemptSnapshot{owner: owner, intentID: id, commandID: session.ActiveCommand, conversation: conversation}
+	return nil
+}
+
+func (tool *toolSettlement) canBeginSampling(ctx context.Context, tx *sql.Tx, owner Owner, conversation *Conversation, session *Session) (bool, error) {
+	if conversation.Stopped || session.Blocked || session.ID != tool.SessionID || session.ActiveCommand == nil || *session.ActiveCommand != tool.CommandID || session.ActiveTurn == nil ||
+		conversation.API != tool.Request.API || conversation.Transcript.TurnComplete() || conversation.Transcript.CheckSettled() != nil {
+		return false, nil
+	}
+	// Let the normal path decide whether this adapter can compact.
+	if threshold := tool.Preparation.ModelConfig.AutoCompactTokens; threshold != nil && conversation.ContextTokens != nil && *conversation.ContextTokens >= *threshold {
+		return false, nil
+	}
+	tool.attempted = true
+	if err := checkInterrupt(ctx, tx, owner); err != nil {
+		if errors.As(err, new(InterruptPendingError)) {
+			return false, nil
+		}
+		return false, err
+	}
+	host, stale, err := codeHostState(ctx, tx, owner)
+	if err != nil || stale || !host.Valid || host.String != tool.HostInstance {
+		return false, err
+	}
+	var state ProviderAdvanceState
+	command := sql.NullString{String: *session.ActiveCommand, Valid: true}
+	turn := sql.NullString{String: *session.ActiveTurn, Valid: true}
+	if err := state.readLocked(ctx, tx, owner, session.ID, conversation, command, turn, session.Blocked); err != nil {
+		return false, err
+	}
+	if state.Frontier != nil || state.CheckLiveCells(true) != nil || state.CommandsQueued || state.NotificationsQueued {
+		return false, nil
+	}
+	// Drain may have started while settlement waited for the owner lock.
+	// Leave the tool result committed on its own so the driver can check
+	// whether live cells or processes still require this owner.
+	select {
+	case <-tool.Drain:
+		return false, nil
+	default:
+	}
+	if conversation.API == protocol.APIStyleResponses {
+		preparation := *tool.Preparation
+		preparation.Attribution = state.Attribution
+		tool.Preparation = &preparation
+	}
+	return true, nil
 }
 
 // InvalidSamplingContinuationError indicates that the returned records failed native append or validation.
@@ -133,7 +266,7 @@ func (s *Store) FinishPreparedSampling(ctx context.Context, owner Owner, intentI
 		return nil, protocol.ErrPrecondition
 	}
 	settlement := &samplingSettlement{ProviderAttemptSnapshot: snapshot}
-	err := s.finish(ctx, owner, intentID, result, contextTokens, settlement, func(conversation *Conversation) error {
+	err := s.finish(ctx, owner, intentID, result, contextTokens, settlement, nil, func(conversation *Conversation) error {
 		if err := conversation.appendProviderRecords(records, intentID); err != nil {
 			return &InvalidSamplingContinuationError{Cause: err}
 		}

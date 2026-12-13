@@ -21,7 +21,7 @@ type vector struct {
 	Valid bool            `json:"valid"`
 }
 
-// Stored holds the expected JSONB representation of a valid input.
+// Stored holds the expected JSON representation of a valid input.
 type storedVector struct {
 	vector
 	Stored json.RawMessage `json:"stored"`
@@ -107,8 +107,8 @@ func loadGolden(t *testing.T) golden {
 	return vectors
 }
 
-// sameJSON compares two JSON documents as values: key order, whitespace and the spelling of a number are not
-// part of what a JSONB column keeps, and the numbers are compared exactly, not as floats.
+// sameJSON compares JSON values independently of key order, whitespace and number spelling.
+// It compares numbers exactly using rational arithmetic.
 func sameJSON(t *testing.T, got, want []byte) {
 	t.Helper()
 	parse := func(data []byte) any {

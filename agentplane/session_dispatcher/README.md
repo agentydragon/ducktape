@@ -110,6 +110,40 @@ share one image; schema changes remain compatible with old replicas during rolli
 `//agentplane/session_dispatcher/migrations:test_migrations` covers fresh schema creation,
 idempotent application and concurrent migrations.
 
+### Service attribution rollout
+
+Migration 43 adds `service_spiffe_id` to both `dispatch` and `session`. Delegations also require
+`delegated_identity_name`, `delegated_identity_uid`, `action_request_id` and `action_execution_id`.
+The workload Identity and Pod columns stay empty for services. Older readers reject a service
+proof alongside those columns. The Session execution Identity remains independent.
+
+Migration 43 rejects malformed or lossy conversions with counts per table and rolls back its
+schema changes. Investigate the recorded proofs before retrying. Never reconstruct a historical
+Identity from a current name lookup. Migration 44 copies up to 500 proofs per transaction.
+Each batch briefly excludes writers while it suppresses watch updates. Restarting resumes
+with the remaining rows. The final constraint validation checks every stored proof against the
+legacy representation before the new binary serves.
+
+For rollback, redeploy the preceding Sessions image against the upgraded database. The compatibility
+triggers project old inserts into typed columns and retain the previous JSON encoding on new inserts.
+Check readiness, existing Session and command receipts, and advancing watch versions. Both counts
+below must be zero after migration and after rollback.
+
+```sql
+WITH proofs AS (
+    SELECT service_attribution, service_spiffe_id, delegated_identity_name, delegated_identity_uid,
+        action_request_id, action_execution_id FROM dispatch
+    UNION ALL
+    SELECT service_attribution, service_spiffe_id, delegated_identity_name, delegated_identity_uid,
+        action_request_id, action_execution_id FROM session
+)
+SELECT count(*) FILTER (WHERE (service_attribution IS NULL) <> (service_spiffe_id IS NULL)) AS missing,
+    count(*) FILTER (WHERE service_attribution IS NOT NULL AND service_spiffe_id IS NOT NULL
+        AND service_attribution IS DISTINCT FROM dispatcher_legacy_proof(service_spiffe_id,
+            delegated_identity_name, delegated_identity_uid, action_request_id, action_execution_id)) AS divergent
+FROM proofs;
+```
+
 ### Enum storage rollout
 
 The enum storage rollout is complete. Migrations 00031–00033 added and indexed the public protobuf

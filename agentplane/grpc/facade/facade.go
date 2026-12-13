@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcdeadline"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
@@ -58,19 +59,11 @@ func NewHandlerWithOptions(ctx context.Context, target string, unaryTimeout time
 	for _, register := range registrations {
 		dialOptions := observability.GRPCClientOptions(credentials, grpc.WithDisableRetry())
 		if unaryTimeout > 0 {
-			dialOptions = append(dialOptions, grpc.WithUnaryInterceptor(unaryTimeoutInterceptor(unaryTimeout)))
+			dialOptions = append(dialOptions, grpc.WithUnaryInterceptor(rpcdeadline.UnaryTimeout(unaryTimeout)))
 		}
 		if err := register(ctx, mux, target, dialOptions); err != nil {
 			return nil, err
 		}
 	}
 	return mux, nil
-}
-
-func unaryTimeoutInterceptor(timeout time.Duration) grpc.UnaryClientInterceptor {
-	return func(ctx context.Context, method string, request, response any, connection *grpc.ClientConn, invoker grpc.UnaryInvoker, options ...grpc.CallOption) error {
-		requestContext, cancel := context.WithTimeout(ctx, timeout)
-		defer cancel()
-		return invoker(requestContext, method, request, response, connection, options...)
-	}
 }

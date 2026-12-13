@@ -679,9 +679,9 @@ message StandingWorkloadRegistration {
 message EnsureStandingWorkloadRegistrationRequest {
   StandingWorkloadRegistration owner = 1;
   string identity_name = 2;
-  // Older providers omit this. PolicyService resolves the live UID before creating a record.
+  // Exact live Identity UID; required and checked against identity_name before any registration write.
   string identity_uid = 3;
-  // Required to pin a legacy registration in place. Never create a missing update target.
+  // When present, fences an update to the exact observed registration. Omitted for a create or retry.
   string record_uid = 4;
 }
 message EnsureStandingWorkloadRegistrationResponse {

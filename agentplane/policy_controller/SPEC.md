@@ -44,13 +44,24 @@ An edit that omits a UID preserves the existing pin for that name. To adopt a re
 submit its UID explicitly. Retrying a keyed create returns the original record.
 
 A missing Identity rejects the write. A missing set gets the all-zero UUID and grants
-nothing, even if a set later appears under that name. This differs from an absent UID
-on a legacy record, which readers temporarily resolve by name.
+nothing, even if a set later appears under that name. A missing or empty stored UID
+also grants nothing. An unrelated edit cannot turn a missing pin into authority over a
+same-named replacement. Supply a live UID explicitly to repair the reference.
 
-Deploy readers before writers. Pause target deletion and name reuse during the overlap.
-Once all old writers have drained, backfill legacy records and verify that no references
-lack UIDs. Then remove name-only resolution and redundant stored names in follow-up
-changes. Names remain useful for input and display.
+Complete the [migration 20 backfill](README.md#policy-reference-uid-backfill) before
+rolling out readers that require pins. A matching ownership label cannot substitute
+for an Identity subject UID.
+
+PolicyBindings carry ordered `policySetRefs` and ServiceAccountGrants carry ordered
+`roleSetRefs`. Each entry pairs a display name with the exact target UID. Supply a
+name alone on creation to resolve it under the writer lock. To edit a returned spec,
+send the reference list alone or keep both projections consistent. The service rejects
+conflicting names or UIDs. An omitted UID on an existing entry preserves its prior pin.
+
+During rollout, field 5 carries the references and fields 2 and 4 carry the same names
+and pins for older replicas. A reader receiving only fields 2 and 4 pairs the supplied
+values without querying the catalog by name. Removing those fields requires every
+writer, reader and rollback image to support direct references first.
 
 ## Grants
 
@@ -171,11 +182,11 @@ which denies the methods.
 references in order. The first nonempty group returns `FAILED_PRECONDITION` with
 `PreconditionFailure` details.
 
-| Blocking reference                                                          | Violation type                                      | Subject                                       |
-| --------------------------------------------------------------------------- | --------------------------------------------------- | --------------------------------------------- |
-| Claim on this UID                                                           | `SandboxClaim`, `SessionClaim` or `ConnectionClaim` | Claim key (first 100 ordered by kind and key) |
-| Unrevoked workload registration naming the Identity with no UID or this UID | `WorkloadCredential`                                | `namespace/name`                              |
-| PolicyBinding referencing this UID that the Identity does not own           | `PolicyBinding`                                     | Binding name                                  |
+| Blocking reference                                                | Violation type                                      | Subject                                       |
+| ----------------------------------------------------------------- | --------------------------------------------------- | --------------------------------------------- |
+| Claim on this UID                                                 | `SandboxClaim`, `SessionClaim` or `ConnectionClaim` | Claim key (first 100 ordered by kind and key) |
+| Unrevoked workload registration pinned to this UID                | `WorkloadCredential`                                | `namespace/name`                              |
+| PolicyBinding referencing this UID that the Identity does not own | `PolicyBinding`                                     | Binding name                                  |
 
 `validate_only` checks the same references without changing the catalog or reserving the result.
 On success a real delete removes the Identity's own grants and tombstones the Identity together.

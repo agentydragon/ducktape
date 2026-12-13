@@ -25,6 +25,13 @@ func ParseSourceFailureKind(kind string) (SourceFailureKind, error) {
 	}
 }
 
+// Safe failure messages persisted on the subscription after the Dispatcher refuses an append.
+const (
+	MailboxSessionClosed = "MailboxSessionClosed"
+	MailboxMissing       = "MailboxMissing"
+	MailboxError         = "MailboxError"
+)
+
 // SourceFailure is the current failure of a subscription's processing.
 type SourceFailure struct {
 	Kind SourceFailureKind

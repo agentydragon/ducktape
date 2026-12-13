@@ -5,7 +5,8 @@ Issues and resolves the SVIDs Agentplane workloads present
 
 - `api/v1alpha1`: the `WorkloadCredential` shape PolicyService stores each workload registration in.
   Its owner writes `spec`; only the issuer writes `status`. Its required subject is an Identity in
-  the verifier's policy namespace; a record's subject changes only together with a new binding.
+  the verifier's policy namespace, pinned by the Identity's exact UID; a record's subject changes
+  only together with a new binding.
 - `workloadid`: the canonical SPIFFE URI codec for a workload's namespace, name and credential ID.
 - `issuer`: the reconciler the Policy Controller hosts
   ([its contract](../../policy_controller/SPEC.md#workload-credentials)).

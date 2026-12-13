@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -300,6 +302,9 @@ func TestKubernetesIntentAPIUsesUIDsAndLeavesPendingRemovalVisible(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if refs := created.GetRecord().GetSpec().GetRoleSetRefs(); len(refs) != 1 || refs[0].Name != "read" || refs[0].Uid != uuid.Nil.String() {
+		t.Fatalf("direct role refs: %v", refs)
+	}
 	if got := created.GetRecord().GetSpec().GetRoleSetUids()["read"]; got != uuid.Nil.String() {
 		t.Fatalf("missing RoleSet should be unresolved: %q", got)
 	}
@@ -579,6 +584,28 @@ func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
 	}
 }
 
+func TestEditCannotRepairMissingPinsByName(t *testing.T) {
+	f := openPolicyFixture(t)
+	err := f.store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
+		binding := policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "agent"}}}
+		if err := pinBinding(tx, &binding, binding.DeepCopy()); status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("missing subject pin: %v", err)
+		}
+		binding = policyapi.PolicyBindingSpec{PolicySets: []string{"missing"}}
+		if err := pinBinding(tx, &binding, binding.DeepCopy()); status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("missing set pin: %v", err)
+		}
+		set := policyapi.PolicySetSpec{Rules: []policyapi.Rule{{CredentialRef: &policyapi.CredentialRef{Name: "missing"}}}}
+		if err := tx.PinPolicySetCredentials(&set, set.DeepCopy()); !errors.Is(err, identitystore.ErrCredentialReference) {
+			t.Fatalf("missing credential pin: %v", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := testContext(t)
@@ -600,6 +627,10 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 	}}
 	check := func(binding *policypb.PolicyBinding, expected string) {
 		t.Helper()
+		refs := binding.GetSpec().GetPolicySetRefs()
+		if len(refs) != 2 || refs[0].Name != "base" || refs[0].Uid != expected || refs[1].Name != "missing" || refs[1].Uid != uuid.Nil.String() {
+			t.Fatalf("direct refs: %v", refs)
+		}
 		pins := binding.GetSpec().GetPolicySetUids()
 		if binding.GetSpec().GetSubject().GetIdentity().GetUid() != subject.GetIdentity().GetIdentity().GetUid() || len(pins) != 2 || pins["base"] != expected || pins["missing"] != uuid.Nil.String() {
 			t.Fatalf("binding lost UID references: %v", binding)
@@ -627,13 +658,17 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(updated.GetBinding(), first)
-	edit.Spec.PolicySetUids = map[string]string{"base": second}
+	edit.Spec.PolicySetRefs = []*resourcepb.SetReference{{Name: "base", Uid: second}, {Name: "missing"}}
+	edit.Spec.PolicySetUids = map[string]string{"base": first}
+	_, err = f.provider.UpdatePolicyBinding(ctx, edit)
+	wantCode(t, "conflicting projections", err, codes.InvalidArgument)
+	edit.Spec.PolicySets, edit.Spec.PolicySetUids = nil, nil
 	rebound, err := f.provider.UpdatePolicyBinding(ctx, edit)
 	if err != nil {
 		t.Fatal(err)
 	}
 	check(rebound.GetBinding(), second)
-	edit.Spec.PolicySetUids["base"] = first
+	edit.Spec.PolicySetRefs[0].Uid = first
 	_, err = f.provider.UpdatePolicyBinding(ctx, edit)
 	wantCode(t, "stale rebind", err, codes.Aborted)
 }

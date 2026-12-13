@@ -21,7 +21,6 @@ from openai_utils.model import Model, SystemMessage, UserMessage
 from skills.info_gathering.evals.agent_runtime.agent import Agent
 from skills.info_gathering.evals.agent_runtime.events import AssistantText, ToolCall
 from skills.info_gathering.evals.agent_runtime.handler import BaseHandler
-from skills.info_gathering.evals.agent_runtime.loop_control import AllowAnyToolOrTextMessage, RequireAnyTool
 from skills.info_gathering.evals.agent_runtime.tool_provider import ToolProvider
 from skills.info_gathering.evals.docker_scratch import load_scratch_image, scratch_container
 from skills.info_gathering.evals.harness import (
@@ -182,11 +181,11 @@ class _TwentyQuestionsRunner:
             tool_provider=self._agent_tool_provider,
             client=self.model,
             handlers=[agent_log, text_capture],
-            tool_policy=AllowAnyToolOrTextMessage(),
+            tool_choice="auto",
         )
         agent.process_message(SystemMessage.text(self._agent_system))
 
-        sim = Agent(tool_provider=sim_provider, client=self.model, handlers=[sim_log], tool_policy=RequireAnyTool())
+        sim = Agent(tool_provider=sim_provider, client=self.model, handlers=[sim_log], tool_choice="required")
         sim.process_message(SystemMessage.text(self._sim_system))
 
         async def agent_turn() -> str | None:

@@ -259,13 +259,18 @@ func offer(key string, group *catalog.Group, executor declaredExecutor, groups *
 func orchestrationExecutors(
 	groups *catalog.Catalog, policy policypb.PolicyServiceClient,
 	environment environmentpb.EnvironmentServiceClient, dispatcher dispatcherpb.SessionDispatcherClient,
-	history historypb.HistoryServiceClient, directWait, patternBudget time.Duration, caller serviceexec.Peers,
+	directWait, patternBudget time.Duration, caller serviceexec.Peers,
 ) (map[string]worker.Executor, error) {
 	return declaredExecutors(groups, func(key string, binding catalog.OrchestrationBinding) (declaredExecutor, error) {
-		return orchestrationv1.NewExecutorWithProfiles(
-			key, binding, policy, environment, dispatcher, history,
-			caller.Environment, caller.Dispatcher, caller.History, directWait, patternBudget,
+		executor, err := orchestrationv1.NewExecutorWithProfiles(
+			key, binding, policy, environment, dispatcher,
+			caller.Environment, caller.Dispatcher, directWait, patternBudget,
 		)
+		if err != nil {
+			return nil, err
+		}
+		group, _ := groups.Group(key)
+		return executor, executor.ConfigureAdmission(patternBudget, group.HiddenActions)
 	})
 }
 
@@ -476,19 +481,12 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	}
 	var orchestrationEnvironment environmentpb.EnvironmentServiceClient
 	var orchestrationDispatcher dispatcherpb.SessionDispatcherClient
-	var orchestrationHistory historypb.HistoryServiceClient
-	// Both are set exactly when an orchestration_v1 group is configured.
 	if c.SessionDispatcher != nil {
 		dispatcher, err := dial(*c.SessionDispatcher)
 		if err != nil {
 			return err
 		}
 		defer dispatcher.Close()
-		history, err := dial(*c.HistoryService)
-		if err != nil {
-			return err
-		}
-		defer history.Close()
 		environmentConnection := dispatcher
 		if c.EnvironmentService != nil {
 			environmentConnection, err = dial(*c.EnvironmentService)
@@ -499,7 +497,6 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		}
 		orchestrationEnvironment = environmentpb.NewEnvironmentServiceClient(environmentConnection)
 		orchestrationDispatcher = dispatcherpb.NewSessionDispatcherClient(dispatcher)
-		orchestrationHistory = historypb.NewHistoryServiceClient(history)
 	}
 	profilePeers := serviceexec.Peers{Identities: policyClient}
 	if c.serviceProfileRequirements().Environment {
@@ -561,8 +558,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	maps.Copy(byGroup, native)
 	if c.SessionDispatcher != nil {
 		orchestrators, err := orchestrationExecutors(c.ActionGroups, policyClient,
-			orchestrationEnvironment, orchestrationDispatcher, orchestrationHistory,
-			time.Duration(c.DirectWaitSeconds*float64(time.Second)), c.argumentPatternBudget(), callerPeers)
+			orchestrationEnvironment, orchestrationDispatcher, time.Duration(c.DirectWaitSeconds*float64(time.Second)), c.argumentPatternBudget(), callerPeers)
 		if err != nil {
 			return err
 		}

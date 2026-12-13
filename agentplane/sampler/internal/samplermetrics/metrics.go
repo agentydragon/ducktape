@@ -29,7 +29,7 @@ type instruments struct {
 	generation, lag, projection, transaction, phase, toCell, toSampling metric.Float64Histogram
 	handoffPhase, handoffIntervening, toRequest                         metric.Float64Histogram
 	batch                                                               metric.Int64Histogram
-	events, pairs                                                       metric.Int64Counter
+	events, pairs, coalescedReads                                       metric.Int64Counter
 	terminalWireReads                                                   metric.Int64Histogram
 	terminalFirstReadToCommit                                           metric.Float64Histogram
 	mu                                                                  sync.Mutex
@@ -55,12 +55,13 @@ func newInstruments(m metric.Meter) *instruments {
 			metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600))),
 		handoffIntervening: must(m.Float64Histogram("sampler_handoff_intervening_transaction_seconds",
 			metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600))),
-		toRequest: seconds("handoff_to_request"),
-		lookups:   must(m.Int64Counter("sampler_turn_checkpoint_lookups_total")),
-		pairs:     must(m.Int64Counter("sampler_handoff_pairs_total")),
-		batch:     must(m.Int64Histogram("sampler_evidence_batch_size", metric.WithExplicitBucketBoundaries(1, 2, 4, 8, 16, 32, 64, 128))),
-		events:    must(m.Int64Counter("sampler_provider_events_total")),
-		pending:   make(map[*Stream]int),
+		toRequest:      seconds("handoff_to_request"),
+		lookups:        must(m.Int64Counter("sampler_turn_checkpoint_lookups_total")),
+		pairs:          must(m.Int64Counter("sampler_handoff_pairs_total")),
+		batch:          must(m.Int64Histogram("sampler_evidence_batch_size", metric.WithExplicitBucketBoundaries(1, 2, 4, 8, 16, 32, 64, 128))),
+		events:         must(m.Int64Counter("sampler_provider_events_total")),
+		coalescedReads: must(m.Int64Counter("sampler_evidence_coalesced_reads_total")),
+		pending:        make(map[*Stream]int),
 		terminalWireReads: must(m.Int64Histogram("sampler_terminal_wire_reads",
 			metric.WithExplicitBucketBoundaries(1, 2, 3, 4, 8, 12, 16, 24, 32, 64))),
 		terminalFirstReadToCommit: seconds("terminal_first_read_to_commit"),
@@ -94,16 +95,18 @@ func label(key, value string) metric.MeasurementOption {
 }
 
 // Stream observes complete data-bearing SSE frames before wire persistence.
-// The synchronous parser drains every complete frame before reading again, so
-// all outstanding frames on a stream share the same final-byte timestamp.
+// One read may overlap persistence of the previous read. Track both groups
+// under metrics.mu so their projection times and oldest pending age stay exact.
 type Stream struct {
 	io.Reader
-	ctx     context.Context
-	metrics *instruments
-	at      time.Time
-	prefix  [5]byte
-	length  int
-	data    bool
+	ctx        context.Context
+	metrics    *instruments
+	at         time.Time
+	nextAt     time.Time
+	nextFrames int
+	prefix     [5]byte
+	length     int
+	data       bool
 
 	lastReadAt time.Time
 	blockAt    time.Time
@@ -144,8 +147,12 @@ func (s *Stream) Read(p []byte) (int, error) {
 	if frames > 0 {
 		i := s.metrics
 		i.mu.Lock()
-		s.at = at
-		i.pending[s] = frames
+		if i.pending[s] == 0 {
+			s.at = at
+		} else {
+			s.nextAt, s.nextFrames = at, frames
+		}
+		i.pending[s] += frames
 		i.mu.Unlock()
 		i.events.Add(s.ctx, int64(frames), label("stage", "received"))
 	}
@@ -201,15 +208,19 @@ func (s *Stream) Parsed(terminal json.RawMessage) {
 func (s *Stream) Persisted(projected bool) {
 	i := s.metrics
 	i.mu.Lock()
+	at := s.at
 	if i.pending[s] <= 1 {
 		delete(i.pending, s)
 	} else {
 		i.pending[s]--
+		if i.pending[s] == s.nextFrames {
+			s.at, s.nextFrames = s.nextAt, 0
+		}
 	}
 	i.mu.Unlock()
 	i.events.Add(s.ctx, 1, label("stage", "persisted"))
 	if projected {
-		i.projection.Record(s.ctx, time.Since(s.at).Seconds())
+		i.projection.Record(s.ctx, time.Since(at).Seconds())
 	}
 }
 
@@ -229,12 +240,15 @@ func Phase(ctx context.Context, name string, start time.Time) {
 	defaultMetrics().phase.Record(ctx, time.Since(start).Seconds(), label("phase", name))
 }
 
-func Transaction(ctx context.Context, start time.Time, size int, err error) {
+func Transaction(ctx context.Context, start time.Time, size int, coalesced bool, err error) {
 	i := defaultMetrics()
 	outcome := "error"
 	if err == nil {
 		outcome = "ok"
 		i.batch.Record(ctx, int64(size))
+		if coalesced {
+			i.coalescedReads.Add(ctx, 1)
+		}
 	}
 	i.transaction.Record(ctx, time.Since(start).Seconds(), label("outcome", outcome))
 }

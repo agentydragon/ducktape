@@ -155,7 +155,9 @@ async def launcher_drives_only_the_sandbox_it_launched(
         }
         assert list(launcher_binding.spec.policy_sets) == [f"{name}.launcher"]
         launcher_set = await policy_objects.get_policy_set(f"{name}.launcher")
-        assert dict(launcher_binding.spec.policy_set_uids) == {f"{name}.launcher": launcher_set.identity.uid}
+        assert [(ref.name, ref.uid) for ref in launcher_binding.spec.policy_set_refs] == [
+            (f"{name}.launcher", launcher_set.identity.uid)
+        ]
         launched_identity = await get_identity(cluster, name)
         execution = {"name": name, "uid": launched_identity.uid}
         assert json_format.MessageToDict(launcher_set.spec)["rules"] == [

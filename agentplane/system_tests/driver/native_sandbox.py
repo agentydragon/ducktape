@@ -79,7 +79,7 @@ async def native_sandbox_scope(
         async def create(name: str, *, template: str = POD_TEMPLATE) -> environment_service_pb2.EnvironmentDescriptor:
             identity = await create_scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
             request = environment_service_pb2.CreateEnvironmentRequest(
-                name=name, template=template, identity=identity["name"]
+                name=name, template=template, identity=identity["name"], identity_uid=identity["uid"]
             )
             target = await platform.environment.create_environment(request)
             # Record an acknowledged create before checking any further contract or waiting for Ready.

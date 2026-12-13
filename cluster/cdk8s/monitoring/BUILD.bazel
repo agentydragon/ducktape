@@ -205,6 +205,7 @@ py_library(
     srcs = ["grafana_instance.py"],
     data = [
         "//cluster/cdk8s/monitoring/dashboards:agentplane.json",
+        "//cluster/cdk8s/monitoring/dashboards:agentplane-notifications.json",
         "//cluster/cdk8s/monitoring/dashboards:authentik.json",
         "//cluster/cdk8s/monitoring/dashboards:buildbuddy-executor-pool.json",
         "//cluster/cdk8s/monitoring/dashboards:cilium-agent.json",

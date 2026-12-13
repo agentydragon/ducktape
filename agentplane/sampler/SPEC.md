@@ -462,9 +462,20 @@ same source, such as an environment diff in the transcript and a full rendering 
 context. The projection on each entry identifies a diff or shortened user text. Provider requests
 use the native payload. Current `notify()` output uses its existing tool-call and cell provenance.
 
+The sampler can commit a result and the next intent together in either direction between a
+provider and a connected code host. After the last tool output, it checks for queued input,
+notifications, interrupts and recovery work under the conversation and Session locks. If any
+are present, the host changed, or compaction may be due, it saves just the result and returns
+to the turn loop. Input admitted after the check waits for the next step. The sampler only
+sends a prepared request after commit and a fresh check of the owner and attempt leases.
+
 The native API packages receive a provider-neutral evidence sink. Each
 stream event and its derived History observations commit atomically before parsing continues;
 evidence failure stops the stream without acknowledging the pending effect.
+After the first projection commits, a drained HTTP stream buffer allows one read to overlap
+a parsed batch write. Ready raw bytes may commit at the end of that batch. The parser sees
+those bytes only after commit. If the write fails, the sampler cancels and joins the read
+and discards any uncommitted bytes.
 Each provider-evidence write also requires its sampling or compaction intent to remain the current
 open intent under the owner fence, so late stream evidence from a settled or superseded intent is rejected.
 

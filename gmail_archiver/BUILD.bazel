@@ -133,6 +133,7 @@ py_library(
     deps = [
         "//gmail_api:filters",
         "//gmail_api:messages",
+        "//gmail_api:model",
         "@pypi//pydantic",
     ],
 )
@@ -217,7 +218,6 @@ py_test(
     srcs = ["test_filter_sync.py"],
     deps = [
         ":filter_sync",
-        ":gmail_api_models",
         ":gmail_yaml_filters_models",
         "//:conftest",
         "//gmail_api:labels",

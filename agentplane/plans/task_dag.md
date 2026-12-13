@@ -380,10 +380,7 @@ what a sender sees when a mailbox is full. Decide from observed mailbox growth.
 
 ### `SESSION_ADMISSION_CLOSE_REOPEN` — host stop on close
 
-**Close and reopen landed** (operator decisions, 2026-11-30: only the app may close or reopen; closing
-aborts the current turn; reopening resumes queued mailbox entries and every enqueued command). The
-contract is in the Dispatcher's [SPEC](../session_dispatcher/dispatcher/SPEC.md#session-admission-state);
-the app's Session menu has the controls.
+The app's Session menu implements [close and reopen](../session_dispatcher/dispatcher/SPEC.md#session-admission-state).
 
 Left: closing interrupts only the turn the Session's live activity shows. It does not stop the host or
 the harness, so a turn that starts after the close, or one the activity did not show, runs on. Decide
@@ -762,11 +759,11 @@ inputs, observable results and backend authorization when choosing its destinati
 | Open a Session                | `create_session` opens native or Central Sampler Sessions as the target Sandbox's Identity.                                                                                                                                                                                             | `sessions/create` requires explicit `create` for the exact execution Identity (even self) and `bind_session` for placement. The creator gets a receipt. Discovery still needs separate access. [Dispatcher admission](../session_dispatcher/dispatcher/SPEC.md#session-binding)                                                                                                                                                                                                                                                                                                                                                                         |
 | Submit or interrupt           | `submit_input` and `interrupt_turn` send Dispatcher commands for the approved Sandbox UID.                                                                                                                                                                                              | Dispatcher checks `control` by Session ID. It rechecks queued external control before wake and claim. Placement and wake permission remain separate. [Command admission](../session_dispatcher/dispatcher/api.go)                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Change model or effort        | `change_model` and `change_reasoning_effort` return a dispatch receipt. `get_session` reports observed effects separately.                                                                                                                                                              | `sessions/change_model` and `sessions/change_reasoning_effort` target a Session ID under the selected profile. Verify how clients distinguish a dispatch receipt from an applied, no-op or failed outcome in History. [Dispatcher RPCs](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto)                                                                                                                                                                                                                                                                                                                                          |
-| List Sessions                 | `list_sessions` lists History summaries for the exact Sandbox UID, including deleted Sandboxes.                                                                                                                                                                                         | `sessions/list_sessions` pages Dispatcher records visible to the selected authority, including waiting and failed materializations. A retained Sandbox list can use caller-scoped History `FindSessions` and summaries. [Legacy listing](../action_service/orchestration_v1/reads.go) [History read scope](../history_service/internal/rpc/service.go)                                                                                                                                                                                                                                                                                                  |
+| List Sessions                 | `list_sessions` lists History summaries for the exact Sandbox UID, including deleted Sandboxes.                                                                                                                                                                                         | `sessions/list_sessions` pages Dispatcher records visible to the selected authority, including waiting and failed materializations. A retained Sandbox list can use caller-scoped History `FindSessions` and summaries. [Legacy listing](../action_service/orchestration_v1/README.md) [History read scope](../history_service/internal/rpc/service.go)                                                                                                                                                                                                                                                                                                 |
 | Read retained state and turns | `get_session` includes live Sandbox readiness, recent dispatches and observed History effects. `read_turns` checks the live Sandbox and anchors a continuation to its UID.                                                                                                              | `sessions/get_session` and `history/get_session_summary` return separate records under execution-Identity read policy. `history/read_turns` exposes partial coverage and gaps. Check readiness and dispatch details separately and preserve replaced-Sandbox protections. [Delegation read contract](../action_service/session_delegation/README.md#reviewed-operations)                                                                                                                                                                                                                                                                                |
 | Wait or cancel                | `wait_for_turn` returns the first completion after a History cursor, including turns unrelated to a submitted command.                                                                                                                                                                  | `history/wait_for_turn` uses History's scoped `FollowSession` to reach the first completion after a caller-held cursor, and `sessions/get_dispatch` reports delivery of the exact input ID. Retained turn inputs keep their command IDs, so a command and its turn are correlated from retained facts. `sessions/cancel_input` adds queued-only cancellation before possible forwarding. Turn interruption and Action request cancellation remain separate operations. [Orchestration wait contract](../action_service/orchestration_v1/README.md#reading-and-waiting-for-turns) [History stream](../history_service/api/history/history_service.proto) |
 
-The broker still covers provisioning and compound reads. Preserve the list, wait and command-effect
+The broker retains provisioning and legacy input dispatch. Preserve the list, wait and command-effect
 views that callers need while moving individual reads and commands to their service facades.
 
 Before retirement, inventory staged direct tools, approval policies, stored launcher grants and
@@ -1224,7 +1221,7 @@ flowchart LR
     TABBY_REASONING_REPLAY[Verify Tabby reasoning replay after proxy rollout]
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION[Unscheduled: compact a prefix while sampling continues]
     CENTRAL_SAMPLER_DRAIN_BUDGET[Unscheduled: consider longer sampling drain]
-    AGENT_JSON_PERSISTENCE[Unscheduled: check remaining JSON and text inputs]
+    AGENT_JSON_PERSISTENCE[Project attribution, Identity and GitHub state into typed columns]
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
     CODE_MODE_HOST_DESIGN[Decision, unscheduled: keep Codex's code-mode host or own one]
     CLAUDE_REMOTE_EXECUTION_SPIKE[In review: gated native Claude remote tools]
@@ -1437,18 +1434,15 @@ without regressing first-delta latency, ordered replay or rejection of a stale w
 
 ### `AGENT_JSON_PERSISTENCE` — preserve agent-controlled JSON
 
-**Unscheduled follow-up.** The [storage inventory](../sampler/docs/effect_json_rollout.md#related-storage-cutovers)
-records the completed migrations, including workload registrations, and identifies remaining
-JSONB uses. Browser login attempts contain app-generated values.
+The [2026-12-12 audit and cleanup checklist](json_persistence.md) accounts for 19 JSONB
+columns. Start with Dispatcher service attribution and MCP Identity pairs independently.
+Then move GitHub state comparisons and filters into typed columns. Keep webhook retention
+lower priority and leave browser login attempts together.
 
-Trace caller-controlled fields in Sandbox records and templates, Action execution profiles,
-PolicyBinding checks, MCP Identity snapshots and Dispatcher attribution. Distinguish validated
-identifiers from arbitrary text. GitHub webhook bodies and derived facts remain lower priority.
-
-**Exit:** document where arbitrary input can reach a JSONB cast, JSONB column or text column
-that rejects it. For each reachable failure, preserve the supported input and test round-trip
-and recovery without replaying uncertain effects. Cover escaped NUL and lone surrogates in
-opaque JSON and literal NUL in arbitrary bytes.
+**Exit:** enforce complete attribution and Identity references, preserve historical consent,
+and prove unchanged deduplication, filtering and replay across upgrades. Separately test
+[remaining arbitrary inputs](../sampler/docs/effect_json_rollout.md#remaining-reachability)
+for lossless round trips, including escaped NUL and lone surrogates in opaque JSON.
 
 ### `CENTRAL_SAMPLER_DRAIN_BUDGET` — consider a longer sampling drain
 
@@ -2288,6 +2282,13 @@ Exit evidence: a controlled executor restart or kill produces a notice for affec
 claiming a whole-Pod restart, lost files or a cause that was not observed. Related to
 `AGENT_RESUME_NOTICE`, but not blocked on Sandbox suspend/resume work.
 
+**Harness restart mid-turn.** If the harness itself dies during a turn (for example, an
+OOM kill), wait until the replacement is ready and send the same Session a message that
+starts a turn so the agent can continue its interrupted task. Identify the interrupted
+work and report only observed causes. Let the agent check uncertain effects before retrying.
+Test that repeated recovery delivers one continuation, an idle Session stays idle, and
+executor loss with a live harness does not start a second turn.
+
 ### `RUNNER_BUSY_TRACKING` — the runner counts terminals and background processes as busy
 
 **Unscheduled; operator, 2026-10-14: not now, an open TODO that may be looked at later.** The runner
@@ -2485,7 +2486,7 @@ are irreplaceable, and a node that deletes a column or row stops for the operato
 
 ```mermaid
 flowchart TD
-    ACTION_BOX_IDLE_REAPER[Unscheduled: delete Action boxes nobody uses]
+    SANDBOX_BOX_CONVERGENCE[Unify Action boxes and Environments] --> ACTION_BOX_IDLE_REAPER[Unscheduled: delete Action boxes nobody uses]
     SANDBOX_ENVIRONMENT_RENAME_DESIGN[Later proposed: scope Sandbox to Environment naming]
     HISTORY_SERVICE_RENAME[Decision, unscheduled: History as a transcript service]
     SERVICE_SETTINGS_RETHINK[Decision, unscheduled: choose a shared service settings framework]
@@ -2519,16 +2520,15 @@ the new name. **Name decided, operator, 2026-11-14 UTC:** the Journal service
 
 ### `ACTION_BOX_IDLE_REAPER` — delete Action boxes nobody uses
 
-**Unscheduled; operator, 2026-10-11 PDT.** A small controller deletes Action box Pods with no
-`exec` for a configured time. The Action Service stamps a last-exec time on the box at each `exec`;
-a plain Pod delete is enough, since boxes have no seal. It takes over `TODO(sandbox-lifetime)` in
-`action_service/sandbox/inventory.go`; the closed draft [#7859](https://github.com/agentydragon/ducktape/pull/7859)
-expired agent-sandbox boxes the same way. It also revokes a box's `WorkloadCredential` whose bound
-Pod no longer exists, so a Pod deleted outside `dispose` or garbage collection leaves no resolvable
-record. It also collects the boxes whose caller Identity is gone: they outlive the Identity with their
-credentials revoked, and no caller can dispose of them since their old Identity cannot authenticate.
-Boxes and Sandboxes are to converge into one object type
-([`SANDBOX_BOX_CONVERGENCE`](task_freezer.md#sandbox_box_convergence--sandboxes-and-action-boxes-as-one-object-type)).
+**Blocked on [`SANDBOX_BOX_CONVERGENCE`](task_freezer.md#sandbox_box_convergence--sandboxes-and-action-boxes-as-one-object-type)
+(operator, 2026-12-12).** Unify Action boxes and Environments (Sandboxes) first. Implement
+automatic cleanup through the shared lifecycle once it owns workload deletion and credential
+revocation. A design alone does not unblock this work.
+
+Cover idle boxes (no `exec` for a configured interval), boxes whose caller Identity is gone,
+and orphaned `WorkloadCredential` registrations after a Pod disappears outside `dispose`.
+See `TODO(sandbox-lifetime)` in `action_service/sandbox/inventory.go` and the earlier
+[expiry prototype](https://github.com/agentydragon/ducktape/pull/7859).
 
 ### `SERVICE_SETTINGS_RETHINK` — how Agentplane services are configured
 
@@ -3910,8 +3910,12 @@ the name references to switch, one PR each:
 - **Environment references:** [templates](https://github.com/agentydragon/ducktape/pull/23562),
   [owner claim lookup](https://github.com/agentydragon/ducktape/pull/23568),
   [acting Identity](https://github.com/agentydragon/ducktape/pull/23572) and
-  [caller checks](https://github.com/agentydragon/ducktape/pull/23573). Roll PolicyService first,
-  then Environments, then the callers. Verify legacy bindings before requiring pins from callers.
+  [caller checks](https://github.com/agentydragon/ducktape/pull/23573). Verified in staging
+  on 2026-12-12. All six Sandbox records had acting Identity name/UID pairs matching live
+  Identities and template UIDs matching live templates. No backfill was needed. Policy,
+  Environments, Sessions, App and Actions replicas all included the UID changes. Retire
+  legacy acting Identity recovery and the insert trigger for old template writers. Preserve
+  unresolved template references across later same-name creates.
 - **Policy catalog:** a binding's PolicySets, a rule's EgressCredential and a grant's
   KubernetesRoleSets and the name in the policy record key. After the
   [standing registration writer](https://github.com/agentydragon/ducktape/pull/24102) and
@@ -4104,7 +4108,12 @@ Trace caller authentication, policy checks, storage constraints, receipts, CLI a
 Classify each Sandbox dependency as principal, target, execution provenance or lifetime owner.
 Track concrete replacements wherever the authenticated Identity should be the principal.
 
-For mail, allow an authorized Identity without a Sandbox to send and recover its receipt.
+**Mail prerequisite, deferred for design.** Define which sender Identity may send mail to
+which recipient Identity and how a target Session maps to that recipient. Decide grant
+scope and defaults before broadening sender admission. Coordinate with
+`SESSION_ACCESS_GROUPING_DESIGN` and `SESSION_IDENTITY_AUTHZ`.
+
+Once authorized, an Identity without a Sandbox should be able to send and recover its receipt.
 Key ownership, retry deduplication and quotas by Identity UID across Sandboxes. Preserve
 optional authenticated Sandbox provenance, including the original on retry. Cover a sender
 without a Sandbox, two Sandboxes sharing one Identity, same-name replacement, spoofed

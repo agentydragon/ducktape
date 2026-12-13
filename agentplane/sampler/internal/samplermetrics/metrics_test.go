@@ -81,7 +81,23 @@ func TestStream(t *testing.T) {
 	if h := got["sampler_wire_to_projection_seconds"].(metricdata.Histogram[float64]); h.DataPoints[0].Count != 1 {
 		t.Fatal(h)
 	}
+	// An overlapping read completes the partial frame while the previous
+	// frame is still in the store. Oldest age advances only at commit.
+	first := s.at
+	s.Reader = strings.NewReader("\n\ndata: fourth\n\n")
+	if _, err := s.Read(buf); err != nil {
+		t.Fatal(err)
+	}
+	collect(3)
+	if s.at != first {
+		t.Fatal("overlap changed oldest pending timestamp")
+	}
 	s.Parsed([]byte(`{}`))
+	s.Persisted(true)
+	collect(2)
+	if s.at != s.lastReadAt {
+		t.Fatal("projection did not advance to next read")
+	}
 	s.Close()
 	if h := collect(0)["sampler_provider_completion_lag_seconds"].(metricdata.Histogram[float64]); h.DataPoints[0].Count != 1 {
 		t.Fatal(h)
@@ -396,5 +412,16 @@ func TestSendTiming(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatal(want)
+	}
+}
+
+func TestCoalescedReadsCountOnlyCommittedWire(t *testing.T) {
+	reader, _ := testInstruments(t)
+	Transaction(t.Context(), time.Now(), 2, true, context.Canceled)
+	Transaction(t.Context(), time.Now(), 2, false, nil)
+	Transaction(t.Context(), time.Now(), 2, true, nil)
+	got := collectMetrics(t, reader)["sampler_evidence_coalesced_reads_total"].(metricdata.Sum[int64])
+	if len(got.DataPoints) != 1 || got.DataPoints[0].Value != 1 {
+		t.Fatal(got)
 	}
 }

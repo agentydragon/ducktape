@@ -1179,7 +1179,9 @@ private def checkSchedulesWith (promises : List HostPromise) {source candidate :
           | .decl _ _ (.unary .toString _) => true
           | _ => false) do
       throw why
-    let projected (leftReceiver rightReceiver : Option (PrefixProjection.RecordReceiver before.ready)) : Except StructuralRefusal (ScheduleResult promises source candidate) := do
+    let projected
+        (leftReceiver rightReceiver : Option (PrefixProjection.RecordReceiver before.ready)) :
+        Except StructuralRefusal (ScheduleResult promises source candidate) := do
       let project (units : List LinkedUnit) (keepOriginal : Std.HashSet Nat) receiver :=
         PrefixProjection.prepareAtOrAbove true promises recordPivots before.ready units
           (keepOriginal := keepOriginal) (receiver := receiver)
@@ -1207,9 +1209,9 @@ private def checkSchedulesWith (promises : List HostPromise) {source candidate :
         if let .ok result := projected left right then return result
       let leftFactory := receiver sourceUnits true
       let rightFactory := receiver candidateUnits true
-      if leftFactory.isNone && rightFactory.isNone then throw reason
-      let .ok result := projected (leftFactory.or left) (rightFactory.or right) | throw reason
-      return result
+      if leftFactory.isSome || rightFactory.isSome then
+        if let .ok result := projected (leftFactory.or left) (rightFactory.or right) then return result
+      throw reason
 
 /-- A top-level property store or deletion has an explicit receiver. Computed keys
 can overwrite any property for that receiver. -/

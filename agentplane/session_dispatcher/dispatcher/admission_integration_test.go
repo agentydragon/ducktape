@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"sync"
 	"testing"
 	"time"
@@ -29,7 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
-func TestOnlyTheAppClosesAndReopensAdmission(t *testing.T) {
+func TestAppControlsAdmissionAndNotificationsCannot(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	hub, err := wakeups.Listen(t.Context(), databaseURL, store.MailboxNotifyChannel)
 	if err != nil {
@@ -50,9 +51,7 @@ func TestOnlyTheAppClosesAndReopensAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	methods := Methods(rule)
-	for method, rule := range AdmissionMethods(appOnly) {
-		methods[method] = rule
-	}
+	maps.Copy(methods, AdmissionMethods(appOnly, appOnly))
 	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
 		dispatcherpb.RegisterSessionDispatcherServer(server, service)
 	}, peertls.AppURI, peertls.NotificationsURI)
@@ -88,8 +87,17 @@ func TestOnlyTheAppClosesAndReopensAdmission(t *testing.T) {
 	if got, err := notifications.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: session}); err != nil || got.GetSession().GetStatus().GetAdmission() != dispatcherpb.SessionStatus_ADMISSION_CLOSED {
 		t.Fatalf("get closed Session: %v %v", got, err)
 	}
-	if _, err := notifications.AppendMailboxEvent(ctx, event); status.Code(err) != codes.FailedPrecondition {
+	_, err = notifications.AppendMailboxEvent(ctx, event)
+	if status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("append to a closed Session: %v", err)
+	}
+	details := status.Convert(err).Details()
+	if len(details) != 1 {
+		t.Fatalf("closed Session details = %v", details)
+	}
+	refusal, ok := details[0].(*dispatcherpb.MailboxAppendRefusal)
+	if !ok || refusal.GetReason() != dispatcherpb.MailboxAppendRefusal_REASON_SESSION_CLOSED {
+		t.Fatalf("closed Session refusal = %v", details)
 	}
 	if _, err := app.AcknowledgeMailbox(ctx, &dispatcherpb.AcknowledgeMailboxRequest{SessionId: session, ThroughCursor: 0}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("acknowledge on a closed Session: %v", err)

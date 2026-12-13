@@ -61,15 +61,16 @@ follows it; code that differs converges on it.
   cannot safely carry its cause logs the detail and identifies the failed operation to the caller.
   See [error visibility](principles.md#keep-the-information-make-dropping-it-a-decision).
 - Go services use [GRPCClientOptions](../observability/tracing.go) for tracing and
-  [deadline labels](../grpc/rpcerrors/client.go). The CLI uses just the labels. Deadline errors name the RPC
+  [deadline labels](../grpc/rpcdeadline/client.go). The CLI uses just the labels. Deadline errors name the RPC
   method, including stream setup, send, receive and close. Other errors pass through.
 - [Python calls](../grpc/calls.py) log RPC failures and preserve the status code in `ServiceError`.
   Deadline expiry raises `TimeoutError`. For unary calls, `FAILED_PRECONDITION` raises `RefusedError`.
 
 ## Deadlines
 
-- Set unary deadlines from client settings and bound server-side backend work (use
-  `asyncio.timeout` in Python).
+- Set unary deadlines from client settings. In Go, chain [`rpcdeadline.UnaryTimeout`](../grpc/rpcdeadline/client.go)
+  before any interceptor that needs the bounded context. It preserves earlier caller deadlines.
+  Bound server-side backend work too (use `asyncio.timeout` in Python).
 - Long-lived streams carry no overall deadline. Bound the handshake and each write separately
   with Python's `asyncio.timeout` or a Go context. [`streaming.SendWithin`](../grpc/streaming/send.go)
   bounds a Go server's write under transport backpressure.

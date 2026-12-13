@@ -281,14 +281,17 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 		t.Fatalf("a spoofed sender: %v", err)
 	}
 	sendRules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: "mailbox-send"},
+		ObjectMeta: metav1.ObjectMeta{Name: "mailbox-send", UID: "00000000-0000-4000-8000-00000000000f"},
 		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
 			Type: "session_inbox_access", Operations: []string{"send_message"}, Targets: &policyapi.SandboxTargets{Sandboxes: []policyapi.SandboxTarget{{Name: ownerSandbox.Name}}},
 		}}},
 	})
 	sendRules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "mailbox-send"},
-		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: sender.Identity.Name}}, PolicySets: []string{"mailbox-send"}},
+		Spec: policyapi.PolicyBindingSpec{
+			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: sender.Identity.Name, UID: string(sender.Identity.UID)}},
+			PolicySets: []string{"mailbox-send"}, PolicySetUIDs: map[string]string{"mailbox-send": "00000000-0000-4000-8000-00000000000f"},
+		},
 	})
 	granted, err := send(sender.URI, "granted")
 	if err != nil || granted.GetEntry().GetMessage().GetSender().GetUid() != string(sender.Identity.UID) {

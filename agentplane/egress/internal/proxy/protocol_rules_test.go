@@ -78,7 +78,7 @@ func TestProtocolFeatureGates(t *testing.T) {
 			}))
 			origin := func(port string) string { return "https://" + fixtureHost + ":" + port }
 			credential := resources.Credential{
-				Name: "scm", Source: resources.SecretKey{Name: "scm", Key: "token"},
+				UID: testCredentialUID("scm"), Name: "scm", Source: resources.SecretKey{Name: "scm", Key: "token"},
 				Targets: []resources.Target{
 					resources.BasicPassword{Header: "Authorization"},
 					resources.SchemeToken{Header: "Authorization", Scheme: "Bearer"},
@@ -86,7 +86,7 @@ func TestProtocolFeatureGates(t *testing.T) {
 			}
 			l.index.PutCredential(credential)
 			l.index.PutSecret(resources.NewSecret("scm", map[string]string{"token": "fixture-token"}))
-			ref := &v1alpha1.CredentialRef{Name: credential.Name}
+			ref := &v1alpha1.CredentialRef{Name: credential.Name, UID: credential.UID}
 			l.allow(
 				v1alpha1.Rule{
 					Type: resources.GitSmartHTTPRuleType, CredentialRef: ref,

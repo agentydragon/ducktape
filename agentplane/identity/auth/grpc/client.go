@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcdeadline"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -64,7 +65,7 @@ func DialDelegated(target, tokenPath string, timeout time.Duration, transport *p
 		return nil, err
 	}
 	// Chain the fixed timeout first so caller interceptors always see the bounded context.
-	unaryInterceptors := []grpc.UnaryClientInterceptor{withTimeout(timeout)}
+	unaryInterceptors := []grpc.UnaryClientInterceptor{rpcdeadline.UnaryTimeout(timeout)}
 	if interceptors.Unary != nil {
 		unaryInterceptors = append(unaryInterceptors, interceptors.Unary)
 	}
@@ -117,13 +118,5 @@ type tokenFileError struct{ message string }
 func (e *tokenFileError) Error() string { return e.message }
 
 func (e *tokenFileError) GRPCStatus() *status.Status { return status.New(codes.Unavailable, e.message) }
-
-func withTimeout(timeout time.Duration) grpc.UnaryClientInterceptor {
-	return func(ctx context.Context, method string, request, reply any, connection *grpc.ClientConn, invoker grpc.UnaryInvoker, options ...grpc.CallOption) error {
-		ctx, cancel := context.WithTimeout(ctx, timeout)
-		defer cancel()
-		return invoker(ctx, method, request, reply, connection, options...)
-	}
-}
 
 var _ credentials.PerRPCCredentials = delegatedCredentials{}

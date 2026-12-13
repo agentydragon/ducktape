@@ -72,17 +72,19 @@ async def _sandbox(
     # A replacement Sandbox of the same name gets its own Identity.
     async with (
         scenario_identity(cluster, f"{name}-{uuid4().hex[:6]}", policies) as identity,
-        _sandbox_as(environment, name, identity["name"]) as target,
+        _sandbox_as(environment, name, identity_ref(identity)) as target,
     ):
         yield target, identity_ref(identity)
 
 
 @asynccontextmanager
 async def _sandbox_as(
-    environment: EnvironmentServiceClient, name: str, identity: str
+    environment: EnvironmentServiceClient, name: str, identity: identity_pb2.Identity
 ) -> AsyncIterator[identity_pb2.EnvironmentTarget]:
     target = await environment.create_environment(
-        environment_service_pb2.CreateEnvironmentRequest(name=name, template=POD_TEMPLATE, identity=identity)
+        environment_service_pb2.CreateEnvironmentRequest(
+            name=name, template=POD_TEMPLATE, identity=identity.name, identity_uid=identity.uid
+        )
     )
     try:
         await environment.wait_for_environment(target, is_ready, timeout_s=SANDBOX_READY_SECONDS)

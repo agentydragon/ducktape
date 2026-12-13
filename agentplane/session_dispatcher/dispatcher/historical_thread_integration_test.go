@@ -34,7 +34,7 @@ func TestHistoricalThreadLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	methods := Methods(rule)
-	maps.Copy(methods, AdmissionMethods(appOnly))
+	maps.Copy(methods, AdmissionMethods(appOnly, appOnly))
 	conn := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
 		dispatcherpb.RegisterSessionDispatcherServer(server, service)
 	}, peertls.AppURI, peertls.NotificationsURI)

@@ -292,7 +292,7 @@ type blockingEvidenceSink struct {
 	ctxErr  error
 }
 
-func (s *blockingEvidenceSink) RecordBatch(ctx context.Context, _ []protocol.EvidenceRecord) error {
+func (s *blockingEvidenceSink) RecordBatch(ctx context.Context, _ []protocol.EvidenceRecord, _ protocol.ReadyWire) error {
 	s.entered <- struct{}{}
 	<-s.release
 	s.ctxErr = ctx.Err()
@@ -349,7 +349,9 @@ func TestProviderEvidenceAndCallerCancellationAreNotTransient(t *testing.T) {
 
 type rejectingSink struct{ err error }
 
-func (s rejectingSink) RecordBatch(context.Context, []protocol.EvidenceRecord) error { return s.err }
+func (s rejectingSink) RecordBatch(context.Context, []protocol.EvidenceRecord, protocol.ReadyWire) error {
+	return s.err
+}
 
 func TestFailedHeadWriteClosesBodyBeforeIdlePhase(t *testing.T) {
 	body := &blockedBody{started: make(chan struct{}), closed: make(chan struct{})}
@@ -370,5 +372,45 @@ func TestFailedHeadWriteClosesBodyBeforeIdlePhase(t *testing.T) {
 	case <-body.closed:
 	default:
 		t.Fatal("response body leaked after head write failure")
+	}
+}
+
+type partialBody struct{ err error }
+
+func (b partialBody) Read(p []byte) (int, error) {
+	return copy(p, "data: partial"), b.err
+}
+
+func TestOverlapKeepsBytesAndReadError(t *testing.T) {
+	readErr := errors.New("connection lost")
+	storeErr := errors.New("wire write failed")
+	for _, tc := range []struct {
+		name string
+		take bool
+		want error
+	}{
+		{"already committed", true, readErr},
+		{"standalone write failed", false, storeErr},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stream := streamBody{capturedBody: capturedBody{Reader: partialBody{readErr}, ctx: t.Context(), sink: rejectingSink{storeErr}}}
+			buf := make([]byte, 32)
+			ready := stream.start(len(buf))
+			if tc.take {
+				if got := string(<-ready); got != "data: partial" {
+					t.Fatal(got)
+				}
+			}
+			n, err := stream.Read(buf)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("got %v, want %v", err, tc.want)
+			}
+			if tc.take && string(buf[:n]) != "data: partial" {
+				t.Fatal("lost committed partial frame")
+			}
+			if !tc.take && (n != 0 || !errors.As(err, new(*protocol.ProviderEvidencePersistenceError))) {
+				t.Fatalf("exposed uncommitted bytes or lost persistence failure: %d %v", n, err)
+			}
+		})
 	}
 }

@@ -96,6 +96,21 @@ references, before resuming those operations. Roll back the serving image to the
 UID-aware writer release if necessary and keep migration 20 applied. Returning to a
 name-following release requires a reviewed cutover that accounts for any reused names.
 
+### Direct set reference backfill
+
+Deploy migration 22 after migration 21 and after all PolicyService writers emit direct
+set references. Migration 22 copies the existing ordered names and pins into
+`policySetRefs` and `roleSetRefs` under the policy writer lock. It preserves unknown
+fields, stale pins and unresolved zero UUIDs. A missing pin stops the migration.
+Investigate the affected record before retrying. Never infer a historical UID from a
+current name.
+
+Check that every binding and grant has one reference per name with the same UID as
+the corresponding map entry. Keep the maps and name lists through the rollback
+window. A rollback to a map-only writer can drop direct references on edit. Check
+again after restoring the newer release and backfill any affected records before
+removing the old fields.
+
 ### Running the catalog without Kubernetes
 
 Set `kubernetes_enabled: false` in the settings above and omit `subject_namespaces`,

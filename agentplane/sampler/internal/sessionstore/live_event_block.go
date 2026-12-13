@@ -97,11 +97,11 @@ func insertLiveJournalBlock(ctx context.Context, tx *sql.Tx, sessionID string, s
 	if err := verifyJournalBlock(payload, first, last, source); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, insertJournalBlock, sessionID, first, last, payload); err != nil {
-		return err
-	}
-	deleted, err := tx.ExecContext(ctx, `DELETE FROM sampler_event WHERE session_id=$1 AND sequence BETWEEN $2 AND $3`,
-		sessionID, first, last)
+	deleted, err := tx.ExecContext(ctx, `WITH installed AS (
+		`+insertJournalBlock+` RETURNING session_id,first_sequence,last_sequence
+	) DELETE FROM sampler_event e USING installed b
+	WHERE e.session_id=b.session_id AND e.sequence BETWEEN b.first_sequence AND b.last_sequence`,
+		sessionID, first, last, payload)
 	if err != nil {
 		return err
 	}

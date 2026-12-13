@@ -176,9 +176,13 @@ func serveDiscoveryWithDelegation(
 	return serveDiscoveryWithOptions(t, newPolicy(t), objects, catalog, delegatedMethods, nil)
 }
 
+func fixtureCallers() Callers {
+	return Callers{Readers: []string{peertls.ActionsURI, peertls.NotificationsURI}, Managers: []string{peertls.ActionsURI}, Launchers: []string{peertls.RuntimeProxyURI}}
+}
+
 func fixtureMethods(t *testing.T) auth.Methods {
 	t.Helper()
-	methods, err := WithServiceCallers(Methods(nil), []string{peertls.ActionsURI, peertls.NotificationsURI}, []string{peertls.ActionsURI}, []string{peertls.RuntimeProxyURI}, nil, nil)
+	methods, err := fixtureCallers().Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,10 +283,11 @@ func TestIdentityChangeRequiresManagerAndCurrentSandbox(t *testing.T) {
 	resource.Status.StopStage = observedstate.StopStageStopped
 	objects := readerWithObjects(t, resource, executionAccountObject(sandboxUID))
 	policy := newPolicy(t)
-	policy.CreateIdentityAndWait(t, "test-agent")
+	identity := policy.CreateIdentityAndWait(t, "test-agent")
 	rpc, _ := serveDiscoveryWithOptions(t, policy, objects, runtimeconfig.Catalog{}, nil, nil)
 	request := &environmentpb.SetEnvironmentIdentityRequest{
-		Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}, IdentityName: "test-agent",
+		Target:       &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID},
+		IdentityName: identity.Name, IdentityUid: identity.UID,
 	}
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.NotificationsURI), request); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ungranted caller = %v", err)
@@ -292,6 +297,16 @@ func TestIdentityChangeRequiresManagerAndCurrentSandbox(t *testing.T) {
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), stale); status.Code(err) != codes.NotFound {
 		t.Fatalf("stale target = %v", err)
 	}
+	withoutUID := proto.CloneOf(request)
+	withoutUID.IdentityUid = ""
+	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), withoutUID); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("name-only binding = %v, want InvalidArgument", err)
+	}
+	wrongUID := proto.CloneOf(request)
+	wrongUID.IdentityUid = "same-name-successor-uid"
+	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), wrongUID); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("stale selected Identity UID = %v, want InvalidArgument", err)
+	}
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), request); err != nil {
 		t.Fatal(err)
 	}
@@ -300,6 +315,7 @@ func TestIdentityChangeRequiresManagerAndCurrentSandbox(t *testing.T) {
 		t.Fatalf("saved identity = %v", stored.Spec.Identity)
 	}
 	request.IdentityName = ""
+	request.IdentityUid = ""
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), request); err != nil {
 		t.Fatal(err)
 	}
@@ -511,7 +527,11 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 				t.Fatal(err)
 			}
 			svids := policyFixture.SVIDResolver(t, []string{discoveryNamespace}, identities)
-			connection := grpcmethods.ServeTLS(t, peertls.SandboxControllerURI, Methods(svids), func(server *grpc.Server) {
+			methods, err := Callers{}.Methods(svids)
+			if err != nil {
+				t.Fatal(err)
+			}
+			connection := grpcmethods.ServeTLS(t, peertls.SandboxControllerURI, methods, func(server *grpc.Server) {
 				environmentpb.RegisterEnvironmentServiceServer(server, service)
 			}, uri)
 			rpc := environmentpb.NewEnvironmentServiceClient(grpcmethods.AsCaller(connection, uri))

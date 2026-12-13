@@ -134,10 +134,10 @@ async def delete_scenario_identity(cluster: Cluster, identity: ScenarioIdentity)
 
 @asynccontextmanager
 async def scenario_identity(cluster: Cluster, name: str, policy_sets: list[str]) -> AsyncIterator[ScenarioIdentity]:
-    """Create the Identity of this name and one binding of policy_sets that it owns, as a launch
-    does (PolicyService GrantIdentityPolicyBinding); yield it (name for a Sandbox's spec.identity,
-    name and UID for a Session); delete it, and by garbage collection its binding, once the scenario
-    is done with it."""
+    """Yield the exact Identity for Sandbox and Session creation with its launch policy grant.
+
+    Delete the Identity after the scenario so garbage collection removes its binding.
+    """
     identity = await create_scenario_identity(cluster, name, policy_sets)
     try:
         yield identity

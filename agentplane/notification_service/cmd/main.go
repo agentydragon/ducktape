@@ -136,6 +136,11 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	defer actionsConnection.Close()
 	runner := transaction.New(db)
 	subscriptions := subscriptionstore.New(db, runner, c.Quotas)
+	retryMetrics, err := subscriptions.RegisterMailboxRetryMetrics(otel.Meter("agentplane/notification_service/subscriptions"))
+	if err != nil {
+		return fmt.Errorf("initialize mailbox retry metrics: %w", err)
+	}
+	defer retryMetrics.Unregister()
 	publisher := publication.Adapter{Mode: c.GitHub.WakeMode}
 	githubFanout := fanout.New(db, runner, subscriptions, dispatcherpb.NewSessionDispatcherClient(dispatcherConnection), publisher)
 	actionsSource := &actions.Source{

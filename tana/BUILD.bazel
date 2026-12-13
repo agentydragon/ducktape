@@ -8,6 +8,7 @@ py_test(
     deps = [
         "//:conftest",
         "//tana/domain:nodes",
+        "//tana/domain:types",
         "//tana/export:convert",
         "//tana/export:export_node_subset",
         "//tana/export:tana_issues_to_tanapaste",

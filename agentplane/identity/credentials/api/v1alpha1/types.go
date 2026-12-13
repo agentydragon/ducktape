@@ -18,10 +18,10 @@ const (
 type IdentitySubject struct {
 	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name"`
-	// UID pins the Identity incarnation. Only legacy registrations may still
-	// follow a name until the owner reconciles the record.
+	// UID is the exact Identity incarnation the workload acts as. A registration without it is invalid.
+	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:Format=uuid
-	UID types.UID `json:"uid,omitempty"`
+	UID types.UID `json:"uid"`
 }
 
 // Subject is the Identity a workload acts as.

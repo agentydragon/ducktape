@@ -343,7 +343,11 @@ async def a_standing_workload_authenticates_by_its_svid_and_its_prune_revokes(
         namespace=cluster.namespace, name=name, declaration_uid=str(uuid4())
     )
     async with policy_manager_client(cluster) as policy:
-        registration = await policy.ensure_standing_registration(owner, identity_name=view.identity_name)
+        identity = await policy.get_identity(view.identity_name)
+        assert identity is not None
+        registration = await policy.ensure_standing_registration(
+            owner, identity_name=view.identity_name, identity_uid=identity.identity.uid
+        )
         try:
             async for attempt in AsyncRetrying(
                 stop=stop_after_delay(_STANDING_SECONDS), wait=wait_fixed(1), reraise=True

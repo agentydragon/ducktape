@@ -1,7 +1,6 @@
 """Tests for GmailToolsClient over a fake googleapiclient-shaped Gmail service.
 
-The client handles writes. The service is faked, and the tests use real gmail_api models
-for its label and draft responses. Generated reads are exercised in test_gmail.py.
+The service returns Gmail wire data. Generated reads are exercised in test_gmail.py.
 """
 
 from __future__ import annotations
@@ -12,11 +11,9 @@ from typing import Any
 
 import pytest
 import pytest_bazel
-from pydantic import BaseModel
 
 from gmail_api.filters import FilterAction, FilterCriteria
-from gmail_api.labels import CreateLabelRequest, GmailLabel, LabelType, PatchLabelRequest
-from gmail_api.messages import Draft, Message
+from gmail_api.labels import CreateLabelRequest, PatchLabelRequest
 from x.google_mcp_server.gmail_client import (
     CreateGmailDraftArgs,
     GmailLabelRef,
@@ -24,10 +21,6 @@ from x.google_mcp_server.gmail_client import (
     ModifyGmailThreadLabelsArgs,
     UpdateGmailDraftArgs,
 )
-
-
-def _dump(model: BaseModel) -> dict[str, Any]:
-    return model.model_dump(by_alias=True, exclude_none=True)
 
 
 class _Executable:
@@ -56,7 +49,7 @@ class _FakeLabels:
         self._svc = svc
 
     def list(self, *, userId):  # noqa: N803 -- mirrors Gmail's kwarg casing; used by _user_labels()
-        return _Executable({"labels": [_dump(label) for label in self._svc.labels]})
+        return _Executable({"labels": self._svc.labels})
 
     def create(self, *, userId, body):  # noqa: N803
         self._svc.calls.append(("labels.create", body))
@@ -83,11 +76,11 @@ class _FakeDrafts:
 
     def create(self, *, userId, body):  # noqa: N803
         self._svc.calls.append(("drafts.create", body))
-        return _Executable(self._svc.draft_response)
+        return _Executable({"id": "d1", "message": {"id": "m1", "threadId": "t1"}})
 
     def update(self, *, userId, id, body):  # noqa: N803
         self._svc.calls.append(("drafts.update", {"id": id, **body}))
-        return _Executable(self._svc.draft_response)
+        return _Executable({"id": "d1", "message": {"id": "m1"}})
 
     def delete(self, *, userId, id):  # noqa: N803
         self._svc.calls.append(("drafts.delete", {"id": id}))
@@ -136,8 +129,7 @@ class _FakeUsers:
 
 @dataclass
 class _FakeGmailService:
-    labels: list[GmailLabel] = field(default_factory=list)
-    draft_response: dict[str, Any] = field(default_factory=dict)
+    labels: list[dict[str, str]] = field(default_factory=list)
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     created_label_seq: int = 0
     created_filter_seq: int = 0
@@ -165,10 +157,6 @@ def _call(svc: _FakeGmailService, name: str) -> dict[str, Any]:
     return matches[0]
 
 
-def _draft(draft_id: str, message_id: str) -> Draft:
-    return Draft(id=draft_id, message=Message(id=message_id, thread_id="t1"))
-
-
 def test_create_label_sends_body_and_parses(svc: _FakeGmailService, client: GmailToolsClient) -> None:
     label = client.labels_create(CreateLabelRequest(name="receipts/amazon"))
     assert label.name == "receipts/amazon"
@@ -190,7 +178,6 @@ def test_delete_label_calls_delete(svc: _FakeGmailService, client: GmailToolsCli
 
 
 def test_create_draft_encodes_mime_and_returns_draft_resource(svc: _FakeGmailService, client: GmailToolsClient) -> None:
-    svc.draft_response = _dump(_draft("d1", "m1"))
     result = client.drafts_create(
         CreateGmailDraftArgs(
             to=["a@example.com"], cc=["b@example.com"], bcc=["c@example.com"], subject="Hi", body="Hello there"
@@ -199,6 +186,7 @@ def test_create_draft_encodes_mime_and_returns_draft_resource(svc: _FakeGmailSer
     assert result.id == "d1"
     assert result.message is not None
     assert result.message.id == "m1"
+    assert result.message.thread_id == "t1"
     body = _call(svc, "drafts.create")
     decoded = base64.urlsafe_b64decode(body["message"]["raw"]).decode()
     assert "To: a@example.com" in decoded
@@ -209,13 +197,11 @@ def test_create_draft_encodes_mime_and_returns_draft_resource(svc: _FakeGmailSer
 
 
 def test_create_draft_reply_carries_thread_id(svc: _FakeGmailService, client: GmailToolsClient) -> None:
-    svc.draft_response = _dump(_draft("d1", "m1"))
     client.drafts_create(CreateGmailDraftArgs(to=["a@example.com"], subject="Re", body="ok", thread_id="t1"))
     assert _call(svc, "drafts.create")["message"]["threadId"] == "t1"
 
 
 def test_update_draft_replaces_message_and_carries_id(svc: _FakeGmailService, client: GmailToolsClient) -> None:
-    svc.draft_response = _dump(_draft("d1", "m1"))
     result = client.drafts_update(
         UpdateGmailDraftArgs(draft_id="d9", to=["a@example.com"], cc=["b@x"], bcc=["c@x"], subject="Re", body="edited")
     )
@@ -262,7 +248,7 @@ def test_batch_modify_creates_missing_add_label_and_modifies_threads(
 
 
 def test_batch_modify_reuses_existing_label(svc: _FakeGmailService, client: GmailToolsClient) -> None:
-    svc.labels = [GmailLabel(id="Label_9", name="urgent", type=LabelType.USER)]
+    svc.labels = [{"id": "Label_9", "name": "urgent", "type": "user"}]
     result = client.threads_modify_labels(ModifyGmailThreadLabelsArgs(thread_ids=["t1"], add=["urgent"]))
     assert result.added == [GmailLabelRef(name="urgent", id="Label_9")]
     assert not any(called == "labels.create" for called, _ in svc.calls)  # not re-created

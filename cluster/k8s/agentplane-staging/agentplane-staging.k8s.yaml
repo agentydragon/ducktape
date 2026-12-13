@@ -7400,8 +7400,8 @@ data:
     If the task requires a target outside that view, inspect the live catalog for an Action offering
     service authority. Submit a separate request for the narrowest read that answers the question;
     include the target and the reason for wider access in its title or description. Use the identifiers
-    its schema requires. For example, `orchestration_v1/read_turns`, where offered, needs the
-    Session UUID and the correct Sandbox name and UID. Approval allows the Action to use its service
+    its schema requires. For example, `history/read_turns` takes a Session UUID without a Sandbox
+    lookup. Approval allows the Action to use its service
     principal; the backend still enforces that principal's grants and the request's target and filters.
 
     For a retained thread whose Session UUID you already have, first inspect
@@ -7646,7 +7646,10 @@ data:
     The placeholder is `agentplane-credential-<name>`, where `<name>` is the EgressCredential's
     `metadata.name`, not a PolicySet name. If you already know that exact credential name, its derived
     literal is usable after checking the current route and presentation; no PolicySet lookup is needed
-    just to construct it. The rules response gives the literal directly.
+    just to construct it. Substitution still requires the rule's nonempty, nonzero UID pin to match the
+    live EgressCredential. A missing or unresolved pin, or a same-name replacement, leaves the
+    credential unavailable; `agentplane egress rules` omits its presentation details. When available,
+    the rules response gives the literal directly.
 
     Preserve proxy settings in child tools. A placeholder forwarded to a different machine or remote
     execution service may remain inert: that process does not inherit your Sandbox's substitution
@@ -8016,8 +8019,8 @@ data:
     in its final reply whether or not it could send the message. If the reply
     could not be delivered through the inbox, the orchestrator can recover it by
     reading the worker's retained turn, for example with
-    [`orchestration_v1/read_turns`](https://github.com/agentydragon/ducktape/blob/devel/agentplane/action_service/orchestration_v1/README.md)
-    for a broker-launched worker it is allowed to read. Check the artifact itself
+    [`history/read_turns`](https://github.com/agentydragon/ducktape/blob/devel/agentplane/action_service/docs/agents/session_delegation.md)
+    with read access to the worker's Session. Check the artifact itself
     before integrating it. This works independently of whether an inbox message
     woke the parent.
 
@@ -12354,15 +12357,7 @@ data:
         direct_tools:
           - list_launch_presets
         hidden_actions:
-          - change_model
-          - change_reasoning_effort
-          - create_session
-          - get_session
-          - interrupt_turn
-          - list_sessions
-          - read_turns
           - submit_input
-          - wait_for_turn
       environments:
         title: Environments
         description: Find, refresh, and resume existing environments using each Action's selected authority.

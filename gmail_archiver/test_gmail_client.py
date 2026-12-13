@@ -250,7 +250,10 @@ def test_metadata_batch_retries_rate_limited_ids_and_returns_per_id_failures() -
 
     messages, errors = _client(transport).get_messages_metadata_batch(["a", "b"], 2)
 
-    assert [message.id for message in messages] == ["a", "b"]
+    assert [(m.id, m.label_ids, m.internal_date) for m in messages] == [
+        ("a", ["INBOX"], "1700000000000"),
+        ("b", ["INBOX"], "1700000000000"),
+    ]
     assert errors == []
     assert transport.batch_calls == [["a", "b"], ["b"]]
 

@@ -152,11 +152,20 @@ func (s *Service) SetEnvironmentIdleSuspend(ctx context.Context, request *enviro
 
 func (s *Service) SetEnvironmentIdentity(ctx context.Context, request *environmentpb.SetEnvironmentIdentityRequest) (*emptypb.Empty, error) {
 	return s.mutateEnvironment(ctx, request.GetTarget(), func(access *management.Access, name, uid string) error {
+		if request.GetIdentityName() == "" {
+			if request.GetIdentityUid() != "" {
+				return &management.InvalidSandboxError{Reason: "an Identity UID cannot be supplied without its name"}
+			}
+			return access.SetIdentity(ctx, name, uid, nil)
+		}
+		if request.GetIdentityUid() == "" {
+			return &management.InvalidSandboxError{Reason: "the Identity UID is required when setting a binding"}
+		}
 		identity, err := access.ResolveIdentity(ctx, request.GetIdentityName())
 		if err != nil {
 			return err
 		}
-		if expected := request.GetIdentityUid(); expected != "" && expected != identity.GetUid() {
+		if expected := request.GetIdentityUid(); expected != identity.GetUid() {
 			return &management.InvalidSandboxError{Reason: "the named Identity no longer has the requested UID"}
 		}
 		return access.SetIdentity(ctx, name, uid, identity)

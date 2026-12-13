@@ -135,7 +135,6 @@ const linkedRefusals = new Map([
     /repeated local or imported binding/,
   ],
   ["modules: an import of a name the module does not export", /does not export absent/],
-  ["modules: an import cannot be assigned", /does not export late/],
 ]);
 const refusedByLowering = [];
 
@@ -909,7 +908,10 @@ assert.equal(
 );
 const witnessedGraphs = jobs.filter((j) => j.linked && j.expectedOutput);
 assert.equal(witnessedGraphs.length, broad ? count : 0);
-for (const job of witnessedGraphs) assert.deepEqual(job.node.out, job.expectedOutput, job.label);
+for (const job of jobs.filter((j) => j.expectedOutput)) {
+  assert.deepEqual(job.node.out, job.expectedOutput, job.label);
+  assert.deepEqual(job.result.out, job.expectedOutput, job.label);
+}
 console.log(`generated linked programs: ${linked.length}, compared with Node and Plan.evalOrder`);
 for (const job of jobs.filter((j) => j.opaqueCase?.expectedOutput)) {
   assert.deepEqual(job.node.out, job.opaqueCase.expectedOutput, job.label);

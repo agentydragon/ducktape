@@ -54,8 +54,9 @@ func addEnvironmentGrant(
 	selector policyapi.EnvironmentSelector,
 	expiresAt *metav1.Time,
 ) {
+	policySetUID := uuid.NewString()
 	rules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: name},
+		ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID(policySetUID)},
 		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
 			Type: "environment", Operations: []string{operation}, Environments: []policyapi.EnvironmentSelector{selector},
 		}}},
@@ -63,8 +64,8 @@ func addEnvironmentGrant(
 	rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: subject.Name}},
-			PolicySets: []string{name}, ExpiresAt: expiresAt,
+			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: subject.Name, UID: subject.UID}},
+			PolicySets: []string{name}, PolicySetUIDs: map[string]string{name: policySetUID}, ExpiresAt: expiresAt,
 		},
 	})
 }
@@ -325,7 +326,11 @@ func TestIdentityNativeCreateHidesSandboxDeletedWhileWaitingForLock(t *testing.T
 func createRules(id *identitypb.Identity) *reader.Index[sessionaccess.Rule] {
 	rules := sessionaccess.NewIndex()
 	rules.PutIdentity(auth.Identity{Name: id.Name, UID: id.Uid})
-	rules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "create"}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: sessionaccess.RuleType, Operations: []string{"create"}, TargetIdentity: &policyapi.SessionIdentity{Name: id.Name, UID: types.UID(id.GetUid())}}}}})
-	rules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "create"}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: id.Name}}, PolicySets: []string{"create"}}})
+	policySetUID := uuid.NewString()
+	rules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "create", UID: types.UID(policySetUID)}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: sessionaccess.RuleType, Operations: []string{"create"}, TargetIdentity: &policyapi.SessionIdentity{Name: id.Name, UID: types.UID(id.GetUid())}}}}})
+	rules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "create"}, Spec: policyapi.PolicyBindingSpec{
+		Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: id.Name, UID: id.GetUid()}},
+		PolicySets: []string{"create"}, PolicySetUIDs: map[string]string{"create": policySetUID},
+	}})
 	return rules
 }

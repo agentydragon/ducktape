@@ -10,6 +10,49 @@ operations, error data, reconnect and HTTP edge cases; current tests cover selec
 protocol parity. Discovery V2 and environment configuration reads are not implemented. Separate
 the backend's memory budget from its commands so a tool OOM does not kill the execution owner.
 
+## Decouple the Executor gRPC contract from Codex
+
+Review the [Executor API](runtime/execution/executor.proto) for Codex-specific choices such as
+`ExecutionEnvironmentPolicy.ignore_default_excludes`. Define what native callers need to express
+without requiring them to know Codex defaults. Evaluate translating Codex WebSocket requests and
+notifications to and from the gRPC stream at the compatibility boundary. Check that process output,
+exit and reconnect behavior survive translation and reject unsupported policies before launch.
+Plan for mixed client and server versions before retiring any protobuf fields.
+
+Test reconnect after output eviction. In a [replay probe](https://app.buildbuddy.io/invocation/001ce4f3-e309-4942-bdc5-a5a4f451408f),
+a process exited with code 7 either before or after the first byte of output. A descendant wrote
+a second byte after exit. With only the second byte retained, gRPC `ReadProcess` returned identical
+responses for both histories at every cursor from 0 through 4. Codex WebSocket replay reported
+`process/exited` at sequence 1 or 2, then output at 3 and close at 4.
+
+A [second probe](https://app.buildbuddy.io/invocation/c5f807a2-75ab-43a0-b67a-255ed6d10a74)
+exposed the native exit and close sequence numbers as optional `ReadProcess` response fields.
+For a known, closed process, all 100 comparisons matched the WebSocket notifications across five
+runs, two histories, two retention limits and five cursors. The fields are experimental. A fresh
+adapter also needs to discover retained processes on resume. The [shim](runtime/execution/codexshim/shim.go)
+calls `Session.ProcessIDs()` directly. The typed API lacks that operation.
+
+## Decide which child environment restrictions belong in native execution
+
+The [native executor](runtime/execution/envpolicy/policy.go) follows
+[Codex 0.162.1](https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/protocol/src/shell_environment.rs#L14-L34)
+and strips six names even after explicit overrides. The launcher passes configured
+`harness_environment` values to the executor. A source audit found no Agentplane launcher
+configuration supplying these names. Check deployment-specific inputs before relaxing the policy.
+
+- `CODEX_EXEC_SERVER_NOISE_AUTH_TOKEN` authenticates Noise rendezvous.
+- `CODEX_GUARDIAN_DECISIONS_API_KEY` authenticates Guardian scoring requests.
+- `NODE_REPL_AUTH_TOKEN` authenticates Node REPL MCP requests. Codex separately
+  [allows HTTP header lookup](https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/exec-server/tests/http_request.rs#L46-L84)
+  for this token, as does the [shim](runtime/execution/codexshim/http.go).
+- `OPENAI_FEDERATION_RULE_ID`, `OPENAI_IDENTITY_TOKEN_FILE` and optional
+  `OPENAI_WORKLOAD_IDENTITY_CONTEXT` configure workload identity. Removing the assertion file
+  path from the environment leaves the file's access permissions unchanged.
+
+Decide whether native gRPC needs each restriction independently of Codex compatibility.
+Before removing a restriction, test the intended child environment through both gRPC and the
+Codex WebSocket shim with inheritance, policy overrides and explicit values.
+
 ## Resolve legacy Codex inputs without a client message ID
 
 Some retained Codex inputs predate `clientUserMessageId`. A matching historical text item does

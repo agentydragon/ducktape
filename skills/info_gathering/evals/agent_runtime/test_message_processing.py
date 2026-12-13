@@ -17,9 +17,7 @@ from openai_utils.model import (
 from openai_utils.testing.openai_mock import NoopOpenAIClient
 from openai_utils.testing.responses import DecoratorMock
 from skills.info_gathering.evals.agent_runtime.agent import Agent
-from skills.info_gathering.evals.agent_runtime.loop_control import AllowAnyToolOrTextMessage
 from skills.info_gathering.evals.agent_runtime.testing.handlers import TextCaptureHandler, run_until_text
-from skills.info_gathering.evals.agent_runtime.testing.matchers import assert_items_include_instances
 from skills.info_gathering.evals.agent_runtime.testing.mcp.echo_server import ECHO_TOOL_NAME, EchoInput
 from skills.info_gathering.evals.agent_runtime.testing.mcp.responses import EchoMock
 
@@ -27,9 +25,7 @@ from skills.info_gathering.evals.agent_runtime.testing.mcp.responses import Echo
 @pytest.fixture
 async def noop_agent(mcp_tool_provider):
     """Agent with NoopOpenAIClient for testing message processing without sampling."""
-    return Agent(
-        tool_provider=mcp_tool_provider, client=NoopOpenAIClient(), handlers=[], tool_policy=AllowAnyToolOrTextMessage()
-    )
+    return Agent(tool_provider=mcp_tool_provider, client=NoopOpenAIClient(), handlers=[], tool_choice="auto")
 
 
 async def test_process_message_adds_to_transcript(noop_agent) -> None:
@@ -42,26 +38,28 @@ async def test_process_message_adds_to_transcript(noop_agent) -> None:
 
 
 async def test_mixed_reasoning_fc_ordering(mcp_tool_provider_echo) -> None:
-    """Resp1 returns reasoning, function_call, assistant; after function_call_output, messages preserves order
-    reasoning, function_call, function_call_output, assistant.
-    """
+    """Local tool results follow all output items, including text after a call."""
 
     @EchoMock.mock()
     def mock(m: EchoMock):
         yield
         yield [m.make_item_reasoning(), m.echo_call("hi"), m.assistant_text("done")]
 
-    agent = Agent(
-        tool_provider=mcp_tool_provider_echo, client=mock, handlers=[], tool_policy=AllowAnyToolOrTextMessage()
-    )
+    agent = Agent(tool_provider=mcp_tool_provider_echo, client=mock, handlers=[], tool_choice="auto")
     agent.process_message(UserMessage.text("start"))
     await agent.step()
 
     messages = agent.to_openai_messages()
-    assert_items_include_instances(messages, ReasoningItem, FunctionCallItem, FunctionCallOutputItem, AssistantMessage)
+    assert [type(item) for item in messages] == [
+        UserMessage,
+        ReasoningItem,
+        FunctionCallItem,
+        AssistantMessage,
+        FunctionCallOutputItem,
+    ]
 
 
-async def test_reasoning_threading_filters_reasoning_from_next_input(mcp_tool_provider_echo) -> None:
+async def test_reasoning_and_call_ids_survive_multiple_turns(mcp_tool_provider_echo) -> None:
     """Test that reasoning items are properly threaded with their function calls across turns."""
 
     @DecoratorMock.mock()
@@ -84,6 +82,7 @@ async def test_reasoning_threading_filters_reasoning_from_next_input(mcp_tool_pr
 
         # Turn 1: initial request should have user message but no reasoning
         req1 = yield
+        assert req1.tool_choice == "auto"
         turn1_input = list(req1.input or [])
         assert_that(turn1_input, has_item(instance_of(UserMessage)))
         assert_that(turn1_input, not_(has_item(instance_of(ReasoningItem))))
@@ -116,9 +115,7 @@ async def test_reasoning_threading_filters_reasoning_from_next_input(mcp_tool_pr
         yield m.assistant_text("done")
 
     capture = TextCaptureHandler()
-    agent = Agent(
-        tool_provider=mcp_tool_provider_echo, client=mock, handlers=[capture], tool_policy=AllowAnyToolOrTextMessage()
-    )
+    agent = Agent(tool_provider=mcp_tool_provider_echo, client=mock, handlers=[capture], tool_choice="auto")
     agent.process_message(UserMessage.text("say hi"))
 
     res = await run_until_text(agent, capture)

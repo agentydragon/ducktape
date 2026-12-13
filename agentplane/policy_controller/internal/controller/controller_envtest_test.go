@@ -45,7 +45,7 @@ func TestAPIServerApplyDriftRevocationIdentityAndForeignCollision(t *testing.T) 
 	}
 	set := testPolicySet("test-diagnostics", []string{"test-team-a", "test-team-b"}, true)
 	insertPolicy(t, r.Policies, set)
-	binding := testPolicyBinding("test-grant", account.Name, set.Name)
+	binding := testPolicyBinding("test-grant", account.Name, set)
 	binding.Status.Conditions = []metav1.Condition{{
 		Type:               "EnvironmentReady",
 		Status:             metav1.ConditionTrue,
@@ -179,7 +179,7 @@ func TestAPIServerApplyDriftRevocationIdentityAndForeignCollision(t *testing.T) 
 	if err := api.Create(ctx, collisionAccount); err != nil {
 		t.Fatal(err)
 	}
-	collisionBinding := testPolicyBinding("collision-grant", collisionAccount.Name, set.Name)
+	collisionBinding := testPolicyBinding("collision-grant", collisionAccount.Name, set)
 	insertPolicy(t, r.Policies, collisionBinding)
 	waitForCached(t, cached, &corev1.ServiceAccount{}, client.ObjectKeyFromObject(collisionAccount))
 	var loadedBinding policyapi.PolicyBinding
@@ -249,7 +249,7 @@ func TestRoleCreationBindsWhatTheBindingReportedMissing(t *testing.T) {
 		}},
 	}
 	insertPolicy(t, r.Policies, set)
-	binding := testPolicyBinding("test-late-grant", account.Name, set.Name)
+	binding := testPolicyBinding("test-late-grant", account.Name, set)
 	insertPolicy(t, r.Policies, binding)
 	clusterRole := policyapi.MissingRole{Kind: "ClusterRole", Name: nodeReader}
 	localRole := policyapi.MissingRole{Namespace: "test-team-a", Kind: "Role", Name: localReader}
@@ -378,12 +378,12 @@ func testPolicySet(name string, namespaces []string, includeClusterRole bool) *p
 	}
 }
 
-func testPolicyBinding(name, account, set string) *policyapi.PolicyBinding {
+func testPolicyBinding(name, account string, set *policyapi.PolicySet) *policyapi.PolicyBinding {
 	return &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: name},
 		Spec: policyapi.PolicyBindingSpec{
 			Subject:    policyapi.Subject{Namespace: subjectNamespace, Name: account},
-			PolicySets: []string{set},
+			PolicySets: []string{set.Name}, PolicySetUIDs: map[string]string{set.Name: string(set.UID)},
 		},
 	}
 }

@@ -403,3 +403,37 @@ test("heritage cannot reuse a constructor fact after the binding is replaced", (
   assert.equal(run([entry, operation, out], 1).status, "rejected");
   assert.equal(existsSync(out), false);
 });
+
+test("a moved array can use more than 32 distinct record bindings", () => {
+  const ids = Array.from({ length: 33 }, (_, i) => i + 1);
+  const records = ids.map((i) => `const row${i} = { value: ${i} };`).join("\n");
+  const values = ids.map((i) => `row${i}.value`).join(", ");
+  const read = `const chosen = [[${values}]]; export { chosen };`;
+  const source = `report(0); ${records} const gap = 0; ${read}`;
+  const { entry, operation, out } = stageMove(source, [...ids, ids.length + 2]);
+  run([entry, operation, out], 0);
+  const original = observeModule(entry, host);
+  assert.deepEqual(original.exports, { chosen: [ids] });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
+});
+
+const unrelated = Array.from({ length: 32 }, (_, i) => `const unused${i} = ${i};`).join("\n");
+const records = `report(0);
+  const left = { label: "start" };
+  const right = { label: "end" };
+  ${unrelated}`;
+const readBoth = "const chosen = [[left.label, right.label]]; export { chosen };";
+
+test("retain both records needed by a moved array past unrelated declarations", () => {
+  const { entry, operation, out } = stageMove(`${records} ${readBoth}`, [1, 2, 35]);
+  const verdict = run([entry, operation, out], 0);
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "after-stop" }]);
+  const original = observeModule(entry, host);
+  assert.deepEqual(original, { output: "[0]\n", exports: { chosen: [["start", "end"]] } });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
+});
+
+test("refuse to move the array ahead of a write to a record it reads", () => {
+  const source = `${records} right.label = "changed"; ${readBoth}`;
+  assert.equal(checkMove(source, [1, 2, 36], 1).status, "rejected");
+});

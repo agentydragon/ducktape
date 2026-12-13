@@ -164,10 +164,7 @@ func (s *Store) GetSession(ctx context.Context, id, ownerKey string) (*Session, 
 func (s *Store) CodeSessionEpoch(ctx context.Context, owner Owner) (int, error) {
 	var epoch int
 	err := s.transaction(ctx, "sampler.code_session_epoch", func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := lockOwner(ctx, tx, owner); err != nil {
-			return err
-		}
-		return tx.QueryRowContext(ctx, `SELECT code_session_epoch FROM sampler_conversation WHERE id=$1`, owner.ConversationID).Scan(&epoch)
+		return lockOwnerField(ctx, tx, owner, "code_session_epoch", &epoch)
 	})
 	return epoch, err
 }
@@ -179,11 +176,8 @@ func (s *Store) StampCodeHostInstance(ctx context.Context, owner Owner, instance
 		return protocol.ErrInvalid
 	}
 	return s.transaction(ctx, "sampler.stamp_code_host_instance", func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := lockOwner(ctx, tx, owner); err != nil {
-			return err
-		}
 		var previous sql.NullString
-		if err := tx.QueryRowContext(ctx, `SELECT code_host_instance::text FROM sampler_conversation WHERE id=$1`, owner.ConversationID).Scan(&previous); err != nil {
+		if err := lockOwnerField(ctx, tx, owner, "code_host_instance", &previous); err != nil {
 			return err
 		}
 		if previous.Valid {
