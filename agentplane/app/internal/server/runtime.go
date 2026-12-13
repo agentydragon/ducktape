@@ -187,7 +187,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	})
 	threadMetadata := threadhttp.NewHandler(threadhttp.Dependencies{
 		Store: threadStore, Dispatcher: dispatcher,
-		Updates: wakeupHub, UpdatesConnected: wakeupHub.Connected, DrainDone: server.DrainDone(),
+		Updates: wakeupHub, DrainDone: server.DrainDone(),
 	})
 	appConfigHandler := apphttp.NewAppConfigHandler(config, policySetNames)
 	statusHandler := apphttp.NewSystemStatusHandler(serviceStatus, journalcache.Start(facadeContext, samplerStats, historyStats))
