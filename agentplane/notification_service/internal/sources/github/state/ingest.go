@@ -142,9 +142,15 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool
 	return true, true, err
 }
 
+// QueuedReceipt carries the original receipt timestamp through the publication transaction.
+type QueuedReceipt struct {
+	Delivery   Ingest
+	ReceivedAt time.Time
+}
+
 // ApplyNextTx serializes workers before selecting the oldest receipt. The caller
 // publishes subscription wakes in this same transaction, so rollback restores work.
-func ApplyNextTx(ctx context.Context, tx transaction.Tx) (*Ingest, error) {
+func ApplyNextTx(ctx context.Context, tx transaction.Tx) (*QueuedReceipt, error) {
 	// A stale or coalesced wake need not queue behind refreshes.
 	var pending bool
 	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM github_delivery_work)").Scan(&pending); err != nil || !pending {
@@ -174,7 +180,7 @@ func ApplyNextTx(ctx context.Context, tx transaction.Tx) (*Ingest, error) {
 		return nil, err
 	}
 	_, err = tx.ExecContext(ctx, "DELETE FROM github_delivery_work WHERE delivery_position = $1", position)
-	return &d, err
+	return &QueuedReceipt{Delivery: d, ReceivedAt: at}, err
 }
 
 func ensureInstallation(ctx context.Context, tx transaction.Tx, ingest Ingest) error {

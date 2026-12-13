@@ -6,6 +6,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
 
 func observeReceiptQueue(t *testing.T, c *Coordinator) func() map[string]float64 {
@@ -18,7 +19,20 @@ func observeReceiptQueue(t *testing.T, c *Coordinator) func() map[string]float64
 	t.Cleanup(func() { _ = registration.Unregister() })
 	return func() map[string]float64 {
 		t.Helper()
-		return metrics.Scalars(t, reader)
+		export := metrics.Collect(t, reader)
+		const name = queuePrefix + "publication_seconds"
+		latency, observed := export[name]
+		delete(export, name)
+		values := metrics.ScalarValues(t, export)
+		if observed {
+			points := latency.Data.(metricdata.Histogram[float64]).DataPoints
+			if latency.Unit != "s" || len(points) != 1 || points[0].Attributes.Len() != 0 {
+				t.Fatalf("unexpected publication latency histogram: %+v", latency)
+			}
+			values[name+"_count"] = float64(points[0].Count)
+			values[name+"_sum"] = points[0].Sum
+		}
+		return values
 	}
 }
 
@@ -50,7 +64,7 @@ func TestReceiptQueueMetrics(t *testing.T) {
 	postgres.Exec(t, g.db, "UPDATE github_delivery SET received_at = now() - interval '1 hour' WHERE delivery_id = $1", first.DeliveryID)
 	postgres.Exec(t, g.db, "UPDATE github_delivery SET received_at = now() - interval '2 hours' WHERE delivery_id = $1", second.DeliveryID)
 	want[queuePrefix+"enqueued_total"] = 2
-	for i := 0; i <= 2; i++ {
+	for i, publishedHours := range []float64{0, 1, 3} {
 		got := collect()
 		age := got[queuePrefix+"oldest_seconds"]
 		if i < 2 {
@@ -60,6 +74,15 @@ func TestReceiptQueueMetrics(t *testing.T) {
 			want[queuePrefix+"oldest_seconds"] = age
 		} else {
 			want[queuePrefix+"oldest_seconds"] = 0
+		}
+		if i > 0 {
+			// Completed receipts were backdated by one and two hours. Pending work contributes nothing.
+			sum := got[queuePrefix+"publication_seconds_sum"]
+			if sum < publishedHours*3600 || sum >= (publishedHours+1)*3600 {
+				t.Fatalf("after %d publications, cumulative latency = %v seconds", i, sum)
+			}
+			want[queuePrefix+"publication_seconds_count"] = float64(i)
+			want[queuePrefix+"publication_seconds_sum"] = sum
 		}
 		want[queuePrefix+"depth"] = float64(2 - i)
 		want[queuePrefix+"applied_total"] = float64(i)
