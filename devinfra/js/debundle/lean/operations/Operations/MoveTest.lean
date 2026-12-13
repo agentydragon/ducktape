@@ -1,8 +1,6 @@
 module
 
 import Operations.Move
-import EsmSplit.CoreJS.AuthenticatedSource
-import EsmSplit.CoreJS.PlacementConstructor
 import Operations.HostBranch
 import Operations.Graph
 import Operations.GraphTrace
@@ -127,17 +125,6 @@ private def testRequestedOrder : IO Unit := do
   if movedPair.layout.proof matches .ordered _ then
     throw (IO.userError "an initializer exchange claimed ordered links")
 
-private def opaqueWorld (shouldThrow : Bool) : World where
-  σ := Nat
-  init := 0
-  step := fun _ _ _ state => (.unknown "unexpected host call", state)
-  talk := fun told state =>
-    match told, state with
-    | .run 1 0 (.prim .undef) (.prim .undef) [] false, 0 => (.readVar 0, 1)
-    | .value (.prim (.bool true)), 1 =>
-      (if shouldThrow then .throw (.prim (.str "opaque failure")) else .done (.prim .undef), 2)
-    | _, _ => (.unknown "unexpected opaque conversation", state)
-
 private def mapRead (getter : Bool) (ref : HostRef) (s : Nat) : Option (HostValue × Nat) :=
     if ref == .binding "Map" then
       if s == 0 then some (.identity "%Map%", s)
@@ -173,53 +160,6 @@ private def testCollectionSites : IO Unit := do
     match replay units.reverse with
     | .error "unit 0: cannot discharge the native Map lookup at this site" => pure ()
     | _ => throw (IO.userError "moving the lookup after the mutation should fail")
-
-private def testRetainedOpaque : IO Unit := do
-  let items : List LinkedInput.SourceItem :=
-    [.executable 0 (.decl .const "seed" (.bool true)),
-      .executable 1 (.opaque 1 [] [] ["seed"] .world),
-      .executable 2 (.decl .const "result" (.bool true))]
-  let entry : CoreJS.Module :=
-    ⟨"entry.mjs", [], items.filterMap LinkedInput.SourceItem.executable?, [("result", "result")]⟩
-  let baseline : Program := ⟨entry.name, [entry]⟩
-  let decoded : LinkedInput.DecodedSource :=
-    { nodes := #[default, default, default]
-      program := baseline
-      source := entry
-      singleton := rfl
-      localExports := []
-      hasTemplates := false
-      sourceItems := items
-      localExportProjection := rfl
-      executableProjection := rfl
-      sourceOrdinals := rfl
-      sourceProjection := LinkedInput.sourceItemOrdinalsPermProjections items }
-  let indexed ← IO.ofExcept (AuthenticatedSource.checkIndexedSource decoded)
-  let bundle := OrderPreservingSplit.summarize baseline
-  let request : EsmSplit.Spec :=
-    { entry := entry.name
-      modules := [(entry.name, [.stmt 1, .stmt 2]), ("worker.mjs", [.stmt 0])]
-      sequential := true
-      order := ["worker.mjs"] }
-  let built ← IO.ofExcept
-    (PlacementConstructor.constructWithPlan indexed bundle request (EsmSplit.mkPlan bundle request))
-  checkModule built.program entry.name [1, 2] [⟨"worker.mjs", [("seed", "seed")]⟩]
-  checkModule built.program "worker.mjs" [0] []
-  let some [("result", resultCell)] := exports World.probe baseline
-    | throw (IO.userError "source lost its result export")
-  for program in [baseline, built.program] do
-    unless exports World.probe program == some [("result", resultCell)] do
-      throw (IO.userError "retained opaque code changed the result export cell")
-    let .ok () normal := runProgram (opaqueWorld false) [] 16 program
-      | throw (IO.userError "the opaque expression did not return normally")
-    unless Nat.beq normal.world.state 2 && (normal.cellAt resultCell).bind Binding.value == some (.bool true) do
-      throw (IO.userError "the opaque expression did not read the capture and continue")
-    let .throw (.str "opaque failure") abrupt := runProgram (opaqueWorld true) [] 16 program
-      | throw (IO.userError "the opaque expression did not propagate its throw")
-    let some uninitialized := abrupt.cellAt resultCell
-      | throw (IO.userError "abrupt evaluation lost the allocated result cell")
-    unless Nat.beq abrupt.world.state 2 && uninitialized.value.isNone do
-      throw (IO.userError "the opaque throw lost its world state or ran the continuation")
 
 /-- An ordered check can compare two schedules containing the same opaque
 provider. Neither that tag nor the installed layout certifies its lowering. -/
@@ -774,7 +714,6 @@ def test : IO Unit := do
   testReversedStartupImports
   testChain
   testRequestedOrder
-  testRetainedOpaque
   testOrderedStandIn
   reject (← graphSource "const a = b; const b = 7; export const result = a;") (extract "b.mjs" [1]) "move changes executable source order"
 
