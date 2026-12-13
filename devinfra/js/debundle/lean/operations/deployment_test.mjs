@@ -69,6 +69,8 @@ test("Window logging preserves argument order and result", () => {
     export const result = console.log(marker, ++index, ++index) === undefined;`;
   const { status, verdict, out, source } = split(first, [], program);
   assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.mode, "certified-startup");
+  assert.deepEqual(verdict.deployment, first);
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.reference.world, "deployment");
   assert.equal(verdict.reference.end, "normal");

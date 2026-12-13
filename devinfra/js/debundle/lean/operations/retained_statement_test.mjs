@@ -30,12 +30,6 @@ for (const [kind, statement, mode, expected = { output: "", exports: { a: 2 } }]
     { output: "3\n", exports: { a: 2 } },
   ],
   ["empty and `debugger` statements", "; debugger;"],
-  [
-    "`throw`",
-    "throw new TypeError(String(a));",
-    "unsupported host reference TypeError",
-    { output: "", error: "TypeError" },
-  ],
 ]) {
   test(`move a constant past a retained ${kind}`, () => {
     const { entry, operation, out } = stageMove(`const a = 2; ${statement} export { a };`, [0]);
@@ -51,6 +45,23 @@ for (const [kind, statement, mode, expected = { output: "", exports: { a: 2 } }]
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
   });
 }
+
+// The Node realm supplies TypeError and the ECMAScript promise resolves String.
+// The reference world cannot call String yet, so only Node observes the throw.
+test("retained throw: strict startup stops at String, Node throws TypeError", () => {
+  const { entry, operation, out } = stageMove("const a = 2; throw new TypeError(String(a)); export { a };", [0]);
+  const flags = ["--host-promise", "ecmascript", "--reference-error-realm", "node"];
+  const preview = previewAfterRefusal([...flags, entry, operation, out], {
+    level: "all-outcomes",
+    reason: "unimplemented host function String",
+  });
+  assert.equal(preview.referenceErrorRealm, "node");
+  assert.ok(preview.hostPromises.some(({ id }) => id === "ecmascript"));
+  assert.deepEqual(preview.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
+  const original = observeModule(entry);
+  assert.deepEqual(original, { output: "", error: "TypeError" });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+});
 
 for (const [name, source, units, reason] of [
   [
