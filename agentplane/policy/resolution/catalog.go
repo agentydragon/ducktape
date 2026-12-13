@@ -27,12 +27,18 @@ type PolicySet[R any] struct {
 type Catalog[R any] struct {
 	ruleTypes []string
 	parse     func(policyapi.Rule) (R, error)
-	sets      map[string]PolicySet[R]
-	refused   map[string]Refusal
+	byName    map[string]policyapi.SetReference
+	sets      map[policyapi.SetReference]PolicySet[R]
+	refused   map[policyapi.SetReference]Refusal
 }
 
 func New[R any](ruleType string, parse func(policyapi.Rule) (R, error), extraTypes ...string) *Catalog[R] {
-	return &Catalog[R]{ruleTypes: append([]string{ruleType}, extraTypes...), parse: parse, sets: map[string]PolicySet[R]{}, refused: map[string]Refusal{}}
+	return &Catalog[R]{
+		ruleTypes: append([]string{ruleType}, extraTypes...), parse: parse,
+		byName:  map[string]policyapi.SetReference{},
+		sets:    map[policyapi.SetReference]PolicySet[R]{},
+		refused: map[policyapi.SetReference]Refusal{},
+	}
 }
 
 // ParsedSet holds a parsed set or the error that prevents it from contributing rules.
@@ -62,22 +68,26 @@ func (c *Catalog[R]) Parse(set *policyapi.PolicySet) ParsedSet[R] {
 func (c *Catalog[R]) Replace(parsed ParsedSet[R]) error {
 	set := parsed.set
 	c.Delete(set.Name)
+	ref := policyapi.SetReference{Name: set.Name, UID: set.UID}
+	c.byName[set.Name] = ref
 	if parsed.err != nil {
-		c.refused[set.Name] = Refusal{Set: set.Name, UID: set.UID, Generation: set.Generation, Reason: parsed.err.Error()}
+		c.refused[ref] = Refusal{Set: set.Name, UID: set.UID, Generation: set.Generation, Reason: parsed.err.Error()}
 		return parsed.err
 	}
-	c.sets[set.Name] = set
+	c.sets[ref] = set
 	return nil
 }
 
 func (c *Catalog[R]) Delete(name string) {
-	delete(c.sets, name)
-	delete(c.refused, name)
+	ref := c.byName[name]
+	delete(c.sets, ref)
+	delete(c.refused, ref)
+	delete(c.byName, name)
 }
 
 // Get returns a set only when it exists and parses.
 func (c *Catalog[R]) Get(name string) (PolicySet[R], bool) {
-	set, ok := c.sets[name]
+	set, ok := c.sets[c.byName[name]]
 	return set, ok
 }
 
@@ -107,26 +117,39 @@ func (r Resolution[R]) Rules() int {
 	return rules
 }
 
-// Resolve classifies each referenced set.
+// Resolve inspects the current catalog by name without evaluating a binding.
 func (c *Catalog[R]) Resolve(names []string) Resolution[R] {
-	return c.resolve(names, func(string, string) bool { return true })
-}
-
-// ResolvePinned treats missing pins and replaced targets as missing.
-func (c *Catalog[R]) ResolvePinned(names []string, pins map[string]string) Resolution[R] {
-	return c.resolve(names, func(name, uid string) bool { return policyapi.MatchesUID(pins[name], uid) })
-}
-
-func (c *Catalog[R]) resolve(names []string, matches func(string, string) bool) Resolution[R] {
-	var resolution Resolution[R]
+	var result Resolution[R]
 	for _, name := range names {
-		if set, ok := c.Get(name); ok && matches(name, set.UID) {
-			resolution.Sets = append(resolution.Sets, set)
-		} else if refusal, ok := c.refused[name]; ok && matches(name, refusal.UID) {
-			resolution.Refused = append(resolution.Refused, refusal)
-		} else {
-			resolution.Missing = append(resolution.Missing, name)
+		ref, ok := c.byName[name]
+		if !ok {
+			result.Missing = append(result.Missing, name)
+			continue
 		}
+		c.classify(ref, &result)
 	}
-	return resolution
+	return result
+}
+
+// ResolvePinned performs exact lookups. It never consults the name index.
+func (c *Catalog[R]) ResolvePinned(refs []policyapi.SetReference) Resolution[R] {
+	var result Resolution[R]
+	for _, ref := range refs {
+		if ref.UID == "" || ref.UID == policyapi.UnresolvedCredentialUID {
+			result.Missing = append(result.Missing, ref.Name)
+			continue
+		}
+		c.classify(ref, &result)
+	}
+	return result
+}
+
+func (c *Catalog[R]) classify(ref policyapi.SetReference, result *Resolution[R]) {
+	if set, ok := c.sets[ref]; ok {
+		result.Sets = append(result.Sets, set)
+	} else if refusal, ok := c.refused[ref]; ok {
+		result.Refused = append(result.Refused, refusal)
+	} else {
+		result.Missing = append(result.Missing, ref.Name)
+	}
 }

@@ -89,7 +89,12 @@ func TestTheConditionFollowsTheSetsABindingNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := got.GetBinding().GetSpec()
-	spec.PolicySetUids = map[string]string{late.Name: string(late.UID)}
+	spec.PolicySets, spec.PolicySetUids = nil, nil
+	for _, ref := range spec.PolicySetRefs {
+		if ref.Name == late.Name {
+			ref.Uid = string(late.UID)
+		}
+	}
 	if _, err := manager.UpdatePolicyBinding(t.Context(), &policypb.UpdatePolicyBindingRequest{
 		Name: written.Name, RecordUid: string(written.UID), Spec: spec,
 	}); err != nil {

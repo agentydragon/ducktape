@@ -213,6 +213,7 @@ func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicyS
 			if err := pinBinding(tx, &binding.Spec, nil); err != nil {
 				return err
 			}
+			stored.Spec.PolicySetRefs = stored.Spec.References()
 			pin := uuid.NullUUID{UUID: identityUID, Valid: identityUID != uuid.Nil}
 			if !launcherOwned(&stored, ownerUID) || record.IdentityUID != pin || !reflect.DeepEqual(stored.Spec, binding.Spec) {
 				return identitystore.ErrPolicyExists

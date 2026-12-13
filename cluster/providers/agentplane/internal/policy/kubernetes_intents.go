@@ -75,7 +75,11 @@ func serviceAccountGrantOperations(service policypb.PolicyServiceClient) records
 		Kind:                    v1alpha1.ServiceAccountGrantGroupVersionKind,
 		ResolvePreviousOnUpdate: true,
 		Desired: func(ctx context.Context, cr *v1alpha1.ServiceAccountGrant, previous *resourcepb.ServiceAccountGrantSpec) (*resourcepb.ServiceAccountGrantSpec, error) {
-			spec, err := resourceproto.Encode(cr.Spec.ForProvider, &resourcepb.ServiceAccountGrantSpec{})
+			desired := cr.Spec.ForProvider
+			if err := desired.ProjectReferences(); err != nil {
+				return nil, err
+			}
+			spec, err := resourceproto.Encode(desired, &resourcepb.ServiceAccountGrantSpec{})
 			if err != nil {
 				return nil, err
 			}
@@ -86,7 +90,7 @@ func serviceAccountGrantOperations(service policypb.PolicyServiceClient) records
 			roleSetUIDs, err := resolveNamedUIDs(
 				ctx,
 				spec.GetRoleSets(),
-				previous.GetRoleSetUids(),
+				previousPins(previous.GetRoleSetRefs(), previous.GetRoleSetUids()),
 				spec.GetRoleSetUids(),
 				roleSetPolicies,
 				"roleSets",
@@ -102,6 +106,7 @@ func serviceAccountGrantOperations(service policypb.PolicyServiceClient) records
 				return nil, err
 			}
 			spec.RoleSetUids = roleSetUIDs
+			spec.RoleSetRefs = setReferences(spec.GetRoleSets(), roleSetUIDs)
 			return spec, nil
 		},
 		Get: func(ctx context.Context, name, createKey string) (records.Record[*resourcepb.ServiceAccountGrantSpec], error) {

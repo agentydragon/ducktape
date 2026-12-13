@@ -285,11 +285,15 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous any) error {
 	case *policyapi.ServiceAccountGrant:
 		var prior map[string]string
 		if old, ok := previous.(*policyapi.ServiceAccountGrant); ok {
-			prior = priorPins(old.Spec.RoleSets, old.Spec.RoleSetUIDs)
+			prior = priorPins(old.Spec.References())
 		}
-		pins, err := pinSets(tx, identitystore.RoleSet, obj.Spec.RoleSets, obj.Spec.RoleSetUIDs, prior)
-		obj.Spec.RoleSetUIDs = pins
-		return err
+		refs := obj.Spec.References()
+		if err := pinSets(tx, identitystore.RoleSet, refs, prior); err != nil {
+			return err
+		}
+		obj.Spec.RoleSetRefs = refs
+		obj.Spec.RoleSetUIDs = nil
+		return obj.Spec.ProjectReferences()
 	}
 	return nil
 }
@@ -321,58 +325,55 @@ func pinBinding(tx *identitystore.PolicyTx, spec, previous *policyapi.PolicyBind
 	}
 	var prior map[string]string
 	if previous != nil {
-		prior = priorPins(previous.PolicySets, previous.PolicySetUIDs)
+		prior = priorPins(previous.References())
 	}
-	pins, err := pinSets(tx, identitystore.Set, spec.PolicySets, spec.PolicySetUIDs, prior)
-	spec.PolicySetUIDs = pins
-	return err
+	refs := spec.References()
+	if err := pinSets(tx, identitystore.Set, refs, prior); err != nil {
+		return err
+	}
+	spec.PolicySetRefs = refs
+	spec.PolicySetUIDs = nil
+	return spec.ProjectReferences()
 }
 
 // Keep omitted pins distinct from new references. An unrelated edit must
 // never repair a malformed stored reference by following the name.
-func priorPins(names []string, pins map[string]string) map[string]string {
-	prior := make(map[string]string, len(names))
-	for _, name := range names {
-		prior[name] = pins[name]
+func priorPins(refs []policyapi.SetReference) map[string]string {
+	prior := make(map[string]string, len(refs))
+	for _, ref := range refs {
+		prior[ref.Name] = ref.UID
 	}
 	return prior
 }
 
 // A zero UUID records a known missing target.
-func pinSets(tx *identitystore.PolicyTx, kind identitystore.PolicyKind, names []string, requested, prior map[string]string) (map[string]string, error) {
-	for name := range requested {
-		if !slices.Contains(names, name) {
-			return nil, status.Errorf(codes.InvalidArgument, "UID supplied for an unreferenced %s", kind)
-		}
-	}
-	pins := make(map[string]string, len(names))
-	for _, name := range names {
-		want := requested[name]
+func pinSets(tx *identitystore.PolicyTx, kind identitystore.PolicyKind, refs []policyapi.SetReference, prior map[string]string) error {
+	for i, ref := range refs {
+		name, want := ref.Name, ref.UID
 		if old, ok := prior[name]; ok && (want == "" || want == old) {
 			if old == "" {
-				return nil, status.Errorf(codes.FailedPrecondition, "stored %s reference %q lacks a UID, supply one explicitly", kind, name)
+				return status.Errorf(codes.FailedPrecondition, "stored %s reference %q lacks a UID, supply one explicitly", kind, name)
 			}
-			pins[name] = old
+			refs[i].UID = old
 			continue
 		}
 		if want == uuid.Nil.String() {
-			pins[name] = want
 			continue
 		}
 		set, err := tx.Policy(kind, name)
 		if errors.Is(err, identitystore.ErrPolicyNotFound) && want == "" {
-			pins[name] = uuid.Nil.String()
+			refs[i].UID = uuid.Nil.String()
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if want != "" && want != set.UID.String() {
-			return nil, identitystore.ErrPolicyChanged
+			return identitystore.ErrPolicyChanged
 		}
-		pins[name] = set.UID.String()
+		refs[i].UID = set.UID.String()
 	}
-	return pins, nil
+	return nil
 }
 
 func recordPinnedSubject(record *identitystore.PolicyRecord, object any) error {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -128,4 +129,25 @@ func validateReferencePolicies(configured map[string]v1alpha1.ReferencePolicy, n
 		}
 	}
 	return nil
+}
+
+// Preserve the exact observed references across reconciliation, including
+// unresolved targets. Older PolicyService versions return only the map.
+func previousPins(refs []*resourcepb.SetReference, legacy map[string]string) map[string]string {
+	if len(refs) == 0 {
+		return legacy
+	}
+	pins := make(map[string]string, len(refs))
+	for _, ref := range refs {
+		pins[ref.GetName()] = ref.GetUid()
+	}
+	return pins
+}
+
+func setReferences(names []string, pins map[string]string) []*resourcepb.SetReference {
+	refs := make([]*resourcepb.SetReference, len(names))
+	for i, name := range names {
+		refs[i] = &resourcepb.SetReference{Name: name, Uid: pins[name]}
+	}
+	return refs
 }

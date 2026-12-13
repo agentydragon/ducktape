@@ -354,6 +354,12 @@ type Subject struct {
 	Identity *IdentityRef `json:"identity,omitempty" proto:"3"`
 }
 
+// SetReference identifies a set by UID. Name is retained for authoring and diagnostics.
+type SetReference struct {
+	Name string `json:"name" proto:"1"`
+	UID  string `json:"uid,omitempty" proto:"2"`
+}
+
 type PolicyBindingSpec struct {
 	// The subject this binding grants to. Native bindings also carry a ServiceAccount subject's UID so
 	// that recreating a same-named account replaces the grant.
@@ -368,6 +374,7 @@ type PolicyBindingSpec struct {
 	// PolicySetUIDs records the incarnation of each named set. A missing target
 	// stays unresolved until the binding is explicitly updated.
 	PolicySetUIDs map[string]string `json:"policySetUids,omitempty" proto:"4"`
+	PolicySetRefs []SetReference    `json:"policySetRefs,omitempty" proto:"5"`
 }
 
 // +genclient
@@ -448,6 +455,7 @@ type ServiceAccountGrantSpec struct {
 	ExpiresAt *metav1.Time `json:"expiresAt,omitempty" proto:"3"`
 	// RoleSetUIDs pins the referenced KubernetesRoleSet records.
 	RoleSetUIDs map[string]string `json:"roleSetUids,omitempty" proto:"4"`
+	RoleSetRefs []SetReference    `json:"roleSetRefs,omitempty" proto:"5"`
 }
 
 type ServiceAccountGrantStatus struct {

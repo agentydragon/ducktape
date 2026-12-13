@@ -251,7 +251,7 @@ func (i *Index[R]) knownGrants(caller Subject) []Grant[R] {
 	for _, name := range i.naming(caller) {
 		var sets []PolicySet[R]
 		spec := i.bindings[name].Spec
-		for _, set := range i.catalog.ResolvePinned(spec.PolicySets, spec.PolicySetUIDs).Sets {
+		for _, set := range i.catalog.ResolvePinned(spec.References()).Sets {
 			if len(set.Rules) > 0 {
 				sets = append(sets, set)
 			}
@@ -280,7 +280,7 @@ func (i *Index[R]) Bindings(subject Subject) []BindingResolution[R] {
 	var found []BindingResolution[R]
 	for _, name := range i.naming(subject) {
 		binding := i.bindings[name]
-		found = append(found, BindingResolution[R]{Binding: *binding.DeepCopy(), Resolution: i.catalog.ResolvePinned(binding.Spec.PolicySets, binding.Spec.PolicySetUIDs)})
+		found = append(found, BindingResolution[R]{Binding: *binding.DeepCopy(), Resolution: i.catalog.ResolvePinned(binding.Spec.References())})
 	}
 	return found
 }

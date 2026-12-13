@@ -53,6 +53,7 @@ go_library(
         "expiry.go",
         "metadata.go",
         "scheme.go",
+        "set_references.go",
         "types.go",
         ":deepcopy",
     ],
@@ -98,6 +99,7 @@ controller_deepcopy(
 filegroup(
     name = "provider_api_sources",
     srcs = [
+        "set_references.go",
         "types.go",
         ":deepcopy",
     ],

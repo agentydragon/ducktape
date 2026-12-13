@@ -190,6 +190,7 @@ func TestBindingDesiredResolvesAndPinsReferences(t *testing.T) {
 		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: "identity-1"}},
 		PolicySets:    []string{"access"},
 		PolicySetUids: map[string]string{"access": "policy-set-1"},
+		PolicySetRefs: []*resourcepb.SetReference{{Name: "access", Uid: "policy-set-1"}},
 	}
 	if !proto.Equal(got, want) {
 		t.Fatalf("resolved binding = %v, want %v", got, want)
@@ -197,7 +198,9 @@ func TestBindingDesiredResolvesAndPinsReferences(t *testing.T) {
 
 	service.identities["agent"] = "identity-replacement"
 	service.policySets["access"] = "policy-set-replacement"
-	got, err = bindingDesired(ctx, service, cr, want)
+	previous := proto.CloneOf(want)
+	previous.PolicySetUids = nil
+	got, err = bindingDesired(ctx, service, cr, previous)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,6 +305,7 @@ func TestServiceAccountGrantDesiredResolvesRoleSets(t *testing.T) {
 	want := &resourcepb.ServiceAccountGrantSpec{
 		ServiceAccount: &resourcepb.ServiceAccountTarget{Namespace: "team", Name: "reader"},
 		RoleSets:       []string{"read"}, RoleSetUids: map[string]string{"read": "role-set-1"},
+		RoleSetRefs: []*resourcepb.SetReference{{Name: "read", Uid: "role-set-1"}},
 	}
 	if !proto.Equal(got, want) {
 		t.Fatalf("resolved grant = %v, want %v", got, want)
