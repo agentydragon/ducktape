@@ -34,10 +34,7 @@ test("a loop redeclaring a var stays with that var while a constant it reads mov
   const out = path.join(tmp, "split");
   writeFileSync(entry, "var i = 5; const n = 2; for (var i = 0; i < n; i++) {} export { i };");
   writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units: [1] }]));
-  const run = spawnSync(process.env.OPERATIONS, [entry, ops, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  assert.equal(JSON.parse(run.stdout).guarantee, "all-outcomes");
+  certify(entry, ops, out);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
 });
 
