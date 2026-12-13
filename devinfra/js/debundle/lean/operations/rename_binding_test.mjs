@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
@@ -414,4 +414,114 @@ test("a graph module's binding renames inside an opaque body and a moved unit", 
   const { load, total } = await import(path.join(out, "main.mjs"));
   assert.equal(total(), 42);
   assert.equal(await load(), 40);
+});
+
+for (const route of ["rename", "batch", "selector", "window"]) {
+  for (const trigger of ["printed", "original", "neither"]) {
+    test(`strict startup uses accepted names: ${route} throws on ${trigger}`, async () => {
+      const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "startup-name-"));
+      const entry = path.join(root, "entry.mjs");
+      const control = path.join(root, "control.mjs");
+      const out = path.join(root, "out");
+      const source = (name) =>
+        `function ${name}() {} if (${name}.name === "${trigger}") throw "observed"; export { ${name} as api };`;
+      writeFileSync(entry, source("original"));
+      writeFileSync(control, source("printed"));
+      async function observe(file) {
+        try {
+          return (await import(file)).api.name;
+        } catch (error) {
+          assert.equal(error, "observed");
+          return "threw";
+        }
+      }
+      assert.equal(await observe(entry), trigger === "original" ? "threw" : "original");
+      const expected = await observe(control);
+      assert.equal(expected, trigger === "printed" ? "threw" : "printed");
+      const log = path.join(root, "operations.json");
+      const target = "piece.mjs";
+      const requests = [];
+      if (route === "batch") {
+        requests.push({ op: "batch", moves: [{ source: "entry.mjs", target, units: [0] }] });
+      }
+      requests.push({
+        op: "rename",
+        module: route === "batch" ? target : "entry.mjs",
+        binding: "original",
+        to: "printed",
+      });
+      writeFileSync(log, JSON.stringify(requests));
+      let args = [entry, log, out];
+      if (route === "selector" || route === "window") {
+        const config = path.join(root, "config.yaml");
+        const modules = path.join(root, "modules");
+        mkdirSync(modules);
+        writeFileSync(
+          config,
+          "main_chunk_id: main\ninputs: {root: ., js_list_path: js-files.txt}\nunassigned_mode: {main: {kind: inline_in_entry}}\nimport_order: {main: [piece]}\n"
+        );
+        writeFileSync(
+          path.join(modules, "piece.yaml"),
+          "members:\n  - name: printed\n    selector: {binding: {name: original, kind: function_declaration}}\n"
+        );
+        args = [
+          "--renames=on",
+          "--spec-config",
+          config,
+          "--modules-root",
+          modules,
+          "--chunk",
+          "main=entry.mjs",
+          entry,
+          out,
+        ];
+      }
+      const previewArgs = ["--placement-only", ...args];
+      if (route === "window") {
+        const deployment = path.join(root, "deployment.json");
+        writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup: {} }));
+        args.unshift("--deployment", deployment);
+      }
+      const run = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
+      const verdict = JSON.parse(run.stdout);
+      assert.equal(run.status, expected === "threw" ? 1 : 0, run.stdout);
+      if (expected === "threw") {
+        assert.equal(verdict.reference.end, "threw");
+        assert.equal(verdict.certificateStartup, undefined);
+        assert.equal(existsSync(out), false);
+        const preview = spawnSync(process.env.OPERATIONS, previewArgs, { encoding: "utf8" });
+        assert.equal(preview.status, 0, preview.stdout);
+        assert.equal(JSON.parse(preview.stdout).certificateStartup, undefined);
+      } else {
+        assert.equal(verdict.reference.end, "normal");
+        assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+        if (route === "window") assert.equal(verdict.certificateStartup.candidateReplayMatched, true);
+      }
+      assert.equal(await observe(path.join(out, "entry.mjs")), expected);
+    });
+  }
+}
+
+test("a refused display never reaches a dependency's startup check", async () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "startup-accepted-"));
+  const entry = path.join(root, "entry.mjs");
+  const log = path.join(root, "operations.json");
+  const out = path.join(root, "out");
+  writeFileSync(entry, 'import { api } from "./dep.mjs"; export { api };');
+  writeFileSync(
+    path.join(root, "dep.mjs"),
+    'function original() {} if (original.name !== "printed") throw "observed"; export { original as api };'
+  );
+  const rename = (binding, to) => ({ op: "rename", module: "dep.mjs", binding, to });
+  writeFileSync(
+    log,
+    JSON.stringify([rename("original", "middle"), rename("original", "dropped"), rename("middle", "printed")])
+  );
+  const run = spawnSync(process.env.OPERATIONS, ["--keep-going", entry, log, out], { encoding: "utf8" });
+  assert.equal(run.status, 2, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.deepEqual(verdict.accepted, [1, 3]);
+  assert.equal(verdict.refused[0].operation, 2);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal((await import(path.join(out, "entry.mjs"))).api.name, "printed");
 });

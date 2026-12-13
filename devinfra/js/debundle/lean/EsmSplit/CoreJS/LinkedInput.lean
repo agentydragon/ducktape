@@ -544,7 +544,7 @@ private def namespaceCaptures (captures : List (Name × List Name)) (stmt : Stmt
 
 /-- The least original unit ordinal that declares each module-scope binding of `nodes`, numbered as `parse`
 numbers its executable units. -/
-private def declaringUnits (nodes : Array ESTree.TopLevel) (base : Nat) (origins : Option (Array Nat)) :
+def declaringUnits (nodes : Array ESTree.TopLevel) (base : Nat) (origins : Option (Array Nat)) :
     Std.HashMap Name Nat := Id.run do
   let mut table : Std.HashMap Name Nat := {}
   let mut executables := 0

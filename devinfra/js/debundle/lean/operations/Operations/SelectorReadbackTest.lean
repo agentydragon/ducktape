@@ -182,7 +182,7 @@ private def physical (root : System.FilePath) (expected chosen : ChunkPlacement)
     let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
     if exactRun : state.layout.strength = .allOutcomes then
       let .ok link := checkLink state.installed | throw (IO.userError "original did not link")
-      let ⟨completed⟩ ← IO.ofExcept (ReferenceRun.of link state.promises).certificate
+      let ⟨completed⟩ ← IO.ofExcept (ReferenceRun.of link state.promises (display := state.startupDisplay)).certificate
       have matched := completed.transfer state.layout.holds exactRun
       have _startup := state.readback (placementOnly := false) read installed (fun _ => matched)
       let ops := operations false steps
