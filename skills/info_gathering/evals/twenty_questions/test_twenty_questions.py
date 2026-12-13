@@ -4,7 +4,7 @@ import json
 
 import pytest_bazel
 
-from openai_utils.model import AssistantMessageOut, FunctionCallItem, OutputText, ResponsesResult, ResponseUsage
+from openai_utils.model import AssistantMessage, FunctionCallItem, ResponsesResult, ResponseUsage
 from openai_utils.testing.openai_mock import FakeOpenAIModel
 from skills.info_gathering.evals.twenty_questions.direct_provider import DirectToolProvider
 from skills.info_gathering.evals.twenty_questions.twenty_questions import Correct, Timeout, run_twenty_questions
@@ -16,9 +16,7 @@ def _make_usage() -> ResponseUsage:
 
 def _text_result(text: str) -> ResponsesResult:
     """Build a mock ResponsesResult with a text message."""
-    return ResponsesResult(
-        id="msg_test", usage=_make_usage(), output=[AssistantMessageOut(content=[OutputText(text=text)])]
-    )
+    return ResponsesResult(id="msg_test", usage=_make_usage(), output=[AssistantMessage.text(text)])
 
 
 def _tool_result(name: str, args: dict, call_id: str) -> ResponsesResult:
