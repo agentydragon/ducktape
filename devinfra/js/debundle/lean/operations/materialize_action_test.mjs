@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
+
+test("lean_debundle publishes the requested split with a normal deployment witness", async () => {
+  const deployment = JSON.parse(read("fixtures/strict_action/deployment.json"));
+  const verdict = JSON.parse(read("strict_split.json"));
+  assert.equal(verdict.status, "accepted");
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.deepEqual(verdict.deployment, deployment);
+  assert.equal(verdict.reference.world, "deployment");
+  assert.equal(verdict.reference.end, "normal");
+  assert.deepEqual(verdict.certificateStartup, { world: "deployment", end: "normal", candidateCertifiedNormal: true });
+  assert.deepEqual(
+    verdict.moves.map(({ owner, target, units }) => ({ owner, target, units })),
+    [{ owner: "math/offset", target: "main/math/offset.mjs", units: [0] }]
+  );
+
+  assert.match(read("strict_split/entry.mjs"), /import .*from ["']\.\/main\/math\/offset\.mjs["']/);
+  Object.defineProperty(globalThis, "navigator", { value: deployment.navigator, configurable: true });
+  const input = await import("./fixtures/strict_action/entry.mjs");
+  const emitted = await import("./strict_split/entry.mjs");
+  assert.deepEqual(Object.keys(emitted), Object.keys(input));
+  assert.equal(input.adjust(25), 42);
+  for (const value of [-17, 0, 25]) assert.equal(emitted.adjust(value), input.adjust(value));
+});

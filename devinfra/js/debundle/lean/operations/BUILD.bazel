@@ -3,6 +3,7 @@ load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_te
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load(":materialize.bzl", "lean_debundle")
 
 package(
     default_testonly = True,
@@ -37,6 +38,29 @@ py_test(
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
     ],
+)
+
+lean_debundle(
+    name = "strict_split",
+    srcs = ["fixtures/strict_action/js-files.txt"],
+    chunk_modules = {"main": "entry.mjs"},
+    deployment = "fixtures/strict_action/deployment.json",
+    entry = "fixtures/strict_action/entry.mjs",
+    modules = ["fixtures/strict_action/modules/input/math/offset.yaml"],
+    modules_root = "fixtures/strict_action/modules",
+    report = "strict_split.json",
+    spec_config = "fixtures/strict_action/config.yaml",
+)
+
+js_test(
+    name = "materialize_action_test",
+    data = [
+        "fixtures/strict_action/deployment.json",
+        "fixtures/strict_action/entry.mjs",
+        ":strict_split",
+        ":strict_split.json",
+    ],
+    entry_point = "materialize_action_test.mjs",
 )
 
 js_test(
