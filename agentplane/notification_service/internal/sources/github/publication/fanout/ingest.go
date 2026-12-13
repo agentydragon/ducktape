@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"slices"
 	"time"
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
@@ -126,20 +125,20 @@ func (c *Coordinator) RunReceipts(ctx context.Context, signals <-chan struct{}) 
 }
 
 func githubEventFamily(event string) transaction.EventFamily {
-	switch githubmodel.EventName(event) {
+	name := githubmodel.EventName(event)
+	if name.IsRef() {
+		return transaction.EventFamilyPush
+	}
+	if name.IsCI() {
+		return transaction.EventFamilyCI
+	}
+	switch name {
 	case githubmodel.EventPullRequest, githubmodel.EventPullRequestReview,
 		githubmodel.EventPullRequestReviewComment, githubmodel.EventMergeabilityChanged:
 		return transaction.EventFamilyPullRequest
-	case githubmodel.EventPush, githubmodel.EventCreate, githubmodel.EventDelete:
-		return transaction.EventFamilyPush
 	case githubmodel.EventIssues:
 		return transaction.EventFamilyIssue
-	case githubmodel.EventIssueComment:
-		return transaction.EventFamilyOther
-	case githubmodel.EventCheckRun, githubmodel.EventCheckSuite, githubmodel.EventStatus,
-		githubmodel.EventWorkflowRun, githubmodel.EventWorkflowJob:
-		return transaction.EventFamilyCI
-	case "installation", "installation_repositories", "repository":
+	case githubmodel.EventIssueComment, "installation", "installation_repositories", "repository":
 		return transaction.EventFamilyOther
 	default:
 		return transaction.EventFamilyUnknown
@@ -147,15 +146,16 @@ func githubEventFamily(event string) transaction.EventFamily {
 }
 
 func deliveryChanges(ingest githubstate.Ingest) publication.Changes {
+	event := githubmodel.EventName(ingest.Event)
 	changes := publication.Changes{All: ingest.Event == "installation" || ingest.Event == "installation_repositories"}
 	for _, key := range ingest.Subjects {
 		subject := publication.Subject(key)
 		changes.Subjects = append(changes.Subjects, subject)
-		if key.Kind == "branch" && (ingest.Event == "push" || ingest.Event == "create" || ingest.Event == "delete") {
+		if key.Kind == "branch" && event.IsRef() {
 			changes.Bases = append(changes.Bases, subject)
 		}
 	}
-	if ingest.Repository != nil && ingest.HeadSHA != nil && slices.Contains(githubmodel.CIEvents(), githubmodel.EventName(ingest.Event)) {
+	if ingest.Repository != nil && ingest.HeadSHA != nil && event.IsCI() {
 		changes.Revisions = []publication.Revision{{RepositoryID: ingest.Repository.ID, SHA: *ingest.HeadSHA}}
 	}
 	return changes

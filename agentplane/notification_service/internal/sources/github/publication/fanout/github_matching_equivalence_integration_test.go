@@ -53,8 +53,9 @@ func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Deli
 		}
 		selected[i] += ")"
 	}
-	ci := make([]string, len(model.CIEvents()))
-	for i, event := range model.CIEvents() {
+	ciEvents := model.CIEvents()
+	ci := make([]string, len(ciEvents))
+	for i, event := range ciEvents {
 		ci[i] = args.Add(string(event))
 	}
 	repository, kind, key := args.Add(match.Subject.RepositoryID), args.Add(match.Subject.Kind), args.Add(match.Subject.Key)

@@ -42,7 +42,7 @@ func (s Source) BranchHeadObservationsSelected() bool {
 		return false
 	}
 	for _, filter := range s.Filters() {
-		if slices.Contains(refEvents, filter.Event) {
+		if filter.Event.IsRef() {
 			return true
 		}
 	}
