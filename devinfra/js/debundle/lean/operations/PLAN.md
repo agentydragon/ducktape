@@ -20,7 +20,7 @@ actually write. A re-export alone earns no credit for placing an implementation.
 
 **Test cleanup.** Use [small JavaScript fixtures](../AGENTS.md#testing-debundle) for regressions and run real packages for integration.
 
-- [x] [Four library tests](../integration/library_splits/library_split_test.mjs) each move one group from a complete bundle. They load through the entry, check the moved bindings and [API results](../integration/library_splits/smoke.mjs), and reject a disconnected output file. SemVer requires certified startup. Acorn, Lodash and Zod still use `--placement-only` here.
+- [x] [Four library tests](../integration/library_splits/library_split_test.mjs) each move one group from a complete bundle. They load through the entry, check the moved bindings and [API results](../integration/library_splits/smoke.mjs), and reject a disconnected output file. SemVer and Acorn require certified startup. Lodash and Zod still use `--placement-only` for their positive API checks.
 - [x] [Import cycle tests](import_cycles_test.mjs) isolate the early constructor call and the effect of choosing a different cycle root. They replace the numbered Acorn and Zod excerpts.
 - [x] Direct fixtures now exercise [loader reentry](closure_test.mjs), [constructor identity](constructor_identity_test.mjs), [exported values](exported_values_test.mjs), [icon initialization](../integration/excalidraw/README.md#icon-initialization-order), [class fields](../integration/library_splits/retrytask_class_test.mjs) and [queue order](../integration/library_splits/retrier_pending_test.mjs).
 - [x] The [object spread fixture](../integration/library_splits/zod_object_spread_test.mjs) replaced the last caller of `object-spread-sites`. The parser no longer collects those ranges.
@@ -72,10 +72,12 @@ and a counterexample that would pass a weaker check.
 - **CoreJS globals (B1–B2, W4).** Compare saved and fresh typed-array
   constructors across a replacement inside a call. Distinguish missing
   backing storage from a stored zero and an out-of-range index.
-- **Acorn.** Start with `Object.hasOwn`. Check key conversion, inherited
-  properties and replacement of the method against Node.
-- **Zod.** Start with `Error.captureStackTrace`. Match the native realm's
-  actual property and refuse when evidence is missing.
+- **Acorn.** Keep the one-group and full layouts green. Add a well-formed
+  move that changes observable initialization and require the checker to
+  refuse it before publication. Compare the changed behavior with Node.
+- **Zod.** Keep the [strict refusal](../integration/library_splits/library_split_test.mjs)
+  on the original format split. Extend the reference model from `BigInt`
+  one observed operation at a time, checking each against Node.
 - **Mutation tests (F7–F8).** Require effective mutations. Fail on zero
   comparisons, internal exceptions, crashes and I/O failures. Keep
   unsupported inputs distinct.
@@ -98,16 +100,12 @@ passed. These tests ask different questions:
   exercises both host replies. [GraphRetainedReplyTest](Operations/GraphRetainedReplyTest.lean)
   adds reentry. [PlacementIntentTest](Operations/PlacementIntentTest.lean)
   detects a different valid split even when the schedule is unchanged.
-- **Full layouts.** The [SemVer and D3 Shape recipes](../integration/library_splits/COMPLEXITY_LADDER.md)
-  [passed together](https://app.buildbuddy.io/invocation/6f87a789-0b92-40b9-87cf-0df1b81c7451).
-  [SemVer](../integration/library_splits/operations_ladder/semver.mjs)
-  checks 48 moves and 50 reference units with native `Object.freeze`
-  and no `process` binding. [D3 Shape](../integration/library_splits/operations_ladder/d3_shape.mjs)
-  checks 52 moves and 151 reference units under the ECMAScript host promise.
-  The [shared runner](../integration/library_splits/operations_ladder/replay.mjs)
-  requires coverage and `all-outcomes` for every move, normal reference
-  startup and a normal candidate certificate. The native API checks exercise
-  behavior beyond startup; the certificate covers startup.
+- **Full layouts.** [SemVer, both D3 Shape layouts and Acorn](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
+  [passed together](https://app.buildbuddy.io/invocation/80fa7160-9e84-4b28-b57c-87f8b55bd336).
+  Each requires coverage and `all-outcomes` for every move, normal reference
+  startup and a normal candidate certificate. Readback checks the imports
+  independently: two bare Acorn imports can disappear without changing
+  evaluation order or the sampled Node results.
 - **Excalidraw v0.18.1.** The [font split](../integration/excalidraw/operations_font_subset.mjs)
   checks 19 declarations from seven sources and compares actual Wasm output
   for two glyph sets. The editor preview runs in Chromium. The [publication
@@ -182,10 +180,10 @@ Bazel paths before closing the corresponding audit items:
   (Q1, I1). Check the emitted tree and the consumed inputs independently.
   Placement replay alone cannot show that the log represents the authored spec.
 
-**Retiring previews.** Keep both full layouts in [the test matrix](#test-inputs).
-For Acorn and Zod require the original one-group moves, full input bundle,
-normal certificate, entry-loaded output and API checks. Keep the first
-strict refusal visible until each passes. Then tackle Lodash, the static
+**Retiring previews.** Keep the full layouts in [the test matrix](#test-inputs).
+For Zod and Lodash require the original one-group moves, full input bundle,
+normal certificate, entry-loaded output and API checks. Pin the first
+strict refusal until each passes. Then tackle the static
 graphs (I10–I12), the font split and the editor (I4–I9, I13). A passing
 refusal test counts as a guard, never as a successful split.
 
