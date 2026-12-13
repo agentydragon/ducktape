@@ -424,7 +424,7 @@ func TestIngestMakesTheAppsActiveSourcesDueAndLeavesOthersAlone(t *testing.T) {
 	backedOff := g.followIn(t, "backed-off", source, "backed-off")
 	cancelled := g.followIn(t, "cancelled", source, "cancelled")
 	expired := g.followIn(t, "expired", source, "expired")
-	otherApp := newGitHubFixtureWithStoreFixture(t, fixtureForDatabase(t, g.db, g.databaseURL, defaultQuotas()))
+	otherApp := newGitHubFixtureAt(t, g.databaseURL)
 	foreign := otherApp.follow(t, source, "other-app")
 
 	postgres.Exec(t, g.db, `UPDATE subscription SET cancelled = true WHERE id = $1`, cancelled.ID)

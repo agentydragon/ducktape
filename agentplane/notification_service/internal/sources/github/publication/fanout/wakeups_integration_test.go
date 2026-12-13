@@ -26,8 +26,8 @@ func observeFanoutWakeups(t *testing.T, g githubFixture) func(name string, want 
 }
 
 func TestSharedGitHubChangesWakeOnlyAffectedSessionWatches(t *testing.T) {
-	first := newGitHubFixtureWithStoreFixture(t, newSharedFixture(t, defaultQuotas()))
-	other := newGitHubFixtureWithStoreFixture(t, newSharedFixture(t, defaultQuotas()))
+	first := newGitHubFixture(t)
+	other := newGitHubFixtureAt(t, first.databaseURL)
 	sub := first.follow(t, first.source(githubmodel.PullRequestSubject{Number: 7}), "first")
 	other.follow(t, other.source(githubmodel.PullRequestSubject{Number: 7}), "other")
 	const barrier = "notification_session_watch_barrier"
