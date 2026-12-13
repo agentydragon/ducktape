@@ -9,12 +9,11 @@ import pydantic_core
 from pydantic import BaseModel, TypeAdapter
 
 from openai_utils.model import (
-    AssistantMessageOut,
+    AssistantMessage,
     FunctionCallItem,
     FunctionCallOutputItem,
     InputTokensDetails,
     Model,
-    OutputText,
     OutputTokensDetails,
     ReasoningItem,
     ResponseOutItem,
@@ -25,15 +24,15 @@ from openai_utils.model import (
 
 
 def _make_response(*items: ResponseOutItem) -> ResponsesResult:
-    out_tokens = sum(max(1, len(it.text)) for it in items if isinstance(it, AssistantMessageOut))
+    out_tokens = int(any(isinstance(item, AssistantMessage) for item in items))
     return ResponsesResult(
         id="resp_generic",
         usage=ResponseUsage(
             input_tokens=0,
             input_tokens_details=InputTokensDetails(cached_tokens=0, cache_write_tokens=0),
-            output_tokens=(1 if out_tokens else 0),
+            output_tokens=out_tokens,
             output_tokens_details=OutputTokensDetails(reasoning_tokens=0),
-            total_tokens=(1 if out_tokens else 0),
+            total_tokens=out_tokens,
         ),
         output=list(items),
     )
@@ -98,8 +97,8 @@ class DecoratorMock(Model):
             call_id=call_id, name=name, arguments=pydantic_core.to_json(args_dict, fallback=str).decode("utf-8")
         )
 
-    def assistant_text(self, text: str) -> AssistantMessageOut:
-        return AssistantMessageOut(content=[OutputText(text=text)])
+    def assistant_text(self, text: str) -> AssistantMessage:
+        return AssistantMessage.text(text)
 
     def make_item_reasoning(self, id: str | None = None) -> ReasoningItem:
         if not id:

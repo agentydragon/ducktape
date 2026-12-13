@@ -382,7 +382,7 @@ description = t.description  # Pass None through
 ```python
 # Before:
 class Continue:
-    inserts_input: tuple[InputItem | FunctionCallItem | FunctionCallOutputItem | AssistantMessageOut, ...] = ()
+    inserts_input: tuple[InputItem, ...] = ()
 
 # Runtime:
 for it in decision.inserts_input:

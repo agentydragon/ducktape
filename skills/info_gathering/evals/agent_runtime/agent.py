@@ -8,7 +8,6 @@ import pydantic_core
 
 from openai_utils.model import (
     AssistantMessage,
-    AssistantMessageOut,
     FunctionCallItem,
     FunctionCallOutputItem,
     FunctionToolParam,
@@ -160,10 +159,10 @@ class Agent:
         for item in items:
             if isinstance(item, ReasoningItem | FunctionCallItem) and item.id in seen_ids:
                 continue
-            if isinstance(item, AssistantMessageOut):
-                self._transcript.append(item.to_input_item())
+            if isinstance(item, AssistantMessage):
+                self._transcript.append(item)
                 # TODO: Preserve part boundaries in handler events. Empty parts still contribute newlines.
-                text = AssistantText(text="\n".join(part.text for part in item.content))
+                text = AssistantText(text="\n".join(part.text for part in item.content or []))
                 for handler in self._handlers:
                     handler.on_assistant_text_event(text)
             elif isinstance(item, FunctionCallItem):
