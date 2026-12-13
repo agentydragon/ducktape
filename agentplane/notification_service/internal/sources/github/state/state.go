@@ -109,6 +109,22 @@ type RefreshLease struct {
 	// invalidate this lease even though CI owns an independent freshness row.
 	SubjectGeneration *int64
 	HeadSHA           string
+
+	// Highest committed receipt still pending before the API read, never a receipt
+	// that arrived while the request was running. Only polled entities inherit it.
+	pendingThrough int64
+}
+
+func needsReceiptBoundary(key RefreshKey) bool {
+	switch k := key.(type) {
+	case CommitRefreshKey:
+		return k.Event == githubmodel.EventCheckRun
+	case SubjectKey:
+		return k.Kind == "pull_request"
+	case ReviewRefreshKey:
+		return true
+	}
+	return false
 }
 
 // AccessFence is the validated access a result was read under. It holds only while the grant is
@@ -358,6 +374,11 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 		}
 		if reviewGeneration != nil {
 			acquired.SubjectGeneration = reviewGeneration
+		}
+		// Receipt positions are allocated in commit order. A snapshot of the queue
+		// tail suffices because applied receipts cannot be applied again.
+		if needsReceiptBoundary(key) {
+			return tx.QueryRowContext(ctx, "SELECT coalesce(max(delivery_position), 0) FROM github_delivery_work").Scan(&acquired.pendingThrough)
 		}
 		return nil
 	})

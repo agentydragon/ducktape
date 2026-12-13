@@ -242,7 +242,7 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 			reviewObservation.Action = ingest.Action
 		}
 		result, err := observeGitHubPRReview(ctx, tx, ingest.AppID, ingest.InstallationID, ingest.Repository.ID,
-			ingest.Review.PullRequestNumber, reviewObservation, at)
+			ingest.Review.PullRequestNumber, reviewObservation, at, position)
 		if err != nil {
 			return err
 		}
@@ -268,7 +268,7 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 			lifecycle.Action = ingest.Action
 		}
 		result, err := observeGitHubPRLifecycle(ctx, tx, ingest.AppID, ingest.InstallationID,
-			ingest.Repository.ID, lifecycle, at)
+			ingest.Repository.ID, lifecycle, at, position)
 		if err != nil {
 			return err
 		}
@@ -281,7 +281,7 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 		if run.RepositoryID == 0 {
 			run.RepositoryID = ingest.Repository.ID
 		}
-		changed, err := observeGitHubCheckRun(ctx, tx, ingest.AppID, ingest.InstallationID, *run, at)
+		changed, err := observeGitHubCheckRun(ctx, tx, ingest.AppID, ingest.InstallationID, *run, at, position)
 		if err != nil {
 			return err
 		}
@@ -299,7 +299,7 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 		if status.RepositoryID == 0 {
 			status.RepositoryID = ingest.Repository.ID
 		}
-		changed, err := observeGitHubCommitStatus(ctx, tx, ingest.AppID, ingest.InstallationID, *status, at)
+		changed, err := observeGitHubCommitStatus(ctx, tx, ingest.AppID, ingest.InstallationID, *status, at, position)
 		if err != nil {
 			return err
 		}
