@@ -108,29 +108,29 @@ type githubCommitStatusEventPayload struct {
 
 // observeGitHubCheckRun stores one native check-run state. Equal facts keep their first payload immutable;
 // changes append transitions, including a legitimate completed -> in_progress -> completed rerun.
-func observeGitHubCheckRun(ctx context.Context, tx transaction.Tx, appID, installationID int64, run githubmodel.CheckRun, at time.Time) (bool, error) {
+func observeGitHubCheckRun(ctx context.Context, tx transaction.Tx, appID, installationID int64, run githubmodel.CheckRun, at time.Time, position int64) (bool, error) {
 	run, err := githubmodel.NormalizeCheckRun(run)
 	if err != nil {
 		return false, err
 	}
 	return observeGitHubCommitFact(ctx, tx, appID, installationID, githubmodel.EventCheckRun, run.RepositoryID, run.HeadSHA,
-		strconv.FormatInt(run.ID, 10), githubCheckRunEventPayload{CheckRun: run, ObservedAt: at})
+		strconv.FormatInt(run.ID, 10), githubCheckRunEventPayload{CheckRun: run, ObservedAt: at}, position)
 }
 
 // observeGitHubCommitStatus stores the newest status row for its context. Older status IDs cannot replace it.
-func observeGitHubCommitStatus(ctx context.Context, tx transaction.Tx, appID, installationID int64, status githubmodel.CommitStatus, at time.Time) (bool, error) {
+func observeGitHubCommitStatus(ctx context.Context, tx transaction.Tx, appID, installationID int64, status githubmodel.CommitStatus, at time.Time, _ int64) (bool, error) {
 	status, err := githubmodel.NormalizeCommitStatus(status)
 	if err != nil {
 		return false, err
 	}
 	return observeGitHubCommitFact(ctx, tx, appID, installationID, githubmodel.EventStatus, status.RepositoryID, status.SHA,
-		status.Context, githubCommitStatusEventPayload{CommitStatus: status, ObservedAt: at})
+		status.Context, githubCommitStatusEventPayload{CommitStatus: status, ObservedAt: at}, 0)
 }
 
 // The GitHub lock serializes both webhook and poll writers. Only an appended event
 // advances the current row, using the exact sequence and payload returned by the insert.
 func observeGitHubCommitFact(ctx context.Context, tx transaction.Tx, appID, installationID int64, event githubmodel.EventName,
-	repositoryID int64, sha, entityKey string, fact any,
+	repositoryID int64, sha, entityKey string, fact any, position int64,
 ) (bool, error) {
 	payload, err := json.Marshal(fact)
 	if err != nil {
@@ -145,12 +145,14 @@ func observeGitHubCommitFact(ctx context.Context, tx transaction.Tx, appID, inst
 			return false, errors.New("check-run fact has an invalid payload type")
 		}
 		checkAppID := sql.NullInt64{Int64: checkRun.AppID, Valid: checkRun.AppID != 0}
-		skip = `provider_id = $8
+		// A newer poll has already covered an older queued webhook. Keep
+		// the raw action, but do not regress current state or emit it twice.
+		skip = `(($13::bigint > 0 AND poll_through_position >= $13) OR (provider_id = $8
 			AND check_app_id IS NOT DISTINCT FROM $9
 			AND check_name IS NOT DISTINCT FROM $10
 			AND check_status IS NOT DISTINCT FROM $11
-			AND check_conclusion IS NOT DISTINCT FROM $12`
-		args = append(args, checkRun.ID, checkAppID, checkRun.Name, string(checkRun.Status), checkRun.Conclusion)
+			AND check_conclusion IS NOT DISTINCT FROM $12))`
+		args = append(args, checkRun.ID, checkAppID, checkRun.Name, string(checkRun.Status), checkRun.Conclusion, position)
 	case githubmodel.EventStatus:
 		// Status IDs increase within a context. Even an identical outcome with a newer ID is a transition.
 		status, ok := fact.(githubCommitStatusEventPayload)
