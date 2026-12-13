@@ -99,6 +99,18 @@ delivery Kustomization owns the serving workload and waits for the environment r
 Ready. Each Sessions process initializes its schema before serving. The binary and migrations
 share one image; schema changes remain compatible with old replicas during rolling updates.
 
+### Mailbox append rollout
+
+Deploy `AppendMailboxEntry` on every Sessions replica before switching Notifications and the
+CLI. During the transition, both old RPCs and the unified RPC use the same admission transaction.
+Verify that a provider event reaches the mailbox and that retrying a direct send with the same
+sender, key and body returns its original cursor. Read and acknowledge the entry.
+
+Check CLIs already installed in running Sandboxes as well as new images. Retire the old RPCs
+only when no live client or supported rollback needs them. To roll back across that boundary,
+first restore the Dispatcher version that serves both contracts, then roll back clients.
+Keep support for the unified RPC until the last client using it has drained.
+
 ### Schema changes
 
 1. **Additions.** A new Pod migrates before its Sessions process starts, while old Pods may still
