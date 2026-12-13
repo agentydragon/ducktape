@@ -241,7 +241,8 @@ private def errorIdentityScenario : M errorInstanceWorld (List Bool) := do
   let explicit ← eval (.call (binding "Error") [.str ""])
   let checks ← [empty, undefined, explicit, escaped].zip [none, none, some "", some "same payload"]
     |>.mapM fun (err, expected) => checkMessage err expected
-  setProp call (.obj errorProto) (.str "message") (.str "inherited")
+  let prototype ← eval (.get (binding "Error") (.str "prototype"))
+  setProp call prototype (.str "message") (.str "inherited")
   let inherited ← getProp call empty (.str "message")
   let own ← getProp call explicit (.str "message")
   pure [sameIdentity, !distinctIdentity, distinctFromCall,

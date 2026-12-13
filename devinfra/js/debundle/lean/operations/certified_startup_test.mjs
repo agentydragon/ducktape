@@ -30,6 +30,66 @@ test("certify normal startup in the reference world", () => {
   assert.equal(verdict.allOutcomesFailure, undefined);
 });
 
+test("Error layout is explicit evidence, including absence, descriptors and inherited reads", () => {
+  const host = ["--host-promise", "ecmascript"];
+  const presence = `"captureStackTrace" in Error`;
+  const missing = run(exact + presence + ";", { flags: host, status: 1 });
+  assert.equal(missing.reference.end, "stopped");
+  assert.match(missing.reason, /unclassified host in captureStackTrace/);
+  assert.equal(missing.certificateStartup, undefined);
+
+  const probes = {
+    node: `
+      const d = Object.getOwnPropertyDescriptor(Error, "captureStackTrace");
+      if (!("captureStackTrace" in Error) || typeof d.value !== "function" ||
+          d.value !== Error.captureStackTrace || !d.writable || d.enumerable || !d.configurable) throw 1;
+      if (TypeError.captureStackTrace !== d.value || Error.stackTraceLimit !== 10 || "isError" in Error) throw 2;
+      delete Error.captureStackTrace;
+      if ("captureStackTrace" in TypeError) throw 3;
+    `,
+    standard: `
+      if ("captureStackTrace" in Error || typeof Error.captureStackTrace !== "undefined" ||
+          Object.getOwnPropertyDescriptor(Error, "captureStackTrace") !== undefined) throw 4;
+      if ("stackTraceLimit" in Error || "captureStackTrace" in RangeError) throw 5;
+      Function.prototype.captureStackTrace = 17;
+      if (!("captureStackTrace" in Error) || Error.captureStackTrace !== 17) throw 6;
+    `,
+  };
+  for (const [realm, layout] of Object.entries(probes)) {
+    const probe =
+      layout +
+      `
+      const inherited = new Error();
+      const own = Error("own");
+      Error.prototype.message = "changed";
+      if (inherited.message !== "changed" || own.message !== "own") throw 7;
+    `;
+    const flags = [...host, "--reference-error-realm", realm];
+    const setup = realm === "standard" ? "delete Error.captureStackTrace; delete Error.stackTraceLimit;" : "";
+    const file = path.join(process.env.TEST_TMPDIR, `error-${realm}.mjs`);
+    writeFileSync(file, setup + exact + probe);
+    const native = spawnSync(process.execPath, [file], { encoding: "utf8" });
+    assert.ifError(native.error);
+    assert.equal(native.status, 0, native.stderr);
+    const verdict = run(exact + probe, { flags, status: 0 });
+    assert.equal(verdict.referenceErrorRealm, realm);
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    const mismatch = run(exact + `if ((${presence}) === ${realm === "node"}) throw 7;`, { flags, status: 1 });
+    assert.equal(mismatch.reference.end, "threw");
+    assert.equal(mismatch.certificateStartup, undefined);
+  }
+});
+
+test("reference BigInt identity does not authorize approximating an integer with a Number", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const source = exact + 'const convert = BigInt; if (typeof convert !== "function" || convert !== BigInt) throw 1;';
+  assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  const conversion = run(source + 'convert("9007199254740993");', { flags, status: 1 });
+  assert.equal(conversion.reference.end, "stopped");
+  assert.match(conversion.reason, /unimplemented host function %BigInt%/);
+  assert.equal(conversion.certificateStartup, undefined);
+});
+
 test("single move and one-move batch require the same startup evidence", () => {
   for (const [source, status] of [
     [exact, 0],

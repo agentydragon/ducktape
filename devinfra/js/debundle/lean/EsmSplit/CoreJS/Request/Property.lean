@@ -740,8 +740,12 @@ private theorem reachFrame_readHostMember {r R cells A} (away : Away r R A)
   split
   · exact reachFrame_readObservedRef intrinsic _
   · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
-  · exact reachFrame_getFrom away _ (fun _ _ _ _ _ _ => reachFrame_unknown r R cells A _ _)
-      (a := errorProto) (intrinsic _) (.host name) (by simp [SafeVal, Val.nodes]) _
+  · have root : A (.obj (snapshotErrorProto W.errorRealm)) := by
+      cases W.errorRealm with
+      | none => exact intrinsic _
+      | some snapshot => cases snapshot <;> exact intrinsic _
+    exact reachFrame_getFrom away _ (fun _ _ _ _ _ _ => reachFrame_unknown r R cells A _ _)
+      root (.host name) (by simp [SafeVal, Val.nodes]) _
 
 private theorem reachFrame_hostMember {r R cells A} (away : Away r R A) (root : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
     (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (name key : String) :

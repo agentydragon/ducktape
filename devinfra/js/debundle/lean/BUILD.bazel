@@ -3120,6 +3120,16 @@ lean_library(
     ],
 )
 
+lean_proof_test(
+    name = "corejs_runtime_host_properties_axioms_test",
+    modules = ["EsmSplit.CoreJS.Runtime.Host.Properties"],
+    required_theorems = [
+        "CoreJS.readObservedRef_success_has_reply",
+        "CoreJS.snapshotConstructor_region",
+    ],
+    deps = [":corejs_runtime_host_properties"],
+)
+
 lean_library(
     name = "corejs_runtime_ecmascript_object_integrity",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Object/Integrity.lean"],

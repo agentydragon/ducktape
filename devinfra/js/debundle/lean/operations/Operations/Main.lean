@@ -169,7 +169,7 @@ private def GraphState.locate (state : GraphState) (id : Nat) : Option (String �
 /-- A deployment chooses both the reference world and how to lower ambient
 names. The default and Window retain open-world binding observations. -/
 private inductive Deployment where
-  | reference
+  | reference (errorRealm : Option CoreJS.ErrorRealmSnapshot)
   | standalone
   | window (configured : WindowDeployment)
 
@@ -191,10 +191,11 @@ private def Deployment.profile : Deployment → CoreJS.HostProfile
 
 private def Deployment.world : Deployment → CoreJS.World
   | .window d => d.world
-  | .reference | .standalone => referenceWorld
+  | .reference errorRealm => CoreJS.ECMAScriptStartup.world {errorRealm}
+  | .standalone => referenceWorld
 
 private def Deployment.json? : Deployment → Option Json
-  | .reference => none
+  | .reference _ => none
   | .standalone => some standaloneJson
   | .window d => some d.json
 
@@ -704,7 +705,7 @@ private def usage : String :=
     "--spec-config CONFIG.yaml --modules-root DIR " ++
     "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
     "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
-      "--deployment FILE.json, --max-import-depth N, --reference-budget-ms N and --report-exchanges"
+      "--deployment FILE.json, --reference-error-realm node|standard, --max-import-depth N, --reference-budget-ms N and --report-exchanges"
 
 /-- The verdict field listing every host promise in force: the given ones and what they imply. -/
 private def hostPromisesJson (a : CoreJS.HostPromises) : Json :=
@@ -723,6 +724,7 @@ private structure Flags where
   renames : Option Bool := none
   host : CoreJS.HostPromises := {}
   deployment : Option System.FilePath := none
+  errorRealm : Option CoreJS.ErrorRealmSnapshot := none
   /-- `--browser-empty-import-map`: require a native browser without effective import mappings. -/
   emptyMap : Bool := false
   /-- `--max-import-depth N`: refuse to emit an output deeper than `N` nested modules. -/
@@ -744,6 +746,13 @@ private partial def flags (acc : Flags) : List String → Except String (Flags �
   | "--renames=off" :: rest => flags { acc with renames := some false } rest
   | "--host-promise" :: id :: rest => do
     flags { acc with host := ← acc.host.add (← CoreJS.HostPromise.ofId id) } rest
+  | "--reference-error-realm" :: name :: rest => do
+    if acc.errorRealm.isSome then throw "--reference-error-realm can be specified only once"
+    let snapshot ← match name with
+      | "node" => pure CoreJS.ErrorRealmSnapshot.node
+      | "standard" => pure CoreJS.ErrorRealmSnapshot.standard
+      | _ => throw "expected --reference-error-realm node or standard"
+    flags { acc with errorRealm := some snapshot } rest
   | "--deployment" :: file :: rest => do
     if acc.deployment.isSome then throw "--deployment can be specified only once"
     flags { acc with deployment := some file } rest
@@ -786,9 +795,12 @@ def main (args : List String) : IO UInt32 := do
     | .error why =>
       IO.println (verdict "rejected" [("reason", .str why)]).compress
       return 1
+  if flagged.errorRealm.isSome && flagged.deployment.isSome then
+    IO.println (verdict "rejected" [("reason", .str "--reference-error-realm conflicts with --deployment")]).compress
+    return 1
   let deployment ← try
     match flagged.deployment with
-    | none => pure Deployment.reference
+    | none => pure (Deployment.reference flagged.errorRealm)
     | some file =>
       let json ← readJson file
       IO.ofExcept ((Deployment.parse json).mapError fun error => s!"{file}: {error}")
@@ -806,6 +818,9 @@ def main (args : List String) : IO UInt32 := do
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
+    let fields := fields ++ flagged.errorRealm.toList.map fun snapshot =>
+      ("referenceErrorRealm", Json.str (match snapshot with
+        | .node => "node" | .standard => "standard" | .chromium => "chromium"))
     let fields := fields ++ deployment.json?.toList.map fun json => ("deployment", json)
     let fields := if emptyMap then fields ++ [("browserEmptyImportMap", .bool true)] else fields
     let converted ← moves.get
