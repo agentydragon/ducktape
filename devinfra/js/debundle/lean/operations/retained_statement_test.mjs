@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { previewAfterRefusal, stageMove, strictRefusal } from "./check_move.mjs";
+import { stageMove, strictRefusal } from "./check_move.mjs";
 import { certify, certifyWindow } from "./exchange_checks.mjs";
 
 // Top-level statements that are neither declarations nor expression statements
@@ -23,23 +23,17 @@ for (const [kind, statement, mode, expected = { output: "", exports: { a: 2 } }]
     { output: "after\n", exports: { a: 2 } },
   ],
   ["labeled loop", "outer: for (let i = 0; ; i++) { for (;;) { if (i < a) continue outer; break outer; } }"],
-  // Lexical case declarations do not lower concretely; the switch runs as a world request.
   [
     "`switch` with a lexical case declaration",
     "switch (a) { case 2: let q = a + 1; console.log(q); }",
-    "opaque code",
+    "window",
     { output: "3\n", exports: { a: 2 } },
   ],
   ["empty and `debugger` statements", "; debugger;"],
 ]) {
   test(`move a constant past a retained ${kind}`, () => {
     const { entry, operation, out } = stageMove(`const a = 2; ${statement} export { a };`, [0]);
-    const verdict =
-      mode === "window"
-        ? certifyWindow(entry, operation, out)
-        : mode
-          ? previewAfterRefusal([entry, operation, out], { level: "all-outcomes", reason: mode })
-          : certify(entry, operation, out);
+    const verdict = mode === "window" ? certifyWindow(entry, operation, out) : certify(entry, operation, out);
     assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
     const original = observeModule(entry);
     assert.deepEqual(original, expected);
