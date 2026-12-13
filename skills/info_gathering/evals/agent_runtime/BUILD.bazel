@@ -56,8 +56,11 @@ py_library(
     srcs = ["conftest.py"],
     visibility = ["//skills/info_gathering/evals/agent_runtime:__subpackages__"],
     deps = [
+        ":mcp_provider",
         "//openai_utils/testing:fixtures",
-        "//skills/info_gathering/evals/agent_runtime/testing/mcp:fixtures",
+        "//skills/info_gathering/evals/agent_runtime/testing/mcp:echo_server",
+        "@pypi//fastmcp_slim",
+        "@pypi//pytest",
     ],
 )
 
@@ -104,13 +107,10 @@ py_test(
         ":conftest",
         "//:conftest",
         "//openai_utils:model",
-        "//openai_utils/testing:openai_mock",
         "//openai_utils/testing:responses",
         "//skills/info_gathering/evals/agent_runtime/testing:handlers",
         "//skills/info_gathering/evals/agent_runtime/testing/mcp:echo_server",
         "//skills/info_gathering/evals/agent_runtime/testing/mcp:responses",
-        "@pypi//pyhamcrest",
-        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )

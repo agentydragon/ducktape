@@ -2,39 +2,24 @@
 
 from __future__ import annotations
 
-import pytest
+import json
+
 import pytest_bazel
-from hamcrest import all_of, assert_that, has_item, has_properties, instance_of, not_
 
 from openai_utils.model import (
     AssistantMessage,
     FunctionCallItem,
     FunctionCallOutputItem,
+    InputItem,
     ReasoningItem,
     SystemMessage,
     UserMessage,
 )
-from openai_utils.testing.openai_mock import NoopOpenAIClient
-from openai_utils.testing.responses import DecoratorMock
+from openai_utils.testing.responses import DecoratorMock, PlayGen
 from skills.info_gathering.evals.agent_runtime.agent import Agent
 from skills.info_gathering.evals.agent_runtime.testing.handlers import TextCaptureHandler, run_until_text
 from skills.info_gathering.evals.agent_runtime.testing.mcp.echo_server import ECHO_TOOL_NAME, EchoInput
 from skills.info_gathering.evals.agent_runtime.testing.mcp.responses import EchoMock
-
-
-@pytest.fixture
-async def noop_agent(mcp_tool_provider):
-    """Agent with NoopOpenAIClient for testing message processing without sampling."""
-    return Agent(tool_provider=mcp_tool_provider, client=NoopOpenAIClient(), handlers=[], tool_choice="auto")
-
-
-async def test_process_message_adds_to_transcript(noop_agent) -> None:
-    noop_agent.process_message(SystemMessage.text("Sys"))
-    noop_agent.process_message(UserMessage.text("Usr"))
-    messages = noop_agent.to_openai_messages()
-    assert len(messages) == 2
-    assert isinstance(messages[0], SystemMessage)
-    assert isinstance(messages[1], UserMessage)
 
 
 async def test_mixed_reasoning_fc_ordering(mcp_tool_provider_echo) -> None:
@@ -42,7 +27,7 @@ async def test_mixed_reasoning_fc_ordering(mcp_tool_provider_echo) -> None:
 
     @EchoMock
     def mock(m: EchoMock):
-        yield
+        yield None
         yield [m.make_item_reasoning(), m.echo_call("hi"), m.assistant_text("done")]
 
     agent = Agent(tool_provider=mcp_tool_provider_echo, client=mock, handlers=[], tool_choice="auto")
@@ -63,59 +48,33 @@ async def test_reasoning_and_call_ids_survive_multiple_turns(mcp_tool_provider_e
     """Test that reasoning items are properly threaded with their function calls across turns."""
 
     @DecoratorMock
-    def mock(m: DecoratorMock):
-        # Create function calls with explicit id and status to verify preservation
-        fc1 = FunctionCallItem(
-            name=ECHO_TOOL_NAME,
-            arguments=EchoInput(text="hi").model_dump_json(),
-            call_id="call_1",
-            id="fc_id_1",
-            status="completed",
-        )
-        fc2 = FunctionCallItem(
-            name=ECHO_TOOL_NAME,
-            arguments=EchoInput(text="bye").model_dump_json(),
-            call_id="call_2",
-            id="fc_id_2",
-            status="in_progress",
-        )
-
-        # Turn 1: initial request should have user message but no reasoning
-        req1 = yield
-        assert req1.tool_choice == "auto"
-        turn1_input = list(req1.input or [])
-        assert_that(turn1_input, has_item(instance_of(UserMessage)))
-        assert_that(turn1_input, not_(has_item(instance_of(ReasoningItem))))
-
-        # Turn 2: should include turn 1's reasoning + tool call + output
-        req2 = yield [m.make_item_reasoning(id="rs_turn1"), fc1]
-        turn2_input = list(req2.input or [])
-        assert_that(turn2_input, has_item(has_properties(id="rs_turn1")))
-        assert_that(turn2_input, has_item(has_properties(call_id="call_1", id="fc_id_1", status="completed")))
-        assert_that(
-            turn2_input, has_item(all_of(instance_of(FunctionCallOutputItem), has_properties(call_id="call_1")))
-        )
-
-        # Turn 3: should include both turns' sequences
-        req3 = yield [m.make_item_reasoning(id="rs_turn2"), fc2]
-        turn3_input = list(req3.input or [])
-        # Turn 1's sequence still intact
-        assert_that(turn3_input, has_item(has_properties(id="rs_turn1")))
-        assert_that(turn3_input, has_item(has_properties(call_id="call_1", id="fc_id_1")))
-        assert_that(
-            turn3_input, has_item(all_of(instance_of(FunctionCallOutputItem), has_properties(call_id="call_1")))
-        )
-        # Turn 2's sequence
-        assert_that(turn3_input, has_item(has_properties(id="rs_turn2")))
-        assert_that(turn3_input, has_item(has_properties(call_id="call_2", id="fc_id_2", status="in_progress")))
-        assert_that(
-            turn3_input, has_item(all_of(instance_of(FunctionCallOutputItem), has_properties(call_id="call_2")))
-        )
-
+    def mock(m: DecoratorMock) -> PlayGen:
+        request = yield None
+        assert request.tool_choice == "auto"
+        expected: list[InputItem] = [SystemMessage.text("Use echo."), UserMessage.text("say hi")]
+        assert request.input == expected
+        for turn, (message, status) in enumerate([("hi", "completed"), ("bye", "in_progress")], start=1):
+            reasoning = m.make_item_reasoning(id=f"rs_turn{turn}")
+            call = FunctionCallItem(
+                name=ECHO_TOOL_NAME,
+                arguments=EchoInput(text=message).model_dump_json(),
+                call_id=f"call_{turn}",
+                id=f"fc_id_{turn}",
+                status=status,
+            )
+            request = yield [reasoning, call]
+            assert isinstance(request.input, list)
+            *before, output = request.input
+            assert before == [*expected, reasoning, call]
+            assert isinstance(output, FunctionCallOutputItem)
+            assert output.call_id == call.call_id
+            assert json.loads(output.output) == {"echo": message}
+            expected = [*before, output]
         yield m.assistant_text("done")
 
     capture = TextCaptureHandler()
     agent = Agent(tool_provider=mcp_tool_provider_echo, client=mock, handlers=[capture], tool_choice="auto")
+    agent.process_message(SystemMessage.text("Use echo."))
     agent.process_message(UserMessage.text("say hi"))
 
     res = await run_until_text(agent, capture)
