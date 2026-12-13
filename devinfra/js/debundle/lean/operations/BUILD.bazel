@@ -1265,6 +1265,7 @@ executable_test(
 
 lean_library(
     name = "operations_display_writer",
+    testonly = False,
     srcs = ["Operations/DisplayWriter.lean"],
     module_system = True,
     deps = [
@@ -1287,6 +1288,7 @@ lean_proof_test(
 
 lean_library(
     name = "operations_display_move",
+    testonly = False,
     srcs = ["Operations/DisplayMove.lean"],
     module_system = True,
     deps = [
@@ -1302,6 +1304,7 @@ lean_proof_test(
     name = "display_move_axioms_test",
     modules = ["Operations.DisplayMove"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.DisplayMove.Checked.fromLog",
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.observe",
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.transfer",
     ],

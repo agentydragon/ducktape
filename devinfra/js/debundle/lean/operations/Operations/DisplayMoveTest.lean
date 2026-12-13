@@ -9,30 +9,31 @@ import NativeJs.Input
 
 open EsmSplit.Approaches.Operations
 
-private def plan (source : String) : Except String GraphState := do
+private def plan (source : String) (name : String) : Except String GraphState := do
   let parsed ← NativeJs.resolveSource source
   let file ← GraphModule.fromAST "entry.mjs" parsed.program (some parsed.writtenImports.toList)
   let input ← ({} : GraphInput).push file
   let initial ← GraphState.init [] file.name input
-  (initial.apply (.move ⟨file.name, "cells.mjs", [0, 1, 2], .declared []⟩) []).mapError (·.reason)
-
-private def rename (moved : GraphState) (name : String) : Except String GraphState :=
-  (moved.rename (RenameFacts.ofNodes ·.nodes) ⟨"cells.mjs", name, "changed"⟩).mapError (·.reason)
+  let move : Operation := .move ⟨file.name, "cells.mjs", [0, 1, 2], .declared []⟩
+  let rename : Operation := .rename ⟨"cells.mjs", name, "changed"⟩
+  (applyAll (·.apply · []) initial [move, rename]).mapError (·.refusal.reason)
 
 private def checked (source : String) : Except String GraphState := do
-  let moved ← plan source
-  let state ← rename moved "flag"
+  let state ← plan source "flag"
   let evidence ← DisplayMove.check state "selected" "commit"
   unless evidence.scalar.unit == 0 && evidence.printed == "changed" && evidence.key.spelling == "commit" do
     throw "unexpected display keys"
   let .error "renamed declaration does not own the export" := DisplayMove.check state "backup" "commit"
     | throw "accepted an equal-valued second cell"
-  let changed ← rename moved "commit"
+  let rebound ← plan (source.replace "flag as selected" "spare as selected") "flag"
+  let .error "renamed declaration does not own the export" := DisplayMove.check rebound "selected" "commit"
+    | throw "accepted an export redirected to an equally initialized cell"
+  let changed ← plan source "commit"
   let .error "renamed declaration does not own the export" := DisplayMove.check changed "selected" "commit"
     | throw "accepted an observable function rename"
-  let cls ← plan (source.replace "function commit() { flag = true; }" "class commit {}")
+  let cls ← plan (source.replace "function commit() { flag = true; }" "class commit {}") "commit"
   let .error "renamed declaration does not own the export" :=
-      DisplayMove.check (← rename cls "commit") "selected" "commit"
+      DisplayMove.check cls "selected" "commit"
     | throw "accepted an observable class rename"
   return state
 

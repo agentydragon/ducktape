@@ -170,6 +170,49 @@ theorem Checked.transfer (c : Checked state valueName callback) (w : World) (n :
     cases source
     exact ⟨published, output, perm, perm.mem_iff.mp c.exported, perm.mem_iff.mp c.callable⟩
 
+/-- Resolve the namespace under the actual presentation, not just the
+empty table used by the linker's export comparison. -/
+def Published (p : Program) (w : World) (d : Display) (names : EntryExports.Bindings) : Prop :=
+  ∃ linked : CheckedLink p w d, EntryExports.resolve p.entry linked.linked = .ok names
+
+private theorem published_of_exports {p : Program} {w : World} {names : EntryExports.Bindings}
+    (probe : CheckedLink p World.probe []) (d : Display) (found : exports w p = some names) :
+    Published p w d names := by
+  rw [exports, link_from_probe probe w [], readExports] at found
+  refine ⟨probe.forWorld w d, ?_⟩
+  change EntryExports.resolve p.entry probe.linked = .ok names
+  cases h : EntryExports.resolve p.entry probe.linked <;> simp [h, Except.toOption] at found
+  rw [found]
+
+/-- Start at the input to the actual operation log. The name-to-address
+pairs are those resolved at each run's display, including the callback
+and the changed cell. -/
+theorem Checked.fromLog {initial : GraphState} {move : MoveOperation} {rename : RenameOperation}
+    {existing : List String}
+    (accepted : applyAll (·.apply · existing) initial [.move move, .rename rename] = .ok state)
+    (c : Checked state valueName callback) (w : World) (n : Nat) :
+    let d : Display := [(c.scalar, c.printed)]
+    let before := linkState w [] c.ready
+    let after := linkState w d c.ready
+    d.render c.scalar ≠ Display.render [] c.scalar ∧
+    (∃ input output, Published initial.installed w [] input ∧ Published state.layout.installed w d output ∧
+      input.Perm output ∧ (valueName, c.cell) ∈ input ∧ (callback, c.fnCell) ∈ input) ∧
+    runProgram w [] (n + 2) initial.installed = .ok () before ∧
+    runProgram w d (n + 2) state.layout.installed = .ok () after ∧
+    Observed c w n before ∧ Observed c w n after := by
+  intro d before after
+  have links := GraphState.applyAll_orderedLinks accepted c.ordered
+  obtain ⟨distinct, ⟨published, found, _, value, fn⟩, start, finish, both⟩ := c.transfer w n
+  have original := (links.equalRuns w [] (n + 2)).trans
+    (((state.orderedLinks c.ordered).equalRuns w [] (n + 2)).symm.trans start)
+  refine ⟨distinct, ?_, original, finish, both⟩
+  obtain ⟨input, output, left, right, perm⟩ := links.sameExports w
+  rw [found] at right
+  cases right
+  obtain ⟨pair, _⟩ := links
+  exact ⟨input, published, published_of_exports pair.before [] left,
+    published_of_exports pair.after d found, perm, perm.mem_iff.mpr value, perm.mem_iff.mpr fn⟩
+
 end EsmSplit.Approaches.Operations.DisplayMove
 
 end
