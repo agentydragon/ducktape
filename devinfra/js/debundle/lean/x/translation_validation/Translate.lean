@@ -3,9 +3,9 @@ module
 import EsmSplit.Cli
 import EsmSplit.Correct
 import EsmSplit.ESTree.Decode
-import EsmSplit.Effects
+import Effects
 import EsmSplit.ModulePath
-import EsmSplit.TranslateInput
+import TranslateInput
 import Lean.Data.Json
 import Std.Data.HashMap
 import Std.Data.HashSet

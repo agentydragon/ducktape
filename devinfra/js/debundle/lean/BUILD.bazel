@@ -81,6 +81,7 @@ lean_library(
     visibility = [
         "//devinfra/js/debundle/lean/mutants:__subpackages__",
         "//devinfra/js/debundle/lean/operations:__pkg__",
+        "//devinfra/js/debundle/lean/x/translation_validation:__pkg__",
     ],
 )
 
@@ -111,7 +112,10 @@ lean_library(
     name = "correct",
     srcs = ["EsmSplit/Correct.lean"],
     module_system = True,
-    visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
+    visibility = [
+        "//devinfra/js/debundle/lean/mutants:__subpackages__",
+        "//devinfra/js/debundle/lean/x/translation_validation:__pkg__",
+    ],
     deps = [
         ":plan",
         ":semantics",
@@ -140,7 +144,10 @@ lean_library(
     name = "cli",
     srcs = ["EsmSplit/Cli.lean"],
     module_system = True,
-    visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
+    visibility = [
+        "//devinfra/js/debundle/lean/mutants:__subpackages__",
+        "//devinfra/js/debundle/lean/x/translation_validation:__pkg__",
+    ],
     deps = [":fast"],
 )
 
@@ -176,6 +183,7 @@ lean_library(
     visibility = [
         "//devinfra/js/debundle/lean/native_js:__pkg__",
         "//devinfra/js/debundle/lean/selectors:__pkg__",
+        "//devinfra/js/debundle/lean/x/translation_validation:__pkg__",
     ],
 )
 
@@ -302,13 +310,6 @@ lean_library(
 )
 
 lean_library(
-    name = "effects_domain",
-    srcs = ["EsmSplit/Effects/Domain.lean"],
-    module_system = True,
-    deps = [":estree_syntax"],
-)
-
-lean_library(
     name = "lower_module",
     srcs = ["EsmSplit/Lower.lean"],
     module_system = True,
@@ -316,49 +317,9 @@ lean_library(
         "//devinfra/js/debundle/lean/mutants:__subpackages__",
         "//devinfra/js/debundle/lean/operations:__pkg__",
         "//devinfra/js/debundle/lean/selectors:__pkg__",
-    ],
-    deps = [":estree_node"],
-)
-
-lean_library(
-    name = "intrinsic_members",
-    srcs = ["EsmSplit/IntrinsicMembers.lean"],
-    module_system = True,
-    visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
-)
-
-lean_library(
-    name = "translate_input",
-    srcs = ["EsmSplit/TranslateInput.lean"],
-    module_system = True,
-    visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
-    deps = [
-        ":estree_units",
-        ":lower_module",
-    ],
-)
-
-lean_library(
-    name = "intrinsics",
-    srcs = ["EsmSplit/Intrinsics.lean"],
-    module_system = True,
-    visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
-    deps = [":intrinsic_members"],
-)
-
-lean_library(
-    name = "effects",
-    srcs = ["EsmSplit/Effects.lean"],
-    module_system = True,
-    visibility = [
-        "//devinfra/js/debundle/lean/mutants:__subpackages__",
         "//devinfra/js/debundle/lean/x/translation_validation:__pkg__",
     ],
-    deps = [
-        ":effects_domain",
-        ":intrinsics",
-        ":lower_module",
-    ],
+    deps = [":estree_node"],
 )
 
 lean_proof_test(
@@ -388,79 +349,6 @@ lean_proof_test(
         ":semantics",
         ":split",
     ],
-)
-
-lean_library(
-    name = "translate_module",
-    srcs = ["EsmSplit/Translate.lean"],
-    module_system = True,
-    visibility = ["//visibility:private"],
-    deps = [
-        ":cli",
-        ":correct",
-        ":effects",
-        ":estree_decode",
-        ":module_path",
-        ":translate_input",
-    ],
-)
-
-lean_library(
-    name = "translate_main",
-    srcs = ["EsmSplit/TranslateMain.lean"],
-    module_system = True,
-    visibility = ["//visibility:private"],
-    deps = [":translate_module"],
-)
-
-lean_binary(
-    name = "translate",
-    visibility = [
-        "//devinfra/js/debundle/lean/effects:__pkg__",
-        "//devinfra/js/debundle/lean/translation:__pkg__",
-    ],
-    deps = [
-        ":translate_main",
-        ":translate_module",
-    ],
-)
-
-lean_library(
-    name = "lower_modules",
-    srcs = [
-        "EsmSplit/LowerMain.lean",
-    ],
-    module_system = True,
-    visibility = ["//visibility:private"],
-    deps = [
-        ":cli",
-        ":effects",
-        ":estree_decode",
-        ":translate_input",
-    ],
-)
-
-lean_binary(
-    name = "lower",
-    visibility = [
-        "//devinfra/js/debundle/lean:__pkg__",
-        "//devinfra/js/debundle/lean/effects:__pkg__",
-        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
-        "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
-        "//devinfra/js/debundle/lean/lowering:__pkg__",
-        "//devinfra/js/debundle/lean/model:__pkg__",
-        "//devinfra/js/debundle/lean/native_js:__pkg__",
-        "//devinfra/js/debundle/lean/translation:__pkg__",
-    ],
-    deps = [":lower_modules"],
-)
-
-exports_files(
-    [
-        "EsmSplit/Translate.lean",
-        "EsmSplit/TranslateMain.lean",
-    ],
-    visibility = ["//devinfra/js/debundle/lean/mutants/no_writes:__pkg__"],
 )
 
 lean_library(
