@@ -12,11 +12,11 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox/contract"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
-	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -563,8 +563,7 @@ func boxRecordMatches(record *requester.Snapshot, owner requester.Owner, caller 
 // boxRecordUID is the registration the Pod was stamped for, or empty for a Pod that names none.
 func (i *Inventory) boxRecordUID(pod *corev1.Pod) types.UID {
 	value := pod.Annotations[registrationUIDAnnotation]
-	parsed, err := uuid.Parse(value)
-	if err != nil || parsed == uuid.Nil || parsed.String() != value {
+	if !canonicaluuid.ValidNonzero(value) {
 		return ""
 	}
 	return types.UID(value)

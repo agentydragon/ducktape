@@ -24,6 +24,7 @@ _SRCS = [
 ]
 
 _DEPS = [
+    "//agentplane/canonicaluuid",
     "//agentplane/proto/resourceproto",
     "//agentplane/egress/api/v1alpha1",
     "//agentplane/egress/resources",

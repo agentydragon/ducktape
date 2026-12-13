@@ -23,6 +23,7 @@ go_library(
         "//agentplane/policy_controller/testing/policyservice:__pkg__",
     ],
     deps = [
+        "//agentplane/canonicaluuid",
         "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/identity/credentials/workloadid",
         "//agentplane/policy/api/v1alpha1",

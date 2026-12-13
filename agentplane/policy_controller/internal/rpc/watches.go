@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -73,8 +74,8 @@ func (s *Service) WatchPolicyBindings(request *policypb.WatchPolicyBindingsReque
 func selectBindings(request *policypb.WatchPolicyBindingsRequest) (func(identitystore.PolicyRecord, policyapi.Subject) bool, error) {
 	switch selector := request.GetSelector().(type) {
 	case *policypb.WatchPolicyBindingsRequest_IdentityUid:
-		identityUID, err := uuid.Parse(selector.IdentityUid)
-		if err != nil || identityUID == uuid.Nil || identityUID.String() != selector.IdentityUid {
+		identityUID, err := canonicaluuid.Parse(selector.IdentityUid)
+		if err != nil || identityUID == uuid.Nil {
 			return nil, status.Error(codes.InvalidArgument, "identity_uid must be a nonzero UUID")
 		}
 		return func(record identitystore.PolicyRecord, bound policyapi.Subject) bool {

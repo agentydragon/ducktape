@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -31,7 +32,7 @@ func (s *Service) standingOwner(ctx context.Context, owner *policypb.StandingWor
 		!slices.Contains(s.workloadWriters.Standing, owner.GetNamespace()) {
 		return key, status.Error(codes.PermissionDenied, "standing workload writer is not authorized in this namespace")
 	}
-	if len(owner.GetName()) > 200 || len(validation.IsDNS1123Subdomain(owner.GetName())) != 0 || !validRegistrationUID(owner.GetDeclarationUid()) {
+	if len(owner.GetName()) > 200 || len(validation.IsDNS1123Subdomain(owner.GetName())) != 0 || !canonicaluuid.ValidNonzero(owner.GetDeclarationUid()) {
 		return key, status.Error(codes.InvalidArgument, "standing registration requires a valid name and declaration UID")
 	}
 	return types.NamespacedName{Namespace: owner.GetNamespace(), Name: owner.GetName()}, nil
@@ -54,10 +55,10 @@ func (s *Service) EnsureStandingWorkloadRegistration(ctx context.Context, reques
 	if len(validation.IsDNS1123Subdomain(subject)) != 0 {
 		return nil, status.Error(codes.InvalidArgument, "standing registration requires a valid Identity name")
 	}
-	if uid := request.GetRecordUid(); uid != "" && !validRegistrationUID(uid) {
+	if uid := request.GetRecordUid(); uid != "" && !canonicaluuid.ValidNonzero(uid) {
 		return nil, status.Error(codes.InvalidArgument, "invalid registration UID")
 	}
-	if !validRegistrationUID(request.GetIdentityUid()) {
+	if !canonicaluuid.ValidNonzero(request.GetIdentityUid()) {
 		return nil, status.Error(codes.InvalidArgument, "exact Identity UID is required")
 	}
 	records, err := openPostgresRegistrations(ctx, s.policies)
@@ -117,7 +118,7 @@ func (s *Service) RevokeStandingWorkloadRegistration(ctx context.Context, reques
 	if err != nil {
 		return nil, err
 	}
-	if !validRegistrationUID(request.GetRecordUid()) {
+	if !canonicaluuid.ValidNonzero(request.GetRecordUid()) {
 		return nil, status.Error(codes.InvalidArgument, "exact registration UID is required")
 	}
 	records, err := s.workloadRecords(ctx)

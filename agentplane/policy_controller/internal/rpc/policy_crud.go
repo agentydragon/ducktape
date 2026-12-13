@@ -6,6 +6,7 @@ import (
 	"slices"
 	"unicode/utf8"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
@@ -529,8 +530,7 @@ func validateRules(rules []policyapi.Rule) error {
 				valid = false
 			}
 			if ref.UID != "" {
-				uid, err := uuid.Parse(ref.UID)
-				valid = valid && err == nil && uid.String() == ref.UID
+				valid = valid && canonicaluuid.Valid(ref.UID)
 			}
 		}
 		if rule.TargetIdentity != nil && rule.Type != sessionrule.RuleType ||
