@@ -3,6 +3,7 @@ package sessionstore
 import (
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -226,7 +227,11 @@ func TestJournalPackingBoundaries(t *testing.T) {
 	check := func(through uint64, flush bool, want []cut) {
 		t.Helper()
 		var got []cut
-		err := packJournal(entries, profile, through, flush, func(source []packingEntry, block []byte) error {
+		packer, err := eventblock.NewPacker(profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = packJournal(entries, packer, through, flush, func(source []packingEntry, block []byte) error {
 			got = append(got, cut{source[0].sequence, source[len(source)-1].sequence, block != nil})
 			return nil
 		})
@@ -237,4 +242,70 @@ func TestJournalPackingBoundaries(t *testing.T) {
 	closed := []cut{{1, 1, true}, {3, 3, true}, {4, 4, false}}
 	check(7, false, closed)
 	check(6, true, append(closed, cut{5, 6, true}, cut{7, 7, true}))
+}
+
+func TestLiveJournalPackerReuse(t *testing.T) {
+	store := New(nil, 0, nil)
+	store.eventBlockProfile = eventblock.DefaultProfile(2)
+	pack := func(value byte, hold func()) error {
+		entries := []packingEntry{
+			{sequence: 1, frame: bytes.Repeat([]byte{value}, 4096)},
+			{sequence: 2, frame: []byte("end")},
+		}
+		var block []byte
+		err := store.packLiveJournal(entries, 2, func(_ []packingEntry, payload []byte) error {
+			if hold != nil {
+				hold()
+			}
+			block = payload
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if block == nil {
+			return errors.New("expected a sealed block")
+		}
+		return verifyJournalBlock(block, 1, 2, entries)
+	}
+	if err := pack('a', nil); err != nil {
+		t.Fatal(err)
+	}
+	first := store.idleJournalPacker.Load()
+	if err := pack('b', nil); err != nil {
+		t.Fatal(err)
+	}
+	if first == nil || store.idleJournalPacker.Load() != first {
+		t.Fatal("sequential flushes did not reuse the packer")
+	}
+
+	// Hold the first block write open until a second flush has finished.
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	go func() { done <- pack('c', func() { close(entered); <-release }) }()
+	select {
+	case <-entered:
+	case err := <-done:
+		t.Fatalf("flush ended before the write: %v", err)
+	}
+	err := pack('d', nil)
+	close(release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if cached := store.idleJournalPacker.Load(); cached == nil || cached == first {
+		t.Fatal("expected to retain the first packer returned")
+	}
+
+	store.eventBlockProfile.TargetEntries = 3
+	entries := []packingEntry{{sequence: 1, frame: []byte("a")}, {sequence: 2, frame: []byte("b")}}
+	if err := store.packLiveJournal(entries, 2, func([]packingEntry, []byte) error {
+		return errors.New("sealed a partial tail with the old profile")
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
