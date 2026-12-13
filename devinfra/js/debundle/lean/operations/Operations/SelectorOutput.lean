@@ -158,10 +158,12 @@ private structure BindingClaim where
 
 private structure SettledChunk where
   candidates : ChunkCandidates
+  generated : ∃ input chunks, generate #[input] = .ok chunks ∧ chunks[0]? = some candidates
   sourceSha256 : String
   sourceEntities : Array Selector.Resolution.Entity
   sourceInfos : Array Selector.Export.EntityInfo
   sourceResults : Array Selector.Resolution.Result
+  resolved : settleWithEntities candidates = .ok (sourceEntities, sourceResults)
   pinEntities : Array Selector.Resolution.Entity
   pinInfos : Array Selector.Export.EntityInfo
   pinResults : Array Selector.Resolution.Result
@@ -304,15 +306,22 @@ private def settledResults (settled : SettledChunk) : Array Selector.Resolution.
   settled.sourceResults ++ settled.pinResults
 
 private def settleChunk (input : ChunkProgram) : Except String SettledChunk := do
-  let chunks ← SelectorCandidates.generate #[input]
-  let candidates ← match chunks[0]? with
-    | some chunk => pure chunk
-    | none => throw "selector candidate generation returned no chunk"
+  let ⟨chunks, generated⟩ ← (show Except String { cs // generate #[input] = .ok cs } from
+    match generate #[input] with
+    | .ok cs => .ok ⟨cs, rfl⟩
+    | .error why => .error why)
+  let ⟨candidates, first⟩ ← (show Except String { c // chunks[0]? = some c } from
+    match chunks[0]? with
+    | some c => .ok ⟨c, rfl⟩
+    | none => .error "selector candidate generation returned no chunk")
   let sourceSha256 ← match candidates.sourceSha256 with
     | some digest => pure digest
     | none => throw s!"chunk {candidates.chunk} has no source fingerprint"
-  let sourceResults ← SelectorCandidates.settleCandidates candidates
-  let sourceEntities := candidates.entities.map (·.entity)
+  let ⟨(sourceEntities, sourceResults), resolved⟩ ←
+    (show Except String { pair // settleWithEntities candidates = .ok pair } from
+      match settleWithEntities candidates with
+      | .ok pair => .ok ⟨pair, rfl⟩
+      | .error why => .error why)
   let sourceInfos ← candidates.entities.mapM (sourceEntityInfo candidates)
   let pinRows ← candidates.pins.mapM (pinEntity candidates)
   let pinEntities := pinRows.map (·.1)
@@ -320,10 +329,12 @@ private def settleChunk (input : ChunkProgram) : Except String SettledChunk := d
   let pinResults := Selector.Resolution.settle pinEntities
   return {
     candidates
+    generated := ⟨input, chunks, generated, first⟩
     sourceSha256
     sourceEntities
     sourceInfos
     sourceResults
+    resolved
     pinEntities
     pinInfos
     pinResults
@@ -376,6 +387,7 @@ statement claims have neither a local binding nor a readable export. -/
 structure MatchTarget where
   owner : String
   selectorIndex : Nat
+  pattern : String
   names : Option (String × String)
   deriving DecidableEq
 
@@ -384,29 +396,109 @@ structure Matched where
   ordinal : Nat
   binding : Option String
 
-/-- Read decisions directly, independently of the placement table. The
-caller compares this ordered projection to the original source_matches. -/
-private def matchesOf (settled : SettledChunk) : List Matched := Id.run do
-  let mut rows := #[]
-  for (candidate, result) in settled.candidates.entities.zip settled.sourceResults do
-    let id := candidate.identity
-    let decisions := Selector.Resolution.decisions candidate.entity result
-    for (target, decision) in id.targets.zip decisions do
-      if let .resolved place _ := decision then
-        let names := target.binding.map (·, target.exportName)
-        rows := rows.push (⟨⟨id.canonicalModulePath, id.selectorIndex, names⟩,
-          place.unit.toNat, place.binding⟩ : Matched)
-  return rows.toList
+open Selector.Resolution
+
+/-- Exact vector of places claimed by this group, preserving anonymous
+targets. Empty or unresolved projections cannot witness a successful export. -/
+def chosen (entity : Entity) (result : Result) : Option (List Place) :=
+  (decisions entity result).toList.mapM fun
+    | .resolved place _ => some place
+    | _ => none
+
+def project (id : Identity) (places : List Place) : List Matched :=
+  id.targets.toList.zipWith (fun target place =>
+    let names := target.binding.map (·, target.exportName)
+    ⟨⟨id.canonicalModulePath, id.selectorIndex, id.selectorPreview, names⟩,
+      place.unit.toNat, place.binding⟩) places
+
+/-- Require a single whole candidate row, not unrelated per-position
+witnesses. Compare ordinals and bindings without relying on BEq for Place. -/
+def coordinates (places : List Place) :=
+  places.map fun p => (p.unit.toNat, p.binding)
+
+structure Backed (candidate : Candidate) (entity : Entity) (result : Result)
+    (hits : List Matched) : Prop where
+  exports : candidate.identity.targets.toList.map (·.exportName) = entity.exports.toList
+  row : ∃ narrowed places r, result = .ok narrowed ∧ chosen entity result = some places ∧
+    places.length = candidate.identity.targets.size ∧ r ∈ narrowed.rows.toList ∧
+    entity.rows.contains r = true ∧ (candidate.deferred.isSome || candidate.entity.rows.contains r) = true ∧
+    coordinates r.places.toList = coordinates places ∧
+    hits = project candidate.identity places
+
+def projectGroup (candidate : Candidate) (entity : Entity) (result : Result) :
+    Except String { hits // Backed candidate entity result hits } := do
+  let id := candidate.identity
+  let where_ := s!"{id.canonicalModulePath}: source_matches[{id.selectorIndex}]"
+  match accepted : result with
+  | .error _ => throw s!"{where_}: rejected decision group"
+  | .ok narrowed =>
+  let .isTrue exports := (inferInstance : Decidable
+    (id.targets.toList.map (·.exportName) = entity.exports.toList)) |
+    throw s!"{where_}: candidate export names differ"
+  match resolved : chosen entity result with
+  | none => throw s!"{where_}: unresolved decision group"
+  | some places =>
+  if count : places.length = id.targets.size then
+    match first : narrowed.rows.toList with
+    | [] => throw s!"{where_}: empty settled rows"
+    | r :: rs =>
+      if member : entity.rows.contains r = true then
+        if original : (candidate.deferred.isSome || candidate.entity.rows.contains r) = true then
+          if same : coordinates r.places.toList = coordinates places then
+            return ⟨project id places, exports, narrowed, places, r, accepted, resolved, count,
+              by rw [first]; simp, member, original, same, rfl⟩
+      throw s!"{where_}: decisions have no joint candidate row"
+  throw s!"{where_}: decision count differs from target count"
+
+inductive Projected : List Candidate → List Entity → List Result → List Matched → Prop
+  | nil : Projected [] [] [] []
+  | cons {c e r cs es rs group rest} : Backed c e r group → Projected cs es rs rest →
+      Projected (c :: cs) (e :: es) (r :: rs) (group ++ rest)
+
+/-- Walk in lockstep. A zip would silently discard excess results or candidates. -/
+def projectAll : (cs : List Candidate) → (es : List Entity) → (rs : List Result) →
+    Except String { hits // Projected cs es rs hits }
+  | [], [], [] => .ok ⟨[], .nil⟩
+  | c :: cs, e :: es, r :: rs => do
+    let ⟨group, backed⟩ ← projectGroup c e r
+    let ⟨rest, checked⟩ ← projectAll cs es rs
+    return ⟨group ++ rest, .cons backed checked⟩
+  | _, _, _ => .error "structural candidates and settled decisions differ in length"
+
+theorem Projected.backed {cs es rs hits} (proof : Projected cs es rs hits) {hit : Matched}
+    (present : hit ∈ hits) :
+    ∃ c ∈ cs, ∃ e ∈ es, ∃ r ∈ rs, ∃ group, Backed c e r group ∧ hit ∈ group := by
+  induction proof with
+  | nil => contradiction
+  | cons head _ ih =>
+    rcases List.mem_append.mp present with here | later
+    · exact ⟨_, .head _, _, .head _, _, .head _, _, head, here⟩
+    · obtain ⟨c, hc, e, he, r, hr, group, backed, mem⟩ := ih later
+      exact ⟨c, .tail _ hc, e, .tail _ he, r, .tail _ hr, group, backed, mem⟩
+
+structure Receipt where
+  hits : List Matched
+  chunkId : String
+  source : Option String
+  settled : ∃ chunk entities results,
+    (∃ input chunks, generate #[input] = .ok chunks ∧ chunks[0]? = some chunk) ∧
+    chunk.chunk = chunkId ∧ chunk.program.sourceText = source ∧
+    settleWithEntities chunk = .ok (entities, results) ∧
+    Projected chunk.entities.toList entities.toList results.toList hits
 
 /-- Resolve placement while retaining selector outcomes for the Operations
 rejection boundary. The ordinary placement APIs project this back to the
 existing reason string. -/
 def resolveChunkWithDiagnostics (input : ChunkProgram) :
-    Except SelectorRefusal (EsmSplit.Approaches.Operations.Resolved.Placement × List Matched) := do
+    Except SelectorRefusal (EsmSplit.Approaches.Operations.Resolved.Placement × Receipt) := do
   let settled ← (settleChunk input).mapError fun reason => { reason }
   rejectDuplicateBindingClaims settled |>.mapError fun reason => { reason }
   let placement ← exportPlacementWithDiagnostics settled
-  return (EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector placement, matchesOf settled)
+  let ⟨hits, projected⟩ ← (projectAll settled.candidates.entities.toList settled.sourceEntities.toList
+    settled.sourceResults.toList).mapError fun reason => { reason }
+  return (EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector placement,
+    ⟨hits, settled.candidates.chunk, settled.candidates.program.sourceText,
+      settled.candidates, _, _, settled.generated, rfl, rfl, settled.resolved, projected⟩)
 
 /-- Return a typed placement suitable for direct move construction. -/
 def resolveChunk (input : ChunkProgram) :
