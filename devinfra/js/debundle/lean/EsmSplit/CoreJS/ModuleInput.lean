@@ -42,7 +42,7 @@ def hexDigit (c : Char) : Option Nat := do
   guard ('a' ≤ lower && lower ≤ 'f')
   return lower.toNat - 'a'.toNat + 10
 
-/-- Decode one segment once. Admit the worker alphabet and escaped space;
+/-- Decode one segment once. Allow module path characters and escaped spaces;
 never treat an encoded separator or a second escape as a path boundary. -/
 def resourceSegment : List Char → Option (List Char)
   | [] => some []
