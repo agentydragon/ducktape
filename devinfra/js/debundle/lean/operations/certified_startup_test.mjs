@@ -30,6 +30,20 @@ test("certify normal startup in the reference world", () => {
   assert.equal(verdict.allOutcomesFailure, undefined);
 });
 
+test("a derived Error cannot be certified with the intrinsic prototype", () => {
+  const flags = ["--host-promise", "ecmascript", "--reference-error-realm", "node"];
+  const body = `
+    class Alternate extends Error {}
+    Alternate.prototype.message = "alternate";
+    if (new Alternate().message !== "alternate") throw 1;
+  `;
+  runInNewContext(body);
+  const refused = run(exact + body, { flags, status: 1 });
+  assert.equal(refused.reference.end, "stopped");
+  assert.equal(refused.reference.reason, "Error construction requires the intrinsic Error new target");
+  assert.equal(refused.certificateStartup, undefined);
+});
+
 test("Error layout is explicit evidence, including absence, descriptors and inherited reads", () => {
   const host = ["--host-promise", "ecmascript"];
   const presence = `"captureStackTrace" in Error`;

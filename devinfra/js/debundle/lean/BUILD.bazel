@@ -3395,6 +3395,16 @@ lean_library(
     ],
 )
 
+lean_proof_test(
+    name = "corejs_error_dispatch_axioms_test",
+    modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.Startup"],
+    required_theorems = [
+        "CoreJS.ECMAScriptStartup.error_alternate_target",
+        "CoreJS.ECMAScriptStartup.error_call_receiver",
+    ],
+    deps = [":corejs_runtime_ecmascript_startup"],
+)
+
 lean_library(
     name = "corejs_runtime_web_names",
     srcs = ["EsmSplit/CoreJS/Runtime/Web/Names.lean"],

@@ -88,6 +88,21 @@ try {
 } finally {
   Error.prototype.message = savedMessage;
 }
+function Alternate() {}
+Alternate.prototype.message = "alternate";
+const throwing = new Proxy(Alternate, {
+  get() {
+    throw "lookup";
+  },
+});
+const alternate = Reflect.construct(Error, [], Alternate);
+assert.equal(alternate.message, "alternate");
+assert.throws(
+  () => Reflect.construct(Error, [], throwing),
+  (e) => e === "lookup"
+);
+assert.equal(Reflect.apply(Error, throwing, []).message, "");
+assert.equal(Reflect.construct(Error, [], Error).message, "");
 const node = [
   Error !== Error.prototype,
   Object.getPrototypeOf(Error) === Function.prototype,
