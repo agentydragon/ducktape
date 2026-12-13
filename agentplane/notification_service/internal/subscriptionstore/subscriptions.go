@@ -305,23 +305,20 @@ func (s *Store) GetSubscription(ctx context.Context, owner Owner, id uuid.UUID) 
 	return subscription, err
 }
 
-// lockSubscription is the owner's subscription read once its Session's subscriptions are locked, so that nothing
-// else changes them while the caller does.
-func lockSubscription(ctx context.Context, tx transaction.Tx, owner Owner, id uuid.UUID, viewedAt time.Time) (Subscription, error) {
+// lockSubscriptionSession checks ownership before taking the session lock.
+// Read mutable version, cancellation and expiry only after the lock is held.
+func lockSubscriptionSession(ctx context.Context, tx transaction.Tx, owner Owner, id uuid.UUID) (string, error) {
 	var sessionID string
 	predicate, args := ownerPredicate(owner, "s.", 2)
 	err := tx.QueryRowContext(ctx, `SELECT s.session_id FROM subscription s WHERE s.id = $1 AND `+predicate,
 		append([]any{id}, args...)...).Scan(&sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Subscription{}, ErrNotFound
+		return "", ErrNotFound
 	}
 	if err != nil {
-		return Subscription{}, err
+		return "", err
 	}
-	if err := lockSession(ctx, tx, sessionID); err != nil {
-		return Subscription{}, err
-	}
-	return getSubscription(ctx, tx, id, viewedAt)
+	return sessionID, lockSession(ctx, tx, sessionID)
 }
 
 // Renew extends a subscription to lifetimeDays from now. version must be the one last read: a changed version
@@ -337,15 +334,21 @@ func (s *Store) Renew(ctx context.Context, owner Owner, id uuid.UUID, version, l
 	var renewed Subscription
 	err := s.runner.RunNamed(ctx, transaction.OperationSubscriptionWrite, func(tx transaction.Tx) error {
 		written := now()
-		current, err := lockSubscription(ctx, tx, owner, id, written)
+		sessionID, err := lockSubscriptionSession(ctx, tx, owner, id)
 		if err != nil {
 			return err
 		}
-		if current.Version != version || current.Cancelled {
+		var expiresAt time.Time
+		err = tx.QueryRowContext(ctx, `SELECT expires_at FROM subscription
+			WHERE id = $1 AND version = $2 AND NOT cancelled`, id, version).Scan(&expiresAt)
+		if errors.Is(err, sql.ErrNoRows) {
 			return ErrVersionChanged
 		}
-		if !current.ExpiresAt.After(written) {
-			if err := s.checkActiveSubscriptionQuota(ctx, tx, current.SessionID, written); err != nil {
+		if err != nil {
+			return err
+		}
+		if !expiresAt.After(written) {
+			if err := s.checkActiveSubscriptionQuota(ctx, tx, sessionID, written); err != nil {
 				return err
 			}
 		}
@@ -369,18 +372,15 @@ func (s *Store) Cancel(ctx context.Context, owner Owner, id uuid.UUID) (Subscrip
 	var cancelled Subscription
 	err := s.runner.RunNamed(ctx, transaction.OperationSubscriptionWrite, func(tx transaction.Tx) error {
 		written := now()
-		current, err := lockSubscription(ctx, tx, owner, id, written)
+		if _, err := lockSubscriptionSession(ctx, tx, owner, id); err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE subscription SET cancelled = true, version = version + 1
+			WHERE id = $1 AND NOT cancelled`, id)
 		if err != nil {
 			return err
 		}
-		if current.Cancelled {
-			cancelled = current
-			return nil
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE subscription SET cancelled = true, version = version + 1 WHERE id = $1`, id); err != nil {
-			return err
-		}
-		if err := notify(ctx, tx); err != nil {
+		if _, err := notifyIfChanged(ctx, tx, result); err != nil {
 			return err
 		}
 		cancelled, err = getSubscription(ctx, tx, id, written)
