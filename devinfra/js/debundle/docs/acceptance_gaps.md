@@ -46,6 +46,9 @@ Exit 1, startup threw at position 1. Adding `--host-promise typeof-undefined:Wor
 
 ## What changes when previews must publish?
 
+The [preview inventory](preview_inventory.md) maps actual CLI invocations
+to Bazel tests, including shared helpers, and tracks strict conversions.
+
 [Strict diagnostic branch #24240](https://github.com/agentydragon/ducktape/pull/24240) removes 97 flag lines across 65 files, keeping the positive assertions. The baseline has 118 lines matching `--placement-only` across 70 Lean `*.mjs` files (including diagnostics and deliberate comparisons; these are **not** test counts). Keep preview tests for preview behavior, e.g. a stopped trace versus a strict refusal. They provide no positive publication coverage.
 
 [Default library replay](https://app.buildbuddy.io/invocation/43d111ab-fb45-4d7b-98fe-ca88324632d3): in [replay.mjs](../lean/integration/library_splits/operations_ladder/replay.mjs), run the same CLI with `[entry, operations, out]` and log the verdict. Both complete layouts reached `certified-startup` and **failed**, exit 1, no publication. No layout reduction or feature stub.

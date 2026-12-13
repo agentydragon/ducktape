@@ -386,6 +386,7 @@ js_test(
     name = "computed_initializer_test",
     data = [
         "check_move.mjs",
+        "exchange_checks.mjs",
         "fixtures/computed_initializer/entry.mjs",
         "fixtures/computed_initializer/host.mjs",
         "fixtures/computed_initializer/operation.json",
