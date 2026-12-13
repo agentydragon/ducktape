@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
@@ -98,15 +98,20 @@ for (const [i, move] of moves.entries()) {
 dependencies.set(entry, retained);
 
 const tmp = process.env.TEST_TMPDIR;
-const spec = path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "moves.json");
-const out = path.join(tmp, "out");
-writeFileSync(spec, JSON.stringify(moves));
-const result = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", input, spec, out], {
-  encoding: "utf8",
-});
-assert.ifError(result.error);
-const verdict = JSON.parse(result.stdout);
-assert.equal(result.status, 0, verdict.reason);
+function runOperations(name, request, expectedStatus) {
+  const spec = path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, name + ".json");
+  const out = path.join(tmp, name);
+  writeFileSync(spec, JSON.stringify(request));
+  const result = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", input, spec, out], {
+    encoding: "utf8",
+  });
+  assert.ifError(result.error);
+  const verdict = JSON.parse(result.stdout);
+  assert.equal(result.status, expectedStatus, verdict.reason);
+  return { verdict, out };
+}
+
+const { verdict, out } = runOperations("moves", moves, 0);
 assert.equal(verdict.status, "accepted");
 assert.equal(verdict.mode, "certified-startup");
 assert.equal(verdict.guarantee, "all-outcomes");
@@ -213,3 +218,59 @@ const position = ({ api }) => {
 assert.deepEqual(position(original), [2, 0]);
 assert.deepEqual(position(graph), [2, 0]);
 assert.deepEqual(position(mutant), [1, 3]);
+
+// Leave only the version initializer behind on the last move. The index
+// must now read it from the still-evaluating entry when it builds Parser.acorn.
+const index = moves.at(-1);
+const [version, ...rest] = index.units;
+const early = { ...index, units: rest, importOrder: [...index.importOrder, entry] };
+const rejected = runOperations("early-index", [...moves.slice(0, -1), early], 1);
+assert.equal(rejected.verdict.status, "rejected");
+assert.equal(rejected.verdict.certificateStartup, undefined);
+assert.equal(existsSync(rejected.out), false);
+const { refusal } = rejected.verdict;
+assert.equal(refusal.operation, moves.length);
+// The first attempt also reorders earlier providers. With entry requests
+// retained, the failed exchange isolates the version read.
+const failure = refusal.retainedRequestsFailure;
+assert.equal(failure.stage, "schedule");
+assert.match(failure.scheduleFailure.exactExchange, /cannot exchange units 441 and 442/);
+assert.deepEqual(
+  failure.scheduleFailure.namedUnits.map(({ id, candidate }) => [id, candidate.module]),
+  [
+    [version, entry],
+    [rest[0], index.target],
+  ]
+);
+
+// Recreate that cycle independently in a copy of the accepted graph.
+const cycle = path.join(tmp, "cycle");
+cpSync(out, cycle, { recursive: true });
+const { node } = units[version];
+const declaration = program.sourceText.slice(node.start, node.end);
+const fromIndex = published.body.find((n) => n.type === "ImportDeclaration" && n.source.value === "./" + index.target);
+const keep = fromIndex.specifiers
+  .map((s) => s.local.name)
+  .filter((name) => name !== "version")
+  .join(", ");
+const indexSource = graph.sources.get(index.target);
+const indexExports = parseModule(path.join(out, index.target)).body.at(-1);
+assert.equal(indexExports.type, "ExportNamedDeclaration");
+const request = path.posix.relative(path.posix.dirname(index.target), entry);
+writeFileSync(
+  path.join(cycle, index.target),
+  indexSource.slice(0, indexExports.start).replace(declaration, `import {version} from "${request}";`) +
+    `export {${keep}};\n`
+);
+writeFileSync(
+  path.join(cycle, entry),
+  published.sourceText.slice(0, fromIndex.start) +
+    `import {${keep}} from "${fromIndex.source.value}";\n${declaration}` +
+    published.sourceText.slice(fromIndex.end)
+);
+const changed = await entryGraph(path.join(cycle, entry));
+assert.deepEqual(new Set(changed.modules.keys()), new Set(graph.modules.keys()));
+for (const { api } of [original, graph, changed]) assert.equal(api.version, "8.19.0");
+for (const { api } of [original, graph]) assert.equal(api.Parser.acorn.version, api.version);
+assert(Object.hasOwn(changed.api.Parser.acorn, "version"));
+assert.equal(changed.api.Parser.acorn.version, undefined);
