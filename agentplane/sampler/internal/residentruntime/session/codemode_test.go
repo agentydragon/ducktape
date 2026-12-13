@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime/pprof"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
 func TestJSONExecPreparesNativeCodeWithoutChangingSource(t *testing.T) {
@@ -1139,17 +1141,7 @@ func TestOneAdvanceSamplesExecutesAndResamples(t *testing.T) {
 	requests := serveToolContinuation(t, runtime, true)
 	peer := peers()[0]
 	result, err := advanceWithFakeOperation(t, runtime, &liveHost{code: code}, code, peer, "session/execute", func(id int64) {
-		started, err := json.Marshal(codemode.HostResponse{Type: "execution/started", CellID: "first-cell"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: new(id), Result: &codemode.WireResult{Status: "ok", Value: started}}); err != nil {
-			t.Fatal(err)
-		}
-		observation := json.RawMessage(`{"Result":{"cell_id":"first-cell","content_items":[{"type":"input_text","text":"output-from-execution"}]}}`)
-		if err := peer.Send(codemode.Frame{Type: codemode.InitialResponse, ID: new(id), Result: &codemode.WireResult{Status: "ok", Value: observation}}); err != nil {
-			t.Fatal(err)
-		}
+		completeFakeExecution(t, peer, id)
 	})
 	if err != nil || result != sessionstore.TurnSample || requests.Load() != 2 {
 		t.Fatalf("advance=%q err=%v requests=%d", result, err, requests.Load())
@@ -1157,6 +1149,91 @@ func TestOneAdvanceSamplesExecutesAndResamples(t *testing.T) {
 	conversation, err := store.Read(ctx, owner)
 	if err != nil || conversation.Pending != nil || !conversation.Transcript.TurnComplete() {
 		t.Fatalf("expected complete turn after one advance: %v", err)
+	}
+}
+
+func completeFakeExecution(t *testing.T, peer *runtimetesting.CodeModePeer, id int64) {
+	t.Helper()
+	started, err := json.Marshal(codemode.HostResponse{Type: "execution/started", CellID: "first-cell"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: new(id), Result: &codemode.WireResult{Status: "ok", Value: started}}); err != nil {
+		t.Fatal(err)
+	}
+	observation := json.RawMessage(`{"Result":{"cell_id":"first-cell","content_items":[{"type":"input_text","text":"output-from-execution"}]}}`)
+	if err := peer.Send(codemode.Frame{Type: codemode.InitialResponse, ID: new(id), Result: &codemode.WireResult{Status: "ok", Value: observation}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type settlementDrainSlot struct {
+	testSlot
+	lockConversation func()
+	drain            chan struct{}
+}
+
+func (slot settlementDrainSlot) Drain() <-chan struct{} {
+	slot.lockConversation()
+	return slot.drain
+}
+
+func TestDrainWhileToolSettlementWaitsForConversation(t *testing.T) {
+	for _, keepLive := range []bool{false, true} {
+		t.Run(fmt.Sprintf("live=%t", keepLive), func(t *testing.T) {
+			ctx := t.Context()
+			call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "exec-call", Input: `{"code":"text(1)"}`}
+			store, owner, runtime, live, code, peer := newCodeModeAdvanceFixture(t, call)
+			session, err := store.GetSessionForConversation(ctx, owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const command = "drain-turn"
+			startTurnForStore(t, store, session, owner, command)
+			if keepLive {
+				if err := store.CellResult(ctx, owner, code.CellHandle("background"), executionstate.CellLive); err != nil {
+					t.Fatal(err)
+				}
+			}
+			requests := serveToolContinuation(t, runtime, false)
+
+			// Take the row lock when the driver checks the drain channel after the host
+			// operation, so the host's own journal writes can finish first.
+			gate, err := store.DB().BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer gate.Rollback()
+			blocker := postgres.BackendPID(t, ctx, gate)
+			drain := make(chan struct{})
+			runtime.slot = settlementDrainSlot{drain: drain, lockConversation: sync.OnceFunc(func() {
+				if _, err := gate.ExecContext(ctx, `SELECT id FROM sampler_conversation WHERE id=$1 FOR UPDATE`, owner.ConversationID); err != nil {
+					t.Error(err)
+				}
+			})}
+			result, err := advanceWithFakeOperation(t, runtime, live, code, peer, "session/execute", func(id int64) {
+				completeFakeExecution(t, peer, id)
+				eventually.Within(t, 10*time.Second, func() (bool, string) {
+					var blocked bool
+					if err := store.DB().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name='sampler.finish' AND $1=ANY(pg_blocking_pids(pid)))`, blocker).Scan(&blocked); err != nil {
+						t.Fatal(err)
+					}
+					return blocked, "tool settlement did not reach the conversation lock"
+				})
+				close(drain)
+				if err := gate.Commit(); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if err != nil || result != sessionstore.TurnCell || requests.Load() != 0 {
+				t.Fatalf("advance=%q err=%v requests=%d, want settled cell only", result, err, requests.Load())
+			}
+			assertToolResultSucceeded(t, store, owner, call.CallID, true)
+			release, err := runtime.drainReleases(ctx, session.ID, owner, new(command), new(bool))
+			if err != nil || release == keepLive {
+				t.Fatalf("release=%t, live=%t err=%v", release, keepLive, err)
+			}
+		})
 	}
 }
 
