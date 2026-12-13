@@ -8,7 +8,7 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 
 // Move the actual RegExp object. The consumer checks every observation during
 // startup, then Node reads the public values from each graph in a fresh process.
-function check(pattern, body, expected, { refusal, error } = {}) {
+function check(pattern, body, expected, { refusal, error, cause } = {}) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "regexp-exec-"));
   const input = path.join(root, "entry.mjs");
   const moves = path.join(root, "moves.json");
@@ -27,7 +27,8 @@ function check(pattern, body, expected, { refusal, error } = {}) {
   if (refusal || error) {
     assert.equal(existsSync(out), false);
     assert.equal(verdict.certificateStartup, undefined);
-    assert.equal(verdict.reference.end, refusal ? "stopped" : "threw", run.stdout);
+    assert.equal(verdict.reference.end, refusal || cause ? "stopped" : "threw", run.stdout);
+    if (cause) assert.equal(verdict.reference.cause, cause, run.stdout);
     if (refusal) assert.match(verdict.reference.reason, refusal);
     return;
   }
@@ -141,7 +142,7 @@ test("a non-writable lastIndex throws on both a match and a reset to the existin
       re.exec("${input}");
     `,
       {},
-      { error: "TypeError" }
+      { error: "TypeError", cause: "engine-error" }
     );
   }
 });
@@ -310,7 +311,7 @@ for (const call of ['fake.test("ab")', '"ab".match(fake)']) {
       try { ${call}; } catch (error) { if (reads === 0) throw error; }
     `,
       {},
-      { error: "TypeError" }
+      { error: "TypeError", cause: "engine-error" }
     );
   });
 }
