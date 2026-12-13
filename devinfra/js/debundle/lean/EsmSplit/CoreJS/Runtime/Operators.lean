@@ -44,6 +44,7 @@ def typeOf (s : State W) : Val → Except Abort String
   | .undef => pure TypeofTag.undefined.text
   | .null => pure TypeofTag.object.text
   | .bool _ => pure TypeofTag.boolean.text
+  | .bigint _ => pure TypeofTag.bigint.text
   | .num _ => pure TypeofTag.number.text
   | .str _ => pure TypeofTag.string.text
   | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure TypeofTag.symbol.text
@@ -77,6 +78,7 @@ def strictEq (a b : Val) (hostObject : String → Option HostObjectIdentity := f
   | .undef, .undef | .null, .null => pure true
   | .wellKnownSymbol a, .wellKnownSymbol b => pure (a == b)
   | .bool a, .bool b => pure (a == b)
+  | .bigint a, .bigint b => pure (a == b)
   | .num a, .num b => pure (a == b)
   | .str a, .str b => pure (a == b)
   | .symbol a, .symbol b => pure (a == b)
@@ -102,6 +104,7 @@ def looseEq (a b : Val) (hostObject : String → Option HostObjectIdentity) : Ex
   | .host name, _ | _, .host name => inspectsHost name
   | .obj x, .obj y => pure (x == y)
   | .error .., .error .. => .error (.unknown "two engine errors are compared")
+  | .bigint x, .bigint y => pure (x == y)
   | .str x, .str y => pure (x == y)
   | .wellKnownSymbol a, .wellKnownSymbol b => pure (a == b)
   | .symbol x, .symbol y => pure (x == y)
@@ -120,6 +123,7 @@ def looseEq (a b : Val) (hostObject : String → Option HostObjectIdentity) : Ex
 /-- The relational operators compare two strings by UTF-16 code unit and convert other
 primitive operands to numbers. IEEE comparisons all return false for an unordered pair. -/
 def relational (num : Float → Float → Bool) (str : Ordering → Bool) : Val → Val → Except Abort Bool
+  | .bigint a, .bigint b => pure (str (compare a b))
   | .str a, .str b => pure (str (compare a b))
   | .wellKnownSymbol _, .obj _ | .wellKnownSymbol _, .error .. | .symbol _, .obj _ | .symbol _,
     .error .. | .registeredSymbol _, .obj _ | .registeredSymbol _, .error .. => needsPrimitive

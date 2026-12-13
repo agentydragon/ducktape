@@ -546,6 +546,20 @@ js_test(
 )
 
 test_runner(
+    name = "bigint_conversion_test_runner",
+    src = "BigIntConversionTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_runtime_ecmascript_big_int"],
+)
+
+js_test(
+    name = "bigint_conversion_differential_test",
+    data = [":bigint_conversion_test_runner"],
+    entry_point = "bigint_conversion_differential_test.mjs",
+    env = {"BIGINT_CONVERSION": "$(rootpath :bigint_conversion_test_runner)"},
+)
+
+test_runner(
     name = "primitive_math_test_runner",
     src = "PrimitiveMathTest.lean",
     module_system = True,

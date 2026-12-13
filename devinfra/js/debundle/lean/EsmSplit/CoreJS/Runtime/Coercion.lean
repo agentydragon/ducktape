@@ -19,6 +19,7 @@ def toBoolean (v : Val) (hostObject : String → Option HostObjectIdentity := fu
   match v with
   | .undef | .null => pure false
   | .bool b => pure b
+  | .bigint n => pure (n != 0)
   | .num n => pure (!(n == 0.0 || n.isNaN))
   | .str s => pure (!s.isEmpty)
   | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ | .obj _ | .error .. => pure true
@@ -31,6 +32,7 @@ def toNumber : Val → Except Abort Float
   | .undef => pure Num.nan
   | .null => pure 0.0
   | .bool b => pure (if b then 1.0 else 0.0)
+  | .bigint _ => .error (.unknown "numeric conversion of BigInt")
   | .num n => pure n
   | .str s => pure ((Num.ofString <$> s.toString?).getD Num.nan)
   | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => .error (.error .type "cannot convert a symbol to a number")
@@ -54,6 +56,7 @@ def toStr : Val → Except Abort JSString
   | .undef => pure "undefined"
   | .null => pure "null"
   | .bool b => pure (if b then "true" else "false")
+  | .bigint n => pure (toString n : String)
   | .num n => pure (Num.toString n : String)
   | .str s => pure s
   | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => .error (.error .type "cannot convert a symbol to a string")
@@ -64,6 +67,7 @@ def toStr : Val → Except Abort JSString
 def Primitive.sameValueZero : Primitive → Primitive → Bool
   | .undef, .undef | .null, .null => true
   | .bool a, .bool b => a == b
+  | .bigint a, .bigint b => a == b
   | .num a, .num b => a == b || (a.isNaN && b.isNaN)
   | .str a, .str b => a == b
   | _, _ => false

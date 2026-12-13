@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.HostCalls
+public import EsmSplit.CoreJS.Runtime.ECMAScript.BigInt
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Error.Calls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.FinalizationRegistry
@@ -209,9 +210,30 @@ private def startError (s : State) (target : WVal) (args : List WVal) (construct
     | some (next, errors) => ⟨next, {s with errors}, none⟩
     | none => ⟨.unknown "unsupported Error message coercion or options", s, none⟩
 
+/-- BigInt() on primitive arguments. Object conversion would need a
+ToPrimitive call and can run user code. -/
+private def bigIntCall (arg : WVal) : Request :=
+  match arg with
+  | .prim (.bigint i) => .done (.prim (.bigint i))
+  | .prim (.bool b) => .done (.prim (.bigint (if b then 1 else 0)))
+  | .prim (.num n) =>
+    match BigInt.ofNumber? n with
+    | some i => .done (.prim (.bigint i))
+    | none => .throw (.error .range "BigInt requires an integral Number")
+  | .prim (.str text) =>
+    match BigInt.ofString? text with
+    | some i => .done (.prim (.bigint i))
+    | none => .throw (.error .syntax "invalid BigInt string")
+  | .prim .undef | .prim .null | .wellKnownSymbol _ =>
+    .throw (.error .type "cannot convert to BigInt")
+  | _ => .unknown "BigInt requires primitive conversion"
+
 def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : Option Next := do
   let .host fn receiver args construct := msg | none
   if fn == Error.identity then return startError s receiver args construct
+  if fn == "%BigInt%" then
+    if construct then return ⟨.throw (.error .type "BigInt is not a constructor"), s, none⟩
+    return ⟨bigIntCall (args.headD (.prim .undef)), s, none⟩
   if let some next := PromiseSetup.start fn receiver args construct s.promises then
     return promiseStep s next
   if let some (next, memory) := TypedArrays.talk msg s.memory then
@@ -264,6 +286,25 @@ def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : 
     if let some next := ArrayHostCalls.start fn self args then return continueWith .array s next
     return request s (← NativeCalls.request? fn self args)
   | _, _, _, _ => none
+
+/-- Exact conversion through native dispatch, without a frame or host effects. -/
+theorem bigint_from_string (platform : String → Bool) (s : State) (receiver : WVal)
+    (text : JSString) (rest : List WVal) (n : Int) (parsed : BigInt.ofString? text = some n) :
+    startNative platform (.host "%BigInt%" receiver (.prim (.str text) :: rest) false) s =
+      some ⟨.done (.prim (.bigint n)), s, none⟩ := by
+  change some (⟨bigIntCall (.prim (.str text)), s, none⟩ : Next) = _
+  simp [bigIntCall, parsed]
+
+theorem bigint_not_constructor (platform : String → Bool) (s : State) (target : WVal) (args : List WVal) :
+    startNative platform (.host "%BigInt%" target args true) s =
+      some ⟨.throw (.error .type "BigInt is not a constructor"), s, none⟩ := by
+  rfl
+
+theorem bigint_object_refused (platform : String → Bool) (s : State) (receiver : WVal)
+    (key : Nat) (rest : List WVal) :
+    startNative platform (.host "%BigInt%" receiver (.handle key :: rest) false) s =
+      some ⟨.unknown "BigInt requires primitive conversion", s, none⟩ := by
+  rfl
 
 /-- An alternate new target can supply a different prototype or throw during
 lookup. Refusal leaves the native state intact and installs no continuation. -/

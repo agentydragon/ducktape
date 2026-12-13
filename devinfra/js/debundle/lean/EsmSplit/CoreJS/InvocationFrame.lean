@@ -624,7 +624,7 @@ private theorem reachFrame_readPrimitiveMapPair {r R cells A} (away : Away r R A
   | error kind message =>
     unfold readPrimitiveMapPair
     exact reachFrame_unknown r R cells A _ _
-  | undef | null | bool _ | num _ | str _ | wellKnownSymbol _ | symbol _ | registeredSymbol _ =>
+  | undef | null | bool _ | bigint _ | num _ | str _ | wellKnownSymbol _ | symbol _ | registeredSymbol _ =>
     unfold readPrimitiveMapPair
     exact reachFrame_unknown r R cells A _ _
 

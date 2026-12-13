@@ -101,6 +101,7 @@ def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : Li
 
 /-- How `console.log` writes a primitive. An object is written by the host. -/
 def logArg : Val → Except Abort String
+  | .bigint n => pure (toString n ++ "n")
   | .num n => pure (if Num.isNegZero n then "-0" else Num.toString n)
   | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => .error (.unknown "console.log writes a symbol")
   | .obj _ | .error .. => .error (.unknown "console.log writes an object")
