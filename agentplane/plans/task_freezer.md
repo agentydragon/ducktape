@@ -61,7 +61,7 @@ is cheap. Boxes and Sandboxes converge on the
 [acting-as rules](../docs/adr_environment_rules.md): acting in the workload is
 implied for its bound Identity, so box access keyed on the box's acting Identity is correct;
 lifecycle (create, dispose, rebind) needs an explicit grant. A box's acting Identity is its
-requester today, so this changes no behaviour. The unused-box cleanup trigger is tracked by
+requester today, so this changes no behaviour. Complete this unification before implementing
 [`ACTION_BOX_IDLE_REAPER`](task_dag.md#action_box_idle_reaper--delete-action-boxes-nobody-uses).
 
 ## Workload credentials
