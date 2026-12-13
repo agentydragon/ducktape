@@ -231,6 +231,17 @@
     "source": "classes/comparator.mjs",
     "target": "classes/range.mjs",
     "units": [34],
+    "imports": {
+      "classes/comparator.mjs": [
+        "runtime.mjs",
+        "internal/debug.mjs",
+        "internal/re.mjs",
+        "internal/parse-options.mjs",
+        "classes/semver.mjs",
+        "functions/cmp.mjs",
+        "classes/range.mjs"
+      ]
+    },
     "importOrder": [
       "runtime.mjs",
       "internal/constants.mjs",
