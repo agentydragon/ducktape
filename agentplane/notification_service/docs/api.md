@@ -146,14 +146,15 @@ remain in the mailbox. A changed identity requires explicit subscription recreat
 workload SVID. It requires a UUID `X-GitHub-Delivery`, `X-GitHub-Event`, and a signature over the
 exact request body. Successful acceptance returns HTTP 202 with `accepted: true` and `duplicate`.
 An identical retained App/delivery-ID retry returns `duplicate: true`; conflicting content under
-the same retained ID returns 409. A signed ping returns 202 without creating an activity event.
+the same retained ID returns 409. A signed ping returns 202 without storing a receipt.
 
 Invalid signatures return 401; invalid delivery IDs, malformed or unsupported events return 400;
 oversized bodies return 413. A bounded queue may wait briefly for capacity before reading the body.
 Queue overflow and admission timeout return 503 with `Retry-After: 5`. Waiting consumes part of the
-same deadline as reading and storing the delivery. Acceptance means
-the delivery is durably stored, not that it matched a subscription, reached a runner or was
-acknowledged. Rejected deliveries create no mailbox entries. Installation lifecycle events are not
+same deadline as reading and storing the delivery. For non-ping deliveries, 202 confirms durable
+receipt. Matching, runner delivery and acknowledgement are separate steps. If the response is
+lost, [redeliver the same ID](../README.md#http-admission-and-refusals).
+Installation lifecycle events are not
 PR activity. With asynchronous receipt processing, subscription scheduling and matching
 can follow the response. An accepted installation change already invalidates cached grants.
 Upstream signatures and installation tokens are never returned to agents.
