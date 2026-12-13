@@ -1,15 +1,9 @@
 """Home gateway dashboard."""
 
-from grafana_foundation_sdk.models import common, dashboard, logs, loki, statetimeline
+from grafana_foundation_sdk.models import common, dashboard, logs, loki
 
-from cluster.cdk8s.monitoring.dashboards.foundation import (
-    gateway_error_queries,
-    loki_datasource,
-    mimir,
-    mimir_query,
-    stat_options,
-    up_down_fields,
-)
+from cluster.cdk8s.monitoring.dashboards.foundation import loki_datasource, mimir, mimir_query, stat_options
+from cluster.cdk8s.monitoring.dashboards.home_network import gateway_error_queries, link_timeline, up_down_fields
 
 
 def build_dashboard() -> dashboard.Dashboard:
@@ -121,31 +115,17 @@ def build_dashboard() -> dashboard.Dashboard:
                 options=stat_options(common.BigValueColorMode.BACKGROUND),
                 field_config=up_down_fields(),
             ),
-            dashboard.Panel(
-                type_val="state-timeline",
-                id_val=7,
-                targets=[
-                    mimir_query(expr, legend=legend, ref_id=chr(ord("A") + index)).build()
-                    for index, (expr, legend) in enumerate(
-                        (
-                            ("att_gateway_wan_up", "WAN"),
-                            ("att_gateway_optical_up", "Fiber"),
-                            ("att_gateway_pon_state == bool 5", "ONU O5"),
-                            ("min(att_gateway_scrape_success)", "Gateway reachable"),
-                        )
-                    )
-                ],
-                title="Link state",
-                description="Gaps mean no data reached Mimir for that time.",
-                datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=6, w=24, y=4),
-                options=statetimeline.Options(
-                    per_page=None,
-                    show_value=common.VisibilityMode.NEVER,
-                    row_height=0.8,
-                    tooltip=common.VizTooltipOptions(sort=common.SortOrder.NONE),
+            link_timeline(
+                7,
+                "Link state",
+                (
+                    ("att_gateway_wan_up", "WAN"),
+                    ("att_gateway_optical_up", "Fiber"),
+                    ("att_gateway_pon_state == bool 5", "ONU O5"),
+                    ("min(att_gateway_scrape_success)", "Gateway reachable"),
                 ),
-                field_config=up_down_fields(timeline=True),
+                description="Gaps mean no data reached Mimir for that time.",
+                grid_pos=dashboard.GridPos(h=6, w=24, y=4),
             ),
             dashboard.Panel(
                 type_val="timeseries",

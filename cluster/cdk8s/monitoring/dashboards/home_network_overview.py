@@ -1,18 +1,17 @@
 """Home network overview dashboard."""
 
-from grafana_foundation_sdk.models import common, dashboard, logs, loki, statetimeline
+from grafana_foundation_sdk.models import common, dashboard, logs, loki
 
 from cluster.cdk8s.monitoring.dashboards.foundation import (
     HeaderLink,
     field_override,
-    gateway_error_queries,
     line_style,
     loki_datasource,
     mimir,
     mimir_query,
     stat_options,
-    up_down_fields,
 )
+from cluster.cdk8s.monitoring.dashboards.home_network import gateway_error_queries, link_timeline, up_down_fields
 
 _SMOKEPING_SELECTOR = 'job="monitoring/smokeping",target=~"gateway|ovh-ns104952"'
 _PROBE_GROUP = "source_node, target"
@@ -73,15 +72,6 @@ def _traffic_fields() -> dashboard.FieldConfigSource:
                 regex=True,
             )
         ],
-    )
-
-
-def _timeline_options() -> statetimeline.Options:
-    return statetimeline.Options(
-        per_page=None,
-        show_value=common.VisibilityMode.NEVER,
-        row_height=0.8,
-        tooltip=common.VizTooltipOptions(sort=common.SortOrder.NONE),
     )
 
 
@@ -304,33 +294,21 @@ def build_dashboard() -> dashboard.Dashboard:
                 ),
             ),
             dashboard.RowPanel(title="Connectivity", grid_pos=dashboard.GridPos(h=1, w=24, y=5), id_val=8),
-            dashboard.Panel(
-                type_val="state-timeline",
-                id_val=9,
-                targets=[
-                    mimir_query(expr, legend=legend, ref_id=chr(ord("A") + index)).build()
-                    for index, (expr, legend) in enumerate(
-                        (
-                            ("min(att_gateway_wan_up)", "Gateway WAN"),
-                            ("min(att_gateway_optical_up)", "Gateway fiber"),
-                            ("min(att_gateway_scrape_success)", "Gateway status pages readable"),
-                            (
-                                'max by (node) (kube_node_status_condition{condition="Ready",status="true",node=~"wyrm2|optiplex"})',
-                                "{{node}} Ready (seen from OVH)",
-                            ),
-                            (
-                                'up{job="kubelet",metrics_path="/metrics",node=~"wyrm2|optiplex"}',
-                                "{{node}} kubelet scraped",
-                            ),
-                        )
-                    )
-                ],
-                title="Home connectivity timeline",
+            link_timeline(
+                9,
+                "Home connectivity timeline",
+                (
+                    ("min(att_gateway_wan_up)", "Gateway WAN"),
+                    ("min(att_gateway_optical_up)", "Gateway fiber"),
+                    ("min(att_gateway_scrape_success)", "Gateway status pages readable"),
+                    (
+                        'max by (node) (kube_node_status_condition{condition="Ready",status="true",node=~"wyrm2|optiplex"})',
+                        "{{node}} Ready (seen from OVH)",
+                    ),
+                    ('up{job="kubelet",metrics_path="/metrics",node=~"wyrm2|optiplex"}', "{{node}} kubelet scraped"),
+                ),
                 description="Each row is one link or node over time. Gateway link queries combine exporter pod identities so replacements do not add rows; overlapping reports show Down if either reports Down. A blank stretch means Mimir has no samples for it: home was unreachable and the data was not (or not yet) replayed from a home buffer. The OVH-side Ready rows go Down during an outage; the rows scraped at home show what home itself saw once their buffer is replayed.",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=8, w=24, y=6),
-                options=_timeline_options(),
-                field_config=up_down_fields(timeline=True),
             ),
             dashboard.Panel(
                 type_val="timeseries",
@@ -592,16 +570,12 @@ def build_dashboard() -> dashboard.Dashboard:
                 grid_pos=dashboard.GridPos(h=8, w=6, x=6, y=79),
                 field_config=_line_fields(),
             ),
-            dashboard.Panel(
-                type_val="state-timeline",
-                id_val=18,
-                targets=[mimir_query("att_gateway_lan_port_up", legend="Port {{port}}").build()],
-                title="Gateway LAN ports",
+            link_timeline(
+                18,
+                "Gateway LAN ports",
+                [("att_gateway_lan_port_up", "Port {{port}}")],
                 description="Link state of each gateway LAN port. Port 1 is the uplink to the home switch.",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=8, w=6, x=12, y=79),
-                options=_timeline_options(),
-                field_config=up_down_fields(timeline=True),
             ),
             dashboard.Panel(
                 type_val="timeseries",
@@ -767,20 +741,12 @@ def build_dashboard() -> dashboard.Dashboard:
                 grid_pos=dashboard.GridPos(h=8, w=6, x=18, y=98),
                 field_config=_line_fields(),
             ),
-            dashboard.Panel(
-                type_val="state-timeline",
-                id_val=32,
-                targets=[
-                    mimir_query(
-                        f'max by (name) (mktxp_interface_running{{{_SWITCH},name=~"ether.*|sfp.*"}})', legend="{{name}}"
-                    ).build()
-                ],
-                title="Switch port links",
+            link_timeline(
+                32,
+                "Switch port links",
+                [(f'max by (name) (mktxp_interface_running{{{_SWITCH},name=~"ether.*|sfp.*"}})', "{{name}}")],
                 description="Link state of each switch port.",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=8, y=106),
-                options=_timeline_options(),
-                field_config=up_down_fields(timeline=True),
             ),
             dashboard.Panel(
                 type_val="timeseries",
