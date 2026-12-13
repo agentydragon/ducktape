@@ -49,6 +49,65 @@ async function load(dir, file) {
   return import(pathToFileURL(path.join(dir, file)));
 }
 
+test("an import priority cannot silently lose a selector before resolution", async () => {
+  const root = path.join(tmp, "requested-pair");
+  const entry = path.join(root, "entry.mjs");
+  const spec = path.join(root, "config.yaml");
+  mkdirSync(root);
+  writeFileSync(entry, "const a = 5; const b = 9; export const result = a + b;");
+  writeFileSync(path.join(root, "js-files.txt"), "entry.mjs\n");
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+module_roots: {input: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: inline_in_entry}}
+import_order: {main: [left, right]}
+`
+  );
+  for (const name of ["missing", "right.yml", "wrong.yaml", "right.yaml"]) {
+    const dir = path.join(root, name);
+    const out = path.join(dir, "out");
+    mkdirSync(path.join(dir, "input"), { recursive: true });
+    writeFileSync(
+      path.join(dir, "input/left.yaml"),
+      "source_matches:\n  - match: 'const first = 5;'\n    bindings: [first]\n"
+    );
+    if (name !== "missing") {
+      writeFileSync(
+        path.join(dir, "input", name),
+        "members:\n  - name: second\n    selector: {binding: {name: b, kind: variable_declarator}}\n"
+      );
+    }
+    const args = [
+      "--renames=on",
+      "--spec-config",
+      spec,
+      "--modules-root",
+      dir,
+      "--chunk",
+      "main=entry.mjs",
+      entry,
+      out,
+    ];
+    const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
+    assert.ifError(result.error);
+    const verdict = JSON.parse(result.stdout);
+    if (name !== "right.yaml") {
+      assert.equal(result.status, 1, result.stdout);
+      assert.match(verdict.reason, /main::right.*selector module/);
+      assert.equal(verdict.certificateStartup, undefined);
+      assert.equal(existsSync(out), false);
+      continue;
+    }
+    assert.equal(result.status, 0, result.stdout);
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.equal((await load(out, "main/left.mjs")).first, 5);
+    assert.equal((await load(out, "main/right.mjs")).second, 9);
+    assert.equal((await load(out, "entry.mjs")).result, 14);
+  }
+});
+
 test("both graph routes certify a literal exchange beside a live tagged template", async () => {
   const root = path.join(tmp, "template-exchange");
   const owners = path.join(root, "modules");
