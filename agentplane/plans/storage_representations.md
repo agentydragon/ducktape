@@ -233,6 +233,11 @@ items and a request profile. It [posts](../sampler/providers/responses/provider.
 active context over HTTP. Measure request bytes separately from retained evidence. Asking the
 provider to store a response does not by itself shorten the next request or remove a local copy.
 
+**TODO — provider storage deferred.** Keep sending `store: false`. Revisit the
+[per-route opt-in](https://github.com/agentydragon/ducktape/pull/24504) when the subscription
+route supports stored Responses end to end. Confirm the deployment permits provider retention
+of earlier turns before opting in.
+
 The subscription route has two constraints. The pinned CLIProxyAPI Codex
 [translator](https://github.com/agentydragon/CLIProxyAPI/blob/4122f254516d2acfa56f044bfc45f6a1eb44ebfd/internal/translator/codex/openai/responses/codex_openai-responses_request.go#L31-L32)
 sets `store` to false and its [HTTP stream executor](https://github.com/agentydragon/CLIProxyAPI/blob/4122f254516d2acfa56f044bfc45f6a1eb44ebfd/internal/runtime/executor/codex_executor_stream.go#L73)
