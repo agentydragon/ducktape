@@ -35,7 +35,6 @@ FINANCE_CONFIG_READER = "plaid-spend-finance-config-reader"
 _WEB_OIDC_CREDENTIALS = SecretRef(namespace=NAMESPACE, name="plaid-spend-web-oidc-config")
 _COINBASE_CREDENTIALS_NAME = "coinbase-api-credentials"
 _COINBASE_CREDENTIALS = SecretRef(namespace=NAMESPACE, name=_COINBASE_CREDENTIALS_NAME)
-_EXTERNAL_CREDS_READER = "external-creds-reader"
 _DB = db.SPEND
 _CONFIG_PATH = SpendSettings.model_fields["config_path"].default
 _DESKTOP_OIDC_ISSUER = "https://auth.allegedly.works/application/o/plaid-spend-desktop/"
@@ -57,8 +56,8 @@ _CONFIG = {
 def _coinbase_credentials(chart: Chart) -> None:
     ServiceAccount(
         chart,
-        "external-creds-reader",
-        metadata=ApiObjectMetadata(name=_EXTERNAL_CREDS_READER, namespace=NAMESPACE),
+        external_creds.READER_NAME,
+        metadata=ApiObjectMetadata(name=external_creds.READER_NAME, namespace=NAMESPACE),
         automount_token=False,
     )
     ExternalSecret(
