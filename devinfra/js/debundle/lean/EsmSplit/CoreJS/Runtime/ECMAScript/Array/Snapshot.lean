@@ -18,13 +18,28 @@ def checkArrayIteratorNext : M W Unit := do
   | _ =>
     unknown "array iterator next differs from the modeled intrinsic"
 
-def denseArrayIndices (bound : Nat) (why : String) (o : Obj) : Except Abort (List Nat) := do
-  let reason := Abort.unknown why
-  unless o.array do throw reason
-  let some (.data (.num size) ..) := o.props.lookup (.str "length") | throw reason
-  let length := size.toUInt64.toNat
-  unless size == Float.ofNat length && length ≤ bound do throw reason
-  pure (List.range length)
+/-- Bound the index list by the number of stored properties before allocating.
+The caller still checks every index since some properties may be unrelated. -/
+def denseArrayIndices (bound : Nat) (why : String) (o : Obj) : Except Abort (List Nat) :=
+  match o.array, o.props.lookup (.str "length") with
+  | true, some (.data (.num size) ..) =>
+    let length := size.toUInt64.toNat
+    if size == Float.ofNat length && length ≤ bound && length ≤ o.props.length then
+      .ok (List.range length)
+    else .error (.unknown why)
+  | _, _ => .error (.unknown why)
+
+theorem denseArrayIndices_bounded {bound why o indices}
+    (found : denseArrayIndices bound why o = .ok indices) :
+    indices.length ≤ bound ∧ indices.length ≤ o.props.length := by
+  unfold denseArrayIndices at found
+  split at found <;> try contradiction
+  dsimp only at found
+  split at found <;> try contradiction
+  rename_i valid
+  cases found
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at valid
+  simpa only [List.length_range] using And.intro valid.1.2 valid.2
 
 /-- Read a snapshot of own array elements under the native iterator guards.
 The readers here inspect values without changing the array. Holes and

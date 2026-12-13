@@ -65,7 +65,7 @@ private def checkBacking : IO Unit := do
   let some {integerView := some heap, ..} := allocated.objAt real | throw (IO.userError "missing view metadata")
   let js : ECMAScriptStartup.RealmState := allocated.world.state
   let memory := js.memory
-  let truncated := { memory with buffers := #[#[0]] }
+  let truncated := { memory with buffers := #[.copied #[0]] }
   unless (TypedArrays.element truncated heap 0).isNone &&
       (TypedArrays.read truncated heap.backing "0").isNone &&
       (TypedArrays.write heap.backing "1" (.num 1) truncated).isNone &&
