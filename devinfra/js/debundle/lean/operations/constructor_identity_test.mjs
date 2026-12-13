@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { checkMove, stageMove } from "./check_move.mjs";
+import { stageMove } from "./check_move.mjs";
+import { certify, refuseExchange } from "./exchange_checks.mjs";
 import * as original from "./fixtures/constructor_identity/entry.mjs";
 
 const source = readFileSync(new URL("./fixtures/constructor_identity/entry.mjs", import.meta.url), "utf8");
@@ -25,10 +25,7 @@ function observe(api) {
 
 test("retained factories use the moved constructors and their installed prototype", async () => {
   const { entry, operation, out } = stageMove(source, [0, 1, 2]);
-  const run = spawnSync(process.env.OPERATIONS, [entry, operation, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  assert.equal(JSON.parse(run.stdout).certificateStartup.candidateCertifiedNormal, true);
+  certify(entry, operation, out);
   const api = await import(path.join(out, "entry.mjs"));
   const { Point, Span } = await import(path.join(out, "worker.mjs"));
   assert.deepEqual(Object.keys(api), Object.keys(original));
@@ -42,7 +39,16 @@ test("retained factories use the moved constructors and their installed prototyp
   assert.ok(api.mark(start, "first").span instanceof Span);
 });
 
-test("the prototype write cannot move before the constructor initializer", () => {
-  const verdict = checkMove(source, [1], 1);
+test("the prototype write cannot move before the constructor initializer", async () => {
+  const { entry, operation, out } = stageMove(source, [1]);
+  const verdict = refuseExchange(entry, operation, out);
   assert.match(verdict.reason, /cannot exchange units 0 and 1/);
+
+  // var Point exists but is still undefined when the assignment runs.
+  const write = source.indexOf("Point.prototype.shift");
+  const next = source.indexOf("var Span");
+  assert(write > 0 && next > write);
+  const early = path.join(path.dirname(entry), "early.mjs");
+  writeFileSync(early, source.slice(write, next) + source.slice(0, write) + source.slice(next));
+  await assert.rejects(import(early), { name: "TypeError", message: /prototype/ });
 });

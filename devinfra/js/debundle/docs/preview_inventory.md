@@ -39,13 +39,15 @@ and test the precise strict outcome separately.
 ## Operations (53)
 
 [BUILD](../lean/operations/BUILD.bazel) maps these stems to test programs.
-[check_move.mjs](../lean/operations/check_move.mjs) injects the flag for
-`computed_keys`, `constructor_identity`,
-`nested_member_read`, `opaque_initializer` and `stable_member_read`.
-Only `constructor_identity` has no direct flag: it uses the helper for a
-refused exchange. Its separate `stageMove` call does not select preview.
+[check_move.mjs](../lean/operations/check_move.mjs) now checks rejected moves
+in strict mode. In `computed_keys`, `nested_member_read`, `opaque_initializer`
+and `stable_member_read`, [41 negative controls](https://app.buildbuddy.io/invocation/411b9d75-b653-4af3-a0fa-4e13a3bab0af)
+no longer request previews. The remaining previews require a specific
+strict blocker, no certificate and no output from the strict run. Both runs
+must agree on the proof strength and coverage of each move.
 The [original six callers](https://app.buildbuddy.io/invocation/a5822960-b0c1-4544-9498-43614671f5da)
-exercise the helper's mode and absent-certificate checks.
+included `computed_initializer` and `constructor_identity`, which now use
+only `stageMove` from that helper. The table records the original trace.
 
 | First obstacle or purpose                                   | Targets                                                                                                                                                                                                                                                   |
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -60,6 +62,30 @@ exercise the helper's mode and absent-certificate checks.
 | Only refused preview calls                                  | `constructor_identity` (cycle/order), `deployment` (contradictory Worker promise)                                                                                                                                                                         |
 
 ### Strict conversions since the trace
+
+[retained_entry](../lean/operations/retained_entry_test.mjs)
+[certifies all four moves](https://app.buildbuddy.io/invocation/1125744a-f08d-41ae-bff6-2a91e1c3dea1)
+in `retained_entry_import` without host promises. Node sees the original
+`[1, 2, "first,second"]` through the emitted entry. Removing just the bare
+request for the first provider keeps it reachable but changes the result to
+`[2, 1, "second,first"]`. Other cases still use the preview helper.
+
+[constructor_identity](../lean/operations/constructor_identity_test.mjs)
+[uses strict mode throughout](https://app.buildbuddy.io/invocation/1755eb8f-7181-4ab9-a7c3-ce2ae23e596b).
+The positive certifies constructor and prototype installation together.
+Moving the assignment alone fails the exchange check without publication
+or a certificate. Node throws TypeError when the write precedes initialization.
+
+A [strict probe](https://app.buildbuddy.io/invocation/89a97b2e-e270-48b2-8c94-0bd123e02bb5)
+retried the 15 remaining positive `checkMove` calls with no flags at
+`193ba57c34`. Fourteen stopped on host reads (12 report, one Object, one
+factory). Only the caught throw in [nested_member_read](../lean/operations/nested_member_read_test.mjs)
+completed normally. Its [earlier refusal](https://app.buildbuddy.io/invocation/68cad8b4-86bd-480a-82cf-5b11166d778b)
+required a stronger exchange proof. The [caught allocation rule](../lean/EsmSplit/CoreJS/CaughtAllocation.lean)
+now proves equal outcomes at every fuel bound. The [strict run](https://app.buildbuddy.io/invocation/7baccf77-cba2-47f8-bcb5-0fce656cd9cc)
+certifies the move and Node observes `labels: ["ready"]` in the original
+and published entries. Rethrowing instead of returning fails the guard:
+only the reordered program allocates the record before the throw.
 
 [computed_initializer](../lean/operations/computed_initializer_test.mjs)
 now uses only `stageMove` from the old helper. The [strict run](https://app.buildbuddy.io/invocation/1a9f22ee-87ba-4b8e-ae23-5af32b438c3c)

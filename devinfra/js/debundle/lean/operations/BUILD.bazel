@@ -355,6 +355,7 @@ js_test(
 js_test(
     name = "retained_entry_test",
     data = [
+        "exchange_checks.mjs",
         "fixtures/ambient_call/argument.mjs",
         "fixtures/ambient_call/entry.mjs",
         "fixtures/ambient_call/operation.json",
@@ -599,6 +600,7 @@ js_test(
     name = "constructor_identity_test",
     data = [
         "check_move.mjs",
+        "exchange_checks.mjs",
         "fixtures/constructor_identity/entry.mjs",
         "//devinfra/js/debundle/lean:operations",
     ],
@@ -1715,6 +1717,20 @@ executable_test(
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
+    name = "caught_allocation_test",
+    src = "Operations/CaughtAllocationTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_caught_allocation",
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean:corejs_state_match",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
