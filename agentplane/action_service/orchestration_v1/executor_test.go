@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -29,7 +31,7 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
-	"github.com/santhosh-tekuri/jsonschema/v6"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -43,7 +45,7 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 	launched := executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, `{
 		"name": "test-worker", "template": "test-template", "policy_sets": ["test-extra-policy"],
 		"inbox_tags": ["test-tag"], "bootstrap": "true", "wake_on_send": true, "idle_suspend_after_seconds": 600,
-		"launcher_grants": ["submit_input", "send_message", "create_session", "read_turns", "wait_for_turn"]
+		"launcher_grants": ["submit_input", "send_message"]
 	}`))
 	sandbox := f.sandbox(t, "test-worker")
 	uid := types.UID(sandbox.GetTarget().GetUid())
@@ -73,7 +75,7 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 		intent.Request.LaunchOrigin.Caller.Name != f.caller.Name || intent.Request.LaunchOrigin.ActionGroup != testGroup {
 		t.Errorf("launch attribution = %+v", intent)
 	}
-	if want := []string{"create_session", "read_turns", "send_message", "submit_input", "wait_for_turn"}; !slices.Equal(launched.LauncherGrants, want) {
+	if want := []string{"send_message", "submit_input"}; !slices.Equal(launched.LauncherGrants, want) {
 		t.Errorf("launch granted %q, want %q", launched.LauncherGrants, want)
 	}
 	spec := sandbox.GetConfiguration()
@@ -118,7 +120,7 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 	if inbox == nil || !reflect.DeepEqual(inbox.Targets.Sandboxes, []policyapi.SandboxTarget{{Name: "test-worker", UID: uid}}) {
 		t.Errorf("the inbox rule is %+v, want send_message to this Sandbox alone", inbox)
 	}
-	if actions == nil || !reflect.DeepEqual(actions.Policy.Actions, map[string]policyapi.ActionNames{testGroup: {"create_session", "read_turns", "submit_input", "wait_for_turn"}}) {
+	if actions == nil || !reflect.DeepEqual(actions.Policy.Actions, map[string]policyapi.ActionNames{testGroup: {"submit_input"}}) {
 		t.Fatalf("the Action rule is %+v, want the granted Actions of this group", actions)
 	}
 	document, err := jsonschema.UnmarshalJSON(bytes.NewReader(actions.Policy.Schema.Raw))
@@ -396,26 +398,13 @@ func TestSessionCommandsReachTheDispatcherForTheLaunchedIncarnationOnly(t *testi
 	launched := f.launch(t, "test-worker")
 	session, command := uuid.NewString(), uuid.NewString()
 	sandbox := fmt.Sprintf(`{"name": %q, "uid": %q}`, launched.Name, launched.UID)
-	opening := executortest.Result[map[string]any](f.attempt(t, f.caller, contract.ActionCreateSession, fmt.Sprintf(`{
-		"sandbox": %s, "session_id": %q, "setup_script": "true",
-		"spec": {"harness": "HARNESS_CODEX", "model": "test-model", "cwd": "/test/{session_id}", "instructions": "test"}
-	}`, sandbox, session)))
-	status, _ := opening["status"].(map[string]any)
-	if opening["session_id"] != session || status["materialization"] != "SESSION_MATERIALIZATION_WAITING" {
-		t.Errorf("create_session answered %v", opening)
-	}
+	f.dispatcher.hold(&dispatcherpb.Session{SessionId: session, Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: launched.Name, Uid: string(launched.UID)}}}}})
 	dispatch := executortest.Result[map[string]any](f.attempt(t, f.caller, contract.ActionSubmitInput,
 		fmt.Sprintf(`{"sandbox": %s, "session_id": %q, "command_id": %q, "text": "hello"}`, sandbox, session, command)))
 	if dispatch["command_id"] != command {
 		t.Errorf("submit_input answered %v", dispatch)
 	}
 	want := []proto.Message{
-		&dispatcherpb.CreateSessionRequest{
-			SessionId: session, SetupScript: new("true"), Identity: f.sandboxIdentity(t, launched),
-			Spec: &sessionpb.SessionSpec{
-				Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: launched.Name, Uid: string(launched.UID)}, Harness: sessionpb.Harness_HARNESS_CODEX}}}, Model: "test-model", Cwd: "/test/" + session, Instructions: "test",
-			},
-		},
 		&dispatcherpb.SubmitInputRequest{
 			CommandId: command, SessionId: session, Text: "hello",
 		},
@@ -436,32 +425,13 @@ func TestSessionCommandsReachTheDispatcherForTheLaunchedIncarnationOnly(t *testi
 	replaced := fmt.Sprintf(`{"name": %q, "uid": "00000000-0000-0000-0000-000000000000"}`, launched.Name)
 	absent := fmt.Sprintf(`{"name": "test-absent", "uid": %q}`, launched.UID)
 	for target, kind := range map[string]action_servicepb.ExecutionErrorKind{replaced: action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_REPLACED, absent: action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_NOT_FOUND} {
-		arguments := fmt.Sprintf(`{"sandbox": %s, "session_id": %q, "command_id": %q, "turn_id": "test-turn"}`, target, session, command)
-		if failed := f.attempt(t, f.caller, contract.ActionInterruptTurn, arguments).Failure(); failed != kind {
-			t.Errorf("interrupt_turn of %s failed %v, want %v", target, failed, kind)
+		arguments := fmt.Sprintf(`{"sandbox": %s, "session_id": %q, "command_id": %q, "text": "test"}`, target, session, command)
+		if failed := f.attempt(t, f.caller, contract.ActionSubmitInput, arguments).Failure(); failed != kind {
+			t.Errorf("submit_input of %s failed %v, want %v", target, failed, kind)
 		}
 	}
 	if received := f.dispatcher.received(); len(received) != len(want) {
 		t.Errorf("the Dispatcher received %d requests for other incarnations", len(received)-len(want))
-	}
-}
-
-func TestCentralSamplerHarnessReachesDispatcher(t *testing.T) {
-	f := newFixture(t)
-	launched := f.launch(t, "test-worker")
-	session := uuid.NewString()
-	executortest.Result[map[string]any](f.attempt(t, f.caller, contract.ActionCreateSession, fmt.Sprintf(`{
-		"sandbox": {"name": %q, "uid": %q}, "session_id": %q,
-		"spec": {"harness": "HARNESS_CENTRAL_SAMPLER", "model": "test-model", "cwd": "/test/{session_id}"}
-	}`, launched.Name, launched.UID, session)))
-	want := &dispatcherpb.CreateSessionRequest{
-		SessionId: session, Identity: f.sandboxIdentity(t, launched),
-		Spec: &sessionpb.SessionSpec{
-			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: launched.Name, Uid: string(launched.UID)}}}}, Model: "test-model", Cwd: "/test/" + session,
-		},
-	}
-	if got := f.dispatcher.received(); len(got) != 1 || !proto.Equal(got[0], want) {
-		t.Fatalf("dispatcher received %v, want %v", got, want)
 	}
 }
 
@@ -510,11 +480,9 @@ func TestThePresetsFillTheirActionsArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 	launched := executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, string(launchArguments))).Sandbox
-	session, err := json.Marshal(map[string]any{"sandbox": launched, "session_id": uuid.NewString(), "spec": preset.CreateSession.Spec})
-	if err != nil {
-		t.Fatal(err)
+	if launched.Name != "test-worker" || preset.CreateSession.Spec.Model == "" {
+		t.Fatal("missing launch or session defaults")
 	}
-	executortest.Result[map[string]any](f.attempt(t, f.caller, contract.ActionCreateSession, string(session)))
 }
 
 func TestAnExecutorRefusesAPresetThatCannotFillItsActions(t *testing.T) {
@@ -527,7 +495,7 @@ func TestAnExecutorRefusesAPresetThatCannotFillItsActions(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			binding := catalog.OrchestrationBinding{Description: "d", Namespace: "test", Presets: json.RawMessage(presets)}
-			if _, err := NewExecutor(testGroup, binding, nil, nil, nil, nil, 30*time.Second, time.Second); err == nil {
+			if _, err := NewExecutor(testGroup, binding, nil, nil, nil, 30*time.Second, time.Second); err == nil {
 				t.Error("NewExecutor() accepted the presets")
 			}
 		})
@@ -558,7 +526,10 @@ func TestEveryGrantableActionIsOfferedAndTakesItsSandbox(t *testing.T) {
 		}
 	}
 	grantable := slices.DeleteFunc(offeredGrants, func(grant string) bool { return slices.Contains(capabilities, grant) })
-	wantActions := f.executor.inputs.SandboxActions()
+	wantActions := []string{"submit_input"}
+	if len(offered) != 3 || offered["list_launch_presets"].InputSchema == nil || offered["submit_input"].InputSchema == nil {
+		t.Fatalf("expected only preset discovery, launch and input; got %d Actions", len(offered))
+	}
 	if !slices.Equal(slices.Sorted(slices.Values(grantable)), slices.Sorted(slices.Values(wantActions))) {
 		t.Errorf("launcher_grants offers %q, want this group's Actions on one Sandbox, %q", grantable, wantActions)
 	}

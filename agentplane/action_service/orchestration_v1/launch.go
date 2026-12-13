@@ -195,7 +195,7 @@ func (e *Executor) requireBindablePolicySets(ctx context.Context, names []string
 // deleteLaunchIdentity deletes exactly this launch's Identity incarnation through PolicyService, and by garbage
 // collection its binding, after the Sandbox was refused. A failure only leaves an unreferenced Identity behind.
 func (e *Executor) deleteLaunchIdentity(ctx context.Context, identity *policypb.PolicyResourceIdentity) {
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), e.readBudget)
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), e.cleanupBudget)
 	defer cancel()
 	// Another attempt at this launch can adopt this Identity and win creation before this refusal.
 	named, err := e.anyEnvironment(cleanup, func(environment *environmentpb.EnvironmentDescriptor) bool {
