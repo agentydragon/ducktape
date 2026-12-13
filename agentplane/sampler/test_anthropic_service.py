@@ -11,7 +11,6 @@ import pytest_bazel
 from pydantic import SecretStr
 from sqlalchemy import text
 
-from agentplane.harness_host import harness_host_pb2
 from agentplane.native.testing.model_endpoint import SseEvent
 from agentplane.proto import event_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2
@@ -27,6 +26,9 @@ from agentplane.sampler.settings import (
 from agentplane.sampler.testing import (
     SESSION_ID,
     Endpoint,
+    SamplerTestClient,
+    assert_provider_request,
+    change_model,
     create_request,
     service,
     submit_input,
@@ -141,12 +143,9 @@ async def expire_retry_window(store: Store, command_id: str) -> None:
         )
 
 
-async def assert_reconstructed_request(stub: Any, request_id: str, expected: dict[str, Any]) -> None:
+async def assert_reconstructed_request(stub: SamplerTestClient, request_id: str, expected: dict[str, Any]) -> None:
     request = sampler_admin_pb2.ReadProviderRequestRequest(session_id=SESSION_ID, request_id=request_id)
-    chunks = [chunk async for chunk in stub.admin.ReadProviderRequest(request, timeout=10)]
-    assert chunks[0].metadata.request_id == request_id
-    assert "x-api-key" not in chunks[0].metadata.headers
-    assert json.loads(b"".join(chunk.body_chunk for chunk in chunks[1:])) == expected
+    await assert_provider_request(stub, request, expected)
     with pytest.raises(grpc.aio.AioRpcError) as denied:
         _ = [
             chunk
@@ -173,8 +172,8 @@ async def test_anthropic_group_switch_replays_signed_window(
         request.session_id = SESSION_ID
         request.spec.model = ROUTE
         request.spec.reasoning_effort = "low"
-        await stub.CreateSession(request, timeout=10)
-        await submit_input(stub, session_id=SESSION_ID, command_id="seed", text="Remember violet.", timeout_s=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
+        await submit_input(stub, session_id=SESSION_ID, command_id="seed", text="Remember violet.")
         async with await endpoint.next() as exchange:
             seed = exchange.request.body
             await exchange.send(
@@ -200,10 +199,8 @@ async def test_anthropic_group_switch_replays_signed_window(
                 )
             await wait_for_command(stub, SESSION_ID, "compact", sampler_pb2.COMMAND_OUTCOME_APPLIED)
             expected = [summary]
-        await stub.ChangeModel(
-            harness_host_pb2.ChangeModelRequest(session_id=SESSION_ID, command_id="switch", model="replacement")
-        )
-        await submit_input(stub, session_id=SESSION_ID, command_id="recall", text="Which color?", timeout_s=10)
+        await change_model(stub, session_id=SESSION_ID, command_id="switch", model="replacement", timeout_s=None)
+        await submit_input(stub, session_id=SESSION_ID, command_id="recall", text="Which color?")
         async with await endpoint.next() as exchange:
             body = exchange.request.body
             assert body["model"] == "claude-next"
@@ -224,15 +221,11 @@ async def test_anthropic_truncated_stream_retries_without_committing_partial_dat
         request.session_id = SESSION_ID
         request.spec.model = ROUTE
         request.spec.reasoning_effort = "low"
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
 
         if operation == "failed_compaction":
             await submit_input(
-                stub,
-                session_id=SESSION_ID,
-                command_id="anthropic-seed",
-                text="Save the pre-compaction context.",
-                timeout_s=10,
+                stub, session_id=SESSION_ID, command_id="anthropic-seed", text="Save the pre-compaction context."
             )
             async with await endpoint.next() as exchange:
                 assert exchange.request.body["stream"] is True
@@ -316,7 +309,6 @@ async def test_anthropic_truncated_stream_retries_without_committing_partial_dat
                 session_id=SESSION_ID,
                 command_id="input-after-failed-compaction",
                 text="Continue after compaction failure.",
-                timeout_s=10,
             )
             async with await endpoint.next() as exchange:
                 next_body = exchange.request.body
@@ -330,11 +322,7 @@ async def test_anthropic_truncated_stream_retries_without_committing_partial_dat
             )
         else:
             await submit_input(
-                stub,
-                session_id=SESSION_ID,
-                command_id=TURN_ID,
-                text="Ask the eager JSON tool to run once.",
-                timeout_s=10,
+                stub, session_id=SESSION_ID, command_id=TURN_ID, text="Ask the eager JSON tool to run once."
             )
             body = None
             for attempt in range(3):
@@ -403,7 +391,6 @@ async def test_anthropic_truncated_stream_retries_without_committing_partial_dat
                 session_id=SESSION_ID,
                 command_id="input-after-truncated-sampling",
                 text="Continue after provider failure.",
-                timeout_s=10,
             )
             async with await endpoint.next() as exchange:
                 assert "Continue after provider failure." in json.dumps(exchange.request.body)
