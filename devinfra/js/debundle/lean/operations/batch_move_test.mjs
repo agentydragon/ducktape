@@ -41,6 +41,34 @@ test("a batch publishes the same modules as its moves one at a time", () => {
   assert.equal(observe(path.join(batch.out, "entry.mjs")), observe(entry));
 });
 
+test("interleaved moves keep original ordinals and bindings when a worker forwards a unit", () => {
+  const source = "interleaved.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(input, "const a = 7; const b = 7; const c = 7; export const result = a + b + c;");
+  const first = { op: "batch", moves: [{ source, target: "pair.mjs", units: [0, 2], importOrder: [] }] };
+  const forward = { source: "pair.mjs", target: "last.mjs", units: [2], importOrder: [] };
+  const wrong = { ...forward, units: [1] };
+  const refused = split("compact-ordinal", [first, wrong], input);
+  assert.equal(refused.status, 1, JSON.stringify(refused.verdict));
+  assert.match(refused.verdict.reason, /source unit 1 belongs to `interleaved\.mjs`/);
+  assert.equal(existsSync(refused.out), false);
+
+  const accepted = split("forward-original", [first, forward], input);
+  assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
+  const files = tree(accepted.out);
+  for (const [name, binding] of [
+    [source, "b"],
+    ["pair.mjs", "a"],
+    ["last.mjs", "c"],
+  ]) {
+    assert.deepEqual(
+      [...files[name].matchAll(/const ([abc])\b/g)].map((match) => match[1]),
+      [binding]
+    );
+  }
+  assert.equal(observe(path.join(accepted.out, source)), observe(input));
+});
+
 test("only the successful occurrence of a repeated batch has a level in the final log", () => {
   const seed = { op: "batch", moves: [moves[0]] };
   const dependent = { op: "batch", moves: [moves[1]] };
