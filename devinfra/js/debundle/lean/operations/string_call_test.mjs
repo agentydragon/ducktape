@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 function run(text, status) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "string-"));
@@ -89,16 +89,126 @@ test("constructing the intrinsic TypeError does not itself throw", async () => {
   );
 });
 
-test("an alternate TypeError new target needs its own prototype", async () => {
-  const { verdict, entry } = run(
-    `
-    const a = 2;
-    class Alternate extends TypeError {}
-    export const error = new Alternate(String(a));
-  `,
-    1
-  );
-  assert.equal((await import(entry)).error.message, "2");
+// Node checks the observations after each unsupported operation in its own realm.
+function stopped(body, reason) {
+  const { verdict, entry } = run("const a = 2; " + body, 1);
+  const native = spawnSync(process.execPath, [fileURLToPath(entry)], { encoding: "utf8" });
+  assert.ifError(native.error);
+  assert.equal(native.status, 0, native.stderr);
   assert.equal(verdict.reference.end, "stopped");
-  assert.match(verdict.reference.reason, /TypeError requires its intrinsic new target/);
+  assert.match(verdict.reference.reason, reason);
+  return verdict.reference;
+}
+
+test("TypeError message conversion and options can run user code", () => {
+  stopped(
+    `
+    let calls = 0;
+    const error = new TypeError({ toString() { calls += 1; return String(a); } });
+    if (calls !== 1 || error.message !== "2") throw 1;
+  `,
+    /TypeError requires one string message/
+  );
+  stopped(
+    `
+    let calls = 0;
+    const error = new TypeError(String(a), { get cause() { calls += 1; return a; } });
+    if (calls !== 1 || error.message !== "2" || error.cause !== 2) throw 1;
+  `,
+    /TypeError requires one string message/
+  );
+});
+
+test("a lone surrogate cannot round-trip through the engine error text", () => {
+  stopped(
+    String.raw`
+    const error = new TypeError("\ud800");
+    if (error.message.length !== 1 || error.message.charCodeAt(0) !== 0xd800) throw a;
+  `,
+    /TypeError requires a well-formed string/
+  );
+});
+
+test("equal error payloads do not establish object identity", () => {
+  for (const [other, equal] of [
+    ["first", true],
+    ["new TypeError(String(a))", false],
+  ]) {
+    const setup = `const first = new TypeError(String(a)); const other = ${other};`;
+    stopped(`${setup} if ((first === other) !== ${equal}) throw 1;`, /two engine errors are compared/);
+    stopped(
+      `${setup} if (Object.is(first, other) !== ${equal}) throw 1;`,
+      /Object.is requires known JavaScript identities/
+    );
+  }
+});
+
+test("a property read stays unsupported even after catching the error", () => {
+  stopped(
+    `
+    const error = new TypeError(String(a));
+    if (error.message !== "2") throw 1;
+  `,
+    /a property of an engine error/
+  );
+  stopped(
+    `
+    try { throw new TypeError(String(a)); }
+    catch (error) { if (error.message !== "2") throw 1; }
+  `,
+    /a property of an engine error/
+  );
+});
+
+test("a local TypeError uses the replacement constructor", async () => {
+  await certified(
+    `
+    function TypeError(text) { this.message = "local:" + text; }
+    export const message = new TypeError(String(a)).message;
+    if (message !== "local:2") throw 1;
+  `,
+    { message: "local:2" }
+  );
+});
+
+test("replacing the global TypeError stops before construction", () => {
+  const reference = stopped(
+    `
+    TypeError = function Replacement(text) { this.message = "custom:" + text; };
+    if (new TypeError(String(a)).message !== "custom:2") throw 1;
+  `,
+    /opaque code/
+  );
+  assert.equal(reference.position, 1);
+});
+
+test("inherited reads can see changes to TypeError.prototype", () => {
+  stopped(
+    `
+    function Replacement() {}
+    TypeError.prototype.constructor = Replacement;
+    const error = new TypeError(String(a));
+    if (error.constructor !== Replacement) throw 1;
+  `,
+    /a property of an engine error/
+  );
+  stopped(
+    `
+    TypeError.prototype.name = "changed";
+    const error = new TypeError(String(a));
+    if (error.name !== "changed") throw 1;
+  `,
+    /a property of an engine error/
+  );
+});
+
+test("an alternate TypeError new target needs its own prototype", () => {
+  stopped(
+    `
+    class Alternate extends TypeError {}
+    const error = new Alternate(String(a));
+    if (Object.getPrototypeOf(error) !== Alternate.prototype || error.message !== "2") throw 1;
+  `,
+    /TypeError requires its intrinsic new target/
+  );
 });
