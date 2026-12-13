@@ -1281,6 +1281,54 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_display_writer",
+    testonly = False,
+    srcs = ["Operations/DisplayWriter.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_class_parents",
+        "//devinfra/js/debundle/lean:corejs_reachability",
+        "//devinfra/js/debundle/lean:hoisted_function_link",
+    ],
+)
+
+lean_proof_test(
+    name = "display_writer_axioms_test",
+    modules = ["Operations.DisplayWriter"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.DisplayWriter.initializeCells_run",
+        "EsmSplit.Approaches.Operations.DisplayWriter.invoke",
+        "EsmSplit.Approaches.Operations.DisplayWriter.readName",
+    ],
+    deps = [":operations_display_writer"],
+)
+
+lean_library(
+    name = "operations_display_move",
+    testonly = False,
+    srcs = ["Operations/DisplayMove.lean"],
+    module_system = True,
+    deps = [
+        ":operations_display_writer",
+        ":operations_graph",
+        ":operations_rename",
+        "//devinfra/js/debundle/lean:corejs_entry_exports",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
+    ],
+)
+
+lean_proof_test(
+    name = "display_move_axioms_test",
+    modules = ["Operations.DisplayMove"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.DisplayMove.Checked.fromLog",
+        "EsmSplit.Approaches.Operations.DisplayMove.Checked.observe",
+        "EsmSplit.Approaches.Operations.DisplayMove.Checked.transfer",
+    ],
+    deps = [":operations_display_move"],
+)
+
+lean_library(
     name = "operations_ordered_publication",
     testonly = False,
     srcs = ["Operations/OrderedPublication.lean"],
@@ -1675,6 +1723,27 @@ lean_proof_test(
     modules = ["Operations.HostBranch"],
     required_theorems = ["CoreJS.HostBranch.progress"],
     deps = [":operations_host_branch"],
+)
+
+test_runner(
+    name = "display_move_runner",
+    src = "Operations/DisplayMoveTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_display_move",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:estree_output_check",
+        "//devinfra/js/debundle/lean:estree_print",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+js_test(
+    name = "display_move_test",
+    data = [":display_move_runner"],
+    entry_point = "display_move_test.mjs",
+    env = {"DISPLAY_MOVE_RUNNER": "$(rootpath :display_move_runner)"},
 )
 
 test_runner(
