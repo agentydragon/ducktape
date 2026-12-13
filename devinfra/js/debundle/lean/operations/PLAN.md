@@ -46,6 +46,70 @@ Keep one bundle, spec, expected verdict and near-miss refusal per step. Start in
 8. Use [public library splits](../integration/library_splits/COMPLEXITY_LADDER.md): Retrier, Acorn, SemVer and D3 Shape.
 9. Grow the [Excalidraw spec](../../excalidraw/spec) from one chunk to the editor to the whole app, then try Tana. Use [v0.18.1](../integration/excalidraw/README.md#what-a-successful-recovery-would-look-like) paths and grouping as a readability guide. Explain differences that preserve evaluation order or reduce cost.
 
+## Closing the acceptance gaps
+
+Use the [audit and strict target inventory](../../docs/acceptance_gaps.md) to pick
+regressions. Close each ID with a test that fails on the documented bad
+case, a nearby valid control and the fixing commit. Use small fresh JS for
+language and checker features. Use complete inputs for package regressions.
+
+1. **Block known wrong publications first (P1–P4).** Turn the four probes
+   into CLI regressions. Until the proof covers observable spelling changes,
+   refuse unsafe renames. Check target format and URL reservation on all
+   routes. Validate the composed deployment before deriving any witness.
+   Require no output or normal certificate on refusal. Check actual Node
+   imports and the exported lazy call on success. Fix ignored inputs Q1–Q2
+   and conflicting world answers W1–W2 in this pass too.
+2. **Make failures actionable.** Restore missing execution and check every
+   observed prefix (F1–F3). Record each attempted proof, blocker and original
+   operation ID through retries (Q3–Q9, E4). Require the real Bazel action
+   and both positive and typed negative CLI controls (I1–I3). A panic,
+   timeout, unrecognized exit or empty comparison fails the check.
+3. **Advance the following tracks together**, sharing one move/rename
+   example, one independent exchange and their negative controls.
+
+   - **Equivalence (D1, E1–E3).** Connect the installed source and candidate
+     to physical readback, including template sites, public cells, both
+     actual displays and an independent replay of placement intent. Prove
+     the ordered case first, then a schedule exchange. Change only the
+     unreplayed throw branch, reenter during TDZ, swap the output registry
+     and misplace a behaviorally independent unit. Require rejection for
+     the relevant reason on each route.
+   - **CoreJS (W3–W7, E6, F4–F6).** Separate lexical lookup, global object
+     lookup and typed intrinsic operations from host requests. Start with
+     Object and Math, then atan2 and the environment-dependent typeof
+     probe. Test shadowing, replacement, getters, abrupt completion and
+     missing evidence against native execution. Make state transitions
+     explicit and meter work independently of language exceptions. A
+     recording may expose a mismatch; it cannot supply the semantics.
+   - **Proof engineering (E4–E5).** Factor reusable installation, frame,
+     weakening and continuation lemmas. Compose one checked local exchange
+     with an arbitrary related prefix and suffix. Carry the world, strength
+     and layout through typed interfaces. Measure elaboration and replay
+     costs on growing schedules. Audit producers as well as consumers and
+     prove each shortcut sound; keep budget failure explicit.
+
+4. **Retire positive previews incrementally.** Run the strict inventory on
+   each relevant change. Land independently green conversions in ordinary
+   CI, with the same requested placements, normal certificate and native
+   checks. Keep preview flags only for named preview behavior or diagnostics.
+   Fix the frontend and mutation oracles F7–F11 alongside these conversions.
+   Don't hide a refusal by converting the success test to a negative test.
+5. **Require the complete package layouts.** The [first strict runs](../../docs/acceptance_gaps.md#what-changes-when-previews-must-publish)
+   stopped at Object (SemVer) and Math (D3 Shape) after 48 and 52 exact
+   moves respectively. Rerun both unshortened recipes after every new
+   capability. Require certified publication, full owner and import checks,
+   entry-only execution and API parity for each. Extend to the other whole
+   bundles and static graph cases (I10–I12). Then require the font split,
+   editor and browser checks on the production tree (I4–I9, I13). Track
+   current blockers separately until each positive target passes.
+
+In parallel, test selector claims through ownership export (S1–S7).
+On the independent Rust path, prioritize the cyclic peer read and global
+capture (R1–R2), then validation and staged emission (R3–R7), browser URL
+and resource handling (R8–R12). Pair each with the affected process or
+behavior controls (T1–T9). A Rust success cannot discharge a Lean obligation.
+
 ## Publication gates
 
 **Today.** [Certified startup](README.md#certified-startup) requires `all-outcomes` and normal modeled startup by default. `--placement-only` allows a preview with weaker evidence. See [Main](Operations/Main.lean) for deployment checks and [SPEC](../SPEC.md#acceptance) for the existing guarantees.
