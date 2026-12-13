@@ -56,7 +56,7 @@ function discover(output, random) {
       const walk = (node, parent, key) => {
         if (Array.isArray(node)) {
           node.forEach((child, i) => walk(child, node, i));
-          if (node.length >= 2 && key === "body" && parent?.type === "BlockStatement")
+          if (node.length > 0 && key === "body" && parent?.type === "BlockStatement")
             sites.dropStatement.push(drops(parent));
           return;
         }
@@ -65,17 +65,17 @@ function discover(output, random) {
           replace("literal", node, "lit", changeLiteral(node.lit));
         } else if (node.type === "BinaryExpression" && ["+", "-", "*", "<", ">", "==="].includes(node.operator))
           replace("operator", node, "operator", node.operator === "+" ? "-" : "+");
-        else if (
-          node.type === "CallExpression" &&
-          node.arguments.length >= 2 &&
-          comparisonJson(node.arguments[0]) !== comparisonJson(node.arguments[1])
-        )
-          replace(
-            "swapArguments",
-            node,
-            "arguments",
-            node.arguments.toSpliced(0, 2, node.arguments[1], node.arguments[0])
-          );
+        else if (node.type === "CallExpression" && node.arguments.length >= 2) {
+          // One swap per call suffices. If a distinct pair exists, some argument differs from the first.
+          const args = node.arguments;
+          const first = comparisonJson(args[0]);
+          const other = args.findIndex((arg, i) => i > 0 && comparisonJson(arg) !== first);
+          if (other !== -1) {
+            const swapped = [...args];
+            [swapped[0], swapped[other]] = [args[other], args[0]];
+            replace("swapArguments", node, "arguments", swapped);
+          }
+        }
         if (node.type === "Identifier" && node.k === "T") {
           names.add(node.name);
           if (node.d !== 1) sites.topReference.push(redirect(node, "name", names));
