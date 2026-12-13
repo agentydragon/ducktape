@@ -76,12 +76,27 @@ func (s *Store) ClaimSource(ctx context.Context) (*Claim, error) {
 // FenceClaimTx locks the claimed subscription for update, or fails with ErrClaimLost when the claim no longer
 // holds it.
 func FenceClaimTx(ctx context.Context, tx transaction.Tx, claim Claim) error {
-	if err := subscriptionLease.Fence(ctx, tx, claim.held); errors.Is(err, lease.ErrLost) {
+	return FenceClaimRow(ctx, tx, claim).Scan()
+}
+
+// FencedClaimRow locks and fences the claimed subscription while reading additional columns in the same
+// statement. Scan returns ErrClaimLost when the claim no longer holds the row.
+type FencedClaimRow struct {
+	row *lease.FencedRow
+}
+
+// FenceClaimRow combines the claim fence with a projection of subscription columns.
+func FenceClaimRow(ctx context.Context, tx transaction.Tx, claim Claim, columns ...string) FencedClaimRow {
+	return FencedClaimRow{row: subscriptionLease.FenceRow(ctx, tx, claim.held, columns...)}
+}
+
+// Scan verifies the claim and scans the projection supplied to FenceClaimRow.
+func (r FencedClaimRow) Scan(dest ...any) error {
+	if err := r.row.Scan(dest...); errors.Is(err, lease.ErrLost) {
 		return ErrClaimLost
-	} else if err != nil {
+	} else {
 		return err
 	}
-	return nil
 }
 
 // fencedTransaction runs f in a transaction that holds the claimed subscription locked.

@@ -74,6 +74,52 @@ func TestTargetedWakeFollowsDirectLinksAndQualifiedRevisionsOnce(t *testing.T) {
 	}
 }
 
+func TestEmptyPublicationSkipsOnlyForTargetedWake(t *testing.T) {
+	g := routedFixture(t, "targeted")
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
+	observe := observeFanoutWakeups(t, g)
+	for _, test := range []struct {
+		name string
+		mode string
+		wake bool
+	}{
+		{name: "targeted", mode: "targeted"},
+		{name: "legacy", wake: true},
+		{name: "app", mode: "app", wake: true},
+		{name: "shadow", mode: "shadow", wake: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			g.coordinator.publication = publication.Adapter{Mode: test.mode}
+			g.parkFollowers(t)
+			before := g.wakeState(t, sub)
+			observe("empty publication", test.wake, func() {
+				if err := g.runner.Run(t.Context(), func(tx transaction.Tx) error {
+					return g.coordinator.publication.Publish(t.Context(), tx, g.app, publication.Changes{})
+				}); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if test.wake {
+				g.checkSchedule(t, true, sub)
+				return
+			}
+			if got := g.wakeState(t, sub); got != before {
+				t.Fatalf("empty targeted publication changed subscription: %+v -> %+v", before, got)
+			}
+		})
+	}
+	g.coordinator.publication = publication.Adapter{Mode: "targeted"}
+	g.parkFollowers(t)
+	observe("all targeted publication", true, func() {
+		if err := g.runner.Run(t.Context(), func(tx transaction.Tx) error {
+			return g.coordinator.publication.Publish(t.Context(), tx, g.app, publication.Changes{All: true})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	g.checkSchedule(t, true, sub)
+}
+
 func TestWakeFencesClaimCommittingDuringPublication(t *testing.T) {
 	for _, mode := range []string{"targeted", "shadow"} {
 		t.Run(mode, func(t *testing.T) {

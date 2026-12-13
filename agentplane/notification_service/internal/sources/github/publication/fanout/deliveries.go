@@ -267,19 +267,21 @@ func (recording Recording) lockAndCheckTx(ctx context.Context, tx transaction.Tx
 
 // checkTx runs under the GitHub lock before appending, before checkpointing and after scheduling.
 func (recording Recording) checkTx(ctx context.Context, tx transaction.Tx, claim subscriptionstore.Claim) (recordingCheck, error) {
-	if err := subscriptionstore.FenceClaimTx(ctx, tx, claim); err != nil {
-		return recordingCheck{}, err
-	}
-	if recording.SubscriptionID != claim.SubscriptionID {
-		return recordingCheck{}, fmt.Errorf("recording for subscription %s under the claim of %s", recording.SubscriptionID, claim.SubscriptionID)
-	}
 	var cancelled bool
 	var version int64
 	var check recordingCheck
 	var expiresAt time.Time
-	if err := tx.QueryRowContext(ctx, `SELECT cancelled, version, generation, expires_at, github_shadow_candidate FROM subscription WHERE id = $1 FOR UPDATE`,
-		recording.SubscriptionID).Scan(&cancelled, &version, &check.generation, &expiresAt, &check.shadowCandidate); err != nil {
+	err := subscriptionstore.FenceClaimRow(ctx, tx, claim,
+		"cancelled", "version", "generation", "expires_at", "github_shadow_candidate").Scan(
+		&cancelled, &version, &check.generation, &expiresAt, &check.shadowCandidate)
+	if errors.Is(err, subscriptionstore.ErrClaimLost) {
+		return recordingCheck{}, err
+	}
+	if err != nil {
 		return recordingCheck{}, fmt.Errorf("subscription %s: %w", recording.SubscriptionID, err)
+	}
+	if recording.SubscriptionID != claim.SubscriptionID {
+		return recordingCheck{}, fmt.Errorf("recording for subscription %s under the claim of %s", recording.SubscriptionID, claim.SubscriptionID)
 	}
 	if cancelled || version != recording.Version || !expiresAt.After(now()) {
 		check.skip = true
