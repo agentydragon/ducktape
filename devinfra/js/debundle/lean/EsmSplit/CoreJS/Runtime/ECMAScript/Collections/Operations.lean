@@ -176,7 +176,7 @@ def guardCollectionInput (kind : CollectionKind) (method : String) (iterable : V
 insertion uses the native implementation. -/
 def primitiveSetEntries (iterable : Val) : M W (List Primitive) :=
   guardCollectionInput .set "add" iterable [] do
-    let values ← readDenseArray Val.primitive? 4096 "Set requires a small dense array of primitive data" iterable
+    let values ← readDenseArray Val.primitive? (UInt32.size - 1) "Set requires a dense array of primitive data" iterable
     let reversed := values.foldl (init := []) fun (entries : List Primitive) value =>
       if entries.any (·.sameValueZero value) then entries
       else canonicalCollectionKey value :: entries
@@ -211,8 +211,8 @@ def readPrimitiveMapPair (entry : Val) : M W (Primitive × Val) := do
 
 def primitiveMapEntries (iterable : Val) : M W (List (Primitive × Val)) :=
   guardCollectionInput .map "set" iterable [] do
-    let entries ← readDenseArrayWith readPrimitiveMapPair 4096
-      "Map requires a small dense array of pair entries" iterable
+    let entries ← readDenseArrayWith readPrimitiveMapPair (UInt32.size - 1)
+      "Map requires a dense array of pair entries" iterable
     pure (entries.foldl (init := []) fun map (key, value) => insertMapEntry key value map)
 
 def constructPrimitiveMap (iterable : Val) : M W Val := do

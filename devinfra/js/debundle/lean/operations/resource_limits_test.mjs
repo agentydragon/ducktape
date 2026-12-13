@@ -92,3 +92,35 @@ test("an effectful apply length conversion is distinct from exhaustion", async (
     { cause: "reference-world", reason: /unsupported apply length conversion/ }
   );
 });
+
+test("dense Set and Map snapshots consume the entry past 4096", async () => {
+  await checkMove(
+    `
+    function entries(first, last) {
+      let items = [first];
+      while (items.length < 4096) items = items.concat(items);
+      items.push(last);
+      return items;
+    }
+    const keys = new Set(entries(1, 2));
+    const values = new Map(entries([1, "old"], [1, "updated"]));
+    if (keys.size !== 2 || !keys.has(2)) throw 1;
+    return values.get(1);
+  `,
+    "updated"
+  );
+});
+
+for (const name of ["Map", "Set"]) {
+  test(`${name} refuses a sparse snapshot without materializing its declared length`, async () => {
+    await checkMove(
+      `
+      const input = new Array(4294967295);
+      Object.defineProperty(input, "0", { get() { throw 37; } });
+      try { new ${name}(input); } catch (e) { return e; }
+    `,
+      37,
+      { cause: "model", reason: new RegExp(name + " requires a dense array") }
+    );
+  });
+}
