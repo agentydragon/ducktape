@@ -1,3 +1,4 @@
+import "./switch_probe";
 import { routes, UNANSWERED } from "./fetch_mock";
 import { HOUR, NOW, ago } from "./clock";
 import {
