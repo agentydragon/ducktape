@@ -1701,7 +1701,7 @@ def applyKeepGoing {σ α : Type} (step : σ → α → Except Refusal σ) (init
 
 /-- Select exactly the one-based positions reported by the request-file CLI.
 Identical requests may be refused and accepted at different positions. -/
-def acceptedOperations (ops : List α) (refused : List LogRefusal) : List α :=
+@[expose] def acceptedOperations (ops : List α) (refused : List LogRefusal) : List α :=
   (acceptedNumbers ops.length refused).filterMap fun n => ops[n - 1]?
 
 /-- Appending a refusal preserves the entire accumulated state, including

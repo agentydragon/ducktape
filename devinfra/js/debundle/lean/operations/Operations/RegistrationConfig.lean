@@ -105,6 +105,23 @@ theorem Checked.published {ps entry input requests existing keepGoing actual}
   | one _ single => exact log.published single read
   | pair _ _ pair => exact SecondSite.published log pair read
 
+/-- The same readback witnesses the strict replay, placement and callback
+comparison. The shape witness makes the strict publication theorem
+applicable even when some of the original requests were refused. -/
+def Checked.Replayed (ps : List HostPromise) (entry : String) (input : GraphInput)
+    (requests : List Operation) (existing : List String) (refused : List LogRefusal) (ids : List Nat)
+    (v : Checked state config) (actual : Except String Program) : Prop :=
+  OrderedDelivery.Pinned requests refused ids ∧
+  OrderedDelivery.Files ps entry input requests existing ids state actual ∧
+  v.PublishedLog ps entry input (OrderedDelivery.selectIds requests ids) existing false actual
+
+theorem Checked.replayed {ps entry input requests existing refused ids actual}
+    (run : OrderedDelivery.Ran ps entry input requests existing refused state)
+    (pinned : OrderedDelivery.Pinned requests refused ids)
+    (v : Checked state config) (read : state.Readback false actual) :
+    v.Replayed ps entry input requests existing refused ids actual :=
+  ⟨pinned, run.files pinned read, v.published (run.replay pinned) read⟩
+
 end EsmSplit.Approaches.Operations.RegistrationConfig
 
 end

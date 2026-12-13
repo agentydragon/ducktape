@@ -96,6 +96,61 @@ theorem Accepted.published {requests keepGoing}
   obtain ⟨initial, initialized, accepted⟩ := log strict
   exact ⟨initial, initialized, accepted, integrated initialized accepted v read⟩
 
+/-- One-based source-log positions, in the order used for the CLI report.
+The selected operations are never inferred from the emitted names. -/
+@[expose] def selectIds (requests : List Operation) (ids : List Nat) : List Operation :=
+  ids.filterMap fun n => requests[n - 1]?
+
+/-- Only admit a move followed by a rename. In particular, a refused
+operation cannot be silently substituted for an accepted operation. -/
+structure Pinned (requests : List Operation) (refused : List LogRefusal) (ids : List Nat) : Prop where
+  exactIds : ids = acceptedNumbers requests.length refused
+  shape : ∃ move rename, selectIds requests ids = [.move move, .rename rename]
+
+def pin (requests : List Operation) (refused : List LogRefusal) (ids : List Nat) :
+    Except String (PLift (Pinned requests refused ids)) := do
+  if same : ids = acceptedNumbers requests.length refused then
+    match shape : selectIds requests ids with
+    | [.move move, .rename rename] => return ⟨same, move, rename, shape⟩
+    | _ => throw "accepted callback log must be one move followed by one rename"
+  else throw "callback accepted IDs differ from the checked operation log"
+
+variable {requests : List Operation} {refused : List LogRefusal} {ids : List Nat}
+
+/-- The actual leveled keep-going fold, including its refusal records.
+The CLI's selected operations replay strictly on the very same input. -/
+def Ran (ps : List HostPromise) (entry : String) (input : GraphInput)
+    (requests : List Operation) (existing : List String) (refused : List LogRefusal) (state : GraphState) : Prop :=
+  ∃ initial levels, GraphState.init ps entry input = .ok initial ∧
+    applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (initial, #[]) requests =
+      ((state, levels), refused)
+
+theorem Ran.replay (run : Ran ps entry input requests existing refused state)
+    (pinned : Pinned requests refused ids) :
+    Accepted ps entry input (selectIds requests ids) existing false state := by
+  obtain ⟨initial, _, initialized, checked⟩ := run
+  intro _
+  rw [pinned.exactIds]
+  exact ⟨initial, initialized, GraphState.applyAll_accepted (applyKeepGoing_replay checked)⟩
+
+/-- Strict replay determines the decoded program and every part's name
+map, including the table used by the callback display proof. -/
+def Files (ps : List HostPromise) (entry : String) (input : GraphInput) (requests : List Operation)
+    (existing : List String) (ids : List Nat) (state : GraphState) (actual : Except String Program) : Prop :=
+  ∃ initial, GraphState.init ps entry input = .ok initial ∧
+    applyAll (·.apply · existing) initial (selectIds requests ids) = .ok state ∧
+    ∀ replay, applyAll (·.apply · existing) initial (selectIds requests ids) = .ok replay →
+      actual = .ok replay.checked.program ∧ replay.parts.map (·.renames) = state.parts.map (·.renames) ∧
+      presentation replay = presentation state
+
+theorem Ran.files (run : Ran ps entry input requests existing refused state)
+    (pinned : Pinned requests refused ids) (read : state.Readback false actual) :
+    Files ps entry input requests existing ids state actual := by
+  obtain ⟨initial, initialized, strict⟩ := run.replay pinned rfl
+  refine ⟨initial, initialized, strict, fun replay same => ?_⟩
+  cases Except.ok.inj (same.symm.trans strict)
+  exact ⟨read.decoded, rfl, rfl⟩
+
 end EsmSplit.Approaches.Operations.OrderedDelivery
 
 end

@@ -1514,6 +1514,8 @@ lean_proof_test(
     modules = ["Operations.OrderedDelivery"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.OrderedDelivery.Accepted.published",
+        "EsmSplit.Approaches.Operations.OrderedDelivery.Ran.files",
+        "EsmSplit.Approaches.Operations.OrderedDelivery.Ran.replay",
         "EsmSplit.Approaches.Operations.OrderedDelivery.integrated",
     ],
     deps = [":operations_ordered_delivery"],
@@ -1553,6 +1555,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.RegistrationConfig.Checked.published",
         "EsmSplit.Approaches.Operations.RegistrationConfig.Checked.readback",
+        "EsmSplit.Approaches.Operations.RegistrationConfig.Checked.replayed",
     ],
     deps = [":operations_registration_config"],
 )
