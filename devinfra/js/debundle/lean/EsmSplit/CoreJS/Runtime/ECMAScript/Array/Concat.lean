@@ -115,7 +115,7 @@ variable {W : World}
 The heap models ordinary objects. Opaque objects may be Proxies or have unmodeled prototypes. -/
 def concatSpreadable (call : Call W) : Val → M W Val
   | .obj a => do
-    let hook ← getProp call (.obj a) (.wellKnownSymbol .isConcatSpreadable)
+    let hook ← getProp call (.obj a) (.symbol (.wellKnown .isConcatSpreadable))
     if hook == .undef then arrayIsArray (.obj a)
     else return .bool (← lift (toBoolean hook W.hostObject))
   | .host _ | .error .. => unknown "unrepresented object in Array.concat spreadability"

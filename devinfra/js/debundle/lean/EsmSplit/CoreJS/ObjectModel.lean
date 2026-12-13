@@ -22,6 +22,18 @@ inductive ErrorKind where
   | uri
   deriving DecidableEq, Repr
 
+/-- The identity of a Symbol value (ECMA-262 § 6.1.5.1). A value and a property key share it. -/
+inductive SymbolId where
+  /-- A well-known symbol (§ 6.1.5.1, Table 1), shared by every realm. -/
+  | wellKnown (sym : WellKnownSymbol)
+  /-- The symbol the GlobalSymbolRegistry holds for `key` (§ 20.4.2.2 `Symbol.for`). The registry is one per agent,
+  shared by every realm and module, and never drops an entry, so the key determines the symbol: `Symbol.for` reads
+  and writes no state, and which unit registered a key first is not observable. -/
+  | registered (key : JSString)
+  /-- A symbol `Symbol()` made: an uninspectable identity reserved by the object allocator. -/
+  | fresh (identity : Addr)
+  deriving DecidableEq, Hashable, Repr
+
 inductive Val where
   | undef
   | null
@@ -29,13 +41,7 @@ inductive Val where
   | bigint (n : Int)
   | num (n : Float)
   | str (s : JSString)
-  | wellKnownSymbol (sym : WellKnownSymbol)
-  /-- An uninspectable identity reserved by the object allocator. -/
-  | symbol (identity : Addr)
-  /-- The symbol the GlobalSymbolRegistry holds for `key` (ECMA-262 § Symbol.for). The registry is one per agent,
-  shared by every realm and module, and never drops an entry, so the key determines the symbol: `Symbol.for` reads
-  and writes no state, and which unit registered a key first is not observable. -/
-  | registeredSymbol (key : JSString)
+  | symbol (id : SymbolId)
   | obj (a : Addr)
   | error (kind : ErrorKind) (msg : String)
   | host (name : String)
@@ -43,9 +49,7 @@ inductive Val where
 
 inductive PropertyKey where
   | str (name : String)
-  | wellKnownSymbol (sym : WellKnownSymbol)
-  | symbol (identity : Addr)
-  | registeredSymbol (key : JSString)
+  | symbol (id : SymbolId)
   deriving DecidableEq, Hashable, Repr
 
 instance : Coe String PropertyKey :=
@@ -58,20 +62,18 @@ theorem PropertyKey.str_beq (a b : String) : (PropertyKey.str a == .str b) = (a 
 
 def PropertyKey.string? : PropertyKey → Option String
   | .str name => some name
-  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => none
+  | .symbol _ => none
 
 def PropertyKey.symbolValue? : PropertyKey → Option Val
   | .str _ => none
-  | .wellKnownSymbol sym => some (.wellKnownSymbol sym)
-  | .symbol identity => some (.symbol identity)
-  | .registeredSymbol key => some (.registeredSymbol key)
+  | .symbol id => some (.symbol id)
 
 instance : ToString PropertyKey where
   toString
     | .str name => name
-    | .wellKnownSymbol sym => sym.description
-    | .symbol _ => "symbol"
-    | .registeredSymbol key => s!"Symbol.for({key.quote})"
+    | .symbol (.wellKnown sym) => sym.description
+    | .symbol (.fresh _) => "symbol"
+    | .symbol (.registered key) => s!"Symbol.for({key.quote})"
 
 inductive Property where
   | data (value : Val) (writable enumerable configurable : Bool)
@@ -318,7 +320,7 @@ def Val.primitive? : Val → Option Primitive
   | .bigint n => some (.bigint n)
   | .num n => some (.num n)
   | .str s => some (.str s)
-  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ | .obj _ | .error .. | .host _ => none
+  | .symbol _ | .obj _ | .error .. | .host _ => none
 
 def hostMembers (owner : String) (names : List String) : List (PropertyKey × Property) :=
   names.map fun k => (.str k, .data (.host (IntrinsicName.prototypeMethod owner k)) true false true)
@@ -329,13 +331,13 @@ def intrinsicLink (key : String) (identity : IntrinsicIdentity) : PropertyKey ×
   (.str key, .data (.host identity.handle) true false true)
 
 def stringTag (name : String) : PropertyKey × Property :=
-  (.wellKnownSymbol .toStringTag, .data (.str name) false false true)
+  (.symbol (.wellKnown .toStringTag), .data (.str name) false false true)
 
 def hostAccessor (owner k : String) : PropertyKey × Property :=
   (.str k, .accessor (.host s!"get {owner}.{k}") (.host s!"set {owner}.{k}") false true)
 
 def hostIterator (name : String) : PropertyKey × Property :=
-  (.wellKnownSymbol .iterator, .data (.host name) true false true)
+  (.symbol (.wellKnown .iterator), .data (.host name) true false true)
 
 def fixedProperty (key : PropertyKey) (value : Val) : PropertyKey × Property :=
   (key, .data value false false false)

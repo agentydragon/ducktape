@@ -157,9 +157,7 @@ def defaultProxyTarget (a : Addr) (method : String) : M W Addr := do
 def toKey (k : Val) : M W PropertyKey :=
   lift
     (match k with
-    | .wellKnownSymbol sym => .ok (.wellKnownSymbol sym)
-    | .symbol identity => .ok (.symbol identity)
-    | .registeredSymbol key => .ok (.registeredSymbol key)
+    | .symbol id => .ok (.symbol id)
     | k => do
       match (← toStr k).toString? with
       | some name => .ok (.str name)
@@ -307,7 +305,7 @@ abbrev Call (W : World) :=
 /-- String own properties are `length` and canonical indices into its UTF-16 code units.
 An indexed property exists even when its value is an isolated surrogate. -/
 def stringOwn (s : JSString) : PropertyKey → Option (Except Abort Val)
-  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => none
+  | .symbol _ => none
   | .str k =>
     if k == "length" then some (.ok (.num (Float.ofNat s.length)))
     else do
@@ -331,9 +329,7 @@ abbrev getOrdinaryFromWith {m : Type → Type} [Monad m] (sync : {α : Type} →
 
 def PropertyKey.val : PropertyKey → Val
   | .str name => .str name
-  | .wellKnownSymbol sym => .wellKnownSymbol sym
-  | .symbol address => .symbol address
-  | .registeredSymbol name => .registeredSymbol name
+  | .symbol id => .symbol id
 
 /-- Low-level own descriptor read. Also used after an effectful Proxy
 lookup has already selected the target; never dispatch a second time. -/
@@ -677,7 +673,7 @@ def deleteProp (base key : Val) : M W Val := do
       throwErr .type s!"cannot delete property {k}"
     else
       pure (.bool true)
-  | .bigint _ | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
+  | .bigint _ | .num _ | .bool _ | .symbol _ =>
     unknown "a property of a primitive is deleted"
   | .error .. =>
     unknown "a property of an engine error"
@@ -756,7 +752,7 @@ def readProxyKeys (call : Call W) (source : Addr) : Nat → Nat → M W (List Pr
   | 0, _ => pure []
   | remaining + 1, index => do
     let value ← getFrom call source (.obj source) (.str (toString index))
-    unless value matches .str _ | .symbol _ | .wellKnownSymbol _ | .registeredSymbol _ do
+    unless value matches .str _ | .symbol _ do
       throwErr .type "Proxy ownKeys must return only strings and symbols"
     let key ← toKey value
     return key :: (← readProxyKeys call source remaining (index + 1))
@@ -797,7 +793,7 @@ def copySpread (call : Call W) (target : Addr) (excluded : List Name) : Val → 
   | .obj source => do
     let keys ← ownKeys (.obj source)
     copySpreadKeys call target source (keys.filter fun k => !k.string?.any excluded.contains)
-  | .undef | .null | .bigint _ | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure ()
+  | .undef | .null | .bigint _ | .num _ | .bool _ | .symbol _ => pure ()
   | .str s => do
     for (unit, i) in s.units.zipIdx.filter (fun item => !excluded.contains (toString item.2)) do
       createData target (toString i) (.str (JSString.ofUnits [unit]))
@@ -842,7 +838,7 @@ from methods and accessors. An accessor holds `undefined` for a missing half.
 JavaScript reflection only sees the receiver's public properties. -/
 def privateSlot (call : Call W) (op : PrivateOp) (table receiver value setter : Val) : M W Val := do
   let table ← requireObj "private name table" table
-  let key := PropertyKey.symbol (← requireObj "private member receiver" receiver)
+  let key := PropertyKey.symbol (.fresh (← requireObj "private member receiver" receiver))
   let present ← lookupProp table key
   match op, present with
   | .get, some (.data v ..) =>

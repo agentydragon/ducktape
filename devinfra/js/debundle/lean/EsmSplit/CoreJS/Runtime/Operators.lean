@@ -50,7 +50,7 @@ def typeOf (s : State W) : Val → Except Abort String
   | .bigint _ => pure TypeofTag.bigint.text
   | .num _ => pure TypeofTag.number.text
   | .str _ => pure TypeofTag.string.text
-  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure TypeofTag.symbol.text
+  | .symbol _ => pure TypeofTag.symbol.text
   | .obj a => pure (if isCallable s (.obj a) then TypeofTag.function.text else TypeofTag.object.text)
   | .error .. => pure TypeofTag.object.text
   | .host name =>
@@ -79,13 +79,11 @@ def strictEq (a b : Val) (hostObject : String → Option HostObjectIdentity := f
     else inspectsHost name
   | .error .., .error .. => .error (.unknown "two engine errors are compared")
   | .undef, .undef | .null, .null => pure true
-  | .wellKnownSymbol a, .wellKnownSymbol b => pure (a == b)
+  | .symbol a, .symbol b => pure (a == b)
   | .bool a, .bool b => pure (a == b)
   | .bigint a, .bigint b => pure (a == b)
   | .num a, .num b => pure (a == b)
   | .str a, .str b => pure (a == b)
-  | .symbol a, .symbol b => pure (a == b)
-  | .registeredSymbol a, .registeredSymbol b => pure (a == b)
   | .obj a, .obj b => pure (a == b)
   | _, _ => pure false
 
@@ -109,17 +107,14 @@ def looseEq (a b : Val) (hostObject : String → Option HostObjectIdentity) : Ex
   | .error .., .error .. => .error (.unknown "two engine errors are compared")
   | .bigint x, .bigint y => pure (x == y)
   | .str x, .str y => pure (x == y)
-  | .wellKnownSymbol a, .wellKnownSymbol b => pure (a == b)
   | .symbol x, .symbol y => pure (x == y)
-  | .registeredSymbol x, .registeredSymbol y => pure (x == y)
   | _, _ =>
     if isNullish a || isNullish b then pure (isNullish a && isNullish b)
     else
       match a, b with
       | .obj _, .error .. | .error .., .obj _ => pure false
       | .obj _, _ | _, .obj _ | .error .., _ | _, .error .. => needsPrimitive
-      | .wellKnownSymbol _, _ | _, .wellKnownSymbol _ | .symbol _, _ | _, .symbol _
-      | .registeredSymbol _, _ | _, .registeredSymbol _ => pure false
+      | .symbol _, _ | _, .symbol _ => pure false
       | _, _ => do
         pure ((← toNumber a) == (← toNumber b))
 
@@ -128,10 +123,8 @@ primitive operands to numbers. IEEE comparisons all return false for an unordere
 def relational (num : Float → Float → Bool) (str : Ordering → Bool) : Val → Val → Except Abort Bool
   | .bigint a, .bigint b => pure (str (compare a b))
   | .str a, .str b => pure (str (compare a b))
-  | .wellKnownSymbol _, .obj _ | .wellKnownSymbol _, .error .. | .symbol _, .obj _ | .symbol _,
-    .error .. | .registeredSymbol _, .obj _ | .registeredSymbol _, .error .. => needsPrimitive
-  | .wellKnownSymbol _, .host name | .symbol _, .host name | .registeredSymbol _, .host name =>
-    inspectsHost name
+  | .symbol _, .obj _ | .symbol _, .error .. => needsPrimitive
+  | .symbol _, .host name => inspectsHost name
   | a, b => do
     pure (num (← toNumber a) (← toNumber b))
 
@@ -157,8 +150,7 @@ def binop (op : BinOp) (a b : Val) (hostObject : String → Option HostObjectIde
   | .add =>
     match a, b with
     | .obj _, _ | _, .obj _ | .error .., _ | _, .error .. => needsPrimitive
-    | .wellKnownSymbol _, .host name | .symbol _, .host name | .registeredSymbol _, .host name =>
-      inspectsHost name
+    | .symbol _, .host name => inspectsHost name
     | .str x, _ => do
       pure (.str (x ++ (← toStr b)))
     | _, .str y => do
@@ -214,9 +206,9 @@ def unop (s : State W) (op : UnOp) (v : Val) : Except Abort Val :=
   | .toString => .str <$> toStr v
   | .string =>
     match v with
-    | .wellKnownSymbol sym => pure (.str (("Symbol(" ++ sym.description ++ ")" : String) : JSString))
-    | .registeredSymbol key => pure (.str (("Symbol(" : String) ++ key ++ (")" : String)))
-    | .symbol _ => .error (.unknown "String reads the description of a fresh symbol")
+    | .symbol (.wellKnown sym) => pure (.str (("Symbol(" ++ sym.description ++ ")" : String) : JSString))
+    | .symbol (.registered key) => pure (.str (("Symbol(" : String) ++ key ++ (")" : String)))
+    | .symbol (.fresh _) => .error (.unknown "String reads the description of a fresh symbol")
     | _ => .str <$> toStr v
 
 /-- Does `&&`, `||` or `??` stop at its left operand? -/

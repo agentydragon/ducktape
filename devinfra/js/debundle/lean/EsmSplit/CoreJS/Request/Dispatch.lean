@@ -144,7 +144,7 @@ private theorem reachFrame_instanceOf {r R cells A} (away : Away r R A) (call : 
   unfold instanceOf
   refine (reachFrame_requireObj _ ctor hc).bind fun _ _ => ?_
   refine
-    (reachFrame_getProp away call hf root arrayRoot intrinsic ctor (.wellKnownSymbol .hasInstance) hc).bind
+    (reachFrame_getProp away call hf root arrayRoot intrinsic ctor (.symbol (.wellKnown .hasInstance)) hc).bind
       fun method hm => ?_
   split
   · apply (reachFrame_isCallable away ctor hc).bind
@@ -243,7 +243,7 @@ private theorem reachFrame_privateSlot {r R cells A} (away : Away r R A) (call :
   intro table ha
   apply (reachFrame_requireObj "private member receiver" receiver hr).bind
   intro key _
-  apply (reachFrame_lookupProp away ha (.symbol key)).bind
+  apply (reachFrame_lookupProp away ha (.symbol (.fresh key))).bind
   intro present hp
   have someSafe {v : Val} (h : SafeVal A v) : ∀ x, x ∈ some v → SafeVal A x := by
     intro x hx
@@ -255,17 +255,17 @@ private theorem reachFrame_privateSlot {r R cells A} (away : Away r R A) (call :
   have save (w : Option Bool) :
     ReachFrame G r R cells A (SafeVal A)
       (do
-        defineOwn table (.symbol key) { value := some value, writable := w };
+        defineOwn table (.symbol (.fresh key)) { value := some value, writable := w };
         pure value : M W Val) :=
-    (reachFrame_defineOwn away ha (.symbol key) { value := some value, writable := w }
+    (reachFrame_defineOwn away ha (.symbol (.fresh key)) { value := some value, writable := w }
           ⟨someSafe hv, noneSafe, noneSafe⟩).bind
       fun _ _ => reachFrame_pure r R cells A value hv
   have install :
     ReachFrame G r R cells A (SafeVal A)
       (do
-        defineOwn table (.symbol key) { get := some value, set := some setter };
+        defineOwn table (.symbol (.fresh key)) { get := some value, set := some setter };
         pure Val.undef : M W Val) :=
-    (reachFrame_defineOwn away ha (.symbol key) { get := some value, set := some setter }
+    (reachFrame_defineOwn away ha (.symbol (.fresh key)) { get := some value, set := some setter }
           ⟨noneSafe, someSafe hv, someSafe hs⟩).bind
       fun _ _ => reachFrame_pure r R cells A (P := SafeVal A) Val.undef (fun _ h => by cases h)
   have dataSafe {v : Val} {w e c : Bool} (h : present = some (.data v w e c)) : SafeVal A v :=
@@ -488,7 +488,7 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
     intro value _
     split
     · exact
-        reachFrame_pure r R cells A (P := SafeVal A) (.wellKnownSymbol sym)
+        reachFrame_pure r R cells A (P := SafeVal A) (.symbol (.wellKnown sym))
           (by simp [SafeVal, Val.nodes])
     · exact reachFrame_unknown r R cells A _ _
   | freshSymbol =>
@@ -529,7 +529,7 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
       intro o _
       split
       · exact reachFrame_unknown r R cells A _ _
-      · apply (reachFrame_lookupProp away (safeVal_obj.1 sv) (.wellKnownSymbol .iterator)).bind
+      · apply (reachFrame_lookupProp away (safeVal_obj.1 sv) (.symbol (.wellKnown .iterator))).bind
         intro method _
         split <;>
           first

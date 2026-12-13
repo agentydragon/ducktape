@@ -110,9 +110,9 @@ def makeClassMethod (env : Env) (home : Addr) (key : PropertyKey) (affix : Strin
     M W Val :=
   match key with
   | .str name => makeFunc { env with home := some home } f (.fixed (affix ++ name))
-  | .wellKnownSymbol sym =>
+  | .symbol (.wellKnown sym) =>
     makeFunc { env with home := some home } f (.fixed (affix ++ s!"[{sym.description}]"))
-  | .symbol _ | .registeredSymbol _ => unknown "computed class method needs an unmodeled symbol description"
+  | .symbol (.fresh _) | .symbol (.registered _) => unknown "computed class method needs an unmodeled symbol description"
 
 /-- A function whose body is part `part` of the opaque code `code`, closed over `cells`. -/
 def makeOpaque (code part : Nat) (cells : List (Option Addr)) (name : DisplayName) (length : Nat)
@@ -305,7 +305,7 @@ def strictArgumentsObject (vs : List Val) : Obj :=
       indices ++
         [(PropertyKey.str "length", Property.data (.num (Float.ofNat vs.length)) true false true),
           (PropertyKey.str "callee", Property.accessor poison poison false false),
-          (PropertyKey.wellKnownSymbol .iterator,
+          (PropertyKey.symbol (.wellKnown .iterator),
             Property.data (.host "Array.prototype.values") true false true)] }
 
 /-- Arrow functions resolve arguments through the environment captured at creation. -/

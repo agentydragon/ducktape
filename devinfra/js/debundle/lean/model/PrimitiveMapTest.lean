@@ -78,7 +78,7 @@ private def scenario : M World.probe (List Bool) := do
       props := [(.str "0", .data (.str "generic") true true true),
         (.str "1", .data (.str "pair") true true true),
         (.str "length", .accessor (.obj pairTrap) .undef true true),
-        (.wellKnownSymbol .iterator, .accessor (.obj pairTrap) .undef true true)] }
+        (.symbol (.wellKnown .iterator), .accessor (.obj pairTrap) .undef true true)] }
   let genericPairMap ← newMap [← newArray [.obj genericPair]]
   let shortPairMap ← newMap [← newArray [← newArray [.str "short"]]]
   let rerouted ← newMap []

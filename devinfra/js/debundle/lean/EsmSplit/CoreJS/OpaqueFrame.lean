@@ -239,6 +239,7 @@ theorem frames_toW (r : Nat) (R : Addr → Prop) (v : Val) : Frames r R (toW v :
       first
       | exact frames_pure r R _
       | exact frames_unknown r R _
+  case symbol id => cases id <;> exact frames_unknown r R _
   case obj a =>
     constructor
     · intro s H C hr

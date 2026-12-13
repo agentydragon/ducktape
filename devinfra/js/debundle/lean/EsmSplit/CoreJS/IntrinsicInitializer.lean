@@ -193,7 +193,7 @@ def check (promises : List HostPromise) (e : Expr) :
   match e with
   | .call (.prim (.globalRef "Symbol") []) [.str text] =>
     if h : HostPromise.intrinsic .unreplacedSymbol ∈ HostPromise.closure promises then
-      some ⟨ofAllocation { proto := none, props := [] } Val.symbol
+      some ⟨ofAllocation { proto := none, props := [] } (fun a => Val.symbol (.fresh a))
         (fun _ fuel _ hf => by
           obtain (rfl | rfl | rfl) : fuel = 0 ∨ fuel = 1 ∨ fuel = 2 := by omega
           all_goals rfl)
