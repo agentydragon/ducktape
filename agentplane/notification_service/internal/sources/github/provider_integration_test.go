@@ -562,6 +562,9 @@ func TestAForkDeliveryIsOwedOnlyUnderTheForksCurrentInstallationAccess(t *testin
 	h := newHarness(t)
 	h.world.update(func(w *world) { w.fork = true })
 	subscription := h.follow(pullRequestSource(7), "follow")
+	if grants := postgres.Count(t, h.db, `SELECT count(*) FROM github_repository_access WHERE repository_id = $1`, forkRepository); grants != 0 {
+		t.Fatalf("authorization persisted %d fork grants before the first refresh", grants)
+	}
 	inFork := checkInFork(nextSHA, forkInstallation)
 	h.ingest("check_run", inFork)
 	// The same commit under an unrelated installation is never owed.
