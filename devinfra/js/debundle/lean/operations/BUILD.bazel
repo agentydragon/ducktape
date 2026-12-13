@@ -384,6 +384,7 @@ js_test(
 js_test(
     name = "static_graph_test",
     data = [
+        "exchange_checks.mjs",
         "fixtures/js_graph/entry.js",
         "fixtures/js_graph/operations.json",
         "fixtures/js_graph/provider.js",
