@@ -451,6 +451,21 @@ private theorem reachFrame_reflectedOwnKeys {r R cells A} (away : Away r R A)
     case all => exact reachFrame_typeError _
     all_goals exact array [] (by simp)
 
+private theorem reachFrame_weakSetHas {r R cells A} (away : Away r R A) (receiver value : Val)
+    (safe : SafeVal A receiver) :
+    ReachFrame G r R cells A (SafeVal A) (weakSetHas receiver value : M W Val) := by
+  cases receiver <;> simp only [weakSetHas]
+  case host => exact reachFrame_unknown r R cells A _ _
+  case obj address =>
+    apply (reachFrame_getNonProxyObj away (safeVal_obj.1 safe)).bind
+    intro obj _
+    split
+    · cases value <;> first
+        | exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+        | exact reachFrame_unknown r R cells A _ _
+    · exact reachFrame_typeError _
+  all_goals exact reachFrame_typeError _
+
 theorem reachFrame_collectionCall (r R cells A) (op : CollectionCall) (this : Val) (args : List Val)
     (away : Away r R A) (safeThis : SafeVal A this) (safe : ∀ v ∈ args, SafeVal A v) :
     ReachFrame G r R cells A (SafeVal A) (op.run this args : M W Val) := by
@@ -489,6 +504,7 @@ theorem reachFrame_collectionCall (r R cells A) (op : CollectionCall) (this : Va
       cases rest with
       | nil => simp [SafeVal, Val.nodes]
       | cons v tail => exact safe v (by simp)
+  · exact reachFrame_weakSetHas away this _ safeThis
 
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
     (forward : ∀ {a}, A (.obj a) → ReachFrame G r R cells A (fun b => A (.obj b))

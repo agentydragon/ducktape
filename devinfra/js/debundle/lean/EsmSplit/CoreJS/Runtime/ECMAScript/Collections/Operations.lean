@@ -11,10 +11,11 @@ namespace CoreJS
 variable {W : World}
 
 /-- An empty intrinsic collection has no own properties. Maps and Sets
-carry their entries in private slots. Weak collection brands remain opaque. -/
+carry their entries in private slots. WeakMap entries remain opaque. -/
 def collectionObject (k : CollectionKind) : Obj :=
   { proto := some (collectionProto k), props := [],
     setData := if k == .set then some [] else none,
+    weakSetData := if k == .weakSet then some [] else none,
     mapData := if k == .map then some [] else none }
 
 def canonicalCollectionKey : Primitive → Primitive
@@ -130,10 +131,23 @@ def mapSet (receiver key value : Val) : M W Val :=
   | .host name => unknown s!"cannot determine the Map brand of host value {name}"
   | _ => throwErr .type "incompatible Map receiver"
 
+/-- Weak keys can be compared with a supplied address, never retrieved.
+Only modeled object keys can be inserted by the supported constructor. -/
+def weakSetHas (receiver value : Val) : M W Val :=
+  match receiver with
+  | .obj address => do
+    let some keys := (← getNonProxyObj address).weakSetData | throwErr .type "incompatible WeakSet receiver"
+    match value with
+    | .obj key => pure (.bool (keys.contains key))
+    | .host _ | .error .. => unknown "WeakSet.has requires a represented key"
+    | _ => pure (.bool false)
+  | .host _ => unknown "cannot determine the WeakSet brand of a host value"
+  | _ => throwErr .type "incompatible WeakSet receiver"
+
 /-- Synchronous methods of the modeled collections, identified by the function
 value read from the heap, independent of the property used to reach it. -/
 inductive CollectionCall where
-  | setAdd | setHas | setSize | mapHas | mapGet | mapSet
+  | setAdd | setHas | setSize | mapHas | mapGet | mapSet | weakSetHas
 
 /-- Opaque host receivers and unrepresented Set additions go to the world.
 The operations themselves check collection brands and supported keys. -/
@@ -149,6 +163,7 @@ def CollectionCall.local? (name : String) (receiver : Val) (args : List Val) : O
     | "Map.prototype.has" => return .mapHas
     | "Map.prototype.get" => return .mapGet
     | "Map.prototype.set" => return .mapSet
+    | "WeakSet.prototype.has" => return .weakSetHas
     | _ => none
 
 def CollectionCall.run (op : CollectionCall) (receiver : Val) (args : List Val) : M W Val :=
@@ -159,6 +174,7 @@ def CollectionCall.run (op : CollectionCall) (receiver : Val) (args : List Val) 
   | .mapHas => CoreJS.mapHas receiver (args.headD .undef)
   | .mapGet => CoreJS.mapGet receiver (args.headD .undef)
   | .mapSet => CoreJS.mapSet receiver (args.headD .undef) (args[1]?.getD .undef)
+  | .weakSetHas => CoreJS.weakSetHas receiver (args.headD .undef)
 
 /-- A nullish input skips the adder lookup. Otherwise validate it before reading the iterable. -/
 def guardCollectionInput (kind : CollectionKind) (method : String) (iterable : Val)
@@ -218,6 +234,20 @@ def primitiveMapEntries (iterable : Val) : M W (List (Primitive × Val)) :=
 def constructPrimitiveMap (iterable : Val) : M W Val := do
   let entries ← primitiveMapEntries iterable
   .obj <$> alloc { collectionObject .map with mapData := some entries }
+
+/-- The native adder cannot run user code on supported keys. Other keys
+may require IteratorClose or unmodeled host/symbol identity. The bound is
+the maximum ECMAScript Array length. -/
+def weakSetKeys (iterable : Val) : M W (List Addr) :=
+  guardCollectionInput .weakSet "add" iterable [] do
+    readDenseArray (fun | .obj a => some a | _ => none) (UInt32.size - 1)
+      "WeakSet requires a dense array of modeled object keys" iterable
+
+/-- The only observation is membership, so repeated addresses need no
+deduplication pass. No operation returns an address from this slot. -/
+def constructWeakSet (iterable : Val) : M W Val := do
+  let keys ← weakSetKeys iterable
+  .obj <$> alloc { collectionObject .weakSet with weakSetData := some keys }
 
 def checkEmptyWeakMapInput (iterable : Val) : M W Unit :=
   guardCollectionInput .weakMap "set" iterable () do

@@ -3152,6 +3152,38 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_ecmascript_collections_weak_set_proof",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Collections/WeakSetProof.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_class_origin",
+        ":corejs_state_match",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_weak_set_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.HostFrame",
+        "EsmSplit.CoreJS.InvocationFrame",
+        "EsmSplit.CoreJS.Runtime.ECMAScript.Collections.WeakSetProof",
+    ],
+    required_theorems = [
+        "CoreJS.reachFrame_collectionCall",
+        "CoreJS.reachFrame_constructHost",
+        "CoreJS.weakSet_construct_has",
+        "CoreJS.weakSet_integrity",
+        "CoreJS.weakSet_match_rejects",
+        "CoreJS.weakSet_other_target",
+    ],
+    deps = [
+        ":corejs_host_frame",
+        ":corejs_invocation_frame",
+        ":corejs_runtime_ecmascript_collections_weak_set_proof",
+    ],
+)
+
+lean_library(
     name = "corejs_runtime_ecmascript_function_instance",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Function/Instance.lean"],
     module_system = True,

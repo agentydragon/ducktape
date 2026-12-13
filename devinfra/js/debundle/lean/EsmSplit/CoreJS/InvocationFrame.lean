@@ -663,6 +663,22 @@ private theorem reachFrame_constructPrimitiveMap {r R cells A} (away : Away r R 
     intro address found
     exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
 
+private theorem reachFrame_constructWeakSet {r R cells A} (away : Away r R A)
+    (root : A (.obj (collectionProto .weakSet))) (iteratorRoot : A (.obj arrayIteratorProto))
+    (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
+      ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
+    (iterable : Val) (safe : SafeVal A iterable) :
+    ReachFrame G r R cells A (SafeVal A) (constructWeakSet iterable : M W Val) := by
+  unfold constructWeakSet weakSetKeys
+  refine ReachFrame.bind (P := fun _ => True) ?_ fun _ _ => ?_
+  · apply reachFrame_guardCollectionInput away root trivial
+    exact reachFrame_readDenseArray away iteratorRoot _ _ _ iterable safe
+  · refine (allocate _ ?_).bind ?_
+    · change ∀ node ∈ [HeapNode.obj (collectionProto .weakSet)], A node
+      simpa using root
+    intro address found
+    exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
+
 private theorem reachFrame_constructEmptyWeakMap {r R cells A} (away : Away r R A)
     (root : A (.obj (collectionProto .weakMap))) (iteratorRoot : A (.obj arrayIteratorProto))
     (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
@@ -779,6 +795,10 @@ theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
     · exact hother
   · split
     · exact reachFrame_constructPrimitiveMap away (collectionRoot .map) iteratorRoot allocate _
+        (safeArgs _ (by simp))
+    · exact hother
+  · split
+    · exact reachFrame_constructWeakSet away (collectionRoot .weakSet) iteratorRoot allocate _
         (safeArgs _ (by simp))
     · exact hother
   · split

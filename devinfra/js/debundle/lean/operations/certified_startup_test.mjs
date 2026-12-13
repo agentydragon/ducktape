@@ -505,6 +505,78 @@ test("a record initializer cannot exchange with a declaration it reads", () => {
   assert.notEqual(verdict.guarantee, "all-outcomes");
 });
 
+test("WeakSet construction retains only the supplied object identities", () => {
+  const body = `
+    const key = {};
+    const xs = [key, key];
+    const set = new WeakSet(xs);
+    xs[0] = {};
+    if (!set.has(key) || set.has(xs[0]) || set.has(1)) throw 1;
+    if (new WeakSet().has(key) || new WeakSet(null).has(key)) throw 2;
+    if (new WeakSet(xs) === set) throw 3;
+  `;
+  runInNewContext(body);
+  const source = exact + body;
+  const missing = run(source, { status: 1 });
+  assert.equal(missing.reference.end, "stopped");
+  assert.equal(missing.certificateStartup, undefined);
+  const flags = ["--host-promise", "ecmascript"];
+  const verdict = run(source, { flags, status: 0 });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("integrity changes preserve WeakSet membership and distinguish writable properties", () => {
+  const flags = ["--host-promise", "ecmascript", "--host-promise", "native-object-freeze"];
+  const body = `
+    const key = {};
+    const set = new WeakSet([key]);
+    set.tag = 1;
+    Object.preventExtensions(set);
+    if (Object.isExtensible(set) || Object.isSealed(set) || !set.has(key)) throw 1;
+    Object.seal(set);
+    set.tag = 2;
+    if (!Object.isSealed(set) || Object.isFrozen(set) || !set.has(key)) throw 2;
+    Object.freeze(set);
+    Object.freeze(key);
+    if (!Object.isFrozen(set) || set.tag !== 2 || !set.has(key) || set.has({})) throw 3;
+  `;
+  runInNewContext(body);
+  const result = run(exact + body, { flags, status: 0 });
+  assert.equal(result.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("WeakSet declines unsupported keys and array reads", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const body of [
+    "new WeakSet([3]);",
+    "new WeakSet(new Array(4294967295));",
+    "const xs = [{}]; Object.defineProperty(xs, '0', { get() { throw 1; } }); new WeakSet(xs);",
+    "Object.getPrototypeOf([][Symbol.iterator]()).next = () => { throw 1; }; new WeakSet([{}]);",
+  ]) {
+    assert.throws(() => runInNewContext(body));
+    const refused = run(exact + body, { flags, status: 1 });
+    assert.equal(refused.reference.end, "stopped", refused.reason);
+    assert.equal(refused.certificateStartup, undefined);
+  }
+});
+
+test("WeakSet construction cannot skip a replaced adder or iterator", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const construct = "new WeakSet(xs);";
+  const init = "const xs = [{}];";
+  runInNewContext(init + construct);
+  for (const target of ["WeakSet.prototype.add", "xs[Symbol.iterator]"]) {
+    const body = init + `${target} = () => { throw 42; };` + construct;
+    assert.throws(
+      () => runInNewContext(body),
+      (e) => e === 42
+    );
+    const refused = run(exact + body, { flags, status: 1 });
+    assert.notEqual(refused.reference.end, "normal");
+    assert.equal(refused.certificateStartup, undefined);
+  }
+});
+
 test("a weaker layout refuses even when the source finishes", () => {
   const source = "const a = new WeakMap([]); const b = { k: 2 }; export const result = [a, b];";
   const host = ["--host-promise", "ecmascript"];
