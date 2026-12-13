@@ -274,11 +274,6 @@ func subjectOf(filter *egressadminpb.DecisionFilter) (decision.Subject, error) {
 			return nil, status.Error(codes.InvalidArgument, "subject needs a namespace and a name")
 		}
 		return decision.ServiceAccount{Namespace: scope.Subject.GetNamespace(), Name: scope.Subject.GetName()}, nil
-	case *egressadminpb.DecisionFilter_Identity:
-		if scope.Identity.GetName() == "" {
-			return nil, status.Error(codes.InvalidArgument, "identity needs a name")
-		}
-		return decision.Identity{Name: scope.Identity.GetName()}, nil
 	case *egressadminpb.DecisionFilter_ExactIdentity:
 		if scope.ExactIdentity.GetName() == "" || scope.ExactIdentity.GetUid() == "" {
 			return nil, status.Error(codes.InvalidArgument, "exact identity needs a name and UID")
@@ -287,7 +282,7 @@ func subjectOf(filter *egressadminpb.DecisionFilter) (decision.Subject, error) {
 	case *egressadminpb.DecisionFilter_Unauthenticated:
 		return nil, nil
 	default:
-		return nil, status.Error(codes.InvalidArgument, "filter must select a subject, an identity or the unauthenticated")
+		return nil, status.Error(codes.InvalidArgument, "filter must select a subject, an exact identity or the unauthenticated")
 	}
 }
 
