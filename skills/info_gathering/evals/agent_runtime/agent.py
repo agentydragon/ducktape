@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextlib
 import json
 from collections.abc import Iterable, Sequence
-from typing import Any
+from typing import Any, Literal
 
 import pydantic_core
 
@@ -18,13 +18,11 @@ from openai_utils.model import (
     ReasoningItem,
     ResponsesRequest,
     SystemMessage,
-    ToolChoice,
     UserMessage,
 )
 from openai_utils.pydantic_strict_mode import validate_openai_strict_mode_schema
 from skills.info_gathering.evals.agent_runtime.events import AssistantText, ToolCall, ToolCallOutput
 from skills.info_gathering.evals.agent_runtime.handler import BaseHandler
-from skills.info_gathering.evals.agent_runtime.loop_control import AllowAnyToolOrTextMessage, RequireAnyTool, ToolPolicy
 from skills.info_gathering.evals.agent_runtime.tool_provider import (
     ImageContent,
     ResultContent,
@@ -111,15 +109,6 @@ def _normalize_call_arguments(arguments: str | dict[str, Any] | list[Any] | None
     return pydantic_core.to_json(arguments, fallback=str).decode("utf-8")
 
 
-def _tool_choice_from_policy(policy: ToolPolicy) -> ToolChoice:
-    """Map supported policies to API values; unknown policies raise `TypeError`."""
-    if isinstance(policy, RequireAnyTool):
-        return "required"
-    if isinstance(policy, AllowAnyToolOrTextMessage):
-        return "auto"
-    raise TypeError(f"Unknown ToolPolicy: {type(policy).__name__}")
-
-
 type Message = UserMessage | SystemMessage
 type TranscriptItem = Message | AssistantMessage | FunctionCallItem | ReasoningItem | ToolCallOutput
 
@@ -163,12 +152,17 @@ def _sanitize_tool_result(result: ToolResult) -> ToolResult:
 
 class Agent:
     def __init__(
-        self, *, tool_provider: ToolProvider, client: Model, handlers: Iterable[BaseHandler], tool_policy: ToolPolicy
+        self,
+        *,
+        tool_provider: ToolProvider,
+        client: Model,
+        handlers: Iterable[BaseHandler],
+        tool_choice: Literal["auto", "required"],
     ) -> None:
-        """Keep `tool_policy` fixed for the agent's lifetime."""
+        """Keep `tool_choice` fixed for the agent's lifetime."""
         self._tool_provider = tool_provider
         self._client = client
-        self._tool_policy = tool_policy
+        self._tool_choice = tool_choice
         self._transcript: list[TranscriptItem] = []
         self.pending_function_calls: list[FunctionCallItem] = []
         self._handlers = list(handlers)
@@ -250,13 +244,12 @@ class Agent:
         return items
 
     async def _run_one_phase(self):
-        tool_choice = _tool_choice_from_policy(self._tool_policy)
         tool_schemas = await self._tool_provider.list_tools()
 
         req = ResponsesRequest(
             input=self.to_openai_messages(),
             stream=False,
-            tool_choice=tool_choice,
+            tool_choice=self._tool_choice,
             store=True,
             parallel_tool_calls=False,
             tools=[_make_strict_function_tool(t.name, t.description, t.input_schema) for t in tool_schemas],

@@ -18,7 +18,6 @@ from openai_utils.pydantic_strict_mode import OpenAIStrictModeBaseModel
 from openai_utils.testing.responses import DecoratorMock, PlayGen
 from skills.info_gathering.evals.agent_runtime.agent import Agent, _make_strict_function_tool, _sanitize_tool_result
 from skills.info_gathering.evals.agent_runtime.events import ToolCallOutput
-from skills.info_gathering.evals.agent_runtime.loop_control import RequireAnyTool
 from skills.info_gathering.evals.agent_runtime.mcp_provider import MCPToolProvider
 from skills.info_gathering.evals.agent_runtime.testing.handlers import TextCaptureHandler, run_until_text
 from skills.info_gathering.evals.agent_runtime.testing.matchers import assert_function_call_output_structured
@@ -88,9 +87,7 @@ async def test_tool_error_continues_turn(validation_server) -> None:
 
     async with Client(validation_server) as client:
         capture = TextCaptureHandler()
-        agent = Agent(
-            tool_provider=MCPToolProvider(client), client=mock, handlers=[capture], tool_policy=RequireAnyTool()
-        )
+        agent = Agent(tool_provider=MCPToolProvider(client), client=mock, handlers=[capture], tool_choice="required")
         agent.process_message(UserMessage.text("send message"))
         result = await run_until_text(agent, capture)
 
@@ -128,7 +125,7 @@ async def _run_malformed_json_test(mcp_tool_provider_echo, *first_turn_calls: Fu
         yield m.assistant_text("I received an error")
 
     capture = TextCaptureHandler()
-    agent = Agent(tool_provider=mcp_tool_provider_echo, client=client, handlers=[capture], tool_policy=RequireAnyTool())
+    agent = Agent(tool_provider=mcp_tool_provider_echo, client=client, handlers=[capture], tool_choice="required")
     agent.process_message(UserMessage.text("use echo"))
 
     res = await run_until_text(agent, capture)
