@@ -3913,8 +3913,12 @@ the name references to switch, one PR each:
 - **Environment references:** [templates](https://github.com/agentydragon/ducktape/pull/23562),
   [owner claim lookup](https://github.com/agentydragon/ducktape/pull/23568),
   [acting Identity](https://github.com/agentydragon/ducktape/pull/23572) and
-  [caller checks](https://github.com/agentydragon/ducktape/pull/23573). Roll PolicyService first,
-  then Environments, then the callers. Verify legacy bindings before requiring pins from callers.
+  [caller checks](https://github.com/agentydragon/ducktape/pull/23573). Verified in staging
+  on 2026-12-12. All six Sandbox records had acting Identity name/UID pairs matching live
+  Identities and template UIDs matching live templates. No backfill was needed. Policy,
+  Environments, Sessions, App and Actions replicas all included the UID changes. Retire
+  legacy acting Identity recovery and the insert trigger for old template writers. Preserve
+  unresolved template references across later same-name creates.
 - **Policy catalog:** a binding's PolicySets, a rule's EgressCredential and a grant's
   KubernetesRoleSets and the name in the policy record key. After the
   [standing registration writer](https://github.com/agentydragon/ducktape/pull/24102) and

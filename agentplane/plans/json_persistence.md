@@ -89,6 +89,8 @@ without logging credentials or payloads. Retire old columns only after rollback 
 are gone. Add indexes for demonstrated query patterns.
 
 The [storage inventory](../sampler/docs/effect_json_rollout.md#related-storage-cutovers)
-tracks plain JSON, bytes and remaining text input risks separately. Policy's legacy
-trigger casts a document to JSONB and notification publication uses
+tracks plain JSON, bytes and remaining text input risks separately. The [Policy trigger](../policy_controller/internal/identitystore/migrations/00019_baseline.sql)
+still casts a binding to JSONB when an old writer omits `binding_projection_supplied`.
+After those writers drain, retire the fallback and verify opaque status strings survive
+expiry updates. Notification publication uses
 `jsonb_to_recordset` on a query argument. Neither declares a persisted JSONB column.
