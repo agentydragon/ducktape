@@ -159,18 +159,32 @@ private def literalClassUnits : List Char → Option (List UInt16)
     guard (c.toNat < 128 && (c.isAlphanum || c == '|' || c == '_'))
     return c.toNat.toUInt16 :: (← literalClassUnits rest)
 
-private def RegExpData.replaceLiteralClass (rx : RegExpData) (text replacement : JSString) : Option JSString := do
-  guard (rx.flags == "g" && !replacement.units.contains 36)
-  let body ← rx.pattern.dropPrefix? "["
+/-- A single PatternCharacter, or a class of literal code units. Reject
+syntax such as `.` and `|` and characters that span two UTF-16 units. -/
+private def literalMatchUnits (pattern : String) : Option (List UInt16) := do
+  if let [c] := pattern.toList then
+    guard (!NativeJs.RegExp.syntaxCharacter.contains c)
+    let [u] := JSString.encodeChar c | none
+    return [u]
+  let body ← pattern.dropPrefix? "["
   let body ← body.toString.dropSuffix? "]"
   let units ← literalClassUnits body.toString.toList
   guard (!units.isEmpty)
+  return units
+
+/-- [RegExp.prototype[@@replace]](https://tc39.es/ecma262/#sec-regexp.prototype-@@replace)
+with only the global flag and a literal replacement. Each match consumes one
+code unit, so a single pass finds every match without scanning inserted text.
+The caller guards the matcher, the prototype and the initial lastIndex. -/
+private def RegExpData.replaceLiteralUnits (rx : RegExpData) (text replacement : JSString) : Option JSString := do
+  guard (rx.flags == "g" && !replacement.units.contains 36)
+  let units ← literalMatchUnits rx.pattern
   return JSString.ofUnits (text.units.flatMap fun c => if units.contains c then replacement.units else [c])
 
-/-- Replace a supported character class or whole ASCII words. Replacement strings containing
+/-- Replace supported code units or whole ASCII words. Replacement strings containing
 `$` are left unsupported because replacement substitutions are outside this model. -/
 def RegExpData.replaceLiteral (rx : RegExpData) (text replacement : JSString) : Option JSString := do
-  if let some result := rx.replaceLiteralClass text replacement then return result
+  if let some result := rx.replaceLiteralUnits text replacement then return result
   let input ← text.toString?
   let literal ← replacement.toString?
   guard (!literal.contains '$' && input.toList.all (·.toNat < 128))
