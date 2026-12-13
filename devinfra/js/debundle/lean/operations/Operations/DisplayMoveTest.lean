@@ -1,0 +1,56 @@
+module
+
+import Operations.DisplayMove
+import EsmSplit.CoreJS.ConstructedOutput
+import EsmSplit.ESTree.OutputCheck
+import EsmSplit.ESTree.Print
+import EsmSplit.ESTreeEmit
+import NativeJs.Input
+
+open EsmSplit.Approaches.Operations
+
+private def plan (source : String) : Except String GraphState := do
+  let parsed ← NativeJs.resolveSource source
+  let file ← GraphModule.fromAST "entry.mjs" parsed.program (some parsed.writtenImports.toList)
+  let input ← ({} : GraphInput).push file
+  let initial ← GraphState.init [] file.name input
+  (initial.apply (.move ⟨file.name, "cells.mjs", [0, 1, 2], .declared []⟩) []).mapError (·.reason)
+
+private def rename (moved : GraphState) (name : String) : Except String GraphState :=
+  (moved.rename (RenameFacts.ofNodes ·.nodes) ⟨"cells.mjs", name, "changed"⟩).mapError (·.reason)
+
+private def checked (source : String) : Except String GraphState := do
+  let moved ← plan source
+  let state ← rename moved "flag"
+  let evidence ← DisplayMove.check state "selected" "commit"
+  unless evidence.scalar.unit == 0 && evidence.printed == "changed" && evidence.key.spelling == "commit" do
+    throw "unexpected display keys"
+  let .error "renamed declaration does not own the export" := DisplayMove.check state "backup" "commit"
+    | throw "accepted an equal-valued second cell"
+  let changed ← rename moved "commit"
+  let .error "renamed declaration does not own the export" := DisplayMove.check changed "selected" "commit"
+    | throw "accepted an observable function rename"
+  let cls ← plan (source.replace "function commit() { flag = true; }" "class commit {}")
+  let .error "renamed declaration does not own the export" :=
+      DisplayMove.check (← rename cls "commit") "selected" "commit"
+    | throw "accepted an observable class rename"
+  return state
+
+public def main (args : List String) : IO Unit := do
+  let [input, dir] := args | throw (IO.userError "expected source and output directory")
+  let source ← IO.FS.readFile input
+  let state ← IO.ofExcept (checked source)
+  let graph := state.checked
+  let [part] := graph.parts | throw (IO.userError "expected one source")
+  let planned ← IO.ofExcept (EsmSplit.ESTreeEmit.corePrograms graph.program graph.nodes source
+    (some "entry.mjs") part.renames.display)
+  let original ← IO.ofExcept (ESTree.OutputCheck.original source part.renames)
+  let mut files : ESTree.Files := ∅
+  for (name, ast) in planned.toList do
+    let path := System.FilePath.mk dir / name
+    let text ← IO.ofExcept (ESTree.Print.program original ast)
+    IO.FS.writeFile path text
+    let read ← IO.ofExcept (NativeJs.resolveSource (← IO.FS.readFile path))
+    let verified ← IO.ofExcept (ESTree.OutputCheck.compare original ast read.program)
+    files := files.insert name (restoreProgram part.renames.restore (· == "cells.mjs") name verified)
+  discard <| IO.ofExcept (CoreJS.ConstructedOutput.checkConstructedOutput files graph.program .openWorldReferences)
