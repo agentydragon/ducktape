@@ -34,6 +34,8 @@ def _lean_debundle_impl(ctx):
     args.add("--renames", "on" if ctx.attr.rename_members else "off")
     if ctx.attr.frame_map:
         args.add("--frame-map")
+    if ctx.attr.browser_empty_import_map:
+        args.add("--browser-empty-import-map")
     if ctx.attr.placement_only:
         args.add("--placement-only")
     if ctx.attr.keep_going:
@@ -69,11 +71,15 @@ For ordinary sources, set `entry` and include its source graph in `srcs`.
 For a generated bundle, set `source_tree` and an `entry_path` within it.
 The module root is relative to the calling BUILD package.
 Set `deployment` to a versioned JSON file for the startup witness.
+Set `browser_empty_import_map = True` only for a native browser deployment
+with no effective import mappings. This supplies the resolution premise for
+moving an option-free literal bare dynamic import.
 The `report` output group contains the verdict JSON. By default, publication
 requires exact CoreJS equivalence and normal startup in the model. Use
 `placement_only = True` for materializing a layout under investigation.
 """,
     attrs = {
+        "browser_empty_import_map": attr.bool(doc = "Assume a native browser with no effective import mappings."),
         "chunk_modules": attr.string_dict(mandatory = True, doc = "Authored chunk IDs mapped to paths relative to the entry's directory."),
         "deployment": attr.label(allow_single_file = [".json"], doc = "Versioned deployment JSON for the Operations startup witness."),
         "entry": attr.label(allow_single_file = True, doc = "Entry file for a graph declared in srcs."),
