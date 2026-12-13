@@ -124,3 +124,47 @@ for (const name of ["Map", "Set"]) {
     );
   });
 }
+
+test("typed arrays share the byte budget across element widths and preserve aliased tail writes", async () => {
+  await checkMove(
+    `
+    const bytes = new Uint8Array(4194304);
+    const words = new Uint16Array(bytes.buffer, 4194302, 1);
+    const other = new Uint16Array(1048577);
+    if (bytes[4194303] !== 0 || words[0] !== 0) throw 1;
+    words[0] = 257;
+    if (bytes[4194302] !== 1 || bytes[4194303] !== 1) throw 2;
+    bytes[4194303] = 0;
+    bytes[4194302] = 0;
+    if (words[0] !== 0 || bytes[4194304] !== undefined) throw 3;
+    if (other[1048576] !== 0 || other.length !== 1048577) throw 4;
+    return words.buffer.byteLength;
+  `,
+    4194304
+  );
+});
+
+test("copies keep their own bytes and an invalid byte length throws synchronously", async () => {
+  await checkMove(
+    `
+    const original = [4, 5];
+    const copy = new Uint8Array(original);
+    original[0] = 8;
+    new Uint8Array(copy.buffer)[1] = 9;
+    if (copy[0] !== 4 || copy[1] !== 9 || original[1] !== 5) throw 1;
+    try { new Uint32Array(9007199254740991); } catch (e) { return "caught"; }
+  `,
+    "caught"
+  );
+});
+
+test("an over-budget backing store stops before a JavaScript catch can run", async () => {
+  await checkMove(
+    `
+    try { return new Uint32Array(1048577).byteLength; }
+    catch (e) { return -1; }
+  `,
+    4194308,
+    { cause: "reference-world", reason: /4194308 bytes.*4194304-byte buffer budget/ }
+  );
+});
