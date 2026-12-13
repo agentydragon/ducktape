@@ -6,6 +6,7 @@ import { Line } from "../../ui/line";
 import type { GrocyReferenceSummary } from "../../../../action_service/api/contracts/operator_action_service_pb";
 import { defineCallPreview, defineReceiptPreview, useCompactPane } from "./entry";
 import {
+  type GrocyRenderer,
   batchError,
   batchOutcome,
   createResult,
@@ -17,7 +18,7 @@ import {
   useGrocyRequestReferences,
   useGrocyReferences,
 } from "./grocy_shared";
-import { type ActionPresentation, type CardDecisionProps, expandsForRejectedArguments } from "./presentation";
+import { type CardDecisionProps, expandsForRejectedArguments } from "./presentation";
 import { defineResultPreview, type ResultPreview } from "./result_entry";
 
 const id = z.number().int();
@@ -377,11 +378,10 @@ const canReviewNewListCompactly = (args: unknown): boolean => {
   return parsed.success && parsed.data.items.length === 1 && !!parsed.data.items[0]?.name.trim();
 };
 
-export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
+export const grocyShoppingRenderers: readonly GrocyRenderer[] = [
   [
     "shopping_list_get",
     grocyRequest(
-      "View Grocy shopping list",
       selectList,
       ({ args }) => <Line>{displayRef(args.shopping_list, "shopping_lists")}</Line>,
       listItems,
@@ -391,7 +391,6 @@ export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = n
   [
     "shopping_list_clear",
     grocyRequest(
-      "Empty Grocy shopping list",
       selectList,
       ({ args }) => (
         <Line>Remove every item from {displayRef(args.shopping_list, "shopping_lists")} and keep the list.</Line>
@@ -405,7 +404,7 @@ export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = n
   [
     "shopping_list_items_add",
     {
-      ...grocyRequest("Add Grocy shopping items", addItems, ShoppingAdd, itemBatchReceipt("added"), ShoppingAdd),
+      ...grocyRequest(addItems, ShoppingAdd, itemBatchReceipt("added"), ShoppingAdd),
       liveCardDecision: { component: ShoppingAddDecision, collapsed: true },
       outcome: batchOutcome(itemOutcomes),
     },
@@ -414,7 +413,6 @@ export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = n
     "shopping_list_items_remove",
     {
       ...grocyRequest(
-        "Remove Grocy shopping items",
         removeItems,
         ({ args }) => (
           <Stack gap={4}>
@@ -443,7 +441,7 @@ export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = n
   [
     "shopping_list_item_edit",
     {
-      ...grocyRequest("Edit Grocy shopping item", editItem, ShoppingEdit, editedItem, ShoppingEditSummary),
+      ...grocyRequest(editItem, ShoppingEdit, editedItem, ShoppingEditSummary),
       liveCardDecision: { component: ShoppingEditDecision, collapsed: true },
       call: editShoppingItemCall,
       outcome: batchOutcome(itemOutcome),
@@ -452,7 +450,7 @@ export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = n
   [
     "shopping_lists_list",
     {
-      ...grocyRequest("List Grocy shopping lists", listArguments, () => null, shoppingLists),
+      ...grocyRequest(listArguments, () => null, shoppingLists),
       compactCardExpands: expandsForRejectedArguments(listArguments),
     },
   ],
@@ -460,7 +458,6 @@ export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = n
     "shopping_lists_create",
     {
       ...grocyRequest(
-        "Create Grocy shopping lists",
         createLists,
         NewLists,
         defineResultPreview(createResult, ({ result }) => createdReceipt(result)),
@@ -491,4 +488,4 @@ export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = n
       outcome: batchOutcome(createResult),
     },
   ],
-]);
+];

@@ -4,10 +4,13 @@ import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 
 import type { GrocyReferenceSummary } from "../../../../action_service/api/contracts/operator_action_service_pb";
+import type { grocyTitles } from "../schemas/grocy_titles";
 import { getGrocyReferenceSummaries } from "../client";
 import { definePreview, type PreviewProps, useCompactPane } from "./entry";
 import type { ActionOutcome, ActionPresentation } from "./presentation";
 import type { ResultPreview } from "./result_entry";
+
+export type GrocyRenderer = [keyof typeof grocyTitles, ActionPresentation];
 
 export const GROCY_BASE: string = "https://grocy-sf.allegedly.works";
 export const listArguments: z.ZodType<{ detail?: "brief" | "full" }> = z.strictObject({
@@ -92,7 +95,6 @@ export function batchOutcome(schema: z.ZodType<BatchRow | BatchRow[]>): (value: 
 }
 
 export function grocyRequest<S extends z.ZodType>(
-  label: string,
   schema: S,
   preview: (props: PreviewProps<z.infer<S>>) => ReactNode,
   result: ResultPreview,
@@ -107,7 +109,6 @@ export function grocyRequest<S extends z.ZodType>(
   }
   const argumentsPreview = withReferences(preview);
   return {
-    fallbackLabel: label,
     pane: { collapsed: summary && withReferences(summary), opened: argumentsPreview },
     details: { arguments: argumentsPreview, result, pendingPreviewOnly: true },
   };

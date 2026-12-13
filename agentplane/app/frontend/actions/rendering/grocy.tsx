@@ -2,6 +2,7 @@ import { Code, Stack } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
 import { z } from "zod";
 
+import { grocyTitles } from "../schemas/grocy_titles";
 import { Line } from "../../ui/line";
 import type { GrocyReferenceSummary } from "../../../../action_service/api/contracts/operator_action_service_pb";
 import { Disclosure, DisclosureBody } from "../../../../../util/frontend/disclosure";
@@ -10,6 +11,7 @@ import { definePreview, defineReceiptPreview, type PreviewProps } from "./entry"
 import { type ActionPresentation, type CardDecisionProps, expandsForRejectedArguments } from "./presentation";
 import { defineResultPreview, type ResultPreview } from "./result_entry";
 import {
+  type GrocyRenderer,
   batchError,
   batchOutcome,
   displayRef,
@@ -123,10 +125,9 @@ const systemInfoResult = defineResultPreview(systemInfo, ({ result }) => {
   );
 });
 
-function listPresentation(label: string, schema: z.ZodType, result: ResultPreview): ActionPresentation {
+function listPresentation(schema: z.ZodType, result: ResultPreview): ActionPresentation {
   const noAdditionalArguments = definePreview(schema, () => null);
   return {
-    fallbackLabel: label,
     pane: { opened: noAdditionalArguments },
     details: { arguments: noAdditionalArguments, result },
     offersCardDecisionButtons: (args) => schema.safeParse(args).success,
@@ -480,18 +481,17 @@ const stockGetResult = defineResultPreview(
   )
 );
 
-const grocyRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
+const grocyRenderers: readonly GrocyRenderer[] = [
   ...grocyStockRenderers,
   ...grocyShoppingRenderers,
   ...grocyCatalogRenderers,
   ...grocyEntityRenderers,
-  ["products_list", listPresentation("List Grocy products", listArguments, productsListResult)],
-  ["quantity_units_list", listPresentation("List quantity units", listArguments, quantityUnitsListResult)],
-  ["get_system_info", listPresentation("Show Grocy system information", noArguments, systemInfoResult)],
+  ["products_list", listPresentation(listArguments, productsListResult)],
+  ["quantity_units_list", listPresentation(listArguments, quantityUnitsListResult)],
+  ["get_system_info", listPresentation(noArguments, systemInfoResult)],
   [
     "products_edit",
     {
-      fallbackLabel: "Edit Grocy products",
       call: editProductCall,
       pane: {
         collapsed: definePreview(editProductArguments, (props) => (
@@ -509,12 +509,14 @@ const grocyRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   [
     "stock_get",
     {
-      fallbackLabel: "View Grocy stock on hand",
       pane: { collapsed: scopedStock },
       details: { arguments: scopedStock, pendingPreviewOnly: true, result: stockGetResult },
       compactCardExpands: expandsForRejectedArguments(stockGetArguments),
     },
   ],
-]);
+];
 
-export const grocyPresentationGroup: readonly [string, typeof grocyRenderers] = ["contract:grocy", grocyRenderers];
+export const grocyPresentationGroup: readonly [string, ReadonlyMap<string, ActionPresentation>] = [
+  "contract:grocy",
+  new Map(grocyRenderers.map(([name, renderer]) => [name, { ...renderer, fallbackLabel: grocyTitles[name] }])),
+];
