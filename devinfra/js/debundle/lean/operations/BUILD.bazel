@@ -1040,6 +1040,13 @@ js_test(
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
+js_test(
+    name = "var_call_sequence_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "var_call_sequence_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
 filegroup(
     name = "resolved_spec",
     srcs = glob(["fixtures/resolved/**/*.yaml"]),
