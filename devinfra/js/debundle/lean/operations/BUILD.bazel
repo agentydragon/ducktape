@@ -391,6 +391,7 @@ js_test(
 js_test(
     name = "retained_entry_test",
     data = [
+        "check_move.mjs",
         "exchange_checks.mjs",
         "fixtures/ambient_call/argument.mjs",
         "fixtures/ambient_call/entry.mjs",
@@ -1040,6 +1041,17 @@ js_test(
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "control_flow_move_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "lexical_block_test",
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "lexical_block_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
