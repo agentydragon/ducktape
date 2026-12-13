@@ -2,6 +2,7 @@ package settings
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -362,7 +363,7 @@ func TestLoadConfigUsesOnlyStatedCallerTokens(t *testing.T) {
 	}
 }
 
-func TestLoadConfigRequiresOneStrictYAMLFile(t *testing.T) {
+func TestLoadConfigRequiresOneYAMLFile(t *testing.T) {
 	t.Run("path required", func(t *testing.T) {
 		t.Setenv("AGENTPLANE_CONFIG_FILE", "")
 		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "AGENTPLANE_CONFIG_FILE is required") {
@@ -418,6 +419,7 @@ func TestLoadConfigRequiresOneStrictYAMLFile(t *testing.T) {
 		{name: "retired subjects", yaml: validSettingsYAML + "token_subjects: []\n", want: "token_subjects"},
 		{name: "retired audience", yaml: validSettingsYAML + "token_audience: agentplane\n", want: "token_audience"},
 		{name: "database secret in file", yaml: validSettingsYAML + "database_url: postgresql://app@postgres/agentplane\n", want: "database_url"},
+		{name: "duplicate key", yaml: validSettingsYAML + "sandbox_presets: {}\n", want: "could not decode app settings file"},
 		{name: "second document", yaml: validSettingsYAML + "---\nmodels: {}\n", want: "exactly one YAML document"},
 		{name: "malformed YAML", yaml: validSettingsYAML + "thread_presets: [\n", want: "could not decode app settings file"},
 	} {
@@ -466,17 +468,25 @@ func TestLoadConfigReadsOIDCStaticSettingsFromFileAndSecretInputs(t *testing.T) 
 	}
 }
 
-func TestLoadConfigRetainsCaseSensitivePresetNames(t *testing.T) {
-	writeConfig(t, validSettingsYAML)
+func TestLoadConfigMatchesSectionNamesWithoutFoldingPresetNames(t *testing.T) {
+	contents := strings.Replace(validSettingsYAML, "sandbox_presets:", `Sandbox_Presets:
+  <<: {Zulu: {thread_preset: DefaultThread}, Beta: {thread_preset: DefaultThread}}`, 1)
+	contents = strings.Replace(contents, "    title: Default", `    title: Default
+    CWD: ""
+    instructions: keep me
+    setup_script: echo hello`, 1)
+	writeConfig(t, contents)
 	c, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := c.SandboxPresets["Work Space"]; !ok {
-		t.Fatalf("sandbox preset name lost case or spacing: %#v", c.SandboxPresets)
+	// Explicit presets retain file order. Merged presets follow in alphabetical order.
+	want := []string{"Work Space", "Alpha", "Beta", "Zulu"}
+	if names := c.SandboxPresetNames(); !slices.Equal(names, want) {
+		t.Fatalf("preset order = %v, want %v", names, want)
 	}
-	if _, ok := c.SandboxPresets["work space"]; ok {
-		t.Fatalf("sandbox preset name was case-folded: %#v", c.SandboxPresets)
+	if preset := c.ThreadPresets["DefaultThread"]; preset.CWD != "" || preset.Instructions != "keep me" || preset.SetupScript != "echo hello" {
+		t.Fatalf("explicit Thread preset settings changed: %+v", preset)
 	}
 }
 
