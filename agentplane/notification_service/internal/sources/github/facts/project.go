@@ -161,7 +161,15 @@ var (
 // Project returns the notification payload for a webhook body.
 func Project(event string, raw []byte) (json.RawMessage, error) {
 	var body map[string]json.RawMessage
-	if json.Unmarshal(raw, &body) != nil || body == nil {
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return nil, errors.New("GitHub webhook body is not a JSON object")
+	}
+	return ProjectObject(event, body)
+}
+
+// ProjectObject uses the exact-key object already decoded during webhook validation.
+func ProjectObject(event string, body map[string]json.RawMessage) (json.RawMessage, error) {
+	if body == nil {
 		return nil, errors.New("GitHub webhook body is not a JSON object")
 	}
 	specific, ok := events[event]
