@@ -170,6 +170,14 @@ inductive PrivateOp where
   | has
   deriving DecidableEq, Repr
 
+/-- Where an `await` statement at the top level of an async function body puts the awaited value when the
+function resumes: nowhere (`await e;`), an assignment (`x = await e`) or a declaration (`const x = await e`). -/
+inductive AwaitTarget where
+  | discard
+  | assign (x : Name)
+  | declare (kind : DeclKind) (x : Name)
+  deriving DecidableEq, Repr
+
 /-- Primitive operations and opaque ambient references used by the interpreter. -/
 inductive Prim where
   /-- A BigInt literal. -/
@@ -233,10 +241,17 @@ inductive Prim where
   | isPromise
   /-- Settle a pending Promise once. Object-valued resolutions require thenable semantics. -/
   | settlePromise (reject : Bool)
+  /-- `Promise.prototype.then`'s PerformPromiseThen: arguments are the promise, the two handlers, and the derived
+  promise's capability (promise, resolve, reject). Non-callable handlers become empty. -/
+  | performPromiseThen
   /-- A literal request the loader model cannot continue. With no `importer`, a native browser's
   empty import map guarantees rejection independently of the referrer. Both cases stop modeling
   at the call, before promise resolution or reactions. -/
   | unresolvedImport (importer : Option String) (specifier : String)
+  /-- An `await` statement of an async function body: its one argument reads the awaited value, which a
+  statement before it computed. Only the async function's own body runner (`runAsyncBody`) suspends here;
+  evaluating it anywhere else stops. -/
+  | await (target : AwaitTarget)
   deriving DecidableEq, Repr
 
 /-- `normal` can be called and constructed, `methods and arrows only called, `classCtor` only constructed. -/

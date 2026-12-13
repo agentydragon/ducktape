@@ -37,6 +37,13 @@ def codeMatch : MatchEq Code
     let ⟨env⟩ ← scalarEq e e'
     let ⟨inits⟩ ← listEq fieldMatch fields fields'
     return ⟨function ▸ env ▸ inits ▸ rfl⟩
+  | .awaitResume rest env target promise rejected, .awaitResume rest' env' target' promise' rejected' => do
+    let ⟨body⟩ ← listEq SyntaxMatch.stmtEq rest rest'
+    let ⟨e⟩ ← scalarEq env env'
+    let ⟨t⟩ ← scalarEq target target'
+    let ⟨p⟩ ← scalarEq promise promise'
+    let ⟨r⟩ ← scalarEq rejected rejected'
+    return ⟨body ▸ e ▸ t ▸ p ▸ r ▸ rfl⟩
   | .opaque code part cells ctor, .opaque code' part' cells' ctor' => do
     let ⟨c⟩ ← scalarEq code code'
     let ⟨p⟩ ← scalarEq part part'
@@ -61,16 +68,17 @@ def objMatch : MatchEq Obj
 /- Match a complete state, including heap addresses, objects, the host state,
 and the world's handed handles. -/
 def state {w : World} [DecidableEq w.σ] : MatchEq (State w)
-  | ⟨heap, cells, region, out, ⟨worldState, handed⟩, display⟩,
-    ⟨heap', cells', region', out', ⟨worldState', handed'⟩, display'⟩ => do
+  | ⟨heap, cells, region, out, jobs, ⟨worldState, handed⟩, display⟩,
+    ⟨heap', cells', region', out', jobs', ⟨worldState', handed'⟩, display'⟩ => do
     let ⟨h⟩ ← arrayMatch (arrayMatch objMatch) heap heap'
     let ⟨c⟩ ← scalarEq cells cells'
     let ⟨r⟩ ← scalarEq region region'
     let ⟨o⟩ ← scalarEq out out'
+    let ⟨j⟩ ← scalarEq jobs jobs'
     let ⟨w⟩ ← scalarEq worldState worldState'
     let ⟨i⟩ ← scalarEq handed handed'
     let ⟨d⟩ ← scalarEq display display'
-    return ⟨h ▸ c ▸ r ▸ o ▸ w ▸ i ▸ d ▸ rfl⟩
+    return ⟨h ▸ c ▸ r ▸ o ▸ j ▸ w ▸ i ▸ d ▸ rfl⟩
 
 /- The ordinary probe has Unit host state, so the generic matcher's equality
 instance is available without additional assumptions. -/

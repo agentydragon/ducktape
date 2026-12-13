@@ -426,7 +426,15 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
           ReachFrame G r R cells A (SafeVal A)
             (do
               let env ← enterFunction f closed this args
-              Flow.functionResult (← execStmts n env f.body) : M W Val)) :
+              Flow.functionResult (← execStmts n env f.body) : M W Val))
+    (runAsync :
+      ∀ f closed this args promise,
+        Env.Safe A closed →
+          SafeVal A this →
+          (∀ a ∈ args, SafeVal A a) →
+          A (.obj promise) →
+          ReachFrame G r R cells A (fun result => ∀ value, result = some value → SafeVal A value)
+            (do runAsyncBody (execStmts n) promise (← enterFunction f closed this args) f.body : M W (Option Val))) :
     CallFramed G r R cells A (callFn (n + 1) : Call W) := by
   intro callee this args hc ht ha
   by_cases reflectedGet : callee = .host IntrinsicName.reflectGet
@@ -489,17 +497,18 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
         exact
           reachFrame_invokesOpaque conversation _ _ _ hc ht ha code part inner
             (fun a h => opaque_cells_safe caps h) false
+      | awaitResume => exact reachFrame_unknown r R cells A _ _
       | closure f closed fields =>
         simp only []
         split
         · exact reachFrame_typeError "class constructor cannot be invoked without 'new'"
         · cases h : f.opaqueBody with
           | none =>
-            have runBody := run f closed this args caps ht ha
             by_cases isAsync : f.kind.isAsync = true
             · simpa only [ite_eq_left isAsync] using
-                (AsyncPrefix.invokeBody_reachFrame away promiseProto promiseRoot outside runBody)
-            · simpa only [ite_eq_right isAsync] using runBody
+                (AsyncPrefix.invokeBody_reachFrame away promiseProto promiseRoot outside
+                  fun promise hp => runAsync f closed this args promise caps ht ha hp)
+            · simpa only [ite_eq_right isAsync] using run f closed this args caps ht ha
           | some body =>
             rcases body with ⟨code, part, free, invocation⟩
             cases invocation with
@@ -543,6 +552,7 @@ theorem reachFrame_isConstructor {r R cells A} (away : Away r R A) (v : Val) (hv
           · exact yes
           · exact reachFrame_unknown r R cells A _ _
       | «opaque» code part cells ctor => exact reachFrame_pure r R _ A ctor trivial
+      | awaitResume => exact no
 
 private theorem objectProto_safe {A : HeapNode → Prop} {o : Obj} (safe : ∀ n ∈ o.nodes, A n)
     {parent : Addr} (hp : o.proto = some parent) : SafeVal A (.obj parent) :=
@@ -956,6 +966,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
       have active := reachFrame_getNonProxyObj (W := W) (G := G) (cells := cells) away (safeVal_obj.1 safeCallee)
       cases code with
       | host name => exact reachFrame_hostNew conversation name target args safeTarget safeArgs
+      | awaitResume => exact reachFrame_typeError "not a constructor"
       | derived =>
         exact active.bind fun original safeObj => parentRun original safeObj args safeArgs
       | derivedFields closed fs =>

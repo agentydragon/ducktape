@@ -532,6 +532,17 @@ theorem reachFrame_modifyObj {r R cells A} (away : Away r R A) (a : Addr) (ha : 
   ReachFrame.of_frames (frames_modifyObj a (away.region _ ha) f props root) fun _ hs _ =>
     modifyObj_accessible hs a f edges
 
+/-- Enqueueing jobs changes only the job queue, which no frame obligation reads. -/
+theorem reachFrame_enqueueJobs {r R cells A} (jobs : List Job) :
+    ReachFrame G r R cells A (fun _ => True) (enqueueJobs jobs : M W Unit) := by
+  refine ⟨fun _ _ _ _ _ => rfl, fun s _ _ => ?_, fun s hs _ => ⟨trivial, ?_⟩⟩
+  · exact ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h, fun _ h => h,
+      ⟨rfl, rfl⟩⟩
+  · refine ⟨hs.handed, hs.supplied, fun a b ha edge => hs.closed a b ha ?_⟩
+    cases edge with
+    | obj found member => exact .obj found member
+    | cell found member => exact .cell found member
+
 theorem reachFrame_initializeObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A (.obj a))
     (f : Obj → Obj) (edges : ∀ o n, n ∈ (f o).nodes → n ∈ o.nodes ∨ A n) :
     ReachFrame G r R cells A (fun _ => True) (initializeObj a f : M W Unit) := by

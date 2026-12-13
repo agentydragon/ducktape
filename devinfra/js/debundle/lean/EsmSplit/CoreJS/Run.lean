@@ -542,12 +542,14 @@ def showCode : Code → String
     s!"closure {f.name} {f.params} {env.vars.map fun (x, a) => (x, showAddr a)} {showVal env.this} {fields.map fun (k, _) => showKey k}"
   | .host name => s!"host {name}"
   | .opaque code part cells ctor => s!"opaque {code} {part} {cells.map (·.map showAddr)} {ctor}"
+  | .awaitResume rest env _ promise rejected =>
+    s!"await resume {rest.length} {env.vars.map fun (x, a) => (x, showAddr a)} {showAddr promise} {rejected}"
 
 def showObj (o : Obj) : String :=
   let promise :=
     match o.promise with
     | none => ""
-    | some .pending => " promise: pending"
+    | some (.pending reactions) => s!" promise: pending {reactions.length} reactions"
     | some (.fulfilled value) => s!" promise: fulfilled {showVal value}"
     | some (.rejected reason) => s!" promise: rejected {showVal reason}"
   s!"{o.proto.map showAddr} {o.props.map fun (k, p) => (showKey k, showProperty p)} {o.code.map showCode} {o.array} {repr o.integerView} {repr o.regexp}{promise}"

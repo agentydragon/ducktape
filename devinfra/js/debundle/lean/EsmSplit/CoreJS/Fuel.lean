@@ -686,10 +686,19 @@ macro_rules
 
 section step
 
-theorem AsyncPrefix.invokeBody_le (prototype : Addr) {body body' : M W Val} (h : body ⊑ body') :
+theorem AsyncPrefix.invokeBody_le (prototype : Addr) {body body' : Addr → M W (Option Val)}
+    (h : ∀ promise, body promise ⊑ body' promise) :
     invokeBody prototype body ⊑ invokeBody prototype body' := by
   unfold invokeBody
-  exact M.le_bind (M.le_refl _) fun _ => M.le_bind (attempt_le h) fun _ => M.le_refl _
+  exact M.le_bind (M.le_refl _) fun promise => M.le_bind (attempt_le (h promise)) fun _ => M.le_refl _
+
+theorem runAsyncBody_le {body body' : Env → List Stmt → M W Flow}
+    (h : ∀ env stmts, body env stmts ⊑ body' env stmts) (promise : Addr) (env : Env) (stmts : List Stmt) :
+    runAsyncBody body promise env stmts ⊑ runAsyncBody body' promise env stmts := by
+  unfold runAsyncBody
+  split
+  · exact M.le_bind (h _ _) fun _ => M.le_refl _
+  · exact M.le_bind (h _ _) fun _ => M.le_refl _
 
 variable {n m : Nat} (ih : Mono W n m)
 
@@ -784,7 +793,8 @@ theorem Mono.call_succ (callee this : Val) (args : List Val) :
     unfold dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
     mono ih
     apply AsyncPrefix.invokeBody_le
-    mono ih
+    intro promise
+    exact M.le_bind (M.le_refl _) fun env => runAsyncBody_le (fun env stmts => ih.stmts env stmts) promise env _
   cases callee with
   | host name =>
     by_cases reflectSet : name = IntrinsicName.reflectSet

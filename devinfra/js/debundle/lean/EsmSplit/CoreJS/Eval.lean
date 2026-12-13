@@ -374,7 +374,7 @@ def isConstructor (v : Val) : M W Bool := do
         unknown "host constructor capability"
     | some (.opaque _ _ _ constructor) =>
       pure constructor
-    | none =>
+    | some (.awaitResume ..) | none =>
       pure false
   | .host name =>
     if name == IntrinsicName.object || name == DOMException.identity || name == Error.identity then pure true
@@ -682,6 +682,8 @@ def dispatchCallWithDeferred {m : Type → Type} [Monad m] (sync : {α : Type} �
     | some (.opaque code part cells _) =>
       opaqueBody code cells
           (.run code part (← sync (toW callee)) (← sync (toW this)) (← sync (args.mapM toW)) false)
+    | some (.awaitResume ..) =>
+      sync (unknown "resuming an async function runs only as a job")
     | none =>
       sync (throwErr .type "not a function")
   | .host name => hostInvoke sync opaqueBody name this args
@@ -742,12 +744,66 @@ abbrev conversationStep {m : Type → Type} [Monad m] (sync : {α : Type} → M 
     let answer ← attemptRequest (request req)
     next (← sync (toldOf answer))
 
-/-- Enter and run a local closure; async completion still settles the Promise
+/-- The first `await` statement of `stmts` (`Prim.await`): the statements before it, its target, the name holding
+the awaited value, and the statements after it. -/
+def splitAwait : List Stmt → Option (List Stmt × AwaitTarget × Name × List Stmt)
+  | [] => none
+  | .expr (.prim (.await target) [.var x]) :: rest => some ([], target, x, rest)
+  | stmt :: rest => (splitAwait rest).map fun (before, target, x, after) => (stmt :: before, target, x, after)
+
+/-- `promise` is an intrinsic Promise whose `constructor` lookup reaches the intrinsic `Promise` (§ 27.2.4.7.1
+PromiseResolve's `SameValue(xConstructor, C)` check). -/
+def standardPromise (o proto : Obj) : Bool :=
+  o.promise.isSome && o.proto == some promiseProto && (o.props.lookup (.str "constructor")).isNone &&
+    match proto.props.lookup (.str "constructor") with
+    | some (.data (.host name) ..) => name == Promise.identity
+    | _ => false
+
+/-- PromiseResolve(%Promise%, value) (ECMA-262 § 27.2.4.7.1) for an `await`. A primitive gets a new fulfilled
+promise. An intrinsic promise whose `constructor` is %Promise%, read as a data property of
+%Promise.prototype%, is itself. Any other object would read `then` and may queue a job, so the model stops. -/
+def awaitedPromise (value : Val) : M W Addr := do
+  match value with
+  | .obj a =>
+    if standardPromise (← getNonProxyObj a) (← getNonProxyObj promiseProto) then pure a
+    else unknown "await of an object other than an intrinsic Promise requires thenable semantics"
+  | .host _ | .error .. => unknown "await of an opaque value requires thenable semantics"
+  | _ => alloc { proto := some promiseProto, props := [], promise := some (.fulfilled value) }
+
+/-- A handler that resumes `rest` in `env` once the awaited promise settles. -/
+def awaitHandler (rest : List Stmt) (env : Env) (target : AwaitTarget) (promise : Addr) (rejected : Bool) : Obj :=
+  { proto := some functionProto, props := [], code := some (.awaitResume rest env target promise rejected) }
+
+/-- Await (§ 27.7.5.3) at the top level of an async function body: the awaited promise gets two handlers, which
+resume `rest` in `env` once a job runs them. -/
+def awaitValue (promise : Addr) (env : Env) (target : AwaitTarget) (rest : List Stmt) (value : Val) : M W Unit := do
+  let awaited ← awaitedPromise value
+  let onFulfilled ← alloc (awaitHandler rest env target promise false)
+  let onRejected ← alloc (awaitHandler rest env target promise true)
+  performPromiseThen awaited
+    { capability := none, onFulfilled := some (.obj onFulfilled), onRejected := some (.obj onRejected) }
+
+/-- Run an async function's body, whose promise is `promise`, up to its first `await` statement. `none`: it
+suspended there. -/
+def runAsyncBody (body : Env → List Stmt → M W Flow) (promise : Addr) (env : Env) (stmts : List Stmt) :
+    M W (Option Val) :=
+  match splitAwait stmts with
+  | none => do pure (some (← Flow.functionResult (← body env stmts)))
+  | some (before, target, operand, rest) => do
+    match ← body env before with
+    | .normal =>
+      awaitValue promise env target rest (← readVar env operand)
+      pure none
+    | flow => pure (some (← Flow.functionResult flow))
+
+/-- Enter and run a local closure. An async body runs to its first `await`; its completion settles the Promise
 using the synchronous prefix rules. A deferred body never reaches here. -/
 def runLocalCall (body : Env → List Stmt → M W Flow) (f : Func) (closed : Env) (this : Val)
     (args : List Val) : M W Val :=
-  let run := ordinaryCallBody (m := M W) (fun run => run) body f closed this args
-  if f.kind.isAsync then AsyncPrefix.invokeBody promiseProto run else run
+  if f.kind.isAsync then
+    AsyncPrefix.invokeBody promiseProto fun promise => do
+      runAsyncBody body promise (← enterFunction f closed this args) f.body
+  else ordinaryCallBody (m := M W) (fun run => run) body f closed this args
 
 /-- Class construction after the inner lexical name has been allocated. -/
 @[inline] abbrev buildBaseClass (eval : Env → Expr → M W Val)
@@ -1175,7 +1231,7 @@ def constructTarget : Nat → Val → Val → List Val → M W Val
           baseConstructorResult (.obj this) result
       | some (.host name) =>
         hostNew (converse n) name newTarget args
-      | none =>
+      | some (.awaitResume ..) | none =>
         throwErr .type "not a constructor"
     | .host name => constructHost (hostNew (converse n) name newTarget args) name newTarget args
     | _ => throwErr .type "not a constructor"
