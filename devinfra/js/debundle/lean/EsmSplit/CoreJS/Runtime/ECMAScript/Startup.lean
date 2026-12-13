@@ -142,7 +142,8 @@ def call? : String → Option Call
   | _ => none
 
 def callable (name : String) : Bool :=
-  (call? name).isSome || name == Object.hasOwnHandle || ArrayHostCalls.recognizes name ||
+  (call? name).isSome || name == Object.hasOwnHandle ||
+    name == Array.isArrayHandle || ArrayHostCalls.recognizes name ||
     name == IntrinsicName.stringFromCharCode || name == IntrinsicName.mathRandom ||
     name == IntrinsicName.numberPrototypeToString ||
     name == RegExpTest.identity || name == regexpSplitHandle || PromiseSetup.recognizes name ||

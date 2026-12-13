@@ -367,6 +367,19 @@ const nest = (n) =>
   `function heavy() { let s = 0; for (let i = 0; i < ${n}; i++) for (let j = 0; j < ${n}; j++)` +
   ` for (let k = 0; k < ${n}; k++) s += k; return s; } heavy();`;
 
+test("a feature probe selects the observed Array.isArray function", () => {
+  const source = `
+    const fallback = () => false;
+    function select(Array) { return Array.isArray || fallback; }
+    const check = select(Array);
+    if (check !== Array.isArray || !check([]) || check({ length: 0 })) throw 1;
+    if (select({ isArray: undefined }) !== fallback) throw 2;
+  `;
+  vm.runInNewContext(source);
+  const verdict = split({ "entry.mjs": source }, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("Array.isArray follows nested Proxy targets without trap lookup", () => {
   const source = `const marker = 1;
     const handler = new Proxy({}, { get() { throw "trap lookup"; } });
