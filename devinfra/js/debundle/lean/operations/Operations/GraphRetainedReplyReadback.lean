@@ -1,0 +1,73 @@
+module
+
+public import Operations.GraphRetainedReply
+public import Operations.GraphTrace
+
+@[expose] public section
+
+namespace EsmSplit.Approaches.Operations
+
+open CoreJS CoreJS.HoistedFunctionLink
+
+/-- A retained-reply transfer whose candidate is the installed program
+reconstructed from the CLI's decoded graph readback. -/
+abbrev DecodedRetainedReplyTransfer {source : Program} (state : GraphState)
+    (actual : Except String Program) (display : Display) (n : Nat) (site : TerminalCall)
+    (rest : List LinkedUnit) (s : State w) (name : String) (a : Addr) (o : Obj) : Prop :=
+  ∃ output : Program,
+    actual = .ok state.checked.program ∧
+    (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok output ∧
+    RetainedReplyTransfer (source := source) (candidate := output)
+      display n site rest s name a o
+
+/-- The readback's decoded bytes and template installation identify the exact
+candidate covered by the retained-reply proof. -/
+theorem GraphState.Readback.retainedReplies {state : GraphState} {placementOnly : Bool}
+    {actual : Except String Program} {source : Program} {display : Display} {n : Nat}
+    {site : TerminalCall} {rest : List LinkedUnit} {s : State w} {name : String}
+    {a : Addr} {o : Obj}
+    (readback : state.Readback placementOnly actual)
+    (transfer : RetainedReplyTransfer (source := source) (candidate := state.layout.installed)
+      display n site rest s name a o) :
+    DecodedRetainedReplyTransfer (source := source) state actual display n site rest s name a o := by
+  exact ⟨state.layout.installed, readback.decoded, readback.installed, transfer⟩
+
+/-- An accepted batch retained by a keep-going log has its own checked
+intermediate graph, followed by the rest of the accepted subset. The reply
+contract reaches the decoded final readback; refused requests are absent from
+that subset. -/
+theorem GraphState.applyKeepGoing_batchReadback_retainedReplies
+    {ps entry input} {state next : GraphState} {ops pre post : List Operation}
+    {existing moves imports} {levels : Array (Option Level)} {refused : List LogRefusal}
+    (initialized : GraphState.init ps entry input = .ok state)
+    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused))
+    (kept : acceptedOperations ops refused = pre ++ .batch moves imports :: post)
+    (ordered : (next.layout.proof matches .ordered _) = true)
+    {placementOnly : Bool} {actual : Except String Program}
+    (readback : next.Readback placementOnly actual)
+    (display : Display) {w : World} {n : Nat} {site : TerminalCall}
+    {rest : List LinkedUnit} {s : State w} {name : String} {a : Addr} {o : Obj}
+    (hit : Reaches state.installed display callFn (n + 2) site.id
+      (site.withRest callFn n rest) s)
+    (callee : site.callee = .host name) (arg : site.argument = .obj a)
+    (route : hostFallback s name a) (atObj : s.objAt a = some o) :
+    ∃ prior checked : GraphState,
+      applyAll (·.apply · existing) state pre = .ok prior ∧
+      prior.apply (.batch moves imports) existing = .ok checked ∧
+      applyAll (·.apply · existing) checked post = .ok next ∧
+      levels.toList[pre.length]? = some (some (checked.layout.strength, moves)) ∧
+      LinkedInput.installTemplates checked.checked.program checked.templates = .ok checked.layout.installed ∧
+      ((checked.layout.proof matches .ordered _) = true →
+        OrderedLinks state.installed checked.layout.installed) ∧
+      DecodedRetainedReplyTransfer (source := state.installed) next actual display n site rest s name a o := by
+  obtain ⟨prior, checked, prefixRun, accepted, suffix, level, installed, orderedBatch⟩ :=
+    GraphState.applyKeepGoing_batchAt initialized run kept
+  have transfer := GraphState.applyKeepGoing_retainedReplies run ordered display
+    hit callee arg route atObj
+  exact ⟨prior, checked, prefixRun, accepted, suffix, level, installed, orderedBatch,
+    readback.retainedReplies transfer⟩
+
+end EsmSplit.Approaches.Operations
+
+end
