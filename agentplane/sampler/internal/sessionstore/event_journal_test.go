@@ -17,6 +17,17 @@ func TestTransactionJournalBatchSupportsReadAfterWrite(t *testing.T) {
 	store, session, _ := claimedSession(t)
 	before := session.Cursor
 	err := store.transaction(t.Context(), "sampler.test_journal_batch", func(ctx context.Context, tx *sql.Tx) error {
+		// LISTEN sees identical notifications only once per transaction. Count calls
+		// before PostgreSQL coalesces them across the two read barriers below.
+		if _, err := tx.ExecContext(ctx, `
+			SET LOCAL search_path = public, pg_catalog;
+			CREATE TEMP TABLE wake_log(channel text, payload text);
+			CREATE FUNCTION public.pg_notify(text, text) RETURNS void LANGUAGE SQL AS $$
+				INSERT INTO wake_log VALUES ($1, $2);
+				SELECT pg_catalog.pg_notify($1, $2)
+			$$`); err != nil {
+			return err
+		}
 		_, firstSession, err := lockSession(ctx, tx, session.ID)
 		if err != nil {
 			return err
@@ -71,6 +82,13 @@ func TestTransactionJournalBatchSupportsReadAfterWrite(t *testing.T) {
 		}
 		if len(entries) != 1 || entries[0].GetCursor() != before+3 {
 			return errors.New("journal range read did not flush the final buffered event")
+		}
+		var calls int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM wake_log WHERE channel=$1 AND payload=''`, OutboxChannel).Scan(&calls); err != nil {
+			return err
+		}
+		if calls != 1 {
+			return errors.New("expected exactly one outbox wakeup across both read barriers")
 		}
 		return nil
 	})
