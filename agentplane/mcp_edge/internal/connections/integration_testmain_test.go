@@ -16,10 +16,10 @@ import (
 	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/migrations"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -146,11 +146,7 @@ func serveWithClaims(t *testing.T, claims *Claimer) *served {
 	db := postgres.Open(t, dsn)
 	// The LISTEN connection is named so a test can drop it.
 	listening := postgres.URLWithApplicationName(t, dsn, updatesConnection)
-	updates, err := wakeups.Listen(t.Context(), listening.String(), UpdatesChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { updates.Close() })
+	updates := testwakeups.NewHub(t, listening.String(), UpdatesChannel)
 	draining, drain := context.WithCancel(context.Background())
 	t.Cleanup(drain)
 	s := &served{

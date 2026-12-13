@@ -13,7 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/harness_host"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
@@ -27,6 +26,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -38,11 +38,7 @@ import (
 func newHostFixture(t *testing.T) (*HarnessHost, string) {
 	t.Helper()
 	store, dsn := storetest.NewWithDSN(t, rpcIntegrationDatabase)
-	hub, err := wakeups.Listen(t.Context(), dsn, sessionstore.OutboxChannel, sessionstore.WorkChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = hub.Close() })
+	hub := testwakeups.NewHub(t, dsn, sessionstore.OutboxChannel, sessionstore.WorkChannel)
 	settings := fixtureSettings()
 	settings.ServiceCallers = append(settings.ServiceCallers, peertls.ActionsURI)
 	return &HarnessHost{Sampler: Sampler{Store: store, Runtime: &residentruntime.Runtime{}, Settings: settings, Wakeups: hub}}, dsn
