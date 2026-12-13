@@ -823,6 +823,20 @@ theorem GraphState.rename_readback {state next : GraphState} {facts : GraphModul
   obtain ⟨separated, named⟩ := final _ _ member
   exact ⟨fun _ hx => separated.restore_display hx, named⟩
 
+/-- The emitter's identifier callback leaves each scanned source of an
+observable name intact, including when printing a class self-reference. -/
+theorem GraphState.rename_printed_name {state next : GraphState} {ops : List RenameOperation}
+    (fresh : ∀ (i : Nat) (part : GraphPart), state.parts[i]? = some part → part.renames = [])
+    (accepted : ops.foldlM (fun s op => s.rename (RenameFacts.ofNodes ·.nodes) op) state = .ok next)
+    {i : Nat} {part : GraphPart} (member : next.parts[i]? = some part)
+    (id : ESTree.Identifier) (classSelf : Option ESTree.ClassSelf.Binding)
+    (named : (RenameFacts.ofNodes part.file.nodes).suppliesName id.name) :
+    ESTreeEmit.displayIdentifier part.renames.display classSelf id = id := by
+  have unchanged := (rename_readback (facts := fun file => RenameFacts.ofNodes file.nodes)
+    fresh accepted member).2 id.name named
+  unfold ESTreeEmit.displayIdentifier
+  split <;> simp [unchanged]
+
 /-- A layout refusal. `units` are graph-wide (`exportUnits`). -/
 private structure Refused where
   reason : String
