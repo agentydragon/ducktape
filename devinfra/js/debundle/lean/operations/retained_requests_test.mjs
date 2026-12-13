@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -30,3 +30,73 @@ test("an importer keeps an earlier request whose last named use moved into a lat
   assert.equal(original, "first\nsecond\nentry 2 3\n");
   assert.equal(run(out), original);
 });
+
+function splitLastUse({ batch = false, graph = false, imports } = {}) {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "last-use-"));
+  const entry = path.join(root, "entry.mjs");
+  const operations = path.join(root, "operations.json");
+  const out = path.join(root, "split");
+  writeFileSync(
+    entry,
+    `
+    const table = new WeakMap([]);
+    const key = { id: 7 };
+    const alias = table;
+    export const pair = [key, alias];
+  `
+  );
+  const move = (target, unit, importOrder) => ({ source: "entry.mjs", target, units: [unit], importOrder });
+  const last = move("alias.mjs", 2, ["table.mjs"]);
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      graph ? { op: "batch", moves: [move("table.mjs", 0)] } : move("table.mjs", 0),
+      move("key.mjs", 1),
+      batch ? { op: "batch", moves: [last], imports } : { ...last, imports },
+    ])
+  );
+  const result = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
+    encoding: "utf8",
+  });
+  assert.ifError(result.error);
+  return { entry, out, status: result.status, verdict: JSON.parse(result.stdout) };
+}
+
+test("declared imports can require a weaker order", () => {
+  const { out, status, verdict } = splitLastUse({ imports: { "entry.mjs": ["key.mjs", "alias.mjs"] } });
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.guarantee, "up-to-stop", JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.match(verdict.allOutcomesFailure.reason, /cannot exchange units 0 and 1/);
+  assert.equal(existsSync(out), false);
+});
+
+for (const [name, options] of [
+  ["explicit retention", { imports: { "entry.mjs": ["table.mjs", "key.mjs", "alias.mjs"] } }],
+  ["batch", { batch: true }],
+  ["graph move", { graph: true }],
+  ["standalone move", {}],
+]) {
+  test(name + " keeps the exact schedule after moving the last use", async () => {
+    const { entry, out, status, verdict } = splitLastUse(options);
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.deepEqual(
+      verdict.guarantees.map(({ operation, level }) => [operation, level]),
+      [
+        [1, "all-outcomes"],
+        [2, "all-outcomes"],
+        [3, "all-outcomes"],
+      ]
+    );
+    assert.equal(verdict.allOutcomesFailure, undefined);
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.match(readFileSync(path.join(out, "entry.mjs"), "utf8"), /"\.\/table\.mjs"[\s\S]*"\.\/key\.mjs"/);
+    for (const file of [entry, path.join(out, "entry.mjs")]) {
+      const { pair } = await import(file);
+      assert.equal(pair[0].id, 7);
+      assert.equal(pair[1].has(pair[0]), false);
+    }
+  });
+}

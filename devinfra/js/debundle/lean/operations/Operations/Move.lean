@@ -257,6 +257,36 @@ private def checkIndexedPlan (promises : List HostPromise) {baseline : Program}
       { why with reason := s!"move would create an import cycle between {importer} and {dep}; {why.reason}" }
     | none => why
 
+/-- Retrying is only worthwhile below equal runs. Keep the whole checked result,
+including its layout and diagnostics, and prefer the original plan on ties. -/
+def preferRequests {ε α : Type} (strength : α → Strength) (first : Except ε α)
+    (retry : Unit → Option (Except ε α)) : Except ε α :=
+  match first with
+  | .ok a =>
+    if strength a = .runs then first
+    else match retry () with
+      | some (.ok b) =>
+        if (strength a).meet (strength b) ≠ strength b then .ok b else first
+      | _ => first
+  | .error _ =>
+    match retry () with
+    | some (.ok b) => .ok b
+    | _ => first
+
+theorem preferRequests_checked {ε α : Type} {strength : α → Strength} {first : Except ε α}
+    {retry : Unit → Option (Except ε α)} {chosen : α}
+    (ok : preferRequests strength first retry = .ok chosen) :
+    first = .ok chosen ∨ retry () = some (.ok chosen) := by
+  unfold preferRequests at ok
+  repeat' first | contradiction | split at ok
+  all_goals first | exact .inl ok | cases ok; exact .inr (by assumption)
+
+theorem preferRequests_exact {ε α : Type} {strength : α → Strength} {a b : α}
+    {retry : Unit → Option (Except ε α)} (weak : strength a ≠ .runs)
+    (checked : retry () = some (.ok b)) (exact : strength b = .runs) :
+    preferRequests strength (.ok a) retry = .ok b := by
+  cases h : strength a <;> simp_all [preferRequests, Strength.meet]
+
 private def checkIndexedMove (promises : List HostPromise) {baseline : Program}
     (indexed : IndexedBaseline baseline) (program : Program) (operation : MoveOperation) (spec : EsmSplit.Spec) :
     Except MoveRefusal (Transition promises baseline) := do
@@ -265,14 +295,12 @@ private def checkIndexedMove (promises : List HostPromise) {baseline : Program}
     (owner, if owner == spec.entry then selectors ++ indexed.source.localExports.map (fun row => .stmt row.ordinal)
       else selectors) }
   let plan := planMove program operation spec indexed.bundle
-  match checkIndexedPlan promises indexed spec plan with
-  | .ok result => return result
-  | .error reason =>
+  preferRequests (fun result => result.proof.strength) (checkIndexedPlan promises indexed spec plan) fun _ =>
     -- The last named use may have moved to a later module. Keep the earlier
     -- entry request as a side-effect import when it gives a different schedule.
     let retained := retainEntryRequests program plan
-    if retained.execOrder == plan.execOrder then throw reason
-    (checkIndexedPlan promises indexed spec retained).mapError (fun _ => reason)
+    if retained.execOrder == plan.execOrder then none
+    else some (checkIndexedPlan promises indexed spec retained)
 
 /-- `origin` describes the location of the original module that `sourceNodes` come from. -/
 def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (origin : ModuleInput.Location)
