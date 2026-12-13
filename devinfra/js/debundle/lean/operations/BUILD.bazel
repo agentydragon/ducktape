@@ -1325,9 +1325,33 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.fromLog",
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.observe",
+        "EsmSplit.Approaches.Operations.DisplayMove.Checked.observeAt",
+        "EsmSplit.Approaches.Operations.DisplayMove.published_of_exports",
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.transfer",
     ],
     deps = [":operations_display_move"],
+)
+
+lean_library(
+    name = "operations_display_registration",
+    testonly = False,
+    srcs = ["Operations/DisplayRegistration.lean"],
+    module_system = True,
+    deps = [
+        ":operations_display_move",
+        "//devinfra/js/debundle/lean:corejs_schedule",
+    ],
+)
+
+lean_proof_test(
+    name = "display_registration_axioms_test",
+    modules = ["Operations.DisplayRegistration"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.DisplayMove.Registration.argument",
+        "EsmSplit.Approaches.Operations.DisplayMove.Registration.fromLog",
+        "EsmSplit.Approaches.Operations.DisplayMove.Registration.start",
+    ],
+    deps = [":operations_display_registration"],
 )
 
 lean_library(
@@ -1732,7 +1756,7 @@ test_runner(
     src = "Operations/DisplayMoveTest.lean",
     module_system = True,
     deps = [
-        ":operations_display_move",
+        ":operations_display_registration",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:estree_output_check",

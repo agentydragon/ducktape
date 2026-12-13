@@ -47,16 +47,27 @@ body even if the host never chooses to deliver this callback. -/
 inductive Exit where
   | normal
   | raise (reason : String)
+  | tdz (late : Name)
+
+def diagnostic (late : Name) := s!"cannot access '{late}' before initialization"
+
+/-- Check an actual uninitialized capture, not a missing lexical name. -/
+def Exit.Pending (closed : Env) (cells : Addr → Option CoreJS.Binding) : Exit → Prop
+  | .tdz late => ∃ a, closed.vars.lookup late = some a ∧ cells a = some ⟨none, true⟩
+  | _ => True
 
 def Exit.tail : Exit → List CoreJS.Stmt
+  | .tdz late => [.ret (.var late)]
   | .normal => []
   | .raise reason => [.throw (.str reason)]
 
 def Exit.finish {w : World} (s : State w) : Exit → Res w Val
+  | .tdz late => .throw (.error .reference (diagnostic late)) s
   | .normal => .ok .undef s
   | .raise reason => .throw (.str reason) s
 
 def Exit.report : Exit → Told
+  | .tdz late => .threw (.error .reference (diagnostic late))
   | .normal => .value (.prim .undef)
   | .raise reason => .threw (.prim (.str reason))
 
@@ -94,6 +105,7 @@ theorem invoke {mode : Exit} {a cell : Addr} {o : Obj} {key : DisplayKey} {targe
     (code : o.code = some (.closure (writer key target bit mode) closed []))
     (capture : closed.vars.lookup target = some cell)
     (live : s.cellAt cell = some ⟨some (.bool old), true⟩)
+    (pending : mode.Pending closed s.cellAt)
     (args : (freeStmts (writer key target bit mode).body).contains "arguments" = false)
     (nt : (freeStmts (writer key target bit mode).body).contains newTargetName = false)
     (n : Nat) :
@@ -121,7 +133,25 @@ theorem invoke {mode : Exit} {a cell : Addr} {o : Obj} {key : DisplayKey} {targe
   change ((continueBody (execStmt (n + 3) inner (.expr (.assign (.var target) (.bool bit))))
     (execStmts (n + 3) inner mode.tail) >>= Flow.functionResult) s) = _
   simp only [continueBody, M.bind_apply, write]
-  cases mode <;> rfl
+  cases mode with
+  | normal | raise => rfl
+  | tdz late =>
+    obtain ⟨a, bound, uninit⟩ := pending
+    have other : a ≠ cell := by
+      intro same
+      subst a
+      simp [live] at uninit
+    let after := s.assign cell (.bool bit)
+    have read : readVar inner late after = .throw (.error .reference (diagnostic late)) after := by
+      simp only [readVar, inner, bound, M.bind_apply, getState, after, State.cellAt_assign_other _ _ _ _ other,
+        uninit]
+      rfl
+    change (((readVar inner late >>= fun v => pure (Flow.ret v)) >>= fun flow =>
+      match flow with
+      | .normal => execStmts (n + 2) inner []
+      | other => pure other) >>= Flow.functionResult) after = _
+    rw [M.bind_apply, M.bind_apply, M.bind_apply, read]
+    rfl
 
 /-- The actual callback request and reply conversion used by converse.
 An abrupt exit carries the store at the throw. -/
