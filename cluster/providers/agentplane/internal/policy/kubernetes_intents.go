@@ -4,6 +4,7 @@ import (
 	"context"
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
@@ -80,8 +81,9 @@ func serviceAccountGrantOperations(service policypb.PolicyServiceClient) records
 				return nil, err
 			}
 			names, explicit := desired.RoleSets, desired.RoleSetUIDs
-			desired.RoleSets, desired.RoleSetUIDs = nil, nil
-			spec, err := resourceproto.Encode(desired, &resourcepb.ServiceAccountGrantSpec{})
+			spec, err := resourceproto.Encode(policyapi.ServiceAccountGrantSpec{
+				ServiceAccount: desired.ServiceAccount, ExpiresAt: desired.ExpiresAt,
+			}, &resourcepb.ServiceAccountGrantSpec{})
 			if err != nil {
 				return nil, err
 			}

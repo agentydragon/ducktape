@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"time"
 
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 )
@@ -47,14 +46,6 @@ type PolicyRecord struct {
 func (p PolicyRecord) Decode(out interface{ SetResourceVersion(string) }) error {
 	if err := json.Unmarshal(p.Object, out); err != nil {
 		return fmt.Errorf("decode %s %q: %w", p.Kind, p.Name, err)
-	}
-	// Ignore projections written by an overlapping controller. These fields
-	// now belong solely to Crossplane declarations.
-	switch obj := out.(type) {
-	case *policyapi.PolicyBinding:
-		obj.Spec.PolicySets, obj.Spec.PolicySetUIDs = nil, nil
-	case *policyapi.ServiceAccountGrant:
-		obj.Spec.RoleSets, obj.Spec.RoleSetUIDs = nil, nil
 	}
 	out.SetResourceVersion(strconv.FormatInt(p.Revision, 10))
 	return nil

@@ -44,8 +44,24 @@ type ManagedServiceAccountList struct {
 
 type ServiceAccountGrantSpec struct {
 	xpv2.ManagedResourceSpec `json:",inline"`
-	ForProvider              policyapi.ServiceAccountGrantSpec     `json:"forProvider"`
+	ForProvider              ServiceAccountGrantParameters         `json:"forProvider"`
 	ReferencePolicies        *ServiceAccountGrantReferencePolicies `json:"referencePolicies,omitempty"`
+}
+
+type ServiceAccountGrantParameters struct {
+	ServiceAccount policyapi.ServiceAccountTarget `json:"serviceAccount"`
+	// RoleSets names KubernetesRoleSets in this grant's namespace. Grants on one ServiceAccount combine additively.
+	// +listType=set
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:items:MinLength=1
+	// +required
+	RoleSets []string `json:"roleSets,omitempty"`
+	// The Policy Controller deletes the grant at this instant. Do not set it on a GitOps-owned grant,
+	// which GitOps would recreate.
+	ExpiresAt *metav1.Time `json:"expiresAt,omitempty"`
+	// RoleSetUIDs pins the referenced KubernetesRoleSet records.
+	RoleSetUIDs map[string]string        `json:"roleSetUids,omitempty"`
+	RoleSetRefs []policyapi.SetReference `json:"roleSetRefs,omitempty"`
 }
 
 type ServiceAccountGrantStatus struct {
