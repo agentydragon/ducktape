@@ -121,7 +121,7 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 	}
 	check(false)
 	const setUID = "00000000-0000-4000-8000-00000000000d"
-	rules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "test-binding"}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name, UID: identity.UID}}, PolicySets: []string{"test-read"}, PolicySetUIDs: map[string]string{"test-read": setUID}}})
+	rules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "test-binding"}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name, UID: identity.UID}}, PolicySetRefs: []policyapi.SetReference{{Name: "test-read", UID: setUID}}}})
 	selector := policyapi.EnvironmentSelector{Sandbox: &policyapi.SandboxTarget{Name: sandbox.Name, UID: sandbox.UID}}
 	grant := func(op string) {
 		rules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "test-read", UID: types.UID(setUID)}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: "environment", Operations: []string{op}, Environments: []policyapi.EnvironmentSelector{selector}}}}})
