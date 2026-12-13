@@ -204,20 +204,17 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	if err != nil {
 		return err
 	}
-	// Only the app may reopen or archive a Session.
-	admissionRule, err := auth.Services([]string{peertls.AppURI})
+	appOnly, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
 		return err
 	}
-	dispatcherMethods := dispatcher.Methods(dispatcherRule)
-	methods := auth.HealthMethods()
-	maps.Copy(methods, dispatcherMethods)
-	maps.Copy(methods, dispatcher.AdmissionMethods(admissionRule))
 	closeRule, err := auth.AnySubject(dispatcherSVIDs).AllowServiceCallers([]string{peertls.AppURI})
 	if err != nil {
 		return err
 	}
-	methods[dispatcherpb.SessionDispatcher_CloseSession_FullMethodName] = closeRule
+	methods := auth.HealthMethods()
+	maps.Copy(methods, dispatcher.Methods(dispatcherRule))
+	maps.Copy(methods, dispatcher.AdmissionMethods(appOnly, closeRule))
 
 	if c.DispatcherServiceDelegation != nil {
 		methods, err = methods.WithServiceDelegation(c.DispatcherServiceDelegation.Methods, c.DispatcherServiceDelegation.Actors, identities)

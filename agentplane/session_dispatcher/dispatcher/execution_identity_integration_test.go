@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"context"
 	"crypto/x509"
+	"maps"
 	"testing"
 	"time"
 
@@ -93,7 +94,14 @@ func serveIdentitySVIDsWithPolicy(
 	for _, change := range configure {
 		change(service)
 	}
-	server := grpc.NewServer(append(Methods(auth.AnySubject(svids)).ServerOptions(time.Second),
+	appOnly, err := auth.Services([]string{peertls.AppURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	workload := auth.AnySubject(svids)
+	methods := Methods(workload)
+	maps.Copy(methods, AdmissionMethods(appOnly, workload))
+	server := grpc.NewServer(append(methods.ServerOptions(time.Second),
 		grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	dispatcherpb.RegisterSessionDispatcherServer(server, service)
 	serverAddr := grpcserver.Serve(t, server)
@@ -245,6 +253,9 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		}); status.Code(err) != codes.NotFound {
 			t.Fatalf("Identity caller wrote to a Session it does not own: %v", err)
 		}
+		if _, err := ownerClient.CloseSession(ctx, &dispatcherpb.CloseSessionRequest{SessionId: foreign}); status.Code(err) != codes.NotFound {
+			t.Fatalf("closing another Identity's Session: %v, want NotFound", err)
+		}
 	}
 	listed, err := ownerClient.ListSessions(ctx, &dispatcherpb.ListSessionsRequest{})
 	if err != nil || len(listed.GetSessions()) != 1 || listed.GetSessions()[0].GetSessionId() != owned {
@@ -260,6 +271,19 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 	if _, err := ownerClient.CancelDispatch(ctx, &dispatcherpb.CancelDispatchRequest{CommandId: "identity-owned-input"}); err != nil {
 		t.Fatalf("Identity caller CancelDispatch of its own command: %v", err)
+	}
+	closed, err := ownerClient.CloseSession(ctx, &dispatcherpb.CloseSessionRequest{SessionId: owned})
+	if err != nil || closed.GetSession().GetStatus().GetAdmission() != dispatcherpb.SessionStatus_ADMISSION_CLOSED {
+		t.Fatalf("Identity closing its own Session: %v, %v", closed, err)
+	}
+	if _, err := ownerClient.ReopenSession(ctx, &dispatcherpb.ReopenSessionRequest{SessionId: owned}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("Identity reopening its own Session: %v, want service certificate required", err)
+	}
+	if _, err := ownerClient.ArchiveSession(ctx, &dispatcherpb.ArchiveSessionRequest{SessionId: owned}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("Identity archiving its own Session: %v, want service certificate required", err)
+	}
+	if _, err := ownerClient.UnarchiveSession(ctx, &dispatcherpb.UnarchiveSessionRequest{SessionId: owned}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("Identity unarchiving its own Session: %v, want service certificate required", err)
 	}
 }
 
