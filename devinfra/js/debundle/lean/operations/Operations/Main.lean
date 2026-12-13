@@ -74,6 +74,8 @@ private def operation (json : Json) : Except String Operation := do
     let moves ← moves.toList.zipIdx.mapM fun (move, k) => do
       if let .ok op := move.getObjVal? "op" then
         unless op == .str "move" do throw s!"move {k + 1}: a batch holds only moves"
+      if let .ok _ := move.getObjVal? "imports" then
+        throw s!"move {k + 1}: declare imports on the batch, not on a child move"
       (moveOperation move).mapError fun why => s!"move {k + 1}: {why}"
     return .batch moves imports
   | some "move" | none =>

@@ -31,6 +31,27 @@ const observe = (file) =>
     { encoding: "utf8" }
   );
 
+test("imports belong to a standalone move or the batch, never a child move", async () => {
+  const input = path.join(tmp, "source.mjs");
+  writeFileSync(input, "const value = 6; export { value };");
+  const move = { source: "source.mjs", target: "worker.mjs", units: [0] };
+  const imports = { "source.mjs": ["worker.mjs", "missing.mjs"] };
+  for (const [name, request, reason] of [
+    ["single", { ...move, imports }, /missing\.mjs/],
+    ["outer", { op: "batch", moves: [move], imports }, /missing\.mjs/],
+    ["child", { op: "batch", moves: [{ ...move, imports }] }, /operation 1: move 1: declare imports on the batch/],
+  ]) {
+    const { status, verdict, out } = split(`imports-${name}`, [request], input);
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.match(verdict.reason, reason);
+    assert.equal(existsSync(out), false);
+  }
+  const batch = { op: "batch", moves: [move], imports: { "source.mjs": ["worker.mjs"] } };
+  const { status, verdict, out } = split("imports-valid", [batch], input);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal((await import(path.join(out, "source.mjs"))).value, 6);
+});
+
 test("a batch publishes the same modules as its moves one at a time", () => {
   const batch = split("batch", [{ op: "batch", moves }], entry, ["--placement-only"]);
   assert.equal(batch.status, 0, JSON.stringify(batch.verdict));
