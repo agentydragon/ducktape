@@ -363,3 +363,32 @@ func TestWritesNotifyTheirName(t *testing.T) {
 		t.Fatalf("removal named %v", got)
 	}
 }
+
+func TestSpecWritesRequireExactActingIdentity(t *testing.T) {
+	store := openMigrated(t)
+	ctx := t.Context()
+	sandbox := testSandbox("test-box", "", "test-template", "")
+	if err := store.Create(ctx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []sandboxapi.IdentityRef{
+		{Name: "agent"},
+		{UID: uuid.NewString()},
+		{Name: "agent", UID: uuid.Nil.String()},
+		{Name: "agent", UID: "invalid"},
+		{Name: "agent", UID: "{" + uuid.NewString() + "}"},
+	} {
+		candidate := testSandbox("other-box", "", "test-template", "")
+		candidate.Spec.Identity = &ref
+		if err := store.Create(ctx, candidate); err == nil {
+			t.Fatalf("created with invalid pin %+v", ref)
+		}
+		sandbox.Spec.Identity = &ref
+		if err := store.WriteSpec(ctx, sandbox); err == nil {
+			t.Fatalf("updated with invalid pin %+v", ref)
+		}
+	}
+	if got := get(t, store, sandbox); got.Spec.Identity != nil || got.ResourceVersion != sandbox.ResourceVersion {
+		t.Fatal("rejected spec write changed the record")
+	}
+}

@@ -191,7 +191,7 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 		{name: "ungranted-direct", actor: peertls.CentralSamplerURI, code: codes.PermissionDenied},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			request := &environmentpb.CreateEnvironmentRequest{Name: tc.name, Template: "test", Identity: identity.Name}
+			request := &environmentpb.CreateEnvironmentRequest{Name: tc.name, Template: "test", Identity: identity.Name, IdentityUid: identity.UID}
 			if tc.origin {
 				request.LaunchOrigin = &environmentpb.EnvironmentLaunchOrigin{CallerIdentity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}, ActionGroup: "test"}
 			}

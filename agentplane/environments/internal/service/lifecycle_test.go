@@ -344,7 +344,9 @@ func TestIdentityGrantCanResumeForeignSandbox(t *testing.T) {
 	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "target-agent"}
 	objects := testObjects(t, sandbox, executionUID)
 	policy, caller := newExecutionIdentity(t, objects)
-	policy.CreateIdentityAndWait(t, "target-agent")
+	target := policy.CreateIdentityAndWait(t, sandbox.Spec.Identity.Name)
+	sandbox.Spec.Identity.UID = target.UID
+	recordstoretesting.Record(t, objects.db, sandbox)
 	rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{Sandbox: &policyapi.SandboxTarget{Name: testSandbox}}}, nil)
 	h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
 	request := resumeRequest(testSandboxUID, 4)
@@ -364,7 +366,9 @@ func TestIdentityResumeHidesForeignTargetWithoutGrant(t *testing.T) {
 	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "another-agent"}
 	objects := testObjects(t, sandbox, executionUID)
 	policy, caller := newExecutionIdentity(t, objects)
-	policy.CreateIdentityAndWait(t, "another-agent")
+	target := policy.CreateIdentityAndWait(t, sandbox.Spec.Identity.Name)
+	sandbox.Spec.Identity.UID = target.UID
+	recordstoretesting.Record(t, objects.db, sandbox)
 	h := newIdentityHarness(t, policy, objects, nil, access.NewIndex(), func() error { return nil })
 	err := h.delegatedResume(t, caller, 3)
 	if status.Code(err) != codes.NotFound {
