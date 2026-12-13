@@ -42,6 +42,7 @@ py_test(
 js_test(
     name = "adjacent_exchange_test",
     data = [
+        "exchange_checks.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
@@ -97,6 +98,7 @@ js_test(
 js_test(
     name = "closure_test",
     data = [
+        "exchange_checks.mjs",
         "fixtures/arrow_closure/entry.mjs",
         "fixtures/arrow_closure/operations.json",
         "fixtures/crossed_capture/consumer.mjs",
