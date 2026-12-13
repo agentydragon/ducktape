@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { certifyMove, previewAfterRefusal, strictRefusal } from "./check_move.mjs";
+import { certify } from "./exchange_checks.mjs";
 
 const enumInitializer = 'var Kind = (e => (e.enumMember = "hook", e))(Kind || {});';
 const installEnumSetter = 'Object.defineProperty(Object.prototype, "enumMember", { set(v) { console.log(v); } });';
@@ -503,14 +504,7 @@ test("an array expression that writes a nested member cannot be crossed by its r
   assert.deepEqual(result.after, { output: "", exports: { formats: ["before"] } });
 });
 
-// Projection can flatten dense spreads with sufficient fuel. That alone does
-// not establish equal outcomes at smaller budgets, even after a normal startup.
-function previewSpread(entry, operations, out, stop) {
-  previewAfterRefusal(["--host-promise", "native-array-iteration", entry, operations, out], {
-    level: "up-to-stop",
-    stop,
-  });
-}
+const nativeIteration = ["--host-promise", "native-array-iteration"];
 
 test("advance two dense string-array spread initializers under native array iteration", () => {
   const fixture = path.join(import.meta.dirname, "fixtures", "array_spread");
@@ -520,7 +514,7 @@ test("advance two dense string-array spread initializers under native array iter
   const out = path.join(dir, "split");
   const refused = strictRefusal(["--host-promise", "ecmascript", entry, operations, out]);
   assert.ok(refused.refusal.scheduleFailure);
-  previewSpread(entry, operations, out);
+  certify(entry, operations, out, nativeIteration);
   const expected = {
     output: "",
     exports: {
@@ -542,7 +536,8 @@ test("advance a dense spread whose producer runs after an opaque prefix", () => 
   const out = path.join(dir, "split");
   const refused = strictRefusal(["--host-promise", "ecmascript", entry, operations, out]);
   assert.ok(refused.refusal.scheduleFailure);
-  previewSpread(entry, operations, out, "console");
+  // An opaque log is outside the closed depth proof and console is unavailable.
+  previewAfterRefusal([...nativeIteration, entry, operations, out], { level: "up-to-stop", stop: "console" });
   const expected = { output: "initialize\n", exports: { prefixes: ["date:", "name:", "path:", "type:"] } };
   assert.deepEqual(observeModule(entry), expected);
   assert.deepEqual(observeModule(path.join(out, path.basename(entry))), expected);
@@ -557,7 +552,7 @@ test("advance an empty spread above the depth needed to allocate the copy", () =
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "early.mjs", units: [0, 2] }]));
   const refused = strictRefusal([entry, operations, out]);
   assert.ok(refused.refusal.scheduleFailure);
-  previewSpread(entry, operations, out);
+  certify(entry, operations, out, nativeIteration);
   const expected = { output: "", exports: { copy: [] } };
   assert.deepEqual(observeModule(entry), expected);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
@@ -575,7 +570,7 @@ test("advance two native spreads that finish before their flattened literal", ()
   const visible = "export { combined };";
   writeFileSync(entry, [...declarations, '["retained"];', spread, visible].join("\n"));
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "combined.mjs", units: [0, 1, 3] }]));
-  previewSpread(entry, operations, out);
+  certify(entry, operations, out, nativeIteration);
   const expected = { output: "", exports: { combined: [...first, ...second] } };
   assert.deepEqual(observeModule(entry), expected);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
@@ -610,6 +605,7 @@ for (const [name, mutation, spreadUnit] of [
     };`,
     4,
   ],
+  ["aliased index assignment", 'const alias = extensions; alias[0] = "other";', 3],
   ["intervening index assignment", 'extensions[0] = "other";', 2],
   ["indirect array mutation", `function mutate(xs) { xs[0] = "other"; } mutate(extensions);`, 3],
   ["intervening index accessor", `Object.defineProperty(extensions, "0", { get() { return "other"; } });`, 2],
