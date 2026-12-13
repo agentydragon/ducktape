@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	execfake "github.com/agentydragon/ducktape/agentplane/testing/executor"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -570,8 +571,8 @@ func registerRunningModelProcess(t *testing.T, store *sessionstore.Store, owner 
 }
 
 func TestAbandonedWriteStdinIsARecoverableToolError(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store, "")
 	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
 	if err != nil {
 		t.Fatal(err)
@@ -765,8 +766,8 @@ func TestExecutionFailureEvidencePreservesZeroCursorAndPresentEmptyOutput(t *tes
 }
 
 func TestStoreBindingsJournalFencesStaleOwner(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store, "")
 	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
 	if err != nil {
 		t.Fatal(err)
@@ -1465,8 +1466,8 @@ func TestReconcileAbandonsProcessesAfterTransportLoss(t *testing.T) {
 
 func claimedExecutorStore(t *testing.T) (*sessionstore.Store, sessionstore.Owner) {
 	t.Helper()
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store, "")
 	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
 	if err != nil {
 		t.Fatal(err)
@@ -1603,8 +1604,8 @@ func assertNoUnresolvedNestedIntents(t *testing.T, store *sessionstore.Store, ow
 }
 
 func TestRetainedTerminalOutputCanBeConsumedAfterTakeover(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store, "")
 	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
 	if err != nil {
 		t.Fatal(err)
