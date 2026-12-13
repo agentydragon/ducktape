@@ -92,6 +92,7 @@ here or in the owning service's `testing/`.
 - [`httptransport`](httptransport/): `RoundTripperFunc`; `WatchStreams` to close selected watch response bodies.
 - [`configtest`](configtest/) isolates environment variables by prefix in `Load`. Use `WriteSettings` for a temporary
   settings file, `FileLoader` for per-case overrides and `WithoutKubernetes` to disable cluster discovery.
+- [`metrics`](metrics/) collects OpenTelemetry measurements with a manual reader. Use `New` for injected meters and `Global` for process-wide instruments.
 - [`jsonassert`](jsonassert/): `RequireEqual` preserves number spelling. `SameValue` compares numeric values exactly.
 - [`yamltest`](yamltest/): `JSONInput`, normalize JSON so yaml.v3 sees code points, not surrogate pairs.
 
