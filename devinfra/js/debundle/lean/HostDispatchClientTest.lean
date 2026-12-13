@@ -62,7 +62,7 @@ private def check (name : String) : IO Unit := do
     else
       let .ok () t := runProgram host [] 24 p | throw (IO.userError "native call failed")
       unless t.world.handed.isEmpty && t.cellAt result == some ⟨some (.bool false), false⟩ do
-        throw (IO.userError "Array.isArray handed off the reader or returned the wrong result")
+        throw (IO.userError s!"{name} handed off the reader or returned the wrong result")
 
 private inductive Delivery where
   | normal
@@ -139,6 +139,7 @@ private def checkMutation (mode : Delivery) (mutant : Bool) : IO Unit := do
 def main : IO Unit := do
   check "register"
   check Array.isArrayHandle
+  check Object.hasOwnHandle
   for mode in [Delivery.normal, .caught, .propagated, .suffixThrow] do
     checkMutation mode false
     checkMutation mode true

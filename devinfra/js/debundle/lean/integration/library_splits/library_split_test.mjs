@@ -35,10 +35,13 @@ const target = `main/${moduleName}.mjs`;
 const original = await entryGraph(input);
 assert.deepEqual(exercise(library, original.api), baseline.value);
 
+const preview = library === "lodash" || library === "zod";
+const flags = library === "semver" ? isolatedHost : ["--host-promise", "ecmascript"];
+
 const run = spawnSync(
   process.env.OPERATIONS,
   [
-    ...(library === "semver" ? isolatedHost : ["--placement-only"]),
+    ...(preview ? ["--placement-only"] : flags),
     "--spec-config",
     path.join(spec, "config.yaml"),
     "--modules-root",
@@ -55,7 +58,9 @@ assert.equal(run.status, 0, run.stdout + run.stderr);
 
 const entry = path.join(out, path.basename(input));
 const verdict = JSON.parse(run.stdout);
-if (library === "semver") {
+if (!preview) {
+  assert.equal(verdict.status, "accepted");
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.reference.end, "normal");

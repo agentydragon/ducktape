@@ -3730,6 +3730,7 @@ lean_proof_test(
         "CoreJS.reachFrame_fromWorld",
         "CoreJS.reachFrame_allocSymbol",
         "CoreJS.reachFrame_hostCall",
+        "CoreJS.reachFrame_objectHasOwn",
         "CoreJS.reachFrame_readSet",
         "CoreJS.reachFrame_collectionCall",
         "CoreJS.reachFrame_fromWList",
