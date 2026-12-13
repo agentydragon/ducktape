@@ -268,7 +268,7 @@ private def checkIndexedMove (promises : List HostPromise) {baseline : Program}
   match checkIndexedPlan promises indexed spec plan with
   | .ok result => return result
   | .error reason =>
-    -- The last named use may have moved to a later worker. Keep the earlier
+    -- The last named use may have moved to a later module. Keep the earlier
     -- entry request as a side-effect import when it gives a different schedule.
     let retained := retainEntryRequests program plan
     if retained.execOrder == plan.execOrder then throw reason

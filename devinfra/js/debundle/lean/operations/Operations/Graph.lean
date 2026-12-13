@@ -360,7 +360,7 @@ def summarizeNodes (file : GraphModule) (base : GraphUnitId) (original : CoreJS.
   return summaries
 
 /-- Original syntax, its offset in the authenticated node array, and the current
-owners of its executable rows. Each worker has exactly one source file. -/
+owners of its executable rows. Each generated module has exactly one source file. -/
 structure GraphPart where
   file : GraphModule
   base : GraphUnitId
@@ -411,9 +411,9 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.Spec)
     let m := { moduleOfIndexed [] bundle plan planned with
       body := planned.stmts.filterMap fun id =>
         rows[FileUnitOrdinal.ofNat id]?.map fun stmt => (id, stmt) }
-    -- A worker borrows only the original import bindings its body uses,
+    -- A generated module borrows only the original import bindings its body uses,
     -- directly from their providers (including default and aliased imports).
-    -- Only workers need the names their bodies use: the original module, which
+    -- Only generated modules need the names their bodies use: the original module, which
     -- holds most of the chunk, keeps its imports.
     let mut external := part.original.imports
     if m.name != part.file.name then
@@ -463,10 +463,9 @@ private def GraphPart.current (part : GraphPart) : Except String Program := do
     return { m with body }
   return ⟨part.file.name, modules⟩
 
-/-- With `retainRequests`, a module keeps every module it requested before the
-move, as a side-effect import where it no longer uses a binding. Its last named
-use may have moved into a later worker, which would otherwise load that module
-after the modules this one still requests directly. -/
+/-- With `retainRequests`, a module keeps its original dependencies. If the last
+use of an imported name moves to a new module, keep a side-effect import so the
+provider still loads in the same order relative to the other dependencies. -/
 private def GraphPart.move (part : GraphPart) (current : Program) (request : MoveOperation)
     (retainRequests : Bool) : Except String GraphPart := do
   let modules ← part.build (placement current request)
@@ -845,7 +844,7 @@ private def Refused.toRefusal (refused : Refused) (kind : RefusalKind) : Refusal
 
 /-- The units an export mismatch of `original` implicates: those declaring a
 public binding whose cell differs, and, for a public name only `after` has
-(a binding left behind for a worker to import), the units elsewhere that read it. -/
+(a binding left behind for a new module to import), the units elsewhere that read it. -/
 private def exportUnits (original : CoreJS.Module) (after : Program) (a b : EntryExports.Bindings) : List GraphUnitId :=
   let differs := (a.filter fun (name, cell) => b.lookup name != some cell).map (·.1)
   let extra := (b.filter fun (name, _) => (a.lookup name).isNone).map (·.1)

@@ -41,7 +41,7 @@ test("a batch publishes the same modules as its moves one at a time", () => {
   assert.equal(observe(path.join(batch.out, "entry.mjs")), observe(entry));
 });
 
-test("interleaved moves keep original ordinals and bindings when a worker forwards a unit", () => {
+test("moving a statement twice preserves its original ordinal and bindings", () => {
   const source = "interleaved.mjs";
   const input = path.join(tmp, source);
   writeFileSync(input, "const a = 7; const b = 7; const c = 7; export const result = a + b + c;");
