@@ -277,7 +277,43 @@ doc - deciding consistent policy / policies on how deletions should work with li
 why". Each delete path chose its own rule when it was built. This section sorts the links into four
 kinds and proposes one rule per kind. The rules remain open. The initial inventory was traced on `devel` at ba306a4d.
 
+### When does deletion favor keeping records together?
+
+For each cascade option, name the intermediate state that would be unacceptable and who
+could observe it. If two changes must commit together, that favors having one service own
+both records in one database. Waiting for both deletions before returning success still
+allows other callers to see a partial result.
+
+For example, must a Sandbox and its launcher grant disappear together, or must the grant
+only stop authorizing new work when the Sandbox is retired? If authorization checks the
+target's live UID at that point, the binding could remain until a sweep removes it. If a
+caller can still exercise the grant, explain how to close that window. Compare the cost of
+coordinating separate services with moving the records into one transaction.
+
+### Should Agentplane support Kubernetes-style owner references?
+
+Should a caller be able to mark resources for cleanup together by recording an owner's UID
+on each dependent? Compare that option with defining cascades per resource kind. For example,
+could a coordinator Session own a temporary Sandbox it creates for a worker? What should happen
+if another Session starts using that Sandbox before the coordinator is deleted?
+
+For each proposed link, explain why the dependent should share the owner's lifetime, who can
+set or remove the link, and whether multiple owners are allowed. Decide separately whether the
+owner's deletion waits for cleanup or hands it off durably. For a Sandbox, either path must
+account for [what must stop before an Environment can go away](#what-must-stop-before-an-environment-can-go-away).
+
 ### Who controls the lifetime of a PolicyBinding?
+
+**Tentative operator preference (2026-12-13):** an Identity could own every PolicyBinding
+that names it as the subject, provided the relationship stays 1:N. The
+[binding schema](../policy/api/v1alpha1/types.go) gives each binding one subject, so several
+Identities cannot share a binding even when they share PolicySets. This proposal excludes
+ServiceAccount subjects.
+
+Deletion policy remains open. PolicyService could refuse Identity deletion while bindings
+exist or cascade to them. If cleanup must finish before deletion completes, compare a single
+transaction with a finalizer that waits for cleanup. A Sandbox could still trigger earlier
+revocation of a launcher grant.
 
 The [proposed PolicyBinding Actions](identity_ownership.md#proposed-policybinding-actions)
 need a rule for grants that link several records. For example, a launcher grant gives one
@@ -286,6 +322,36 @@ to the binding when the launcher Identity, worker Identity or Environment goes a
 link, decide whether deletion should block, remove the binding or leave it in place, and who
 can revoke it while all three records exist. Keep the choice of how to represent ownership
 open until those cases are settled.
+
+### Existing ownership mechanisms to review
+
+PolicyService already implements several lifetime rules for PostgreSQL records. Kubernetes
+does not collect these records, even when they carry Kubernetes-style owner references.
+
+- **Identity grants.** [Binding insertion](../policy_controller/internal/rpc/sandbox_bindings.go)
+  pins the subject in `identity_uid` and sets `identity_owned` when the
+  [identity-uid label](../policy/api/v1alpha1/metadata.go) matches. The
+  [store](../policy_controller/internal/identitystore/policies.go) distinguishes bindings that
+  block Identity deletion from owned bindings removed in the deletion transaction.
+- **Sandbox launcher grants.** The [writer](../policy_controller/internal/rpc/launcher.go)
+  puts a Sandbox owner reference on both the PolicySet and PolicyBinding. For an Identity
+  subject it **also** sets the ownership label on the binding. Deleting that Identity can
+  therefore remove the binding while the Sandbox and PolicySet remain. In the other direction,
+  the [owner sweep](../policy_controller/internal/controller/database.go) treats a deleting
+  Sandbox as live until its exact UID is gone. It retains a record if any recognized owner
+  is live and defers collection on lookup errors. It does not count the Identity label as an
+  owner reference.
+
+**Direction:** converge on one ownership model. Choose one authoritative way to express
+ownership and plan how to migrate existing records and retire competing sources of truth.
+Cleanup may still use a local transaction or a cross-service sweep. Both should derive the
+same decision from the same links.
+
+Test both deletion orders for the launcher grant: should losing **either** party
+end the grant, or should it survive until the **last** owner disappears? Simply moving the
+Identity label into the owner list could change that answer. Specify what happens to the
+remaining PolicySet, who can [revoke the binding](../policy_controller/internal/rpc/identities.go)
+while both parties exist, and how to keep a same-name replacement from inheriting a grant.
 
 ### Stuck Sessions and Sandboxes
 
@@ -300,7 +366,7 @@ progress, who can retry it and what the operator can safely do if that owner nev
 Use the [reachable Session states](session_lifecycle.md#reachable-states) to review which
 combinations should be allowed, which can be temporary and which must have a recovery path.
 For example, today a Session can be open after its required Environment has been deleted.
-[Whether to refuse deletion, confirm it or stop dependent Sessions](session_lifecycle.md#5-deleting-a-sandbox-with-open-sessions)
+[Whether to refuse deletion or stop dependent Sessions explicitly or by default](session_lifecycle.md#5-deleting-a-sandbox-with-open-sessions)
 is still open. Separately, decide [which cleanup belongs to each owner](#what-must-stop-before-an-environment-can-go-away).
 
 ### What each delete does today
@@ -350,7 +416,7 @@ is still open. Separately, decide [which cleanup belongs to each owner](#what-mu
   delete records they never created, and a completed delete should leave nothing behind.
 - **Live use: one rule for every target, refuse or revoke.** Refuse names the users until they stop,
   as Identity claims do today. Revoke lets the delete proceed and holders fail closed on the dead
-  UID. A confirmed delete that stops its users first is refuse with an explicit cascade. Identity
+  UID. A service could refuse by default but allow an explicit cascade that stops users first. Identity
   deletion's choice is "Decide later"
   ([`RECORD_COLOCATION_DESIGN`](task_dag.md#record_colocation_design--which-records-share-a-database-or-service)).
   Why one rule: today a Sandbox delete leaves its Sessions open with nowhere to run, which neither
@@ -368,7 +434,8 @@ is still open. Separately, decide [which cleanup belongs to each owner](#what-mu
   offers, names what refuses it and what it would remove. The web UI shows that answer instead of
   its own checks, which
   [disagree with the server](identity_ownership.md#three-delete-checks-that-disagree). Why: the
-  record's owner is the only one that sees every link.
+  record's owner is the only one that sees every link. The frontend decides whether to ask for
+  confirmation. The service checks the requested operation against current links at deletion time.
 
 ### Should a deleted Identity stay readable as a deactivated record?
 
@@ -564,6 +631,12 @@ need that operation? Similarly, readiness can be learned from a reconnecting run
 attachment facts must a replacement replica remember to avoid routing commands to a stale runtime?
 The answers inform the API, table layout and owning service.
 
+Use [quiescence](#what-must-stop-before-an-environment-can-go-away) to test proposed object
+boundaries. For each part we could replace or delete independently, ask which work must stop
+and which obligations survive. Could a separate Session host record track responsibility for
+local journals until History acknowledges them, even after the Pod is gone? Compare that with
+tracking the same obligations on the Environment record.
+
 The Sandbox UID still fences Dispatcher placement and is retained in History. The controller seals
 Sessions and deletes workload resources by UID label before removing the Sandbox row; it does not
 rely on Kubernetes garbage collection. [Environments](../environments/README.md#design-notes)
@@ -608,6 +681,7 @@ credentials, runtime attachment and provisioning. Test the split against three c
 - **Execution only.** Compare an [Action box](#could-an-action-box-be-an-execution-only-environment)
   with an Environment where a central Session runs commands while its harness lives elsewhere.
   Who stops new execution, accounts for outstanding commands and reports uncertain outcomes?
+  What evidence lets us skip Session quiescence even if an earlier Runtime hosted a harness?
   What happens to the central Session when it loses this executor?
 - **Hosted a harness.** Which local state must survive compute shutdown? Could the host hand
   off a sealed journal for independent delivery to History? What evidence would allow storage
