@@ -184,6 +184,7 @@ go_test(
         "//agentplane/proto:delegation_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/testing/grpcserver",
+        "//agentplane/testing/grpcstream",
         "//agentplane/testing/kubeapiserver",
         "//agentplane/testing/listenertest",
         "//agentplane/testing/postgres",

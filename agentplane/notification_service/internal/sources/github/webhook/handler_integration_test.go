@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"hash"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -30,8 +29,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/testlog"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
@@ -196,20 +197,6 @@ func (r route) storedPayload(t *testing.T, id string) []byte {
 	return payload
 }
 
-func sameJSON(t *testing.T, got, want []byte) {
-	t.Helper()
-	var gotValue, wantValue any
-	if err := json.Unmarshal(got, &gotValue); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(want, &wantValue); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(gotValue, wantValue) {
-		t.Fatalf("stored payload %s, want %s", got, want)
-	}
-}
-
 func issueComment(number int, comment string) []byte {
 	return fmt.Appendf(nil,
 		`{"action":"created","installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},"issue":{"number":%d},"comment":{"body":%q}}`,
@@ -226,52 +213,6 @@ func issueCommentOfSize(t *testing.T, size int) []byte {
 	return issueComment(7, strings.Repeat("x", size-len(empty)))
 }
 
-// logBuffer collects log lines; the handler logs from the server's goroutines.
-type logBuffer struct {
-	mu   sync.Mutex
-	data bytes.Buffer
-}
-
-func (b *logBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.data.Write(p)
-}
-
-func (b *logBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.data.String()
-}
-
-// rejections are the records of refused deliveries.
-func (b *logBuffer) rejections(t *testing.T) []map[string]any {
-	t.Helper()
-	var records []map[string]any
-	for _, line := range strings.Split(strings.TrimSpace(b.String()), "\n") {
-		if line == "" {
-			continue
-		}
-		var record map[string]any
-		if err := json.Unmarshal([]byte(line), &record); err != nil {
-			t.Fatalf("log line is not JSON: %v: %s", err, line)
-		}
-		if record["msg"] == "GitHub webhook rejected" {
-			records = append(records, record)
-		}
-	}
-	return records
-}
-
-func captureLogs(t *testing.T) *logBuffer {
-	t.Helper()
-	logs := &logBuffer{}
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-	return logs
-}
-
 func TestAcceptedDeliveryIsStoredOnceAndRedeliveredAsDuplicate(t *testing.T) {
 	r := newRoute(t, nil)
 	d := signedDelivery("issue_comment", issueComment(7, "hello"))
@@ -281,7 +222,7 @@ func TestAcceptedDeliveryIsStoredOnceAndRedeliveredAsDuplicate(t *testing.T) {
 	if contentType := first.header.Get("Content-Type"); contentType != "application/json" {
 		t.Errorf("Content-Type %q", contentType)
 	}
-	sameJSON(t, r.storedPayload(t, d.id), d.body)
+	jsonassert.SameValue(t, r.storedPayload(t, d.id), d.body)
 
 	d.post(t, r.URL).expect(t, http.StatusAccepted, receipt{Accepted: true, Duplicate: true})
 	if count := r.stored(t, d.id); count != 1 {
@@ -336,7 +277,7 @@ func TestRedeliveryWithOtherContentIsAConflict(t *testing.T) {
 	changed := signedDelivery("issue_comment", issueComment(7, "changed"))
 	changed.id = first.id
 	changed.post(t, r.URL).expect(t, http.StatusConflict, refusal{Detail: githubstate.ErrDeliveryReused.Error()})
-	sameJSON(t, r.storedPayload(t, first.id), first.body)
+	jsonassert.SameValue(t, r.storedPayload(t, first.id), first.body)
 }
 
 func TestPingIsAcceptedUnparsedAndStoresNothing(t *testing.T) {
@@ -465,7 +406,7 @@ func TestRefusedDeliveriesAreLoggedBoundedAndRedacted(t *testing.T) {
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			logs := captureLogs(t)
+			logs := testlog.Capture(t)
 			d := signedDelivery(c.event, c.body)
 			if c.corrupt != nil {
 				c.corrupt(&d)
@@ -473,7 +414,7 @@ func TestRefusedDeliveriesAreLoggedBoundedAndRedacted(t *testing.T) {
 			signed := d.signature
 			d.post(t, r.URL).expect(t, c.status, refusal{Detail: c.detail})
 
-			records := logs.rejections(t)
+			records := logs.Records(t, "msg", "GitHub webhook rejected")
 			if len(records) != 1 {
 				t.Fatalf("%d rejection records, want 1: %s", len(records), logs)
 			}
@@ -509,7 +450,7 @@ func TestRefusedDeliveriesAreLoggedBoundedAndRedacted(t *testing.T) {
 }
 
 func TestBodyLimitIsInclusiveAndCheckedBeforeTheSignature(t *testing.T) {
-	logs := captureLogs(t)
+	logs := testlog.Capture(t)
 	r := newRoute(t, nil)
 
 	atLimit := signedDelivery("issue_comment", issueCommentOfSize(t, bodyLimit))
@@ -518,7 +459,7 @@ func TestBodyLimitIsInclusiveAndCheckedBeforeTheSignature(t *testing.T) {
 	over := signedDelivery("issue_comment", issueCommentOfSize(t, bodyLimit+1))
 	over.signature = sign([]byte("a body that was not sent"))
 	over.post(t, r.URL).expect(t, http.StatusRequestEntityTooLarge, refusal{Detail: "GitHub payload exceeds configured limit"})
-	records := logs.rejections(t)
+	records := logs.Records(t, "msg", "GitHub webhook rejected")
 	if len(records) != 1 || records[0]["reason"] != "body_too_large" || records[0]["status"] != float64(http.StatusRequestEntityTooLarge) || records[0]["delivery_id"] != over.id {
 		t.Fatalf("oversized webhook log: %v", records)
 	}
@@ -731,5 +672,29 @@ func TestNoFollowersDoNotNeedWorkerWakeups(t *testing.T) {
 	}
 	if wakes(d, receipt{Accepted: true, Duplicate: true}) {
 		t.Error("a redelivery woke the workers")
+	}
+}
+
+func TestReceiptDoesNotWaitForReconciliation(t *testing.T) {
+	db := openDatabase(t, integrationDatabase.Clone(t))
+	handler := newHandlerWithRetention(db, settings.Retention{Hours: new(7), PayloadHours: new(0)}, func(s *settings.Settings) { s.AsyncReceipts = true })
+	url := serve(t, handler)
+	d := signedDelivery("issue_comment", issueComment(7, "pending"))
+	err := transaction.New(db).Run(t.Context(), func(tx transaction.Tx) error {
+		if err := githubstate.Lock(t.Context(), tx); err != nil {
+			return err
+		}
+		d.post(t, url).expect(t, http.StatusAccepted, receipt{Accepted: true})
+		d.post(t, url).expect(t, http.StatusAccepted, receipt{Accepted: true, Duplicate: true})
+		changed := signedDelivery("issue_comment", issueComment(7, "changed"))
+		changed.id = d.id
+		changed.post(t, url).expect(t, http.StatusConflict, refusal{Detail: githubstate.ErrDeliveryReused.Error()})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM github_delivery_work w JOIN github_delivery d ON d.position=w.delivery_position WHERE payload IS NULL AND delivery_id=$1`, d.id) != 1 {
+		t.Fatal("missing pending receipt without raw payload")
 	}
 }

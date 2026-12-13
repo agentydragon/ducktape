@@ -58,10 +58,12 @@ name alone on creation to resolve it under the writer lock. To edit a returned s
 send the reference list alone or keep both projections consistent. The service rejects
 conflicting names or UIDs. An omitted UID on an existing entry preserves its prior pin.
 
-During rollout, field 5 carries the references and fields 2 and 4 carry the same names
-and pins for older replicas. A reader receiving only fields 2 and 4 pairs the supplied
-values without querying the catalog by name. Removing those fields requires every
-writer, reader and rollback image to support direct references first.
+After the [migration 22 checks](README.md#retiring-the-old-set-fields), readers
+authorize only from field 5. A stored binding or grant without direct references
+grants nothing. Repair requires explicit UIDs. PolicyService accepts names and
+optional pins on writes and still projects fields 2 and 4 for older consumers.
+Removing the projections requires every writer, reader and rollback image to
+support direct references first.
 
 ## Grants
 

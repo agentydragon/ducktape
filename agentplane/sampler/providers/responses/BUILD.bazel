@@ -50,6 +50,7 @@ go_test(
         "//agentplane/sampler/testing/wiretest",
         "//agentplane/testing/httptransport",
         "//agentplane/testing/jsonassert",
+        "//agentplane/testing/metrics",
         "@io_opentelemetry_go_otel//:otel",
         "@io_opentelemetry_go_otel_sdk_metric//:metric",
         "@io_opentelemetry_go_otel_sdk_metric//metricdata",

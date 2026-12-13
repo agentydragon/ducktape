@@ -5,30 +5,6 @@ import (
 	"slices"
 )
 
-// SetReferences converts a previous release's representation without resolving
-// names. Empty pins stay empty and zero UUIDs stay unresolved.
-func SetReferences(names []string, pins map[string]string) []SetReference {
-	refs := make([]SetReference, len(names))
-	for i, name := range names {
-		refs[i] = SetReference{Name: name, UID: pins[name]}
-	}
-	return refs
-}
-
-func (s PolicyBindingSpec) References() []SetReference {
-	if s.PolicySetRefs != nil {
-		return s.PolicySetRefs
-	}
-	return SetReferences(s.PolicySets, s.PolicySetUIDs)
-}
-
-func (s ServiceAccountGrantSpec) References() []SetReference {
-	if s.RoleSetRefs != nil {
-		return s.RoleSetRefs
-	}
-	return SetReferences(s.RoleSets, s.RoleSetUIDs)
-}
-
 // Project the old fields for readers that predate field 5. Reject ambiguous
 // writes instead of letting different releases authorize different targets.
 func project(refs []SetReference, names *[]string, pins *map[string]string) error {

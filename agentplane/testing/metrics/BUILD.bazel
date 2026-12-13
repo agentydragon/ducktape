@@ -1,0 +1,14 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "metrics",
+    testonly = True,
+    srcs = ["metrics.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/testing/metrics",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "@io_opentelemetry_go_otel//:otel",
+        "@io_opentelemetry_go_otel_sdk_metric//:metric",
+        "@io_opentelemetry_go_otel_sdk_metric//metricdata",
+    ],
+)

@@ -244,17 +244,11 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	healthpb.RegisterHealthServer(server, healthServer)
 	go func() { reportUnexpected(ctx, failed, "gRPC listener", server.Serve(rpcListener)) }()
 
-	var result error
-	select {
-	case err := <-failed:
-		result = err
-	case <-ctx.Done():
-		result = ctx.Err()
-	}
+	result := graceful.Wait(ctx, failed)
 	stopGate() // first, so a late SERVING cannot overwrite the shutdown status
 	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	cancel()
-	closing, release := context.WithTimeout(context.Background(), 5*time.Second)
+	closing, release := graceful.DrainContext(context.Background())
 	defer release()
 	graceful.Stop(closing, server)
 	return result

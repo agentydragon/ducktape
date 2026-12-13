@@ -9,13 +9,13 @@ function set(name: string, credentials: string[]): [string, PolicySet] {
   return [
     name,
     create(PolicySetSchema, {
-      identity: { name },
+      identity: { name, uid: `uid-${name}` },
       spec: {
         rules: [
           ...credentials.map((credential) => ({
             type: "egress",
             hosts: ["fake.invalid"],
-            credentialRef: { name: credential },
+            credentialRef: { name: credential, uid: `uid-${credential}` },
           })),
           { type: "egress", hosts: ["no-credential.invalid"] },
           { type: "action_auto_approve", policy: { type: "exact_actions" } },
@@ -24,12 +24,16 @@ function set(name: string, credentials: string[]): [string, PolicySet] {
     }),
   ];
 }
-const binding = (...sets: string[]) => create(PolicyBindingSchema, { spec: { policySets: sets } });
+const binding = (...sets: string[]) =>
+  create(PolicyBindingSchema, {
+    spec: { policySetRefs: sets.map((name) => ({ name, uid: `uid-${name}` })) },
+  });
 const credentials = new Map<string, Credential>([
   [
     "impersonate-shared",
     create(CredentialSchema, {
       name: "impersonate-shared",
+      uid: "uid-impersonate-shared",
       kubernetesServiceAccount: { namespace: "fake-accounts", name: "shared" },
     }),
   ],
@@ -37,10 +41,11 @@ const credentials = new Map<string, Credential>([
     "impersonate-temporary",
     create(CredentialSchema, {
       name: "impersonate-temporary",
+      uid: "uid-impersonate-temporary",
       kubernetesServiceAccount: { namespace: "fake-accounts", name: "temporary" },
     }),
   ],
-  ["secret-token", create(CredentialSchema, { name: "secret-token" })],
+  ["secret-token", create(CredentialSchema, { name: "secret-token", uid: "uid-secret-token" })],
 ]);
 const sets = new Map([
   set("shared-use", ["impersonate-shared", "secret-token"]),
@@ -66,6 +71,75 @@ it.each([
 
 it("is incomplete before the credential inventory arrives", () => {
   expect(kubernetesAccounts([binding("shared-use")], sets, null)).toEqual({ accounts: [], complete: false });
+});
+
+it("does not infer accounts from a recreated or unpinned PolicySet", () => {
+  const recreated = new Map(sets).set(
+    "shared-use",
+    create(PolicySetSchema, {
+      identity: { name: "shared-use", uid: "new-uid" },
+      spec: {
+        rules: [
+          {
+            type: "egress",
+            hosts: ["fake.invalid"],
+            credentialRef: { name: "impersonate-shared", uid: "uid-impersonate-shared" },
+          },
+        ],
+      },
+    })
+  );
+  expect(kubernetesAccounts([binding("shared-use")], recreated, credentials)).toEqual({
+    accounts: [],
+    complete: false,
+  });
+  expect(
+    kubernetesAccounts(
+      [create(PolicyBindingSchema, { spec: { policySetRefs: [{ name: "shared-use", uid: "" }] } })],
+      sets,
+      credentials
+    )
+  ).toEqual({ accounts: [], complete: false });
+});
+
+it("is incomplete when a binding has no pinned references", () => {
+  expect(kubernetesAccounts([create(PolicyBindingSchema, { spec: {} })], sets, credentials)).toEqual({
+    accounts: [],
+    complete: false,
+  });
+});
+
+it("does not infer accounts from a replaced or unpinned credential", () => {
+  const policySet = create(PolicySetSchema, {
+    identity: { name: "credential-use", uid: "credential-use-uid" },
+    spec: {
+      rules: [
+        {
+          type: "egress",
+          hosts: ["fake.invalid"],
+          credentialRef: { name: "impersonate-shared", uid: "old-credential-uid" },
+        },
+      ],
+    },
+  });
+  const bindingForCredentialSet = create(PolicyBindingSchema, {
+    spec: { policySetRefs: [{ name: "credential-use", uid: "credential-use-uid" }] },
+  });
+  expect(kubernetesAccounts([bindingForCredentialSet], new Map([["credential-use", policySet]]), credentials)).toEqual({
+    accounts: [],
+    complete: false,
+  });
+
+  const unpinned = create(PolicySetSchema, {
+    identity: { name: "credential-use", uid: "credential-use-uid" },
+    spec: {
+      rules: [{ type: "egress", hosts: ["fake.invalid"], credentialRef: { name: "impersonate-shared" } }],
+    },
+  });
+  expect(kubernetesAccounts([bindingForCredentialSet], new Map([["credential-use", unpinned]]), credentials)).toEqual({
+    accounts: [],
+    complete: false,
+  });
 });
 
 it("reaches nothing without bindings", () => {

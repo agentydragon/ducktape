@@ -17,9 +17,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// githubIngressLock is the advisory lock every transaction that changes shared GitHub state takes first, so
-// that delivery positions are allocated in commit order and a subscription's start position is a clean
-// boundary. Lock order: this lock, then subscriptions. It is never held across a call to GitHub.
+// githubIngressLock protects shared observations, grants and subscription boundaries.
+// Take it before subscription locks and never hold it across a call to GitHub.
 const githubIngressLock = 0x474854504E
 
 func Lock(ctx context.Context, tx transaction.Tx) error {

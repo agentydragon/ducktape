@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"reflect"
 	"strconv"
-	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +15,7 @@ import (
 
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
+	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
@@ -76,49 +75,13 @@ func (a ownedActions) ListActionRequestEvents(_ context.Context, request *action
 	return response, nil
 }
 
-// command is what a Dispatcher was asked to deliver.
-type command struct{ session, id, text string }
-
-// noticeHint is all a notice tells its Session: the inbox to read, and how far it was acknowledged and filled when
-// the notice was prepared.
-type noticeHint struct {
-	InboxID                   string `json:"inbox_id"`
-	AcknowledgedAtPreparation int64  `json:"acknowledged_at_preparation"`
-	ThroughAtPreparation      int64  `json:"through_at_preparation"`
-}
-
-// hint decodes a notice's text, failing the test on anything the hint does not hold.
-func hint(t *testing.T, text string) noticeHint {
-	t.Helper()
-	decoder := json.NewDecoder(strings.NewReader(strings.TrimPrefix(text, "Agentplane inbox notice: ")))
-	decoder.DisallowUnknownFields()
-	var decoded noticeHint
-	if err := decoder.Decode(&decoded); err != nil {
-		t.Fatalf("notice %q: %v", text, err)
-	}
-	return decoded
-}
-
-// losingDispatcher stores every command it is sent, and tells the caller of the first that the call failed: the
-// command is committed and its response is lost.
-type losingDispatcher struct {
+type mailboxDispatcher struct {
 	openingDispatcher
-	mu        sync.Mutex
-	submitted []command
-	mailbox   []*dispatcherpb.AppendMailboxEventRequest
+	mailbox mailboxtesting.Fake
 }
 
-func (d *losingDispatcher) AppendMailboxEvent(_ context.Context, in *dispatcherpb.AppendMailboxEventRequest) (*dispatcherpb.AppendMailboxEventResponse, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.mailbox = append(d.mailbox, in)
-	return &dispatcherpb.AppendMailboxEventResponse{}, nil
-}
-
-func (d *losingDispatcher) appended() []*dispatcherpb.AppendMailboxEventRequest {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return append([]*dispatcherpb.AppendMailboxEventRequest(nil), d.mailbox...)
+func (d *mailboxDispatcher) AppendMailboxEvent(ctx context.Context, in *dispatcherpb.AppendMailboxEventRequest) (*dispatcherpb.AppendMailboxEventResponse, error) {
+	return d.mailbox.AppendMailboxEvent(ctx, in)
 }
 
 type openingDispatcher struct {
@@ -136,24 +99,6 @@ func (openingDispatcher) GetSession(ctx context.Context, request *dispatcherpb.G
 		},
 		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: sandboxName, Uid: sandboxUID}}}},
 	}}, nil
-}
-
-func (d *losingDispatcher) SubmitInput(_ context.Context, in *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.submitted = append(d.submitted, command{in.GetSessionId(), in.GetCommandId(), in.GetText()})
-	if len(d.submitted) == 1 {
-		return nil, status.Error(codes.Unavailable, "test-lost-response")
-	}
-	return &dispatcherpb.SubmitInputResponse{Dispatch: &dispatcherpb.Dispatch{
-		CommandId: in.GetCommandId(), State: dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER,
-	}}, nil
-}
-
-func (d *losingDispatcher) commands() []command {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return append([]command(nil), d.submitted...)
 }
 
 // agentGRPC calls a workload RPC as the given Identity and returns the protobuf JSON view used by the CLI.
@@ -218,7 +163,7 @@ func TestAnAgentFollowsAnActionIntoTheSessionsMailbox(t *testing.T) {
 	actionService := grpcserver.ServeRegistered(t, func(server *grpc.Server) {
 		actionpb.RegisterActionServiceServer(server, ownedActions{owners: map[string]string{mine: sandboxName, theirs: otherName}})
 	})
-	dispatcher := &losingDispatcher{}
+	dispatcher := &mailboxDispatcher{}
 	dispatcherAddress := grpcserver.ServeRegistered(t, func(s *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(s, dispatcher) })
 	service := start(t, func(c *config) {
 		c.Actions.URL = "http://" + actionService
@@ -266,10 +211,10 @@ func TestAnAgentFollowsAnActionIntoTheSessionsMailbox(t *testing.T) {
 
 	eventually.Eventually(t, "both events to reach the mailbox", func() bool {
 		wake(t, service)
-		return len(dispatcher.appended()) >= 2
+		return len(dispatcher.mailbox.Requests()) >= 2
 	})
 	var states []any
-	for i, appended := range dispatcher.appended() {
+	for i, appended := range dispatcher.mailbox.Requests() {
 		event := appended.GetEvent()
 		if appended.GetSessionId() != testSession || event.GetProvider() != "actions" ||
 			event.GetSourceEventKey() != mine+":"+strconv.Itoa(i+1) ||

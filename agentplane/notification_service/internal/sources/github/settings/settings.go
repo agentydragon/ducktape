@@ -13,7 +13,8 @@ import (
 // Settings is the effective GitHub configuration. Static fields decode from the `github` YAML block; credentials are
 // populated from their explicit Secret-backed environment inputs after decoding.
 type Settings struct {
-	WakeMode string `mapstructure:"wake_mode"`
+	AsyncReceipts bool   `mapstructure:"async_receipts"`
+	WakeMode      string `mapstructure:"wake_mode"`
 	// APIURL is the trusted GitHub REST API base URL; it receives App JWTs and installation tokens. A path prefix
 	// (GitHub Enterprise's /api/v3) is allowed.
 	APIURL                string  `mapstructure:"api_url"`

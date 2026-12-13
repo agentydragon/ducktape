@@ -20,7 +20,7 @@ func goldenIngest(t *testing.T, d githubfixture.GoldenDelivery) githubstate.Inge
 	}
 	ingest := githubstate.Ingest{
 		AppID: d.Ingest.AppID, DeliveryID: d.Ingest.DeliveryID, InstallationID: d.Ingest.InstallationID,
-		Event: d.Ingest.Event, Digest: digest, Payload: d.Ingest.Payload, Action: d.Ingest.Action, HeadSHA: d.Ingest.HeadSHA,
+		Event: d.Ingest.Event, Digest: digest, Payload: d.Ingest.Payload, Action: d.Ingest.Action, Projection: githubstate.Projection{HeadSHA: d.Ingest.HeadSHA},
 	}
 	if d.Ingest.RepositoryID != nil {
 		ingest.Repository = &githubmodel.Repository{ID: *d.Ingest.RepositoryID, Name: *d.Ingest.RepositoryName}

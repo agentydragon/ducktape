@@ -51,10 +51,18 @@ During a rolling upgrade, the previous binary can still write JSONB. Triggers sy
 and new fields in either direction, and constraints reject disagreement. Roll back by restoring the
 previous binary with the upgraded database.
 
-After all rollback versions use typed references, check that the four retired caller columns remain
-empty and all three document equality constraints are valid. A new migration can then drop the seven
-JSONB columns, the three synchronization triggers and their functions, and `mcp_identity_document`.
-Keep the pair constraints.
+Migration 8 (`migrations/mcp_edge/00008_retire_identity_jsonb.sql`) is gated on the rollback window:
+before applying it, every supported rollback binary must use the typed name and UID pairs. The v7
+binary does so; integration coverage starts its migration set and exercises Connection reads and
+updates on the v8 schema. Do not roll back below v7 after migration 8 applies.
+
+Migration 8 locks the three tables and refuses to proceed if any of the four retired caller columns
+contains consent, if any of the three JSONB Identity documents differs from its typed pair, or if a
+document equality constraint or typed pair completeness constraint is absent or unvalidated. It then
+drops all seven JSONB columns, the three document equality checks, the legacy caller checks,
+synchronization triggers and functions, and `mcp_identity_document`. It retains
+`bound_identity_complete`, `original_identity_complete` and `caller_identity_complete`, which keep
+each typed name and UID present or absent together.
 
 ## Agent guides
 

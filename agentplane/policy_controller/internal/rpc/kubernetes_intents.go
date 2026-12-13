@@ -231,7 +231,6 @@ func grantRecordMessage(record identitystore.PolicyRecord) (*policypb.ServiceAcc
 	if err := record.Decode(&object); err != nil {
 		return nil, err
 	}
-	object.Spec.RoleSetRefs = object.Spec.References()
 	spec, err := resourceproto.Encode(object.Spec, &resourcepb.ServiceAccountGrantSpec{})
 	if err != nil {
 		return nil, err

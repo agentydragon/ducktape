@@ -38,7 +38,7 @@ func policyOf(rules ...policyapi.Rule) *reader.Index[Rule] {
 	})
 	policy.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "test-binding"},
-		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Namespace: sender.Namespace, Name: sender.Name}, PolicySets: []string{"test-set"}, PolicySetUIDs: map[string]string{"test-set": "set-uid"}},
+		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Namespace: sender.Namespace, Name: sender.Name}, PolicySetRefs: []policyapi.SetReference{{Name: "test-set", UID: "set-uid"}}},
 	})
 	return policy
 }
@@ -117,7 +117,7 @@ func TestABindingNamingAnIdentityLetsItsLiveIncarnationSend(t *testing.T) {
 	})
 	policy.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "test-binding"},
-		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "test-agent", UID: currentUID}}, PolicySets: []string{"test-set"}, PolicySetUIDs: map[string]string{"test-set": "set-uid"}},
+		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "test-agent", UID: currentUID}}, PolicySetRefs: []policyapi.SetReference{{Name: "test-set", UID: "set-uid"}}},
 	})
 	policy.PutIdentity(auth.Identity{Name: "test-agent", UID: currentUID})
 	if !Permits(policy, reader.Identity{Name: "test-agent", UID: currentUID}, recipient()) {

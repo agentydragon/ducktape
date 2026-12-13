@@ -38,6 +38,6 @@ bazel run //skills/info_gathering/evals/twenty_questions/x:compare_results_bin -
 
 - [prompts.py](../prompts.py) loads the catalog and renders the prompts.
 - [result_types.py](../result_types.py) defines the result and log formats.
-- [shared/cli.py](shared/cli.py) defines the comparison arguments and model defaults.
+- [shared/cli.py](shared/cli.py) stages the skill, starts the scratch server and saves results for PydanticAI and the OpenAI Agents SDK.
 - [shared/game_record.py](shared/game_record.py) tracks turns and writes comparison transcripts.
 - [docker_exec.py](../../../../eval_infra/docker_exec.py) provides the scratch container.

@@ -14,6 +14,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/informer"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
@@ -56,7 +57,7 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 	subject := policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name, UID: identity.UID}}
 	retainedSet := l.policy.DatabasePolicySet(t, "retained")
 	l.policy.SeedDatabasePolicyBinding(t, "a-retained", policyapi.PolicyBindingSpec{
-		Subject: subject, PolicySets: []string{"retained"}, PolicySetUIDs: map[string]string{"retained": string(retainedSet.UID)},
+		Subject: subject, PolicySetRefs: []policyapi.SetReference{{Name: "retained", UID: string(retainedSet.UID)}},
 	})
 	l.policy.GrantIdentityPolicy(t, identity, "retained", "revocable")
 
@@ -308,9 +309,9 @@ func TestKnownExpiryClosesIdleConnectDuringWatchOutage(t *testing.T) {
 	l.index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "runner", Namespace: policyNamespace},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}},
-			PolicySets: []string{"egress"}, PolicySetUIDs: testPolicySetUIDs([]string{"egress"}),
-			ExpiresAt: &metav1.Time{Time: expires},
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}},
+			PolicySetRefs: policytest.SetRefs("egress"),
+			ExpiresAt:     &metav1.Time{Time: expires},
 		},
 	})
 	failWatch(l, reader.PolicyBindings)

@@ -23,10 +23,10 @@ const (
 func TestEvaluateMatchesEachSelectorAsAnAndAndTheListAsAnOr(t *testing.T) {
 	index := indexFor(t, policyapi.EnvironmentSelector{
 		Sandbox:       &policyapi.SandboxTarget{Name: "test-first", UID: otherUID},
-		BoundIdentity: &policyapi.BoundIdentitySelector{Name: "test-worker"},
+		BoundIdentity: &policyapi.BoundIdentitySelector{Name: "test-worker", UID: otherUID},
 	}, policyapi.EnvironmentSelector{
 		Sandbox:       &policyapi.SandboxTarget{Name: "test-target", UID: testTarget},
-		BoundIdentity: &policyapi.BoundIdentitySelector{Name: "test-worker"},
+		BoundIdentity: &policyapi.BoundIdentitySelector{Name: "test-worker", UID: otherUID},
 	})
 	target := sandbox("test-target", testTarget, "test-worker")
 	if Denied == Evaluate(index, caller(), resume, target) {
@@ -44,6 +44,20 @@ func TestEvaluateMatchesEachSelectorAsAnAndAndTheListAsAnOr(t *testing.T) {
 				t.Error("a Sandbox that did not match every selector field was allowed")
 			}
 		})
+	}
+}
+
+func TestBoundIdentityDoesNotFollowSameNameReplacement(t *testing.T) {
+	for _, bound := range []*policyapi.BoundIdentitySelector{{Self: true}, {Name: testCaller, UID: testUID}} {
+		index := indexFor(t, policyapi.EnvironmentSelector{BoundIdentity: bound})
+		target := sandbox("test-target", testTarget, testCaller)
+		if Evaluate(index, caller(), resume, target) == Denied {
+			t.Fatal("original Identity refused")
+		}
+		target.Identity.UID = otherUID
+		if Evaluate(index, caller(), resume, target) != Denied {
+			t.Fatal("replacement inherited grant")
+		}
 	}
 }
 
@@ -95,11 +109,13 @@ func TestParseRuleRefusesOperationsFieldsAndMalformedSelectors(t *testing.T) {
 	invalid := map[string]policyapi.Rule{
 		"wrong type":            {Type: "session_inbox_access", Operations: []string{resume}, Environments: valid.Environments},
 		"missing operation":     {Type: ruleType, Environments: valid.Environments},
-		"unsupported operation": ruleWithOperations([]string{"read"}, valid.Environments...),
+		"unsupported operation": ruleWithOperations([]string{"delete"}, valid.Environments...),
 		"duplicate operation":   ruleWithOperations([]string{resume, resume}, valid.Environments...),
 		"missing selectors":     {Type: ruleType, Operations: []string{resume}},
 		"empty selector":        rule(policyapi.EnvironmentSelector{}),
 		"empty Sandbox name":    rule(policyapi.EnvironmentSelector{Sandbox: &policyapi.SandboxTarget{}}),
+		"unresolved name":       rule(policyapi.EnvironmentSelector{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "test-worker"}}),
+		"pin on self":           rule(policyapi.EnvironmentSelector{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true, UID: testUID}}),
 		"empty bound Identity":  rule(policyapi.EnvironmentSelector{BoundIdentity: &policyapi.BoundIdentitySelector{}}),
 		"name and self":         rule(policyapi.EnvironmentSelector{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "test-worker", Self: true}}),
 		"irrelevant field":      func() policyapi.Rule { r := valid; r.Targets = &policyapi.SandboxTargets{AllSandboxes: true}; return r }(),
@@ -129,8 +145,8 @@ func TestUnsupportedRulesAreRefusedByTheSharedReaderAndGrantNothing(t *testing.T
 	index.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-binding"},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: testCaller, UID: testUID}},
-			PolicySets: []string{"test-set"}, PolicySetUIDs: map[string]string{"test-set": testSetUID},
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: testCaller, UID: testUID}},
+			PolicySetRefs: []policyapi.SetReference{{Name: "test-set", UID: testSetUID}},
 		},
 	})
 
@@ -148,7 +164,10 @@ func caller() reader.Identity { return reader.Identity{Name: testCaller, UID: te
 func sandbox(name string, uid types.UID, identity string) Environment {
 	result := Environment{Name: name, UID: uid}
 	if identity != "" {
-		result.Identity = &identity
+		result.Identity = &reader.Identity{Name: identity, UID: otherUID}
+		if identity == testCaller {
+			result.Identity.UID = testUID
+		}
 	}
 	return result
 }
@@ -164,8 +183,8 @@ func indexFor(t *testing.T, selectors ...policyapi.EnvironmentSelector) *reader.
 	index.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-binding"},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: testCaller, UID: testUID}},
-			PolicySets: []string{"test-set"}, PolicySetUIDs: map[string]string{"test-set": testSetUID},
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: testCaller, UID: testUID}},
+			PolicySetRefs: []policyapi.SetReference{{Name: "test-set", UID: testSetUID}},
 		},
 	})
 	if got := index.Resolve([]string{"test-set"}); len(got.Refused) > 0 || got.Rules() != 1 {
@@ -183,12 +202,12 @@ func ruleWithOperations(operations []string, selectors ...policyapi.EnvironmentS
 }
 
 func TestOperationsGrantOnlyTheirNamedCapability(t *testing.T) {
-	for _, operations := range [][]string{{resume}, {bindSession}, {resume, bindSession}} {
+	for _, operations := range [][]string{{read}, {resume}, {bindSession}, {resume, bindSession}, {read, resume, bindSession}} {
 		t.Run(fmt.Sprint(operations), func(t *testing.T) {
 			index := indexFor(t, policyapi.EnvironmentSelector{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}})
 			index.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "test-set", UID: types.UID(testSetUID)}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{ruleWithOperations(operations, policyapi.EnvironmentSelector{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}})}}})
 			target := sandbox("test-target", testTarget, testCaller)
-			for _, operation := range []string{resume, bindSession} {
+			for _, operation := range []string{read, resume, bindSession} {
 				if got := Evaluate(index, caller(), operation, target) != Denied; got != slices.Contains(operations, operation) {
 					t.Fatalf("%v grants %s = %v", operations, operation, got)
 				}
@@ -203,7 +222,7 @@ func TestBindSessionNamedSandboxAlsoPinsBoundIdentity(t *testing.T) {
 		if _, err := ParseRule(ruleWithOperations([]string{bindSession}, named)); err == nil {
 			t.Fatalf("bind_session accepted a Sandbox without boundIdentity (UID %s)", uid)
 		}
-		named.BoundIdentity = &policyapi.BoundIdentitySelector{Name: "test-worker"}
+		named.BoundIdentity = &policyapi.BoundIdentitySelector{Name: "test-worker", UID: otherUID}
 		if _, err := ParseRule(ruleWithOperations([]string{resume, bindSession}, named)); err != nil {
 			t.Fatal(err)
 		}
@@ -213,10 +232,10 @@ func TestBindSessionNamedSandboxAlsoPinsBoundIdentity(t *testing.T) {
 func TestEvaluateReportsWhetherOnlyBoundIdentitySelectorsGrant(t *testing.T) {
 	byName := policyapi.EnvironmentSelector{Sandbox: &policyapi.SandboxTarget{Name: "test-target"}}
 	otherName := policyapi.EnvironmentSelector{Sandbox: &policyapi.SandboxTarget{Name: "test-other"}}
-	bound := policyapi.EnvironmentSelector{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "test-worker"}}
+	bound := policyapi.EnvironmentSelector{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "test-worker", UID: otherUID}}
 	self := policyapi.EnvironmentSelector{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}}
 	namedAndBound := policyapi.EnvironmentSelector{
-		Sandbox: &policyapi.SandboxTarget{Name: "test-target"}, BoundIdentity: &policyapi.BoundIdentitySelector{Name: "test-worker"},
+		Sandbox: &policyapi.SandboxTarget{Name: "test-target"}, BoundIdentity: &policyapi.BoundIdentitySelector{Name: "test-worker", UID: otherUID},
 	}
 	for name, tc := range map[string]struct {
 		selectors []policyapi.EnvironmentSelector

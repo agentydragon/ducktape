@@ -99,10 +99,10 @@ total work of nested finite loops (a 1000 × 1000 nest takes about 10 s), so
 the wall-clock budget keeps an initialization-time loop from hanging the CLI.
 A run given up keeps computing until the process exits (`main` exits
 explicitly). The verdict then depends on timing only for runs near the budget. -/
-def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (budgetMs : Nat)
+def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (budgetMs : UInt32)
     (promises : List HostPromise) (base : World := referenceWorld) : IO (ReferenceRun promises p) := do
   let run := Task.spawn (prio := .dedicated) fun _ => some (ReferenceRun.of link promises base)
-  let timer ← IO.asTask (prio := .dedicated) (IO.sleep budgetMs.toUInt32)
+  let timer ← IO.asTask (prio := .dedicated) (IO.sleep budgetMs)
   match ← IO.waitAny [run, timer.map fun _ => none] with
   | some finished => return finished
   | none =>

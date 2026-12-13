@@ -281,8 +281,8 @@ func identityResumeRules(identity auth.Identity, selectors []policyapi.Environme
 	rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "resume-grant"},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name, UID: identity.UID}},
-			PolicySets: []string{"resume-targets"}, PolicySetUIDs: map[string]string{"resume-targets": resumePolicySetUID}, ExpiresAt: expiresAt,
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name, UID: identity.UID}},
+			PolicySetRefs: []policyapi.SetReference{{Name: "resume-targets", UID: resumePolicySetUID}}, ExpiresAt: expiresAt,
 		},
 	})
 	return rules
@@ -469,7 +469,7 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		target := policy.CreateIdentityAndWait(t, "target-agent")
 		sandbox.Spec.Identity.UID = target.UID
 		recordstoretesting.Record(t, objects.db, sandbox)
-		rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent"}}}, nil)
+		rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent", UID: target.UID}}}, nil)
 		patches := 0
 		faulty := objects.withFaults(func(context.Context) error {
 			patches++
@@ -492,7 +492,7 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		sandbox.Spec.Identity.UID = target.UID
 		recordstoretesting.Record(t, objects.db, sandbox)
 		replacement := policy.CreateIdentityAndWait(t, "replacement-agent")
-		rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent"}}}, nil)
+		rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent", UID: target.UID}}}, nil)
 		patches := 0
 		// The rebinding changes the row under the resume's write, which then conflicts.
 		faulty := objects.withFaults(func(ctx context.Context) error {

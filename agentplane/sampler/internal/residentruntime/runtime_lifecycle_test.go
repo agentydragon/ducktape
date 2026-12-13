@@ -28,6 +28,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
@@ -112,8 +113,8 @@ func waitRuntimeDone(t *testing.T, done <-chan error) {
 }
 
 func TestRuntimeShutdownWaitsForClaimReturnAndReleasesOwnership(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	session := runtimetesting.OpenSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
 	runtime := New(store, samplersettings.Settings{MaxLiveSessions: 1, RPCTimeoutSeconds: 5, LeaseSeconds: 60}, fakeCodeHost(t))
 	claimCommitted := make(chan sessionstore.Owner, 1)
 	allowClaimReturn := make(chan struct{})
@@ -154,8 +155,8 @@ func TestRuntimeShutdownWaitsForClaimReturnAndReleasesOwnership(t *testing.T) {
 }
 
 func TestRuntimeShutdownWaitsForReleaseReturn(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	session := runtimetesting.OpenSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
 	logged := testsupport.CaptureLogs(t)
 	runtime := New(store, samplersettings.Settings{MaxLiveSessions: 1, RPCTimeoutSeconds: 5, LeaseSeconds: 60}, fakeCodeHost(t))
 	releaseCommitted := make(chan sessionstore.Owner, 1)
@@ -229,7 +230,7 @@ func TestRuntimeShutdownWaitsForReleaseReturn(t *testing.T) {
 }
 
 func TestRuntimeShutdownKeepsEffectContextAliveUntilDriverSettles(t *testing.T) {
-	runtime := New(runtimetesting.NewStore(t, integrationDatabase), samplersettings.Settings{MaxLiveSessions: 1, RPCTimeoutSeconds: 1, LeaseSeconds: 60}, fakeCodeHost(t))
+	runtime := New(storetest.New(t, integrationDatabase), samplersettings.Settings{MaxLiveSessions: 1, RPCTimeoutSeconds: 1, LeaseSeconds: 60}, fakeCodeHost(t))
 	seconds := 2
 	runtime.settings.ShutdownDrainSeconds = &seconds
 	cancel, done := startRuntimeForTest(t, runtime)
@@ -252,7 +253,7 @@ func TestRuntimeShutdownKeepsEffectContextAliveUntilDriverSettles(t *testing.T) 
 }
 
 func TestRuntimeDrainDeadlineCancelsUnsettledEffect(t *testing.T) {
-	runtime := New(runtimetesting.NewStore(t, integrationDatabase), samplersettings.Settings{MaxLiveSessions: 1, RPCTimeoutSeconds: 1, LeaseSeconds: 60}, fakeCodeHost(t))
+	runtime := New(storetest.New(t, integrationDatabase), samplersettings.Settings{MaxLiveSessions: 1, RPCTimeoutSeconds: 1, LeaseSeconds: 60}, fakeCodeHost(t))
 	seconds := 1
 	runtime.settings.ShutdownDrainSeconds = &seconds
 	cancel, done := startRuntimeForTest(t, runtime)
@@ -570,12 +571,12 @@ func TestDrainDuringHostOpenHandsOffActiveCommand(t *testing.T) {
 
 func newDrainFixture(t *testing.T, drainSeconds int) *drainFixture {
 	t.Helper()
-	store, session, seed := runtimetesting.ClaimedSession(t, integrationDatabase)
-	runtimetesting.AdmitInput(t, store, session.ID, "turn", "run the cell")
+	store, session, seed := storetest.ClaimedSession(t, integrationDatabase)
+	storetest.AdmitInput(t, store, session.ID, "turn", "run the cell")
 	if _, err := store.NextCommand(t.Context(), seed, session.ID); err != nil {
 		t.Fatal(err)
 	}
-	runtimetesting.AppendModelToolCall(t, store, seed, protocol.ToolInvocation{
+	storetest.AppendModelToolCall(t, store, seed, protocol.ToolInvocation{
 		Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "exec-call", Input: `{"code":"await tools.exec_command({cmd:'true'})","yield_time_ms":10}`,
 	})
 	if err := store.Release(t.Context(), seed); err != nil {
@@ -766,7 +767,7 @@ func TestRuntimeDrainServesLiveCellUntilNestedCommandSettles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtimetesting.AssertNoUnresolvedNestedIntents(t, f.store, successor)
+	storetest.AssertNoUnresolvedNestedIntents(t, f.store, successor)
 	if changed, err := f.store.ReconcileCodeHostLoss(t.Context(), successor, uuid.NewString(), protocol.ExecEncodingJSON); err != nil || !changed {
 		t.Fatalf("successor on a new host: changed=%v err=%v", changed, err)
 	}
@@ -797,7 +798,7 @@ func TestRuntimeDrainDeadlineCancelsUnsettledCellAndSuccessorSettles(t *testing.
 	if changed, err := f.store.ReconcileCodeHostLoss(t.Context(), successor, uuid.NewString(), protocol.ExecEncodingJSON); err != nil || !changed {
 		t.Fatalf("successor did not settle the lost cell: changed=%v err=%v", changed, err)
 	}
-	runtimetesting.AssertNoUnresolvedNestedIntents(t, f.store, successor)
+	storetest.AssertNoUnresolvedNestedIntents(t, f.store, successor)
 	work, err := f.store.LiveWork(t.Context(), successor)
 	if err != nil || work != (sessionstore.LiveWork{}) {
 		t.Fatalf("live work after settlement=%+v err=%v", work, err)

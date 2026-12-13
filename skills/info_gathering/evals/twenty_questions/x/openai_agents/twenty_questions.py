@@ -1,15 +1,12 @@
 """Twenty Questions eval using the OpenAI Agents SDK with structured guesser tools.
 
 The guesser has tool_choice='required' and uses ask_yes_no_question / guess_answer
-tools (which internally invoke the simulator) plus an optional exec tool.
+tools (which internally invoke the simulator) plus a scratch exec tool.
 """
 
-import argparse
 import asyncio
 import logging
-from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Literal
 
 from agents import (
@@ -18,7 +15,6 @@ from agents import (
     ModelSettings,
     Runner,
     RunResult,
-    Tool,
     ToolCallOutputItem,
     TResponseInputItem,
     function_tool,
@@ -26,17 +22,9 @@ from agents import (
 from fastmcp.client import Client
 from mcp.types import TextContent
 
-from mcp_infra.exec.docker.server import ContainerExecServer
-from mcp_infra.exec.docker.types import BindMount
-from skills.eval_infra.docker_exec import scratch_exec_server
-from skills.eval_infra.eval_sandbox import SKILL_PATH
-from skills.eval_infra.skill_staging import StagedSkill, stage_skill
-from skills.info_gathering.evals.harness import output_dir_from_args, run_output_paths, save_summary
-from skills.info_gathering.evals.twenty_questions.prompts import build_guesser_system, comparison_variant
-from skills.info_gathering.evals.twenty_questions.result_types import Correct, Player, RunSummary
-from skills.info_gathering.evals.twenty_questions.x.shared.cli import add_common_args, resolve_args
-from skills.info_gathering.evals.twenty_questions.x.shared.game_record import GameRecord, write_transcript
-from skills.info_gathering.info_gathering_skill_spec import SPEC as INFO_GATHERING_SKILL_SPEC
+from skills.info_gathering.evals.twenty_questions.result_types import Correct, Player
+from skills.info_gathering.evals.twenty_questions.x.shared.cli import Game, run_comparison
+from skills.info_gathering.evals.twenty_questions.x.shared.game_record import GameRecord
 
 logger = logging.getLogger(__name__)
 
@@ -82,24 +70,8 @@ def _run_sim_and_extract(sim_result: RunResult) -> tuple[str | None, bool, bool,
     return sim_response, is_correct, is_invalid, invalid_reason
 
 
-async def run_twenty_questions(
-    *,
-    name: str,
-    model: str,
-    variant_name: str,
-    api: str,
-    output_dir: Path,
-    staged: StagedSkill,
-    exec_server: ContainerExecServer | None = None,
-) -> RunSummary:
-    variant = comparison_variant(variant_name)
-    calls_path, summary_path = run_output_paths(name, output_dir)
-
-    sim_system = variant.sim_prompt()
-    guesser_system = build_guesser_system(skill=staged.md_text)
-    opening = variant.first_user_message()
-
-    state = GameState(turn_limit=variant.turn_limit)
+async def play(game: Game) -> GameRecord:
+    state = GameState(turn_limit=game.variant.turn_limit)
 
     # Simulator tools
     @function_tool
@@ -119,8 +91,8 @@ async def run_twenty_questions(
 
     simulator_agent = Agent(
         name="simulator",
-        instructions=sim_system,
-        model=model,
+        instructions=game.variant.sim_prompt(),
+        model=game.model,
         tools=[answer, correct_answer, invalid_input],
         model_settings=ModelSettings(tool_choice="required"),
     )
@@ -184,22 +156,16 @@ async def run_twenty_questions(
 
         return "no"
 
-    # Build guesser tools
-    guesser_tools: list[Tool] = [ask_yes_no_question, guess_answer]
-    async with AsyncExitStack() as stack:
-        if exec_server is not None:
-            mcp_client = await stack.enter_async_context(Client(exec_server))
-            guesser_tools.append(_make_exec_tool(mcp_client))
-
+    async with Client(game.exec_server) as mcp_client:
         guesser_agent = Agent(
             name="guesser",
-            instructions=guesser_system,
-            model=model,
-            tools=guesser_tools,
+            instructions=game.guesser_system,
+            model=game.model,
+            tools=[ask_yes_no_question, guess_answer, _make_exec_tool(mcp_client)],
             model_settings=ModelSettings(tool_choice="required"),
         )
 
-        guesser_input: str | list[TResponseInputItem] = opening
+        guesser_input: str | list[TResponseInputItem] = game.variant.first_user_message()
 
         for _ in range(_MAX_GAME_STEPS):
             if state.result is not None:
@@ -208,54 +174,13 @@ async def run_twenty_questions(
             guesser_result = await Runner.run(guesser_agent, input=guesser_input, max_turns=_GUESSER_MAX_TOOL_ROUNDS)
             guesser_input = guesser_result.to_input_list()
 
-    result = state.finish()
-    write_transcript(calls_path, state.log_entries)
-
-    summary = RunSummary(
-        eval_name=name,
-        framework="openai_agents",
-        model=model,
-        api=api,
-        turns=state.turn,
-        result=result,
-        invalid_input_count=state.invalid_input_count,
-    )
-    save_summary(summary=summary, summary_path=summary_path)
-    return summary
-
-
-async def _async_main(args: argparse.Namespace) -> None:
-    name = f"20q_{args.variant}"
-    output_dir = output_dir_from_args(args)
-    staged = stage_skill(INFO_GATHERING_SKILL_SPEC, output_dir / "skill_extract")
-    skill_bind = BindMount(host_path=staged.files_path.resolve(), container_path=SKILL_PATH, mode="ro")
-
-    logger.info("=" * 60)
-    logger.info("  %s  |  %s  |  openai_agents", name, args.model)
-    logger.info("=" * 60)
-
-    async with scratch_exec_server(binds=[skill_bind]) as server:
-        summary = await run_twenty_questions(
-            name=name,
-            model=args.model,
-            variant_name=args.variant,
-            api=args.api,
-            output_dir=output_dir,
-            staged=staged,
-            exec_server=server,
-        )
-    logger.info("%s", summary)
+    return state
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
-
-    p = argparse.ArgumentParser(description="Twenty Questions (OpenAI Agents SDK)")
-    add_common_args(p)
-    args = p.parse_args()
-    resolve_args(args)
-
-    asyncio.run(_async_main(args))
+    asyncio.run(
+        run_comparison(framework="openai_agents", description="Twenty Questions (OpenAI Agents SDK)", play=play)
+    )
 
 
 if __name__ == "__main__":

@@ -30,6 +30,7 @@ def realmSlotObject : RealmSlot → Obj
   | .promisePrototype => Promise.prototype objectProto
   | .collectionPrototype k => collectionPrototype k
   | .chromium slot => chromiumRealmSlotObject slot
+  | .integerViewGlobals => integerViewGlobalObject
   | .integerViewBase => integerViewBaseObject
   | .integerViewBaseConstructor => integerViewBaseConstructorObject
   | .integerViewPrototype kind => integerViewPrototypeObject kind

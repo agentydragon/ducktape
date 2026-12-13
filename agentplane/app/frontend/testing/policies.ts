@@ -35,7 +35,7 @@ export const POLICY_SETS: PolicySet[] = [
           type: "egress",
           hosts: ["api.github.com", "github.com"],
           methods: ["GET", "POST"],
-          credentialRef: { name: "harness-github-pat" },
+          credentialRef: { name: "harness-github-pat", uid: "credential-uid" },
         },
       ],
     },
@@ -49,7 +49,7 @@ export const POLICY_SETS: PolicySet[] = [
           type: "egress",
           hosts: ["kubernetes.default.svc"],
           methods: ["GET"],
-          credentialRef: { name: "harness-kube-token" },
+          credentialRef: { name: "harness-kube-token", uid: "credential-kube-uid" },
         },
       ],
     },
@@ -120,7 +120,7 @@ export const BINDINGS: PolicyBinding[] = [
         : [],
     spec: {
       subject: { identity: { name: "sandbox-policy-identity" } },
-      policySets: sets,
+      policySetRefs: sets.map((name) => ({ name, uid: setsByName.get(name)?.identity?.uid ?? `set-${name}` })),
       ...(expires ? { expiresAt: timestampFromDate(new Date(expires)) } : {}),
     },
     // All seeded sets parse; missing references are part of the catalog diagnostics.

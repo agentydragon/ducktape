@@ -26,9 +26,10 @@ def intrinsicType? : String → Option TypeofTag
   | "Number" | IntrinsicName.symbol | IntrinsicName.symbolFor | IntrinsicName.symbolKeyFor
   | IntrinsicName.array | Array.isArrayHandle | IntrinsicName.regExp
   | IntrinsicName.function | IntrinsicName.object | Object.createHandle
-  | Object.definePropertiesHandle | Object.freezeHandle
+  | Object.definePropertiesHandle | Object.freezeHandle | Object.hasOwnHandle
   | Object.getOwnPropertyDescriptorsHandle | Object.getOwnPropertyNamesHandle
   | Object.getOwnPropertySymbolsHandle | IntrinsicName.reflectOwnKeys
+  | "Set.prototype.add" | "Set.prototype.has"
   | IntrinsicName.throwTypeError | Promise.identity | Error.identity => some .function
   | IntrinsicName.math | IntrinsicName.reflect => some .object
   | id => if staticFunctionIdentities.contains id then some .function

@@ -687,11 +687,11 @@ func TestServiceProofSurvivesLostReplies(t *testing.T) {
 		if !ok || a.ActorSPIFFEID != peertls.ActionsURI || !SameIdentity(a.Identity, creator) || a.Action == nil || *a.Action != action {
 			t.Fatalf("%s retry proof = %#v", table, recorded)
 		}
-		if n := postgres.Count(t, store.DB, "SELECT count(*) FROM "+table+` WHERE service_attribution=jsonb_build_object(
-			'actor_spiffe_id', $1::text, 'identity', jsonb_build_object('name', $2::text, 'uid', $3::text),
-			'action', jsonb_build_object('RequestID', $4::text, 'ExecutionID', $5::text))`,
+		if n := postgres.Count(t, store.DB, "SELECT count(*) FROM "+table+` WHERE service_spiffe_id=$1
+			AND delegated_identity_name=$2 AND delegated_identity_uid=$3::uuid
+			AND action_request_id=$4::uuid AND action_execution_id=$5::uuid`,
 			peertls.ActionsURI, creator.Name, creator.Uid, action.RequestID, action.ExecutionID); n != 1 {
-			t.Fatalf("%s: rollback reader cannot recover the original proof", table)
+			t.Fatalf("%s: typed reader cannot recover the original proof", table)
 		}
 	}
 }

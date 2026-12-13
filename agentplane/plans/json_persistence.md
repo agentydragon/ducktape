@@ -1,30 +1,41 @@
 # Agentplane JSONB cleanup
 
-Source audit on 2026-12-12 at `9423b7335a9e`. The migrations declare **19 JSONB columns**
-across four stores. This counts nullable and retired columns, regardless of row count.
-Start with Dispatcher and MCP. Both have small, fixed records whose invariants currently
-depend on Go decoding. GitHub has the most SQL reaching into documents.
+After [MCP migration 8](https://github.com/agentydragon/ducktape/pull/24277) and
+[Dispatcher migration 45](https://github.com/agentydragon/ducktape/pull/24283) merged, the
+source migrations declare **10 persisted JSONB columns across two stores**: nine in Notifications
+and one in App. The earlier audit at `9423b7335a9e` counted 19 across four stores; migration 8
+removes seven and migration 45 removes two. These merges update source code and add startup
+migrations; source status and deployment status are tracked separately below and in
+[`AGENT_JSON_PERSISTENCE`](task_dag.md#agent_json_persistence--preserve-agent-controlled-json).
+This count covers persisted columns, not temporary JSONB expressions.
+The next persisted-data work is in GitHub notifications. Keep the App's pending login attempts
+together.
 
-## 1. Dispatcher — retire rollback storage (2)
+## 1. Dispatcher — typed service attribution
 
-- [ ] After all supported Sessions images read and write typed service proofs, run the
-      [attribution checks](../session_dispatcher/README.md#service-attribution-rollout).
-      Require zero missing or divergent proofs. Drop both `service_attribution` columns,
-      their compatibility triggers, legacy checks and conversion functions in a new migration.
-      Keep the typed proof constraints and the independent Session execution Identity.
+[Migration 45](https://github.com/agentydragon/ducktape/pull/24283) removed the two
+`service_attribution` columns. Staging SQL checks on 2026-12-12 confirmed v45, both columns
+and both sync triggers absent, and both service proof constraints validated. The database
+held 26,157 dispatches and 272 Sessions. Keep service attribution separate from the Session
+execution Identity.
 
-## 2. MCP edge — retire rollback storage (7)
+Only roll back to a binary that reads and writes typed proofs (v44 or newer).
+See the [attribution checks](../session_dispatcher/README.md#service-attribution-rollout).
 
-[Migration 7](../mcp_edge/README.md#identity-storage-rollout) moves the active binding, original
-grant and pending consent to typed Identity name and UUID pairs. Only the active binding holds
-a deletion claim. The staging inventory on 2026-12-12 found no legacy ServiceAccount records.
+## 2. MCP Edge — typed Identity references
 
-- [ ] After the rollback window, verify the typed pairs match the three retained Identity
-      documents and the four retired caller fields remain empty. Drop `external_connection`'s
-      `bound_identity`, `bound_caller` and `legacy_bound_caller`, `external_connection_grant`'s
-      `original_identity` and `original_caller`, and `connection_enrollment`'s `caller_identity`
-      and `caller`. Remove the compatibility functions and triggers. Verify exchange, rebind,
-      consent history, claim repair and unbind on the upgraded schema.
+[Migration 8](https://github.com/agentydragon/ducktape/pull/24277) removed seven JSONB
+columns from `external_connection`, `external_connection_grant` and `connection_enrollment`.
+Staging SQL checks on 2026-12-12 confirmed v8, all seven columns and three sync triggers
+absent, and all three Identity pair constraints validated. The single connection and all
+three grants had UID pins. Three of four enrollments had caller UIDs. The fourth had
+neither caller field populated, which the pair constraint permits. Only the active binding
+holds a deletion claim.
+
+Only roll back to a binary that uses the typed name and UID pairs (v7 or newer).
+See the [Identity storage rollout](../mcp_edge/README.md#identity-storage-rollout).
+These checks cover stored data. They do not exercise consent, exchange, rebind, claim
+repair or unbind against staging.
 
 ## 3. GitHub notifications — move comparisons and filters out of payloads (9)
 
@@ -75,8 +86,11 @@ without logging credentials or payloads. Retire old columns only after rollback 
 are gone. Add indexes for demonstrated query patterns.
 
 The [storage inventory](../sampler/docs/effect_json_rollout.md#related-storage-cutovers)
-tracks plain JSON, bytes and remaining text input risks separately. The [Policy trigger](../policy_controller/internal/identitystore/migrations/00019_baseline.sql)
-still casts a binding to JSONB when an old writer omits `binding_projection_supplied`.
-After those writers drain, retire the fallback and verify opaque status strings survive
-expiry updates. Notification publication uses
+tracks plain JSON, bytes and remaining text input risks separately. The task DAG records the
+staging inventory for Policy references and Environment references; those checks do not establish
+that all clients and supported rollback images are direct-only. The
+[Policy trigger](../policy_controller/internal/identitystore/migrations/00019_baseline.sql) still
+casts a binding to JSONB when an old writer omits `binding_projection_supplied`. Keep that fallback
+until the older writers and rollback images drain; then retire the fallback and verify opaque status
+strings survive expiry updates. Notification publication uses
 `jsonb_to_recordset` on a query argument. Neither declares a persisted JSONB column.

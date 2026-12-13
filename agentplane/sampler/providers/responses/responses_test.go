@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/providertest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
+	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"go.opentelemetry.io/otel"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -290,21 +291,15 @@ type terminalTotals struct {
 
 func terminalMetrics(t *testing.T) terminalTotals {
 	t.Helper()
-	var data metricdata.ResourceMetrics
-	if err := terminalMetricsReader.Collect(t.Context(), &data); err != nil {
-		t.Fatal(err)
-	}
 	var totals terminalTotals
-	for _, scope := range data.ScopeMetrics {
-		for _, m := range scope.Metrics {
-			switch m.Name {
-			case "sampler_terminal_wire_reads":
-				p := m.Data.(metricdata.Histogram[int64]).DataPoints[0]
-				totals.readCount, totals.readSum = p.Count, p.Sum
-			case "sampler_terminal_first_read_to_commit_seconds":
-				p := m.Data.(metricdata.Histogram[float64]).DataPoints[0]
-				totals.timeCount, totals.seconds = p.Count, p.Sum
-			}
+	for _, m := range metrics.Collect(t, terminalMetricsReader) {
+		switch m.Name {
+		case "sampler_terminal_wire_reads":
+			p := m.Data.(metricdata.Histogram[int64]).DataPoints[0]
+			totals.readCount, totals.readSum = p.Count, p.Sum
+		case "sampler_terminal_first_read_to_commit_seconds":
+			p := m.Data.(metricdata.Histogram[float64]).DataPoints[0]
+			totals.timeCount, totals.seconds = p.Count, p.Sum
 		}
 	}
 	return totals

@@ -10,9 +10,8 @@ import (
 	"testing"
 	"time"
 
-	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
-
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
@@ -94,8 +93,8 @@ func TestRuntimeRenewsProviderAttemptAcrossLongSemanticProgress(t *testing.T) {
 
 func checkRuntimeTurnProgress(t *testing.T, turnTimeoutSeconds *int) {
 	t.Helper()
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	session := runtimetesting.OpenSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
 	requestObserved := make(chan providerTurnRequest, 1)
 	lastDeltaSent := make(chan time.Time, 1)
 	streamDuration := make(chan time.Duration, 1)
@@ -152,7 +151,7 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeoutSeconds *int) {
 		},
 	}
 	runtime := New(store, settings, fakeCodeHost(t))
-	runtimetesting.AdmitInput(t, store, session.ID, "long-provider-turn", "keep making semantic progress")
+	storetest.AdmitInput(t, store, session.ID, "long-provider-turn", "keep making semantic progress")
 	cancel, done := startRuntimeForTest(t, runtime)
 	defer func() { cancel(); waitRuntimeDone(t, done) }()
 	runtime.Wake(session.ID)
@@ -241,8 +240,8 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeoutSeconds *int) {
 }
 
 func TestRuntimeTurnLimitIncludesProviderBackoffAndAllowsNextInput(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	session := runtimetesting.OpenSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := io.Copy(io.Discard, r.Body); err != nil {
@@ -277,7 +276,7 @@ func TestRuntimeTurnLimitIncludesProviderBackoffAndAllowsNextInput(t *testing.T)
 	settings.TurnTimeoutSeconds = &seconds
 	runtime, stop := startProviderSamplingRuntime(t, store, settings)
 	defer stop()
-	runtimetesting.AdmitInput(t, store, session.ID, "limited-backoff", "start")
+	storetest.AdmitInput(t, store, session.ID, "limited-backoff", "start")
 	runtime.Wake(session.ID)
 	waitProviderCommandOutcome(t, store, session.ID, "limited-backoff", samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED)
 	var attempts, due int
@@ -288,7 +287,7 @@ func TestRuntimeTurnLimitIncludesProviderBackoffAndAllowsNextInput(t *testing.T)
 	if attempts != 1 || due != 0 || requests.Load() != 1 {
 		t.Fatalf("turn limit retried during backoff: attempts=%d due=%d requests=%d", attempts, due, requests.Load())
 	}
-	runtimetesting.AdmitInput(t, store, session.ID, "after-limited-backoff", "continue")
+	storetest.AdmitInput(t, store, session.ID, "after-limited-backoff", "continue")
 	runtime.Wake(session.ID)
 	waitProviderCommandOutcome(t, store, session.ID, "after-limited-backoff", samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
 	state, err := store.GetSession(t.Context(), session.ID, "")
@@ -298,8 +297,8 @@ func TestRuntimeTurnLimitIncludesProviderBackoffAndAllowsNextInput(t *testing.T)
 }
 
 func TestRuntimeUsesSelectedModelHeaderBudget(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	session := runtimetesting.OpenSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
@@ -325,7 +324,7 @@ func TestRuntimeUsesSelectedModelHeaderBudget(t *testing.T) {
 		Models:      map[string]samplersettings.ModelConfig{"fixture-model": {Connection: "provider", ProviderModel: "fixture-model", API: protocol.APIStyleResponses, Responses: responses.Config{Dialect: responses.DialectLite}, ExecEncoding: protocol.ExecEncodingFreeform, ReasoningEfforts: []string{"", "high"}, ResponseHeaderTimeoutSeconds: &extended}},
 	}
 	runtime := New(store, settings, fakeCodeHost(t))
-	runtimetesting.AdmitInput(t, store, session.ID, "route-header-budget", "fixture")
+	storetest.AdmitInput(t, store, session.ID, "route-header-budget", "fixture")
 	cancel, done := startRuntimeForTest(t, runtime)
 	defer func() { cancel(); waitRuntimeDone(t, done) }()
 	runtime.Wake(session.ID)

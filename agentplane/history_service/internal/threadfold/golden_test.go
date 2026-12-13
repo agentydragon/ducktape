@@ -4,11 +4,12 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
-	"reflect"
+	"fmt"
 	"testing"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -78,20 +79,6 @@ func goldenPayloadRef(t *testing.T, data json.RawMessage) PayloadRef {
 		RevisionCursor:  reference.RevisionCursor,
 		Generation:      reference.Generation,
 	}
-}
-
-// normalized round-trips a value through JSON, so numbers and maps compare the way the golden file's do.
-func normalized(t *testing.T, value any) any {
-	t.Helper()
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var decoded any
-	if err := json.Unmarshal(encoded, &decoded); err != nil {
-		t.Fatal(err)
-	}
-	return decoded
 }
 
 func refJSON(t *testing.T, reference PayloadRef) json.RawMessage {
@@ -239,10 +226,7 @@ func (g *goldenRows) store(t *testing.T, batch goldenBatch) {
 }
 
 func TestGoldenVectors(t *testing.T) {
-	var vectors golden
-	if err := json.Unmarshal(goldenJSON, &vectors); err != nil {
-		t.Fatal(err)
-	}
+	vectors := jsonassert.Decode[golden](t, goldenJSON)
 	if len(vectors.Scenarios) == 0 {
 		t.Fatal("no golden scenarios")
 	}
@@ -322,14 +306,8 @@ func TestGoldenVectors(t *testing.T) {
 						}
 					}
 				}
-				for name, pair := range map[string][2]any{
-					"payload write": {normalized(t, writes), normalized(t, want.PayloadWrites)},
-					"evidence":      {normalized(t, evidence), normalized(t, want.Evidence)},
-				} {
-					if !reflect.DeepEqual(pair[0], pair[1]) {
-						t.Errorf("batch %d: %s differ:\n got %v\nwant %v", number, name, pair[0], pair[1])
-					}
-				}
+				jsonassert.SameMarshaledValue(t, fmt.Sprintf("batch %d payload writes", number), writes, want.PayloadWrites)
+				jsonassert.SameMarshaledValue(t, fmt.Sprintf("batch %d evidence", number), evidence, want.Evidence)
 				stored.store(t, golden)
 			}
 		})

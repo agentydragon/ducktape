@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.Number
 public import EsmSplit.CoreJS.Runtime.Host.Interaction
 public import EsmSplit.CoreJS.Runtime.Object.Properties
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Intrinsics
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Prototypes
 public import EsmSplit.CoreJS.Runtime.Web.DOMException
 public import EsmSplit.CoreJS.Runtime.Web.Realm
@@ -151,6 +152,10 @@ def hostMember (name k : String) : M W Val :=
         else if (k == "apply" && (name == Object.assignHandle || name == IntrinsicName.stringFromCharCode)) ||
             (k == "bind" && name == Object.setPrototypeOfHandle) then
           readInheritedHostMethod name k
+        -- [Set.prototype](https://tc39.es/ecma262/#sec-set.prototype) is
+        -- fixed on the intrinsic constructor. Its methods remain writable.
+        else if name == CollectionKind.set.identity && k == "prototype" then
+          pure (.obj (collectionProto .set))
         else readHostMember name k
 
 end CoreJS

@@ -22,7 +22,7 @@ def ecmascriptBindings : List (String × String) :=
   CollectionKind.all.map (fun k => (k.global, k.identity)) ++
   [("FinalizationRegistry", IntrinsicName.finalizationRegistry)] ++
   sameNames ["Date", "String", "Number", "Proxy", "parseFloat", "parseInt", IntrinsicName.encodeURIComponent] ++
-  IntegerViewKind.all.map (fun kind => (kind.name, kind.identity))
+  IntegerViewKind.all.map (fun kind => (kind.name, kind.identity.handle))
 
 def mapIteratorFunctions : List String :=
   [Collection.mapPrototypeValuesHandle, Collection.mapIteratorPrototypeNextHandle, Iterator.prototypeIteratorHandle]
@@ -45,7 +45,7 @@ def ecmascript : HostPremises := Id.run do
       IntrinsicName.arrayPrototypeJoin,
       Object.isHandle, Object.assignHandle, Object.setPrototypeOfHandle,
       "String.prototype.match", "RegExp.prototype[Symbol.match]",
-      Error.isErrorHandle, Error.prototypeToStringHandle] ++ IntegerViewKind.all.map IntegerViewKind.identity)
+      Error.isErrorHandle, Error.prototypeToStringHandle] ++ IntegerViewKind.all.map (·.identity.handle))
     refs := bindings ecmascriptBindings ++
       [member IntrinsicName.reflect "get" IntrinsicName.reflectGet,
        member IntrinsicName.reflect "set" IntrinsicName.reflectSet,
@@ -54,7 +54,8 @@ def ecmascript : HostPremises := Id.run do
       members IntrinsicName.object [
         ("assign", Object.assignHandle), ("create", Object.createHandle),
         ("defineProperties", Object.definePropertiesHandle), ("defineProperty", Object.definePropertyHandle),
-        ("is", Object.isHandle), ("getOwnPropertyDescriptor", (IntrinsicIdentity.member "Object" "getOwnPropertyDescriptor").handle),
+        ("hasOwn", Object.hasOwnHandle), ("is", Object.isHandle),
+        ("getOwnPropertyDescriptor", (IntrinsicIdentity.member "Object" "getOwnPropertyDescriptor").handle),
         ("getOwnPropertyDescriptors", Object.getOwnPropertyDescriptorsHandle),
         ("getOwnPropertyNames", Object.getOwnPropertyNamesHandle),
         ("getOwnPropertySymbols", Object.getOwnPropertySymbolsHandle),

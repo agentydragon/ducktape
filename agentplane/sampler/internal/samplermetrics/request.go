@@ -22,8 +22,9 @@ type receivedResult struct {
 }
 
 type requestPair struct {
-	intent, direction, path string
-	start                   time.Time
+	intent, direction, path     string
+	start                       time.Time
+	result, dispatch, committed time.Time
 }
 
 // ResultReady precedes persistence. A retry of the result transaction retains
@@ -45,15 +46,16 @@ func resultReady(ctx context.Context, now time.Time) {
 
 // Called with the turn locked, after both evidence boundaries have committed.
 // Same-direction continuations and terminal responses do not expect a send.
-func (t *turn) expectRequest(pending *pendingHandoff, tx *trackedTransaction, b boundary) {
-	path, direction := "separate", "cell_to_model"
+func (t *turn) expectRequest(pending *pendingHandoff, tx *trackedTransaction, b boundary, finished time.Time) {
+	p := &requestPair{intent: b.intent, direction: "cell_to_model", path: "separate", start: pending.receivedAt}
 	if pending.source == tx {
-		path = "shared"
+		p.path = "shared"
+		p.result, p.dispatch, p.committed = pending.resultAt, b.at, finished
 	}
 	if pending.sampling {
-		direction = "model_to_cell"
+		p.direction = "model_to_cell"
 	}
-	t.request = &requestPair{intent: b.intent, direction: direction, path: path, start: pending.receivedAt}
+	t.request = p
 }
 
 // RequestStart runs immediately before client.Do or the host frame write.
@@ -78,8 +80,21 @@ func requestStart(ctx context.Context, now time.Time) {
 		t.closePair(ctx, "missing_start")
 		return
 	}
-	defaultMetrics().toRequest.Record(ctx, now.Sub(p.start).Seconds(), metric.WithAttributes(
+	metrics := defaultMetrics()
+	metrics.toRequest.Record(ctx, now.Sub(p.start).Seconds(), metric.WithAttributes(
 		attribute.String("direction", p.direction), attribute.String("commit_path", p.path)))
+	// Publish the breakdown with the matching send. A committed dispatch can
+	// still be superseded or interrupted before the transport starts.
+	if p.path == "shared" && !p.result.Before(p.start) && !p.dispatch.Before(p.result) &&
+		!p.committed.Before(p.dispatch) && !now.Before(p.committed) {
+		record := func(phase string, elapsed time.Duration) {
+			metrics.sharedHandoffPhase.Record(ctx, elapsed.Seconds(), handoffPhaseLabels(p.direction, phase))
+		}
+		record("ready_to_result", p.result.Sub(p.start))
+		record("result_to_dispatch", p.dispatch.Sub(p.result))
+		record("dispatch_to_commit", p.committed.Sub(p.dispatch))
+		record("commit_to_request", now.Sub(p.committed))
+	}
 	t.closePair(ctx, "paired_"+p.path)
 }
 

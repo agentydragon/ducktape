@@ -100,3 +100,31 @@ const refused = model(`function f() {}
   f.apply(null, list);`);
 assert.deepEqual(refused.out, []);
 assert.match(refused.unknown, /unsupported apply length conversion/);
+
+function abrupt(length) {
+  return `function f() { console.log("called"); }
+    const list = {
+      get length() { console.log("length"); return ${length}; },
+      get 0() { console.log("first"); throw 17; },
+      get 1() { console.log("second"); }
+    };
+    try { f.apply(null, list); } catch (e) { console.log("caught", e); }
+    console.log("after");`;
+}
+
+const prefix = ["length", "first", "caught 17", "after"];
+for (const length of [32768, 32769, 1000000]) {
+  compare(abrupt(length), prefix);
+}
+
+// At the same evaluator budget, a huge length reaches a throwing getter,
+// while traversing its entire list of holes runs out of fuel.
+assert.deepEqual(model(abrupt(Number.MAX_SAFE_INTEGER)), { out: prefix });
+assert.deepEqual(model("function f() {} f.apply(null, { length: 9007199254740991 });"), { fuelExhausted: true });
+
+compare(
+  `function f(a) { console.log(a); }
+  f.apply(null, { length: 1.9, 0: 7, get 1() { throw 1; } });
+  f.apply(null, { length: -1, get 0() { throw 2; } });`,
+  ["7", "undefined"]
+);
