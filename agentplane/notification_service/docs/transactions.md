@@ -100,6 +100,20 @@ apply installation grants, event and action filters, creation boundaries and che
   or invalidated snapshot, including a racing refresh. Installation changes retain broad coverage.
   Webhooks and polled observations use the same adapter.
 
+In `targeted` mode, compare the current schedule with a narrower CI event prediction using
+`agentplane_notifications_github_event_shadow_pages_total{candidate,matched}`. A targeted
+wake opens a comparison window. A later match can promote the prediction on an already-due
+row without changing its generation or deadline or notifying workers. The window closes on
+a complete drain. The two comparisons share the window column, so exclude mixed-version
+and mixed-mode rollouts when evaluating coverage.
+
+Each successful checkpoint writes the effective CI event names alongside the existing schedule.
+An unknown selection keeps the candidate. An empty selection predicts no wake for CI.
+A revision-only change needs a selected CI event. A directly named subject with any CI
+interest stays eligible because a new revision link can expose earlier events. The prediction
+keeps all non-CI publications and leaves action filters and grants to workers. Investigate
+`candidate="false",matched="true"` before considering a scheduling change.
+
 In both shadow and targeted modes, the publisher locks the selected rows in ID order before
 checking their claims. An unclaimed, already-due row can read the committed facts on its next
 pass. A claimed row gets a generation bump so its older read cannot put it to sleep. A publication
