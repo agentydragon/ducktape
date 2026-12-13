@@ -24,6 +24,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -35,14 +36,14 @@ import (
 )
 
 var tokenCredential = resources.Credential{
-	UID: testCredentialUID("body-token"), Name: "body-token", Source: resources.SecretKey{Name: "keys", Key: "body"},
+	UID: policytest.CredentialUID("body-token"), Name: "body-token", Source: resources.SecretKey{Name: "keys", Key: "body"},
 	Targets: []resources.Target{resources.JSONField{Field: "token"}},
 }
 
 func rule(path, credential string) policyapi.Rule {
 	rule := policyapi.Rule{Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, Paths: []string{path}}
 	if credential != "" {
-		rule.CredentialRef = &policyapi.CredentialRef{Name: credential, UID: testCredentialUID(credential)}
+		rule.CredentialRef = policytest.CredentialRef(credential)
 	}
 	return rule
 }
@@ -692,7 +693,7 @@ func TestAdditionalHopCredentialsFailBeforePolicy(t *testing.T) {
 func actAsAccount(t *testing.T, l *lab, port int) resources.Credential {
 	t.Helper()
 	account := resources.Credential{
-		UID: testCredentialUID("k8s-account"), Name: "k8s-account",
+		UID: policytest.CredentialUID("k8s-account"), Name: "k8s-account",
 		Source:  resources.KubernetesServiceAccount{Namespace: "accounts", Name: "diagnostics"},
 		Targets: []resources.Target{resources.SchemeToken{Header: "Authorization", Scheme: "Bearer"}},
 	}
@@ -827,7 +828,7 @@ func (c identityCaller) bind(l *lab, binding string, sets ...string) {
 		ObjectMeta: metav1.ObjectMeta{Name: binding, Namespace: policyNamespace},
 		Spec: policyapi.PolicyBindingSpec{
 			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: c.Identity.Name, UID: string(c.Identity.UID)}},
-			PolicySetRefs: testPolicySetRefs(sets),
+			PolicySetRefs: policytest.SetRefs(sets...),
 		},
 	})
 }
@@ -852,7 +853,7 @@ func TestAnIdentityIsDecidedByItsOwnBindingsAndRecordedByName(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "namesake", Namespace: policyNamespace},
 		Spec: policyapi.PolicyBindingSpec{
 			Subject:       policyapi.Subject{Namespace: runner.Namespace, Name: agent.Identity.Name},
-			PolicySetRefs: testPolicySetRefs([]string{"egress"}),
+			PolicySetRefs: policytest.SetRefs("egress"),
 		},
 	})
 	if response := send("/allowed", presenting); response.StatusCode != 403 ||
@@ -889,10 +890,7 @@ func TestTwoIdentitiesActAsOneAccountUntilOneLosesItsUseRule(t *testing.T) {
 	first, second := l.identityCaller(t), l.identityCaller(t)
 	first.bind(l, "first-uses-diagnostics", "egress")
 	second.bind(l, "second-uses-diagnostics", "egress")
-	l.index.Rules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: "ready", UID: testPolicySetUID("ready")},
-		Spec:       policyapi.PolicySetSpec{Rules: []policyapi.Rule{rule("/ready", "")}},
-	})
+	l.index.Rules.PutPolicySet(policytest.Set("", "ready", rule("/ready", "")))
 	first.bind(l, "first-ready", "ready") // Keep CONNECT authorized when the account use rule goes.
 	_, firstTunnel := l.tunnelWith(t, first.proxyTLS, portOf(upstream), true, "")
 	_, secondTunnel := l.tunnelWith(t, second.proxyTLS, portOf(upstream), true, "")

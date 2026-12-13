@@ -198,7 +198,7 @@ func (f *fixture) policySet(name string, rules ...policyapi.Rule) *policyapi.Pol
 func (f *fixture) policyBinding(name string, sets ...string) *policyapi.PolicyBinding {
 	return &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: name},
-		Spec:       policyapi.PolicyBindingSpec{Subject: bindingSubject, PolicySets: sets},
+		Spec:       policyapi.PolicyBindingSpec{Subject: bindingSubject, PolicySetRefs: policyapi.RequestedSets(sets)},
 	}
 }
 

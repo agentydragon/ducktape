@@ -62,15 +62,7 @@ class ScriptedAgent:
         upstream: ScriptedUpstream,
     ) -> ScriptedAgent:
         assert sandbox.kubernetes_diagnostics.HasField("pod")
-        agent = await Agent.create(
-            client,
-            dispatcher,
-            sandbox=sandbox.target.name,
-            sandbox_uid=sandbox.target.uid,
-            identity_name=sandbox.identity_name,
-            harness=harness,
-            model=model,
-        )
+        agent = await Agent.create(client, dispatcher, sandbox=sandbox, harness=harness, model=model)
         return cls(agent=agent, model=upstream.model(sandbox.kubernetes_diagnostics.pod.name, harness))
 
     async def run(self, *args: str) -> action_service_pb2.ActionRequest:

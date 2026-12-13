@@ -7,15 +7,27 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 )
 
+func sessionSpecFor(harness sessionpb.Harness, sandboxName, sandboxUID string) *sessionpb.SessionSpec {
+	target := &sessionpb.ExactEnvironment{Name: sandboxName, Uid: sandboxUID}
+	return &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, target)}
+}
+
+func nativeCreateRequest(sessionID, sandboxName, sandboxUID string, identity *identitypb.Identity) *dispatcherpb.CreateSessionRequest {
+	return &dispatcherpb.CreateSessionRequest{
+		SessionId: sessionID, Identity: identity,
+		Spec: sessionSpecFor(sessionpb.Harness_HARNESS_CODEX, sandboxName, sandboxUID),
+	}
+}
+
 func testPlacement(spec *sessionpb.SessionSpec, sandboxName, sandboxUID string) placement.SessionPlacement {
 	if placement.PlacementOf(spec) == "" {
-		spec.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-			Environment: &sessionpb.ExactEnvironment{Name: sandboxName, Uid: sandboxUID}, Harness: sessionpb.Harness_HARNESS_CODEX,
-		}}}
+		spec.Placement = sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, &sessionpb.ExactEnvironment{Name: sandboxName, Uid: sandboxUID})
 	}
 	return placement.PlacementOf(spec)
 }

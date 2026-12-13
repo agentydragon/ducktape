@@ -226,6 +226,7 @@ structure Refusal where
   missingDependencies : Option (List DependencyRow) := none
   /-- Additional evidence from a failed linked-schedule obligation. Diagnostics only. -/
   scheduleFailure : Option ScheduleFailure := none
+  retainedFailure : Option RetainedFailure := none
 
 /-- Stable, machine-readable summary of the refusal's primary cause. When
 back-edge evidence exists, use the most upstream standing among dependencies;
@@ -241,12 +242,26 @@ def Refusal.primaryCause (refusal : Refusal) : PrimaryCause :=
 
 def Refusal.ofReason (reason : String) : Refusal := { reason }
 
+private def Refusal.bothFailed (plain retained : Refusal) : Refusal :=
+  { plain with retainedFailure := some {
+      reason := retained.reason, scheduleFailure := retained.scheduleFailure
+      implicated := retained.implicated, planning := retained.planned, importList := retained.kind == .importList } }
+
+private def RetainedFailure.toJson (r : RetainedFailure) : Lean.Json :=
+  let stage := if r.planning then "planning" else if r.importList then "imports"
+    else if r.scheduleFailure.isSome then "schedule" else "layout"
+  Lean.Json.mkObj <|
+    [("stage", .str stage), ("reason", .str r.reason)] ++
+    (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD [] ++
+    (r.scheduleFailure.map fun detail => [("scheduleFailure", detail.toJson)]).getD []
+
 def Refusal.fields (r : Refusal) : List (String × Lean.Json) :=
   let dependencies := r.missingDependencies.map (·.map DependencyRow.toJson) |>.getD (r.backEdges.map (·.toJson))
   ("reason", .str r.reason) ::
     (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD [] ++
     [("primaryCause", .str r.primaryCause.label)] ++
     (if dependencies.isEmpty then [] else [("missingDependencies", .arr dependencies.toArray)]) ++
+    (r.retainedFailure.map fun detail => [("retainedRequestsFailure", detail.toJson)]).getD [] ++
     (r.scheduleFailure.map fun detail => [("scheduleFailure", detail.toJson)]).getD []
 
 /-- A refused operation and its number (from 1) in the log. -/
@@ -515,9 +530,12 @@ structure GraphInput where
   decodes with those its own code cannot add (`ModuleLocation.absentImportMetaKeys`). -/
   absentKeys : List String := []
   emptyMap : Bool := false
+  /-- Shared by every concrete module and the staged output decoder. -/
+  profile : HostProfile := .openWorldReferences
 
 def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String GraphInput := do
-  let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.nextUnit.toNat input.absentKeys input.emptyMap).mapError
+  let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.nextUnit.toNat
+    input.absentKeys input.emptyMap input.profile).mapError
     fun why => s!"{file.name}: {why}"
   return { input with
     files := input.files.push (file, original, sites),
@@ -1114,7 +1132,7 @@ private def GraphState.planAll (state : GraphState) (parts : Array GraphPart) (e
 /-- Check `moves` as one transition: plan every move, then check the final
 layout once. A plain layout is tried first; the layout in which every move
 keeps its modules' earlier requests (`GraphPart.move`) is tried only when the
-plain one is refused and evaluates modules in another order. -/
+plain one lacks an all-outcomes proof and the module order changes. -/
 private def GraphState.batch (state : GraphState) (existing : List String) (moves : List MoveOperation)
     (imports : List (String × List String)) : Except Refusal GraphState := do
   let declared ← (declare state.parts imports).mapError Refusal.ofReason
@@ -1126,14 +1144,15 @@ private def GraphState.batch (state : GraphState) (existing : List String) (move
       fun (k, why) => ({ reason := s!"move {k}: {why}", implicated := some [k], planned := true } : Refusal)
     return (← (state.settle parts).mapError (implicate selected .importList), selected)
   let (plain, selected) ← attempt false
-  let refusal ← match state.check plain moves with
-    | .ok layout => return { state with parts := plain, layout }
-    | .error refused => pure (implicate selected .other refused)
-  let some (kept, _) := (attempt true).toOption | throw refusal
-  if (state.together kept).evalOrder == (state.together plain).evalOrder then throw refusal
-  match state.check kept moves with
-  | .ok layout => return { state with parts := kept, layout }
-  | .error _ => throw refusal
+  let check (parts : Array GraphPart) (units : List (List GraphUnitId)) : Except Refusal GraphState := do
+    let layout ← (state.check parts moves).mapError (implicate units .other)
+    return { state with parts, layout }
+  preferRequests (·.layout.strength) Refusal.bothFailed (check plain selected) fun _ =>
+    match attempt true with
+    | .error refusal => some (.error refusal)
+    | .ok (kept, units) =>
+      if (state.together kept).evalOrder == (state.together plain).evalOrder then none
+      else some (check kept units)
 
 /-- The successful attempt, including a retry that retained prior requests,
 checked the entire settled batch in one layout. No intermediate move needs
@@ -1142,10 +1161,12 @@ private theorem GraphState.batch_checked {state next : GraphState} {existing mov
     (accepted : state.batch existing moves imports = .ok next) :
     ∃ parts layout, state.check parts moves = .ok layout ∧ next = { state with parts, layout } := by
   simp only [GraphState.batch, bind, Except.bind, pure, Except.pure] at accepted
-  repeat' first | contradiction | split at accepted
-  all_goals
-    cases accepted
-    exact ⟨_, _, by assumption, rfl⟩
+  split at accepted <;> try contradiction
+  split at accepted <;> try contradiction
+  rcases preferRequests_checked accepted with accepted | accepted
+  all_goals repeat' first | contradiction | split at accepted
+  all_goals cases accepted
+  all_goals exact ⟨_, _, of_mapError_ok (by assumption), rfl⟩
 
 /-- Evaluation visits providers first; the globally unique IDs distinguish units
 from different source modules even when their local ordinals coincide. -/
@@ -1210,15 +1231,12 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
       let next ← (state.settle next).mapError (·.toRefusal .importList)
       let layout ← (state.check next [request]).mapError (·.toRefusal .other)
       return { state with parts := next, layout }
-    match attempt false with
-    | .ok next => pure next
-    | .error refusal =>
+    preferRequests (·.layout.strength) Refusal.bothFailed (attempt false) fun _ =>
       -- Keep earlier requests when that gives a different module order.
       let order (retainRequests : Bool) : Option (List String) :=
         (state.plan state.parts existing request retainRequests).toOption.map
           fun (planned : Array GraphPart × List GraphUnitId) => (state.together planned.1).evalOrder
-      if order false == order true then throw refusal
-      else (attempt true).mapError fun _ => refusal
+      if order false == order true then none else some (attempt true)
 
 private def sourceRows (parts : Array GraphPart) :=
   parts.toList.map fun p => (p.file.name, p.original, p.standIn)
@@ -1292,13 +1310,11 @@ theorem GraphState.apply_move_sources {state next : GraphState} {request existin
     (accepted : state.apply (.move request) existing = .ok next) :
     next.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) =
       state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) := by
-  simp only [GraphState.apply, Except.mapError, bind, Except.bind, pure, Except.pure] at accepted
-  repeat' first | contradiction | split at accepted
+  simp only [GraphState.apply, bind, Except.bind, pure, Except.pure] at accepted
+  rcases preferRequests_checked accepted with accepted | accepted
+  all_goals repeat' first | contradiction | split at accepted
+  all_goals cases accepted
   all_goals
-    cases accepted
-    rename_i result
-    repeat' first | contradiction | split at result
-    cases result
     rename_i planned _ _ settled _ _ _
     exact (settle_sources (of_mapError_ok settled)).trans (plan_sources (of_mapError_ok planned))
 
@@ -1399,10 +1415,11 @@ private theorem GraphState.batch_sources {state next : GraphState} {existing mov
   have kept := (settle_sources (of_mapError_ok settled)).trans
     ((planAll_sources (of_mapError_ok planned)).trans start)
   cases plain
-  repeat' first | contradiction | split at done
-  · cases done; exact kept
-  · cases done
-    rename_i retry _ _ _ _
+  rcases preferRequests_checked done with done | done
+  all_goals repeat' first | contradiction | split at done
+  all_goals cases done
+  · exact kept
+  · rename_i retry _ _ _ _
     repeat' first | contradiction | split at retry
     rename_i replanned _ _ resettled
     have retried := (settle_sources (of_mapError_ok resettled)).trans
@@ -1472,14 +1489,18 @@ private theorem GraphState.apply_installed {state next : GraphState} {op : Opera
     obtain ⟨parts, layout, checked, rfl⟩ := batch_checked (moves := moves) (imports := imports)
       (existing := existing) (state := state) accepted
     exact ⟨rfl, rfl, check_advances checked⟩
-  | _ =>
+  | move =>
+    simp only [GraphState.apply, bind, Except.bind, pure, Except.pure] at accepted
+    rcases preferRequests_checked accepted with accepted | accepted
+    all_goals repeat' first | contradiction | split at accepted
+    all_goals cases accepted
+    all_goals exact ⟨rfl, rfl, check_advances (of_mapError_ok (by assumption))⟩
+  | phases =>
     simp only [GraphState.apply, GraphState.extractPhases,
       Except.mapError, Functor.map, Except.map, bind, Except.bind, pure, Except.pure] at accepted
     repeat' first
       | (cases accepted <;> refine ⟨rfl, rfl, check_advances ?_⟩)
       | split at accepted
-    -- Resolve a nested attempt (including retained imports) before using
-    -- the successful layout check, whose error may have been mapped.
     all_goals try
       cases accepted
       rename_i result

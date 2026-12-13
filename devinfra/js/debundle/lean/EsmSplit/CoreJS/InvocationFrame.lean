@@ -172,12 +172,15 @@ private theorem reachFrame_hostInvoke {r R cells A n} (away : Away r R A)
           ReachFrame G r R inner A (SafeVal A) (converse n code inner told : M W Val))
     (name : String) (this : Val) (args : List Val) (ht : SafeVal A this) (ha : ∀ a ∈ args, SafeVal A a) :
     ReachFrame G r R cells A (SafeVal A) (hostInvoke (fun run => run) (converse n) name this args : M W Val) := by
-  unfold hostInvoke
-  split
-  · apply reachFrame_getOwnPropertyDescriptors away outside objectRoot
+  have head : SafeVal A (args.headD .undef) := by
     cases args with
     | nil => simp [SafeVal, Val.nodes]
     | cons source rest => exact ha source (by simp)
+  unfold hostInvoke
+  split
+  · exact reachFrame_getOwnPropertyDescriptors away outside objectRoot _ head
+  split
+  · exact reachFrame_objectHasOwn away _ _ head
   split
   · exact reachFrame_collectionCall r R cells A _ this args away ht ha
   simp only [getState, bind]

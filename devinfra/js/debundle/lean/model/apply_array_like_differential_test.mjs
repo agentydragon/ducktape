@@ -95,8 +95,16 @@ compare(
   ["assign length", "assign target", "assign source", "true 7", "AB"]
 );
 
+compare(
+  `function f(a, b) { console.log(a, b); }
+   f.apply(null, { length: "2", 0: "a", 1: "b" });
+   f.apply(null, { length: true, 0: 7, get 1() { throw 8; } });
+   f.apply(null, { get 0() { throw 9; } });`,
+  ["a b", "7 undefined", "undefined undefined"]
+);
+
 const refused = model(`function f() {}
-  const list = { length: "2", get 0() { console.log("read item"); } };
+  const list = { length: { valueOf() { throw 17; } }, get 0() { console.log("read item"); } };
   f.apply(null, list);`);
 assert.deepEqual(refused.out, []);
 assert.match(refused.unknown, /unsupported apply length conversion/);

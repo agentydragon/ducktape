@@ -56,6 +56,20 @@ of a matcher bug — reduce the range/pattern and establish a supported control 
 
 ## Testing
 
+- Whole libraries and apps are rungs on the [E2E complexity ladder](lean/integration/library_splits/COMPLEXITY_LADDER.md).
+  Run the real workload, require a genuine split, load the emitted entry and exercise a small
+  public behavior (parse a snippet, draw a rectangle without browser errors). Keep recovery
+  counts and placement inventories in benchmark reports. A different valid layout should pass.
+- When a rung exposes a bug, reduce it to a minimal, package-independent reproducer. Test
+  rejection of an unsafe move in its own fixture through the actual checker, with a safe
+  control where useful. Never mine a library for a convenient expression or mutate its
+  output to test an individual rule.
+- Keep source inspection, private framework state, unit numbers, exact diagnostics and startup
+  trace replay out of smoke assertions. Use traces for diagnosis. Label placement previews
+  explicitly; running one successfully does not establish certified publication.
+- Delete checks with no independent correctness claim. Avoid hashes of entire parser dumps:
+  test the relevant syntax on a small input. An input digest can guard a workload whose
+  move requests rely on a particular release.
 - Name changed Rust library targets explicitly in Bazel validation, alongside
   their tests. Dependent E2E tests can pass without running a library's own
   Clippy check. Remove orphaned production helpers with their callers.

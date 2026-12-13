@@ -6,7 +6,12 @@ import { z } from "zod";
 import type { GetGmailResourceSummariesResponse } from "../../../../../action_service/api/contracts/operator_action_service_pb";
 import { GmailIcon } from "../../../ui/brand_icons";
 import { getGmailResourceSummaries } from "../../client";
+import type { gmailTitles } from "../../schemas/gmail_titles";
 import { useCompactPane } from "../entry";
+import { type ActionPresentation, expandsForRejectedArguments } from "../presentation";
+import type { ResultPreview } from "../result_entry";
+
+export type GmailRenderer = [keyof typeof gmailTitles, ActionPresentation];
 
 export const gmail = "https://mail.google.com/mail/u/0/";
 export const threadHref = (id: string) => `${gmail}#all/${encodeURIComponent(id)}`;
@@ -75,7 +80,17 @@ export function EmailField({ name, value }: { name: string; value?: string | nul
   ) : null;
 }
 
-export const emptyArguments: z.ZodType<Record<string, never>> = z.strictObject({});
+const emptyArguments = z.strictObject({});
+
+export function settingsList(result: ResultPreview): ActionPresentation {
+  return {
+    pane: { collapsed: null },
+    details: { arguments: { schema: emptyArguments, render: () => null }, result },
+    compactCardExpands: expandsForRejectedArguments(emptyArguments),
+    offersCardDecisionButtons: (args) => emptyArguments.safeParse(args).success,
+  };
+}
+
 export const idArguments: z.ZodObject<{ id: z.ZodString }> = z.strictObject({ id: z.string().min(1) });
 export const listArguments: z.ZodObject<{
   q: z.ZodOptional<z.ZodNullable<z.ZodString>>;

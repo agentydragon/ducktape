@@ -12,12 +12,14 @@ import (
 	"errors"
 	"math/big"
 	"net"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/pgtest"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/jackc/pgx/v5/pgproto3"
 	"github.com/xdg-go/scram"
 )
@@ -398,7 +400,7 @@ func TestServeConnReportsSanitizedUpstreamFailureCategories(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			port := uint16(0)
 			if test.refuseTCP {
-				port = unusedTCPPort(t)
+				port = netip.MustParseAddrPort(listenertest.RefusingAddress(t)).Port()
 			} else {
 				port = pgtest.Start(t, certificate, test.script)
 			}
@@ -449,19 +451,6 @@ func TestServeConnReportsSanitizedUpstreamFailureCategories(t *testing.T) {
 	}
 }
 
-func unusedTCPPort(t *testing.T) uint16 {
-	t.Helper()
-	listener, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return uint16(port)
-}
-
 const (
 	postgresBackendPID    = uint32(4242)
 	postgresBackendSecret = uint32(9797)
@@ -482,12 +471,8 @@ func waitForProxy(t *testing.T, done <-chan error, timeout time.Duration) error 
 
 func startProxy(t *testing.T, certificate tls.Certificate, ctx context.Context, timeout time.Duration, authorize AuthorizeFunc) (string, <-chan error) {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	done := make(chan error, 1)
-	t.Cleanup(func() { _ = listener.Close() })
 	go func() {
 		conn, err := listener.Accept()
 		if err != nil {

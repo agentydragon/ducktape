@@ -186,6 +186,13 @@ js_test(
 )
 
 js_test(
+    name = "resource_limits_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "resource_limits_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "batch_move_test",
     data = [
         "fixtures/batch_moves/entry.mjs",
@@ -287,6 +294,8 @@ js_test(
         "fixtures/import_cycles/partial_facade/consumer.mjs",
         "fixtures/import_cycles/partial_facade/entry.mjs",
         "fixtures/import_cycles/partial_facade/operations.json",
+        "fixtures/import_cycles/snapshot/entry.mjs",
+        "fixtures/import_cycles/snapshot/operations.json",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "import_cycles_test.mjs",
@@ -377,6 +386,7 @@ js_test(
     name = "computed_initializer_test",
     data = [
         "check_move.mjs",
+        "exchange_checks.mjs",
         "fixtures/computed_initializer/entry.mjs",
         "fixtures/computed_initializer/host.mjs",
         "fixtures/computed_initializer/operation.json",
@@ -849,6 +859,16 @@ js_test(
 )
 
 js_test(
+    name = "object_has_own_test",
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "object_has_own_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "fresh_symbol_test",
     data = [
         "fixtures/fresh_symbol/consumer.mjs",
@@ -1264,6 +1284,80 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_display_writer",
+    testonly = False,
+    srcs = ["Operations/DisplayWriter.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_class_parents",
+        "//devinfra/js/debundle/lean:corejs_reachability",
+        "//devinfra/js/debundle/lean:corejs_retained_callback",
+        "//devinfra/js/debundle/lean:hoisted_function_link",
+    ],
+)
+
+lean_proof_test(
+    name = "display_writer_axioms_test",
+    modules = ["Operations.DisplayWriter"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.DisplayWriter.initializeCells_run",
+        "EsmSplit.Approaches.Operations.DisplayWriter.invoke",
+        "EsmSplit.Approaches.Operations.DisplayWriter.readName",
+        "EsmSplit.Approaches.Operations.DisplayWriter.report",
+    ],
+    deps = [":operations_display_writer"],
+)
+
+lean_library(
+    name = "operations_display_move",
+    testonly = False,
+    srcs = ["Operations/DisplayMove.lean"],
+    module_system = True,
+    deps = [
+        ":operations_display_writer",
+        ":operations_graph",
+        ":operations_rename",
+        "//devinfra/js/debundle/lean:corejs_entry_exports",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
+    ],
+)
+
+lean_proof_test(
+    name = "display_move_axioms_test",
+    modules = ["Operations.DisplayMove"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.DisplayMove.Checked.fromLog",
+        "EsmSplit.Approaches.Operations.DisplayMove.Checked.observe",
+        "EsmSplit.Approaches.Operations.DisplayMove.Checked.observeAt",
+        "EsmSplit.Approaches.Operations.DisplayMove.published_of_exports",
+        "EsmSplit.Approaches.Operations.DisplayMove.Checked.transfer",
+    ],
+    deps = [":operations_display_move"],
+)
+
+lean_library(
+    name = "operations_display_registration",
+    testonly = False,
+    srcs = ["Operations/DisplayRegistration.lean"],
+    module_system = True,
+    deps = [
+        ":operations_display_move",
+        "//devinfra/js/debundle/lean:corejs_schedule",
+    ],
+)
+
+lean_proof_test(
+    name = "display_registration_axioms_test",
+    modules = ["Operations.DisplayRegistration"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.DisplayMove.Registration.argument",
+        "EsmSplit.Approaches.Operations.DisplayMove.Registration.fromLog",
+        "EsmSplit.Approaches.Operations.DisplayMove.Registration.start",
+    ],
+    deps = [":operations_display_registration"],
+)
+
+lean_library(
     name = "operations_ordered_publication",
     testonly = False,
     srcs = ["Operations/OrderedPublication.lean"],
@@ -1364,7 +1458,9 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph",
+        ":operations_reference",
         ":operations_unit_trace",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean:corejs_throw_equivalent",
         "//devinfra/js/debundle/lean:lower_module",
     ],
@@ -1514,7 +1610,6 @@ lean_library(
         ":operations_unit_trace",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_input",
-        "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean:module_files",
@@ -1557,6 +1652,7 @@ executable_test(
         ":operations_deployment_startup",
         ":operations_graph",
         ":operations_graph_trace",
+        ":operations_reference",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_linked_input",
@@ -1597,6 +1693,8 @@ lean_proof_test(
     modules = ["Operations.GraphRetainedReply"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.GraphState.apply_retainedReplies",
+        "EsmSplit.Approaches.Operations.GraphState.applyAll_retainedReplies",
+        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_retainedReplies",
     ],
     deps = [":operations_graph_retained_reply"],
 )
@@ -1609,6 +1707,18 @@ executable_test(
         ":operations_graph_retained_reply",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
+    name = "operations_graph_var_undefined_call_test",
+    src = "Operations/GraphVarUndefinedCallTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -1659,6 +1769,27 @@ lean_proof_test(
 )
 
 test_runner(
+    name = "display_move_runner",
+    src = "Operations/DisplayMoveTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_display_registration",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:estree_output_check",
+        "//devinfra/js/debundle/lean:estree_print",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+js_test(
+    name = "display_move_test",
+    data = [":display_move_runner"],
+    entry_point = "display_move_test.mjs",
+    env = {"DISPLAY_MOVE_RUNNER": "$(rootpath :display_move_runner)"},
+)
+
+test_runner(
     name = "writable_global_runner",
     src = "Operations/WritableGlobalTest.lean",
     module_system = True,
@@ -1666,6 +1797,7 @@ test_runner(
     deps = [
         ":operations_move",
         ":operations_reference",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean/native_js:input",

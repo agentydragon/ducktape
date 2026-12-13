@@ -49,7 +49,7 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 		binding := &policyapi.PolicyBinding{
 			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-identity-binding-" + uuid.NewString()},
 			Spec: policyapi.PolicyBindingSpec{
-				Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: workload.Identity.Name}}, PolicySets: []string{set},
+				Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: workload.Identity.Name}}, PolicySetRefs: policyapi.RequestedSets([]string{set}),
 			},
 		}
 		policy.SeedPolicies(t, binding)
@@ -173,7 +173,7 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 		&policyapi.PolicyBinding{
 			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-identity-binding-" + uuid.NewString()},
 			Spec: policyapi.PolicyBindingSpec{
-				Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: bound.Identity.Name}}, PolicySets: []string{set},
+				Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: bound.Identity.Name}}, PolicySetRefs: policyapi.RequestedSets([]string{set}),
 			},
 		},
 	)
@@ -483,7 +483,7 @@ func newWorkloadCaller(t *testing.T) workloadauthtesting.Workload {
 	actionsPolicyForTest(t).SeedPolicies(
 		t,
 		&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: set}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{Type: string(store.PolicyExactActions), Actions: map[string]policyapi.ActionNames{"fixture-unused": {"none"}}}}}}},
-		&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "caller-binding-" + uuid.NewString()}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: workload.Identity.Name}}, PolicySets: []string{set}}},
+		&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "caller-binding-" + uuid.NewString()}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: workload.Identity.Name}}, PolicySetRefs: policyapi.RequestedSets([]string{set})}},
 	)
 	return workload
 }

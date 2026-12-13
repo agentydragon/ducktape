@@ -1,6 +1,7 @@
 import type { JSX } from "react";
 import { Code, Stack, Text } from "@mantine/core";
 
+import { githubTitles } from "../../schemas/github/titles";
 import { type ActionPresentation, expandsForDetails } from "../presentation";
 import { definePreview, type ArgumentsPreview, useCompactPane } from "../entry";
 import { Field } from "./display";
@@ -13,7 +14,7 @@ import {
 function SearchPullRequestsLabel(): JSX.Element {
   return (
     <Text size="sm" fw={600}>
-      Search GitHub pull requests
+      {githubTitles.search_pull_requests}
     </Text>
   );
 }
@@ -55,7 +56,6 @@ export const searchPullRequestsCompactArguments: ArgumentsPreview = definePrevie
   SearchPullRequestsArgumentsView
 );
 export const searchPullRequestsPresentation: ActionPresentation = {
-  fallbackLabel: "Search GitHub pull requests",
   label: searchPullRequestsLabel,
   pane: { collapsed: searchPullRequestsCompactArguments, opened: searchPullRequestsCompactArguments },
   details: { arguments: searchPullRequestsCompactArguments, result: pullRequestSearchResults },

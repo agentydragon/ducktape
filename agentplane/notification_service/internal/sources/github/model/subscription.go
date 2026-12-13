@@ -53,12 +53,17 @@ const (
 )
 
 var (
-	ciEvents        = []EventName{EventCheckRun, EventCheckSuite, EventStatus, EventWorkflowRun, EventWorkflowJob}
-	webhookPREvents = []EventName{EventPullRequest, EventIssueComment, EventPullRequestReview, EventPullRequestReviewComment}
-	prEvents        = slices.Concat(webhookPREvents, []EventName{EventMergeabilityChanged})
-	issueEvents     = []EventName{EventIssues, EventIssueComment}
-	refEvents       = []EventName{EventPush, EventCreate, EventDelete}
+	ciEvents    = []EventName{EventCheckRun, EventCheckSuite, EventStatus, EventWorkflowRun, EventWorkflowJob}
+	prEvents    = []EventName{EventPullRequest, EventIssueComment, EventPullRequestReview, EventPullRequestReviewComment, EventMergeabilityChanged}
+	issueEvents = []EventName{EventIssues, EventIssueComment}
+	refEvents   = []EventName{EventPush, EventCreate, EventDelete}
 )
+
+// IsRef reports whether an event can change the head of a branch.
+func (e EventName) IsRef() bool { return slices.Contains(refEvents, e) }
+
+// IsCI reports whether an event can match by commit revision.
+func (e EventName) IsCI() bool { return slices.Contains(ciEvents, e) }
 
 // EventFilter selects one event name, and optionally some of its `action` values.
 type EventFilter struct {
@@ -124,7 +129,7 @@ func (s Source) Validate() error {
 		if len(filter.Actions) > 32 {
 			return model.Invalid("an event filter holds at most 32 actions")
 		}
-		if slices.Contains(refEvents, filter.Event) || filter.Event == EventStatus {
+		if filter.Event.IsRef() || filter.Event == EventStatus {
 			return model.Invalid("event %q has no action selector", filter.Event)
 		}
 		for _, action := range filter.Actions {
@@ -145,9 +150,11 @@ func NormalizeFilters(filters []EventFilter) []EventFilter {
 	slices.SortFunc(normalized, func(a, b EventFilter) int {
 		return cmp.Or(cmp.Compare(a.Event, b.Event), slices.Compare(a.Actions, b.Actions))
 	})
-	return slices.CompactFunc(normalized, func(a, b EventFilter) bool {
-		return a.Event == b.Event && (a.Actions == nil) == (b.Actions == nil) && slices.Equal(a.Actions, b.Actions)
-	})
+	return slices.CompactFunc(normalized, sameFilter)
+}
+
+func sameFilter(a, b EventFilter) bool {
+	return a.Event == b.Event && (a.Actions == nil) == (b.Actions == nil) && slices.Equal(a.Actions, b.Actions)
 }
 
 func normalizeActions(actions []string) []string {
@@ -164,7 +171,5 @@ func (s Source) Equal(other Source) bool {
 	if s.Repository != other.Repository || s.Subject != other.Subject || (s.Events == nil) != (other.Events == nil) {
 		return false
 	}
-	return slices.EqualFunc(NormalizeFilters(s.Events), NormalizeFilters(other.Events), func(x, y EventFilter) bool {
-		return x.Event == y.Event && (x.Actions == nil) == (y.Actions == nil) && slices.Equal(x.Actions, y.Actions)
-	})
+	return slices.EqualFunc(NormalizeFilters(s.Events), NormalizeFilters(other.Events), sameFilter)
 }

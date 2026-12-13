@@ -28,6 +28,7 @@ go_test(
         ":sources",
         "//agentplane/notification_service/internal/sourceadapter",
         "//agentplane/notification_service/internal/subscriptionstore",
+        "//agentplane/notification_service/internal/testlog",
         "//agentplane/notification_service/internal/transaction",
         "//agentplane/notification_service/migrations",
         "//agentplane/notification_service/model",

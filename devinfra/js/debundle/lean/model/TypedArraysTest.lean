@@ -142,7 +142,37 @@ private def aliasAndBounds : Except String (List String) := do
     s!"unsupported:{unsupportedRead}:{unsupportedWrite}:{(IntegerViewKind.ofName? "Uint8ClampedArray").isNone}"]
   pure lines
 
+private def checkAllocationBudget : IO Unit := do
+  let memory : TypedArrays.Memory := { littleEndian := true, maxBufferBytes := 4 }
+  let target := WVal.handle 0
+  let (.newIntegerView _ backing 4 _, allocated) :=
+    TypedArrays.construct memory .uint8 target [.prim (.num 4)]
+    | throw (IO.userError "the byte budget should admit four bytes")
+  let some (TypedArrays.Buffer.zeroed 4 writes) := allocated.buffers[0]?
+    | throw (IO.userError "expected zeroed storage")
+  unless writes.isEmpty do throw (IO.userError "fresh storage materialized zeroes")
+  let written ← IO.ofExcept (write allocated backing "3" (.num 17))
+  let some (TypedArrays.Buffer.zeroed 4 writes) := written.buffers[0]?
+    | throw (IO.userError "lost zeroed storage")
+  unless writes.size == 1 do throw (IO.userError "a byte write touched unrelated storage")
+  let cleared ← IO.ofExcept (write written backing "3" (.num 0))
+  let some (TypedArrays.Buffer.zeroed 4 writes) := cleared.buffers[0]?
+    | throw (IO.userError "lost cleared storage")
+  unless writes.isEmpty do throw (IO.userError "a cleared byte still occupies space")
+  let (.unknown _, refused) := TypedArrays.construct memory .uint16 target [.prim (.num 3)]
+    | throw (IO.userError "over-budget length should stop without a JavaScript exception")
+  let (.numericArray _, pending) := TypedArrays.construct refused .uint16 target [.handle 1]
+    | throw (IO.userError "expected a numeric snapshot request")
+  let some (.unknown _, final) := TypedArrays.talk (.numbers [1, 2, 3]) pending
+    | throw (IO.userError "copy bypassed the byte budget")
+  unless final.buffers.isEmpty && final.views.isEmpty && final.pendingCopy.isNone do
+    throw (IO.userError "refused allocation committed a buffer, view or pending copy")
+  unless rangeError memory .uint32 [.prim (.num (-1))] &&
+      rangeError memory .uint32 [.prim (.num 9007199254740991)] do
+    throw (IO.userError "a resource refusal masked a RangeError")
+
 def main : IO Unit := do
+  checkAllocationBudget
   for kind in IntegerViewKind.all do
     for construct in [false, true] do
       unless (TypedArrays.talk (.host kind.name (.handle 0) [] construct) {littleEndian := true}).isNone do

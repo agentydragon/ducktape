@@ -89,23 +89,18 @@ func TestGitHubCommitObservationSelectionIsPROnlyAndRespectsCheckRunPolicy(t *te
 			Events: []EventFilter{{Event: EventCheckRun}, {Event: EventStatus}},
 		},
 	} {
-		if source.CheckRunObservationsSelected() || source.CommitStatusObservationsSelected() {
-			t.Errorf("%s source selected generated PR commit facts", name)
-		}
+		t.Run(name, func(t *testing.T) {
+			requireEqual(t, source.CommitObservationSelection(), CommitObservationSelection{})
+		})
 	}
-	defaultPR := Source{Repository: "owner/repo", Subject: PullRequestSubject{Number: 1}}
-	if !defaultPR.CheckRunObservationsSelected() || !defaultPR.CommitObservationSelection().CompletedCheckRunsOnly ||
-		!defaultPR.CommitStatusObservationsSelected() {
-		t.Error("default PR source should select completed checks and commit statuses")
-	}
-	unfiltered := Source{Repository: "owner/repo", Subject: PullRequestSubject{Number: 1}, Events: []EventFilter{{Event: EventCheckRun}}}
-	if !unfiltered.CheckRunObservationsSelected() || unfiltered.CommitObservationSelection().CompletedCheckRunsOnly {
-		t.Error("unfiltered check-run PR source should select all native check-run states")
-	}
-	actionOnly := Source{Repository: "owner/repo", Subject: PullRequestSubject{Number: 1}, Events: []EventFilter{{Event: EventCheckRun, Actions: []string{"created"}}}}
-	if actionOnly.CheckRunObservationsSelected() {
-		t.Error("action-filtered check-run PR source should select raw actions only")
-	}
+	pr := Source{Repository: "owner/repo", Subject: PullRequestSubject{Number: 1}}
+	requireEqual(t, pr.CommitObservationSelection(), CommitObservationSelection{CheckRuns: true, CompletedCheckRunsOnly: true, CommitStatuses: true})
+	pr.Events = []EventFilter{{Event: EventCheckRun}}
+	requireEqual(t, pr.CommitObservationSelection(), CommitObservationSelection{CheckRuns: true})
+	pr.Events = []EventFilter{{Event: EventCheckRun, Actions: []string{"completed"}}, {Event: EventStatus}}
+	requireEqual(t, pr.CommitObservationSelection(), CommitObservationSelection{CommitStatuses: true})
+	pr.Events = []EventFilter{{Event: EventCheckRun, Actions: []string{"created"}}}
+	requireEqual(t, pr.CommitObservationSelection(), CommitObservationSelection{})
 }
 
 func requireEqual[T comparable](t *testing.T, got, want T) {

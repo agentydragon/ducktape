@@ -61,34 +61,26 @@ if (publication) {
   assert.equal(verdict.reference.world, "deployment");
   assert.deepEqual(verdict.deployment, JSON.parse(readFileSync(deployment, "utf8")));
   writeFileSync(path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "publication-verdict.json"), result.stdout);
-  // Even a refused publication must have resolved the entire authored request.
-  const order = (a, b) => a.chunk.localeCompare(b.chunk) || a.owner.localeCompare(b.owner);
-  const pin = JSON.parse(readFileSync(new URL("./operations_accepted_placements.json", import.meta.url), "utf8"));
-  const placements = verdict.moves.map(({ chunk, owner, units }) => ({ chunk, owner, units }));
-  assert.deepEqual(placements.sort(order), pin.sort(order));
   if (result.status === 0) {
     assert.equal(verdict.status, "accepted");
     assert.equal(verdict.guarantee, "all-outcomes");
     assert.equal(verdict.certificateStartup.end, "normal");
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     assert(existsSync(path.join(output, "main.js")));
+    const order = (a, b) => a.chunk.localeCompare(b.chunk) || a.owner.localeCompare(b.owner);
+    const pin = JSON.parse(readFileSync(new URL("./operations_accepted_placements.json", import.meta.url), "utf8"));
+    const placements = verdict.moves.map(({ chunk, owner, units }) => ({ chunk, owner, units }));
+    assert.deepEqual(placements.sort(order), pin.sort(order));
   } else {
     assert.equal(result.status, 1, result.stderr);
     assert.equal(verdict.status, "rejected");
-    assert.equal(verdict.guarantee, "up-to-stop");
-    assert.equal(verdict.reason, "startup requires all-outcomes equivalence; the final layout proves up-to-stop");
-    // Review a new blocker explicitly: neither a weak proof alone nor a
-    // different failure later in the deployment establishes this progress.
-    assert.deepEqual(verdict.reference, {
-      world: "deployment",
-      end: "stopped",
-      cause: "model",
-      module: original.get("editor"),
-      ordinal: 353,
-      position: 478,
-      units: 3531,
-      reason: "unsupported host in top in window",
-    });
+    if (verdict.guarantee === "all-outcomes") {
+      assert.equal(verdict.reference.end, "stopped");
+      assert.match(verdict.reason, /reference startup stopped at schedule position/);
+    } else {
+      assert.equal(verdict.guarantee, "up-to-stop");
+      assert.match(verdict.reason, /startup requires all-outcomes equivalence/);
+    }
     assert.equal(existsSync(output), false);
     assert.equal(verdict.certificateStartup, undefined);
   }

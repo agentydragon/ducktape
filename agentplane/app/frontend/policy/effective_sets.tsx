@@ -4,7 +4,7 @@ import type { JSX } from "react";
 
 import type { PolicyBinding, PolicySet } from "../../../policy/v1/policy_service_pb";
 import { useNow } from "../ui/time_ago";
-import { hasVisibleEgressResolution } from "./metadata";
+import { groupPolicySetReferences, hasVisibleEgressResolution, matchesPolicySetReference } from "./metadata";
 import { PolicySetBadge, type SetBinding } from "./set_badge";
 import { matchesPolicySetVersion } from "./state";
 
@@ -76,8 +76,13 @@ export function EffectivePolicySets({
     const expiry = spec.expiresAt ? timestampDate(spec.expiresAt).getTime() : null;
     if (expiry !== null && expiry <= now) continue;
     const contributor = { name, expiry, binding, href: identityBindingsPath(identityName, name) };
-    for (const setName of new Set(spec.policySets)) {
-      if (!byName.has(setName)) continue;
+    const referencesByName = groupPolicySetReferences(spec.policySetRefs ?? []);
+    for (const [setName, reference] of referencesByName) {
+      if (
+        reference.conflicted ||
+        !matchesPolicySetReference({ name: setName, uid: reference.uid }, byName.get(setName))
+      )
+        continue;
       const contributors = bindingsBySet.get(setName) ?? [];
       contributors.push(contributor);
       bindingsBySet.set(setName, contributors);

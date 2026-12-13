@@ -1,23 +1,40 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import vm from "node:vm";
 
 // The verdict's `reference`: where a run of the original stops in the
 // reference world, and whether each accepted move's units run before it.
 function split(files, units, flags = ["--placement-only"], expectedStatus = 0) {
+  return runSplit(files, units, flags, expectedStatus).verdict;
+}
+
+function runSplit(files, units, flags, expectedStatus = 0) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reference-stop-"));
   for (const [name, source] of Object.entries(files)) writeFileSync(path.join(root, name), source);
   const ops = path.join(root, "operations.json");
-  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "values.mjs", units }]));
   const run = spawnSync(process.env.OPERATIONS, [...flags, path.join(root, "entry.mjs"), ops, path.join(root, "out")], {
     encoding: "utf8",
   });
   assert.ifError(run.error);
   assert.equal(run.status, expectedStatus, run.stdout + run.stderr);
-  return JSON.parse(run.stdout);
+  return { verdict: JSON.parse(run.stdout), root };
+}
+
+async function checkPublished({ verdict, root }, expected) {
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "values.mjs"]);
+  for (const dir of [root, path.join(root, "out")]) {
+    const namespace = await import(pathToFileURL(path.join(dir, "entry.mjs")));
+    assert.deepEqual({ ...namespace }, expected);
+  }
 }
 
 // Writing an array's `length` stops the model in every world.
@@ -27,11 +44,12 @@ const truncating = {
     " export const result = [early, registry, late];",
 };
 
-test("a run that ends normally covers every move", () => {
-  const verdict = split({ "entry.mjs": "const a = [1]; const b = { k: 2 }; export const result = [a, b];" }, [1]);
-  assert.equal(verdict.reference.end, "normal");
+test("a run that ends normally covers every move", async () => {
+  const files = { "entry.mjs": "const a = [1]; const b = { k: 2 }; export const result = [a, b];" };
+  const moved = runSplit(files, [1], []);
+  await checkPublished(moved, { result: [[1], { k: 2 }] });
   assert.deepEqual(
-    verdict.guarantees.map((g) => g.coverage),
+    moved.verdict.guarantees.map((g) => g.coverage),
     ["covered"]
   );
 });
@@ -366,6 +384,19 @@ for (const [label, body] of [
 const nest = (n) =>
   `function heavy() { let s = 0; for (let i = 0; i < ${n}; i++) for (let j = 0; j < ${n}; j++)` +
   ` for (let k = 0; k < ${n}; k++) s += k; return s; } heavy();`;
+
+test("a feature probe selects the observed Array.isArray function", () => {
+  const source = `
+    const fallback = () => false;
+    function select(Array) { return Array.isArray || fallback; }
+    const check = select(Array);
+    if (check !== Array.isArray || !check([]) || check({ length: 0 })) throw 1;
+    if (select({ isArray: undefined }) !== fallback) throw 2;
+  `;
+  vm.runInNewContext(source);
+  const verdict = split({ "entry.mjs": source }, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
 
 test("Array.isArray follows nested Proxy targets without trap lookup", () => {
   const source = `const marker = 1;
@@ -868,7 +899,7 @@ test("the reference world uses SameValueZero and indexed reads for Array.include
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
-test("the reference world executes the modeled integer typed arrays", () => {
+test("the reference world executes the modeled integer typed arrays", async () => {
   const files = {
     "entry.mjs": `const marker = 1;
       const words = new Int32Array([4294967295, 1]);
@@ -877,10 +908,18 @@ test("the reference world executes the modeled integer typed arrays", () => {
       if (words[0] !== -1 || words[1] !== 9 || words.length !== 2) throw 0;
       export { marker };`,
   };
-  assert.match(split(files, [0]).reference.reason, /Int32Array/);
-  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
-  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const missing = runSplit(files, [0], [], 1);
+  assert.match(missing.verdict.reference.reason, /Int32Array/);
+  assert.equal(existsSync(path.join(missing.root, "out")), false);
+
+  const config = path.join(process.env.TEST_TMPDIR, "standalone.json");
+  writeFileSync(config, JSON.stringify({ profile: "standalone-ecmascript", version: 1 }));
+  for (const flags of [
+    ["--host-promise", "ecmascript"],
+    ["--deployment", config],
+  ]) {
+    await checkPublished(runSplit(files, [0], flags), { marker: 1 });
+  }
 });
 
 test("the reference world concatenates sparse arrays and spreadable objects", () => {

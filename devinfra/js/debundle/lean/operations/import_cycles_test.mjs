@@ -56,6 +56,25 @@ test("a moved function observes the same binding from either root of a cycle", (
   }
 });
 
+test("refuse a cycle that silently snapshots a hoisted var before assignment", async () => {
+  // Unlike a const read, this completes normally but captures undefined.
+  const { out, result } = split("snapshot");
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.equal(JSON.parse(result.stdout).status, "rejected");
+  assert.equal(existsSync(out), false);
+
+  const safe = split("snapshot", "with-initializer", (input) =>
+    writeFileSync(
+      path.join(input, "operations.json"),
+      JSON.stringify([{ source: "entry.mjs", target: "snapshot.mjs", units: [0, 1] }])
+    )
+  );
+  assert.equal(safe.result.status, 0, safe.result.stdout + safe.result.stderr);
+  const { value, snapshot } = await import(path.join(safe.out, "entry.mjs"));
+  assert.equal(value, 1);
+  assert.equal(snapshot.value, value);
+});
+
 test("refuse a cycle that would read a const before its initialization", () => {
   // The worker runs before the entry, so its top-level read of `base` would throw.
   const { out, result } = split("early_read");

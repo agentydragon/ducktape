@@ -28,8 +28,9 @@ Out of scope: deleting a Sandbox whose Runtime cannot recover
 Policy Controller's PostgreSQL database is the only authoritative store for Identity records. GitOps
 may declare an `Identity` through the Crossplane provider in `agentplane.m.allegedly.works`; the
 provider uses PolicyService, and the declaration's status reports the record UID. The declaration is
-not authoritative. `Sandbox.spec.identity`, `WorkloadCredential` and `PolicyBinding` subjects, and
-the `identity-uid` label refer to the PostgreSQL record.
+not authoritative. `Sandbox.spec.identity` supplies a name, while the Environments record stores
+the exact acting Identity UID. `WorkloadCredential` and `PolicyBinding` subjects pin the PostgreSQL
+Identity UID; names remain as projections where their contracts need them.
 
 ## Why now
 
@@ -45,19 +46,24 @@ the `identity-uid` label refer to the PostgreSQL record.
 
 ### What names an Identity
 
-| Record or declaration                                              | Store and reference                                                                                                             | Removed by; gate                                                                                                   |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Identity record                                                    | Policy Controller PostgreSQL; name and record UID                                                                               | `DeleteIdentity`; claims, unowned PolicyBindings and live WorkloadCredentials can block it.                        |
-| Crossplane `Identity` declaration                                  | Kubernetes managed resource in `agentplane.m.allegedly.works`; external name and status UID                                     | Crossplane calls PolicyService; its finalizer waits while the record cannot be deleted.                            |
-| Identity-owned `PolicyBinding` record                              | Policy Controller PostgreSQL; owner Identity UID                                                                                | Removed in the Identity deletion transaction.                                                                      |
-| Unowned `PolicyBinding` record                                     | Policy Controller PostgreSQL; subject by name, so it follows a same-name successor                                              | Its author removes it; it blocks deletion while it names the Identity.                                             |
-| `Sandbox`                                                          | Kubernetes CR; `spec.identity.name`                                                                                             | `DeleteEnvironment`; must be Suspended ([`beginTeardown`](../environments/internal/service/management/access.go)). |
-| Sandbox `WorkloadCredential`                                       | Policy Controller PostgreSQL; owned by the Sandbox UID and optionally bound to its accepted Pod or VMI                          | Sandbox stop and owner cleanup, through PolicyService.                                                             |
-| Standing `WorkloadCredential` (`haku-ui`, `haku-gitlab-ci-egress`) | Policy Controller PostgreSQL; subject follows the Identity name                                                                 | Its author, through the Crossplane `StandingWorkloadRegistration` declaration.                                     |
-| Dispatcher Session                                                 | Dispatcher database; name and UID ([`Session.identity`](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto)) | Nothing: explicit deletion not implemented.                                                                        |
-| App archive flag                                                   | App database; via the Session                                                                                                   | App; refuses unknown activity.                                                                                     |
-| Inbox                                                              | Notification database; owner name and UID, `NOT NULL` (`inbox.owner_identity_*`); subscriptions hang off the inbox              | Nothing until Session deletion.                                                                                    |
-| History                                                            | History database; writer and execution Identity name and UID (`session_history.*_identity_*`)                                   | Retained by design.                                                                                                |
+| Record or declaration                                              | Store and reference                                                                                                             | Removed by; gate                                                                                                      |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Identity record                                                    | Policy Controller PostgreSQL; name and record UID                                                                               | `DeleteIdentity`; claims, unowned PolicyBindings and live WorkloadCredentials can block it.                           |
+| Crossplane `Identity` declaration                                  | Kubernetes managed resource in `agentplane.m.allegedly.works`; external name and status UID                                     | Crossplane calls PolicyService; its finalizer waits while the record cannot be deleted.                               |
+| Identity-owned `PolicyBinding` record                              | Policy Controller PostgreSQL; owner Identity UID                                                                                | Removed in the Identity deletion transaction.                                                                         |
+| Unowned `PolicyBinding` record                                     | Policy Controller PostgreSQL; subject pinned by Identity UID, with a name projection                                            | Its author removes it; it blocks deletion while it pins that Identity UID. A same-name successor does not inherit it. |
+| `Sandbox`                                                          | Kubernetes CR `spec.identity.name`; Environments record stores the exact acting Identity UID                                    | `DeleteEnvironment`; must be Suspended ([`beginTeardown`](../environments/internal/service/management/access.go)).    |
+| Sandbox `WorkloadCredential`                                       | Policy Controller PostgreSQL; owned by the Sandbox UID and optionally bound to its accepted Pod or VMI                          | Sandbox stop and owner cleanup, through PolicyService.                                                                |
+| Standing `WorkloadCredential` (`haku-ui`, `haku-gitlab-ci-egress`) | Policy Controller PostgreSQL; Identity name with a UID pin, resolved for a new registration                                     | Its author, through the Crossplane `StandingWorkloadRegistration` declaration.                                        |
+| Dispatcher Session                                                 | Dispatcher database; name and UID ([`Session.identity`](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto)) | Nothing: explicit deletion not implemented.                                                                           |
+| App archive flag                                                   | App database; via the Session                                                                                                   | App; refuses unknown activity.                                                                                        |
+| Inbox                                                              | Notification database; owner name and UID, `NOT NULL` (`inbox.owner_identity_*`); subscriptions hang off the inbox              | Nothing until Session deletion.                                                                                       |
+| History                                                            | History database; writer and execution Identity name and UID (`session_history.*_identity_*`)                                   | Retained by design.                                                                                                   |
+
+Staging later verified the Environment record's acting Identity and template UID pins, and the
+Policy subject pins. The detailed scope and evidence are in
+[`UID_CANONICAL_REFERENCES`](task_dag.md#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup);
+this verifies the inspected records only, not every client or supported rollback image.
 
 ### Other pinned copies
 
@@ -93,10 +99,11 @@ not observed). None of the checks is atomic with creating a reference.
 
 ### What deleting does
 
-- **Running Sandbox:** its Identity claim and WorkloadCredential reference make `DeleteIdentity`
+- **Running Sandbox:** its Identity claim is tied to the exact UID, and its WorkloadCredential
+  reference makes `DeleteIdentity`
   refuse. The controller never stops a running workload when its Identity is deleted
-  ([`identityGate`](../environments/internal/controller/identity.go)); the resolver would refuse the
-  UID-pinned subject if deletion were permitted.
+  ([`identityGate`](../environments/internal/controller/identity.go)); the controller also refuses
+  to start against a same-name Identity with a different UID.
 - **Suspended Sandbox:** it has no WorkloadCredential, but its Identity claim still blocks deletion.
   After unbinding, it cannot start until it is rebound to a live Identity.
 - **Sessions:** pinned to the UID, so dispatch fails (`sandbox execution identity changed`). A
@@ -328,8 +335,8 @@ one namespace for both.
 ## 3. Deleting an Identity
 
 **Decided, operator 2026-11-30:** deleting an Identity is blocked if any Sandbox, open (not stopped)
-Session, or Connection names it. An unowned binding naming it and a WorkloadCredential acting as it
-keep blocking, as today. This amends the settled "deleting an Identity leaves an environment naming it
+Session, or Connection is bound to that Identity UID. An unowned binding pinned to it and a
+WorkloadCredential acting as it keep blocking, as today. This amends the settled "deleting an Identity leaves an environment naming it
 unable to start" only as far as a Sandbox naming it now blocks the delete; the Sandbox dialog deletes
 the Sandbox first.
 
@@ -373,6 +380,19 @@ Steps are independent operations, each idempotent and resumable from any partial
 Example: keep a paused Sandbox, its workspace and its Thread history, but retire the agent's grants:
 unbind the suspended Sandbox, then delete the Identity. Binding it to another Identity later gives it
 that Identity's grants.
+
+### Proposed PolicyBinding Actions
+
+Expose one `policy_bindings` Action group with `list`, `get`, `create`, `update` and `delete`.
+Callers should be able to inspect and revoke a binding by name and record UID without knowing
+which RPC created it. PolicyService must still check who may grant which PolicySets to which
+subjects and who may change or revoke each binding. Permission to grant a particular PolicySet
+does not imply general binding administration.
+
+Leave ownership and deletion semantics to the
+[architecture review](service_and_storage_boundaries.md#how-should-deleting-a-record-treat-the-records-linked-to-it).
+The proposed Action names do not settle whether callers choose an owner, how the service records
+that relationship, or which existing grant and revoke RPCs the Actions use.
 
 ## Operator decisions
 

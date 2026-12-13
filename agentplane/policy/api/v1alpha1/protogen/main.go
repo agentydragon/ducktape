@@ -85,11 +85,21 @@ message IdentitySpec {
 			}
 			tag := reflect.StructTag(raw)
 			jsonName := strings.Split(tag.Get("json"), ",")[0]
-			number, err := strconv.Atoi(tag.Get("proto"))
+			numberTag, option, _ := strings.Cut(tag.Get("proto"), ",")
+			number, err := strconv.Atoi(numberTag)
 			if err != nil || number <= 0 || seen[number] {
 				panic("invalid proto tag: " + name + "." + field.Names[0].Name)
 			}
 			seen[number] = true
+			// A Crossplane authoring field can outlive its service representation.
+			switch option {
+			case "reserved":
+				fmt.Printf("  reserved %d;\n  reserved %q;\n", number, snake(jsonName))
+				continue
+			case "":
+			default:
+				panic("invalid proto option: " + option)
+			}
 			typ, err := protoType(field.Type)
 			if err != nil {
 				panic(fmt.Sprintf("%s.%s: %v", name, field.Names[0].Name, err))

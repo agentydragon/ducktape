@@ -18,6 +18,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -326,10 +328,7 @@ func serveWorkloadModelConfigHTTP2(
 		t.Fatal(err)
 	}
 	tlsConfig.NextProtos = []string{"h2"}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	httpServer := &http.Server{
 		Handler:   rpcHandler(grpcServer, http.NotFoundHandler()),
 		TLSConfig: tlsConfig,
@@ -367,10 +366,5 @@ func newWorkloadModelConfigGRPCClient(
 		return &clientCertificate, nil
 	}
 	tlsConfig.NextProtos = []string{"h2"}
-	client, err := grpc.NewClient(address, grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = client.Close() })
-	return client
+	return grpcserver.NewClient(t, address, grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
 }

@@ -20,6 +20,7 @@ import {
   threadHref,
   useGmailSummaries,
   wrap,
+  type GmailRenderer,
 } from "./common";
 
 type MessageHeader = { name: string; value: string };
@@ -292,7 +293,6 @@ function mailRead<Args extends z.ZodType<MailReadArguments>, Result extends z.Zo
   }
   const detail = definePreview(schema, Review);
   return {
-    fallbackLabel: `Read Gmail ${kind}`,
     call: defineCallPreview(schema, resultSchema, Call),
     pane: { collapsed: null, opened: detail },
     details: { arguments: detail, result: defineResultPreview(resultSchema, ResultView) },
@@ -353,18 +353,17 @@ function DraftList({ result, context }: ResultPreviewProps<z.infer<typeof draftL
   );
 }
 
-export const mailReadRenderers: ReadonlyMap<string, ActionPresentation> = new Map<string, ActionPresentation>([
+export const mailReadRenderers: readonly GmailRenderer[] = [
   ["threads_get", mailRead("thread", threadArguments, threadResult, ThreadView)],
   ["messages_get", mailRead("message", messageArguments, messageResult, MessageView)],
   ["drafts_get", mailRead("draft", draftGetArguments, draftResult, DraftView)],
   [
     "drafts_list",
     {
-      fallbackLabel: "Search Gmail drafts",
       pane: { collapsed: draftListPreview, opened: draftListPreview },
       details: { arguments: draftListPreview, result: defineResultPreview(draftListResult, DraftList) },
       compactCardExpands: expandsForDetails(listArguments, (args) => args.maxResults != null),
       offersCardDecisionButtons: (args) => listArguments.safeParse(args).success,
     },
   ],
-]);
+];

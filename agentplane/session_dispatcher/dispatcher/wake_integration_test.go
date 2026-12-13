@@ -11,6 +11,7 @@ import (
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -318,7 +319,7 @@ func TestWorkerDoesNotRepeatUnknownWakeInSameGeneration(t *testing.T) {
 }
 
 func TestCentralSessionAndInputBypassSuspendedExecutorWake(t *testing.T) {
-	fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{}}}}, nil)
+	fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, nil)}, nil)
 	if ready, err := fixture.worker.prepareSession(context.Background(), fixture.opening, fixture.sandbox, fixture.owner); err != nil || !ready {
 		t.Fatalf("central opening required executor wake: ready=%v err=%v", ready, err)
 	}

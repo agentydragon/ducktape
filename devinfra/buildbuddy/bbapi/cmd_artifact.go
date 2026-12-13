@@ -162,12 +162,7 @@ Prefer the explicit subcommands:
 }
 
 func artifactDownloadCmd() *cobra.Command {
-	var output string
-	var all bool
-	cmd := &cobra.Command{
-		Use:   "download <invocation-id> [name-pattern]",
-		Short: "Download artifact(s) to file(s)",
-		Long: `Download artifact(s) from a BuildBuddy invocation.
+	const help = `Download artifact(s) from a BuildBuddy invocation.
 
 Patterns containing '*' use glob matching; otherwise substring match against
 "label/name". Without --all, downloads only the first match.
@@ -175,38 +170,8 @@ Patterns containing '*' use glob matching; otherwise substring match against
   bbapi artifact download <id> .ambr          # first match containing .ambr
   bbapi artifact download <id> '*.ambr'        # first glob match ending .ambr
   bbapi artifact download <id> --all           # all listed test and build outputs
-  bbapi artifact download <id> '*.ambr' --all  # all glob matches`,
-		Args: cobra.RangeArgs(1, 2),
-		RunE: withClient(func(c *client, args []string) error {
-			artifacts, err := listArtifactsResolved(c, args[0])
-			if err != nil {
-				return err
-			}
-			if all {
-				if len(args) == 2 {
-					artifacts = filterArtifacts(artifacts, args[1])
-					if len(artifacts) == 0 {
-						return fmt.Errorf("no artifacts matching %q", args[1])
-					}
-				}
-				if len(artifacts) == 0 {
-					return fmt.Errorf("no artifacts found")
-				}
-				return downloadAll(c, artifacts, output)
-			}
-			if len(args) < 2 {
-				return fmt.Errorf("requires a name-pattern (or use --all with no pattern)")
-			}
-			match, err := resolveArtifact(artifacts, args[1])
-			if err != nil {
-				return err
-			}
-			return saveOutput(c, match, output)
-		}),
-	}
-	cmd.Flags().StringVarP(&output, "output", "o", "", "output directory for --all, or file path for single download")
-	cmd.Flags().BoolVar(&all, "all", false, "download all matching artifacts (default: first match only)")
-	return cmd
+  bbapi artifact download <id> '*.ambr' --all  # all glob matches`
+	return downloadCmd("artifacts", help, listArtifactsResolved, filterArtifacts, resolveArtifact)
 }
 
 func printArtifacts(artifacts []artifact) error {

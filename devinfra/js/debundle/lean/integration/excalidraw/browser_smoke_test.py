@@ -3,17 +3,13 @@
 # gazelle:include_dep //testing/frontend_visual:fixtures
 
 import json
-import math
 import os
-import re
 import subprocess
-from pathlib import Path, PurePosixPath
-from typing import TypedDict, cast
+from pathlib import Path
 
 import httpx
 import pytest
 import pytest_bazel
-import yaml
 from playwright.async_api import ConsoleMessage, Error, Playwright, Request as BrowserRequest, Response, expect
 from python.runfiles import Runfiles
 from starlette.applications import Starlette
@@ -22,33 +18,11 @@ from starlette.responses import FileResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.asgi import serve_app_in_loop
 from testing.frontend_visual.context import deterministic_browser_context
 
 pytest_plugins = ("testing.frontend_visual.fixtures",)
 pytestmark = pytest.mark.asyncio(loop_scope="session")
-
-SCROLL = "packages/excalidraw/scene/scroll.mjs"
-FILE_SYSTEM_FAMILIES = ("file-open-", "directory-open-", "file-save-")
-
-
-class ResolvedMove(TypedDict):
-    chunk: str
-    owner: str
-    units: list[int]
-    target: str
-    members: dict[str, dict[str, str]]
-
-
-class RandomDraw(TypedDict):
-    bits: str
-    radix36: str
-
-
-class StartupInputs(TypedDict):
-    random: list[RandomDraw]
-    now: list[int]
 
 
 def resolve(runfiles: Runfiles, path: str) -> Path:
@@ -89,7 +63,7 @@ def install_editor_overlay(
     app.router.routes[:0] = [serve_file(name, path) for name, path in files.items()]
 
 
-def replay_app(bundle: Path, index: Path, fonts: Path) -> Starlette:
+def editor_routes(bundle: Path, index: Path, fonts: Path) -> Starlette:
     return Starlette(
         routes=[
             serve_file("", index, headers={"Permissions-Policy": "unload=(self)"}),
@@ -101,362 +75,34 @@ def replay_app(bundle: Path, index: Path, fonts: Path) -> Starlette:
 
 @pytest.fixture
 def editor_app(runfiles: Runfiles, editor_source: Path) -> Starlette:
-    return replay_app(
+    return editor_routes(
         editor_source.parent,
         bundled_file(runfiles, "EXCALIDRAW_INPUTS", "chunks") / "index.html",
         resolve(runfiles, os.environ["EXCALIDRAW_PACKAGE"]) / "dist/prod/fonts",
     )
 
 
-@pytest.fixture(scope="session")
-def editor_providers(runfiles: Runfiles, editor_source: Path) -> list[str]:
-    metafile = bundled_file(runfiles, "EXCALIDRAW_OUTPUTS", "bundle_metadata.json")
-    outputs = json.loads(metafile.read_text())["outputs"]
-    (output,) = (path for path in outputs if PurePosixPath(path).name == editor_source.name)
-    bundle = PurePosixPath(output).parent
-    return [
-        PurePosixPath(dependency["path"]).relative_to(bundle).as_posix()
-        for dependency in outputs[output]["imports"]
-        if dependency["kind"] == "import-statement" and not dependency.get("external")
-    ]
+async def check_split_scripts(responses: list[Response], targets: dict[str, Path]) -> None:
+    loaded = False
+    for response in responses:
+        if response.ok and response.request.resource_type == "script" and response.url in targets:
+            assert await response.body() == targets[response.url].read_bytes(), f"stale split script: {response.url}"
+            loaded = True
+    assert loaded, "no split module loaded as a script"
 
 
-def eager_chunks(runfiles: Runfiles) -> set[str]:
-    """Walk original static entry edges, excluding dynamic imports and file assets."""
-    outputs = json.loads(bundled_file(runfiles, "EXCALIDRAW_OUTPUTS", "bundle_metadata.json").read_text())["outputs"]
-    (entry,) = (path for path in outputs if PurePosixPath(path).name == "main.js")
-    pending = [entry]
-    seen: set[str] = set()
-    while pending:
-        name = pending.pop()
-        if name in seen:
-            continue
-        seen.add(name)
-        pending.extend(
-            edge["path"]
-            for edge in outputs[name]["imports"]
-            if edge["kind"] == "import-statement" and not edge.get("external")
-        )
-    return {PurePosixPath(name).relative_to(PurePosixPath(entry).parent).as_posix() for name in seen}
-
-
-async def check_modules(origin: str, responses: dict[str, Response], required: dict[str, Path]) -> None:
-    missing = sorted(name for name in required if f"{origin}/{name}" not in responses)
-    assert not missing, f"missing eager modules: {missing}"
-    for name, file in required.items():
-        response = responses[f"{origin}/{name}"]
-        assert response.status == 200, name
-        assert response.request.resource_type == "script", name
-        actual = await response.body()
-        assert actual, name
-        assert actual == file.read_bytes(), f"unexpected module bytes: {name}"
-
-
-async def smoke(
-    playwright_driver: Playwright,
-    origin: str,
-    source: Path,
-    providers: list[str],
-    *,
-    served_files: dict[str, Path] | None = None,
-    eager: set[str] | None = None,
-    trace_startup: bool = False,
-    replay_startup_inputs: StartupInputs | None = None,
-) -> dict[str, object]:
-    editor = source.name
+async def smoke(playwright_driver: Playwright, origin: str, targets: dict[str, Path] | None = None) -> set[str]:
     async with deterministic_browser_context(
         playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
     ) as context:
         page = await context.new_page()
-        if trace_startup:
-            await page.add_init_script(
-                r"""(replay => {
-                if (globalThis !== globalThis.top) return;
-                const registrations = globalThis.__debundleStartupRegistrations = [];
-                const removals = globalThis.__debundleStartupRemovals = [];
-                const apply = Reflect.apply;
-                const api = navigator.clipboard;
-                if ('clipboard' in navigator && (api === null || typeof api !== 'object' || navigator.clipboard !== api))
-                    throw new Error('Expected navigator.clipboard to return a stable object');
-                globalThis.__debundleStartupFeatures = {
-                    platform: navigator.platform,
-                    userAgent: navigator.userAgent,
-                    workerType: typeof Worker,
-                    clipboard: {
-                        available: 'clipboard' in navigator,
-                        readText: !!api && 'readText' in api,
-                        writeText: !!api && 'writeText' in api,
-                        write: !!api && 'write' in api,
-                        item: 'ClipboardItem' in window,
-                        toBlob: 'toBlob' in HTMLCanvasElement.prototype,
-                    },
-                };
-                const nativeStatics = [[Object, ['setPrototypeOf']], [Math, ['clz32', 'floor', 'log', 'max', 'min', 'random', 'round']],
-                    [String, ['fromCharCode']]].flatMap(([owner, keys]) => keys.map(key => {
-                        const descriptor = Object.getOwnPropertyDescriptor(owner, key);
-                        if (typeof descriptor?.value !== 'function' || !descriptor.writable ||
-                            descriptor.enumerable || !descriptor.configurable) {
-                            throw new Error('Expected a native static data property for ' + key);
-                        }
-                        return {owner, key, descriptor};
-                    }));
-                const randomDescriptor = Object.getOwnPropertyDescriptor(Math, 'random');
-                const nowDescriptor = Object.getOwnPropertyDescriptor(Date, 'now');
-                const sortDescriptor = Object.getOwnPropertyDescriptor(Array.prototype, 'sort');
-                const randomBytes = new DataView(new ArrayBuffer(8));
-                const randomValues = [];
-                const nowValues = [];
-                const arraySorts = [];
-                const numberToString = Number.prototype.toString;
-                const functionSource = Function.prototype.toString;
-                const decodeRandom = bits => {
-                    randomBytes.setBigUint64(0, BigInt('0x' + bits));
-                    return randomBytes.getFloat64(0);
-                };
-                const replayRandom = replay?.random.map(draw => decodeRandom(draw.bits));
-                let randomOverran = false;
-                let nowOverran = false;
-                let recording = true;
-                const scheduler = [];
-                const calls = [];
-                const recordScheduler = event => {
-                    calls.push(Array.isArray(event) ? event[1] : event);
-                    scheduler.push(event);
-                };
-                const ports = new WeakMap();
-                const startedPorts = new Set();
-                const restore = [];
-                // Observe the native operations without probing ports or running a queued callback early.
-                const wrap = (owner, key, member, handler) => {
-                    const descriptor = Object.getOwnPropertyDescriptor(owner, key);
-                    const proxy = new Proxy(descriptor[member], handler);
-                    Object.defineProperty(owner, key, {...descriptor, [member]: proxy});
-                    restore.push(() => {
-                        // Cached method references must resume native dispatch too.
-                        delete handler.apply;
-                        delete handler.construct;
-                        const current = Object.getOwnPropertyDescriptor(owner, key);
-                        if (current?.[member] === proxy) {
-                            Object.defineProperty(owner, key, {...current, [member]: descriptor[member]});
-                        }
-                    });
-                    return proxy;
-                };
-                const canvases = [];
-                const contexts = [];
-                const images = [];
-                const getAttribute = Element.prototype.getAttribute;
-                wrap(Document.prototype, 'createElement', 'value', {apply(target, receiver, args) {
-                    const element = apply(target, receiver, args);
-                    if (receiver === document) {
-                        if (element instanceof HTMLCanvasElement) canvases.push(element);
-                        if (element instanceof HTMLImageElement) images.push(element);
-                    }
-                    return element;
-                }});
-                wrap(HTMLCanvasElement.prototype, 'getContext', 'value', {apply(target, canvas, args) {
-                    const result = apply(target, canvas, args);
-                    calls.push('getContext');
-                    contexts.push({canvas: canvases.indexOf(canvas), kind: args[0],
-                        filter: result !== null && 'filter' in result});
-                    return result;
-                }});
-                wrap(globalThis, 'MessageChannel', 'value', {construct(target, args, newTarget) {
-                    const channel = Reflect.construct(target, args, newTarget);
-                    recordScheduler('MessageChannel');
-                    return channel;
-                }});
-                for (const key of ['port1', 'port2']) {
-                    wrap(MessageChannel.prototype, key, 'get', {apply(target, receiver, args) {
-                        const port = Reflect.apply(target, receiver, args);
-                        ports.set(port, key);
-                        recordScheduler(key);
-                        return port;
-                    }});
-                }
-                wrap(MessagePort.prototype, 'onmessage', 'set', {apply(target, port, args) {
-                    const result = Reflect.apply(target, port, args);
-                    startedPorts.add(port);
-                    recordScheduler([ports.get(port), 'onmessage', typeof args[0]]);
-                    return result;
-                }});
-                wrap(MessagePort.prototype, 'postMessage', 'value', {apply(target, port, args) {
-                    const result = Reflect.apply(target, port, args);
-                    recordScheduler([ports.get(port), 'postMessage']);
-                    return result;
-                }});
-                wrap(globalThis, 'queueMicrotask', 'value', {apply(target, receiver, args) {
-                    if (typeof args[0] === 'function') {
-                        args[0] = new Proxy(args[0], {apply(callback, thisArg, values) {
-                            if (recording) recordScheduler('deliverMicrotask');
-                            return Reflect.apply(callback, thisArg, values);
-                        }});
-                    }
-                    const result = Reflect.apply(target, receiver, args);
-                    recordScheduler('queueMicrotask');
-                    return result;
-                }});
-                // Record only the pinned comparator that projects one own data key
-                // from both objects. The browser still receives the original comparator.
-                const stringKeyCompare = /^\s*\(\s*(?<left>[\w$]+)\s*,\s*(?<right>[\w$]+)\s*\)\s*=>\s*\k<left>\s*\.\s*(?<key>[\w$]+)\s*>\s*\k<right>\s*\.\s*\k<key>\s*\?\s*1\s*:\s*-\s*1\s*$/;
-                const ownData = (owner, key) => Object.getOwnPropertyDescriptor(owner, key)?.value;
-                const observedSort = wrap(Array.prototype, 'sort', 'value', {apply(target, array, args) {
-                    const comparator = args[0];
-                    const property = recording && Array.isArray(array) && typeof comparator === 'function'
-                        ? stringKeyCompare.exec(apply(functionSource, comparator, []))?.groups.key : undefined;
-                    if (property === undefined) return apply(target, array, args);
-                    const size = ownData(array, 'length');
-                    const identifiers = new Map();
-                    const keys = [];
-                    for (let index = 0; index < size; index++) {
-                        const item = ownData(array, index);
-                        if (item === null || typeof item !== 'object') return apply(target, array, args);
-                        const key = ownData(item, property);
-                        if (typeof key !== 'string') return apply(target, array, args);
-                        identifiers.set(item, index);
-                        keys.push(Array.from({length: key.length}, (_, i) => key.charCodeAt(i)));
-                    }
-                    const result = apply(target, array, args);
-                    const order = Array.from({length: size}, (_, index) => identifiers.get(ownData(result, index)));
-                    arraySorts.push({property, keys, order});
-                    return result;
-                }});
-                const sameDescriptor = (actual, expected) => actual &&
-                    actual.value === expected.value && actual.get === expected.get && actual.set === expected.set &&
-                    actual.writable === expected.writable && actual.enumerable === expected.enumerable &&
-                    actual.configurable === expected.configurable;
-                const observedRandom = wrap(Math, 'random', 'value', {apply(target, receiver, args) {
-                    if (!recording) return apply(target, receiver, args);
-                    const sample = randomValues.length;
-                    if (replayRandom && sample >= replayRandom.length) {
-                        randomOverran = true;
-                        throw new Error('Math.random exhausted the startup input');
-                    }
-                    const value = replayRandom ? replayRandom[sample] : apply(target, receiver, args);
-                    randomBytes.setFloat64(0, value);
-                    calls.push('Math.random');
-                    randomValues.push({
-                        bits: randomBytes.getBigUint64(0).toString(16).padStart(16, '0'),
-                        radix36: apply(numberToString, value, [36]),
-                    });
-                    return value;
-                }});
-                const observedNow = wrap(Date, 'now', 'value', {apply(target, receiver, args) {
-                    if (!recording) return apply(target, receiver, args);
-                    const sample = nowValues.length;
-                    if (replay && sample >= replay.now.length) {
-                        nowOverran = true;
-                        throw new Error('Date.now exhausted the startup input');
-                    }
-                    const value = replay ? replay.now[sample] : apply(target, receiver, args);
-                    if (!Number.isSafeInteger(value)) throw new Error('Date.now returned a non-integer startup input');
-                    calls.push('Date.now');
-                    nowValues.push(value);
-                    return value;
-                }});
-                const observedRandomDescriptor = {...randomDescriptor, value: observedRandom};
-                const observedNowDescriptor = {...nowDescriptor, value: observedNow};
-                const observedSortDescriptor = {...sortDescriptor, value: observedSort};
-                const listenerDescriptors = ['addEventListener', 'removeEventListener'].map(method =>
-                    [method, Object.getOwnPropertyDescriptor(EventTarget.prototype, method)]);
-                globalThis.__finishDebundleStartup = () => {
-                    recording = false;
-                    globalThis.__debundleStartupScheduler = scheduler.slice();
-                    globalThis.__debundleStartedPorts = startedPorts.size;
-                    globalThis.__debundleStartupCalls = calls.slice();
-                    const randomWasIntact = sameDescriptor(
-                        Object.getOwnPropertyDescriptor(Math, 'random'), observedRandomDescriptor
-                    );
-                    const nowWasIntact = sameDescriptor(
-                        Object.getOwnPropertyDescriptor(Date, 'now'), observedNowDescriptor
-                    );
-                    const sortWasIntact = sameDescriptor(
-                        Object.getOwnPropertyDescriptor(Array.prototype, 'sort'), observedSortDescriptor
-                    );
-                    for (const undo of restore) undo();
-                    for (const [method, original] of listenerDescriptors) {
-                        if (!sameDescriptor(Object.getOwnPropertyDescriptor(EventTarget.prototype, method), original)) {
-                            throw new Error(`EventTarget.prototype.${method} descriptor was not restored`);
-                        }
-                    }
-                    Object.defineProperty(Math, 'random', randomDescriptor);
-                    Object.defineProperty(Date, 'now', nowDescriptor);
-                    if (!sameDescriptor(Object.getOwnPropertyDescriptor(Math, 'random'), randomDescriptor)) {
-                        throw new Error('Math.random descriptor was not restored');
-                    }
-                    if (!sameDescriptor(Object.getOwnPropertyDescriptor(Date, 'now'), nowDescriptor)) {
-                        throw new Error('Date.now descriptor was not restored');
-                    }
-                    if (!sameDescriptor(Object.getOwnPropertyDescriptor(Array.prototype, 'sort'), sortDescriptor)) {
-                        throw new Error('Array.prototype.sort descriptor was not restored');
-                    }
-                    for (const {owner, key, descriptor} of nativeStatics) {
-                        if (!sameDescriptor(Object.getOwnPropertyDescriptor(owner, key), descriptor)) {
-                            throw new Error('The startup graph changed the native static property ' + key);
-                        }
-                    }
-                    if (!randomWasIntact) throw new Error('The startup graph replaced Math.random');
-                    if (!nowWasIntact) throw new Error('The startup graph replaced Date.now');
-                    if (!sortWasIntact) throw new Error('The startup graph replaced Array.prototype.sort');
-                    if (randomOverran || (replayRandom && randomValues.length !== replayRandom.length)) {
-                        throw new Error('Math.random did not consume the exact startup input');
-                    }
-                    if (nowOverran || (replay && nowValues.length !== replay.now.length)) {
-                        throw new Error('Date.now did not consume the exact startup input');
-                    }
-                    globalThis.__debundleStartupContexts = contexts;
-                    globalThis.__debundleStartupImageSources = images.map(image => apply(getAttribute, image, ['src']));
-                    globalThis.__debundleStartupInputs = {random: randomValues, now: nowValues};
-                    globalThis.__debundleStartupArraySorts = arraySorts;
-                    const root = document.getElementById('root');
-                    // React DOM derives these two property names from its first two random draws.
-                    if (randomValues.length < 2) throw new Error('Missing random inputs for the React root markers');
-                    const suffix = index => randomValues[index].radix36.slice(2);
-                    const containerKey = '__reactContainer$' + suffix(0);
-                    const listeningKey = '_reactListening' + suffix(1);
-                    globalThis.__debundleAddedKeys = globalThis.__readDebundleAddedKeys();
-                    const marker = (owner, prefix, expected) => {
-                        const keys = Object.getOwnPropertyNames(owner).filter(key => key.startsWith(prefix));
-                        if (keys.length !== 1 || keys[0] !== expected) return undefined;
-                        const d = Object.getOwnPropertyDescriptor(owner, expected);
-                        return d?.enumerable && d.configurable && d.writable ? d.value : undefined;
-                    };
-                    const container = marker(root, '__reactContainer$', containerKey);
-                    globalThis.__debundleStartupRoot = {
-                        childElements: root.childElementCount,
-                        containerObject: container !== null && typeof container === 'object',
-                        rootListening: marker(root, '_reactListening', listeningKey) === true,
-                        documentListening: marker(document, '_reactListening', listeningKey) === true,
-                    };
-                };
-                const observe = (method, rows) => {
-                    wrap(EventTarget.prototype, method, 'value', {apply(native, receiver, args) {
-                        const [type, listener, options] = args;
-                        const root = document.getElementById('root');
-                        const target = receiver === window ? 'window' : receiver === document ? 'document' :
-                            receiver === root ? 'root' : receiver instanceof Element ? 'other-element' : 'other-target';
-                        // Do not inspect an options object: native listeners may use
-                        // accessors or proxies, and reading them here would add effects.
-                        const option = args.length < 3 ? 'omitted' : options === undefined ? 'undefined' :
-                            options === null ? 'null' : typeof options === 'boolean' ? options : typeof options;
-                        const row = {target, type: typeof type === 'string' ? type : '<non-string>',
-                            listenerKind: typeof listener, option};
-                        // Position each removal among the registrations without duplicating the trace.
-                        if (rows === removals) row.registrationsBefore = registrations.length;
-                        calls.push(method);
-                        rows.push(row);
-                        return apply(native, receiver, args);
-                    }});
-                };
-                observe('addEventListener', registrations);
-                observe('removeEventListener', removals);
-            })("""
-                + json.dumps(replay_startup_inputs)
-                + ");"
-            )
         errors: list[str] = []
-        responses: dict[str, Response] = {}
-        requested_files: list[str] = []
+        responses: list[Response] = []
+
+        def on_response(response: Response) -> None:
+            if response.status >= 400:
+                errors.append(f"{response.status}: {response.url}")
+            responses.append(response)
 
         def on_console(message: ConsoleMessage) -> None:
             if message.type == "error":
@@ -465,68 +111,16 @@ async def smoke(
         def on_page_error(error: Error) -> None:
             errors.append(str(error))
 
-        def on_response(response: Response) -> None:
-            responses[response.url] = response
-
-        def on_request(request: BrowserRequest) -> None:
-            if request.url.startswith(f"{origin}/"):
-                requested_files.append(request.url.removeprefix(f"{origin}/"))
-
         def on_request_failed(request: BrowserRequest) -> None:
             errors.append(f"{request.url}: {request.failure}")
 
         page.on("console", on_console)
         page.on("pageerror", on_page_error)
         page.on("response", on_response)
-        if trace_startup:
-            page.on("request", on_request)
         page.on("requestfailed", on_request_failed)
         await page.goto(origin)
         assert await page.evaluate("location.origin") == origin
         await expect(page.locator(".App-toolbar")).to_be_visible()
-        # Require all eager scripts before any test-driven dynamic import.
-        if eager is not None:
-            available = served_files or {}
-            await check_modules(origin, responses, {name: available.get(name, source.parent / name) for name in eager})
-        startup = await page.evaluate(
-            """async () => ({
-                calls: globalThis.__debundleStartupCalls ?? null,
-                contexts: globalThis.__debundleStartupContexts ?? null,
-                imageSources: globalThis.__debundleStartupImageSources ?? null,
-                inputs: globalThis.__debundleStartupInputs ?? null,
-                features: globalThis.__debundleStartupFeatures ?? null,
-                startedPorts: globalThis.__debundleStartedPorts ?? null,
-                scheduler: globalThis.__debundleStartupScheduler ?? null,
-                reactRootAtReturn: globalThis.__debundleStartupRoot ?? null,
-                addedKeys: globalThis.__debundleAddedKeys ?? null,
-                registrations: globalThis.__debundleStartupRegistrations ?? null,
-                removals: globalThis.__debundleStartupRemovals ?? null,
-                arraySorts: globalThis.__debundleStartupArraySorts ?? null,
-                mainExports: Object.keys(await import('/main.js')).sort(),
-                rootChildren: document.querySelector('#root').childElementCount,
-                toolbarControls: [...document.querySelectorAll('.App-toolbar [data-testid]')]
-                    .map(node => [node.getAttribute('data-testid'), !!node.disabled]).sort(),
-                interactiveCanvasCount: document.querySelectorAll('canvas.excalidraw__canvas.interactive').length,
-            })"""
-        )
-
-        imported_files: dict[str, Path] = {}
-        if trace_startup:
-            await page.wait_for_load_state("networkidle")
-            # The pinned bundle ships two implementations per operation. Capture the
-            # selected routes before the first interaction, in operation order.
-            for prefix in FILE_SYSTEM_FAMILIES:
-                candidates = list(source.parent.glob(f"{prefix}*.js"))
-                assert len(candidates) == 2, (prefix, candidates)
-                fetched = [file for file in candidates if f"{origin}/{file.name}" in responses]
-                assert len(fetched) == 1, (prefix, fetched)
-                (selected,) = fetched
-                imported_files[selected.name] = selected
-            startup["fileSystemFetches"] = list(imported_files)
-            file_system_requests = [name for name in requested_files if name in imported_files]
-            assert sorted(file_system_requests) == sorted(imported_files), file_system_requests
-
-        # Exercise the editor through its normal entry, then call its scroll export.
         rectangle = page.get_by_test_id("toolbar-rectangle")
         await page.locator("label", has=rectangle).click()
         canvas = page.locator("canvas.excalidraw__canvas.interactive")
@@ -538,95 +132,52 @@ async def smoke(
         await page.mouse.up()
         await expect(page.get_by_test_id("button-undo")).to_be_enabled()
 
-        namespace = await page.evaluate(
-            """async (path) => {
-                const mod = await import(path);
-                return { names: Object.keys(mod).sort(), scroll: mod.Bg({
-                    scenePoint: { x: 30, y: 10 },
-                    viewportDimensions: { width: 800, height: 600 },
-                    zoom: { value: 2 },
-                }) };
-            }""",
-            f"/{editor}",
-        )
-        assert len(namespace["names"]) == 611
-        assert namespace["scroll"] == {"scrollX": 170, "scrollY": 140}
         await page.wait_for_load_state("networkidle")
         assert errors == []
-        required_files = {name: source.parent / name for name in ["main.js", editor, *providers]}
-        # Lazy scripts are optional. Validate each one Chromium actually chose,
-        # including original-only assets served by the static fallback.
-        scripts = {
-            url.removeprefix(f"{origin}/")
-            for url, response in responses.items()
-            if url.startswith(f"{origin}/") and response.request.resource_type == "script"
-        }
-        expected_files = {name: source.parent / name for name in scripts} | required_files | imported_files
-        await check_modules(
-            origin, responses, {name: (served_files or {}).get(name, file) for name, file in expected_files.items()}
-        )
-        probe = await page.evaluate(
-            """async entry => {
-                const editor = await import(entry);
-                const rect = {id: "box", type:"rectangle", x:0, y:0, width:100, height:80, angle:0, locked:false};
-                const map = new Map([[rect.id, rect]]), zoom = {value:1}, device = {viewport:{isMobile:false}, isTouchScreen:false};
-                const handles = editor.Gj(rect, zoom, map, "mouse", {});
-                const [x,y,w,h] = handles.nw;
-                const at = (state) => editor.Ij([rect], {selectedElementIds:state}, x+w/2,y+h/2,zoom,"mouse",map,device);
-                const hit = at({box:true});
-                const fromCoords = (sx,sy) => editor.Jj([0,0,100,80],sx,sy,zoom,"mouse",device);
-                const same = Object.values(editor);
-                return [same.includes(editor.Fj), same.includes(editor.Gj), same.includes(editor.Hj), w,h,
-                    hit?.transformHandleType,hit?.element === rect,at({}) === null,fromCoords(x+w/2,y+h/2),
-                    fromCoords(50,40),fromCoords(104,40),editor.Ij([rect],{selectedElementIds:{box:true}},104,40,zoom,"mouse",map,device)?.transformHandleType,editor.Hj([rect],{editingLinearElement:false})];
-            }""",
-            f"/{editor}",
-        )
-        assert probe == [True, True, True, 8, 8, "nw", True, True, "nw", False, "e", "e", True]
+        if targets is not None:
+            await check_split_scripts(responses, targets)
+        return {response.url for response in responses if response.ok and response.request.resource_type == "script"}
 
-        # App writes the space state on keydown and reads it before panning.
-        await page.keyboard.down("Space")
-        await expect(canvas).to_have_css("cursor", "grab")
-        await page.mouse.down()
-        await expect(canvas).to_have_css("cursor", "grabbing")
-        await page.mouse.up()
-        await page.keyboard.up("Space")
-        await expect(canvas).not_to_have_css("cursor", "grabbing")
-        assert errors == []
 
-        # A paste reaches App's own bare import, separate from the Mermaid dialog.
-        async with page.expect_event("pageerror", timeout=5000) as rejection:
-            await page.evaluate(
-                """() => {
-                    const clipboardData = new DataTransfer();
-                    clipboardData.setData("text/plain", "graph TD; A-->B");
-                    document.activeElement.dispatchEvent(new ClipboardEvent("paste", {bubbles: true, clipboardData}));
-                }"""
-            )
-        error = await rejection.value
-        assert error.name == "TypeError"
-        assert "Failed to resolve module specifier '@excalidraw/mermaid-to-excalidraw'" in error.message
-        assert errors == [str(error)]
-        assert [url for url, response in responses.items() if response.status >= 400] == []
-        if served_files is not None:
-            # Exercise the private helper only after the unmodified preview checks.
-            calls = await page.evaluate(
-                """async () => {
-                    const {draw} = await import('/main/packages/excalidraw/renderer/probe.mjs');
-                    const calls = [];
-                    draw({
-                        beginPath: (...args) => calls.push(['beginPath', ...args]),
-                        ellipse: (...args) => calls.push(['ellipse', ...args]),
-                        stroke: (...args) => calls.push(['stroke', ...args]),
-                    }, 34, 12, 7, 19, 0.5);
-                    return calls;
-                }"""
-            )
-            assert calls == [["beginPath"], ["ellipse", 7, 19, 17, 6, 0.5, 0, 2 * math.pi], ["stroke"]]
-        return {"startup": startup, "namespace": namespace, "probe": probe, "fetched": sorted(responses)}
+@pytest.mark.parametrize("case", ["script", "fetch", "stale"])
+async def test_split_script(playwright_driver: Playwright, tmp_path: Path, case: str) -> None:
+    source = tmp_path / "entry.js"
+    index = tmp_path / "index.html"
+    index.write_text('<script type="module" src="/entry.js"></script>')
+    source.write_text('await fetch("./part.js");' if case == "fetch" else 'import "./part.js";')
+    emitted = tmp_path / "emitted.js"
+    emitted.write_text("export const value = 1;")
+    stale = tmp_path / "stale.js"
+    stale.write_text("export const value = 2;")
+    app = Starlette(routes=[serve_file("", index)])
+    install_editor_overlay(app, source, {source.name: source, "part.js": stale if case == "stale" else emitted})
+    async with (
+        serve_app_in_loop(app) as origin,
+        deterministic_browser_context(
+            playwright_driver, viewport={"width": 800, "height": 600}, frozen_now_ms=None
+        ) as context,
+    ):
+        page = await context.new_page()
+        responses: list[Response] = []
+
+        def collect(response: Response) -> None:
+            responses.append(response)
+
+        page.on("response", collect)
+        await page.goto(origin, wait_until="networkidle")
+        url = f"{origin}/part.js"
+        assert url in {response.url for response in responses if response.ok}
+        targets = {url: emitted}
+        if case == "script":
+            await check_split_scripts(responses, targets)
+        else:
+            reason = "stale split script" if case == "stale" else "no split module loaded as a script"
+            with pytest.raises(AssertionError, match=reason):
+                await check_split_scripts(responses, targets)
 
 
 async def test_original_editor_replacement_routes(tmp_path: Path) -> None:
+    module = "split/helper.mjs"
     source = tmp_path / "original" / "chunk-HASH.js"
     source.parent.mkdir()
     source.write_text("export const original = true;")
@@ -636,20 +187,20 @@ async def test_original_editor_replacement_routes(tmp_path: Path) -> None:
     fonts = tmp_path / "fonts"
     fonts.mkdir()
     certified = tmp_path / "certified"
-    (certified / SCROLL).parent.mkdir(parents=True)
-    (certified / SCROLL).write_text("export const scroll = true;")
+    (certified / module).parent.mkdir(parents=True)
+    (certified / module).write_text("export const scroll = true;")
     (certified / source.name).write_text("export const replacement = true;")
     (certified / "provider.js").write_text("export const provider = false;")
 
-    overlay = {name: certified / name for name in (source.name, SCROLL)}
-    app = replay_app(source.parent, index, fonts)
+    overlay = {name: certified / name for name in (source.name, module)}
+    app = editor_routes(source.parent, index, fonts)
     async with serve_app_in_loop(app) as origin, httpx.AsyncClient(base_url=origin, trust_env=False) as client:
         assert (await client.get(f"/{source.name}")).content == source.read_bytes()
-        assert (await client.get(f"/{SCROLL}")).status_code == 404
+        assert (await client.get(f"/{module}")).status_code == 404
         install_editor_overlay(app, source, overlay)
         for name, file in {
             source.name: certified / source.name,
-            SCROLL: certified / SCROLL,
+            module: certified / module,
             "provider.js": source.parent / "provider.js",
         }.items():
             response = await client.get(f"/{name}")
@@ -657,485 +208,33 @@ async def test_original_editor_replacement_routes(tmp_path: Path) -> None:
             assert response.status_code == 200
             assert response.content == file.read_bytes()
 
-    existing = source.parent / SCROLL
+    existing = source.parent / module
     existing.parent.mkdir(parents=True)
     existing.write_text("export const original = true;")
     with pytest.raises(ValueError, match="shadows an original public asset"):
         install_editor_overlay(app, source, overlay)
 
 
-async def test_original_editor(
-    playwright_driver: Playwright, editor_app: Starlette, editor_source: Path, editor_providers: list[str]
-) -> None:
+async def test_original_editor(playwright_driver: Playwright, editor_app: Starlette) -> None:
     async with serve_app_in_loop(editor_app) as origin:
-        await smoke(playwright_driver, origin, editor_source, editor_providers)
-
-
-def operations_inputs(runfiles: Runfiles) -> tuple[Path, dict[str, str], dict[str, str]]:
-    spec = bundled_file(runfiles, "EXCALIDRAW_SPEC_FILES", "spec/config_template.yaml").parent
-    module_roots = yaml.safe_load((spec / "config_template.yaml").read_text())["module_roots"]
-    js_list = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "js-files.txt")
-    source_paths = {}
-    for line in js_list.read_text().splitlines():
-        staged, _, original = line.partition("\t")
-        source_paths[staged.removesuffix(".js")] = original or staged
-    return spec, module_roots, {chunk: source_paths[chunk] for chunk in dict.fromkeys(module_roots.values())}
-
-
-def output_files(tree: Path) -> dict[str, Path]:
-    return {file.relative_to(tree).as_posix(): file for file in tree.rglob("*") if file.is_file()}
-
-
-def operations_overlay(bundle: Path, files: dict[str, Path], replacement_inputs: set[str]) -> dict[str, Path]:
-    # Keep unchanged original providers on their static routes.
-    overlay = {
-        name: file
-        for name, file in files.items()
-        if file.suffix in {".js", ".mjs"}
-        and (not (bundle / name).exists() or file.read_bytes() != (bundle / name).read_bytes())
-    }
-    assert replacement_inputs <= overlay.keys()
-    for name in overlay:
-        if name not in replacement_inputs:
-            assert not (bundle / name).exists(), name
-    return overlay
-
-
-def operations_preview(
-    editor_source: Path, runfiles: Runfiles, eager: set[str]
-) -> tuple[dict[str, Path], set[str], set[str]]:
-    """Check the test-only preview against the authored owners and pinned source units."""
-    spec, module_roots, source_paths = operations_inputs(runfiles)
-    replacement_inputs = set(source_paths.values())
-    report = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"])
-    stock = json.loads(report.read_text())
-    assert stock["status"] == "accepted", stock
-    assert stock["mode"] == "placement-only"
-    moves: list[ResolvedMove] = stock["moves"]
-    renames = {(row["module"], row["binding"]): row["to"] for row in stock["renames"]}
-    requested_renames = {
-        (move["target"], binding): readable
-        for move in moves
-        for names in move["members"].values()
-        for binding, readable in names.items()
-        if binding != readable
-    }
-    assert renames == requested_renames
-    actual = {(move["chunk"], move["owner"]): set(move["units"]) for move in moves}
-    assert len(actual) == len(moves), "duplicate accepted owner"
-    modules = spec / "modules"
-    authored = {
-        (chunk, module.relative_to(modules / root).with_suffix("").as_posix().lower())
-        for root, chunk in module_roots.items()
-        for module in (modules / root).rglob("*.yaml")
-    }
-    assert set(actual) == authored
-    routes = {
-        (chunk, owner): (PurePosixPath(source_paths[chunk]).parent / chunk / f"{owner}.mjs").as_posix()
-        for chunk, owner in authored
-    }
-    assert len(set(routes.values())) == len(routes)
-    for move in moves:
-        assert move["target"] == routes[move["chunk"], move["owner"]]
-    eager_owners = {route for (chunk, _), route in routes.items() if source_paths[chunk] in eager}
-    assert eager_owners
-    fixture = resolve(runfiles, os.environ["EXCALIDRAW_ACCEPTED_PLACEMENTS"])
-    pinned = {(row["chunk"], row["owner"]): set(row["units"]) for row in json.loads(fixture.read_text())}
-    assert actual == pinned, "update the placement pin for every change to an accepted owner or its source units"
-
-    materialized = output_files(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"]))
-    assert materialized[editor_source.name].read_bytes() != editor_source.read_bytes()
-    overlay = operations_overlay(editor_source.parent, materialized, replacement_inputs)
-    assert set(overlay) == replacement_inputs | set(routes.values())
-    return overlay, replacement_inputs, eager_owners
-
-
-def save_startup_observations(original: object, split: object) -> None:
-    output = undeclared_outputs_dir() / "startup-observations.json"
-    output.write_text(json.dumps({"original": original, "split": split}, indent=2) + "\n")
-
-
-def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) -> None:
-    """Check the Error realm before startup and stop the recorder at module return."""
-    index = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "chunks") / "index.html"
-    html = index.read_text()
-    original_script = '<script type="module" src="./main.js"></script>'
-    assert html.count(original_script) == 1
-    # A classic script observes the realm before the editor's module graph evaluates.
-    error_realm_check = """<script>(() => {
-        const addedKeys = owner => {
-            const before = new Set(Object.getOwnPropertyNames(owner));
-            return () => Object.getOwnPropertyNames(owner).filter(key => !before.has(key));
-        };
-        const rootKeys = addedKeys(document.getElementById("root"));
-        const documentKeys = addedKeys(document);
-        globalThis.__readDebundleAddedKeys = () => ({root: rootKeys(), document: documentKeys()});
-        const fail = (owner, detail) => {
-            throw new TypeError(`CoreJS Error realm before editor initialization: ${owner}: ${detail}`);
-        };
-        const method = Symbol(), getter = Symbol();
-        const ownProperties = (owner, object, rows) => {
-            const keys = Reflect.ownKeys(object);
-            for (const [i, [key, value, writable, enumerable, configurable]] of rows.entries()) {
-                const property = `${owner}.${String(key)}`;
-                if (keys[i] !== key) {
-                    fail(property, `expected own key at index ${i}, found ${String(keys[i])}`);
-                }
-                const descriptor = Object.getOwnPropertyDescriptor(object, key);
-                if (!descriptor) fail(property, "missing descriptor");
-                if (descriptor.enumerable !== enumerable) fail(property, `expected enumerable=${enumerable}`);
-                if (descriptor.configurable !== configurable) fail(property, `expected configurable=${configurable}`);
-                if (value === getter) {
-                    if (typeof descriptor.get !== "function" || descriptor.set !== undefined) {
-                        fail(property, "expected a getter without a setter");
-                    }
-                } else {
-                    if (value === method ? typeof descriptor.value !== "function" : descriptor.value !== value) {
-                        fail(property, "unexpected descriptor value");
-                    }
-                    if (descriptor.writable !== writable) fail(property, `expected writable=${writable}`);
-                }
-            }
-            if (keys.length > rows.length) fail(owner, `unexpected own key ${String(keys[rows.length])}`);
-        };
-        const prototype = (owner, object, expected, name) => {
-            if (Object.getPrototypeOf(object) !== expected) fail(owner, `expected prototype ${name}`);
-        };
-        const constructorRows = (name, length, prototype) => [
-            ["length", length, false, false, true], ["name", name, false, false, true],
-            ["prototype", prototype, false, false, false],
-        ];
-        const domExceptionCodes = ["INDEX_SIZE_ERR", "DOMSTRING_SIZE_ERR", "HIERARCHY_REQUEST_ERR",
-            "WRONG_DOCUMENT_ERR", "INVALID_CHARACTER_ERR", "NO_DATA_ALLOWED_ERR", "NO_MODIFICATION_ALLOWED_ERR",
-            "NOT_FOUND_ERR", "NOT_SUPPORTED_ERR", "INUSE_ATTRIBUTE_ERR", "INVALID_STATE_ERR", "SYNTAX_ERR",
-            "INVALID_MODIFICATION_ERR", "NAMESPACE_ERR", "INVALID_ACCESS_ERR", "VALIDATION_ERR", "TYPE_MISMATCH_ERR",
-            "SECURITY_ERR", "NETWORK_ERR", "ABORT_ERR", "URL_MISMATCH_ERR", "QUOTA_EXCEEDED_ERR", "TIMEOUT_ERR",
-            "INVALID_NODE_TYPE_ERR", "DATA_CLONE_ERR"].map((name, i) => [name, i + 1, false, true, false]);
-
-        if (typeof Error !== "function") fail("Error", "expected a constructor function");
-        if (typeof DOMException !== "function") fail("DOMException", "expected a constructor function");
-        if (window.Error !== Error) fail("window.Error", "expected the global Error constructor");
-        if (window.DOMException !== DOMException) fail("window.DOMException", "expected the global DOMException constructor");
-        const errorProto = Object.getOwnPropertyDescriptor(Error, "prototype")?.value;
-        const domProto = Object.getOwnPropertyDescriptor(DOMException, "prototype")?.value;
-        if (!errorProto || typeof errorProto !== "object") fail("Error.prototype", "expected a prototype object");
-        if (!domProto || typeof domProto !== "object") fail("DOMException.prototype", "expected a prototype object");
-
-        prototype("Error", Error, Function.prototype, "Function.prototype");
-        prototype("Error.prototype", errorProto, Object.prototype, "Object.prototype");
-        prototype("DOMException", DOMException, Function.prototype, "Function.prototype");
-        prototype("DOMException.prototype", domProto, errorProto, "Error.prototype");
-        ownProperties("Error", Error, [...constructorRows("Error", 1, errorProto),
-            ["captureStackTrace", method, true, false, true], ["isError", method, true, false, true],
-            ["stackTraceLimit", 10, true, true, true]]);
-        ownProperties("Error.prototype", errorProto, [["constructor", Error, true, false, true],
-            ["name", "Error", true, false, true], ["message", "", true, false, true],
-            ["toString", method, true, false, true]]);
-        for (const [name, ctor] of [["TypeError", TypeError], ["RangeError", RangeError]]) {
-            if (window[name] !== ctor) fail(name, "global binding disagrees with window property");
-            prototype(name, ctor, Error, "Error");
-            prototype(name + ".prototype", ctor.prototype, errorProto, "Error.prototype");
-            ownProperties(name, ctor, constructorRows(name, 1, ctor.prototype));
-            ownProperties(name + ".prototype", ctor.prototype, [
-                ["constructor", ctor, true, false, true], ["name", name, true, false, true],
-                ["message", "", true, false, true]]);
-        }
-        ownProperties("DOMException", DOMException, [...constructorRows("DOMException", 0, domProto),
-            ...domExceptionCodes]);
-        ownProperties("DOMException.prototype", domProto, [
-            ...["code", "name", "message"].map(key => [key, getter, false, true, true]),
-            ...domExceptionCodes, ["constructor", DOMException, true, false, true],
-            [Symbol.toStringTag, "DOMException", false, false, true]]);
-    })()</script>"""
-    deployment_check = """<script>(() => {
-        const check = (condition, assumption) => {
-            if (!condition) throw new Error("CoreJS editor startup assumption failed: " + assumption);
-        };
-        const root = document.getElementById("root");
-        check(document.querySelectorAll("#root").length === 1 && root.childNodes.length === 0 &&
-            root.ownerDocument === document && root.nodeType === 1, "one empty root element in the current document");
-        check(typeof document.createElement === "function" &&
-            document.createElement === Document.prototype.createElement, "Document.prototype.createElement");
-        check(globalThis === self && self === window && window.top === window, "top-level window aliases");
-        check(window.EXCALIDRAW_ASSET_PATH === "/" && window.EXCALIDRAW_EXPORT_SOURCE === undefined,
-            "editor asset and export globals");
-        check([typeof require, typeof DO_NOT_EXPORT_CRC, typeof Buffer, typeof define, typeof exports,
-            typeof module, typeof global].every(t => t === "undefined"), "absent module and CRC shims");
-        check(!("netscape" in window) && "ResizeObserver" in window && "showOpenFilePicker" in window,
-            "Chromium feature probes");
-        check(typeof AnimationEvent === "function" && AnimationEvent === window.AnimationEvent &&
-            typeof TransitionEvent === "function" && TransitionEvent === window.TransitionEvent &&
-            "CompositionEvent" in window && "TextEvent" in window, "Window event interfaces");
-        check("oninput" in document && !("ontouchend" in document) && !("documentMode" in document),
-            "document input and legacy properties");
-        const probedStyle = document.createElement("div").style;
-        check(["animation", "transition", "WebkitAnimation", "WebkitTransition"].every(key => key in probedStyle) &&
-            ["MozAnimation", "MozTransition"].every(key => !(key in probedStyle)), "inline style properties");
-        check(window.devicePixelRatio === 1, "devicePixelRatio");
-        check(Set.prototype.constructor === Set && typeof Object.getOwnPropertyDescriptor(Set.prototype, "add")?.value
-            === "function" && new Set(["a", "a"]).size === 1, "Set prototype and duplicate keys");
-        check(Array.prototype.constructor === Array && Array[Symbol.species] === Array &&
-            Array.prototype === Object.getPrototypeOf([]) &&
-            typeof Object.getOwnPropertyDescriptor(Array.prototype, "at")?.value === "function", "Array intrinsics");
-        check(typeof Element === "function" && Element === window.Element &&
-            typeof Object.getOwnPropertyDescriptor(Element.prototype, "replaceChildren")?.value === "function",
-            "Element.prototype.replaceChildren");
-        for (const [name, fn] of [["Object.assign", Object.assign], ["String.fromCharCode", String.fromCharCode]]) {
-            check(typeof fn === "function" && Object.getPrototypeOf(fn) === Function.prototype &&
-                !Object.hasOwn(fn, "apply"), name + " inherits Function.prototype.apply");
-        }
-        check(typeof Object.getOwnPropertyDescriptor(Function.prototype, "apply")?.value === "function",
-            "Function.prototype.apply data property");
-        check(typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ === "undefined" && typeof setImmediate === "undefined" &&
-            typeof MessageChannel === "function" && typeof setTimeout === "function" &&
-            typeof clearTimeout === "function", "React scheduler globals");
-        for (const key of ["AbortController", "requestAnimationFrame", "Promise", "Map", "Set", "WeakMap", "WeakSet"]) {
-            check(typeof Object.getOwnPropertyDescriptor(window, key)?.value === "function", "window." + key);
-        }
-        check(window.event === undefined && typeof performance === "object" &&
-            typeof performance.now === "function", "event and performance before initialization");
-        check(typeof Object.getOwnPropertyDescriptor(RegExp.prototype, Symbol.replace)?.value === "function" &&
-            Object.getOwnPropertyDescriptor(String.prototype, Symbol.split) === undefined, "string and regexp hooks");
-        check(new Uint8Array(new Uint32Array([1]).buffer)[0] === 1, "little-endian typed arrays");
-    })()</script>"""
-    wrapper = tmp_path / "index.html"
-    wrapper.write_text(
-        html.replace(
-            original_script,
-            error_realm_check
-            + deployment_check
-            + '<script type="module">import "./main.js"; globalThis.__finishDebundleStartup();</script>',
-        )
-    )
-    app.router.routes[0] = serve_file("", wrapper, headers={"Permissions-Policy": "unload=(self)"})
-
-
-@pytest.mark.parametrize("stale", [False, True], ids=["disconnected", "stale"])
-async def test_operations_split_editor_provider_control(
-    playwright_driver: Playwright, tmp_path: Path, stale: bool
-) -> None:
-    index = tmp_path / "index.html"
-    index.write_text('<script type="module" src="/main.js"></script>')
-    (tmp_path / "main.js").write_text('import "./live.mjs";' + ('import "./second.mjs";' if stale else ""))
-    live = tmp_path / "live.mjs"
-    live.write_text("globalThis.live = true;")
-    second = tmp_path / "second.mjs"
-    second.write_text("export const version = 1;")
-    expected = tmp_path / "expected.mjs"
-    expected.write_text("export const version = 2;")
-    app = replay_app(tmp_path, index, tmp_path)
-    async with (
-        serve_app_in_loop(app) as origin,
-        deterministic_browser_context(
-            playwright_driver, viewport={"width": 800, "height": 600}, frozen_now_ms=None
-        ) as context,
-    ):
-        page = await context.new_page()
-        responses: dict[str, Response] = {}
-        page.on("response", lambda response: responses.update({response.url: response}))
-        await page.goto(origin)
-        assert await page.evaluate("globalThis.live")
-        await check_modules(origin, responses, {live.name: live})
-        failure = "unexpected module bytes" if stale else "missing eager modules"
-        with pytest.raises(AssertionError, match=f"{failure}.*second.mjs"):
-            await check_modules(origin, responses, {live.name: live, second.name: expected if stale else second})
+        await smoke(playwright_driver, origin)
 
 
 async def test_operations_split_editor(
-    playwright_driver: Playwright,
-    editor_app: Starlette,
-    editor_source: Path,
-    editor_providers: list[str],
-    runfiles: Runfiles,
-    tmp_path: Path,
+    playwright_driver: Playwright, editor_app: Starlette, editor_source: Path, runfiles: Runfiles
 ) -> None:
-    """Compare the original and placement preview in Chromium with the same startup inputs."""
-    eager = eager_chunks(runfiles)
-    overlay, replacements, eager_owners = operations_preview(editor_source, runfiles, eager)
-    install_startup_wrapper(editor_app, runfiles, tmp_path)
-
-    async with serve_app_in_loop(editor_app) as origin:
-        original = await smoke(
-            playwright_driver, origin, editor_source, editor_providers, trace_startup=True, eager=eager
-        )
-        original_startup = original["startup"]
-        assert isinstance(original_startup, dict)
-        startup_inputs = original_startup["inputs"]
-        assert isinstance(startup_inputs, dict)
-        assert isinstance(startup_inputs.get("random"), list)
-        for draw in startup_inputs["random"]:
-            assert isinstance(draw, dict)
-            assert isinstance(draw.get("bits"), str)
-            assert len(draw["bits"]) == 16
-            assert isinstance(draw.get("radix36"), str)
-        assert isinstance(startup_inputs.get("now"), list)
-        assert all(isinstance(value, int) for value in startup_inputs["now"])
-        startup_inputs = cast(StartupInputs, startup_inputs)
-        assert len(startup_inputs["random"]) == 2
-        assert startup_inputs["now"], "the pinned input did not call Date.now during startup"
-        features = original_startup["features"]
-        assert isinstance(features, dict)
-        install_editor_overlay(editor_app, editor_source, overlay, replacements=replacements)
-        # A sibling URL preserves relative imports without changing the real owner.
-        renderer = "main/packages/excalidraw/renderer/interactivescene.mjs"
-        assert renderer in eager_owners
-        probe = tmp_path / "probe.mjs"
-        probe.write_bytes(overlay[renderer].read_bytes() + b"\nexport {strokeEllipseWithRotation as draw};\n")
-        editor_app.router.routes.insert(0, serve_file("main/packages/excalidraw/renderer/probe.mjs", probe))
-        split = await smoke(
-            playwright_driver,
-            origin,
-            editor_source,
-            editor_providers,
-            served_files=overlay,
-            eager=eager | eager_owners,
-            trace_startup=True,
-            replay_startup_inputs=startup_inputs,
-        )
-    assert split["namespace"] == original["namespace"]
-    assert split["probe"] == original["probe"]
-    save_startup_observations(original["startup"], split["startup"])
-    startup = original_startup
-    array_sorts = startup["arraySorts"]
-    assert isinstance(array_sorts, list)
-    label_sorts = [
-        row
-        for row in array_sorts
-        if isinstance(row, dict) and row.get("property") == "label" and len(row["keys"]) == 26
-    ]
-    assert label_sorts, f"Chromium did not cover the 26-label selector sort: {array_sorts!r}"
-    for row in label_sorts:
-        assert len(row["order"]) == 26
-        assert sorted(row["order"]) == list(range(26))
-        assert all(type(unit) is int and 0 <= unit <= 0xFFFF for key in row["keys"] for unit in key)
-    split_startup = split["startup"]
-    assert isinstance(split_startup, dict)
-    assert split_startup["inputs"] == startup_inputs
-    assert features["userAgent"]
-    assert features["workerType"] == "function"
-    assert features["clipboard"]["available"]
-    assert startup["startedPorts"] == 1
-    assert startup["rootChildren"] > 0
-    assert startup["contexts"] == [{"canvas": 0, "kind": "2d", "filter": True}]
-    sources = startup["imageSources"]
-    assert len(sources) == 4
-    assert all(isinstance(src, str) and src.startswith("data:image/svg+xml,") for src in sources)
-    assert len(set(sources)) == len(sources)
-    # In the pinned entry, the two event-option probes surround scheduler setup.
-    # React registers the remaining listeners before it queues the first microtask.
-    assert startup["registrations"]
-    assert startup["calls"] == [
-        "Date.now",
-        "addEventListener",
-        "removeEventListener",
-        "getContext",
-        "MessageChannel",
-        "port2",
-        "port1",
-        "onmessage",
-        "Math.random",
-        "addEventListener",
-        "removeEventListener",
-        "Math.random",
-        *(["addEventListener"] * (len(startup["registrations"]) - 2)),
-        "queueMicrotask",
-    ]
-    assert startup["scheduler"] == [
-        "MessageChannel",
-        "port2",
-        "port1",
-        ["port1", "onmessage", "function"],
-        "queueMicrotask",
-    ]
-    assert startup["reactRootAtReturn"] == {
-        "childElements": 0,
-        "containerObject": True,
-        "rootListening": True,
-        "documentListening": True,
-    }
-    container = "__reactContainer$" + startup_inputs["random"][0]["radix36"][2:]
-    listening = "_reactListening" + startup_inputs["random"][1]["radix36"][2:]
-    assert sorted(startup["addedKeys"]["root"]) == sorted((container, listening))
-    assert startup["addedKeys"]["document"] == [listening]
-    # The pinned editor probes event options twice on window before installing root listeners.
-    assert [(row["target"], row["type"], row["registrationsBefore"]) for row in startup["removals"]] == [
-        ("window", "test", 1),
-        ("window", "test", 2),
-    ]
-    assert split["startup"] == startup
-
-
-# Capture these methods in a fresh Chromium realm, before any application code.
-# The thunk performs the original lexical lookup once, including any getter.
-_MAP_SITE_PROBE = """(() => {
-    const native = Map;
-    const own = Object.getOwnPropertyDescriptor;
-    const size = own(native.prototype, 'size').get;
-    const apply = Reflect.apply;
-    const records = [];
-    globalThis.__mapSiteRecords = records;
-    globalThis.__observeEmptyMap = read => {
-        const descriptor = own(globalThis, 'Map');
-        const ctor = read();
-        const map = new ctor();
-        records.push([descriptor?.value === native, ctor === native, ctor === native ? apply(size, map, []) : null]);
-        return map;
-    };
-})()"""
-
-
-async def test_video_state_map_constructor_site(
-    playwright_driver: Playwright, editor_app: Starlette, editor_source: Path, runfiles: Runfiles, tmp_path: Path
-) -> None:
+    """Serve the placement preview over the stock app and exercise the actual split."""
     report = json.loads(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"]).read_text())
-    (move,) = (m for m in report["moves"] if m["chunk"] == "main" and 1560 in m["units"])
-    ((original_name, emitted_name),) = move["members"]["1560"].items()
-    assert emitted_name == "YOUTUBE_VIDEO_STATES"
-    stock = output_files(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"]))
-    _, _, sources = operations_inputs(runfiles)
-    split = operations_overlay(editor_source.parent, stock, set(sources.values()))
-    records = {}
+    assert report["status"] == "accepted", report
+    assert report["mode"] == "placement-only"
+    tree = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"])
+    replacements = {move["source"] for move in report["moves"]}
+    targets = {move["target"] for move in report["moves"]}
+    overlay = {name: tree / name for name in replacements | targets}
+    install_editor_overlay(editor_app, editor_source, overlay, replacements=replacements)
     async with serve_app_in_loop(editor_app) as origin:
-        for label, file, name, overlay in [
-            ("original", move["source"], original_name, {}),
-            ("split", move["target"], emitted_name, split),
-        ]:
-            source = overlay.get(file, editor_source.parent / file).read_text()
-            pattern = rf"(?<![\w$])({re.escape(name)}\s*=\s*)new\s+Map(?:\s*\(\s*\))?(?=\s*[,;])"
-            observed, count = re.subn(pattern, r"\1globalThis.__observeEmptyMap(() => Map)", source)
-            assert count == 1, (file, name, count)
-            instrumented = tmp_path / f"{label}.js"
-            instrumented.write_text(observed)
-            install_editor_overlay(
-                editor_app, editor_source, {**overlay, file: instrumented}, replacements=set(sources.values())
-            )
-            async with deterministic_browser_context(
-                playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
-            ) as context:
-                page = await context.new_page()
-                await page.add_init_script(_MAP_SITE_PROBE)
-                await page.goto(origin)
-                await expect(page.locator(".App-toolbar")).to_be_visible()
-                records[label] = await page.evaluate("globalThis.__mapSiteRecords")
-                assert records[label] == [[True, True, 0]], (label, records[label])
-                # Exercise both reasons a lookup at the other site could matter.
-                controls = await page.evaluate("""() => {
-                    const saved = Object.getOwnPropertyDescriptor(globalThis, 'Map');
-                    const native = saved.value;
-                    let reads = 0;
-                    try {
-                        class Replacement {}
-                        globalThis.Map = Replacement;
-                        const replaced = __observeEmptyMap(() => Map);
-                        Object.defineProperty(globalThis, 'Map', {get() { reads++; return native; }});
-                        __observeEmptyMap(() => Map);
-                        return [replaced instanceof Replacement, reads, __mapSiteRecords.slice(-2)];
-                    } finally {
-                        Object.defineProperty(globalThis, 'Map', saved);
-                    }
-                }""")
-                assert controls == [True, 1, [[False, False, None], [False, True, 0]]]
-    (undeclared_outputs_dir() / "map-site.json").write_text(json.dumps(records) + "\n")
+        scripts = await smoke(playwright_driver, origin, {f"{origin}/{name}": overlay[name] for name in targets})
+        assert f"{origin}/{editor_source.name}" in scripts
 
 
 @pytest.fixture

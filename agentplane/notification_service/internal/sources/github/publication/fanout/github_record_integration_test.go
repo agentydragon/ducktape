@@ -236,8 +236,6 @@ func TestAPageReadUnderAFenceThatNoLongerHoldsIsNotRecorded(t *testing.T) {
 	}
 }
 
-// A page read under grants or a subscription that lapse while it is appended is appended anyway, which is safe
-// because appending is idempotent, but the subscription is not moved past it.
 func TestAPageThatLapsesWhileItIsAppendedLeavesTheSubscriptionBehindIt(t *testing.T) {
 	for name, lapse := range map[string]func(g githubFixture, t *testing.T, sub githubSubscription){
 		"a grant expires": func(g githubFixture, t *testing.T, _ githubSubscription) {
@@ -263,6 +261,9 @@ func TestAPageThatLapsesWhileItIsAppendedLeavesTheSubscriptionBehindIt(t *testin
 				t.Fatal(err)
 			}
 
+			if len(g.mailbox.Entries()) == 0 {
+				t.Fatal("expected an accepted append before the lapse")
+			}
 			if state := g.subscriptionState(t, sub.ID); state.lastSuccess.Valid {
 				t.Errorf("last success = %v, want none recorded", state.lastSuccess)
 			}

@@ -2,13 +2,13 @@ import { Stack, Text } from "@mantine/core";
 import type { JSX } from "react";
 import { z } from "zod";
 
-import type { ActionPresentation } from "../presentation";
 import { defineResultPreview, type ResultPreview } from "../result_entry";
 import {
   byMethod,
   displayState,
   Field,
   githubPresentation,
+  type GitHubRenderer,
   GitHubItem,
   RepoSlug,
   RepoTarget,
@@ -131,11 +131,10 @@ const uiResults = byMethod({
 
 const scan = repoInput.extend({ files: z.union([z.string().min(1), z.array(z.string()).min(1).max(100)]) });
 
-export const githubMetadataRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
+export const githubMetadataRenderers: GitHubRenderer[] = [
   [
     "ui_get",
     githubPresentation({
-      label: "Read GitHub form options",
       schema: uiArgs,
       result: uiResults,
       compact: ({ args }) => <Text size="sm">{uiMethods[args.method]}</Text>,
@@ -154,7 +153,6 @@ export const githubMetadataRenderers: ReadonlyMap<string, ActionPresentation> = 
   [
     "run_secret_scanning",
     githubPresentation({
-      label: "Scan for secrets with GitHub",
       schema: scan,
       compact: RepoSlug,
       request: ({ args }) => (
@@ -173,4 +171,4 @@ export const githubMetadataRenderers: ReadonlyMap<string, ActionPresentation> = 
       result: null,
     }),
   ],
-]);
+];

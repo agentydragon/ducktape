@@ -1,7 +1,9 @@
 module
 
 public import Operations.Graph
+public import Operations.Reference
 public import Operations.UnitTrace
+import EsmSplit.CoreJS.SyntaxMatch
 public import EsmSplit.CoreJS.ThrowEquivalent
 public import EsmSplit.Lower
 
@@ -117,6 +119,54 @@ theorem standaloneStartup_readback (state : ProvenCoreJS) {actual : Except Strin
   have runs := state.holds
   rw [exactRun] at runs
   exact certifiedStartup runs admitted normal
+
+/-- A normal run of the original and its transfer to the certified candidate,
+in the same admitted world, at the same bound and with the same final state. -/
+@[expose]
+def MatchedStartup (ps : List HostPromise) (before after : Program) : Prop :=
+  ∃ w n s, HostPromise.Worlds ps w ∧ StartupMatch before after w [] n s
+
+/-- Use the witness from the reference run; no second execution is needed. -/
+theorem StartupCompletes.transfer {ps before after} {strength : Strength}
+    (completed : StartupCompletes ps before)
+    (holds : strength.Holds (HostPromise.Worlds ps) before after)
+    (exactRun : strength = .runs) : MatchedStartup ps before after := by
+  obtain ⟨w, n, final, admitted, normal⟩ := completed
+  rw [exactRun] at holds
+  exact ⟨w, n, final, admitted, certifiedStartup holds admitted normal⟩
+
+/-- The file graph has no model-only template provider. Recreate it with the
+checked registry and compare the result to the actual target of the proof. -/
+def GraphState.checkInstallation (state : GraphState) (actual : Except String Program) :
+    Except String (PLift ((actual >>= (LinkedInput.installTemplates · state.templates)) = .ok state.layout.installed)) := do
+  match installed : actual >>= (LinkedInput.installTemplates · state.templates) with
+  | .error why => throw why
+  | .ok candidate =>
+    let some ⟨same⟩ := SyntaxMatch.programEq candidate state.layout.installed |
+      throw "reread graph with templates differs from the certified installation"
+    return ⟨installed.trans (congrArg Except.ok same)⟩
+
+/-- The independently decoded files realize the checked graph. In certified
+mode its reinstallation also carries the original startup witness. -/
+structure GraphState.Readback (state : GraphState) (placementOnly : Bool)
+    (actual : Except String Program) : Prop where
+  decoded : actual = .ok state.checked.program
+  installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok state.layout.installed
+  startup : placementOnly = false → ∀ candidate,
+    (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok candidate →
+      MatchedStartup state.promises state.installed candidate
+
+/-- Transfer the witness through the installation equality, including for
+exact exchanges that don't preserve executable order. -/
+theorem GraphState.readback (state : GraphState) {placementOnly : Bool} {actual : Except String Program}
+    (read : actual = .ok state.checked.program)
+    (installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok state.layout.installed)
+    (matched : placementOnly = false → MatchedStartup state.promises state.installed state.layout.installed) :
+    state.Readback placementOnly actual := by
+  refine ⟨read, installed, ?_⟩
+  intro certified candidate output
+  rw [Except.ok.inj (output.symm.trans installed)]
+  exact matched certified
 
 /-- Source identity and declarations for one linked unit. `node` is the exact
 source node, while `module` and `ordinal` provide its stable human-readable

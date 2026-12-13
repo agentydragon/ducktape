@@ -528,10 +528,14 @@ func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) 
 	if created, err := g.coordinator.Receive(t.Context(), d, true); err != nil || !created {
 		t.Fatalf("receive = %v, %v", created, err)
 	}
+	postgres.Exec(t, g.db, "UPDATE github_delivery SET received_at = now() - interval '15 seconds' WHERE delivery_id = $1", d.DeliveryID)
 	if applied, err := g.coordinator.applyNext(t.Context()); err == nil || applied {
 		t.Fatalf("apply with a failing publication = %v, %v", applied, err)
 	}
 	failed := collect()
+	if _, observed := failed[queuePrefix+"publication_seconds_count"]; observed {
+		t.Fatal("rolled-back publication contributed a latency sample")
+	}
 	requireEqual(t, failed[queuePrefix+"failures_total"], float64(1))
 	requireEqual(t, failed[queuePrefix+"applied_total"], float64(0))
 	requireEqual(t, failed[queuePrefix+"depth"], float64(1))
@@ -545,6 +549,7 @@ func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) 
 	}
 	postgres.Exec(t, g.db, "ALTER TABLE subscription DISABLE TRIGGER reject_mailbox_publication")
 	restarted := New(g.db, g.runner, g.Store, g.mailbox, g.coordinator.publication)
+	retryMetrics := observeReceiptQueue(t, restarted)
 	// A new worker must discover the rollback even though it missed the notification.
 	signals := testwakeups.ListenWakeups(t, g.databaseURL, wakeup.WorkChannel)
 	ctx, stop := context.WithCancel(t.Context())
@@ -565,6 +570,11 @@ func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) 
 	}
 	if created, err := restarted.Receive(t.Context(), d, true); err != nil || created {
 		t.Fatalf("redelivery after retry = %v, %v", created, err)
+	}
+	retried := retryMetrics()
+	requireEqual(t, retried[queuePrefix+"publication_seconds_count"], float64(1))
+	if elapsed := retried[queuePrefix+"publication_seconds_sum"]; elapsed < 15 {
+		t.Fatalf("retry lost the original receipt timestamp: latency = %v seconds", elapsed)
 	}
 }
 
@@ -703,7 +713,7 @@ func TestGitHubRetentionDeletesReceiptsAndLinksButPreservesMailboxCopies(t *test
 		t.Fatal(err)
 	}
 	g.requireDelivered(t, "copied", "boundary", "recent")
-	// Raw IDs/digests expire too. Redelivery is new to ingress, but not to an mailbox holding it.
+	// Raw IDs/digests expire too. Redelivery is new to ingress, but not to a mailbox holding it.
 	if !g.ingest(t, delivered) {
 		t.Fatal("expired ID was still deduplicated")
 	}
@@ -719,7 +729,7 @@ func TestGitHubRetentionBoundsEachDeletionBatch(t *testing.T) {
 	postgres.Exec(t, g.db, `INSERT INTO github_delivery
 		(app_id, delivery_id, installation_id, event, digest, payload, fact, received_at)
 		SELECT app_id, gen_random_uuid(), installation_id, event, digest, payload, fact, now() - interval '8 days'
-		FROM github_delivery CROSS JOIN generate_series(1,1001) WHERE delivery_id = $1`, seed.DeliveryID)
+		FROM github_delivery CROSS JOIN generate_series(1,$2::int) WHERE delivery_id = $1`, seed.DeliveryID, retentionPageSize+1)
 	cutoff := time.Now().Add(-7 * 24 * time.Hour)
 	if err := g.coordinator.Cleanup(t.Context(), cutoff); err != nil {
 		t.Fatal(err)
@@ -754,26 +764,35 @@ func TestPendingReceiptsKeepCreationBoundaryAndOrderAcrossRoll(t *testing.T) {
 	if err := g.coordinator.CleanupPayloads(t.Context(), cutoff); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.coordinator.Cleanup(t.Context(), cutoff); err != nil {
-		t.Fatal(err)
+	if got := postgres.Count(t, g.db, "SELECT count(*) FROM github_delivery WHERE app_id = $1 AND payload IS NULL", g.app); got != 2 {
+		t.Fatalf("pending receipts with expired bodies = %d, want both", got)
 	}
-	if g.deliveries(t) != 2 {
-		t.Fatal("cleanup deleted pending work")
+	// Both receipts are past the same cutoff. Each publication releases just
+	// its own receipt for cleanup, even while the other is still queued.
+	cleanup := func(pending int, delivered ...string) {
+		t.Helper()
+		if err := g.coordinator.Cleanup(t.Context(), cutoff); err != nil {
+			t.Fatal(err)
+		}
+		if got := g.deliveries(t); got != pending {
+			t.Fatalf("receipts after cleanup = %d, want %d pending", got, pending)
+		}
+		g.reconcileAll(t, first, late)
+		g.requireDelivered(t, delivered...)
 	}
-	g.reconcileAll(t, first, late)
-	g.requireDelivered(t)
-	for _, want := range []string{"early", "late"} {
+	publish := func() {
+		t.Helper()
 		if ok, err := g.coordinator.applyNext(t.Context()); err != nil || !ok {
 			t.Fatalf("apply = %v, %v", ok, err)
 		}
 		g.reconcileAll(t, first, late)
-		if want == "early" {
-			g.requireDelivered(t, "early")
-			requireEqual(t, g.mailboxEntries(t)[0].SubscriptionIDs, []string{first.ID.String()})
-		} else {
-			g.requireDelivered(t, "early", "late")
-		}
 	}
+	cleanup(2)
+	publish()
+	cleanup(1, "early")
+	requireEqual(t, g.mailboxEntries(t)[0].SubscriptionIDs, []string{first.ID.String()})
+	publish()
+	cleanup(0, "early", "late")
 	if ok, err := g.coordinator.applyNext(t.Context()); err != nil || ok {
 		t.Fatalf("drained = %v, %v", ok, err)
 	}

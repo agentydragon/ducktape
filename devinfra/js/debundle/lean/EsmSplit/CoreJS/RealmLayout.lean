@@ -72,6 +72,8 @@ inductive RealmSlot where
   | promisePrototype
   | collectionPrototype (k : CollectionKind)
   | chromium (slot : ChromiumRealmSlot)
+  | errorFamilyProto (node : Bool) (kind : Option NativeErrorKind)
+  | errorFamilyCtor (node : Bool) (kind : Option NativeErrorKind)
   | integerViewBase
   | integerViewBaseConstructor
   | integerViewPrototype (kind : IntegerViewKind)
@@ -95,7 +97,10 @@ def realmSlots : List RealmSlot :=
     NativeErrorKind.all.map (fun kind => .chromium (.nativeErrorPrototype kind)) ++
     NativeErrorKind.all.map (fun kind => .chromium (.nativeErrorConstructor kind)) ++
     [.mapIteratorPrototype, .objectConstructorLink, .functionToString, .errorConstructorLink,
-      .domExceptionConstructorLink, .domExceptionHostPrototype, .integerViewGlobals]
+      .domExceptionConstructorLink, .domExceptionHostPrototype, .integerViewGlobals] ++
+    [false, true].flatMap fun node =>
+      (none :: NativeErrorKind.all.map some).flatMap fun kind =>
+        [.errorFamilyProto node kind, .errorFamilyCtor node kind]
 
 def realmSlotAddr (slot : RealmSlot) (_present : realmSlots.contains slot = true) : Addr :=
   ⟨0, arrayIteratorProto.index + 1 + realmSlots.idxOf slot⟩
@@ -128,6 +133,16 @@ def promiseProto : Addr :=
 
 def collectionProto (k : CollectionKind) : Addr :=
   realmSlotAddr (.collectionPrototype k) (by cases k <;> decide)
+
+/-- Both non-browser families are reserved in the same initial heap. This
+keeps linking independent of which world will read the Error binding. -/
+def errorFamilyProto (node : Bool) (kind : Option NativeErrorKind) : Addr :=
+  realmSlotAddr (.errorFamilyProto node kind) (by
+    cases node <;> cases kind <;> first | decide | rename_i k; cases k <;> decide)
+
+def errorFamilyCtor (node : Bool) (kind : Option NativeErrorKind) : Addr :=
+  realmSlotAddr (.errorFamilyCtor node kind) (by
+    cases node <;> cases kind <;> first | decide | rename_i k; cases k <;> decide)
 
 def chromiumErrorProto : Addr :=
   realmSlotAddr (.chromium .errorPrototype) (by decide)

@@ -1,0 +1,9 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "testlog",
+    testonly = True,
+    srcs = ["capture.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/notification_service/internal/testlog",
+    visibility = ["//agentplane/notification_service:__subpackages__"],
+)

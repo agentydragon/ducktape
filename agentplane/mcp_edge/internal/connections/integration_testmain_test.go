@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"slices"
@@ -17,9 +16,10 @@ import (
 	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/migrations"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -146,11 +146,7 @@ func serveWithClaims(t *testing.T, claims *Claimer) *served {
 	db := postgres.Open(t, dsn)
 	// The LISTEN connection is named so a test can drop it.
 	listening := postgres.URLWithApplicationName(t, dsn, updatesConnection)
-	updates, err := wakeups.Listen(t.Context(), listening.String(), UpdatesChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { updates.Close() })
+	updates := testwakeups.NewHub(t, listening.String(), UpdatesChannel)
 	draining, drain := context.WithCancel(context.Background())
 	t.Cleanup(drain)
 	s := &served{
@@ -165,10 +161,7 @@ func serveWithClaims(t *testing.T, claims *Claimer) *served {
 	server := grpc.NewServer()
 	pb.RegisterConnectionServiceServer(server, NewService(s.store, s.gate, updates))
 	grpcAddr := grpcserver.Serve(t, server)
-	httpListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	httpListener := listenertest.Loopback(t)
 	httpFacade, err := facade.NewHandler(t.Context(), grpcAddr, 0, pb.RegisterConnectionServiceHandlerFromEndpoint)
 	if err != nil {
 		t.Fatal(err)
@@ -176,11 +169,7 @@ func serveWithClaims(t *testing.T, claims *Claimer) *served {
 	httpServer := &http.Server{Handler: httpFacade, ReadHeaderTimeout: callDeadline}
 	go func() { _ = httpServer.Serve(httpListener) }()
 	t.Cleanup(func() { httpServer.Close() })
-	connection, err := grpc.NewClient(grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { connection.Close() })
+	connection := grpcserver.NewClient(t, grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	s.client = pb.NewConnectionServiceClient(connection)
 	s.url = "http://" + httpListener.Addr().String()
 	return s

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 )
 
@@ -126,12 +127,7 @@ func (ca *CA) Connect(t *testing.T, address, clientURI, serverURI string, option
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := grpc.NewClient(address, append(options, grpc.WithTransportCredentials(creds))...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	return conn
+	return grpcserver.NewClient(t, address, append(options, grpc.WithTransportCredentials(creds))...)
 }
 
 // IssueWithUsage creates a certificate with explicit extended key usages. It

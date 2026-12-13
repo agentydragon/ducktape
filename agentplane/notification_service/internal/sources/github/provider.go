@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
@@ -30,15 +29,14 @@ var _ sources.Provider = (*Provider)(nil)
 // under a lease that an invalidating event or a takeover cancels, so that however many subscriptions need an
 // answer, GitHub is asked once.
 type Provider struct {
-	client                *client.Client
-	fanout                *fanout.Coordinator
-	state                 *githubstate.State
-	appID                 int64
-	metrics               *reconciliationMetrics
-	branchRefreshInterval time.Duration
-	prRepairInterval      time.Duration
-	prRequestSpacing      time.Duration
-	prRequestBurst        int
+	client           *client.Client
+	fanout           *fanout.Coordinator
+	state            *githubstate.State
+	appID            int64
+	metrics          *reconciliationMetrics
+	prRepairInterval time.Duration
+	prRequestSpacing time.Duration
+	prRequestBurst   int
 }
 
 func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedState *githubstate.State, settings settings.Settings) (*Provider, error) {
@@ -48,11 +46,10 @@ func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedS
 	}
 	return &Provider{
 		client: client, fanout: coordinator, state: sharedState, appID: settings.AppID,
-		metrics:               metrics,
-		branchRefreshInterval: time.Duration(settings.FreshnessSeconds) * time.Second,
-		prRepairInterval:      settings.PRRepairInterval(),
-		prRequestSpacing:      time.Hour / time.Duration(settings.PRAPIRequestsPerHour),
-		prRequestBurst:        settings.PRAPIRequestBurst,
+		metrics:          metrics,
+		prRepairInterval: settings.PRRepairInterval(),
+		prRequestSpacing: time.Hour / time.Duration(settings.PRAPIRequestsPerHour),
+		prRequestBurst:   settings.PRAPIRequestBurst,
 	}, nil
 }
 
@@ -61,21 +58,9 @@ func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedS
 // now, the source is deferred, and the cause shows on the shared row that failed rather than on the subscription.
 func (p *Provider) Process(ctx context.Context, claim subscriptionstore.Claim, due subscriptionstore.DueSubscription) (result error) {
 	started := time.Now()
-	if p.metrics != nil {
-		p.metrics.attempt(ctx, started, due.NextSourceCheckAt)
-	}
+	p.metrics.attempt(ctx, started, due.NextSourceCheckAt)
 	defer func() {
-		outcome := reconciliationOutcome(ctx, result)
-		if p.metrics != nil {
-			p.metrics.finish(ctx, started, outcome)
-		}
-		if outcome == "error" {
-			slog.WarnContext(ctx, "GitHub subscription reconciliation failed",
-				"outcome", outcome,
-				"error_type", fmt.Sprintf("%T", result),
-				"duration_seconds", time.Since(started).Seconds(),
-			)
-		}
+		p.metrics.finish(ctx, started, reconciliationOutcome(ctx, result))
 	}()
 
 	source, sourceOK := due.Source.(sourceadapter.GitHubSource)
@@ -146,15 +131,16 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 	if source.BranchHeadObservationsSelected() {
 		// Freshness alone is a cache bound. Schedule another source pass so a missing webhook cannot leave
 		// an active branch subscription idle forever. Shared subject leases coalesce overlapping followers.
-		nextBranchRefresh := state.LastSuccessAt.Add(p.branchRefreshInterval)
+		nextBranchRefresh := state.LastSuccessAt.Add(p.state.Freshness())
 		retryAt = earlierRetryAt(retryAt, &nextBranchRefresh)
 	}
+	observations := source.CommitObservationSelection()
 	for _, selection := range []struct {
 		event    githubmodel.EventName
 		selected bool
 	}{
-		{githubmodel.EventCheckRun, source.CheckRunObservationsSelected()},
-		{githubmodel.EventStatus, source.CommitStatusObservationsSelected()},
+		{githubmodel.EventCheckRun, observations.CheckRuns},
+		{githubmodel.EventStatus, observations.CommitStatuses},
 	} {
 		if !selection.selected {
 			continue
@@ -180,8 +166,7 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 	deliveries, err := p.fanout.Deliveries(ctx, fanout.Match{
 		SubscriptionID: due.ID, AppID: binding.AppID, Subject: subject,
 		Filters: source.Filters(), Fences: fences,
-		ObserveCheckRuns:      source.CheckRunObservationsSelected(),
-		ObserveCommitStatuses: source.CommitStatusObservationsSelected(),
+		Observations: observations,
 	})
 	if err != nil {
 		return err

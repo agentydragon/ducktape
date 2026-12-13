@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -252,5 +253,43 @@ func TestBlobDownloadRetriesPartialResponses(t *testing.T) {
 				t.Fatalf("leaked temporary files: %v %v", files, err)
 			}
 		})
+	}
+}
+
+func TestToolLogRetryDiscardsIncompleteAttempt(t *testing.T) {
+	const stale = `{"buildToolLogs":{"log":[{"name":"stale"}]}}`
+	const fresh = `{"buildToolLogs":{"log":[{"name":"elapsed","contents":"MTI="},{"name":"trace","uri":"bytestream://host/blobs/a/2"}]}}`
+	var calls atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			w.Header().Set("Content-Length", "1000")
+			_, _ = io.WriteString(w, "["+stale+",")
+			return
+		}
+		_, _ = io.WriteString(w, `[{"started":{}},`+fresh+"]")
+	}))
+	defer s.Close()
+	logs, err := listToolLogs(&client{baseURL: s.URL, http: s.Client(), retries: 1}, "child")
+	if err != nil || len(logs) != 2 || logs[0].matchKey() != "child/elapsed" || string(logs[0].GetFile().GetContents()) != "12" || logs[1].matchKey() != "child/trace" {
+		t.Fatalf("tool logs after retry = %v, %v", logs, err)
+	}
+}
+
+func TestToolLogsRejectBrokenStreamAfterValidLog(t *testing.T) {
+	const first = `{"buildToolLogs":{"log":[{"name":"first"}]}}`
+	for _, end := range []string{"", "] []", "] junk", ",]", `,{"started":42}]`} {
+		var calls atomic.Int32
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			_, _ = io.WriteString(w, "["+first+end)
+		}))
+		logs, err := listToolLogs(&client{baseURL: s.URL, http: s.Client(), retries: 1}, "child")
+		s.Close()
+		if calls.Load() != 1 {
+			t.Errorf("malformed response %q fetched %d times", end, calls.Load())
+		}
+		if err == nil || len(logs) != 0 {
+			t.Errorf("stream ending %q returned %v, %v", end, logs, err)
+		}
 	}
 }

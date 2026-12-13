@@ -3,7 +3,6 @@ package sourceadapter
 import (
 	"context"
 	"database/sql"
-	"errors"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state"
@@ -23,80 +22,47 @@ type (
 func (ActionsAuthorization) isAuthorization() {}
 func (GitHubAuthorization) isAuthorization()  {}
 
-func CheckAuthorization(source Source, authorization Authorization) error {
-	switch source.(type) {
-	case ActionsSource:
-		if _, ok := authorization.(ActionsAuthorization); !ok {
-			return errors.New("an Action subscription needs Action authorization")
-		}
-	case GitHubSource:
-		authorized, ok := authorization.(GitHubAuthorization)
-		if !ok {
-			return errors.New("a GitHub subscription is bound to the access it was authorized under")
-		}
-		if authorized.Access.AppID <= 0 || authorized.Access.InstallationID <= 0 || authorized.Access.RepositoryID <= 0 {
-			return model.Invalid("GitHub access names an App, installation and repository above 0")
-		}
-	default:
-		return model.Invalid("source must be an Action request or a GitHub subject")
-	}
-	return nil
+// PreparedSubscription keeps the stored creation and the source it was
+// authorized for together through the subscription transaction.
+type PreparedSubscription struct {
+	CreationProto        []byte
+	SourceProvider       string
+	actionsAfterSequence sql.NullInt64
+	github               *githubSubscription
 }
 
-// LockSubscriptionTx precedes the subscription lock for sources that share ingress state.
-func LockSubscriptionTx(ctx context.Context, tx transaction.Tx, source Source, authorization Authorization) error {
-	if err := CheckAuthorization(source, authorization); err != nil {
-		return err
-	}
-	switch authorization.(type) {
-	case ActionsAuthorization:
+type githubSubscription struct {
+	source  GitHubSource
+	access  githubstate.AccessKey
+	subject githubstate.SubjectKey
+}
+
+// LockTx precedes the subscription lock for sources that share ingress state.
+func (p PreparedSubscription) LockTx(ctx context.Context, tx transaction.Tx) error {
+	if p.github == nil {
 		return nil
-	case GitHubAuthorization:
-		return githubstate.Lock(ctx, tx)
-	default:
-		return errors.New("unsupported source authorization")
 	}
+	return githubstate.Lock(ctx, tx)
 }
 
-// BindSubscriptionTx runs only after idempotency replay and quota checks.
-func BindSubscriptionTx(ctx context.Context, tx transaction.Tx, source Source, authorization Authorization) (model.SubscriptionBinding, error) {
-	if err := CheckAuthorization(source, authorization); err != nil {
+// BindTx runs only after idempotency replay and quota checks.
+func (p PreparedSubscription) BindTx(ctx context.Context, tx transaction.Tx) (model.SubscriptionBinding, error) {
+	g := p.github
+	if g == nil {
+		return model.SubscriptionBinding{ActionsAfterSequence: p.actionsAfterSequence}, nil
+	}
+	if err := githubstate.GrantTx(ctx, tx, g.access, g.source.Repository); err != nil {
 		return model.SubscriptionBinding{}, err
 	}
-	switch source := source.(type) {
-	case ActionsSource:
-		return model.SubscriptionBinding{ActionsAfterSequence: sql.NullInt64{Int64: source.AfterSequence, Valid: true}}, nil
-	case GitHubSource:
-		access := authorization.(GitHubAuthorization).Access
-		subject, err := githubstate.NewSubjectKey(access.RepositoryID, source.Subject)
-		if err != nil {
-			return model.SubscriptionBinding{}, err
-		}
-		if err := githubstate.GrantTx(ctx, tx, access, source.Repository); err != nil {
-			return model.SubscriptionBinding{}, err
-		}
-		return publication.BindSubscriptionTx(ctx, tx, access.AppID, access.InstallationID, access.RepositoryID, subject.Kind, subject.Key)
-	default:
-		return model.SubscriptionBinding{}, model.Invalid("source must be an Action request or a GitHub subject")
-	}
+	return publication.BindSubscriptionTx(ctx, tx, g.access.AppID, g.access.InstallationID, g.access.RepositoryID, g.subject.Kind, g.subject.Key)
 }
 
-func InitializeSubscriptionTx(ctx context.Context, tx transaction.Tx, id uuid.UUID, source Source, authorization Authorization) error {
-	if err := CheckAuthorization(source, authorization); err != nil {
-		return err
-	}
-	switch source := source.(type) {
-	case ActionsSource:
+// InitializeTx writes creation snapshots after the subscription exists.
+func (p PreparedSubscription) InitializeTx(ctx context.Context, tx transaction.Tx, id uuid.UUID) error {
+	g := p.github
+	if g == nil {
 		return nil
-	case GitHubSource:
-		access := authorization.(GitHubAuthorization).Access
-		subject, err := githubstate.NewSubjectKey(access.RepositoryID, source.Subject)
-		if err != nil {
-			return err
-		}
-		return publication.InitializeSubscriptionTx(ctx, tx, id, source.Source,
-			access.AppID, access.InstallationID, access.RepositoryID, subject.Kind, subject.Key)
-	default:
-		return model.Invalid("source must be an Action request or a GitHub subject")
 	}
+	return publication.InitializeSubscriptionTx(ctx, tx, id, g.source.Source,
+		g.access.AppID, g.access.InstallationID, g.access.RepositoryID, g.subject.Kind, g.subject.Key)
 }

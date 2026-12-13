@@ -54,16 +54,14 @@ for an Identity subject UID.
 
 PolicyBindings carry ordered `policySetRefs` and ServiceAccountGrants carry ordered
 `roleSetRefs`. Each entry pairs a display name with the exact target UID. Supply a
-name alone on creation to resolve it under the writer lock. To edit a returned spec,
-send the reference list alone or keep both projections consistent. The service rejects
-conflicting names or UIDs. An omitted UID on an existing entry preserves its prior pin.
+name alone on creation to resolve it under the writer lock. On edit, an
+omitted UID preserves the previous pin for that name. Conflicting pins for the same
+name are invalid. A stored binding or grant without direct references grants
+nothing. Repair requires explicit UIDs.
 
-After the [migration 22 checks](README.md#retiring-the-old-set-fields), readers
-authorize only from field 5. A stored binding or grant without direct references
-grants nothing. Repair requires explicit UIDs. PolicyService accepts names and
-optional pins on writes and still projects fields 2 and 4 for older consumers.
-Removing the projections requires every writer, reader and rollback image to
-support direct references first.
+PolicyService uses field 5 for ordered references and reserves former fields 2
+and 4. Crossplane declarations can still specify names and lookup policy. Follow
+the [rollout checks](README.md#retiring-the-old-set-fields) before switching writers.
 
 ## Grants
 

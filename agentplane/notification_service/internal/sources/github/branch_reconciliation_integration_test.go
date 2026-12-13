@@ -93,6 +93,9 @@ func TestBranchReconcilesMissingPushAcrossRestartAndDeletion(t *testing.T) {
 // A shared observation is appended once to the same Session even with overlapping followers.
 func TestBranchRepairSchedulesIdleFollowersAndDeduplicates(t *testing.T) {
 	h := newHarness(t)
+	h.settings.FreshnessSeconds = 120
+	h.settings.PRRepairIntervalSeconds = new(900)
+	h.restart()
 	source := githubmodel.Source{
 		Repository: baseRepositoryName, Subject: githubmodel.BranchSubject{Name: "devel"},
 		Events: []githubmodel.EventFilter{{Event: githubmodel.EventPush}},
@@ -107,11 +110,19 @@ func TestBranchRepairSchedulesIdleFollowersAndDeduplicates(t *testing.T) {
 	}
 	requireEqual(t, entries[0].SubscriptionIDs, sortedIDs(first.ID, second.ID))
 	h.world.update(func(w *world) { w.head = nextSHA })
-	postgres.Exec(t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '11 minutes'
+	postgres.Exec(t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '3 minutes'
 		WHERE repository_id = $1 AND kind = 'branch' AND subject_key = 'devel'`, baseRepository)
-	postgres.Exec(t, h.db, `UPDATE subscription SET next_attempt = NULL, last_success_at = now() - interval '11 minutes'
+	postgres.Exec(t, h.db, `UPDATE subscription SET next_attempt = NULL, last_success_at = now() - interval '3 minutes'
 		WHERE id IN ($1, $2)`, first.ID, second.ID)
-	if err := h.provider.fanout.ScheduleIdleBranches(t.Context(), time.Now().Add(-10*time.Minute)); err != nil {
+	maintenance := Maintenance{Fanout: h.provider.fanout}
+	if err := maintenance.Cleanup(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if next := h.subscription(first.ID).NextSourceCheckAt; next != nil {
+		t.Fatalf("retention alone scheduled a branch check at %v", next)
+	}
+	maintenance.Provider = h.provider
+	if err := maintenance.Cleanup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	h.reconcileAll(claim)

@@ -8,10 +8,16 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, wri
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkMutations } from "./mutate.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const translate = process.env.TRANSLATE ?? path.join(here, "../.lake/build/bin/translate");
-const run = (command, args) => spawnSync(command, args, { encoding: "utf8", maxBuffer: 1 << 28 });
+function run(command, args) {
+  const result = spawnSync(command, args, { encoding: "utf8", maxBuffer: 1 << 28 });
+  if (result.error) throw result.error;
+  if (result.signal) throw new Error(`${command} terminated by ${result.signal}`);
+  return result;
+}
 
 let failures = 0;
 for (const name of readdirSync(path.join(here, "fixtures"))) {
@@ -121,21 +127,10 @@ for (const name of readdirSync(path.join(here, "fixtures"))) {
     continue;
   }
   // every mutant of the accepted output must be rejected
-  const mutants = run(process.execPath, [
-    path.join(here, "mutate.mjs"),
-    bundleJson,
-    baseOutput,
-    baseCert,
-    "--count",
-    "24",
-  ]);
-  const survivors = mutants.stdout.split("\n").filter((l) => l.startsWith("SURVIVED"));
-  if (mutants.status !== 0 && survivors.length === 0) throw new Error(mutants.stderr);
-  failures += survivors.length;
-  console.log(
-    `${survivors.length === 0 ? "pass" : "FAIL"}  ${name}: ${mutants.stdout.split("\n").filter((l) => l.startsWith("rejected")).length} mutants rejected, ${survivors.length} survived`
-  );
-  for (const line of survivors) console.log(`      ${line}`);
+  const report = checkMutations(bundleJson, baseOutput, baseCert, { count: 24, seed: 1 });
+  if (!(report.total > 0 && report.total === Object.values(report.rejected).reduce((a, b) => a + b, 0)))
+    throw new Error(`${name}: missing mutation coverage`);
+  console.log(`pass  ${name}: ${report.total} mutants rejected ${JSON.stringify(report.rejected)}`);
   if (!process.argv.includes("--keep")) rmSync(work, { recursive: true, force: true });
 }
 if (failures) throw new Error(`${failures} fixture cases gave the wrong verdict`);

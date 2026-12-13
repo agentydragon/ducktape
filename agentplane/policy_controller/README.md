@@ -142,13 +142,37 @@ RBAC. Roll back to the dual-write release with migration 22 applied if necessary
 A map-only writer can erase direct references on edit. If one ran, repeat the
 check and repair affected rows from their recorded pins before proceeding.
 
-Keep the wire and storage projections while the app reads binding names and
-Crossplane compares both representations. Move those consumers and their
-rollback images to direct references before stopping projection. After the last
-dual writer retires, remove stored lists and maps in a new migration under the
-policy writer lock. Preserve reference order, duplicate names, stale pins and
-zero UUIDs. Reserve the retired wire numbers. Keep name-based declarations and
-their lookup policy separate from authorization.
+Before deploying the direct-only writer, upgrade the app, Crossplane provider,
+launcher retry comparison and their rollback images. Verify that readers consume
+field 5 alone and that edits and retries preserve exact pins when fields 2 and 4
+are absent. Repeat the check above **before** the first direct-only write.
+PolicyService reserves fields 2 and 4 and writes only ordered references. Existing
+dual-format rows remain readable. Crossplane still accepts names for lookup.
+
+### Removing stored projections
+
+Deploy migration 23 only after every active and rollback writer emits direct
+references alone. During mixed deployment, run the migration 22 query with
+`WHERE names IS NOT NULL OR pins IS NOT NULL` applied to the input of its
+final SELECT, so it checks agreement only on rows still carrying an old field.
+Migration 23 validates every direct reference under the writer lock and aborts
+the transaction on missing or inconsistent pins. Investigate any such record
+using its original grant evidence. Never repair it by looking up the name.
+
+After migration 23 the following query must return no rows. Verify policy
+watches advance, reader conditions remain current and realized RBAC is unchanged.
+A rollback must still read and write direct references alone. A dual writer
+could restore the old fields after the migration has already run.
+
+```sql
+SELECT kind, name FROM policy_object
+WHERE (kind = 'PolicyBinding' AND (
+          object->'spec'->'policySets' IS NOT NULL OR object->'spec'->'policySetUids' IS NOT NULL
+          OR coalesce(json_array_length(object->'spec'->'policySetRefs'), 0) = 0))
+   OR (kind = 'ServiceAccountGrant' AND (
+          object->'spec'->'roleSets' IS NOT NULL OR object->'spec'->'roleSetUids' IS NOT NULL
+          OR coalesce(json_array_length(object->'spec'->'roleSetRefs'), 0) = 0));
+```
 
 ### Running the catalog without Kubernetes
 

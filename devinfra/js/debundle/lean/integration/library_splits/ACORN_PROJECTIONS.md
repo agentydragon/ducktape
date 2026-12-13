@@ -10,6 +10,4 @@ of the same cell. Both orders complete normally. The read sees the original
 value when the initializer comes first, and `undefined` when the read comes
 first.
 
-```sh
-bbr test //devinfra/js/debundle/lean/integration/library_splits:acorn_projection --test_output=all
-```
+Historical experiment. The standalone test has been retired.

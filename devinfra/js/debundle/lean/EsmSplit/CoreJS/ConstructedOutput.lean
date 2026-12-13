@@ -43,21 +43,25 @@ def decodeConstructedOutput (files : ESTree.Files) (constructed : Program)
   let modules : List Module ← lowered.mapM Task.get
   return { entry := constructed.entry, modules }
 
+/-- Share the independent decode with clients that also install templates. -/
+def checkDecodedOutput (decoded : Except String Program) (constructed : Program) :
+    Except String (PLift (decoded = .ok constructed)) := do
+  match lowered : decoded with
+  | .error reason => throw reason
+  | .ok actual =>
+    let some ⟨same⟩ := SyntaxMatch.programEq actual constructed |
+      throw "reread output differs from the constructed CoreJS program"
+    return ⟨lowered.trans (congrArg Except.ok same)⟩
+
 /-- Check exact CoreJS identity at the artifact boundary. This checks the
 representation of the constructed program without evaluating either layout. -/
 def checkConstructedOutput (files : ESTree.Files) (constructed : Program)
     (profile : HostProfile := .worldReferences) (sourceNodes : Option LinkedInput.OriginalUnits := none)
     (pinned : List String := []) (standIns : List Module := []) (absentKeys : List String := []) (emptyMap := false) :
     Except String
-      (PLift (decodeConstructedOutput files constructed profile sourceNodes pinned standIns absentKeys emptyMap = .ok constructed)) := do
-  match lowered : decodeConstructedOutput files constructed profile sourceNodes pinned standIns absentKeys emptyMap with
-  | .error reason =>
-    throw reason
-  | .ok actual =>
-    let some ⟨same⟩ :=
-      SyntaxMatch.programEq actual
-        constructed | throw "reread output differs from the constructed CoreJS program"
-    return ⟨lowered.trans (congrArg Except.ok same)⟩
+      (PLift (decodeConstructedOutput files constructed profile sourceNodes pinned standIns absentKeys emptyMap = .ok constructed)) :=
+  checkDecodedOutput (decodeConstructedOutput files constructed profile sourceNodes pinned standIns absentKeys emptyMap)
+    constructed
 
 /-- Check the independently emitted layout against both sides of the evidence
 boundary: the authored spec and supplied plan determine ownership, while the

@@ -160,7 +160,8 @@ type refreshRow struct {
 	claim           uuid.NullUUID
 	claimUntil      sql.NullTime
 
-	// An access row also keeps its validation.
+	// Read the current installation generation alongside the grant it validates.
+	installationGeneration          int64
 	validatedInstallationGeneration sql.NullInt64
 	checkedAt                       sql.NullTime
 	validUntil                      sql.NullTime
@@ -169,19 +170,30 @@ type refreshRow struct {
 const refreshColumns = `generation, last_success_at, error_kind, error, error_since, error_observed_at, next_attempt,
 	claim, claim_until`
 
-const accessColumns = `, validated_installation_generation, checked_at, valid_until`
+const accessColumns = refreshColumns + `, validated_installation_generation, checked_at, valid_until,
+	(SELECT i.generation FROM github_installation i
+	 WHERE i.app_id = github_repository_access.app_id AND i.installation_id = github_repository_access.installation_id)`
+
+func (row *refreshRow) refreshDestinations() []any {
+	return []any{
+		&row.generation, &row.lastSuccessAt, &row.errorKind, &row.errorMessage, &row.errorSince,
+		&row.errorObservedAt, &row.nextAttempt, &row.claim, &row.claimUntil,
+	}
+}
+
+func (row *refreshRow) accessDestinations() []any {
+	return append(row.refreshDestinations(), &row.validatedInstallationGeneration, &row.checkedAt, &row.validUntil, &row.installationGeneration)
+}
 
 func loadRefresh(ctx context.Context, q Querier, key RefreshKey) (refreshRow, error) {
 	table, where, args := refreshWhere(key)
 	var row refreshRow
-	dests := []any{
-		&row.generation, &row.lastSuccessAt, &row.errorKind, &row.errorMessage, &row.errorSince,
-		&row.errorObservedAt, &row.nextAttempt, &row.claim, &row.claimUntil,
-	}
-	columns := refreshColumns
+	var dests []any
+	var columns string
 	if _, ok := key.(AccessKey); ok {
-		columns += accessColumns
-		dests = append(dests, &row.validatedInstallationGeneration, &row.checkedAt, &row.validUntil)
+		columns, dests = accessColumns, row.accessDestinations()
+	} else {
+		columns, dests = refreshColumns, row.refreshDestinations()
 	}
 	if err := q.QueryRowContext(ctx, "SELECT "+columns+" FROM "+table+" WHERE "+where, args...).Scan(dests...); err != nil {
 		return refreshRow{}, fmt.Errorf("%s %+v: %w", table, key, err)
@@ -189,25 +201,9 @@ func loadRefresh(ctx context.Context, q Querier, key RefreshKey) (refreshRow, er
 	return row, nil
 }
 
-func installationGeneration(ctx context.Context, q Querier, key AccessKey) (int64, error) {
-	var generation int64
-	err := q.QueryRowContext(ctx, `SELECT generation FROM github_installation WHERE app_id = $1 AND installation_id = $2`,
-		key.AppID, key.InstallationID).Scan(&generation)
-	if err != nil {
-		return 0, fmt.Errorf("github_installation (%d, %d): %w", key.AppID, key.InstallationID, err)
-	}
-	return generation, nil
-}
-
-// accessValid reports whether an access row's validation holds at the time: it recorded no error, has not
-// expired, and was made under the installation's current generation.
-func accessValid(ctx context.Context, q Querier, key AccessKey, row refreshRow, at time.Time) (bool, error) {
-	if row.errorMessage.Valid || !row.validUntil.Valid || !row.validUntil.Time.After(at) ||
-		!row.validatedInstallationGeneration.Valid {
-		return false, nil
-	}
-	generation, err := installationGeneration(ctx, q, key)
-	return err == nil && row.validatedInstallationGeneration.Int64 == generation, err
+func (row refreshRow) accessValid(at time.Time) bool {
+	return !row.errorMessage.Valid && row.validUntil.Valid && row.validUntil.Time.After(at) &&
+		row.validatedInstallationGeneration.Valid && row.validatedInstallationGeneration.Int64 == row.installationGeneration
 }
 
 // FencesValidTx reports whether every grant still has the generation its fence was taken at and is valid now.
@@ -218,12 +214,8 @@ func FencesValidTx(ctx context.Context, q transaction.Tx, fences []AccessFence) 
 		if err != nil {
 			return false, err
 		}
-		if row.generation != fence.Generation || !row.validatedInstallationGeneration.Valid ||
-			row.validatedInstallationGeneration.Int64 != fence.InstallationGeneration {
+		if row.generation != fence.Generation || row.installationGeneration != fence.InstallationGeneration || !row.accessValid(at) {
 			return false, nil
-		}
-		if valid, err := accessValid(ctx, q, fence.Key, row, at); err != nil || !valid {
-			return false, err
 		}
 	}
 	return true, nil
@@ -267,6 +259,10 @@ type State struct {
 func New(db *sql.DB, runner *transaction.Runner, freshness time.Duration, publication publication.Adapter) *State {
 	return &State{db: db, runner: runner, freshness: freshness, publication: publication}
 }
+
+// Freshness is the lifetime of a shared observation. Branch followers schedule
+// their next read when the cached head expires.
+func (g *State) Freshness() time.Duration { return g.freshness }
 
 func now() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
 
@@ -324,15 +320,9 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 		at := now()
 		var installation *int64
 		var fresh bool
-		if access, ok := key.(AccessKey); ok {
-			generation, err := installationGeneration(ctx, tx, access)
-			if err != nil {
-				return err
-			}
-			installation = &generation
-			if fresh, err = accessValid(ctx, tx, access, row, at); err != nil {
-				return err
-			}
+		if _, ok := key.(AccessKey); ok {
+			installation = &row.installationGeneration
+			fresh = row.accessValid(at)
 		} else {
 			fresh = !row.errorMessage.Valid && row.lastSuccessAt.Valid && row.lastSuccessAt.Time.Add(g.freshness).After(at) &&
 				(!row.nextAttempt.Valid || row.nextAttempt.Time.After(at))
@@ -373,14 +363,10 @@ func (g *State) Fence(ctx context.Context, key AccessKey) (AccessFence, error) {
 		return AccessFence{}, err
 	}
 	at := now()
-	valid, err := accessValid(ctx, g.db, key, row, at)
-	if err != nil {
-		return AccessFence{}, err
-	}
-	if !valid {
+	if !row.accessValid(at) {
 		return AccessFence{}, &RefreshDeferredError{Until: at}
 	}
-	return AccessFence{Key: key, Generation: row.generation, InstallationGeneration: row.validatedInstallationGeneration.Int64}, nil
+	return AccessFence{Key: key, Generation: row.generation, InstallationGeneration: row.installationGeneration}, nil
 }
 
 // leased loads the row, failing with *RefreshDeferredError at once unless the lease is still the row's: the
@@ -395,12 +381,8 @@ func leased(ctx context.Context, tx transaction.Tx, refresh RefreshLease) (refre
 	}
 	at := now()
 	current := row.generation == refresh.Generation
-	if access, ok := refresh.Key.(AccessKey); ok && current {
-		generation, err := installationGeneration(ctx, tx, access)
-		if err != nil {
-			return refreshRow{}, err
-		}
-		current = refresh.InstallationGeneration != nil && generation == *refresh.InstallationGeneration
+	if _, ok := refresh.Key.(AccessKey); ok && current {
+		current = refresh.InstallationGeneration != nil && row.installationGeneration == *refresh.InstallationGeneration
 	}
 	if commit, ok := refresh.Key.(CommitRefreshKey); ok && current {
 		generation, headSHA, err := githubCommitParent(ctx, tx, commit)

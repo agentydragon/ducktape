@@ -34,6 +34,28 @@ uses only a complete proof.
 
 For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](certified_startup_test.mjs)
 
+## Standalone ECMAScript deployment
+
+Pass `--deployment deployment.json` with this complete JSON object to check
+startup in a fresh realm with writable integer typed-array globals.
+
+```json
+{ "version": 1, "profile": "standalone-ecmascript" }
+```
+
+Every module shares the initial bindings of `Uint8Array`, `Uint16Array`,
+`Int32Array` and `Uint32Array`. Replacing a binding changes subsequent reads.
+A saved constructor retains its identity and uses its own intrinsic semantics.
+Operations decodes the source and rereads the emitted files under this same
+profile. The default and Window deployments still use ambient observations.
+
+This profile assumes a private global record with no global object aliases.
+It supplies no Window, replay inputs or other host promises. An unanswered
+read such as `globalThis` stops startup. The CLI refuses extra fields,
+`--host-promise` (including stable ECMAScript reads), `--browser-empty-import-map`
+and `--placement-only` with this profile. Publication requires the usual
+all-outcomes proof and a normal startup certificate.
+
 ## Window deployment configuration
 
 Pass a versioned JSON file as a leading flag to run the startup check in a configured Window.
@@ -1044,12 +1066,21 @@ list differs from the derived one starts with
 
 ### No back edges
 
-A moved owner may not read a binding that stays in its chunk (owner decision,
-2026-12-04). Such a spec misstates the original module DAG: bundlers emit
-dependencies first, and nothing imports from the entry. The check keeps
-refusing these moves. Import cycles between moved owners are admitted: a read
-of a later owner puts both in one run. A read through a name the chunk already
-exports is not refused today ([facade pattern](#existing-esm-graphs)).
+The recovery policy (2026-12-04) calls for no imports from a moved owner
+back into its chunk. Such a dependency misstates the original module DAG:
+bundlers emit dependencies first, and nothing imports from the entry.
+Import cycles between moved owners are separate: a read of a later owner
+puts both in one run.
+
+The checker preserves the chunk's public names and live cells. It refuses
+to expose a private binding, but a read through an existing export can pass
+the linked schedule check. **An accepted split can therefore contain a physical
+back edge.** In the [closure test](closure_test.mjs), moving `mul` leaves
+`main/multiply.mjs` importing `scale` from `../entry.mjs` when the entry
+already exports `scale`. The function reads it only after startup. Moving
+`scale` with `mul` removes the import even when `scale` is private. To check
+the recovery policy, inspect the generated imports independently of the
+startup certificate.
 
 A refusal caused by such a read (the chunk would gain an export) carries
 `missingDependencies`, one row per binding and reading module:
@@ -1394,8 +1425,11 @@ The reference world ([`Reference.lean`](Operations/Reference.lean))
 answers host binding, property and type reads from the selected promises. For
 example, `--host-promise ecmascript` supplies the binding `Object → %Object%`.
 Without a matching premise the world declines ambient reads. It runs the
-modeled integer typed arrays with little-endian backing memory and answers
-native requests with an implemented reference model. It declines opaque code, including
+modeled integer typed arrays with little-endian backing memory. Each new
+buffer has a 4 MiB allocation budget across all element types. Exceeding
+that budget stops the reference world without raising a JavaScript exception.
+Views over existing buffers share their storage. The world answers native
+requests with an implemented reference model. It declines opaque code, including
 whole [stand-ins](#untouched-modules-as-opaque-stand-ins) and individual
 initializers in a selectively lowered field-helper provider. Running stand-ins
 as JavaScript would need a world that executes their source.

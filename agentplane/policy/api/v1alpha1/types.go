@@ -371,13 +371,14 @@ type PolicyBindingSpec struct {
 	// PolicySet names in this binding's namespace.
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:items:MinLength=1
-	PolicySets []string `json:"policySets" proto:"2"`
+	// +required
+	PolicySets []string `json:"policySets,omitempty" proto:"2,reserved"`
 	// The Policy Controller deletes the binding at this instant. Do not set it on a GitOps-owned
 	// binding, which GitOps would recreate.
 	ExpiresAt *metav1.Time `json:"expiresAt,omitempty" proto:"3"`
 	// PolicySetUIDs records the incarnation of each named set. A missing target
 	// stays unresolved until the binding is explicitly updated.
-	PolicySetUIDs map[string]string `json:"policySetUids,omitempty" proto:"4"`
+	PolicySetUIDs map[string]string `json:"policySetUids,omitempty" proto:"4,reserved"`
 	PolicySetRefs []SetReference    `json:"policySetRefs,omitempty" proto:"5"`
 }
 
@@ -453,12 +454,13 @@ type ServiceAccountGrantSpec struct {
 	// +listType=set
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:items:MinLength=1
-	RoleSets []string `json:"roleSets" proto:"2"`
+	// +required
+	RoleSets []string `json:"roleSets,omitempty" proto:"2,reserved"`
 	// The Policy Controller deletes the grant at this instant. Do not set it on a GitOps-owned grant, which GitOps
 	// would recreate.
 	ExpiresAt *metav1.Time `json:"expiresAt,omitempty" proto:"3"`
 	// RoleSetUIDs pins the referenced KubernetesRoleSet records.
-	RoleSetUIDs map[string]string `json:"roleSetUids,omitempty" proto:"4"`
+	RoleSetUIDs map[string]string `json:"roleSetUids,omitempty" proto:"4,reserved"`
 	RoleSetRefs []SetReference    `json:"roleSetRefs,omitempty" proto:"5"`
 }
 

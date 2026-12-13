@@ -37,6 +37,7 @@ ts_library(
     deps = [
         ":home_assistant",
         ":home_assistant_secondary",
+        ":presentation",
     ],
 )
 
@@ -121,6 +122,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/zod",
+        "//agentplane/app/frontend/actions:home_assistant_titles",
         "//agentplane/app/frontend/ui:line",
         "//agentplane/app/frontend/ui:text_block",
         "//util/frontend:disclosure",
@@ -158,6 +160,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/zod",
+        "//agentplane/app/frontend/actions:gmail_titles",
         "//agentplane/app/frontend/actions:integration_preview_schemas",
         "//agentplane/app/frontend/ui:text_block",
     ],
@@ -175,6 +178,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/zod",
+        "//agentplane/app/frontend/actions:home_assistant_titles",
         "//agentplane/app/frontend/ui:text_block",
         "//util/frontend:disclosure",
     ],
@@ -186,6 +190,8 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":entry",
+        ":presentation",
+        ":result_entry",
         "//:node_modules/@mantine/core",
         "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
@@ -193,6 +199,7 @@ ts_library(
         "//:node_modules/zod",
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
         "//agentplane/app/frontend/actions:action_client",
+        "//agentplane/app/frontend/actions:gmail_titles",
         "//agentplane/app/frontend/ui:brand_icons",
     ],
 )
@@ -204,7 +211,6 @@ ts_library(
     deps = [
         ":entry",
         ":gmail_common",
-        ":presentation",
         ":result_entry",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
@@ -290,6 +296,7 @@ ts_library(
         "//:node_modules/react",
         "//:node_modules/zod",
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
+        "//agentplane/app/frontend/actions:grocy_titles",
         "//agentplane/app/frontend/ui:line",
         "//util/frontend:disclosure",
     ],
@@ -345,6 +352,7 @@ ts_library(
         "//:node_modules/zod",
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
         "//agentplane/app/frontend/actions:action_client",
+        "//agentplane/app/frontend/actions:grocy_titles",
     ],
 )
 
@@ -624,6 +632,7 @@ ts_library(
         "//:node_modules/react",
         "//:node_modules/react-router",
         "//:node_modules/zod",
+        "//agentplane/app/frontend/ui:shell_command_view",
         "//agentplane/app/frontend/ui:text_block",
     ],
 )
@@ -661,7 +670,6 @@ ts_library(
         "//:node_modules/react",
         "//:node_modules/zod",
         "//agentplane/app/frontend/actions:session_read_schemas",
-        "//agentplane/app/frontend/ui:shell_command_view",
         "//agentplane/app/frontend/ui:text_block",
     ],
 )

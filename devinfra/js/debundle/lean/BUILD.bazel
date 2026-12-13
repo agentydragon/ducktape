@@ -449,6 +449,7 @@ lean_binary(
         "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
         "//devinfra/js/debundle/lean/lowering:__pkg__",
         "//devinfra/js/debundle/lean/model:__pkg__",
+        "//devinfra/js/debundle/lean/native_js:__pkg__",
         "//devinfra/js/debundle/lean/translation:__pkg__",
     ],
     deps = [":lower_modules"],
@@ -697,6 +698,20 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_integer_view_read",
+    srcs = ["EsmSplit/CoreJS/IntegerViewRead.lean"],
+    module_system = True,
+    deps = [":corejs_class_parents"],
+)
+
+lean_proof_test(
+    name = "integer_view_read_axioms_test",
+    modules = ["EsmSplit.CoreJS.IntegerViewRead"],
+    required_theorems = ["CoreJS.getProp_integerView"],
+    deps = [":corejs_integer_view_read"],
+)
+
+lean_library(
     name = "corejs_writable_global",
     srcs = ["EsmSplit/CoreJS/WritableGlobal.lean"],
     module_system = True,
@@ -708,6 +723,7 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.WritableGlobal"],
     required_theorems = [
         "CoreJS.WritableGlobal.initial",
+        "CoreJS.WritableGlobal.initialIdentity",
         "CoreJS.WritableGlobal.objectReference",
         "CoreJS.WritableGlobal.overwrite",
         "CoreJS.WritableGlobal.privateRecord",
@@ -1196,6 +1212,7 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.ConstructedOutput"],
     required_theorems = [
         "CoreJS.ConstructedOutput.checkConstructedOutput_sound",
+        "CoreJS.ConstructedOutput.checkDecodedOutput",
         "CoreJS.ConstructedOutput.checkRealizedOutput_sound",
     ],
     deps = [":corejs_constructed_output"],
@@ -2020,6 +2037,7 @@ lean_library(
         ":corejs_cell_footprint",
         ":corejs_evaluator_frame",
         ":corejs_linked_pivot_check",
+        ":corejs_linked_pivot_reads",
         ":corejs_prefix_projection",
         ":corejs_ready_completion",
     ],
@@ -2032,6 +2050,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.ExactProjectedSwap.check",
         "CoreJS.ExactProjectedSwap.checkSchedule",
+        "CoreJS.ExactProjectedSwap.swapVarUndefinedAcrossCall",
     ],
     deps = [":corejs_exact_projected_swap"],
 )
@@ -2680,8 +2699,11 @@ lean_proof_test(
         "CoreJS.LinkedBehavior.Strength.Holds.trans",
         "CoreJS.LinkedBehavior.runUnits_pivot_stop",
         "EsmSplit.Approaches.Operations.deploymentFinal",
+        "EsmSplit.Approaches.Operations.preferRequests_checked",
+        "EsmSplit.Approaches.Operations.preferRequests_exact",
         "EsmSplit.Approaches.Operations.DeploymentStartup.readback",
         "EsmSplit.Approaches.Operations.ReferenceRun.of",
+        "EsmSplit.Approaches.Operations.StartupCompletes.transfer",
         "EsmSplit.Approaches.Operations.traceUnits_normal",
         "EsmSplit.Approaches.Operations.traceProgram_normal",
         "EsmSplit.Approaches.Operations.certifiedStartup",
@@ -2697,9 +2719,11 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_orderedLinks",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_batchAt",
         "EsmSplit.Approaches.Operations.GraphState.apply_orderedLinks",
+        "EsmSplit.Approaches.Operations.GraphState.checkInstallation",
         "EsmSplit.Approaches.Operations.GraphState.extractPhases",
         "EsmSplit.Approaches.Operations.GraphState.preservesBaseline",
         "EsmSplit.Approaches.Operations.GraphState.preservesPublicExports",
+        "EsmSplit.Approaches.Operations.GraphState.readback",
         "EsmSplit.Approaches.Operations.Checked.orderedLinks",
         "EsmSplit.Approaches.Operations.Checked.startupRead",
         "EsmSplit.Approaches.Operations.Checked.startupTraceRead",
@@ -3101,6 +3125,16 @@ lean_library(
         ":corejs_runtime_object_properties",
         ":corejs_runtime_web_realm",
     ],
+)
+
+lean_proof_test(
+    name = "corejs_runtime_host_properties_axioms_test",
+    modules = ["EsmSplit.CoreJS.Runtime.Host.Properties"],
+    required_theorems = [
+        "CoreJS.readObservedRef_success_has_reply",
+        "CoreJS.snapshotConstructor_region",
+    ],
+    deps = [":corejs_runtime_host_properties"],
 )
 
 lean_library(
@@ -3703,6 +3737,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.Request.Dispatch",
         "EsmSplit.CoreJS.Request.Frame",
         "EsmSplit.CoreJS.Request.Property",
+        "EsmSplit.CoreJS.Runtime.ECMAScript.Array.Snapshot",
         "EsmSplit.CoreJS.Schedule",
         "EsmSplit.CoreJS.Scope",
         "EsmSplit.CoreJS.Split",
@@ -3728,7 +3763,9 @@ lean_proof_test(
         "CoreJS.reachFrame_fromWorld",
         "CoreJS.reachFrame_allocSymbol",
         "CoreJS.reachFrame_hostCall",
+        "CoreJS.reachFrame_objectHasOwn",
         "CoreJS.reachFrame_readSet",
+        "CoreJS.denseArrayIndices_bounded",
         "CoreJS.reachFrame_collectionCall",
         "CoreJS.reachFrame_fromWList",
         "CoreJS.reachFrame_toWList",
@@ -3987,6 +4024,7 @@ lean_proof_test(
         ":corejs_request_dispatch",
         ":corejs_request_frame",
         ":corejs_request_property",
+        ":corejs_runtime_ecmascript_array_snapshot",
         ":corejs_schedule",
         ":corejs_scope",
         ":corejs_split",

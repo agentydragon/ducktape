@@ -53,6 +53,27 @@ theorem initial (W : World) (env : Env) (regions n : Nat) (display : Display) (k
   · cases kind <;> rfl
   · cases kind <;> rfl
 
+/-- For every pair of modeled constructors, strict equality of the initial
+global reads and equality of the native dispatch handles both coincide with
+kind equality. In particular, sharing an element width cannot merge them. -/
+theorem initialIdentity (W : World) (env : Env) (regions n : Nat) (display : Display)
+    (left right : IntegerViewKind) :
+    let s := initialState W regions display
+    evalExpr (n + 4) env (.binary .strictEq
+      (.get (.prim .integerViewGlobals []) (.str left.name))
+      (.get (.prim .integerViewGlobals []) (.str right.name))) s =
+        .ok (.bool (left == right)) s ∧
+    (left.identity.handle = right.identity.handle ↔ left = right) := by
+  obtain ⟨readLeft, _, _, handleLeft, _⟩ := initial W env regions n display left
+  obtain ⟨readRight, _, _, handleRight, _⟩ := initial W env regions n display right
+  constructor
+  · rw [evalExpr, M.bind_apply, readLeft]
+    simp only [M.bind_apply, readRight]
+    cases left <;> cases right <;> rfl
+  · refine ⟨fun eq => ?_, congrArg (fun k : IntegerViewKind => k.identity.handle)⟩
+    rw [eq, handleRight] at handleLeft
+    exact Option.some.inj handleLeft.symm
+
 private def replace (key : String) (value : Val) (o : Obj) : Obj :=
   {o with props := setOwn o.props (.str key) (.data value true false true)}
 
