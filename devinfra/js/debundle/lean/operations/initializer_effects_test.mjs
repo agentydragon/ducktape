@@ -457,12 +457,9 @@ test("extract a dense extension table spread with the iterator patch still ahead
     return { out, args: ["--host-promise", "ecmascript", entry, log, out] };
   }
 
-  // The wrapper logs before it reads the saved iterator method's call property.
+  // Without Window the reference realm still lacks console.
   const accepted = split("ordered");
-  const preview = previewAfterRefusal([...windowFlags(accepted.out), ...accepted.args], {
-    level: "all-outcomes",
-    reason: "unsupported host reference Array.prototype.values.call",
-  });
+  const preview = previewAfterRefusal(accepted.args, { level: "all-outcomes", stop: "console" });
   assert.deepEqual(preview.modules.toSorted(), ["entry.mjs", "extensions.mjs", "formats.mjs", "iterator.mjs"]);
   const before = observeModule(entry);
   assert.deepEqual(before, {

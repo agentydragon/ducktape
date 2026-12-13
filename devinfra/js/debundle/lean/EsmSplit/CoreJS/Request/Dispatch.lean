@@ -400,13 +400,52 @@ private theorem reachFrame_mapValues {r R cells A} (away : Away r R A)
     · exact root
     · exact safeVal_obj.1 safe
 
-private theorem reachFrame_mapIteratorNext {r R cells A} (away : Away r R A)
-    (root : A (.obj objectProto)) (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
+private theorem reachFrame_arrayValues {r R cells A}
+    (root : A (.obj arrayIteratorProto)) (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (receiver : Val) (safe : SafeVal A receiver) :
-    ReachFrame G r R cells A (SafeVal A) (mapIteratorNext receiver : M W Val) := by
+    ReachFrame G r R cells A (SafeVal A) (arrayValues receiver : M W Val) := by
+  unfold arrayValues
+  cases receiver <;> try exact reachFrame_unknown r R cells A _ _
+  case obj source =>
+    refine (reachFrame_alloc _ ?_ objects).bind fun a ha =>
+      reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+    intro node member
+    simp [Obj.nodes, Obj.mapValueCursor] at member
+    rcases member with rfl | rfl
+    · exact root
+    · exact safeVal_obj.1 safe
+
+private theorem reachFrame_valueAtCursor {r R cells A} (away : Away r R A)
+    (brand : ValueIteratorBrand) (source : Addr) (index : Nat) (safe : A (.obj source)) :
+    ReachFrame G r R cells A (fun result => ∀ v, result = some v → SafeVal A v)
+      (valueAtCursor brand source index : M W (Option Val)) := by
+  cases brand <;> simp only [valueAtCursor]
+  · apply (reachFrame_readMap away (.obj source) (safeVal_obj.2 safe)).bind
+    intro entries entriesSafe
+    refine reachFrame_pure _ _ _ _ _ ?_
+    intro v hv
+    obtain ⟨entry, found, rfl⟩ := Option.map_eq_some_iff.mp hv
+    exact (entriesSafe _ (List.mem_of_getElem? found)).2
+  · apply (reachFrame_getNonProxyObj away safe).bind
+    intro obj ownSafe
+    split <;> try exact reachFrame_unknown r R cells A _ _
+    split <;> try exact reachFrame_unknown r R cells A _ _
+    split
+    · exact reachFrame_pure _ _ _ _ none (by simp)
+    split <;> try exact reachFrame_unknown r R cells A _ _
+    rename_i value _ _ _ found
+    refine reachFrame_pure _ _ _ _ (some value) ?_
+    intro v h node edge
+    cases Option.some.inj h
+    exact ownSafe node (ownProperty_nodes found (by simpa [Property.nodes] using edge))
+
+private theorem reachFrame_valueIteratorNext {r R cells A} (away : Away r R A)
+    (root : A (.obj objectProto)) (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
+    (brand : ValueIteratorBrand) (receiver : Val) (safe : SafeVal A receiver) :
+    ReachFrame G r R cells A (SafeVal A) (valueIteratorNext brand receiver : M W Val) := by
   have finished := reachFrame_iteratorResult (W := W) (G := G) (R := R) (cells := cells) root objects Val.undef true
     (by simp [SafeVal, Val.nodes])
-  unfold mapIteratorNext
+  unfold valueIteratorNext
   cases receiver <;> try exact reachFrame_typeError _
   case obj address =>
     have ha := safeVal_obj.1 safe
@@ -414,18 +453,19 @@ private theorem reachFrame_mapIteratorNext {r R cells A} (away : Away r R A)
     intro obj nodes
     split
     · rename_i cursor hc
+      split <;> try exact reachFrame_typeError _
       split
       · rename_i source hs
         have sourceSafe : A (.obj source) := nodes _ (by simp [Obj.nodes, hc, hs])
-        apply (reachFrame_readMap away (.obj source) (safeVal_obj.2 sourceSafe)).bind
-        intro entries entriesSafe
-        split
-        · rename_i key value found
+        apply (reachFrame_valueAtCursor away brand source cursor.index sourceSafe).bind
+        intro item safeItem
+        cases item with
+        | some value =>
           apply (reachFrame_modifyObj away address ha (Obj.withMapValueCursor {cursor with index := cursor.index + 1}) ?_
             (fun _ o => by simp [Obj.propertySnapshot]) (fun _ o => ⟨by simp, by simp, by simp, by simp⟩)).bind
           · intro _ _
             exact reachFrame_iteratorResult root objects value false
-              (entriesSafe _ (List.mem_of_getElem? found)).2
+              (safeItem value rfl)
           · intro o n member
             unfold Obj.withMapValueCursor at member
             split at member
@@ -439,7 +479,8 @@ private theorem reachFrame_mapIteratorNext {r R cells A} (away : Away r R A)
               · subst n
                 exact Or.inr sourceSafe
             · exact Or.inl member
-        · apply (reachFrame_modifyObj away address ha (Obj.withMapValueCursor {cursor with source := none}) ?_
+        | none =>
+          apply (reachFrame_modifyObj away address ha (Obj.withMapValueCursor {cursor with source := none}) ?_
             (fun _ o => by simp [Obj.propertySnapshot]) (fun _ o => ⟨by simp, by simp, by simp, by simp⟩)).bind
           · intro _ _
             exact finished
@@ -665,7 +706,9 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
       (safe_arg safe 0) (safe_arg safe 1) (safe_arg safe 2)
   | unresolvedImport _ _ => exact reachFrame_unknown r R cells A _ _
   | mapValues => exact reachFrame_mapValues away (intrinsic _) objects _ (safe_arg safe 0)
-  | mapIteratorNext => exact reachFrame_mapIteratorNext away root objects _ (safe_arg safe 0)
+  | mapIteratorNext => exact reachFrame_valueIteratorNext away root objects .map _ (safe_arg safe 0)
+  | arrayValues => exact reachFrame_arrayValues (intrinsic _) objects _ (safe_arg safe 0)
+  | arrayIteratorNext => exact reachFrame_valueIteratorNext away root objects .array _ (safe_arg safe 0)
   | allocatePromise =>
     exact (reachFrame_alloc _ (pendingPromiseObject_edges promiseRoot) objects).bind fun a ha =>
       reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)

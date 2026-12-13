@@ -217,7 +217,9 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .sparseArray holes =>
     .obj <$> alloc (sparseArrayObject holes args)
   | .mapValues => mapValues (arg 0)
-  | .mapIteratorNext => mapIteratorNext (arg 0)
+  | .mapIteratorNext => valueIteratorNext .map (arg 0)
+  | .arrayValues => arrayValues (arg 0)
+  | .arrayIteratorNext => valueIteratorNext .array (arg 0)
   | .allocatePromise => .obj <$> alloc (Promise.pendingObject promiseProto)
   | .isPromise => do
     match arg 0 with
