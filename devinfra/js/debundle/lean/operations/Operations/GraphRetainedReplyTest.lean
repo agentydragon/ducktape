@@ -1,6 +1,7 @@
 module
 
 import Operations.GraphRetainedReply
+import Operations.GraphRetainedReplyReadback
 import EsmSplit.CoreJS.LinkedBehavior
 import EsmSplit.CoreJS.OpenCall
 import EsmSplit.CoreJS.Run
@@ -11,7 +12,7 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS CoreJS.HoistedFunctionLink CoreJS.LinkedBehavior
 
-private abbrev replyWorld (throwReply : Bool) : World where
+private abbrev replyWorldWithObserveReply (throwReply observeReply : Bool) : World where
   σ := List String
   init := []
   step := fun _ _ _ state => (.unknown "unexpected primitive call", state)
@@ -23,11 +24,14 @@ private abbrev replyWorld (throwReply : Bool) : World where
     | .host "register" _ [.handle k] false, state =>
       (.call (.handle k) (.prim .undef) [.prim (.bool true)], state ++ ["register"])
     | .host "observe" _ [.prim (.bool true)] false, state =>
-      (.done (.prim (.bool true)), state ++ ["observe"])
+      (.done (.prim (.bool observeReply)), state ++ ["observe"])
     | .threw _, state =>
       if throwReply then (.throw (.prim (.str "registration failed")), state ++ ["callback-threw"])
       else (.done (.prim (.bool true)), state ++ ["callback-threw"])
     | _, state => (.unknown "unexpected retained-reply conversation", state)
+
+private abbrev replyWorld (throwReply : Bool) : World :=
+  replyWorldWithObserveReply throwReply true
 
 private abbrev finiteReplyWorld (throwMiddle : Bool) : World where
   σ := List String
@@ -62,6 +66,20 @@ private def parseGraph (source : String) : IO GraphState := do
   let input ← IO.ofExcept (({} : GraphInput).push file)
   IO.ofExcept (GraphState.init [] file.name input)
 
+private structure InitializedGraph where
+  entry : String
+  input : GraphInput
+  state : GraphState
+  initialized : GraphState.init [] entry input = .ok state
+
+private def parseInitializedGraph (source : String) : IO InitializedGraph := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  match initialized : GraphState.init [] file.name input with
+  | .error why => throw (IO.userError (toString why))
+  | .ok state => return ⟨file.name, input, state, initialized⟩
+
 private def changedFalseBranch (candidate : Program) : Program :=
   { candidate with modules := candidate.modules.map fun m =>
       if m.name != "entry.mjs" then m
@@ -77,6 +95,18 @@ private def changedThirdArgument (candidate : Program) : Program :=
         match stmt with
         | .decl .const name (.call callee [_]) =>
           if name == "lastResult" then (id, .decl .const name (.call callee [.bool false])) else (id, stmt)
+        | _ => (id, stmt) } }
+
+private def droppedLiveWrite (candidate : Program) : Program :=
+  { candidate with modules := candidate.modules.map fun m =>
+      if m.name != "callback.mjs" then m
+      else { m with body := m.body.map fun (id, stmt) =>
+        match stmt with
+        | .funDecl (.mk name kind self params body) =>
+          (id, .funDecl (.mk name kind self params (body.map fun inner =>
+            match inner with
+            | .expr (.assign (.var "live") _) => .expr .undef
+            | _ => inner)))
         | _ => (id, stmt) } }
 
 private def finiteReplySource : String :=
@@ -222,9 +252,8 @@ private def reachRegistration (graph : GraphState) (throwReply : Bool) :
     return ← findRegistration linked root [] linked.ready rfl (executableUnits linked) rfl
   else throw (IO.userError "the source graph did not link at its root")
 
-private def checkActualWorld (graph moved : GraphState) (throwReply : Bool)
+private def checkActualWorld (graph : GraphState) (output : Program) (throwReply : Bool)
     (reached : ReachedRegistration graph.installed (replyWorld throwReply)) : IO Unit := do
-  let output := moved.layout.installed
   if reached.suffix.isEmpty then throw (IO.userError "the reached host call has no suffix")
   let actual := runProgram (replyWorld throwReply) [] 100 output
   let some cells := exports (replyWorld throwReply) output | throw (IO.userError "missing moved exports")
@@ -232,7 +261,7 @@ private def checkActualWorld (graph moved : GraphState) (throwReply : Bool)
   let some seen := cells.lookup "seen" | throw (IO.userError "missing suffix export")
   let some observed := cells.lookup "observed" | throw (IO.userError "missing second-interaction export")
   match throwReply, actual with
-  | false, .throw (.str "normal reply") final =>
+  | false, .ok () final =>
     unless (final.world.state : List String) == ["register", "callback-threw", "observe"] &&
         !final.world.handed.isEmpty do
       throw (IO.userError "the normal reply lost the reentrant and suffix interactions")
@@ -243,7 +272,7 @@ private def checkActualWorld (graph moved : GraphState) (throwReply : Bool)
       throw (IO.userError "normal reentry lost its live export, second interaction, or abrupt suffix")
     let mutant := changedFalseBranch output
     match runProgram (replyWorld throwReply) [] 100 mutant with
-    | .throw (.str "normal reply") next =>
+    | .ok () next =>
       unless (next.world.state : List String) == (final.world.state : List String) &&
           !next.world.handed.isEmpty &&
           next.cellAt live == final.cellAt live && next.cellAt seen == final.cellAt seen &&
@@ -253,6 +282,15 @@ private def checkActualWorld (graph moved : GraphState) (throwReply : Bool)
     match checkMoveSchedule [] graph.installed mutant true with
     | .error _ => pure ()
     | .ok _ => throw (IO.userError "the checked move accepted the changed false branch")
+    match runProgram (replyWorldWithObserveReply false false) [] 100 output with
+    | .ok () ignoredReply =>
+      unless (ignoredReply.world.state : List String) == (final.world.state : List String) &&
+          !ignoredReply.world.handed.isEmpty &&
+          ignoredReply.cellAt live == final.cellAt live &&
+          ignoredReply.cellAt seen == final.cellAt seen &&
+          ignoredReply.cellAt observed == final.cellAt observed do
+        throw (IO.userError "changing the ignored observe reply altered interaction history or exports")
+    | _ => throw (IO.userError "changing the ignored observe reply changed completion")
   | true, .throw (.str "registration failed") final =>
     unless (final.world.state : List String) == ["register", "callback-threw"] &&
         !final.world.handed.isEmpty &&
@@ -261,6 +299,17 @@ private def checkActualWorld (graph moved : GraphState) (throwReply : Bool)
         final.cellAt observed == some ⟨none, false⟩ &&
         final.cellAt reached.site.result == some ⟨none, false⟩ do
       throw (IO.userError "the host throw lost reentrant state or ran the suffix")
+    let mutant := droppedLiveWrite output
+    match runProgram (replyWorld throwReply) [] 100 mutant with
+    | .throw (.str "registration failed") dropped =>
+      unless (dropped.world.state : List String) == ["register", "callback-threw"] &&
+          dropped.cellAt live == some ⟨some (.bool false), true⟩ &&
+          dropped.cellAt seen == some ⟨none, false⟩ do
+        throw (IO.userError "the dropped callback write did not change the public readback")
+    | _ => throw (IO.userError "the dropped callback write changed the abrupt completion")
+    match checkMoveSchedule [] graph.installed mutant true with
+    | .error _ => pure ()
+    | .ok _ => throw (IO.userError "the checked move accepted a dropped callback write")
   | _, _ => throw (IO.userError "the moved graph reached the wrong retained-reply outcome")
 
 private def checkStrictWorld (graph moved : GraphState) {ops : List Operation}
@@ -269,17 +318,30 @@ private def checkStrictWorld (graph moved : GraphState) {ops : List Operation}
   let reached ← reachRegistration graph throwReply
   let _universal := GraphState.applyAll_retainedReplies accepted ordered [] reached.hit
     reached.callee reached.argument reached.route reached.allocated
-  checkActualWorld graph moved throwReply reached
+  checkActualWorld graph moved.layout.installed throwReply reached
 
-private def checkKeepGoingWorld (graph moved : GraphState) {ops : List Operation}
+private def checkKeepGoingWorld {ps entry input} (graph moved : GraphState)
+    (initialized : GraphState.init ps entry input = .ok graph)
+    {ops pre post : List Operation} {moves : List MoveOperation} {imports : List (String × List String)}
     {levels : Array (Option Level)} {refused : List LogRefusal}
     (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · [])) (graph, #[]) ops =
       ((moved, levels), refused))
+    (kept : acceptedOperations ops refused = pre ++ .batch moves imports :: post)
     (ordered : (moved.layout.proof matches .ordered _) = true) (throwReply : Bool) : IO Unit := do
+  let installed := (GraphState.applyKeepGoing_checkedLayout initialized run ordered
+    (replyWorld throwReply) []).1
+  have installedReadback :
+      (.ok moved.checked.program : Except String Program) >>= (LinkedInput.installTemplates · moved.templates) =
+        .ok moved.layout.installed := by
+    change LinkedInput.installTemplates moved.checked.program moved.templates = .ok moved.layout.installed
+    exact installed
+  have decoded : moved.Readback true (.ok moved.checked.program) := by
+    exact moved.readback (placementOnly := true) (actual := .ok moved.checked.program) rfl
+      installedReadback (by intro impossible; cases impossible)
   let reached ← reachRegistration graph throwReply
-  let _universal := GraphState.applyKeepGoing_retainedReplies run ordered [] reached.hit
-    reached.callee reached.argument reached.route reached.allocated
-  checkActualWorld graph moved throwReply reached
+  let _batchReadback := GraphState.applyKeepGoing_batchReadback_retainedReplies initialized run
+    kept ordered decoded [] reached.hit reached.callee reached.argument reached.route reached.allocated
+  checkActualWorld graph moved.layout.installed throwReply reached
 
 private def checkFiniteReplyPrefix : IO Unit := do
   let graph ← parseGraph finiteReplySource
@@ -378,8 +440,8 @@ def test : IO Unit := do
     ("export let live = false; " ++
       "function read(next) { live = next; return localLater; let localLater = false; } " ++
       "const savedRegister = register; const spare = 1; const result = savedRegister(read); " ++
-      "export const seen = live; export const observed = observe(live); " ++
-      "if (result) throw 'normal reply'; else throw 'false reply';")
+      "export const seen = live; export const observed = live; const ignoredReply = observe(live); " ++
+      "if (result) live; else throw 'false reply';")
   let callbackMove : Operation := .move ⟨graph.entry, "callback.mjs", [0, 1], .exact []⟩
   let savedMove : Operation := .move ⟨graph.entry, "saved.mjs", [2], .exact []⟩
   let strictOps := [callbackMove, savedMove]
@@ -391,27 +453,52 @@ def test : IO Unit := do
       checkStrictWorld graph moved accepted ordered true
     else throw (IO.userError "the strict operation sequence lost ordered links")
 
+  let initializedGraph ← parseInitializedGraph
+    ("export let live = false; " ++
+      "function read(next) { live = next; return localLater; let localLater = false; } " ++
+      "const savedRegister = register; const spare = 1; const result = savedRegister(read); " ++
+      "export const seen = live; export const observed = live; const ignoredReply = observe(live); " ++
+      "if (result) live; else throw 'false reply';")
+  let graph := initializedGraph.state
+  let batchMoves : List MoveOperation := [
+    ⟨graph.entry, "callback.mjs", [0, 1], .exact []⟩,
+    ⟨graph.entry, "saved.mjs", [2], .exact []⟩,
+  ]
+  let batchOp : Operation := .batch batchMoves []
   let refusedMove : Operation := .move ⟨graph.entry, "refused.json", [3], .exact []⟩
-  let keepGoingOps := [callbackMove, refusedMove, savedMove]
+  let keepGoingOps := [refusedMove, batchOp]
   let step := leveled (fun state : GraphState => state.layout.strength) (·.apply · [])
   match run : applyKeepGoing step (graph, #[]) keepGoingOps with
   | ((moved, levels), refused) =>
-    match refused with
+    match refusedShape : refused with
     | [refusal] =>
-      unless refusal.operation == 2 && levels.size == 2 do
-        throw (IO.userError "keep-going did not retain the two accepted requests around its refusal")
+      if rejectedAt : refusal.operation = 1 then
+        unless levels.size == 1 do
+          throw (IO.userError "keep-going did not retain the accepted batch after its refusal")
+        let acceptedOps := acceptedOperations keepGoingOps refused
+        unless acceptedOps.length == 1 &&
+            acceptedOps[0]?.map Operation.targets == some ["callback.mjs", "saved.mjs"] &&
+            acceptedOps[0]?.map Operation.modules == some [graph.entry, graph.entry] do
+          throw (IO.userError "keep-going did not retain exactly its accepted batch")
+        have refusalRecord : refusal = { operation := 1, refusal := refusal.refusal } := by
+          cases refusal with
+          | mk operation why => cases rejectedAt; rfl
+        have kept : acceptedOperations keepGoingOps refused = [] ++ .batch batchMoves [] :: [] := by
+          rw [refusedShape, refusalRecord]
+          simp only [keepGoingOps]
+          simpa [batchOp] using
+            (acceptedOperations_skipFirstOfTwo refusedMove batchOp refusal.refusal)
+        match applyAll (·.apply · []) graph (acceptedOps ++ [refusedMove]) with
+        | .error refusal =>
+          unless refusal.operation == 2 do
+            throw (IO.userError "the skipped request was refused at the wrong operation index")
+        | .ok _ => throw (IO.userError "the skipped request succeeded when replayed as accepted")
+        if ordered : (moved.layout.proof matches .ordered _) = true then
+          checkKeepGoingWorld graph moved initializedGraph.initialized run kept ordered false
+          checkKeepGoingWorld graph moved initializedGraph.initialized run kept ordered true
+        else throw (IO.userError "the keep-going accepted batch lost ordered links")
+      else throw (IO.userError "keep-going refused a different operation")
     | _ => throw (IO.userError "keep-going did not record its single refused request")
-    let acceptedOps := acceptedOperations keepGoingOps refused
-    unless acceptedOps.length == 2 &&
-        acceptedOps[0]?.map Operation.targets == some ["callback.mjs"] &&
-        acceptedOps[1]?.map Operation.targets == some ["saved.mjs"] &&
-        acceptedOps[0]?.map Operation.modules == some [graph.entry] &&
-        acceptedOps[1]?.map Operation.modules == some [graph.entry] do
-      throw (IO.userError "keep-going did not compose the expected accepted subset")
-    if ordered : (moved.layout.proof matches .ordered _) = true then
-      checkKeepGoingWorld graph moved run ordered false
-      checkKeepGoingWorld graph moved run ordered true
-    else throw (IO.userError "the keep-going accepted subset lost ordered links")
 
   checkFiniteReplyPrefix
 

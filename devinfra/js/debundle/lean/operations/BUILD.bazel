@@ -2140,10 +2140,12 @@ lean_library(
 lean_proof_test(
     name = "operations_graph_retained_reply_axioms_test",
     modules = [
+        "Operations.Graph",
         "Operations.GraphRetainedReply",
         "Operations.GraphRetainedReplyReadback",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.acceptedOperations_skipFirstOfTwo",
         "EsmSplit.Approaches.Operations.GraphState.apply_retainedReplies",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_retainedReplies",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_twoPrefixReplies",
@@ -2160,7 +2162,7 @@ executable_test(
     src = "Operations/GraphRetainedReplyTest.lean",
     module_system = True,
     deps = [
-        ":operations_graph_retained_reply",
+        ":operations_graph_retained_reply_readback",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_run",
@@ -2173,7 +2175,7 @@ test_runner(
     src = "Operations/GraphRetainedReplyTest.lean",
     module_system = True,
     deps = [
-        ":operations_graph_retained_reply",
+        ":operations_graph_retained_reply_readback",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_run",

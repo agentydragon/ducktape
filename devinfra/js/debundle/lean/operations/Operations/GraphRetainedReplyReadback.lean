@@ -7,7 +7,7 @@ public import Operations.GraphTrace
 
 namespace EsmSplit.Approaches.Operations
 
-open CoreJS CoreJS.HoistedFunctionLink
+open CoreJS CoreJS.HoistedFunctionLink CoreJS.LinkedBehavior
 
 /-- A retained-reply transfer whose candidate is the installed program
 reconstructed from the CLI's decoded graph readback. -/
@@ -60,13 +60,27 @@ theorem GraphState.applyKeepGoing_batchReadback_retainedReplies
       LinkedInput.installTemplates checked.checked.program checked.templates = .ok checked.layout.installed ∧
       ((checked.layout.proof matches .ordered _) = true →
         OrderedLinks state.installed checked.layout.installed) ∧
-      DecodedRetainedReplyTransfer (source := state.installed) next actual display n site rest s name a o := by
+      DecodedRetainedReplyTransfer (source := state.installed) next actual display n site rest s name a o ∧
+      (∀ (m : CoreJS.Module), m ∈ state.before.modules →
+        ∀ (probe : CheckedLink state.installed World.probe []),
+        ∀ (cells : EntryExports.Bindings),
+          EntryExports.resolve m.name probe.linked = .ok cells →
+          ∀ (w : World) (exportDisplay : Display) (dispatch : Nat → Call w) (fuel : Nat)
+            (name : Name) (addr : Addr) (outcome : Except Val Unit) (reading : Res w Val),
+            ExportRead state.installed exportDisplay dispatch fuel m.name name addr outcome reading ↔
+              ExportRead next.layout.installed exportDisplay dispatch fuel m.name name addr outcome reading) := by
   obtain ⟨prior, checked, prefixRun, accepted, suffix, level, installed, orderedBatch⟩ :=
     GraphState.applyKeepGoing_batchAt initialized run kept
   have transfer := GraphState.applyKeepGoing_retainedReplies run ordered display
     hit callee arg route atObj
-  exact ⟨prior, checked, prefixRun, accepted, suffix, level, installed, orderedBatch,
-    readback.retainedReplies transfer⟩
+  refine ⟨prior, checked, prefixRun, accepted, suffix, level, installed, orderedBatch,
+    readback.retainedReplies transfer, ?_⟩
+  intro (m : CoreJS.Module) original (probe : CheckedLink state.installed World.probe [])
+    (cells : EntryExports.Bindings) resolved (w : World) (exportDisplay : Display)
+    (dispatch : Nat → Call w) (fuel : Nat) (name : Name) (addr : Addr)
+    (outcome : Except Val Unit) (reading : Res w Val)
+  exact GraphState.applyKeepGoing_exportReads initialized run ordered original resolved
+    exportDisplay dispatch fuel name addr outcome reading
 
 end EsmSplit.Approaches.Operations
 
