@@ -22,7 +22,7 @@ The retry covers `new` of a global constructor when its arguments can be reduced
 
 ## Risks
 
-- **Fact limit** (`defaultFactLimit = 32`): newer facts evict older ones. The retry keeps one watched receiver within the same limit while its frame remains valid.
+- **Fact limit** (`defaultFactLimit = 32`): newer facts evict older ones. A retry keeps one watched receiver within the same limit while its frame remains valid. If that fails, a separate retry gives priority to cells read by advancing member initializers. This changes only eviction: a write can still invalidate a fact, and the cap still applies.
 - **Cost**: the current retry tracks one receiver of the refused pivot in each linked schedule. Measure larger sets of regions or receivers against the existing split budget.
 - **Fuel**: stand-ins must cost exactly what they replace (`padded`), or `RunsAgree.1` (∀ fuel) fails.
 - **Duplicate/computed keys**: `literalRecord_origin` needs distinct static keys; lifting it needs the last-definition rule (`keyedProps`).

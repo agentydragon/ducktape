@@ -1179,10 +1179,12 @@ private def checkSchedulesWith (promises : List HostPromise) {source candidate :
           | .decl _ _ (.unary .toString _) => true
           | _ => false) do
       throw why
-    let projected (leftReceiver rightReceiver : Option (PrefixProjection.RecordReceiver before.ready)) : Except StructuralRefusal (ScheduleResult promises source candidate) := do
+    let projected (preferred : Std.HashSet Addr)
+        (leftReceiver rightReceiver : Option (PrefixProjection.RecordReceiver before.ready)) :
+        Except StructuralRefusal (ScheduleResult promises source candidate) := do
       let project (units : List LinkedUnit) (keepOriginal : Std.HashSet Nat) receiver :=
         PrefixProjection.prepareAtOrAbove true promises recordPivots before.ready units
-          (keepOriginal := keepOriginal) (receiver := receiver)
+          (keepOriginal := keepOriginal) (receiver := receiver) (preferred := preferred)
       let sourceProjection := project sourceUnits {} leftReceiver
       let candidateProjection := project candidateUnits {} rightReceiver
       let keepOriginal := unmatchedUnitIds sourceProjection.1 candidateProjection.1
@@ -1195,7 +1197,7 @@ private def checkSchedulesWith (promises : List HostPromise) {source candidate :
         (fun w hw display n hn => left w hw display n (by simpa using (Nat.le_trans (Nat.le_max_left _ _) hn)))
         (fun w hw display n hn => right w hw display n (by simpa using (Nat.le_trans (Nat.le_max_right _ _) hn)))
         stops middle
-    match projected none none with
+    match projected {} none none with
     | .ok result => return result
     | .error reason =>
       let some (.nonLocalAllocation pivot) := reason.reasonCode | throw reason
@@ -1204,12 +1206,17 @@ private def checkSchedulesWith (promises : List HostPromise) {source candidate :
       let left := receiver sourceUnits false
       let right := receiver candidateUnits false
       if left.isSome || right.isSome then
-        if let .ok result := projected left right then return result
+        if let .ok result := projected {} left right then return result
       let leftFactory := receiver sourceUnits true
       let rightFactory := receiver candidateUnits true
-      if leftFactory.isNone && rightFactory.isNone then throw reason
-      let .ok result := projected (leftFactory.or left) (rightFactory.or right) | throw reason
-      return result
+      if leftFactory.isSome || rightFactory.isSome then
+        if let .ok result := projected {} (leftFactory.or left) (rightFactory.or right) then return result
+      -- A single watch cannot protect several receivers from eviction.
+      if sourceUnits.length > PrefixProjection.defaultFactLimit then
+        let preferred := PrefixProjection.advancingMemberCells sourceUnits candidateUnits
+        unless preferred.isEmpty do
+          if let .ok result := projected preferred none none then return result
+      throw reason
 
 /-- A top-level property store or deletion has an explicit receiver. Computed keys
 can overwrite any property for that receiver. -/
