@@ -64,16 +64,18 @@ private def rebranded : M w Val := do
 
 def main : IO Unit := do
   check record "n"
-  refuse {record with weakSetData := some []}
+  refuse {record with kind := .weakSet []}
+  refuse {record with kind := .promise (.pending [])}
+  refuse {record with kind := .generator ⟨objectProto, .undef, []⟩}
   refuseLog rebranded
   check (arrayObject [.num 1]) "0"
   refuse {record with props := [("n", .accessor (.host "getter") .undef true true)]}
   refuse {record with props := [("n", data (.obj objectProto))]}
   refuse {record with proto := none}
-  refuse {record with proxy := some ⟨objectProto, objectProto, false⟩}
+  refuse {record with kind := .proxy ⟨objectProto, objectProto, false⟩}
   refuse {record with props := [("n", data (.num 1)), ("n", data (.num 2))]}
   refuse {record with
-    array := true
+    kind := .array
     proto := some arrayProto
     props := [("length", .data (.num 1) true false false)]}
   let .unknown _ _ := log [.str "%s", .num 1] (initialState w 1 []) |

@@ -338,11 +338,10 @@ abbrev Obj.promise (o : Obj) : Option PromiseSlot := o.kind.promise?
 data record or array. Check those separately. Destructure the entire row
 so adding an internal slot requires revisiting this boundary. -/
 def Obj.hasPlainDataSlots (o : Obj) : Bool :=
-  let ⟨_, _, code, _, integerView, regexp, extensible, promise, setData, weakSetData,
-    mapData, mapValueCursor, forInRevision, forInSnapshot, proxy⟩ := o
-  extensible && code.isNone && integerView.isNone && regexp.isNone && promise.isNone &&
-    setData.isNone && weakSetData.isNone && mapData.isNone && mapValueCursor.isNone &&
-    forInRevision.isNone && forInSnapshot.isEmpty && proxy.isNone
+  let ⟨_, _, code, kind, extensible, forInRevision, forInSnapshot⟩ := o
+  match kind with
+  | .ordinary | .array => extensible && code.isNone && forInRevision.isNone && forInSnapshot.isEmpty
+  | _ => false
 
 inductive IntegrityLevel where
   | sealed
