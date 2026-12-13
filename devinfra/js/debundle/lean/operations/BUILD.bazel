@@ -1440,6 +1440,7 @@ lean_proof_test(
     name = "display_two_axioms_test",
     modules = ["Operations.DisplayTwo"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.DisplayMove.Delivery.atCall",
         "EsmSplit.Approaches.Operations.DisplayMove.Delivery.conversation",
         "EsmSplit.Approaches.Operations.DisplayMove.Delivery.conversationAfter",
         "EsmSplit.Approaches.Operations.DisplayMove.Delivery.live",
@@ -1470,13 +1471,20 @@ lean_proof_test(
     name = "display_derived_axioms_test",
     modules = ["Operations.DisplayDerived"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.DisplayMove.Checked.raise",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.call",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.early",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.observe",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.resume",
+        "EsmSplit.Approaches.Operations.DisplayMove.Derived.ready",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.retained",
+        "EsmSplit.Approaches.Operations.DisplayMove.Derived.sequence",
+        "EsmSplit.Approaches.Operations.DisplayMove.Derived.step",
+        "EsmSplit.Approaches.Operations.DisplayMove.Steps.recorded",
         "EsmSplit.Approaches.Operations.DisplayMove.Evidence.fromLog",
-        "EsmSplit.Approaches.Operations.DisplayMove.frame_keeps",
+        "EsmSplit.Approaches.Operations.DisplayMove.Ready.failure",
+        "EsmSplit.Approaches.Operations.DisplayMove.deliver_stops",
+        "EsmSplit.Approaches.Operations.DisplayMove.frameValue_keeps",
         "EsmSplit.Approaches.Operations.DisplayMove.survives",
     ],
     deps = [":operations_display_derived"],
@@ -1487,7 +1495,10 @@ lean_library(
     testonly = False,
     srcs = ["Operations/CallbackStartup.lean"],
     module_system = True,
-    deps = [":operations_display_derived"],
+    deps = [
+        ":operations_display_derived",
+        ":operations_graph_trace",
+    ],
 )
 
 lean_proof_test(
@@ -1495,6 +1506,14 @@ lean_proof_test(
     modules = ["Operations.CallbackStartup"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.CallbackStartup.dispatchOnly",
+        "EsmSplit.Approaches.Operations.CallbackStartup.Validated.readback",
+        "EsmSplit.Approaches.Operations.CallbackStartup.Validated.reentry",
+        "EsmSplit.Approaches.Operations.CallbackStartup.Validated.lastWrite",
+        "EsmSplit.Approaches.Operations.CallbackStartup.Validated.abrupt",
+        "EsmSplit.Approaches.Operations.CallbackStartup.Validated.sequence",
+        "EsmSplit.Approaches.Operations.CallbackStartup.Validated.sameArguments",
+        "EsmSplit.Approaches.Operations.CallbackStartup.Validated.stops",
+        "EsmSplit.Approaches.Operations.CallbackStartup.Validated.uncaught",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.completed",
         "EsmSplit.Approaches.Operations.CallbackStartup.lookupOnly",
     ],
@@ -2029,6 +2048,7 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_callback_startup",
+        ":operations_reference",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:estree_output_check",

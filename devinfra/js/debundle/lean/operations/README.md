@@ -48,15 +48,37 @@ In the [example](display_move_test.mjs), `subscribe(update)` runs before
 with `true`. The writer sets `flag`, then reads the uninitialized `snapshot`.
 The host catches that specific ReferenceError, so the initializer copies
 the surviving write. A later call with `false` returns `true` and changes the
-live export to `false`. The [proof](Operations/CallbackStartup.lean) covers
-both calls. The startup certificate covers only the synchronous registration
-and initialization.
+live export to `false`. The CLI certifies synchronous registration and
+initialization. Set `"propagate": true` to let the same error escape.
+The reference run then reports a throw at registration, before the snapshot
+is initialized. The CLI issues no startup certificate and publishes no files.
+
+The startup certificate ends at initialization. The CLI does not schedule
+later calls or certify a Node transcript. At publication, `Validated.readback`
+uses the program decoded from the staged files and reinstalled with the
+checked template registry. It connects the configured export (including an
+alias) to the retained function and the live Boolean export to its cell under
+the checked rename. For a normally completed registration,
+[Validated.sequence](Operations/CallbackStartup.lean) proves that any finite
+sequence of Boolean calls through the retained handle returns the original
+snapshot on each call and writes each argument to the live export. For the
+checked guard `if (typeof bit === "string") throw bit;`, `Validated.abrupt`
+proves that the first string after a Boolean prefix is thrown before assignment.
+The delivery loop skips the suffix; the function itself remains callable.
+
+The [test runner](Operations/DisplayMoveTest.lean) evaluates both linked
+programs and checks parameter allocations, returns, live writes, callback
+identity and name, and the retained snapshot. The [Node regression](display_move_test.mjs)
+exercises the source and CLI-published files, including first, middle and last
+string failures. It rejects a changed throw or an extra call even if the
+final Boolean agrees.
 
 The checker derives the writer, argument and snapshot from the linked graph.
 Another function with an identical body cannot substitute for the named
 export. The option requires an atomic certified source log with no additional
 host promises, error realm, browser import map assumption or deployment.
-Without the option the default world stops at the unresolved `subscribe` binding.
+It is unavailable for AST-only checks and authored placements. Without the
+option the default world stops at the unresolved `subscribe` binding.
 
 ## Standalone ECMAScript deployment
 

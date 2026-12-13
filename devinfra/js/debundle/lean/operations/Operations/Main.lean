@@ -215,7 +215,7 @@ private structure ReportSink where
   reportExchanges : Bool
   startup : IO.Ref (Option Json)
   deployment : Deployment
-  callback : Option CallbackStartup.Spec
+  callback : Option CallbackStartup.Config
 
 private def ReportSink.worldName (sink : ReportSink) : String :=
   if sink.callback.isSome then "callback-registration"
@@ -232,13 +232,13 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
     (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none)
-    (registration : Option (CallbackStartup.Certified before) := none) :
+    (registration : Option { host : CallbackStartup.CheckedHost before // sink.callback = some host.config } := none) :
     IO (PLift (sink.placementOnly = false → MatchedStartup ps before after)) := do
   let original ← IO.ofExcept link
   if sink.callback.isSome && registration.isNone then
     throw (IO.userError "callback registration requires a checked graph")
   let base := match registration with
-    | some host => CallbackStartup.world host.spec
+    | some ⟨host, _⟩ => CallbackStartup.world host.config.spec host.config.propagate
     | none => sink.deployment.world
   let run ← ReferenceRun.bounded original sink.budgetMs ps base
   let report := guaranteeReport run strength locate ids levels sink.worldName
@@ -250,17 +250,28 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
   let ⟨completed⟩ ← IO.ofExcept run.certificate
   return ⟨fun _ => completed.transfer holds exactProof⟩
 
-private abbrev ReportedGraph (sink : ReportSink) :=
-  { state : GraphState // sink.placementOnly = false →
-    MatchedStartup state.promises state.installed state.layout.installed }
+/-- Keep registration tied to the state passed to the selector and output checks. -/
+private structure GraphReport (sink : ReportSink) (state : GraphState) : Prop where
+  matched : sink.placementOnly = false → MatchedStartup state.promises state.installed state.layout.installed
+  registered : ∀ config, sink.callback = some config → Nonempty (CallbackStartup.Validated state config.spec)
 
-/-- Record the guarantee report for `levels` checked against `state`'s original graph. -/
+private abbrev ReportedGraph (sink : ReportSink) := { state : GraphState // GraphReport sink state }
+
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
-    IO (PLift (sink.placementOnly = false →
-      MatchedStartup state.promises state.installed state.layout.installed)) := do
-  let registration ← sink.callback.mapM fun spec => IO.ofExcept (CallbackStartup.certify state spec)
-  sink.check state.layout.strength state.layout.holds (state.originalLink.map (·.link)) state.locate
-    state.unitIds levels state.layout.allOutcomesFailure registration
+    IO (PLift (GraphReport sink state)) := do
+  let check registration := sink.check state.layout.strength state.layout.holds
+    (state.originalLink.map (·.link)) state.locate state.unitIds levels state.layout.allOutcomesFailure registration
+  match h : sink.callback with
+  | none =>
+    let ⟨matched⟩ ← check none
+    return ⟨matched, by simp [h]⟩
+  | some config =>
+    let v ← IO.ofExcept (CallbackStartup.validate state config.spec)
+    let ⟨matched⟩ ← check (some ⟨v.host config, h⟩)
+    return ⟨matched, by
+      intro other same
+      cases Option.some.inj (same.symm.trans h)
+      exact ⟨v⟩⟩
 
 /-- One operation on an import-free input. `existing` is as for `GraphState.apply`.
 Renames change only the display table of the input's bindings, which is kept
@@ -303,8 +314,8 @@ private def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String
     (guarantees : ReportSink) : IO (ReportedGraph guarantees × List LogRefusal) := do
   let (state, levels, refused) ← checkLog keepGoing refusal (·.layout.strength) (·.apply · existing)
     (← IO.ofExcept (GraphState.init promises entry input)) requests
-  let ⟨matched⟩ ← state.report guarantees levels
-  return (⟨state, matched⟩, refused)
+  let ⟨report⟩ ← state.report guarantees levels
+  return (⟨state, report⟩, refused)
 
 /-- The modules on the ES module linker's depth-first stack at its deepest, entry first
 (the walk of `Program.evalOrder`). Linking and evaluating need host stack for this many
@@ -421,7 +432,7 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
     (selected : ∀ actual, actual = .ok checked.val.checked.program → selection actual := by
       intros; trivial) : IO CoreJS.Program := do
   let state := checked.val
-  let matched := checked.property
+  let report := checked.property
   let ⟨layout, prepared⟩ ← graphOutput state sink.deployment.profile parsed
   let stage (post : Except String CoreJS.Program → Prop)
       (verify : (actual : Except String CoreJS.Program) → actual = .ok state.checked.program →
@@ -441,12 +452,21 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
       .ok ⟨startup.readback read⟩
     sink.startup.set (some (startup.report (layout.decode absentKeys emptyMap) published))
   else
-    let ⟨published⟩ ← stage (state.Readback sink.placementOnly) fun actual read => do
+    -- The stage conjoins this evidence with the selector proof on the
+    -- same decoded files, before promoting the output directory.
+    let post := fun actual => state.Readback sink.placementOnly actual ∧
+      (sink.placementOnly = false → ∀ config, sink.callback = some config → config.propagate = false →
+        ∃ v : CallbackStartup.Validated state config.spec, v.Output actual)
+    let ⟨published⟩ ← stage post fun actual read => do
       let ⟨installed⟩ ← state.checkInstallation actual
-      return ⟨state.readback read installed matched⟩
+      let verified := state.readback read installed report.matched
+      return ⟨verified, by
+        intro certified config selectedConfig _
+        obtain ⟨v⟩ := report.registered config selectedConfig
+        exact ⟨v, v.readback (certified ▸ verified)⟩⟩
     sink.recordStartup (ps := state.promises) (before := state.installed) (after := state.layout.installed)
       fun certified => by
-        obtain ⟨_, verified⟩ := published
+        obtain ⟨_, verified, _⟩ := published
         exact verified.startup certified _ verified.installed
   return layout.program
 
@@ -586,8 +606,8 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       (SelectorReadback.operations mode run.steps.toList) names.state)
     let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained authored run.moves = true)) |
       throw (IO.userError "accepted move differs from the authored binding or alias")
-    let ⟨matched⟩ ← names.state.report guarantees levels
-    publishGraph guarantees ⟨names.state, matched⟩ out work maxImportDepth
+    let ⟨evidence⟩ ← names.state.report guarantees levels
+    publishGraph guarantees ⟨names.state, evidence⟩ out work maxImportDepth
       (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap originalParse
       (SelectorResolution.Published authored run names)
       (fun _ read => SelectorResolution.published initResult.property run names agree kept read)
@@ -986,8 +1006,8 @@ def main (args : List String) : IO UInt32 := do
             emptyMap
             profile := deployment.profile }
           let input ← IO.ofExcept (graph.push file)
-          let (⟨state, matched⟩, _) ← checkedGraphLog promises module input requests [] false refusal guarantees
-          guarantees.recordStartup matched
+          let (⟨state, evidence⟩, _) ← checkedGraphLog promises module input requests [] false refusal guarantees
+          guarantees.recordStartup evidence.matched
           return state.checked.program
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)

@@ -83,7 +83,8 @@ variable {c : Checked state valueName callback (.tdz late) (some k) param} {r : 
 
 /-- Host choices local to this registration. No evaluator result, heap
 state or continuation equation is assumed. -/
-structure Delivery (r : Registration c) (w : World) (inputs : List WVal := []) where
+structure Delivery (r : Registration c) (w : World) (inputs : List WVal := [])
+    (propagate : Bool := false) where
   handle : String
   registered : w.σ
   calling : w.σ
@@ -92,10 +93,10 @@ structure Delivery (r : Registration c) (w : World) (inputs : List WVal := []) w
   external : modeledRealmAddr? (.host handle) = none
   ask : w.talk (.host handle (.prim .undef) [.handle 0] false) registered =
     (.call (.handle 0) (.prim .undef) inputs, calling)
-  catchThrow : w.talk (.threw (.error .reference (diagnostic late))) calling =
-    (.done (.prim .undef), returned)
+  onThrow : w.talk (.threw (.error .reference (diagnostic late))) calling =
+    (if propagate then .throw (.error .reference (diagnostic late)) else .done (.prim .undef), returned)
 
-theorem Delivery.lookupHost (h : Delivery r w inputs) (d : Display) :
+theorem Delivery.lookupHost {propagate : Bool} (h : Delivery r w inputs propagate) (d : Display) :
     readObservedRef (.binding r.host) (r.atHost w d w.init) =
       .ok (.host h.handle) (r.atHost w d h.registered) := by
   have read : readHostRef (.binding r.host) (r.atHost w d w.init) =
@@ -114,27 +115,30 @@ theorem Delivery.lookupHost (h : Delivery r w inputs) (d : Display) :
     · contradiction
 
 /-- The first delivery and the host's return are inside the very same
-conversation. Catching the exception changes only the private host state. -/
-theorem Delivery.conversationAfter (h : Delivery r w inputs) (d : Display) (n : Nat)
+conversation. Propagating the exception skips the late initializer. -/
+theorem Delivery.conversationAfter {propagate : Bool} (h : Delivery r w inputs propagate) (d : Display) (n : Nat)
     (first : State w) (held : first.world.state = h.calling)
     (reply : (attempt (perform (callFn (n + 5)) (construct (n + 5)) hostCode []
       (.call (.handle 0) (.prim .undef) inputs)) >>= toldOf) (r.entered w d h.calling) =
         .ok (.threw (.error .reference (diagnostic late))) first) :
     converse (n + 6) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
-      (r.entered w d h.registered) = .ok .undef (withHostState first h.returned) := by
+      (r.entered w d h.registered) =
+      if propagate then .throw (.error .reference (diagnostic late)) (withHostState first h.returned)
+      else .ok .undef (withHostState first h.returned) := by
   have ask : talk (.host h.handle (.prim .undef) [.handle 0] false) (r.entered w d h.registered) =
       .ok (.call (.handle 0) (.prim .undef) inputs) (r.entered w d h.calling) := by
     simp only [talk, Registration.entered, h.ask]
     rfl
   have finish : talk (.threw (.error .reference (diagnostic late))) first =
-      .ok (.done (.prim .undef)) (withHostState first h.returned) := by
-    simp only [talk, held, h.catchThrow]
+      .ok (if propagate then .throw (.error .reference (diagnostic late)) else .done (.prim .undef))
+        (withHostState first h.returned) := by
+    simp only [talk, held, h.onThrow]
     rfl
   have resume : converse (n + 5) hostCode [] (.threw (.error .reference (diagnostic late))) first =
-      .ok .undef (withHostState first h.returned) := by
+      if propagate then .throw (.error .reference (diagnostic late)) (withHostState first h.returned)
+      else .ok .undef (withHostState first h.returned) := by
     rw [converse]
-    simp only [conversationStep, M.bind_apply, finish]
-    rfl
+    cases propagate <;> simp only [conversationStep, M.bind_apply, finish] <;> rfl
   rw [converse]
   simp only [conversationStep, M.bind_apply, ask]
   change ((attempt (perform (callFn (n + 5)) (construct (n + 5)) hostCode []
@@ -162,15 +166,16 @@ theorem Delivery.live (h : Delivery r w) (d : Display) :
 def LateCopy.done (copy : LateCopy r) (h : Delivery r w) (d : Display) : State w :=
   {(h.written d).assign copy.delayed (.bool (!c.old)) with region := 0}
 
-/-- Resume the actual linked schedule through the host return and the late
-declaration, without replacing the captured store or re-linking. -/
-theorem LateCopy.resumeAfter {c : Checked state valueName callback (.tdz late) (some k) param}
-    {r : Registration c} {inputs : List WVal} (copy : LateCopy r) (h : Delivery r w inputs) (d : Display)
-    (route : hostFallback (r.atHost w d h.registered) h.handle c.fn) (n : Nat) (t : State w) (bit : Bool)
-    (returned : converse (n + 6) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
-      (r.entered w d h.registered) = .ok .undef t)
-    (live : t.cellAt c.cell = some ⟨some (.bool bit), true⟩) :
-    r.remaining w d (n + 7) = .ok () {t.assign copy.delayed (.bool bit) with region := 0} := by
+/-- Expose the continuation of the actual registration call. A throw
+retains its state and never reaches the region reset or the suffix. -/
+theorem Delivery.atCall {c : Checked state valueName callback (.tdz late) (some k) param}
+    {r : Registration c} {inputs : List WVal} {propagate : Bool}
+    (h : Delivery r w inputs propagate) (d : Display)
+    (route : hostFallback (r.atHost w d h.registered) h.handle c.fn) (n : Nat) :
+    r.remaining w d (n + 7) =
+      ((converse (n + 6) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false) >>= fun _ => do
+        modifyState fun t => {t with region := 0}
+        runUnits (n + 7 + 2) r.rest) (r.entered w d h.registered)) := by
   let s := r.atHost w d h.registered
   let site : OpenCall w := ⟨.host h.handle, [.obj c.fn], fun _ => do
     modifyState fun t => {t with region := 0}
@@ -193,7 +198,19 @@ theorem LateCopy.resumeAfter {c : Checked state valueName callback (.tdz late) (
       have fresh : (r.atHost w d h.registered).world.handed = #[] := c.fresh
       simp [toW, fresh, Registration.entered]
       rfl
-  simp only [site, M.bind_apply, hand, returned, modifyState]
+  simp only [site, M.bind_apply, hand]
+
+/-- Resume the actual linked schedule through the host return and the late
+declaration, without replacing the captured store or re-linking. -/
+theorem LateCopy.resumeAfter {c : Checked state valueName callback (.tdz late) (some k) param}
+    {r : Registration c} {inputs : List WVal} (copy : LateCopy r) (h : Delivery r w inputs) (d : Display)
+    (route : hostFallback (r.atHost w d h.registered) h.handle c.fn) (n : Nat) (t : State w) (bit : Bool)
+    (returned : converse (n + 6) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
+      (r.entered w d h.registered) = .ok .undef t)
+    (live : t.cellAt c.cell = some ⟨some (.bool bit), true⟩) :
+    r.remaining w d (n + 7) = .ok () {t.assign copy.delayed (.bool bit) with region := 0} := by
+  rw [h.atCall d route n]
+  simp only [M.bind_apply, returned, modifyState]
   exact copy.initialize {t with region := 0} bit live (n + 7)
 
 /-- Resume the actual linked schedule through the host return and the late
