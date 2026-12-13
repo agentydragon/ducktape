@@ -74,7 +74,7 @@ func TestGateDeniesUnlistedRegisteredMethodsBeforeTheirHandlers(t *testing.T) {
 	defer cancel()
 
 	client := grpc_testing.NewTestServiceClient(connection)
-	_, err = client.UnaryCall(ctx, &grpc_testing.SimpleRequest{})
+	_, err := client.UnaryCall(ctx, &grpc_testing.SimpleRequest{})
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatal(err)
 	}
