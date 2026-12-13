@@ -46,7 +46,7 @@ func InitializeSubscriptionTx(ctx context.Context, tx transaction.Tx, id uuid.UU
 	if kind != "pull_request" {
 		return nil
 	}
-	if err := snapshotGitHubCommitObservations(ctx, tx, id, appID, repositoryID, kind, key, source); err != nil {
+	if err := snapshotGitHubCommitObservations(ctx, tx, id, appID, installationID, repositoryID, kind, key, source); err != nil {
 		return err
 	}
 	return snapshotGitHubPRState(ctx, tx, id, appID, installationID, repositoryID, key, source)
@@ -54,11 +54,11 @@ func InitializeSubscriptionTx(ctx context.Context, tx transaction.Tx, id uuid.UU
 
 // snapshotGitHubCommitObservations stores the current native state for current PR-head revisions at the
 // subscription's immutable creation boundary. New transitions have larger sequences and remain replayable.
-func snapshotGitHubCommitObservations(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, appID int64,
+func snapshotGitHubCommitObservations(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, appID, installationID int64,
 	repositoryID int64, kind, key string, source githubmodel.Source,
 ) error {
 	selection := source.CommitObservationSelection()
-	args := githubfilters.Args{subscriptionID, appID, repositoryID, kind, key}
+	args := githubfilters.Args{subscriptionID, appID, repositoryID, kind, key, installationID}
 	selected := args.CommitObservationClause("c", selection)
 	if selected == "" {
 		return nil
@@ -85,7 +85,7 @@ func snapshotGitHubCommitObservations(ctx context.Context, tx transaction.Tx, su
 			AND a.repository_id = c.repository_id AND a.valid_until > now() AND a.error IS NULL
 		JOIN github_installation i ON i.app_id = a.app_id AND i.installation_id = a.installation_id
 			AND i.generation = a.validated_installation_generation
-		WHERE c.app_id = $2 AND EXISTS (
+		WHERE c.app_id = $2 AND (c.repository_id != $3 OR c.installation_id = $6) AND EXISTS (
 			SELECT 1 FROM github_subject_revision r WHERE r.repository_id = $3 AND r.kind = $4 AND r.subject_key = $5
 				AND r.head_repository_id = c.repository_id AND r.sha = p.head_sha)
 			AND `+selected+`

@@ -58,10 +58,8 @@ type Status struct {
 func LoadStatus(ctx context.Context, q Querier, appID, installationID int64, subject SubjectKey) (Status, error) {
 	rows, err := q.QueryContext(ctx, `
 		SELECT installation_id, repository_id, `+accessColumns+` FROM github_repository_access
-		WHERE app_id = $1 AND ((repository_id = $2 AND installation_id = $3) OR repository_id IN (
-			SELECT head_repository_id FROM github_subject_revision
-			WHERE repository_id = $2 AND kind = $4 AND subject_key = $5))
-		ORDER BY repository_id, installation_id`, appID, subject.RepositoryID, installationID, subject.Kind, subject.Key)
+		WHERE app_id = $1 AND ((repository_id = $2 AND installation_id = $5) OR (`+forkGrant+`))
+		ORDER BY repository_id, installation_id`, appID, subject.RepositoryID, subject.Kind, subject.Key, installationID)
 	if err != nil {
 		return Status{}, err
 	}
