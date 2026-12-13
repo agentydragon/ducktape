@@ -155,6 +155,22 @@ def _samples() -> str:
             )
     series("sampler_evidence_batch_size_sum", job, 90, counter=True)
     series("sampler_evidence_batch_size_count", job, 10, counter=True)
+    # Eight of twelve renders reuse some rows, including two that outgrow the cache.
+    # They reuse 75% of all rows, a different fraction from the render hit rate.
+    for source, count in [("working_set", 90), ("database", 30)]:
+        series("sampler_provider_render_cache_rows_total", f'{job},source="{source}"', count, counter=True)
+    for reuse, result, count in [
+        ("cold", "retained", 3),
+        ("miss", "retained", 1),
+        ("hit", "retained", 6),
+        ("hit", "oversized", 2),
+    ]:
+        series(
+            "sampler_provider_render_cache_renders_total",
+            f'{job},reuse="{reuse}",result="{result}"',
+            count,
+            counter=True,
+        )
     for service, amount in [("central-sampler", 2), ("actions", 1)]:
         container = f'{ns},container="{service}"'
         series("kube_deployment_status_replicas_available", f'{ns},deployment="{service}"', amount)
@@ -216,6 +232,15 @@ async def test_agentplane_dashboard_visual(tmp_path: Path, test_outputs: BoundTe
             ):
                 panel = page.get_by_role("region", name=title, exact=True)
                 await expect(panel.get_by_text(replica, exact=True)).to_be_visible()
+        for title, legends in [
+            ("Provider content rows · 5 min", ("working_set", "database")),
+            ("Provider content · fraction of rows reused", ("Rows reused",)),
+            ("Provider renders · cache reuse · 5 min", ("cold", "miss", "hit")),
+            ("Provider renders · cache retention · 5 min", ("retained", "oversized")),
+        ]:
+            panel = page.get_by_role("region", name=title, exact=True)
+            for legend in legends:
+                await expect(panel.get_by_text(legend, exact=True)).to_be_visible()
         for legend in (
             "shared p50",
             "shared p95",
