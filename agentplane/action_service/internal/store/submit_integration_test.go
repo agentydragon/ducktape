@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -37,7 +38,7 @@ func TestSubmitStoresAPendingRequestWithItsFirstEvent(t *testing.T) {
 		!request.CreatedAt.Equal(request.UpdatedAt) || request.Decision != nil || request.Execution != nil {
 		t.Errorf("stored %+v", request)
 	}
-	sameJSON(t, request.Arguments, body.Arguments)
+	jsonassert.SameValue(t, request.Arguments, body.Arguments)
 	var actionGroup, actionName string
 	if err := f.db.QueryRowContext(t.Context(), `SELECT action_group, action_name FROM action_request WHERE id = $1`, id).
 		Scan(&actionGroup, &actionName); err != nil {
