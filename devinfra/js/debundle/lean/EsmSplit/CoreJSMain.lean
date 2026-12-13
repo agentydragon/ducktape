@@ -28,7 +28,7 @@ private def runAst (file : String) (runtime : Option CoreJS.World) : IO UInt32 :
           | .ok (.str "open-world-references") => pure CoreJS.HostProfile.openWorldReferences
           | .ok other => throw s!"unsupported replay profile {other.compress}"
           | .error _ =>
-            pure (if runtime.isSome then CoreJS.HostProfile.openWorldReferences else CoreJS.HostProfile.nodeRecording)
+            pure (if runtime.isSome then CoreJS.HostProfile.standaloneECMAScript else CoreJS.HostProfile.nodeRecording)
         CoreJS.LinkedInput.program (← ESTree.Decode.program j) providers
           (Std.HashSet.ofList (scripts.map Prod.fst)) entry profile)
   pure 0

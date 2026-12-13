@@ -155,6 +155,16 @@ js_test(
 )
 
 js_test(
+    name = "writable_global_test",
+    data = [
+        "fixtures/writable_global/entry.mjs",
+        "//devinfra/js/debundle/lean/operations:writable_global_runner",
+    ] + _TEST262_COMMON_DATA,
+    entry_point = "writable_global_test.mjs",
+    env = _TEST262_COMMON_ENV | {"WRITABLE_GLOBAL_RUNNER": "$(rootpath //devinfra/js/debundle/lean/operations:writable_global_runner)"},
+)
+
+js_test(
     name = "ast_ecmascript_test",
     data = _TEST262_COMMON_DATA,
     entry_point = "ast_ecmascript_test.mjs",

@@ -1,6 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_test")
-load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
+load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
@@ -1578,6 +1578,20 @@ lean_proof_test(
     modules = ["Operations.HostBranch"],
     required_theorems = ["CoreJS.HostBranch.progress"],
     deps = [":operations_host_branch"],
+)
+
+test_runner(
+    name = "writable_global_runner",
+    src = "Operations/WritableGlobalTest.lean",
+    module_system = True,
+    visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
+    deps = [
+        ":operations_move",
+        ":operations_reference",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
 )
 
 executable_test(

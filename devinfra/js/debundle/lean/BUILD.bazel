@@ -3233,6 +3233,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/TypedArrays/Operations.lean"],
     module_system = True,
     deps = [
+        ":corejs_runtime_ecmascript_typed_array_prototypes",
         ":corejs_runtime_host",
         ":corejs_runtime_operators",
     ],
