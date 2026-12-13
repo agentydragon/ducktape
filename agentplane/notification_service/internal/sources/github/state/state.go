@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -53,33 +52,13 @@ type SubjectKey struct {
 	Key          string
 }
 
-// NewSubjectKey is the key of a subject of the repository, or model.ErrInvalid if the subject breaks the bounds
-// a subscription's does.
+// NewSubjectKey applies the same subject bounds to webhook and subscription keys.
 func NewSubjectKey(repositoryID int64, subject githubmodel.Subject) (SubjectKey, error) {
-	switch subject := subject.(type) {
-	case githubmodel.PullRequestSubject:
-		if subject.Number <= 0 {
-			return SubjectKey{}, model.Invalid("pull request number must be positive")
-		}
-		return SubjectKey{RepositoryID: repositoryID, Kind: "pull_request", Key: strconv.FormatInt(subject.Number, 10)}, nil
-	case githubmodel.IssueSubject:
-		if subject.Number <= 0 {
-			return SubjectKey{}, model.Invalid("issue number must be positive")
-		}
-		return SubjectKey{RepositoryID: repositoryID, Kind: "issue", Key: strconv.FormatInt(subject.Number, 10)}, nil
-	case githubmodel.BranchSubject:
-		if err := model.CheckText("branch name", subject.Name, 1, 255); err != nil {
-			return SubjectKey{}, err
-		}
-		return SubjectKey{RepositoryID: repositoryID, Kind: "branch", Key: subject.Name}, nil
-	case githubmodel.CommitSubject:
-		if !githubmodel.IsCommitSHA(subject.SHA) {
-			return SubjectKey{}, model.Invalid("commit SHA must be 40 lowercase hexadecimal characters")
-		}
-		return SubjectKey{RepositoryID: repositoryID, Kind: "commit", Key: subject.SHA}, nil
-	default:
-		return SubjectKey{}, model.Invalid("subject must be a pull request, issue, branch or commit")
+	kind, key, err := githubmodel.SubjectIdentity(subject)
+	if err != nil {
+		return SubjectKey{}, err
 	}
+	return SubjectKey{RepositoryID: repositoryID, Kind: kind, Key: key}, nil
 }
 
 // RefreshKey identifies a shared access, subject, or pull request resource refresh row.
