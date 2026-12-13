@@ -26,6 +26,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -67,14 +68,7 @@ func newTestService(t *testing.T, readers, writers []string, objects ...any) (*S
 
 func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwners map[string]ClaimOwnerKind, objects ...any) (*Service, auth.Methods, *serviceState) {
 	t.Helper()
-	store, err := identitystore.Open(t.Context(), integrationDatabase.Clone(t), 8)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	if err := store.Listen(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	store := openListeningStore(t, integrationDatabase.Clone(t))
 	if err := store.StartPostgresWorkloadRegistrations(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -489,16 +483,7 @@ func TestGeneratedSpecPreservesCRDJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var a, b any
-	if err := json.Unmarshal(original, &a); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(encoded, &b); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(a, b) {
-		t.Fatalf("CRD spec %s differs from protobuf %s", original, encoded)
-	}
+	jsonassert.SameValue(t, encoded, original)
 }
 
 func TestAutoApprovalProfileSelectorSurvivesCRUDValidation(t *testing.T) {

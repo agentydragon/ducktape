@@ -34,6 +34,19 @@ func TestMain(m *testing.M) {
 	os.Exit(postgres.RunIntegrationTests(m.Run, postgres.NoMigrations, &integrationDatabase))
 }
 
+func openListeningStore(t *testing.T, url string) *identitystore.Store {
+	t.Helper()
+	records, err := identitystore.Open(t.Context(), url, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = records.Close() })
+	if err := records.Listen(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return records
+}
+
 var claimOwnerServices = map[string]ClaimOwnerKind{
 	peertls.EnvironmentsURI: ClaimOwnerSandbox, peertls.SessionsURI: ClaimOwnerSession, peertls.MCPEdgeURI: ClaimOwnerConnection,
 }
@@ -61,14 +74,7 @@ func newDatabaseFixture(t *testing.T) *backendFixture {
 // newBackendFixture serves PolicyService from the database at url.
 func newBackendFixture(t *testing.T, url string) *backendFixture {
 	t.Helper()
-	records, err := identitystore.Open(t.Context(), url, 8)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = records.Close() })
-	if err := records.Listen(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	records := openListeningStore(t, url)
 	if _, err := records.Policy(t.Context(), identitystore.Set, "base"); errors.Is(err, identitystore.ErrPolicyNotFound) {
 		seedPolicy(t, records, &policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Namespace: policyNS, Name: "base", UID: types.UID(uuid.NewString())}})
 	} else if err != nil {
