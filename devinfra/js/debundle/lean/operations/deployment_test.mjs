@@ -100,6 +100,30 @@ test("a platform observation belongs to Navigator, not every receiver with that 
   }
 });
 
+test("a measured Window can answer a presence check without supplying clock readings", () => {
+  const source = `
+    const marker = 1;
+    if (!("top" in window) || window.top !== window) throw 1;
+    export const started = Date.now();
+    export { marker };
+  `;
+  const base = { version: 1, profile: "window" };
+  const measured = { ...base, features: { topLevel: true } };
+  const flags = ["--host-promise", "ecmascript", "--host-promise", "window-startup"];
+  for (const [deployment, reason] of [
+    [base, /top in window/],
+    [measured, /Date\.now exhausted/],
+  ]) {
+    const { status, verdict, out } = split(deployment, flags, source);
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.reference.end, "stopped");
+    assert.match(verdict.reference.reason, reason);
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(out), false);
+  }
+});
+
 test("the Window document is truthy through the global object", () => {
   const source = `
     const marker = 1;
