@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { pathToFileURL } from "node:url";
+
+// The importer checks the moved initializer's result inside certified startup.
+// Node separately executes the original and any published graph.
+async function checkMove(body, expected, stop) {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "resources-"));
+  const entry = path.join(root, "entry.mjs");
+  const log = path.join(root, "move.json");
+  const out = path.join(root, "out");
+  writeFileSync(path.join(root, "provider.mjs"), `export const result = (() => { ${body} })();`);
+  writeFileSync(
+    entry,
+    `import { result } from "./provider.mjs";
+    if (result !== ${JSON.stringify(expected)}) throw "wrong result";
+    export { result };`
+  );
+  writeFileSync(log, JSON.stringify([{ source: "provider.mjs", target: "worker.mjs", units: [0] }]));
+  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, log, out], {
+    encoding: "utf8",
+  });
+  assert.ifError(run.error);
+  assert.equal(run.status, stop ? 1 : 0, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.guarantee, "all-outcomes", verdict.reason);
+  assert.equal((await import(pathToFileURL(entry))).result, expected);
+  if (stop) {
+    assert.equal(verdict.status, "rejected");
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict.reference));
+    assert.equal(verdict.reference.cause, stop.cause);
+    assert.match(verdict.reference.reason, stop.reason);
+    assert.equal(existsSync(out), false);
+    return;
+  }
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "provider.mjs", "worker.mjs"]);
+  assert.equal((await import(pathToFileURL(path.join(out, "entry.mjs")))).result, expected);
+}
+
+test("apply visits a throwing index before spending fuel on the rest of a sparse list", async () => {
+  await checkMove(
+    `
+    let trace = "";
+    function target() { trace += "bad"; }
+    function probe(size) {
+      const list = {
+        get length() { trace += "l"; return size; },
+        get 0() { trace += "0"; throw 17; },
+        get 1() { trace += "bad"; }
+      };
+      try { target.apply(null, list); }
+      catch (e) { if (e !== 17) throw e; trace += "!"; }
+    }
+    probe(32768);
+    probe(32769);
+    probe(1000000);
+    probe("1000000");
+    return trace;
+  `,
+    "l0!l0!l0!l0!"
+  );
+});
+
+test("apply exhausts fuel on visited holes before a distant getter", async () => {
+  await checkMove(
+    `
+    function target() { throw 31; }
+    try { target.apply(null, { length: 1000000, get 100000() { throw 29; } }); }
+    catch (e) { return e; }
+  `,
+    29,
+    { cause: "fuel", reason: /evaluation bound ran out/ }
+  );
+});
+
+test("an effectful apply length conversion is distinct from exhaustion", async () => {
+  await checkMove(
+    `
+    function target() { throw 31; }
+    const length = { valueOf() { throw 23; } };
+    try { target.apply(null, { length, get 0() { throw 17; } }); }
+    catch (e) { return e; }
+  `,
+    23,
+    { cause: "reference-world", reason: /unsupported apply length conversion/ }
+  );
+});

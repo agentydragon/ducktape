@@ -6,8 +6,8 @@ public import EsmSplit.CoreJS.Runtime
 
 /-! Function.prototype.apply checks its target before inspecting the argument
 list. Nullish lists are empty. The array-like path reads length once, then
-uses ordinary property reads for each index, including holes. Numeric lengths use ToLength;
-other length conversions remain unsupported. -/
+uses ordinary property reads for each index, including holes. Primitive lengths
+use ToLength. Object conversion can reenter JavaScript and remains unsupported. -/
 
 namespace CoreJS.ApplyArrayLike
 
@@ -63,11 +63,12 @@ def resume (pending : Pending) (reply : Told) : Next :=
   | _, .threw value => (.throw value, none)
   | .callable args, .value (.prim (.str "function")) => readArguments args
   | .callable _, .value (.prim (.str "object")) => notCallable
-  | .length args, .value (.prim (.num n)) =>
-    match toLength (.num n) with
+  | .length args, .value (.prim p) =>
+    match toLength p with
     | .ok length => nextItem {toArguments := args, index := 0, length}
     | .error (.error kind message) => (.throw (.error kind message), none)
     | .error (.unknown reason) => (.unknown reason, none)
+  | .length _, .value (.wellKnownSymbol _) => (.throw (.error .type "cannot convert a symbol to a number"), none)
   | .length _, .value _ => (.unknown "unsupported apply length conversion", none)
   | .item items, .value value =>
     nextItem {items with index := items.index + 1, reversed := value :: items.reversed}

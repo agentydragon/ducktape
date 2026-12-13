@@ -186,6 +186,13 @@ js_test(
 )
 
 js_test(
+    name = "resource_limits_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "resource_limits_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "batch_move_test",
     data = [
         "fixtures/batch_moves/entry.mjs",
