@@ -53,10 +53,21 @@ initialization. Set `"propagate": true` to let the same error escape.
 The reference run then reports a throw at registration, before the snapshot
 is initialized. The CLI issues no startup certificate and publishes no files.
 
-After normal startup, the [proof](Operations/CallbackStartup.lean) and test
-runner separately check finite deliveries through the retained handle.
-Each Boolean call returns the original snapshot and updates the live export.
-The runner compares every return and write, including writes later overwritten.
+The startup certificate ends at initialization. The CLI does not schedule
+later calls or certify a Node transcript. For a normally completed registration,
+[Validated.sequence](Operations/CallbackStartup.lean) proves that any finite
+sequence of Boolean calls through the retained handle returns the original
+snapshot on each call and writes each argument to the live export. For the
+checked guard `if (typeof bit === "string") throw bit;`, `Validated.abrupt`
+proves that the first string after a Boolean prefix is thrown before assignment.
+The delivery loop skips the suffix; the function itself remains callable.
+
+The [test runner](Operations/DisplayMoveTest.lean) evaluates both linked
+programs and checks parameter allocations, returns, live writes, callback
+identity and name, and the retained snapshot. The [Node regression](display_move_test.mjs)
+exercises the source and CLI-published files, including first, middle and last
+string failures. It rejects a changed throw or an extra call even if the
+final Boolean agrees.
 
 The checker derives the writer, argument and snapshot from the linked graph.
 Another function with an identical body cannot substitute for the named

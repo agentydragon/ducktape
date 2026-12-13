@@ -123,14 +123,22 @@ private def derived (binding printed : String) (source : String) : Except String
     | throw "accepted a snapshot of the other Boolean"
   return state
 
+private structure Failure where
+  prior : List Bool
+  reason : String
+  later : List Bool
+  deriving Lean.FromJson
+
 /-- Read the retained handle and both captured cells from the evaluator's
 actual result. Only the caught run can deliver again after initialization. -/
-private def audit (source settings : String) (originalBits emittedBits : List Bool) : Except String Lean.Json := do
+private def audit (source settings : String) (originalBits emittedBits : List Bool)
+    (failure : Option Failure := none) : Except String Lean.Json := do
   let cfg ← CallbackStartup.parse (← Lean.Json.parse settings)
   let spec := cfg.spec
   let state ← plan source "flag" [0, 1, 2, 3, 4, 5] "changed"
   let v ← CallbackStartup.validate state spec
   let e := v.evidence
+  if failure.isSome && (cfg.propagate || !e.checked.guarded) then throw "expected caught guarded startup"
   let w := CallbackStartup.world spec cfg.propagate
   let run (d : CoreJS.Display) (p : CoreJS.Program) (bits : List Bool) : Except String Lean.Json := do
     let s ← match CoreJS.runProgram w d referenceFuel p with
@@ -178,6 +186,24 @@ private def audit (source settings : String) (originalBits emittedBits : List Bo
       let prior ← observe after
       unless prior == bits.map Lean.Json.bool && trace.map Prod.snd == bits do throw "wrong delivery or write"
       unless trace.all (·.1 == snapshot) && snapshot == first && first == spec.first do throw "snapshot changed"
+      if let some f := failure then
+        -- Run the whole list independently, including the suffix. Each invocation
+        -- allocates exactly one parameter, even when the guard throws.
+        let schedule := bits.map CoreJS.Primitive.bool ++ .str (.text f.reason) ::
+          f.later.map CoreJS.Primitive.bool
+        let .throw (.str pending) final := DisplayMove.deliverValues referenceFuel schedule s
+          | throw "missing pending string"
+        let .ok (.threw (.prim (.str caught))) _ :=
+            (CoreJS.attempt (DisplayMove.issue referenceFuel (.str (.text f.reason))) >>= CoreJS.toldOf) after
+          | throw "missing observed throw"
+        unless pending == .text f.reason && caught == pending do throw "wrong thrown value"
+        let calls ← observe final
+        unless calls == prior ++ [.str f.reason] do throw "unexpected delivery after prefix"
+        let some ⟨some (.bool current), _⟩ := final.cellAt e.checked.cell | throw "lost live export"
+        unless current == last do throw "failed call changed the live export"
+        let some reason := pending.toString? | throw "non-scalar pending string"
+        return Lean.Json.mkObj [("calls", Lean.toJson calls), ("trace", Lean.toJson trace),
+          ("pending", .str reason), ("last", .bool current)]
       fields := [("trace", Lean.toJson trace), ("last", .bool last)] ++ fields
     return Lean.Json.mkObj fields
   let original ← run [] state.installed originalBits
@@ -186,6 +212,13 @@ private def audit (source settings : String) (originalBits emittedBits : List Bo
   return emitted
 
 public def main (args : List String) : IO Unit := do
+  if let [input, settings, "abrupt-audit", schedule, native] := args then
+    let f : Failure ← IO.ofExcept ((Lean.Json.parse schedule).bind Lean.fromJson?)
+    let observations ← IO.ofExcept (audit (← IO.FS.readFile input) (← IO.FS.readFile settings)
+      f.prior f.prior (some f))
+    unless observations == (← IO.ofExcept (Lean.Json.parse native)) do
+      throw (IO.userError "different abrupt observations")
+    return
   if let [input, settings, "audit", sourceArgs, emittedArgs] := args then
     let bits (text : String) := (Lean.Json.parse text).bind (Lean.fromJson? (α := List Bool))
     let observations ← IO.ofExcept (audit (← IO.FS.readFile input) (← IO.FS.readFile settings)

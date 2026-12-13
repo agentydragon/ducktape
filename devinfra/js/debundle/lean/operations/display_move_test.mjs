@@ -456,6 +456,86 @@ for (const propagate of [false, true]) {
   assert.match(wrong.reason, /argument is not the configured export/);
 }
 
+// A string fails before the write. Invoke the same closure retained at
+// registration and keep the native thrown value, even for a failing first call.
+const guarded = program.replace("update(bit) {", 'update(bit) { if (typeof bit === "string") throw bit;');
+writeFileSync(file, guarded);
+async function deliverNative(entryFile, label, first, schedule, resume = false) {
+  let retained;
+  globalThis.listen = (fn) => {
+    assert.equal(retained, undefined);
+    retained = fn;
+    assert.throws(() => fn(first), { name: "ReferenceError", message: /snapshot/ });
+  };
+  try {
+    const mod = await import(pathToFileURL(entryFile).href + "?" + label);
+    assert.equal(retained, mod.alias);
+    assert.equal(mod.current, first);
+    const calls = [];
+    const trace = [];
+    let pending;
+    for (const arg of schedule) {
+      calls.push(arg);
+      try {
+        trace.push([retained(arg), mod.current]);
+      } catch (error) {
+        pending = error;
+        if (!resume) break;
+      }
+    }
+    assert.equal(mod.snapshot, first);
+    assert.equal(retained, mod[host.callback]);
+    assert.equal(retained.name, "update");
+    return { calls, trace, pending, last: mod.current };
+  } finally {
+    delete globalThis.listen;
+  }
+}
+
+// Vary the snapshot and repeat an argument before the throw.
+for (const [label, first, prior, later] of [
+  ["first", true, [], [false, true]],
+  ["middle", true, [false, false, true, false], [false]],
+  ["last", false, [false, true], []],
+]) {
+  registration(label, { ...host, first }, true);
+  const reason = "halt:" + label;
+  const schedule = [...prior, reason, ...later];
+  const audit = [file, settings, "abrupt-audit", JSON.stringify({ prior, reason, later })];
+  const native = await deliverNative(file, label, first, schedule);
+  const emitted = await deliverNative(path.join(reentry, label, "entry.mjs"), label, first, schedule);
+  assert.deepEqual(emitted, native);
+  assert.deepEqual(native.calls, [...prior, reason]);
+  assert.equal(native.pending, reason);
+  assert.equal(native.last, prior.at(-1) ?? first);
+  assert.deepEqual(
+    native.trace,
+    prior.map((bit) => [first, bit])
+  );
+  const run = (observed) =>
+    spawnSync(process.env.DISPLAY_MOVE_RUNNER, [...audit, JSON.stringify(observed)], { encoding: "utf8" });
+  const result = run(emitted);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  if (label === "middle") {
+    for (const wrong of [
+      // Perturb one observation at a time without changing the final live value.
+      { ...native, trace: native.trace.toReversed() },
+      { ...native, calls: [...native.calls, ...later] },
+      { ...native, pending: "other" },
+      { ...native, calls: [...prior, "other"] },
+      await deliverNative(file, "different", first, [...prior, "other", ...later]),
+      await deliverNative(file, "resumed", first, schedule, true),
+    ]) {
+      assert.equal(wrong.last, native.last);
+      const rejected = run(wrong);
+      assert.equal(rejected.status, 1);
+      assert.match(rejected.stderr, /different abrupt observations/);
+    }
+  }
+}
+writeFileSync(file, guarded.replace("throw bit", 'throw "fixed"'));
+assert.match(registration("fixed", host, false).reason, /unexpected callback body/);
+
 // Calling the very same writer for the first time *after* initialization
 // reads the original Boolean instead of throwing. The TDZ contract must
 // not certify this different schedule.
