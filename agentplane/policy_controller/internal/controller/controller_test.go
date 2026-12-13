@@ -51,8 +51,9 @@ func newReconciler(t *testing.T, expiresAt *metav1.Time, clusterRoles ...string)
 		&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: subjectNamespace, Name: "test-account", UID: "uid-account"}},
 	}
 	store := openControllerStore(t)
-	insertPolicy(t, store, testPolicySet("test-diagnostics", []string{"test-team-a", "test-team-b"}, true))
-	binding := testPolicyBinding("test-grant", "test-account", "test-diagnostics")
+	set := testPolicySet("test-diagnostics", []string{"test-team-a", "test-team-b"}, true)
+	insertPolicy(t, store, set)
+	binding := testPolicyBinding("test-grant", "test-account", set)
 	binding.Spec.ExpiresAt = expiresAt
 	insertPolicy(t, store, binding)
 
@@ -349,6 +350,25 @@ func TestMissingRoleIsReportedAndLeftUnbound(t *testing.T) {
 	}
 	if got := nativeScopes(t, c); !maps.Equal(got, granted) {
 		t.Fatalf("natives after the role appeared = %v", got)
+	}
+}
+
+func TestMissingSetPinRevokesNativeGrants(t *testing.T) {
+	r, c := newReconciler(t, nil, namespaceReader, nodeReader)
+	reconcileOnce(t, r)
+	if got := nativeScopes(t, c); !maps.Equal(got, granted) {
+		t.Fatalf("initial natives = %v", got)
+	}
+	var binding policyapi.PolicyBinding
+	readStoredPolicy(t, r.Policies, grantRequest.Name, &binding)
+	binding.Spec.PolicySetUIDs = nil
+	updateStoredPolicy(t, r.Policies, &binding)
+	reconcileOnce(t, r)
+	if got := condition(t, r); got.Reason != policyapi.PolicySetUnavailable {
+		t.Fatalf("condition = %+v", got)
+	}
+	if got := nativeScopes(t, c); len(got) != 0 {
+		t.Fatalf("natives after pin removal = %v", got)
 	}
 }
 

@@ -49,6 +49,11 @@
             "subject": {
               "name": "test-workload",
               "namespace": "test-callers"
+            },
+            "policySetUids": {
+              "test-other-reader": "uid-test-other-reader",
+              "test-refused": "uid-test-refused",
+              "test-gone": "00000000-0000-0000-0000-000000000000"
             }
           }
         }
@@ -207,6 +212,12 @@
             "subject": {
               "name": "test-workload",
               "namespace": "test-callers"
+            },
+            "policySetUids": {
+              "test-refused": "uid-test-refused",
+              "test-reads": "uid-test-reads",
+              "test-missing": "00000000-0000-0000-0000-000000000000",
+              "test-other-reader": "uid-test-other-reader"
             }
           },
           "status": {
@@ -443,6 +454,9 @@
             "subject": {
               "name": "test-workload",
               "namespace": "test-callers"
+            },
+            "policySetUids": {
+              "test-reads": "uid-test-reads"
             }
           },
           "status": {
@@ -579,6 +593,9 @@
             "subject": {
               "name": "test-other-workload",
               "namespace": "test-callers"
+            },
+            "policySetUids": {
+              "test-reads": "uid-test-reads"
             }
           }
         }
@@ -648,6 +665,9 @@
             "subject": {
               "name": "test-workload",
               "namespace": "test-callers"
+            },
+            "policySetUids": {
+              "test-reads": "uid-test-reads"
             }
           },
           "status": {
@@ -927,6 +947,9 @@
             "subject": {
               "name": "test-workload",
               "namespace": "test-callers"
+            },
+            "policySetUids": {
+              "test-every-kind": "uid-test-every-kind"
             }
           },
           "status": {
@@ -956,6 +979,9 @@
             "subject": {
               "name": "test-workload",
               "namespace": "test-callers"
+            },
+            "policySetUids": {
+              "test-reads": "uid-test-reads"
             }
           }
         },
@@ -972,6 +998,9 @@
             "subject": {
               "name": "test-other-workload",
               "namespace": "test-callers"
+            },
+            "policySetUids": {
+              "test-reads": "uid-test-reads"
             }
           }
         }
@@ -1463,6 +1492,9 @@
             "subject": {
               "name": "test-workload",
               "namespace": "test-callers"
+            },
+            "policySetUids": {
+              "test-every-kind": "uid-test-every-kind"
             }
           }
         }

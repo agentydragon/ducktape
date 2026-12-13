@@ -184,11 +184,15 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatalf("delegated Identity CreateSession on its own Sandbox: %v, want PermissionDenied", err)
 	}
 
+	sessionPolicySetUID := uuid.NewString()
 	grant := func(op string) {
-		sessionRules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "sessions"}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: sessionaccess.RuleType, Operations: []string{op}, TargetIdentity: &policyapi.SessionIdentity{Name: owner.Identity.Name, UID: types.UID(owner.Identity.UID)}}}}})
+		sessionRules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "sessions", UID: types.UID(sessionPolicySetUID)}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: sessionaccess.RuleType, Operations: []string{op}, TargetIdentity: &policyapi.SessionIdentity{Name: owner.Identity.Name, UID: types.UID(owner.Identity.UID)}}}}})
 	}
 	bind := func() {
-		sessionRules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "sessions"}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: otherIdentity.GetName()}}, PolicySets: []string{"sessions"}}})
+		sessionRules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "sessions"}, Spec: policyapi.PolicyBindingSpec{
+			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: otherIdentity.GetName(), UID: otherIdentity.GetUid()}},
+			PolicySets: []string{"sessions"}, PolicySetUIDs: map[string]string{"sessions": sessionPolicySetUID},
+		}})
 	}
 	bind()
 	grant("read")
@@ -234,14 +238,16 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatalf("revoked dispatch: %v, %v", shared, err)
 	}
 	// A different Identity can create on this Sandbox only under a grant naming its bound Identity.
+	bindSessionPolicySetUID := uuid.NewString()
 	rules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: "delegated-bind-session"},
+		ObjectMeta: metav1.ObjectMeta{Name: "delegated-bind-session", UID: types.UID(bindSessionPolicySetUID)},
 		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: "environment", Operations: []string{"bind_session"}, Environments: []policyapi.EnvironmentSelector{{
 			BoundIdentity: &policyapi.BoundIdentitySelector{Name: ownerIdentity.GetName()},
 		}}}}},
 	})
 	rules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "delegated-bind-session"}, Spec: policyapi.PolicyBindingSpec{
-		Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: otherIdentity.GetName()}}, PolicySets: []string{"delegated-bind-session"},
+		Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: otherIdentity.GetName(), UID: otherIdentity.GetUid()}},
+		PolicySets: []string{"delegated-bind-session"}, PolicySetUIDs: map[string]string{"delegated-bind-session": bindSessionPolicySetUID},
 	}})
 	createdID := uuid.NewString()
 	createAsOther := &dispatcherpb.CreateSessionRequest{SessionId: createdID, Identity: ownerIdentity, Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{

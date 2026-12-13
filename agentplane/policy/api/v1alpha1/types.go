@@ -233,6 +233,11 @@ type CredentialRef struct {
 	UID string `json:"uid,omitempty" proto:"2"`
 }
 
+// MatchesUID reports whether a reference pins this live object.
+func MatchesUID(pin, live string) bool {
+	return pin != "" && pin != "00000000-0000-0000-0000-000000000000" && pin == live
+}
+
 // UnresolvedCredentialUID marks a reference whose credential was absent when it was resolved.
 const UnresolvedCredentialUID = "00000000-0000-0000-0000-000000000000"
 

@@ -26,12 +26,12 @@ func TestIdentityGrants(t *testing.T) {
 		}
 	}
 	bind := func(op string) {
-		meta := metav1.ObjectMeta{Name: op, Namespace: "test"}
+		meta := metav1.ObjectMeta{Name: op, Namespace: "test", UID: types.UID("uid-" + op)}
 		index.PutPolicySet(&policyapi.PolicySet{ObjectMeta: meta, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{
 			{Type: RuleType, Operations: []string{op}, TargetIdentity: &policyapi.SessionIdentity{Name: worker.Name, UID: types.UID(worker.UID)}},
 		}}})
 		index.PutBinding(&policyapi.PolicyBinding{ObjectMeta: meta, Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name}}, PolicySets: []string{op},
+			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name, UID: caller.UID}}, PolicySets: []string{op}, PolicySetUIDs: map[string]string{op: string(meta.UID)},
 		}})
 	}
 	check(0)

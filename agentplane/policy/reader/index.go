@@ -200,7 +200,6 @@ type ServiceAccount policyapi.ServiceAccountRef
 // UID fencing protects stale principals: a credential of a deleted incarnation gains nothing from a
 // same-named successor. A binding with a retired Identity owner reference fails closed; it cannot
 // become an unowned, name-following grant. A subject UID fences declarative bindings independently of ownership.
-// Legacy bindings without either pin still follow the name during migration.
 //
 // The WorkloadCredential resolver yields Identity subjects (agentplane/docs/workload_authentication.md,
 // "How a verifier resolves a peer").
@@ -244,7 +243,7 @@ func (i *Index[R]) KnowsIdentity(caller Identity) bool {
 
 func (i *Index[R]) knowsIdentity(caller Identity) bool {
 	live, ok := i.identities[caller.Name]
-	return ok && live == caller.UID
+	return ok && policyapi.MatchesUID(caller.UID, live)
 }
 
 func (i *Index[R]) knownGrants(caller Subject) []Grant[R] {
@@ -307,7 +306,7 @@ func (i *Index[R]) names(binding policyapi.PolicyBinding, subject Subject) bool 
 		return bound.Identity == nil && bound.Namespace == subject.Namespace && bound.Name == subject.Name
 	case Identity:
 		if bound.Identity == nil || bound.Identity.Name != subject.Name || !i.knowsIdentity(subject) ||
-			bound.Identity.UID != "" && bound.Identity.UID != subject.UID {
+			bound.Identity.UID != subject.UID {
 			return false
 		}
 		// Reject legacy Identity owner references that disagree with the label or subject so a stale

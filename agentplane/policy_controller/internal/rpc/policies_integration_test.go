@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -576,6 +578,28 @@ func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
 	rules := current.GetPolicySet().GetSpec().GetRules()
 	if len(rules) != 2 || rules[0].GetTargetIdentity().GetUid() != child || rules[1].GetEnvironments()[0].GetSandbox().GetUid() != sandbox.uid {
 		t.Fatalf("launcher grants: %v", rules)
+	}
+}
+
+func TestEditCannotRepairMissingPinsByName(t *testing.T) {
+	f := openPolicyFixture(t)
+	err := f.store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
+		binding := policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "agent"}}}
+		if err := pinBinding(tx, &binding, binding.DeepCopy()); status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("missing subject pin: %v", err)
+		}
+		binding = policyapi.PolicyBindingSpec{PolicySets: []string{"missing"}}
+		if err := pinBinding(tx, &binding, binding.DeepCopy()); status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("missing set pin: %v", err)
+		}
+		set := policyapi.PolicySetSpec{Rules: []policyapi.Rule{{CredentialRef: &policyapi.CredentialRef{Name: "missing"}}}}
+		if err := tx.PinPolicySetCredentials(&set, set.DeepCopy()); !errors.Is(err, identitystore.ErrCredentialReference) {
+			t.Fatalf("missing credential pin: %v", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

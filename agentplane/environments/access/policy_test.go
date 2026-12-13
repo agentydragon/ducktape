@@ -17,6 +17,7 @@ const (
 	testUID    = "00000000-0000-4000-8000-000000000001"
 	testTarget = "00000000-0000-4000-8000-000000000002"
 	otherUID   = "00000000-0000-4000-8000-000000000003"
+	testSetUID = "00000000-0000-4000-8000-000000000004"
 )
 
 func TestEvaluateMatchesEachSelectorAsAnAndAndTheListAsAnOr(t *testing.T) {
@@ -118,7 +119,7 @@ func TestParseRuleRefusesOperationsFieldsAndMalformedSelectors(t *testing.T) {
 func TestUnsupportedRulesAreRefusedByTheSharedReaderAndGrantNothing(t *testing.T) {
 	index := NewIndex()
 	index.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-set"},
+		ObjectMeta: metav1.ObjectMeta{Name: "test-set", UID: types.UID(testSetUID)},
 		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{
 			rule(policyapi.EnvironmentSelector{Sandbox: &policyapi.SandboxTarget{Name: "test-target"}}),
 			ruleWithOperations([]string{"delete"}, policyapi.EnvironmentSelector{Sandbox: &policyapi.SandboxTarget{Name: "test-target"}}),
@@ -127,7 +128,10 @@ func TestUnsupportedRulesAreRefusedByTheSharedReaderAndGrantNothing(t *testing.T
 	index.PutIdentity(auth.Identity{Name: testCaller, UID: testUID})
 	index.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-binding"},
-		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: testCaller}}, PolicySets: []string{"test-set"}},
+		Spec: policyapi.PolicyBindingSpec{
+			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: testCaller, UID: testUID}},
+			PolicySets: []string{"test-set"}, PolicySetUIDs: map[string]string{"test-set": testSetUID},
+		},
 	})
 
 	resolution := index.Resolve([]string{"test-set"})
@@ -153,13 +157,16 @@ func indexFor(t *testing.T, selectors ...policyapi.EnvironmentSelector) *reader.
 	t.Helper()
 	index := NewIndex()
 	index.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-set"},
+		ObjectMeta: metav1.ObjectMeta{Name: "test-set", UID: types.UID(testSetUID)},
 		Spec:       policyapi.PolicySetSpec{Rules: []policyapi.Rule{rule(selectors...)}},
 	})
 	index.PutIdentity(auth.Identity{Name: testCaller, UID: testUID})
 	index.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-binding"},
-		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: testCaller}}, PolicySets: []string{"test-set"}},
+		Spec: policyapi.PolicyBindingSpec{
+			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: testCaller, UID: testUID}},
+			PolicySets: []string{"test-set"}, PolicySetUIDs: map[string]string{"test-set": testSetUID},
+		},
 	})
 	if got := index.Resolve([]string{"test-set"}); len(got.Refused) > 0 || got.Rules() != 1 {
 		t.Fatalf("PolicySet did not parse: %+v", got)
@@ -179,7 +186,7 @@ func TestOperationsGrantOnlyTheirNamedCapability(t *testing.T) {
 	for _, operations := range [][]string{{resume}, {bindSession}, {resume, bindSession}} {
 		t.Run(fmt.Sprint(operations), func(t *testing.T) {
 			index := indexFor(t, policyapi.EnvironmentSelector{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}})
-			index.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "test-set"}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{ruleWithOperations(operations, policyapi.EnvironmentSelector{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}})}}})
+			index.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "test-set", UID: types.UID(testSetUID)}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{ruleWithOperations(operations, policyapi.EnvironmentSelector{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}})}}})
 			target := sandbox("test-target", testTarget, testCaller)
 			for _, operation := range []string{resume, bindSession} {
 				if got := Evaluate(index, caller(), operation, target) != Denied; got != slices.Contains(operations, operation) {
