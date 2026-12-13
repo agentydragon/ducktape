@@ -11,44 +11,31 @@ This count covers persisted columns, not temporary JSONB expressions.
 The next persisted-data work is in GitHub notifications. Keep the App's pending login attempts
 together.
 
-## 1. Dispatcher — roll out merged rollback-storage removal (2)
+## 1. Dispatcher — typed service attribution
 
-Implementation merged in [#24283](https://github.com/agentydragon/ducktape/pull/24283), which
-adds migration 45 to drop both `service_attribution` columns, compatibility triggers, legacy checks
-and conversion functions. Keep the typed proof constraints and independent Session execution
-Identity. The staging rollout and pending postflight are recorded in
-[`AGENT_JSON_PERSISTENCE`](task_dag.md#agent_json_persistence--preserve-agent-controlled-json).
+[Migration 45](https://github.com/agentydragon/ducktape/pull/24283) removed the two
+`service_attribution` columns. Staging SQL checks on 2026-12-12 confirmed v45, both columns
+and both sync triggers absent, and both service proof constraints validated. The database
+held 26,157 dispatches and 272 Sessions. Keep service attribution separate from the Session
+execution Identity.
 
-- [ ] Verify that no supported rollback image predates the typed-proof
-      reader/writer (v44 minimum) and the
-      [attribution checks](../session_dispatcher/README.md#service-attribution-rollout) find zero
-      missing or divergent proofs. Migration 45 independently repeats the data preflight; it does
-      not inspect deployed or supported image versions.
-- [ ] Complete the SQL postflight and verify version 44 startup and typed reads against the upgraded
-      schema.
+Only roll back to a binary that reads and writes typed proofs (v44 or newer).
+See the [attribution checks](../session_dispatcher/README.md#service-attribution-rollout).
 
-## 2. MCP edge — roll out merged rollback-storage removal (7)
+## 2. MCP Edge — typed Identity references
 
-[Migration 7](../mcp_edge/README.md#identity-storage-rollout) moves the active binding, original
-grant and pending consent to typed Identity name and UUID pairs. Only the active binding holds
-a deletion claim. The staging inventory on 2026-12-12 found no legacy ServiceAccount records.
+[Migration 8](https://github.com/agentydragon/ducktape/pull/24277) removed seven JSONB
+columns from `external_connection`, `external_connection_grant` and `connection_enrollment`.
+Staging SQL checks on 2026-12-12 confirmed v8, all seven columns and three sync triggers
+absent, and all three Identity pair constraints validated. The single connection and all
+three grants had UID pins. Three of four enrollments had caller UIDs. The fourth had
+neither caller field populated, which the pair constraint permits. Only the active binding
+holds a deletion claim.
 
-Implementation merged in [#24277](https://github.com/agentydragon/ducktape/pull/24277), which adds
-migration 8 to remove seven JSONB columns. The staging rollout and pending postflight are recorded
-in [`AGENT_JSON_PERSISTENCE`](task_dag.md#agent_json_persistence--preserve-agent-controlled-json).
-
-- [ ] Verify that every supported rollback binary uses the typed name and
-      UID pairs; v7 is the oldest supported version after this gate. Migration 8 locks all three
-      tables and refuses to drop data if any of the three JSONB Identity documents differs from its
-      typed pair, any of the four retired caller fields holds legacy consent, or a document equality
-      or typed pair completeness constraint is absent or unvalidated. It does not inspect deployed
-      or supported image versions. It drops `external_connection`'s `bound_identity`, `bound_caller` and
-      `legacy_bound_caller`, `external_connection_grant`'s `original_identity` and `original_caller`,
-      and `connection_enrollment`'s `caller_identity` and `caller`, plus the equality checks, legacy
-      caller checks, compatibility functions and triggers. It keeps all three typed pair constraints.
-      After rollout, verify exchange, rebind, consent history, claim repair and unbind on the upgraded
-      schema.
-- [ ] Complete the SQL postflight before marking the migration complete.
+Only roll back to a binary that uses the typed name and UID pairs (v7 or newer).
+See the [Identity storage rollout](../mcp_edge/README.md#identity-storage-rollout).
+These checks cover stored data. They do not exercise consent, exchange, rebind, claim
+repair or unbind against staging.
 
 ## 3. GitHub notifications — move comparisons and filters out of payloads (9)
 

@@ -1452,9 +1452,10 @@ The [cleanup checklist](json_persistence.md) now counts 10 persisted JSONB colum
 nine in Notifications and one in App. The Dispatcher v45 and MCP v8 removal migrations merged in
 [#24283](https://github.com/agentydragon/ducktape/pull/24283) and
 [#24277](https://github.com/agentydragon/ducktape/pull/24277). On 2026-12-12 at 19:02 PST, both Sessions pods and
-both MCP Edge pods were Ready at `2cbfca6`, which includes migrations 45 and 8. Their SQL postflight
-checks are pending. Then move GitHub state comparisons and filters into typed columns. Keep webhook
-retention lower priority and leave browser login attempts together.
+both MCP Edge pods were Ready at `2cbfca6`, which includes migrations 45 and 8. Read-only SQL
+checks confirmed both schema versions, all nine retired columns and five sync triggers absent,
+and all five typed constraints validated. Next move GitHub state comparisons and filters into
+typed columns. Keep webhook retention lower priority and leave browser login attempts together.
 
 **Exit:** enforce complete attribution and Identity references, preserve historical consent,
 and prove unchanged deduplication, filtering and replay across upgrades. Separately test
