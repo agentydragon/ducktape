@@ -18,6 +18,7 @@ from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetTemplateEngineVersion,
 )
 
+from cluster.cdk8s import external_creds
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
 from cluster.cdk8s.flux import write_kustomization
 from cluster.cdk8s.generation import write_charts
@@ -28,7 +29,6 @@ from cluster.cdk8s.secret_ref import SecretRef
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/litellm/secrets"
 _NAME = "litellm-secrets"
-_EXTERNAL_CREDS_STORE = "kubernetes-external-creds-secret-store"
 ANTHROPIC_API_KEY = SecretRef(namespace=NAMESPACE, name="litellm-anthropic-key").key("api-key")
 _SOPS_FILES = ("litellm-master-key.sops.yaml", "litellm-salt-key.sops.yaml", "rugged-local-llm-bearer-token.sops.yaml")
 _TANA_REFRESH_TOKEN = "tana-firebase-refresh-token"
@@ -80,8 +80,8 @@ def _chart(app: App) -> Chart:
     # source-side RoleBindings in external-creds, and for the Tana copy below.
     reader = ServiceAccount(
         chart,
-        "external-creds-reader",
-        metadata=ApiObjectMetadata(name="external-creds-reader", namespace=NAMESPACE),
+        external_creds.READER_NAME,
+        metadata=ApiObjectMetadata(name=external_creds.READER_NAME, namespace=NAMESPACE),
         automount_token=False,
     )
     langfuse_store = single_secret_store(
@@ -111,14 +111,13 @@ def _chart(app: App) -> Chart:
             data={"EXPORTERS": LANGFUSE_EXPORTERS_TEMPLATE},
         ),
     )
-    # Anthropic API key for LiteLLM's anthropic-api/ant-messages/* exposed models. Its dedicated
-    # SecretStore can read only ducktape-flux/llm-anthropic-haku.
+    # The shared store uses this namespace's reader to fetch the Anthropic key.
     _external_secret(
         chart,
         "anthropic",
         name=ANTHROPIC_API_KEY.secret.name,
         target=ANTHROPIC_API_KEY.secret.name,
-        store=_EXTERNAL_CREDS_STORE,
+        store=external_creds.STORE_NAME,
         secret_key=ANTHROPIC_API_KEY.key,
         source="llm-anthropic-haku",
         source_property="api-key",
@@ -154,7 +153,7 @@ def _chart(app: App) -> Chart:
             provider,
             name=f"litellm-{provider}-key",
             target=f"litellm-{provider}-key",
-            store=_EXTERNAL_CREDS_STORE,
+            store=external_creds.STORE_NAME,
             secret_key=env,
             source=source,
             source_property="api-key",

@@ -48,6 +48,7 @@ from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from cluster.cdk8s import (
     agent_access_profiles as access,
     disruption_budget,
+    external_creds,
     node_scheduling,
     pod_policy,
     public_web_pki,
@@ -171,8 +172,8 @@ class Console(Construct):
         # Consumer-owned referent identity for source-approved external credentials.
         ServiceAccount(
             self,
-            "external-creds-reader",
-            metadata=ApiObjectMetadata(name="external-creds-reader", namespace=NAMESPACE),
+            external_creds.READER_NAME,
+            metadata=ApiObjectMetadata(name=external_creds.READER_NAME, namespace=NAMESPACE),
             automount_token=False,
         )
 

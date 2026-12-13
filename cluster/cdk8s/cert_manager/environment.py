@@ -22,7 +22,9 @@ _ROUTE53_SOURCE = "aws-route53-cert-manager-credentials"
 def chart(app: App) -> Chart:
     chart = Chart(app, "environment", disable_resource_name_hashes=True)
     # Consumer-owned identity for reading approved canonical credentials.
-    k8s.KubeServiceAccount(chart, "reader", metadata=k8s.ObjectMeta(name="external-creds-reader", namespace=NAMESPACE))
+    k8s.KubeServiceAccount(
+        chart, "reader", metadata=k8s.ObjectMeta(name=external_creds.READER_NAME, namespace=NAMESPACE)
+    )
     ExternalSecret(
         chart,
         "route53-credentials",

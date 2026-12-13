@@ -107,7 +107,6 @@ from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.codex_models import OPENAI_API_AUTO_COMPACT_TOKENS, codex_auto_compact_tokens
 from cluster.cdk8s.agentplane.database import DbProps
 from cluster.cdk8s.agentplane.egress_credentials import (
-    EXTERNAL_CREDS_STORE,
     STAGING_CREDENTIALS_NAMESPACE,
     EgressCredentials,
     credential_external_secret,
@@ -1117,7 +1116,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         target=_BUILDBUDDY_KEY.secret_name,
         source="buildbuddy-api-key",
         key=_BUILDBUDDY_KEY.file_name,
-        store=EXTERNAL_CREDS_STORE,
+        store=external_creds.STORE_NAME,
     )
     notification_service = notifications.webhook_service(STAGING_NAMESPACE)
     https_route(
@@ -1248,8 +1247,8 @@ def chart(app: App, env: Environment = ENV) -> Chart:
     )
     reader = ServiceAccount(
         chart,
-        "external-creds-reader",
-        metadata=ApiObjectMetadata(name="external-creds-reader", namespace=STAGING_NAMESPACE),
+        external_creds.READER_NAME,
+        metadata=ApiObjectMetadata(name=external_creds.READER_NAME, namespace=STAGING_NAMESPACE),
         automount_token=False,
     )
     ExternalSecret(

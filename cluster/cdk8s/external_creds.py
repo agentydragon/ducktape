@@ -13,8 +13,9 @@ from cluster.cdk8s.secret_ref import SecretRef
 
 NAMESPACE = "ducktape-flux"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/external-creds"
-_READER_SERVICE_ACCOUNT = "external-creds-reader"
-STORE = SecretStoreRef.cluster("kubernetes-external-creds-secret-store")
+READER_NAME = "external-creds-reader"
+STORE_NAME = "kubernetes-external-creds-secret-store"
+STORE = SecretStoreRef.cluster(STORE_NAME)
 TANA_PAT = SecretRef(namespace=NAMESPACE, name="tana-agentydragon-gmail-com-account-pat").key("token")
 
 
@@ -181,7 +182,7 @@ def chart(app: App) -> Chart:
                     ServiceAccount.from_service_account_name(
                         chart,
                         f"service-account-ref-{credential.secret_name}-{index}",
-                        _READER_SERVICE_ACCOUNT,
+                        READER_NAME,
                         namespace_name=consumer.namespace,
                     )
                 )

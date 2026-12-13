@@ -53,7 +53,9 @@ def chart(app: App) -> Chart:
     # Preserve the established flux-system Secret contract for GitOps controllers
     # and Reflector while the canonical encrypted PAT lives in external-creds.
     k8s.KubeServiceAccount(
-        chart, "external-creds-reader", metadata=k8s.ObjectMeta(name="external-creds-reader", namespace=_NAMESPACE)
+        chart,
+        external_creds.READER_NAME,
+        metadata=k8s.ObjectMeta(name=external_creds.READER_NAME, namespace=_NAMESPACE),
     )
     _external_secret(
         chart,
