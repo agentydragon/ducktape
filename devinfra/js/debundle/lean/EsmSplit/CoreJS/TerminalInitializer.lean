@@ -90,7 +90,7 @@ structure TerminalGuarantee (strength : Strength) (worlds : World → Prop)
     Ends w display source (.ok () final) ↔ EndsWithoutRow w display candidate q (.ok () final)
   throws : ThrowEquivalent worlds source candidate
   stops : strength ≠ .endings → StopEquivalent worlds source candidate
-  exactResults : strength = .runs → ∀ w, worlds w → ∀ display result,
+  exactResults : strength = .allOutcomes → ∀ w, worlds w → ∀ display result,
     Ends w display source result ↔ EndsWithoutRow w display candidate q result
 
 /-- Compose through exactly the linked program checked by the preceding
@@ -108,8 +108,8 @@ theorem CheckedInitializer.compose {strength : Strength} {worlds : World → Pro
   stops stopsKnown := by
     have priorStops : StopEquivalent worlds source current := by
       cases strength with
-      | runs => exact stopEquivalent_of_runs prior
-      | stops => exact prior.2
+      | allOutcomes => exact stopEquivalent_of_runs prior
+      | upToStop => exact prior.2
       | endings => exact False.elim (stopsKnown rfl)
     exact priorStops.trans (extraction.stops worlds)
   exactResults exactKnown w hw display result := by

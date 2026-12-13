@@ -1103,7 +1103,7 @@ private def finishProjected {promises : List HostPromise} {source candidate : Pr
       exact bridge hw display (fun r => ∃ t, r = .throw v t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t v = view)
         (by simp) minimum fun n enough => thrown w hw display n enough ⟨v, out, world, view⟩
   if enabled : stops = true then
-    refine ⟨.stops, exports, preserved, ?_⟩
+    refine ⟨.upToStop, exports, preserved, ?_⟩
     intro w hw display out world view
     obtain ⟨minimum, stopped⟩ := middle.2 enabled
     exact bridge hw display
@@ -1143,7 +1143,7 @@ private def checkSchedulesWith (promises : List HostPromise) {source candidate :
   let finishExact (runs : ∀ w display n,
       runUnits n sourceUnits (linkState w display before.ready) =
         runUnits n candidateUnits (linkState w display before.ready)) : ScheduleResult promises source candidate :=
-    ⟨.runs, sameExports, by
+    ⟨.allOutcomes, sameExports, by
       intro w _ display n
       rw [run_after_link n (before.forWorld w display), run_after_link n (after.forWorld w display)]
       change runUnits n sourceUnits (linkState w display before.ready) =

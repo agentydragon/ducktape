@@ -489,3 +489,38 @@ func TestPRWebhookCoverageMatchesTheStoredTransition(t *testing.T) {
 		})
 	}
 }
+
+func TestPollSupersedesQueuedPRStateWithoutDroppingRawActions(t *testing.T) {
+	g := routedFixture(t, "targeted")
+	ctx := t.Context()
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
+	open := githubmodel.PullRequestObservation{
+		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
+		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
+	}
+	g.observePullRequest(t, sub, open)
+	approval := testPRReview(11, githubmodel.ReviewApproved, commitA)
+	for _, d := range []githubstate.Ingest{
+		lifecycleDelivery(g, 7, githubmodel.PullRequestClosed, commitA, "main", "closed"),
+		reviewDelivery(g, 7, approval, "submitted"),
+	} {
+		if ok, err := g.coordinator.Receive(ctx, d, true); err != nil || !ok {
+			t.Fatalf("receive = %v, %v", ok, err)
+		}
+	}
+	// Even a poll that confirms unchanged state supersedes a queued close.
+	g.observePullRequest(t, sub, open)
+	g.pollReviews(t, sub.Subject, []githubmodel.ReviewObservation{testPRReview(11, githubmodel.ReviewChangesRequested, commitA)})
+	for range 2 {
+		if ok, err := g.coordinator.applyNext(ctx); err != nil || !ok {
+			t.Fatalf("apply = %v, %v", ok, err)
+		}
+	}
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_pr_state_current WHERE app_id=$1
+		AND (pr_state='OPEN' OR review_state='CHANGES_REQUESTED')`, g.app); got != 2 {
+		t.Errorf("current rows = %d, want polled PR and review", got)
+	}
+	if got := postgres.Count(t, g.db, "SELECT count(*) FROM github_delivery WHERE app_id=$1 AND NOT pr_normalized", g.app); got != 2 {
+		t.Errorf("raw actions = %d, want both unrepresented actions", got)
+	}
+}

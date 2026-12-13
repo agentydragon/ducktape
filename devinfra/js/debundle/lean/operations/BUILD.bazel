@@ -175,7 +175,10 @@ js_test(
 
 js_test(
     name = "deployment_test",
-    data = ["//devinfra/js/debundle/lean:operations"],
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
     entry_point = "deployment_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
@@ -205,6 +208,13 @@ js_test(
     name = "reference_stop_test",
     data = ["//devinfra/js/debundle/lean:operations"],
     entry_point = "reference_stop_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "string_call_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "string_call_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
@@ -307,6 +317,25 @@ js_test(
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "graph_exchange_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "exchanged_export_read_test",
+    data = [
+        "exchanged_export_read_test.mjs",
+        "fixtures/certified_exchanged_export_read/changed_order/entry.mjs",
+        "fixtures/certified_exchanged_export_read/changed_order/operations.json",
+        "fixtures/certified_exchanged_export_read/changed_order/prefix.mjs",
+        "fixtures/certified_exchanged_export_read/entry.mjs",
+        "fixtures/certified_exchanged_export_read/operations.json",
+        "fixtures/certified_exchanged_export_read/prefix.mjs",
+        "fixtures/exchanged_export_read/entry.mjs",
+        "fixtures/exchanged_export_read/operations.json",
+        "fixtures/exchanged_export_read/prefix.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "exchanged_export_read_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
@@ -979,6 +1008,7 @@ js_test(
 js_test(
     name = "opaque_var_blocks_test",
     data = [
+        "check_move.mjs",
         "fixtures/opaque_var_blocks/consumer.mjs",
         "fixtures/opaque_var_blocks/entry.mjs",
         "fixtures/opaque_var_blocks/operations.json",
@@ -1015,6 +1045,7 @@ js_test(
 js_test(
     name = "retained_requests_test",
     data = [
+        "exchange_checks.mjs",
         "fixtures/retained_requests/entry.mjs",
         "fixtures/retained_requests/operations.json",
         "fixtures/retained_requests/shared.mjs",
@@ -1027,6 +1058,8 @@ js_test(
 js_test(
     name = "retained_declaration_test",
     data = [
+        "check_move.mjs",
+        "exchange_checks.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
@@ -1071,6 +1104,8 @@ js_test(
 js_test(
     name = "retained_statement_test",
     data = [
+        "check_move.mjs",
+        "exchange_checks.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
@@ -1081,6 +1116,8 @@ js_test(
 js_test(
     name = "retained_var_loop_test",
     data = [
+        "check_move.mjs",
+        "exchange_checks.mjs",
         "fixtures/retained_var_loop/consumer.mjs",
         "fixtures/retained_var_loop/entry.mjs",
         "fixtures/retained_var_loop/move_loop.json",
@@ -1238,13 +1275,9 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_schedule",
-        "//devinfra/js/debundle/lean:corejs_authenticated_source",
-        "//devinfra/js/debundle/lean:corejs_commuting_move_split",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_module_location",
-        "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_order_preserving_split",
-        "//devinfra/js/debundle/lean:corejs_placement_constructor",
         "//devinfra/js/debundle/lean:corejs_primitive_rhs",
         "//devinfra/js/debundle/lean:lower_module",
         "//devinfra/js/debundle/lean:module_path",
@@ -1535,6 +1568,65 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "operations_ordered_delivery",
+    testonly = False,
+    srcs = ["Operations/OrderedDelivery.lean"],
+    module_system = True,
+    deps = [":operations_callback_startup"],
+)
+
+lean_proof_test(
+    name = "ordered_delivery_axioms_test",
+    modules = ["Operations.OrderedDelivery"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.OrderedDelivery.Accepted.published",
+        "EsmSplit.Approaches.Operations.OrderedDelivery.Ran.files",
+        "EsmSplit.Approaches.Operations.OrderedDelivery.Ran.replay",
+        "EsmSplit.Approaches.Operations.OrderedDelivery.integrated",
+    ],
+    deps = [":operations_ordered_delivery"],
+)
+
+lean_library(
+    name = "operations_second_site",
+    testonly = False,
+    srcs = ["Operations/SecondSite.lean"],
+    module_system = True,
+    deps = [":operations_ordered_delivery"],
+)
+
+lean_proof_test(
+    name = "second_site_axioms_test",
+    modules = ["Operations.SecondSite"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SecondSite.Pair.observe",
+        "EsmSplit.Approaches.Operations.SecondSite.integrated",
+        "EsmSplit.Approaches.Operations.SecondSite.published",
+        "EsmSplit.Approaches.Operations.SecondSite.Pair.secondCall",
+    ],
+    deps = [":operations_second_site"],
+)
+
+lean_library(
+    name = "operations_registration_config",
+    testonly = False,
+    srcs = ["Operations/RegistrationConfig.lean"],
+    module_system = True,
+    deps = [":operations_second_site"],
+)
+
+lean_proof_test(
+    name = "registration_config_axioms_test",
+    modules = ["Operations.RegistrationConfig"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.RegistrationConfig.Checked.published",
+        "EsmSplit.Approaches.Operations.RegistrationConfig.Checked.readback",
+        "EsmSplit.Approaches.Operations.RegistrationConfig.Checked.replayed",
+    ],
+    deps = [":operations_registration_config"],
+)
+
 lean_proof_test(
     name = "callback_startup_axioms_test",
     modules = ["Operations.CallbackStartup"],
@@ -1752,6 +1844,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SelectorResolution.Checked.binding",
         "EsmSplit.Approaches.Operations.SelectorResolution.Checked.matched",
+        "EsmSplit.Approaches.Operations.SelectorResolution.Checked.witness",
         "EsmSplit.Approaches.Operations.SelectorResolution.certify",
         "EsmSplit.Approaches.Operations.SelectorResolution.published",
         "EsmSplit.Approaches.Operations.SelectorResolution.Published.selected",
@@ -1858,7 +1951,6 @@ lean_library(
     srcs = ["Operations/Main.lean"],
     module_system = True,
     deps = [
-        ":operations_callback_startup",
         ":operations_deployment",
         ":operations_deployment_startup",
         ":operations_discover",
@@ -1866,7 +1958,9 @@ lean_library(
         ":operations_graph",
         ":operations_graph_trace",
         ":operations_move",
+        ":operations_ordered_delivery",
         ":operations_reference",
+        ":operations_registration_config",
         ":operations_resolved",
         ":operations_schedule_report",
         ":operations_selector_candidates",
@@ -1961,6 +2055,20 @@ executable_test(
         "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean:estree_node",
         "//devinfra/js/debundle/lean:lower_module",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
+    name = "operations_exchanged_export_read_test",
+    src = "Operations/ExchangedExportReadTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_graph_trace",
+        ":operations_schedule",
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -2129,6 +2237,20 @@ test_runner(
 )
 
 js_test(
+    name = "ordered_delivery_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "ordered_delivery_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "ordered_second_site_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "ordered_second_site_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "display_move_test",
     data = [
         ":display_move_runner",
@@ -2147,7 +2269,7 @@ test_runner(
     module_system = True,
     visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
     deps = [
-        ":operations_move",
+        ":operations_graph",
         ":operations_reference",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_input",
@@ -2166,11 +2288,13 @@ executable_test(
         ":operations_graph_trace",
         ":operations_host_branch",
         ":operations_move",
+        "//devinfra/js/debundle/lean:corejs_authenticated_source",
         "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
         "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:corejs_placement_constructor",
         "//devinfra/js/debundle/lean:corejs_private_call",
         "//devinfra/js/debundle/lean:corejs_private_chain",
         "//devinfra/js/debundle/lean:corejs_state_match",
@@ -2184,7 +2308,7 @@ executable_test(
     src = "Operations/MoveHostReplyTest.lean",
     module_system = True,
     deps = [
-        ":operations_move",
+        ":operations_graph",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:estree_units",
@@ -2293,6 +2417,18 @@ lean_library(
         "//devinfra/js/debundle/lean/selectors:export",
         "//devinfra/js/debundle/lean/selectors:resolution",
     ],
+)
+
+lean_proof_test(
+    name = "selector_decision_axioms_test",
+    modules = ["Operations.SelectorOutput"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SelectorOutput.projectGroup",
+        "EsmSplit.Approaches.Operations.SelectorOutput.projectAll",
+        "EsmSplit.Approaches.Operations.SelectorOutput.Projected.backed",
+        "EsmSplit.Approaches.Operations.SelectorOutput.resolveChunkWithDiagnostics",
+    ],
+    deps = [":operations_selector_output"],
 )
 
 executable_test(

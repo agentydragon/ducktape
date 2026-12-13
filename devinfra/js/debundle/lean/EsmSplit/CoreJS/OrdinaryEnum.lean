@@ -55,7 +55,7 @@ structure OpenKeys (s : State w) (a c : Addr) (keys : List String) : Prop where
   cell : s.cellAt c = some ⟨some (.obj a), true⟩
   region : a.region ≠ 0
   receiver : ∃ o, s.objAt a = some o ∧ o.proto = some objectProto ∧
-    o.frozen = false ∧ o.array = false ∧ o.integerView = none ∧ o.proxy = none ∧ ∀ key ∈ keys, o.props.lookup (.str key) = none
+    o.extensible = true ∧ o.array = false ∧ o.integerView = none ∧ o.proxy = none ∧ ∀ key ∈ keys, o.props.lookup (.str key) = none
   prototype : ∃ p, s.objAt objectProto = some p ∧ p.proto = none ∧ p.integerView = none ∧ p.proxy = none ∧
     ∀ key ∈ keys, p.props.lookup (.str key) = none
 
@@ -281,7 +281,8 @@ theorem evalFactory (env : Env) (display : DisplayName) (self param : Name) (b :
       have dispatch : callFn (n + 4) (.obj fn) .undef [.obj a] s2 =
           runLocalCall (execStmts (n + 3)) f closed .undef [.obj a] s2 := by
         simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
-          M.bind_apply, getNonProxyObj, fnAt, Option.bind_some, closure, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+          M.bind_apply, getNonProxyObj, fnAt, Option.bind_some, closure, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+          Obj.proxy, ObjKind.proxy?, ObjKind.generator?]
         rfl
       rw [dispatch]
       change ((enterFunction f closed .undef [.obj a] >>= fun inner =>

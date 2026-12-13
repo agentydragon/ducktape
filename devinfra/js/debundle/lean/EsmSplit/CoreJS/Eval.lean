@@ -141,6 +141,23 @@ def makeOpaqueGenerator (code part : Nat) (cells : List (Option Addr)) (name : D
   addPrototype a (if async then .asyncGenerator else .generator)
   pure (.obj a)
 
+/-- GeneratorStart (ECMA-262 § 27.5.3.1) for `Invocation.suspended`: the generator object inherits from the
+callee's current `prototype` (OrdinaryCreateFromConstructor, § 10.1.13). A generator function's `prototype` is
+a nonconfigurable data property, so reading it runs no code. When it holds no object, JavaScript falls back to
+%GeneratorPrototype%; the model stops there. -/
+def startGenerator (callee : Addr) (this : Val) (args : List Val) : M W Val := do
+  let f ← getNonProxyObj callee
+  match f.props.lookup (.str "prototype") with
+  | some (.data (.obj proto) ..) =>
+    pure (.obj (← alloc { proto := some proto, props := [], kind := .generator ⟨callee, this, args⟩ }))
+  | _ => unknown "a generator function's prototype is not a modeled object"
+
+/-- Whether `this` is a program generator object, which `%GeneratorPrototype%.next`, `return` and `throw`
+would resume. -/
+def State.programGenerator (s : State W) : Val → Bool
+  | .obj a => (s.objAt a).any (·.generator.isSome)
+  | _ => false
+
 /-- Ordinary call expressions keep callee and argument evaluation in order. -/
 abbrev directExprCall {m : Type → Type} [Monad m] (call : Val → Val → List Val → m Val)
     (callee : m Val) (args : m (List Val)) : m Val := do
@@ -214,7 +231,7 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
       unknown "unsupported typed array new target"
     let addr ← alloc {
       proto := some (integerViewProto kind), props := [],
-      integerView := some { backing, length, kind } }
+      kind := .integerView { backing, length, kind } }
     pure (.value (← toW (.obj addr)))
   | .newFunction part name length constructor => do
     pure (.value (← toW (← makeOpaque code part cells (.fixed name) length constructor)))
@@ -270,7 +287,7 @@ def enterBlock (env : Env) (ss : List Stmt) : M W Env := do
 def arrayObject (vs : List Val) : Obj :=
   let items :=
     vs.zipIdx.map fun (v, i) => (PropertyKey.str (toString i), Property.data v true true true)
-  { proto := some arrayProto, array := true,
+  { proto := some arrayProto, kind := .array,
     props :=
       items ++
         [(PropertyKey.str "length",
@@ -606,7 +623,9 @@ abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α �
     sync (op.run this args)
   else do
     let state ← sync getState
-    if hostAnswers state name this args then sync (hostCall name this args)
+    if state.programGenerator this && IntrinsicName.resumesGenerator name then
+      sync (unknown "resuming a generator requires suspension semantics")
+    else if hostAnswers state name this args then sync (hostCall name this args)
     else
       opaqueBody hostCode [] (.host name (← sync (toW this)) (← sync (args.mapM toW)) false)
 
@@ -614,9 +633,11 @@ abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α �
 Preserve that exact identity on the return trip to native construction; an
 arbitrary handed object cannot be distinguished from it by handle number. -/
 def hostNewTarget (snapshot : Option ErrorRealmSnapshot) (name : String) (target : Val) : Val :=
-  if name == Error.identity && snapshot.isSome &&
-      target == .obj (snapshotConstructor snapshot chromiumErrorConstructor) then
-    .host Error.identity
+  if snapshot.isSome &&
+      ((name == Error.identity && target == .obj (snapshotConstructor snapshot chromiumErrorConstructor)) ||
+       (name == NativeErrorKind.type.identity &&
+        target == .obj (snapshotConstructor snapshot (nativeErrorConstructor .type)))) then
+    .host name
   else target
 
 /-- `new` of the host value `name`: a conversation in which the world is handed the new target as `this`, and the
@@ -645,9 +666,11 @@ def dispatchCallWithDeferred {m : Type → Type} [Monad m] (sync : {α : Type} �
         sync (throwErr .type "class constructor cannot be invoked without 'new'")
       else
         match f.opaqueBody with
-        | some (_, _, _, some reason) =>
+        | some (_, _, _, .refused reason) =>
           deferred f closed this args reason
-        | some (code, part, free, none) =>
+        | some (_, _, _, .suspended) =>
+          sync (startGenerator a this args)
+        | some (code, part, free, .world) =>
           opaqueBody code (free.map (closed.vars.lookup ·))
               (.run code part (← sync (toW callee))
                 (← sync (toW (if f.kind.isArrow then closed.this else this)))
@@ -1007,6 +1030,12 @@ def callFn : Nat → Val → Val → List Val → M W Val
     reflectedSetWith (fun run => run) (callFn n) args
   | n + 1, .host IntrinsicName.reflectGet, _, args =>
     reflectedGetWith (fun run => run) (callFn n) args
+  -- Descriptor operations consume PropertyKeys inside the engine. Keep
+  -- symbols intact and let descriptor getters use the smaller call fuel.
+  | n + 1, .host Object.definePropertyHandle, _, args =>
+    prim (callFn n) .defineProperty args
+  | n + 1, .host IntrinsicName.objectGetOwnPropertyDescriptor, _, args =>
+    prim (callFn n) .getOwnPropertyDescriptor args
   | n + 1, .host Object.definePropertiesHandle, _, args =>
     prim (callFn n) .defineProperties args
   | n + 1, .host name, this, args =>
@@ -1113,9 +1142,11 @@ def constructTarget : Nat → Val → Val → List Val → M W Val
             evalFields n { closed with this := .obj this } this fields
             let result ←
               match f.opaqueBody with
-              | some (_, _, _, some reason) =>
+              | some (_, _, _, .refused reason) =>
                 unknown s!"deferred function {f.name}: {reason}"
-              | some (code, part, free, none) =>
+              | some (_, _, _, .suspended) =>
+                unknown "model: a generator is not a constructor"
+              | some (code, part, free, .world) =>
                 converse n code (free.map (closed.vars.lookup ·))
                     (.run code part (← toW callee) (← toW (.obj this)) (← args.mapM toW) true)
               | none =>

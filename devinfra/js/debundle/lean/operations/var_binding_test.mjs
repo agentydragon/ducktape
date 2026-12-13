@@ -41,7 +41,12 @@ test("refuse to initialize a var before its early read", () => {
 });
 
 for (const [name, source, units, reason] of [
-  ["redeclarations split between modules", "var x = 1; var x = 2; export { x };", [0], /placement, linkage or scope/],
+  [
+    "redeclarations split between modules",
+    "var x = 1; var x = 2; export { x };",
+    [0],
+    /entry exports resolve to different linked cells; .*retargeted 1: "x"/,
+  ],
   [
     "writer stranded in the entry",
     "var value = 1; value++; export { value };",

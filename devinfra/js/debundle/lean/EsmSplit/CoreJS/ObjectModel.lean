@@ -186,7 +186,7 @@ inductive Primitive where
   | str (s : JSString)
   deriving DecidableEq
 
-/-- Set entries preserve insertion order and the identity of heap objects. -/
+/-- Shared Set and Map keys retain modeled heap identity without coercion. -/
 inductive SetKey where
   | prim (value : Primitive)
   | obj (address : Addr)
@@ -231,30 +231,138 @@ structure MapValueCursor where
   index : Nat := 0
   deriving DecidableEq
 
+/-- The [[GeneratorContext]] of a generator object suspended at its start (`Invocation.suspended`): the call
+that made it. Its parameters are plain identifiers, so binding them can wait for the first resumption. -/
+structure SuspendedStart where
+  callee : Addr
+  this : Val
+  args : List Val
+  deriving DecidableEq
+
+/-- Which exotic behavior or internal slots an object has. One object has at most one; a function's `code` is
+independent of it. -/
+inductive ObjKind where
+  | ordinary
+  /-- An array with its indexed properties and length stored in `props`. -/
+  | array
+  | integerView (view : IntegerView)
+  | regexp (data : RegExpData)
+  /-- [[SetData]]. -/
+  | set (entries : List SetKey)
+  /-- Ordered [[MapData]] entries; both keys and values may retain heap objects. -/
+  | map (entries : List (SetKey × Val))
+  /-- WeakSet members. Weak keys are identity tests, never edges in `Obj.nodes`: no operation can retrieve a key
+  from this slot. Addresses are not recycled. -/
+  | weakSet (members : List Addr)
+  | mapValueCursor (cursor : MapValueCursor)
+  | proxy (slots : ProxySlots)
+  /-- A generator object suspended at its start. -/
+  | generator (start : SuspendedStart)
+  deriving DecidableEq
+
 structure Obj where
   proto : Option Addr
   props : List (PropertyKey × Property)
   code : Option Code := none
-  /-- An array with its indexed properties and length stored in `props`. -/
-  array : Bool := false
-  integerView : Option IntegerView := none
-  regexp : Option RegExpData := none
-  frozen : Bool := false
+  kind : ObjKind := .ordinary
+  /-- [[Extensible]]. Whether the object is sealed or frozen follows from this and its descriptors
+  (`Obj.testIntegrity`). -/
+  extensible : Bool := true
   /-- Internal Promise state, independent of ordinary properties. -/
   promise : Option PromiseSlot := none
-  /-- The [[SetData]] internal slot is present only on Sets. -/
-  setData : Option (List SetKey) := none
-  /-- Present on Maps with represented primitive keys and modeled values. -/
-  mapData : Option (List (Primitive × Val)) := none
-  mapValueCursor : Option MapValueCursor := none
   /-- Once enumerated, record changes to the prototype, own keys or their enumerability. -/
   forInRevision : Option Nat := none
   /-- Revisions attached to a private `for-in` key table, in prototype-chain order. -/
   forInSnapshot : List Nat := []
-  proxy : Option ProxySlots := none
+
+@[simp] def ObjKind.array? : ObjKind → Bool
+  | .array => true
+  | _ => false
+
+@[simp] def ObjKind.integerView? : ObjKind → Option IntegerView
+  | .integerView view => some view
+  | _ => none
+
+@[simp] def ObjKind.regexp? : ObjKind → Option RegExpData
+  | .regexp data => some data
+  | _ => none
+
+@[simp] def ObjKind.setData? : ObjKind → Option (List SetKey)
+  | .set entries => some entries
+  | _ => none
+
+@[simp] def ObjKind.weakSetData? : ObjKind → Option (List Addr)
+  | .weakSet members => some members
+  | _ => none
+
+@[simp] def ObjKind.mapData? : ObjKind → Option (List (SetKey × Val))
+  | .map entries => some entries
+  | _ => none
+
+@[simp] def ObjKind.mapValueCursor? : ObjKind → Option MapValueCursor
+  | .mapValueCursor cursor => some cursor
+  | _ => none
+
+@[simp] def ObjKind.proxy? : ObjKind → Option ProxySlots
+  | .proxy slots => some slots
+  | _ => none
+
+@[simp] def ObjKind.generator? : ObjKind → Option SuspendedStart
+  | .generator start => some start
+  | _ => none
+
+/-! Slot views of `Obj.kind`. They are reducible, so a structure update that keeps `kind` keeps them by `rfl`. -/
+
+abbrev Obj.array (o : Obj) : Bool := o.kind.array?
+abbrev Obj.integerView (o : Obj) : Option IntegerView := o.kind.integerView?
+abbrev Obj.regexp (o : Obj) : Option RegExpData := o.kind.regexp?
+abbrev Obj.setData (o : Obj) : Option (List SetKey) := o.kind.setData?
+abbrev Obj.weakSetData (o : Obj) : Option (List Addr) := o.kind.weakSetData?
+abbrev Obj.mapData (o : Obj) : Option (List (SetKey × Val)) := o.kind.mapData?
+abbrev Obj.mapValueCursor (o : Obj) : Option MapValueCursor := o.kind.mapValueCursor?
+abbrev Obj.proxy (o : Obj) : Option ProxySlots := o.kind.proxy?
+abbrev Obj.generator (o : Obj) : Option SuspendedStart := o.kind.generator?
+
+inductive IntegrityLevel where
+  | sealed
+  | frozen
+  deriving DecidableEq
+
+/-- The per-property condition of TestIntegrityLevel (§7.3.16). -/
+def Property.meets : IntegrityLevel → Property → Bool
+  | .sealed, p => !p.configurable
+  | .frozen, .data _ writable _ configurable | .frozen, .named _ writable _ configurable => !writable && !configurable
+  | .frozen, .accessor _ _ _ configurable => !configurable
+
+/-- TestIntegrityLevel (§7.3.16) for an object whose own properties are all in `props`. The elements of an
+integer view are not, so callers handle a nonempty view first. -/
+def Obj.testIntegrity (level : IntegrityLevel) (o : Obj) : Bool :=
+  !o.extensible && o.props.all fun (_, p) => p.meets level
 
 def Obj.propertySnapshot (o : Obj) : Option ProxySlots × List (PropertyKey × Property) :=
   (o.proxy, o.props)
+
+/-- Replace the cursor of a Map value iterator. Any other object is unchanged. -/
+def Obj.withMapValueCursor (cursor : MapValueCursor) (o : Obj) : Obj :=
+  match o.kind with
+  | .mapValueCursor _ => { o with kind := .mapValueCursor cursor }
+  | _ => o
+
+@[simp] theorem Obj.withMapValueCursor_proto (c : MapValueCursor) (o : Obj) :
+    (o.withMapValueCursor c).proto = o.proto := by
+  unfold Obj.withMapValueCursor; split <;> rfl
+
+@[simp] theorem Obj.withMapValueCursor_props (c : MapValueCursor) (o : Obj) :
+    (o.withMapValueCursor c).props = o.props := by
+  unfold Obj.withMapValueCursor; split <;> rfl
+
+@[simp] theorem Obj.withMapValueCursor_integerView (c : MapValueCursor) (o : Obj) :
+    (o.withMapValueCursor c).integerView = o.integerView := by
+  unfold Obj.withMapValueCursor; split <;> simp_all
+
+@[simp] theorem Obj.withMapValueCursor_proxy (c : MapValueCursor) (o : Obj) :
+    (o.withMapValueCursor c).proxy = o.proxy := by
+  unfold Obj.withMapValueCursor; split <;> simp_all
 
 def Obj.forInShape (o : Obj) : List (PropertyKey × Bool) :=
   o.props.map fun (key, property) => (key, property.enumerable)
@@ -275,11 +383,16 @@ def Obj.withWrite (f : Obj → Obj) (old : Obj) : Obj :=
   unfold Obj.withWrite
   split <;> rfl
 
+@[simp] theorem Obj.withWrite_kind (f : Obj → Obj) (o : Obj) : (o.withWrite f).kind = (f o).kind := by
+  unfold Obj.withWrite
+  split <;> rfl
+
 @[simp] theorem Obj.withWrite_array (f : Obj → Obj) (o : Obj) : (o.withWrite f).array = (f o).array := by
   unfold Obj.withWrite
   split <;> rfl
 
-@[simp] theorem Obj.withWrite_frozen (f : Obj → Obj) (o : Obj) : (o.withWrite f).frozen = (f o).frozen := by
+@[simp] theorem Obj.withWrite_extensible (f : Obj → Obj) (o : Obj) :
+    (o.withWrite f).extensible = (f o).extensible := by
   unfold Obj.withWrite
   split <;> rfl
 

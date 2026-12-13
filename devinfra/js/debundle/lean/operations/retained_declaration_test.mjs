@@ -1,65 +1,72 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
+import { previewAfterRefusal, refuseMove, stageMove } from "./check_move.mjs";
+import { certifyWindow, windowFlags } from "./exchange_checks.mjs";
 
-function split(source, units) {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "retained-"));
-  const entry = path.join(tmp, "entry.mjs");
-  const ops = path.join(tmp, "operations.json");
-  const out = path.join(tmp, "split");
-  writeFileSync(entry, source);
-  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
-  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, ops, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  return { entry, out, run };
-}
+const objectLog = { reason: "console.log requires primitive arguments" };
+// Only cases using Array, String or Object additionally assume stable ECMAScript intrinsics.
+const intrinsics = ["--host-promise", "ecmascript"];
 
-function accept(source, units) {
-  const { entry, out, run } = split(source, units);
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  assert.deepEqual(JSON.parse(run.stdout).modules.toSorted(), ["entry.mjs", "worker.mjs"]);
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
+function accept(source, units, { reason, flags = [] } = {}) {
+  const { entry, operation, out } = stageMove(source, units);
+  const verdict = reason
+    ? previewAfterRefusal([...windowFlags(out), ...flags, entry, operation, out], { level: "all-outcomes", reason })
+    : certifyWindow(entry, operation, out, flags);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
+  const original = observeModule(entry);
+  assert.equal(original.error, undefined);
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
 }
 
 function refuse(source, units, reason) {
-  const { out, run } = split(source, units);
-  assert.equal(run.status, 1, run.stdout + run.stderr);
-  assert.match(JSON.parse(run.stdout).reason, reason);
-  assert.equal(existsSync(out), false);
+  assert.match(refuseMove(source, units).reason, reason);
 }
 
 const kinds = [
-  ["`new C()`", "const b = new Array(a, a);", "console.log(b);"],
-  ["object literal that calls", "const b = { x: a, y: String(a) };", "console.log(b);"],
+  ["`new C()`", "const b = new Array(a, a);", "console.log(b);", { ...objectLog, flags: intrinsics }],
+  [
+    "object literal that calls",
+    "const b = { x: a, y: String(a) };",
+    "console.log(b);",
+    { ...objectLog, flags: intrinsics },
+  ],
   ["function expression", "const f = function () { return a + 1; };", "console.log(f());"],
   ["async arrow", "const f = async () => a + 1;", "f().then(console.log);"],
   ["destructuring", "const { x, y: [z] } = { x: a, y: [a + 1] };", "console.log(x, z);"],
-  ["`let` with a non-primitive initializer", "let b = [a];", "b = [...b, a]; console.log(b);"],
+  ["`let` with a non-primitive initializer", "let b = [a];", "b = [...b, a]; console.log(b);", objectLog],
   ["template literal with an expression", "const b = `v${a}`;", "console.log(b);"],
 ];
 
-for (const [kind, declaration, observe] of kinds) {
+for (const [kind, declaration, observe, options] of kinds) {
   test(`move a constant past a retained ${kind}`, () => {
-    accept(`const a = 2; ${declaration} ${observe}`, [0]);
+    accept(`const a = 2; ${declaration} ${observe}`, [0], options);
   });
 }
 
 // Each declaration moves with the constant it reads; the `let` also with its writer.
-for (const [kind, declaration, observe, units] of [
-  ...kinds.filter(([kind]) => !kind.startsWith("`let`")).map((row) => [...row, [0, 1]]),
-  ["`let` and its writer", "let b = [a]; b = [...b, a];", "console.log(b);", [0, 1, 2]],
+for (const [kind, declaration, observe, units, options] of [
+  ...kinds
+    .filter(([kind]) => !kind.startsWith("`let`"))
+    .map(([kind, declaration, observe, options]) => [kind, declaration, observe, [0, 1], options]),
+  ["`let` and its writer", "let b = [a]; b = [...b, a];", "console.log(b);", [0, 1, 2], objectLog],
   [
     "arrow with an opaque body",
     "const f = (o) => { let n = 0; for (const k in o) n += o[k] * a; return n; };",
     "console.log(f({ x: 1, y: 2 }));",
     [0, 1],
   ],
-  ["generator function expression", "const g = function* () { yield a; };", "console.log([...g()]);", [0, 1]],
+  [
+    "generator function expression",
+    "const g = function* () { yield a; };",
+    "console.log([...g()]);",
+    [0, 1],
+    { reason: "resuming a generator requires suspension semantics" },
+  ],
 ]) {
-  test(`move a ${kind} with the constant it reads`, () => accept(`const a = 2; ${declaration} ${observe}`, units));
+  test(`move a ${kind} with the constant it reads`, () =>
+    accept(`const a = 2; ${declaration} ${observe}`, units, options));
 }
 
 // `C` logs when constructed; `note` logs when the object literal calls it.
@@ -72,7 +79,8 @@ for (const [kind, declaration] of [
   test(`move a ${kind} with its contiguous neighbours`, () => {
     accept(
       `${prologue} const a = 1; ${declaration} const c = new C(2); console.log(log, b.n ?? b.v, c.v); export { b, c };`,
-      [0, 1, 2, 3, 4, 5]
+      [0, 1, 2, 3, 4, 5],
+      objectLog
     );
   });
   test(`refuse to move a ${kind} ahead of an effect`, () => {
@@ -91,8 +99,8 @@ test("an exchange refusal names each unit's module and schedule position, and th
     new RegExp(
       String.raw`unit 5 may throw ahead of units it follows in the source \(` +
         String.raw`unit 4 in \`entry\.mjs\` at 4, then in \`entry\.mjs\` at 5; ` +
-        String.raw`unit 5 in \`entry\.mjs\` at 5, then in \`worker\.mjs\` at 4; ` +
-        String.raw`module evaluation order \[\`entry\.mjs\`\], then \[\`worker\.mjs\`, \`entry\.mjs\`\]\)`
+        String.raw`unit 5 in \`entry\.mjs\` at 5, then in \`moved\.mjs\` at 4; ` +
+        String.raw`module evaluation order \[\`entry\.mjs\`\], then \[\`moved\.mjs\`, \`entry\.mjs\`\]\)`
     )
   );
 });
@@ -108,7 +116,7 @@ for (const [name, source, units, reason] of [
     "a reader of one destructured name moved away from its declaration",
     "const { x, y } = { x: 1, y: 2 }; const a = [y]; export { a, x };",
     [1],
-    /import cycle between worker\.mjs and entry\.mjs/,
+    /import cycle between moved\.mjs and entry\.mjs/,
   ],
 ]) {
   test("refuse " + name, () => refuse(source, units, reason));
@@ -119,6 +127,8 @@ for (const [kind, declaration] of [
   ["`__proto__` entry", "const b = { __proto__: null, a };"],
 ]) {
   test(`move an object literal with a ${kind}`, () => {
-    accept(`const a = 2; ${declaration} console.log(b.x ?? b.a, Object.getPrototypeOf(b) === null);`, [0, 1]);
+    accept(`const a = 2; ${declaration} console.log(b.x ?? b.a, Object.getPrototypeOf(b) === null);`, [0, 1], {
+      flags: intrinsics,
+    });
   });
 }

@@ -274,14 +274,14 @@ def defineOwnProps (growth : Option Nat) (o : Obj) (k : PropertyKey) (p : Proper
 properties use the same descriptor rules as other objects. -/
 def ownIndexWrite (o : Obj) (k : PropertyKey) : Option (Option Nat) :=
   if o.integerView.isSome && (integerIndex k).isSome then none
-  else if o.array && !o.frozen && (k.string?.bind arrayIndex?).isSome then arrayIndexWrite o k
+  else if o.array && o.extensible && (k.string?.bind arrayIndex?).isSome then arrayIndexWrite o k
   else some none
 
 /-- `DefinePropertyOrThrow` on the object at `a`. -/
 def defineOwn (a : Addr) (k : PropertyKey) (d : Desc) : M W Unit := do
   let original ← getNonProxyObj a
-  if original.frozen && (original.props.lookup k).isNone then
-    throwErr .type "cannot add property to a frozen object"
+  if !original.extensible && (original.props.lookup k).isNone then
+    throwErr .type "cannot add property to a non-extensible object"
   else if original.array && k == .str "length" && d.value.isSome then
     unknown "array length value is changed"
   else
@@ -470,7 +470,7 @@ def setOnReceiverOutcome (receiver : Val) (k : PropertyKey) (v : Val) : M W SetO
       return .rejected s!"cannot assign to read only property {k}"
     | some _ => defineOwn r k { value := some v }
     | none =>
-      if obj.frozen then return .rejected "cannot add property to a frozen object"
+      if !obj.extensible then return .rejected "cannot add property to a non-extensible object"
       defineOwn r k
         { value := some v, writable := some true, enumerable := some true, configurable := some true }
     return .applied
@@ -707,8 +707,8 @@ def setModeledPrototype (target : Addr) (parent : Option Addr) : M W Val := do
   let object ← getNonProxyObj target
   if object.proto == parent then
     pure (.obj target)
-  else if object.frozen then
-    throwErr .type "cannot change the prototype of a frozen object"
+  else if !object.extensible then
+    throwErr .type "cannot change the prototype of a non-extensible object"
   else if ← walkPrototype target parent then
     throwErr .type "cyclic __proto__ value"
   else
@@ -761,15 +761,15 @@ def readProxyKeys (call : Call W) (source : Addr) : Nat → Nat → M W (List Pr
     let key ← toKey value
     return key :: (← readProxyKeys call source remaining (index + 1))
 
-/-- The modeled non-extensible objects are frozen. For ordinary objects
-and arrays, props includes even non-enumerable keys such as array length. -/
+/-- The [[OwnPropertyKeys]] invariants (§10.5.11). For ordinary objects and arrays, props includes even
+non-enumerable keys such as array length. -/
 def checkProxyKeys (target : Obj) (keys : List PropertyKey) : Except Abort (List PropertyKey) := do
   if target.integerView.isSome || target.code.isSome then
     throw (.unknown "unsupported Proxy ownKeys target")
   for (key, desc) in target.props do
-    if (target.frozen || !desc.configurable) && !keys.contains key then
+    if (!target.extensible || !desc.configurable) && !keys.contains key then
       throw (.error .type "Proxy ownKeys omitted a required target key")
-  if target.frozen && keys.length != target.props.length then
+  if !target.extensible && keys.length != target.props.length then
     throw (.error .type "Proxy ownKeys added a key to a non-extensible target")
   return keys
 
@@ -805,7 +805,7 @@ def copySpread (call : Call W) (target : Addr) (excluded : List Name) : Val → 
   | .error .. => unknown "object spread inspects an engine error"
 
 def proxyObject (target handler : Addr) (callable : Bool) : Obj :=
-  { proto := none, props := [], proxy := some ⟨target, handler, callable⟩ }
+  { proto := none, props := [], kind := .proxy ⟨target, handler, callable⟩ }
 
 /-- A handler can itself be a Proxy. Check the address without reading any
 properties: GetMethod runs only when a trap is needed. -/

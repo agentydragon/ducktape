@@ -75,6 +75,12 @@ const positions = [
   [true],
   [null],
 ];
+for (const source of [text, isolated]) {
+  for (const position of positions) {
+    const result = source.charAt(...position);
+    expected.push(result.length ? [result.charCodeAt(0)] : []);
+  }
+}
 for (const method of ["startsWith", "endsWith", "includes", "indexOf"]) {
   for (const query of ["", "a", "😀", "z", "a😀z", "a😀zz", "\ud83d", "\ude00"]) {
     for (const position of positions) expected.push(text[method](query, ...position));

@@ -244,14 +244,14 @@ for (const [name, change, refusal] of [
   [
     "stale-owner",
     (requests) => [...requests, { source: "lib/api.mjs", target: "stale.mjs", units: [1] }],
-    /operation 4: lib\/api.mjs: source unit 1 belongs to `shared\/tick.mjs`/,
+    /operation 4: source unit 1 belongs to `shared\/tick.mjs`/,
   ],
   [
     "introduced-cycle",
     // `advance` reads the hoisted `tick` declared after it, which stays behind.
     ([first, second, third]) => [first, { ...second, units: [0], importOrder: ["lib/api.mjs"] }, third],
     // The worker's lazy read closes a cycle, but `lib/api.mjs` would have to export `tick`.
-    /operation 2: lib\/api\.mjs: entry exports resolve to different linked cells; extra 1: "tick"/,
+    /operation 2: move would create an import cycle between shared\/advance\.mjs and lib\/api\.mjs; lib\/api\.mjs: entry exports resolve to different linked cells; extra 1: "tick"/,
   ],
   [
     "writer-left-behind",

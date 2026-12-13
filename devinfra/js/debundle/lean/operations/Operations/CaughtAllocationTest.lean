@@ -39,7 +39,7 @@ public def main : IO Unit := do
   checkRethrow
   let state ← parse source
   let moved ← IO.ofExcept ((state.apply (.move ⟨state.entry, "early.mjs", [1, 2], .exact []⟩) []).mapError (·.reason))
-  unless moved.layout.strength = .runs do throw (IO.userError "graph lost the exact exchange")
+  unless moved.layout.strength = .allOutcomes do throw (IO.userError "graph lost the exact exchange")
   let linked := (← IO.ofExcept state.originalLink).link
   let call :: record :: labels :: _ := unitsOf linked.linked | throw (IO.userError "missing linked units")
   unless (CaughtAllocation.check? linked.ready [] call record).isSome do
