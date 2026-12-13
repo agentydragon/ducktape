@@ -931,6 +931,16 @@ js_test(
 )
 
 js_test(
+    name = "strict_arguments_test",
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "strict_arguments_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "object_freeze_test",
     data = [
         "//devinfra/js/debundle/lean:observe_module",
