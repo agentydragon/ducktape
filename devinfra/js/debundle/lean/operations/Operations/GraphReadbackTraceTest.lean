@@ -138,8 +138,10 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
                       | throw (IO.userError "the source throw did not use the final startup display")
                   | .stopped _ _ _ .fuel =>
                     throw (IO.userError "the ample-fuel startup unexpectedly exhausted fuel")
-                  | .stopped _ _ _ (.unknown _) | .stopped _ _ _ (.violated _) =>
-                    throw (IO.userError "the startup hit a different model stop")
+                  | .stopped count _ _ (.unknown why) =>
+                    throw (IO.userError s!"startup hit unsupported model behavior after {count} units: {why}")
+                  | .stopped count _ _ (.violated promise) =>
+                    throw (IO.userError s!"startup violated {promise} after {count} units")
 
 public def main : IO Unit := do
   checkEnding false
