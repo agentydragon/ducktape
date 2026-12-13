@@ -165,7 +165,7 @@ func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, install
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
 		ON CONFLICT (app_id, installation_id, repository_id, pull_request_number, event, entity_id)
 		DO UPDATE SET last_sequence = EXCLUDED.last_sequence, payload = EXCLUDED.payload
-		RETURNING COALESCE(payload->>'action', '')`,
+		RETURNING COALESCE(action, '')`,
 		appID, installationID, repositoryID, pullRequestNumber, event, entityID, sequence, string(encoded)).Scan(&result.action)
 	return result, err
 }
