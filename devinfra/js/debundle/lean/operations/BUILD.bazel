@@ -2136,17 +2136,36 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "operations_graph_retained_reply_readback",
+    srcs = ["Operations/GraphRetainedReplyReadback.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_retained_reply",
+        ":operations_graph_trace",
+    ],
+)
+
 lean_proof_test(
     name = "operations_graph_retained_reply_axioms_test",
-    modules = ["Operations.GraphRetainedReply"],
+    modules = [
+        "Operations.Graph",
+        "Operations.GraphRetainedReply",
+        "Operations.GraphRetainedReplyReadback",
+    ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphState.apply_batch_frame",
+        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_baseline",
+        "EsmSplit.Approaches.Operations.GraphState.init_promises",
         "EsmSplit.Approaches.Operations.GraphState.apply_retainedReplies",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_retainedReplies",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_twoPrefixReplies",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_successfulReplyPrefix",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_retainedReplies",
+        "EsmSplit.Approaches.Operations.GraphState.Readback.retainedReplies",
+        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_batchReadback_retainedReplies",
     ],
-    deps = [":operations_graph_retained_reply"],
+    deps = [":operations_graph_retained_reply_readback"],
 )
 
 executable_test(
@@ -2154,10 +2173,14 @@ executable_test(
     src = "Operations/GraphRetainedReplyTest.lean",
     module_system = True,
     deps = [
-        ":operations_graph_retained_reply",
+        ":operations_graph_realization",
+        ":operations_graph_retained_reply_readback",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -2167,10 +2190,14 @@ test_runner(
     src = "Operations/GraphRetainedReplyTest.lean",
     module_system = True,
     deps = [
-        ":operations_graph_retained_reply",
+        ":operations_graph_realization",
+        ":operations_graph_retained_reply_readback",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )

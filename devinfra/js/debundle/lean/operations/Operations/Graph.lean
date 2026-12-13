@@ -1273,6 +1273,15 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
     (checkExactOrder request (state.together next.parts)).mapError Refusal.ofReason
     return next
 
+/-- A retained batch changes the checked layout while keeping the host
+promises and original program under which the graph was initialized. -/
+theorem GraphState.apply_batch_frame {state next : GraphState} {moves imports existing}
+    (accepted : state.apply (.batch moves imports) existing = .ok next) :
+    next.promises = state.promises ∧ next.installed = state.installed := by
+  simp only [GraphState.apply] at accepted
+  obtain ⟨parts, layout, checked, rfl⟩ := GraphState.batch_checked accepted
+  exact ⟨rfl, rfl⟩
+
 private theorem GraphState.apply_move {state next : GraphState} {request existing}
     (accepted : state.apply (.move request) existing = .ok next) :
     state.applyMove request existing = .ok next := by
@@ -1685,6 +1694,22 @@ theorem applyAll_snoc {σ α : Type} {step : σ → α → Except Refusal σ}
   rw [List.zipIdx_append, List.foldlM_append, prior]
   simp [List.zipIdx_cons, accepted, Except.mapError, bind, Except.bind, pure, Except.pure]
 
+/-- A single accepted rename after a checked prefix changes only display metadata.
+Its promises and both installed programs remain those of the prefix state. -/
+theorem GraphState.applyAll_rename_frame {state next : GraphState} {op : RenameOperation}
+    {existing : List String}
+    (accepted : applyAll (·.apply · existing) state [.rename op] = .ok next) :
+    next.promises = state.promises ∧ next.installed = state.installed ∧
+      next.layout.installed = state.layout.installed := by
+  have applied : state.apply (.rename op) existing = .ok next := by
+    exact of_mapError_ok (by simpa [applyAll] using accepted)
+  unfold GraphState.apply at applied
+  have renamed := of_mapError_ok applied
+  dsimp only [GraphState.rename, bind, Except.bind] at renamed
+  repeat' first | contradiction | split at renamed
+  cases renamed
+  exact ⟨rfl, rfl, rfl⟩
+
 private theorem GraphState.applyAll_installed {state next : GraphState} {ops : List Operation}
     {existing : List String} (accepted : applyAll (·.apply · existing) state ops = .ok next) :
     next.installed = state.installed ∧ next.before = state.before ∧
@@ -1899,6 +1924,15 @@ theorem GraphState.applyKeepGoing_accepted {state next : GraphState} {ops : List
     applyAll (·.apply · existing) state (acceptedOperations ops refused) = .ok next :=
   applyAll_accepted (applyKeepGoing_replay run)
 
+/-- The accepted subset keeps the original startup program, including across
+refusals and display-only operations. -/
+theorem GraphState.applyKeepGoing_baseline {state next : GraphState} {ops : List Operation}
+    {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
+    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused)) :
+    next.installed = state.installed :=
+  (applyAll_installed (applyKeepGoing_accepted run)).1
+
 /-- Installation of the final raw graph follows from the accepted log,
 including exchanges, empty logs and a final display-only operation. -/
 theorem GraphState.applyAll_installation {ps entry input} {state next : GraphState}
@@ -2053,6 +2087,15 @@ theorem GraphState.applyKeepGoing_checkedLayout {ps entry input} {state next : G
   exact ⟨(install.1 (init_installed initialized).1).1, pair.before.forWorld w display, pair.after.forWorld w display,
     congrArg (linkState w display) ready, OrderedRegion.sameUnits_capture same,
     publicCells (pair.before.forWorld w display) (pair.after.forWorld w display)⟩
+
+/-- Initialization records exactly the promise profile used to decode and
+check the graph. -/
+theorem GraphState.init_promises {ps entry input state}
+    (initialized : GraphState.init ps entry input = .ok state) : state.promises = ps := by
+  simp only [GraphState.init, bind, Except.bind] at initialized
+  repeat' first | contradiction | split at initialized
+  cases initialized
+  rfl
 
 /-- Observe a public binding in the state left by normal completion or
 an uncaught throw. The address distinguishes aliases from equal values.
