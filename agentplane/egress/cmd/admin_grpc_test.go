@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -379,17 +380,12 @@ const (
 func identityRulesIndex(testAgent auth.Identity) *policy.Index {
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(testAgent)
-	index.Rules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNS, Name: rulesPolicyName, UID: types.UID("test-policy-set-" + rulesPolicyName)},
-		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{
-			{Type: resources.EgressRuleType, Hosts: []string{rulesHost}},
-		}},
-	})
+	index.Rules.PutPolicySet(policytest.Set(testPolicyNS, rulesPolicyName, policyapi.Rule{Type: resources.EgressRuleType, Hosts: []string{rulesHost}}))
 	index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNS, Name: testAgent.Name},
 		Spec: policyapi.PolicyBindingSpec{
 			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: testAgent.Name, UID: testAgent.UID}},
-			PolicySetRefs: []policyapi.SetReference{{Name: rulesPolicyName, UID: "test-policy-set-" + rulesPolicyName}},
+			PolicySetRefs: policytest.SetRefs(rulesPolicyName),
 		},
 	})
 	return index

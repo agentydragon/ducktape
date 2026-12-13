@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 )
@@ -78,7 +79,7 @@ func TestProtocolFeatureGates(t *testing.T) {
 			}))
 			origin := func(port string) string { return "https://" + fixtureHost + ":" + port }
 			credential := resources.Credential{
-				UID: testCredentialUID("scm"), Name: "scm", Source: resources.SecretKey{Name: "scm", Key: "token"},
+				UID: policytest.CredentialUID("scm"), Name: "scm", Source: resources.SecretKey{Name: "scm", Key: "token"},
 				Targets: []resources.Target{
 					resources.BasicPassword{Header: "Authorization"},
 					resources.SchemeToken{Header: "Authorization", Scheme: "Bearer"},
