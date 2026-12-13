@@ -3941,11 +3941,12 @@ the name references to switch, one PR each:
   The [App](https://github.com/agentydragon/ducktape/pull/24316),
   [direct-only writer](https://github.com/agentydragon/ducktape/pull/24317) and
   [migration 23](https://github.com/agentydragon/ducktape/pull/24318) have merged.
-  On 2026-12-12 at 22:14 PST both staging replicas ran `cb8639c`, which includes migration 23.
-  All 17 managed RoleBindings matched the pre-rollout roles and subjects. Confirm
-  [schema 23 and zero legacy rows](../policy_controller/README.md#removing-stored-projections)
-  on the staging primary. Keep `8eb639d` as the earliest supported Policy Controller
-  rollback image. A dual writer could restore removed projections.
+  The [staging postflight](../policy_controller/README.md#removing-stored-projections) on
+  2026-12-12 at 22:29 PST confirmed schema 23 with no legacy fields or incompatible rows
+  across 13 bindings and six grants. All pins matched, all conditions were current and true,
+  and the four standing credentials and 17 managed RoleBindings were unchanged.
+  Keep `8eb639d` as the earliest supported Policy Controller rollback image. A dual writer
+  could restore removed projections.
 - **Attribution:** [mail](https://github.com/agentydragon/ducktape/pull/23558) records sender
   Identity and optional Sandbox UID. The [Dispatcher](../session_dispatcher/dispatcher/mailbox.go)
   still requires a Sandbox owner for Identity callers and the [store](../session_dispatcher/internal/store/mailbox.go)
