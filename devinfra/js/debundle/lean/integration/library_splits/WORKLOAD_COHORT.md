@@ -152,9 +152,7 @@ still declines the standalone export row; the new constructor handles it.
 The identifier request remains **0/1** at the same eager `RegExp` boundary.
 Only the comparison uses #20615; the workload replay can land independently.
 
-```sh
-bbr test //devinfra/js/debundle/lean/integration/library_splits:acorn_consumer --test_output=all
-```
+Historical experiment. The standalone test has been retired.
 
 ## First boundary for the four full library inputs
 

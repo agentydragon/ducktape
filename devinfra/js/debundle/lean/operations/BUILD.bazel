@@ -294,6 +294,8 @@ js_test(
         "fixtures/import_cycles/partial_facade/consumer.mjs",
         "fixtures/import_cycles/partial_facade/entry.mjs",
         "fixtures/import_cycles/partial_facade/operations.json",
+        "fixtures/import_cycles/snapshot/entry.mjs",
+        "fixtures/import_cycles/snapshot/operations.json",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "import_cycles_test.mjs",
