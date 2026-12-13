@@ -26,7 +26,7 @@ const policySet = create(PolicySetSchema, {
 function binding(name: string, egressDiagnostics: EgressBindingDiagnostics, policySetName = "shared-policy") {
   return create(PolicyBindingSchema, {
     identity: { name, uid: `uid-${name}` },
-    spec: { policySets: [policySetName] },
+    spec: { policySetRefs: [{ name: policySetName, uid: policySet.identity?.uid ?? "" }] },
     egressDiagnostics,
   });
 }
@@ -64,6 +64,24 @@ it("opens configured rules and withholds aggregate egress claims when active bin
 
   await rerender(content(resolved, resolved));
   expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("resolves for egress");
+});
+
+it("does not display a same-named PolicySet from a different UID or an unpinned reference", async () => {
+  const stale = create(PolicyBindingSchema, {
+    identity: { name: "stale-grant", uid: "uid-stale-grant" },
+    spec: { policySetRefs: [{ name: "shared-policy", uid: "deleted-uid" }] },
+  });
+  const unpinned = create(PolicyBindingSchema, {
+    identity: { name: "unpinned-grant", uid: "uid-unpinned-grant" },
+    spec: { policySetRefs: [{ name: "shared-policy", uid: "" }] },
+  });
+  const { container } = await mountWithMantine(
+    <MemoryRouter>
+      <EffectivePolicySets identityName="tester" bindings={[stale, unpinned]} sets={[policySet]} />
+    </MemoryRouter>
+  );
+  expect(container.querySelector('[aria-label="Effective policy sets"]')).toBeNull();
+  expect(container.textContent).toContain("No policy sets are currently bound to this identity.");
 });
 
 it("shows resolved and refused diagnostics for a PostgreSQL-only set", async () => {

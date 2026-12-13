@@ -59,7 +59,7 @@ const definitions: [string, JsonValue[]][] = [
       {
         type: "egress",
         hosts: ["build.example.test", "remote-build.example.test"],
-        credentialRef: { name: "build-cache" },
+        credentialRef: { name: "build-cache", uid: "credential-build-cache" },
       },
     ],
   ],
@@ -117,7 +117,7 @@ const definitions: [string, JsonValue[]][] = [
         hosts: ["api.example.test"],
         methods: ["GET"],
         paths: ["/repos/example-org/private/tarball/*"],
-        credentialRef: { name: "harness-github-pat" },
+        credentialRef: { name: "harness-github-pat", uid: "credential-uid" },
       },
       {
         type: "egress",
@@ -135,7 +135,7 @@ const definitions: [string, JsonValue[]][] = [
         type: "egress",
         hosts: ["api.example.test", "git.example.test", "downloads.example.test", "*.content.example.test"],
         methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-        credentialRef: { name: "harness-github-pat" },
+        credentialRef: { name: "harness-github-pat", uid: "credential-uid" },
       },
     ],
   ],
@@ -189,7 +189,7 @@ const definitions: [string, JsonValue[]][] = [
       {
         type: "egress",
         hosts: ["kubernetes.default.svc"],
-        credentialRef: { name: "harness-kube-token" },
+        credentialRef: { name: "harness-kube-token", uid: "credential-kube-uid" },
         clusterInternal: true,
       },
     ],
@@ -201,7 +201,7 @@ const definitions: [string, JsonValue[]][] = [
         type: "egress",
         hosts: ["kubernetes.default.svc"],
         methods: ["GET"],
-        credentialRef: { name: "harness-kube-token" },
+        credentialRef: { name: "harness-kube-token", uid: "credential-kube-uid" },
         clusterInternal: true,
       },
     ],
@@ -272,7 +272,7 @@ export function realisticPolicyGrants(): {
   const sets = definitions.map(([name, rules]) =>
     fromJson(PolicySetSchema, { identity: { namespace, name, uid: `set-${name}` }, generation: "1", spec: { rules } })
   );
-  const references = sets.map((set) => set.identity!.name);
+  const references = sets.map((set) => ({ name: set.identity!.name, uid: set.identity!.uid }));
   const resolvedSets = sets.map((set) => ({
     identity: set.identity,
     generation: set.generation,
@@ -289,7 +289,7 @@ export function realisticPolicyGrants(): {
       subjectIdentityUid: subject === "personal" ? PERSONAL_IDENTITY_UID : identity.identity!.uid,
       generation: "1",
       labels: owned ? { "agentplane.allegedly.works/identity-uid": "identity-coder" } : {},
-      spec: { subject: { identity: { name: subject } }, policySets: references },
+      spec: { subject: { identity: { name: subject } }, policySetRefs: references },
       egressDiagnostics: {
         resolvedSets: resolvedSets.map(({ identity, generation, ruleIndices }) => ({
           identity: { namespace: identity!.namespace, name: identity!.name, uid: identity!.uid },
@@ -309,7 +309,7 @@ export function realisticPolicyGrants(): {
       generation: "1",
       spec: {
         subject: { identity: { name: "coder-identity" } },
-        policySets: ["github-agent"],
+        policySetRefs: [{ name: "github-agent", uid: "set-github-agent" }],
         expiresAt: ago(-6 * 24 * HOUR),
       },
       egressDiagnostics: {
@@ -334,7 +334,10 @@ export function realisticPolicyGrants(): {
       ],
       spec: {
         subject: { identity: { name: "coder-identity" } },
-        policySets: ["github-agent", "rerun-failed-jobs"],
+        policySetRefs: [
+          { name: "github-agent", uid: "set-github-agent" },
+          { name: "rerun-failed-jobs", uid: "set-rerun-failed-jobs" },
+        ],
       },
       egressDiagnostics: {
         resolvedSets: [
