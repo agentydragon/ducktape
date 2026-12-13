@@ -2146,6 +2146,7 @@ executable_test(
     deps = [
         ":operations_graph_readback_trace",
         "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )

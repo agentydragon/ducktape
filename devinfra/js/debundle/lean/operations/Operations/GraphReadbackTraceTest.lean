@@ -2,15 +2,16 @@ module
 
 import Operations.GraphReadbackTrace
 import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
 private def checkEnding (shouldThrow : Bool) : IO Unit := do
   let promises := [HostPromise.ecmascript]
-  let world := HostPremises.ecmascript.specialize World.probe
+  let world := HostPremises.ecmascript.specialize ECMAScriptStartup.world
   let .ok ⟨admitted⟩ := HostPromise.admitObservations
-      (HostPremises.satisfied_specialize HostPremises.ecmascript World.probe) promises
+      (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) promises
     | throw (IO.userError "could not establish the ECMAScript host promise")
   let sourceText :=
     "const left = 40; const right = 2; let progress = 0; progress = progress + 1; " ++
@@ -93,6 +94,9 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
                     have _readback := GraphState.applyKeepGoing_startupReadback
                       initialized run exactRun admitted source trace
                       (original := sourceModule) sourceMember (cells := sourceCells) resolved answerMember
+                    have _progressReadback := GraphState.applyKeepGoing_startupReadback
+                      initialized run exactRun admitted source trace
+                      (original := sourceModule) sourceMember (cells := sourceCells) resolved progressMember
                     have _nameReadback := GraphState.applyKeepGoing_startupReadback
                       initialized run exactRun admitted source trace
                       (original := sourceModule) sourceMember (cells := sourceCells) resolved nameMember
@@ -119,6 +123,9 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
                     have _readback := GraphState.applyKeepGoing_startupReadback
                       initialized run exactRun admitted source trace
                       (original := sourceModule) sourceMember (cells := sourceCells) resolved answerMember
+                    have _progressReadback := GraphState.applyKeepGoing_startupReadback
+                      initialized run exactRun admitted source trace
+                      (original := sourceModule) sourceMember (cells := sourceCells) resolved progressMember
                     have _nameReadback := GraphState.applyKeepGoing_startupReadback
                       initialized run exactRun admitted source trace
                       (original := sourceModule) sourceMember (cells := sourceCells) resolved nameMember
