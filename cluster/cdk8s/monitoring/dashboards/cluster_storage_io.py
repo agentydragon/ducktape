@@ -18,6 +18,7 @@ from cluster.cdk8s.monitoring.dashboards.foundation import (
 )
 from cluster.cdk8s.monitoring.pod_nodes import NODE_EXPORTER_POD, pod_node_join
 
+_SERVICE_SCOPE = "Cluster-wide service telemetry; storage tier selection does not apply."
 _STORAGE_TIER = f'max by (node, {STORAGE_TIER_LABEL}) (kube_node_labels{{node=~"$node", {STORAGE_TIER_MATCHER}}})'
 _EXPORTER_JOIN = pod_node_join(NODE_EXPORTER_POD)
 
@@ -107,7 +108,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 "Cluster-wide S3 bytes received by bucket",
                 'topk(${topk}, sum by (bucket) (rate(SeaweedFS_s3_bucket_traffic_received_bytes_total{bucket!=""}[5m])))',
                 legend="{{bucket}}",
-                description="Cluster-wide service telemetry; storage tier selection does not apply. Logical bytes received by SeaweedFS S3, broken down by bucket. This is ingress to SeaweedFS and is not the same as physical disk writes.",
+                description=f"{_SERVICE_SCOPE} Logical bytes received by SeaweedFS S3, broken down by bucket. This is ingress to SeaweedFS and is not the same as physical disk writes.",
                 position=dashboard.GridPos(h=10, y=50),
                 table_view=True,
                 field=dashboard.FieldConfig(unit="Bps"),
@@ -117,7 +118,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 "Cluster-wide S3 bytes sent by bucket",
                 'topk(${topk}, sum by (bucket) (rate(SeaweedFS_s3_bucket_traffic_sent_bytes_total{bucket!=""}[5m])))',
                 legend="{{bucket}}",
-                description="Cluster-wide service telemetry; storage tier selection does not apply. Logical bytes sent by SeaweedFS S3, broken down by bucket.",
+                description=f"{_SERVICE_SCOPE} Logical bytes sent by SeaweedFS S3, broken down by bucket.",
                 position=dashboard.GridPos(h=10, x=12, y=50),
                 table_view=True,
                 field=dashboard.FieldConfig(unit="Bps"),
@@ -129,7 +130,7 @@ def build_dashboard() -> dashboard.Dashboard:
                     loki_query('sum by (namespace) (bytes_rate({namespace=~".+"}[5m]))').query_type("range").build()
                 ],
                 title="Cluster-wide Loki log bytes by namespace",
-                description="Cluster-wide service telemetry; storage tier selection does not apply. Logical log volume accepted by Loki, grouped by namespace.",
+                description=f"{_SERVICE_SCOPE} Logical log volume accepted by Loki, grouped by namespace.",
                 datasource=loki_datasource(),
                 grid_pos=dashboard.GridPos(h=10, y=60),
                 options=series_options(sort=common.SortOrder.DESCENDING),
@@ -144,7 +145,7 @@ def build_dashboard() -> dashboard.Dashboard:
                     .build()
                 ],
                 title="Cluster-wide Loki log bytes by pod",
-                description="Cluster-wide service telemetry; storage tier selection does not apply. Logical log volume accepted by Loki, grouped by namespace and pod.",
+                description=f"{_SERVICE_SCOPE} Logical log volume accepted by Loki, grouped by namespace and pod.",
                 datasource=loki_datasource(),
                 grid_pos=dashboard.GridPos(h=10, x=12, y=60),
                 options=series_options(sort=common.SortOrder.DESCENDING),
@@ -155,7 +156,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 "Cluster-wide scraped samples/s by target",
                 'topk(${topk}, sum by (job, namespace, service, instance) (sum_over_time(scrape_samples_post_metric_relabeling{job!=""}[5m]) / 300))',
                 legend="{{job}} {{namespace}}/{{service}} {{instance}}",
-                description="Cluster-wide service telemetry; storage tier selection does not apply. Estimated samples/s per scrape target, derived from the per-scrape sample count over five minutes. Shows only the selected top rows; this pre-ingestion estimate does not include direct OTLP or Tempo metrics-generator writes counted by Mimir.",
+                description=f"{_SERVICE_SCOPE} Estimated samples/s per scrape target, derived from the per-scrape sample count over five minutes. Shows only the selected top rows; this pre-ingestion estimate does not include direct OTLP or Tempo metrics-generator writes counted by Mimir.",
                 position=dashboard.GridPos(h=10, y=70),
                 table_view=True,
                 field=dashboard.FieldConfig(unit="ops"),
@@ -169,7 +170,7 @@ def build_dashboard() -> dashboard.Dashboard:
                     ).build()
                 ],
                 title="Cluster-wide Mimir samples/s",
-                description="Cluster-wide service telemetry; storage tier selection does not apply. Samples accepted by Mimir's distributor for the anonymous tenant, including scrape and direct-write sources. Rejected and deduplicated samples are excluded, so this is not expected to equal the scrape-target estimate.",
+                description=f"{_SERVICE_SCOPE} Samples accepted by Mimir's distributor for the anonymous tenant, including scrape and direct-write sources. Rejected and deduplicated samples are excluded, so this is not expected to equal the scrape-target estimate.",
                 datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=10, w=6, x=12, y=70),
                 options=stat.Options(reduce_options=last_value()),
@@ -185,7 +186,7 @@ def build_dashboard() -> dashboard.Dashboard:
                     ).build()
                 ],
                 title="Cluster-wide scraped samples/s",
-                description="Cluster-wide service telemetry; storage tier selection does not apply. Estimated average rate from per-scrape sample counts over five minutes, across all scrape targets. Excludes direct OTLP and Tempo metrics-generator writes sent to Mimir.",
+                description=f"{_SERVICE_SCOPE} Estimated average rate from per-scrape sample counts over five minutes, across all scrape targets. Excludes direct OTLP and Tempo metrics-generator writes sent to Mimir.",
                 datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=10, w=6, x=18, y=70),
                 options=stat.Options(reduce_options=last_value()),

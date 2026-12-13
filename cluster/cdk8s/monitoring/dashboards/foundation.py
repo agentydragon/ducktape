@@ -280,6 +280,11 @@ def storage_bar_fields(overrides: list[dashboard.DashboardFieldConfigSourceOverr
     )
 
 
+STORAGE_MACHINE_HELP = (
+    "The Storage tier selector filters by node labels; Machine filters node-owned panels. This is node-level "
+    "filtering. If a node later has both SSD and HDD, per-device media labels will be needed to separate "
+    "those disks."
+)
 STORAGE_TIER_LABEL = "label_storage_allegedly_works_tier"
 STORAGE_TIER_MATCHER = f'{STORAGE_TIER_LABEL}=~"$storage_tier"'
 

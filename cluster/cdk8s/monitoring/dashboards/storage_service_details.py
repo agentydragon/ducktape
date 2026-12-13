@@ -3,6 +3,7 @@
 from grafana_foundation_sdk.models import dashboard, text
 
 from cluster.cdk8s.monitoring.dashboards.foundation import (
+    STORAGE_MACHINE_HELP,
     mimir_multi_variable,
     storage_machine_variables,
     storage_panel,
@@ -13,8 +14,14 @@ _SELECTED_NODE = 'node=~"$node"'
 _SEAWEEDFS_JOIN = pod_node_join('namespace="seaweedfs"', _SELECTED_NODE)
 _CLICKHOUSE_JOIN = pod_node_join('namespace="clickhouse"', _SELECTED_NODE)
 
+_CNPG_DESCRIPTION = (
+    "CNPG exporter database-size values from pods on the selected machine. This database metric is not total "
+    "PGDATA filesystem use; replicas report their own copies and must not be added across machines as unique "
+    "data."
+)
 _CNPG_BYTES = f'max by (node, namespace, job, datname) (cnpg_pg_database_size_bytes{{datname!~"template0|template1"}} * {pod_node_join(_SELECTED_NODE)})'
 
+_CNPG_TABLE_LEGEND = "{{job}} {{datname}}.{{schemaname}}.{{relname}}"
 _CNPG_TABLE_LABELS = "namespace, job, datname, schemaname, relname"
 _CNPG_TABLE_SELECTOR = 'cnpg_pg_table_total_bytes{namespace=~"$pg_namespace", job=~"$pg_job", datname=~"$pg_database", schemaname=~"$pg_schema"}'
 # This is a primary-only gauge. Collapsing scrape labels makes the logical table key
@@ -34,6 +41,10 @@ _LOGICAL_BUCKET_BYTES = 'max by (bucket) (SeaweedFS_s3_bucket_size_bytes{namespa
 
 _PHYSICAL_BUCKET_BYTES = 'max by (bucket) (SeaweedFS_s3_bucket_physical_size_bytes{namespace="seaweedfs",bucket!=""})'
 
+_CLICKHOUSE_DESCRIPTION = (
+    "MergeTree bytes reported by ClickHouse pods on the selected machine, including the existing system-table "
+    "metric. This per-pod collector detail is separate from host filesystem and Piraeus pool use."
+)
 _CLICKHOUSE_BYTES = f'(max by (node, namespace, pod) (ClickHouseAsyncMetrics_TotalBytesOfMergeTreeTables{{namespace="clickhouse"}} * {_CLICKHOUSE_JOIN}) + max by (node, namespace, pod) (ClickHouseAsyncMetrics_TotalBytesOfMergeTreeTablesSystem{{namespace="clickhouse"}} * {_CLICKHOUSE_JOIN}))'
 
 
@@ -54,7 +65,8 @@ def build_dashboard() -> dashboard.Dashboard:
                 title="How to read this dashboard",
                 grid_pos=dashboard.GridPos(h=6, w=24),
                 options=text.Options(
-                    content="These are workload and collector measurements, not a third layer to add to host filesystem or Piraeus pool totals. CNPG database size is not total PGDATA filesystem use. SeaweedFS logical bucket bytes omit replicas; physical bucket and collection values overlap. ClickHouse MergeTree bytes are per-pod collector values.\n\nMachine and Storage tier filter node-owned panels. SeaweedFS S3 bucket panels are cluster-wide and are not filtered by node ownership. CNPG table panels are also cluster-wide; their filters use namespace, job, database, and schema.\n\nThe Storage tier selector filters by node labels; Machine filters node-owned panels. This is node-level filtering. If a node later has both SSD and HDD, per-device media labels will be needed to separate those disks."
+                    content="These are workload and collector measurements, not a third layer to add to host filesystem or Piraeus pool totals. CNPG database size is not total PGDATA filesystem use. SeaweedFS logical bucket bytes omit replicas; physical bucket and collection values overlap. ClickHouse MergeTree bytes are per-pod collector values.\n\nMachine and Storage tier filter node-owned panels. SeaweedFS S3 bucket panels are cluster-wide and are not filtered by node ownership. CNPG table panels are also cluster-wide; their filters use namespace, job, database, and schema.\n\n"
+                    + STORAGE_MACHINE_HELP
                 ),
             ),
             dashboard.RowPanel(title="CNPG database detail", grid_pos=dashboard.GridPos(h=1, w=24, y=6), id_val=24),
@@ -63,7 +75,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 "CNPG database size by machine now",
                 f"sort_desc({_CNPG_BYTES})",
                 legend="{{node}} {{namespace}} {{job}} {{datname}}",
-                description="CNPG exporter database-size values from pods on the selected machine. This database metric is not total PGDATA filesystem use; replicas report their own copies and must not be added across machines as unique data.",
+                description=_CNPG_DESCRIPTION,
                 position=dashboard.GridPos(y=7),
                 table_view=True,
             ),
@@ -72,7 +84,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 "Largest CNPG databases by machine over time",
                 f"topk(10, {_CNPG_BYTES})",
                 legend="{{node}} {{namespace}} {{job}} {{datname}}",
-                description="CNPG exporter database-size values from pods on the selected machine. This database metric is not total PGDATA filesystem use; replicas report their own copies and must not be added across machines as unique data.",
+                description=_CNPG_DESCRIPTION,
                 position=dashboard.GridPos(x=12, y=7),
             ),
             dashboard.RowPanel(
@@ -82,7 +94,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 18,
                 "Largest CNPG tables now",
                 f"sort_desc(topk(10, {_CNPG_TABLE_BYTES}))",
-                legend="{{job}} {{datname}}.{{schemaname}}.{{relname}}",
+                legend=_CNPG_TABLE_LEGEND,
                 description="Current allocated bytes for the ten largest tables and materialized views across the selected CNPG namespaces and jobs. The exporter reports the primary only. Grouping by namespace, job, database, schema, and relation collapses pod labels and avoids counting overlapping primary scrapes twice. The Machine and Storage tier selectors do not apply.",
                 position=dashboard.GridPos(y=17, w=24, h=8),
                 table_view=True,
@@ -91,7 +103,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 19,
                 "Largest CNPG tables over time",
                 _CNPG_TABLE_BYTES_OVER_TIME,
-                legend="{{job}} {{datname}}.{{schemaname}}.{{relname}}",
+                legend=_CNPG_TABLE_LEGEND,
                 description="Allocated bytes over time for the ten largest tables at the end of the selected time range. The end-ranked set stays fixed for the whole graph. The exporter reports the primary only; grouping by the logical table labels collapses pod labels and avoids counting overlapping primary scrapes twice.",
                 position=dashboard.GridPos(x=0, y=26, w=12, h=8),
             ),
@@ -99,7 +111,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 20,
                 "Fastest-growing CNPG tables · 1h byte change",
                 _CNPG_TABLE_GROWTH_OVER_TIME,
-                legend="{{job}} {{datname}}.{{schemaname}}.{{relname}}",
+                legend=_CNPG_TABLE_LEGEND,
                 description="One-hour change in allocated table bytes, calculated with delta because the source is a gauge. The ten fastest growers at the end of the selected range stay fixed for the whole graph; earlier points for those tables may be flat or negative. The metric is newly collected, so until a full hour is available this rolling estimate uses the samples collected so far and extrapolates across the one-hour window. The exporter reports the primary only; grouping by logical table labels avoids counting overlapping primary scrapes twice.",
                 position=dashboard.GridPos(x=12, y=26, w=12, h=8),
             ),
@@ -187,7 +199,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 "ClickHouse MergeTree bytes by machine now",
                 f"sort_desc({_CLICKHOUSE_BYTES})",
                 legend="{{node}} {{pod}}",
-                description="MergeTree bytes reported by ClickHouse pods on the selected machine, including the existing system-table metric. This per-pod collector detail is separate from host filesystem and Piraeus pool use.",
+                description=_CLICKHOUSE_DESCRIPTION,
                 position=dashboard.GridPos(y=75),
                 table_view=True,
             ),
@@ -196,7 +208,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 "ClickHouse MergeTree bytes by machine over time",
                 _CLICKHOUSE_BYTES,
                 legend="{{node}} {{pod}}",
-                description="MergeTree bytes reported by ClickHouse pods on the selected machine, including the existing system-table metric. This per-pod collector detail is separate from host filesystem and Piraeus pool use.",
+                description=_CLICKHOUSE_DESCRIPTION,
                 position=dashboard.GridPos(x=12, y=75),
             ),
         ],

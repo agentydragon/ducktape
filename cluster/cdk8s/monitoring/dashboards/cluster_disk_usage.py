@@ -3,6 +3,7 @@
 from grafana_foundation_sdk.models import bargauge, common, dashboard, piechart, stat, text
 
 from cluster.cdk8s.monitoring.dashboards.foundation import (
+    STORAGE_MACHINE_HELP,
     field_override,
     last_value,
     merged_table,
@@ -70,7 +71,8 @@ def build_dashboard() -> dashboard.Dashboard:
                 title="How to read this dashboard",
                 grid_pos=dashboard.GridPos(h=6, w=24),
                 options=text.Options(
-                    content="This dashboard covers **host ext4/XFS filesystems** only. Its filesystem totals and attribution do not include Piraeus LVM thin pools, diskful PV limits, or copy estimates; see the **Piraeus LVM storage** dashboard for those separate accounting layers.\n\nFilesystem use is size minus free bytes, deduplicated by node and device. The attribution view separates measured components, unattributed bytes, root-reserved free space, and available bytes. Repeated mounts can refer to one underlying device.\n\nThe Storage tier selector filters by node labels; Machine filters node-owned panels. This is node-level filtering. If a node later has both SSD and HDD, per-device media labels will be needed to separate those disks."
+                    content="This dashboard covers **host ext4/XFS filesystems** only. Its filesystem totals and attribution do not include Piraeus LVM thin pools, diskful PV limits, or copy estimates; see the **Piraeus LVM storage** dashboard for those separate accounting layers.\n\nFilesystem use is size minus free bytes, deduplicated by node and device. The attribution view separates measured components, unattributed bytes, root-reserved free space, and available bytes. Repeated mounts can refer to one underlying device.\n\n"
+                    + STORAGE_MACHINE_HELP
                 ),
             ),
             dashboard.Panel(
