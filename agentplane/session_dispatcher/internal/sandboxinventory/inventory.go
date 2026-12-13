@@ -10,14 +10,13 @@ import (
 	"maps"
 	"slices"
 	"sync"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
-	"github.com/sethvargo/go-retry"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -60,31 +59,13 @@ func New(environments environmentpb.EnvironmentServiceClient, namespace string, 
 
 // Run follows WatchEnvironments, reconnecting with backoff, until ctx ends.
 func (i *Inventory) Run(ctx context.Context) error {
-	backoff := retry.WithFullJitter(retry.WithCappedDuration(5*time.Second, retry.NewExponential(100*time.Millisecond)))
-	var failures uint64
-	for {
-		synced, err := i.follow(ctx)
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
+	return streaming.FollowSnapshots(ctx, i.follow, func(err error) {
 		slog.WarnContext(ctx, "Environment watch ended; reconnecting", "error", err)
-		if synced {
-			failures = 0
-		}
-		wait, _ := backoff(failures)
-		failures++
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(wait):
-		}
-	}
+	})
 }
 
 // follow runs one stream and reports whether it completed a snapshot before ending.
 func (i *Inventory) follow(ctx context.Context) (bool, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	stream, err := i.environments.WatchEnvironments(ctx, &emptypb.Empty{})
 	if err != nil {
 		return false, err

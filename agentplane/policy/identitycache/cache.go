@@ -17,9 +17,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"github.com/sethvargo/go-retry"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -251,31 +251,13 @@ func (c *Cache) currentLocked() bool {
 
 // Run follows WatchIdentities, reconnecting with backoff, until ctx ends.
 func (c *Cache) Run(ctx context.Context) error {
-	backoff := retry.WithFullJitter(retry.WithCappedDuration(5*time.Second, retry.NewExponential(100*time.Millisecond)))
-	var failures uint64
-	for {
-		synced, err := c.follow(ctx)
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
+	return streaming.FollowSnapshots(ctx, c.follow, func(err error) {
 		slog.WarnContext(ctx, "Identity watch ended; reconnecting", "error", err)
-		if synced {
-			failures = 0
-		}
-		wait, _ := backoff(failures)
-		failures++
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(wait):
-		}
-	}
+	})
 }
 
 // follow runs one stream and reports whether it completed a snapshot before ending.
 func (c *Cache) follow(ctx context.Context) (bool, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	stream, err := c.policy.WatchIdentities(ctx, &policypb.WatchIdentitiesRequest{})
 	if err != nil {
 		return false, err
