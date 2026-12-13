@@ -317,3 +317,18 @@ grafana_dashboard_visual_test(
     src = "test_agentplane_dashboard_visual.py",
     dashboard = ":agentplane.json",
 )
+
+grafana_dashboard(
+    name = "agentplane_notifications",
+    srcs = ["agentplane_notifications.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard_visual_test(
+    name = "agentplane_notifications_dashboard_visual_test",
+    src = "test_agentplane_notifications_dashboard_visual.py",
+    dashboard = ":agentplane-notifications.json",
+)
