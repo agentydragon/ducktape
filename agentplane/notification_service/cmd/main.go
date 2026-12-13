@@ -53,8 +53,6 @@ import (
 
 const (
 	migrationOnlyDatabaseURLEnv = "AGENTPLANE_NOTIFICATIONS_DATABASE_URL"
-	// shutdownGrace bounds how long open calls may finish once the process is told to stop.
-	shutdownGrace = 5 * time.Second
 	// readHeaderTimeout bounds a request's headers. There is no other server timeout: the operator's watches
 	// stream for their lease, and the webhook handler bounds itself.
 	readHeaderTimeout = 10 * time.Second
@@ -251,7 +249,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	result := graceful.Wait(ctx, failed)
 	health.Drain()
 	notifications.Drain()
-	stopped, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
+	stopped, cancel := graceful.DrainContext(ctx)
 	defer cancel()
 	_ = graceful.StopAfterHTTP(stopped, server, grpcServer)
 	return result

@@ -4,6 +4,7 @@ package graceful
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"google.golang.org/grpc"
 )
@@ -17,6 +18,12 @@ func Wait(ctx context.Context, failed <-chan error) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// DrainContext gives in-flight calls five seconds to finish, even when
+// cancellation of the service context triggered shutdown.
+func DrainContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 }
 
 // StopAfterHTTP lets in-flight HTTP handlers finish their RPCs before stopping

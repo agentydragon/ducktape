@@ -154,7 +154,9 @@ func TestStopEndsTheCallsLeftWhenItsContextEnds(t *testing.T) {
 }
 
 func TestHTTPHandlerCanFinishItsRPCDuringShutdown(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), waitLimit)
+	service, shutdown := context.WithCancel(t.Context())
+	shutdown()
+	ctx, cancel := graceful.DrainContext(service)
 	defer cancel()
 	server := grpc.NewServer()
 	grpcserver.RegisterHealthProbe(server, func(context.Context) error { return nil })

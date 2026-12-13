@@ -248,7 +248,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	stopGate() // first, so a late SERVING cannot overwrite the shutdown status
 	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	cancel()
-	closing, release := context.WithTimeout(context.Background(), 5*time.Second)
+	closing, release := graceful.DrainContext(context.Background())
 	defer release()
 	graceful.Stop(closing, server)
 	return result

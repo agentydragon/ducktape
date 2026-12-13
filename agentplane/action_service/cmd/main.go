@@ -70,8 +70,6 @@ import (
 )
 
 const (
-	// shutdownGrace bounds how long open calls may finish once the process is told to stop.
-	shutdownGrace = 5 * time.Second
 	// maxConnections and idleConnections size the pool: four kept and two more under load.
 	maxConnections  = 6
 	idleConnections = 4
@@ -708,7 +706,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	health.Drain()
 	admission.Drain()
 	drain()
-	stopped, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
+	stopped, cancel := graceful.DrainContext(ctx)
 	defer cancel()
 	graceful.Stop(stopped, grpcServer)
 	<-worked
