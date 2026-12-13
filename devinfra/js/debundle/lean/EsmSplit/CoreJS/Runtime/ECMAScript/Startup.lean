@@ -12,6 +12,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 public import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise.Setup
+public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Test
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExpMatch
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
@@ -141,10 +142,11 @@ def call? : String → Option Call
   | _ => none
 
 def callable (name : String) : Bool :=
-  (call? name).isSome || ArrayHostCalls.recognizes name ||
+  (call? name).isSome || name == Object.hasOwnHandle ||
+    name == Array.isArrayHandle || ArrayHostCalls.recognizes name ||
     name == IntrinsicName.stringFromCharCode || name == IntrinsicName.mathRandom ||
     name == IntrinsicName.numberPrototypeToString ||
-    name == RegExpTest.identity || PromiseSetup.recognizes name ||
+    name == RegExpTest.identity || name == regexpSplitHandle || PromiseSetup.recognizes name ||
     (numericOperation? name).isSome || (OwnEnumeration.kindFor name).isSome ||
     (NativeCalls.operation? name).isSome
 
@@ -154,12 +156,14 @@ def errorConstructor (config : Config) (name : String) : Option HostValue := do
 
 def hostRef (config : Config) : HostRef → State → Option (HostValue × State)
   | .property owner key, s =>
-    ((s.finalizationRegistries.ref owner key).orElse fun _ => TypedArrays.read s.memory owner key).map (·, s)
+    let value := (referenceMathMember? owner key).orElse fun _ =>
+      (s.finalizationRegistries.ref owner key).orElse fun _ => TypedArrays.read s.memory owner key
+    value.map (·, s)
   | .binding name, s => (errorConstructor config name).map (·, s)
   | _, _ => none
 
-def integerElement (backing : String) (index : Nat) (s : State) : Float :=
-  TypedArrays.element s.memory backing index
+def integerElement (view : IntegerView) (index : Nat) (s : State) : Option Float :=
+  TypedArrays.element s.memory view index
 
 def boundIdentities (s : State) : List String :=
   BoundFunctions.identities s.boundFunctions

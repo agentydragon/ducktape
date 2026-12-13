@@ -1,21 +1,18 @@
 package subscriptionstore
 
 import (
-	"context"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
 
 func TestMailboxRetryMetricsCountCommittedRetriesAndActiveDestinations(t *testing.T) {
 	f := newClaimFixture(t)
-	reader := sdkmetric.NewManualReader()
-	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
-	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
+	provider, reader := metrics.New(t)
 	registration, err := f.RegisterMailboxRetryMetrics(provider.Meter("test"))
 	if err != nil {
 		t.Fatal(err)
@@ -24,34 +21,28 @@ func TestMailboxRetryMetricsCountCommittedRetriesAndActiveDestinations(t *testin
 
 	collect := func() map[string]int64 {
 		t.Helper()
-		var metrics metricdata.ResourceMetrics
-		if err := reader.Collect(t.Context(), &metrics); err != nil {
-			t.Fatal(err)
-		}
 		got := map[string]int64{}
-		for _, scope := range metrics.ScopeMetrics {
-			for _, m := range scope.Metrics {
-				var points []metricdata.DataPoint[int64]
-				switch data := m.Data.(type) {
-				case metricdata.Gauge[int64]:
-					points = data.DataPoints
-				case metricdata.Sum[int64]:
-					points = data.DataPoints
-				default:
-					t.Fatalf("unexpected %s data %T", m.Name, m.Data)
+		for _, m := range metrics.Collect(t, reader) {
+			var points []metricdata.DataPoint[int64]
+			switch data := m.Data.(type) {
+			case metricdata.Gauge[int64]:
+				points = data.DataPoints
+			case metricdata.Sum[int64]:
+				points = data.DataPoints
+			default:
+				t.Fatalf("unexpected %s data %T", m.Name, m.Data)
+			}
+			for _, point := range points {
+				reason, _ := point.Attributes.Value("reason")
+				provider, _ := point.Attributes.Value("provider")
+				if point.Attributes.Len() != 1 && !(point.Attributes.Len() == 2 && provider.AsString() != "") {
+					t.Fatalf("unexpected metric labels: %v", point.Attributes)
 				}
-				for _, point := range points {
-					reason, _ := point.Attributes.Value("reason")
-					provider, _ := point.Attributes.Value("provider")
-					if point.Attributes.Len() != 1 && !(point.Attributes.Len() == 2 && provider.AsString() != "") {
-						t.Fatalf("unexpected metric labels: %v", point.Attributes)
-					}
-					key := m.Name + "/" + reason.AsString()
-					if provider.AsString() != "" {
-						key += "/" + provider.AsString()
-					}
-					got[key] = point.Value
+				key := m.Name + "/" + reason.AsString()
+				if provider.AsString() != "" {
+					key += "/" + provider.AsString()
 				}
+				got[key] = point.Value
 			}
 		}
 		return got

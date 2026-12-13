@@ -67,7 +67,7 @@ async def test_recipes_in_container(
         }
     assert len(seeded_run_ids) == 2
 
-    @CriticDevMock.mock()
+    @CriticDevMock
     def optimizer_mock(m: CriticDevMock) -> PlayGen:
         yield None  # First request
 

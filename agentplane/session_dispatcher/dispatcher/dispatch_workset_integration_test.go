@@ -2,7 +2,6 @@ package dispatcher
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,11 +16,11 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
@@ -163,19 +162,8 @@ func TestDispatchWorksetGeneratedFacadeReportsEachBound(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		t.Fatalf("workset HTTP status = %d", response.StatusCode)
-	}
-	var envelope struct {
-		Result json.RawMessage `json:"result"`
-	}
-	if err := json.NewDecoder(response.Body).Decode(&envelope); err != nil {
-		t.Fatal(err)
-	}
 	frame := &dispatcherpb.WatchDispatchesResponse{}
-	if err := protojson.Unmarshal(envelope.Result, frame); err != nil {
-		t.Fatal(err)
-	}
+	wire := grpcstream.Gateway(t, response).Read(frame)
 	result := frame.GetWorkset()
 	if frame.GetResumeToken() == "" || result.GetSessionId() != sessionID || len(result.GetActive()) != 1024 ||
 		!result.GetMoreActiveAvailable() || len(result.GetRecentIssues()) != 20 || !result.GetMoreRecentIssuesAvailable() ||
@@ -189,7 +177,7 @@ func TestDispatchWorksetGeneratedFacadeReportsEachBound(t *testing.T) {
 		t.Fatalf("queue order lost: first = %q", first)
 	}
 	if issue := result.GetRecentIssues()[0]; !issue.GetReasonTruncated() || len(issue.GetReason()) != 256 ||
-		result.GetActive()[0].GetReasonTruncated() || strings.Contains(string(envelope.Result), "large payload omitted") {
+		result.GetActive()[0].GetReasonTruncated() || strings.Contains(string(wire), "large payload omitted") {
 		t.Fatal("workset delivered unbounded reason or authored payload")
 	}
 	for _, query := range []string{"", "?worksetSessionId=" + sessionID + "&filter.sessionId=" + sessionID} {

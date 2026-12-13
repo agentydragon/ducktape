@@ -88,7 +88,6 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 	account := &policyapi.ManagedServiceAccount{ObjectMeta: recordMeta("dynamic")}
 	grant := &policyapi.ServiceAccountGrant{ObjectMeta: recordMeta("grant"), Spec: policyapi.ServiceAccountGrantSpec{
 		ServiceAccount: policyapi.ServiceAccountTarget{Namespace: accountsNS, Name: account.Name},
-		RoleSets:       []string{"reader"},
 	}}
 	set := &policyapi.KubernetesRoleSet{ObjectMeta: recordMeta("reader"), Spec: policyapi.KubernetesRoleSetSpec{
 		Rules: []policyapi.KubernetesRule{
@@ -113,7 +112,7 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 	}
 	insert(identitystore.Account, account)
 	insert(identitystore.RoleSet, set)
-	grant.Spec.RoleSetUIDs = map[string]string{set.Name: string(set.UID)}
+	grant.Spec.RoleSetRefs = []policyapi.SetReference{{Name: set.Name, UID: string(set.UID)}}
 	insert(identitystore.Grant, grant)
 	now := time.Now()
 	sweep := func() error {
@@ -258,7 +257,18 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 	if got, err := r.natives(ctx, grantOwner, grant.Name); err != nil || len(got) != 0 {
 		t.Fatalf("same-name replacement inherited access: %d bindings, %v", len(got), err)
 	}
-	edit(identitystore.Grant, grant, func() { grant.Spec.RoleSetUIDs[set.Name] = string(set.UID) })
+	edit(identitystore.Grant, grant, func() {
+		grant.Spec.RoleSets = []string{set.Name}
+		grant.Spec.RoleSetUIDs = map[string]string{set.Name: string(set.UID)}
+		grant.Spec.RoleSetRefs = nil
+	})
+	mustSweep()
+	if got, err := r.natives(ctx, grantOwner, grant.Name); err != nil || len(got) != 0 {
+		t.Fatalf("legacy map granted access: %d bindings, %v", len(got), err)
+	}
+	edit(identitystore.Grant, grant, func() {
+		grant.Spec.RoleSetRefs = []policyapi.SetReference{{Name: set.Name, UID: string(set.UID)}}
+	})
 	mustSweep()
 	if got, err := r.natives(ctx, grantOwner, grant.Name); err != nil || len(got) != 2 {
 		t.Fatalf("explicit rebind did not restore both scopes: %d bindings, %v", len(got), err)

@@ -34,6 +34,28 @@ uses only a complete proof.
 
 For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](certified_startup_test.mjs)
 
+## Standalone ECMAScript deployment
+
+Pass `--deployment deployment.json` with this complete JSON object to check
+startup in a fresh realm with writable integer typed-array globals.
+
+```json
+{ "version": 1, "profile": "standalone-ecmascript" }
+```
+
+Every module shares the initial bindings of `Uint8Array`, `Uint16Array`,
+`Int32Array` and `Uint32Array`. Replacing a binding changes subsequent reads.
+A saved constructor retains its identity and uses its own intrinsic semantics.
+Operations decodes the source and rereads the emitted files under this same
+profile. The default and Window deployments still use ambient observations.
+
+This profile assumes a private global record with no global object aliases.
+It supplies no Window, replay inputs or other host promises. An unanswered
+read such as `globalThis` stops startup. The CLI refuses extra fields,
+`--host-promise` (including stable ECMAScript reads), `--browser-empty-import-map`
+and `--placement-only` with this profile. Publication requires the usual
+all-outcomes proof and a normal startup certificate.
+
 ## Window deployment configuration
 
 Pass a versioned JSON file as a leading flag to run the startup check in a configured Window.
@@ -544,10 +566,10 @@ The [mutable-state fixture](fixtures/mutable_state/) moves `let count = 0` and
 two writers together. An unchanged consumer increments twice, subtracts three,
 and increments again. Its imported live binding and entry-local reader both
 observe 0, 1, 2, −1 and 0. Every operation checks that each writer still owns its binding,
-including moves that split an already-created worker.
+including moves that split a module created by an earlier move.
 
 A synchronous arrow can move as a `const` initializer. Its captures can come
-from another worker and must resolve to the same cells. An ordinary function
+from another module and must resolve to the same cells. An ordinary function
 declaration with a concrete CoreJS body can also cross other units in the
 source because the linker installs it before evaluation. The checker compares
 linked states, captured scopes, and public live binding cells. Both the [arrow fixture](fixtures/arrow_closure/)
@@ -563,12 +585,12 @@ body's code identity (original unit and callable site) and the cells it
 captures. The output verifier compares the reparsed function syntax with the
 original. A binding written by the function must stay with it, and a capture
 must reach the same cell through an import; a move that would make the entry
-export a binding for the worker is refused. In the
+export a binding for the new module is refused. In the
 [retained function fixture](fixtures/retained_function/), a retained
 `for…in` body reads a moved constant and updates an entry-local counter. The
 [opaque function fixture](fixtures/opaque_function/) calls a `for…in`
 function before its declaration, then moves it with an async function and a
-generator. They read a constant moved with them and one from another worker.
+generator. They read a constant moved with them and one from another module.
 A function with a destructuring parameter stays with the counter it writes.
 The consumer checks results, `AsyncFunction`/`GeneratorFunction` prototypes,
 `name` and `length`.
@@ -588,7 +610,7 @@ passed inline to a registration call can move with the call.
 A `const` whose initializer only allocates can move: nested array and object
 literals with string keys, regular expression literals, primitive literals and
 reads of other bindings. The [data tables fixture](fixtures/data_tables/)
-moves three tables into one worker and an index object that aliases them into
+moves three tables into one module and an index object that aliases them into
 another. Its consumer checks the shared identities, a mutation seen through the
 index, and regular expression state. Such a declaration can cross earlier
 statements with effects under the rule above.
@@ -684,7 +706,7 @@ The [symbol keys test](symbol_keys_test.mjs) checks refusals when the host
 promise is absent and when a local `Symbol` getter supplies the key.
 
 Select a top-level expression statement by its original ordinal in `units`.
-The worker evaluates the whole expression, including its receiver, property
+The new module evaluates the whole expression, including its receiver, property
 lookups, arguments and nested functions. The checker compares the linked
 order and captured cells and checks the reparsed statement against its
 original syntax. An expression statement lowers concretely under the
@@ -706,12 +728,12 @@ registration across a change of receiver, or moving the callback away from
 a binding it writes, fails before publication.
 
 Individual methods of one object literal share the table's source unit.
-Giving an inline function its own worker export would add an ESM cell and
+Giving an inline function its own export would add an ESM cell and
 change the closure's allocation region. The operations guarantee compares
 the full CoreJS heap and binding state.
 
 For a standalone input, losing an entry import can change when a provider
-evaluates even if another worker still imports it. If the first plan fails
+evaluates even if another module still imports it. If the first plan fails
 and retaining the old entry requests gives a different schedule, the checker
 tries that schedule too. A request with no remaining named imports becomes a
 side-effect import at its previous position.
@@ -732,13 +754,13 @@ directory and name regular `.mjs` or `.js` dependencies. Shared dependencies
 are read once. The host must load every file as an ES module in both trees.
 For example, run the input and output under a Node package scope with
 `"type": "module"`. The command preserves original filenames and emits a
-module tree, so package metadata belongs to the deployment. New worker
-filenames still end in `.mjs`. Namespace imports and re-exports from another
+module tree, so package metadata belongs to the deployment. New output
+files must end in `.mjs`. Namespace imports and re-exports from another
 module are unsupported.
-For a graph, a move can name any reachable original module or a worker
+For a graph, a move can name any reachable original module or a module
 created earlier in the log. Its units use ordinals in the owner's original
-source file, including import and export slots. Workers inherit the source
-file of the module they split. A moved declaration can import named or default
+source file, including import and export slots. A statement keeps its ordinal
+even if it moves again. A moved declaration can import named or default
 bindings directly from the original providers under their original local names. For a standalone input, the
 first move still supplies the entry's logical output name.
 
@@ -755,7 +777,7 @@ evaluates them in ECMA-262 order ("Programs" in
 same, with enough stack for the output's [import depth](#import-depth), which
 the [cycle fixtures](fixtures/import_cycles/) check against Node.
 A move whose cycle would run a read before its binding's initialization is
-refused by the schedule check. A worker may read a binding left in an original
+refused by the schedule check. A new module may read a binding left in an original
 module only if that module already exports it.
 
 A batch can preserve initialization order across phases even when an earlier
@@ -769,7 +791,7 @@ is refused.
 **Facade pattern** (the supported route for back edges). To peel blocks whose
 functions read later or private bindings, first move the whole movable body of the original module into a new module (say
 `main.mjs`), leaving only its imports and export lists. Then peel from
-`main.mjs`: a worker's back edge reads `main.mjs`, whose exports are free, so
+`main.mjs`: the new module imports from `main.mjs`, whose exports are free, so
 the original module gains no export ([fixture](fixtures/import_cycles/facade/)).
 Units pinned for `import()` or `import.meta` stay in the original module.
 
@@ -901,7 +923,7 @@ These are premises:
   input directory's other files unchanged. Pinned units therefore resolve
   relative requests and read `import.meta` identically.
 - No runtime request names a path missing from the original deployment where
-  the split adds a worker. Lean checks this only for relative literal requests
+  the split creates a file. Lean checks this only for relative literal requests
   in the graph; computed requests, absolute or bare specifiers, and requests
   from lazily loaded files rely on it.
 - ECMA-262 evaluates a dynamic import target in a promise job
@@ -967,8 +989,8 @@ per-site identity, raw and cooked strings and a member tag's receiver.
 
 The [graph fixture](fixtures/static_graph/) extracts a private increment
 function from a counter provider, moves two functions from its API importer,
-then splits the API worker. Both original files contribute unit 0. The API
-worker's extracted helper calls the counter through an aliased import. The
+then splits the new API module. Both original files contribute unit 0. The
+extracted API helper calls the counter through an aliased import. The
 consumer and API both import the same startup dependency. The unchanged consumer observes
 the counter at 0, 3 and 6 and records startup order.
 
@@ -1168,7 +1190,7 @@ entry imports `answer` from `calc.mjs`, calls `report(42)` once, and exports
 `result = 42`.
 
 The [initializer-exchange fixture](fixtures/initializer_exchange/) first moves
-`scale` into a worker. It then extracts `const code = 1` so it runs before
+`scale` into a new module. It then extracts `const code = 1` so it runs before
 `const answer = scale * 7`. The entry still calls `report(42, 1)` once and
 exports `result = 43`.
 
@@ -1186,7 +1208,7 @@ and the order of the property's key evaluation and value evaluation.
 The [opaque-initializer fixture](fixtures/opaque_initializer/) extracts a call
 to `registry.make(seed)` and a read of `registry.current`. The host records
 the method lookup, receiver, argument and getter order. A retained block
-observes the two worker exports referencing the object allocated by the factory.
+observes the two exports referencing the object allocated by the factory.
 
 A standalone move that extracts `export const first = …` and `export const second = …`
 together with `first.current = first` can be refused when the generated entry
@@ -1200,9 +1222,9 @@ same binding. Export lists occupy original source ordinals, including empty
 lists and lists before their declarations. Move requests select executable
 units. Every move checks the original public names and their live cells.
 
-A move that leaves a captured binding in the entry while the entry imports the
-worker plans an import cycle. A cyclic plan can pass, e.g. a moved function
-declaration whose capture the entry already exports. A refused one reports
+If the entry imports the new module and the new module imports a captured
+binding from the entry, the move creates a cycle. A cyclic plan can pass if,
+for example, the entry already exports the binding a moved function captures. A refused one reports
 `move would create an import cycle between <importer> and <provider>` ahead of
 the failed check.
 
@@ -1225,7 +1247,7 @@ annotated ESTree file and an operation file and prints the verdict.
 
 The Node tests run the file-to-file command on checked-in JavaScript and moves.
 The [retained-call fixture](fixtures/retained_log/) moves `count` and `peer`
-to a worker while the entry still runs `console.log("count", peer)` and
+to a new module while the entry still runs `console.log("count", peer)` and
 exports `result`. The test compares original and split modules in fresh Node
 processes. It checks stdout and exports with Node’s usual console and checks
 lookup order, receiver, arguments, and the exception with a replacement logger.
@@ -1249,12 +1271,12 @@ The [ambient-call fixture](fixtures/ambient_call/) exercises
 and with the argument missing.
 
 The [retained control fixture](fixtures/retained_control/) moves a constant
-into a worker while the entry keeps an `if`, a block, and a `try` statement.
+into a new module while the entry keeps an `if`, a block, and a `try` statement.
 A callback registered in the branch still reads the extracted binding. The
 block and catch clause each write to a shadowing local of the same name.
 
 The [refusal fixture](fixtures/hoisted_throw/) prints before evaluating
-`const broken = broken`. Extracting that initializer into the worker would
+`const broken = broken`. Extracting that initializer into the new module would
 throw before the log. The checker reports the changed source order and leaves
 the output path absent.
 
@@ -1346,7 +1368,7 @@ number-to-string conversion, including across both kinds of assignment.
 [Enum proof](../EsmSplit/CoreJS/OrdinaryEnum.lean)
 
 If each unit can throw, reordering them can change which exception escapes.
-The checker refuses this move of unit 1 (`second`) into `worker.mjs`:
+The checker refuses this move of unit 1 (`second`) into `second.mjs`:
 
 ```js
 const first = first;
@@ -1386,7 +1408,8 @@ allows evaluation to continue but does not supply a value for a later read of `x
 
 Fuel does not bound the total work of nested finite loops (a 1000 × 1000 nest
 takes about 10 s), so the run also has a wall-clock budget,
-`--reference-budget-ms N` (default 20000). A run that exceeds it reports
+`--reference-budget-ms N` (0 to 4294967295 inclusive, default 20000).
+A run that exceeds it reports
 `end: budget`, and every move's coverage is `unknown`. Near the budget the
 verdict depends on timing; below it, it does not.
 
@@ -1661,8 +1684,8 @@ A rename never changes the checked CoreJS program: a binding's identity is its
 spelling in the original module. Each original module has a display table
 shared by every module split from it. The printer spells every reference
 through that table, including inside the function and class source text it
-copies. Names that workers export to each other follow the table. An original
-module's public names do not: the printer writes `export { count as b }`.
+copies. Names that generated modules export to each other follow the table.
+An original module's public names do not: the printer writes `export { count as b }`.
 Before the reparsed output is compared with the constructed program, each
 printed spelling that scope analysis resolves to a module binding is mapped
 back to its identity. A capture, or a printed name that resolves elsewhere,
@@ -1749,7 +1772,7 @@ acceptance does not depend on postponing all checking until the end.
 
 ## Further coverage
 
-A further runtime fixture could exercise two worker dependencies whose
+A further runtime fixture could exercise two generated modules whose
 requested import order changes which initializer runs first.
 
 Later operations may cover reordering, re-exports, moving dynamic imports, lazy

@@ -47,9 +47,9 @@ const (
 )
 
 var (
-	callerIdentity      = auth.Identity{Name: "test-caller", UID: "uid-test-caller"}
-	otherIdentity       = auth.Identity{Name: "test-other-caller", UID: "uid-test-other-caller"}
-	unavailableIdentity = auth.Identity{Name: "test-unavailable", UID: "uid-test-unavailable"}
+	callerIdentity      = auth.Identity{Name: "test-caller", UID: "00000000-0000-4000-8000-000000000001"}
+	otherIdentity       = auth.Identity{Name: "test-other-caller", UID: "00000000-0000-4000-8000-000000000002"}
+	unavailableIdentity = auth.Identity{Name: "test-unavailable", UID: "00000000-0000-4000-8000-000000000003"}
 )
 
 // testGate controls the operator admission that Connection service integration tests depend on.
@@ -201,36 +201,29 @@ func wantCode(t *testing.T, what string, err error, code codes.Code) {
 	}
 }
 
-// storedGrant is a grant as the authorization server stores it. caller is historical legacy attribution.
+// storedGrant is a grant as the authorization server stores it.
 type storedGrant struct {
-	caller   auth.Account
 	identity *auth.Identity
 	status   grantStatus
 }
 
-// accountJSON is a ServiceAccount as the Python service writes it to a JSONB column.
-func accountJSON(account auth.Account) string {
-	return fmt.Sprintf(`{"namespace": %q, "name": %q}`, account.Namespace, account.Name)
-}
-
-func identityJSON(identity auth.Identity) string {
-	return fmt.Sprintf(`{"name": %q, "uid": %q}`, identity.Name, identity.UID)
-}
-
-// connect stores a Connection created at the time, as the authorization server writes one: bound to the account (nil
-// leaves it unbound), at version 1, with the grants in revision order. An active grant was activated, and a revoked
-// one revoked, a minute after the Connection was created.
+// connect stores a Connection created at the time with the grants in revision order. An active grant was activated,
+// and a revoked one revoked, a minute after the Connection was created.
 func (s *served) connect(t *testing.T, name string, createdAt time.Time, bound *auth.Identity, grants ...storedGrant) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
-	var boundIdentity *string
+	var boundName, boundUID any
 	if bound != nil {
-		document := identityJSON(*bound)
-		boundIdentity = &document
+		uid, err := uuid.Parse(bound.UID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		boundName, boundUID = bound.Name, uid
 	}
 	if _, err := s.db.ExecContext(t.Context(), `
-		INSERT INTO external_connection (id, display_name, bound_identity, binding_version, version, created_at, updated_at)
-		VALUES ($1, $2, $3::jsonb, 0, 1, $4, $4)`, id, name, boundIdentity, createdAt); err != nil {
+		INSERT INTO external_connection (id, display_name, bound_identity_name, bound_identity_uid, binding_version, version,
+			created_at, updated_at)
+		VALUES ($1, $2, $3, $4, 0, 1, $5, $5)`, id, name, boundName, boundUID, createdAt); err != nil {
 		t.Fatal(err)
 	}
 	later := createdAt.Add(time.Minute)
@@ -242,20 +235,19 @@ func (s *served) connect(t *testing.T, name string, createdAt time.Time, bound *
 		case grantRevoked:
 			revokedAt = &later
 		}
-		var callerDocument, identityDocument *string
-		if g.caller.Name != "" {
-			document := accountJSON(g.caller)
-			callerDocument = &document
-		}
+		var identityName, identityUID any
 		if g.identity != nil {
-			document := identityJSON(*g.identity)
-			identityDocument = &document
+			uid, err := uuid.Parse(g.identity.UID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			identityName, identityUID = g.identity.Name, uid
 		}
 		if _, err := s.db.ExecContext(t.Context(), `
-			INSERT INTO external_connection_grant (id, connection_id, revision, original_caller, original_identity, issuer, client_id,
+			INSERT INTO external_connection_grant (id, connection_id, revision, original_identity_name, original_identity_uid, issuer, client_id,
 				status, created_at, activated_at, revoked_at)
-			VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, 'https://test-actions.example', $6, $7, $8, $9, $10)`,
-			uuid.New(), id, i+1, callerDocument, identityDocument, fmt.Sprintf("test-client-%d", i+1),
+			VALUES ($1, $2, $3, $4, $5, 'https://test-actions.example', $6, $7, $8, $9, $10)`,
+			uuid.New(), id, i+1, identityName, identityUID, fmt.Sprintf("test-client-%d", i+1),
 			g.status, createdAt, activatedAt, revokedAt); err != nil {
 			t.Fatal(err)
 		}

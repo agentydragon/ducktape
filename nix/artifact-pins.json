@@ -29,8 +29,8 @@
       "sha256": "f+Ik7zjcLsfNyfVYpDAHh2OYvncl3Vr1xBWT65dsuRo="
     },
     "gmail-archiver": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fgmail-archiver%2Fsha256-ee4836467dab/gmail_archiver-0.1.0-py3-none-any.whl",
-      "sha256": "7kg2Rn2ryf1ARLdVbZLYLGw5ClVvEKS0Ig3GQzLg50A="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fgmail-archiver%2Fsha256-66863b54cce0/gmail_archiver-0.1.0-py3-none-any.whl",
+      "sha256": "ZoY7VMzguxJrg4KdUjf8Io5LsDIQ0p3SmIZKdHYRVFs="
     },
     "vm-interact": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fvm-interact%2Fsha256-acc38ab506a1/vm_interact-0.1.0-py3-none-any.whl",
@@ -217,8 +217,8 @@
       "sha256": "wDVBe0rPdz8EKnN9L8DsVQ1VD41Yuw0bvp5sTV1rnJ0="
     },
     "pr-visuals": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fpr-visuals%2Fsha256-1c30978555bf/pr_visuals-0.1.0-py3-none-any.whl",
-      "sha256": "HDCXhVW/M7brrw2o37DSJUjBvIMTPMEMvkS/kUpclSE="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fpr-visuals%2Fsha256-17fc55e78c9b/pr_visuals-0.1.0-py3-none-any.whl",
+      "sha256": "F/xV54ybsEQAS8jk3Cbh+EOlZFo1al8OLD4gNKBGrLY="
     },
     "skill-ci_reliability": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_reliability%2Fsha256-2e39ec5d1e17/ci_reliability.skill",
@@ -229,8 +229,8 @@
       "sha256": "pD+ZEH5YY4LZIrTtfmZNZUuqvd3ZkwRFIX/7fZ/rOU4="
     },
     "agentplane-cli": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-e1b911b1eaec/agentplane-cli",
-      "sha256": "4bkRsers4U1TVJ97F6QbrK80yp8lyRY5txosYCSZA9g="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-919c58d9b846/agentplane-cli",
+      "sha256": "kZxY2bhGKVPKxspD60K0cRj0zOcGG/MdQb6TTJnIuk4="
     },
     "ducktape-network-monitor": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fducktape-network-monitor%2Fsha256-49ef9fa7ee6b/ducktape_network_monitor-0.1.0-py3-none-any.whl",

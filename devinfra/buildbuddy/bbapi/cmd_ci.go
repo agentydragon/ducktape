@@ -43,21 +43,31 @@ type decodedBuildEvent struct {
 	rawJSON json.RawMessage
 }
 
-func decodeBuildEvents(data []byte) ([]decodedBuildEvent, error) {
+// visitBuildEvents decodes each event once. Tool-log lookups can discard
+// unrelated protobufs immediately. The export and artifact index need multiple
+// passes, so decodeBuildEvents below keeps the full list for them.
+func visitBuildEvents(data []byte, visit func(decodedBuildEvent)) error {
 	var rawEvents []json.RawMessage
 	if err := json.Unmarshal(data, &rawEvents); err != nil {
-		return nil, fmt.Errorf("parse BES event stream: %w", err)
+		return fmt.Errorf("parse BES event stream: %w", err)
 	}
-	if rawEvents == nil {
-		return nil, nil
-	}
-	events := make([]decodedBuildEvent, 0, len(rawEvents))
 	for i, raw := range rawEvents {
 		var event bespb.BuildEvent
 		if err := unmarshalJSON(raw, &event); err != nil {
-			return nil, fmt.Errorf("parse BES event %d: %w", i, err)
+			return fmt.Errorf("parse BES event %d: %w", i, err)
 		}
-		events = append(events, decodedBuildEvent{BuildEvent: &event, rawJSON: raw})
+		visit(decodedBuildEvent{BuildEvent: &event, rawJSON: raw})
+	}
+	return nil
+}
+
+func decodeBuildEvents(data []byte) ([]decodedBuildEvent, error) {
+	var events []decodedBuildEvent
+	err := visitBuildEvents(data, func(event decodedBuildEvent) {
+		events = append(events, event)
+	})
+	if err != nil {
+		return nil, err
 	}
 	return events, nil
 }

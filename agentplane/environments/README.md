@@ -127,23 +127,17 @@ a deleted Sandbox's row once its teardown ends; it is woken by row notices and r
 the LISTEN connection returns. Rows have no admission, so EnvironmentService checks what the CRD did: an
 Identity changes only while nothing runs.
 
-### Acting Identity rollout
+### Acting Identity UIDs
 
-Roll PolicyService with `GetClaimedIdentity` before Environments, then wait for the Environment replicas
-to serve `identity_uid` before upgrading Dispatcher, the App and Actions. They require the binding UID
-when admitting a Session or launching an Environment with a selected Identity. New Environment writes
-persist the UID in a typed column. The stored name beside it prevents an older replica's name change
-or clear from carrying a pin across that change. Other old writes leave the columns intact.
+An Environment binds an exact Identity name and UID. Authoring may resolve an explicitly selected name
+to its live UID when writing a new binding; requests that include a UID must still match that live
+Identity. Reads, controller reconciliation and claim sync never recover a missing or stale pin from the
+current name, an Identity claim or a `WorkloadCredential`.
 
-The Environments leader pins legacy rows using the original claim or the exact Environment's workload
-registration. A name-only binding with neither record needs an explicit stopped rebind. The App's
-name selector can clear the old binding before selecting the same name again. Existing workloads keep
-their issued subject during the rollout. Verify the binding UID in Environment discovery and that a
-suspended legacy Environment with a claim can still resume after the replicas converge.
-
-While old Environment or Dispatcher replicas still serve requests, their authorization continues to use
-names. Keep the Identity claims enabled and finish draining those replicas before relying on UID enforcement.
-Keep UID checks in any rollback image after cutover. The additive columns can stay in place.
+A missing or stale pin blocks new starts. The controller keeps an already-running incarnation and its
+issued subject, while claim sync removes claims that no longer correspond to an exact live pin. To
+resume under a live Identity, stop the Environment and explicitly rebind it. Keep UID checks in rollback
+images as well.
 
 EnvironmentService answers Get, List and Watch from the rows: a watch re-reads a Sandbox when its row's notice arrives, and every row it shows or
 the table holds when the LISTEN connection drops or returns. The Runtime proxy reads Sandboxes from

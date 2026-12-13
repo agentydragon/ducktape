@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -46,6 +47,7 @@ type Store struct {
 	providerRetryMaxBackoff    time.Duration
 	eventBlockV2Writes         bool
 	eventBlockProfile          eventblock.Profile
+	idleJournalPacker          *atomic.Pointer[eventblock.Packer]
 	contextSourceWrites        bool
 	// now dates the model-visible environment context.
 	now func() time.Time
@@ -62,6 +64,7 @@ func New(db *sql.DB, operationTimeout time.Duration, settings *samplersettings.S
 		providerRetryMaxBackoff:    settings.ProviderRetryMaxBackoff(),
 		eventBlockV2Writes:         settings.EventBlockV2Writes,
 		eventBlockProfile:          settings.PackingProfile(),
+		idleJournalPacker:          new(atomic.Pointer[eventblock.Packer]),
 		contextSourceWrites:        settings.ContextSourceWrites,
 	}
 }
@@ -542,7 +545,7 @@ func (s *Store) sealTail(ctx context.Context, tx *sql.Tx, id string, through uin
 		return nil
 	}
 	start := time.Now()
-	err := sealJournalTail(ctx, tx, id, through, s.eventBlockProfile)
+	err := s.sealJournalTail(ctx, tx, id, through)
 	samplermetrics.Phase(ctx, "journal_seal", start)
 	return err
 }

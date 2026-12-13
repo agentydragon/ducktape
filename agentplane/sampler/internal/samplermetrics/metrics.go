@@ -27,7 +27,7 @@ var defaultMetrics = sync.OnceValue(func() *instruments {
 
 type instruments struct {
 	generation, lag, projection, transaction, phase, toCell, toSampling metric.Float64Histogram
-	handoffPhase, handoffIntervening, toRequest                         metric.Float64Histogram
+	handoffPhase, handoffIntervening, toRequest, sharedHandoffPhase     metric.Float64Histogram
 	batch                                                               metric.Int64Histogram
 	events, pairs, coalescedReads                                       metric.Int64Counter
 	terminalWireReads                                                   metric.Int64Histogram
@@ -55,13 +55,14 @@ func newInstruments(m metric.Meter) *instruments {
 			metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600))),
 		handoffIntervening: must(m.Float64Histogram("sampler_handoff_intervening_transaction_seconds",
 			metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600))),
-		toRequest:      seconds("handoff_to_request"),
-		lookups:        must(m.Int64Counter("sampler_turn_checkpoint_lookups_total")),
-		pairs:          must(m.Int64Counter("sampler_handoff_pairs_total")),
-		batch:          must(m.Int64Histogram("sampler_evidence_batch_size", metric.WithExplicitBucketBoundaries(1, 2, 4, 8, 16, 32, 64, 128))),
-		events:         must(m.Int64Counter("sampler_provider_events_total")),
-		coalescedReads: must(m.Int64Counter("sampler_evidence_coalesced_reads_total")),
-		pending:        make(map[*Stream]int),
+		toRequest:          seconds("handoff_to_request"),
+		sharedHandoffPhase: seconds("shared_handoff_phase"),
+		lookups:            must(m.Int64Counter("sampler_turn_checkpoint_lookups_total")),
+		pairs:              must(m.Int64Counter("sampler_handoff_pairs_total")),
+		batch:              must(m.Int64Histogram("sampler_evidence_batch_size", metric.WithExplicitBucketBoundaries(1, 2, 4, 8, 16, 32, 64, 128))),
+		events:             must(m.Int64Counter("sampler_provider_events_total")),
+		coalescedReads:     must(m.Int64Counter("sampler_evidence_coalesced_reads_total")),
+		pending:            make(map[*Stream]int),
 		terminalWireReads: must(m.Int64Histogram("sampler_terminal_wire_reads",
 			metric.WithExplicitBucketBoundaries(1, 2, 3, 4, 8, 12, 16, 24, 32, 64))),
 		terminalFirstReadToCommit: seconds("terminal_first_read_to_commit"),
@@ -355,7 +356,7 @@ func (t *turn) finishTransaction(ctx context.Context, tx *trackedTransaction, fi
 		pending := t.handoff
 		t.closePair(ctx, "superseded")
 		if pending != nil && pending.sampling != b.sampling {
-			t.expectRequest(pending, tx, b)
+			t.expectRequest(pending, tx, b, finished)
 		}
 		if pending != nil && pending.sampling != b.sampling && b.at.After(pending.resultAt) {
 			if metrics == nil {

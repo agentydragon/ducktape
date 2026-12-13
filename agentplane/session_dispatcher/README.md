@@ -110,6 +110,52 @@ share one image; schema changes remain compatible with old replicas during rolli
 `//agentplane/session_dispatcher/migrations:test_migrations` covers fresh schema creation,
 idempotent application and concurrent migrations.
 
+### Service attribution rollout
+
+Migration 43 adds `service_spiffe_id` to both `dispatch` and `session`. Delegations also require
+`delegated_identity_name`, `delegated_identity_uid`, `action_request_id` and `action_execution_id`.
+The workload Identity and Pod columns stay empty for services. Older readers reject a service
+proof alongside those columns. The Session execution Identity remains independent.
+
+Migration 43 rejects malformed or lossy conversions with counts per table and rolls back its
+schema changes. Investigate the recorded proofs before retrying. Never reconstruct a historical
+Identity from a current name lookup. Migration 44 copies up to 500 proofs per transaction.
+Each batch briefly excludes writers while it suppresses watch updates. Restarting resumes
+with the remaining rows. The final constraints validate both the typed proofs and their exact
+legacy encoding.
+
+Migration 45 retires the JSON rollback representation after the rollback window. Before deploying
+it, ensure no running, restartable or supported rollback image predates the typed-proof reader and
+writer. Version 44 is the minimum supported image: its startup and typed reads are tested against
+the version 45 schema. Older JSON-only images cannot start after the columns are dropped. The
+migration preflight requires zero missing or divergent proofs and validated typed-proof constraints;
+it reports counts without printing proof values. It drops only the legacy columns, checks, triggers
+and conversion functions. The typed proof constraints and independent Session execution Identity
+remain. The migration performs no row updates, so it leaves dispatch and Session watch versions
+unchanged. After the scan, it requests both table locks with a 500 ms lock timeout; if active work
+keeps a lock busy, startup fails before the drops and can retry.
+
+Before rollout, run this attribution check and require both counts to be zero. The migration repeats
+the check under the schema migration lock:
+
+```sql
+WITH proofs AS (
+    SELECT service_attribution, service_spiffe_id, delegated_identity_name, delegated_identity_uid,
+        action_request_id, action_execution_id FROM dispatch
+    UNION ALL
+    SELECT service_attribution, service_spiffe_id, delegated_identity_name, delegated_identity_uid,
+        action_request_id, action_execution_id FROM session
+)
+SELECT count(*) FILTER (WHERE (service_attribution IS NULL) <> (service_spiffe_id IS NULL)) AS missing,
+    count(*) FILTER (WHERE service_attribution IS NOT NULL AND service_spiffe_id IS NOT NULL
+        AND service_attribution IS DISTINCT FROM dispatcher_legacy_proof(service_spiffe_id,
+            delegated_identity_name, delegated_identity_uid, action_request_id, action_execution_id)) AS divergent
+FROM proofs;
+```
+
+After rollout, check readiness, existing Session and command receipts, and advancing watch versions.
+Keep the version 44 startup/typed-read check and the earlier overlap test pinned to version 44.
+
 ### Enum storage rollout
 
 The enum storage rollout is complete. Migrations 00031–00033 added and indexed the public protobuf

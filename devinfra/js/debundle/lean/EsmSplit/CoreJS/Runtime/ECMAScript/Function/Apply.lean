@@ -6,8 +6,8 @@ public import EsmSplit.CoreJS.Runtime
 
 /-! Function.prototype.apply checks its target before inspecting the argument
 list. Nullish lists are empty. The array-like path reads length once, then
-uses ordinary property reads for each index, including holes. The model
-admits nonnegative integral lengths up to 32768 and declines length coercion. -/
+uses ordinary property reads for each index, including holes. Numeric lengths use ToLength;
+other length conversions remain unsupported. -/
 
 namespace CoreJS.ApplyArrayLike
 
@@ -49,6 +49,9 @@ def start (hostCallable : String → Bool) (target thisArg arrayLike : WVal) : N
     else (.unknown "cannot establish that the apply host target is callable", none)
   | .prim _ | .error .. | .wellKnownSymbol _ => notCallable
 
+/-- Issue one indexed Get per evaluator conversation step. Each step spends
+one unit of converse fuel, so only visited indices cost work. A getter can
+throw before the budget runs out even when length is very large. -/
 def nextItem (items : Items) : Next :=
   if items.index == items.length then
     (.call items.target items.thisArg items.reversed.reverse, some .result)
@@ -61,10 +64,10 @@ def resume (pending : Pending) (reply : Told) : Next :=
   | .callable args, .value (.prim (.str "function")) => readArguments args
   | .callable _, .value (.prim (.str "object")) => notCallable
   | .length args, .value (.prim (.num n)) =>
-    let length := n.toUInt64.toNat
-    if n == Float.ofNat length && length ≤ 32768 then
-      nextItem {toArguments := args, index := 0, length}
-    else (.unknown "unsupported apply argument count", none)
+    match toLength (.num n) with
+    | .ok length => nextItem {toArguments := args, index := 0, length}
+    | .error (.error kind message) => (.throw (.error kind message), none)
+    | .error (.unknown reason) => (.unknown reason, none)
   | .length _, .value _ => (.unknown "unsupported apply length conversion", none)
   | .item items, .value value =>
     nextItem {items with index := items.index + 1, reversed := value :: items.reversed}

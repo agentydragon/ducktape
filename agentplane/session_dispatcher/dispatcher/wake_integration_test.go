@@ -341,7 +341,7 @@ func attributeDispatchToService(t *testing.T, queueStore *store.Store, commandID
 	t.Helper()
 	if _, err := queueStore.DB.ExecContext(t.Context(), `UPDATE dispatch SET
 		actor_identity_name=NULL,actor_identity_uid=NULL,actor_identity_pod_name=NULL,actor_identity_pod_uid=NULL,
-		service_attribution=jsonb_build_object('actor_spiffe_id', $2::text) WHERE command_id=$1`, commandID, spiffeID); err != nil {
+		service_spiffe_id=$2 WHERE command_id=$1`, commandID, spiffeID); err != nil {
 		t.Fatal(err)
 	}
 	return &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_ServiceSpiffeId{ServiceSpiffeId: spiffeID}}
@@ -536,7 +536,7 @@ func TestUnattributedDispatchDoesNotWake(t *testing.T) {
 		t.Fatal("enqueue attributed row:", err)
 	}
 	_, err = queueStore.DB.ExecContext(ctx, `UPDATE dispatch SET
-		service_attribution=NULL,
+		service_spiffe_id=NULL,
 		actor_identity_name=NULL,actor_identity_uid=NULL,actor_identity_pod_name=NULL,actor_identity_pod_uid=NULL
 		WHERE command_id=$1`, row.CommandID)
 	if err != nil {

@@ -367,13 +367,17 @@ func TestExecutionIdentityReadsTheNamedIdentityOfTheExactLiveSandbox(t *testing.
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: "names-identity"},
 		Spec:       sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "present-identity"}},
 	}
+	nameOnly := &sandboxapi.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: "name-only-identity"},
+		Spec:       sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "present-identity"}},
+	}
 	dangling := &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: "names-missing-identity"},
 		Spec:       sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "missing-identity"}},
 	}
 	identity := f.policy.CreateIdentityAndWait(f.t, "present-identity")
 	named.Spec.Identity.UID = identity.UID
-	for _, sandbox := range []*sandboxapi.Sandbox{named, dangling} {
+	for _, sandbox := range []*sandboxapi.Sandbox{named, nameOnly, dangling} {
 		recordstoretesting.Record(f.t, f.db, sandbox)
 	}
 	unnamed := f.sandbox("names-no-identity")
@@ -385,6 +389,7 @@ func TestExecutionIdentityReadsTheNamedIdentityOfTheExactLiveSandbox(t *testing.
 		found   bool
 	}{
 		{"named Identity", f.target("names-identity", named.UID), &identitypb.Identity{Name: "present-identity", Uid: identity.UID}, true},
+		{"name only is not resolved", f.target("name-only-identity", nameOnly.UID), nil, false},
 		{"names none", f.target("names-no-identity", unnamed.UID), nil, true},
 		{"named Identity absent", f.target("names-missing-identity", dangling.UID), nil, false},
 		{"replaced Sandbox", f.target("names-identity", "uid-replaced"), nil, false},

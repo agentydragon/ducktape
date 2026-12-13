@@ -20,12 +20,11 @@ An unknown outcome still requires inspecting effects before requesting another e
 
 ## Identity claims
 
-With `identity_claims.mode: "on"`, each Connection's `bound_identity` holds a claim in PolicyService
-(owner kind `connection`, from the edge's `spiffe://agentplane/mcp-edge` SVID; key = Connection ID, fenced by the
-Identity UID), so PolicyService refuses to delete an Identity a Connection is bound to. Only `bound_identity` pins
-an incarnation. A grant's `original_identity` is consent history and an enrollment's `caller_identity` a consent not
-yet exchanged (`Activate` re-checks it); neither is claimed. A Connection whose grants are all revoked stays bound,
-so it keeps its claim until an unbind.
+With `identity_claims.mode: "on"`, the edge registers a PolicyService claim for each bound Connection.
+Its `spiffe://agentplane/mcp-edge` SVID owns the claim under kind `connection` and the Connection ID.
+PolicyService refuses deletion of the Identity pinned by `bound_identity_uid` until unbind, even when
+every grant is revoked. The grant's original Identity records consent history. The enrollment's caller
+Identity records pending consent, which `Activate` rechecks at exchange. Neither creates a claim.
 
 - Register before the row commits: consent activation (new Connection, or reconnect to another Identity) and
   operator rebind. A dead incarnation refuses the bind (`Identity is missing or no longer current`); an unreachable
@@ -40,6 +39,30 @@ so it keeps its claim until an unbind.
 - Roll: the manifest and the image roll separately. A new pod with the new manifest on the old image crash-loops
   (unknown key), and one with the new image on the old manifest fails validation (required key); the rolling update
   keeps the old pods serving until the image carrying the setting rolls, which the operator accepts.
+
+## Identity storage rollout
+
+[Migration 7](migrations/mcp_edge/00007_typed_identity_references.sql) copies each stored name and UID
+into a nullable text and UUID pair. A check requires both fields together. The migration fails if a
+document cannot round-trip exactly or if any legacy ServiceAccount consent remains. Preserve that
+history before retrying. Never resolve a historical account or Identity name to its current occupant.
+
+During a rolling upgrade, the previous binary can still write JSONB. Triggers synchronize the old
+and new fields in either direction, and constraints reject disagreement. Roll back by restoring the
+previous binary with the upgraded database.
+
+Migration 8 (`migrations/mcp_edge/00008_retire_identity_jsonb.sql`) is gated on the rollback window:
+before applying it, every supported rollback binary must use the typed name and UID pairs. The v7
+binary does so; integration coverage starts its migration set and exercises Connection reads and
+updates on the v8 schema. Do not roll back below v7 after migration 8 applies.
+
+Migration 8 locks the three tables and refuses to proceed if any of the four retired caller columns
+contains consent, if any of the three JSONB Identity documents differs from its typed pair, or if a
+document equality constraint or typed pair completeness constraint is absent or unvalidated. It then
+drops all seven JSONB columns, the three document equality checks, the legacy caller checks,
+synchronization triggers and functions, and `mcp_identity_document`. It retains
+`bound_identity_complete`, `original_identity_complete` and `caller_identity_complete`, which keep
+each typed name and UID present or absent together.
 
 ## Agent guides
 

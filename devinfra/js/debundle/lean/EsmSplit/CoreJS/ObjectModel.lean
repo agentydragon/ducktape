@@ -165,6 +165,12 @@ inductive Primitive where
   | str (s : JSString)
   deriving DecidableEq
 
+/-- Set entries preserve insertion order and the identity of heap objects. -/
+inductive SetKey where
+  | prim (value : Primitive)
+  | obj (address : Addr)
+  deriving DecidableEq
+
 inductive IntegerViewKind where
   | uint8 | uint16 | int32 | uint32
   deriving DecidableEq, BEq, Repr
@@ -215,8 +221,8 @@ structure Obj where
   frozen : Bool := false
   /-- Internal Promise state, independent of ordinary properties. -/
   promise : Option PromiseSlot := none
-  /-- Present only on Sets. These entries contain no references to the heap. -/
-  setData : Option (List Primitive) := none
+  /-- The [[SetData]] internal slot is present only on Sets. -/
+  setData : Option (List SetKey) := none
   /-- Present on Maps with represented primitive keys and modeled values. -/
   mapData : Option (List (Primitive × Val)) := none
   mapValueCursor : Option MapValueCursor := none
@@ -278,6 +284,10 @@ def Primitive.val : Primitive → Val
   | .bool b => .bool b
   | .num n => .num n
   | .str s => .str s
+
+def SetKey.val : SetKey → Val
+  | .prim p => p.val
+  | .obj a => .obj a
 
 def Val.primitive? : Val → Option Primitive
   | .undef => some .undef

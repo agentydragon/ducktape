@@ -387,6 +387,7 @@ func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, live
 	}
 	config := r.settings.Models[session.Model]
 	next := sessionstore.SamplingHandoff{
+		Drain:        r.slot.Drain(),
 		HostInstance: r.codeHost.InstanceID(), SessionID: session.ID, CommandID: *session.ActiveCommand,
 		Request:     sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, config),
 		Preparation: requestPreparation(config, session, protocol.SessionAttribution{}, false),
@@ -394,7 +395,7 @@ func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, live
 	}
 	var step samplingStep
 	step.id, step.wire, step.snapshot, err = r.store.FinishToolAndBeginSampling(ctx, owner, intentID, call, result, next)
-	if err != nil && step.snapshot != nil {
+	if err != nil && (step.snapshot != nil || errors.As(err, new(*sessionstore.ProviderAdvanceReadError))) {
 		return samplingStep{}, &deferredProviderError{cause: err}
 	}
 	return step, err

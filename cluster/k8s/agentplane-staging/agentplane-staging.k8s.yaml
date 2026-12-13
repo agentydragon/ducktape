@@ -7379,7 +7379,7 @@ data:
     ```
 
     Under caller Identity authority, Environment discovery lists only current, non-deleting Sandboxes
-    bound to your exact Identity. Follow each returned continuation with the same caller and profile.
+    bound to your exact Identity or covered by an Environment `read` grant. Follow each returned continuation with the same caller and profile.
     An empty final page means you have exhausted that view. A known Sandbox may belong to another
     Identity. Identity descriptors return `identity_name` and omit `execution_account`.
 
@@ -7400,8 +7400,8 @@ data:
     If the task requires a target outside that view, inspect the live catalog for an Action offering
     service authority. Submit a separate request for the narrowest read that answers the question;
     include the target and the reason for wider access in its title or description. Use the identifiers
-    its schema requires. For example, `orchestration_v1/read_turns`, where offered, needs the
-    Session UUID and the correct Sandbox name and UID. Approval allows the Action to use its service
+    its schema requires. For example, `history/read_turns` takes a Session UUID without a Sandbox
+    lookup. Approval allows the Action to use its service
     principal; the backend still enforces that principal's grants and the request's target and filters.
 
     For a retained thread whose Session UUID you already have, first inspect
@@ -7487,7 +7487,10 @@ data:
     refresh the same target and use only a fresh descriptor's token for another explicit request. Never
     replay an earlier input or execution request.
 
-    `sessions__create` works only on an environment that runs as your own Identity; any other is refused.
+    For `sessions__create` under caller authority, supply `execution_identity` (name and UID) when
+    creating as another Identity. It defaults to your own. Require an explicit Session `create` grant
+    even for self, and `bind_session` for placement. Discovery grants neither. To submit work to another
+    Identity's Session you also need `control`.
     For a native Session, call `sessions__create` with `harness` and `model` from one returned `configurations` entry.
     For a central Session, use `HARNESS_CENTRAL_SAMPLER` and a configured central model name supplied by the
     operator. In either case, put a
@@ -8016,8 +8019,8 @@ data:
     in its final reply whether or not it could send the message. If the reply
     could not be delivered through the inbox, the orchestrator can recover it by
     reading the worker's retained turn, for example with
-    [`orchestration_v1/read_turns`](https://github.com/agentydragon/ducktape/blob/devel/agentplane/action_service/orchestration_v1/README.md)
-    for a broker-launched worker it is allowed to read. Check the artifact itself
+    [`history/read_turns`](https://github.com/agentydragon/ducktape/blob/devel/agentplane/action_service/docs/agents/session_delegation.md)
+    with read access to the worker's Session. Check the artifact itself
     before integrating it. This works independently of whether an inbox message
     woke the parent.
 
@@ -13701,6 +13704,7 @@ data:
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/notifications
     github:
+      async_receipts: true
       wake_mode: shadow
       api_url: https://api.github.com/
       request_timeout_s: 5

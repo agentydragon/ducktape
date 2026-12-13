@@ -67,6 +67,7 @@ go_test(
         "//agentplane/egress/internal/informer",
         "//agentplane/egress/internal/pgtest",
         "//agentplane/egress/internal/policy",
+        "//agentplane/egress/internal/policytest",
         "//agentplane/egress/internal/upstream",
         "//agentplane/egress/resources",
         "//agentplane/identity/auth",

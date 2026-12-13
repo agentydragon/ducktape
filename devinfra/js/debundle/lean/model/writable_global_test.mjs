@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+const fixture = path.join(import.meta.dirname, "fixtures/writable_global/entry.mjs");
+const source = readFileSync(fixture, "utf8");
+const entry = path.join(process.env.TEST_TMPDIR, "entry.mjs");
+const ast = path.join(process.env.TEST_TMPDIR, "program.jsonl");
+
+function evaluate(profile) {
+  const parsed = execFileSync(process.env.TEST262_NATIVE_JS, ["parse", entry], { encoding: "utf8" });
+  writeFileSync(ast, JSON.stringify({ ...JSON.parse(parsed), profile }) + "\n");
+  return JSON.parse(execFileSync(process.env.TEST262_COREJS, ["--ast-ecmascript", ast], { encoding: "utf8" }));
+}
+
+// Every module gets a fresh realm. Even a successful import can replace a Node global.
+const probe = path.join(process.env.TEST_TMPDIR, "probe.mjs");
+writeFileSync(
+  probe,
+  `try {
+    await import("./entry.mjs");
+    console.log("normal");
+  } catch (error) {
+    console.log(error instanceof Error ? error.name : typeof error + ":" + error);
+  }`
+);
+
+function compare(text, expected) {
+  writeFileSync(entry, text);
+  const native = execFileSync(process.execPath, [probe], { encoding: "utf8" }).trim();
+  assert.equal(native, expected, text);
+  const result = evaluate();
+  assert.equal(result.end, expected === "normal" ? "normal" : "throw", JSON.stringify(result));
+  assert.equal(result.detail, expected === "normal" ? "" : native, text);
+}
+
+compare(
+  `const bytes = new Uint8Array(2);
+   Uint8Array.prototype[2] = 9;
+   if (bytes[0] !== 0 || 1 / bytes[0] < 0 || bytes[2] !== undefined || 2 in bytes) throw "bad backing";`,
+  "normal"
+);
+
+compare(source, "normal");
+compare(source + "\nsaved(1);", "TypeError");
+compare(source + "\nnew saved(-1);", "RangeError");
+compare(source + "\nUint8Array(1);", "string:replacement");
+compare(source + "\nUint8Array = null; if (typeof Uint8Array !== 'object') throw 'stale typeof';", "normal");
+compare(source + "\nUint8Array = null; new Uint8Array(1);", "TypeError");
+
+// Hoisting the fresh read across the call is exactly the reordering Operations refuses.
+const read = "const fresh = Uint8Array;";
+compare(read + "\n" + source.replace(read, ""), "string:stale lookup");
+compare(
+  `const saved = Uint8Array;
+   function shadow(Uint8Array) { Uint8Array = 8; return Uint8Array; }
+   if (shadow(1) !== 8 || saved !== Uint8Array) throw "shadow leaked";`,
+  "normal"
+);
+compare("let Uint8Array = 1; Uint8Array++; if (Uint8Array !== 2) throw 'module binding';", "normal");
+compare(
+  `const saved = Uint8Array;
+   try { (() => { Uint8Array = Uint16Array; throw 19; })(); }
+   catch (error) { if (error !== 19) throw error; }
+   if (new saved(2).byteLength !== 2 || new Uint8Array(2).byteLength !== 4) throw "write lost";`,
+  "normal"
+);
+
+compare(
+  `Uint8Array = function () { return this; };
+   if (Uint8Array.name !== "Uint8Array" || Uint8Array() !== undefined) throw "incorrect reference";`,
+  "normal"
+);
+
+// Neither an unmodeled constructor nor a global object alias is a known absent binding.
+for (const name of ["Float32Array", "globalThis"]) {
+  writeFileSync(entry, `try { ${name}; } catch (error) { throw "unexpected catch"; }`);
+  const result = evaluate();
+  assert.equal(result.end, "unknown", JSON.stringify(result));
+  assert.equal(result.detail, "unsupported host reference " + name);
+}
+
+// The default CLI profile has no fresh-realm assumption.
+writeFileSync(entry, "Uint8Array = null;");
+const open = evaluate("open-world-references");
+assert.equal(open.end, "malformed", JSON.stringify(open));
+assert.match(open.detail, /expected a binding in linked assignment/);
+
+const standalone = { version: 1, profile: "standalone-ecmascript" };
+
+function split(text, { deployment = standalone, flags = [], provider, unit = 0, status = 0 } = {}) {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "globals-"));
+  const input = path.join(root, "entry.mjs");
+  const config = path.join(root, "deployment.json");
+  const log = path.join(root, "move.json");
+  const out = path.join(root, "out");
+  writeFileSync(input, text);
+  if (provider) writeFileSync(path.join(root, "provider.mjs"), provider);
+  const move = { source: provider ? "provider.mjs" : "entry.mjs", target: "saved.mjs", units: [unit] };
+  writeFileSync(log, JSON.stringify([move]));
+  writeFileSync(config, JSON.stringify(deployment));
+  const args = deployment ? ["--deployment", config] : [];
+  const result = spawnSync(process.env.OPERATIONS, [...args, ...flags, input, log, out], { encoding: "utf8" });
+  assert.ifError(result.error);
+  assert.equal(result.status, status, result.stdout + result.stderr);
+  const verdict = JSON.parse(result.stdout);
+  assert.equal(existsSync(out), status === 0, result.stdout);
+  if (status === 1) {
+    assert.equal(verdict.status, "rejected");
+    assert.equal(verdict.certificateStartup, undefined);
+    return verdict;
+  }
+  assert.equal(verdict.status, "accepted");
+  assert.equal(verdict.mode, "certified-startup");
+  assert.deepEqual(verdict.deployment, standalone);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.reference.end, "normal");
+  assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "deployment", candidateCertifiedNormal: true });
+  assert.deepEqual(
+    verdict.modules.sort(),
+    provider ? ["entry.mjs", "provider.mjs", "saved.mjs"] : ["entry.mjs", "saved.mjs"]
+  );
+  // Run both entries in pristine processes. Their identity and construction checks must actually execute.
+  for (const file of [input, path.join(out, "entry.mjs")]) execFileSync(process.execPath, [file]);
+  return out;
+}
+
+const out = split(source);
+execFileSync(process.env.WRITABLE_GLOBAL_RUNNER, [fixture, out], { stdio: "inherit" });
+const failure = split(source, { unit: 4, status: 1 }).refusal.scheduleFailure;
+assert.deepEqual(
+  failure.movedUnits.map(({ id }) => id),
+  [4]
+);
+assert.ok(failure.crossedUnits.some(({ id }) => id === 3));
+
+// The dependency and the importer must use the same global record. Equal element
+// widths do not imply identical constructors, prototypes or numeric conversion.
+split(
+  `import { signed, replace } from "./provider.mjs";
+   const unsigned = Uint32Array;
+   let caught = false;
+   try { replace(); } catch (error) { caught = error === 19; }
+   if (!caught) throw "lost throw";
+   if (signed === unsigned || signed.prototype === unsigned.prototype) throw "merged identities";
+   if (Int32Array !== unsigned || new signed([4294967295])[0] !== -1) throw "lost signed";
+   if (new Int32Array([4294967295])[0] !== 4294967295) throw "lost write";
+   function local(Int32Array) { Int32Array = 7; return Int32Array; }
+   if (local(signed) !== 7 || Int32Array !== unsigned) throw "shadow leaked";`,
+  { provider: "export const signed = Int32Array; export function replace() { Int32Array = Uint32Array; throw 19; }" }
+);
+
+assert.equal(split(source + "\nnew saved(-1);", { status: 1 }).reference.end, "threw");
+const unconfigured = split(source, { deployment: null, status: 1 });
+assert.equal(unconfigured.reference.end, "stopped");
+assert.deepEqual(unconfigured.reference.unansweredHostRef, { kind: "binding", name: "Uint8Array" });
+for (const name of ["Float32Array", "globalThis"]) {
+  const rejected = split(source + "\n" + name + ";", { status: 1 });
+  assert.equal(rejected.reference.end, "stopped");
+  assert.match(rejected.reason, new RegExp("unsupported host reference " + name));
+}
+for (const deployment of [
+  { ...standalone, version: 2 },
+  { ...standalone, startup: {} },
+  { ...standalone, origin: "https://example.org" },
+  { profile: standalone.profile },
+]) {
+  assert.match(split(source, { deployment, status: 1 }).reason, /requires exactly version 1 and profile/);
+}
+for (const [flags, reason] of [
+  [["--host-promise", "ecmascript"], /writable globals.*--host-promise/],
+  [["--browser-empty-import-map"], /browser import map/],
+  [["--host-promise", "typeof-undefined:Uint8Array"], /writable globals.*--host-promise/],
+]) {
+  assert.match(split(source, { flags, status: 1 }).reason, reason);
+}

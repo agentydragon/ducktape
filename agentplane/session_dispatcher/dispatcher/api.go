@@ -259,9 +259,10 @@ func (s *Service) authorizeIdentityPlacement(
 		return nil, status.Error(codes.NotFound, "sandbox not found")
 	}
 	policyCaller := identityKey(caller.Identity)
-	bound := access.Environment{Name: target.GetName(), UID: types.UID(target.GetUid()), Identity: environment.IdentityName}
+	executionIdentity := identityKey(identity)
+	bound := access.Environment{Name: target.GetName(), UID: types.UID(target.GetUid()), Identity: &executionIdentity}
 	if access.Evaluate(s.EnvironmentRules, policyCaller, "bind_session", bound) == access.Denied ||
-		!sessionaccess.Resolve(s.SessionRules, policyCaller).Allows(identityKey(identity), sessionaccess.Create) {
+		!sessionaccess.Resolve(s.SessionRules, policyCaller).Allows(executionIdentity, sessionaccess.Create) {
 		if store.SameIdentity(identity, caller.Identity) {
 			return nil, status.Error(codes.PermissionDenied, "caller may not bind a Session to this sandbox")
 		}

@@ -184,17 +184,6 @@ private theorem PrototypePath.transfer {cells A} {s t : State W} (hs : Access ce
   | inherited ho hk hproto _ ih =>
     exact .inherited ((same _ ha).symm.trans ho) hk hproto (ih (hs.prototype ha ho hproto))
 
-private theorem findProp_eq_findOnPrototype (s : State W) (n : Nat) (a : Addr) (key : PropertyKey) :
-    findProp s n a key = (findOnPrototype s (fun _ o => propertyAt s o key) n a).join := by
-  induction n generalizing a with
-  | zero => rfl
-  | succ n ih =>
-    cases ho : s.objAt a with
-    | none => simp [findProp, findOnPrototype, ho]
-    | some o =>
-      cases h : propertyAt s o key <;> simp only [findProp, findOnPrototype, ho, h]
-      all_goals first | rfl | cases o.proto <;> simp [ih]
-
 private theorem ownProperty_nodes {o : Obj} {key p node}
     (found : o.props.lookup key = some p) (edge : node ∈ p.nodes) : node ∈ o.nodes := by
   apply List.mem_append_left
@@ -203,7 +192,7 @@ private theorem ownProperty_nodes {o : Obj} {key p node}
   exact List.mem_flatMap.mpr ⟨(key, p), lookup_mem found, edge⟩
 
 private theorem propertyAt_nodes {s : State W} {o : Obj} {key p node}
-    (found : propertyAt s o key = some (some p)) (edge : node ∈ p.nodes) : node ∈ o.nodes := by
+    (found : propertyAt s o key = some (.known (some p))) (edge : node ∈ p.nodes) : node ∈ o.nodes := by
   unfold propertyAt at found
   split at found
   · rename_i q h
@@ -214,13 +203,16 @@ private theorem propertyAt_nodes {s : State W} {o : Obj} {key p node}
       cases h : index.filter (· < view.length) with
       | none => simp [h] at found
       | some i =>
-        simp [h] at found
-        subst p
-        simp [Property.nodes, Val.nodes] at edge
+        cases element : W.integerElement view i s.world.state with
+        | none => simp [h, element] at found
+        | some value =>
+          simp [h, element] at found
+          subst p
+          simp [Property.nodes, Val.nodes] at edge
     all_goals cases found
 
 private theorem PrototypePath.propertySafe {cells A} {s : State W} (hs : Access cells A s)
-    {key p a path} (hp : PrototypePath s (fun _ o => propertyAt s o key) (some p) a path)
+    {key p a path} (hp : PrototypePath s (fun _ o => propertyAt s o key) (.known (some p)) a path)
     (ha : A (.obj a)) : ∀ node ∈ p.nodes, A node := by
   induction hp with
   | own ho hk =>
@@ -251,7 +243,7 @@ private theorem findProp_same {cells A} {s t : State W} (hs : Access cells A s)
     (ht : Access cells A t) (same : ∀ a, A (.obj a) → s.objAt a = t.objAt a) {a key}
     (host : s.world.state = t.world.state)
     (ha : A (.obj a)) : findProp s s.objectCount a key = findProp t t.objectCount a key := by
-  rw [findProp_eq_findOnPrototype, findProp_eq_findOnPrototype]
+  unfold findProp
   have observes (o : Obj) : propertyAt s o key = propertyAt t o key := by
     simp only [propertyAt, host]
   have sameTest : (fun (_ : Addr) o => propertyAt s o key) =
@@ -337,10 +329,12 @@ theorem reachFrame_lookupProp {r R cells A} (away : Away r R A) {a : Addr} (ha :
         simp only [hostConstructorLookupStep, propertyAt, worldEq]
       rw [← sameTest, findOnPrototype_same hs (hs.put away H C) same _ ha]
     rw [← host]
-    cases proxyLookup s a key <;> cases hostConstructorLookup s a key <;> rfl
+    cases proxyLookup s a key <;> cases hostConstructorLookup s a key <;>
+      cases findProp s s.objectCount a key <;> rfl
   · intro s _ _
     unfold lookupProp
-    cases proxyLookup s a key <;> cases hostConstructorLookup s a key <;> exact Preserves.refl r R s
+    cases proxyLookup s a key <;> cases hostConstructorLookup s a key <;>
+      cases findProp s s.objectCount a key <;> exact Preserves.refl r R s
   · intro s hs _
     unfold lookupProp
     cases found : proxyLookup s a key
@@ -350,15 +344,17 @@ theorem reachFrame_lookupProp {r R cells A} (away : Away r R A) {a : Addr} (ha :
       change Access cells A s
       exact hs
     simp only [Bool.false_eq_true, ite_false]
-    refine ⟨fun p hp => ?_, hs⟩
-    rw [findProp_eq_findOnPrototype] at hp
+    unfold findProp
     cases hit : findOnPrototype s (fun _ o => propertyAt s o key) s.objectCount a with
-    | none => simp [hit] at hp
+    | none => exact ⟨by simp, hs⟩
     | some hitValue =>
-      have value : hitValue = some p := by simpa only [hit, Option.join_some] using hp
-      subst hitValue
-      obtain ⟨_, path, _⟩ := findOnPrototype_path hit
-      exact path.propertySafe hs ha
+      cases hitValue with
+      | missingBacking => exact hs
+      | known descriptor =>
+        refine ⟨fun p hp => ?_, hs⟩
+        subst descriptor
+        obtain ⟨_, path, _⟩ := findOnPrototype_path hit
+        exact path.propertySafe hs ha
 
 theorem reachFrame_throwErr {α : Type} (r R cells A) (P : α → Prop) (kind : ErrorKind)
     (message : String) : ReachFrame G r R cells A P (throwErr kind message : M W α) :=
@@ -508,17 +504,25 @@ theorem reachFrame_readOwnProperty {r R cells A} (away : Away r R A)
   apply (reachFrame_getNonProxyObj away ha).bind
   intro o safeObj
   constructor
-  · intros; rfl
+  · intro s H C _ _
+    rw [show propertyAt (s.put r H C) o k = propertyAt s o k from rfl]
+    cases propertyAt s o k with
+    | none => rfl
+    | some result => cases result <;> rfl
   · intro s _ _
-    exact Preserves.refl r R s
+    cases propertyAt s o k with
+    | none => exact Preserves.refl r R s
+    | some result => cases result <;> exact Preserves.refl r R s
   · intro s hs _
-    refine ⟨fun p found n edge => ?_, hs⟩
     cases h : propertyAt s o k with
-    | none => simp [h] at found
+    | none => exact ⟨by simp, hs⟩
     | some hit =>
-      have value : hit = some p := by simpa only [h, Option.join_some] using found
-      subst hit
-      exact safeObj n (propertyAt_nodes h edge)
+      cases hit with
+      | missingBacking => exact hs
+      | known descriptor =>
+        refine ⟨fun p found n edge => ?_, hs⟩
+        subst descriptor
+        exact safeObj n (propertyAt_nodes h edge)
 
 theorem reachFrame_getOwnProperty {r R cells A} (away : Away r R A)
     {addr : Addr} (ha : A (.obj addr)) (k : PropertyKey) :
@@ -765,7 +769,9 @@ private theorem reachFrame_hostMember {r R cells A} (away : Away r R A) (root : 
                   · exact reachFrame_readObjectToString away intrinsic
                   · split
                     · exact reachFrame_readInheritedHostMethod away intrinsic name key
-                    · exact reachFrame_readHostMember away intrinsic name key
+                    · split
+                      · exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
+                      · exact reachFrame_readHostMember away intrinsic name key
 
 private theorem stringOwn_safe {A s key v} (h : stringOwn s key = some (.ok v)) : SafeVal A v := by
   cases key with
@@ -1808,21 +1814,7 @@ private theorem reachFrame_definePropertiesOwnProperty {r R cells A} (away : Awa
   cases source with
   | obj address =>
     simp only [definePropertiesOwnProperty]
-    unfold readOwnProperty
-    apply (reachFrame_getNonProxyObj away (safeVal_obj.1 safe)).bind
-    intro object objectSafe
-    constructor
-    · intros; rfl
-    · intro s _ _
-      exact Preserves.refl r R s
-    · intro s hs _
-      refine ⟨fun p found node edge => ?_, hs⟩
-      cases property : propertyAt s object key with
-      | none => simp [property] at found
-      | some hit =>
-        have value : hit = some p := by simpa only [property, Option.join_some] using found
-        subst hit
-        exact objectSafe node (propertyAt_nodes property edge)
+    exact reachFrame_readOwnProperty away (safeVal_obj.1 safe) key
   | str text =>
     simp only [definePropertiesOwnProperty]
     cases found : stringOwn text key with
@@ -2144,6 +2136,14 @@ theorem reachFrame_hasOwnProperty {r R cells A} (away : Away r R A)
     | exact reachFrame_throwErr r R cells A _ _ _
     | exact reachFrame_unknown r R cells A _ _
     | exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+
+theorem reachFrame_objectHasOwn {r R cells A} (away : Away r R A)
+    (receiver key : Val) (safe : SafeVal A receiver) :
+    ReachFrame G r R cells A (SafeVal A) (objectHasOwn receiver key : M W Val) := by
+  unfold objectHasOwn
+  split
+  · exact reachFrame_throwErr r R cells A _ _ _
+  · exact reachFrame_hasOwnProperty away receiver key safe
 
 private theorem reachFrame_ownDescriptorEntries {r R cells A}
     (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (root : A (.obj objectProto))

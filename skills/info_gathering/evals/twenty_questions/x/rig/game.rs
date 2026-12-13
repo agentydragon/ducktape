@@ -15,7 +15,6 @@ mod prompts;
 mod simulator;
 mod state;
 mod tool_error;
-pub mod variant;
 
 use crate::docker_exec::ScratchContainer;
 use chrono::Utc;
@@ -33,7 +32,6 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
-use variant::Variant;
 
 const SCRATCH_IMAGE: &str = "ubuntu:24.04";
 
@@ -62,17 +60,17 @@ struct GameConfig<'a> {
 pub async fn run_game(
     model_name: &str,
     api: &str,
-    variant: &Variant,
+    variant_name: &str,
     output_dir: &Path,
 ) -> anyhow::Result<RunSummary> {
-    let eval_name = format!("20q_rig_{}", variant.name);
+    let r = Runfiles::create().map_err(|e| anyhow::anyhow!("Failed to create runfiles: {e:?}"))?;
+    let variant = prompts::load_variant(&r, variant_name)?;
+    let eval_name = format!("20q_rig_{variant_name}");
 
     fs::create_dir_all(output_dir)?;
     let ts = Utc::now().format("%Y%m%d_%H%M%S");
     let calls_path = output_dir.join(format!("{eval_name}_{ts}_calls.jsonl"));
     let summary_path = output_dir.join(format!("{eval_name}_{ts}_summary.json"));
-
-    let r = Runfiles::create().map_err(|e| anyhow::anyhow!("Failed to create runfiles: {e:?}"))?;
 
     let scratch_note = load_scratch_system_note(&r);
     let guesser_system = format!(
@@ -81,9 +79,10 @@ pub async fn run_game(
          guess_answer tool.\n\n{scratch_note}"
     );
 
-    let sim_system = load_sim_prompt(&r, variant.turn_limit, variant.secret);
+    let sim_system = load_sim_prompt(&r, variant.turn_limit, &variant.secret);
 
-    let first_message = load_first_user_message(&r, variant.domain_description, variant.turn_limit);
+    let first_message =
+        load_first_user_message(&r, &variant.domain_description, variant.turn_limit);
 
     let model = match api {
         "openai" => OpenAI::from_env()?.responses(model_name).erase(),

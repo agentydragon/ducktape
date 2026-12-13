@@ -94,16 +94,7 @@ func (r *Reconciler) listBindings(ctx context.Context) ([]sandboxclaims.Binding,
 		}
 		uid := ref.UID
 		if uid == "" {
-			// Preserve an existing claim until reconcile can pin it. A failed read stops the
-			// sync before it can sweep any claims.
-			var err error
-			uid, err = r.Claims.ClaimedUID(ctx, sandbox)
-			if err != nil {
-				return nil, err
-			}
-			if uid == "" {
-				continue
-			}
+			continue
 		}
 		identity, found, err := snapshot.Lookup(ref.Name)
 		if err != nil {

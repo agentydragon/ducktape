@@ -48,7 +48,7 @@ def run_optimizer_critic(e2e_stack, test_snapshot, critic_dev_optimize_image, cr
 
     @asynccontextmanager
     async def run(critic: Model, grader: Model) -> AsyncIterator[UUID]:
-        @CriticDevMock.mock()
+        @CriticDevMock
         def optimizer(m: CriticDevMock) -> PlayGen:
             yield None
             yield from m.evaluate_critic_roundtrip(

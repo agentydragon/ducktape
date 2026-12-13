@@ -16,6 +16,7 @@ import (
 
 type referenceService struct {
 	policypb.PolicyServiceClient
+	grant       *resourcepb.ServiceAccountGrantSpec
 	identities  map[string]string
 	policySets  map[string]string
 	credentials map[string]string
@@ -78,6 +79,10 @@ func (f *referenceService) GetKubernetesRoleSet(_ context.Context, in *policypb.
 	return &policypb.GetKubernetesRoleSetResponse{Record: &policypb.KubernetesRoleSet{
 		Identity: &policypb.PolicyResourceIdentity{Name: in.GetName(), Uid: uid},
 	}}, nil
+}
+
+func (f *referenceService) GetServiceAccountGrant(context.Context, *policypb.GetServiceAccountGrantRequest, ...grpc.CallOption) (*policypb.GetServiceAccountGrantResponse, error) {
+	return &policypb.GetServiceAccountGrantResponse{Record: &policypb.ServiceAccountGrant{Spec: f.grant}}, nil
 }
 
 func TestResolveReferenceUIDPolicies(t *testing.T) {
@@ -188,8 +193,6 @@ func TestBindingDesiredResolvesAndPinsReferences(t *testing.T) {
 	}
 	want := &resourcepb.PolicyBindingSpec{
 		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: "identity-1"}},
-		PolicySets:    []string{"access"},
-		PolicySetUids: map[string]string{"access": "policy-set-1"},
 		PolicySetRefs: []*resourcepb.SetReference{{Name: "access", Uid: "policy-set-1"}},
 	}
 	if !proto.Equal(got, want) {
@@ -198,9 +201,7 @@ func TestBindingDesiredResolvesAndPinsReferences(t *testing.T) {
 
 	service.identities["agent"] = "identity-replacement"
 	service.policySets["access"] = "policy-set-replacement"
-	previous := proto.CloneOf(want)
-	previous.PolicySetUids = nil
-	got, err = bindingDesired(ctx, service, cr, previous)
+	got, err = bindingDesired(ctx, service, cr, want)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +220,7 @@ func TestBindingDesiredResolvesAndPinsReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.GetSubject().GetIdentity().GetUid() != "identity-replacement" || got.GetPolicySetUids()["access"] != "policy-set-replacement" {
+	if got.GetSubject().GetIdentity().GetUid() != "identity-replacement" || got.GetPolicySetRefs()[0].GetUid() != "policy-set-replacement" {
 		t.Fatalf("Always did not resolve replacements: %v", got)
 	}
 }
@@ -232,14 +233,13 @@ func TestBindingDesiredHonorsExplicitPinsAndRejectsMissingTargets(t *testing.T) 
 	}}}
 	previous := &resourcepb.PolicyBindingSpec{
 		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: "identity-old"}},
-		PolicySets:    []string{"access"},
-		PolicySetUids: map[string]string{"access": "set-old"},
+		PolicySetRefs: []*resourcepb.SetReference{{Name: "access", Uid: "set-old"}},
 	}
 	got, err := bindingDesired(ctx, &referenceService{}, cr, previous)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.GetSubject().GetIdentity().GetUid() != "identity-explicit" || got.GetPolicySetUids()["access"] != "set-explicit" {
+	if got.GetSubject().GetIdentity().GetUid() != "identity-explicit" || got.GetPolicySetRefs()[0].GetUid() != "set-explicit" {
 		t.Fatalf("explicit pins did not replace stored pins: %v", got)
 	}
 
@@ -255,6 +255,32 @@ func TestBindingDesiredHonorsExplicitPinsAndRejectsMissingTargets(t *testing.T) 
 	}}}
 	if _, err := bindingDesired(ctx, &referenceService{}, missing, nil); status.Code(err) != codes.NotFound {
 		t.Fatalf("missing new reference error = %v, want NotFound for retry", err)
+	}
+}
+
+func TestBindingDoesNotLookUpAmbiguousStoredReferences(t *testing.T) {
+	ctx := context.Background()
+	cr := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{ForProvider: policyapi.PolicyBindingSpec{
+		Subject: policyapi.Subject{Namespace: "team", Name: "agent"}, PolicySets: []string{"access"},
+	}}}
+	service := &referenceService{policySets: map[string]string{"access": "replacement"}}
+	for _, refs := range [][]*resourcepb.SetReference{
+		nil,
+		{{Name: "access"}},
+		{{Name: "access", Uid: "first"}, {Name: "access", Uid: "second"}},
+	} {
+		previous := &resourcepb.PolicyBindingSpec{PolicySetRefs: refs}
+		if err := addLegacyProjection(previous, []*resourcepb.SetReference{{Name: "access", Uid: "legacy"}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := bindingDesired(ctx, service, cr, previous); err == nil || len(service.lookups) != 0 {
+			t.Fatalf("stored refs %v led to error %v and lookups %v, want refusal without lookup", refs, err, service.lookups)
+		}
+	}
+	cr.Spec.ForProvider.PolicySetRefs = []policyapi.SetReference{{Name: "access", UID: "explicit"}}
+	got, err := bindingDesired(ctx, service, cr, &resourcepb.PolicyBindingSpec{})
+	if err != nil || got.GetPolicySetRefs()[0].GetUid() != "explicit" {
+		t.Fatalf("explicit repair = %v, %v", got, err)
 	}
 }
 
@@ -304,10 +330,36 @@ func TestServiceAccountGrantDesiredResolvesRoleSets(t *testing.T) {
 	}
 	want := &resourcepb.ServiceAccountGrantSpec{
 		ServiceAccount: &resourcepb.ServiceAccountTarget{Namespace: "team", Name: "reader"},
-		RoleSets:       []string{"read"}, RoleSetUids: map[string]string{"read": "role-set-1"},
-		RoleSetRefs: []*resourcepb.SetReference{{Name: "read", Uid: "role-set-1"}},
+		RoleSetRefs:    []*resourcepb.SetReference{{Name: "read", Uid: "role-set-1"}},
 	}
 	if !proto.Equal(got, want) {
 		t.Fatalf("resolved grant = %v, want %v", got, want)
+	}
+
+	service.grant = proto.CloneOf(want)
+	if err := addLegacyProjection(service.grant, want.RoleSetRefs); err != nil {
+		t.Fatal(err)
+	}
+	observed, err := ops.Get(ctx, "grant", "")
+	if err != nil || !proto.Equal(observed.Spec, want) {
+		t.Fatalf("observed grant = %v, %v, want %v", observed.Spec, err, want)
+	}
+
+	service.roleSets["read"] = "replacement"
+	service.roleSets["write"] = "role-set-2"
+	cr.Spec.ForProvider.RoleSets = []string{"write", "read"}
+	got, err = ops.Desired(ctx, cr, observed.Spec)
+	want.RoleSetRefs = []*resourcepb.SetReference{{Name: "write", Uid: "role-set-2"}, {Name: "read", Uid: "role-set-1"}}
+	if err != nil || !proto.Equal(got, want) || service.lookups["roleSet/read"] != 1 {
+		t.Fatalf("adding a role set changed the stored pin or order: %v, %v, lookups %v", got, err, service.lookups)
+	}
+
+	cr.Spec.ReferencePolicies = &v1alpha1.ServiceAccountGrantReferencePolicies{
+		RoleSets: map[string]v1alpha1.ReferencePolicy{"read": {Resolve: v1alpha1.ReferenceResolveAlways}},
+	}
+	got, err = ops.Desired(ctx, cr, got)
+	want.RoleSetRefs[1].Uid = "replacement"
+	if err != nil || !proto.Equal(got, want) {
+		t.Fatalf("Always resolved grant = %v, %v, want %v", got, err, want)
 	}
 }

@@ -2808,6 +2808,12 @@ routes.unshift(
                       targets: [{ method: 2, header: "Authorization", scheme: "Bearer" }],
                       kubernetesServiceAccount: { namespace: "agentplane-visual", name: "kube-reader" },
                     },
+                    {
+                      name: "build-cache",
+                      uid: "credential-build-cache",
+                      description: "Build cache access",
+                      targets: [{ method: 2, header: "x-build-cache-key" }],
+                    },
                   ],
                 },
               },

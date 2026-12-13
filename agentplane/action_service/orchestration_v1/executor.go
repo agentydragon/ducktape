@@ -29,7 +29,8 @@ import (
 // those services only after the operator's or a rule's Decision. Launcher grants are bound to ExecutionRequest.Caller,
 // which the authenticated admission path sets and no argument can reach.
 type Executor struct {
-	cleanupBudget time.Duration
+	launchAdmission *catalog.ActionDefinition
+	cleanupBudget   time.Duration
 	// group is the catalog key the group is configured under, which the launcher grants' rules name.
 	group             string
 	binding           catalog.OrchestrationBinding
@@ -132,8 +133,25 @@ func (e *Executor) executionBackend(ctx context.Context, request store.Execution
 	}, nil
 }
 
-// Actions are the Actions this executor runs, with the same input contracts it decodes.
-func (e *Executor) Actions() map[string]catalog.ActionDefinition { return e.inputs.Actions() }
+// Actions returns the contracts for new admissions.
+func (e *Executor) Actions() map[string]catalog.ActionDefinition {
+	actions := e.inputs.Actions()
+	if e.launchAdmission != nil {
+		actions[contract.ActionLaunchSandbox] = *e.launchAdmission
+	}
+	return actions
+}
+
+// ConfigureAdmission restricts new launcher grants before catalog publication.
+func (e *Executor) ConfigureAdmission(patternBudget time.Duration, hidden map[string]struct{}) error {
+	input, err := e.inputs.LaunchForAdmission(patternBudget, hidden)
+	if err != nil {
+		return err
+	}
+	definition := input.Definition()
+	e.launchAdmission = &definition
+	return nil
+}
 
 // Execute makes one attempt at request, holding the lease for as long as the attempt takes: a few EnvironmentService,
 // PolicyService, Session Dispatcher calls, each bounded by its client.

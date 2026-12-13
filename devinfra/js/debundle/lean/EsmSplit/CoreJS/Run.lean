@@ -25,8 +25,9 @@ resolved filename, which may import the entry back. The entry point in
 `CoreJSMain.lean` lowers them through `LinkedInput.program`, the lowering that certification uses.
 An unsupported AST produces a `malformed` result with its reason.
 
-`corejs --ast-ecmascript dumps.jsonl` instead reads ambient bindings from the standalone ECMAScript
-world. No recording is needed or accepted. Unsupported operations stop with `unknown`.
+`corejs --ast-ecmascript dumps.jsonl` uses a fresh standalone realm. Its integer typed-array
+bindings live in the heap. Other ambient reads use the ECMAScript world. No recording is
+accepted. Unsupported operations stop with `unknown`.
 
 **The default world of a run** is a recording. A program may come with `"world": [call, …]`, the calls of host functions that
 a run of the program in Node made, in order, each with how it ended. The model runs in the world that answers exactly
