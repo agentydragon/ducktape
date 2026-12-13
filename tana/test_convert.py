@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 import pytest_bazel
 
-from tana.domain.nodes import BaseNode
+from tana.domain.nodes import Node
+from tana.domain.types import NodeId
 from tana.export import convert, export_node_subset, tana_issues_to_tanapaste
 from tana.export.export_node_subset import TrackingGraph, create_subset_json, export_node_with_tracking
 from tana.graph.graph import TanaGraph
@@ -21,13 +22,27 @@ TESTDATA_PATH = Path(__file__).parent / "testdata"
 
 def test_export_keeps_completion_timestamp_and_checkbox_distinct():
     props = {"name": "Task", "_done": 1700000000000, "done": True}
-    node = BaseNode.model_validate({"id": "task", "props": props})
+    node = Node.model_validate({"id": "task", "props": props})
     assert node.props.done == props["_done"]
     assert node.props.is_done is True
     assert node.model_dump(by_alias=True, exclude_none=True)["props"] == props
 
 
-def _render_node_as_tanapaste(store: TanaGraph, node: BaseNode) -> str:
+def test_workspace_and_subset_load_sparse_and_unknown_nodes(tmp_path):
+    docs: list[dict[str, object]] = [
+        {"id": "sparse"},
+        {"id": "future", "props": {"_docType": "futureKind"}, "extra": 42},
+    ]
+    path = tmp_path / "workspace.json"
+    path.write_text(json.dumps({"docs": docs}), encoding="utf-8")
+
+    for graph in (load_workspace(path), TrackingGraph.from_documents(docs)):
+        assert graph[NodeId("sparse")].name is None
+        assert graph[NodeId("future")].props.doc_type == "futureKind"
+        assert graph[NodeId("future")].model_dump()["extra"] == 42
+
+
+def _render_node_as_tanapaste(store: TanaGraph, node: Node) -> str:
     return convert.format_tanapaste(convert.RenderContext(store, "tana").render_node(node))
 
 

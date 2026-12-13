@@ -11,7 +11,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from tana.domain.nodes import BaseNode
+from tana.domain.nodes import Node
 from tana.graph.graph import TanaGraph
 from tana.graph.loader import load_workspace
 from tana.query.nodes import get_image_url, get_mime_type
@@ -39,7 +39,7 @@ def _extension_from_url(url: str) -> str | None:
     return None
 
 
-def _collect_media_nodes(store: TanaGraph) -> list[tuple[BaseNode, str]]:
+def _collect_media_nodes(store: TanaGraph) -> list[tuple[Node, str]]:
     """Find all nodes with a media URL. Returns (node, url) pairs."""
     return [(node, html.unescape(url)) for node in store.values() if (url := get_image_url(node, store))]
 
