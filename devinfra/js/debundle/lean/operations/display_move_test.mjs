@@ -456,6 +456,30 @@ for (const propagate of [false, true]) {
   assert.match(wrong.reason, /argument is not the configured export/);
 }
 
+// Both graphs register update and have identical writer bodies. The second
+// legitimately publishes send, but cannot witness the original alias.
+const reread = (dir) =>
+  spawnSync(process.env.DISPLAY_MOVE_RUNNER, [file, path.join(reentry, dir), "readback", settings], {
+    encoding: "utf8",
+  });
+writeFileSync(file, program.replace("update as alias", "other as alias"));
+registration("redirected", { ...host, callback: "send" }, true);
+const ownGraph = reread("redirected");
+assert.equal(ownGraph.status, 0, ownGraph.stderr);
+// Keep the source and installed files fixed. Only the configured export
+// changes, so refusal must come from binding the retained handle.
+writeFileSync(settings, JSON.stringify(host));
+const wrongHost = reread("redirected");
+assert.equal(wrongHost.status, 1, wrongHost.stderr);
+assert.match(wrongHost.stderr, /argument is not the configured export/);
+assert.match(registration("wrong-host", host, false).reason, /argument is not the configured export/);
+writeFileSync(file, program);
+const matching = reread("caught");
+assert.equal(matching.status, 0, matching.stderr);
+const wrongAlias = reread("redirected");
+assert.equal(wrongAlias.status, 1, wrongAlias.stderr);
+assert.match(wrongAlias.stderr, /readback mismatch in entry/);
+
 // A string fails before the write. Invoke the same closure retained at
 // registration and keep the native thrown value, even for a failing first call.
 const guarded = program.replace("update(bit) {", 'update(bit) { if (typeof bit === "string") throw bit;');

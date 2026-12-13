@@ -54,7 +54,11 @@ The reference run then reports a throw at registration, before the snapshot
 is initialized. The CLI issues no startup certificate and publishes no files.
 
 The startup certificate ends at initialization. The CLI does not schedule
-later calls or certify a Node transcript. For a normally completed registration,
+later calls or certify a Node transcript. At publication, `Validated.readback`
+uses the program decoded from the staged files and reinstalled with the
+checked template registry. It connects the configured export (including an
+alias) to the retained function and the live Boolean export to its cell under
+the checked rename. For a normally completed registration,
 [Validated.sequence](Operations/CallbackStartup.lean) proves that any finite
 sequence of Boolean calls through the retained handle returns the original
 snapshot on each call and writes each argument to the live export. For the

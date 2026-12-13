@@ -1483,7 +1483,10 @@ lean_library(
     testonly = False,
     srcs = ["Operations/CallbackStartup.lean"],
     module_system = True,
-    deps = [":operations_display_derived"],
+    deps = [
+        ":operations_display_derived",
+        ":operations_graph_trace",
+    ],
 )
 
 lean_proof_test(
@@ -1491,6 +1494,7 @@ lean_proof_test(
     modules = ["Operations.CallbackStartup"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.CallbackStartup.dispatchOnly",
+        "EsmSplit.Approaches.Operations.CallbackStartup.Validated.readback",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.reentry",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.lastWrite",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.abrupt",

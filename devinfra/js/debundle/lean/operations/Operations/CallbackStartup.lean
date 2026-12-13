@@ -1,6 +1,7 @@
 module
 
 public import Operations.DisplayDerived
+public import Operations.GraphTrace
 public import Lean.Data.Json
 
 @[expose] public section
@@ -219,9 +220,8 @@ structure CheckedHost (program : Program) where
       runProgram (world config.spec config.propagate) [] (n + 8 + 2) program = .ok () final ∧
       final.world.state = Phase.completed
 
-def checkHost (state : GraphState) (config : Config) : Except String (CheckedHost state.installed) := do
-  let v ← validate state config.spec
-  return ⟨config, by
+def Validated.host (config : Config) (v : Validated state config.spec) : CheckedHost state.installed :=
+  ⟨config, by
     intro n
     obtain ⟨spec, flag⟩ := config
     cases flag
@@ -387,6 +387,55 @@ theorem Validated.stops (v : Validated state spec) (n : Nat) (bits : List Bool) 
   intro display
   exact ⟨(kept display).1, (survives (s := e.site.entered (world spec true) display Phase.calling)
     e.derived.active e.checked.live spec.first).2⟩
+
+/-- The namespace and live observations use the same reinstalled program.
+The retained object is the configured alias, even if the graph scan found
+a different public name for that cell. -/
+def Validated.Observed (v : Validated state spec) (p : Program) (d : Display)
+    (n : Nat) (bits : List Bool) : Prop :=
+  let e := v.evidence
+  let c := e.checked
+  let s := e.derived.done v.delivery d
+  (∃ names, DisplayMove.Published p (world spec) d names ∧
+    (spec.callback, c.fnCell) ∈ names ∧ (e.valueName, c.cell) ∈ names) ∧
+  runProgram (world spec) d (n + 8 + 2) p = .ok () s ∧
+  ∃ final, deliver (n + 6) bits s =
+      .ok (bits.map fun _ => Told.value (.prim (.bool spec.first))) final ∧
+    record (n + 6) c.cell bits s = .ok (bits.map fun bit => (spec.first, bit)) final ∧
+    fromW (.handle 0) final = .ok (.obj c.fn) final ∧
+    readCell c.fnCell final = .ok (.obj c.fn) final ∧
+    readCell c.cell final = .ok (.bool (bits.foldl (fun _ bit => bit) spec.first)) final ∧
+    readCell e.snapshot.delayed final = .ok (.bool spec.first) final
+
+/-- The post-startup result is conditional on a finite input list, independent
+of the CLI's certificate of normal startup. -/
+def Validated.Output (v : Validated state spec) (actual : Except String Program) : Prop :=
+  ∀ candidate, (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok candidate →
+    let d : Display := [(v.evidence.checked.scalar, v.evidence.checked.printed)]
+    ∀ n bits, v.Observed candidate d n bits ∧
+      (v.evidence.checked.guarded = true → ∀ reason later, v.Abrupt candidate d n bits reason later)
+
+theorem Validated.readback (v : Validated state spec) {actual : Except String Program}
+    (read : state.Readback false actual) : v.Output actual := by
+  intro candidate installed
+  rw [Except.ok.inj (installed.symm.trans read.installed)]
+  intro d n bits
+  refine ⟨?_, fun guard reason later => (v.abrupt guard n bits reason later).2⟩
+  obtain ⟨start, _, final, run, steps, ready⟩ := (v.sequence n bits).2.2
+  rw [start] at run
+  refine ⟨?_, start, final, run, steps.recorded, ?_, ?_, ?_, ?_⟩
+  · have links := state.orderedLinks v.evidence.checked.ordered
+    obtain ⟨names, output, src, dest, perm⟩ := links.sameExports (world spec)
+    rw [exports, link_from_probe v.evidence.checked.link (world spec) [], readExports,
+      v.evidence.checked.resolved] at src
+    cases src
+    obtain ⟨pair, _⟩ := links
+    exact ⟨output, published_of_exports pair.after d dest, perm.mem_iff.mp (lookup_mem v.argument),
+      perm.mem_iff.mp v.evidence.checked.exported⟩
+  · simp [fromW, ready.held]
+  · simp only [readCell, M.bind_apply, getState, ready.saved]; rfl
+  · simp only [readCell, M.bind_apply, getState, ready.live]; rfl
+  · simp only [readCell, M.bind_apply, getState, ready.snapshot]; rfl
 
 end EsmSplit.Approaches.Operations.CallbackStartup
 
