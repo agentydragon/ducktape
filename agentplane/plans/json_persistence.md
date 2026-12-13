@@ -19,12 +19,17 @@ depend on Go decoding. GitHub has the most SQL reaching into documents.
 grant and pending consent to typed Identity name and UUID pairs. Only the active binding holds
 a deletion claim. The staging inventory on 2026-12-12 found no legacy ServiceAccount records.
 
-- [ ] After the rollback window, verify the typed pairs match the three retained Identity
-      documents and the four retired caller fields remain empty. Drop `external_connection`'s
-      `bound_identity`, `bound_caller` and `legacy_bound_caller`, `external_connection_grant`'s
-      `original_identity` and `original_caller`, and `connection_enrollment`'s `caller_identity`
-      and `caller`. Remove the compatibility functions and triggers. Verify exchange, rebind,
-      consent history, claim repair and unbind on the upgraded schema.
+- [ ] Before applying [migration 8](../mcp_edge/migrations/mcp_edge/00008_retire_identity_jsonb.sql),
+      confirm every supported rollback binary uses the typed name and UID pairs; v7 is the oldest
+      supported version after this gate. The migration locks all three tables and refuses to drop
+      data if any of the three JSONB Identity documents differs from its typed pair, any of the four
+      retired caller fields holds legacy consent, or a document equality or typed pair completeness
+      constraint is absent or unvalidated. It drops `external_connection`'s `bound_identity`, `bound_caller` and
+      `legacy_bound_caller`, `external_connection_grant`'s `original_identity` and `original_caller`,
+      and `connection_enrollment`'s `caller_identity` and `caller`, plus the equality checks, legacy
+      caller checks, compatibility functions and triggers. It keeps all three typed pair constraints.
+      After rollout, verify exchange, rebind, consent history, claim repair and unbind on the upgraded
+      schema.
 
 ## 3. GitHub notifications — move comparisons and filters out of payloads (9)
 
