@@ -47,6 +47,9 @@ func ForSubject(s Subject) Changes { return Changes{Subjects: []Subject{s}} }
 func (a Adapter) Publish(ctx context.Context, tx transaction.Tx, appID int64, changes Changes) error {
 	started := time.Now()
 	defer func() { tx.Phase(ctx, transaction.PhaseWake, time.Since(started)) }()
+	if a.Mode == "targeted" && !changes.All && len(changes.Subjects) == 0 && len(changes.Revisions) == 0 && len(changes.Bases) == 0 {
+		return nil
+	}
 	payload, err := json.Marshal(changes)
 	if err != nil {
 		return err

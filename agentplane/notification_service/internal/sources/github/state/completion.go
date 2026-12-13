@@ -141,13 +141,6 @@ func (g *State) CompleteReviews(ctx context.Context, lease RefreshLease, fences 
 		if !hasBaseFence(fences, review.AppID, review.InstallationID, review.Subject) {
 			return errors.New("a review refresh requires its pull request repository access fence")
 		}
-		parentGeneration, exists, err := githubReviewParent(ctx, tx, review)
-		if err != nil {
-			return err
-		}
-		if !exists || lease.SubjectGeneration == nil || parentGeneration != *lease.SubjectGeneration {
-			return &RefreshDeferredError{Until: now()}
-		}
 		at := now()
 		changed := false
 		for _, observation := range reviews {
