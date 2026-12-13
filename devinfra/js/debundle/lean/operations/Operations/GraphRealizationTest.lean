@@ -79,6 +79,13 @@ private def test (root : System.FilePath) : IO Unit := do
       let rejected ← stage root "wrong-owner" input initial other final
       if rejected.isOk || (← (root / "wrong-owner").pathExists) then
         throw (IO.userError "published an equal-valued declaration under the wrong owner")
+      -- Same IDs, owners and restored CoreJS, but the accepted rename was
+      -- silently dropped. Require failure at the physical spelling check.
+      let unrenamed ← IO.ofExcept ((applyAll (·.apply · []) initial [first, forward 2]).mapError toString)
+      let .error why ← stage root "stale-spelling" input initial unrenamed final |
+        throw (IO.userError "published an unrenamed tree for a renamed log")
+      unless why.contains "requested display" && !(← (root / "stale-spelling").pathExists) do
+        throw (IO.userError s!"expected a display refusal before promotion, got {why}")
 
 end EsmSplit.Approaches.Operations.GraphRealization
 

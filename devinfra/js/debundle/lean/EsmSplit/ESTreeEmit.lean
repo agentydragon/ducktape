@@ -173,7 +173,7 @@ private def sourceStatement (nodes : Array TopLevel) (origin : Option String) (i
 
 /-- Spell the module-scope bindings of a unit through `display`, with a class declaration's references to
 itself (`ESTree.ClassSelf`). -/
-private def displayItem (display : String → String) (item : ModuleItem) : ModuleItem :=
+def displayItem (display : String → String) (item : ModuleItem) : ModuleItem :=
   let classSelf := ClassSelf.ofItem item
   Id.run <| ESTree.Map.moduleItem {
     function := pure, taggedQuasi := pure

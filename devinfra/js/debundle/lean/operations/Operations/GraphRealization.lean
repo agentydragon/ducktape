@@ -2,6 +2,7 @@ module
 
 public import Operations.Graph
 public import EsmSplit.CoreJS.ConstructedOutput
+public import EsmSplit.ESTreeEmit
 public import EsmSplit.ModuleFiles
 
 public section
@@ -22,6 +23,14 @@ def restore (final : GraphState) (owner : String) (physical : ESTree.Program) : 
 def restoredFiles (final : GraphState) (tree : Readback) : ESTree.Files :=
   tree.files.foldl (init := {}) fun files name program =>
     files.insert name (restore final name program)
+
+/-- Restoration is not injective: both the old name and its replacement
+can restore to the original. Check the requested spelling independently,
+using the original source scope even after multiple moves. -/
+def displayed (final : GraphState) (original : GraphUnitSource) : ESTree.ModuleItem :=
+  match final.checked.parts.find? (·.file.name == original.module) with
+  | none => original.node.item
+  | some part => ESTreeEmit.displayItem part.renames.display original.node.item
 
 /-- Use the original paths, nodes and deployment switches, including
 non-executable gaps. This checker requires actual files for all modules. -/
@@ -55,6 +64,7 @@ def Located (initial final : GraphState) (owner : String) (physical logical : Ar
     initial.locateUnitSource (.ofNat id) = .ok original ∧
     original.module = site.source ∧ original.ordinal = site.ordinal ∧
     physical[site.slot]? = some shown ∧ logical[site.slot]? = some restored ∧
+    LinkedInput.sameSiteSyntax (displayed final original) shown.item site.source owner = true ∧
     LinkedInput.sameSiteSyntax original.node.item restored.item site.source owner = true
 
 def locate (initial final : GraphState) (owner : String) (physical logical : Array ESTree.TopLevel)
@@ -73,9 +83,12 @@ def locate (initial final : GraphState) (owner : String) (physical logical : Arr
     | some slot =>
       match unwrapped : physical[slot]?, recovered : logical[slot]? with
       | some shown, some restored =>
+        let .isTrue printed := (inferInstance : Decidable
+            (LinkedInput.sameSiteSyntax (displayed final original) shown.item original.module owner = true)) |
+          throw s!"{owner}: slot {slot} differs from the requested display of {original.module} unit {original.ordinal.toNat}"
         if same : LinkedInput.sameSiteSyntax original.node.item restored.item original.module owner = true then
           return ⟨⟨original.module, original.ordinal, slot⟩, start, kept, position,
-            original, shown, restored, origin, rfl, rfl, unwrapped, recovered, same⟩
+            original, shown, restored, origin, rfl, rfl, unwrapped, recovered, printed, same⟩
         else throw s!"{owner}: slot {slot} differs from {original.module} unit {original.ordinal.toNat}"
       | _, _ => throw s!"{owner}: missing slot {slot}"
 

@@ -1262,6 +1262,7 @@ lean_library(
     deps = [
         ":operations_graph",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
     ],
 )
