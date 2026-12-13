@@ -372,4 +372,41 @@ def build_dashboard() -> dashboard.Dashboard:
         "Includes all operations and excludes time executing SQL.",
         (_replica(f"increase(sampler_database_pool_wait_seconds_total{{{_JOB}}}[5m])"), "{{replica}}"),
     )
+
+    rows = "sampler_provider_render_cache_rows_total"
+    renders = f"sampler_provider_render_cache_renders_total{{{_JOB}}}"
+    total = f"sum(increase({rows}{{{_JOB}}}[5m]))"
+    reused = f'sum(increase({rows}{{{_JOB},source="working_set"}}[5m]))'
+    result.chart(
+        40,
+        "Provider content rows · 5 min",
+        "short",
+        "Estimated verified rows used by successful renders with a matching turn checkpoint. "
+        "Each distinct row counts once per render, either reused from the previous working set or fetched from PostgreSQL.",
+        (f"sum by (source) (increase({rows}{{{_JOB}}}[5m]))", "{{source}}"),
+    )
+    result.chart(
+        41,
+        "Provider content · fraction of rows reused",
+        "percentunit",
+        "Share of verified rows served by the previous working set over five minutes. A partial hit contributes "
+        "only its reused rows. Gaps mean no rows were observed.",
+        (f"({reused} or vector(0)) / ({total} > 0)", "Rows reused"),
+    )
+    result.chart(
+        42,
+        "Provider renders · cache reuse · 5 min",
+        "short",
+        "Estimated successful renders with a matching turn checkpoint. Cold means no previous working set. "
+        "With a previous set, a hit reused at least one row and a miss reused none.",
+        (f"sum by (reuse) (increase({renders}[5m]))", "{{reuse}}"),
+    )
+    result.chart(
+        43,
+        "Provider renders · cache retention · 5 min",
+        "short",
+        "The same renders grouped by whether their working set was retained for the next request. "
+        "A render can reuse rows and still exceed the 1 MiB or 1,024-row limit. Oversized sets are discarded in full.",
+        (f"sum by (result) (increase({renders}[5m]))", "{{result}}"),
+    )
     return result.build()
