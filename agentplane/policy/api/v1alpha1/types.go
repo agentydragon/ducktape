@@ -217,12 +217,16 @@ type EnvironmentSelector struct {
 
 // BoundIdentitySelector matches a Sandbox bound to one named Identity or to the rule's subject.
 // +kubebuilder:validation:XValidation:rule="has(self.name) != (has(self.self) && self.self)",message="Set exactly one of name or self."
+// +kubebuilder:validation:XValidation:rule="!has(self.uid) || has(self.name)",message="Only a named bound Identity may specify a UID."
 type BoundIdentitySelector struct {
 	// Name is the exact name of the Sandbox's bound Identity.
 	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name,omitempty" proto:"1"`
 	// Self names the Identity of the binding's subject, resolved for each lookup.
 	Self bool `json:"self,omitempty" proto:"2"`
+	// UID pins a named Identity at admission. Self uses the authenticated subject UID.
+	// +kubebuilder:validation:Format=uuid
+	UID string `json:"uid,omitempty" proto:"3"`
 }
 
 // CredentialRef names an EgressCredential in the PolicySet's namespace.

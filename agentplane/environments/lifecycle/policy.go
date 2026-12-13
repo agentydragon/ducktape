@@ -314,7 +314,7 @@ func (s *Policy) identityEligibility(ctx context.Context, view *sandboxapi.Sandb
 	policyCaller := reader.Identity{Name: caller.GetName(), UID: caller.GetUid()}
 	environment := access.Environment{Name: view.Name, UID: view.UID}
 	if view.Spec.Identity != nil {
-		environment.Identity = &view.Spec.Identity.Name
+		environment.Identity = &reader.Identity{Name: view.Spec.Identity.Name, UID: view.Spec.Identity.UID}
 	}
 	grant := access.Evaluate(s.environmentRules, policyCaller, "resume", environment)
 	granted := grant != access.Denied
@@ -457,7 +457,7 @@ func (s *Policy) IdentityCanReadTarget(ctx context.Context, target *Target, call
 	}
 	env := access.Environment{Name: target.Name, UID: types.UID(target.Uid)}
 	if bound != nil {
-		env.Identity = &bound.Name
+		env.Identity = &reader.Identity{Name: bound.GetName(), UID: bound.GetUid()}
 	}
 	return access.Evaluate(s.environmentRules, reader.Identity{Name: caller.Name, UID: caller.Uid}, "read", env) != access.Denied, nil
 }

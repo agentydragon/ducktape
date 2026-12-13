@@ -231,6 +231,7 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
             ]
         ),
         environment([{"boundIdentity": {"name": "worker"}}]),
+        environment([{"boundIdentity": pinned}]),
         environment([{"boundIdentity": {"self": True}}]),
         environment([{"boundIdentity": {"self": True}}], operations=["bind_session"]),
         environment([{"sandbox": pinned}], operations=["read"]),
@@ -284,6 +285,7 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
         environment([{}]),
         environment([{"sandbox": {}}]),
         environment([{"boundIdentity": {}}]),
+        environment([{"boundIdentity": {"self": True, "uid": pinned["uid"]}}]),
         environment([{"boundIdentity": {"name": "worker", "self": True}}]),
         environment([{"sandbox": {"name": "worker"}}], targets={"allSandboxes": True}),
     )

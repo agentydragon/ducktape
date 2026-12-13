@@ -256,7 +256,7 @@ func TestIdentityNativeCreateRechecksTargetAfterSandboxLock(t *testing.T) {
 	rules := access.NewIndex()
 	rules.PutIdentity(owner.Identity)
 	addEnvironmentGrant(rules, "lock-bind-session", owner.Identity, "bind_session", policyapi.EnvironmentSelector{
-		BoundIdentity: &policyapi.BoundIdentitySelector{Name: ownerIdentity.GetName()},
+		BoundIdentity: &policyapi.BoundIdentitySelector{Name: ownerIdentity.GetName(), UID: ownerIdentity.GetUid()},
 	}, nil)
 	queueStore, dial := serveIdentitySVIDsWithPolicy(t, policy, inventory, rules, func() error { return nil }, func(s *Service) { s.SessionRules = createRules(ownerIdentity) })
 	client := dial(owner.URI)

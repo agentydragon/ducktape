@@ -125,6 +125,54 @@ func TestPolicyCatalogUsesFencedCRUDAndWatches(t *testing.T) {
 	wantCode(t, "stale Delete does not delete the replacement", err, codes.Aborted)
 }
 
+func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
+	f := openPolicyFixture(t)
+	ctx := testContext(t)
+	create := func() string {
+		t.Helper()
+		created, err := f.operator.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: "worker", Description: "target"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return created.GetIdentity().GetIdentity().GetUid()
+	}
+	uid := create()
+	bound := &resourcepb.BoundIdentitySelector{Name: "worker"}
+	spec := &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "environment", Operations: []string{"read"}, Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: bound}}}}}
+	request := &policypb.CreatePolicySetRequest{Name: "worker-read", Spec: spec}
+	created, err := f.provider.CreatePolicySet(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(set *policypb.PolicySet, want string) {
+		t.Helper()
+		if got := set.GetSpec().GetRules()[0].GetEnvironments()[0].GetBoundIdentity().GetUid(); got != want {
+			t.Fatalf("bound UID = %q, want %q", got, want)
+		}
+	}
+	check(created.GetPolicySet(), uid)
+	if _, err := f.operator.DeleteIdentity(ctx, &policypb.DeleteIdentityRequest{Name: "worker", Namespace: policyNS, Uid: uid}); err != nil {
+		t.Fatal(err)
+	}
+	replacement := create()
+	update := &policypb.UpdatePolicySetRequest{Name: request.Name, RecordUid: created.GetPolicySet().GetIdentity().GetUid(), Spec: spec}
+	spec.Rules[0].Operations = []string{"resume"}
+	changed, err := f.provider.UpdatePolicySet(ctx, update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(changed.GetPolicySet(), uid)
+	bound.Uid = uid
+	_, err = f.provider.UpdatePolicySet(ctx, update)
+	wantCode(t, "stale explicit target", err, codes.NotFound)
+	bound.Uid = replacement
+	changed, err = f.provider.UpdatePolicySet(ctx, update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(changed.GetPolicySet(), replacement)
+}
+
 func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := testContext(t)

@@ -7,6 +7,14 @@ Creating environments is `AGENT_LAUNCH_POLICY_DESIGN`'s. Action boxes are not ta
 Sandbox and has no `spec.identity`, and creating or disposing one stays with the Action Service's
 `sandbox` group under `action_auto_approve`.
 
+## Bound Identity pins
+
+Deploy updated Environment and Dispatcher readers before relying on named Identity pins.
+Older readers compare names only. New readers refuse Environment rules with unpinned named
+selectors. Review affected PolicySets and explicitly supply the intended UID before reuse;
+do not infer it from a replacement of the same name. `self: true` needs no migration.
+See [selector semantics](../docs/adr_environment_rules.md#decisions).
+
 ## Remaining operations
 
 | Operation | Intended authority             | Current code                                                                         |

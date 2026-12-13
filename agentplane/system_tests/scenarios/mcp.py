@@ -165,7 +165,7 @@ async def launcher_drives_only_the_sandbox_it_launched(
             {
                 "type": "environment",
                 "operations": ["bind_session"],
-                "environments": [{"sandbox": target, "boundIdentity": {"name": name}}],
+                "environments": [{"sandbox": target, "boundIdentity": execution}],
             },
         ]
         async with policy_client(cluster) as policy:

@@ -71,6 +71,9 @@ func ParseRule(rule policyapi.Rule) (Rule, error) {
 		}
 		if selector.BoundIdentity != nil {
 			identity := selector.BoundIdentity
+			if (identity.UID != "") == identity.Self {
+				return Rule{}, fmt.Errorf("environments[%d].boundIdentity requires a UID only for a named Identity", i)
+			}
 			if (identity.Name != "") == identity.Self {
 				return Rule{}, fmt.Errorf("environments[%d].boundIdentity must set exactly one of name or self", i)
 			}
@@ -97,7 +100,7 @@ type Environment struct {
 	Name string
 	UID  types.UID
 	// Identity names the Identity the Environment is bound to; nil while it is bound to none.
-	Identity *string
+	Identity *reader.Identity
 }
 
 // Evaluate reports how the caller's current Identity grants operation on this Environment as it is now.
@@ -115,7 +118,7 @@ func Evaluate(index *reader.Index[Rule], caller reader.Identity, operation strin
 				}
 				for _, selector := range numbered.Rule.Environments {
 					switch {
-					case !matches(selector, caller.Name, environment):
+					case !matches(selector, caller, environment):
 					case selector.BoundIdentity == nil:
 						return Granted
 					default:
@@ -128,7 +131,7 @@ func Evaluate(index *reader.Index[Rule], caller reader.Identity, operation strin
 	return grant
 }
 
-func matches(selector policyapi.EnvironmentSelector, caller string, environment Environment) bool {
+func matches(selector policyapi.EnvironmentSelector, caller reader.Identity, environment Environment) bool {
 	if selector.Sandbox != nil {
 		target := selector.Sandbox
 		if environment.Name != target.Name || (target.UID != "" && target.UID != environment.UID) {
@@ -139,11 +142,11 @@ func matches(selector policyapi.EnvironmentSelector, caller string, environment 
 		if environment.Identity == nil {
 			return false
 		}
-		identity := selector.BoundIdentity.Name
+		identity := reader.Identity{Name: selector.BoundIdentity.Name, UID: selector.BoundIdentity.UID}
 		if selector.BoundIdentity.Self {
 			identity = caller
 		}
-		if *environment.Identity != identity {
+		if identity.UID == "" || *environment.Identity != identity {
 			return false
 		}
 	}

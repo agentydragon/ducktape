@@ -120,10 +120,11 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 		}
 	}
 	check(false)
-	rules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "test-binding"}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name}}, PolicySets: []string{"test-read"}}})
+	const setUID = "00000000-0000-4000-8000-00000000000d"
+	rules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "test-binding"}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name, UID: identity.UID}}, PolicySets: []string{"test-read"}, PolicySetUIDs: map[string]string{"test-read": setUID}}})
 	selector := policyapi.EnvironmentSelector{Sandbox: &policyapi.SandboxTarget{Name: sandbox.Name, UID: sandbox.UID}}
 	grant := func(op string) {
-		rules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "test-read"}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: "environment", Operations: []string{op}, Environments: []policyapi.EnvironmentSelector{selector}}}}})
+		rules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "test-read", UID: types.UID(setUID)}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: "environment", Operations: []string{op}, Environments: []policyapi.EnvironmentSelector{selector}}}}})
 	}
 	grant("resume")
 	check(false)
@@ -138,7 +139,10 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 	selector.Sandbox = &policyapi.SandboxTarget{Name: sandbox.Name, UID: "another-uid"}
 	grant("read")
 	check(false)
-	selector = policyapi.EnvironmentSelector{BoundIdentity: &policyapi.BoundIdentitySelector{Name: worker.Name}}
+	selector = policyapi.EnvironmentSelector{BoundIdentity: &policyapi.BoundIdentitySelector{Name: worker.Name, UID: identity.UID}}
+	grant("read")
+	check(false)
+	selector.BoundIdentity = &policyapi.BoundIdentitySelector{Name: worker.Name, UID: worker.UID}
 	grant("read")
 	check(true)
 	rules.DeleteBinding("test-binding")
