@@ -248,21 +248,12 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	go func() { failed <- fmt.Errorf("gRPC listener: %w", grpcServer.Serve(grpcListener)) }()
 	go func() { failed <- fmt.Errorf("HTTP listener: %w", server.Serve(httpListener)) }()
 
-	var result error
-	select {
-	case result = <-failed:
-	case <-ctx.Done():
-		result = ctx.Err()
-	}
+	result := graceful.Wait(ctx, failed)
 	health.Drain()
 	notifications.Drain()
 	stopped, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
 	defer cancel()
-	// Stop the webhook listener before draining workload and backend gRPC calls.
-	if err := server.Shutdown(stopped); err != nil {
-		server.Close()
-	}
-	graceful.Stop(stopped, grpcServer)
+	_ = graceful.StopAfterHTTP(stopped, server, grpcServer)
 	return result
 }
 

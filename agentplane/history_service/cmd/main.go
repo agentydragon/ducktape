@@ -264,12 +264,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	failed := make(chan error, 1)
 	go func() { failed <- fmt.Errorf("gRPC listener: %w", server.Serve(rpcListener)) }()
 
-	var result error
-	select {
-	case result = <-failed:
-	case <-ctx.Done():
-		result = ctx.Err()
-	}
+	result := graceful.Wait(ctx, failed)
 	stopGate() // first, so a late SERVING cannot overwrite the shutdown status
 	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	// Open watches end with reconnect_required rather than holding the shutdown until their leases.

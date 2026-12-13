@@ -704,12 +704,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	}()
 	failed := make(chan error, 1)
 	go func() { failed <- fmt.Errorf("gRPC listener: %w", grpcServer.Serve(listener)) }()
-	var result error
-	select {
-	case result = <-failed:
-	case <-ctx.Done():
-		result = ctx.Err()
-	}
+	result := graceful.Wait(ctx, failed)
 	health.Drain()
 	admission.Drain()
 	drain()
