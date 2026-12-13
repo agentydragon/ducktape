@@ -1201,6 +1201,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_placement",
         "EsmSplit.Approaches.Operations.PlacementIntent.check",
         "EsmSplit.Approaches.Operations.PlacementIntent.check_sound",
+        "EsmSplit.Approaches.Operations.PlacementIntent.Realizes.atOwner",
+        "EsmSplit.Approaches.Operations.PlacementIntent.Realizes.readback",
     ],
     deps = [
         ":operations_graph",

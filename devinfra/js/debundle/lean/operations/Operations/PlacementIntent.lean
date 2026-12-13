@@ -49,6 +49,7 @@ structure Realizes (source : Program) (widths : List Nat) (moves : List MoveOper
     (actual : Program) : Prop where
   entry : actual.entry = source.entry
   files : (actual.modules.map (·.name)).Perm (source.modules.map (·.name) ++ moves.map (·.target))
+  paths : (actual.modules.all fun m => safeModulePath m.name) = true
   owners : ∃ assignment, replay source widths moves = .ok assignment ∧ Places assignment source actual
   units : (actual.modules.flatMap (·.body)).Perm (source.modules.flatMap (·.body))
 
@@ -59,6 +60,9 @@ def check (source : Program) (widths : List Nat) (moves : List MoveOperation) (a
   let expected := source.modules.map (·.name) ++ moves.map (·.target)
   let .isTrue files := (inferInstance : Decidable ((actual.modules.map (·.name)).Perm expected)) |
     throw "placement: output modules differ from original modules and accepted targets"
+  -- Places excludes model-only modules. At this boundary every body is a file.
+  let .isTrue paths := (inferInstance : Decidable ((actual.modules.all fun m => safeModulePath m.name) = true)) |
+    throw "placement: expected only file modules before template installation"
   match replayed : replay source widths moves with
   | .error reason => throw reason
   | .ok assignment =>
@@ -69,7 +73,7 @@ def check (source : Program) (widths : List Nat) (moves : List MoveOperation) (a
     let some ⟨same⟩ := SyntaxMatch.listEq SyntaxMatch.unitEq
         (observed.mergeSort byId) (original.mergeSort byId) |
       throw "placement: output statement or binding differs at its original unit ID"
-    return ⟨⟨entry, files, ⟨assignment, replayed, placed⟩, by
+    return ⟨⟨entry, files, paths, ⟨assignment, replayed, placed⟩, by
       refine (List.mergeSort_perm observed byId).symm.trans ?_
       rw [same]
       exact List.mergeSort_perm original byId⟩⟩
@@ -80,6 +84,48 @@ theorem check_sound {source widths moves actual}
   cases h : check source widths moves actual with
   | error => rw [h] at accepted; contradiction
   | ok evidence => exact evidence.down
+
+private theorem uniqueOwner {assignment : List UnitPlacement} {id : Nat} {a b : String}
+    (unique : (assignment.map Prod.fst).Nodup)
+    (left : (id, a) ∈ assignment) (right : (id, b) ∈ assignment) : a = b := by
+  induction assignment with
+  | nil => cases left
+  | cons head rest ih =>
+    obtain ⟨fresh, tail⟩ := List.nodup_cons.mp unique
+    rcases List.mem_cons.mp left with rfl | l <;> rcases List.mem_cons.mp right with eq | r
+    · exact congrArg Prod.snd eq.symm
+    · exact False.elim (fresh (List.mem_map.mpr ⟨_, r, rfl⟩))
+    · subst head
+      exact False.elim (fresh (List.mem_map.mpr ⟨_, l, rfl⟩))
+    · exact ih tail l r
+
+/-- Join ownership and syntax at one original ID. Even equal-valued
+declarations must occur with their own bindings in the requested file. -/
+theorem Realizes.atOwner {source widths moves actual assignment id owner stmt}
+    (placed : Realizes source widths moves actual)
+    (replayed : replay source widths moves = .ok assignment)
+    (assigned : (id, owner) ∈ assignment)
+    (original : (id, stmt) ∈ source.modules.flatMap (·.body)) :
+    ∃ m ∈ actual.modules, m.name = owner ∧ (id, stmt) ∈ m.body := by
+  obtain ⟨m, member, body⟩ := List.mem_flatMap.mp (placed.units.mem_iff.mpr original)
+  obtain ⟨_, same, unique, _, locations⟩ := placed.owners
+  rw [replayed] at same
+  cases same
+  refine ⟨m, member, uniqueOwner unique (locations.mem_iff.mp ?_) assigned, body⟩
+  exact List.mem_flatMap.mpr ⟨m, List.mem_filter.mpr ⟨member, List.all_eq_true.mp placed.paths m member⟩,
+    List.mem_map.mpr ⟨_, body, rfl⟩⟩
+
+/-- A publication postcondition on the actual decoder result. The equality
+from readback transports the graph proof; it does not determine ownership. -/
+@[expose]
+def Verified (source : Program) (widths : List Nat) (moves : List MoveOperation)
+    (decoded : Except String Program) : Prop :=
+  ∃ actual, decoded = .ok actual ∧ Realizes source widths moves actual
+
+theorem Realizes.readback {source widths moves program} {decoded : Except String Program}
+    (placed : Realizes source widths moves program) (same : decoded = .ok program) :
+    Verified source widths moves decoded :=
+  ⟨program, same, placed⟩
 
 end EsmSplit.Approaches.Operations.PlacementIntent
 
