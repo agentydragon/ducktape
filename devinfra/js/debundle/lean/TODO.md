@@ -6,6 +6,8 @@ Operations CLI work: [operations PLAN](operations/PLAN.md) and [acceptance track
 
 These bounds come from the implementation, not ECMAScript. Reaching a model bound gives no evidence about how the JavaScript would finish. Keep that outcome distinct from a JavaScript exception or a successful comparison.
 
+- [Function.prototype.apply](EsmSplit/CoreJS/Runtime/ECMAScript/Function/Apply.lean): length above 32,768 stops before the first indexed getter. Meter work as it happens so a getter throwing on index 0 still throws. Distinguish budget exhaustion from unsupported conversion.
+- [Startup timers](operations/Operations/Reference.lean): reject millisecond budgets that overflow UInt32 before starting either reference or deployment replay. See [W7](../docs/acceptance_gaps.md#corejs-and-world-fidelity).
 - [Proxy property access](EsmSplit/CoreJS/Runtime/Object/Properties.lean): `proxyGetDispatchLimit` and `proxySetDispatchLimit` each allow 32 Proxy dispatches. A longer chain can be valid. Replace the fixed depth with an explicit evaluation budget and test exhaustion separately from exceptions thrown by a trap.
 - [Typed array allocation](EsmSplit/CoreJS/Runtime/ECMAScript/TypedArrays/Operations.lean): `allocateLength` reports an unknown result above 1,048,576 elements. Move this memory guard into a configurable host resource budget measured in bytes. Keep the language's invalid-length checks separate.
 - [Prefix projection](EsmSplit/CoreJS/PrefixProjection.lean): measure peak memory on long schedules. The old 32-fact cutoff refused valid moves with many live receivers. If storage needs pruning, use the linked cells' last uses and check that unrelated declarations cannot change the verdict.

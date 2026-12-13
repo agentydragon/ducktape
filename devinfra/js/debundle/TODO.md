@@ -19,6 +19,13 @@ a second priority queue.
 
 ### Remaining dispatch order
 
+**First: publication correctness.** Start with the [four reproduced
+failures](docs/acceptance_gaps.md#reproduced-at-the-normal-gate), then use
+the [Operations plan](lean/operations/PLAN.md#closing-the-acceptance-gaps)
+for the equivalence proof, CoreJS, proof engineering and conversion of
+preview tests. Require both complete SemVer and D3 Shape layouts to publish.
+Use the same audit for selector and Rust pipeline follow-ups.
+
 1. **Single-input spec assistance.** Keep selector synthesis and repair
    diagnostics scoped to one configured input program and one exact spec.
    Prioritize correct edits and explicit skipped-candidate reasons. Proposed
