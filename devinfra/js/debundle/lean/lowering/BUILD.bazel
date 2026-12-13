@@ -18,12 +18,12 @@ js_binary(
     data = [
         "scope_footprints.mjs",
         "statement_shape.mjs",
-        "//devinfra/js/debundle/lean:lower",
+        "//devinfra/js/debundle/lean/x/translation_validation:lower",
         "//devinfra/js/debundle/lean/frontend:parser",
         "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "compare.mjs",
-    env = {"LOWER": "$(rootpath //devinfra/js/debundle/lean:lower)"},
+    env = {"LOWER": "$(rootpath //devinfra/js/debundle/lean/x/translation_validation:lower)"},
     tags = ["manual"],
 )
 
@@ -31,12 +31,12 @@ js_test(
     name = "scope_footprints_test",
     data = [
         "scope_footprints.mjs",
-        "//devinfra/js/debundle/lean:lower",
+        "//devinfra/js/debundle/lean/x/translation_validation:lower",
         "//devinfra/js/debundle/lean/frontend:parser",
         "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "scope_footprints_test.mjs",
-    env = {"LOWER": "$(rootpath //devinfra/js/debundle/lean:lower)"},
+    env = {"LOWER": "$(rootpath //devinfra/js/debundle/lean/x/translation_validation:lower)"},
 )
 
 # The torture file and subpackage entries are inputs to the experiment.

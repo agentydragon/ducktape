@@ -2,8 +2,8 @@ module
 
 import EsmSplit.Cli
 import EsmSplit.ESTree.Decode
-import EsmSplit.Effects
-import EsmSplit.TranslateInput
+import Effects
+import TranslateInput
 
 open Lean Lower Effects
 
