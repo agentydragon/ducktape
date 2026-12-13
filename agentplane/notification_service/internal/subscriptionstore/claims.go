@@ -187,12 +187,14 @@ func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscripti
 	return nil
 }
 
-// SourceDeferred postpones the subscription's next attempt to until, without recording a failure.
-func (s *Store) SourceDeferred(ctx context.Context, claim Claim, source Subscription, until time.Time) error {
+// SourceDeferred postpones the subscription's next attempt to until, without recording a failure. A newer
+// generation means an ingress wake arrived after the source was read, so the deferred result must not postpone it.
+func (s *Store) SourceDeferred(ctx context.Context, claim Claim, source DueSubscription, until time.Time) error {
 	return s.fencedTransaction(ctx, claim, func(tx transaction.Tx) error {
 		result, err := tx.ExecContext(ctx,
-			`UPDATE subscription SET next_attempt = $3 WHERE id = $1 AND session_id = $2 AND NOT cancelled AND version = $4`,
-			source.ID, claim.SessionID, until, source.Version)
+			`UPDATE subscription SET next_attempt = $3
+				WHERE id = $1 AND session_id = $2 AND NOT cancelled AND version = $4 AND generation = $5`,
+			source.ID, claim.SessionID, until, source.Version, source.Generation)
 		if err != nil {
 			return err
 		}
