@@ -75,7 +75,10 @@ test("the checker refuses a TDZ near-miss in strict mode without publishing outp
   );
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", units: [3] }]));
   const verdict = check(entry, operations, out, 1);
-  assert.match(verdict.reason, /schedule|TDZ|initialization|cannot exchange/i);
+  assert.equal(verdict.refusal.primaryCause, "direct");
+  assert.ok(verdict.refusal.scheduleFailure, JSON.stringify(verdict));
+  assert.equal(verdict.reference, undefined);
+  assert.equal(verdict.certificateStartup, undefined);
   assert.equal(existsSync(out), false);
 });
 
@@ -124,6 +127,9 @@ test("strict startup refuses a move that crosses a live write and changes initia
 
   const out = path.join(root, "out");
   const verdict = check(entry, path.join(negative, "operations.json"), out, 1);
-  assert.match(verdict.reason, /schedule|order|TDZ|initialization|cannot exchange|cycle/i);
+  assert.equal(verdict.refusal.primaryCause, "direct");
+  assert.ok(verdict.refusal.scheduleFailure, JSON.stringify(verdict));
+  assert.equal(verdict.reference, undefined);
+  assert.equal(verdict.certificateStartup, undefined);
   assert.equal(existsSync(out), false);
 });
