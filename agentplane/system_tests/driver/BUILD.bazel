@@ -67,6 +67,7 @@ py_library(
     name = "port_forward",
     testonly = True,
     srcs = ["port_forward.py"],
+    deps = ["//util:async_cleanup"],
 )
 
 py_test(
@@ -388,7 +389,6 @@ py_library(
     deps = [
         ":cluster",
         ":environment_records",
-        ":fixture_database",
         ":host_command",
         ":sandbox",
         ":tracing",
@@ -720,6 +720,7 @@ py_library(
 py_library(
     name = "cleanup",
     srcs = ["cleanup.py"],
+    deps = ["//util:async_cleanup"],
 )
 
 py_test(
@@ -1048,5 +1049,4 @@ py_library(
 py_library(
     name = "fixture_database",
     srcs = ["fixture_database.py"],
-    deps = [":cluster"],
 )

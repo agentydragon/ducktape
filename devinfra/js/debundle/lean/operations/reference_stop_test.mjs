@@ -462,9 +462,9 @@ test("Proxy key reflection forwards an inherited null trap without reading value
     const proxy = new Proxy({}, { ownKeys() { return ["virtual"]; } });
     if (Reflect.ownKeys(proxy)[0] !== "virtual") throw 1;`;
   vm.runInNewContext(custom);
-  const stopped = split({ "entry.mjs": custom }, [0], ["--placement-only", ...flags]).reference;
-  assert.equal(stopped.end, "stopped");
-  assert.equal(stopped.reason, "unsupported Proxy ownKeys trap");
+  const active = split({ "entry.mjs": custom }, [0], flags);
+  assert.equal(active.reference.end, "normal");
+  assert.equal(active.certificateStartup.candidateCertifiedNormal, true);
 });
 
 test("Proxy ownKeys lookup runs before each key snapshot", () => {

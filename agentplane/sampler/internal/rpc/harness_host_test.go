@@ -45,7 +45,7 @@ func newHostFixture(t *testing.T) (*HarnessHost, string) {
 	t.Cleanup(func() { _ = hub.Close() })
 	settings := fixtureSettings()
 	settings.ServiceCallers = append(settings.ServiceCallers, peertls.ActionsURI)
-	return &HarnessHost{Sampler: &Sampler{Store: store, Runtime: &residentruntime.Runtime{}, Settings: settings, Wakeups: hub}}, dsn
+	return &HarnessHost{Sampler: Sampler{Store: store, Runtime: &residentruntime.Runtime{}, Settings: settings, Wakeups: hub}}, dsn
 }
 
 func hostCreateRequest() *harnesshostpb.CreateSessionRequest {
@@ -94,22 +94,22 @@ func TestHarnessHostUsesSamplerAdmissionAndFencing(t *testing.T) {
 	if _, err := h.ChangeReasoningEffort(ctx, &harnesshostpb.ChangeReasoningEffortRequest{SessionId: request.SessionId, CommandId: "effort", Effort: "high"}); err != nil {
 		t.Fatal(err)
 	}
-	session, err := h.Sampler.Store.GetSession(t.Context(), request.SessionId, peertls.SessionsURI)
+	session, err := h.Store.GetSession(t.Context(), request.SessionId, peertls.SessionsURI)
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := h.Sampler.Store.Claim(t.Context(), session.ConversationID, time.Minute)
+	owner, err := h.Store.Claim(t.Context(), session.ConversationID, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.Sampler.Store.NextCommand(t.Context(), owner, session.ID); err != nil {
+	if _, err := h.Store.NextCommand(t.Context(), owner, session.ID); err != nil {
 		t.Fatal(err)
 	}
 	_, staleErr := h.InterruptTurn(ctx, &harnesshostpb.InterruptTurnRequest{SessionId: session.ID, CommandId: "stale", TurnId: "earlier-turn"})
 	if status.Code(staleErr) != codes.FailedPrecondition {
 		t.Fatalf("stale interrupt=%v", staleErr)
 	}
-	if _, err := h.Sampler.Store.GetCommand(ctx, session.ID, "stale"); !errors.Is(err, protocol.ErrMissing) {
+	if _, err := h.Store.GetCommand(ctx, session.ID, "stale"); !errors.Is(err, protocol.ErrMissing) {
 		t.Fatalf("stale interrupt admission=%v, want missing", err)
 	}
 	if _, err := h.InterruptTurn(ctx, &harnesshostpb.InterruptTurnRequest{SessionId: session.ID, CommandId: "interrupt", TurnId: "input"}); err != nil {
@@ -126,7 +126,7 @@ func TestHarnessHostUsesSamplerAdmissionAndFencing(t *testing.T) {
 	if err != nil || len(hidden.GetSessions()) != 0 {
 		t.Fatalf("cross-owner list=%v err=%v", hidden, err)
 	}
-	if err := h.Sampler.Store.Release(ctx, owner); err != nil {
+	if err := h.Store.Release(ctx, owner); err != nil {
 		t.Fatal(err)
 	}
 	_, unownedErr := h.InterruptTurn(ctx, &harnesshostpb.InterruptTurnRequest{SessionId: session.ID, CommandId: "unowned", TurnId: "input"})
@@ -147,22 +147,22 @@ func TestHarnessHostBlockedAdmissionPreservesRetryAndKeepsRecoveryEvidencePrivat
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := h.Sampler.Store.GetSession(ctx, request.SessionId, peertls.SessionsURI)
+	session, err := h.Store.GetSession(ctx, request.SessionId, peertls.SessionsURI)
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := h.Sampler.Store.Claim(ctx, session.ConversationID, time.Minute)
+	owner, err := h.Store.Claim(ctx, session.ConversationID, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.Sampler.Store.NextCommand(ctx, owner, session.ID); err != nil {
+	if _, err := h.Store.NextCommand(ctx, owner, session.ID); err != nil {
 		t.Fatal(err)
 	}
 	const privateEvidence = "private test executor output"
-	if err := h.Sampler.Store.FailExecution(ctx, owner, session.ID, &input.CommandId, errors.New(privateEvidence)); err != nil {
+	if err := h.Store.FailExecution(ctx, owner, session.ID, &input.CommandId, errors.New(privateEvidence)); err != nil {
 		t.Fatal(err)
 	}
-	blocked, err := h.Sampler.Store.GetSession(ctx, session.ID, peertls.SessionsURI)
+	blocked, err := h.Store.GetSession(ctx, session.ID, peertls.SessionsURI)
 	if err != nil || blocked == nil || !blocked.Blocked || blocked.BlockedReason == nil || !strings.Contains(*blocked.BlockedReason, privateEvidence) {
 		t.Fatalf("blocked session=%+v err=%v, want retained evidence", blocked, err)
 	}
@@ -170,7 +170,7 @@ func TestHarnessHostBlockedAdmissionPreservesRetryAndKeepsRecoveryEvidencePrivat
 	if status.Code(err) != codes.FailedPrecondition || strings.Contains(status.Convert(err).Message(), privateEvidence) {
 		t.Fatalf("blocked session admission=%v, want FailedPrecondition without retained evidence", err)
 	}
-	if _, err := h.Sampler.Store.GetCommand(ctx, session.ID, "second"); !errors.Is(err, protocol.ErrMissing) {
+	if _, err := h.Store.GetCommand(ctx, session.ID, "second"); !errors.Is(err, protocol.ErrMissing) {
 		t.Fatalf("new command admission=%v, want missing", err)
 	}
 	retry, err := h.SubmitInput(ctx, input)
@@ -181,13 +181,13 @@ func TestHarnessHostBlockedAdmissionPreservesRetryAndKeepsRecoveryEvidencePrivat
 
 func TestSamplerRefusesUnsupportedEffortAndCompaction(t *testing.T) {
 	h, _ := newHostFixture(t)
-	h.Sampler.Settings.Models["fixed-effort"] = samplersettings.ModelConfig{
+	h.Settings.Models["fixed-effort"] = samplersettings.ModelConfig{
 		Connection: "provider", ProviderModel: "fixed-effort", API: protocol.APIStyleAnthropicMessages,
 		AnthropicMessages: &anthropic.Config{MaxTokens: 1024}, ExecEncoding: protocol.ExecEncodingJSON,
 		ReasoningEfforts: []string{"low", "high"},
 	}
-	h.Sampler.Settings.AdminServiceCallers = []string{peertls.SessionsURI}
-	admin := SamplerAdmin{Sampler: *h.Sampler}
+	h.Settings.AdminServiceCallers = []string{peertls.SessionsURI}
+	admin := SamplerAdmin{Sampler: h.Sampler}
 	ctx := serviceContext(t, peertls.SessionsURI)
 	request := hostCreateRequest()
 	request.Spec.Model = "fixed-effort"
@@ -210,7 +210,7 @@ func TestSamplerRefusesUnsupportedEffortAndCompaction(t *testing.T) {
 		if status.Code(refusal.err) != refusal.want {
 			t.Errorf("%s=%v, want %s", refusal.commandID, refusal.err, refusal.want)
 		}
-		if _, err := h.Sampler.Store.GetCommand(ctx, request.SessionId, refusal.commandID); !errors.Is(err, protocol.ErrMissing) {
+		if _, err := h.Store.GetCommand(ctx, request.SessionId, refusal.commandID); !errors.Is(err, protocol.ErrMissing) {
 			t.Errorf("%s admission=%v, want missing", refusal.commandID, err)
 		}
 	}
@@ -390,15 +390,15 @@ func TestModelChangeExplainsRejectedResponsesSession(t *testing.T) {
 	if _, err := h.CreateSession(ctx, request); err != nil {
 		t.Fatal(err)
 	}
-	replacement := h.Sampler.Settings.Models["test-model"]
+	replacement := h.Settings.Models["test-model"]
 	replacement.ProviderModel = "another-model"
-	h.Sampler.Settings.Models["replacement"] = replacement
+	h.Settings.Models["replacement"] = replacement
 	change := &harnesshostpb.ChangeModelRequest{SessionId: request.SessionId, CommandId: "change", Model: "replacement"}
 	_, err := h.ChangeModel(ctx, change)
 	if status.Code(err) != codes.FailedPrecondition || !strings.Contains(status.Convert(err).Message(), "sampler policy") {
 		t.Fatalf("incompatible change: %v", err)
 	}
-	delete(h.Sampler.Settings.Models, "test-model")
+	delete(h.Settings.Models, "test-model")
 	_, err = h.ChangeModel(ctx, change)
 	if status.Code(err) != codes.FailedPrecondition || !strings.Contains(status.Convert(err).Message(), "current model configuration is no longer available") {
 		t.Fatalf("missing current model: %v", err)
@@ -413,7 +413,7 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 	for _, scenario := range []string{"configured", "removed", "compacted", "foreign-history", "foreign-compaction", "group-standard", "group-lite-compacted", "group-foreign-history"} {
 		t.Run(scenario, func(t *testing.T) {
 			h, _ := newHostFixture(t)
-			settings, store := &h.Sampler.Settings, h.Sampler.Store
+			settings, store := &h.Settings, h.Store
 			ctx := grpc.NewContextWithServerTransportStream(serviceContext(t, peertls.SessionsURI), &hostTransport{})
 			const oldModel = "chatgpt-sub/oai-responses/fixture-old"
 			const newModel = "chatgpt-sub/oai-responses/fixture-new"
@@ -629,9 +629,9 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 func TestRemovedChatRouteCanSwitchToConfiguredChatRoute(t *testing.T) {
 	h, _ := newHostFixture(t)
 	chat := samplersettings.ModelConfig{Connection: "provider", ProviderModel: "old-provider-model", API: protocol.APIStyleChatCompletions, ExecEncoding: protocol.ExecEncodingJSON, ReasoningEfforts: []string{""}}
-	h.Sampler.Settings.Models["old-chat"] = chat
+	h.Settings.Models["old-chat"] = chat
 	chat.ProviderModel = "replacement-provider-model"
-	h.Sampler.Settings.Models["new-chat"] = chat
+	h.Settings.Models["new-chat"] = chat
 	ctx := grpc.NewContextWithServerTransportStream(serviceContext(t, peertls.SessionsURI), &hostTransport{})
 	request := hostCreateRequest()
 	request.Spec.Model = "old-chat"
@@ -641,23 +641,23 @@ func TestRemovedChatRouteCanSwitchToConfiguredChatRoute(t *testing.T) {
 	if _, err := h.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{SessionId: request.SessionId, CommandId: "old-input", Text: "remember this"}); err != nil {
 		t.Fatal(err)
 	}
-	session, err := h.Sampler.Store.GetSession(t.Context(), request.SessionId, peertls.SessionsURI)
+	session, err := h.Store.GetSession(t.Context(), request.SessionId, peertls.SessionsURI)
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := h.Sampler.Store.Claim(t.Context(), session.ConversationID, time.Minute)
+	owner, err := h.Store.Claim(t.Context(), session.ConversationID, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	command, err := h.Sampler.Store.NextCommand(t.Context(), owner, session.ID)
+	command, err := h.Store.NextCommand(t.Context(), owner, session.ID)
 	if err != nil || command == nil || command.ID != "old-input" {
 		t.Fatalf("old input=%v err=%v", command, err)
 	}
-	delete(h.Sampler.Settings.Models, "old-chat")
+	delete(h.Settings.Models, "old-chat")
 	if _, err := h.ChangeModel(ctx, &harnesshostpb.ChangeModelRequest{SessionId: request.SessionId, CommandId: "while-active", Model: "new-chat"}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("active turn: %v", err)
 	}
-	if err := h.Sampler.Store.FailExecution(t.Context(), owner, session.ID, &command.ID, &protocol.KnownFailureError{Message: "The selected model route is no longer configured."}); err != nil {
+	if err := h.Store.FailExecution(t.Context(), owner, session.ID, &command.ID, &protocol.KnownFailureError{Message: "The selected model route is no longer configured."}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{SessionId: request.SessionId, CommandId: "input-before-switch", Text: "hello"}); status.Code(err) != codes.FailedPrecondition {
@@ -673,19 +673,19 @@ func TestRemovedChatRouteCanSwitchToConfiguredChatRoute(t *testing.T) {
 	if _, err := h.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{SessionId: request.SessionId, CommandId: "input-after-switch", Text: "continue"}); err != nil {
 		t.Fatal(err)
 	}
-	command, err = h.Sampler.Store.NextCommand(t.Context(), owner, session.ID)
+	command, err = h.Store.NextCommand(t.Context(), owner, session.ID)
 	if err != nil || command == nil || command.ID != "change" {
 		t.Fatalf("model change=%v err=%v", command, err)
 	}
-	session, err = h.Sampler.Store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
+	session, err = h.Store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
 	if err != nil || session.Model != "new-chat" || session.Blocked {
 		t.Fatalf("session=%+v err=%v", session, err)
 	}
-	command, err = h.Sampler.Store.NextCommand(t.Context(), owner, session.ID)
+	command, err = h.Store.NextCommand(t.Context(), owner, session.ID)
 	if err != nil || command == nil || command.ID != "input-after-switch" {
 		t.Fatalf("continuation=%v err=%v", command, err)
 	}
-	conversation, err := h.Sampler.Store.Read(t.Context(), owner)
+	conversation, err := h.Store.Read(t.Context(), owner)
 	if err != nil {
 		t.Fatal(err)
 	}

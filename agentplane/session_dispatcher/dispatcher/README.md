@@ -157,8 +157,8 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   The receipt remains `QUEUED_IN_DISPATCHER` through disabled, denied, rate-limited, failed and
   uncertain wake outcomes; those observations never become command failures. `observed_at`, target
   generation, optional retry time and structured status details describe the latest decision. A
-  rate-limited result is retried at its shared-budget `retry_at`. An uncertain wake outcome is not
-  repeated for the same observed generation; the worker reassesses after that generation changes.
+  rate-limited result is retried at its shared-budget `retry_at`. After an uncertain wake, the worker
+  waits for a newer Sandbox generation before retrying. A replica may still see an older generation.
   A failed `WakeEnvironment` call is a failed assessment, retried with backoff: Environments writes
   only at the expected generation, so a repeat cannot wake twice.
   The PostgreSQL budget allows 10 distinct guarded wake generations per caller principal in a

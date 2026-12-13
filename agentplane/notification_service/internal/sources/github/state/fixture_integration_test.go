@@ -100,7 +100,8 @@ func (g fixture) addRevisions(t *testing.T, subject SubjectKey, revisions ...git
 		if err := Lock(t.Context(), tx); err != nil {
 			return err
 		}
-		return AddRevisionsTx(t.Context(), tx, subject, revisions)
+		_, err := AddRevisionsTx(t.Context(), tx, subject, revisions)
+		return err
 	})
 	if err != nil {
 		t.Fatal(err)

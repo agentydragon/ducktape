@@ -100,8 +100,13 @@ with property keys that convert without running JavaScript. Object keys that
 need `ToPrimitive`, and opaque host or engine-error targets, stop as unknown.
 `Reflect.ownKeys`, `Object.getOwnPropertyNames` and `Object.getOwnPropertySymbols`
 forward through one Proxy when `ownKeys` lookup returns null or undefined.
-The evaluator runs lookup before the key snapshot and propagates a thrown
-exception. A custom trap still stops as unknown.
+An active trap runs with the handler as receiver and the target as its argument.
+CoreJS reads its array-like result in order, checking each key's type immediately
+and checking duplicates after the last read. It then checks required keys against
+the current target, including exact membership for frozen targets. Exceptions
+propagate from lookup, invocation and result reads. Object length coercions,
+lists over 1024 entries and invariants on nested Proxy, function or integer-view
+targets stop as unknown. See the [Node differential](proxy_own_keys_differential_test.mjs).
 
 Opaque scripts observe the requests `readVar`, `writeVar`, `initVar`, `get`, `set`,
 `delete`, `has`, `call`, `construct`, `newObject`, `newFunction` and `prim` through Node
@@ -219,10 +224,12 @@ checks that only the ordinary `--ast` replay can satisfy a deliberately incorrec
 assertion using a recorded result, and that missing entropy stops execution
 even inside a catch clause.
 
-[`test262_string_codepoint_at_test`](BUILD.bazel) runs the pinned
-`String.prototype.codePointAt` case `return-utf16-decode.js` through that path.
-It checks UTF-16 decoding, including unpaired code units. Object-valued index
-coercion remains unsupported.
+[`test262_string_codepoint_at_test`](BUILD.bazel) runs two pinned
+`String.prototype.codePointAt` cases through that path: `return-utf16-decode.js`
+checks valid surrogate-pair decoding, and `return-single-code-unit.js` checks
+ordinary code units plus isolated lead and trail surrogates. Node runs the same
+sources as an independent strict/sloppy reference. Object-valued index coercion
+remains unsupported.
 
 The shared runner labels parser/CoreJS `unknown` results and unrecorded host calls
 as `unsupported`; these still fail for every selected case. Node control failures
@@ -232,12 +239,12 @@ the runner reports a `genuine mismatch`. The
 [`test262_conformance_diagnostics_test`](BUILD.bazel) checks these categories.
 
 [`test262_object_define_property_test`](BUILD.bazel) reuses the same pinned
-archive, parser, and minimal harness for three unmodified ordinary-object cases.
+archive, parser, and minimal harness for four unmodified ordinary-object cases.
 They check configurable data-to-accessor and accessor-to-data changes, including
-the resulting default attributes, plus the permitted `undefined` setter update
-on a non-configurable accessor. Rejections that require Test262 to inspect a
-thrown engine `TypeError` remain outside this subset; the model still treats
-engine-error identity and properties as unknown.
+the resulting default attributes, plus the permitted `set: undefined` and
+`get: undefined` updates on non-configurable accessors. Rejections that require
+Test262 to inspect a thrown engine `TypeError` remain outside this subset; the
+model still treats engine-error identity and properties as unknown.
 
 [`test262_catch_throw_test`](BUILD.bazel) runs three unmodified cases from the
 pinned Test262 archive. The optional-binding case checks that a throw from a

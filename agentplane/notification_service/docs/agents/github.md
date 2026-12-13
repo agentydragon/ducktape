@@ -38,11 +38,11 @@ and base and retries pending checks; `github.subject.retryAt` shows the next ref
 the subscription and reading current state, you can end your turn while the service monitors it. This
 selector is available only for pull requests. Use real repository identifiers.
 
-Pull-request defaults continue to report completed `check_run` facts and all `status` facts. Webhooks,
-subscription creation/renewal and specific pending/failed jobs trigger source work; successful subscriptions
-go idle. For PRs, `github.freshness_seconds` bounds cached observations reused by pending work and does not schedule
-periodic reads. Missed PR webhooks need explicit redelivery or a later source trigger. An explicitly unfiltered
-`--event check_run` follows all observed check-run states.
+Pull-request defaults report completed `check_run` facts and all `status` facts. While a PR subscription is
+active, the service periodically checks the current head, lifecycle, mergeability and any selected CI or review
+facts, even if no webhook arrives. GitHub throttling and backoff can delay these checks. GitHub redelivery is
+needed to recover the history of missed webhook actions. An explicitly unfiltered `--event check_run` follows
+all observed check-run states.
 Explicit check-run action filters such as `--event check_run:created` select actual webhook actions only; repair
 does not invent or replay actions. A check run whose current state is completed may produce a completed fact for the default
 subscription even when its `created` webhook was missed, without claiming that the created action was recovered.

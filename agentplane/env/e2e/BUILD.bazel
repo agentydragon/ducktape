@@ -29,10 +29,7 @@ runtime_integration_test(
     name = "test_attach",
     size = "large",
     srcs = ["test_attach.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harnesses the runner drives
-        "@claude_code_cli_linux_x64//:claude",  # keep: the pinned native harnesses the runner drives
-    ],
+    data = ["//agentplane/native:pinned_clis"],  # keep
     deps = [
         ":conftest",
         "//:conftest",
@@ -54,10 +51,7 @@ runtime_integration_test(
     name = "test_native_resources",
     size = "medium",
     srcs = ["test_native_resources.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: actual pinned native harness process
-        "@claude_code_cli_linux_x64//:claude",  # keep: actual pinned native harness process
-    ],
+    data = ["//agentplane/native:pinned_clis"],  # keep
     shard_count = 2,
     tags = ["manual"],
     deps = [
@@ -84,8 +78,7 @@ runtime_integration_test(
     srcs = ["test_restart.py"],
     data = [
         "//agentplane/env/runtime/cmd:agentplane-environment-runtime",
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harnesses the runner drives
-        "@claude_code_cli_linux_x64//:claude",  # keep: the pinned native harnesses the runner drives
+        "//agentplane/native:pinned_clis",  # keep
     ],
     deps = [
         ":conftest",
@@ -114,9 +107,7 @@ runtime_integration_test(
     # Cold RBE setup for real History's Postgres DB and TokenReview API server exceeds the small budget.
     size = "medium",
     srcs = ["test_codex_shared_process.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harness the runner drives
-    ],
+    data = ["//agentplane/native/codex:pinned_cli"],  # keep
     deps = [
         ":conftest",
         "//:conftest",
@@ -126,7 +117,6 @@ runtime_integration_test(
         "//agentplane/env/e2e/testing:process",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",
-        "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/testing:scripted_model",
         "@pypi//protobuf",
         "@pypi//pytest",
@@ -138,10 +128,7 @@ runtime_integration_test(
     name = "test_turns",
     size = "large",
     srcs = ["test_turns.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harnesses the runner drives
-        "@claude_code_cli_linux_x64//:claude",  # keep: the pinned native harnesses the runner drives
-    ],
+    data = ["//agentplane/native:pinned_clis"],  # keep
     deps = [
         ":conftest",
         "//:conftest",
@@ -161,9 +148,7 @@ runtime_integration_test(
     name = "test_codex_code_mode",
     size = "medium",
     srcs = ["test_codex_code_mode.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harness the runner drives
-    ],
+    data = ["//agentplane/native/codex:pinned_cli"],  # keep
     deps = [
         ":conftest",
         "//:conftest",
@@ -185,9 +170,7 @@ runtime_integration_test(
     name = "test_codex_catalog",
     size = "medium",
     srcs = ["test_codex_catalog.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harness the runner drives
-    ],
+    data = ["//agentplane/native/codex:pinned_cli"],  # keep
     deps = [
         ":conftest",
         "//:conftest",
@@ -211,10 +194,7 @@ runtime_integration_test(
     # Cold RBE runs load the real History test's Postgres image before the 8-case suite.
     size = "medium",
     srcs = ["test_initialize.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harnesses the runner drives
-        "@claude_code_cli_linux_x64//:claude",  # keep: the pinned native harnesses the runner drives
-    ],
+    data = ["//agentplane/native:pinned_clis"],  # keep
     deps = [
         ":conftest",
         "//:conftest",
@@ -234,10 +214,7 @@ runtime_integration_test(
     # Two launches per agent harness; 16s on an idle worker.
     size = "medium",
     srcs = ["test_instructions.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harnesses the runner drives
-        "@claude_code_cli_linux_x64//:claude",  # keep: the pinned native harnesses the runner drives
-    ],
+    data = ["//agentplane/native:pinned_clis"],  # keep
     deps = [
         ":conftest",
         "//:conftest",
@@ -261,10 +238,7 @@ runtime_integration_test(
     name = "test_subagents",
     size = "medium",
     srcs = ["test_subagents.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",
-        "@claude_code_cli_linux_x64//:claude",
-    ],
+    data = ["//agentplane/native:pinned_clis"],  # keep
     deps = [
         ":conftest",
         "//:conftest",
@@ -289,7 +263,6 @@ runtime_integration_test(
     srcs = ["test_executor_container.py"],
     data = [
         "//agentplane/env/runtime/execution/cmd:agentplane-execution-service",  # keep: the companion PID-1 process
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned Codex executor
     ],
     deps = [
         ":conftest",
@@ -338,7 +311,6 @@ runtime_integration_test(
         "//agentplane/env/runtime/supervision:runner_pid1_fixture",
     ],
     shard_count = 4,
-    uses_pinned_cli = False,
     deps = [
         ":conftest",
         "//:conftest",

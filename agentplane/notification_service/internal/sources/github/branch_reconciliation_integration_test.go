@@ -22,6 +22,13 @@ func TestBranchReconcilesMissingPushAcrossRestartAndDeletion(t *testing.T) {
 	sub := h.follow(source, "branch")
 	claim := h.claim()
 	h.reconcile(claim)
+	// Recording the first head wakes overlapping followers, including this claim. The
+	// generation fence requires one more pass, which must reuse the cached head.
+	requests := h.fake.Total()
+	h.reconcile(claim)
+	if h.fake.Total() != requests {
+		t.Fatal("draining the branch wake repeated the GitHub read")
+	}
 	view := h.subscription(sub.ID)
 	if view.NextSourceCheckAt == nil || !view.NextSourceCheckAt.After(time.Now()) {
 		t.Fatalf("branch next source check = %v, want a future reconciliation", view.NextSourceCheckAt)

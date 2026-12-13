@@ -106,7 +106,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	// The inventory reads Sandbox records and their Identities; no Pod or ServiceAccount exists here.
 	objects := fake.NewClientBuilder().WithScheme(scheme).Build()
 	namespace := "test-delivery-" + uuid.NewString()
-	policy := policyservicetesting.New(t, objects, namespace, peertls.SessionDispatcherURI)
+	policy := policyservicetesting.New(t, namespace, peertls.SessionDispatcherURI)
 	created := policy.CreateIdentityAndWait(t, "test-execution")
 	identity := &identitypb.Identity{Name: created.Name, Uid: created.UID}
 	sandboxName := types.NamespacedName{Namespace: namespace, Name: "test-delivery"}
@@ -141,12 +141,15 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	receiver := &deliveryRuntime{opened: make(chan string, 256), commands: make(chan string, 256)}
 	harnesshostpb.RegisterHarnessHostServer(server, receiver)
 	target := grpcserver.Serve(t, server)
-	senderCertificate := ca.Issue(t, peertls.SessionsURI)
 	dsn := deliveryDatabase.Clone(t)
 	return &deliveryFixture{
 		ctx: ctx, queueStore: store.NewStore(postgres.Open(t, dsn), 256), dsn: dsn, records: records, sandbox: sandbox,
 		identity: identity, runtime: receiver,
-		catalog: &observedCatalog{Inventory: catalog}, sender: &dispatcher.HarnessHostClient{Namespace: namespace, Timeout: 5 * time.Second, TargetTemplate: target, GatewayTLS: &peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.SessionDispatcherURI, ClientURI: peertls.SessionsURI, CertFile: senderCertificate.CertFile, KeyFile: senderCertificate.KeyFile}},
+		catalog: &observedCatalog{Inventory: catalog},
+		sender: &dispatcher.HarnessHostClient{
+			Namespace: namespace, Timeout: 5 * time.Second, TargetTemplate: target,
+			GatewayTLS: ca.IssueClientTLS(t, peertls.SessionsURI, peertls.SessionDispatcherURI),
+		},
 	}
 }
 

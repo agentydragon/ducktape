@@ -7,7 +7,9 @@ use analysis_vocabulary::purity::Purity;
 use analysis_vocabulary::report_schema::{
     InferenceUseReport, NativeIntegrityGuard, NativeIntegrityUse,
 };
-use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
+use debundle_e2e_graph_support::{
+    FixtureGraphExt, execution_for, node_at_ordinal, node_declaring, node_execution,
+};
 use debundle_e2e_support::*;
 use graph::report::SourceUnitReport;
 use std::collections::BTreeSet;
@@ -397,15 +399,7 @@ fn asserted_pure_field_calls_do_not_supply_a_heap_certificate() {
         .with_import_order(&["registry", "residual"]),
     );
     let graph = rejected.dependency_graph();
-    let construction = graph
-        .nodes
-        .iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|binding| binding.binding == "b")
-        })
-        .unwrap();
+    let construction = node_declaring(&graph, "b");
     assert!(construction.purity.is_pure());
     assert!(graph.edges.iter().any(|edge| edge.source == construction.id
         && edge.edge_kind == analysis_model::DepKind::Sequenced));
@@ -428,20 +422,8 @@ fn certified_new_keeps_other_same_statement_constructor_and_argument_effects() {
     ));
     assert_preserved_entry_output(&fixture, "0 1\n");
     let graph = fixture.dependency_graph();
-    let mutation = graph
-        .nodes
-        .iter()
-        .find(|node| node.statement_ordinal.0 == 4)
-        .unwrap();
-    let observation = graph
-        .nodes
-        .iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|binding| binding.binding == "missing")
-        })
-        .unwrap();
+    let mutation = node_at_ordinal(&graph, 4);
+    let observation = node_declaring(&graph, "missing");
     assert!(graph.edges.iter().any(|edge| edge.source == mutation.id
         && edge.target == observation.id
         && edge.edge_kind == analysis_model::DepKind::Sequenced));
@@ -594,9 +576,7 @@ fn composition_options<'a>(source: &'a str, anonymous: &'a [&'a str]) -> Fixture
 }
 
 fn inference_use(node: &SourceUnitReport, conclusion: InferenceRule) -> &InferenceUseReport {
-    node.synchronous_execution
-        .as_ref()
-        .expect("synchronous execution report")
+    node_execution(node)
         .inference_uses
         .iter()
         .find(|usage| usage.conclusion == conclusion)
@@ -658,10 +638,7 @@ fn composed_native_set_and_local_class_proofs_keep_captured_input_provenance() {
             imported_primitive_array_spread_input_refs: BTreeSet::new(),
         }
     );
-    let unique_execution = unique
-        .synchronous_execution
-        .as_ref()
-        .expect("primitive Set execution report");
+    let unique_execution = node_execution(unique);
     assert_eq!(
         unique_execution
             .native_integrity_uses
@@ -747,13 +724,7 @@ fn composed_proofs_reject_native_set_mutation_and_unsafe_field_initializers() {
     // the empty `#values = new Set()`, which never reads it.
     let graph = run_rejection_fixture_with_graphs(composition_options(&mutated, &[SET_MUTATION]))
         .dependency_graph();
-    assert!(
-        !node_declaring(&graph, "unique")
-            .synchronous_execution
-            .as_ref()
-            .expect("Set construction execution report")
-            .complete
-    );
+    assert!(!execution_for(&graph, "unique").complete);
     inference_use(
         node_declaring(&graph, "registry"),
         InferenceRule::LocalClassConstruction,

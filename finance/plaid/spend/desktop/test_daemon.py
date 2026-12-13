@@ -5,14 +5,16 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Iterator, Mapping
 from pathlib import Path
 from typing import cast
-from unittest.mock import Mock, call
+from unittest.mock import AsyncMock, Mock, call
 
 import httpx
 import pytest
 import pytest_bazel
+import respx
+from httpx_sse import SSEError
 
 from finance.plaid.spend.desktop import daemon as daemon_module
 from finance.plaid.spend.desktop.credentials import EphemeralTokenStore, SecretServiceTokenStore
@@ -20,19 +22,25 @@ from finance.plaid.spend.desktop.daemon import PlaidSpendBusInterface, PlaidSpen
 from finance.plaid.spend.desktop.oauth import AuthenticationRequiredError
 
 
-class _EventStream(httpx.AsyncByteStream):
-    def __init__(self, body: bytes) -> None:
-        self.body = body
+@pytest.fixture
+async def daemon(tmp_path: Path) -> AsyncIterator[PlaidSpendDaemon]:
+    instance = PlaidSpendDaemon(view_cache_path=tmp_path / "view.json")
+    try:
+        yield instance
+    finally:
+        await instance.close()
 
-    async def __aiter__(self) -> AsyncIterator[bytes]:
-        yield self.body
 
-    async def aclose(self) -> None:
-        return None
+@pytest.fixture
+def api(daemon: PlaidSpendDaemon) -> Iterator[respx.Router]:
+    daemon.auth.access_token = "test-token"
+    daemon.auth.access_token_expires_at = time.monotonic() + 3600
+    with respx.mock(base_url=daemon_module.API_URL) as router:
+        yield router
 
 
 def _event(view: Mapping[str, object]) -> str:
-    return f"event: view\ndata: {json.dumps(view)}\n\n"
+    return f"event: view\ndata: {json.dumps(view, ensure_ascii=False)}\n\n"
 
 
 async def test_ephemeral_credentials_are_session_local() -> None:
@@ -55,41 +63,71 @@ async def test_ephemeral_credentials_are_session_local() -> None:
         await default_daemon.close()
 
 
-async def test_stream_views_are_emitted_through_the_dbus_interface() -> None:
+async def test_stream_views_are_emitted_through_the_dbus_interface(daemon: PlaidSpendDaemon, api: respx.Router) -> None:
     first = {"generated_at": "2026-10-18T12:00:00Z", "cards": [], "spending": {"status": "unconfigured"}}
     second = {
         "generated_at": "2026-10-18T12:01:00Z",
-        "cards": [{"label": "Updated card"}],
+        "cards": [{"label": "Updated\u2028card"}],
         "spending": {"status": "unconfigured"},
     }
-    requests: list[httpx.Request] = []
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        requests.append(request)
-        body = (_event(first) + _event(second)).encode()
-        return httpx.Response(
-            200, headers={"content-type": "text/event-stream"}, stream=_EventStream(body), request=request
-        )
-
-    daemon = PlaidSpendDaemon()
-    await daemon.http.aclose()
-    daemon.http = httpx.AsyncClient(transport=httpx.MockTransport(respond))
-    daemon.auth.http = daemon.http
-    daemon.auth.access_token = "test-token"
-    daemon.auth.access_token_expires_at = time.monotonic() + 3600
+    events = api.get("/api/v2/events").respond(
+        headers={"content-type": "text/event-stream; charset=utf-8"},
+        text=_event(first) + ": keepalive\n\nevent: ignored\ndata: unknown\n\n" + _event(second),
+    )
     daemon._retry_delay = 60.0
     bus_interface = Mock()
     daemon.bus_interface = cast(PlaidSpendBusInterface, bus_interface)
-    try:
-        assert await daemon._consume_events() is False
-    finally:
-        await daemon.close()
+    assert await daemon._consume_events() is False
 
-    assert [request.url.path for request in requests] == ["/api/v2/events"]
-    assert requests[0].headers["authorization"] == "Bearer test-token"
+    assert events.call_count == 1
+    assert events.calls.last.request.headers["authorization"] == "Bearer test-token"
+    assert events.calls.last.request.headers["accept"] == "text/event-stream"
     assert [json.loads(call.args[0]) for call in bus_interface.view_changed.call_args_list] == [first, second]
     assert daemon.view == second
     assert daemon._retry_delay == 2.0
+
+
+async def test_successful_html_response_is_not_a_view_stream(daemon: PlaidSpendDaemon, api: respx.Router) -> None:
+    api.get("/api/v2/events").respond(headers={"content-type": "text/html"}, text="<html>Sign in</html>")
+    with pytest.raises(SSEError, match="text/event-stream"):
+        await daemon._consume_events()
+
+
+async def test_invalid_update_keeps_last_valid_view(daemon: PlaidSpendDaemon, api: respx.Router) -> None:
+    view = {"generated_at": "2026-10-18T12:00:00Z", "cards": [], "spending": {"status": "unconfigured"}}
+    api.get("/api/v2/events").respond(
+        headers={"content-type": "text/event-stream"}, text=f"data: {json.dumps(view)}\n\n" + _event({"cards": []})
+    )
+    with pytest.raises(RuntimeError, match="invalid view"):
+        await daemon._consume_events()
+    assert daemon.view == view
+
+
+async def test_unauthorized_event_stream_forces_token_refresh(
+    daemon: PlaidSpendDaemon, api: respx.Router, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = AsyncMock(return_value="test-token")
+    monkeypatch.setattr(daemon.auth, "access_token_for_api", token)
+    api.get("/api/v2/events").respond(401)
+    assert await daemon._consume_events() is True
+    assert token.await_args_list == [call(), call(force_refresh=True)]
+
+
+async def test_keepalives_do_not_extend_token_lifetime(
+    daemon: PlaidSpendDaemon, api: respx.Router, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def keepalives() -> AsyncIterator[bytes]:
+        while True:
+            yield b": keepalive\n\n"
+            await asyncio.sleep(0.05)
+
+    monkeypatch.setattr(daemon.auth, "access_token_for_api", AsyncMock(return_value="short-lived"))
+    daemon.auth.access_token_expires_at = time.monotonic() + 31
+    api.get("/api/v2/events").mock(
+        return_value=httpx.Response(200, headers={"content-type": "text/event-stream"}, content=keepalives())
+    )
+    async with asyncio.timeout(4):
+        assert await daemon._consume_events() is True
 
 
 async def test_view_survives_daemon_restart_and_is_marked_cached(tmp_path: Path) -> None:
@@ -115,29 +153,19 @@ async def test_view_survives_daemon_restart_and_is_marked_cached(tmp_path: Path)
         await restarted.close()
 
 
-async def test_pace_history_uses_daemon_auth_and_returns_the_server_payload() -> None:
-    requests: list[httpx.Request] = []
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        requests.append(request)
-        return httpx.Response(200, json={"status": "active", "windows": []}, request=request)
-
-    daemon = PlaidSpendDaemon()
-    await daemon.http.aclose()
-    daemon.http = httpx.AsyncClient(transport=httpx.MockTransport(respond))
-    daemon.auth.http = daemon.http
-    daemon.auth.access_token = "test-token"
-    daemon.auth.access_token_expires_at = time.monotonic() + 3600
-    try:
-        assert json.loads(await daemon.get_pace_history()) == {"status": "active", "windows": []}
-    finally:
-        await daemon.close()
-    assert [request.url.path for request in requests] == ["/api/v1/pace-history"]
-    assert requests[0].headers["authorization"] == "Bearer test-token"
+async def test_pace_history_uses_daemon_auth_and_returns_the_server_payload(
+    daemon: PlaidSpendDaemon, api: respx.Router
+) -> None:
+    payload = {"status": "active", "windows": []}
+    history = api.get("/api/v1/pace-history").respond(json=payload)
+    assert json.loads(await daemon.get_pace_history()) == payload
+    assert history.call_count == 1
+    assert history.calls.last.request.headers["authorization"] == "Bearer test-token"
 
 
-async def test_token_refresh_reconnect_skips_retry_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
-    daemon = PlaidSpendDaemon()
+async def test_token_refresh_reconnect_skips_retry_backoff(
+    daemon: PlaidSpendDaemon, monkeypatch: pytest.MonkeyPatch
+) -> None:
     attempts = 0
     waits: list[float] = []
 
@@ -154,17 +182,15 @@ async def test_token_refresh_reconnect_skips_retry_backoff(monkeypatch: pytest.M
 
     monkeypatch.setattr(daemon, "_consume_events", consume_events)
     monkeypatch.setattr(daemon, "_wait_for_retry_or_network", wait_for_retry)
-    try:
-        await daemon._stream_forever()
-    finally:
-        await daemon.close()
+    await daemon._stream_forever()
 
     assert attempts == 2
     assert waits == []
 
 
-async def test_retry_properties_track_attempt_schedule_and_stop(monkeypatch: pytest.MonkeyPatch) -> None:
-    daemon = PlaidSpendDaemon()
+async def test_retry_properties_track_attempt_schedule_and_stop(
+    daemon: PlaidSpendDaemon, monkeypatch: pytest.MonkeyPatch
+) -> None:
     bus_interface = Mock()
     daemon.bus_interface = cast(PlaidSpendBusInterface, bus_interface)
     monkeypatch.setattr(daemon_module.time, "time", lambda: 100.0)
@@ -180,20 +206,16 @@ async def test_retry_properties_track_attempt_schedule_and_stop(monkeypatch: pyt
 
     monkeypatch.setattr(daemon, "_consume_events", consume_events)
     monkeypatch.setattr(daemon, "_wait_for_retry_or_network", wait_for_retry)
-    try:
-        await daemon._stream_forever()
-        assert daemon.last_attempt_at == 100.0
-        assert daemon.next_retry_at == 0.0
-        assert call(next_retry_at=102.0) in bus_interface.update_properties.call_args_list
-        assert call(next_retry_at=0.0) in bus_interface.update_properties.call_args_list
-    finally:
-        await daemon.close()
-
+    await daemon._stream_forever()
+    assert daemon.last_attempt_at == 100.0
     assert daemon.next_retry_at == 0.0
+    assert call(next_retry_at=102.0) in bus_interface.update_properties.call_args_list
+    assert call(next_retry_at=0.0) in bus_interface.update_properties.call_args_list
 
 
-async def test_authentication_required_does_not_schedule_retry(monkeypatch: pytest.MonkeyPatch) -> None:
-    daemon = PlaidSpendDaemon()
+async def test_authentication_required_does_not_schedule_retry(
+    daemon: PlaidSpendDaemon, monkeypatch: pytest.MonkeyPatch
+) -> None:
     attempts = 0
 
     async def consume_events() -> bool:
@@ -206,17 +228,15 @@ async def test_authentication_required_does_not_schedule_retry(monkeypatch: pyte
 
     monkeypatch.setattr(daemon, "_consume_events", consume_events)
     monkeypatch.setattr(daemon, "_wait_for_retry_or_network", wait_for_retry)
-    try:
-        await daemon._stream_forever()
-        assert attempts == 1
-        assert daemon.status == "authentication-required"
-        assert daemon.next_retry_at == 0.0
-    finally:
-        await daemon.close()
+    await daemon._stream_forever()
+    assert attempts == 1
+    assert daemon.status == "authentication-required"
+    assert daemon.next_retry_at == 0.0
 
 
-async def test_network_recovery_cancels_stuck_stream_before_reconnecting(monkeypatch: pytest.MonkeyPatch) -> None:
-    daemon = PlaidSpendDaemon()
+async def test_network_recovery_cancels_stuck_stream_before_reconnecting(
+    daemon: PlaidSpendDaemon, monkeypatch: pytest.MonkeyPatch
+) -> None:
     first_attempt_started = asyncio.Event()
     attempts = 0
     active = 0
@@ -237,23 +257,22 @@ async def test_network_recovery_cancels_stuck_stream_before_reconnecting(monkeyp
             active -= 1
 
     monkeypatch.setattr(daemon, "_consume_events", consume_events)
-    try:
-        task = asyncio.create_task(daemon._stream_forever())
-        async with asyncio.timeout(3):
-            await first_attempt_started.wait()
-        daemon.network_online()
-        async with asyncio.timeout(3):
-            await task
-    finally:
-        await daemon.close()
+    daemon._ensure_stream_task()
+    assert daemon.stream_task is not None
+    async with asyncio.timeout(3):
+        await first_attempt_started.wait()
+    daemon.network_online()
+    async with asyncio.timeout(3):
+        await daemon.stream_task
 
     assert attempts == 2
     assert maximum_active == 1
     assert daemon.next_retry_at == 0.0
 
 
-async def test_network_recovery_interrupts_long_retry_wait(monkeypatch: pytest.MonkeyPatch) -> None:
-    daemon = PlaidSpendDaemon()
+async def test_network_recovery_interrupts_long_retry_wait(
+    daemon: PlaidSpendDaemon, monkeypatch: pytest.MonkeyPatch
+) -> None:
     daemon._retry_delay = 60.0
     retry_scheduled = asyncio.Event()
     attempts = 0
@@ -274,23 +293,22 @@ async def test_network_recovery_interrupts_long_retry_wait(monkeypatch: pytest.M
 
     monkeypatch.setattr(daemon, "_set_next_retry_at", set_next_retry_at)
     monkeypatch.setattr(daemon, "_consume_events", consume_events)
-    task = asyncio.create_task(daemon._stream_forever())
-    try:
-        async with asyncio.timeout(3):
-            await retry_scheduled.wait()
-        assert daemon.next_retry_at >= time.time() + 59
-        daemon.network_online()
-        async with asyncio.timeout(3):
-            await task
-    finally:
-        await daemon.close()
+    daemon._ensure_stream_task()
+    assert daemon.stream_task is not None
+    async with asyncio.timeout(3):
+        await retry_scheduled.wait()
+    assert daemon.next_retry_at >= time.time() + 59
+    daemon.network_online()
+    async with asyncio.timeout(3):
+        await daemon.stream_task
 
     assert attempts == 2
     assert daemon.next_retry_at == 0.0
 
 
-async def test_network_recovery_during_login_does_not_restart_stream(monkeypatch: pytest.MonkeyPatch) -> None:
-    daemon = PlaidSpendDaemon()
+async def test_network_recovery_during_login_does_not_restart_stream(
+    daemon: PlaidSpendDaemon, monkeypatch: pytest.MonkeyPatch
+) -> None:
     first_attempt_started = asyncio.Event()
     login_started = asyncio.Event()
     finish_login = asyncio.Event()
@@ -323,25 +341,22 @@ async def test_network_recovery_during_login_does_not_restart_stream(monkeypatch
     monkeypatch.setattr(daemon.auth, "login", login)
     daemon._set_status("connecting", "")
     daemon._ensure_stream_task()
-    try:
-        async with asyncio.timeout(3):
-            await first_attempt_started.wait()
-        daemon.start_login()
-        async with asyncio.timeout(3):
-            await login_started.wait()
-        assert active == 0
-        daemon.network_online()
-        assert attempts == 1
-        finish_login.set()
-        assert daemon.login_task is not None
-        async with asyncio.timeout(3):
-            await daemon.login_task
-            await second_attempt_started.wait()
-        assert daemon.stream_task is not None
-        async with asyncio.timeout(3):
-            await daemon.stream_task
-    finally:
-        await daemon.close()
+    async with asyncio.timeout(3):
+        await first_attempt_started.wait()
+    daemon.start_login()
+    async with asyncio.timeout(3):
+        await login_started.wait()
+    assert active == 0
+    daemon.network_online()
+    assert attempts == 1
+    finish_login.set()
+    assert daemon.login_task is not None
+    async with asyncio.timeout(3):
+        await daemon.login_task
+        await second_attempt_started.wait()
+    assert daemon.stream_task is not None
+    async with asyncio.timeout(3):
+        await daemon.stream_task
 
     assert attempts == 2
     assert maximum_active == 1

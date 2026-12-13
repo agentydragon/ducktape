@@ -36,6 +36,9 @@ type Provider struct {
 	appID                 int64
 	metrics               *reconciliationMetrics
 	branchRefreshInterval time.Duration
+	prRepairInterval      time.Duration
+	prRequestSpacing      time.Duration
+	prRequestBurst        int
 }
 
 func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedState *githubstate.State, settings settings.Settings) (*Provider, error) {
@@ -47,6 +50,9 @@ func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedS
 		client: client, fanout: coordinator, state: sharedState, appID: settings.AppID,
 		metrics:               metrics,
 		branchRefreshInterval: time.Duration(settings.FreshnessSeconds) * time.Second,
+		prRepairInterval:      settings.PRRepairInterval(),
+		prRequestSpacing:      time.Hour / time.Duration(settings.PRAPIRequestsPerHour),
+		prRequestBurst:        settings.PRAPIRequestBurst,
 	}, nil
 }
 
@@ -89,11 +95,15 @@ func (p *Provider) Process(ctx context.Context, claim subscriptionstore.Claim, d
 }
 
 func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim, due subscriptionstore.DueSubscription, source githubmodel.Source, binding githubstate.AccessKey) error {
-	base, err := p.refreshAccess(ctx, binding)
+	subject, err := githubstate.NewSubjectKey(binding.RepositoryID, source.Subject)
 	if err != nil {
 		return err
 	}
-	subject, err := githubstate.NewSubjectKey(binding.RepositoryID, source.Subject)
+	prDelay := p.prRepairDelay(subject)
+	if prDelay > 0 {
+		ctx = context.WithValue(ctx, prRequestBudgetKey{}, true)
+	}
+	base, err := p.refreshAccess(ctx, binding)
 	if err != nil {
 		return err
 	}
@@ -132,7 +142,7 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 	if err != nil {
 		return err
 	}
-	retryAt = earlierRetryAt(retryAt, state.RetryAt)
+	retryAt = earlierRetryAt(retryAt, nextRepair(state.RetryAt, state.LastSuccessAt, prDelay))
 	if source.BranchHeadObservationsSelected() {
 		// Freshness alone is a cache bound. Schedule another source pass so a missing webhook cannot leave
 		// an active branch subscription idle forever. Shared subject leases coalesce overlapping followers.
@@ -184,10 +194,10 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 }
 
 // Each selected PR resource contributes its own retry deadline to reconciliation.
-func (p *Provider) refreshResource(ctx context.Context, key githubstate.ResourceKey, refresh func(githubstate.RefreshLease) error) (*time.Time, error) {
+func (p *Provider) refreshResource(ctx context.Context, key githubstate.ResourceKey, subject githubstate.SubjectKey, refresh func(context.Context, githubstate.RefreshLease) error) (*time.Time, error) {
 	lease, err := p.state.Acquire(ctx, key)
 	if err == nil && lease != nil {
-		err = refresh(*lease)
+		err = refresh(p.budgetOperation(ctx), *lease)
 	}
 	var deferred *githubstate.RefreshDeferredError
 	if errors.As(err, &deferred) {
@@ -200,7 +210,10 @@ func (p *Provider) refreshResource(ctx context.Context, key githubstate.Resource
 	if err != nil || status == nil {
 		return nil, err
 	}
-	return status.RetryAt, nil
+	if status.Failure != nil {
+		return status.RetryAt, nil
+	}
+	return nextRepair(status.RetryAt, status.LastSuccessAt, p.prRepairDelay(subject)), nil
 }
 
 func (p *Provider) earliestFenceExpiry(ctx context.Context, fences []githubstate.AccessFence) (time.Time, error) {

@@ -181,11 +181,6 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	awaitConnection(t, server, sandboxUID, runtime.bootID, observerDone)
 
 	proxy := serveServer(t, server, server.RegisterProxy)
-	sessionsCertificate := proxy.ca.Issue(t, peertls.SessionsURI)
-	serverTLS := &peertls.ClientTLS{
-		CAFile: proxy.ca.RootFile, ServerURI: peertls.SessionDispatcherURI,
-		CertFile: sessionsCertificate.CertFile, KeyFile: sessionsCertificate.KeyFile, ClientURI: peertls.SessionsURI,
-	}
 	worker, err := service.NewDeliveryWorker(ctx, integrationDatabase.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -193,8 +188,8 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	worker.Catalog = catalog
 	worker.Wake = queueWake{}
 	worker.Delivery = &dispatcher.HarnessHostClient{
-		Namespace: f.namespace, GatewayTLS: serverTLS, Timeout: 5 * time.Second,
-		TargetTemplate: proxy.target,
+		Namespace: f.namespace, Timeout: 5 * time.Second, TargetTemplate: proxy.Address,
+		GatewayTLS: proxy.CA.IssueClientTLS(t, peertls.SessionsURI, peertls.SessionDispatcherURI),
 	}
 	workerDone := make(chan error, 1)
 	go func() { workerDone <- worker.Run(ctx) }()

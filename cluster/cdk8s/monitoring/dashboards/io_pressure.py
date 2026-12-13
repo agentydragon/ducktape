@@ -3,6 +3,8 @@
 from grafana_foundation_sdk.models import bargauge, common, dashboard, table, text, timeseries
 
 from cluster.cdk8s.monitoring.dashboards.foundation import (
+    SELECTED_NODE_EXPORTER_JOIN,
+    STORAGE_TIER_MATCHER,
     field_override,
     last_value,
     mimir,
@@ -12,10 +14,10 @@ from cluster.cdk8s.monitoring.dashboards.foundation import (
     storage_tier_variable,
     topk_variable,
 )
+from cluster.cdk8s.monitoring.pod_nodes import NODE_EXPORTER_JOIN
 
 _PHYSICAL_DISKS = 'device!~"^(loop|ram|fd|dm-|sr|nbd|drbd).*"'
 _DISK_MEDIA = 'label_replace(label_replace(max by (namespace, pod, device, rotational) (node_disk_info), "media", "hdd", "rotational", "1"), "media", "ssd", "rotational", "0")'
-_EXPORTER_NODES = 'max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+",node=~"$node"})'
 
 
 def _io_fields(unit: str = "short", max_val: float | None = None) -> dashboard.FieldConfigSource:
@@ -48,7 +50,7 @@ def _disk_series(value: str) -> str:
     return (
         f"max by (node, media, device) ((({value})"
         f" * on (namespace, pod, device) group_left (media) {_DISK_MEDIA})"
-        f" * on (namespace, pod) group_left (node) {_EXPORTER_NODES})"
+        f" * {SELECTED_NODE_EXPORTER_JOIN})"
     )
 
 
@@ -89,7 +91,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 id_val=3,
                 targets=[
                     mimir_query(
-                        'max by (node) (rate(node_pressure_io_${stall}_seconds_total[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+",node=~"$node"}))',
+                        f"max by (node) (rate(node_pressure_io_${{stall}}_seconds_total[5m]) * {SELECTED_NODE_EXPORTER_JOIN})",
                         legend="{{node}}",
                     ).build()
                 ],
@@ -313,7 +315,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 id_val=18,
                 targets=[
                     mimir_query(
-                        'max by (node, device) ((rate(node_disk_read_bytes_total{device=~"^drbd.*"}[5m]) + rate(node_disk_written_bytes_total{device=~"^drbd.*"}[5m])) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+",node=~"$node"}))',
+                        f'max by (node, device) ((rate(node_disk_read_bytes_total{{device=~"^drbd.*"}}[5m]) + rate(node_disk_written_bytes_total{{device=~"^drbd.*"}}[5m])) * {SELECTED_NODE_EXPORTER_JOIN})',
                         legend="{{node}} {{device}}",
                     ).build()
                 ],
@@ -331,7 +333,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 mimir_multi_variable(
                     name="node",
                     label="Node",
-                    query='query_result(max by (node) (node_pressure_io_stalled_seconds_total * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"}) * on (node) group_left () max by (node) (kube_node_labels{label_storage_allegedly_works_tier=~"$storage_tier"})))',
+                    query=f"query_result(max by (node) (node_pressure_io_stalled_seconds_total * {NODE_EXPORTER_JOIN} * on (node) group_left () max by (node) (kube_node_labels{{{STORAGE_TIER_MATCHER}}})))",
                     refresh=dashboard.VariableRefresh.ON_TIME_RANGE_CHANGED,
                     regex='/node="([^"]+)"/',
                 ),

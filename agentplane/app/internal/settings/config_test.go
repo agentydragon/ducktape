@@ -189,6 +189,23 @@ func TestAppSVIDSettingsRequireExactCallerIdentityAndPeer(t *testing.T) {
 		want   string
 	}{
 		{
+			name: "History requires an App caller",
+			change: func(config *Config) {
+				config.HistoryServiceTLS = appSVIDTLS(peertls.HistoryIngressURI)
+				config.HistoryServiceTLS.ClientURI = peertls.NotificationsURI
+				config.HistoryServiceTokenFile = ""
+			},
+			want: "history_service caller authentication",
+		},
+		{
+			name: "History requires the ingress peer",
+			change: func(config *Config) {
+				config.HistoryServiceTLS = appSVIDTLS(peertls.SessionDispatcherURI)
+				config.HistoryServiceTokenFile = ""
+			},
+			want: "history_service_tls.server_uri",
+		},
+		{
 			name: "wrong client identity",
 			change: func(config *Config) {
 				config.SessionDispatcherTLS.ClientURI = peertls.NotificationsURI

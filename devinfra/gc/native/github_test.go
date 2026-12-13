@@ -130,10 +130,7 @@ func TestFetchPRBatchMarksForkFirstOverflowUnknown(t *testing.T) {
 
 func TestLookupPullRequestsKeepsMissingOriginLocalOnly(t *testing.T) {
 	path := createGitRepository(t)
-	repo, err := openGitRepository(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := openFixtureRepository(t, path)
 	results := make(chan pullRequestBatch, 1)
 	lookupPullRequests(t.Context(), repo, []string{"refs/heads/feature"}, results)
 	if len(results) != 0 {
@@ -144,10 +141,7 @@ func TestLookupPullRequestsKeepsMissingOriginLocalOnly(t *testing.T) {
 func TestLookupPullRequestsKeepsNonGitHubRemoteLocalOnly(t *testing.T) {
 	path := createGitRepository(t)
 	fixtureGit(t, path, "remote", "add", "origin", "https://git.example.com/acme/widgets")
-	repo, err := openGitRepository(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := openFixtureRepository(t, path)
 	results := make(chan pullRequestBatch, 1)
 	lookupPullRequests(t.Context(), repo, []string{"refs/heads/feature"}, results)
 	if len(results) != 0 {
@@ -175,10 +169,7 @@ func TestLookupPullRequestsReviewsMissingKnownGitHubRemote(t *testing.T) {
 func TestLookupPullRequestsReviewsConfiguredOriginWithoutURL(t *testing.T) {
 	path := createGitRepository(t)
 	fixtureGit(t, path, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
-	repo, err := openGitRepository(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := openFixtureRepository(t, path)
 	results := make(chan pullRequestBatch, 1)
 	lookupPullRequests(t.Context(), repo, []string{"refs/heads/feature"}, results)
 	var batch pullRequestBatch
@@ -195,10 +186,7 @@ func TestLookupPullRequestsReviewsConfiguredOriginWithoutURL(t *testing.T) {
 func TestLookupPullRequestsMarksOriginURLFailureUnknown(t *testing.T) {
 	path := createGitRepository(t)
 	fixtureGit(t, path, "remote", "add", "origin", "https://github.com/acme/widgets")
-	repo, err := openGitRepository(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := openFixtureRepository(t, path)
 	installGitWrapper(t, t.TempDir(), `
 if [ "$3" = "remote" ] && [ "$4" = "get-url" ]; then
   echo 'simulated remote URL failure' >&2

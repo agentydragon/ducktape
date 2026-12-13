@@ -4,7 +4,7 @@ Reads the Plaid mirror, classifies every live transaction with the budget read
 model (:mod:`finance.budget.sql_read_model`, the same classification augur's Budget
 tab uses), renders a Beancount ledger (:mod:`finance.beancount_export.export`),
 and either writes it to a file (``render``) or commits it to a git repo
-(``sync``, used by the CronJob).
+(``sync``).
 
 The exporter is a pure, deterministic function of (mirror + config): re-running
 it produces byte-identical output, so ``sync`` only commits when the ledger

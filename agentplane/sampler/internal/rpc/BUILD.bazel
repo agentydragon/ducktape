@@ -7,7 +7,6 @@ go_library(
     srcs = [
         "admin_service.go",
         "harness_host.go",
-        "provider_request_read.go",
         "service.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/rpc",
@@ -52,6 +51,7 @@ go_test(
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
         "//agentplane/proto:session_go_proto",
+        "//agentplane/sampler/api:sampler_admin_go_proto",
         "//agentplane/sampler/internal/sessionstore",
         "//agentplane/sampler/internal/settings",
         "//agentplane/sampler/protocol",

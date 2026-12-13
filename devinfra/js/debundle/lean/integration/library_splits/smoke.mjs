@@ -4,6 +4,7 @@
 //
 // Prints one line of JSON: {"ok":true,"value":…} or {"ok":false,"error":"<ErrorName>: <first line>"}.
 // A split is behaving like the bundle when both print the same line.
+import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
 
 const tests = {
@@ -77,6 +78,7 @@ const tests = {
   }),
 
   zod: ({ user, z }) => {
+    assert.equal(z.string({ error: "copied" }).safeParse(8).error.issues[0].message, "copied");
     const outcome = (schema, input) => {
       const result = schema.safeParse(input);
       return result.success

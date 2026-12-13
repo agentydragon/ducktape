@@ -116,11 +116,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	}
 
 	scheme := testscheme.New(t)
-	objects, err := client.NewWithWatch(kube.Config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	policyFixture := policyservice.New(t, objects, servingTestNamespace, peertls.SandboxControllerURI)
+	policyFixture := policyservice.New(t, servingTestNamespace, peertls.SandboxControllerURI)
 	identityName := "delegated-owner"
 	created := policyFixture.CreateIdentityAndWait(t, identityName)
 	policyIdentity := created
@@ -525,12 +521,8 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	}
 
 	scheme := testscheme.New(t)
-	objects, err := client.NewWithWatch(kube.Config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	policyFixture, _ := policyservice.NewWithWorkloadReader(
-		t, objects, servingTestNamespace, peertls.SandboxControllerURI, peertls.SandboxControllerURI, []string{servingTestNamespace},
+	policyFixture := policyservice.NewWithWorkloadReader(
+		t, servingTestNamespace, peertls.SandboxControllerURI, peertls.SandboxControllerURI, []string{servingTestNamespace},
 	)
 	workload := workloadauthtesting.NewWorkload(t, kube, policyFixture, servingTestNamespace, "identity-readiness")
 	rows, db := recordstoretesting.Listening(t)
@@ -842,11 +834,7 @@ func delegatedEnvironmentClient(
 	identity auth.Identity,
 ) (environmentpb.EnvironmentServiceClient, *grpc.ClientConn) {
 	t.Helper()
-	actorCertificate := ca.Issue(t, peertls.ActionsURI)
-	transport := &peertls.ClientTLS{
-		CAFile: ca.RootFile, ServerURI: peertls.SandboxControllerURI,
-		CertFile: actorCertificate.CertFile, KeyFile: actorCertificate.KeyFile, ClientURI: peertls.ActionsURI,
-	}
+	transport := ca.IssueClientTLS(t, peertls.ActionsURI, peertls.SandboxControllerURI)
 	envelope := &delegationpb.Delegation{
 		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)}},
 		Provenance: &delegationpb.Delegation_Action{Action: &delegationpb.ActionProvenance{

@@ -8,17 +8,16 @@ import re
 import shlex
 import signal
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
-from typing import Any, TypeVar, override
+from typing import Any, Literal, override
 
 import grpc
 import pytest
 import pytest_bazel
-from google.protobuf.json_format import MessageToDict
 from sqlalchemy import text
 from tenacity import AsyncRetrying, Retrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
@@ -35,8 +34,6 @@ from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 # gazelle:include_dep //agentplane/sampler:testing_fixtures
 pytest_plugins = ("agentplane.sampler.testing_fixtures",)
-
-ResponseT = TypeVar("ResponseT")
 
 
 def _store_retries() -> AsyncRetrying:
@@ -58,45 +55,35 @@ def wait_for_host_pid(directory: Path) -> int:
 @dataclass
 class ExecutorProxy:
     url: str
-    requests: list[dict[str, Any]] = field(default_factory=list)
-    replies: list[dict[str, Any]] = field(default_factory=list)
-    sessions: list[tuple[dict[str, Any], dict[str, Any]]] = field(default_factory=list)
-    dropped: asyncio.Event = field(default_factory=asyncio.Event)
-    effect_observed: asyncio.Event = field(default_factory=asyncio.Event)
+    starts: list[executor_pb2.StartProcessRequest] = field(default_factory=list)
+    reads: list[executor_pb2.ReadProcessRequest] = field(default_factory=list)
+    sessions: list[tuple[executor_pb2.OpenSessionRequest, executor_pb2.OpenSessionResponse]] = field(
+        default_factory=list
+    )
     next_read_after_output: asyncio.Event = field(default_factory=asyncio.Event)
-    prior_output_seen: bool = False
-    dropped_request: dict[str, Any] | None = None
-    dropped_reply: dict[str, Any] | None = None
+    dropped_read: tuple[executor_pb2.ReadProcessRequest, executor_pb2.ReadProcessResponse] | None = None
     dropped_count: int = 0
 
-
-def is_process_start(call: dict[str, Any], marker: str) -> bool:
-    return call.get("method") == "StartProcess" and marker in json.dumps(call.get("argv", []))
+    def started_processes(self, marker: str) -> list[str]:
+        return [start.process_id for start in self.starts if any(marker in arg for arg in start.argv)]
 
 
 @asynccontextmanager
 async def faulting_executor_proxy(
-    execution_target: str, *, drop_method: str, marker: str, drop_count: int = 1, prior_output_marker: str | None = None
+    execution_target: str,
+    *,
+    drop: Literal["start", "read"],
+    marker: str,
+    drop_count: int = 1,
+    prior_output_marker: str | None = None,
 ) -> AsyncIterator[ExecutorProxy]:
-    """Forward typed RPCs to the real adapter and lose one completed gRPC reply."""
+    """Lose completed process replies after the real adapter has acted."""
     observed = ExecutorProxy(url="")
+    prior_output_seen = False
 
-    def as_dict(value: Any) -> dict[str, Any]:
-        return MessageToDict(value, preserving_proto_field_name=True)
-
-    def is_target(request: dict[str, Any], response: Any) -> bool:
-        if drop_method == "process/start":
-            return is_process_start(request, marker)
-        if drop_method == "process/read":
-            target_processes = {
-                start.get("process_id") for start in observed.requests if is_process_start(start, marker)
-            }
-            return (
-                request.get("method") == "ReadProcess"
-                and request.get("process_id") in target_processes
-                and any(marker.encode() in chunk.data for chunk in response.chunks)
-            )
-        raise AssertionError(f"unsupported fault injection method: {drop_method}")
+    async def lose_reply(context: grpc.aio.ServicerContext) -> None:
+        observed.dropped_count += 1
+        await context.abort(grpc.StatusCode.UNAVAILABLE, "injected lost typed gRPC reply after adapter completion")
 
     server = grpc.aio.server()
 
@@ -105,97 +92,83 @@ async def faulting_executor_proxy(
         async def OpenSession(
             self, request: executor_pb2.OpenSessionRequest, context: grpc.aio.ServicerContext
         ) -> AsyncIterator[executor_pb2.OpenSessionResponse]:
-            request_value = as_dict(request)
             async for response in upstream.OpenSession(request):
-                response_value = as_dict(response)
                 if response.HasField("status"):
-                    observed.sessions.append((request_value, response_value))
+                    observed.sessions.append((request, response))
                 yield response
-
-        async def forward(
-            self,
-            name: str,
-            request: Any,
-            context: grpc.aio.ServicerContext,
-            upstream_call: Callable[..., Awaitable[ResponseT]],
-        ) -> ResponseT:
-            request_value = {"method": name, **as_dict(request)}
-            observed.requests.append(request_value)
-            if name == "ReadProcess" and observed.prior_output_seen:
-                observed.next_read_after_output.set()
-            response = await upstream_call(request)
-            response_value = {"method": name, **as_dict(response)}
-            observed.replies.append(response_value)
-            if (
-                isinstance(response, executor_pb2.ReadProcessResponse)
-                and prior_output_marker
-                and any(prior_output_marker.encode() in chunk.data for chunk in response.chunks)
-            ):
-                observed.prior_output_seen = True
-            if is_target(request_value, response) and observed.dropped_count < drop_count:
-                observed.dropped_request = request_value
-                observed.dropped_reply = response_value
-                observed.dropped_count += 1
-                observed.effect_observed.set()
-                observed.dropped.set()
-                await context.abort(
-                    grpc.StatusCode.UNAVAILABLE, "injected lost typed gRPC reply after adapter completion"
-                )
-            return response
 
         @override
         async def StartProcess(
             self, request: executor_pb2.StartProcessRequest, context: grpc.aio.ServicerContext
         ) -> executor_pb2.StartProcessResponse:
-            return await self.forward("StartProcess", request, context, upstream.StartProcess)
+            observed.starts.append(request)
+            response = await upstream.StartProcess(request)
+            if drop == "start" and observed.dropped_count < drop_count and any(marker in arg for arg in request.argv):
+                await lose_reply(context)
+            return response
 
         @override
         async def ReadProcess(
             self, request: executor_pb2.ReadProcessRequest, context: grpc.aio.ServicerContext
         ) -> executor_pb2.ReadProcessResponse:
-            return await self.forward("ReadProcess", request, context, upstream.ReadProcess)
+            nonlocal prior_output_seen
+            observed.reads.append(request)
+            if prior_output_seen:
+                observed.next_read_after_output.set()
+            response = await upstream.ReadProcess(request)
+            if prior_output_marker and any(prior_output_marker.encode() in chunk.data for chunk in response.chunks):
+                prior_output_seen = True
+            if (
+                drop == "read"
+                and observed.dropped_count < drop_count
+                and request.process_id in observed.started_processes(marker)
+                and any(marker.encode() in chunk.data for chunk in response.chunks)
+            ):
+                observed.dropped_read = (request, response)
+                await lose_reply(context)
+            return response
 
         @override
         async def WriteProcess(
             self, request: executor_pb2.WriteProcessRequest, context: grpc.aio.ServicerContext
         ) -> executor_pb2.WriteProcessResponse:
-            return await self.forward("WriteProcess", request, context, upstream.WriteProcess)
+            return await upstream.WriteProcess(request)
 
         @override
         async def SignalProcess(
             self, request: executor_pb2.SignalProcessRequest, context: grpc.aio.ServicerContext
         ) -> executor_pb2.SignalProcessResponse:
-            return await self.forward("SignalProcess", request, context, upstream.SignalProcess)
+            return await upstream.SignalProcess(request)
 
         @override
         async def TerminateProcess(
             self, request: executor_pb2.TerminateProcessRequest, context: grpc.aio.ServicerContext
         ) -> executor_pb2.TerminateProcessResponse:
-            return await self.forward("TerminateProcess", request, context, upstream.TerminateProcess)
+            return await upstream.TerminateProcess(request)
 
         @override
         async def GetFileMetadata(
             self, request: executor_pb2.GetFileMetadataRequest, context: grpc.aio.ServicerContext
         ) -> executor_pb2.GetFileMetadataResponse:
-            return await self.forward("GetFileMetadata", request, context, upstream.GetFileMetadata)
+            return await upstream.GetFileMetadata(request)
 
         @override
         async def OpenFile(
             self, request: executor_pb2.OpenFileRequest, context: grpc.aio.ServicerContext
         ) -> executor_pb2.OpenFileResponse:
-            return await self.forward("OpenFile", request, context, upstream.OpenFile)
+            return await upstream.OpenFile(request)
 
         @override
         async def ReadFile(
             self, request: executor_pb2.ReadFileRequest, context: grpc.aio.ServicerContext
         ) -> executor_pb2.ReadFileResponse:
-            return await self.forward("ReadFile", request, context, upstream.ReadFile)
+            return await upstream.ReadFile(request)
 
         @override
         async def CloseFile(
             self, request: executor_pb2.CloseFileRequest, context: grpc.aio.ServicerContext
         ) -> executor_pb2.CloseFileResponse:
-            return await self.forward("CloseFile", request, context, upstream.CloseFile)
+            return await upstream.CloseFile(request)
 
     async with grpc.aio.insecure_channel(execution_target) as upstream_channel:
         upstream = executor_pb2_grpc.ExecutorStub(upstream_channel)
@@ -207,9 +180,8 @@ async def faulting_executor_proxy(
 
 def find_started_process_id(proxy: ExecutorProxy, marker: str) -> str:
     """The process started by the one `StartProcess` request whose argv carries `marker`."""
-    starts = [call for call in proxy.requests if is_process_start(call, marker)]
-    assert len(starts) == 1
-    process_id: str = starts[0]["process_id"]
+    (process_id,) = proxy.started_processes(marker)
+    assert process_id
     return process_id
 
 
@@ -233,22 +205,18 @@ async def assert_process_abandoned(store: Store, process_id: str) -> None:
 
 def assert_reply_loss_recovered(proxy: ExecutorProxy) -> None:
     """The proxy lost one completed reply and the sampler resumed the same executor session."""
-    assert proxy.dropped.is_set()
-    assert proxy.effect_observed.is_set()
-    assert len(proxy.sessions) == 2
-    executor_session_id = proxy.sessions[0][1]["execution_session_id"]
-    assert "resume_session_id" not in proxy.sessions[0][0]
-    assert proxy.sessions[1][0]["resume_session_id"] == executor_session_id
-    assert proxy.sessions[1][1]["execution_session_id"] == executor_session_id
+    assert proxy.dropped_count == 1
+    (initial, opened), (resume, resumed) = proxy.sessions
+    assert not initial.HasField("resume_session_id")
+    assert opened.execution_session_id
+    assert resume.resume_session_id == resumed.execution_session_id == opened.execution_session_id
 
 
 async def assert_lost_start_ack_settled(proxy: ExecutorProxy, store: Store, marker: str) -> None:
     """The start whose ack was lost ran once, was never read or replayed, and left an abandoned process."""
     assert_reply_loss_recovered(proxy)
     process_id = find_started_process_id(proxy, marker)
-    assert not any(
-        call.get("method") == "ReadProcess" and call.get("process_id") == process_id for call in proxy.requests
-    )
+    assert not any(read.process_id == process_id for read in proxy.reads)
     start_intent = await find_start_intent(store, marker)
     assert start_intent.result is not None
     assert start_intent.result["remote_outcome"] == "unknown"
@@ -390,7 +358,7 @@ async def test_lost_process_read_reply_resumes_same_process_and_cursor(
     endpoint: Endpoint, config: Settings, store: Store, execution_target: str, tmp_path: Path
 ) -> None:
     output = "RECOVERED_PROCESS_OUTPUT"
-    async with faulting_executor_proxy(execution_target, drop_method="process/read", marker=output) as proxy:
+    async with faulting_executor_proxy(execution_target, drop="read", marker=output) as proxy:
         config.direct_executor_target = proxy.url
         async with service(config) as stub:
             request = create_request(tmp_path)
@@ -415,16 +383,13 @@ async def test_lost_process_read_reply_resumes_same_process_and_cursor(
     assert_reply_loss_recovered(proxy)
     assert (tmp_path / "fault-marker").read_text() == "x"
     process_id = find_started_process_id(proxy, "fault-marker")
-    reads = [
-        call for call in proxy.requests if call.get("method") == "ReadProcess" and call.get("process_id") == process_id
-    ]
-    assert proxy.dropped_request is not None
-    first_read = reads.index(proxy.dropped_request)
-    assert reads[first_read + 1] == proxy.dropped_request
-    assert len([call for call in reads if call["request_id"] == proxy.dropped_request["request_id"]]) == 2
-    assert proxy.dropped_reply is not None
-    dropped_chunks = proxy.dropped_reply["chunks"]
-    assert output.encode() in b"".join(base64.b64decode(chunk["data"]) for chunk in dropped_chunks)
+    reads = [read for read in proxy.reads if read.process_id == process_id]
+    assert proxy.dropped_read is not None
+    dropped, reply = proxy.dropped_read
+    assert dropped.request_id
+    assert any(first is dropped and retry == dropped for first, retry in pairwise(reads))
+    assert sum(read.request_id == dropped.request_id for read in reads) == 2
+    assert output.encode() in b"".join(chunk.data for chunk in reply.chunks)
     assert (await find_start_intent(store, "fault-marker")).result is not None
     assert all(intent.result is not None for intent in await store.intents())
 
@@ -441,11 +406,7 @@ async def test_lost_process_read_after_observed_output_is_catchable_without_repl
         + lost_output
     )
     async with faulting_executor_proxy(
-        execution_target,
-        drop_method="process/read",
-        marker=lost_output,
-        drop_count=2,
-        prior_output_marker=observed_output,
+        execution_target, drop="read", marker=lost_output, drop_count=2, prior_output_marker=observed_output
     ) as proxy:
         config.direct_executor_target = proxy.url
         async with service(config) as stub:
@@ -549,7 +510,7 @@ async def test_lost_process_start_ack_rejects_tool_and_caught_call_continues(
     endpoint: Endpoint, config: Settings, store: Store, execution_target: str, tmp_path: Path
 ) -> None:
     output = "START_EFFECT_OBSERVED"
-    async with faulting_executor_proxy(execution_target, drop_method="process/start", marker=output) as proxy:
+    async with faulting_executor_proxy(execution_target, drop="start", marker=output) as proxy:
         config.direct_executor_target = proxy.url
         async with service(config) as stub:
             request = create_request(tmp_path)
@@ -596,7 +557,7 @@ async def test_uncaught_lost_apply_patch_ack_reaches_model_and_thread_continues(
 ) -> None:
     marker = "APPLY_PATCH_EFFECT_OBSERVED"
     patch = "*** Begin Patch\n*** Add File: applied.txt\n+" + marker + "\n*** End Patch"
-    async with faulting_executor_proxy(execution_target, drop_method="process/start", marker=marker) as proxy:
+    async with faulting_executor_proxy(execution_target, drop="start", marker=marker) as proxy:
         config.direct_executor_target = proxy.url
         async with service(config) as stub:
             request = create_request(tmp_path)

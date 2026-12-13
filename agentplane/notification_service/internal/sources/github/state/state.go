@@ -25,7 +25,10 @@ const githubIngressLock = 0x474854504E
 func Lock(ctx context.Context, tx transaction.Tx) error {
 	started := time.Now()
 	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, githubIngressLock)
-	recordLockWait(ctx, time.Since(started), err)
+	if err == nil {
+		tx.MarkGitHubLockAcquired()
+	}
+	recordLockWait(ctx, tx.Operation(), time.Since(started), err)
 	return err
 }
 
@@ -228,21 +231,28 @@ func FencesValidTx(ctx context.Context, q transaction.Tx, fences []AccessFence) 
 }
 
 // AddRevisionsTx records the revisions as seen for the subject, with the repositories holding them.
-func AddRevisionsTx(ctx context.Context, tx transaction.Tx, key SubjectKey, revisions []githubmodel.HeadRevision) error {
+func AddRevisionsTx(ctx context.Context, tx transaction.Tx, key SubjectKey, revisions []githubmodel.HeadRevision) (bool, error) {
+	changed := false
 	for _, revision := range revisions {
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO github_repository (repository_id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
 			revision.Repository.ID, revision.Repository.Name); err != nil {
-			return err
+			return false, err
 		}
-		if _, err := tx.ExecContext(ctx, `
+		result, err := tx.ExecContext(ctx, `
 			INSERT INTO github_subject_revision (repository_id, kind, subject_key, head_repository_id, sha)
 			VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
-			key.RepositoryID, key.Kind, key.Key, revision.Repository.ID, revision.SHA); err != nil {
-			return err
+			key.RepositoryID, key.Kind, key.Key, revision.Repository.ID, revision.SHA)
+		if err != nil {
+			return false, err
 		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return false, err
+		}
+		changed = changed || n > 0
 	}
-	return nil
+	return changed, nil
 }
 
 // State is the refresh state shared by every subscription that reads the same repository access or
@@ -274,7 +284,7 @@ const refreshLease = 30 * time.Second
 // not passed.
 func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, error) {
 	var acquired *RefreshLease
-	err := g.runner.Run(ctx, func(tx transaction.Tx) error {
+	err := g.runner.RunNamed(ctx, transaction.OperationRefreshAcquire, func(tx transaction.Tx) error {
 		if err := Lock(ctx, tx); err != nil {
 			return err
 		}
@@ -428,7 +438,7 @@ func fenceRefreshLease(ctx context.Context, tx transaction.Tx, refresh RefreshLe
 // holds.
 func (g *State) Fail(ctx context.Context, lease RefreshLease, kind model.SourceFailureKind, message string, retry time.Duration) (time.Time, error) {
 	var next time.Time
-	err := g.runner.Run(ctx, func(tx transaction.Tx) error {
+	err := g.runner.RunNamed(ctx, transaction.OperationRefreshComplete, func(tx transaction.Tx) error {
 		if err := Lock(ctx, tx); err != nil {
 			return err
 		}

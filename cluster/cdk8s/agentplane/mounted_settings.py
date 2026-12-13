@@ -1,0 +1,63 @@
+"""Agentplane service settings read from the files selected by the rendered Deployments."""
+
+from collections.abc import Sequence
+from typing import Any
+
+from agentplane.action_service.settings import Settings as ActionSettings
+from agentplane.app.settings import Settings as AppSettings
+from agentplane.egress.settings import Settings as EgressSettings
+from agentplane.environments.settings import Settings as EnvironmentSettings
+from agentplane.history_service.settings import Settings as HistorySettings
+from agentplane.llm_ingress.settings import Settings as IngressSettings
+from agentplane.mcp_edge.settings import Settings as McpEdgeSettings
+from agentplane.notification_service.settings import Settings as NotificationSettings
+from agentplane.policy_controller.settings import Settings as PolicySettings
+from agentplane.sampler.settings import Settings as SamplerSettings
+from agentplane.session_dispatcher.settings import Settings as SessionSettings
+from cluster.cdk8s.testing.manifests import mounted_config_text, mounted_config_yaml
+
+type Document = dict[str, Any]
+
+
+def actions(docs: Sequence[Document]) -> Document:
+    return mounted_config_yaml(docs, "actions", "actions", ActionSettings.config_file_env)
+
+
+def app(docs: Sequence[Document]) -> Document:
+    return mounted_config_yaml(docs, "app", "app", AppSettings.config_file_env)
+
+
+def central_sampler_json(docs: Sequence[Document]) -> str:
+    return mounted_config_text(docs, "central-sampler", "central-sampler", SamplerSettings.config_file_env)
+
+
+def egress(docs: Sequence[Document]) -> Document:
+    return mounted_config_yaml(docs, "egress", "proxy", EgressSettings.config_file_env)
+
+
+def environments(docs: Sequence[Document]) -> Document:
+    return mounted_config_yaml(docs, "environments", "environments", EnvironmentSettings.config_file_env)
+
+
+def history(docs: Sequence[Document]) -> Document:
+    return mounted_config_yaml(docs, "history-service", "history-service", HistorySettings.config_file_env)
+
+
+def llm_ingress(docs: Sequence[Document]) -> Document:
+    return mounted_config_yaml(docs, "llm-ingress", "ingress", IngressSettings.config_file_env)
+
+
+def mcp_edge(docs: Sequence[Document]) -> Document:
+    return mounted_config_yaml(docs, "mcp-edge", "mcp-edge", McpEdgeSettings.config_file_env)
+
+
+def notifications(docs: Sequence[Document]) -> Document:
+    return mounted_config_yaml(docs, "notifications", "notifications", NotificationSettings.config_file_env)
+
+
+def policy_controller(docs: Sequence[Document]) -> Document:
+    return mounted_config_yaml(docs, "policy-controller", "policy-controller", PolicySettings.config_file_env)
+
+
+def sessions(docs: Sequence[Document]) -> Document:
+    return mounted_config_yaml(docs, "sessions", "sessions", SessionSettings.config_file_env)

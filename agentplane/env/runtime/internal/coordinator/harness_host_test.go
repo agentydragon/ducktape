@@ -250,10 +250,10 @@ func TestHarnessHostQuiesceDrainsInFlightCommand(t *testing.T) {
 	}
 	releaseBatch()
 	// Quiesce closes the Session fence before the waiting command reaches its durable write.
-	if err := <-firstDone; status.Code(err) != codes.Aborted {
+	if err := waitResult(t, firstDone, "in-flight HarnessHost admission"); status.Code(err) != codes.Aborted {
 		t.Fatalf("in-flight HarnessHost admission = %v, want Aborted after draining", err)
 	}
-	if err := <-lateDone; status.Code(err) != codes.Aborted {
+	if err := waitResult(t, lateDone, "late HarnessHost admission"); status.Code(err) != codes.Aborted {
 		t.Fatalf("HarnessHost SubmitInput after Quiesce = %v, want Aborted", err)
 	}
 	if record, err := s.EventJournal().GetCommand(ctx, "after-quiesce"); err != nil || record != nil {

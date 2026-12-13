@@ -84,7 +84,7 @@ func (s *Store) DrainNotifications(ctx context.Context, owner Owner) (bool, erro
 		return s.updateConversation(ctx, tx, conversation)
 	})
 	if err == nil && updated != nil {
-		s.publishTurnCheckpoint(ctx, updated)
+		s.publishTurnCheckpoint(ctx, updated, "notification")
 	}
 	return updated != nil, err
 }

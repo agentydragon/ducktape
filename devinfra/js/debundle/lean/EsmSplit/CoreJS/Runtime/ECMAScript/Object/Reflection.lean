@@ -111,8 +111,12 @@ def readStringOwnProperty (s : JSString) (k : PropertyKey) : M W (Option Propert
   | some v => return some (.data (← lift v) false (k != .str "length") false)
   | none => return none
 
-/-- An own descriptor read consults no prototype and calls no getter. Host objects and
-engine errors have no modeled property records. -/
+def readHostOwnProperty (owner : String) (key : PropertyKey) : M W (Option Property) := do
+  match ← errorOwnString owner key with
+  | some message => pure (message.map fun text => .data (.str text) true false true)
+  | none => unknown s!"host value {owner} is inspected"
+
+/-- An own descriptor read consults no prototype and calls no getter. -/
 def getOwnPropertyDescriptor (receiver key : Val) : M W Val := do
   match receiver with
   | .undef | .null => throwErr .type "cannot convert undefined or null to object"
@@ -122,7 +126,7 @@ def getOwnPropertyDescriptor (receiver key : Val) : M W Val := do
   | .str s =>
     let k ← toKey key
     fromPropertyDescriptor (← readStringOwnProperty s k)
-  | .host name => unknown s!"host value {name} is inspected"
+  | .host name => fromPropertyDescriptor (← readHostOwnProperty name (← toKey key))
   | .error .. => unknown "an engine error is inspected"
   | _ =>
     let _ ← toKey key
@@ -137,7 +141,7 @@ def hasOwnProperty (receiver key : Val) : M W Val := do
   | .obj a =>
     return .bool (← getOwnProperty a k).isSome
   | .str s => return .bool (stringOwn s k).isSome
-  | .host name => unknown s!"host value {name} is inspected"
+  | .host name => return .bool (← readHostOwnProperty name k).isSome
   | .error .. => unknown "an engine error is inspected"
   | _ => pure (.bool false)
 

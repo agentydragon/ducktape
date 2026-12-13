@@ -2,6 +2,7 @@ package webhook
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -19,8 +20,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
 
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
@@ -66,7 +69,7 @@ func newHandlerWithRetention(db *sql.DB, retention settings.Retention, configure
 		configure(&settings)
 	}
 	runner := transaction.New(db)
-	return New(settings, retention, fanout.New(db, runner, subscriptionstore.New(db, runner, subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}), &mailboxtesting.Fake{}))
+	return New(settings, retention, fanout.New(db, runner, subscriptionstore.New(db, runner, subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}), &mailboxtesting.Fake{}, publication.Adapter{}))
 }
 
 // serve is the URL of the route served over HTTP, as the facade serves it.
@@ -565,6 +568,66 @@ func (d delivery) postStreamed(t *testing.T, url string) (*io.PipeWriter, <-chan
 	return writer, answers
 }
 
+func TestAdmissionReclaimsQueueCapacity(t *testing.T) {
+	for _, outcome := range []string{"admitted", "cancelled", "wait timeout", "overall timeout"} {
+		t.Run(outcome, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := testSettings()
+				s.WebhookConcurrency, s.WebhookQueueSize = 1, 1
+				h := New(s, settings.DefaultRetention(), nil)
+				h.slots <- struct{}{}
+				ctx, cancel := context.WithTimeout(t.Context(), h.bound)
+				defer cancel()
+				if outcome == "overall timeout" {
+					var stop context.CancelFunc
+					ctx, stop = context.WithTimeout(ctx, h.queueWait/2)
+					defer stop()
+				}
+				result := make(chan string, 1)
+				go func() { result <- h.admit(ctx) }()
+				synctest.Wait()
+				if len(h.waiting) != 1 || h.admit(t.Context()) != "ingress_busy" {
+					t.Fatal("expected one waiter and immediate overflow")
+				}
+				want := "admission_timeout"
+				switch outcome {
+				case "admitted":
+					<-h.slots
+					want = ""
+				case "cancelled":
+					cancel()
+					want = "admission_cancelled"
+				}
+				if got := <-result; got != want || len(h.waiting) != 0 || len(h.slots) != 1 {
+					t.Fatalf("reason=%q, waiting=%d, active=%d", got, len(h.waiting), len(h.slots))
+				}
+			})
+		})
+	}
+}
+
+func TestQueueTimeoutDoesNotReadBody(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := testSettings()
+		s.WebhookConcurrency, s.WebhookQueueSize = 1, 1
+		h := New(s, settings.DefaultRetention(), nil)
+		h.slots <- struct{}{}
+		r := httptest.NewRequest(http.MethodPost, "/v1/webhooks/github", strings.NewReader("body"))
+		started := make(chan struct{})
+		r.Body = &signalingBody{ReadCloser: r.Body, once: &sync.Once{}, started: started}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") != "5" {
+			t.Fatalf("queue timeout: %d %v", w.Code, w.Header())
+		}
+		select {
+		case <-started:
+			t.Fatal("queued request read body")
+		default:
+		}
+	})
+}
+
 func TestSaturatedReplicaRefusesInsteadOfQueueingAndFreesTheSlotAfterwards(t *testing.T) {
 	db := openDatabase(t, integrationDatabase.URL)
 	handler := newHandler(db, func(s *settings.Settings) { s.WebhookConcurrency = 1 })
@@ -655,7 +718,7 @@ func TestUnreachableDatabaseIsUnavailable(t *testing.T) {
 		expect(t, http.StatusServiceUnavailable, refusal{Detail: backendDown})
 }
 
-func TestNewDeliveryWakesWorkersAndRedeliveryDoesNot(t *testing.T) {
+func TestNoFollowersDoNotNeedWorkerWakeups(t *testing.T) {
 	r := newRoute(t, nil)
 	observe := testwakeups.Observe(t, r.db, integrationDatabase.URL, wakeup.WorkChannel)
 	wakes := func(d delivery, want receipt) bool {
@@ -663,8 +726,8 @@ func TestNewDeliveryWakesWorkersAndRedeliveryDoesNot(t *testing.T) {
 		return observe(func() { d.post(t, r.URL).expect(t, http.StatusAccepted, want) })[wakeup.WorkChannel]
 	}
 	d := signedDelivery("issue_comment", issueComment(7, "wakes"))
-	if !wakes(d, receipt{Accepted: true}) {
-		t.Error("a new delivery did not wake the workers")
+	if wakes(d, receipt{Accepted: true}) {
+		t.Error("a delivery without followers woke workers")
 	}
 	if wakes(d, receipt{Accepted: true, Duplicate: true}) {
 		t.Error("a redelivery woke the workers")

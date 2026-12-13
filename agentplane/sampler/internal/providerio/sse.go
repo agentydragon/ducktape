@@ -17,8 +17,9 @@ import (
 var ErrComplete = errors.New("provider response complete")
 
 type Batch struct {
-	records []protocol.EvidenceRecord
-	metrics *samplermetrics.Stream
+	records  []protocol.EvidenceRecord
+	metrics  *samplermetrics.Stream
+	terminal bool
 }
 
 func (b *Batch) Add(r protocol.EvidenceRecord, terminal json.RawMessage) {
@@ -33,6 +34,9 @@ func (b *Batch) flush(ctx context.Context, sink protocol.EvidenceSink, hooks pro
 		return err
 	}
 	if b.metrics != nil {
+		if b.terminal {
+			b.metrics.TerminalCommitted()
+		}
 		for _, r := range b.records {
 			b.metrics.Persisted(len(r.Observations) > 0)
 		}
@@ -88,6 +92,7 @@ func ReadSSE(ctx context.Context, reader io.Reader, sink protocol.EvidenceSink, 
 				eventErr := dispatch(strings.Join(data, "\n"), &batch)
 				data = nil
 				if eventErr != nil {
+					batch.terminal = api == protocol.APIStyleResponses && errors.Is(eventErr, ErrComplete)
 					// Preserve the valid prefix on parse failure. A failed write takes precedence.
 					if err := batch.flush(ctx, sink, hooks); err != nil {
 						return err
@@ -97,6 +102,9 @@ func ReadSSE(ctx context.Context, reader io.Reader, sink protocol.EvidenceSink, 
 					}
 					return eventErr
 				}
+			}
+			if line == "" && batch.metrics != nil {
+				batch.metrics.BeginBlock(lines.Buffered() > 0)
 			}
 		}
 		if err != nil {

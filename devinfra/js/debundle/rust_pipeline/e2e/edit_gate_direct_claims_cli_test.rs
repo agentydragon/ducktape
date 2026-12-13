@@ -1,7 +1,7 @@
 //! Direct binding claim mismatches are rejected by pre-write edit gates.
 
 use analysis_model::DepKind;
-use debundle_e2e_graph_support::GraphFixture;
+use debundle_e2e_graph_support::{GraphFixture, node_declaring};
 use std::fs;
 
 const EMPTY: (&str, &str) = ("empty.yaml", "members: []\n");
@@ -151,16 +151,7 @@ fn repeated_declarations_require_connected_co_declaration_evidence_for_the_same_
         ],
     );
     let original = fixture.dependency_graph();
-    let representative = &original
-        .nodes
-        .iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|declared| declared.binding.as_ref() == "counter")
-        })
-        .unwrap()
-        .id;
+    let representative = &node_declaring(&original, "counter").id;
 
     // Retain only edges directed toward the representative: claim identity is
     // an undirected equality even though the dependency graph is directed.

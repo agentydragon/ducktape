@@ -64,6 +64,17 @@ async def capture_dashboard(view: VisualPage, *, checkpoint: str = "dashboard") 
     the Scenes query counter and network, then resizes to the full page height.
     """
     page = view.page
+    refresh = page.get_by_role("button", name="Refresh", exact=True)
+
+    async def wait_for_panels() -> None:
+        # The Scenes counter can be zero while Grafana is still expanding
+        # repeated rows. Wait for the toolbar to leave its Cancel state too.
+        await page.wait_for_function(
+            "!window.__grafanaSceneContext || !(window.__grafanaRunningQueryCount > 0)", timeout=30000
+        )
+        await expect(refresh).to_be_visible(timeout=30000)
+
+    await wait_for_panels()
     await page.evaluate(
         """async () => {
             const scrolls = Math.floor(document.body.scrollHeight / window.innerHeight);
@@ -74,10 +85,7 @@ async def capture_dashboard(view: VisualPage, *, checkpoint: str = "dashboard") 
             window.scrollTo(0, 0);
         }"""
     )
-    await page.wait_for_function(
-        "!window.__grafanaSceneContext || !(window.__grafanaRunningQueryCount > 0)", timeout=30000
-    )
-    await expect(page.get_by_text("Cancel", exact=True)).not_to_be_visible(timeout=30000)
+    await wait_for_panels()
     await view.check(context="dashboard after scrolling")
     for _ in range(5):
         height = await page.evaluate("document.body.scrollHeight")
@@ -89,11 +97,9 @@ async def capture_dashboard(view: VisualPage, *, checkpoint: str = "dashboard") 
             break
         await page.set_viewport_size({"width": viewport["width"], "height": height})
         await page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
-        await page.wait_for_function(
-            "!window.__grafanaSceneContext || !(window.__grafanaRunningQueryCount > 0)", timeout=30000
-        )
-        await expect(page.get_by_text("Cancel", exact=True)).not_to_be_visible(timeout=30000)
+        await wait_for_panels()
         await view.check(context="dashboard after resize")
     else:
         raise AssertionError("dashboard height did not stabilize")
     await view.capture(checkpoint, full_page=True, animations="disabled")
+    assert await refresh.is_visible(), "Grafana started loading during capture"

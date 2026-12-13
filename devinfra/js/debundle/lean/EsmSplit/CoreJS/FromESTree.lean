@@ -599,7 +599,7 @@ private def directSuper? (stmt : ESTree.Stmt) :
     | .sequence expressions => expressions.toList
     | e => [e]
   let (earlier, remaining) := operands.span (!isSuperCall ·)
-  let .call _ args _ _ :: rest := remaining | none
+  let .call _ args _ :: rest := remaining | none
   let prior := earlier.map (ESTree.Stmt.expression · none)
   if stmt matches .expression .. then
     if rest.isEmpty then
@@ -715,7 +715,7 @@ private partial def collectChain (privates : List String) (lower : ESTree.Expr �
       | some c => pure c
       | none => do pure { base := ← lower m.object }
     return some (c.step m.optional (.get (← memberKey privates lower m)))
-  | .call callee arguments optional _ => do
+  | .call callee arguments optional => do
     let prior ← collectChain privates lower callee
     if prior.isNone && !optional then return none
     let c ← match prior, callee with
@@ -1055,7 +1055,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
           -- Retain argument syntax and binding references in the deferred function.
           return .new (.prim (.opaqueConstructorRef name) []) (← args.mapM (linkedArgument lower))
     return .new (← lower callee) (← args.mapM (linkedArgument lower))
-  | .call callee arguments optional _ =>
+  | .call callee arguments optional =>
     if optional then
       throw "unsupported optional call"
     let lower := linkedExprScoped cx scope (.fixed "")

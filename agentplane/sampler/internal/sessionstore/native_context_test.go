@@ -132,6 +132,12 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := WithTurnCheckpoint(t.Context())
+	checkSource := func(want string) {
+		t.Helper()
+		if snapshot := turnCheckpoint(ctx).Load(); snapshot == nil || snapshot.source != want {
+			t.Fatalf("expected a %s checkpoint, got %+v", want, snapshot)
+		}
+	}
 	sampling, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
@@ -140,6 +146,7 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 	if err := store.Finish(ctx, owner, sampling, map[string]any{}, []json.RawMessage{record}, nil); err != nil {
 		t.Fatal(err)
 	}
+	checkSource("settlement")
 	var id string
 	var original []byte
 	if err := store.DB().QueryRowContext(ctx, `SELECT b.id,b.payload FROM sampler_content b
@@ -185,6 +192,7 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 	if drained, err := store.DrainSteeringInput(ctx, owner, session.ID); err != nil || !drained {
 		t.Fatalf("steering drain=%v err=%v", drained, err)
 	}
+	checkSource("steering")
 	step, err := store.ReadAdvance(ctx, owner, session.ID, true)
 	if err != nil || step.Conversation == nil || step.Conversation.Transcript.RecordCount() != after.Transcript.RecordCount()+1 {
 		t.Fatalf("advance after steering: %v", err)
@@ -195,6 +203,7 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 	if drained, err := store.DrainNotifications(ctx, owner); err != nil || !drained {
 		t.Fatalf("notification drain=%v err=%v", drained, err)
 	}
+	checkSource("notification")
 	after, err = store.Read(ctx, owner)
 	if err != nil || after.Transcript.RecordCount() != step.Conversation.Transcript.RecordCount()+1 {
 		t.Fatalf("read after notification: %v", err)

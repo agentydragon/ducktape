@@ -103,12 +103,12 @@ func TestExecutionParentStartPublicationRechecksAdmission(t *testing.T) {
 			}
 			releasePublication()
 			waitSignal(t, fenceEntered, "timed out waiting for rejected start fence")
-			if <-p.admitted {
+			if waitResult(t, p.admitted, "owner admission decision") {
 				t.Fatal("stale start was admitted at owner publication")
 			}
 			assertExecutionOwnerRetained(t, r, handle)
 			releaseFence()
-			if err := waitClose(t, startDone); err == nil || revoke == "caller-cancel" && !errors.Is(err, context.Canceled) {
+			if err := waitResult(t, startDone, "Execution startup"); err == nil || revoke == "caller-cancel" && !errors.Is(err, context.Canceled) {
 				t.Fatalf("superseded start result = %v", err)
 			}
 			current := waitExecutionStatus(t, r, func(s executionStatus) bool {
@@ -159,7 +159,7 @@ func TestExecutionParentFenceDrainsCallsBeforeReleasingOwner(t *testing.T) {
 	default:
 	}
 	releaseFence()
-	if err := waitClose(t, stopDone); err != nil {
+	if err := waitResult(t, stopDone, "Execution stop"); err != nil {
 		t.Fatal(err)
 	}
 	r.mu.Lock()
@@ -210,7 +210,7 @@ func TestExecutionParentRecoveryPublicationRechecksBinding(t *testing.T) {
 			}
 			releasePublication()
 			waitSignal(t, fenceEntered, "timed out waiting for stale recovery fence")
-			if <-p.admitted {
+			if waitResult(t, p.admitted, "owner admission decision") {
 				t.Fatal("recovery published an owner after its binding was revoked")
 			}
 			assertExecutionOwnerRetained(t, r, second)
@@ -273,8 +273,7 @@ func TestExecutionParentCloseJoinsRegisteredWorkerBeforeStoreRelease(t *testing.
 		t.Fatal(err)
 	}
 	waitSignal(t, p.returned, "timed out waiting for registered launch worker completion")
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- r.Close(context.Background()) }()
+	closeDone := closeAsync(context.Background(), r)
 	waitSignal(t, r.lifecycleDone, "timed out waiting for Close to join the engine")
 	select {
 	case err := <-closeDone:

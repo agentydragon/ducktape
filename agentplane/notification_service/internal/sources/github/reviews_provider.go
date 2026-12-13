@@ -23,7 +23,7 @@ func reviewsSelected(source githubmodel.Source) bool {
 // Review API failures have their own durable deadline and do not stop ordinary webhook or lifecycle delivery.
 func (p *Provider) refreshReviews(ctx context.Context, subject githubstate.SubjectKey, fence githubstate.AccessFence) (*time.Time, error) {
 	key := githubstate.ReviewRefreshKey{AppID: p.appID, InstallationID: fence.Key.InstallationID, Subject: subject}
-	return p.refreshResource(ctx, key, func(lease githubstate.RefreshLease) error {
+	return p.refreshResource(ctx, key, subject, func(ctx context.Context, lease githubstate.RefreshLease) error {
 		name, err := p.state.RepositoryName(ctx, subject.RepositoryID)
 		if err != nil {
 			return err

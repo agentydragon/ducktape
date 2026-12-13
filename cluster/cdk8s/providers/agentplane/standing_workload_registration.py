@@ -12,6 +12,9 @@ from agentplane_m_standingworkloadregistration_crds.works.allegedly.m.agentplane
     StandingWorkloadRegistration as _StandingWorkloadRegistration,
     StandingWorkloadRegistrationSpec,
     StandingWorkloadRegistrationSpecForProvider,
+    StandingWorkloadRegistrationSpecReferencePolicies,
+    StandingWorkloadRegistrationSpecReferencePoliciesIdentity,
+    StandingWorkloadRegistrationSpecReferencePoliciesIdentityResolve,
 )
 from cdk8s import ApiObjectMetadata
 from constructs import Construct
@@ -22,8 +25,8 @@ from cluster.cdk8s.providers.agentplane.identity import Identity
 class StandingWorkloadRegistration(_StandingWorkloadRegistration):
     """A standing workload's registration, acting as `subject`, an `Identity` of the policy namespace.
 
-    The subject names no UID: git cannot know one, so the registration follows the live Identity of
-    that name. The CRD refuses a changed subject, so a changed subject replaces the declaration; the
+    Crossplane resolves the Git-managed Identity on each reconcile. PolicyService pins its UID.
+    A different subject requires a new declaration and credential. The
     Flux annotation makes kustomize-controller do that (delete, then recreate) instead of failing the
     apply. Deleting the declaration revokes the registration and the new one has a new credential ID,
     so the workload's `svid-<name>` Secret is reissued and the workload rolls (Reloader) before it
@@ -36,7 +39,12 @@ class StandingWorkloadRegistration(_StandingWorkloadRegistration):
             id,
             metadata=metadata,
             spec=StandingWorkloadRegistrationSpec(
-                for_provider=StandingWorkloadRegistrationSpecForProvider(identity_name=subject.name)
+                for_provider=StandingWorkloadRegistrationSpecForProvider(identity_name=subject.name),
+                reference_policies=StandingWorkloadRegistrationSpecReferencePolicies(
+                    identity=StandingWorkloadRegistrationSpecReferencePoliciesIdentity(
+                        resolve=StandingWorkloadRegistrationSpecReferencePoliciesIdentityResolve.ALWAYS
+                    )
+                ),
             ),
         )
         self.metadata.add_annotation("kustomize.toolkit.fluxcd.io/force", "enabled")

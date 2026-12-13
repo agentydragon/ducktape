@@ -1074,12 +1074,12 @@ private def fieldHelperRows? (nodes : Array ESTree.TopLevel) (exports : List (St
   let (writer, _, w) ← declarations.find? fun (_, e, _) =>
     match e with
     | .arrow { body := .expression (.conditional (.binary .in_ ..)
-        (.call (.identifier id) _ false _) (.assign .assign (.member _) _)), async := false, .. } =>
+        (.call (.identifier id) _ false) (.assign .assign (.member _) _)), async := false, .. } =>
       id.binding == some .module && id.name == capture
     | _ => false
   let (_, _, p) ← declarations.find? fun (name, e, _) =>
     match e with
-    | .arrow { body := .expression (.sequence #[.call (.identifier id) _ false _, .identifier _]), async := false, .. } =>
+    | .arrow { body := .expression (.sequence #[.call (.identifier id) _ false, .identifier _]), async := false, .. } =>
       id.binding == some .module && id.name == writer && exports.any (·.2 == name)
     | _ => false
   return ({} : Std.HashSet Nat).insertMany [c, w, p]

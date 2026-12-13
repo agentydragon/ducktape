@@ -36,6 +36,18 @@ py_library(
 TSCONFIG = "//agentplane/app/frontend:tsconfig"
 
 ts_library(
+    name = "topbar",
+    srcs = ["topbar.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app/frontend/shell:topbar",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+ts_library(
     name = "watch",
     srcs = ["watch.ts"],
     tsconfig = TSCONFIG,

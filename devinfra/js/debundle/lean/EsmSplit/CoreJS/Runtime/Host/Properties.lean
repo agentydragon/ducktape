@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Number
 public import EsmSplit.CoreJS.Runtime.Host.Interaction
+public import EsmSplit.CoreJS.Runtime.Object.Properties
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Prototypes
 public import EsmSplit.CoreJS.Runtime.Web.DOMException
 public import EsmSplit.CoreJS.Runtime.Web.Realm
@@ -118,6 +119,13 @@ def readIntrinsicPrototype (constructor owner handle : String) (prototype : Addr
   else
     unknown s!"ambient {constructor}.prototype has an unsupported identity"
 
+def readHostMember (name k : String) : M W Val := do
+  match ← errorOwnString name (.str k) with
+  | none => readObservedRef (.property name k)
+  | some (some message) => pure (.str message)
+  | some none =>
+    getFrom (fun _ _ _ => unknown "accessor on Error prototype") errorProto (.host name) (.str k)
+
 /-- A member of a global of the host: a function the world answers for, a well-known symbol,
 an ECMAScript constant of an intrinsic (`intrinsicConstant?`), or else what the world observes. -/
 def hostMember (name k : String) : M W Val :=
@@ -143,7 +151,7 @@ def hostMember (name k : String) : M W Val :=
         else if (k == "apply" && (name == Object.assignHandle || name == IntrinsicName.stringFromCharCode)) ||
             (k == "bind" && name == Object.setPrototypeOfHandle) then
           readInheritedHostMethod name k
-        else readObservedRef (.property name k)
+        else readHostMember name k
 
 end CoreJS
 

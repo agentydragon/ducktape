@@ -26,12 +26,6 @@ private structure Goal where
   superCall : Bool := false
   forbidArguments : Bool := false
 
-/-- UTF-16 ranges for a brace expression with a spread and its direct members,
-in source order. The cover grammar may later convert the expression to a pattern. -/
-structure ObjectSpreadSite where
-  objectSpan : Span
-  members : Array Span
-
 private structure ParseState where
   cursor : Cursor
   /-- Lookahead at the current cursor. A slash token depends on the regexp lexical goal. -/
@@ -41,10 +35,7 @@ private structure ParseState where
   last : Nat := 0
   goal : Goal := {}
   identifierSpans : Bool := false
-  sourceRanges : Bool := false
   constructorOffsets : Option (Array Nat) := none
-  labelSites : Option (Array (String × Span)) := none
-  spreadSites : Option (Array ObjectSpreadSite) := none
   allowUninitializedDeclarator : String → Bool := fun _ => false
 
 private abbrev P := ExceptT String (StateM ParseState)
@@ -175,7 +166,7 @@ private def nameLiteral : P ModuleExportName := do
 private partial def attachment (e : Expr) : Bool :=
   match e with
   | .member m => m.optional || attachment m.object
-  | .call f _ optional _ => optional || attachment f
+  | .call f _ optional => optional || attachment f
   | _ => false
 
 private def closeChain (e : Expr) : Expr := if attachment e then .chain e else e
@@ -397,36 +388,30 @@ private partial def prefixExpr : P (Expr × Bool) := do
   return (left, false)
 
 private partial def leftHand (calls : Bool) : P Expr := do
-  let beginning := (← look true).span.start
   let base ← primary calls
-  let result ← suffixes beginning base calls
+  let result ← suffixes base calls
   return closeChain result
 
-private partial def suffixes (beginning : Nat) (base : Expr) (calls : Bool) : P Expr := do
+private partial def suffixes (base : Expr) (calls : Bool) : P Expr := do
   if ← eat "." then
     let property ← memberProperty false
-    return ← suffixes beginning (.member ⟨base, property, false⟩) calls
+    return ← suffixes (.member ⟨base, property, false⟩) calls
   if ← eat "[" then
     let property ← withGoal (fun g => { g with inOperator := true }) (expr 1)
     need "]"
-    return ← suffixes beginning (.member ⟨base, .computed property, false⟩) calls
+    return ← suffixes (.member ⟨base, .computed property, false⟩) calls
   if calls then
-    if ← eat "(" then
-      let args ← arguments
-      let span ← if (← get).sourceRanges then rangeFrom beginning else pure none
-      return ← suffixes beginning (.call base args false span) calls
+    if ← eat "(" then return ← suffixes (.call base (← arguments) false) calls
   if ← eat "?." then
     unless calls do failHere "optional chain in a new-expression callee"
     if ← eat "(" then
-      let args ← arguments
-      let span ← if (← get).sourceRanges then rangeFrom beginning else pure none
-      return ← suffixes beginning (.call base args true span) calls
+      return ← suffixes (.call base (← arguments) true) calls
     let property ← memberProperty true
-    return ← suffixes beginning (.member ⟨base, property, true⟩) calls
+    return ← suffixes (.member ⟨base, property, true⟩) calls
   if ← eat "`" then
     if attachment base then failHere "tagged template in an optional chain"
     let quasi ← templateLiteral true
-    return ← suffixes beginning (.taggedTemplate base quasi) calls
+    return ← suffixes (.taggedTemplate base quasi) calls
   return base
 
 private partial def memberProperty (computed : Bool) : P MemberProperty := do
@@ -521,7 +506,7 @@ private partial def primary (calls : Bool) : P Expr := do
     return .array (← arrayExpr)
   | .punct "{" =>
     discard take
-    return .object (← objectExpr t.span.start)
+    return .object (← objectExpr)
   | .punct "`" =>
     discard take
     return .template (← templateLiteral false)
@@ -577,11 +562,9 @@ private partial def methodHead (allowPrivate : Bool) : P (PropertyKey × Propert
       return (key, if atToken t "get" then .get else .set, false, false)
   return (← propertyKey allowPrivate, .init, false, generator)
 
-private partial def objectExpr (openBrace : Nat) : P (Array ObjectMember) :=
+private partial def objectExpr : P (Array ObjectMember) :=
   withGoal (fun g => { g with inOperator := true }) do
     let mut values := #[]
-    let collect := (← get).spreadSites.isSome
-    let mut members := #[]
     while !(← eat "}") do
       let beginning ← start
       if ← eat "..." then
@@ -608,11 +591,8 @@ private partial def objectExpr (openBrace : Nat) : P (Array ObjectMember) :=
             | _ => failHere "expected ':' or '(' after property name"
         let span ← if method || kind != .init then rangeFrom beginning else pure none
         values := values.push (.property ⟨span, key, value, kind, method, shorthand⟩)
-      if collect then members := members.push (⟨beginning, (← get).last⟩ : Span)
       if ← eat "}" then break
       need ","
-    if collect && values.any (· matches .spread _) then
-      modify fun s => { s with spreadSites := s.spreadSites.map (·.push ⟨⟨openBrace, s.last⟩, members⟩) }
     return values
 
 private partial def templateLiteral (tagged : Bool) : P TemplateLiteral := do
@@ -901,7 +881,7 @@ private partial def variableDecl (forHead : Bool) (keepSpans := false) : P Varia
       if ([VariableKind.const, .using, .awaitUsing].contains kind || !(id matches .identifier _)) &&
           !allowedUninitializedDeclarator (← get) id then
         failHere "declaration requires an initializer"
-    let span ← if keepSpans || (← get).sourceRanges then rangeFrom beginning else pure none
+    let span ← if keepSpans then rangeFrom beginning else pure none
     declarations := declarations.push { span, id, init }
     unless ← eat "," do break
   return { kind, declarations }
@@ -1093,7 +1073,6 @@ private partial def statement (topLevel := false) : P Stmt := do
         if (← get).goal.labels.any (fun (name, _) => name == id.name) then failAt t "duplicate label"
         let iteration ← labelTargetsLoop
         let body ← withGoal (fun g => { g with labels := (id.name, iteration) :: g.labels }) substatement
-        modify fun s => { s with labelSites := s.labelSites.map (·.push (id.name, ⟨t.span.start, s.last⟩)) }
         return .labeled id body
     let e ← expr 1
     semi
@@ -1221,22 +1200,10 @@ private def parseModule : P (Array TopLevel) := do
     body := body.push ⟨← rangeFrom first.span.start, item⟩
   return body
 
-/-- UTF-16 ranges of complete labeled statements, innermost first for nested labels. -/
-def labelSites (source : String) : Except String (Array (String × Span)) := do
-  let (result, state) := parseModule.run.run { cursor := Cursor.start source, labelSites := some #[] }
-  discard result
-  return state.labelSites.getD #[]
-
-/-- Collect only on request. Nested objects finish before their enclosing object. -/
-def objectSpreadSites (source : String) : Except String (Array ObjectSpreadSite) := do
-  let (result, state) := parseModule.run.run { cursor := Cursor.start source, spreadSites := some #[] }
-  discard result
-  return state.spreadSites.getD #[]
-
 private def parseSource (source : String) (identifierSpans : Bool) (allowUninitializedDeclarator : String → Bool)
-    (constructorOffsets : Option (Array Nat)) (sourceRanges := false) : Except String (Program × Array Nat) := do
+    (constructorOffsets : Option (Array Nat)) : Except String (Program × Array Nat) := do
   let (result, state) := (parseModule.run).run {
-    cursor := Cursor.start source, identifierSpans, sourceRanges, allowUninitializedDeclarator, constructorOffsets }
+    cursor := Cursor.start source, identifierSpans, allowUninitializedDeclarator, constructorOffsets }
   let body ← result
   let hashbang :=
     if source.startsWith "#!" then
@@ -1246,8 +1213,8 @@ private def parseSource (source : String) (identifierSpans : Bool) (allowUniniti
 
 /-- Parse a source module. Use `resolve` before consuming the binding information. -/
 def parse (source : String) (identifierSpans := false)
-    (allowUninitializedDeclarator : String → Bool := fun _ => false) (sourceRanges := false) : Except String Program :=
-  Prod.fst <$> parseSource source identifierSpans allowUninitializedDeclarator none sourceRanges
+    (allowUninitializedDeclarator : String → Bool := fun _ => false) : Except String Program :=
+  Prod.fst <$> parseSource source identifierSpans allowUninitializedDeclarator none
 
 /-- Start of each syntactic constructor expression in lexical order (UTF-16 code units).
 The callee may be arbitrary. In particular this does not identify a realm intrinsic. -/

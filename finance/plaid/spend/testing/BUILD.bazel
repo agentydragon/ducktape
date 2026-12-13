@@ -20,6 +20,7 @@ py_library(
         "//finance/plaid/spend:models",
         "//finance/plaid/spend:reconciliation_views",
         "//finance/plaid/spend:rules",
+        "//finance/plaid/spend:statement_views",
     ],
 )
 

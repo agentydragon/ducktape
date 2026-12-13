@@ -22,6 +22,7 @@ import (
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/google/uuid"
 )
 
@@ -102,6 +103,33 @@ func TestRedeliveryStoresNothingAndReusedIDIsRefused(t *testing.T) {
 	other.AppID++
 	if !g.ingest(t, other) {
 		t.Error("a delivery of another App was taken for a redelivery")
+	}
+}
+
+func TestBodyExpirySkipsLockedReceiptWhileIngressHoldsGitHubLock(t *testing.T) {
+	g := newGitHubFixture(t)
+	first := g.deliver(t, "issue_comment", onPullRequest(7), labelled("first"))
+	second := g.deliver(t, "issue_comment", onPullRequest(7), labelled("second"))
+	cutoff := time.Now().Add(-time.Hour)
+	postgres.Exec(t, g.db, `UPDATE github_delivery SET received_at = now() - interval '2 hours'`)
+	// Simulate fact cleanup holding the GitHub lock and deleting one of the two receipts.
+	err := g.runner.Run(t.Context(), func(tx transaction.Tx) error {
+		if err := githubstate.Lock(t.Context(), tx); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(t.Context(), `DELETE FROM github_delivery WHERE delivery_id = $1`, first.DeliveryID); err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		return g.coordinator.CleanupPayloads(ctx, cutoff)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, _ := g.storedDelivery(t, g.app, second.DeliveryID)
+	if stored.payload != nil || g.deliveries(t) != 1 || g.ingest(t, second) {
+		t.Fatal("expiry must clear only the surviving body and preserve duplicate detection")
 	}
 }
 
@@ -438,8 +466,22 @@ func TestIngestMakesTheAppsActiveSourcesDueAndLeavesOthersAlone(t *testing.T) {
 	}
 }
 
+func TestIngestKeepsAnAlreadyDueSourceDeadline(t *testing.T) {
+	g := newGitHubFixture(t)
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "already-due")
+	due := now().Add(-5 * time.Minute)
+	postgres.Exec(t, g.db, `UPDATE subscription SET next_attempt = $2 WHERE id = $1`, sub.ID, due)
+
+	g.deliver(t, "issues", onIssue(8))
+
+	if got := g.wakeState(t, sub).nextAttempt; !got.Equal(due) {
+		t.Errorf("already-due source moved from %v to %v after a wake", due, got)
+	}
+}
+
 func TestIngestWakesWorkersOnlyForADeliveryItStores(t *testing.T) {
 	g := newGitHubFixture(t)
+	g.follow(t, g.source(githubmodel.IssueSubject{Number: 7}), "follow")
 	check := observeFanoutWakeups(t, g)
 	delivery := g.delivery("issues", onIssue(7))
 	check("a new delivery", true, func() { g.ingest(t, delivery) })

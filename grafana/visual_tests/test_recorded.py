@@ -17,8 +17,17 @@ from grafana.visual_tests.recorded import (
 
 def test_recorded_results_and_repeated_panels() -> None:
     result = {"frames": [{"schema": {"fields": [{"name": "Value", "type": "number"}]}, "data": {"values": [[12, 20]]}}]}
-    fixture = {"panels": {"32": {"A": result}}}
-    dashboard = {"panels": [{"id": 32, "targets": [{"refId": "A", "expr": 'metric{node=~"$node"}'}]}]}
+    fixture: dict[str, Any] = {"panels": {"32": {"A": result}}}
+    target = {"refId": "A", "expr": 'metric{node=~"$node"}'}
+    dashboard = {
+        "panels": [
+            {"id": 30, "targets": [dict(target, hide=True)]},
+            {"id": 31, "panels": [{"id": 32, "targets": [target]}]},
+        ]
+    }
+    validate_fixture(dashboard, fixture)
+    # A stale response for a hidden target must not participate in replay.
+    fixture["panels"]["30"] = {"A": {"frames": []}}
     assert recorded_result({"refId": "A", "requestId": "32A"}, fixture, dashboard) == result
     assert (
         recorded_result({"refId": "A", "requestId": "900A", "expr": 'metric{node=~"node-a"}'}, fixture, dashboard)
@@ -38,6 +47,43 @@ def test_repeated_panel_uses_recorded_variant() -> None:
     )
     with pytest.raises(KeyError, match="no recorded repeated-panel variant"):
         recorded_result({"refId": "A", "requestId": "3A", "expr": 'metric{host="c"}'}, fixture, dashboard)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_repeated_query_distinguishes_summary_gauge_and_history(reverse: bool) -> None:
+    # IO pressure uses the same expression for the fleet table and two panels per node.
+    target = {"refId": "A", "expr": 'busy{node=~"$node"}'}
+    panels = [
+        {"id": 8, "targets": [dict(target, instant=True, range=False, format="table")]},
+        {"id": 10, "targets": [dict(target, instant=True, range=False)]},
+        {"id": 11, "targets": [target]},
+    ]
+    dashboard = {"panels": panels[::-1] if reverse else panels}
+    summary = {"frames": ["all nodes"]}
+    gauge = {"frames": ["node-b now"]}
+    history = {"frames": ["node-b over time"]}
+    fixture = {
+        "panels": {
+            "8": {"A": summary},
+            "10": {"A": {"variant_variable": "node", "variants": {"node-b": gauge}}},
+            "11": {"A": {"variant_variable": "node", "variants": {"node-b": history}}},
+        }
+    }
+    query = {"refId": "A", "requestId": "900A", "expr": 'busy{node=~"node-b"}', "format": "time_series"}
+    assert recorded_result(dict(query, instant=True, range=False), fixture, dashboard) == gauge
+    assert recorded_result(dict(query, instant=False, range=True), fixture, dashboard) == history
+    assert recorded_result(dict(query, requestId="8A"), fixture, dashboard) == summary
+
+
+def test_repeated_query_rejects_ambiguous_recordings() -> None:
+    target = {"refId": "A", "expr": 'busy{node=~"$node"}'}
+    dashboard = {"panels": [{"id": i, "targets": [target]} for i in (1, 2)]}
+    fixture = {"panels": {"1": {"A": {"frames": [1]}}, "2": {"A": {"frames": [2]}}}}
+    query = {"refId": "A", "requestId": "900A", "expr": 'busy{node=~"b"}'}
+    with pytest.raises(KeyError, match="no unambiguous recorded result"):
+        recorded_result(query, fixture, dashboard)
+    fixture["panels"]["2"] = fixture["panels"]["1"]
+    assert recorded_result(query, fixture, dashboard) == {"frames": [1]}
 
 
 @pytest.mark.asyncio

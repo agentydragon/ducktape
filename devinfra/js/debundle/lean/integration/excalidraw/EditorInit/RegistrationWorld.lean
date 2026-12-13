@@ -86,6 +86,7 @@ intrinsic construction/stack access have new behavior. -/
     sealed := base.sealed, absentRootKeys := base.absentRootKeys
     hostObject := base.hostObject, hostTypeof := base.hostTypeof, hostInObject := base.hostInObject
     step := fun n t a => liftPage (base.step n t a)
+    errorInstance := fun owner s => base.errorInstance owner s.pageState
     integerElement := fun backing index s => base.integerElement backing index s.pageState
     hostRef := fun r => liftOpt (base.hostRef r)
     globalTypeof := fun n => liftOpt (base.globalTypeof n)

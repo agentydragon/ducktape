@@ -63,7 +63,7 @@ structure State where
   /-- Ordered calls observed during synchronous startup. -/
   calls : Array String := #[]
   memory : TypedArrays.Memory := { littleEndian := true }
-  errorMessages : Array JSString := #[]
+  errors : Array ErrorInstance := #[]
   imports : Array JSString := #[]
   boundFunctions : BoundFunctions.State := {}
   promises : PromiseSetup.State := {}
@@ -169,7 +169,7 @@ def hostSet (owner key : String) (value : Primitive) (s : State) : Option (HostR
 
 def hostGetValue (owner key : String) (s : State) : Option (WVal × State) :=
   (if owner == Object.setPrototypeOfHandle && key == "name" then some (.prim (.str "setPrototypeOf"))
-   else (BoundFunctions.read s.boundFunctions owner key).orElse fun _ => HostErrors.read s.errorMessages owner key
+   else BoundFunctions.read s.boundFunctions owner key
   ).map (·, s)
 
 def hostObject (name : String) : Option HostObjectIdentity :=
@@ -204,8 +204,8 @@ def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : 
     -- A different new target allocates from its prototype without coercing the first argument.
     return request s (.get target (.prim (.str "prototype"))) .objectNewTargetPrototype
   | some .error, _, args, _ =>
-    match HostErrors.create s.errorMessages args with
-    | some (next, messages) => return ⟨next, {s with errorMessages := messages}, none⟩
+    match HostErrors.create s.errors args with
+    | some (next, errors) => return ⟨next, {s with errors}, none⟩
     | none => return ⟨.unknown "unsupported Error message coercion or options", s, none⟩
   | some .bind, target, args, false =>
     return bindStep s (BoundFunctions.start s.boundFunctions target args)
@@ -313,6 +313,7 @@ the same driver. Neither model supplies the ambient binding premises. -/
   σ := RealmState
   init := {}
   errorRealm := config.errorRealm
+  errorInstance := fun owner s => HostErrors.lookup s.errors owner
   hostRef := fun ref s => (hostRef config ref s.toState).map fun (v, js) => (v, {s with toState := js})
   hostSet := fun owner key value s => (hostSet owner key value s.toState).map fun (v, js) => (v, {s with toState := js})
   hostGetValue := fun owner key s => (hostGetValue owner key s.toState).map fun (v, js) => (v, {s with toState := js})

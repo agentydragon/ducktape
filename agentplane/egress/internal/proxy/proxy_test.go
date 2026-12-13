@@ -158,7 +158,7 @@ func newLab(t *testing.T) *lab {
 
 func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap func(auth.IdentityUIDReader) auth.IdentityUIDReader) *lab {
 	t.Helper()
-	identityPolicy := policyservice.NewFromConfig(t, kube.Config, policyNamespace, peertls.EgressProxyURI)
+	identityPolicy := policyservice.New(t, policyNamespace, peertls.EgressProxyURI)
 	return newLabWithPolicy(t, identityPolicy, idleTimeout, readHeaderTimeout, wrap)
 }
 

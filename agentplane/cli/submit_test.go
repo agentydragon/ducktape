@@ -2,12 +2,12 @@ package cli
 
 import (
 	"context"
-	"net"
 	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -150,12 +150,7 @@ func TestSubmitReportsUnreadableResponseWithoutLookingUpTheKey(t *testing.T) {
 }
 
 func TestSubmitThatCannotReachTheServiceIsTransient(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	endpoint := "http://" + listener.Addr().String()
-	_ = listener.Close()
+	endpoint := "http://" + listenertest.RefusingAddress(t)
 	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key", "--json")
 	if code != invocation.ExitTransient || stdout != "" || errorOf(t, stderr).Source != "grpc" {
 		t.Errorf("exit %d, stdout %q, stderr %q; want an uncommitted transient connect failure", code, stdout, stderr)

@@ -60,7 +60,7 @@ type rulesCaller struct {
 func rulesWorkload(t *testing.T, name string) rulesCaller {
 	t.Helper()
 	namespace := "rules-" + uuid.NewString()[:8]
-	policy := policyservice.NewFromConfig(t, kube.Config, namespace, peertls.SessionsURI)
+	policy := policyservice.New(t, namespace, peertls.SessionsURI)
 	return rulesCaller{Workload: workloadauthtesting.NewWorkload(t, kube, policy, namespace, name), policy: policy}
 }
 

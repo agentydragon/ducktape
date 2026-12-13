@@ -769,6 +769,60 @@ theorem GraphState.rename_sequence {state next : GraphState} {facts : GraphModul
       obtain ⟨c, d⟩ := ih (state := mid) accepted
       exact ⟨c.trans a, d.trans b⟩
 
+private def GraphState.SafeNames (state : GraphState) (facts : GraphModule → RenameFacts) : Prop :=
+  ∀ (i : Nat) (part : GraphPart), state.parts[i]? = some part →
+    part.renames.Separated (facts part.file) ∧
+    ∀ x, (facts part.file).namedInBody.contains x → part.renames.display x = x
+
+private theorem GraphState.rename_safeNames {state next : GraphState} {facts : GraphModule → RenameFacts}
+    {op : RenameOperation} (initial : state.SafeNames facts) (accepted : state.rename facts op = .ok next) :
+    next.SafeNames facts := by
+  dsimp only [GraphState.rename, bind, Except.bind] at accepted
+  repeat' first | contradiction | split at accepted
+  cases accepted
+  rename_i part i found _ _ _ _ _ _ checked
+  have atIndex : state.parts[i]? = some part := by
+    simpa using List.mem_zipIdx_iff_getElem?.mp (List.mem_of_find?_eq_some found)
+  obtain ⟨separated, named⟩ := initial _ _ atIndex
+  obtain ⟨bound, rfl⟩ := Array.getElem?_eq_some_iff.mp atIndex
+  intro j other member
+  by_cases same : i = j
+  · subst j
+    simp [Array.set!, bound] at member
+    subst other
+    exact ⟨op.check_separated separated checked,
+      fun x hx => (RenameOperation.check_preserves_body_name checked hx).trans (named x hx)⟩
+  · apply initial j other
+    simpa [Array.set!, same] using member
+
+/-- Starting with fresh tables, renames may interleave parts and use intermediate
+spellings. Each final table restores resolved identities and leaves targets that
+the body scan flagged for inferred names unchanged. -/
+theorem GraphState.rename_readback {state next : GraphState} {facts : GraphModule → RenameFacts}
+    {ops : List RenameOperation}
+    (fresh : ∀ (i : Nat) (part : GraphPart), state.parts[i]? = some part → part.renames = [])
+    (accepted : ops.foldlM (fun s op => s.rename facts op) state = .ok next)
+    {i : Nat} {part : GraphPart} (member : next.parts[i]? = some part) :
+    (∀ x, (facts part.file).resolved.contains x → part.renames.restore (part.renames.display x) = x) ∧
+    ∀ x, (facts part.file).namedInBody.contains x → part.renames.display x = x := by
+  have initial : state.SafeNames facts := by
+    intro j p hp
+    rw [fresh j p hp]
+    exact ⟨Renames.separated_empty _, fun _ _ => rfl⟩
+  clear fresh
+  have final : next.SafeNames facts := by
+    induction ops generalizing state with
+    | nil => cases accepted; exact initial
+    | cons op ops ih =>
+      rw [List.foldlM_cons] at accepted
+      cases step : state.rename facts op with
+      | error why => rw [step] at accepted; contradiction
+      | ok mid =>
+        rw [step] at accepted
+        exact ih accepted (rename_safeNames initial step)
+  obtain ⟨separated, named⟩ := final _ _ member
+  exact ⟨fun _ hx => separated.restore_display hx, named⟩
+
 /-- A layout refusal. `units` are graph-wide (`exportUnits`). -/
 private structure Refused where
   reason : String

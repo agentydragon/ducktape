@@ -2,73 +2,53 @@
 
 Uses respx to mock the upstream REST API and FastMCP's in-process Client
 to exercise the registered tools end-to-end without spinning up uvicorn.
-Shared setup lives in <conftest.py>.
 """
 
 from __future__ import annotations
 
-import httpx
+from collections.abc import AsyncIterator
+
 import pytest
 import pytest_bazel
 import respx
-from fastmcp.client import Client
-from mcp.types import ToolAnnotations
+from fastmcp import Client
 
-from x.postscanmail_mcp_server.conftest import TEST_API_KEY
+from x.postscanmail_mcp_server.server import BASE_URL, build_client, build_mcp
 
-EXPECTED_TOOLS = {
-    "list_items",
-    "list_automation_rules",
-    "set_automation_rule",
-    "request_open",
-    "cancel_open",
-    "request_discard",
-    "cancel_discard",
-    "request_rescan",
-    "cancel_rescan",
-    "request_shred",
-    "cancel_shred",
-}
+TEST_API_KEY = "test-key"
+ACTIONS = ("open", "discard", "rescan", "shred")
 
 
-async def test_all_tools_registered(mcp_client: Client) -> None:
+@pytest.fixture
+async def mcp_client() -> AsyncIterator[Client]:
+    async with build_client(TEST_API_KEY) as http, Client(build_mcp(http)) as client:
+        yield client
+
+
+@pytest.fixture
+async def respx_router() -> AsyncIterator[respx.Router]:
+    async with respx.mock(base_url=BASE_URL, assert_all_called=True) as router:
+        yield router
+
+
+async def test_advertised_tools_and_approval_hints(mcp_client: Client) -> None:
+    reads = {"list_items", "list_automation_rules"}
+    reversible = {"set_automation_rule", *(f"cancel_{action}" for action in ACTIONS)}
+    requests = {f"request_{action}" for action in ACTIONS}
     tools = await mcp_client.list_tools()
-    assert {t.name for t in tools} == EXPECTED_TOOLS
+    assert {tool.name for tool in tools} == reads | reversible | requests
+    for tool in tools:
+        hints = tool.annotations
+        assert hints is not None, tool.name
+        assert bool(hints.read_only_hint) == (tool.name in reads), tool.name
+        if tool.name not in reads:
+            # Paid scans are irreversible but additive. Only discard and shred remove mail.
+            assert hints.destructive_hint is (tool.name in {"request_discard", "request_shred"}), tool.name
+            assert bool(hints.idempotent_hint) == (tool.name in reversible), tool.name
 
 
-async def test_tools_carry_correct_annotations(mcp_client: Client) -> None:
-    tools = {t.name: t for t in await mcp_client.list_tools()}
-
-    def ann(name: str) -> ToolAnnotations:
-        annotations = tools[name].annotations
-        assert annotations is not None, f"{name} missing annotations"
-        return annotations
-
-    # Reads: read-only (openWorldHint stays default true — external mailbox, not the tool's
-    # own state), so clients auto-run them without a per-call approval prompt.
-    for name in ("list_items", "list_automation_rules"):
-        assert ann(name).read_only_hint is True
-    # Account-wide automation toggle: idempotent PUT of a boolean, reversible — non-destructive.
-    toggle = ann("set_automation_rule")
-    assert toggle.idempotent_hint is True
-    assert toggle.destructive_hint is False
-    # Cancels: a repeat with nothing pending is a no-op (idempotent); cancelling prevents,
-    # never causes, an effect — non-destructive.
-    for name in ("cancel_open", "cancel_discard", "cancel_rescan", "cancel_shred"):
-        cancel = ann(name)
-        assert cancel.idempotent_hint is True
-        assert cancel.destructive_hint is False
-    # Paid scans (open/rescan): state-changing and irreversible once done, but additive —
-    # non-destructive.
-    for name in ("request_open", "request_rescan"):
-        assert ann(name).destructive_hint is False
-    # Mail removal/destruction: discard trashes, shred destroys securely — destructive.
-    for name in ("request_discard", "request_shred"):
-        assert ann(name).destructive_hint is True
-
-
-def _items_body(items: list[dict]) -> dict:
-    """A realistic Laravel `LengthAwarePaginator` `/items` envelope."""
+def _page_body(items: list[dict]) -> dict:
+    """A realistic Laravel `LengthAwarePaginator` envelope."""
     return {
         "status": 1,
         "data": {
@@ -84,7 +64,7 @@ def _items_body(items: list[dict]) -> dict:
 
 
 async def test_list_items_forwards_query_params_and_api_key(mcp_client: Client, respx_router: respx.Router) -> None:
-    route = respx_router.get("/items").mock(return_value=httpx.Response(200, json=_items_body([])))
+    route = respx_router.get("/items").respond(json=_page_body([]))
     result = await mcp_client.call_tool("list_items", {"sort_order": "asc", "page": 3})
     # query params + api key are forwarded unchanged
     assert dict(route.calls.last.request.url.params) == {"sort_order": "asc", "page": "3"}
@@ -110,7 +90,7 @@ async def test_list_items_parses_typed_page(mcp_client: Client, respx_router: re
             "uploaded_from_address": {"city": "San Francisco", "state": "CA", "postal_code": "94108"},
         },
     }
-    respx_router.get("/items").mock(return_value=httpx.Response(200, json=_items_body([item, item])))
+    respx_router.get("/items").respond(json=_page_body([item, item]))
     result = await mcp_client.call_tool("list_items", {})
     assert result.structured_content is not None
     page = result.structured_content
@@ -126,28 +106,19 @@ async def test_list_items_parses_typed_page(mcp_client: Client, respx_router: re
 
 
 async def test_list_automation_rules_parses(mcp_client: Client, respx_router: respx.Router) -> None:
-    body = {
-        "status": 1,
-        "data": {
-            "current_page": 1,
-            "last_page": 1,
-            "per_page": 10,
-            "total": 1,
-            "next_page_url": None,
-            "prev_page_url": None,
-            "data": [
-                {
-                    "user_full_name": "M Pokorny",
-                    "auto_scan": True,
-                    "auto_shred": False,
-                    "auto_discard": False,
-                    "auto_ai_summary": True,
-                    "last_changed_at": "2026-05-29 18:33:09",
-                }
-            ],
-        },
-    }
-    respx_router.get("/user-defined-rules/system-user-defined-rules").mock(return_value=httpx.Response(200, json=body))
+    body = _page_body(
+        [
+            {
+                "user_full_name": "M Pokorny",
+                "auto_scan": True,
+                "auto_shred": False,
+                "auto_discard": False,
+                "auto_ai_summary": True,
+                "last_changed_at": "2026-05-29 18:33:09",
+            }
+        ]
+    )
+    respx_router.get("/user-defined-rules/system-user-defined-rules").respond(json=body)
     result = await mcp_client.call_tool("list_automation_rules", {})
     assert result.structured_content is not None
     page = result.structured_content
@@ -158,33 +129,18 @@ async def test_list_automation_rules_parses(mcp_client: Client, respx_router: re
 
 
 async def test_set_automation_rule_encodes_bool_as_int(mcp_client: Client, respx_router: respx.Router) -> None:
-    route = respx_router.put("/user-defined-rules/update-system-user-defined-rule").mock(
-        return_value=httpx.Response(200, json={"ok": True})
-    )
+    route = respx_router.put("/user-defined-rules/update-system-user-defined-rule").respond(json={"ok": True})
     await mcp_client.call_tool("set_automation_rule", {"automation_name": "auto_scan", "is_active": False})
     assert route.calls.last.request.read() == b'{"automation_name":"auto_scan","is_active":0}'
 
 
-@pytest.mark.parametrize(
-    ("tool", "url_suffix"),
-    [
-        ("request_open", "open"),
-        ("cancel_open", "open/cancel"),
-        ("request_discard", "discard"),
-        ("cancel_discard", "discard/cancel"),
-        ("request_rescan", "rescan"),
-        ("cancel_rescan", "rescan/cancel"),
-        ("request_shred", "shred"),
-        ("cancel_shred", "shred/cancel"),
-    ],
-)
+@pytest.mark.parametrize("action", ACTIONS)
+@pytest.mark.parametrize(("verb", "suffix"), [("request", ""), ("cancel", "/cancel")])
 async def test_address_actions_dispatch_to_right_url(
-    tool: str, url_suffix: str, mcp_client: Client, respx_router: respx.Router
+    action: str, verb: str, suffix: str, mcp_client: Client, respx_router: respx.Router
 ) -> None:
-    route = respx_router.post(f"/addresses/addr-1/items/actions/{url_suffix}").mock(
-        return_value=httpx.Response(200, json={"queued": 2})
-    )
-    await mcp_client.call_tool(tool, {"address_id": "addr-1", "mail_ids": ["m1", "m2"]})
+    route = respx_router.post(f"/addresses/addr-1/items/actions/{action}{suffix}").respond(json={"queued": 2})
+    await mcp_client.call_tool(f"{verb}_{action}", {"address_id": "addr-1", "mail_ids": ["m1", "m2"]})
     assert route.calls.last.request.read() == b'{"mail_ids":["m1","m2"]}'
 
 

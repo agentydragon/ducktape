@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
-	"github.com/agentydragon/ducktape/agentplane/action_service/testing/nettest"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"gopkg.in/yaml.v3"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -58,7 +58,7 @@ func sandboxNamespace(t *testing.T, kube *kubeapiserver.Server, sidecar bool) st
 // every connection.
 func sandboxGroups(t *testing.T, namespace, directTools string) *catalog.Catalog {
 	t.Helper()
-	refusing := nettest.RefusingAddress(t)
+	refusing := listenertest.RefusingAddress(t)
 	return newCatalog(t, `{
 		"test-sandbox": {"title": "t", "description": "d", "direct_tools": `+directTools+`,
 			"executor": {"kind": "pod", "description": "e", "namespace": "`+namespace+`",

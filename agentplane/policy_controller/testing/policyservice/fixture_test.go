@@ -8,23 +8,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
-	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"k8s.io/apimachinery/pkg/runtime"
-	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 const testNamespace = "test-policy"
 
 func TestMain(m *testing.M) { os.Exit(RunTests(m.Run)) }
-
-func newFixture(t *testing.T) *Fixture {
-	t.Helper()
-	scheme := runtime.NewScheme()
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	return New(t, clientfake.NewClientBuilder().WithScheme(scheme).Build(), testNamespace, peertls.SandboxControllerURI)
-}
 
 // wantView asserts the state of every view at once, with no waiting: the helpers must not return earlier.
 func wantView(t *testing.T, views []*identitycache.Cache, name string, want *auth.Identity) {
@@ -38,7 +27,7 @@ func wantView(t *testing.T, views []*identitycache.Cache, name string, want *aut
 }
 
 func TestHelpersReturnOnlyOnceEveryViewObservedTheWrite(t *testing.T) {
-	f := newFixture(t)
+	f := New(t, testNamespace, peertls.SandboxControllerURI)
 	views := []*identitycache.Cache{f.View(), f.View()}
 
 	created := f.CreateIdentityAndWait(t, "agent")
@@ -69,25 +58,21 @@ func TestPolicyServiceSchemeDoesNotRegisterNativeIdentity(t *testing.T) {
 }
 
 func TestForTestIsOneFixturePerTest(t *testing.T) {
-	api := kubeapiserver.StartForTest(t)
-	if _, err := api.ServiceAccount(t.Context(), auth.Account{Namespace: testNamespace, Name: "namespace-maker"}); err != nil {
-		t.Fatal(err)
-	}
-	first := ForTest(t, api.Config, testNamespace, peertls.SandboxControllerURI)
-	if again := ForTest(t, api.Config, testNamespace, peertls.SandboxControllerURI); again != first {
+	first := ForTest(t, testNamespace, peertls.SandboxControllerURI)
+	if again := ForTest(t, testNamespace, peertls.SandboxControllerURI); again != first {
 		t.Fatal("ForTest returned a second Fixture to the same test")
 	}
-	if other := ForTest(t, api.Config, testNamespace+"-other", peertls.SandboxControllerURI); other == first {
+	if other := ForTest(t, testNamespace+"-other", peertls.SandboxControllerURI); other == first {
 		t.Fatal("ForTest shared a Fixture across namespaces")
 	}
-	if other := ForTest(t, api.Config, testNamespace, peertls.NotificationsURI); other == first {
+	if other := ForTest(t, testNamespace, peertls.NotificationsURI); other == first {
 		t.Fatal("ForTest shared a Fixture across client URIs")
 	}
 	created := first.CreateIdentityAndWait(t, "for-test")
 	wantView(t, []*identitycache.Cache{first.View()}, "for-test", &created)
 
 	t.Run("subtest", func(t *testing.T) {
-		if ForTest(t, api.Config, testNamespace, peertls.SandboxControllerURI) == first {
+		if ForTest(t, testNamespace, peertls.SandboxControllerURI) == first {
 			t.Fatal("a subtest got its parent Fixture")
 		}
 	})

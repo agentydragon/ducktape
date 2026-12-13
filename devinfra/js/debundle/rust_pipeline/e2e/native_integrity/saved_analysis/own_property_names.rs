@@ -2,7 +2,7 @@
 
 use analysis_vocabulary::provenance::InferenceRule;
 use analysis_vocabulary::report_schema::InferenceUseReport;
-use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
+use debundle_e2e_graph_support::{FixtureGraphExt, execution_for};
 use debundle_e2e_support::*;
 use std::collections::BTreeSet;
 
@@ -67,11 +67,7 @@ fn own_name_projection_reports_its_documented_inference_receipt() {
     assert_own_name_extraction(&fixture);
 
     let graph = fixture.dependency_graph();
-    let names = node_declaring(&graph, "names");
-    let usage = names
-        .synchronous_execution
-        .as_ref()
-        .expect("synchronous execution report")
+    let usage = execution_for(&graph, "names")
         .inference_uses
         .iter()
         .find(|usage| usage.conclusion == InferenceRule::OwnPropertyNamesProjection)

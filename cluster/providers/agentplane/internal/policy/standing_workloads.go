@@ -66,25 +66,96 @@ func (o standingWorkloads) Observe(ctx context.Context, cr *v1alpha1.StandingWor
 		return managed.ExternalObservation{}, fmt.Errorf("registration was replaced")
 	}
 	cr.Status.AtProvider.UID = id.GetUid()
-	if response.GetReady() {
+	if deleting {
+		return managed.ExternalObservation{ResourceExists: true, ResourceUpToDate: true}, nil
+	}
+	if response.GetIdentityName() != cr.Spec.ForProvider.IdentityName {
+		return managed.ExternalObservation{}, fmt.Errorf("registration Identity name %q differs from forProvider.identityName %q; replace this declaration to change the subject", response.GetIdentityName(), cr.Spec.ForProvider.IdentityName)
+	}
+	desiredUID, err := desiredStandingIdentityUID(ctx, o.service, cr, response.GetIdentityUid())
+	if err != nil {
+		return managed.ExternalObservation{}, err
+	}
+	upToDate := response.GetIdentityUid() == desiredUID
+	if !upToDate {
+		cr.SetConditions(xpv2.Unavailable().WithMessage("Waiting for the Identity UID pin"))
+	} else if response.GetReady() {
 		cr.SetConditions(xpv2.Available())
 	} else {
 		cr.SetConditions(xpv2.Unavailable().WithMessage("Waiting for the workload issuer"))
 	}
 	return managed.ExternalObservation{
-		ResourceExists: true, ResourceUpToDate: response.GetIdentityName() == cr.Spec.ForProvider.IdentityName,
+		ResourceExists: true, ResourceUpToDate: upToDate,
 	}, nil
 }
 
 func (o standingWorkloads) Create(ctx context.Context, cr *v1alpha1.StandingWorkloadRegistration) (managed.ExternalCreation, error) {
-	_, err := o.service.EnsureStandingWorkloadRegistration(ctx, &policypb.EnsureStandingWorkloadRegistrationRequest{
-		Owner: declarationOwner(cr), IdentityName: cr.Spec.ForProvider.IdentityName,
+	identityUID, err := desiredStandingIdentityUID(ctx, o.service, cr, "")
+	if err != nil {
+		return managed.ExternalCreation{}, err
+	}
+	response, err := o.service.EnsureStandingWorkloadRegistration(ctx, &policypb.EnsureStandingWorkloadRegistrationRequest{
+		Owner: declarationOwner(cr), IdentityName: cr.Spec.ForProvider.IdentityName, IdentityUid: identityUID,
 	})
-	return managed.ExternalCreation{}, err
+	if err != nil {
+		return managed.ExternalCreation{}, err
+	}
+	if response.GetRegistration().GetUid() == "" || response.GetIdentityUid() != identityUID {
+		return managed.ExternalCreation{}, fmt.Errorf("PolicyService did not retain the requested Identity UID pin")
+	}
+	return managed.ExternalCreation{}, nil
 }
 
-func (standingWorkloads) Update(context.Context, *v1alpha1.StandingWorkloadRegistration) (managed.ExternalUpdate, error) {
-	return managed.ExternalUpdate{}, fmt.Errorf("replace this declaration to change the subject")
+func (o standingWorkloads) Update(ctx context.Context, cr *v1alpha1.StandingWorkloadRegistration) (managed.ExternalUpdate, error) {
+	if cr.Status.AtProvider.UID == "" {
+		return managed.ExternalUpdate{}, fmt.Errorf("updating a standing registration requires an observed UID")
+	}
+	identityUID, err := desiredStandingIdentityUID(ctx, o.service, cr, "")
+	if err != nil {
+		return managed.ExternalUpdate{}, err
+	}
+	updated, err := o.service.EnsureStandingWorkloadRegistration(ctx, &policypb.EnsureStandingWorkloadRegistrationRequest{
+		Owner: declarationOwner(cr), IdentityName: cr.Spec.ForProvider.IdentityName,
+		IdentityUid: identityUID, RecordUid: cr.Status.AtProvider.UID,
+	})
+	if err != nil {
+		return managed.ExternalUpdate{}, err
+	}
+	if updated.GetRegistration().GetUid() != cr.Status.AtProvider.UID || updated.GetIdentityUid() != identityUID {
+		return managed.ExternalUpdate{}, fmt.Errorf("PolicyService did not retain the requested Identity UID pin for the observed registration")
+	}
+	return managed.ExternalUpdate{}, nil
+}
+
+func desiredStandingIdentityUID(ctx context.Context, service policypb.PolicyServiceClient, cr *v1alpha1.StandingWorkloadRegistration, observedUID string) (string, error) {
+	var referencePolicy v1alpha1.ReferencePolicy
+	if policies := cr.Spec.ReferencePolicies; policies != nil && policies.Identity != nil {
+		referencePolicy = *policies.Identity
+	}
+	always, err := resolvesAlways(referencePolicy)
+	if err != nil {
+		return "", fmt.Errorf("referencePolicies.identity: %w", err)
+	}
+	explicitUID := cr.Spec.ForProvider.IdentityUID
+	if explicitUID != "" {
+		if always {
+			return "", fmt.Errorf("referencePolicies.identity cannot use Always with an explicit forProvider.identityUid")
+		}
+		if observedUID != "" && observedUID != explicitUID {
+			return "", fmt.Errorf("registration is pinned to Identity UID %q; changing to %q requires replacing this declaration", observedUID, explicitUID)
+		}
+		return explicitUID, nil
+	}
+	uid, err := resolveReferenceUID(
+		ctx, cr.Spec.ForProvider.IdentityName, observedUID, observedUID != "", referencePolicy, identityUID(service),
+	)
+	if err != nil {
+		return "", fmt.Errorf("resolve Identity %q: %w", cr.Spec.ForProvider.IdentityName, err)
+	}
+	if observedUID != "" && observedUID != uid {
+		return "", fmt.Errorf("Identity %q now has UID %q but this registration is pinned to UID %q; replace this declaration to change the subject", cr.Spec.ForProvider.IdentityName, uid, observedUID)
+	}
+	return uid, nil
 }
 
 func (o standingWorkloads) Delete(ctx context.Context, cr *v1alpha1.StandingWorkloadRegistration) (managed.ExternalDelete, error) {

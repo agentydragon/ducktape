@@ -11,7 +11,7 @@
 resource "authentik_application" "langfuse" {
   name              = "Langfuse"
   slug              = "langfuse"
-  protocol_provider = authentik_provider_oauth2.confidential["langfuse"].id
+  protocol_provider = authentik_provider_oauth2.providers["langfuse"].id
   meta_description  = "LLM observability and tracing dashboard"
   meta_launch_url   = "https://langfuse.allegedly.works"
   meta_icon         = "https://cdn.simpleicons.org/langfuse"

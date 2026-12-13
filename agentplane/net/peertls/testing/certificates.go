@@ -103,6 +103,21 @@ func (ca *CA) Issue(t *testing.T, uri string) peertls.Config {
 	return ca.IssueWithUsage(t, uri, x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth)
 }
 
+// IssueClientTLS issues a fresh service identity and pins its peer to serverURI.
+func (ca *CA) IssueClientTLS(t *testing.T, clientURI, serverURI string) *peertls.ClientTLS {
+	t.Helper()
+	return ClientTLS(ca.Issue(t, clientURI), clientURI, serverURI)
+}
+
+// ClientTLS uses an existing leaf, for example when a service presents the
+// same certificate on its listener and its outgoing connections.
+func ClientTLS(leaf peertls.Config, clientURI, serverURI string) *peertls.ClientTLS {
+	return &peertls.ClientTLS{
+		CAFile: leaf.CAFile, ServerURI: serverURI,
+		CertFile: leaf.CertFile, KeyFile: leaf.KeyFile, ClientURI: clientURI,
+	}
+}
+
 // Connect presents a fresh certificate for clientURI, pins the peer to serverURI,
 // and closes the gRPC connection at test cleanup.
 func (ca *CA) Connect(t *testing.T, address, clientURI, serverURI string, options ...grpc.DialOption) *grpc.ClientConn {

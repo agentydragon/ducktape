@@ -163,7 +163,7 @@ func newHarness(t *testing.T) *harness {
 	db := postgres.Open(t, database.URL)
 	h := &harness{t: t, db: db, mailbox: &mailboxtesting.Fake{}, fake: fixture.NewFake(t), world: &world{t: t, head: fixture.SHA, base: fixture.BaseSHA}}
 	h.fake.Handler = h.world.serve
-	postgres.Exec(h.t, h.db, `TRUNCATE subscription, github_installation, github_repository, github_delivery CASCADE`)
+	postgres.Exec(h.t, h.db, `TRUNCATE subscription, github_installation, github_repository, github_delivery, github_pr_api_budget CASCADE`)
 	h.restart()
 	return h
 }
@@ -175,9 +175,9 @@ func (h *harness) restart() {
 	h.store = subscriptionstore.New(h.db, runner, subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64})
 	settings := settings.DefaultSettings()
 	settings.AppID = fixture.AppID
-	sharedState := githubstate.New(h.db, runner, time.Duration(settings.FreshnessSeconds)*time.Second, publication.Adapter{})
+	sharedState := githubstate.New(h.db, runner, time.Duration(settings.FreshnessSeconds)*time.Second, publication.Adapter{Mode: settings.WakeMode})
 	var err error
-	h.provider, err = NewProvider(newTestClient(h.t, h.fake), fanout.New(h.db, runner, h.store, h.mailbox), sharedState, settings)
+	h.provider, err = NewProvider(newTestClient(h.t, h.fake), fanout.New(h.db, runner, h.store, h.mailbox, publication.Adapter{Mode: settings.WakeMode}), sharedState, settings)
 	if err != nil {
 		h.t.Fatal(err)
 	}

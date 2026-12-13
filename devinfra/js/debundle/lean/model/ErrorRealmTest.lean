@@ -197,6 +197,21 @@ private def checkECMAScriptPrototype : IO Unit := do
   | .unknown (.unansweredHostRef (.property "%Error%" "prototype")) _ => pure ()
   | _ => throw (IO.userError "an unobserved Error prototype became an intrinsic")
 
+private def checkMessage (error : Val) (expected : Option JSString) : M errorInstanceWorld Bool := do
+  let call := callFn 100
+  let owns ← call (← getProp call error (.str "hasOwnProperty")) error [.str "message"]
+  let descriptor ← getOwnPropertyDescriptor error (.str "message")
+  if owns != .bool expected.isSome then return false
+  match expected, descriptor with
+  | none, .undef => return true
+  | some text, .obj addr =>
+    let obj := (← getState).objAt addr
+    return dataIs obj "value" (.str text) true true true &&
+      dataIs obj "writable" (.bool true) true true true &&
+      dataIs obj "enumerable" (.bool false) true true true &&
+      dataIs obj "configurable" (.bool true) true true true
+  | _, _ => return false
+
 private def errorIdentityScenario : M errorInstanceWorld (List Bool) := do
   let env : Env := ⟨[], .undef, none⟩
   let eval := evalExpr 100 env
@@ -223,12 +238,25 @@ private def errorIdentityScenario : M errorInstanceWorld (List Bool) := do
   let emptyMessage ← getProp call empty (.str "message")
   let undefinedMessage ← getProp call undefined (.str "message")
   let distinctDefaults ← lift (strictEq empty undefined errorInstanceWorld.hostObject)
+  let explicit ← eval (.call (binding "Error") [.str ""])
+  let checks ← [empty, undefined, explicit, escaped].zip [none, none, some "", some "same payload"]
+    |>.mapM fun (err, expected) => checkMessage err expected
+  setProp call (.obj errorProto) (.str "message") (.str "inherited")
+  let inherited ← getProp call empty (.str "message")
+  let own ← getProp call explicit (.str "message")
   pure [sameIdentity, !distinctIdentity, distinctFromCall,
     escapedMessage == .str "same payload", calledMessage == .str "same payload",
     otherMessage == .str "same payload", emptyMessage == .str "", undefinedMessage == .str "",
-    !distinctDefaults]
+    !distinctDefaults, checks.all id, inherited == .str "inherited", own == .str ""]
 
 private def checkConstructionBoundaries : IO Unit := do
+  let state := initialState errorInstanceWorld 1 []
+  let .unknown .. := hasOwnProperty (.host "Error instance 0") (.str "message") state |
+    throw (IO.userError "unallocated Error handle supplied an own property answer")
+  let .ok error next := evalExpr 100 ⟨[], .undef, none⟩ (.new (binding "Error") []) state |
+    throw (IO.userError "Error allocation failed")
+  let .unknown .. := getOwnPropertyDescriptor error (.str "stack") next |
+    throw (IO.userError "unmodeled stack descriptor was decided")
   match strictEq (.host "Error instance 0") (.host "Error instance 1") errorInstanceWorld.hostObject with
   | .ok false => pure ()
   | _ => throw (IO.userError "fresh Error host identities compared equal")

@@ -62,6 +62,7 @@ try {
 const samePayloadError = new Error("same payload");
 const emptyError = new Error();
 const undefinedError = new Error(undefined);
+const explicitEmpty = Error("");
 const rethrowIdentity = [
   escapedError === originalError,
   escapedError !== samePayloadError,
@@ -72,7 +73,21 @@ const rethrowIdentity = [
   emptyError.message === "",
   undefinedError.message === "",
   emptyError !== undefinedError,
+  [emptyError, undefinedError, explicitEmpty, escapedError].every((error, i) => {
+    const expected = [undefined, undefined, "", "same payload"][i];
+    if (Object.hasOwn(error, "message") !== (expected !== undefined)) return false;
+    return expected === undefined
+      ? Object.getOwnPropertyDescriptor(error, "message") === undefined
+      : dataIs(error, "message", expected, true, false, true);
+  }),
 ];
+const savedMessage = Error.prototype.message;
+try {
+  Error.prototype.message = "inherited";
+  rethrowIdentity.push(emptyError.message === "inherited", explicitEmpty.message === "");
+} finally {
+  Error.prototype.message = savedMessage;
+}
 const node = [
   Error !== Error.prototype,
   Object.getPrototypeOf(Error) === Function.prototype,
@@ -104,6 +119,6 @@ const node = [
 ].map(String);
 const model = execFileSync(process.env.ERROR_REALM_TEST, { encoding: "utf8" }).trimEnd().split("\n");
 assert.deepEqual(model, node);
-assert(node.slice(0, -11).every((result) => result === "true"));
-assert.deepEqual(node.slice(-11, -9), ["TypeError", "TypeError"]);
-assert.deepEqual(node.slice(-9), Array(9).fill("true"));
+assert(node.slice(0, -rethrowIdentity.length - 2).every((result) => result === "true"));
+assert.deepEqual(node.slice(-rethrowIdentity.length - 2, -rethrowIdentity.length), ["TypeError", "TypeError"]);
+assert.deepEqual(node.slice(-rethrowIdentity.length), Array(rethrowIdentity.length).fill("true"));

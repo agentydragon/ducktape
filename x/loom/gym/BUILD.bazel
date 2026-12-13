@@ -43,8 +43,8 @@ py_library(
 )
 
 py_library(
-    name = "baseline_llm",
-    srcs = ["baseline_llm.py"],
+    name = "answer_schema",
+    srcs = ["answer_schema.py"],
     deps = [
         ":scoring",
         ":task",
@@ -56,6 +56,7 @@ py_library(
     name = "monthly_series",
     srcs = ["monthly_series.py"],
     deps = [
+        "//finance:calendar_months",
         "//finance/evidence:loading",
         "//finance/evidence:sources",
     ],
@@ -67,6 +68,7 @@ py_library(
     deps = [
         ":monthly_series",
         ":task",
+        "//finance:calendar_months",
     ],
 )
 
@@ -76,6 +78,7 @@ py_library(
     deps = [
         ":monthly_series",
         ":task",
+        "//finance:calendar_months",
     ],
 )
 
@@ -86,6 +89,7 @@ py_library(
         ":bundle_tasks",
         ":monthly_series",
         ":task",
+        "//finance:calendar_months",
         "@pypi//more_itertools",
     ],
 )
@@ -108,6 +112,7 @@ py_library(
         ":path_tasks",
         ":seed_tasks",
         ":task",
+        "//finance:calendar_months",
     ],
 )
 
@@ -123,7 +128,7 @@ py_library(
     # Embedded verbatim into the agent system prompt (see _SANDBOX_DOCKERFILE).
     data = ["sandbox/Dockerfile"],
     deps = [
-        ":baseline_llm",
+        ":answer_schema",
         ":dossier",
         ":monthly_series",
         ":scoring",
@@ -157,7 +162,10 @@ py_library(
 py_library(
     name = "task",
     srcs = ["task.py"],
-    deps = ["@pypi//pydantic"],
+    deps = [
+        "//finance:calendar_months",
+        "@pypi//pydantic",
+    ],
 )
 
 py_test(
@@ -171,10 +179,10 @@ py_test(
 )
 
 py_test(
-    name = "test_baseline_llm",
-    srcs = ["test_baseline_llm.py"],
+    name = "test_answer_schema",
+    srcs = ["test_answer_schema.py"],
     deps = [
-        ":baseline_llm",
+        ":answer_schema",
         ":scoring",
         ":task",
         "//:conftest",
@@ -249,6 +257,7 @@ py_test(
         ":series_tasks",
         ":task",
         "//:conftest",
+        "//finance:calendar_months",
         "@pypi//pytest_bazel",
     ],
 )
@@ -263,6 +272,7 @@ py_test(
         ":series_tasks",
         ":task",
         "//:conftest",
+        "//finance:calendar_months",
         "@pypi//pytest_bazel",
     ],
 )
@@ -274,6 +284,7 @@ py_test(
         ":dossier",
         ":monthly_series",
         "//:conftest",
+        "//finance:calendar_months",
         "@pypi//pytest_bazel",
     ],
 )
@@ -286,6 +297,7 @@ py_test(
         ":monthly_series",
         ":task",
         "//:conftest",
+        "//finance:calendar_months",
         "@pypi//pytest_bazel",
     ],
 )
@@ -298,6 +310,7 @@ py_test(
         ":monthly_series",
         ":task",
         "//:conftest",
+        "//finance:calendar_months",
         "@pypi//pytest_bazel",
     ],
 )
@@ -310,6 +323,7 @@ py_test(
         ":path_tasks",
         ":task",
         "//:conftest",
+        "//finance:calendar_months",
         "@pypi//pytest_bazel",
     ],
 )
@@ -331,6 +345,7 @@ py_test(
     deps = [
         ":monthly_series",
         "//:conftest",
+        "//finance:calendar_months",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
@@ -350,6 +365,7 @@ py_test(
         "//:conftest",
         "//devinfra/oci",
         "//devinfra/testing:undeclared_outputs",
+        "//finance:calendar_months",
         "//third_party/containers:python_3_14_slim",
         "//x/loom/wayback/proxy:fake_ia",
         "//x/loom/wayback/proxy:wayback_proxy_image",

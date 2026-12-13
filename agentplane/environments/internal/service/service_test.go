@@ -131,11 +131,10 @@ func (o testObjects) reading(objects client.WithWatch) testObjects {
 	return o
 }
 
-// newPolicy is the PolicyService over objects whose Identity views the services under test read through; a test
-// creates its Identities through it, which assigns their UIDs.
-func newPolicy(t *testing.T, objects testObjects) *policyservicetesting.Fixture {
+// newPolicy serves the Identities the test creates and the service reads.
+func newPolicy(t *testing.T) *policyservicetesting.Fixture {
 	t.Helper()
-	return policyservicetesting.New(t, objects.objects, discoveryNamespace, peertls.SandboxControllerURI)
+	return policyservicetesting.New(t, discoveryNamespace, peertls.SandboxControllerURI)
 }
 
 func discoveryLifecycle(t *testing.T, policy *policyservicetesting.Fixture, objects testObjects, wakeServiceCallers []string) *resume.Manager {
@@ -174,7 +173,7 @@ func serveDiscoveryWithDelegation(
 	catalog runtimeconfig.Catalog,
 	delegatedMethods []string,
 ) (environmentpb.EnvironmentServiceClient, auth.Identity) {
-	return serveDiscoveryWithOptions(t, newPolicy(t, objects), objects, catalog, delegatedMethods, nil)
+	return serveDiscoveryWithOptions(t, newPolicy(t), objects, catalog, delegatedMethods, nil)
 }
 
 func fixtureMethods(t *testing.T) auth.Methods {
@@ -218,7 +217,7 @@ func serveDiscoveryWithOptions(t *testing.T, policy *policyservicetesting.Fixtur
 // serveDiscoveryWithComponentReader is serveDiscoveryWithPolicy over a new PolicyService.
 func serveDiscoveryWithComponentReader(t *testing.T, objects testObjects, catalog runtimeconfig.Catalog, wakeServiceCallers []string) environmentpb.EnvironmentServiceClient {
 	t.Helper()
-	return serveDiscoveryWithPolicy(t, newPolicy(t, objects), objects, catalog, wakeServiceCallers)
+	return serveDiscoveryWithPolicy(t, newPolicy(t), objects, catalog, wakeServiceCallers)
 }
 
 // serveDiscoveryWithPolicy reads Identities and workload registrations from policy.
@@ -279,7 +278,7 @@ func TestIdentityChangeRequiresManagerAndCurrentSandbox(t *testing.T) {
 	resource.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	resource.Status.StopStage = observedstate.StopStageStopped
 	objects := readerWithObjects(t, resource, executionAccountObject(sandboxUID))
-	policy := newPolicy(t, objects)
+	policy := newPolicy(t)
 	policy.CreateIdentityAndWait(t, "test-agent")
 	rpc, _ := serveDiscoveryWithOptions(t, policy, objects, runtimeconfig.Catalog{}, nil, nil)
 	request := &environmentpb.SetEnvironmentIdentityRequest{
@@ -324,7 +323,7 @@ func TestIdentityRecordIsOnlyTheCurrentSandboxsRegistration(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			objects := readerWithObjects(t, sandboxObject(sandboxUID), executionAccountObject(sandboxUID))
-			policy := newPolicy(t, objects)
+			policy := newPolicy(t)
 			if test.holder != "" {
 				identity := policy.CreateIdentityAndWait(t, test.identity)
 				if _, err := policy.WorkloadLifecycle(t).Ensure(t.Context(), requester.Request{
@@ -407,7 +406,7 @@ func TestIdentityEnvironmentReadsFollowSandboxBindingWithoutActorPrivileges(t *t
 	secondAccount.Name = second.Name
 	secondAccount.OwnerReferences[0].Name = second.Name
 	objects := readerWithObjects(t, first, executionAccountObject(first.UID), second, secondAccount)
-	policy := newPolicy(t, objects)
+	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, "agent")
 	other := policy.CreateIdentityAndWait(t, "other-agent")
 	first.Spec.Identity.UID, second.Spec.Identity.UID = identity.UID, other.UID
@@ -493,7 +492,7 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 	for _, count := range []int{0, 1, 2} {
 		t.Run(fmt.Sprintf("attachments=%d", count), func(t *testing.T) {
 			objects := readerWithObjects(t)
-			policyFixture := newPolicy(t, objects)
+			policyFixture := newPolicy(t)
 			identity := policyFixture.CreateIdentityAndWait(t, "agent")
 			uri := policyFixture.RegisterStandingWorkload(t, identity, workloadid.ID{
 				Namespace: discoveryNamespace, Name: "standing-agent", CredentialID: credentialID,
@@ -546,7 +545,7 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 
 func TestManagementRequiresDirectGrantedServiceAndFencesTarget(t *testing.T) {
 	objects := baseReader(t)
-	policy := newPolicy(t, objects)
+	policy := newPolicy(t)
 	rpc, _ := serveDiscoveryWithOptions(t, policy, objects, runtimeconfig.Catalog{}, nil, nil)
 	// An Identity that exists, as no Identity grants management.
 	delegated := policy.CreateIdentityAndWait(t, delegatedIdentityName)
@@ -589,7 +588,7 @@ func TestActionLauncherGrantDoesNotConferGeneralManagement(t *testing.T) {
 
 func TestActionLauncherOriginRequiresExactlyOneCompleteCaller(t *testing.T) {
 	objects := readerWithObjects(t)
-	policy := newPolicy(t, objects)
+	policy := newPolicy(t)
 	policy.CreateIdentityAndWait(t, "test-agent")
 	rpc, _ := serveDiscoveryWithOptions(t, policy, objects, runtimeconfig.Catalog{}, nil, nil)
 	for name, origin := range map[string]*environmentpb.EnvironmentLaunchOrigin{
@@ -668,7 +667,7 @@ func TestDirectComponentReaderListAndGetReturnTheExecutionAccountIdentity(t *tes
 
 func TestRevalidateDescriptorRefreshesIdentityAfterSameUIDChange(t *testing.T) {
 	objects := baseReader(t)
-	service := newService(t, newPolicy(t, objects), objects, runtimeconfig.Catalog{}, Options{Claims: sandboxclaims.Disabled()})
+	service := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: sandboxclaims.Disabled()})
 	descriptor := &environmentpb.EnvironmentDescriptor{
 		Target:       &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID},
 		IdentityName: proto.String("old-agent"),
@@ -1204,7 +1203,7 @@ func TestServiceInventoryRequiresHandlerReaderRole(t *testing.T) {
 	terminating.Finalizers = []string{"test.example/retain"}
 	terminating.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	objects := readerWithObjects(t, sandboxObject(sandboxUID), executionAccountObject(sandboxUID), other, terminating)
-	service := newService(t, newPolicy(t, objects), objects, runtimeconfig.Catalog{}, Options{Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(peertls.ActionsURI)})
+	service := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(peertls.ActionsURI)})
 	connection := serveFixture(t, fixtureMethods(t), func(server *grpc.Server) { environmentpb.RegisterEnvironmentServiceServer(server, service) })
 	rpc := environmentpb.NewEnvironmentServiceClient(connection)
 	own, err := rpc.ListEnvironments(serviceContext(t, peertls.NotificationsURI), &environmentpb.ListEnvironmentsRequest{Limit: 10})
@@ -1239,7 +1238,7 @@ func TestDelegatedActorDoesNotLendInventoryReaderGrant(t *testing.T) {
 	other.Name = "other"
 	other.Spec.Identity = &sandboxapi.IdentityRef{Name: "other-identity"}
 	objects := readerWithObjects(t, first, executionAccountObject(first.UID), other)
-	policy := newPolicy(t, objects)
+	policy := newPolicy(t)
 	ownedIdentity := policy.CreateIdentityAndWait(t, "owned-identity")
 	otherIdentity := policy.CreateIdentityAndWait(t, "other-identity")
 	first.Spec.Identity.UID, other.Spec.Identity.UID = ownedIdentity.UID, otherIdentity.UID

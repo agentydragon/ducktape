@@ -23,40 +23,17 @@ and completes with 7. Both queues and the working count end at zero.
 An observed replacement for `shift` receives the original queue and the
 pending count drops before the returned callback runs.
 
-## Synchronous pending receiver
+## Independent regression fixtures
 
-`retrier_pending_test` extracts the unchanged `#processPending` method,
-the `pending` and `working` getters, and `this.#working++` from the pinned
-source. The projection supplies a lexical `Math.min`, a counting `debug`
-function, and an ordinary queue with its own `shift` method. A test-only
-entry method calls the private method, and a detached pending arrow invokes
-a small private job method on the original Retrier. The job increments
-the counter and calls the supplied callback. The original async job body
-is outside this projection.
+The [class test](../retrytask_class_test.mjs) moves a class ahead of setup.
+A deterministic clock records the field lookup, draw and timestamp for each
+new instance in the original and emitted modules. With a static field the
+draw runs at class definition, so Operations refuses the same move.
 
-Previously CoreJS deferred the private member update with
-`expected an identifier` and the lexical `task?.()` call with
-`unsupported optional call`. The lowerer now reuses the ordinary update
-operation between a private read and write on the same evaluated receiver.
-The optional call reads the lexical binding once, skips only when nullish,
-and calls a present value without a property receiver.
-
-CoreJS and Node agree that the detached job sees the original receiver and
-the incremented working count. If its callback throws, the exact sentinel
-escapes, the count stays incremented, and the second job stays queued.
-The private method and the original getter both throw a type error on an
-unbranded receiver. The model observes the error kind directly; reading
-properties of modeled engine errors is outside this test.
-
-With an actual Array queue, Node completes the same method and moves the
-counts to `[1, 0]`; CoreJS stops at `host function Array.prototype.shift
-is called`. The projection supplies no Promise, timer, or
-pristine-global premise and makes no artifact publication claim.
-
-## Deferred RetryTask class creation
-
-The separate `retrytask_class_test` extracts the exact class declaration at
-ordinal 7 from the pinned file. Node observes no random lookup at evaluation.
-Each new instance looks up and calls `Math.random` and records the fixed
-`Date.now` value. A variant with a static field observes the random lookup
-and call during class evaluation.
+The [queue test](../retrier_pending_test.mjs) moves a worker class and
+checks the original and emitted jobs in Node. A detached job keeps the
+worker as its receiver. A throwing callback sees the updated count and the
+shorter queue, propagates the exact error and leaves the next job pending.
+CoreJS also runs the original fixture and checks private access on foreign
+receivers. The native array control completes in Node; CoreJS stops at
+`Array.prototype.shift`.

@@ -13,11 +13,11 @@ from props.core.agent_types import AgentType, CriticTypeConfig, GraderTypeConfig
 from props.core.ids import SnapshotSlug
 from props.core.models.examples import ExampleKind, ExampleSpec
 from props.db.database import Database
-from props.db.examples import Example
 from props.db.models import (
     AgentDefinition,
     AgentRun,
     AgentRunStatus,
+    Example,
     FileSetMember,
     GradingEdge,
     LLMRequest,

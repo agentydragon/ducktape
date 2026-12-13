@@ -17,7 +17,7 @@ func (p *Provider) refreshSubject(ctx context.Context, source githubmodel.Source
 	if err != nil || lease == nil {
 		return err
 	}
-	observation, err := p.readSubject(ctx, source, subject, base.Key.InstallationID)
+	observation, err := p.readSubject(p.budgetOperation(ctx), source, subject, base.Key.InstallationID)
 	if err != nil {
 		return p.refreshFailed(ctx, *lease, err)
 	}

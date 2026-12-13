@@ -22,10 +22,11 @@ from props.core.ids import SnapshotSlug
 from props.core.models.examples import ExampleKind, ExampleSpec, SingleFileSetExample, WholeSnapshotExample
 from props.core.splits import Split
 from props.db.column_types import StatsWithCI
-from props.db.examples import Example, count_available_examples_by_scope_all
+from props.db.examples import count_available_examples_by_scope_all
 from props.db.models import (
     AgentDefinition,
     AgentRunStatus,
+    Example,
     FileSetMember,
     RecallByDefinitionExample,
     RecallByDefinitionSplitKind,

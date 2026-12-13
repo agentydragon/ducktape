@@ -58,7 +58,7 @@ func defaultRunnerOf(t *testing.T) workloadauthtesting.Workload {
 // defaultPolicyOf is the PolicyService of test t over testPolicyNamespace.
 func defaultPolicyOf(t *testing.T) *policyservice.Fixture {
 	t.Helper()
-	return policyservice.ForTest(t, kube.Config, testPolicyNamespace, transport.SessionsURI)
+	return policyservice.ForTest(t, testPolicyNamespace, transport.SessionsURI)
 }
 
 func useAPIServer(server *kubeapiserver.Server) error {

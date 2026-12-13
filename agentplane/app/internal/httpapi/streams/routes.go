@@ -59,7 +59,7 @@ type Dependencies struct {
 	NotificationHTTP Upstream
 	// Electric is the thread-sync shape relay; nil leaves thread sync unrouted.
 	Electric http.Handler
-	Console  sandboxes.ConsoleSource
+	Console  *sandboxes.ConsoleConnector
 	Logger   *slog.Logger
 }
 
@@ -319,50 +319,39 @@ func (r *streamingRoutes) console(w http.ResponseWriter, request *http.Request) 
 	startSSE(w)
 	console, err := r.deps.Console.Open(ctx, target.GetNamespace(), target.GetName())
 	if err != nil {
-		var unavailable *sandboxes.ConsoleUnavailableError
-		if errors.As(err, &unavailable) {
-			_ = writeSSE(w, "unavailable", err.Error())
-		} else {
-			r.logger().WarnContext(ctx, "Sandbox console stream failed", "error", err)
-		}
+		r.consoleError(w, ctx, "Sandbox console stream failed", err)
 		return
 	}
+	defer console.Close()
 	r.relayConsole(w, ctx, console)
 }
 
-func (r *streamingRoutes) relayConsole(w http.ResponseWriter, ctx context.Context, console io.ReadCloser) {
-	defer console.Close()
+func (r *streamingRoutes) consoleError(w http.ResponseWriter, ctx context.Context, message string, err error) {
+	var unavailable *sandboxes.ConsoleUnavailableError
+	if errors.As(err, &unavailable) {
+		_ = writeSSE(w, "unavailable", err.Error())
+		return
+	}
+	r.logger().WarnContext(ctx, message, "error", err)
+}
+
+func (r *streamingRoutes) relayConsole(w http.ResponseWriter, ctx context.Context, console io.Reader) {
+	// ConsoleConnector closes the connection on cancellation, interrupting Read.
 	buffer := make([]byte, 32*1024)
 	for {
-		read := make(chan struct {
-			count int
-			err   error
-		}, 1)
-		go func() {
-			count, err := console.Read(buffer)
-			read <- struct {
-				count int
-				err   error
-			}{count, err}
-		}()
-		select {
-		case <-ctx.Done():
+		n, err := console.Read(buffer)
+		if ctx.Err() != nil {
 			return
-		case result := <-read:
-			if result.count > 0 && writeSSE(w, "output", base64.StdEncoding.EncodeToString(buffer[:result.count])) != nil {
-				return
+		}
+		// JSON encodes a byte slice as the base64 string the browser expects.
+		if n > 0 && writeSSE(w, "output", buffer[:n]) != nil {
+			return
+		}
+		if err != nil {
+			if err != io.EOF {
+				r.consoleError(w, ctx, "Sandbox console stream ended", err)
 			}
-			if result.err != nil {
-				if result.err != io.EOF && ctx.Err() == nil {
-					var unavailable *sandboxes.ConsoleUnavailableError
-					if errors.As(result.err, &unavailable) {
-						_ = writeSSE(w, "unavailable", result.err.Error())
-					} else {
-						r.logger().WarnContext(ctx, "Sandbox console stream ended", "error", result.err)
-					}
-				}
-				return
-			}
+			return
 		}
 	}
 }
@@ -391,10 +380,7 @@ func writeSSE(w http.ResponseWriter, event string, value any) error {
 	if err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(w, "event: %s\n", event); err != nil {
-		return err
-	}
-	if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
+	if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, data); err != nil {
 		return err
 	}
 	if flusher, ok := w.(http.Flusher); ok {

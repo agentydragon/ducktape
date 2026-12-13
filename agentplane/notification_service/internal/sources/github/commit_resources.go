@@ -13,7 +13,7 @@ import (
 // Each commit resource has its own deadline and error state. Pending mergeability retries do not accelerate
 // either read, and a classified failure in one resource does not stop the other's observations or raw activity.
 func (p *Provider) refreshCommitResource(ctx context.Context, key githubstate.CommitRefreshKey, fences []githubstate.AccessFence) (*time.Time, error) {
-	return p.refreshResource(ctx, key, func(lease githubstate.RefreshLease) error {
+	return p.refreshResource(ctx, key, key.Subject, func(ctx context.Context, lease githubstate.RefreshLease) error {
 		switch key.Event {
 		case githubmodel.EventCheckRun:
 			return refreshCommitObservations(ctx, p, key.Subject, lease, fences, p.client.CheckRuns, p.state.CompleteCheckRuns)

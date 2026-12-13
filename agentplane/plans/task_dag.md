@@ -3913,8 +3913,10 @@ the name references to switch, one PR each:
   [caller checks](https://github.com/agentydragon/ducktape/pull/23573). Roll PolicyService first,
   then Environments, then the callers. Verify legacy bindings before requiring pins from callers.
 - **Policy catalog:** a binding's PolicySets, a rule's EgressCredential and a grant's
-  KubernetesRoleSets; the name in the policy record key; unowned bindings and standing
-  registrations that follow an Identity name.
+  KubernetesRoleSets and the name in the policy record key. After the
+  [standing registration writer](https://github.com/agentydragon/ducktape/pull/24102) and
+  Crossplane provider roll out, verify every active standing registration has the intended
+  Identity UID and its original credential ID. Then retire name-only registration resolution.
 - **Attribution:** [egress decisions](https://github.com/agentydragon/ducktape/pull/23560)
   and [optional mailbox sender provenance](https://github.com/agentydragon/ducktape/pull/23558).
   The authenticated Identity identifies the sender.

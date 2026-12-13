@@ -83,9 +83,6 @@ class GmailToolsClient:
         labels = [GmailLabel.model_validate(label) for label in response.get("labels", [])]
         return [label for label in labels if label.type == LabelType.USER]
 
-    def labels_get(self, label_id: str) -> GmailLabel:
-        return GmailLabel.model_validate(self.service.users().labels().get(userId="me", id=label_id).execute())
-
     def filters_create(self, criteria: FilterCriteria, action: FilterAction) -> GmailFilter:
         body = {
             "criteria": criteria.model_dump(by_alias=True, exclude_none=True),

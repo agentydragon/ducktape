@@ -2649,6 +2649,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MoveProof.holds",
         "EsmSplit.Approaches.Operations.GraphState.rename_programs",
         "EsmSplit.Approaches.Operations.GraphState.rename_sequence",
+        "EsmSplit.Approaches.Operations.GraphState.rename_readback",
         "EsmSplit.Approaches.Operations.RenameOperation.check_preserves_arrow_assignment",
         "EsmSplit.Approaches.Operations.scan_default_arrow",
         "EsmSplit.Approaches.Operations.RenameOperation.check_preserves_body_name",
@@ -2656,6 +2657,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.Renames.separated_empty",
         "EsmSplit.Approaches.Operations.Renames.Separated.restore_display",
         "EsmSplit.Approaches.Operations.Renames.checked_emission",
+        "EsmSplit.Approaches.Operations.Renames.checked_export_target",
         "EsmSplit.Approaches.Operations.Renames.display_set",
         "EsmSplit.Approaches.Operations.Renames.intermediate",
         "EsmSplit.Approaches.Operations.Renames.restore_reuse",
@@ -3037,6 +3039,7 @@ lean_library(
         ":corejs_runtime_ecmascript_object_prototype",
         ":corejs_runtime_ecmascript_typed_array_prototypes",
         ":corejs_runtime_host",
+        ":corejs_runtime_object_properties",
         ":corejs_runtime_web_realm",
     ],
 )

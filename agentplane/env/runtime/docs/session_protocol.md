@@ -4,8 +4,9 @@ Runtime owns native Session state, adapters, durable records and journals. This 
 records the current Session behavior and its producer side of History ingress. Environment identity,
 bootstrap, public control observation and lifecycle aggregation belong to Environment Runtime.
 
-The shared Session messages are in [`session.proto`](../../../proto/session.proto); the current
-public control RPCs are in [Environment Runtime control](../control/environment_runtime.proto).
+The shared Session messages are in [`session.proto`](../../../proto/session.proto).
+[HarnessHost](../../../harness_host/harness_host.proto) defines Session RPCs.
+[Environment Runtime](../control/environment_runtime.proto) defines environment control.
 
 ## Sessions
 
@@ -85,13 +86,13 @@ The journal records `TurnCompleted` only when its turn id matches the active-tur
 stale and duplicate completion notifications are no-ops. A native frame that carried one remains
 retained verbatim as `Native`.
 
-| Family  | Events                                                                                                                                       |
-| ------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| harness | `HarnessStarted` (resumed, pid), `HarnessExited` (exit code, stopped by the Runtime), `HarnessLost`, `HarnessStderr` (one raw read)          |
-| command | `CommandAdmitted`, `CommandFailed`, `CommandNoop`, `HarnessUserMessageConfirmed`, `ModelChanged`                                             |
-| turn    | `TurnStarted`, `TurnCompleted` (`COMPLETED`, `INTERRUPTED`, `FAILED`, `PROCESS_LOST`)                                                        |
-| item    | `ItemStarted` (assistant text, reasoning, tool call), `TextDelta`, `ToolArgumentsDelta`, `ToolArguments`, `ToolOutputDelta`, `ItemCompleted` |
-| native  | `Native` (direction, exact line)                                                                                                             |
+| Family  | Events                                                                                                                                                     |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| harness | `HarnessStarted` (resumed, pid), `HarnessLaunchFailed`, `HarnessExited` (exit code, stopped by the Runtime), `HarnessLost`, `HarnessStderr` (one raw read) |
+| command | `CommandAdmitted`, `CommandFailed`, `CommandNoop`, `HarnessUserMessageConfirmed`, `ModelChanged`, `ReasoningEffortChanged`                                 |
+| turn    | `TurnStarted`, `TurnCompleted` (`COMPLETED`, `INTERRUPTED`, `FAILED`, `PROCESS_LOST`)                                                                      |
+| item    | `ItemStarted` (assistant text, reasoning, tool call), `TextDelta`, `ToolArgumentsDelta`, `ToolArguments`, `ToolOutputDelta`, `ItemCompleted`               |
+| native  | `Native` (direction, exact line)                                                                                                                           |
 
 Connection-loss behavior pinned by `native/{claude,codex}/test_connection_loss.py` and
 [`test_turns.py`](../../e2e/test_turns.py): with the Runtime driving the
@@ -129,8 +130,8 @@ reply fields. User tool results have their own wire type.
   `CommandAdmitted` Event together. Admission means the Runtime owns trying to process that exact command;
   it does not claim a native effect or a scheduling category. Malformed commands are transport
   errors and have no admission event.
-- A later causal event is the terminal result: `HarnessUserMessageConfirmed`, `ModelChanged`, an
-  interrupted `TurnCompleted`, `CommandFailed`, or `CommandNoop`. Re-submitting an already
+- A later causal event is the terminal result: `HarnessUserMessageConfirmed`, `ModelChanged`, `ReasoningEffortChanged`,
+  an interrupted `TurnCompleted`, `CommandFailed`, or `CommandNoop`. Re-submitting an already
   journaled command id does not dispatch it again. Restart recovery is a separate boundary:
   it replays committed Events unchanged and reconciles nonterminal commands with their original ids.
   Native execution before durable effect evidence is not proven duplicate-free across restart, so a
@@ -149,11 +150,18 @@ reply fields. User tool results have their own wire type.
   command unresolved; legacy items without an ID are not matched by text or replayed.
 - `InterruptTurn` is terminal when the named turn reports `INTERRUPTED`, whose
   `interrupted_by_command_id` names the command. If the turn is already over it is a `CommandNoop`.
-- `ChangeModel` has harness-specific native effects. Claude sends `set_model` and reports
-  `ModelChanged` after its successful control response. Codex retains the request until a later
-  `turn/start` response proves that selected model was used; a superseded pending request is a
-  `CommandNoop`. Neither harness's behavior is represented as a public "now" or "at boundary"
-  choice.
+- `ChangeModel` and `ChangeReasoningEffort` have causal `ModelChanged` and
+  `ReasoningEffortChanged` Events that confirm the change. Callers cannot select a timing boundary.
+  - Claude sends `set_model` or `apply_flag_settings` with `effortLevel` and waits for the
+    corresponding successful control response. A refusal fails that command. The pinned CLI
+    accepts a model change during an active turn. The [native tests](../../../native/claude/test_active_turn.py)
+    check the next model request.
+  - Codex selects the latest pending value of each setting for the next `turn/start`.
+    Superseded requests end as `CommandNoop`. A successful response confirms the selected
+    settings. A refusal fails those commands and their accompanying input. The caller must
+    let the next input through while a setting is pending.
+  - The [Runtime tests](../../e2e/test_turns.py) check admission, confirmation and the actual
+    upstream effort for both harnesses.
 - A Claude model change is rejected with a new-session diagnostic when the current and requested routes
   have different configured context windows, including a transition between a configured and
   unlisted route. Same-window changes and changes between unlisted models keep their existing
@@ -341,16 +349,15 @@ what a client that reads `Native` has to work with differs by harness:
   frame outside the wire union parse and then fall through the adapter's dispatch. `<system-reminder>`
   blocks have only ever been observed in the request the harness sends upstream, which the
   recording proxy sees and the Runtime does not; whether the harness also emits them on stdout is
-  unknown. Hook events need `--include-hook-events`, which the Runtime does not pass, and a
-  `hook_callback` control request is refused so the turn cannot block on it.
+  unknown. The Runtime omits `--include-hook-events` for command hooks and refuses
+  `hook_callback` control requests so the turn cannot block on them.
 - **Codex.** Notifications (`thread/compacted`, `hook/started`, `hook/completed`, `warning`,
   `deprecationNotice`) fall through dispatch the same way. Item-shaped ones do not: `contextCompaction`
   and `hookPrompt` reach `UnknownItem` and are emitted as **tool calls** named after the item type,
   so they already appear in a conversation view, mislabelled.
 
-The hook wire surface above is observed live only by the capture probe's `hooks` and `hooks_deny`
-scenarios ([hooks](../../../docs/hooks.md)); the scripted tests and the Runtime run with
-hooks off, so the Runtime's own handling of it is read off the harnesses' schemas.
+The [hook probes and scripted tests](../../../docs/hooks.md) exercise the native CLIs directly.
+The Runtime leaves hooks off, so its handling of these frames is inferred from the adapters.
 
 ## Not covered yet
 

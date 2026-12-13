@@ -84,7 +84,7 @@ func newFixture(t *testing.T) fixture {
 	}
 	// Launches read Sandbox records and their Identities only; no Pod or ServiceAccount exists here.
 	objects := fake.NewClientBuilder().WithScheme(scheme).Build()
-	identities := policyservice.New(t, objects, namespace, peertls.ActionsURI)
+	identities := policyservice.New(t, namespace, peertls.ActionsURI)
 	for _, name := range []string{testDefaultPolicy, testExtraPolicy} {
 		identities.SeedDatabasePolicySet(t, name, policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
 			Type: "egress", Hosts: []string{"test.invalid"},

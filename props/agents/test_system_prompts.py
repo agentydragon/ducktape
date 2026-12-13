@@ -13,6 +13,7 @@ import pytest_bazel
 
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from props.agents.runtime import render_system_prompt
+from props.agents.schema import RelationKind, describe_table
 from props.core.agent_types import CriticDevImproveTypeConfig, CriticDevOptimizeTypeConfig, TargetMetric
 from props.core.ids import SnapshotSlug
 from props.core.models.examples import WholeSnapshotExample
@@ -20,6 +21,7 @@ from props.core.models.examples import WholeSnapshotExample
 
 def _write_output(name: str, content: str) -> None:
     """Write rendered prompt to undeclared test outputs."""
+    assert "Unknown table:" not in content
     dest = undeclared_outputs_dir() / name
     dest.write_text(content)
 
@@ -47,6 +49,13 @@ def test_grader_prompt():
     )
     _write_output("grader.md", rendered)
     assert "test/snapshot-001" in rendered
+    assert '"name": "examples"' in rendered
+
+
+def test_examples_relation_is_registered_as_a_view():
+    examples = describe_table("examples")
+    assert examples is not None
+    assert examples.kind == RelationKind.VIEW
 
 
 def test_critic_dev_optimize_prompt():

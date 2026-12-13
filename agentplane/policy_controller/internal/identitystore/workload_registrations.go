@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 	"k8s.io/apimachinery/pkg/api/equality"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 // RegistrationsChannel is notified when a registration row changes, so the provisioner issues
@@ -231,6 +232,24 @@ func (s *Store) UpdateWorkloadRegistration(ctx context.Context, epoch int64, nam
 		if accepted := record.Status.AcceptedBinding; accepted != nil && !equality.Semantic.DeepEqual(accepted, spec.Binding) {
 			invalidateRegistration(record)
 		}
+		return nil
+	})
+}
+
+// PinStandingIdentity narrows a legacy subject to the live incarnation without
+// replacing its issued credential. The caller has checked declaration ownership
+// at expected. The revision check and live Identity lock fence both objects.
+func (s *Store) PinStandingIdentity(ctx context.Context, epoch int64, namespace, name string, expected RegistrationVersion, uid string) error {
+	return s.changeRegistration(ctx, epoch, namespace, name, expected, func(tx *sql.Tx, record *workloadapi.WorkloadCredential) error {
+		subject := record.Spec.Subject.Identity
+		if subject == nil || subject.UID != "" || uid == "" || record.Spec.Binding != nil || record.Spec.Pod != nil || record.Status.AcceptedBinding != nil {
+			return ErrRegistrationChanged
+		}
+		subject.UID = types.UID(uid)
+		if err := requireRegistrationSubject(ctx, tx, record.Spec.Subject); err != nil {
+			return err
+		}
+		record.Generation++
 		return nil
 	})
 }

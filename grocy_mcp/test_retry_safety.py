@@ -17,8 +17,7 @@ import httpx2
 import pytest
 import pytest_bazel
 import respx
-from fastmcp.client import Client
-from fastmcp.client.transports import FastMCPTransport
+from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 from grocy_mcp.batch_tools import build_batch_tools_mcp
@@ -28,7 +27,7 @@ from grocy_mcp.request_scoped_openapi import borrowed_http_client_provider
 from grocy_mcp.testing.results import unwrap_result
 
 BASE_URL = "https://grocy.example.com/api"
-# Not every test calls every route _setup_entity_routes registers.
+# Tests use different subsets of the shared entity routes.
 pytestmark = pytest.mark.httpx2(base_url=BASE_URL, assert_all_called=False)
 
 PRODUCTS = [{"id": 1, "name": "TestProduct", "qu_id_stock": 1, "location_id": 1}]
@@ -39,26 +38,17 @@ CONVERSIONS: list[dict[str, object]] = []  # no conversions in these tests
 ADD_RESPONSE = [{"transaction_id": "tx-123", "amount": 5}]
 
 
-def _settings() -> ServerSettings:
-    return ServerSettings(grocy_url=BASE_URL.removesuffix("/api"), max_retries=2, retry_base_delay=0.01)
-
-
-def _setup_entity_routes(router: respx.Router) -> None:
-    """Register routes the Grocy client's entity methods need."""
+@pytest.fixture
+async def mcp_client(httpx2_mock: respx.Router) -> AsyncGenerator[tuple[Client, respx.Router]]:
+    router = httpx2_mock
     router.get("/objects/products").respond(json=PRODUCTS)
     router.get("/objects/locations").respond(json=LOCATIONS)
     router.get("/objects/quantity_units").respond(json=QUS)
     router.get("/objects/quantity_unit_conversions_resolved").respond(json=CONVERSIONS)
-
-
-@pytest.fixture
-async def mcp_client(httpx2_mock: respx.Router) -> AsyncGenerator[tuple[Client, respx.Router]]:
-    """MCP client + respx router for configuring per-test responses."""
-    router = httpx2_mock
-    _setup_entity_routes(router)
+    settings = ServerSettings(grocy_url=BASE_URL.removesuffix("/api"), max_retries=2, retry_base_delay=0.01)
     async with GrocyClient(base_url=BASE_URL) as http_client:
-        mcp = build_batch_tools_mcp(_settings(), client_provider=borrowed_http_client_provider(http_client))
-        async with Client(FastMCPTransport(mcp)) as client:
+        mcp = build_batch_tools_mcp(settings, client_provider=borrowed_http_client_provider(http_client))
+        async with Client(mcp) as client:
             yield client, router
 
 

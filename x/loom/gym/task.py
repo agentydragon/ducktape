@@ -14,6 +14,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from finance.calendar_months import is_next_calendar_month
+
 
 class BinaryQuestion(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -171,9 +173,7 @@ class Task(BaseModel):
         # The anchor month's close is only knowable once the month ends, so
         # every generated task's as_of is the first day of anchor month + 1.
         if self.grid is not None and (
-            self.as_of.day != 1
-            or self.grid.anchor.day != 1
-            or self.grid.anchor.year * 12 + self.grid.anchor.month + 1 != self.as_of.year * 12 + self.as_of.month
+            self.as_of.day != 1 or self.grid.anchor.day != 1 or not is_next_calendar_month(self.grid.anchor, self.as_of)
         ):
             raise ValueError(f"grid anchor must be the month before as_of: {self.grid.anchor=} {self.as_of=}")
         if (

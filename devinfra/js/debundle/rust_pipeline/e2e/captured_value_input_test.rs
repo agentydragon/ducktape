@@ -5,7 +5,7 @@ use analysis_vocabulary::inputs::{NativeIntrinsic, ValueInputRef};
 use analysis_vocabulary::report_schema::{
     NativeIntegrityGuard, NativeIntegrityUse, NativeMutationOperation, NativeMutationWitness,
 };
-use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
+use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring, node_execution};
 use debundle_e2e_support::*;
 use graph::report::SourceUnitReport;
 use std::collections::BTreeSet;
@@ -528,10 +528,7 @@ fn returned_descendant_alias_wrapper_and_container_keep_array_iterator_barriers(
             "missing captured input or global barrier for {flow_source}: {witnesses:#?}"
         );
         let copied = node_declaring(&graph, "copied");
-        let execution = copied
-            .synchronous_execution
-            .as_ref()
-            .expect("spread execution");
+        let execution = node_execution(copied);
         assert!(
             execution.native_integrity_checks.iter().any(|check| {
                 check.guard == NativeIntegrityGuard::ArrayIntrinsics
@@ -699,10 +696,7 @@ fn prototype_absence_keeps_captured_census_provenance() {
     assert_preserved_entry_output(&fixture, "3 1\n");
     let graph = fixture.dependency_graph();
     let result = node_declaring(&graph, "result");
-    let execution = result
-        .synchronous_execution
-        .as_ref()
-        .expect("result execution");
+    let execution = node_execution(result);
     assert!(
         execution
             .native_prototype_property_checks
@@ -740,10 +734,7 @@ fn checked_record_factory_purity_keeps_captured_prototype_census_dependencies() 
     let graph = fixture.dependency_graph();
     let command = node_declaring(&graph, "command");
     assert_pure_with_capture(command);
-    let execution = command
-        .synchronous_execution
-        .as_ref()
-        .expect("factory execution");
+    let execution = node_execution(command);
     assert!(execution.complete, "{command:#?}");
     assert!(
         execution
@@ -844,10 +835,7 @@ fn primitive_set_split_keeps_the_same_input_in_purity_and_callback_timing() {
     let graph = fixture.dependency_graph();
     let unique = node_declaring(&graph, "unique");
     assert_pure_with_capture(unique);
-    let execution = unique
-        .synchronous_execution
-        .as_ref()
-        .expect("Set construction");
+    let execution = node_execution(unique);
     assert!(execution.complete, "{unique:#?}");
     assert!(
         guard_uses_capture(

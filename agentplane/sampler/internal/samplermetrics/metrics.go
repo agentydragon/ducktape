@@ -30,10 +30,13 @@ type instruments struct {
 	handoffPhase, handoffIntervening, toRequest                         metric.Float64Histogram
 	batch                                                               metric.Int64Histogram
 	events, pairs                                                       metric.Int64Counter
+	terminalWireReads                                                   metric.Int64Histogram
+	terminalFirstReadToCommit                                           metric.Float64Histogram
 	mu                                                                  sync.Mutex
 	pending                                                             map[*Stream]int
 	sendPhase                                                           metric.Float64Histogram
 	sendJournal                                                         metric.Float64Histogram
+	lookups                                                             metric.Int64Counter
 }
 
 func newInstruments(m metric.Meter) *instruments {
@@ -53,10 +56,14 @@ func newInstruments(m metric.Meter) *instruments {
 		handoffIntervening: must(m.Float64Histogram("sampler_handoff_intervening_transaction_seconds",
 			metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600))),
 		toRequest: seconds("handoff_to_request"),
+		lookups:   must(m.Int64Counter("sampler_turn_checkpoint_lookups_total")),
 		pairs:     must(m.Int64Counter("sampler_handoff_pairs_total")),
 		batch:     must(m.Int64Histogram("sampler_evidence_batch_size", metric.WithExplicitBucketBoundaries(1, 2, 4, 8, 16, 32, 64, 128))),
 		events:    must(m.Int64Counter("sampler_provider_events_total")),
 		pending:   make(map[*Stream]int),
+		terminalWireReads: must(m.Int64Histogram("sampler_terminal_wire_reads",
+			metric.WithExplicitBucketBoundaries(1, 2, 3, 4, 8, 12, 16, 24, 32, 64))),
+		terminalFirstReadToCommit: seconds("terminal_first_read_to_commit"),
 	}
 	count := must(m.Int64ObservableGauge("sampler_pending_provider_events"))
 	age := must(m.Float64ObservableGauge("sampler_oldest_unpersisted_event_age_seconds", metric.WithUnit("s")))
@@ -97,6 +104,10 @@ type Stream struct {
 	prefix  [5]byte
 	length  int
 	data    bool
+
+	lastReadAt time.Time
+	blockAt    time.Time
+	blockReads int64
 }
 
 func NewStream(ctx context.Context, r io.Reader) *Stream {
@@ -106,6 +117,13 @@ func NewStream(ctx context.Context, r io.Reader) *Stream {
 func (s *Stream) Read(p []byte) (int, error) {
 	n, err := s.Reader.Read(p)
 	at := time.Now()
+	if n > 0 {
+		s.lastReadAt = at
+		if s.blockReads == 0 {
+			s.blockAt = at
+		}
+		s.blockReads++
+	}
 	frames := 0
 	for _, c := range p[:n] {
 		if c == '\n' {
@@ -134,7 +152,26 @@ func (s *Stream) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// BeginBlock runs after each SSE separator. Any bytes already buffered for
+// the next block came from the same read as the separator's final newline.
+func (s *Stream) BeginBlock(buffered bool) {
+	s.blockReads = 0
+	if buffered {
+		s.blockReads = 1
+		s.blockAt = s.lastReadAt
+	}
+}
+
+// TerminalCommitted includes raw evidence writes and waits between fragments.
+func (s *Stream) TerminalCommitted() {
+	elapsed := time.Since(s.blockAt)
+	s.metrics.terminalWireReads.Record(s.ctx, s.blockReads)
+	s.metrics.terminalFirstReadToCommit.Record(s.ctx, elapsed.Seconds())
+}
+
 func (s *Stream) Close() {
+	s.blockReads = 0
+	s.blockAt = time.Time{}
 	s.metrics.mu.Lock()
 	delete(s.metrics.pending, s)
 	s.metrics.mu.Unlock()
@@ -365,6 +402,17 @@ func handoffPhaseLabels(direction, phase string) metric.MeasurementOption {
 
 func handoffGroupLabels(direction, group string) metric.MeasurementOption {
 	return metric.WithAttributes(attribute.String("direction", direction), attribute.String("operation_group", group))
+}
+
+// TurnCheckpointLookup counts decisions, including reloads that later fail.
+// Each lookup uses the last committed publisher, or "empty" before publication.
+func TurnCheckpointLookup(ctx context.Context, source string, reused bool) {
+	outcome := "reload"
+	if reused {
+		outcome = "reuse"
+	}
+	defaultMetrics().lookups.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("source", source), attribute.String("outcome", outcome)))
 }
 
 func operationGroup(operation string) string {

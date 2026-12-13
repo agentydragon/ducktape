@@ -37,7 +37,7 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 			objects := fake.NewClientBuilder().WithScheme(scheme).Build()
 			ctx := t.Context()
 			namespace := "fake-action-wake-" + uuid.NewString()[:8]
-			policy := policyservicetesting.New(t, objects, namespace, peertls.SessionDispatcherURI)
+			policy := policyservicetesting.New(t, namespace, peertls.SessionDispatcherURI)
 			created := policy.CreateIdentityAndWait(t, "fake-action-owner")
 			identity := &identitypb.Identity{Name: created.Name, Uid: created.UID}
 			generation := int64(19)

@@ -732,7 +732,7 @@ def generate_manifests(root: Path) -> None:
     crossplane_opentofu_provider_artifact = artifact(
         crossplane.OPENTOFU_PROVIDER_KUSTOMIZATION_NAME, crossplane.OPENTOFU_PROVIDER_OUTPUT_DIR
     )
-    crossplane_opentofu_provider_kustomization = crossplane.opentofu_provider(
+    crossplane_opentofu_provider_kustomization = crossplane.provider_kustomization(
         flux_chart,
         write_directory(
             root,
@@ -760,7 +760,8 @@ def generate_manifests(root: Path) -> None:
                 ),
             ),
         ),
-        crossplane_kustomization,
+        depends_on=(crossplane_kustomization,),
+        description="Install the OpenTofu provider after Crossplane core; its Workspace resources reconcile separately.",
     )
     clickhouse_artifact = artifact("clickhouse", clickhouse_installation.OUTPUT_DIR)
     clickhouse_kustomization = clickhouse_installation.clickhouse(
@@ -1592,12 +1593,12 @@ def generate_manifests(root: Path) -> None:
     crossplane_litellm_provider_artifact = artifact(
         crossplane.LITELLM_PROVIDER_KUSTOMIZATION_NAME, crossplane.LITELLM_PROVIDER_OUTPUT_DIR
     )
-    crossplane_provider_kustomization = crossplane.litellm_provider(
+    crossplane_litellm_provider_kustomization = crossplane.provider_kustomization(
         flux_chart,
         write_directory(root, crossplane_litellm_provider_artifact, crossplane.litellm_provider_chart),
-        crossplane_kustomization,
-        external_secrets_operator_kustomization,
-        forgejo_images_kustomization,
+        depends_on=(crossplane_kustomization, external_secrets_operator_kustomization, forgejo_images_kustomization),
+        extra_health_check_exprs=(crossplane.FORGEJO_PULL_SECRET_HEALTH,),
+        description="Install the LiteLLM Upjet provider after Crossplane core; LiteLLM resources reconcile separately.",
     )
     forgejo_images_workspace_artifact = artifact(forgejo_images.WORKSPACE_NAME, forgejo_images.WORKSPACE_DIR)
     opentofu.workspace_kustomization(
@@ -2293,25 +2294,28 @@ def generate_manifests(root: Path) -> None:
                 "litellm-atlas-inference-atlas-key.sops.yaml",
             ],
         ),
-        crossplane_provider_kustomization,
+        crossplane_litellm_provider_kustomization,
         litellm_kustomization,
     )
     buildbuddy_provider_artifact = artifact(
         buildbuddy_provider.NAME, buildbuddy_provider.OUTPUT_DIR, buildbuddy_provider.PINS_DIR
     )
-    buildbuddy_provider_kustomization = buildbuddy_provider.resources(
+    buildbuddy_provider_kustomization = crossplane.provider_kustomization(
         flux_chart,
         write_directory(root, buildbuddy_provider_artifact, buildbuddy_provider.chart, include_copied_components=True),
-        crossplane_provider_kustomization,
-        litellm_kustomization,
-        cert_manager_environment_kustomization,
+        depends_on=(
+            crossplane_litellm_provider_kustomization,
+            litellm_kustomization,
+            cert_manager_environment_kustomization,
+        ),
+        description="Install the BuildBuddy provider after Crossplane and its registry credentials are ready.",
     )
     crossplane_provider_agentplane_artifact = artifact(
         crossplane_provider_agentplane.NAME,
         crossplane_provider_agentplane.OUTPUT_DIR,
         crossplane_provider_agentplane.PINS_DIR,
     )
-    crossplane_provider_agentplane_kustomization = crossplane_provider_agentplane.resources(
+    crossplane_provider_agentplane_kustomization = crossplane.provider_kustomization(
         flux_chart,
         write_directory(
             root,
@@ -2319,8 +2323,8 @@ def generate_manifests(root: Path) -> None:
             crossplane_provider_agentplane.chart,
             include_copied_components=True,
         ),
-        crossplane_provider_kustomization,
-        cert_manager_environment_kustomization,
+        depends_on=(crossplane_litellm_provider_kustomization, cert_manager_environment_kustomization),
+        description="Install the Agentplane Identity provider after Crossplane, its registry credentials and the workload CA.",
     )
     litellm_buildbuddy_crossplane_artifact = artifact(
         litellm_buildbuddy_crossplane.NAME, litellm_buildbuddy_crossplane.OUTPUT_DIR

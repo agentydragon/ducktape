@@ -3,7 +3,7 @@
 Endpoints:
 - GET, HEAD /v2/ - API version check (returns 401 auth challenge if unauthenticated)
 - PUT /v2/{repo}/manifests/{ref} - Push manifest with metadata recording
-- All other /v2/* - Proxied with method-based ACL (GET/HEAD=read, POST/PATCH/PUT=write)
+- All other /v2/* - Require critic development access
 """
 
 from __future__ import annotations
@@ -26,8 +26,8 @@ from props.backend.auth import (
     AnonymousIdentity,
     AuthenticatedIdentity,
     RequestIdentity,
+    has_critic_dev_access,
     is_admin_or_evaluator,
-    is_critic_dev_agent,
 )
 from props.core.oci_utils import BUILTIN_TAG, get_upstream_registry_config, is_digest
 from props.db.async_database import AsyncDatabase
@@ -212,7 +212,7 @@ def _deny(identity: RequestIdentity, action: str) -> HTTPException:
     """Return 401 for anonymous callers (triggers auth challenge), 403 for authenticated."""
     if isinstance(identity, AnonymousIdentity):
         return HTTPException(status_code=401, headers={"WWW-Authenticate": 'Basic realm="props"'})
-    return HTTPException(status_code=403, detail=f"{identity} not allowed to {action}")
+    return HTTPException(status_code=403, detail=f"Not allowed to {action}")
 
 
 def _is_grader_builtin_push(repo: str, ref: str) -> bool:
@@ -231,15 +231,15 @@ def _is_grader_builtin_push(repo: str, ref: str) -> bool:
 @router.put("/v2/{repo}/manifests/{ref}", include_in_schema=False)
 async def put_manifest(request: Request, repo: str, ref: str, admin_db: RegistryDb, auth: RegistryAuth) -> Response:
     """Push a manifest — records agent definition on success."""
-    agent_run_id = (
-        auth.role.agent_run_id if isinstance(auth, AuthenticatedIdentity) and isinstance(auth.role, AgentRole) else None
-    )
-    if not (is_admin_or_evaluator(auth) or is_critic_dev_agent(auth)):
+    if not has_critic_dev_access(auth):
         raise _deny(auth, "push to registry")
 
     if not is_digest(ref) and not is_admin_or_evaluator(auth):
         raise _deny(auth, "push by tag")
 
+    agent_run_id = (
+        auth.role.agent_run_id if isinstance(auth, AuthenticatedIdentity) and isinstance(auth.role, AgentRole) else None
+    )
     body = await request.body()
     response = await _proxy_to_upstream(request)
 
@@ -263,10 +263,7 @@ async def put_manifest(request: Request, repo: str, ref: str, admin_db: Registry
 
 @router.api_route("/v2/{path:path}", methods=["GET", "HEAD", "POST", "PATCH", "PUT"], include_in_schema=False)
 async def registry_proxy(request: Request, path: str, auth: RegistryAuth) -> Response:
-    """Proxy OCI registry requests with method-based ACL (read for GET/HEAD, write for mutations)."""
-    if request.method in ("GET", "HEAD"):
-        if not (is_admin_or_evaluator(auth) or is_critic_dev_agent(auth)):
-            raise _deny(auth, "read from registry")
-    elif not (is_admin_or_evaluator(auth) or is_critic_dev_agent(auth)):
-        raise _deny(auth, "push to registry")
+    if not has_critic_dev_access(auth):
+        action = "read from registry" if request.method in ("GET", "HEAD") else "push to registry"
+        raise _deny(auth, action)
     return await _proxy_to_upstream(request)
