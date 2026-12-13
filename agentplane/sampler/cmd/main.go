@@ -30,9 +30,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
 	samplerrpc "github.com/agentydragon/ducktape/agentplane/sampler/internal/rpc"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
+	"go.opentelemetry.io/otel"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
@@ -103,6 +105,11 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 		return atStartupStage("service_database", err)
 	}
 	defer db.Close()
+	poolMetrics, err := samplermetrics.RegisterDatabasePoolMetrics(otel.Meter("agentplane/sampler/database"), db.Stats)
+	if err != nil {
+		return atStartupStage("database_pool_metrics", err)
+	}
+	defer poolMetrics.Unregister()
 	if err := os.MkdirAll(settings.Logs, 0700); err != nil {
 		return atStartupStage("logs_directory", err)
 	}

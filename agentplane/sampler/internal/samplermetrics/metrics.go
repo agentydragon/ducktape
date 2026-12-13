@@ -26,17 +26,17 @@ var defaultMetrics = sync.OnceValue(func() *instruments {
 })
 
 type instruments struct {
-	generation, lag, projection, transaction, phase, toCell, toSampling metric.Float64Histogram
-	handoffPhase, handoffIntervening, toRequest, sharedHandoffPhase     metric.Float64Histogram
-	batch                                                               metric.Int64Histogram
-	events, pairs, coalescedReads                                       metric.Int64Counter
-	terminalWireReads                                                   metric.Int64Histogram
-	terminalFirstReadToCommit                                           metric.Float64Histogram
-	mu                                                                  sync.Mutex
-	pending                                                             map[*Stream]int
-	sendPhase                                                           metric.Float64Histogram
-	sendJournal                                                         metric.Float64Histogram
-	lookups                                                             metric.Int64Counter
+	generation, lag, projection, transaction, phase, databasePhase, toCell, toSampling metric.Float64Histogram
+	handoffPhase, handoffIntervening, toRequest, sharedHandoffPhase                    metric.Float64Histogram
+	batch                                                                              metric.Int64Histogram
+	events, pairs, coalescedReads                                                      metric.Int64Counter
+	terminalWireReads                                                                  metric.Int64Histogram
+	terminalFirstReadToCommit                                                          metric.Float64Histogram
+	mu                                                                                 sync.Mutex
+	pending                                                                            map[*Stream]int
+	sendPhase                                                                          metric.Float64Histogram
+	sendJournal                                                                        metric.Float64Histogram
+	lookups                                                                            metric.Int64Counter
 }
 
 func newInstruments(m metric.Meter) *instruments {
@@ -48,7 +48,9 @@ func newInstruments(m metric.Meter) *instruments {
 		sendJournal: seconds("javascript_send_journal"),
 		generation:  seconds("provider_generation"), lag: seconds("provider_completion_lag"),
 		projection: seconds("wire_to_projection"), transaction: seconds("evidence_transaction"),
-		phase:      seconds("evidence_phase"),
+		phase: seconds("evidence_phase"),
+		databasePhase: must(m.Float64Histogram("sampler_database_transaction_phase_seconds",
+			metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.0001, .00025, .0005, .001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10))),
 		toCell:     seconds("sampling_result_to_cell_dispatch"),
 		toSampling: seconds("cell_result_to_sampling_dispatch"),
 		handoffPhase: must(m.Float64Histogram("sampler_handoff_phase_seconds",
@@ -239,6 +241,16 @@ func JavaScriptSendJournal(ctx context.Context, frame map[string]any, elapsed ti
 
 func Phase(ctx context.Context, name string, start time.Time) {
 	defaultMetrics().phase.Record(ctx, time.Since(start).Seconds(), label("phase", name))
+}
+
+// DatabaseTransactionPhase records a fixed database transaction phase. Callers
+// use only the bounded phase names "begin" and "name".
+func DatabaseTransactionPhase(ctx context.Context, phase string, elapsed time.Duration) {
+	defaultMetrics().recordDatabaseTransactionPhase(ctx, phase, elapsed)
+}
+
+func (i *instruments) recordDatabaseTransactionPhase(ctx context.Context, phase string, elapsed time.Duration) {
+	i.databasePhase.Record(ctx, elapsed.Seconds(), label("phase", phase))
 }
 
 func Transaction(ctx context.Context, start time.Time, size int, coalesced bool, err error) {

@@ -2,6 +2,7 @@ package samplermetrics
 
 import (
 	"context"
+	"database/sql"
 	"math"
 	"strings"
 	"testing"
@@ -33,6 +34,52 @@ func TestJavaScriptSendJournal(t *testing.T) {
 	}
 	if len(want) > 0 {
 		t.Fatal(want)
+	}
+}
+
+func TestDatabaseTransactionPhases(t *testing.T) {
+	provider, reader := metrics.New(t)
+	i := newInstruments(provider.Meter("test"))
+	i.recordDatabaseTransactionPhase(t.Context(), "begin", 3*time.Millisecond)
+	i.recordDatabaseTransactionPhase(t.Context(), "name", 5*time.Millisecond)
+	got := metrics.Collect(t, reader)["sampler_database_transaction_phase_seconds"].Data.(metricdata.Histogram[float64])
+	want := map[string]float64{"begin": .003, "name": .005}
+	for _, point := range got.DataPoints {
+		labels := stringAttributes(point.Attributes.ToSlice())
+		phase := labels["phase"]
+		if len(labels) != 1 || point.Count != 1 || math.Abs(point.Sum-want[phase]) > 1e-9 {
+			t.Fatal(point)
+		}
+		delete(want, phase)
+	}
+	if len(want) != 0 {
+		t.Fatal(want)
+	}
+}
+
+func TestDatabasePoolMetricsSampleDBStats(t *testing.T) {
+	provider, reader := metrics.New(t)
+	stats := sql.DBStats{MaxOpenConnections: 16, OpenConnections: 12, InUse: 8, WaitCount: 4, WaitDuration: 3 * time.Second}
+	registration, err := RegisterDatabasePoolMetrics(provider.Meter("test"), func() sql.DBStats { return stats })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registration.Unregister()
+	got := metrics.Scalars(t, reader)
+	want := map[string]float64{
+		"sampler_database_connections_open":        12,
+		"sampler_database_connections_in_use":      8,
+		"sampler_database_connections_limit":       16,
+		"sampler_database_pool_waits_total":        4,
+		"sampler_database_pool_wait_seconds_total": 3,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("pool metrics = %v, want %v", got, want)
+	}
+	for name, value := range want {
+		if got[name] != value {
+			t.Errorf("%s = %v, want %v", name, got[name], value)
+		}
 	}
 }
 
