@@ -7,6 +7,7 @@ exports_files([
     "first_user_message.txt",
     "scratch_system_note.txt",
     "sim.txt",
+    "variants.json",
 ])
 
 py_library(
@@ -26,10 +27,12 @@ py_library(
         "first_user_message.txt",
         "scratch_system_note.txt",
         "sim.txt",
+        "variants.json",
     ],
     visibility = ["//skills/info_gathering/evals:__subpackages__"],
     deps = [
         "//skills/eval_infra:eval_prompt",
+        "@pypi//pydantic",
         "@rules_python//python/runfiles",
     ],
 )

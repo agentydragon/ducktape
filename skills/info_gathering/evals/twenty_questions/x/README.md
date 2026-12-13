@@ -1,15 +1,14 @@
 # Twenty Questions Framework Comparison
 
-Reimplementation of the Twenty Questions eval game across 7 agent frameworks to compare developer experience and ergonomics.
+Compare how agent frameworks implement the [Twenty Questions eval](../twenty_questions.py).
 
-## The Game
+## The game
 
-Two LLM agents alternate turns:
+The guesser asks yes/no questions and makes guesses. The simulator knows the secret and uses tools to answer, accept a guess, or report invalid input.
 
-- **Guesser**: Asks yes/no questions (has the info-gathering skill system prompt)
-- **Simulator**: Holds a secret, responds via tool calls only (`answer` or `correct_answer`)
+[variants.json](../variants.json) defines the domains, secrets and turn limits. For `wide`, the Python framework comparisons use `python_comparison_turn_limit` (40 turns since [#1016](https://github.com/agentydragon/ducktape/pull/1016)). The main runner, Rig and Genkit use `turn_limit` (25 turns). Compare timeout rates only for runs with the same budget.
 
-**Variants**: `states` (secret="New Mexico", limit=20), `wide` (secret="a sourdough starter", limit=25)
+The runners share the [simulator prompt](../sim.txt), [opening message](../first_user_message.txt) and [scratch note](../scratch_system_note.txt). Python uses the information-gathering skill in its guesser instructions. Rig and Genkit use inline instructions.
 
 ## Frameworks
 
@@ -35,16 +34,10 @@ bazel run //skills/info_gathering/evals/twenty_questions/x:compare_results_bin -
   --results-dir /tmp/twenty_questions_results
 ```
 
-## Shared Infrastructure
+## Shared Python code
 
-- `shared/variants.py` — Variant definitions
-- `../result_types.py` — Pydantic models for results
-- `shared/cli.py` — Common CLI argument parsing
-- `shared/game_record.py` — Python framework game bookkeeping and transcript writing
-- `../prompts.py` — Prompt loading (references original files via Bazel runfiles)
-- `skills/eval_infra/docker_exec.py` — Lightweight Docker scratch container
-
-Prompts are not duplicated — they reference the originals at:
-
-- `//skills/info_gathering:SKILL.md`
-- `//skills/info_gathering/evals/twenty_questions:sim.txt`
+- [prompts.py](../prompts.py) loads the catalog and renders the prompts.
+- [result_types.py](../result_types.py) defines the result and log formats.
+- [shared/cli.py](shared/cli.py) defines the comparison arguments and model defaults.
+- [shared/game_record.py](shared/game_record.py) tracks turns and writes comparison transcripts.
+- [docker_exec.py](../../../../eval_infra/docker_exec.py) provides the scratch container.
