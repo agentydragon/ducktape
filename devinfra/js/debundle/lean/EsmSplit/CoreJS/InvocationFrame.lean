@@ -226,7 +226,12 @@ private theorem reachFrame_hostNew {r R cells A n}
     (name : String) (target : Val) (args : List Val) (ht : SafeVal A target) (ha : ∀ a ∈ args, SafeVal A a) :
     ReachFrame G r R cells A (SafeVal A) (hostNew (converse n) name target args : M W Val) := by
   have roots : ∀ a, some a ∈ ([] : List (Option Addr)) → A (.cell a) := by simp
-  apply (reachFrame_toW r R cells A target ht).bind
+  have safe : SafeVal A (hostNewTarget W.errorRealm name target) := by
+    unfold hostNewTarget
+    split
+    · simp [SafeVal, Val.nodes]
+    · exact ht
+  apply (reachFrame_toW r R cells A _ safe).bind
   intro receiver _
   apply (reachFrame_toWList args ha).bind
   intro argv _

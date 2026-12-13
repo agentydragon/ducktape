@@ -117,14 +117,13 @@ def step (services : Services Input) (fn : String) (self : Primitive)
     ((primitiveCall fn self args).getD (.unknown s!"unimplemented host function {fn}"), s, input)
 
 inductive Call where
-  | object | error | bind | typedArrayBase | objectIs | encodeURIComponent | localeUpperCase
+  | object | bind | typedArrayBase | objectIs | encodeURIComponent | localeUpperCase
   | proxy | assign | setForEach | apply | mapValues | mapNext | iterator | dateNow | arraySort
 
 /-- Resolve the calls owned by this dispatcher before inspecting the receiver
 or arguments. Other families supply their own identity lookup. -/
 def call? : String → Option Call
   | IntrinsicName.object => some .object
-  | Error.identity => some .error
   | Function.prototypeBindHandle => some .bind
   | "%TypedArray%" => some .typedArrayBase
   | Object.isHandle => some .objectIs
@@ -142,7 +141,7 @@ def call? : String → Option Call
   | _ => none
 
 def callable (name : String) : Bool :=
-  (call? name).isSome || name == Object.hasOwnHandle ||
+  (call? name).isSome || name == Error.identity || name == Object.hasOwnHandle ||
     name == Array.isArrayHandle || ArrayHostCalls.recognizes name ||
     name == IntrinsicName.stringFromCharCode || name == IntrinsicName.mathRandom ||
     name == IntrinsicName.numberPrototypeToString ||
@@ -196,8 +195,23 @@ def hostTypeof (name : String) : Option String :=
 
 open HostDispatch (continueWith)
 
+private def intrinsicErrorTarget : WVal → Bool
+  | .host name => name == Error.identity
+  | _ => false
+
+private def startError (s : State) (target : WVal) (args : List WVal) (construct : Bool) : Next :=
+  -- A plain call ignores its receiver. On construction it is newTarget:
+  -- only %Error% has the fixed prototype used by HostErrors.create.
+  if construct && !intrinsicErrorTarget target then
+    ⟨.unknown "Error construction requires the intrinsic Error new target", s, none⟩
+  else
+    match HostErrors.create s.errors args with
+    | some (next, errors) => ⟨next, {s with errors}, none⟩
+    | none => ⟨.unknown "unsupported Error message coercion or options", s, none⟩
+
 def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : Option Next := do
   let .host fn receiver args construct := msg | none
+  if fn == Error.identity then return startError s receiver args construct
   if let some next := PromiseSetup.start fn receiver args construct s.promises then
     return promiseStep s next
   if let some (next, memory) := TypedArrays.talk msg s.memory then
@@ -210,10 +224,6 @@ def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : 
   | some .object, target@(.handle _), _, true =>
     -- A different new target allocates from its prototype without coercing the first argument.
     return request s (.get target (.prim (.str "prototype"))) .objectNewTargetPrototype
-  | some .error, _, args, _ =>
-    match HostErrors.create s.errors args with
-    | some (next, errors) => return ⟨next, {s with errors}, none⟩
-    | none => return ⟨.unknown "unsupported Error message coercion or options", s, none⟩
   | some .bind, target, args, false =>
     return bindStep s (BoundFunctions.start s.boundFunctions target args)
   | some .typedArrayBase, _, _, _ =>
@@ -254,6 +264,23 @@ def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : 
     if let some next := ArrayHostCalls.start fn self args then return continueWith .array s next
     return request s (← NativeCalls.request? fn self args)
   | _, _, _, _ => none
+
+/-- An alternate new target can supply a different prototype or throw during
+lookup. Refusal leaves the native state intact and installs no continuation. -/
+theorem error_alternate_target (platform : String → Bool) (s : State) (args : List WVal)
+    (target : WVal) (other : target ≠ .host Error.identity) :
+    startNative platform (.host Error.identity target args true) s =
+      some ⟨.unknown "Error construction requires the intrinsic Error new target", s, none⟩ := by
+  have h : intrinsicErrorTarget target = false := by
+    cases target <;> simp_all [intrinsicErrorTarget]
+  change some (startError s target args true) = _
+  simp [startError, h]
+
+/-- A plain call uses the intrinsic prototype even with an arbitrary receiver. -/
+theorem error_call_receiver (platform : String → Bool) (s : State) (args : List WVal) (receiver : WVal) :
+    startNative platform (.host Error.identity receiver args false) s =
+      startNative platform (.host Error.identity (.host Error.identity) args true) s := by
+  rfl
 
 def start (services : Services Input) (platformCallable : String → Bool) (msg : Told)
     (s : State) (input : Input) : Option (HostDispatch.Next (State × Input) Frame) :=

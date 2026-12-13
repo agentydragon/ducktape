@@ -610,11 +610,21 @@ abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α �
     else
       opaqueBody hostCode [] (.host name (← sync (toW this)) (← sync (args.mapM toW)) false)
 
+/-- An explicit Error realm exposes its intrinsic constructor as a heap object.
+Preserve that exact identity on the return trip to native construction; an
+arbitrary handed object cannot be distinguished from it by handle number. -/
+def hostNewTarget (snapshot : Option ErrorRealmSnapshot) (name : String) (target : Val) : Val :=
+  if name == Error.identity && snapshot.isSome &&
+      target == .obj (snapshotConstructor snapshot chromiumErrorConstructor) then
+    .host Error.identity
+  else target
+
 /-- `new` of the host value `name`: a conversation in which the world is handed the new target as `this`, and the
 arguments. -/
 abbrev hostNew (opaqueBody : Nat → List (Option Addr) → Told → M W Val) (name : String) (newTarget : Val)
     (args : List Val) : M W Val := do
-  hostConstructed name (← opaqueBody hostCode [] (.host name (← toW newTarget) (← args.mapM toW) true))
+  hostConstructed name (← opaqueBody hostCode [] (.host name
+    (← toW (hostNewTarget W.errorRealm name newTarget)) (← args.mapM toW) true))
 
 /-- The dispatch table for a resolved call. Capability checks, object lookup
 and host conversions are the same in each observation of the evaluator.
