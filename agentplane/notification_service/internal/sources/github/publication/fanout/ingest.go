@@ -51,7 +51,7 @@ func (c *Coordinator) CatchUp(ctx context.Context, appID int64) error {
 // Receive commits a deduplicated receipt. Inline writers also publish here
 // until the deployment has rolled out support for durable receipt processing.
 func (c *Coordinator) Receive(ctx context.Context, ingest githubstate.Ingest, async bool) (bool, error) {
-	var created bool
+	var created, enqueued bool
 	err := c.runner.RunNamed(ctx, transaction.OperationIngest, func(tx transaction.Tx) error {
 		// Source facts commit under the GitHub lock before generic subscriptions are woken.
 		started := time.Now()
@@ -60,7 +60,7 @@ func (c *Coordinator) Receive(ctx context.Context, ingest githubstate.Ingest, as
 		if err != nil || !newDelivery {
 			return err
 		}
-		created = true
+		created, enqueued = true, queued
 		if queued {
 			return postgres.Notify(ctx, tx, wakeup.GitHubReceiptChannel, "")
 		}
@@ -71,6 +71,8 @@ func (c *Coordinator) Receive(ctx context.Context, ingest githubstate.Ingest, as
 		outcome = transaction.ReceiptStorageError
 	} else if !created {
 		outcome = transaction.ReceiptStorageDuplicate
+	} else if enqueued && c.receiptMetrics != nil {
+		c.receiptMetrics.enqueued.Add(context.WithoutCancel(ctx), 1)
 	}
 	transaction.RecordReceiptStorage(ctx, githubEventFamily(ingest.Event), outcome)
 	return created && err == nil, err
@@ -86,6 +88,14 @@ func (c *Coordinator) applyNext(ctx context.Context) (bool, error) {
 		applied = true
 		return c.publication.Publish(ctx, tx, d.AppID, deliveryChanges(*d))
 	})
+	if c.receiptMetrics != nil {
+		switch {
+		case err == nil && applied:
+			c.receiptMetrics.applied.Add(context.WithoutCancel(ctx), 1)
+		case err != nil && ctx.Err() == nil:
+			c.receiptMetrics.failures.Add(context.WithoutCancel(ctx), 1)
+		}
+	}
 	return applied && err == nil, err
 }
 

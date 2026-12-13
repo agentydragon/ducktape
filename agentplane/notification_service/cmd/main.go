@@ -143,6 +143,11 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	defer retryMetrics.Unregister()
 	publisher := publication.Adapter{Mode: c.GitHub.WakeMode}
 	githubFanout := fanout.New(db, runner, subscriptions, dispatcherpb.NewSessionDispatcherClient(dispatcherConnection), publisher)
+	receiptMetrics, err := githubFanout.RegisterReceiptMetrics(otel.Meter("agentplane/notification_service/github"))
+	if err != nil {
+		return fmt.Errorf("initialize GitHub receipt metrics: %w", err)
+	}
+	defer receiptMetrics.Unregister()
 	actionsSource := &actions.Source{
 		Service: actionpb.NewActionServiceClient(actionsConnection), Store: subscriptions,
 		Mailbox: dispatcherpb.NewSessionDispatcherClient(dispatcherConnection),

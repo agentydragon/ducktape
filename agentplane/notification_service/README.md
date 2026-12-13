@@ -280,12 +280,24 @@ Roll out migration 40 and the receipt worker to **every replica** before enablin
 and `github.wake_mode` unchanged. See [receipt and publication](docs/transactions.md#github-receipt-and-publication).
 
 HTTP 202 confirms durable receipt for non-ping deliveries. Compare `github.ingest` transaction
-latency with `github.apply_receipt` and check pending work in the Notifications database.
+latency with `github.apply_receipt`. The queue metrics share the prefix
+`agentplane_notifications_github_receipt_queue_`.
+
+- Take the maximum of `depth` and of `oldest_seconds` across replicas. Each samples the same
+  database. Age measures the receipt at the lowest pending position, the one the worker tries
+  next. Both gauges read zero on an empty queue and omit the sample if the query fails.
+- Sum rates of `enqueued_total` and `applied_total` across replicas to compare committed
+  arrivals and completions. Inline processing normally leaves both flat. An inline writer
+  joins an existing backlog to preserve order. Duplicates and empty polls count toward neither.
+- Sum increases in `failures_total` across replicas to count failed worker attempts.
+  Repeated failures can all refer to the same receipt.
+
+This query identifies the head of the queue in the Notifications database.
 
 ```sql
-SELECT count(*) AS pending, min(w.delivery_position) AS oldest_position,
-       now() - min(d.received_at) AS oldest_age
-FROM github_delivery_work w JOIN github_delivery d ON d.position = w.delivery_position;
+SELECT q.pending, q.oldest_position, now() - d.received_at AS oldest_age
+FROM (SELECT count(*) AS pending, min(delivery_position) AS oldest_position FROM github_delivery_work) q
+LEFT JOIN github_delivery d ON d.position = q.oldest_position;
 ```
 
 If the oldest position stops advancing, look for `GitHub receipt processing failed`.
