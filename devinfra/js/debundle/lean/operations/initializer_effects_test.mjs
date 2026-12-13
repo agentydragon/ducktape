@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { certifyMove, previewAfterRefusal, strictRefusal } from "./check_move.mjs";
-import { certify } from "./exchange_checks.mjs";
+import { certify, windowFlags } from "./exchange_checks.mjs";
 
 const enumInitializer = 'var Kind = (e => (e.enumMember = "hook", e))(Kind || {});';
 const installEnumSetter = 'Object.defineProperty(Object.prototype, "enumMember", { set(v) { console.log(v); } });';
@@ -179,8 +179,12 @@ test("public-field installation must precede an observable record initializer", 
   // Moving the declarations together keeps the actual field installation
   // and the record initializer in source order.
   const ordered = split("ordered", [0, 1, 2, 3, 4]);
-  // The reference world has no globalThis; Window also stops at the callback write.
-  previewAfterRefusal(ordered.args, { level: "all-outcomes", stop: "globalThis" });
+  // Window stops at the callback write. Only the native preload below installs
+  // the prototype proxy that observes the ordering.
+  previewAfterRefusal([...windowFlags(ordered.out), ...ordered.args], {
+    level: "all-outcomes",
+    reason: "an object is written to a property of host value window",
+  });
   assert.deepEqual(observeModule(path.join(ordered.out, "entry.mjs"), host), before);
 
   const early = split("early", [0, 1, 2, 4]);
@@ -329,14 +333,15 @@ function checkAcceptedEnum(name, promises, expected) {
     path.join(fixture, "operations.json"),
     path.join(dir, out),
   ];
-  // The per-key promises justify the pivot, not an exact exchange or ambient intrinsics.
-  const accepted = previewAfterRefusal(args("accepted", promises), {
+  // Window can log, and the ambient Object reads need ECMAScript. The
+  // per-key promises still do not justify crossing a possibly stopping call.
+  const keys = [...promises, "ecmascript"];
+  const accepted = previewAfterRefusal([...windowFlags(path.join(dir, "accepted")), ...args("accepted", keys)], {
     level: "up-to-stop",
-    stop: name === "ordinary_enum" ? "Object" : "console",
   });
   assert.deepEqual(
-    accepted.hostPromises.map((p) => p.id),
-    promises
+    accepted.hostPromises.filter((p) => p.impliedBy === null).map((p) => p.id),
+    keys
   );
   assert.deepEqual(observeModule(entry), expected);
   assert.deepEqual(observeModule(path.join(dir, "accepted", "entry.mjs")), expected);
@@ -452,9 +457,12 @@ test("extract a dense extension table spread with the iterator patch still ahead
     return { out, args: ["--host-promise", "ecmascript", entry, log, out] };
   }
 
-  // Window can log but cannot yet materialize the iterator returned by original.call(this).
+  // The wrapper logs before it reads the saved iterator method's call property.
   const accepted = split("ordered");
-  const preview = previewAfterRefusal(accepted.args, { level: "all-outcomes", stop: "console" });
+  const preview = previewAfterRefusal([...windowFlags(accepted.out), ...accepted.args], {
+    level: "all-outcomes",
+    reason: "unsupported host reference Array.prototype.values.call",
+  });
   assert.deepEqual(preview.modules.toSorted(), ["entry.mjs", "extensions.mjs", "formats.mjs", "iterator.mjs"]);
   const before = observeModule(entry);
   assert.deepEqual(before, {
@@ -536,8 +544,8 @@ test("advance a dense spread whose producer runs after an opaque prefix", () => 
   const out = path.join(dir, "split");
   const refused = strictRefusal(["--host-promise", "ecmascript", entry, operations, out]);
   assert.ok(refused.refusal.scheduleFailure);
-  // An opaque log is outside the closed depth proof and console is unavailable.
-  previewAfterRefusal([...nativeIteration, entry, operations, out], { level: "up-to-stop", stop: "console" });
+  // A normal Window log cannot establish an exact swap for all admitted worlds.
+  previewAfterRefusal([...windowFlags(out), ...nativeIteration, entry, operations, out], { level: "up-to-stop" });
   const expected = { output: "initialize\n", exports: { prefixes: ["date:", "name:", "path:", "type:"] } };
   assert.deepEqual(observeModule(entry), expected);
   assert.deepEqual(observeModule(path.join(out, path.basename(entry))), expected);
