@@ -13,7 +13,6 @@ assert.ok(baseline.ok, baseline.error);
 const run = spawnSync(
   process.env.OPERATIONS,
   [
-    "--placement-only",
     "--spec-config",
     path.join(spec, "config.yaml"),
     "--modules-root",

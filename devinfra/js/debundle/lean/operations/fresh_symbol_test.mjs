@@ -17,7 +17,7 @@ function split(flags, units, expectedExit, source) {
   const operations = path.join(dir, "operations.json");
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "early.mjs", units }]));
   const out = path.join(dir, "out");
-  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...flags, input, operations, out], {
+  const result = spawnSync(process.env.OPERATIONS, [...flags, input, operations, out], {
     encoding: "utf8",
   });
   assert.ifError(result.error);

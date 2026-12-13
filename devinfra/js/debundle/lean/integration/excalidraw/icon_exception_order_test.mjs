@@ -19,7 +19,7 @@ const early = write("early.mjs", [build, setup, "export { icon };"].join("\n"));
 function split(name, units, status) {
   const move = write(name + ".json", JSON.stringify([{ source: "entry.mjs", target: "icons.mjs", units }]));
   const out = path.join(tmp, name);
-  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, move, out], { encoding: "utf8" });
+  const result = spawnSync(process.env.OPERATIONS, [entry, move, out], { encoding: "utf8" });
   assert.ifError(result.error);
   assert.equal(result.status, status, result.stdout + result.stderr);
   assert.equal(existsSync(out), status === 0);

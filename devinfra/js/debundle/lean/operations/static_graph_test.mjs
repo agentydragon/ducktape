@@ -88,7 +88,7 @@ export { state }
     JSON.stringify([{ source: "entry.mjs", target: "separate.mjs", units: [2] }])
   );
   const out = path.join(tmp, "native-printer-asi-out");
-  const result = split(input, out, "entry.mjs", ["--placement-only"]);
+  const result = split(input, out, "entry.mjs", []);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["entry.mjs", "separate.mjs"]);
   assert.match(readFileSync(path.join(out, "entry.mjs"), "utf8"), /if \(true\) \/\* keep \*\/ state = 1;\n\(\(\) =>/);
@@ -160,7 +160,7 @@ test("split a provider, an importer and its worker while the original consumer o
   // An unrelated sibling need not even parse.
   writeFileSync(path.join(input, "unreachable.mjs"), "this is invalid JavaScript");
   const out = path.join(tmp, "emitted");
-  const result = split(input, out, "consumer.mjs", ["--placement-only"]);
+  const result = split(input, out, "consumer.mjs", []);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).modules.sort(), [
     "before.mjs",
@@ -276,7 +276,7 @@ test("a standalone input keeps the logical entry name from its operation", () =>
   const requests = JSON.parse(readFileSync(path.join(input, "operations.json")));
   writeFileSync(path.join(input, "operations.json"), JSON.stringify([requests[0]]));
   const out = path.join(tmp, "emitted-singleton");
-  const result = split(input, out, "lib/provider.mjs", ["--placement-only"]);
+  const result = split(input, out, "lib/provider.mjs", []);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).modules.sort(), ["lib/provider.mjs", "shared/next-value.mjs"]);
 });

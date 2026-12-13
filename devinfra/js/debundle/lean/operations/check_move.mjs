@@ -15,7 +15,7 @@ export function stageMove(source, units) {
 
 export function checkMove(source, units, expectedExit, flags = []) {
   const { entry, operation, out } = stageMove(source, units);
-  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...flags, entry, operation, out], {
+  const result = spawnSync(process.env.OPERATIONS, [...flags, entry, operation, out], {
     encoding: "utf8",
   });
   assert.ifError(result.error);

@@ -15,7 +15,7 @@ function check(name, body, accepted = false) {
   writeFileSync(entry, 'import { count as seed, record } from "./helper.mjs";\n' + body);
   writeFileSync(log, JSON.stringify([{ source: "helper.mjs", target: "count.mjs", units: [0] }]));
   // A top-level seed++ throws at startup. Check publication without requiring normal startup.
-  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, log, out], { encoding: "utf8" });
+  const result = spawnSync(process.env.OPERATIONS, [entry, log, out], { encoding: "utf8" });
   assert.ifError(result.error);
   assert.equal(result.status, accepted ? 0 : 1, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);

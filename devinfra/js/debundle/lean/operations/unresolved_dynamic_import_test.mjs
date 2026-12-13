@@ -29,7 +29,7 @@ console.log("value", value);
     "deferred-import",
     source,
     [{ source: "entry.mjs", target: "value.mjs", units: [0] }],
-    { flags: ["--placement-only"] }
+    { flags: [] }
   );
 
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -49,7 +49,7 @@ load();
 console.log("unreachable");
 `;
   const { result } = run("reached-import", source, [{ source: "entry.mjs", target: "value.mjs", units: [0] }], {
-    flags: ["--placement-only"],
+    flags: [],
   });
 
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -91,7 +91,7 @@ const load = () => import("@fixture/diagram");
 load();
 `,
     [{ source: "entry.mjs", target: "loaders/loader.mjs", units: [0] }],
-    { flags: ["--placement-only", ...emptyMap] }
+    { flags: [...emptyMap] }
   );
 
   assert.equal(result.status, 0, result.stdout + result.stderr);

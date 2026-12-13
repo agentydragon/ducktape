@@ -46,13 +46,9 @@ export function interop(value) {
 export function split(label, input, operation, reject = false) {
   const request = write(`${label}.json`, JSON.stringify([{ source: path.basename(input), ...operation }]));
   const out = path.join(process.env.TEST_TMPDIR, label);
-  const run = spawnSync(
-    process.env.OPERATIONS,
-    ["--placement-only", "--host-promise", "ecmascript", input, request, out],
-    {
-      encoding: "utf8",
-    }
-  );
+  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", input, request, out], {
+    encoding: "utf8",
+  });
   assert.ifError(run.error);
   assert.equal(run.status, reject ? 1 : 0, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);

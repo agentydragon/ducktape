@@ -12,9 +12,8 @@ const entry = path.join(fixture, "entry.mjs");
 const log = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
 const tmp = process.env.TEST_TMPDIR;
 
-function operations(args, { certified = false } = {}) {
-  const flags = certified ? [] : ["--placement-only"];
-  const run = spawnSync(process.env.OPERATIONS, [...flags, ...args], { encoding: "utf8" });
+function operations(args) {
+  const run = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.signal, null, run.stderr);
   return { status: run.status, verdict: JSON.parse(run.stdout) };
@@ -117,12 +116,12 @@ test("retrying a refused producer keeps the original diagnostic and publishes on
   const out = path.join(tmp, "retried");
   const requests = writeLog("retry", [producer, seed, producer]);
   const stopped = path.join(tmp, "retry-stopped");
-  const failure = operations([input, requests, stopped], { certified: true });
+  const failure = operations([input, requests, stopped]);
   assert.equal(failure.status, 1, JSON.stringify(failure.verdict));
   assert.equal(failure.verdict.refusal.operation, 1);
   assert.equal(existsSync(stopped), false);
 
-  const { status, verdict } = operations(["--keep-going", input, requests, out], { certified: true });
+  const { status, verdict } = operations(["--keep-going", input, requests, out]);
   assert.equal(status, 2, JSON.stringify(verdict));
   assert.equal(verdict.status, "partial");
   assert.deepEqual(verdict.accepted, [2, 3]);
@@ -142,7 +141,7 @@ test("retrying a refused producer keeps the original diagnostic and publishes on
   );
 
   const strict = path.join(tmp, "retry-strict");
-  const replay = operations([input, writeLog("retry-accepted", [seed, producer]), strict], { certified: true });
+  const replay = operations([input, writeLog("retry-accepted", [seed, producer]), strict]);
   assert.equal(replay.status, 0, JSON.stringify(replay.verdict));
   assert.deepEqual(tree(out), tree(strict));
 

@@ -52,11 +52,9 @@ function split(name, units, status) {
     JSON.stringify([{ source: "entry.mjs", target: "cache.mjs", units, importOrder: ["helper.mjs"] }])
   );
   const out = path.join(tmp, name);
-  const run = spawnSync(
-    process.env.OPERATIONS,
-    ["--placement-only", "--host-promise", "ecmascript", entry, request, out],
-    { encoding: "utf8" }
-  );
+  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, request, out], {
+    encoding: "utf8",
+  });
   assert.ifError(run.error);
   assert.equal(run.status, status, `${name}: ${run.stdout}${run.stderr}`);
   assert.equal(existsSync(out), status === 0);

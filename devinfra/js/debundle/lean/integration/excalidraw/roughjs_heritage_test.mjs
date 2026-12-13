@@ -41,7 +41,7 @@ function move(name, entry, units, status) {
     JSON.stringify([{ source: path.basename(entry), target: "classes.mjs", units }])
   );
   const out = path.join(tmp, name);
-  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, request, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, [entry, request, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, status, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);

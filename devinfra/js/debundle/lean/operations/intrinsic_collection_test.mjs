@@ -17,7 +17,7 @@ function run(flags, unit, expectedExit) {
   const operations = path.join(dir, "operations.json");
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "early.mjs", units: [unit] }]));
   const out = path.join(dir, "out");
-  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...flags, entry, operations, out], {
+  const result = spawnSync(process.env.OPERATIONS, [...flags, entry, operations, out], {
     encoding: "utf8",
   });
   assert.ifError(result.error);

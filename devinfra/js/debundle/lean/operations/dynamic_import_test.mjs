@@ -39,7 +39,7 @@ function observe(tree) {
 }
 
 function split(operations, out) {
-  return spawnSync(process.env.OPERATIONS, ["--placement-only", path.join(fixture, "entry.mjs"), operations, out], {
+  return spawnSync(process.env.OPERATIONS, [path.join(fixture, "entry.mjs"), operations, out], {
     encoding: "utf8",
   });
 }

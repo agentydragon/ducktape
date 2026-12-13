@@ -10,7 +10,7 @@ const config = path.join(import.meta.dirname, "fixtures/resolved/config.yaml");
 const modules = path.join(import.meta.dirname, "fixtures/resolved/modules");
 const tmp = process.env.TEST_TMPDIR;
 
-function run(name, { entry = source, flags = ["--placement-only"], selectorFlags = [] } = {}) {
+function run(name, { entry = source, flags = [], selectorFlags = [] } = {}) {
   const out = path.join(tmp, name);
   const result = spawnSync(
     process.env.OPERATIONS,
@@ -82,7 +82,7 @@ test("authored selectors resolve in Lean and preserve the input module's behavio
 });
 
 test("authored keep-going publishes accepted moves and reports a refused rename", () => {
-  const { out, status, verdict } = run("keep-going", { flags: ["--placement-only", "--keep-going"] });
+  const { out, status, verdict } = run("keep-going", { flags: ["--keep-going"] });
   assert.equal(status, 2, JSON.stringify(verdict));
   assert.equal(verdict.status, "partial");
   assert.deepEqual(
@@ -242,7 +242,6 @@ test("authored chunk imports preserve provider order and refuse missing or reord
     const result = spawnSync(
       process.env.OPERATIONS,
       [
-        "--placement-only",
         "--spec-config",
         spec,
         "--modules-root",

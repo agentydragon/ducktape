@@ -35,7 +35,7 @@ write(
 // Move the factory, keeping the call and the private var in the entry.
 const move = write("move.json", JSON.stringify([{ source: "entry.mjs", target: "icons.mjs", units: [1] }]));
 const out = path.join(tmp, "out");
-const verdict = execFileSync(process.env.OPERATIONS, ["--placement-only", entry, move, out], { encoding: "utf8" });
+const verdict = execFileSync(process.env.OPERATIONS, [entry, move, out], { encoding: "utf8" });
 assert.deepEqual(JSON.parse(verdict).modules.toSorted(), ["entry.mjs", "icons.mjs", "reader.mjs"]);
 
 function probe(dir, ...preloads) {

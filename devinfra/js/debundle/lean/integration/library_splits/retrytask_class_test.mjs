@@ -39,7 +39,7 @@ const move = path.join(tmp, "move.json");
 writeFileSync(move, JSON.stringify([{ source: "entry.mjs", target: "task.mjs", units: [1] }]));
 
 function split(out, status) {
-  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, move, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, [entry, move, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, status, run.stdout + run.stderr);
   assert.equal(existsSync(out), status === 0);

@@ -46,7 +46,7 @@ writeFileSync(
     },
   ])
 );
-execFileSync(process.env.OPERATIONS, ["--placement-only", "--host-promise", "ecmascript", entry, spec, out]);
+execFileSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, spec, out]);
 const emitted = path.join(out, "icons.mjs");
 assert.match(readFileSync(path.join(out, "setup.mjs"), "utf8"), /globalThis\.onSetup\(/);
 const moved = readFileSync(path.join(out, "elements.mjs"), "utf8");

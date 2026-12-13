@@ -20,7 +20,7 @@ const request = path.join(process.env.TEST_TMPDIR, "move.json");
 const out = path.join(process.env.TEST_TMPDIR, "split");
 const target = "prefix.mjs";
 writeFileSync(request, JSON.stringify([{ source: entry, target, units: [0, 1, 2, 3, 4, 5, 6, 7, 10] }]));
-const run = spawnSync(process.env.OPERATIONS, ["--placement-only", source, request, out], { encoding: "utf8" });
+const run = spawnSync(process.env.OPERATIONS, [source, request, out], { encoding: "utf8" });
 assert.ifError(run.error);
 assert.equal(run.status, 0, run.stdout + run.stderr);
 const verdict = JSON.parse(run.stdout);
