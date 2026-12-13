@@ -13,7 +13,9 @@ test("lean_debundle publishes the requested split with a normal deployment witne
   assert.deepEqual(verdict.deployment, deployment);
   assert.equal(verdict.reference.world, "deployment");
   assert.equal(verdict.reference.end, "normal");
-  assert.deepEqual(verdict.certificateStartup, { world: "deployment", end: "normal", candidateCertifiedNormal: true });
+  assert.equal(verdict.certificateStartup.world, "deployment");
+  assert.equal(verdict.certificateStartup.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(
     verdict.moves.map(({ owner, target, units }) => ({ owner, target, units })),
     [{ owner: "math/offset", target: "main/math/offset.mjs", units: [0] }]
