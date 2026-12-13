@@ -108,6 +108,7 @@ func (s *Store) beginPreparedSampling(ctx context.Context, tx *sql.Tx, owner Own
 
 // SamplingHandoff describes a possible fresh request after the last tool result.
 type SamplingHandoff struct {
+	Drain        <-chan struct{}
 	HostInstance string
 	SessionID    string
 	CommandID    string
@@ -195,6 +196,14 @@ func (tool *toolSettlement) canBeginSampling(ctx context.Context, tx *sql.Tx, ow
 	}
 	if state.Frontier != nil || state.CheckLiveCells(true) != nil || state.CommandsQueued || state.NotificationsQueued {
 		return false, nil
+	}
+	// Drain may have started while settlement waited for the owner lock.
+	// Leave the tool result committed on its own so the driver can check
+	// whether live cells or processes still require this owner.
+	select {
+	case <-tool.Drain:
+		return false, nil
+	default:
 	}
 	if conversation.API == protocol.APIStyleResponses {
 		preparation := *tool.Preparation

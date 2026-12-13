@@ -387,6 +387,7 @@ func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, live
 	}
 	config := r.settings.Models[session.Model]
 	next := sessionstore.SamplingHandoff{
+		Drain:        r.slot.Drain(),
 		HostInstance: r.codeHost.InstanceID(), SessionID: session.ID, CommandID: *session.ActiveCommand,
 		Request:     sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, config),
 		Preparation: requestPreparation(config, session, protocol.SessionAttribution{}, false),
