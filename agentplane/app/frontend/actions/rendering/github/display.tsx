@@ -52,11 +52,16 @@ export function RepoTarget({
   );
 }
 
-/** The compact card line of an Action on one repository: `owner/repo`. */
-export function RepoSlug({ args }: PreviewProps<RepoArgs>): JSX.Element {
+export function RepoSlug({
+  args,
+  number,
+  detail,
+}: PreviewProps<RepoArgs> & { number?: number; detail?: string }): JSX.Element {
   return (
-    <Text size="sm">
+    <Text size="sm" style={{ overflowWrap: "anywhere" }}>
       {args.owner}/{args.repo}
+      {number !== undefined && `#${number}`}
+      {detail !== undefined && ` · ${detail}`}
     </Text>
   );
 }

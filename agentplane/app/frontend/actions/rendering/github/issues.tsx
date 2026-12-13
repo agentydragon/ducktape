@@ -482,11 +482,7 @@ export const issueRenderers: GitHubRenderer[] = [
       schema: read,
       result: issueReadResult,
       cardDecision: true,
-      compact: ({ args }) => (
-        <Text size="sm">
-          {args.owner}/{args.repo}#{args.issue_number} · {readMethods[args.method]}
-        </Text>
-      ),
+      compact: ({ args }) => <RepoSlug args={args} number={args.issue_number} detail={readMethods[args.method]} />,
       request: ({ args }) => (
         <Stack gap={4}>
           <IssueTarget args={args} />
@@ -616,11 +612,7 @@ export const issueRenderers: GitHubRenderer[] = [
     "add_issue_comment",
     githubPresentation({
       schema: addComment,
-      compact: ({ args }) => (
-        <Text size="sm">
-          {args.owner}/{args.repo}#{args.issue_number}
-        </Text>
-      ),
+      compact: ({ args }) => <RepoSlug args={args} number={args.issue_number} />,
       request: ({ args }) => (
         <Stack gap={4}>
           <IssueTarget args={args} />
@@ -715,11 +707,7 @@ export const issueRenderers: GitHubRenderer[] = [
     githubPresentation({
       schema: repoInput.extend({ name: z.string().min(1) }),
       cardDecision: true,
-      compact: ({ args }) => (
-        <Text size="sm">
-          {args.owner}/{args.repo} · {args.name}
-        </Text>
-      ),
+      compact: ({ args }) => <RepoSlug args={args} detail={args.name} />,
       request: ({ args }) => (
         <Stack gap={4}>
           <RepoTarget repo={args} path="/labels" />

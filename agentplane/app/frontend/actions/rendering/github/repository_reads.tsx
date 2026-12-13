@@ -256,11 +256,7 @@ export const repositoryRenderers: GitHubRenderer[] = [
     githubPresentation({
       schema: fileArgs,
       cardDecision: true,
-      compact: ({ args }) => (
-        <Text size="sm">
-          {args.owner}/{args.repo} · {args.path || "Repository root"}
-        </Text>
-      ),
+      compact: ({ args }) => <RepoSlug args={args} detail={args.path || "Repository root"} />,
       request: ({ args }) => (
         <Stack gap={4}>
           <RepoTarget repo={args} />
@@ -306,11 +302,7 @@ export const repositoryRenderers: GitHubRenderer[] = [
     githubPresentation({
       schema: commitGet,
       cardDecision: true,
-      compact: ({ args }) => (
-        <Text size="sm">
-          {args.owner}/{args.repo} · {args.sha}
-        </Text>
-      ),
+      compact: ({ args }) => <RepoSlug args={args} detail={args.sha} />,
       request: ({ args }) => (
         <Stack gap={4}>
           <RepoTarget repo={args} />
@@ -410,11 +402,7 @@ export const repositoryRenderers: GitHubRenderer[] = [
     githubPresentation({
       schema: releaseTag,
       cardDecision: true,
-      compact: ({ args }) => (
-        <Text size="sm">
-          {args.owner}/{args.repo} · {args.tag}
-        </Text>
-      ),
+      compact: ({ args }) => <RepoSlug args={args} detail={args.tag} />,
       request: ({ args }) => (
         <RepoTarget repo={args} path={`/tree/${encodeURIComponent(args.tag)}`}>
           {args.owner}/{args.repo} · {args.tag}
@@ -473,11 +461,7 @@ export const repositoryRenderers: GitHubRenderer[] = [
     githubPresentation({
       schema: releaseTag,
       cardDecision: true,
-      compact: ({ args }) => (
-        <Text size="sm">
-          {args.owner}/{args.repo} · {args.tag}
-        </Text>
-      ),
+      compact: ({ args }) => <RepoSlug args={args} detail={args.tag} />,
       request: ({ args }) => (
         <Stack gap={4}>
           <RepoTarget repo={args} path="/releases" />

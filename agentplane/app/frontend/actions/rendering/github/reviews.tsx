@@ -12,6 +12,7 @@ import {
   displayState,
   Field,
   githubPresentation,
+  RepoSlug,
   type GitHubRenderer,
   GitHubItem,
   pageInput,
@@ -378,11 +379,7 @@ export const reviewRenderers: GitHubRenderer[] = [
       schema: readPull,
       result: pullReadResult,
       cardDecision: true,
-      compact: ({ args }) => (
-        <Text size="sm">
-          {args.owner}/{args.repo}#{args.pullNumber} · {readMethods[args.method]}
-        </Text>
-      ),
+      compact: ({ args }) => <RepoSlug args={args} number={args.pullNumber} detail={readMethods[args.method]} />,
       request: ({ args }) => (
         <Stack gap={4}>
           <PullTarget args={args} />
@@ -399,11 +396,7 @@ export const reviewRenderers: GitHubRenderer[] = [
       schema: merge,
       result: defineResultPreview(mergeReply, MergeReceipt),
       outcome: mergeOutcome,
-      compact: ({ args }) => (
-        <Text size="sm">
-          {args.owner}/{args.repo}#{args.pullNumber}
-        </Text>
-      ),
+      compact: ({ args }) => <RepoSlug args={args} number={args.pullNumber} />,
       request: ({ args }) => (
         <Stack gap={4}>
           <PullTarget args={args} />
@@ -424,11 +417,7 @@ export const reviewRenderers: GitHubRenderer[] = [
     "request_copilot_review",
     githubPresentation({
       schema: target,
-      compact: ({ args }) => (
-        <Text size="sm">
-          {args.owner}/{args.repo}#{args.pullNumber}
-        </Text>
-      ),
+      compact: ({ args }) => <RepoSlug args={args} number={args.pullNumber} />,
       request: ({ args }) => <PullTarget args={args} />,
       result: defineResultPreview(copilotReply, () => <Text size="sm">Copilot review requested.</Text>),
     }),
