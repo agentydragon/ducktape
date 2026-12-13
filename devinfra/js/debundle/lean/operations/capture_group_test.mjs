@@ -10,8 +10,8 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 // needs both to run without throwing from the states between them.
 const effect = '!(function () { globalThis.seen = "prologue"; })();';
 
-function runSplit(entry, ops, out, expectedExit) {
-  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, ops, out], { encoding: "utf8" });
+function runSplit(entry, ops, out, expectedExit, flags = ["--placement-only"]) {
+  const run = spawnSync(process.env.OPERATIONS, [...flags, entry, ops, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, expectedExit, run.stdout + run.stderr);
   return { entry, out, verdict: JSON.parse(run.stdout) };
@@ -197,3 +197,45 @@ for (const [label, interaction] of [
       assert.deepEqual(observeModule(entry), { output: "begin\n", error: "TypeError" });
   });
 }
+
+function splitReaders(between, expectedExit) {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "readers-"));
+  const entry = path.join(root, "entry.mjs");
+  const ops = path.join(root, "operations.json");
+  writeFileSync(
+    entry,
+    `const read = () => value;
+     ${between}
+     const sample = () => value;
+     const value = 7;
+     export { read, sample };`
+  );
+  const units = between ? [2, 3] : [1, 2];
+  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "readers.mjs", units }]));
+  return runSplit(entry, ops, path.join(root, "out"), expectedExit, ["--host-promise", "ecmascript"]);
+}
+
+test("a deferred reader allows checked exchanges even when the group rotation only proves endings", () => {
+  const { out, verdict } = splitReaders("const keys = new WeakSet([]);", 1);
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.guarantee, "up-to-stop");
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered", level: "up-to-stop" }]);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
+});
+
+test("certify both readers without the constructor crossing", async () => {
+  const { out, verdict } = splitReaders("", 0);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const { read, sample } = await import(path.join(out, "entry.mjs"));
+  assert.deepEqual([read(), sample()], [7, 7]);
+});
+
+test("refuse to advance the binding across a call to the retained reader", () => {
+  const { entry, out, verdict } = splitReaders("read();", 1);
+  assert.equal(observeModule(entry).error, "ReferenceError");
+  assert.equal(verdict.refusal.operation, 1);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
+});
