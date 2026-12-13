@@ -291,9 +291,6 @@ func httpEndpoint(name string, l net.Listener, mux *http.ServeMux) *manager.Serv
 	}
 }
 
-// shutdownGrace bounds how long open calls may finish once the process is told to stop.
-const shutdownGrace = 5 * time.Second
-
 // Read watches run on every replica; only the reconciler participates in leader election.
 type policyListener struct {
 	server   *grpc.Server
@@ -309,8 +306,8 @@ func (p policyListener) Start(ctx context.Context) error {
 		}
 	}()
 	defer func() {
-		// Calls in flight (including CreateIdentity mutations) get shutdownGrace to finish on a roll.
-		stopping, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
+		// Calls in flight (including CreateIdentity mutations) get time to finish on a roll.
+		stopping, cancel := graceful.DrainContext(ctx)
 		defer cancel()
 		graceful.Stop(stopping, p.server)
 		_ = p.listener.Close()

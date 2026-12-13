@@ -178,7 +178,7 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 		<-runningCtx.Done()
 		healthServer.Shutdown()
 		for _, server := range []*grpc.Server{healthOnlyServer, tlsServer} {
-			stopping, release := context.WithTimeout(context.Background(), 5*time.Second)
+			stopping, release := graceful.DrainContext(context.Background())
 			graceful.Stop(stopping, server)
 			release()
 		}
