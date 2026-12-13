@@ -201,9 +201,9 @@ let
           'import sys, importlib; [importlib.import_module(m) for m in sys.argv[1:]]' \
           ${builtins.concatStringsSep " " importsCheck})
       '';
-      doCheck = false;
+      # The Python builder sets doInstallCheck from doCheck.
+      doCheck = entrypointChecks != [ ];
       dontUsePytestCheck = true;
-      doInstallCheck = entrypointChecks != [ ];
       installCheckPhase = ''
         runHook preInstallCheck
         (
