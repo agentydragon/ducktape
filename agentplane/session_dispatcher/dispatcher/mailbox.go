@@ -116,13 +116,31 @@ func (s *Service) AppendMailboxEvent(ctx context.Context, request *dispatcherpb.
 		SubscriptionIDs: event.GetSubscriptionIds(), Payload: event.GetPayload(),
 	}, caller)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, mailboxAppendError(err)
 	}
 	described, err := describeMailboxEntry(entry)
 	if err != nil {
 		return nil, apiError(err)
 	}
 	return &dispatcherpb.AppendMailboxEventResponse{Entry: described}, nil
+}
+
+func mailboxAppendError(err error) error {
+	base := apiError(err)
+	var reason dispatcherpb.MailboxAppendRefusal_Reason
+	switch {
+	case errors.Is(err, store.ErrSessionClosed):
+		reason = dispatcherpb.MailboxAppendRefusal_REASON_SESSION_CLOSED
+	case errors.Is(err, store.ErrNoMailbox):
+		reason = dispatcherpb.MailboxAppendRefusal_REASON_NO_MAILBOX
+	default:
+		return base
+	}
+	detailed, detailErr := status.Convert(base).WithDetails(&dispatcherpb.MailboxAppendRefusal{Reason: reason})
+	if detailErr != nil {
+		return base
+	}
+	return detailed.Err()
 }
 
 func (s *Service) AppendMailboxMessage(ctx context.Context, request *dispatcherpb.AppendMailboxMessageRequest) (*dispatcherpb.AppendMailboxMessageResponse, error) {

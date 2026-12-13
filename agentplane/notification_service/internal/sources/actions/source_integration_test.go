@@ -745,3 +745,27 @@ func TestAMailboxRefusalIsAProcessingErrorOfTheSubscription(t *testing.T) {
 	requireFailure(t, f.reconcile(t, f.claim(t)), model.FailureProcessingError, "MailboxError")
 	requireEqual(t, f.actionsAfterSequence(t, subscription.ID), int64(0))
 }
+
+func TestMailboxRefusalsUseTypedDetailsAndLeaveTheCursorInPlace(t *testing.T) {
+	for _, tc := range []struct {
+		reason dispatcherpb.MailboxAppendRefusal_Reason
+		want   string
+	}{
+		{dispatcherpb.MailboxAppendRefusal_REASON_SESSION_CLOSED, model.MailboxSessionClosed},
+		{dispatcherpb.MailboxAppendRefusal_REASON_NO_MAILBOX, model.MailboxMissing},
+		{dispatcherpb.MailboxAppendRefusal_Reason(123), model.MailboxError},
+	} {
+		t.Run(tc.reason.String(), func(t *testing.T) {
+			f := newFixture(t)
+			subscription := f.subscribe(t)
+			f.service.set(func(s *fakeActionService) { s.eventCount = 1 })
+			refusal, err := status.New(codes.FailedPrecondition, "opaque upstream message").WithDetails(&dispatcherpb.MailboxAppendRefusal{Reason: tc.reason})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.mailbox.fail(refusal.Err())
+			requireFailure(t, f.reconcile(t, f.claim(t)), model.FailureProcessingError, tc.want)
+			requireEqual(t, f.actionsAfterSequence(t, subscription.ID), int64(0))
+		})
+	}
+}

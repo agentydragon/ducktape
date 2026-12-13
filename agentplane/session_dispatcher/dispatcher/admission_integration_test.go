@@ -88,8 +88,17 @@ func TestOnlyTheAppClosesAndReopensAdmission(t *testing.T) {
 	if got, err := notifications.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: session}); err != nil || got.GetSession().GetStatus().GetAdmission() != dispatcherpb.SessionStatus_ADMISSION_CLOSED {
 		t.Fatalf("get closed Session: %v %v", got, err)
 	}
-	if _, err := notifications.AppendMailboxEvent(ctx, event); status.Code(err) != codes.FailedPrecondition {
+	_, err = notifications.AppendMailboxEvent(ctx, event)
+	if status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("append to a closed Session: %v", err)
+	}
+	details := status.Convert(err).Details()
+	if len(details) != 1 {
+		t.Fatalf("closed Session details = %v", details)
+	}
+	refusal, ok := details[0].(*dispatcherpb.MailboxAppendRefusal)
+	if !ok || refusal.GetReason() != dispatcherpb.MailboxAppendRefusal_REASON_SESSION_CLOSED {
+		t.Fatalf("closed Session refusal = %v", details)
 	}
 	if _, err := app.AcknowledgeMailbox(ctx, &dispatcherpb.AcknowledgeMailboxRequest{SessionId: session, ThroughCursor: 0}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("acknowledge on a closed Session: %v", err)
