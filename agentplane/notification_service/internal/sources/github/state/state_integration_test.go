@@ -169,7 +169,7 @@ func TestFreshRefreshesSkipTheGitHubLock(t *testing.T) {
 	}
 	pr := githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: strings.Repeat("b", 40),
-		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Mergeable,
+		State: githubmodel.PullRequestClosed, Mergeability: githubmodel.MergeabilityUnknown,
 	}
 	if err := g.state.CompleteSubject(ctx, *prLease, fences, SubjectObservation{PullRequest: &pr}); err != nil {
 		t.Fatal(err)
