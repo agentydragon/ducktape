@@ -6,7 +6,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { listAgents, fetchDeploymentInfo, updateAgentAccessProfile } from "./client";
 import { createConsoleQueryClient } from "./query";
 import { SettingsPanel } from "./settings_panel";
-import type { AgentListResponse, AgentView } from "./schema";
+import type { AgentListResponse } from "./schema";
+import { DESKTOP_AGENT as agent, SAMPLE_CATALOG } from "./harness/sample_data";
 import { deferred } from "../../../util/frontend/testing/deferred";
 import { cleanupMounted, renderWithMantine } from "../../../util/frontend/testing/react";
 
@@ -18,18 +19,7 @@ vi.mock(import("./client"), async (original) => ({
 }));
 vi.mock("./toast", () => ({ toastSuccess: vi.fn(), toastError: vi.fn() }));
 
-const agent: AgentView = {
-  agent_id: "40000000-0000-4000-8000-000000000004",
-  display_name: "Claude Desktop",
-  status: "active",
-  credential_kind: "oauth",
-  credential_status: "active",
-  created_at: "2026-07-18T12:00:00Z",
-  activated_at: "2026-07-18T12:05:00Z",
-  last_seen_at: "2026-07-20T19:30:00Z",
-  access_profile_id: "haku_v1",
-};
-const catalog: AgentListResponse = { agents: [agent], access_profiles: ["haku_v1", "manual_review"] };
+const catalog: AgentListResponse = { ...SAMPLE_CATALOG, agents: [agent] };
 const clients: ReturnType<typeof createConsoleQueryClient>[] = [];
 
 afterEach(async () => {

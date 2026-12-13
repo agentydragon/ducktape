@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"sync"
@@ -18,6 +17,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
@@ -405,15 +406,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start leader inventory watch: %v", err)
 	}
-	for {
-		frame, err := watch.Recv()
-		if err != nil {
-			t.Fatalf("read leader inventory snapshot: %v", err)
-		}
-		if frame.GetSnapshotComplete() != nil {
-			break
-		}
-	}
+	grpcstream.Snapshot(t, watch)
 	stopReplica(leader)
 	if leader.server.proxy.health.Available() {
 		t.Fatal("stopped leader retained a ready Runtime proxy inventory")
@@ -579,10 +572,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	probeListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	probeListener := listenertest.Loopback(t)
 	probeAddress := probeListener.Addr().String()
 	if err := probeListener.Close(); err != nil {
 		t.Fatal(err)

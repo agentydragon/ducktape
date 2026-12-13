@@ -296,14 +296,9 @@ func (c *Coordinator) checkRecording(ctx context.Context, tx transaction.Tx, cla
 	return check, nil
 }
 
-// Record appends the matched deliveries, observations and mergeability events to the Session's mailbox, then
-// moves the subscription past them and schedules its next attempt, in one transaction. Appending comes first and
-// is idempotent, so a crash between the two repeats the append.
-//
-// Nothing is appended, and the subscription is made due at once, if a fence or the subject refresh no longer
-// holds. If a grant expires while the page is written, the transaction is rolled back and the call fails with
-// *githubstate.RefreshDeferredError. It fails with ErrClaimLost if the claim no longer holds, and does nothing for a
-// cancelled, expired or changed subscription.
+// Record checks the page before appending and again before advancing the checkpoint.
+// The Dispatcher appends run between transactions. A failed checkpoint leaves those
+// entries in the mailbox, so retrying the page relies on idempotent appends.
 func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim, recording Recording) error {
 	var allowed recordingCheck
 	var pending page
@@ -373,7 +368,7 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 		if err := c.subscriptions.SourceSucceededTx(ctx, tx, recording.SubscriptionID, next, now(), drained); err != nil {
 			return err
 		}
-		// Recheck every time-sensitive fence after appending and scheduling so expiry rolls the whole page back.
+		// Recheck every time-sensitive fence after appending and scheduling so expiry rolls the checkpoint back.
 		if err := subscriptionstore.FenceClaimTx(ctx, tx, claim); err != nil {
 			return err
 		}

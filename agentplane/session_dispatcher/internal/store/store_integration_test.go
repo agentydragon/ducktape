@@ -14,6 +14,7 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
@@ -465,16 +466,13 @@ func TestSandboxCleanupWaitsForInFlightSession(t *testing.T) {
 }
 
 func TestSessionRejectionSerializesWithAdmissionAndFencesSessionLeases(t *testing.T) {
-	for _, kind := range []string{"native", "central"} {
-		t.Run(kind, func(t *testing.T) {
+	for _, harness := range []sessionpb.Harness{sessionpb.Harness_HARNESS_CODEX, sessionpb.Harness_HARNESS_CENTRAL_SAMPLER} {
+		t.Run(harness.String(), func(t *testing.T) {
 			store, databaseURL := testStoreWithURL(t, 3)
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			sessionID, uid, commandID := uuid.NewString(), uuid.NewString(), uuid.NewString()
-			spec := &sessionpb.SessionSpec{}
-			if kind == "central" {
-				spec.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: "test-rejection-race", Uid: uid}}}}
-			}
+			spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, &sessionpb.ExactEnvironment{Name: "test-rejection-race", Uid: uid})}
 			if _, err := createSession(store, ctx, sessionID, "test-rejection-race", uid, spec, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -687,11 +685,11 @@ func TestServiceProofSurvivesLostReplies(t *testing.T) {
 		if !ok || a.ActorSPIFFEID != peertls.ActionsURI || !SameIdentity(a.Identity, creator) || a.Action == nil || *a.Action != action {
 			t.Fatalf("%s retry proof = %#v", table, recorded)
 		}
-		if n := postgres.Count(t, store.DB, "SELECT count(*) FROM "+table+` WHERE service_attribution=jsonb_build_object(
-			'actor_spiffe_id', $1::text, 'identity', jsonb_build_object('name', $2::text, 'uid', $3::text),
-			'action', jsonb_build_object('RequestID', $4::text, 'ExecutionID', $5::text))`,
+		if n := postgres.Count(t, store.DB, "SELECT count(*) FROM "+table+` WHERE service_spiffe_id=$1
+			AND delegated_identity_name=$2 AND delegated_identity_uid=$3::uuid
+			AND action_request_id=$4::uuid AND action_execution_id=$5::uuid`,
 			peertls.ActionsURI, creator.Name, creator.Uid, action.RequestID, action.ExecutionID); n != 1 {
-			t.Fatalf("%s: rollback reader cannot recover the original proof", table)
+			t.Fatalf("%s: typed reader cannot recover the original proof", table)
 		}
 	}
 }

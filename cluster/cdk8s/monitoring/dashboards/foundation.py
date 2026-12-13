@@ -6,14 +6,12 @@ from grafana_foundation_sdk.builders import loki, prometheus, timeseries
 from grafana_foundation_sdk.builders.common import VizLegendOptions, VizTooltipOptions
 from grafana_foundation_sdk.builders.dashboard import QueryVariable
 from grafana_foundation_sdk.cog.runtime import UnknownDataquery
-from grafana_foundation_sdk.cog.variants import Dataquery
 from grafana_foundation_sdk.models import (  # Builder/model name collision.
     barchart,
     common,
     dashboard,
     prometheus as prometheus_model,
     stat,
-    statetimeline,
     timeseries as timeseries_model,
 )
 
@@ -114,25 +112,6 @@ def series_options(
 
 def stat_options(color_mode: common.BigValueColorMode = common.BigValueColorMode.VALUE) -> stat.Options:
     return stat.Options(graph_mode=common.BigValueGraphMode.NONE, color_mode=color_mode, reduce_options=last_value())
-
-
-def up_down_fields(*, timeline: bool = False) -> dashboard.FieldConfigSource:
-    return dashboard.FieldConfigSource(
-        defaults=dashboard.FieldConfig(
-            mappings=[
-                dashboard.ValueMap(
-                    options={
-                        "0": dashboard.ValueMappingResult(text="Down", color="red"),
-                        "1": dashboard.ValueMappingResult(text="Up", color="green"),
-                    }
-                )
-            ],
-            thresholds=dashboard.ThresholdsConfig(
-                steps=[dashboard.Threshold(color="red"), dashboard.Threshold(value=1, color="green")]
-            ),
-            custom=statetimeline.FieldConfig(fill_opacity=80) if timeline else None,
-        )
-    )
 
 
 def hide_time() -> dashboard.DataTransformerConfig:
@@ -317,18 +296,3 @@ def topk_variable(label: str) -> dashboard.VariableModel:
             dashboard.VariableOption(selected=False, text="50", value="50"),
         ],
     )
-
-
-def gateway_error_queries(interface: str, *, legend_prefix: str = "") -> list[Dataquery]:
-    return [
-        mimir_query(
-            f"increase(att_gateway_{interface}_{direction}_{kind}_total[5m])",
-            legend=f"{legend_prefix}{label} {kind}",
-            ref_id=chr(ord("A") + index),
-        ).build()
-        for index, (direction, label, kind) in enumerate(
-            (direction, label, kind)
-            for direction, label in (("receive", "rx"), ("transmit", "tx"))
-            for kind in ("errors", "drops")
-        )
-    ]

@@ -130,9 +130,7 @@ func TestSessionExecutesAsTheIdentityItsSandboxNamedAtCreation(t *testing.T) {
 	client := authorityClients(t, queueStore, inventory, hub).component
 	open := func() string {
 		sessionID := uuid.NewString()
-		if _, err := client.CreateSession(authoritySVIDContext(t), &dispatcherpb.CreateSessionRequest{
-			SessionId: sessionID, Identity: named, Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: snapshot.Name, Uid: snapshot.UID}, Harness: sessionpb.Harness_HARNESS_CODEX}}}},
-		}); err != nil {
+		if _, err := client.CreateSession(authoritySVIDContext(t), nativeCreateRequest(sessionID, snapshot.Name, snapshot.UID, named)); err != nil {
 			t.Fatalf("CreateSession: %v", err)
 		}
 		return sessionID
@@ -198,9 +196,7 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	createRequest := func(sessionID string) *dispatcherpb.CreateSessionRequest {
-		return &dispatcherpb.CreateSessionRequest{
-			SessionId: sessionID, Identity: ownerIdentity, Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: ownerSandbox.Name, Uid: ownerSandbox.UID}, Harness: sessionpb.Harness_HARNESS_CODEX}}}},
-		}
+		return nativeCreateRequest(sessionID, ownerSandbox.Name, ownerSandbox.UID, ownerIdentity)
 	}
 
 	ownerClient := client(owner.URI)

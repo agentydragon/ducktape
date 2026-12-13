@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from collections.abc import AsyncIterator
 from typing import Any, Protocol, cast
+from unittest.mock import ANY, MagicMock, call
 
 import httpx
 import litellm
@@ -14,7 +15,6 @@ from litellm.types.utils import ChatCompletionMessageToolCall, Choices, GenericS
 
 from tana.litellm_proxy.provider import _CredentialAwareChatClient, register_litellm_provider
 from tana.litellm_proxy.response import TanaChatResult
-from tana.litellm_proxy.testing.client import StubTanaClient
 from tana.litellm_proxy.testing.transport import (
     TanaLiteLLMWithTestClient,
     mock_tana_transport,
@@ -114,47 +114,40 @@ async def test_anthropic_messages_stream_has_single_merged_tool_block(
     _assert_single_merged_echo_tool_block(events)
 
 
-async def test_anthropic_messages_stream_ignores_empty_chunk_after_tool_finish(isolated_litellm_provider) -> None:
-    class FakeClient(StubTanaClient):
-        async def astream_completion(
-            self,
-            model: str,
-            messages: Sequence[Mapping[str, Any]],
-            optional_params: Mapping[str, Any] | None = None,
-            *,
-            refresh_token: str | None = None,
-        ) -> AsyncIterator[GenericStreamingChunk]:
-            assert model == "claude-test"
-            assert messages == [{"role": "user", "content": "call echo_tool"}]
-            assert optional_params is not None
-            assert "tools" in optional_params
-            yield GenericStreamingChunk(
-                text="",
-                tool_use={
-                    "id": "call-1",
-                    "type": "function",
-                    "function": {"name": "echo_tool", "arguments": '{"value": "hi"}'},
-                    "index": 0,
-                },
-                is_finished=False,
-                finish_reason="",
-                usage=None,
-                index=0,
-            )
-            yield GenericStreamingChunk(
-                text="",
-                tool_use=None,
-                is_finished=True,
-                finish_reason="tool_calls",
-                usage={"prompt_tokens": 4, "completion_tokens": 5, "total_tokens": 9},
-                index=0,
-            )
-            yield GenericStreamingChunk(
-                text="", tool_use=None, is_finished=False, finish_reason="", usage=None, index=0
-            )
+async def test_anthropic_messages_stream_ignores_empty_chunk_after_tool_finish(mock_tana_client: MagicMock) -> None:
+    mock_tana_client.astream_completion.return_value.__aiter__.return_value = [
+        GenericStreamingChunk(
+            text="",
+            tool_use={
+                "id": "call-1",
+                "type": "function",
+                "function": {"name": "echo_tool", "arguments": '{"value": "hi"}'},
+                "index": 0,
+            },
+            is_finished=False,
+            finish_reason="",
+            usage=None,
+            index=0,
+        ),
+        GenericStreamingChunk(
+            text="",
+            tool_use=None,
+            is_finished=True,
+            finish_reason="tool_calls",
+            usage={"prompt_tokens": 4, "completion_tokens": 5, "total_tokens": 9},
+            index=0,
+        ),
+        GenericStreamingChunk(text="", tool_use=None, is_finished=False, finish_reason="", usage=None, index=0),
+    ]
 
-    events = await _anthropic_echo_tool_stream_events(FakeClient())
+    events = await _anthropic_echo_tool_stream_events(mock_tana_client)
 
+    assert mock_tana_client.method_calls == [
+        call.astream_completion(
+            "claude-test", [{"role": "user", "content": "call echo_tool"}], ANY, refresh_token="refresh-1"
+        )
+    ]
+    assert "tools" in mock_tana_client.astream_completion.call_args.args[2]
     _assert_single_merged_echo_tool_block(events)
     assert [
         event
@@ -173,22 +166,12 @@ def _decode_anthropic_sse_event(event: Any) -> dict[str, Any]:
     raise AssertionError(f"Anthropic stream event is missing data line: {event_text!r}")
 
 
-async def test_litellm_handler_returns_model_response() -> None:
-    class FakeClient(StubTanaClient):
-        async def chat_completion(
-            self,
-            model: str,
-            messages: Sequence[Mapping[str, Any]],
-            optional_params: Mapping[str, Any] | None = None,
-            *,
-            refresh_token: str | None = None,
-        ) -> TanaChatResult:
-            assert model == "claude-test"
-            assert messages == [{"role": "user", "content": "hi"}]
-            assert optional_params == {"temperature": 0.0}
-            return TanaChatResult(text="pong", usage={"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2})
+async def test_litellm_handler_returns_model_response(mock_tana_client: MagicMock) -> None:
+    mock_tana_client.chat_completion.return_value = TanaChatResult(
+        text="pong", usage={"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+    )
 
-    handler = TanaLiteLLMWithTestClient(FakeClient())
+    handler = TanaLiteLLMWithTestClient(mock_tana_client)
     response = await handler.acompletion(
         model="claude-test",
         messages=[{"role": "user", "content": "hi"}],
@@ -196,6 +179,11 @@ async def test_litellm_handler_returns_model_response() -> None:
         api_key="refresh-1",
     )
 
+    assert mock_tana_client.method_calls == [
+        call.chat_completion(
+            "claude-test", [{"role": "user", "content": "hi"}], {"temperature": 0.0}, refresh_token="refresh-1"
+        )
+    ]
     choice = response.choices[0]
     assert isinstance(choice, Choices)
     assert response.model == "tana/claude-test"
@@ -206,28 +194,14 @@ async def test_litellm_handler_returns_model_response() -> None:
     assert response_with_usage.usage.prompt_tokens == 1
 
 
-async def test_litellm_handler_returns_tool_calls() -> None:
-    class FakeClient(StubTanaClient):
-        async def chat_completion(
-            self,
-            model: str,
-            messages: Sequence[Mapping[str, Any]],
-            optional_params: Mapping[str, Any] | None = None,
-            *,
-            refresh_token: str | None = None,
-        ) -> TanaChatResult:
-            assert model == "claude-test"
-            assert optional_params is not None
-            assert "tools" in optional_params
-            return TanaChatResult(
-                text="",
-                tool_calls=[
-                    {"toolCallId": "call-1", "toolName": "lookup_demo_fact", "input": {"topic": "tana-litellm-tool"}}
-                ],
-                usage={"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
-            )
+async def test_litellm_handler_returns_tool_calls(mock_tana_client: MagicMock) -> None:
+    mock_tana_client.chat_completion.return_value = TanaChatResult(
+        text="",
+        tool_calls=[{"toolCallId": "call-1", "toolName": "lookup_demo_fact", "input": {"topic": "tana-litellm-tool"}}],
+        usage={"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+    )
 
-    handler = TanaLiteLLMWithTestClient(FakeClient())
+    handler = TanaLiteLLMWithTestClient(mock_tana_client)
     response = await handler.acompletion(
         model="claude-test",
         messages=[{"role": "user", "content": "call the tool"}],
@@ -235,6 +209,14 @@ async def test_litellm_handler_returns_tool_calls() -> None:
         api_key="refresh-1",
     )
 
+    assert mock_tana_client.method_calls == [
+        call.chat_completion(
+            "claude-test",
+            [{"role": "user", "content": "call the tool"}],
+            {"tools": [{"type": "function", "function": {"name": "lookup_demo_fact"}}]},
+            refresh_token="refresh-1",
+        )
+    ]
     choice = response.choices[0]
     assert isinstance(choice, Choices)
     assert choice.finish_reason == "tool_calls"
@@ -247,93 +229,73 @@ async def test_litellm_handler_returns_tool_calls() -> None:
     assert json.loads(tool_call.function.arguments) == {"topic": "tana-litellm-tool"}
 
 
-def test_litellm_routes_streaming_to_custom_provider() -> None:
-    class FakeClient(StubTanaClient):
-        def stream_completion(
-            self,
-            model: str,
-            messages: Sequence[Mapping[str, Any]],
-            optional_params: Mapping[str, Any] | None = None,
-            *,
-            refresh_token: str | None = None,
-        ) -> Iterator[GenericStreamingChunk]:
-            assert model == "claude-test"
-            assert messages == [{"role": "user", "content": "hi"}]
-            assert optional_params == {"stream": True}
-            yield GenericStreamingChunk(text="pong", is_finished=False, finish_reason="", usage=None, index=0)
-            yield GenericStreamingChunk(text="", is_finished=True, finish_reason="stop", usage=None, index=0)
+def test_litellm_routes_streaming_to_custom_provider(mock_tana_client: MagicMock) -> None:
+    mock_tana_client.stream_completion.return_value = iter(
+        [
+            GenericStreamingChunk(text="pong", is_finished=False, finish_reason="", usage=None, index=0),
+            GenericStreamingChunk(text="", is_finished=True, finish_reason="stop", usage=None, index=0),
+        ]
+    )
 
-    register_litellm_provider(TanaLiteLLMWithTestClient(FakeClient()))
+    register_litellm_provider(TanaLiteLLMWithTestClient(mock_tana_client))
     stream = litellm.completion(
         model="tana/claude-test", messages=[{"role": "user", "content": "hi"}], api_key="refresh-1", stream=True
     )
 
     chunks = list(stream)
 
+    assert mock_tana_client.method_calls == [
+        call.stream_completion(
+            "claude-test", [{"role": "user", "content": "hi"}], {"stream": True}, refresh_token="refresh-1"
+        )
+    ]
     assert chunks[0].choices[0].delta.content == "pong"
     assert chunks[-1].choices[0].finish_reason == "stop"
 
 
-async def test_litellm_routes_async_streaming_to_custom_provider() -> None:
-    class FakeClient(StubTanaClient):
-        async def astream_completion(
-            self,
-            model: str,
-            messages: Sequence[Mapping[str, Any]],
-            optional_params: Mapping[str, Any] | None = None,
-            *,
-            refresh_token: str | None = None,
-        ) -> AsyncIterator[GenericStreamingChunk]:
-            assert model == "claude-test"
-            assert messages == [{"role": "user", "content": "hi"}]
-            assert optional_params == {"stream": True}
-            yield GenericStreamingChunk(
-                text="async-route-pong", is_finished=False, finish_reason="", usage=None, index=0
-            )
-            # Not "stop": LiteLLM reports "stop" on its own when the provider's terminal chunk never arrives.
-            yield GenericStreamingChunk(text="", is_finished=True, finish_reason="length", usage=None, index=0)
-            # The handler must not forward what the upstream sends after its terminal chunk.
-            yield GenericStreamingChunk(text="after-terminal", is_finished=False, finish_reason="", usage=None, index=0)
+async def test_litellm_routes_async_streaming_to_custom_provider(mock_tana_client: MagicMock) -> None:
+    mock_tana_client.astream_completion.return_value.__aiter__.return_value = [
+        GenericStreamingChunk(text="async-route-pong", is_finished=False, finish_reason="", usage=None, index=0),
+        # LiteLLM synthesizes "stop" if the terminal chunk never arrives. Use a distinct reason.
+        GenericStreamingChunk(text="", is_finished=True, finish_reason="length", usage=None, index=0),
+        # The handler must not forward what the upstream sends after its terminal chunk.
+        GenericStreamingChunk(text="after-terminal", is_finished=False, finish_reason="", usage=None, index=0),
+    ]
 
-    async def collect_chunks() -> list[Any]:
-        register_litellm_provider(TanaLiteLLMWithTestClient(FakeClient()))
-        # An empty api_base must behave as unset, not as a Functions base URL override.
-        stream = await litellm.acompletion(
-            model="tana/claude-test",
-            messages=[{"role": "user", "content": "hi"}],
-            api_key="refresh-1",
-            api_base="",
-            stream=True,
+    register_litellm_provider(TanaLiteLLMWithTestClient(mock_tana_client))
+    # An empty api_base must behave as unset, not as a Functions base URL override.
+    stream = await litellm.acompletion(
+        model="tana/claude-test",
+        messages=[{"role": "user", "content": "hi"}],
+        api_key="refresh-1",
+        api_base="",
+        stream=True,
+    )
+    chunks = [chunk async for chunk in stream]
+
+    assert mock_tana_client.method_calls == [
+        call.astream_completion(
+            "claude-test", [{"role": "user", "content": "hi"}], {"stream": True}, refresh_token="refresh-1"
         )
-        return [chunk async for chunk in stream]
-
-    chunks = await collect_chunks()
-
+    ]
     assert "".join(chunk.choices[0].delta.content or "" for chunk in chunks) == "async-route-pong"
     assert chunks[-1].choices[0].finish_reason == "length"
 
 
-async def test_registered_tana_provider_handles_async_litellm_completion(unregistered_tana_provider) -> None:
-    class FakeClient(StubTanaClient):
-        async def chat_completion(
-            self,
-            model: str,
-            messages: Sequence[Mapping[str, Any]],
-            optional_params: Mapping[str, Any] | None = None,
-            *,
-            refresh_token: str | None = None,
-        ) -> TanaChatResult:
-            assert model == "claude-test"
-            assert messages == [{"role": "user", "content": "hi"}]
-            assert optional_params == {}
-            return TanaChatResult(text="pong")
+async def test_registered_tana_provider_handles_async_litellm_completion(
+    mock_tana_client: MagicMock, unregistered_tana_provider: None
+) -> None:
+    mock_tana_client.chat_completion.return_value = TanaChatResult(text="pong")
 
-    register_litellm_provider(TanaLiteLLMWithTestClient(FakeClient()))
+    register_litellm_provider(TanaLiteLLMWithTestClient(mock_tana_client))
 
     response = await litellm.acompletion(
         model="tana/claude-test", messages=[{"role": "user", "content": "hi"}], api_key="refresh-1"
     )
 
+    assert mock_tana_client.method_calls == [
+        call.chat_completion("claude-test", [{"role": "user", "content": "hi"}], {}, refresh_token="refresh-1")
+    ]
     assert response.choices[0].message.content == "pong"
 
 

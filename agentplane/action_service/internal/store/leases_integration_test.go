@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -47,7 +48,7 @@ func TestMarkRunningCrossesTheNoReplayBoundary(t *testing.T) {
 	if payload.RequestID != allowed.ID || payload.Action != body.Action || accountOf(payload.Caller) != caller.Account {
 		t.Errorf("payload %+v", payload)
 	}
-	sameJSON(t, payload.Arguments, body.Arguments)
+	jsonassert.SameValue(t, payload.Arguments, body.Arguments)
 	got := f.get(t, allowed.ID)
 	if got.State != action_servicepb.ActionState_ACTION_STATE_RUNNING || got.Version != allowed.Version+2 || got.Execution.State != ExecutionRunning ||
 		got.Execution.StartedAt == nil || !got.Execution.StartedAt.Equal(got.UpdatedAt) {
@@ -126,11 +127,11 @@ func TestFinishRecordsTheTerminalStatePythonMapsItTo(t *testing.T) {
 				execution.CompletedAt == nil || !execution.CompletedAt.Equal(got.UpdatedAt) || execution.ReconciledAt != nil {
 				t.Errorf("request %+v, execution %+v", got, execution)
 			}
-			sameJSON(t, execution.Result, result)
+			jsonassert.SameValue(t, execution.Result, result)
 			if !proto.Equal(execution.Error, failure) {
 				t.Errorf("error = %v, want %v", execution.Error, failure)
 			}
-			sameJSON(t, f.storedError(t, allowed.ID), []byte(`{"kind": "invalid_arguments", "message": "test message"}`))
+			jsonassert.SameValue(t, f.storedError(t, allowed.ID), []byte(`{"kind": "invalid_arguments", "message": "test message"}`))
 			if states := eventStates(f.events(t, allowed.ID)); states[len(states)-1] != got.State {
 				t.Errorf("events %v", states)
 			}
@@ -233,7 +234,7 @@ func TestALateCompletionReconcilesTheUnknownExecution(t *testing.T) {
 		!execution.CompletedAt.Equal(*unknown.Execution.CompletedAt) {
 		t.Errorf("request %+v, execution %+v", got, execution)
 	}
-	sameJSON(t, execution.Result, result)
+	jsonassert.SameValue(t, execution.Result, result)
 	want := []action_servicepb.ActionState{action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING, action_servicepb.ActionState_ACTION_STATE_ALLOWED, action_servicepb.ActionState_ACTION_STATE_DISPATCHING, action_servicepb.ActionState_ACTION_STATE_RUNNING, action_servicepb.ActionState_ACTION_STATE_EXECUTION_UNKNOWN, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED}
 	if states := eventStates(f.events(t, allowed.ID)); !slices.Equal(states, want) {
 		t.Errorf("events %v, want %v", states, want)
@@ -280,7 +281,7 @@ func TestTheSweepEndsALapsedLeaseAsUnknownAndNeverReplaysIt(t *testing.T) {
 			}
 			for _, vector := range loadGolden(t).UnknownOutcomes {
 				if vector.Reason == storedErrorKinds[test.reason] {
-					sameJSON(t, f.storedError(t, allowed.ID), vector.Error)
+					jsonassert.SameValue(t, f.storedError(t, allowed.ID), vector.Error)
 				}
 			}
 			if len(f.pendingDispatches(t)) != 0 || len(f.expire(t)) != 0 {

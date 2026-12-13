@@ -12,11 +12,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-func newDatabaseFixture(t *testing.T) *backendFixture {
-	t.Helper()
-	return newBackendFixture(t, integrationDatabase.Clone(t))
-}
-
 func (f *backendFixture) claim(t *testing.T, kind ClaimOwnerKind, identity *policypb.Identity, key string) {
 	t.Helper()
 	_, err := f.owners[kind].RegisterIdentityClaim(testContext(t), &policypb.RegisterIdentityClaimRequest{
@@ -52,21 +47,20 @@ func (f *backendFixture) exists(t *testing.T, name string) bool {
 
 // A standing binding blocks deletion independently of claims.
 func TestStandingBindingRefusesIdentityDeletion(t *testing.T) {
-	withDatabase(t, func(t *testing.T, f *backendFixture) {
-		identity := f.create(t, "referenced")
-		binding := &policyapi.PolicyBinding{
-			ObjectMeta: metav1.ObjectMeta{Namespace: policyNS, Name: "unowned-grant"},
-			Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "referenced"}}, PolicySets: []string{"base"}},
+	f := newDatabaseFixture(t)
+	identity := f.create(t, "referenced")
+	binding := &policyapi.PolicyBinding{
+		ObjectMeta: metav1.ObjectMeta{Namespace: policyNS, Name: "unowned-grant"},
+		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "referenced"}}, PolicySets: []string{"base"}},
+	}
+	seedPolicy(t, f.store, binding)
+	for _, validateOnly := range []bool{true, false} {
+		err := f.tryDelete(t, identity, validateOnly)
+		wantCode(t, "delete of an Identity an unowned binding names", err, codes.FailedPrecondition)
+		if got := refusalViolations(err); !slices.Equal(got, []string{"PolicyBinding/unowned-grant"}) {
+			t.Fatalf("violations = %v", got)
 		}
-		seedPolicy(t, f.store, binding)
-		for _, validateOnly := range []bool{true, false} {
-			err := f.tryDelete(t, identity, validateOnly)
-			wantCode(t, "delete of an Identity an unowned binding names", err, codes.FailedPrecondition)
-			if got := refusalViolations(err); !slices.Equal(got, []string{"PolicyBinding/unowned-grant"}) {
-				t.Fatalf("violations = %v", got)
-			}
-		}
-	})
+	}
 }
 
 func TestClaimsRefuseDeleteAndWithdrawUntilReleased(t *testing.T) {

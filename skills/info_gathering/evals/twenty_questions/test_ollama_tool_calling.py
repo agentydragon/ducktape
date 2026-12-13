@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict
 from openai_utils.model import UserMessage
 from openai_utils.testing.responses import DecoratorMock
 from skills.info_gathering.evals.agent_runtime.agent import Agent
-from skills.info_gathering.evals.agent_runtime.testing.handlers import TextCaptureHandler, run_until_text
+from skills.info_gathering.evals.agent_runtime.testing.steps import run_until_text
 from skills.info_gathering.evals.twenty_questions.direct_provider import DirectToolProvider
 
 
@@ -30,11 +30,10 @@ async def test_text_completion(mock_or_live) -> None:
         yield
         yield m.assistant_text("The capital of France is Paris.")
 
-    capture = TextCaptureHandler()
-    agent = Agent(tool_provider=provider, client=client, handlers=[capture], tool_choice="auto")
+    agent = Agent(tool_provider=provider, client=client, tool_choice="auto")
     agent.process_message(UserMessage.text("What is the capital of France?"))
 
-    res = await run_until_text(agent, capture)
+    res = await run_until_text(agent)
 
     assert res, "Agent produced no text response"
     print(f"Response: {res}")
@@ -56,11 +55,10 @@ async def test_tool_calling(mock_or_live) -> None:
         yield m.tool_call("lookup_capital", {"country": "France"})
         yield m.assistant_text("The capital of France is Paris.")
 
-    capture = TextCaptureHandler()
-    agent = Agent(tool_provider=provider, client=client, handlers=[capture], tool_choice="auto")
+    agent = Agent(tool_provider=provider, client=client, tool_choice="auto")
     agent.process_message(UserMessage.text("Use the lookup_capital tool to find the capital of France."))
 
-    res = await run_until_text(agent, capture)
+    res = await run_until_text(agent)
 
     assert res, "Agent produced no text response"
     print(f"Response: {res}")

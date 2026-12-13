@@ -107,24 +107,8 @@ async def an_agent_messages_another_which_reads_and_acknowledges_it(
     sender_identity_uid = (await get_identity(cluster, sender.identity_name)).uid
     recipient_model = scripted.model(recipient.kubernetes_diagnostics.pod.name, harness)
     sender_model = scripted.model(sender.kubernetes_diagnostics.pod.name, harness)
-    recipient_agent = await Agent.create(
-        client,
-        dispatcher,
-        sandbox=recipient.target.name,
-        sandbox_uid=recipient.target.uid,
-        identity_name=recipient.identity_name,
-        harness=harness,
-        model=offered_model,
-    )
-    sender_agent = await Agent.create(
-        client,
-        dispatcher,
-        sandbox=sender.target.name,
-        sandbox_uid=sender.target.uid,
-        identity_name=sender.identity_name,
-        harness=harness,
-        model=offered_model,
-    )
+    recipient_agent = await Agent.create(client, dispatcher, sandbox=recipient, harness=harness, model=offered_model)
+    sender_agent = await Agent.create(client, dispatcher, sandbox=sender, harness=harness, model=offered_model)
 
     send = (
         f"agentplane --json notifications send {recipient_agent.thread_id}"

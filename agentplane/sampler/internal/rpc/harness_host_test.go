@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
@@ -36,8 +37,7 @@ import (
 
 func newHostFixture(t *testing.T) (*HarnessHost, string) {
 	t.Helper()
-	dsn := rpcIntegrationDatabase.Clone(t)
-	store := sessionstore.New(postgres.Open(t, dsn), 30*time.Second, nil)
+	store, dsn := storetest.NewWithDSN(t, rpcIntegrationDatabase)
 	hub, err := wakeups.Listen(t.Context(), dsn, sessionstore.OutboxChannel, sessionstore.WorkChannel)
 	if err != nil {
 		t.Fatal(err)
@@ -494,7 +494,7 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 				source.ProviderModel = otherProvider.ProviderModel
 			}
 			prep := providerrequest.Preparation{ModelConfig: source, SessionConfiguration: session.Configuration}
-			initial, _, err := store.Begin(ctx, owner, sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, source), &prep, providerAttemptTestPolicyPointer())
+			initial, _, err := store.Begin(ctx, owner, sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, source), &prep, storetest.AttemptPolicy())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -521,7 +521,7 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 					prep.ModelConfig = otherProvider
 				}
 				request := sessionstore.ProviderRequestIntent(sessionstore.PendingIntentCompaction, connection, prep.ModelConfig)
-				compaction, _, err := store.BeginCompaction(ctx, owner, request, conversation.Context(), &prep, *providerAttemptTestPolicyPointer())
+				compaction, _, err := store.BeginCompaction(ctx, owner, request, conversation.Context(), &prep, *storetest.AttemptPolicy())
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -568,7 +568,7 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 			}
 			prep.ModelConfig = replacement
 			prep.Compaction = false
-			_, body, err := store.Begin(ctx, owner, sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, replacement), &prep, providerAttemptTestPolicyPointer())
+			_, body, err := store.Begin(ctx, owner, sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, replacement), &prep, storetest.AttemptPolicy())
 			if err != nil {
 				t.Fatal(err)
 			}

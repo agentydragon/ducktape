@@ -127,10 +127,7 @@ type routeTestTunnel struct {
 
 func startRouteTestProxy(t *testing.T, backend string) *routeTestProxy {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	proxy := &routeTestProxy{listener: listener, backend: backend, done: make(chan struct{})}
 	go proxy.accept()
 	t.Cleanup(proxy.close)

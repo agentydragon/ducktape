@@ -7,6 +7,8 @@ import (
 	"net"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 )
 
 func TestCopyPreservesBufferedBytesAndRelaysAfterHalfClose(t *testing.T) {
@@ -96,10 +98,7 @@ func await[T any](t *testing.T, ch <-chan T) T {
 
 func tcpPair(t *testing.T) (*net.TCPConn, *net.TCPConn) {
 	t.Helper()
-	listener, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	defer listener.Close()
 	deadline := time.Now().Add(5 * time.Second)
 	_ = listener.SetDeadline(deadline)

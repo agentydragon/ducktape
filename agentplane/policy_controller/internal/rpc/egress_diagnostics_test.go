@@ -27,6 +27,37 @@ func egressDiagnosticRecord(t *testing.T, name string, rules ...policyapi.Rule) 
 	return identitystore.PolicyRecord{Kind: identitystore.Set, Name: name, Revision: 4, Object: object}
 }
 
+func TestLegacyMapsDoNotSupplyStoredReferences(t *testing.T) {
+	binding, err := bindingMessage(&policyapi.PolicyBinding{Spec: policyapi.PolicyBindingSpec{
+		PolicySets: []string{"web"}, PolicySetUIDs: map[string]string{"web": "set-uid"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refs := binding.GetSpec().GetPolicySetRefs(); len(refs) != 0 {
+		t.Fatalf("watch reconstructed references from a map: %v", refs)
+	}
+	project, err := egressDiagnostics([]identitystore.PolicyRecord{
+		egressDiagnosticRecord(t, "web", policyapi.Rule{Type: resources.EgressRuleType, Hosts: []string{"example.org"}}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	project(binding)
+	if resolved := binding.GetEgressDiagnostics().GetResolvedSets(); len(resolved) != 0 {
+		t.Fatalf("map-only binding resolved: %v", resolved)
+	}
+	grant, err := grantRecordMessage(identitystore.PolicyRecord{
+		Kind: identitystore.Grant, Object: json.RawMessage(`{"spec":{"roleSets":["read"],"roleSetUids":{"read":"set-uid"}}}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refs := grant.GetSpec().GetRoleSetRefs(); len(refs) != 0 {
+		t.Fatalf("grant read reconstructed references from a map: %v", refs)
+	}
+}
+
 func TestEgressDiagnosticsIncludesPostgresAndRefusesMixedInvalidSets(t *testing.T) {
 	credential := &policyapi.CredentialRef{Name: "db-reader"}
 	postgres := policyapi.Rule{
@@ -47,7 +78,11 @@ func TestEgressDiagnosticsIncludesPostgresAndRefusesMixedInvalidSets(t *testing.
 		t.Fatal(err)
 	}
 	binding := &policypb.PolicyBinding{Spec: &resourcepb.PolicyBindingSpec{
-		PolicySetUids: map[string]string{"postgres-only": "set-uid", "invalid-postgres": "set-uid", "invalid-http": "set-uid"}, PolicySets: []string{"postgres-only", "invalid-postgres", "invalid-http"},
+		PolicySetRefs: []*resourcepb.SetReference{
+			{Name: "postgres-only", Uid: "set-uid"},
+			{Name: "invalid-postgres", Uid: "set-uid"},
+			{Name: "invalid-http", Uid: "set-uid"},
+		},
 	}}
 	project(binding)
 

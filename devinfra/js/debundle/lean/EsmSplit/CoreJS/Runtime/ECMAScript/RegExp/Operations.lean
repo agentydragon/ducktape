@@ -19,7 +19,7 @@ def regexpObject (data : RegExpData) : Obj :=
 constructor to patterns whose stored spelling is already their observable source. -/
 def regexpConstructorData (args : List Val) : Except String RegExpData := do
   let (input, flags) ← match args with
-    | [.str input] => pure (input, "")
+    | [.str input] | [.str input, .undef] => pure (input, "")
     | [.str input, .str rawFlags] => do
       let some flags := rawFlags.toString? | throw "ill-formed RegExp flags"
       pure (input, flags)

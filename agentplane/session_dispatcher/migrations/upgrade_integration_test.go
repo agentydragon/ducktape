@@ -6,7 +6,10 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"google.golang.org/protobuf/proto"
 )
 
 const gooseTable = "runner_gateway_dispatcher_goose_version"
@@ -29,7 +32,7 @@ func TestStagingUpgrade(t *testing.T) {
 	if postgres.Count(t, db, `SELECT count(*) FROM historical_thread_watch_version WHERE version=97`) != 1 {
 		t.Fatal("watch watermark changed")
 	}
-	if postgres.Count(t, db, `SELECT count(*) FROM runner_gateway_dispatcher_goose_version WHERE version_id>0 AND is_applied`) != 31 {
+	if postgres.Count(t, db, `SELECT count(*) FROM runner_gateway_dispatcher_goose_version WHERE version_id>0 AND is_applied`) != 32 {
 		t.Fatal("unexpected history")
 	}
 }
@@ -91,7 +94,8 @@ func TestServiceProofUpgradeAndRollback(t *testing.T) {
 	migratetest.UpTo(t, db, schema, 43)
 	// The previous writer can update state while its proof awaits backfill.
 	postgres.Exec(t, db, "UPDATE dispatch SET reason='delivery' WHERE command_id='command-1'")
-	if err := Up(t.Context(), db); err != nil {
+	migratetest.UpTo(t, db, schema, 44)
+	if err := migratetest.Through(t, schema, 44).Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 	if err := migratetest.Through(t, schema, 42).Up(t.Context(), db); err != nil {
@@ -138,9 +142,7 @@ func TestInvalidHistoricalServiceProofRollsBackSchema(t *testing.T) {
 
 func TestServiceProofConstraints(t *testing.T) {
 	db := openMigrationDatabase(t)
-	if err := Up(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 44)
 	postgres.Exec(t, db, legacyDispatch, nil, 1, 1)
 	postgres.Exec(t, db, legacySession, nil, 1, 1)
 	for table, workload := range map[string]string{"dispatch": "actor", "session": "creator"} {
@@ -156,5 +158,113 @@ func TestServiceProofConstraints(t *testing.T) {
 		} {
 			postgres.RejectWrite(t, db, "UPDATE "+table+" SET "+fields)
 		}
+	}
+}
+
+func TestDropServiceAttributionUpgradePreservesTypedProofsAndWatchVersions(t *testing.T) {
+	db := openMigrationDatabase(t)
+	migratetest.UpTo(t, db, schema, 44)
+	postgres.Exec(t, db, legacyDispatch, delegatedProof, 1, 1)
+	postgres.Exec(t, db, legacySession, delegatedProof, 1, 1)
+	sessionUID := "00000000-0000-4000-8000-000000000005"
+	specBytes, err := proto.Marshal(&sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{
+		Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
+			Environment: &sessionpb.ExactEnvironment{Name: "sandbox", Uid: sessionUID},
+			Harness:     sessionpb.Harness_HARNESS_CODEX,
+		}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, db, `UPDATE session SET sandbox_uid=$1,spec=$2,execution_identity_name='execution',
+		execution_identity_uid='00000000-0000-4000-8000-000000000004' WHERE session_id='session-1'`, sessionUID, specBytes)
+
+	// Version 44's startup migrations and typed readers still work before the drop.
+	if err := migratetest.Through(t, schema, 44).Up(t.Context(), db); err != nil {
+		t.Fatalf("version 44 startup before upgrade: %v", err)
+	}
+	readProofs := func(stage string) {
+		t.Helper()
+		dispatch, err := store.NewStore(db, 3).GetDispatch(t.Context(), "command-1")
+		if err != nil {
+			t.Fatalf("%s dispatch read: %v", stage, err)
+		}
+		session, err := store.NewStore(db, 3).GetSession(t.Context(), "session-1")
+		if err != nil {
+			t.Fatalf("%s Session read: %v", stage, err)
+		}
+		for name, attribution := range map[string]store.Attribution{
+			"dispatch": dispatch.Attribution,
+			"session":  session.Attribution,
+		} {
+			proof, ok := attribution.(*store.ServiceAttribution)
+			if !ok || proof.ActorSPIFFEID != "spiffe://agentplane/actions" ||
+				proof.Identity == nil || proof.Identity.GetName() != "recorded" ||
+				proof.Identity.GetUid() != "00000000-0000-4000-8000-000000000001" ||
+				proof.Action == nil || proof.Action.RequestID != "00000000-0000-4000-8000-000000000002" ||
+				proof.Action.ExecutionID != "00000000-0000-4000-8000-000000000003" {
+				t.Fatalf("%s %s typed proof = %#v", stage, name, attribution)
+			}
+		}
+	}
+	readProofs("version 44")
+	dispatchVersion := postgres.Count(t, db, "SELECT last_value FROM dispatch_version_seq")
+	sessionVersion := postgres.Count(t, db, "SELECT version FROM session_watch_version")
+
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatalf("upgrade to version 45: %v", err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM information_schema.columns
+		WHERE table_schema=current_schema() AND table_name IN ('dispatch','session')
+		AND column_name='service_attribution'`) != 0 {
+		t.Fatal("version 45 retained a legacy proof column")
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM pg_constraint
+		WHERE conrelid IN ('dispatch'::regclass,'session'::regclass)
+		AND conname IN ('ck_dispatch_service_proof','ck_session_service_proof')
+		AND contype='c' AND convalidated`) != 2 {
+		t.Fatal("version 45 did not retain validated typed proof constraints")
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM pg_trigger
+		WHERE tgname IN ('dispatch_service_proof','session_service_proof') AND NOT tgisinternal`) != 0 {
+		t.Fatal("version 45 retained a compatibility trigger")
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM pg_proc
+		WHERE proname IN ('dispatcher_sync_service_proof','dispatcher_legacy_proof')`) != 0 {
+		t.Fatal("version 45 retained a compatibility function")
+	}
+	if got := postgres.Count(t, db, "SELECT last_value FROM dispatch_version_seq"); got != dispatchVersion {
+		t.Fatalf("dispatch watch sequence advanced during schema-only migration: %d -> %d", dispatchVersion, got)
+	}
+	if got := postgres.Count(t, db, "SELECT version FROM session_watch_version"); got != sessionVersion {
+		t.Fatalf("Session watch version changed during schema-only migration: %d -> %d", sessionVersion, got)
+	}
+
+	// The last supported rollback image knows only migrations through 44. It must
+	// start on the version 45 schema and read the typed proof without JSON columns.
+	if err := migratetest.Through(t, schema, 44).Up(t.Context(), db); err != nil {
+		t.Fatalf("version 44 startup after upgrade: %v", err)
+	}
+	readProofs("version 45")
+}
+
+func TestDropServiceAttributionPreflightRejectsDivergentProof(t *testing.T) {
+	db := openMigrationDatabase(t)
+	migratetest.UpTo(t, db, schema, 44)
+	postgres.Exec(t, db, legacyDispatch, delegatedProof, 1, 1)
+	postgres.Exec(t, db, `ALTER TABLE dispatch DROP CONSTRAINT ck_dispatch_legacy_proof;
+		UPDATE dispatch SET service_attribution='{"actor_spiffe_id":"spiffe://agentplane/app"}'
+		WHERE command_id='command-1'`)
+
+	err := Up(t.Context(), db)
+	if err == nil || !strings.Contains(err.Error(), "dispatch missing=0, divergent=1; session missing=0, divergent=0") {
+		t.Fatalf("expected a count-only preflight rejection, got %v", err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM information_schema.columns
+		WHERE table_schema=current_schema() AND table_name='dispatch' AND column_name='service_attribution'`) != 1 {
+		t.Fatal("failed preflight dropped the legacy column")
+	}
+	if postgres.Count(t, db, "SELECT count(*) FROM "+gooseTable+" WHERE version_id=45 AND is_applied") != 0 {
+		t.Fatal("failed preflight recorded migration 45")
 	}
 }

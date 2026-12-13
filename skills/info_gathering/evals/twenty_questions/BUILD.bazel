@@ -7,6 +7,7 @@ exports_files([
     "first_user_message.txt",
     "scratch_system_note.txt",
     "sim.txt",
+    "variants.json",
 ])
 
 py_library(
@@ -26,10 +27,12 @@ py_library(
         "first_user_message.txt",
         "scratch_system_note.txt",
         "sim.txt",
+        "variants.json",
     ],
     visibility = ["//skills/info_gathering/evals:__subpackages__"],
     deps = [
         "//skills/eval_infra:eval_prompt",
+        "@pypi//pydantic",
         "@rules_python//python/runfiles",
     ],
 )
@@ -56,8 +59,6 @@ py_library(
         "//skills/info_gathering/evals:docker_scratch",
         "//skills/info_gathering/evals:harness",
         "//skills/info_gathering/evals/agent_runtime:agent",
-        "//skills/info_gathering/evals/agent_runtime:events",
-        "//skills/info_gathering/evals/agent_runtime:handler",
         "//skills/info_gathering/evals/agent_runtime:tool_provider",
         "@pypi//pydantic",
     ],
@@ -86,7 +87,8 @@ py_test(
         ":twenty_questions",
         "//:conftest",
         "//openai_utils:model",
-        "//openai_utils/testing:openai_mock",
+        "//openai_utils/testing:responses",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
@@ -103,7 +105,7 @@ live_openai_py_test(
         "//openai_utils/testing:fixtures",
         "//openai_utils/testing:responses",
         "//skills/info_gathering/evals/agent_runtime:agent",
-        "//skills/info_gathering/evals/agent_runtime/testing:handlers",
+        "//skills/info_gathering/evals/agent_runtime/testing:steps",
         "@pypi//pydantic",
         "@pypi//pytest_bazel",
     ],

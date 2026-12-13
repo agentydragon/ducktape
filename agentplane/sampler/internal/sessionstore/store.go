@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -46,6 +47,7 @@ type Store struct {
 	providerRetryMaxBackoff    time.Duration
 	eventBlockV2Writes         bool
 	eventBlockProfile          eventblock.Profile
+	idleJournalPacker          *atomic.Pointer[eventblock.Packer]
 	contextSourceWrites        bool
 	// now dates the model-visible environment context.
 	now func() time.Time
@@ -62,6 +64,7 @@ func New(db *sql.DB, operationTimeout time.Duration, settings *samplersettings.S
 		providerRetryMaxBackoff:    settings.ProviderRetryMaxBackoff(),
 		eventBlockV2Writes:         settings.EventBlockV2Writes,
 		eventBlockProfile:          settings.PackingProfile(),
+		idleJournalPacker:          new(atomic.Pointer[eventblock.Packer]),
 		contextSourceWrites:        settings.ContextSourceWrites,
 	}
 }
@@ -69,15 +72,15 @@ func New(db *sql.DB, operationTimeout time.Duration, settings *samplersettings.S
 func (s *Store) DB() *sql.DB { return s.db }
 
 func (s *Store) transaction(ctx context.Context, operation string, f func(context.Context, *sql.Tx) error) error {
-	return s.transactionWithTiming(ctx, operation, nil, f)
+	return s.transactionWithTiming(ctx, operation, nil, nil, f)
 }
 
-func (s *Store) transactionWithTiming(ctx context.Context, operation string, flushed *time.Time, f func(context.Context, *sql.Tx) error) error {
+func (s *Store) transactionWithTiming(ctx context.Context, operation string, flushed *time.Time, databaseTiming *postgres.NamedTransactionTiming, f func(context.Context, *sql.Tx) error) error {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	ctx, finishMetrics := samplermetrics.TrackTransaction(ctx, operation)
 	journalBatch := &transactionJournalBatch{store: s, sessions: make(map[string]*Session)}
-	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, operation, func(tx *sql.Tx) error {
+	transaction := func(tx *sql.Tx) error {
 		ctx := context.WithValue(ctx, transactionJournalBatchKey{}, journalBatch)
 		if err := f(ctx, tx); err != nil {
 			return err
@@ -87,7 +90,12 @@ func (s *Store) transactionWithTiming(ctx context.Context, operation string, flu
 			*flushed = time.Now()
 		}
 		return err
-	})
+	}
+	var observe func(postgres.NamedTransactionTiming)
+	if databaseTiming != nil {
+		observe = func(timing postgres.NamedTransactionTiming) { *databaseTiming = timing }
+	}
+	err := postgres.NamedTransactionWithTiming(ctx, s.db, sql.TxOptions{}, operation, transaction, observe)
 	finishMetrics(err == nil)
 	return err
 }
@@ -140,7 +148,7 @@ func (cols pendingIntentColumns) value() (*PendingIntent, error) {
 func loadConversationItems(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
 	if checkpoint := turnCheckpoint(ctx); checkpoint != nil {
 		source := "empty"
-		if snapshot := checkpoint.Load(); snapshot != nil {
+		if snapshot := checkpoint.snapshot.Load(); snapshot != nil {
 			source = snapshot.source
 			if conversation.reuseNativeContexts(snapshot.conversation) {
 				samplermetrics.TurnCheckpointLookup(ctx, source, true)
@@ -542,7 +550,7 @@ func (s *Store) sealTail(ctx context.Context, tx *sql.Tx, id string, through uin
 		return nil
 	}
 	start := time.Now()
-	err := sealJournalTail(ctx, tx, id, through, s.eventBlockProfile)
+	err := s.sealJournalTail(ctx, tx, id, through)
 	samplermetrics.Phase(ctx, "journal_seal", start)
 	return err
 }

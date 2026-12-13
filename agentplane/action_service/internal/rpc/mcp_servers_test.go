@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/oauthprovider"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
@@ -58,7 +59,7 @@ func TestAnOperatorLinksAndDisconnectsAnMCPServer(t *testing.T) {
 		ServerId: testServer, ServerUrl: provider.URL + "/mcp", Status: operator_action_servicepb.McpLinkageStatus_MCP_LINKAGE_STATUS_LINKED,
 		Scopes: oauthprovider.Scopes,
 	}
-	if upsert := nextUpsert(t, "the link", stream); !proto.Equal(upsert, linked) {
+	if upsert := grpcstream.Upsert(t, stream); !proto.Equal(upsert, linked) {
 		t.Errorf("the link's upsert is %v, want %v", upsert, linked)
 	}
 
@@ -109,33 +110,10 @@ func (s *served) watchLinkages(t *testing.T, ctx context.Context) linkageStream 
 func linkageSnapshot(t *testing.T, stream linkageStream) []*operator_action_servicepb.McpServerLinkage {
 	t.Helper()
 	var linkages []*operator_action_servicepb.McpServerLinkage
-	for {
-		frame, err := stream.Recv()
-		if err != nil {
-			t.Fatal(err)
-		}
-		switch frame := frame.GetFrame().(type) {
-		case *operator_action_servicepb.WatchMcpServersResponse_Snapshot:
-			linkages = append(linkages, frame.Snapshot.GetLinkages()...)
-		case *operator_action_servicepb.WatchMcpServersResponse_SnapshotComplete:
-			return linkages
-		default:
-			t.Fatalf("a %T frame before snapshot_complete", frame)
-		}
+	for _, chunk := range grpcstream.Snapshot(t, stream) {
+		linkages = append(linkages, chunk.GetLinkages()...)
 	}
-}
-
-// nextUpsert reads the next frame, which must be an upsert, and returns the linkage it carries.
-func nextUpsert(t *testing.T, what string, stream linkageStream) *operator_action_servicepb.McpServerLinkage {
-	t.Helper()
-	frame, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("%s: %v", what, err)
-	}
-	if frame.GetUpsert() == nil {
-		t.Fatalf("%s: frame %v, want an upsert", what, frame)
-	}
-	return frame.GetUpsert()
+	return linkages
 }
 
 func TestAnMCPServerWatchSendsEachChangeOfALinkageIncludingItsTokensExpiry(t *testing.T) {
@@ -149,12 +127,12 @@ func TestAnMCPServerWatchSendsEachChangeOfALinkageIncludingItsTokensExpiry(t *te
 	}
 
 	linked := s.link(t, testServer)
-	if upsert := nextUpsert(t, "the link", stream); !proto.Equal(upsert, linked) ||
+	if upsert := grpcstream.Upsert(t, stream); !proto.Equal(upsert, linked) ||
 		upsert.GetStatus() != operator_action_servicepb.McpLinkageStatus_MCP_LINKAGE_STATUS_LINKED {
 		t.Errorf("the link's upsert is %v, want %v", upsert, linked)
 	}
 	// No commit marks the expiry: the watch sends it once the clock reaches the token's expiry.
-	if upsert := nextUpsert(t, "the expiry", stream); upsert.GetStatus() != operator_action_servicepb.McpLinkageStatus_MCP_LINKAGE_STATUS_EXPIRED ||
+	if upsert := grpcstream.Upsert(t, stream); upsert.GetStatus() != operator_action_servicepb.McpLinkageStatus_MCP_LINKAGE_STATUS_EXPIRED ||
 		upsert.GetServerId() != testServer {
 		t.Errorf("the expiry's upsert is %v", upsert)
 	}
@@ -163,7 +141,7 @@ func TestAnMCPServerWatchSendsEachChangeOfALinkageIncludingItsTokensExpiry(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if upsert := nextUpsert(t, "the disconnection", stream); !proto.Equal(upsert, disconnected.GetLinkage()) {
+	if upsert := grpcstream.Upsert(t, stream); !proto.Equal(upsert, disconnected.GetLinkage()) {
 		t.Errorf("the disconnection's upsert is %v, want %v", upsert, disconnected.GetLinkage())
 	}
 
@@ -171,5 +149,5 @@ func TestAnMCPServerWatchSendsEachChangeOfALinkageIncludingItsTokensExpiry(t *te
 	if frame, err := stream.Recv(); err != nil || frame.GetReconnectRequired() == nil {
 		t.Errorf("frame %v, %v; want reconnect_required", frame, err)
 	}
-	wantEnd(t, "the watch after reconnect_required", stream, codes.OK)
+	grpcstream.WantEnd(t, "the watch after reconnect_required", stream, codes.OK)
 }

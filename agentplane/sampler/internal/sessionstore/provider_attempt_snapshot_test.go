@@ -598,10 +598,10 @@ func TestToolSamplingHandoff(t *testing.T) {
 		"steering", "notification", "interrupt", "host-changed", "command-changed", "another-call", "compact", "dispatch-failed",
 	} {
 		t.Run(mode, func(t *testing.T) {
-			ctx := WithTurnCheckpoint(t.Context())
 			store, dsn := newTestStoreWithDSN(t)
 			session := openSessionForStore(t, store, "")
 			owner := claim(t, store, session)
+			ctx := WithTurnCheckpoint(t.Context(), owner)
 			admitProviderCommand(t, store, owner, session.ID, command, false)
 			if err := store.StampCodeHostInstance(ctx, owner, host); err != nil {
 				t.Fatal(err)

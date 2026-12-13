@@ -24,6 +24,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
@@ -307,15 +308,8 @@ func workloadSidecarFor(t *testing.T, central *httptest.Server, proxyCredential 
 	if err := sidecar.prepareWorkloadRoutes(); err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	readiness, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		listener.Close()
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
+	readiness := listenertest.Loopback(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- sidecar.serve(ctx, listener, readiness, nil, nil) }()

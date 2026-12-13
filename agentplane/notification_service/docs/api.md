@@ -118,7 +118,8 @@ remain explicit client operations. A retried notice retains its original text.
 
 ## Subscriptions, retention and quotas
 
-Entries, notices, acknowledgement and payload retention belong to the Dispatcher's Session mailbox.
+The [Dispatcher mailbox](../../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes) owns
+entries, notices, acknowledgement and payload retention.
 
 Subscriptions default to seven days and can be renewed for up to 30 days at a time. Configured
 [quotas](../README.md#resource-quotas) bound the Sessions with subscriptions per Identity and active subscriptions per Session. Lowering a
@@ -153,7 +154,9 @@ Queue overflow and admission timeout return 503 with `Retry-After: 5`. Waiting c
 same deadline as reading and storing the delivery. Acceptance means
 the delivery is durably stored, not that it matched a subscription, reached a runner or was
 acknowledged. Rejected deliveries create no mailbox entries. Installation lifecycle events are not
-PR activity. Upstream signatures and installation tokens are never returned to agents.
+PR activity. With asynchronous receipt processing, subscription scheduling and matching
+can follow the response. An accepted installation change already invalidates cached grants.
+Upstream signatures and installation tokens are never returned to agents.
 
 An ordinary issue can be followed with `subject={"issue":{"number":123}}`. Its defaults
 are all `issues` lifecycle actions and ordinary `issue_comment` events; explicit action filters
@@ -169,9 +172,9 @@ Delivered job facts contain the accepted job/run IDs, steps, status and conclusi
 GitHub subscriptions consider accepted deliveries after their creation boundary. Catch-up,
 late PR/commit association matching and delivery-ID deduplication are bounded by the configured
 [fact retention](../README.md#github-event-retention). A receipt that expires before
-matching is no longer available for catch-up. Redelivery after expiry is accepted as new, but an
-mailbox already containing the event still deduplicates it. Delivered mailbox payload copies have
-their own 30-day lifetime.
+matching is no longer available for catch-up. After receipt cleanup, ingress accepts a redelivery
+as new. If the Session mailbox already contains the same event key, the Dispatcher still checks
+the payload against the stored entry and deduplicates an identical replay.
 
 Webhook `payload` is a normalized event-specific projection, not the signed request body. It retains the exact
 action, repository and subject/revision details, plus notification content such as original comment/review text,
@@ -188,7 +191,6 @@ branch push/create/delete, and immutable commit matching are distinct. Branch de
 following that name. CI matching uses current heads, retained PR/branch-to-SHA associations, explicit
 upstream subject references, and currently accessible installed PR forks. Empty PR arrays are supported
 by SHA correlation. A later observed association can make an earlier retained CI delivery eligible.
-Already delivered event identities remain deduplicated, including after mailbox payload expiry.
 
 Association evidence may predate the subscription, but delivered receipts must follow its creation
 boundary. This is not complete reconstruction of uncaptured heads or events from an uninstalled fork.

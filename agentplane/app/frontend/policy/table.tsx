@@ -7,7 +7,7 @@ import type { PolicyBinding, PolicySet } from "../../../policy/v1/policy_service
 import { MarkGlyph } from "../ui/mark_glyph";
 import { BINDING_STATE_MARKS } from "../ui/status_mark";
 import { TimeAgo } from "../ui/time_ago";
-import { IDENTITY_UID_LABEL } from "./metadata";
+import { IDENTITY_UID_LABEL, matchesPolicySetReference } from "./metadata";
 import { PolicySetBadge } from "./set_badge";
 import { bindingState, matchesPolicySetVersion } from "./state";
 
@@ -91,17 +91,25 @@ export function BindingsTable({
           const diagnostics = binding.egressDiagnostics;
           const expires = binding.spec?.expiresAt;
           const expiresAt = expires ? timestampDate(expires) : null;
-          const references = binding.spec?.policySets ?? [];
+          const references = binding.spec?.policySetRefs ?? [];
           const labels = (
             <Group gap={4} wrap="wrap">
-              {references.map((reference) => {
-                const set = sets.get(reference);
-                const missingSet = !set && (diagnostics ? diagnostics.missingSets.includes(reference) : true);
+              {references.length === 0 && (
+                <Text size="xs" c="red">
+                  No pinned PolicySet references
+                </Text>
+              )}
+              {references.map((reference, index) => {
+                const currentSet = sets.get(reference.name);
+                const currentReference = matchesPolicySetReference(reference, currentSet);
+                const set = currentReference ? currentSet : undefined;
+                const missingSet = !currentSet;
+                const staleReference = !!currentSet && !currentReference;
                 const invalidSet = diagnostics?.invalidSets.find(
-                  (entry) => entry.identity?.name === reference && matchesPolicySetVersion(entry, set)
+                  (entry) => entry.identity?.name === reference.name && matchesPolicySetVersion(entry, set)
                 );
                 const resolvedSet = diagnostics?.resolvedSets.find(
-                  (entry) => entry.identity?.name === reference && matchesPolicySetVersion(entry, set)
+                  (entry) => entry.identity?.name === reference.name && matchesPolicySetVersion(entry, set)
                 );
                 const egressLabel = (index: number) =>
                   invalidSet
@@ -113,24 +121,28 @@ export function BindingsTable({
                       : "resolution unavailable for this version";
                 const status = missingSet
                   ? "missing"
-                  : invalidSet
-                    ? "invalid for egress"
-                    : !resolvedSet
-                      ? "resolution unavailable"
-                      : undefined;
+                  : staleReference
+                    ? "stale"
+                    : invalidSet
+                      ? "invalid for egress"
+                      : !resolvedSet
+                        ? "resolution unavailable"
+                        : undefined;
                 return (
                   <PolicySetBadge
-                    key={reference}
-                    name={reference}
+                    key={`${reference.name}-${reference.uid}-${index}`}
+                    name={reference.name}
                     policySet={set}
                     status={status}
                     egressLabel={egressLabel}
                     diagnostic={
-                      invalidSet
-                        ? `No egress rules resolve. ${invalidSet.reason}`
-                        : set && !resolvedSet
-                          ? "Egress resolution unavailable for this version."
-                          : undefined
+                      staleReference
+                        ? `Binding references UID ${reference.uid || "(missing)"}; the current PolicySet has UID ${currentSet?.identity?.uid || "(missing)"}. Explicitly rebind the current UID to restore this grant.`
+                        : invalidSet
+                          ? `No egress rules resolve. ${invalidSet.reason}`
+                          : set && !resolvedSet
+                            ? "Egress resolution unavailable for this version."
+                            : undefined
                     }
                   />
                 );

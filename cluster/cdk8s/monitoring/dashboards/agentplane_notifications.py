@@ -7,6 +7,7 @@ from cluster.cdk8s.monitoring.dashboards.agentplane_panels import AgentplaneDash
 _JOB = 'job="agentplane/notifications"'
 _GITHUB = "agentplane_notifications_github"
 _WEBHOOK = f"{_GITHUB}_webhook"
+_QUEUE = f"{_GITHUB}_receipt_queue"
 _RECONCILIATION = "notification_github_subscription_reconciliation"
 _SHADOW = f"{_GITHUB}_shadow_pages_total"
 _ATTEMPTS = f"sum(increase({_WEBHOOK}_attempts_total{{{_JOB}}}[5m]))"
@@ -210,5 +211,38 @@ def build_dashboard() -> dashboard.Dashboard:
             "Subscriptions · {{reason}}",
         ),
         (f"max by (reason) (agentplane_notifications_mailbox_retry_sessions{{{_JOB}}})", "Sessions · {{reason}}"),
+    )
+    result.chart(
+        18,
+        "Queued GitHub receipts",
+        "short",
+        "Durable receipts waiting for publication. Each replica samples the same queue, so the chart takes the maximum. "
+        "An empty queue is normal during inline processing.",
+        (f"max({_QUEUE}_depth{{{_JOB}}})", "Pending receipts"),
+    )
+    result.chart(
+        19,
+        "Age of the first queued receipt",
+        "s",
+        "Time since the receipt at the lowest pending delivery position arrived. A failure here blocks later receipts. "
+        "The maximum across replicas falls to zero when the queue drains.",
+        (f"max({_QUEUE}_oldest_seconds{{{_JOB}}})", "Queue head age"),
+    )
+    result.chart(
+        20,
+        "GitHub receipt queue throughput",
+        "suffix: receipts/s",
+        "Five-minute rates across replicas. Counts committed queue inserts and completed publications. "
+        "Excludes duplicates, empty polls and receipts processed inline.",
+        (f"sum(rate({_QUEUE}_enqueued_total{{{_JOB}}}[5m]))", "Enqueued"),
+        (f"sum(rate({_QUEUE}_applied_total{{{_JOB}}}[5m]))", "Applied"),
+    )
+    result.chart(
+        21,
+        "Receipt processing failures · 5 min",
+        "short",
+        "Estimated failed worker attempts across replicas. Repeated failures can refer to the same receipt. "
+        "Check the Notification Service logs for 'GitHub receipt processing failed'.",
+        (f"sum(increase({_QUEUE}_failures_total{{{_JOB}}}[5m]))", "Failed attempts"),
     )
     return result.build()

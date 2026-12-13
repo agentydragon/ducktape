@@ -314,7 +314,7 @@ func (s *Policy) identityEligibility(ctx context.Context, view *sandboxapi.Sandb
 	policyCaller := reader.Identity{Name: caller.GetName(), UID: caller.GetUid()}
 	environment := access.Environment{Name: view.Name, UID: view.UID}
 	if view.Spec.Identity != nil {
-		environment.Identity = &view.Spec.Identity.Name
+		environment.Identity = &reader.Identity{Name: view.Spec.Identity.Name, UID: view.Spec.Identity.UID}
 	}
 	grant := access.Evaluate(s.environmentRules, policyCaller, "resume", environment)
 	granted := grant != access.Denied
@@ -434,7 +434,32 @@ func (s *Policy) identityCanReadTarget(ctx context.Context, target *Target, call
 	if err != nil {
 		return false, status.Error(codes.Unavailable, "target Identity state is unavailable")
 	}
-	return found && bound != nil && bound.GetName() == caller.GetName() && bound.GetUid() == caller.GetUid(), nil
+	if !found {
+		return false, nil
+	}
+	return s.IdentityCanReadTarget(ctx, target, caller, bound)
+}
+
+// IdentityCanReadTarget checks discovery against the live binding of this exact target.
+func (s *Policy) IdentityCanReadTarget(ctx context.Context, target *Target, caller, bound *identitypb.Identity) (bool, error) {
+	if !validIdentity(caller) {
+		return false, nil
+	}
+	if bound != nil && bound.GetName() == caller.GetName() && bound.GetUid() == caller.GetUid() {
+		return true, nil
+	}
+	if s.environmentRules == nil || s.policyReady == nil || s.policyReady() != nil {
+		return false, nil
+	}
+	live, err := s.callerIdentityCurrent(ctx, caller)
+	if err != nil || !live {
+		return false, err
+	}
+	env := access.Environment{Name: target.Name, UID: types.UID(target.Uid)}
+	if bound != nil {
+		env.Identity = &reader.Identity{Name: bound.GetName(), UID: bound.GetUid()}
+	}
+	return access.Evaluate(s.environmentRules, reader.Identity{Name: caller.Name, UID: caller.Uid}, "read", env) != access.Denied, nil
 }
 
 // ReadTarget reads one exact live UID from the configured namespace without a cache.

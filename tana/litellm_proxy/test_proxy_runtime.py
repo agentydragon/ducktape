@@ -5,10 +5,11 @@ import os
 import shutil
 import subprocess
 import textwrap
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, cast
+from unittest.mock import ANY, MagicMock, call
 
 import httpx
 import openai
@@ -26,7 +27,6 @@ from tana.litellm_proxy import custom_handler
 from tana.litellm_proxy.config import TanaProxyConfig
 from tana.litellm_proxy.provider import TanaLiteLLM, TanaProxyClient
 from tana.litellm_proxy.response import TanaChatResult
-from tana.litellm_proxy.testing.client import StubTanaClient
 from testing.asgi import serve_app_in_loop
 
 
@@ -59,7 +59,11 @@ def test_litellm_proxy_binary_imports_server(runfiles: Runfiles, tmp_path: Path)
 
 
 async def test_litellm_proxy_config_registers_custom_provider_before_router_build(
-    runfiles: Runfiles, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unregistered_tana_provider: None
+    runfiles: Runfiles,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    unregistered_tana_provider: None,
+    mock_tana_client: MagicMock,
 ) -> None:
     runfiles_root = runfiles.root()
     handler_path = tmp_path / "tana/litellm_proxy/custom_handler.py"
@@ -68,26 +72,19 @@ async def test_litellm_proxy_config_registers_custom_provider_before_router_buil
     config_path = tmp_path / "config.yaml"
     config_path.write_text((runfiles_root / "ducktape/tana/litellm_proxy/testdata/custom_provider.yaml").read_text())
 
-    class FakeClient(StubTanaClient):
-        async def chat_completion(
-            self,
-            model: str,
-            messages: Sequence[Mapping[str, Any]],
-            optional_params: Mapping[str, Any] | None = None,
-            *,
-            refresh_token: str | None = None,
-        ) -> TanaChatResult:
-            assert model == "tana/gpt-4o-mini"
-            assert messages == [{"role": "user", "content": "hi"}]
-            assert refresh_token == "refresh-token"
-            return TanaChatResult(text="pong")
+    mock_tana_client.chat_completion.return_value = TanaChatResult(text="pong")
 
     router, _, _ = await ProxyConfig().load_config(router=None, config_file_path=str(config_path))
 
     assert router is not None
-    monkeypatch.setattr(TanaLiteLLM, "_make_client", lambda _self, _config: FakeClient())
+    monkeypatch.setattr(TanaLiteLLM, "_make_client", lambda _self, _config: mock_tana_client)
     response = await router.acompletion(model="gpt-4o-mini", messages=[{"role": "user", "content": "hi"}])
 
+    assert mock_tana_client.method_calls == [
+        call.chat_completion(
+            "tana/gpt-4o-mini", [{"role": "user", "content": "hi"}], ANY, refresh_token="refresh-token"
+        )
+    ]
     assert response.choices[0].message.content == "pong"
 
 

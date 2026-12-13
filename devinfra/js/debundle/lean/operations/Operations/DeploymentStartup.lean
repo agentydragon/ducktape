@@ -165,11 +165,11 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
 
 /-- Keep the same wall-clock guard as the reference replay, including when
 both replays spend their fuel within a single deeply nested unit. -/
-def GraphState.boundedDeploymentStartup (s : GraphState) (d : WindowDeployment) (budgetMs : Nat) :
+def GraphState.boundedDeploymentStartup (s : GraphState) (d : WindowDeployment) (budgetMs : UInt32) :
     IO (DeploymentStartup s.promises d s.installed
       s.checked.program s.templates) := do
   let run := Task.spawn (prio := .dedicated) fun _ => some (s.checkDeploymentStartup d)
-  let timer ← IO.asTask (prio := .dedicated) (IO.sleep budgetMs.toUInt32)
+  let timer ← IO.asTask (prio := .dedicated) (IO.sleep budgetMs)
   match ← IO.waitAny [run, timer.map fun _ => none] with
   | some finished => IO.ofExcept finished
   | none => throw (IO.userError "deployment startup exceeded its wall-clock budget")

@@ -181,7 +181,7 @@ theorem throw_order (w : World) (display : Display) :
               (0, .throw (.str "first"), (⟨[], .undef, none⟩ : Env))]
             (initialState w 2 display)) =
         some (.str "second") := by
-  constructor <;> cbv
+  constructor <;> rfl
 
 end CoreJS.LiteralSwapCheck
 

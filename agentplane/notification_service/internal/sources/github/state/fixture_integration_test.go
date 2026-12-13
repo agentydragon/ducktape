@@ -126,10 +126,10 @@ func (g fixture) invalidateInstallation(t *testing.T) {
 	payload := []byte(`{"action":"suspend"}`)
 	digest := sha256.Sum256(append([]byte("installation\x00"), payload...))
 	err := g.state.runner.Run(t.Context(), func(tx transaction.Tx) error {
-		created, err := IngestTx(t.Context(), tx, Ingest{
+		created, _, err := ReceiveTx(t.Context(), tx, Ingest{
 			AppID: g.app, InstallationID: g.installation, DeliveryID: uuid.New(),
 			Event: "installation", Digest: digest[:], Payload: payload,
-		}, time.Now())
+		}, false)
 		if err == nil && !created {
 			return errors.New("installation invalidation reused a delivery")
 		}

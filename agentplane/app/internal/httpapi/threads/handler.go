@@ -28,9 +28,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-const (
-	threadMaxPageSize = 200
-)
+const threadMaxPageSize = 200
 
 // Store is the app-owned Thread metadata store.
 type Store interface {
@@ -82,12 +80,12 @@ func NewHandler(dependencies Dependencies) *Handler {
 	}
 }
 
-type threadListing struct{}
-
+// Older App replicas require the empty listing object even though the
+// metadata API no longer has filters. All three fields must be present.
 type threadPageToken struct {
-	Listing   threadListing `json:"listing"`
-	CreatedAt time.Time     `json:"created_at"`
-	ID        uuid.UUID     `json:"id"`
+	Listing   *struct{}  `json:"listing"`
+	CreatedAt *time.Time `json:"created_at"`
+	ID        *uuid.UUID `json:"id"`
 }
 
 // WatchHandler streams Thread metadata updates with the generated gateway's ProtoJSON encoder.
@@ -163,13 +161,7 @@ func (h *Handler) ListThreadMetadata(ctx context.Context, request *apppb.ListThr
 	if limit < 1 || limit > threadMaxPageSize {
 		return nil, status.Errorf(codes.InvalidArgument, "limit must be between 1 and %d", threadMaxPageSize)
 	}
-	listing := threadListing{}
-	var token *string
-	if request.GetPageToken() != "" {
-		value := request.GetPageToken()
-		token = &value
-	}
-	after, err := decodeThreadPageToken(token, listing)
+	after, err := decodeThreadPageToken(request.GetPageToken())
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
@@ -182,7 +174,7 @@ func (h *Handler) ListThreadMetadata(ctx context.Context, request *apppb.ListThr
 		response.Threads = append(response.Threads, threadMetadataProto(thread))
 	}
 	if page.Next != nil {
-		response.NextPageToken, err = encodeThreadPageToken(listing, page.Next.CreatedAt, page.Next.ID)
+		response.NextPageToken, err = encodeThreadPageToken(page.Next)
 		if err != nil {
 			return nil, status.Error(codes.Internal, "encode Thread metadata page token")
 		}
@@ -232,48 +224,33 @@ func threadMetadataProto(thread threadstore.Thread) *apppb.ThreadMetadata {
 	}
 }
 
-var (
-	errMalformedThreadPageToken = errors.New("malformed Thread page token")
-	errMismatchedThreadListing  = errors.New("Thread page token was issued for another listing")
-)
+var errMalformedThreadPageToken = errors.New("malformed Thread page token")
 
-func decodeThreadPageToken(token *string, listing threadListing) (*threadstore.PageCursor, error) {
-	if token == nil {
+func decodeThreadPageToken(token string) (*threadstore.PageCursor, error) {
+	if token == "" {
 		return nil, nil
 	}
-	data, err := base64.URLEncoding.DecodeString(*token)
+	data, err := base64.URLEncoding.DecodeString(token)
 	if err != nil {
-		data, err = base64.RawURLEncoding.DecodeString(*token)
+		data, err = base64.RawURLEncoding.DecodeString(token)
 		if err != nil {
 			return nil, errMalformedThreadPageToken
 		}
 	}
 	var value threadPageToken
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
-		return nil, errMalformedThreadPageToken
-	}
-	for _, field := range []string{"listing", "created_at", "id"} {
-		if _, ok := fields[field]; !ok {
-			return nil, errMalformedThreadPageToken
-		}
-	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&value); err != nil {
+	if err := decoder.Decode(&value); err != nil || value.Listing == nil || value.CreatedAt == nil || value.ID == nil {
 		return nil, errMalformedThreadPageToken
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		return nil, errMalformedThreadPageToken
 	}
-	if value.Listing != listing {
-		return nil, errMismatchedThreadListing
-	}
-	return &threadstore.PageCursor{CreatedAt: value.CreatedAt, ID: value.ID}, nil
+	return &threadstore.PageCursor{CreatedAt: *value.CreatedAt, ID: *value.ID}, nil
 }
 
-func encodeThreadPageToken(listing threadListing, created time.Time, id uuid.UUID) (string, error) {
-	data, err := json.Marshal(threadPageToken{Listing: listing, CreatedAt: created, ID: id})
+func encodeThreadPageToken(cursor *threadstore.PageCursor) (string, error) {
+	data, err := json.Marshal(threadPageToken{Listing: &struct{}{}, CreatedAt: &cursor.CreatedAt, ID: &cursor.ID})
 	if err != nil {
 		return "", err
 	}
