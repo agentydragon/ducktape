@@ -1440,6 +1440,7 @@ lean_library(
         ":corejs_linked_pivot_reads",
         ":corejs_move",
         ":corejs_property_read_footprint",
+        ":corejs_ready_completion",
         ":corejs_record_origin",
         ":corejs_set_constructor_frame",
         ":corejs_string_initializer",
@@ -2137,6 +2138,19 @@ lean_library(
         ":corejs_structural_refusal",
         ":corejs_throw_pivot",
         ":hoisted_function_link",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_dense_depth_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.LinkedPivotCertificate",
+        "EsmSplit.CoreJS.PrefixProjection",
+    ],
+    required_theorems = ["CoreJS.LinkedBehavior.exactAtDepth"],
+    deps = [
+        ":corejs_linked_pivot_certificate",
+        ":corejs_prefix_projection",
     ],
 )
 
