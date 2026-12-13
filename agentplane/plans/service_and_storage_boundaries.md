@@ -277,6 +277,16 @@ doc - deciding consistent policy / policies on how deletions should work with li
 why". Each delete path chose its own rule when it was built. This section sorts the links into four
 kinds and proposes one rule per kind. The rules remain open. The initial inventory was traced on `devel` at ba306a4d.
 
+### Who controls the lifetime of a PolicyBinding?
+
+The [proposed PolicyBinding Actions](identity_ownership.md#proposed-policybinding-actions)
+need a rule for grants that link several records. For example, a launcher grant gives one
+Identity access to a worker Environment and Sessions of the worker Identity. What should happen
+to the binding when the launcher Identity, worker Identity or Environment goes away? For each
+link, decide whether deletion should block, remove the binding or leave it in place, and who
+can revoke it while all three records exist. Keep the choice of how to represent ownership
+open until those cases are settled.
+
 ### Stuck Sessions and Sandboxes
 
 [Staging evidence and prior incidents](staging_wedges.md)

@@ -374,6 +374,19 @@ Example: keep a paused Sandbox, its workspace and its Thread history, but retire
 unbind the suspended Sandbox, then delete the Identity. Binding it to another Identity later gives it
 that Identity's grants.
 
+### Proposed PolicyBinding Actions
+
+Expose one `policy_bindings` Action group with `list`, `get`, `create`, `update` and `delete`.
+Callers should be able to inspect and revoke a binding by name and record UID without knowing
+which RPC created it. PolicyService must still check who may grant which PolicySets to which
+subjects and who may change or revoke each binding. Permission to grant a particular PolicySet
+does not imply general binding administration.
+
+Leave ownership and deletion semantics to the
+[architecture review](service_and_storage_boundaries.md#how-should-deleting-a-record-treat-the-records-linked-to-it).
+The proposed Action names do not settle whether callers choose an owner, how the service records
+that relationship, or which existing grant and revoke RPCs the Actions use.
+
 ## Operator decisions
 
 ### Settled, operator 2026-11-30
