@@ -22,7 +22,7 @@ def requireIteratorObject (message : String) : Val → M W Addr
   | _ => throwErr .type message
 
 def readNumericArray (v : Val) : M W (List Float) :=
-  readDenseArray (fun | .num n => some n | _ => none) 1048576
+  readDenseArray (fun | .num n => some n | _ => none) (UInt32.size - 1)
     "expected a dense array of own numeric data properties" v
 
 def getIterator (call : Call W) (value : Val) : M W IteratorCursor := do

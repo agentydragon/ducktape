@@ -54,7 +54,6 @@ export function offersCardDecisionButtonsUpdatePullRequestBranch(args: unknown):
 
 export const updatePullRequestBranchPresentation: ActionPresentation = {
   outcome: githubBranchUpdateOutcome,
-  fallbackLabel: "Update GitHub pull request branch",
   label: updatePullRequestBranchLabel,
   pane: { opened: updatePullRequestBranchArguments },
   details: { arguments: updatePullRequestBranchArguments, result: branchUpdateQueued },

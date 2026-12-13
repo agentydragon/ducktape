@@ -89,137 +89,123 @@ func invalidateOtherGitHubReviewRefreshes(ctx context.Context, tx transaction.Tx
 	return err
 }
 
+// A matching observation carries the action stored with the immutable transition.
+// A stale review rejected after dismissal matches nothing and returns the zero value.
+type prObservation struct {
+	changed bool
+	action  string
+}
+
 // observeGitHubPRState stores one review or lifecycle fact and appends a transition only when the normalized
 // state changes. Descriptive URL/login and observed timestamps do not make an otherwise identical webhook and
 // REST observation distinct. Current payload is never rewritten under an existing event identity.
 func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, installationID, repositoryID int64,
 	pullRequestNumber, entityID int64, event githubmodel.EventName, payload any,
-) (bool, error) {
+) (prObservation, error) {
 	encoded, err := json.Marshal(payload)
 	if err != nil {
-		return false, err
+		return prObservation{}, err
 	}
-	canonical, rightCanonical := prStateCanonicalExpressions(event)
 	var sameState bool
-	var previousState string
-	err = tx.QueryRowContext(ctx, `SELECT payload->>'state', `+canonical+` = `+rightCanonical+`, last_sequence
-		FROM github_pr_state_current WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3
-			AND pull_request_number = $4 AND event = $5 AND entity_id = $6`,
-		appID, installationID, repositoryID, pullRequestNumber, event, entityID, string(encoded)).
-		Scan(&previousState, &sameState, new(int64))
+	var previousState, previousAction string
+	switch event {
+	case githubmodel.EventPullRequest:
+		lifecycle, ok := payload.(githubPRLifecyclePayload)
+		if !ok {
+			return prObservation{}, errors.New("pull request lifecycle payload has the wrong type")
+		}
+		err = tx.QueryRowContext(ctx, `SELECT pr_state,
+				pr_state = $7 AND head_sha = $8 AND base_ref = $9, COALESCE(action, '')
+			FROM github_pr_state_current WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3
+				AND pull_request_number = $4 AND event = $5 AND entity_id = $6`,
+			appID, installationID, repositoryID, pullRequestNumber, event, entityID,
+			string(lifecycle.State), lifecycle.HeadSHA, lifecycle.BaseRef).
+			Scan(&previousState, &sameState, &previousAction)
+	case githubmodel.EventPullRequestReview:
+		review, ok := payload.(githubPRStatePayload)
+		if !ok {
+			return prObservation{}, errors.New("pull request review payload has the wrong type")
+		}
+		err = tx.QueryRowContext(ctx, `SELECT review_state,
+				reviewer_id = $7 AND review_state = $8 AND commit_sha = $9, COALESCE(action, '')
+			FROM github_pr_state_current WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3
+				AND pull_request_number = $4 AND event = $5 AND entity_id = $6`,
+			appID, installationID, repositoryID, pullRequestNumber, event, entityID,
+			review.Reviewer.ID, string(review.State), review.CommitSHA).
+			Scan(&previousState, &sameState, &previousAction)
+	default:
+		return prObservation{}, errors.New("unsupported pull request observation event")
+	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return false, err
+		return prObservation{}, err
 	}
 	found := err == nil
 	if found && event == githubmodel.EventPullRequestReview && previousState == string(githubmodel.ReviewDismissed) &&
 		payload.(githubPRStatePayload).State != githubmodel.ReviewDismissed {
-		return false, nil
+		return prObservation{}, nil
 	}
 	if found && sameState {
-		return false, nil
+		return prObservation{action: previousAction}, nil
 	}
+	// Only the first open poll is quiet. An explicit opening action creates a transition.
+	lifecycle, isLifecycle := payload.(githubPRLifecyclePayload)
+	baseline := !found && isLifecycle && lifecycle.State == githubmodel.PullRequestOpen && lifecycle.Action == nil
 	var sequence int64
-	if err := tx.QueryRowContext(ctx, `INSERT INTO github_pr_state_event
-		(app_id, installation_id, repository_id, pull_request_number, event, payload)
-		VALUES ($1, $2, $3, $4, $5, $6::jsonb) RETURNING sequence`,
-		appID, installationID, repositoryID, pullRequestNumber, event, string(encoded)).Scan(&sequence); err != nil {
-		return false, err
+	if !baseline {
+		if err := tx.QueryRowContext(ctx, `INSERT INTO github_pr_state_event
+			(app_id, installation_id, repository_id, pull_request_number, event, payload)
+			VALUES ($1, $2, $3, $4, $5, $6::jsonb) RETURNING sequence`,
+			appID, installationID, repositoryID, pullRequestNumber, event, string(encoded)).Scan(&sequence); err != nil {
+			return prObservation{}, err
+		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO github_pr_state_current
+	result := prObservation{changed: !baseline}
+	err = tx.QueryRowContext(ctx, `INSERT INTO github_pr_state_current
 		(app_id, installation_id, repository_id, pull_request_number, event, entity_id, last_sequence, payload)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
 		ON CONFLICT (app_id, installation_id, repository_id, pull_request_number, event, entity_id)
-		DO UPDATE SET last_sequence = EXCLUDED.last_sequence, payload = EXCLUDED.payload`,
-		appID, installationID, repositoryID, pullRequestNumber, event, entityID, sequence, string(encoded))
-	return true, err
-}
-
-func prStateCanonicalExpressions(event githubmodel.EventName) (string, string) {
-	if event == githubmodel.EventPullRequest {
-		return "jsonb_strip_nulls(payload - 'observedAt' - 'action')", "jsonb_strip_nulls($7::jsonb - 'observedAt' - 'action')"
-	}
-	return "jsonb_strip_nulls((payload #- '{reviewer,login}') - 'observedAt' - 'htmlUrl' - 'submittedAt' - 'action' - 'body')",
-		"jsonb_strip_nulls(($7::jsonb #- '{reviewer,login}') - 'observedAt' - 'htmlUrl' - 'submittedAt' - 'action' - 'body')"
-}
-
-func githubPRStateCurrentAction(ctx context.Context, tx transaction.Tx, appID, installationID, repositoryID,
-	pullRequestNumber, entityID int64, event githubmodel.EventName, payload any,
-) (bool, sql.NullString, error) {
-	encoded, err := json.Marshal(payload)
-	if err != nil {
-		return false, sql.NullString{}, err
-	}
-	left, right := prStateCanonicalExpressions(event)
-	var same bool
-	var action sql.NullString
-	err = tx.QueryRowContext(ctx, `SELECT `+left+` = `+right+`, NULLIF(payload->>'action', '')
-		FROM github_pr_state_current WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3
-			AND pull_request_number = $4 AND event = $5 AND entity_id = $6`,
-		appID, installationID, repositoryID, pullRequestNumber, event, entityID, string(encoded)).Scan(&same, &action)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, sql.NullString{}, nil
-	}
-	return same, action, err
+		DO UPDATE SET last_sequence = EXCLUDED.last_sequence, payload = EXCLUDED.payload
+		RETURNING COALESCE(action, '')`,
+		appID, installationID, repositoryID, pullRequestNumber, event, entityID, sequence, string(encoded)).Scan(&result.action)
+	return result, err
 }
 
 func observeGitHubPRReview(ctx context.Context, tx transaction.Tx, appID, installationID, repositoryID,
 	pullRequestNumber int64, review githubmodel.ReviewObservation, at time.Time,
-) (bool, error) {
+) (prObservation, error) {
 	var err error
 	review, err = githubmodel.NormalizeReview(review)
 	if err != nil {
-		return false, err
+		return prObservation{}, err
 	}
-	changed, err := observeGitHubPRState(ctx, tx, appID, installationID, repositoryID, pullRequestNumber,
+	return observeGitHubPRState(ctx, tx, appID, installationID, repositoryID, pullRequestNumber,
 		review.ID, githubmodel.EventPullRequestReview,
 		githubPRStatePayload{PullRequestNumber: pullRequestNumber, ReviewObservation: review, ObservedAt: at})
-	return changed, err
 }
 
 func observeGitHubPRLifecycle(ctx context.Context, tx transaction.Tx, appID, installationID, repositoryID int64,
 	observation githubmodel.PRLifecycleObservation, at time.Time,
-) (bool, error) {
+) (prObservation, error) {
 	var err error
 	observation, err = githubmodel.NormalizePRLifecycle(observation)
 	if err != nil {
-		return false, err
+		return prObservation{}, err
 	}
 	payload := githubPRLifecyclePayload{PRLifecycleObservation: observation, ObservedAt: at}
-	if observation.State == githubmodel.PullRequestOpen && observation.Action == nil {
-		var exists bool
-		err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM github_pr_state_current
-			WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3 AND pull_request_number = $4
-				AND event = 'pull_request' AND entity_id = $4)`,
-			appID, installationID, repositoryID, observation.PullRequestNumber).Scan(&exists)
-		if err != nil {
-			return false, err
-		}
-		if !exists {
-			encoded, err := json.Marshal(payload)
-			if err != nil {
-				return false, err
-			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO github_pr_state_current
-				(app_id, installation_id, repository_id, pull_request_number, event, entity_id, last_sequence, payload)
-				VALUES ($1, $2, $3, $4, 'pull_request', $4, 0, $5::jsonb) ON CONFLICT DO NOTHING`,
-				appID, installationID, repositoryID, observation.PullRequestNumber, string(encoded))
-			return false, err
-		}
-	}
-	changed, err := observeGitHubPRState(ctx, tx, appID, installationID, repositoryID, observation.PullRequestNumber,
+	result, err := observeGitHubPRState(ctx, tx, appID, installationID, repositoryID, observation.PullRequestNumber,
 		observation.PullRequestNumber, githubmodel.EventPullRequest, payload)
-	if err != nil || !changed {
-		return changed, err
+	if err != nil || !result.changed {
+		return result, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE github_subject SET generation = generation + 1
 		WHERE repository_id = $1 AND kind = 'pull_request' AND subject_key = $2`,
 		repositoryID, strconv.FormatInt(observation.PullRequestNumber, 10)); err != nil {
-		return false, err
+		return prObservation{}, err
 	}
 	if err := invalidateGitHubReviewForPullRequest(ctx, tx, repositoryID, observation.PullRequestNumber); err != nil {
-		return false, err
+		return prObservation{}, err
 	}
-	return true, nil
+	return result, nil
 }
 
 func PRNumber(subject SubjectKey) int64 {

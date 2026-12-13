@@ -37,13 +37,32 @@ def _samples() -> str:
                 value = round(value)
             lines.append(f"{metric}{{{labels}}} {value} {timestamp}")
 
-    # A newly started sampler exports target_info before its first turn initializes the pending gauge.
+    # The new instance reports pool stats even before its first turn initializes the pending gauge.
+    active = "a1234567-1234-1234-1234-123456789abc"
+    idle = "b1234567-1234-1234-1234-123456789abc"
     lines.extend(
         f'target_info{{{job},instance="{instance}"}} 1 {timestamp}'
-        for instance in ("active", "idle")
+        for instance in (active, idle)
         for timestamp in range(_START - 300, _END + 1, 30)
     )
-    series("sampler_pending_provider_events", f'{job},instance="active"', 12)
+    series("sampler_pending_provider_events", f'{job},instance="{active}"', 12)
+    for instance, used, limit, waits in [(active, 12, 32, 5), (idle, 0, 88, 0)]:
+        labels = f'{job},instance="{instance}"'
+        series("sampler_database_connections_open", labels, used + 4)
+        series("sampler_database_connections_in_use", labels, used)
+        lines.extend(
+            f"sampler_database_connections_limit{{{labels}}} {limit} {timestamp}"
+            for timestamp in range(_START - 300, _END + 1, 30)
+        )
+        series("sampler_database_pool_waits_total", labels, waits, counter=True)
+        series("sampler_database_pool_wait_seconds_total", labels, waits * 0.01, counter=True)
+    for phase, scale in [("begin", 0.01), ("name", 0.005)]:
+        labels = f'{job},instance="{active}",phase="{phase}"'
+        metric = "sampler_database_transaction_phase_seconds"
+        series(f"{metric}_count", labels, 10, counter=True)
+        series(f"{metric}_sum", labels, scale * 6, counter=True)
+        for bucket, count in [(scale / 2, 5), (scale, 10), ("+Inf", 10)]:
+            series(f"{metric}_bucket", f'{labels},le="{bucket}"', count, counter=True)
     series("sampler_oldest_unpersisted_event_age_seconds", job, 2)
     for stage, rate in [("received", 90), ("parsed", 75), ("persisted", 60)]:
         series("sampler_provider_events_total", f'{job},stage="{stage}"', rate, counter=True)
@@ -136,6 +155,22 @@ def _samples() -> str:
             )
     series("sampler_evidence_batch_size_sum", job, 90, counter=True)
     series("sampler_evidence_batch_size_count", job, 10, counter=True)
+    # Eight of twelve renders reuse some rows, including two that outgrow the cache.
+    # They reuse 75% of all rows, a different fraction from the render hit rate.
+    for source, count in [("working_set", 90), ("database", 30)]:
+        series("sampler_provider_render_cache_rows_total", f'{job},source="{source}"', count, counter=True)
+    for reuse, result, count in [
+        ("cold", "retained", 3),
+        ("miss", "retained", 1),
+        ("hit", "retained", 6),
+        ("hit", "oversized", 2),
+    ]:
+        series(
+            "sampler_provider_render_cache_renders_total",
+            f'{job},reuse="{reuse}",result="{result}"',
+            count,
+            counter=True,
+        )
     for service, amount in [("central-sampler", 2), ("actions", 1)]:
         container = f'{ns},container="{service}"'
         series("kube_deployment_status_replicas_available", f'{ns},deployment="{service}"', amount)
@@ -181,6 +216,31 @@ async def test_agentplane_dashboard_visual(tmp_path: Path, test_outputs: BoundTe
             coverage = page.get_by_role("region", name=f"{direction} · shared commit coverage · 5 min", exact=True)
             for legend in ("Shared sends", "Without phases"):
                 await expect(coverage.get_by_text(legend, exact=True)).to_be_visible()
+        for statistic in ("mean", "p95"):
+            panel = page.get_by_role("region", name=f"Evidence transaction setup · {statistic}", exact=True)
+            for phase in ("begin", "name"):
+                await expect(panel.get_by_text(f"a1234567 · {phase}", exact=True)).to_be_visible()
+            await expect(panel.get_by_text("b1234567", exact=False)).to_have_count(0)
+        connections = page.get_by_role("region", name="Database pool connections", exact=True)
+        for replica in ("a1234567", "b1234567"):
+            for state in ("open", "in use"):
+                await expect(connections.get_by_text(f"{replica} · {state}", exact=True)).to_be_visible()
+            for title in (
+                "Database pool utilization",
+                "Database pool waits · 5 min",
+                "Database pool wait time · 5 min",
+            ):
+                panel = page.get_by_role("region", name=title, exact=True)
+                await expect(panel.get_by_text(replica, exact=True)).to_be_visible()
+        for title, legends in [
+            ("Provider content rows · 5 min", ("working_set", "database")),
+            ("Provider content · fraction of rows reused", ("Rows reused",)),
+            ("Provider renders · cache reuse · 5 min", ("cold", "miss", "hit")),
+            ("Provider renders · cache retention · 5 min", ("retained", "oversized")),
+        ]:
+            panel = page.get_by_role("region", name=title, exact=True)
+            for legend in legends:
+                await expect(panel.get_by_text(legend, exact=True)).to_be_visible()
         for legend in (
             "shared p50",
             "shared p95",

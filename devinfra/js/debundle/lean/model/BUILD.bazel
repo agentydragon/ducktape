@@ -224,6 +224,16 @@ js_test(
 )
 
 executable_test(
+    name = "promise_resolve_test",
+    src = "PromiseResolveTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+    ],
+)
+
+executable_test(
     name = "typed_array_metadata_state_test",
     src = "TypedArrayMetadataStateTest.lean",
     module_system = True,
@@ -536,6 +546,20 @@ js_test(
 )
 
 test_runner(
+    name = "bigint_conversion_test_runner",
+    src = "BigIntConversionTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_runtime_ecmascript_big_int"],
+)
+
+js_test(
+    name = "bigint_conversion_differential_test",
+    data = [":bigint_conversion_test_runner"],
+    entry_point = "bigint_conversion_differential_test.mjs",
+    env = {"BIGINT_CONVERSION": "$(rootpath :bigint_conversion_test_runner)"},
+)
+
+test_runner(
     name = "primitive_math_test_runner",
     src = "PrimitiveMathTest.lean",
     module_system = True,
@@ -782,6 +806,20 @@ js_test(
     entry_point = "differential.mjs",
     env = _DIFFERENTIAL_ENV,
     shard_count = 2,
+)
+
+js_test(
+    name = "parameter_cells_test",
+    data = [
+        "//devinfra/js/debundle/lean:corejs",
+        "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/native_js",
+    ],
+    entry_point = "parameter_cells_test.mjs",
+    env = {
+        "COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)",
+        "NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)",
+    },
 )
 
 js_test(

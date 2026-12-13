@@ -368,17 +368,11 @@ type PolicyBindingSpec struct {
 	// The subject this binding grants to. Native bindings also carry a ServiceAccount subject's UID so
 	// that recreating a same-named account replaces the grant.
 	Subject Subject `json:"subject" proto:"1"`
-	// PolicySet names in this binding's namespace.
-	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:items:MinLength=1
-	PolicySets []string `json:"policySets" proto:"2"`
 	// The Policy Controller deletes the binding at this instant. Do not set it on a GitOps-owned
 	// binding, which GitOps would recreate.
 	ExpiresAt *metav1.Time `json:"expiresAt,omitempty" proto:"3"`
-	// PolicySetUIDs records the incarnation of each named set. A missing target
-	// stays unresolved until the binding is explicitly updated.
-	PolicySetUIDs map[string]string `json:"policySetUids,omitempty" proto:"4"`
-	PolicySetRefs []SetReference    `json:"policySetRefs,omitempty" proto:"5"`
+	// PolicySetRefs names the exact set incarnations this binding grants.
+	PolicySetRefs []SetReference `json:"policySetRefs,omitempty" proto:"5"`
 }
 
 // +genclient
@@ -449,17 +443,11 @@ type ServiceAccountTarget struct {
 
 type ServiceAccountGrantSpec struct {
 	ServiceAccount ServiceAccountTarget `json:"serviceAccount" proto:"1"`
-	// RoleSets names KubernetesRoleSets in this grant's namespace. Grants on one ServiceAccount combine additively.
-	// +listType=set
-	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:items:MinLength=1
-	RoleSets []string `json:"roleSets" proto:"2"`
 	// The Policy Controller deletes the grant at this instant. Do not set it on a GitOps-owned grant, which GitOps
 	// would recreate.
 	ExpiresAt *metav1.Time `json:"expiresAt,omitempty" proto:"3"`
-	// RoleSetUIDs pins the referenced KubernetesRoleSet records.
-	RoleSetUIDs map[string]string `json:"roleSetUids,omitempty" proto:"4"`
-	RoleSetRefs []SetReference    `json:"roleSetRefs,omitempty" proto:"5"`
+	// RoleSetRefs names the exact KubernetesRoleSet incarnations this grant attaches.
+	RoleSetRefs []SetReference `json:"roleSetRefs,omitempty" proto:"5"`
 }
 
 type ServiceAccountGrantStatus struct {

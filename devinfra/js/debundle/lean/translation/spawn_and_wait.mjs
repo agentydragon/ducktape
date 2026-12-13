@@ -16,9 +16,9 @@ export function spawnAndWait(command, args, { env = process.env, timeoutMs = 120
       clearTimeout(timer);
       reject(error);
     });
-    child.on("close", (status) => {
+    child.on("close", (status, signal) => {
       clearTimeout(timer);
-      resolve({ status, timedOut, stderr });
+      resolve({ status, signal, timedOut, stderr });
     });
   });
 }

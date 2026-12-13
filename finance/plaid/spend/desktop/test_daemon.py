@@ -7,19 +7,21 @@ import json
 import time
 from collections.abc import AsyncIterator, Iterator, Mapping
 from pathlib import Path
-from typing import cast
-from unittest.mock import AsyncMock, Mock, call
+from unittest.mock import AsyncMock, call
 
 import httpx
 import pytest
 import pytest_bazel
 import respx
+from dbus_fast import Variant
 from httpx_sse import SSEError
+from python.runfiles import Runfiles
 
 from finance.plaid.spend.desktop import daemon as daemon_module
 from finance.plaid.spend.desktop.credentials import EphemeralTokenStore, SecretServiceTokenStore
-from finance.plaid.spend.desktop.daemon import PlaidSpendBusInterface, PlaidSpendDaemon
+from finance.plaid.spend.desktop.daemon import PlaidSpendDaemon
 from finance.plaid.spend.desktop.oauth import AuthenticationRequiredError
+from gnome.testing.view_daemon import ViewSignals, assert_daemon_interface
 
 
 @pytest.fixture
@@ -63,6 +65,10 @@ async def test_ephemeral_credentials_are_session_local() -> None:
         await default_daemon.close()
 
 
+def test_packaged_extension_matches_daemon(daemon: PlaidSpendDaemon, runfiles: Runfiles) -> None:
+    assert_daemon_interface(daemon.bus_interface, runfiles.root())
+
+
 async def test_stream_views_are_emitted_through_the_dbus_interface(daemon: PlaidSpendDaemon, api: respx.Router) -> None:
     first = {"generated_at": "2026-10-18T12:00:00Z", "cards": [], "spending": {"status": "unconfigured"}}
     second = {
@@ -75,14 +81,14 @@ async def test_stream_views_are_emitted_through_the_dbus_interface(daemon: Plaid
         text=_event(first) + ": keepalive\n\nevent: ignored\ndata: unknown\n\n" + _event(second),
     )
     daemon._retry_delay = 60.0
-    bus_interface = Mock()
-    daemon.bus_interface = cast(PlaidSpendBusInterface, bus_interface)
+    recorder = ViewSignals(daemon.bus_interface)
     assert await daemon._consume_events() is False
 
     assert events.call_count == 1
     assert events.calls.last.request.headers["authorization"] == "Bearer test-token"
     assert events.calls.last.request.headers["accept"] == "text/event-stream"
-    assert [json.loads(call.args[0]) for call in bus_interface.view_changed.call_args_list] == [first, second]
+    assert [json.loads(view) for view in recorder.views] == [first, second]
+    assert recorder.properties == [{"Status": Variant("s", "ready")}]
     assert daemon.view == second
     assert daemon._retry_delay == 2.0
 
@@ -191,8 +197,7 @@ async def test_token_refresh_reconnect_skips_retry_backoff(
 async def test_retry_properties_track_attempt_schedule_and_stop(
     daemon: PlaidSpendDaemon, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    bus_interface = Mock()
-    daemon.bus_interface = cast(PlaidSpendBusInterface, bus_interface)
+    recorder = ViewSignals(daemon.bus_interface)
     monkeypatch.setattr(daemon_module.time, "time", lambda: 100.0)
 
     async def consume_events() -> bool:
@@ -209,13 +214,17 @@ async def test_retry_properties_track_attempt_schedule_and_stop(
     await daemon._stream_forever()
     assert daemon.last_attempt_at == 100.0
     assert daemon.next_retry_at == 0.0
-    assert call(next_retry_at=102.0) in bus_interface.update_properties.call_args_list
-    assert call(next_retry_at=0.0) in bus_interface.update_properties.call_args_list
+    assert {"LastAttemptAt": Variant("d", 100.0)} in recorder.properties
+    assert [change["NextRetryAt"] for change in recorder.properties if "NextRetryAt" in change] == [
+        Variant("d", 102.0),
+        Variant("d", 0.0),
+    ]
 
 
 async def test_authentication_required_does_not_schedule_retry(
     daemon: PlaidSpendDaemon, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    recorder = ViewSignals(daemon.bus_interface)
     attempts = 0
 
     async def consume_events() -> bool:
@@ -231,6 +240,10 @@ async def test_authentication_required_does_not_schedule_retry(
     await daemon._stream_forever()
     assert attempts == 1
     assert daemon.status == "authentication-required"
+    assert {
+        "Status": Variant("s", "authentication-required"),
+        "LastError": Variant("s", "Sign in again"),
+    } in recorder.properties
     assert daemon.next_retry_at == 0.0
 
 

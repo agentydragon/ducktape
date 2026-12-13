@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
+	githubfilters "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/filters"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
@@ -37,8 +38,7 @@ type Match struct {
 	Filters []githubmodel.EventFilter
 	// Observation selection controls raw suppression for native commit events. Explicit check-run action filters
 	// keep matching raw webhook actions and do not select generated check-run facts.
-	ObserveCheckRuns      bool
-	ObserveCommitStatuses bool
+	Observations githubmodel.CommitObservationSelection
 	// Fences are the grants the subscription may read under: a delivery of a repository outside them is not
 	// owed, however it matches.
 	Fences []githubstate.AccessFence
@@ -50,14 +50,6 @@ type Delivery struct {
 	Position int64
 	Event    githubmodel.WebhookEvent
 	Fact     json.RawMessage
-}
-
-// argList collects query arguments and names each by its placeholder.
-type argList []any
-
-func (a *argList) add(value any) string {
-	*a = append(*a, value)
-	return "$" + strconv.Itoa(len(*a))
 }
 
 // Deliveries returns the next compact-fact deliveries, by position, that the subscription is owed and has not
@@ -74,22 +66,15 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		transaction.RecordPhase(ctx, transaction.OperationPagePreparation, transaction.PhaseRawMatching, time.Since(started))
 	}()
 	family := matchingEventFamily(match.Filters)
-	var args argList
+	var args githubfilters.Args
 	accessible := make([]string, len(match.Fences))
 	for i, fence := range match.Fences {
 		accessible[i] = fmt.Sprintf("(d.repository_id = %s AND d.installation_id = %s)",
-			args.add(fence.Key.RepositoryID), args.add(fence.Key.InstallationID))
+			args.Add(fence.Key.RepositoryID), args.Add(fence.Key.InstallationID))
 	}
 	selected := make([]string, len(match.Filters))
 	for i, filter := range match.Filters {
-		selected[i] = "(d.event = " + args.add(string(filter.Event))
-		if filter.Actions != nil {
-			actions := make([]string, len(filter.Actions))
-			for j, action := range filter.Actions {
-				actions[j] = args.add(action)
-			}
-			selected[i] += " AND d.action IN (" + strings.Join(actions, ", ") + ")"
-		}
+		selected[i] = "(" + args.EventClause(filter, "d.event", "d.action")
 		if match.Subject.Kind == "pull_request" {
 			switch filter.Event {
 			case githubmodel.EventPullRequestReview:
@@ -111,12 +96,12 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 	ci := make([]string, 0, len(selectedCIEvents))
 	for _, event := range githubmodel.CIEvents() {
 		if _, selected := selectedCIEvents[event]; selected {
-			ci = append(ci, args.add(string(event)))
+			ci = append(ci, args.Add(string(event)))
 		}
 	}
-	repository, kind, key := args.add(match.Subject.RepositoryID), args.add(match.Subject.Kind), args.add(match.Subject.Key)
-	subscription := args.add(match.SubscriptionID)
-	app := args.add(match.AppID)
+	repository, kind, key := args.Add(match.Subject.RepositoryID), args.Add(match.Subject.Kind), args.Add(match.Subject.Key)
+	subscription := args.Add(match.SubscriptionID)
+	app := args.Add(match.AppID)
 	start := `(SELECT github_start_position FROM subscription WHERE id = ` + subscription + `)`
 	var candidate, about string
 	from := "github_delivery d"
@@ -165,10 +150,10 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 	excludeNormalizedCommit := ""
 	if match.Subject.Kind == "pull_request" {
 		var excluded []string
-		if match.ObserveCheckRuns {
+		if match.Observations.CheckRuns {
 			excluded = append(excluded, `(d.commit_normalized AND d.event = 'check_run')`)
 		}
-		if match.ObserveCommitStatuses {
+		if match.Observations.CommitStatuses {
 			excluded = append(excluded, `(d.commit_normalized AND d.event = 'status')`)
 		}
 		if len(excluded) > 0 {
@@ -245,26 +230,43 @@ type Recording struct {
 	Fences            []githubstate.AccessFence
 	Subject           githubstate.SubjectKey
 	SubjectGeneration int64
-	// RepairAt is the earliest expiry among access fences, checked again while recording.
-	RepairAt time.Time
 	// RetryAt is when pending work should resume after this page, if any.
 	RetryAt *time.Time
+}
+
+// Check the original deadlines after reading the current grants so time spent in SQL counts too.
+func (r Recording) fencesValidTx(ctx context.Context, tx transaction.Tx) (bool, error) {
+	valid, err := githubstate.FencesValidTx(ctx, tx, r.Fences)
+	if err != nil || !valid {
+		return false, err
+	}
+	at := now()
+	for _, fence := range r.Fences {
+		if !fence.ValidUntil.After(at) {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // recordingCheck is what a Recording is checked against: the subscription and the grants it was read under.
 type recordingCheck struct {
 	// skip says the subscription was cancelled, expired or changed, so there is nothing to do for it. Otherwise
 	// current says the fences and the subject refresh still hold, so the recording may be written.
-	current, skip                          bool
-	shadowCandidate                        sql.NullBool
-	version, generation, subjectGeneration int64
+	current, skip   bool
+	shadowCandidate sql.NullBool
+	generation      int64
 }
 
-// checkRecording runs under the GitHub lock and the subscription claim.
-func (c *Coordinator) checkRecording(ctx context.Context, tx transaction.Tx, claim subscriptionstore.Claim, recording Recording) (recordingCheck, error) {
+func (recording Recording) lockAndCheckTx(ctx context.Context, tx transaction.Tx, claim subscriptionstore.Claim) (recordingCheck, error) {
 	if err := githubstate.Lock(ctx, tx); err != nil {
 		return recordingCheck{}, err
 	}
+	return recording.checkTx(ctx, tx, claim)
+}
+
+// checkTx runs under the GitHub lock before appending, before checkpointing and after scheduling.
+func (recording Recording) checkTx(ctx context.Context, tx transaction.Tx, claim subscriptionstore.Claim) (recordingCheck, error) {
 	if err := subscriptionstore.FenceClaimTx(ctx, tx, claim); err != nil {
 		return recordingCheck{}, err
 	}
@@ -272,28 +274,25 @@ func (c *Coordinator) checkRecording(ctx context.Context, tx transaction.Tx, cla
 		return recordingCheck{}, fmt.Errorf("recording for subscription %s under the claim of %s", recording.SubscriptionID, claim.SubscriptionID)
 	}
 	var cancelled bool
+	var version int64
 	var check recordingCheck
 	var expiresAt time.Time
 	if err := tx.QueryRowContext(ctx, `SELECT cancelled, version, generation, expires_at, github_shadow_candidate FROM subscription WHERE id = $1 FOR UPDATE`,
-		recording.SubscriptionID).Scan(&cancelled, &check.version, &check.generation, &expiresAt, &check.shadowCandidate); err != nil {
+		recording.SubscriptionID).Scan(&cancelled, &version, &check.generation, &expiresAt, &check.shadowCandidate); err != nil {
 		return recordingCheck{}, fmt.Errorf("subscription %s: %w", recording.SubscriptionID, err)
 	}
-	if cancelled || check.version != recording.Version || !expiresAt.After(now()) {
+	if cancelled || version != recording.Version || !expiresAt.After(now()) {
 		check.skip = true
 		return check, nil
 	}
-	var err error
-	if check.subjectGeneration, err = githubstate.SubjectGenerationTx(ctx, tx, recording.Subject); err != nil {
+	subjectGeneration, err := githubstate.SubjectGenerationTx(ctx, tx, recording.Subject)
+	if err != nil {
 		return recordingCheck{}, err
 	}
-	check.current = len(recording.Fences) > 0 && recording.RepairAt.After(now()) &&
-		check.subjectGeneration == recording.SubjectGeneration
-	if check.current {
-		if check.current, err = githubstate.FencesValidTx(ctx, tx, recording.Fences); err != nil {
-			return recordingCheck{}, err
-		}
+	if len(recording.Fences) != 0 && subjectGeneration == recording.SubjectGeneration {
+		check.current, err = recording.fencesValidTx(ctx, tx)
 	}
-	return check, nil
+	return check, err
 }
 
 // Record checks the page before appending and again before advancing the checkpoint.
@@ -304,11 +303,11 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 	var pending page
 	if err := c.runner.RunNamed(ctx, transaction.OperationPagePreparation, func(tx transaction.Tx) error {
 		var err error
-		allowed, err = c.checkRecording(ctx, tx, claim, recording)
+		allowed, err = recording.lockAndCheckTx(ctx, tx, claim)
 		if err != nil || !allowed.current {
 			return err
 		}
-		pending, err = c.readPending(ctx, tx, recording)
+		pending, err = recording.readPending(ctx, tx)
 		return err
 	}); err != nil {
 		return err
@@ -335,11 +334,10 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 	}()
 	checkpointed := false
 	err := c.runner.RunNamed(ctx, transaction.OperationCheckpoint, func(tx transaction.Tx) error {
-		check, err := c.checkRecording(ctx, tx, claim, recording)
+		check, err := recording.lockAndCheckTx(ctx, tx, claim)
 		if err != nil || check.skip {
 			return err
 		}
-		version, generation, subjectGeneration := check.version, check.generation, check.subjectGeneration
 		if !check.current || !allowed.current {
 			due := now()
 			if err := c.subscriptions.ScheduleSourceTx(ctx, tx, recording.SubscriptionID, &due); err != nil {
@@ -360,7 +358,7 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 		}
 		// Ingress that committed since the subscription was read must not be overwritten by an idle schedule.
 		next := recording.RetryAt
-		drained := !recording.More && !pending.more && generation == recording.Generation
+		drained := !recording.More && !pending.more && check.generation == recording.Generation
 		if !drained {
 			due := now()
 			next = &due
@@ -368,32 +366,12 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 		if err := c.subscriptions.SourceSucceededTx(ctx, tx, recording.SubscriptionID, next, now(), drained); err != nil {
 			return err
 		}
-		// Recheck every time-sensitive fence after appending and scheduling so expiry rolls the checkpoint back.
-		if err := subscriptionstore.FenceClaimTx(ctx, tx, claim); err != nil {
-			return err
-		}
-		var finalCancelled bool
-		var finalVersion, finalGeneration int64
-		var finalExpiresAt time.Time
-		if err := tx.QueryRowContext(ctx, `SELECT cancelled, version, generation, expires_at FROM subscription WHERE id = $1`,
-			recording.SubscriptionID).Scan(&finalCancelled, &finalVersion, &finalGeneration, &finalExpiresAt); err != nil {
-			return err
-		}
-		if finalCancelled || finalVersion != version || !finalExpiresAt.After(now()) {
-			return &githubstate.RefreshDeferredError{Until: now()}
-		}
-		finalSubjectGeneration, err := githubstate.SubjectGenerationTx(ctx, tx, recording.Subject)
+		// A page that lapsed during scheduling must roll back its checkpoint and schedule together.
+		final, err := recording.checkTx(ctx, tx, claim)
 		if err != nil {
 			return err
 		}
-		if finalGeneration != generation || finalSubjectGeneration != subjectGeneration {
-			return &githubstate.RefreshDeferredError{Until: now()}
-		}
-		valid, err := githubstate.FencesValidTx(ctx, tx, recording.Fences)
-		if err != nil {
-			return err
-		}
-		if !valid || !recording.RepairAt.After(now()) {
+		if !final.current || final.generation != check.generation {
 			return &githubstate.RefreshDeferredError{Until: now()}
 		}
 		checkpointed = true
@@ -408,31 +386,4 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 		}
 	}
 	return err
-}
-
-// readPending reads what the subscription is owed besides its webhook deliveries: current-state snapshots and
-// transitions of commit and pull request state, and mergeability changes. It writes nothing.
-func (c *Coordinator) readPending(ctx context.Context, tx transaction.Tx, recording Recording) (page, error) {
-	var pending page
-	for _, read := range []func() (page, error){
-		func() (page, error) {
-			return c.readBranchHead(ctx, tx, recording.SubscriptionID, recording.Subject, recording.Fences)
-		},
-		func() (page, error) {
-			return c.readMergeability(ctx, tx, recording.SubscriptionID, recording.Subject, recording.Fences)
-		},
-		func() (page, error) {
-			return c.readCommitObservations(ctx, tx, recording.SubscriptionID, recording.Subject, recording.Fences)
-		},
-		func() (page, error) {
-			return c.readPRState(ctx, tx, recording.SubscriptionID, recording.Subject, recording.Fences)
-		},
-	} {
-		next, err := read()
-		if err != nil {
-			return page{}, err
-		}
-		pending.add(next)
-	}
-	return pending, nil
 }

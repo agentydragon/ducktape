@@ -49,15 +49,10 @@ func startPlatformClient(t *testing.T, routes map[string]platformRouteConfig, pa
 			t.Errorf("platform route server stopped with error: %v", err)
 		}
 	})
-	client, err := grpc.NewClient(bound.listen.Addr().String(),
+	return grpcserver.NewClient(t, bound.listen.Addr().String(),
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithDefaultCallOptions(grpc.ForceCodec(rawCodec{})),
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = client.Close() })
-	return client
 }
 
 func TestPlatformRouteRecoversAfterSilentUpstreamBlackhole(t *testing.T) {
@@ -127,10 +122,7 @@ type routeTestTunnel struct {
 
 func startRouteTestProxy(t *testing.T, backend string) *routeTestProxy {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	proxy := &routeTestProxy{listener: listener, backend: backend, done: make(chan struct{})}
 	go proxy.accept()
 	t.Cleanup(proxy.close)

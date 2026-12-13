@@ -321,7 +321,9 @@ js_test(
     name = "footprint_oracle_test",
     size = "medium",
     data = [
+        "footprint_oracle_sweep.mjs",
         "oracle_harness.mjs",
+        ":coverage_audit",
         ":footprint_oracle",
         ":frontend",
         ":node_modules/acorn",
@@ -522,8 +524,6 @@ js_library(
     srcs = ["footprint_oracle.mjs"],
     deps = [
         ":frontend",
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
         ":spawn_and_wait",
         ":syntax_inventory",
     ],

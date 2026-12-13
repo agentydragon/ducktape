@@ -1234,6 +1234,7 @@ py_library(
         ":gaffer_archive",
         "//cluster/cdk8s:aiquota",
         "//cluster/cdk8s:cilium",
+        "//cluster/cdk8s:external_creds",
         "//cluster/cdk8s/activitywatch:app",
         "//cluster/cdk8s/authentik:app",
         "//cluster/cdk8s/clickhouse:client",

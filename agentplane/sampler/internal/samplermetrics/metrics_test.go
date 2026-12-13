@@ -36,6 +36,26 @@ func TestJavaScriptSendJournal(t *testing.T) {
 	}
 }
 
+func TestDatabaseTransactionPhases(t *testing.T) {
+	provider, reader := metrics.New(t)
+	i := newInstruments(provider.Meter("test"))
+	i.recordDatabaseTransactionPhase(t.Context(), "begin", 3*time.Millisecond)
+	i.recordDatabaseTransactionPhase(t.Context(), "name", 5*time.Millisecond)
+	got := metrics.Collect(t, reader)["sampler_database_transaction_phase_seconds"].Data.(metricdata.Histogram[float64])
+	want := map[string]float64{"begin": .003, "name": .005}
+	for _, point := range got.DataPoints {
+		labels := stringAttributes(point.Attributes.ToSlice())
+		phase := labels["phase"]
+		if len(labels) != 1 || point.Count != 1 || math.Abs(point.Sum-want[phase]) > 1e-9 {
+			t.Fatal(point)
+		}
+		delete(want, phase)
+	}
+	if len(want) != 0 {
+		t.Fatal(want)
+	}
+}
+
 func TestStream(t *testing.T) {
 	ctx := t.Context()
 	mp, reader := metrics.New(t)
@@ -430,6 +450,42 @@ func TestTurnCheckpointLookups(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatal(want)
+	}
+}
+
+func TestProviderRenderCache(t *testing.T) {
+	reader, _ := testInstruments(t)
+	ctx := t.Context()
+	ProviderRenderCache(ctx, 0, 4, false, false)
+	ProviderRenderCache(ctx, 3, 1, true, false)
+	ProviderRenderCache(ctx, 4, 10, true, true)
+	ProviderRenderCache(ctx, 0, 2, true, false)
+
+	got := metrics.Collect(t, reader)
+	wantRows := map[string]int64{"working_set": 7, "database": 17}
+	for _, p := range got["sampler_provider_render_cache_rows_total"].Data.(metricdata.Sum[int64]).DataPoints {
+		labels := stringAttributes(p.Attributes.ToSlice())
+		source := labels["source"]
+		if len(labels) != 1 || wantRows[source] != p.Value {
+			t.Fatal(p)
+		}
+		delete(wantRows, source)
+	}
+	if len(wantRows) != 0 {
+		t.Fatal(wantRows)
+	}
+
+	wantRenders := map[string]int64{"cold/retained": 1, "hit/retained": 1, "hit/oversized": 1, "miss/retained": 1}
+	for _, p := range got["sampler_provider_render_cache_renders_total"].Data.(metricdata.Sum[int64]).DataPoints {
+		labels := stringAttributes(p.Attributes.ToSlice())
+		key := labels["reuse"] + "/" + labels["result"]
+		if len(labels) != 2 || wantRenders[key] != p.Value {
+			t.Fatal(p)
+		}
+		delete(wantRenders, key)
+	}
+	if len(wantRenders) != 0 {
+		t.Fatal(wantRenders)
 	}
 }
 

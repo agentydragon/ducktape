@@ -1,6 +1,10 @@
 import { create, fromJson, toJson, toJsonString, type JsonValue, type MessageShape } from "@bufbuild/protobuf";
 
-import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
+import {
+  DISPATCHER_BASE,
+  dispatcherSessionPath,
+  sessionDispatcherClient,
+} from "../transport/session_dispatcher_client";
 import { displayableError, fetchJson, fetchWithLogin, HttpError } from "../transport/client";
 import { TurnStatusSchema } from "../../../proto/event_pb";
 import { type ExactEnvironment, Harness, HarnessSchema } from "../../../proto/session_pb";
@@ -45,7 +49,6 @@ import {
   type ListSessionDispatchesResponse,
   type Dispatch,
   type Session,
-  ListHistoricalThreadsResponseSchema,
   ArchiveHistoricalThreadResponseSchema,
   UnarchiveHistoricalThreadResponseSchema,
   type HistoricalThread,
@@ -327,13 +330,10 @@ export async function listSessionDispatches(
 ): Promise<ListSessionDispatchesResponse> {
   const query = new URLSearchParams({ limit: String(limit) });
   if (pageToken) query.set("pageToken", pageToken);
-  const json = await fetchJson(
-    `/upstream/dispatcher/v1/sessions/${encodeURIComponent(sessionId)}/dispatches?${query}`,
-    {
-      signal,
-      headers: { Accept: "application/json" },
-    }
-  );
+  const json = await fetchJson(`${dispatcherSessionPath(sessionId)}/dispatches?${query}`, {
+    signal,
+    headers: { Accept: "application/json" },
+  });
   const page = fromJson(ListSessionDispatchesResponseSchema, json, { ignoreUnknownFields: true });
   const ids = new Set(page.dispatches.map((row) => row.commandId));
   if (
@@ -360,10 +360,11 @@ export async function batchGetDispatches(
   for (const id of ids) query.append("commandIds", id);
   let value: JsonValue;
   try {
-    value = await fetchJson(
-      `/upstream/dispatcher/v1/sessions/${encodeURIComponent(sessionId)}/dispatches:batchGet?${query}`,
-      { signal, cache: "no-store", headers: { Accept: "application/json" } }
-    );
+    value = await fetchJson(`${dispatcherSessionPath(sessionId)}/dispatches:batchGet?${query}`, {
+      signal,
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
   } catch (error) {
     // Large originals can exceed the aggregate transport limit. Split the read without changing its order.
     if (ids.length < 2 || !(error instanceof HttpError) || error.code !== 8) throw error;
@@ -390,7 +391,7 @@ export async function batchGetDispatches(
 /** A missing current receipt leaves any earlier submission unconfirmed. */
 export function getDispatch(threadId: string, commandId: string, signal?: AbortSignal): Promise<Dispatch | null> {
   return fetchProto(
-    `/upstream/dispatcher/v1/dispatches/${encodeURIComponent(commandId)}`,
+    `${DISPATCHER_BASE}/dispatches/${encodeURIComponent(commandId)}`,
     (value) =>
       confirmedDispatch(
         fromJson(GetDispatchResponseSchema, normalizeDispatchResponseJson(value)).dispatch,
@@ -578,30 +579,6 @@ export async function listThreadMetadata(signal?: AbortSignal): Promise<Map<stri
     tokens.add(token);
   }
   return metadata;
-}
-
-/** Read the historical Thread catalog, including unarchived entries. */
-export async function listHistoricalThreads(signal?: AbortSignal): Promise<Map<string, HistoricalThread>> {
-  const historical = new Map<string, HistoricalThread>();
-  const tokens = new Set<string>();
-  let token = "";
-  for (;;) {
-    const query = new URLSearchParams({ limit: "100" });
-    if (token) query.set("page_token", token);
-    const page = await fetchProto(
-      `/upstream/dispatcher/v1/historicalThreads?${query}`,
-      (json) => fromJson(ListHistoricalThreadsResponseSchema, json),
-      "Historical Thread list",
-      signal
-    );
-    if (!page) throw new Error("Historical Thread list was not found");
-    for (const row of page.threads) historical.set(row.sessionId, row);
-    if (!page.nextPageToken) break;
-    if (tokens.has(page.nextPageToken)) throw new Error("Historical Thread page token did not advance");
-    token = page.nextPageToken;
-    tokens.add(token);
-  }
-  return historical;
 }
 
 export function selectThreadWindow(

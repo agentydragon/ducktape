@@ -125,8 +125,8 @@ func validateKubernetesIntent(name string, spec any) error {
 			return status.Error(codes.InvalidArgument, "account name is too long for its use objects")
 		}
 	case *policyapi.ServiceAccountGrantSpec:
-		if !validName(spec.ServiceAccount.Name) || !validNamespace(spec.ServiceAccount.Namespace) || len(spec.RoleSets) == 0 ||
-			slices.ContainsFunc(spec.RoleSets, func(name string) bool { return !validName(name) }) {
+		if !validName(spec.ServiceAccount.Name) || !validNamespace(spec.ServiceAccount.Namespace) || len(spec.RoleSetRefs) == 0 ||
+			slices.ContainsFunc(spec.RoleSetRefs, func(ref policyapi.SetReference) bool { return !validName(ref.Name) }) {
 			return status.Error(codes.InvalidArgument, "grant must name a ServiceAccount and at least one role set")
 		}
 	case *policyapi.KubernetesRoleSetSpec:

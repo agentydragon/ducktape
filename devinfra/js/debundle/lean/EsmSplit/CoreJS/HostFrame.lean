@@ -574,16 +574,19 @@ theorem reachFrame_readObservedRef {r R cells A} (intrinsic : ∀ i, A (.obj ⟨
   split
   · exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
   · have ordinary : ReachFrame G r R cells A (SafeVal A)
-        (pure (if W.errorRealm.isSome then (errorRealmAddr? value).elim value .obj else value) : M W Val) := by
+        (pure (if W.errorRealm.isSome then (errorRealmAddr? value).elim value (fun a => .obj (snapshotConstructor W.errorRealm a)) else value) : M W Val) := by
       split
       · cases found : errorRealmAddr? value with
         | none => exact reachFrame_pure r R cells A value safe
         | some addr =>
-          obtain ⟨region, index⟩ := addr
-          have regionZero := errorRealmAddr?_region found
-          change region = 0 at regionZero
-          subst region
-          exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
+          have regionZero := snapshotConstructor_region W.errorRealm addr (errorRealmAddr?_region found)
+          have root : A (.obj (snapshotConstructor W.errorRealm addr)) := by
+            generalize snapshotConstructor W.errorRealm addr = target at regionZero ⊢
+            obtain ⟨region, index⟩ := target
+            change region = 0 at regionZero
+            subst region
+            exact intrinsic _
+          exact reachFrame_pure r R cells A _ (safeVal_obj.2 root)
       · exact reachFrame_pure r R cells A value safe
     cases v : integerViewRealmAddr? value with
     | none => exact ordinary

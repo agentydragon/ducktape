@@ -399,9 +399,7 @@ func TestMissingPinsNeverGrant(t *testing.T) {
 		index.PutBinding(&policyapi.PolicyBinding{
 			ObjectMeta: metav1.ObjectMeta{Name: "binding", Labels: map[string]string{policyapi.IdentityUIDLabel: caller.UID}},
 			Spec: policyapi.PolicyBindingSpec{
-				Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name, UID: tc.subject}},
-				// The old fields cannot supply a missing pin or override a stale one.
-				PolicySets: []string{"web"}, PolicySetUIDs: map[string]string{"web": "uid-web"},
+				Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name, UID: tc.subject}},
 				PolicySetRefs: tc.refs,
 			},
 		})

@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
-	"net"
 	"os"
 	"slices"
 	"sync"
@@ -33,7 +32,9 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -150,10 +151,7 @@ func serveAdminTLS(t *testing.T, ca *peertesting.CA, caller string, records reso
 // stops the server with a watch still open. Cleanup also runs on early failure.
 func serveAdmin(t *testing.T, server *adminServer) (address string, shutdown func()) {
 	t.Helper()
-	bound, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	bound := listenertest.Loopback(t)
 	served := make(chan error, 1)
 	go func() { served <- serving("admin", server.Serve(bound)) }()
 	shutdown = sync.OnceFunc(func() {
@@ -209,12 +207,7 @@ func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
 
 	dial := func(t *testing.T, tlsConfig *tls.Config) *grpc.ClientConn {
 		t.Helper()
-		connection, err := grpc.NewClient(address, grpc.WithNoProxy(), grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = connection.Close() })
-		return connection
+		return grpcserver.NewClient(t, address, grpc.WithNoProxy(), grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
 	}
 	serviceTLS := func(serviceID string) *tls.Config {
 		clientSVID := ca.Issue(t, serviceID)

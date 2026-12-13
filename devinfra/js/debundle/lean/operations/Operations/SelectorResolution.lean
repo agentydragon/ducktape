@@ -1,0 +1,145 @@
+module
+
+public import Operations.SelectorCandidates
+public import Operations.SelectorReadback
+
+public section
+
+namespace EsmSplit.Approaches.Operations.SelectorResolution
+
+open AuthoredSpec Resolved SelectorReadback
+
+/-- Direct name selectors, before candidate generation. A readable export
+name is not the spelling to look up in the original lexical scope. -/
+structure Pin where
+  owner : String
+  member : Member
+
+def pins (modules : Array SelectorCandidates.ModuleSpec) : List Pin :=
+  modules.toList.flatMap fun m =>
+    m.spec.members.toList.map fun member => ⟨m.canonicalPath.getD m.path, member⟩
+
+def Pin.binding (pin : Pin) := pin.member.binding.name
+def Pin.readable (pin : Pin) := pin.member.name.getD pin.binding
+
+/-- Read the split nodes used by the graph, independently of the candidate
+index. Keep every occurrence: two declarations of a single var binding
+do not identify a unique source unit. -/
+def declarations (input : GraphInput) (file : String) : Std.HashMap String (List Nat) := Id.run do
+  let some (source, _, _) := input.files.find? (·.1.name == file) | return {}
+  let mut result : Std.HashMap String (List Nat) := {}
+  for (node, i) in source.nodes.zipIdx do
+    let names := match node.item with
+      | .import_ d => d.specifiers.toList.map Selector.Source.importName
+      | item => Lower.topDefs item
+    for name in names do
+      result := result.insert name (i :: result.getD name [])
+  return result
+
+def row (chunk : ChunkPlacement) (i : Nat) : Option (Nat × Option String) :=
+  chunk.placement.ownership.units[i]?.map fun unit => (unit.ordinal, unit.owner)
+
+def names (chunk : ChunkPlacement) (i : Nat) :=
+  chunk.placement.members[i]?.getD []
+
+def atRow (chunk : ChunkPlacement) (index : Std.HashMap String (List Nat)) (pin : Pin) : Bool :=
+  match index.getD pin.binding [] with
+  | [i] => row chunk i == some (i, some pin.owner) && (names chunk i).contains (pin.binding, pin.readable)
+  | _ => false
+
+structure Checked (input : GraphInput) where
+  chunk : ChunkPlacement
+  modules : Array SelectorCandidates.ModuleSpec
+  index : Std.HashMap String (List Nat)
+  indexed : index = declarations input chunk.file
+  checked : (pins modules).all (atRow chunk index) = true
+
+/-- Run at the authored boundary, including for an excluded or refused owner.
+The resolver cannot redirect a name by changing both the rows and the log. -/
+def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec) (chunk : ChunkPlacement) :
+    Except String (Checked input) := do
+  let index := declarations input chunk.file
+  let direct := pins modules
+  if h : direct.all (atRow chunk index) = true then return ⟨chunk, modules, index, rfl, h⟩
+  let some pin := direct.find? (fun pin => !atRow chunk index pin) | throw "invalid direct selector"
+  let where_ := s!"{chunk.chunk}::{pin.owner}: binding {pin.binding}"
+  match index.getD pin.binding [] with
+  | [] => throw s!"{where_} has no declaration"
+  | [i] => throw s!"{where_} has stale resolved ownership or alias at source ordinal {i}"
+  | _ => throw s!"{where_} has multiple source declarations; a name pin needs one ordinal"
+
+variable {input : GraphInput}
+
+theorem Checked.binding (source : Checked input) (pin : Pin) (direct : pin ∈ pins source.modules) :
+    ∃ i, (declarations input source.chunk.file).getD pin.binding [] = [i] ∧
+      row source.chunk i = some (i, some pin.owner) ∧
+      (pin.binding, pin.readable) ∈ names source.chunk i := by
+  have ok := List.all_eq_true.mp source.checked pin direct
+  unfold atRow at ok
+  rw [← source.indexed]
+  split at ok
+  · rename_i i h
+    exact ⟨i, h, by simpa using ok⟩
+  · contradiction
+
+/-- A refused or excluded owner has no selected move. A retained one must
+carry the exact declaration into its own target, including its alias. -/
+def carries (source : Checked input) (pin : Pin) (move : Move) : Bool :=
+  if move.chunk == source.chunk.chunk && move.owner == pin.owner then
+    match source.index.getD pin.binding [] with
+    | [i] => move.operation.source == source.chunk.file &&
+        move.operation.target == moduleTarget source.chunk.file source.chunk.chunk pin.owner &&
+        move.operation.units.contains i &&
+        ((move.members.lookup i).getD []).contains (pin.binding, pin.readable)
+    | _ => false
+  else true
+
+def retained (sources : List (Checked input)) (moves : List Move) : Bool :=
+  sources.all fun source => (pins source.modules).all fun pin => moves.all (carries source pin)
+
+variable {previewNames : Bool} {initial : GraphState} {existing : List String} {sequential : Bool}
+  {facts : Facts} {claims : RenameClaims}
+
+structure Published (sources : List (Checked input)) (run : Selection initial existing sequential)
+    (edits : Names run.state facts claims previewNames) (actual : Except String CoreJS.Program) : Prop where
+  graph : SelectorReadback.Published input (sources.map (·.chunk)) run edits actual
+  accepted : retained sources run.moves = true
+
+theorem published {ps entry actual} {sources : List (Checked input)}
+    (initialized : GraphState.init ps entry input = .ok initial)
+    (run : Selection initial existing sequential) (edits : Names run.state facts claims previewNames)
+    (agree : Agrees (sources.map (·.chunk)) run.moves (operations sequential run.steps.toList) edits.state)
+    (kept : retained (input := input) sources run.moves = true)
+    (read : actual = .ok edits.state.checked.program) :
+    Published sources run edits actual :=
+  ⟨SelectorReadback.published initialized run edits agree read, kept⟩
+
+/-- Join a direct authored name to the requested and published selection
+at one original ordinal, even if another declaration has the same value. -/
+theorem Published.selected {sources : List (Checked input)} {run : Selection initial existing sequential}
+    {edits : Names run.state facts claims previewNames} {actual}
+    (proof : Published sources run edits actual)
+    {source : Checked input} (present : source ∈ sources)
+    {pin : Pin} (direct : pin ∈ pins source.modules)
+    {move : Move} (accepted : move ∈ run.moves)
+    (chunk : move.chunk = source.chunk.chunk) (owner : move.owner = pin.owner) :
+    ∃ i, (declarations input source.chunk.file).getD pin.binding [] = [i] ∧
+      row source.chunk i = some (i, some pin.owner) ∧
+      (pin.binding, pin.readable) ∈ names source.chunk i ∧
+      move.operation.source = source.chunk.file ∧
+      move.operation.target = moduleTarget source.chunk.file source.chunk.chunk pin.owner ∧
+      i ∈ move.operation.units ∧
+      (pin.binding, pin.readable) ∈ (move.members.lookup i).getD [] ∧
+      requested (sources.map (·.chunk)) run.moves =
+        .ok ((run.moves.map (·.operation)).map PlacementIntent.selection) ∧
+      PlacementIntent.Verified initial.before input.widths (run.moves.map (·.operation)) actual := by
+  obtain ⟨i, unique, placed, named⟩ := source.binding pin direct
+  have carriesMove := List.all_eq_true.mp (List.all_eq_true.mp
+    (List.all_eq_true.mp proof.accepted source present) pin direct) move accepted
+  simp [carries, chunk, owner, source.indexed, unique] at carriesMove
+  exact ⟨i, unique, placed, named, carriesMove.1.1.1, carriesMove.1.1.2, carriesMove.1.2,
+    carriesMove.2, proof.graph.exactSelections.rows, proof.graph.selected⟩
+
+end EsmSplit.Approaches.Operations.SelectorResolution
+
+end

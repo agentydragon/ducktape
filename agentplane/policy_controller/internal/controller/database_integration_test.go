@@ -245,6 +245,20 @@ func updateStoredPolicy(t *testing.T, store *identitystore.Store, object client.
 	}
 }
 
+func updateStoredPolicyJSON(t *testing.T, store *identitystore.Store, kind identitystore.PolicyKind, name string, object json.RawMessage) {
+	t.Helper()
+	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
+		record, err := tx.Policy(kind, name)
+		if err != nil {
+			return err
+		}
+		record.Object = object
+		return tx.Update(&record)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func readStoredPolicy(t *testing.T, store *identitystore.Store, name string, object client.Object) {
 	t.Helper()
 	record, err := store.Policy(t.Context(), storedPolicyKind(object), name)

@@ -295,3 +295,34 @@ func TestStatusNamesTheGrantsAHeadInAForkAdds(t *testing.T) {
 		t.Errorf("recovered subject reads as %+v", healed)
 	}
 }
+
+// Move only the installation generation so neither expiry nor a change to
+// the grant itself can mask a missing installation check.
+func TestAccessRequiresCurrentInstallationGeneration(t *testing.T) {
+	g := newFixture(t)
+	subject := g.subject(t, 7)
+	previous := g.validate(t, g.access())
+	invalidate := func() {
+		t.Helper()
+		postgres.Exec(t, g.db, `UPDATE github_installation SET generation = generation + 1
+			WHERE app_id = $1 AND installation_id = $2`, g.app, g.installation)
+	}
+	invalidate()
+	if g.status(t, subject).Access[0].CurrentlyValid {
+		t.Fatal("status still reports the old validation as current")
+	}
+	_, err := g.state.Fence(t.Context(), g.access())
+	requireDeferred(t, err)
+	current := g.validate(t, g.access())
+	if current.InstallationGeneration == previous.InstallationGeneration {
+		t.Fatal("revalidation reused the stale installation generation")
+	}
+
+	invalidate()
+	lease, err := g.state.Acquire(t.Context(), g.access())
+	if err != nil || lease == nil {
+		t.Fatalf("refresh lease = %v, %v", lease, err)
+	}
+	invalidate()
+	requireDeferred(t, g.state.CompleteAccess(t.Context(), *lease, nil))
+}

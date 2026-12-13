@@ -5,6 +5,7 @@ import { z } from "zod";
 import { Line } from "../../ui/line";
 import { defineCallPreview, definePreview } from "./entry";
 import {
+  type GrocyRenderer,
   batchError,
   batchOutcome,
   createResult,
@@ -41,10 +42,9 @@ const product = named.extend({
 const location = named.extend({ is_freezer: z.boolean().optional() });
 const quantityUnit = named.extend({ name_plural: z.string(), plural_forms: text });
 
-function lists(label: string, plural: string, path: string): ActionPresentation {
+function lists(plural: string, path: string): ActionPresentation {
   return {
     ...grocyRequest(
-      label,
       listArguments,
       () => null,
       defineResultPreview(z.array(entryRow), ({ result }) => (
@@ -65,7 +65,6 @@ function lists(label: string, plural: string, path: string): ActionPresentation 
 }
 
 function createView<S extends z.ZodType<{ name: string; description?: string | null }>>(
-  label: string,
   schema: S,
   path: string,
   details?: (item: z.infer<S>) => ReactNode,
@@ -122,7 +121,6 @@ function createView<S extends z.ZodType<{ name: string; description?: string | n
   );
   return {
     ...grocyRequest(
-      label,
       argsSchema,
       request,
       defineResultPreview(createResult, ({ result }) => receipt(result)),
@@ -165,10 +163,10 @@ const mergeReview = definePreview(merge, ({ args, requestId }) => (
   </GrocyReview>
 ));
 
-export const grocyCatalogRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
+export const grocyCatalogRenderers: readonly GrocyRenderer[] = [
   [
     "products_create",
-    createView("Create Grocy products", product, "product", (item) => (
+    createView(product, "product", (item) => (
       <>
         <Line>Default location · {displayRef(item.location, "locations")}</Line>
         <Line>Stock unit · {displayRef(item.stock_qu, "quantity_units")}</Line>
@@ -198,7 +196,6 @@ export const grocyCatalogRenderers: ReadonlyMap<string, ActionPresentation> = ne
     "product_delete",
     {
       ...grocyRequest(
-        "Delete Grocy product",
         removeProduct,
         deletionRequest,
         defineResultPreview(deletion, ({ result }) => deletionReceipt(result)),
@@ -221,7 +218,6 @@ export const grocyCatalogRenderers: ReadonlyMap<string, ActionPresentation> = ne
   [
     "products_merge",
     {
-      fallbackLabel: "Merge Grocy products",
       pane: { collapsed: mergeReview, opened: mergeReview },
       details: {
         arguments: mergeReview,
@@ -234,7 +230,6 @@ export const grocyCatalogRenderers: ReadonlyMap<string, ActionPresentation> = ne
   [
     "locations_create",
     createView(
-      "Create Grocy locations",
       location,
       "location",
       (item) =>
@@ -246,13 +241,12 @@ export const grocyCatalogRenderers: ReadonlyMap<string, ActionPresentation> = ne
       true
     ),
   ],
-  ["locations_list", lists("List Grocy storage locations", "storage locations", "location")],
-  ["product_groups_create", createView("Create Grocy product groups", named, "productgroup", undefined, true)],
-  ["product_groups_list", lists("List Grocy product groups", "product groups", "productgroup")],
+  ["locations_list", lists("storage locations", "location")],
+  ["product_groups_create", createView(named, "productgroup", undefined, true)],
+  ["product_groups_list", lists("product groups", "productgroup")],
   [
     "quantity_units_create",
     createView(
-      "Create Grocy quantity units",
       quantityUnit,
       "quantityunit",
       (item) => (
@@ -264,4 +258,4 @@ export const grocyCatalogRenderers: ReadonlyMap<string, ActionPresentation> = ne
       true
     ),
   ],
-]);
+];

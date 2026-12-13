@@ -168,12 +168,7 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 // dialService connects to the service at address with creds until the test ends.
 func dialService(t *testing.T, address string, creds credentials.TransportCredentials) *grpc.ClientConn {
 	t.Helper()
-	connection, err := grpc.NewClient(address, grpc.WithNoProxy(), grpc.WithTransportCredentials(creds))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = connection.Close() })
-	return connection
+	return grpcserver.NewClient(t, address, grpc.WithNoProxy(), grpc.WithTransportCredentials(creds))
 }
 
 // dialServiceAs connects to the service at address with a certificate ca issues for the SPIFFE ID actor.
@@ -633,8 +628,8 @@ func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 		&policyapi.PolicyBinding{
 			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-policy-binding"},
 			Spec: policyapi.PolicyBindingSpec{
-				Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name}},
-				PolicySets: []string{"test-policy-set"},
+				Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name}},
+				PolicySetRefs: policyapi.RequestedSets([]string{"test-policy-set"}),
 			},
 		},
 	)

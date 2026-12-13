@@ -2,50 +2,134 @@ package fanout
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
+	githubfilters "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/filters"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/google/uuid"
 )
 
-// readObservationSnapshots reads a page of the subscription's pending snapshots. table is a literal snapshot
-// table name at each call site. Consuming the page deletes the snapshots and records them as given, in the
-// checkpoint transaction. A full page leaves transition replay for the next attempt, even without a lookahead row.
-func (c *Coordinator) readObservationSnapshots(ctx context.Context, tx transaction.Tx,
-	subscriptionID uuid.UUID, fences []githubstate.AccessFence, table string,
-) (page, error) {
-	if len(fences) == 0 {
+// readPending reads the stored filters and all source boundaries once under
+// the subscription lock. Each source has its own page and checkpoint.
+func (r *Recording) readPending(ctx context.Context, tx transaction.Tx) (page, error) {
+	if r.Subject.Kind != "branch" && r.Subject.Kind != "pull_request" {
 		return page{}, nil
 	}
-	args := argList{subscriptionID}
-	accessible := observationAccessClause(&args, fences)
-	limit := args.add(githubmodel.DeliveryPageSize)
-	rows, err := tx.QueryContext(ctx, `SELECT e.app_id, e.repository_id, e.event, e.sequence, e.payload
-		FROM `+table+` e WHERE e.subscription_id = $1 AND (`+accessible+`)
-		ORDER BY e.sequence LIMIT `+limit, args...)
+	var creation []byte
+	var provider, key string
+	var mergeAfter, commitAfter, prAfter int64
+	var initialized bool
+	if err := tx.QueryRowContext(ctx, `SELECT creation_proto, source_provider, idempotency_key,
+		github_mergeability_after_sequence, github_mergeability_initialized,
+		github_commit_after_sequence, github_pr_state_after_sequence
+		FROM subscription WHERE id = $1`, r.SubscriptionID).Scan(
+		&creation, &provider, &key, &mergeAfter, &initialized, &commitAfter, &prAfter); err != nil {
+		return page{}, err
+	}
+	body, err := sourceadapter.DecodeStoredSubscriptionCreation(r.SubscriptionID, creation, provider, key)
 	if err != nil {
 		return page{}, err
 	}
-	snapshots, err := readGitHubObservations(rows)
+	source, ok := body.Source.(sourceadapter.GitHubSource)
+	if !ok {
+		return page{}, fmt.Errorf("subscription %s is not a GitHub subscription", r.SubscriptionID)
+	}
+	if r.Subject.Kind == "branch" {
+		if !source.BranchHeadObservationsSelected() {
+			return page{}, nil
+		}
+		return r.readBranchHead(ctx, tx)
+	}
+
+	pending, err := r.readMergeability(ctx, tx, source.Source, mergeAfter, initialized)
 	if err != nil {
 		return page{}, err
 	}
-	result := page{more: len(snapshots) == githubmodel.DeliveryPageSize}
+	commits, err := r.readCommitObservations(ctx, tx, source.Source, commitAfter)
+	if err != nil {
+		return page{}, err
+	}
+	pending.add(commits)
+	pr, err := r.readPRState(ctx, tx, source.Source, prAfter)
+	if err != nil {
+		return page{}, err
+	}
+	pending.add(pr)
+	return pending, nil
+}
+
+func (r *Recording) readCommitObservations(ctx context.Context, tx transaction.Tx, source githubmodel.Source, after int64) (page, error) {
+	var args githubfilters.Args
+	selected := args.CommitObservationClause("e", source.CommitObservationSelection())
+	if selected == "" {
+		return page{}, nil
+	}
+	// CI may run in a fork. Match the repository and SHA together.
+	match := selected + ` AND EXISTS (SELECT 1 FROM github_subject_revision r
+		WHERE r.repository_id = ` + args.Add(r.Subject.RepositoryID) + ` AND r.kind = ` + args.Add(r.Subject.Kind) + `
+		AND r.subject_key = ` + args.Add(r.Subject.Key) + `
+		AND r.head_repository_id = e.repository_id AND r.sha = e.head_sha)`
+	return r.readObservations(ctx, tx, "github_commit", after, match, args)
+}
+
+func (r *Recording) readPRState(ctx context.Context, tx transaction.Tx, source githubmodel.Source, after int64) (page, error) {
+	var args githubfilters.Args
+	selected := args.PRStateClause("e", source)
+	if selected == "" {
+		return page{}, nil
+	}
+	match := selected + " AND e.repository_id = " + args.Add(r.Subject.RepositoryID) +
+		" AND e.pull_request_number = " + args.Add(githubstate.PRNumber(r.Subject))
+	return r.readObservations(ctx, tx, "github_pr_state", after, match, args)
+}
+
+// readObservations drains creation snapshots before transitions in the same
+// sequence space. The two callers supply literal table prefixes.
+func (r *Recording) readObservations(ctx context.Context, tx transaction.Tx, prefix string, after int64, match string, args githubfilters.Args) (page, error) {
+	if len(r.Fences) == 0 {
+		return page{}, nil
+	}
+	table := prefix + "_subscription_snapshot"
+	snapshots, err := r.queryObservations(ctx, tx, table, "e.subscription_id = $1", githubfilters.Args{r.SubscriptionID}, DeliveryPageSize)
+	if err != nil {
+		return page{}, err
+	}
+	var result page
 	for _, item := range snapshots {
 		result.entries = append(result.entries, item.entry())
 		result.commits = append(result.commits, func(ctx context.Context, tx transaction.Tx) error {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE subscription_id = $1 AND sequence = $2`,
-				subscriptionID, item.identity.Sequence); err != nil {
+				r.SubscriptionID, item.identity.Sequence); err != nil {
 				return err
 			}
-			return recordObserved(ctx, tx, subscriptionID, item)
+			return recordObserved(ctx, tx, r.SubscriptionID, item)
+		})
+	}
+	remaining := DeliveryPageSize - len(snapshots)
+	if remaining == 0 {
+		// We have not checked for transitions yet.
+		result.more = true
+		return result, nil
+	}
+	where := match + " AND e.sequence > " + args.Add(after) + `
+		AND NOT EXISTS (SELECT 1 FROM github_subscription_observation given
+			WHERE given.subscription_id = ` + args.Add(r.SubscriptionID) + `
+			AND given.event = e.event AND given.sequence = e.sequence)`
+	events, err := r.queryObservations(ctx, tx, prefix+"_event", where, args, remaining+1)
+	if err != nil {
+		return page{}, err
+	}
+	result.more = len(events) > remaining
+	for _, item := range events[:min(len(events), remaining)] {
+		result.entries = append(result.entries, item.entry())
+		result.commits = append(result.commits, func(ctx context.Context, tx transaction.Tx) error {
+			return recordObserved(ctx, tx, r.SubscriptionID, item)
 		})
 	}
 	return result, nil
@@ -59,67 +143,26 @@ func recordObserved(ctx context.Context, tx transaction.Tx, subscriptionID uuid.
 }
 
 // observationAccessClause matches an observation row aliased e by the full access tuple of any of the fences.
-func observationAccessClause(args *argList, fences []githubstate.AccessFence) string {
+func observationAccessClause(args *githubfilters.Args, fences []githubstate.AccessFence) string {
 	clauses := make([]string, len(fences))
 	for i, fence := range fences {
 		key := fence.Key
 		clauses[i] = fmt.Sprintf("(e.app_id = %s AND e.installation_id = %s AND e.repository_id = %s)",
-			args.add(key.AppID), args.add(key.InstallationID), args.add(key.RepositoryID))
+			args.Add(key.AppID), args.Add(key.InstallationID), args.Add(key.RepositoryID))
 	}
 	return strings.Join(clauses, " OR ")
 }
 
-// notRecorded is the condition that the subscription has not been given the observation event aliased e.
-func notRecorded(args *argList, subscriptionID uuid.UUID) string {
-	return `NOT EXISTS (SELECT 1 FROM github_subscription_observation given
-			WHERE given.subscription_id = ` + args.add(subscriptionID) + `
-				AND given.event = e.event AND given.sequence = e.sequence)`
-}
-
-// githubSourceOf reads the GitHub source a subscription was created with, and into dests the further columns of its
-// row that the caller names.
-func githubSourceOf(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, columns string, dests ...any) (sourceadapter.GitHubSource, error) {
-	var creationProto []byte
-	var sourceProvider, idempotencyKey string
-	if err := tx.QueryRowContext(ctx, `SELECT creation_proto, source_provider, idempotency_key, `+columns+`
-		FROM subscription WHERE id = $1`, subscriptionID).
-		Scan(append([]any{&creationProto, &sourceProvider, &idempotencyKey}, dests...)...); err != nil {
-		return sourceadapter.GitHubSource{}, err
-	}
-	body, err := sourceadapter.DecodeStoredSubscriptionCreation(subscriptionID, creationProto, sourceProvider, idempotencyKey)
+// Both snapshots and transitions require a current App, installation and repository grant.
+func (r *Recording) queryObservations(ctx context.Context, tx transaction.Tx, table, where string, args githubfilters.Args, limit int) ([]githubObservation, error) {
+	accessible := observationAccessClause(&args, r.Fences)
+	bound := args.Add(limit)
+	rows, err := tx.QueryContext(ctx, `SELECT e.app_id, e.repository_id, e.event, e.sequence, e.payload
+		FROM `+table+` e WHERE (`+accessible+`) AND `+where+`
+		ORDER BY e.sequence LIMIT `+bound, args...)
 	if err != nil {
-		return sourceadapter.GitHubSource{}, err
+		return nil, err
 	}
-	source, ok := body.Source.(sourceadapter.GitHubSource)
-	if !ok {
-		return sourceadapter.GitHubSource{}, fmt.Errorf("subscription %s is not a GitHub subscription", subscriptionID)
-	}
-	return source, nil
-}
-
-// withTransitions fills the space left after the snapshots and records each transition on checkpoint.
-func (result page) withTransitions(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, query string, args argList) (page, error) {
-	rows, err := tx.QueryContext(ctx, query, args...)
-	if err != nil {
-		return page{}, err
-	}
-	events, err := readGitHubObservations(rows)
-	if err != nil {
-		return page{}, err
-	}
-	remaining := githubmodel.DeliveryPageSize - len(result.entries)
-	result.more = len(events) > remaining
-	for _, item := range events[:min(len(events), remaining)] {
-		result.entries = append(result.entries, item.entry())
-		result.commits = append(result.commits, func(ctx context.Context, tx transaction.Tx) error {
-			return recordObserved(ctx, tx, subscriptionID, item)
-		})
-	}
-	return result, nil
-}
-
-// readGitHubObservations drains and closes rows before any appends use the transaction's connection.
-func readGitHubObservations(rows *sql.Rows) ([]githubObservation, error) {
 	var observations []githubObservation
 	for rows.Next() {
 		var item githubObservation

@@ -40,12 +40,15 @@ async def decision_for(
         "system_test.egress.proxy_decision", record_exception=False, set_status_on_exception=False
     ):
         assert sandbox.identity_name
+        assert sandbox.identity_uid
         async with egress_decisions.watch_client(cluster, svid_secret=reader_svid_secret) as stub:
             async for attempt in AsyncRetrying(
                 stop=stop_after_delay(DECISION_SECONDS), wait=wait_fixed(1), reraise=True
             ):
                 with attempt:
-                    decisions = await egress_decisions.snapshot_identity(stub, sandbox.identity_name)
+                    decisions = await egress_decisions.snapshot_exact_identity(
+                        stub, sandbox.identity_name, sandbox.identity_uid
+                    )
                     for decision in reversed(decisions):
                         if decision.host == host and (after is None or decision.at.ToDatetime(tzinfo=UTC) > after):
                             return decision

@@ -219,6 +219,13 @@ func TestOwnerIdempotenceCancelAndVersion(t *testing.T) {
 	if renewed.Version != 2 || renewed.ExpiresAt.Before(before.Add(30*24*time.Hour)) || renewed.ExpiresAt.After(time.Now().Add(30*24*time.Hour)) {
 		t.Fatalf("renewed = %+v", renewed)
 	}
+	// Replay compares the original lifetime and returns the current state.
+	requireEqual(t, f.subscribe(t, first), renewed)
+	changed := first
+	changed.LifetimeDays = 30
+	if _, err := f.Subscribe(t.Context(), f.incarnation(), changed, sourceadapter.ActionsAuthorization{}); !errors.Is(err, ErrIdempotencyKeyReused) {
+		t.Fatalf("replay with renewal lifetime = %v, want ErrIdempotencyKeyReused", err)
+	}
 	if _, err := f.Renew(t.Context(), f.incarnation(), subscription.ID, 1, 7); !errors.Is(err, ErrVersionChanged) {
 		t.Fatalf("error = %v, want ErrVersionChanged", err)
 	}

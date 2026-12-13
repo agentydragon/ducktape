@@ -112,7 +112,9 @@ class PolicyObjects:
 
     async def create_identity_binding(self, name: str, *, identity_name: str, policy_sets: list[str]) -> str:
         subject = {"identity": {"name": identity_name}}
-        return await self._create("binding", name, {"subject": subject, "policySets": policy_sets})
+        return await self._create(
+            "binding", name, {"subject": subject, "policySetRefs": [{"name": policy} for policy in policy_sets]}
+        )
 
     async def revoke_binding(self, name: str) -> None:
         uid = next(
@@ -140,7 +142,11 @@ class PolicyObjects:
             if not sandbox.identity_uid:
                 raise ValueError("Sandbox Identity UID is required to watch its PolicyBindings")
             bindings = await client.bindings_for_identity(sandbox.identity_uid)
-        names = [binding.identity.name for binding in bindings if "basic-identity" in binding.spec.policy_sets]
+        names = [
+            binding.identity.name
+            for binding in bindings
+            if any(ref.name == "basic-identity" for ref in binding.spec.policy_set_refs)
+        ]
         if not names:
             names = [
                 await self.create_binding(

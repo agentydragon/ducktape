@@ -34,6 +34,52 @@ uses only a complete proof.
 
 For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](certified_startup_test.mjs)
 
+## Synchronous callback registration
+
+For a source log that moves a writer and renames its captured Boolean, pass
+`--callback-registration registration.json` with a host description like:
+
+```json
+{ "binding": "subscribe", "callback": "send", "late": "snapshot", "first": true }
+```
+
+In the [example](display_move_test.mjs), `subscribe(update)` runs before
+`let snapshot = flag`. The host calls the exact function exported as `send`
+with `true`. The writer sets `flag`, then reads the uninitialized `snapshot`.
+The host catches that specific ReferenceError, so the initializer copies
+the surviving write. A later call with `false` returns `true` and changes the
+live export to `false`. The CLI certifies synchronous registration and
+initialization. Set `"propagate": true` to let the same error escape.
+The reference run then reports a throw at registration, before the snapshot
+is initialized. The CLI issues no startup certificate and publishes no files.
+
+The startup certificate ends at initialization. The CLI does not schedule
+later calls or certify a Node transcript. At publication, `Validated.readback`
+uses the program decoded from the staged files and reinstalled with the
+checked template registry. It connects the configured export (including an
+alias) to the retained function and the live Boolean export to its cell under
+the checked rename. For a normally completed registration,
+[Validated.sequence](Operations/CallbackStartup.lean) proves that any finite
+sequence of Boolean calls through the retained handle returns the original
+snapshot on each call and writes each argument to the live export. For the
+checked guard `if (typeof bit === "string") throw bit;`, `Validated.abrupt`
+proves that the first string after a Boolean prefix is thrown before assignment.
+The delivery loop skips the suffix; the function itself remains callable.
+
+The [test runner](Operations/DisplayMoveTest.lean) evaluates both linked
+programs and checks parameter allocations, returns, live writes, callback
+identity and name, and the retained snapshot. The [Node regression](display_move_test.mjs)
+exercises the source and CLI-published files, including first, middle and last
+string failures. It rejects a changed throw or an extra call even if the
+final Boolean agrees.
+
+The checker derives the writer, argument and snapshot from the linked graph.
+Another function with an identical body cannot substitute for the named
+export. The option requires an atomic certified source log with no additional
+host promises, error realm, browser import map assumption or deployment.
+It is unavailable for AST-only checks and authored placements. Without the
+option the default world stops at the unresolved `subscribe` binding.
+
 ## Standalone ECMAScript deployment
 
 Pass `--deployment deployment.json` with this complete JSON object to check
@@ -1066,12 +1112,21 @@ list differs from the derived one starts with
 
 ### No back edges
 
-A moved owner may not read a binding that stays in its chunk (owner decision,
-2026-12-04). Such a spec misstates the original module DAG: bundlers emit
-dependencies first, and nothing imports from the entry. The check keeps
-refusing these moves. Import cycles between moved owners are admitted: a read
-of a later owner puts both in one run. A read through a name the chunk already
-exports is not refused today ([facade pattern](#existing-esm-graphs)).
+The recovery policy (2026-12-04) calls for no imports from a moved owner
+back into its chunk. Such a dependency misstates the original module DAG:
+bundlers emit dependencies first, and nothing imports from the entry.
+Import cycles between moved owners are separate: a read of a later owner
+puts both in one run.
+
+The checker preserves the chunk's public names and live cells. It refuses
+to expose a private binding, but a read through an existing export can pass
+the linked schedule check. **An accepted split can therefore contain a physical
+back edge.** In the [closure test](closure_test.mjs), moving `mul` leaves
+`main/multiply.mjs` importing `scale` from `../entry.mjs` when the entry
+already exports `scale`. The function reads it only after startup. Moving
+`scale` with `mul` removes the import even when `scale` is private. To check
+the recovery policy, inspect the generated imports independently of the
+startup certificate.
 
 A refusal caused by such a read (the chunk would gain an export) carries
 `missingDependencies`, one row per binding and reading module:
@@ -1169,12 +1224,19 @@ A `duplicate-name` refuses every claim, never the second only, so the outcome
 does not depend on order. A chunk is one original module, with one display
 table. Move refusals and request-file refusals carry no `category`.
 
-The selector conversion is outside what the guarantee depends on. Every
-converted move is checked exactly like a hand-written one, so a wrong
-conversion can only yield a refused or unwanted move, never an unsound split;
-it therefore carries no proof. The [authored spec test](authored_spec_test.mjs)
-checks moves, output behavior, sequential and batch equivalence, exclusions,
-keep-going renames, and declared chunk imports.
+For a [direct name selector](Operations/SelectorResolution.lean), the checker
+looks up the original spelling in the split source declarations. It requires
+one source ordinal, the requested owner and the requested alias at that row.
+For example, swapping two equal-valued declarators must swap their ordinals
+even though the program returns the same result. This check does not prove
+how structural or regex selectors generate candidates.
+
+[Publication](Operations/SelectorReadback.lean) checks the retained selections
+against the resolved owner rows and the moves actually applied to the graph.
+The placement proof uses the same decoded output as startup. Under
+`--keep-going`, a refused alias leaves the original spelling in the output;
+only successful renames appear in `renames`. The [CLI tests](selector_resolution_test.mjs)
+load the emitted entry and each selected module in Node.
 
 ## Sequential placement
 
@@ -1270,10 +1332,19 @@ The [ambient-call fixture](fixtures/ambient_call/) exercises
 `foo.bar(1234, xyzzy)` with both names supplied, with the receiver missing,
 and with the argument missing.
 
+The reference world stops at the first lookup of `console` or `foo`.
+The [tests](retained_entry_test.mjs) require that refusal and an absent
+output directory before running those Node comparisons on a placement preview.
+
 The [retained control fixture](fixtures/retained_control/) moves a constant
 into a new module while the entry keeps an `if`, a block, and a `try` statement.
 A callback registered in the branch still reads the extracted binding. The
 block and catch clause each write to a shadowing local of the same name.
+Here the CLI certifies startup. The original and emitted entries record
+`2` in the block, `5` in the catch, then `7` in both the finalizer and
+the callback. The [lexical block tests](lexical_block_test.mjs) also
+check the early read of an uninitialized local. Blocks that declare a
+module `var` or a block function still stop in these examples.
 
 The [refusal fixture](fixtures/hoisted_throw/) prints before evaluating
 `const broken = broken`. Extracting that initializer into the new module would
@@ -1417,8 +1488,11 @@ The reference world ([`Reference.lean`](Operations/Reference.lean))
 answers host binding, property and type reads from the selected promises. For
 example, `--host-promise ecmascript` supplies the binding `Object → %Object%`.
 Without a matching premise the world declines ambient reads. It runs the
-modeled integer typed arrays with little-endian backing memory and answers
-native requests with an implemented reference model. It declines opaque code, including
+modeled integer typed arrays with little-endian backing memory. Each new
+buffer has a 4 MiB allocation budget across all element types. Exceeding
+that budget stops the reference world without raising a JavaScript exception.
+Views over existing buffers share their storage. The world answers native
+requests with an implemented reference model. It declines opaque code, including
 whole [stand-ins](#untouched-modules-as-opaque-stand-ins) and individual
 initializers in a selectively lowered field-helper provider. Running stand-ins
 as JavaScript would need a world that executes their source.

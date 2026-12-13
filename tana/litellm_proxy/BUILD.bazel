@@ -166,7 +166,6 @@ py_test(
         ":provider",
         ":response",
         "//:conftest",
-        "//tana/litellm_proxy/testing:client",
         "//tana/litellm_proxy/testing:transport",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -194,7 +193,6 @@ py_test(
         ":provider",
         ":response",
         "//:conftest",
-        "//tana/litellm_proxy/testing:client",
         "//testing:asgi",
         "@pypi//anthropic",
         "@pypi//pytest",
@@ -246,6 +244,7 @@ py_library(
     testonly = True,
     srcs = ["conftest.py"],
     deps = [
+        ":provider",
         "@pypi//pytest",
         "@pypi_tana_litellm_proxy//litellm",
     ],

@@ -7,12 +7,9 @@ possible for a readable tree of regular files, but deploying the copy somewhere 
 is a different operation. Neither operation establishes that the original deployment
 links, completes normally, or behaves as intended.
 
-## Reproduce the baseline
+## Historical baseline
 
-```sh
-p=//devinfra/js/debundle/lean/integration/excalidraw
-bbr test "$p:identity_baseline" --test_output=all --remote_build_event_upload=all
-```
+Historical experiment. The standalone test has been retired.
 
 The test compares every selected original file with the copy as raw bytes and compares
 the complete relative file set and the designated entry. The test output archive

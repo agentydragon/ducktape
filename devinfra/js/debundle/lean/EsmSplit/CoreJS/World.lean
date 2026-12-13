@@ -124,6 +124,8 @@ structure ErrorInstance where
 /-- A supported initial snapshot for the host Error and DOMException constructors. -/
 inductive ErrorRealmSnapshot where
   | chromium
+  | node
+  | standard
 
 /-- **The world**: the host functions that work on primitives, without their definitions. It has a state of its own
 and one deterministic step: the host function `fn`, called with the receiver `this` and the arguments `args` in a
@@ -176,7 +178,7 @@ structure World where
   hostGetValue : String → String → σ → Option (WVal × σ) := fun _ _ _ => none
   /-- `%Error%` and `%DOMException%` observations name the constructors of
   the same realm, with the initial own properties and prototype links of
-  the pinned Chromium snapshot modeled below. Those objects use the CoreJS
+  the selected Error snapshot. Those objects use the CoreJS
   heap for property operations and still delegate calls and construction. -/
   errorRealm : Option ErrorRealmSnapshot := none
 

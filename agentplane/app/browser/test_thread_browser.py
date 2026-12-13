@@ -28,6 +28,7 @@ from playwright.async_api import (
     TimeoutError as PlaywrightTimeoutError,
     expect,
 )
+from python.runfiles import Runfiles
 from sqlalchemy import func, select, update
 
 from agentplane.app.frontend.testing.history_interactions import frames, holding_still, read_at, tool_call_in, wheel
@@ -287,85 +288,34 @@ def _entity_handles(requests: list[Request]) -> set[str]:
     }
 
 
-def _bodies_read(requests: list[Request]) -> int:
-    """How many bodies the requests' reads of payload chunks named."""
-    return sum(
-        len(json.loads(request.post_data or "{}")["params"]) // 2
-        for request in requests
-        if request.method == "POST" and "/sync/chunks/" in request.url
+def _body_owners_read(requests: list[Request]) -> list[str]:
+    """Read the owner bindings from chunk subsets, preserving duplicate reads."""
+    owners: list[str] = []
+    for request in requests:
+        if request.method == "POST" and "/sync/chunks/" in request.url:
+            subset = json.loads(request.post_data or "{}")
+            bindings = re.findall(r"owner_id\s*=\s*\$(\d+)", subset["where"])
+            assert bindings, subset
+            owners.extend(subset["params"][key] for key in bindings)
+    return owners
+
+
+async def install_cache_probe(page: Page) -> None:
+    await page.add_init_script(
+        path=Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/frontend/testing/cache_probe.js"
     )
 
 
 @pytest.mark.parametrize("missing", ["oldest", "interior", "legacy"])
 async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Navigation, missing: str) -> None:
+    await install_cache_probe(page)
     threads, _, ingress = navigation
     thread = str(threads[0])
     await page.goto(f"{ingress.url}/#/threads/{thread}")
     tail = page.get_by_text("Thread 0 message 129", exact=True)
     await tail.wait_for(state="visible")
-    await page.wait_for_function(
-        """async (thread) => {
-      const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
-      const db = await new Promise(resolve => {
-        const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
-      });
-      const entries = await new Promise(resolve => {
-        const r = db.transaction("entries").objectStore("entries").getAll();
-        r.onsuccess = () => resolve(r.result);
-      });
-      db.close();
-      return entries.some(e => e.id.includes(thread) && e.id.endsWith("window") && e.value.rows.length > 1);
-    }""",
-        arg=thread,
-    )
-    # Keep the boundary in the interior case, so the old boundary-only check cannot catch it.
-    await page.evaluate(
-        """async ({thread, missing}) => {
-      const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
-      const db = await new Promise(resolve => {
-        const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
-      });
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction("entries", "readwrite");
-        const store = tx.objectStore("entries");
-        const request = store.openCursor();
-        request.onsuccess = () => {
-          const cursor = request.result;
-          if (!cursor) return;
-          if (cursor.key.includes(thread) && cursor.key.endsWith("window")) {
-            const entry = cursor.value;
-            if (missing === "oldest") {
-              entry.value.rows = entry.value.rows.filter(([, row]) => row.viewState);
-            } else if (missing === "legacy") {
-              // A legacy page with a contiguous missing suffix looks valid if its upper
-              // boundary is inferred from the rows that remain.
-              const highest = BigInt(entry.value.highest);
-              entry.value.rows = entry.value.rows.filter(([, row]) => BigInt(row.entityIndex ?? "0") < highest);
-              delete entry.value.highest;
-            } else {
-              const lowest = BigInt(entry.value.lowest);
-              const newest = entry.value.rows.reduce((max, [, row]) => {
-                const index = BigInt(row.entityIndex ?? "0");
-                return index > max ? index : max;
-              }, 0n);
-              const hole = entry.value.rows.findIndex(([, row]) => {
-                const index = BigInt(row.entityIndex ?? "0");
-                return row.item && index > lowest && index < newest;
-              });
-              if (hole < 0) throw new Error("No interior item in saved window");
-              entry.value.rows.splice(hole, 1);
-            }
-            cursor.update(entry);
-          }
-          cursor.continue();
-        };
-        tx.oncomplete = resolve;
-        tx.onabort = () => reject(tx.error);
-      });
-      db.close();
-    }""",
-        {"thread": thread, "missing": missing},
-    )
+    await page.wait_for_function("thread => window.cacheProbe.ready(thread)", arg=thread)
+    await page.evaluate("args => window.cacheProbe.corrupt(args)", {"thread": thread, "missing": missing})
     requests: list[Request] = []
 
     def record(request: Request) -> None:
@@ -382,21 +332,7 @@ async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Na
     )
     if missing == "legacy":
         # The fresh checkpoint must replace the old entry despite the compare-and-swap guard.
-        await page.wait_for_function(
-            """async (thread) => {
-          const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
-          const db = await new Promise(resolve => {
-            const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
-          });
-          const entries = await new Promise(resolve => {
-            const r = db.transaction("entries").objectStore("entries").getAll();
-            r.onsuccess = () => resolve(r.result);
-          });
-          db.close();
-          return entries.some(e => e.id.includes(thread) && e.id.endsWith("window") && e.value.highest !== undefined);
-        }""",
-            arg=thread,
-        )
+        await page.wait_for_function("thread => window.cacheProbe.repaired(thread)", arg=thread)
         requests.clear()
         await page.reload(wait_until="domcontentloaded")
         await tail.wait_for(state="visible")
@@ -412,6 +348,7 @@ async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(
     review_view: VisualPage, navigation: Navigation
 ) -> None:
     page = review_view.page
+    await install_cache_probe(page)
     threads, _, ingress = navigation
     thread = threads[0]
     await page.goto(f"{ingress.url}/#/threads/{thread}")
@@ -419,20 +356,7 @@ async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(
     await tail.wait_for(state="visible")
     # Wait for the first checkpoint and the 90 complete bodies. Opening a second document below
     # discards all in-memory thread windows.
-    await page.wait_for_function("""async () => {
-      if (!(await navigator.storageBuckets.keys()).includes("agentplane-history")) return false;
-      const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
-      if (!(await indexedDB.databases()).some(db => db.name === "agentplane-history-v1")) return false;
-      const db = await new Promise(resolve => {
-        const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
-      });
-      const ids = await new Promise(resolve => {
-        const r = db.transaction("entries").objectStore("entries").getAllKeys();
-        r.onsuccess = () => resolve(r.result);
-      });
-      db.close();
-      return ids.length >= 91 && ids.some(id => id.endsWith("window"));
-    }""")
+    await page.wait_for_function("() => window.cacheProbe.populated(91)")
     await page.get_by_role("button", name="Settings", exact=True).click()
     await page.get_by_role("tab", name="Storage", exact=True).click()
     storage = page.get_by_role("tabpanel", name="Storage", exact=True)
@@ -440,21 +364,7 @@ async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(
     await review_view.capture(name="settings-thread-cache", target=page.get_by_role("dialog"))
     await page.keyboard.press("Escape")
     # Drop one complete revision while leaving its row in the saved window.
-    await page.evaluate("""async () => {
-      const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
-      const db = await new Promise(resolve => {
-        const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
-      });
-      const tx = db.transaction(["entries", "usage"], "readwrite");
-      const req = tx.objectStore("entries").getAllKeys();
-      req.onsuccess = () => {
-        const id = req.result.find(key => key.includes('"test-navigation-item-128"'));
-        tx.objectStore("entries").delete(id);
-        tx.objectStore("usage").delete(id);
-      };
-      await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = reject; });
-      db.close();
-    }""")
+    await page.evaluate("item => window.cacheProbe.dropBody(item)", "test-navigation-item-128")
     requests: list[Request] = []
 
     def record(request: Request) -> None:
@@ -477,7 +387,7 @@ async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(
         await expect(tail).to_be_visible()
         await expect(page.get_by_text("Thread 0 message 128", exact=True)).to_be_visible()
         assert not any(request.method == "POST" and "/sync/entities?" in request.url for request in requests)
-        assert _bodies_read(requests) == 1
+        assert _body_owners_read(requests) == ["test-navigation-item-128"]
     finally:
         release.set()
 
@@ -526,7 +436,7 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
     # Before the reader scrolls: the window reads the bodies of every row it holds (its 90 rows are messages),
     # not only those the view mounted.
     async with asyncio.timeout(30):
-        while _bodies_read(of(threads[0])) < 60:
+        while len(set(_body_owners_read(of(threads[0])))) < 60:
             await chunks_read.wait()
             chunks_read.clear()
     await page.set_viewport_size(DESKTOP.size)
@@ -538,7 +448,7 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
     # of the window, the first window's 90 and the page's 30.
     while True:
         chunks_read.clear()
-        if _bodies_read(of(threads[0])) >= 120:
+        if len(set(_body_owners_read(of(threads[0])))) >= 120:
             break
         async with asyncio.timeout(30):
             await chunks_read.wait()
@@ -592,7 +502,7 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
     query = parse_qs(urlsplit(read.url).query)
     assert (query["handle"], query["offset"][0] not in {"now", "-1"}) == ([handle], True)
     # Nor is a body already held: the one read is the message that arrived.
-    assert _bodies_read(returned) <= 1
+    assert _body_owners_read(returned) in ([], ["test-navigation-item-away"])
 
     # The pages loaded before the reader left are still held: the next one is the page before them.
     await region.hover()

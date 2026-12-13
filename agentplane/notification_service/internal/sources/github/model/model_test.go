@@ -23,13 +23,49 @@ func TestIsCommitSHA(t *testing.T) {
 	}
 }
 
+func TestSubscriptionRejectsInvalidSubjectsBeforeSelectingDefaults(t *testing.T) {
+	for _, subject := range []Subject{
+		nil,
+		PullRequestSubject{Number: -1},
+		IssueSubject{Number: 0},
+		BranchSubject{Name: ""},
+		BranchSubject{Name: strings.Repeat("a", 256)},
+		CommitSubject{SHA: strings.Repeat("A", 40)},
+	} {
+		source := Source{Repository: "owner/repo", Subject: subject}
+		if err := source.Validate(); err == nil {
+			t.Errorf("accepted subject %+v", subject)
+		}
+	}
+}
+
+func TestWorkflowRunsAreOptInForRevisionSubjects(t *testing.T) {
+	for _, subject := range []Subject{
+		PullRequestSubject{Number: 7}, BranchSubject{Name: "main"}, CommitSubject{SHA: strings.Repeat("a", 40)},
+	} {
+		source := Source{Repository: "owner/repo", Subject: subject}
+		for _, filter := range source.Filters() {
+			if filter.Event == EventWorkflowRun {
+				t.Errorf("%T receives workflow runs by default", subject)
+			}
+		}
+		source.Events = []EventFilter{{Event: EventWorkflowRun}}
+		if err := source.Validate(); err != nil {
+			t.Errorf("%T cannot opt into workflow runs: %v", subject, err)
+		}
+	}
+	issue := Source{Repository: "owner/repo", Subject: IssueSubject{Number: 7}, Events: []EventFilter{{Event: EventWorkflowRun}}}
+	if err := issue.Validate(); err == nil {
+		t.Error("an issue cannot select CI events")
+	}
+}
+
 func TestMergeabilityChangedIsAPullRequestOnlyActionlessSelector(t *testing.T) {
 	pr := Source{Repository: "test-owner/test-repo", Subject: PullRequestSubject{Number: 7}}
-	for _, subject := range []Subject{PullRequestSubject{Number: 7}} {
-		source := Source{Repository: pr.Repository, Subject: subject, Events: []EventFilter{{Event: EventMergeabilityChanged}}}
-		if err := source.Validate(); err != nil {
-			t.Fatalf("pull request selector: %v", err)
-		}
+	explicit := pr
+	explicit.Events = []EventFilter{{Event: EventMergeabilityChanged}}
+	if err := explicit.Validate(); err != nil {
+		t.Fatalf("pull request selector: %v", err)
 	}
 	for _, actions := range [][]string{{"opened"}, {}} {
 		source := Source{Repository: pr.Repository, Subject: pr.Subject, Events: []EventFilter{{Event: EventMergeabilityChanged, Actions: actions}}}
@@ -89,23 +125,18 @@ func TestGitHubCommitObservationSelectionIsPROnlyAndRespectsCheckRunPolicy(t *te
 			Events: []EventFilter{{Event: EventCheckRun}, {Event: EventStatus}},
 		},
 	} {
-		if source.CheckRunObservationsSelected() || source.CommitStatusObservationsSelected() {
-			t.Errorf("%s source selected generated PR commit facts", name)
-		}
+		t.Run(name, func(t *testing.T) {
+			requireEqual(t, source.CommitObservationSelection(), CommitObservationSelection{})
+		})
 	}
-	defaultPR := Source{Repository: "owner/repo", Subject: PullRequestSubject{Number: 1}}
-	if !defaultPR.CheckRunObservationsSelected() || !defaultPR.CommitObservationSelection().CompletedCheckRunsOnly ||
-		!defaultPR.CommitStatusObservationsSelected() {
-		t.Error("default PR source should select completed checks and commit statuses")
-	}
-	unfiltered := Source{Repository: "owner/repo", Subject: PullRequestSubject{Number: 1}, Events: []EventFilter{{Event: EventCheckRun}}}
-	if !unfiltered.CheckRunObservationsSelected() || unfiltered.CommitObservationSelection().CompletedCheckRunsOnly {
-		t.Error("unfiltered check-run PR source should select all native check-run states")
-	}
-	actionOnly := Source{Repository: "owner/repo", Subject: PullRequestSubject{Number: 1}, Events: []EventFilter{{Event: EventCheckRun, Actions: []string{"created"}}}}
-	if actionOnly.CheckRunObservationsSelected() {
-		t.Error("action-filtered check-run PR source should select raw actions only")
-	}
+	pr := Source{Repository: "owner/repo", Subject: PullRequestSubject{Number: 1}}
+	requireEqual(t, pr.CommitObservationSelection(), CommitObservationSelection{CheckRuns: true, CompletedCheckRunsOnly: true, CommitStatuses: true})
+	pr.Events = []EventFilter{{Event: EventCheckRun}}
+	requireEqual(t, pr.CommitObservationSelection(), CommitObservationSelection{CheckRuns: true})
+	pr.Events = []EventFilter{{Event: EventCheckRun, Actions: []string{"completed"}}, {Event: EventStatus}}
+	requireEqual(t, pr.CommitObservationSelection(), CommitObservationSelection{CommitStatuses: true})
+	pr.Events = []EventFilter{{Event: EventCheckRun, Actions: []string{"created"}}}
+	requireEqual(t, pr.CommitObservationSelection(), CommitObservationSelection{})
 }
 
 func requireEqual[T comparable](t *testing.T, got, want T) {

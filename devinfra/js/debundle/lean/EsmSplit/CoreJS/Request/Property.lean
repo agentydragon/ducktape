@@ -740,8 +740,12 @@ private theorem reachFrame_readHostMember {r R cells A} (away : Away r R A)
   split
   · exact reachFrame_readObservedRef intrinsic _
   · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
-  · exact reachFrame_getFrom away _ (fun _ _ _ _ _ _ => reachFrame_unknown r R cells A _ _)
-      (a := errorProto) (intrinsic _) (.host name) (by simp [SafeVal, Val.nodes]) _
+  · have root : A (.obj (snapshotErrorProto W.errorRealm)) := by
+      cases W.errorRealm with
+      | none => exact intrinsic _
+      | some snapshot => cases snapshot <;> exact intrinsic _
+    exact reachFrame_getFrom away _ (fun _ _ _ _ _ _ => reachFrame_unknown r R cells A _ _)
+      root (.host name) (by simp [SafeVal, Val.nodes]) _
 
 private theorem reachFrame_hostMember {r R cells A} (away : Away r R A) (root : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
     (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (name key : String) :
@@ -1333,6 +1337,7 @@ private theorem reachFrame_setOnReceiverWithOutcome {r R cells A} (away : Away r
   | undef => exact reachFrame_setOnReceiverOutcome away .undef safeReceiver key value safeValue
   | null => exact reachFrame_setOnReceiverOutcome away .null safeReceiver key value safeValue
   | bool b => exact reachFrame_setOnReceiverOutcome away (.bool b) safeReceiver key value safeValue
+  | bigint n => exact reachFrame_setOnReceiverOutcome away (.bigint n) safeReceiver key value safeValue
   | num n => exact reachFrame_setOnReceiverOutcome away (.num n) safeReceiver key value safeValue
   | str s => exact reachFrame_setOnReceiverOutcome away (.str s) safeReceiver key value safeValue
   | wellKnownSymbol sym =>
@@ -1834,6 +1839,7 @@ private theorem reachFrame_definePropertiesOwnProperty {r R cells A} (away : Awa
   | undef => exact reachFrame_throwErr r R cells A _ _ _
   | null => exact reachFrame_throwErr r R cells A _ _ _
   | bool b => exact reachFrame_pure r R cells A none (by intro p hp; cases hp)
+  | bigint _ => exact reachFrame_pure r R cells A none (by intro p hp; cases hp)
   | num n => exact reachFrame_pure r R cells A none (by intro p hp; cases hp)
   | wellKnownSymbol symbol => exact reachFrame_pure r R cells A none (by intro p hp; cases hp)
   | symbol identity => exact reachFrame_pure r R cells A none (by intro p hp; cases hp)

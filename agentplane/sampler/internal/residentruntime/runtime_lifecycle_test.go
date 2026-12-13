@@ -21,12 +21,12 @@ import (
 	"time"
 
 	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
 	residentsession "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 
-	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 
@@ -54,11 +54,7 @@ func startRuntimeForTest(t *testing.T, runtime *Runtime) (context.CancelFunc, <-
 		t.Fatal(err)
 	}
 	dsn.Path = "/" + databaseName
-	hub, err := wakeups.Listen(t.Context(), dsn.String(), sessionstore.WorkChannel, sessionstore.TurnChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { hub.Close() })
+	hub := testwakeups.NewHub(t, dsn.String(), sessionstore.WorkChannel, sessionstore.TurnChannel)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- runtime.Run(ctx, hub) }()
@@ -719,7 +715,7 @@ func completeCell(t *testing.T, peer *runtimetesting.CodeModePeer, codeSession s
 // drainWithDispatchedNestedCommand starts the fixture, reaches the incident state, begins the
 // drain while the provider request is in flight, then lets the provider answer with a wait on
 // the live cell. It returns once the owner has asked the host to wait on the cell.
-func (f *drainFixture) drainWithDispatchedNestedCommand(t *testing.T, cancel context.CancelFunc) (*runtimetesting.CodeModePeer, string, int64) {
+func (f *drainFixture) drainWithDispatchedNestedCommand(t *testing.T, cancel context.CancelFunc, done <-chan error) (*runtimetesting.CodeModePeer, string, int64) {
 	t.Helper()
 	f.runtime.Wake(f.session.ID)
 	peer := f.peer(t)
@@ -739,7 +735,12 @@ func (f *drainFixture) drainWithDispatchedNestedCommand(t *testing.T, cancel con
 		t.Fatal("runtime did not enter drain")
 	}
 	close(f.providerRespond)
-	wait := runtimetesting.ReceiveCodeOperationRequest(t, peer, codeSessionID, "session/wait")
+	// The driver commits the provider result before issuing the wait. Let the
+	// runtime's drain deadline bound that work, including on a busy database.
+	wait, issued := runtimetesting.ReceiveCodeOperationRequestBefore(t, peer, codeSessionID, "session/wait", done)
+	if !issued {
+		t.Fatalf("runtime stopped before asking Code Mode session %q to wait", codeSessionID)
+	}
 	return peer, codeSessionID, wait.ID
 }
 
@@ -749,7 +750,7 @@ func TestRuntimeDrainServesLiveCellUntilNestedCommandSettles(t *testing.T) {
 	cancel, done := startRuntimeForTest(t, f.runtime)
 	defer cancel()
 	defer f.captureFailureDiagnostics(t, logs)
-	peer, codeSession, waitID := f.drainWithDispatchedNestedCommand(t, cancel)
+	peer, codeSession, waitID := f.drainWithDispatchedNestedCommand(t, cancel, done)
 	close(f.startGate)
 	runtimetesting.ReceiveDelegateResponse(t, peer, 9001, "ok")
 	completeCell(t, peer, codeSession, waitID)
@@ -784,7 +785,7 @@ func TestRuntimeDrainDeadlineCancelsUnsettledCellAndSuccessorSettles(t *testing.
 	defer cancel()
 	defer f.captureFailureDiagnostics(t, logs)
 	// Neither the nested exec_command nor the wait on the cell ever completes.
-	f.drainWithDispatchedNestedCommand(t, cancel)
+	f.drainWithDispatchedNestedCommand(t, cancel, done)
 	waitRuntimeDone(t, done)
 
 	released := <-f.released

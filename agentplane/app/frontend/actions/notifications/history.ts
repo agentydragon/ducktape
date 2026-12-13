@@ -1,5 +1,7 @@
-import { historyReads, historyReadScope } from "../schemas/session_reads/history";
-import { fixedActionNotification } from "./common";
+import type { z } from "zod";
+
+import { historyReads } from "../schemas/session_reads";
+import { fixedActionNotification, readDecision } from "./common";
 import type { ActionNotificationFormatter, ActionReadDecision } from "./types";
 
 export const historyNotificationFormatters: ReadonlyMap<string, ActionNotificationFormatter> = new Map([
@@ -9,8 +11,19 @@ export const historyNotificationFormatters: ReadonlyMap<string, ActionNotificati
   ["wait_for_turn", fixedActionNotification("Wait for a Session turn")],
 ]);
 
+const scopes: Record<keyof typeof historyReads, z.ZodType<string>> = {
+  get_session_summary: historyReads.get_session_summary.transform(({ session_id }) => `Session ${session_id}`),
+  read_session_events: historyReads.read_session_events.transform(
+    (args) => `Session ${args.session_id} · up to ${args.limit} events after ${args.after_cursor ?? "0"}`
+  ),
+  read_turns: historyReads.read_turns.transform(
+    (args) => `Session ${args.session_id} · up to ${args.count} turns${args.page_cursor ? " · next page" : ""}`
+  ),
+  wait_for_turn: historyReads.wait_for_turn.transform(
+    (args) => `Session ${args.session_id} · wait ${args.wait_seconds}s after ${args.after_cursor ?? "0"}`
+  ),
+};
+
 export function historyReadDecision(name: string, input: unknown): ActionReadDecision {
-  if (!Object.hasOwn(historyReads, name)) return { kind: "not-read" };
-  const scope = historyReadScope(name, input);
-  return scope === undefined ? { kind: "invalid" } : { kind: "scoped", scope };
+  return readDecision(scopes, name, input, "not-read");
 }

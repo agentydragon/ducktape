@@ -23,7 +23,7 @@ func (s *Store) ProtocolEvent(ctx context.Context, owner Owner, operationID stri
 ) error {
 	var timing samplermetrics.SendTiming
 	timing.Start = time.Now()
-	err := s.transactionWithTiming(ctx, "sampler.protocol_event", &timing.Flushed, func(ctx context.Context, tx *sql.Tx) error {
+	err := s.transactionWithTiming(ctx, "sampler.protocol_event", &timing.Flushed, nil, func(ctx context.Context, tx *sql.Tx) error {
 		timing.Begun = time.Now()
 		conversation, err := lockOwnerHeader(ctx, tx, owner)
 		if err != nil {

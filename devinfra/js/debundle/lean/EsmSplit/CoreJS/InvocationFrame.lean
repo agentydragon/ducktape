@@ -226,7 +226,12 @@ private theorem reachFrame_hostNew {r R cells A n}
     (name : String) (target : Val) (args : List Val) (ht : SafeVal A target) (ha : ∀ a ∈ args, SafeVal A a) :
     ReachFrame G r R cells A (SafeVal A) (hostNew (converse n) name target args : M W Val) := by
   have roots : ∀ a, some a ∈ ([] : List (Option Addr)) → A (.cell a) := by simp
-  apply (reachFrame_toW r R cells A target ht).bind
+  have safe : SafeVal A (hostNewTarget W.errorRealm name target) := by
+    unfold hostNewTarget
+    split
+    · simp [SafeVal, Val.nodes]
+    · exact ht
+  apply (reachFrame_toW r R cells A _ safe).bind
   intro receiver _
   apply (reachFrame_toWList args ha).bind
   intro argv _
@@ -619,7 +624,7 @@ private theorem reachFrame_readPrimitiveMapPair {r R cells A} (away : Away r R A
   | error kind message =>
     unfold readPrimitiveMapPair
     exact reachFrame_unknown r R cells A _ _
-  | undef | null | bool _ | num _ | str _ | wellKnownSymbol _ | symbol _ | registeredSymbol _ =>
+  | undef | null | bool _ | bigint _ | num _ | str _ | wellKnownSymbol _ | symbol _ | registeredSymbol _ =>
     unfold readPrimitiveMapPair
     exact reachFrame_unknown r R cells A _ _
 

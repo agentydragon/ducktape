@@ -20,14 +20,12 @@ export async function entryGraph(file) {
   const context = vm.createContext({});
   assert.equal(vm.runInContext("typeof process", context), "undefined");
   const modules = new Map();
-  const sources = new Map();
   function load(route) {
     assert(route !== ".." && !route.startsWith("../") && !path.isAbsolute(route), route);
     if (!modules.has(route)) {
       const bytes = readFileSync(path.join(root, route));
       const source = bytes.toString("utf8");
       assert.ok(Buffer.from(source).equals(bytes), route);
-      sources.set(route, source);
       modules.set(route, new vm.SourceTextModule(source, { context, identifier: route }));
     }
     return modules.get(route);
@@ -39,5 +37,5 @@ export async function entryGraph(file) {
   });
   await entry.evaluate();
   for (const module of modules.values()) assert.equal(module.status, "evaluated", module.identifier);
-  return { api: entry.namespace, modules, sources };
+  return { api: entry.namespace, modules };
 }

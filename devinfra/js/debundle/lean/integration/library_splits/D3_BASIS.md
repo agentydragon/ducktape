@@ -22,9 +22,7 @@ The point counter has already reached 3, but the previous coordinates
 are still 0 and 6. These observations invoke the original helper
 without requiring a browser, native array method, or host call.
 
-```sh
-bbr test //devinfra/js/debundle/lean/integration/library_splits:d3_basis_test --test_output=all
-```
+Historical experiment. The standalone test has been retired.
 
 ## Switch fallthrough in the shared model
 

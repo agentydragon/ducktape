@@ -192,7 +192,8 @@ func scanRecord(rows *sql.Rows) (decision.Record, error) {
 }
 
 // Recent is one subject's retained decisions, oldest first and at most the store's capacity of the
-// latest, or -- for a nil subject -- those of refusals that never authenticated.
+// latest, or -- for a nil subject -- those of refusals that never authenticated. Identity queries
+// match both name and UID; an empty UID matches no rows.
 func (s *Store) Recent(ctx context.Context, subject decision.Subject) ([]decision.Record, error) {
 	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
 	defer cancel()
@@ -204,11 +205,7 @@ func (s *Store) Recent(ctx context.Context, subject decision.Subject) ([]decisio
 	case decision.ServiceAccount:
 		where, args = "subject_namespace = $1 AND subject_name = $2", []any{subject.Namespace, subject.Name}
 	case decision.Identity:
-		where, args = "subject_identity = $1", []any{subject.Name}
-		if subject.UID != "" {
-			where += " AND subject_identity_uid = $2"
-			args = append(args, subject.UID)
-		}
+		where, args = "subject_identity = $1 AND subject_identity_uid = $2", []any{subject.Name, subject.UID}
 	default:
 		panic(fmt.Sprintf("unknown decision subject %T", subject))
 	}

@@ -1,0 +1,193 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { pathToFileURL } from "node:url";
+
+const pins = [
+  ["left", "a", "first"],
+  ["right", "b", "second"],
+];
+
+async function run(label, source, members = pins, flags = []) {
+  const root = path.join(process.env.TEST_TMPDIR, label);
+  const modules = path.join(root, "modules");
+  const config = path.join(root, "config.yaml");
+  const entry = path.join(root, "main.mjs");
+  const out = path.join(root, "out");
+  mkdirSync(path.join(modules, "library"), { recursive: true });
+  writeFileSync(entry, source);
+  writeFileSync(path.join(root, "js-files.txt"), "main.mjs\n");
+  writeFileSync(
+    config,
+    `main_chunk_id: main
+module_roots: {library: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: inline_in_entry}}
+import_order: {main: [${members.map(([owner]) => owner).join(", ")}]}
+`
+  );
+  for (const [owner, name, alias] of members) {
+    writeFileSync(
+      path.join(modules, "library", owner + ".yaml"),
+      `members:
+  - name: ${alias}
+    selector: {binding: {name: ${name}, kind: variable_declarator}}
+`
+    );
+  }
+  // Every control, including the rejected inputs, is a runnable ES module.
+  const original = await import(pathToFileURL(entry));
+  assert.deepEqual({ ...original }, { result: 14 });
+  const args = ["--renames=on", "--spec-config", config, "--modules-root", modules, "--chunk", "main=main.mjs"];
+  const result = spawnSync(process.env.OPERATIONS, [...flags, ...args, entry, out], { encoding: "utf8" });
+  assert.ifError(result.error);
+  assert.equal(result.signal, null, result.stderr);
+  const verdict = JSON.parse(result.stdout);
+  assert.equal(verdict.mode, "certified-startup");
+  return { entry, out, status: result.status, verdict };
+}
+
+for (const [label, declarations, ordinals] of [
+  ["ordered", "a = 7, b = 7", [0, 1]],
+  ["reordered", "b = 7, a = 7", [1, 0]],
+]) {
+  test(`direct aliases follow split declarators: ${label}`, async () => {
+    const { out, status, verdict } = await run(label, `const ${declarations}; export const result = a + b;`);
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.equal(verdict.status, "accepted");
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.equal(verdict.moves.length, 2);
+    for (const [i, [owner, name, alias]] of pins.entries()) {
+      const move = verdict.moves[i];
+      assert.equal(move.owner, owner);
+      assert.equal(move.target, `main/${owner}.mjs`);
+      assert.deepEqual(move.units, [ordinals[i]]);
+      assert.deepEqual(move.members, { [ordinals[i]]: { [name]: alias } });
+      const provider = await import(pathToFileURL(path.join(out, move.target)));
+      assert.deepEqual({ ...provider }, { [alias]: 7 });
+    }
+    const emitted = await import(pathToFileURL(path.join(out, "main.mjs")));
+    assert.deepEqual({ ...emitted }, { result: 14 });
+  });
+}
+
+function rejected({ out, status, verdict }, reason) {
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.status, "rejected");
+  assert.match(verdict.reason, reason);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
+}
+
+test("a strict alias collision must not report refused or unattempted renames", async () => {
+  const result = await run("alias-collision", "const b = 9, a = 5; export const result = a + b;", [
+    ["left", "a", "shared"],
+    ["right", "b", "shared"],
+  ]);
+  rejected(result, /shared.*readable name of 2 bindings/);
+  assert.equal(result.verdict.refusal.operation, 3);
+  assert.deepEqual(
+    result.verdict.moves.map((move) => move.units),
+    [[1], [0]]
+  );
+  assert.equal(result.verdict.renames, undefined);
+});
+
+test("keep-going publishes the selected owners with just the successful aliases", async () => {
+  const members = [
+    ["left", "a", "first"],
+    ["middle", "b", "shared"],
+    ["next", "c", "shared"],
+    ["right", "d", "last"],
+  ];
+  const source = "const a = 2, b = 3, c = 4, d = 5; export const result = a + b + c + d;";
+  const { out, status, verdict } = await run("mixed", source, members, ["--keep-going"]);
+  assert.equal(status, 2, JSON.stringify(verdict));
+  assert.equal(verdict.status, "partial");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(verdict.accepted, [1, 2, 3, 4, 5, 8]);
+  assert.deepEqual(
+    verdict.refused.map(({ operation, category, request }) => [operation, category, request.binding, request.to]),
+    [
+      [6, "duplicate-name", "b", "shared"],
+      [7, "duplicate-name", "c", "shared"],
+    ]
+  );
+  assert.deepEqual(
+    verdict.renames.map(({ owner, binding, to }) => [owner, binding, to]),
+    [members[0], members[3]]
+  );
+  const displayed = ["first", "b", "c", "last"];
+  for (const [i, [owner, binding, alias]] of members.entries()) {
+    const move = verdict.moves[i];
+    assert.equal(move.owner, owner);
+    assert.deepEqual(move.units, [i]);
+    assert.deepEqual(move.members, { [i]: { [binding]: alias } });
+    const provider = await import(pathToFileURL(path.join(out, "main", owner + ".mjs")));
+    assert.deepEqual({ ...provider }, { [displayed[i]]: i + 2 });
+  }
+  const emitted = await import(pathToFileURL(path.join(out, "main.mjs")));
+  assert.deepEqual({ ...emitted }, { result: 14 });
+});
+
+test("two legal declarations of one spelling cannot pin the first ordinal", async () => {
+  const source = "var a = 7; var a = 7; export const result = a + a;";
+  const result = await run("duplicate", source, [pins[0]]);
+  rejected(result, /main::left: binding a has multiple source declarations; a name pin needs one ordinal/);
+  assert.equal(result.verdict.moves, undefined);
+});
+
+test("a stale pin cannot fall back to the equal-valued replacement at its old ordinal", async () => {
+  const result = await run("stale", "const c = 7, b = 7; export const result = c + b;");
+  rejected(result, /left: members\[0\] binding .a. has no source place/);
+  assert.equal(result.verdict.moves, undefined);
+});
+
+test("two owners cannot claim the same declaration under different aliases", async () => {
+  const result = await run("claims", "const a = 7, b = 7; export const result = a + b;", [
+    pins[0],
+    ["right", "a", "second"],
+  ]);
+  rejected(
+    result,
+    /duplicate_claim: binding "a".*already claimed by left as .first.; duplicate owner right as .second./
+  );
+  assert.equal(result.verdict.moves, undefined);
+});
+
+test("a nested move keeps the original ordinal of the authored binding", async () => {
+  const { entry, status, verdict } = await run("nested", "const b = 7, a = 7; export const result = a + b;", [pins[0]]);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  const [{ source, target, units }] = verdict.moves;
+  assert.deepEqual(units, [1]);
+  // The generated file has a single declaration. Index 0 still belongs to b in the entry.
+  for (const ordinal of [1, 0]) {
+    const requests = [
+      { source, target, units },
+      { source: target, target: "inner.mjs", units: [ordinal] },
+    ];
+    const out = path.join(path.dirname(entry), "move-" + ordinal);
+    const log = out + ".json";
+    writeFileSync(log, JSON.stringify(requests));
+    const result = spawnSync(process.env.OPERATIONS, [entry, log, out], { encoding: "utf8" });
+    assert.ifError(result.error);
+    assert.equal(result.signal, null, result.stderr);
+    const response = JSON.parse(result.stdout);
+    assert.equal(response.mode, "certified-startup");
+    if (ordinal === 0) {
+      rejected(
+        { out, status: result.status, verdict: response },
+        /source unit 0 belongs to .main\.mjs., not .main\/left\.mjs./
+      );
+    } else {
+      assert.equal(result.status, 0, result.stdout);
+      assert.equal(response.certificateStartup.candidateCertifiedNormal, true);
+      const emitted = await import(pathToFileURL(path.join(out, "main.mjs")));
+      assert.deepEqual({ ...emitted }, { result: 14 });
+      const inner = await import(pathToFileURL(path.join(out, "inner.mjs")));
+      assert.deepEqual({ ...inner }, { a: 7 });
+    }
+  }
+});

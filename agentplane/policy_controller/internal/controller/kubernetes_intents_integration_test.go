@@ -258,13 +258,11 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 		t.Fatalf("same-name replacement inherited access: %d bindings, %v", len(got), err)
 	}
 	edit(identitystore.Grant, grant, func() {
-		grant.Spec.RoleSets = []string{set.Name}
-		grant.Spec.RoleSetUIDs = map[string]string{set.Name: string(set.UID)}
 		grant.Spec.RoleSetRefs = nil
 	})
 	mustSweep()
 	if got, err := r.natives(ctx, grantOwner, grant.Name); err != nil || len(got) != 0 {
-		t.Fatalf("legacy map granted access: %d bindings, %v", len(got), err)
+		t.Fatalf("missing references granted access: %d bindings, %v", len(got), err)
 	}
 	edit(identitystore.Grant, grant, func() {
 		grant.Spec.RoleSetRefs = []policyapi.SetReference{{Name: set.Name, UID: string(set.UID)}}

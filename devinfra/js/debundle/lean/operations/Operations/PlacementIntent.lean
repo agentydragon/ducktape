@@ -10,11 +10,21 @@ namespace EsmSplit.Approaches.Operations.PlacementIntent
 
 open CoreJS
 
+/-- The part of a request that determines ownership. Import order may
+change during batch assembly without changing the selected statements. -/
+structure Selection where
+  source : String
+  target : String
+  units : List Nat
+  deriving DecidableEq
+
+def selection (move : MoveOperation) : Selection := ⟨move.source, move.target, move.units⟩
+
 /-- Replay only ownership. Each source starts with a disjoint range of original
 top-level ordinals, including the gaps for imports and export lists. The target
 module inherits that range; the selected statements keep their original ordinals.
 Neither a planned split nor any output module is an input to this replay. -/
-def replay (source : Program) (widths : List Nat) (moves : List MoveOperation) :
+private def replaySelections (source : Program) (widths : List Nat) (moves : List Selection) :
     Except String (List UnitPlacement) := do
   unless source.modules.length == widths.length do
     throw "placement: missing source module widths"
@@ -42,6 +52,10 @@ def replay (source : Program) (widths : List Nat) (moves : List MoveOperation) :
     ranges := ranges.insert move.target (start, width)
   return owners.toList
 
+def replay (source : Program) (widths : List Nat) (moves : List MoveOperation) :
+    Except String (List UnitPlacement) :=
+  replaySelections source widths (moves.map selection)
+
 /-- Every ID occurs exactly once at its replayed owner. Checking the statement
 under the same ID preserves the original binding names, including patterns
 and deferred code. This is on restored CoreJS syntax, before template installation. -/
@@ -52,6 +66,18 @@ structure Realizes (source : Program) (widths : List Nat) (moves : List MoveOper
   paths : (actual.modules.all fun m => safeModulePath m.name) = true
   owners : ∃ assignment, replay source widths moves = .ok assignment ∧ Places assignment source actual
   units : (actual.modules.flatMap (·.body)).Perm (source.modules.flatMap (·.body))
+
+theorem Realizes.of_selections {source widths actual} {moves requested : List MoveOperation}
+    (placed : Realizes source widths moves actual)
+    (same : requested.map selection = moves.map selection) : Realizes source widths requested actual := by
+  have targets := congrArg (List.map Selection.target) same
+  simp only [List.map_map, Function.comp_def, selection] at targets
+  refine ⟨placed.entry, ?_, placed.paths, ?_, placed.units⟩
+  · rw [targets]
+    exact placed.files
+  · unfold replay
+    rw [same]
+    exact placed.owners
 
 def check (source : Program) (widths : List Nat) (moves : List MoveOperation) (actual : Program) :
     Except String (PLift (Realizes source widths moves actual)) := do

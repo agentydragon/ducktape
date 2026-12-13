@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth/session"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 )
 
 func integrationDB(t *testing.T) (*session.Store, *sql.DB, string) {
@@ -27,12 +28,7 @@ func integrationStore(t *testing.T) *session.Store {
 func integrationHub(t *testing.T, dsn string) *wakeups.Hub {
 	t.Helper()
 	target := postgres.URLWithApplicationName(t, dsn, "agentplane-auth-test")
-	hub, err := wakeups.Listen(t.Context(), target.String(), session.SessionUpdatesChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = hub.Close() })
-	return hub
+	return testwakeups.NewHub(t, target.String(), session.SessionUpdatesChannel)
 }
 
 func awaitSignal(t *testing.T, signal <-chan struct{}) {

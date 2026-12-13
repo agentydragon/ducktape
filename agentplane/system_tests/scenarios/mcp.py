@@ -154,7 +154,7 @@ async def launcher_drives_only_the_sandbox_it_launched(
         assert json_format.MessageToDict(launcher_binding.spec.subject) == {
             "identity": {"name": launcher_view.identity_name, "uid": launcher_identity.uid}
         }
-        assert list(launcher_binding.spec.policy_sets) == [f"{name}.launcher"]
+        assert [ref.name for ref in launcher_binding.spec.policy_set_refs] == [f"{name}.launcher"]
         launcher_set = await policy_objects.get_policy_set(f"{name}.launcher")
         assert [(ref.name, ref.uid) for ref in launcher_binding.spec.policy_set_refs] == [
             (f"{name}.launcher", launcher_set.identity.uid)
@@ -192,7 +192,7 @@ async def launcher_drives_only_the_sandbox_it_launched(
         assert json_format.MessageToDict(identity_binding.spec.subject) == {
             "identity": {"name": name, "uid": launched_identity.uid}
         }
-        assert list(identity_binding.spec.policy_sets) == sorted(LAUNCH_DEFAULT_POLICY_SETS)
+        assert [ref.name for ref in identity_binding.spec.policy_set_refs] == sorted(LAUNCH_DEFAULT_POLICY_SETS)
         assert identity_binding.subject_identity_uid == launched_identity.uid
 
         session_id = str(uuid4())

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health"
@@ -236,15 +237,11 @@ func TestReverseAdaptersCarryGRPCHealthRequest(t *testing.T) {
 		}
 	})
 
-	client, err := grpc.NewClient(
+	client := grpcserver.NewClient(t,
 		"passthrough:///reverse-workload-api",
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithContextDialer(broker.DialContext),
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = client.Close() })
 
 	rpcCtx, rpcCancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer rpcCancel()

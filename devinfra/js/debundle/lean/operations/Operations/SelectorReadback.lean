@@ -1,0 +1,152 @@
+module
+
+public import Operations.PlacementIntent
+public import Operations.Resolved
+
+public section
+
+namespace EsmSplit.Approaches.Operations.SelectorReadback
+
+open Resolved
+
+/-- Keep resolved owner and member IDs, including the actual import lists
+chosen by conversion after earlier refusals. -/
+def operations (sequential : Bool) (steps : List Step) : List Operation :=
+  if sequential then steps.map Step.operation
+  else if steps.isEmpty then [] else [Step.batch steps]
+
+structure Selection (initial : GraphState) (existing : List String) (sequential : Bool) where
+  steps : Array Step
+  state : GraphState
+  ran : applyAll (·.apply · existing) initial (operations sequential steps.toList) = .ok state
+
+variable {initial : GraphState} {existing : List String} {sequential : Bool}
+
+def Selection.moves (run : Selection initial existing sequential) : List Move :=
+  run.steps.toList.flatMap (·.moves)
+
+def execute (initial : GraphState) (existing : List String) (sequential : Bool) (steps : List Step) :
+    Except LogRefusal (Selection initial existing sequential × Array (Option Level)) :=
+  match ran : applyAll (leveled (·.layout.strength) (·.apply · existing))
+      (initial, #[]) (operations sequential steps) with
+  | .error why => .error why
+  | .ok (state, levels) =>
+    .ok (⟨steps.toArray, state, by
+      rw [List.toList_toArray]
+      exact GraphState.applyAll_accepted ran⟩, levels)
+
+def empty (initial : GraphState) (existing : List String) : Selection initial existing true :=
+  ⟨#[], initial, applyAll_nil _ _⟩
+
+/-- Only successful requests extend this prefix. A refused cycle that
+conversion subsequently splits never appears as an accepted batch. -/
+def Selection.push (run : Selection initial existing true) (step : Step) :
+    Except Refusal (Selection initial existing true) :=
+  match accepted : run.state.apply step.operation existing with
+  | .error why => .error why
+  | .ok state =>
+    .ok ⟨run.steps.push step, state, by
+      have prior := run.ran
+      simp only [operations, Array.toList_push, List.map_append, List.map_cons, List.map_nil, ite_true] at prior ⊢
+      exact applyAll_snoc prior accepted⟩
+
+abbrev Facts := GraphModule → RenameFacts
+
+def rename (facts : Facts) (claims : RenameClaims) (state : GraphState) (request : Rename)
+    (previewNames := false) :
+    Except RenameRefusal GraphState := do
+  distinct claims request
+  state.rename facts request.operation previewNames
+
+/-- The retained rename log uses the same per-chunk cache and collision
+claims as the attempt, even when one of the other claimants was refused. -/
+structure Names (start : GraphState) (facts : Facts) (claims : RenameClaims) (previewNames : Bool := false) where
+  kept : Array Rename
+  state : GraphState
+  ran : kept.toList.foldlM (fun s r => rename facts claims s r previewNames) start = .ok state
+  unchanged : state.checked.program = start.checked.program
+
+def unchanged (start : GraphState) (facts : Facts) (claims : RenameClaims)
+    (previewNames := false) : Names start facts claims previewNames :=
+  ⟨#[], start, rfl, rfl⟩
+
+variable {previewNames : Bool} {start : GraphState} {facts : Facts} {claims : RenameClaims}
+
+def Names.push (names : Names start facts claims previewNames) (request : Rename) :
+    Except RenameRefusal (Names start facts claims previewNames) :=
+  match accepted : rename facts claims names.state request previewNames with
+  | .error why => .error why
+  | .ok state =>
+    .ok ⟨names.kept.push request, state, by
+      rw [Array.toList_push, List.foldlM_append, names.ran]
+      simp [accepted, bind, Except.bind, pure, Except.pure], by
+      simp only [rename, bind, Except.bind] at accepted
+      split at accepted
+      · contradiction
+      · exact (GraphState.rename_checked accepted).trans names.unchanged⟩
+
+/-- Project the resolver's original rows in accepted owner order. Conversion
+can regroup or refuse owners, but cannot choose the source, route or ordinals
+for a retained owner. In particular, do not read these from the move log. -/
+def requested (chunks : List ChunkPlacement) (moves : List Move) :
+    Except String (List PlacementIntent.Selection) := do
+  let mut index : Std.HashMap String (String × Std.HashMap String (Array Nat)) := {}
+  for chunk in chunks do
+    let rows := chunk.placement.ownership
+    if rows.chunk != chunk.chunk || index.contains chunk.chunk then
+      throw s!"ambiguous resolved chunk {chunk.chunk}"
+    let mut units : Std.HashMap String (Array Nat) := {}
+    for (row, i) in rows.units.zipIdx do
+      unless row.ordinal == i do throw s!"stale ordinal in resolved chunk {chunk.chunk}"
+      if let some owner := row.owner then
+        units := units.insert owner ((units.getD owner #[]).push i)
+    index := index.insert chunk.chunk (chunk.file, units)
+  moves.mapM fun move => do
+    let some (file, units) := index[move.chunk]? | throw s!"unknown resolved chunk {move.chunk}"
+    let some selected := units[move.owner]? | throw s!"unknown resolved owner {move.owner}"
+    return ⟨file, moduleTarget file move.chunk move.owner, selected.toList⟩
+
+/-- Batch assembly can change a declared import order. It must not redirect
+any selection, even between owners of the same size. -/
+structure Agrees (chunks : List ChunkPlacement) (moves : List Move) (ops : List Operation)
+    (final : GraphState) : Prop where
+  rows : requested chunks moves = .ok ((moves.map (·.operation)).map PlacementIntent.selection)
+  selections : (moves.map (·.operation)).map PlacementIntent.selection =
+    (ops.flatMap Operation.moveOps).map PlacementIntent.selection
+  layout : final.layout.moves = ops.flatMap Operation.moveOps
+
+def check (chunks : List ChunkPlacement) (moves : List Move) (ops : List Operation) (final : GraphState) :
+    Except String (PLift (Agrees chunks moves ops final)) := do
+  match rows : requested chunks moves with
+  | .error why => throw why
+  | .ok expected =>
+    let selected := (moves.map (·.operation)).map PlacementIntent.selection
+    if source : expected = selected then
+      if h : selected = (ops.flatMap Operation.moveOps).map PlacementIntent.selection then
+        if layout : final.layout.moves = ops.flatMap Operation.moveOps then
+          return ⟨⟨rows.trans (congrArg Except.ok source), h, layout⟩⟩
+        else throw "accepted selector operations differ from the final graph"
+      else throw "accepted selector moves differ from the executed owner selections"
+    else throw "accepted selector moves differ from resolved ownership"
+
+/-- The same decoded program witnesses both the accepted graph execution
+and placement for the original, pre-batch selections after display renames. -/
+structure Published (input : GraphInput) (chunks : List ChunkPlacement)
+    (run : Selection initial existing sequential) (names : Names run.state facts claims previewNames)
+    (actual : Except String CoreJS.Program) : Prop where
+  exactSelections : Agrees chunks run.moves (operations sequential run.steps.toList) names.state
+  decoded : actual = .ok names.state.checked.program
+  selected : PlacementIntent.Verified initial.before input.widths (run.moves.map (·.operation)) actual
+
+theorem published {ps entry input chunks actual} (initialized : GraphState.init ps entry input = .ok initial)
+    (run : Selection initial existing sequential) (names : Names run.state facts claims previewNames)
+    (agree : Agrees chunks run.moves (operations sequential run.steps.toList) names.state)
+    (read : actual = .ok names.state.checked.program) :
+    Published input chunks run names actual := by
+  have placed := GraphState.applyAll_placement initialized run.ran
+  rw [← names.unchanged] at placed
+  exact ⟨agree, read, (placed.of_selections agree.selections).readback read⟩
+
+end EsmSplit.Approaches.Operations.SelectorReadback
+
+end
