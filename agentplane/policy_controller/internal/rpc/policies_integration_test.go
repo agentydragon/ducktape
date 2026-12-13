@@ -283,17 +283,14 @@ func TestGrantAndIdentityDeletionFenceAcrossReplicas(t *testing.T) {
 	}
 }
 
-func TestLauncherBindingReplayAcrossProjectionRetirement(t *testing.T) {
+func TestLauncherBindingReplayUsesPinnedReferences(t *testing.T) {
 	stored := policyapi.PolicyBindingSpec{
 		Subject:       policyapi.Subject{Namespace: "agents", Name: "launcher"},
 		PolicySetRefs: []policyapi.SetReference{{Name: "target.launcher", UID: uuid.NewString()}},
 	}
 	previous := stored.DeepCopy()
-	if err := previous.ProjectReferences(); err != nil {
-		t.Fatal(err)
-	}
 	if !sameLauncherBinding(stored, *previous) || !sameLauncherBinding(*previous, stored) {
-		t.Fatal("replay depends on legacy set projections")
+		t.Fatal("matching references were not recognized as a replay")
 	}
 	stored.PolicySetRefs[0].UID = uuid.NewString()
 	if sameLauncherBinding(stored, *previous) {
@@ -651,18 +648,14 @@ func TestEditCannotRepairMissingPinsByName(t *testing.T) {
 		if err := pinBinding(tx, &binding, binding.DeepCopy()); status.Code(err) != codes.FailedPrecondition {
 			t.Fatalf("missing set pin: %v", err)
 		}
-		binding.PolicySetRefs = nil
-		binding.PolicySetUIDs = map[string]string{"missing": uuid.NewString()}
 		desired := policyapi.PolicyBindingSpec{PolicySetRefs: []policyapi.SetReference{{Name: "missing"}}}
 		if err := pinBinding(tx, &desired, &binding); status.Code(err) != codes.FailedPrecondition {
-			t.Fatalf("legacy map supplied a stored pin: %v", err)
+			t.Fatalf("unresolved stored reference was repaired by name: %v", err)
 		}
-		grant := &policyapi.ServiceAccountGrant{Spec: policyapi.ServiceAccountGrantSpec{
-			RoleSets: []string{"missing"}, RoleSetUIDs: map[string]string{"missing": uuid.NewString()},
-		}}
+		grant := &policyapi.ServiceAccountGrant{Spec: policyapi.ServiceAccountGrantSpec{RoleSetRefs: []policyapi.SetReference{{Name: "missing"}}}}
 		desiredGrant := &policyapi.ServiceAccountGrant{Spec: policyapi.ServiceAccountGrantSpec{RoleSetRefs: []policyapi.SetReference{{Name: "missing"}}}}
 		if err := pinReferences(tx, desiredGrant, grant); status.Code(err) != codes.FailedPrecondition {
-			t.Fatalf("legacy map supplied a stored role pin: %v", err)
+			t.Fatalf("unresolved stored role reference was repaired by name: %v", err)
 		}
 		set := policyapi.PolicySetSpec{Rules: []policyapi.Rule{{CredentialRef: &policyapi.CredentialRef{Name: "missing"}}}}
 		if err := tx.PinPolicySetCredentials(&set, set.DeepCopy()); !errors.Is(err, identitystore.ErrCredentialReference) {

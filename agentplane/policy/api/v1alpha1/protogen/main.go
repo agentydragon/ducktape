@@ -23,6 +23,16 @@ var types = []string{
 	"ManagedServiceAccountStatus",
 }
 
+// These fields belonged to Crossplane declarations, not PolicyService resources. Keep their
+// protobuf numbers and JSON names reserved after moving the declaration inputs to the provider API.
+var reservedFields = map[string][]struct {
+	number int
+	name   string
+}{
+	"PolicyBindingSpec":       {{number: 2, name: "policy_sets"}, {number: 4, name: "policy_set_uids"}},
+	"ServiceAccountGrantSpec": {{number: 2, name: "role_sets"}, {number: 4, name: "role_set_uids"}},
+}
+
 func main() {
 	if len(os.Args) != 2 {
 		panic("usage: protogen types.go")
@@ -105,6 +115,13 @@ message IdentitySpec {
 				panic(fmt.Sprintf("%s.%s: %v", name, field.Names[0].Name, err))
 			}
 			fmt.Printf("  %s %s = %d [json_name = %q];\n", typ, snake(jsonName), number, jsonName)
+		}
+		for _, field := range reservedFields[name] {
+			if seen[field.number] {
+				panic("duplicate reserved proto tag: " + name)
+			}
+			seen[field.number] = true
+			fmt.Printf("  reserved %d;\n  reserved %q;\n", field.number, field.name)
 		}
 		fmt.Print("}\n\n")
 	}

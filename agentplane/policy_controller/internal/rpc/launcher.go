@@ -223,10 +223,7 @@ func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicyS
 	return policyError(ctx, err)
 }
 
-// A retry can cross the rollout that stops storing the name list and UID map.
-// Only the ordered pins identify the granted sets, including any replacements.
+// Only the ordered UID-pinned references identify the granted sets, including replacements.
 func sameLauncherBinding(a, b policyapi.PolicyBindingSpec) bool {
-	a.PolicySets, a.PolicySetUIDs = nil, nil
-	b.PolicySets, b.PolicySetUIDs = nil, nil
 	return reflect.DeepEqual(a, b)
 }

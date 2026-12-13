@@ -129,7 +129,7 @@ func TestPolicySetCarriesProfileScopeToPolicyService(t *testing.T) {
 func TestPolicyBindingLifecycle(t *testing.T) {
 	recordstest.CheckLifecycle(t, func() *v1alpha1.PolicyBinding {
 		return &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{
-			ForProvider: policyapi.PolicyBindingSpec{
+			ForProvider: v1alpha1.PolicyBindingParameters{
 				Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "test-identity"}}, PolicySets: []string{"test-set-one"},
 			},
 		}}
