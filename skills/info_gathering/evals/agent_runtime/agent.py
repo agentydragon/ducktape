@@ -54,76 +54,44 @@ def _content_is_redundant(content: list[ResultContent], sc: ToolOutputData) -> b
         return False
     try:
         return bool(json.loads(block.text) == sc)
-    except json.JSONDecodeError, AttributeError:
+    except json.JSONDecodeError:
         return False
 
 
 def _tool_result_to_openai(result: ToolResult) -> str:
-    """Encode a tool result as the Responses API string output; prefix errors with `ERROR`."""
-    sc = result.structured_content
-    content = list(result.content) if result.content else []
-    is_error = result.is_error
+    """Select the payload before adding notices so a warning cannot replace structured data."""
+    null_count = 0
 
-    if sc is not None and (not content or _content_is_redundant(content, sc)):
-        json_str = pydantic_core.to_json(sc, fallback=str).decode("utf-8")
-        _check_size(json_str)
-        if is_error:
-            return f"ERROR\n{json_str}"
-        return json_str
+    def clean(value: Any) -> Any:
+        nonlocal null_count
+        if isinstance(value, str):
+            null_count += value.count("\x00")
+            return value.replace("\x00", "")
+        if isinstance(value, dict):
+            return {key: clean(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [clean(item) for item in value]
+        return value
 
-    if content:
+    data = result.structured_content
+    if data is not None and (not result.content or _content_is_redundant(result.content, data)):
+        parts = [pydantic_core.to_json(clean(data), fallback=str).decode("utf-8")]
+    else:
         parts = []
-        if is_error:
-            parts.append("ERROR")
-        for block in content:
-            if isinstance(block, TextContent):
-                parts.append(block.text)
-            elif isinstance(block, ImageContent):
+        for block in result.content:
+            if isinstance(block, ImageContent):
                 raise NotImplementedError(
                     f"Image content ({block.mime_type}) cannot be serialized as a function call output string"
                 )
-        text = "\n".join(parts)
-        _check_size(text)
-        return text
+            parts.append(clean(block.text))
 
-    return "ERROR" if is_error else ""
-
-
-def _sanitize_tool_result(result: ToolResult) -> ToolResult:
-    """Strip NUL bytes from the result's text and structured content, and prepend a note counting them."""
-    null_count = 0
-
-    def sanitize(value: Any) -> Any:
-        nonlocal null_count
-        if isinstance(value, str):
-            if "\x00" in value:
-                null_count += value.count("\x00")
-                return value.replace("\x00", "")
-            return value
-        if isinstance(value, dict):
-            return {k: sanitize(v) for k, v in value.items()}
-        if isinstance(value, list):
-            return [sanitize(item) for item in value]
-        return value
-
-    new_content: list[ResultContent] = []
-    for block in result.content:
-        if isinstance(block, TextContent):
-            new_content.append(TextContent(text=sanitize(block.text)))
-        else:
-            new_content.append(block)
-
-    # Sanitize structured_content if present (use `is not None` — empty list [] is valid)
-    new_sc = sanitize(result.structured_content) if result.structured_content is not None else None
-
-    if null_count > 0:
-        warning = f"NOTE: {null_count} null byte(s) removed from tool output"
-        if new_content and isinstance(new_content[0], TextContent):
-            new_content[0] = TextContent(text=f"{warning}\n{new_content[0].text}")
-        else:
-            new_content.insert(0, TextContent(text=warning))
-
-    return ToolResult(content=new_content, structured_content=new_sc, is_error=result.is_error)
+    if null_count:
+        parts.insert(0, f"NOTE: {null_count} null byte(s) removed from tool output")
+    if result.is_error:
+        parts.insert(0, "ERROR")
+    output = "\n".join(parts)
+    _check_size(output)
+    return output
 
 
 class Agent:
@@ -171,7 +139,7 @@ class Agent:
             handler.on_response(self._client.model)
         for call in pending:
             result = await self._invoke(call)
-            output = _tool_result_to_openai(_sanitize_tool_result(result))
+            output = _tool_result_to_openai(result)
             self._transcript.append(FunctionCallOutputItem(call_id=call.call_id, output=output))
 
     async def _invoke(self, call: FunctionCallItem) -> ToolResult:

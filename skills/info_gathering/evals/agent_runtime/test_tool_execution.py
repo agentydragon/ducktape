@@ -15,7 +15,7 @@ from fastmcp.exceptions import ToolError
 from openai_utils.model import FunctionCallItem, FunctionCallOutputItem, ResponseOutItem, UserMessage
 from openai_utils.pydantic_strict_mode import OpenAIStrictModeBaseModel
 from openai_utils.testing.responses import DecoratorMock, PlayGen, raw_tool_roundtrip
-from skills.info_gathering.evals.agent_runtime.agent import Agent, _make_strict_function_tool, _sanitize_tool_result
+from skills.info_gathering.evals.agent_runtime.agent import Agent, _make_strict_function_tool, _tool_result_to_openai
 from skills.info_gathering.evals.agent_runtime.mcp_provider import MCPToolProvider
 from skills.info_gathering.evals.agent_runtime.testing.handlers import TextCaptureHandler, run_until_text
 from skills.info_gathering.evals.agent_runtime.testing.mcp.echo_server import ECHO_TOOL_NAME
@@ -130,87 +130,36 @@ async def test_supplied_output_prevents_execution_and_survives_replay(
     assert await run_until_text(agent, capture) == "done"
 
 
-def test_no_nulls_unchanged():
-    result = ToolResult(content=[TextContent(text="clean")], is_error=False)
-    sanitized = _sanitize_tool_result(result)
-    assert sanitized.content == result.content
+@pytest.mark.parametrize("with_text_copy", [False, True])
+def test_structured_tool_output_retains_data_after_null_removal(with_text_copy: bool) -> None:
+    data = {"values": ["a\x00b", {"name": "c\x00d"}]}
+    result = ToolResult.structured(data)
+    if with_text_copy:
+        result.content.append(TextContent(text=json.dumps(data)))
+    output = _tool_result_to_openai(result)
+    warning, body = output.split("\n", 1)
+    assert re.search(r"\b2\b", warning)
+    assert json.loads(body) == {"values": ["ab", {"name": "cd"}]}
 
 
-def _assert_null_notice(text: str, *, count: int) -> None:
-    """The notice is prose for the model; the removed-null count is the part that has to be right."""
-    assert re.search(rf"\b{count}\b", text)
+def test_tool_error_preserves_text_blocks_after_null_removal() -> None:
+    result = ToolResult(content=[TextContent(text="a\x00"), TextContent(text="b\x00\x00")], is_error=True)
+    prefix, warning, *body = _tool_result_to_openai(result).splitlines()
+    assert prefix == "ERROR"
+    assert re.search(r"\b3\b", warning)
+    assert body == ["a", "b"]
 
 
-def test_nulls_in_text():
-    result = ToolResult(content=[TextContent(text="a\x00b\x00c")], is_error=False)
-    sanitized = _sanitize_tool_result(result)
-    first_item = sanitized.content[0]
-    assert isinstance(first_item, TextContent)
-    text = first_item.text
-    assert text.endswith("abc")
-    assert text != "abc"
-    _assert_null_notice(text, count=2)
+def test_tool_output_prefers_distinct_text_and_preserves_empty_lists() -> None:
+    data = {"key": 42}
+    assert _tool_result_to_openai(ToolResult(content=[TextContent(text="answer")], structured_content=data)) == "answer"
+    assert _tool_result_to_openai(ToolResult.structured([])) == "[]"
 
 
-def test_nulls_in_structured():
-    result = ToolResult(
-        content=[TextContent(text="kept")], structured_content={"k": "v\x00", "nested": {"d": "x\x00"}}, is_error=False
-    )
-    sanitized = _sanitize_tool_result(result)
-    assert sanitized.structured_content == {"k": "v", "nested": {"d": "x"}}
-    first_item = sanitized.content[0]
-    assert isinstance(first_item, TextContent)
-    assert first_item.text.endswith("kept")
-    assert first_item.text != "kept"
-    _assert_null_notice(first_item.text, count=2)
-
-
-def test_empty_content_nulls_in_structured():
-    result = ToolResult(content=[], structured_content={"a": "b\x00"}, is_error=False)
-    sanitized = _sanitize_tool_result(result)
-    assert len(sanitized.content) == 1
-    first_item = sanitized.content[0]
-    assert isinstance(first_item, TextContent)
-    _assert_null_notice(first_item.text, count=1)
-
-
-def test_prepends_to_first_text_block():
-    result = ToolResult(content=[TextContent(text="a\x00"), TextContent(text="b\x00")], is_error=False)
-    sanitized = _sanitize_tool_result(result)
-    first_item = sanitized.content[0]
-    second_item = sanitized.content[1]
-    assert isinstance(first_item, TextContent)
-    assert isinstance(second_item, TextContent)
-    assert first_item.text.endswith("a")
-    assert first_item.text != "a"
-    _assert_null_notice(first_item.text, count=2)
-    assert second_item.text == "b"
-
-
-def test_inserts_before_non_text_first_block():
-    result = ToolResult(
-        content=[ImageContent(mime_type="image/png", data="data"), TextContent(text="a\x00")], is_error=False
-    )
-    sanitized = _sanitize_tool_result(result)
-    assert len(sanitized.content) == 3
-    first_item = sanitized.content[0]
-    assert isinstance(first_item, TextContent)
-    _assert_null_notice(first_item.text, count=1)
-    assert isinstance(sanitized.content[1], ImageContent)
-
-
-def test_nested_structures():
-    result = ToolResult(
-        content=[TextContent(text="x")], structured_content={"a": {"b": {"c": ["x\x00", "y\x00"]}}}, is_error=False
-    )
-    sanitized = _sanitize_tool_result(result)
-    assert sanitized.structured_content == {"a": {"b": {"c": ["x", "y"]}}}
-
-
-def test_preserves_error_flag():
-    result = ToolResult(content=[TextContent(text="err\x00")], is_error=True)
-    sanitized = _sanitize_tool_result(result)
-    assert sanitized.is_error is True
+def test_image_output_fails_explicitly() -> None:
+    result = ToolResult(content=[ImageContent(mime_type="image/png", data="data"), TextContent(text="a\x00")])
+    with pytest.raises(NotImplementedError, match="image/png"):
+        _tool_result_to_openai(result)
 
 
 if __name__ == "__main__":
