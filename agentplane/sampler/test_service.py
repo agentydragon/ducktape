@@ -38,6 +38,7 @@ from agentplane.sampler.settings import (
 from agentplane.sampler.testing import (
     SESSION_ID,
     Endpoint,
+    assert_provider_request,
     change_model,
     change_reasoning_effort,
     create_request,
@@ -1063,19 +1064,12 @@ async def test_chat_completions_tool_round_trip(
             if entry.event.HasField("item_completed") and entry.event.item_completed.item_id == "chat-tool#reasoning"
         ]
         assert observed_reasoning == [reasoning]
-        metadata = None
-        body = bytearray()
-        async for part in stub.admin.ReadProviderRequest(
+        metadata = await assert_provider_request(
+            stub,
             sampler_admin_pb2.ReadProviderRequestRequest(session_id=request.session_id, request_id=dispatches[-1]),
-            timeout=10,
-        ):
-            if part.HasField("metadata"):
-                metadata = part.metadata
-            else:
-                body.extend(part.body_chunk)
-        assert metadata is not None
+            continued,
+        )
         assert metadata.url.endswith("/v1/chat/completions")
-        assert json.loads(body) == continued
 
         await change_model(stub, session_id=request.session_id, command_id="switch", model="replacement")
         await submit_input(stub, session_id=request.session_id, command_id="follow-up", text="Continue.")

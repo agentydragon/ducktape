@@ -27,6 +27,7 @@ from agentplane.sampler.testing import (
     SESSION_ID,
     Endpoint,
     SamplerTestClient,
+    assert_provider_request,
     change_model,
     create_request,
     service,
@@ -144,10 +145,7 @@ async def expire_retry_window(store: Store, command_id: str) -> None:
 
 async def assert_reconstructed_request(stub: SamplerTestClient, request_id: str, expected: dict[str, Any]) -> None:
     request = sampler_admin_pb2.ReadProviderRequestRequest(session_id=SESSION_ID, request_id=request_id)
-    chunks = [chunk async for chunk in stub.admin.ReadProviderRequest(request, timeout=10)]
-    assert chunks[0].metadata.request_id == request_id
-    assert "x-api-key" not in chunks[0].metadata.headers
-    assert json.loads(b"".join(chunk.body_chunk for chunk in chunks[1:])) == expected
+    await assert_provider_request(stub, request, expected)
     with pytest.raises(grpc.aio.AioRpcError) as denied:
         _ = [
             chunk

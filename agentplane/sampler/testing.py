@@ -258,6 +258,21 @@ async def turn_completed(
     return events[-1].turn_completed
 
 
+async def assert_provider_request(
+    stub: SamplerTestClient, request: sampler_admin_pb2.ReadProviderRequestRequest, expected: dict[str, Any]
+) -> sampler_admin_pb2.ReadProviderRequestMetadata:
+    """The admin stream reconstructs the provider's request without its credentials."""
+    frames = [frame async for frame in stub.admin.ReadProviderRequest(request, timeout=10)]
+    assert frames
+    assert frames[0].HasField("metadata")
+    metadata = frames[0].metadata
+    assert metadata.request_id == request.request_id
+    assert {"authorization", "x-api-key"}.isdisjoint(name.lower() for name in metadata.headers)
+    assert all(frame.HasField("body_chunk") for frame in frames[1:])
+    assert json.loads(b"".join(frame.body_chunk for frame in frames[1:])) == expected
+    return metadata
+
+
 async def wait_for_command(
     stub: SamplerTestClient,
     session_id: str,
