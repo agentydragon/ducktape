@@ -46,6 +46,23 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "handed_stop",
+    srcs = ["GuaranteeAudit/HandedStop.lean"],
+    module_system = True,
+    deps = [":separation"],
+)
+
+lean_proof_test(
+    name = "handed_stop_axioms_test",
+    modules = ["GuaranteeAudit.HandedStop"],
+    required_theorems = [
+        "GuaranteeAudit.HandedStop.offer_unknown",
+        "GuaranteeAudit.HandedStop.handed_before_stop",
+    ],
+    deps = [":handed_stop"],
+)
+
+lean_library(
     name = "probe_modules",
     srcs = ["GuaranteeAudit/Probe.lean"],
     module_system = True,
