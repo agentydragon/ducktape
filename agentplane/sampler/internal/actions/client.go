@@ -13,7 +13,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcdeadline"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -71,7 +71,7 @@ func Dial(ctx context.Context, target string, tls peertls.Config, rpcTimeout tim
 		return nil, fmt.Errorf("create Action Service credentials: %w", err)
 	}
 	connection, err := grpc.NewClient(target, observability.GRPCClientOptions(credentials,
-		grpc.WithChainUnaryInterceptor(withTimeout(rpcTimeout)),
+		grpc.WithChainUnaryInterceptor(rpcdeadline.UnaryTimeout(rpcTimeout)),
 		grpc.WithDisableRetry(),
 	)...)
 	if err != nil {
@@ -240,7 +240,7 @@ func (s *Session) Await(ctx context.Context, requestID string) (*action_servicep
 			}
 		}
 	})
-	return last, rpcerrors.Deadline(action_servicepb.ActionService_WatchActionRequest_FullMethodName, err)
+	return last, rpcdeadline.Label(action_servicepb.ActionService_WatchActionRequest_FullMethodName, err)
 }
 
 func (s *Session) delegatedContext(ctx context.Context) (context.Context, error) {
@@ -277,12 +277,4 @@ func retryableStreamError(ctx context.Context, err error) error {
 func canonicalUUID(value string) bool {
 	parsed, err := uuid.Parse(value)
 	return err == nil && parsed.String() == value
-}
-
-func withTimeout(timeout time.Duration) grpc.UnaryClientInterceptor {
-	return func(ctx context.Context, method string, request, reply any, connection *grpc.ClientConn, invoke grpc.UnaryInvoker, options ...grpc.CallOption) error {
-		ctx, cancel := context.WithTimeout(ctx, timeout)
-		defer cancel()
-		return invoke(ctx, method, request, reply, connection, options...)
-	}
 }
