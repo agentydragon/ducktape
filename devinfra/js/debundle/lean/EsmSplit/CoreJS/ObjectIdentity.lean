@@ -44,6 +44,7 @@ theorem callFn_object (s : State W) (n : Nat) (this : Val) (args : List Val) :
   have other : CollectionCall.local? IntrinsicName.object this args = none := by cases this <;> rfl
   change hostInvoke (fun run => run) (converse n) IntrinsicName.object this args s = _
   simp only [hostInvoke, other, M.bind_apply, getState, hostAnswers_object,
+    show IntrinsicName.resumesGenerator IntrinsicName.object = false from rfl, Bool.and_false,
     show (IntrinsicName.object == Object.getOwnPropertyDescriptorsHandle) = false from rfl,
     show (IntrinsicName.object == Object.hasOwnHandle) = false from rfl, Bool.false_eq_true, ↓reduceIte]
   change (if objectIdentityEligible s (args.headD .undef) then objectIdentity (args.headD .undef)

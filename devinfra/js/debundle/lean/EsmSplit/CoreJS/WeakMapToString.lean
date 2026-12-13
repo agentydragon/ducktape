@@ -56,6 +56,7 @@ theorem callFn_objectToString (s : State W) (n : Nat) (this : Val) (args : List 
   have other : CollectionCall.local? Object.prototypeToStringHandle this args = none := by cases this <;> rfl
   change hostInvoke (fun run => run) (converse n) Object.prototypeToStringHandle this args s = _
   simp only [hostInvoke, other, M.bind_apply, getState, hostAnswers_objectToString,
+    show IntrinsicName.resumesGenerator Object.prototypeToStringHandle = false from rfl, Bool.and_false,
     show (Object.prototypeToStringHandle == Object.getOwnPropertyDescriptorsHandle) = false from rfl,
     show (Object.prototypeToStringHandle == Object.hasOwnHandle) = false from rfl,
     Bool.false_eq_true, ↓reduceIte]
