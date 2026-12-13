@@ -22,11 +22,12 @@ a second priority queue.
 
 ### Remaining dispatch order
 
-**First: publication correctness.** Start with the [four reproduced
-failures](docs/acceptance_gaps.md#reproduced-at-the-normal-gate), then use
-the [Operations plan](lean/operations/PLAN.md#closing-the-acceptance-gaps)
-for the equivalence proof, CoreJS, proof engineering and conversion of
-preview tests. Require both complete SemVer and D3 Shape layouts to publish.
+**First: publication correctness.** Verify the fixes for the [four reproduced
+failures](docs/acceptance_gaps.md#reproduced-at-the-normal-gate) together.
+The [next Operations milestone](lean/operations/PLAN.md#next-milestone)
+combines a move, a rename and callback reentry on the emitted graph.
+Keep the full SemVer and D3 Shape layouts certified. Take the Acorn and
+Zod splits through the same gate while strengthening the browser checks.
 Use the same audit for selector and Rust pipeline follow-ups.
 
 1. **Single-input spec assistance.** Keep selector synthesis and repair
