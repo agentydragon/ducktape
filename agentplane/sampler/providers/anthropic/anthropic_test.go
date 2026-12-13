@@ -437,6 +437,18 @@ func TestAnthropicContextRejectsUnsupportedAndDuplicateNativeCalls(t *testing.T)
 	if _, err := unknown.PendingCalls(); err == nil {
 		t.Fatal("orphan native tool result was accepted")
 	}
+	// The original two-pass lookup resolved tool uses across all records,
+	// including a result that preceded the matching call.
+	fork := unknown.Clone()
+	if err := fork.AppendRecords([]json.RawMessage{json.RawMessage(`{"role":"assistant","content":[{"type":"tool_use","name":"exec","id":"missing","input":{}}]}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := fork.CheckSettled(); err != nil {
+		t.Fatalf("deferred result did not resolve: %v", err)
+	}
+	if _, err := unknown.PendingCalls(); err == nil {
+		t.Fatal("resolving fork changed orphan handling on original")
+	}
 	if err := json.Unmarshal([]byte(`{"messages":[],"unknown_context_field":true}`), &Context{}); err == nil {
 		t.Fatal("unknown Anthropic context state was accepted")
 	}

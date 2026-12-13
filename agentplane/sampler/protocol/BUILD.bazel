@@ -7,6 +7,7 @@ go_library(
     srcs = [
         "content.go",
         "context.go",
+        "context_index.go",
         "errors.go",
         "evidence.go",
         "instructions.go",
@@ -23,11 +24,15 @@ go_library(
     ],
     deps = [
         "//agentplane/proto:event_go_proto",
+        "@com_github_hashicorp_go_immutable_radix_v2//:go-immutable-radix",
     ],
 )
 
 go_test(
     name = "protocol_test",
-    srcs = ["errors_test.go"],
+    srcs = [
+        "context_index_test.go",
+        "errors_test.go",
+    ],
     embed = [":protocol"],
 )
