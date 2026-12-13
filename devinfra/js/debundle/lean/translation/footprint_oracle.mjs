@@ -28,9 +28,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import * as acorn from "acorn";
-import * as eslintScope from "eslint-scope";
-import { frontBundle } from "./frontend.mjs";
+import { frontBundle, parseSourceModule, UnsupportedSyntax } from "./frontend.mjs";
 import { walk } from "./syntax_inventory.mjs";
 import { spawnAndWait } from "./spawn_and_wait.mjs";
 
@@ -44,7 +42,7 @@ const defaultLower = () => process.env.LOWER ?? path.join(here, "../.lake/build/
  * an exported declaration is its declaration, a variable list is one unit per declarator.
  */
 export function instrument(source) {
-  const ast = acorn.parse(source, { ecmaVersion: "latest", sourceType: "module", ranges: true });
+  const { ast, scopes } = parseSourceModule(source, "footprint input");
   // a top-level `await` interleaves the continuations of earlier units with the next unit, and `translate` refuses it
   walk(ast, (node, parent, path) => {
     const awaits = node.type === "AwaitExpression" || (node.type === "ForOfStatement" && node.await);
@@ -52,12 +50,11 @@ export function instrument(source) {
       awaits &&
       !path.some((n) => /Function/.test(n.type) || n.type === "StaticBlock" || n.type === "PropertyDefinition")
     )
-      throw new Error(
+      throw new UnsupportedSyntax(
         "a top-level await: the checker refuses it, and its continuations cannot be told from the next unit"
       );
   });
-  const scope = eslintScope.analyze(ast, { ecmaVersion: 2024, sourceType: "module", ignoreEval: true });
-  const moduleScope = scope.scopes.find((s) => s.type === "module");
+  const moduleScope = scopes.scopes.find((s) => s.type === "module");
   const names = moduleScope.variables.filter((v) => v.defs.every((d) => d.type !== "ImportBinding")).map((v) => v.name);
   const units = [];
   const body = [];
@@ -77,7 +74,7 @@ export function instrument(source) {
       statement.type === "ExportDefaultDeclaration" ||
       (statement.type === "ExportNamedDeclaration" && statement.source)
     )
-      throw new Error(`unsupported ${statement.type}`);
+      throw new UnsupportedSyntax(`unsupported ${statement.type}`);
     if (statement.type === "ExportNamedDeclaration") {
       if (!statement.declaration) continue;
       node = statement.declaration;
@@ -101,22 +98,21 @@ export function instrument(source) {
 async function runOnce(text, dir, tag, timeoutMs) {
   const file = path.join(dir, `oracle_${tag}.mjs`);
   const out = path.join(dir, `oracle_${tag}.json`);
+  rmSync(out, { force: true });
   writeFileSync(file, text);
   const r = await spawnAndWait(process.execPath, ["--max-old-space-size=512", "--import", harness, file], {
     env: { ...process.env, ORACLE_OUT: out },
     timeoutMs,
   });
   if (r.timedOut) return { invalid: `the program did not finish in ${timeoutMs} ms` };
-  let report;
-  try {
-    report = JSON.parse(readFileSync(out, "utf8"));
-  } catch {
-    return { invalid: `no report (exit ${r.status}): ${r.stderr.split("\n").slice(0, 3).join(" | ")}` };
-  }
-  if (r.status !== 0)
+  if (r.signal) throw new Error(`footprint harness terminated by ${r.signal}`);
+  const report = JSON.parse(readFileSync(out, "utf8"));
+  if (r.status === 1 && report.code === 1 && report.programThrew === true)
     return {
       invalid: `the program throws (premise P4): ${r.stderr.split("\n").find((l) => /Error/.test(l)) ?? r.stderr.split("\n")[0]}`,
     };
+  if (r.status !== 0 || report.code !== 0)
+    throw new Error(`unexpected footprint harness exit ${r.status}: ${r.stderr}`);
   return { report };
 }
 
@@ -147,6 +143,10 @@ export function footprintsOf(file, { lower = defaultLower(), premises = { noWorl
  * `checkProgram` adds `crash`: `lower` itself did not finish on a valid program.
  */
 export function compare(units, footprints, report) {
+  if (!units.length || units.length !== footprints.length || units.length !== report.units.length)
+    throw new Error(
+      `cannot compare ${units.length} units, ${footprints.length} footprints and ${report.units.length} observations`
+    );
   const findings = [];
   report.units.forEach((entry, i) => {
     const fp = footprints[i];
@@ -170,6 +170,7 @@ export function compare(units, footprints, report) {
  * unit, `patched` the standard objects the program changed.
  */
 export async function observe(source, { runs = 2, timeoutMs = 60000, dir } = {}) {
+  if (!Number.isSafeInteger(runs) || runs <= 0) throw new Error("expected positive integer --runs");
   const own = dir === undefined;
   dir ??= mkdtempSync(path.join(process.env.TEST_TMPDIR ?? process.env.TMPDIR ?? os.tmpdir(), "footprint_oracle_"));
   mkdirSync(dir, { recursive: true });
@@ -178,13 +179,18 @@ export async function observe(source, { runs = 2, timeoutMs = 60000, dir } = {})
     try {
       instrumented = instrument(source);
     } catch (error) {
+      if (!(error instanceof UnsupportedSyntax)) throw error;
       return { invalid: `the program cannot be run unit by unit: ${error.message.split("\n")[0]}` };
     }
     const { text, units, names } = instrumented;
+    if (!units.length) return { invalid: "the program has no units to compare" };
     const reports = [];
     for (let k = 0; k < runs; k++) {
       const r = await runOnce(text, dir, k, timeoutMs);
       if (r.invalid) return { invalid: r.invalid };
+      const observed = r.report.units;
+      if (observed.length !== units.length || observed.some((entry, i) => entry.unit !== i))
+        throw new Error(`observed ${observed.length} of ${units.length} units in an incomplete or misordered report`);
       reports.push(r.report);
     }
     const key = (r) => JSON.stringify([r.units, r.tail]);
@@ -231,8 +237,6 @@ export async function checkProgram(
         report: seen.report,
       };
     }
-    if (footprints.length !== seen.units.length)
-      throw new Error(`the oracle sees ${seen.units.length} units, lower ${footprints.length}`);
     return {
       units: seen.units.length,
       names: seen.names.length,
