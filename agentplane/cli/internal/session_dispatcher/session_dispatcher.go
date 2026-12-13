@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/environments"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
@@ -15,7 +16,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/dispatchstate"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
-	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
 )
@@ -53,7 +53,7 @@ The command prints the Session resource and materialization status reported by D
 		Args: cobra.ExactArgs(1),
 		PreRunE: func(cmd *cobra.Command, args []string) error {
 			setupScriptSet = cmd.Flags().Changed("setup-script")
-			if id, err := uuid.Parse(args[0]); err != nil || id.String() != args[0] {
+			if !canonicaluuid.Valid(args[0]) {
 				return invocation.UsageFailure("SESSION_ID must be a canonical UUID")
 			}
 			for _, name := range []string{"sandbox-uid", "identity", "identity-uid"} {

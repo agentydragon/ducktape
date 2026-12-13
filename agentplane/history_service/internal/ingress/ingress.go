@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
@@ -216,13 +217,13 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 	} else if _, delegating := caller.(delegatingServiceSamplerPusher); delegating {
 		return status.Error(codes.PermissionDenied, "the delegated Identity is not the session execution identity")
 	}
-	sessionID, err := uuid.Parse(announce.GetSessionId())
+	// The feed snapshot is stored under the canonical spelling, so only that one is accepted.
+	sessionID, err := canonicaluuid.Parse(announce.GetSessionId())
+	if errors.Is(err, canonicaluuid.ErrNonCanonical) {
+		return status.Error(codes.InvalidArgument, "the Session ID is not a canonical UUID")
+	}
 	if err != nil {
 		return status.Error(codes.InvalidArgument, "the Session ID is not a UUID")
-	}
-	// The feed snapshot is stored under the canonical spelling, so only that one is accepted.
-	if sessionID.String() != announce.GetSessionId() {
-		return status.Error(codes.InvalidArgument, "the Session ID is not a canonical UUID")
 	}
 	if delegating, ok := caller.(delegatingServiceSamplerPusher); ok && delegating.sessionID != announce.GetSessionId() {
 		return status.Error(codes.PermissionDenied, "the announced Session is not the one the delegation names")

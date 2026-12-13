@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
@@ -26,7 +27,6 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
-	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc/codes"
@@ -604,8 +604,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 }
 
 func canonicalSessionID(value string) error {
-	parsed, err := uuid.Parse(value)
-	if err != nil || parsed.String() != value {
+	if !canonicaluuid.Valid(value) {
 		return status.Error(codes.InvalidArgument, "session_id must be a canonical UUID")
 	}
 	return nil
@@ -643,7 +642,7 @@ func sessionListPage(limit uint32, token string) (uint32, string, error) {
 			return 0, "", status.Error(codes.InvalidArgument, "invalid session page token")
 		}
 		decoded, err := base64.RawURLEncoding.DecodeString(token)
-		if err != nil || canonicalSessionID(string(decoded)) != nil {
+		if err != nil || !canonicaluuid.Valid(string(decoded)) {
 			return 0, "", status.Error(codes.InvalidArgument, "invalid session page token")
 		}
 		after = string(decoded)
