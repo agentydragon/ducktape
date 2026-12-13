@@ -1150,7 +1150,9 @@ private def GraphState.phaseOrders (state : GraphState) (before : Program) (sour
     Except Refusal (List (String × List String)) := do
   let graph := state.together planned
   let units (name : String) := ((graph.find name).map (·.body.map Prod.fst)).getD []
-  let retained := units source
+  -- The entry has no importer to route through a continuation. Check its
+  -- original order directly so a refusal still identifies the first mismatch.
+  let retained := if source == state.entry then [] else units source
   let (prefixPhases, continuation) ← match retained with
     | [] => pure (phases, [])
     | first :: rest => do
@@ -1159,8 +1161,6 @@ private def GraphState.phaseOrders (state : GraphState) (before : Program) (sour
       let continuation := phases.drop prefixPhases.length
       if continuation.all (fun phase => (units phase.target).all (· > last)) then
         unless continuation.isEmpty do
-          if source == state.entry then
-            throw (Refusal.ofReason "a retained startup interval requires a non-entry source")
           unless state.parts.any (·.file.name == source) do
             throw (Refusal.ofReason "a retained startup interval requires an original source module")
         pure (prefixPhases, continuation)

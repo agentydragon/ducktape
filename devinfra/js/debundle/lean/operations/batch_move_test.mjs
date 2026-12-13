@@ -341,6 +341,9 @@ test("a retained startup interval cannot use the graph entry as the source", () 
     input
   );
   assert.equal(status, 1, JSON.stringify(verdict));
-  assert.match(verdict.reason, /retained startup interval requires a non-entry source/);
+  assert.match(
+    verdict.reason,
+    /startup order at position 0: expected retained-entry\.mjs unit 0, found retained-entry\.mjs unit 1/
+  );
   assert.equal(existsSync(out), false);
 });
