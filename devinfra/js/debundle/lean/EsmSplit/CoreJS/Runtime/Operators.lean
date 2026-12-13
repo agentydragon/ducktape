@@ -23,7 +23,7 @@ def isCallable (s : State W) : Val → Bool
 /-- Type of a known intrinsic identity, independent of which binding or
 property produced it. Opaque identities still require a world observation. -/
 def intrinsicType? : String → Option TypeofTag
-  | "Number" | IntrinsicName.symbol | IntrinsicName.symbolFor | IntrinsicName.symbolKeyFor
+  | "Number" | "String" | IntrinsicName.symbol | IntrinsicName.symbolFor | IntrinsicName.symbolKeyFor
   | IntrinsicName.array | Array.isArrayHandle | IntrinsicName.regExp
   | IntrinsicName.function | IntrinsicName.object | Object.createHandle
   | Object.definePropertiesHandle | Object.freezeHandle | Object.hasOwnHandle
@@ -200,6 +200,14 @@ theorem binop_numericResult {op : BinOp} {a b : Val} {n : Float}
 theorem binop_ne_strings (a b : JSString) : binop .ne (.str a) (.str b) = .ok (.bool (!(a == b))) :=
   rfl
 
+/-- String(value) differs from ToString for symbols. Object conversion
+requires ToPrimitive, so keep the coercion refusal from toStr. -/
+def stringCallText : Val → Except Abort JSString
+  | .wellKnownSymbol sym => pure (("Symbol(" ++ sym.description ++ ")" : String) : JSString)
+  | .registeredSymbol key => pure (("Symbol(" : String) ++ key ++ (")" : String))
+  | .symbol _ => .error (.unknown "String reads the description of a fresh symbol")
+  | v => toStr v
+
 def unop (s : State W) (op : UnOp) (v : Val) : Except Abort Val :=
   match op with
   | .neg => (fun x => .num (-x)) <$> toNumber v
@@ -209,12 +217,7 @@ def unop (s : State W) (op : UnOp) (v : Val) : Except Abort Val :=
   | .typeof => (fun name => .str name) <$> typeOf s v
   | .void => pure .undef
   | .toString => .str <$> toStr v
-  | .string =>
-    match v with
-    | .wellKnownSymbol sym => pure (.str (("Symbol(" ++ sym.description ++ ")" : String) : JSString))
-    | .registeredSymbol key => pure (.str (("Symbol(" : String) ++ key ++ (")" : String)))
-    | .symbol _ => .error (.unknown "String reads the description of a fresh symbol")
-    | _ => .str <$> toStr v
+  | .string => .str <$> stringCallText v
 
 /-- Does `&&`, `||` or `??` stop at its left operand? -/
 def shortCircuits (op : LogOp) (v : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) :

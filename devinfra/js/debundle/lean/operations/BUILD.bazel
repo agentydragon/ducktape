@@ -212,6 +212,13 @@ js_test(
 )
 
 js_test(
+    name = "string_call_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "string_call_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "resource_limits_test",
     data = ["//devinfra/js/debundle/lean:operations"],
     entry_point = "resource_limits_test.mjs",
