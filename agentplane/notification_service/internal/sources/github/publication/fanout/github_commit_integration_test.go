@@ -193,6 +193,34 @@ func TestGitHubCheckRunSnapshotUsesLatestAttemptPerAppOnCurrentHead(t *testing.T
 	}
 }
 
+func TestGitHubCheckRunSnapshotKeepsRunsWithoutAppIDsSeparate(t *testing.T) {
+	g := newGitHubFixture(t)
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "missing-check-app")
+	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
+	for _, run := range []githubmodel.CheckRun{
+		{RepositoryID: g.repository, HeadSHA: commitA, ID: 311, Name: "external", Status: githubmodel.CheckRunCompleted, Conclusion: new("success")},
+		{RepositoryID: g.repository, HeadSHA: commitA, ID: 312, Name: "external", Status: githubmodel.CheckRunCompleted, Conclusion: new("failure")},
+	} {
+		g.ingest(t, normalizedCheckRunDelivery(g, run))
+	}
+
+	late := g.followIn(t, "missing-check-app-late", sub.Source, "missing-check-app-late")
+	g.reconcileSubscription(t, late)
+	entries := commitObservationEntries(t, g.entries(t, late.SessionID))
+	if len(entries) != 2 {
+		t.Fatalf("checks without app IDs collapsed to %d entries, want two: %+v", len(entries), entries)
+	}
+	for _, entry := range entries {
+		var run githubmodel.CheckRun
+		if err := json.Unmarshal(entry.Payload, &run); err != nil {
+			t.Fatal(err)
+		}
+		if run.AppID != 0 {
+			t.Errorf("missing App ID became %d", run.AppID)
+		}
+	}
+}
+
 func TestGitHubCommitObservationSelectionAndActionFilters(t *testing.T) {
 	t.Run("default check runs only completed", func(t *testing.T) {
 		g := newGitHubFixture(t)
@@ -310,7 +338,7 @@ func TestGitHubCommitStatusIDsContextsAndCheckRunReruns(t *testing.T) {
 	g.pollCommitStatuses(t, subject, []githubmodel.CommitStatus{commitStatusObservation(g, commitA, 50, "ci/unit", githubmodel.CommitStatusError)})
 	var currentID int64
 	var currentState string
-	if err := g.db.QueryRowContext(t.Context(), `SELECT (payload->>'id')::bigint, payload->>'state' FROM github_commit_current
+	if err := g.db.QueryRowContext(t.Context(), `SELECT provider_id, commit_state FROM github_commit_current
 		WHERE app_id = $1 AND repository_id = $2 AND head_sha = $3 AND event = 'status' AND entity_key = 'ci/unit'`, g.app, g.repository, commitA).Scan(&currentID, &currentState); err != nil {
 		t.Fatal(err)
 	}
@@ -409,6 +437,9 @@ func TestGitHubCommitObservationRetentionKeepsCurrentAndMailboxCopies(t *testing
 	cutoff := time.Now().Add(-24 * time.Hour)
 	postgres.Exec(t, g.db, `UPDATE github_commit_event SET created_at = $2 WHERE app_id = $1`, g.app, cutoff.Add(-time.Hour))
 	postgres.Exec(t, g.db, `UPDATE github_commit_current SET payload = jsonb_set(payload, '{observedAt}', to_jsonb($2::timestamptz)) WHERE app_id = $1`, g.app, cutoff.Add(-time.Hour))
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current WHERE app_id = $1 AND observed_at = $2`, g.app, cutoff.Add(-time.Hour)); got != 2 {
+		t.Fatalf("typed current retention timestamps = %d, want two", got)
+	}
 	if err := g.coordinator.Cleanup(t.Context(), cutoff); err != nil {
 		t.Fatal(err)
 	}
@@ -549,8 +580,8 @@ func TestCommitObservationsContinueFromLegacyCurrentPayloads(t *testing.T) {
 	}
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current c
 		JOIN github_commit_event e ON e.sequence = c.last_sequence AND e.payload = c.payload
-		WHERE c.app_id = $1 AND ((c.event = 'check_run' AND c.payload->>'conclusion' = 'failure')
-			OR (c.event = 'status' AND c.payload->>'id' = '52' AND c.payload->>'state' = 'success'))`, g.app); got != 2 {
+		WHERE c.app_id = $1 AND ((c.event = 'check_run' AND c.check_conclusion = 'failure')
+			OR (c.event = 'status' AND c.provider_id = 52 AND c.commit_state = 'success'))`, g.app); got != 2 {
 		t.Errorf("current rows matching their new transitions = %d, want two", got)
 	}
 }

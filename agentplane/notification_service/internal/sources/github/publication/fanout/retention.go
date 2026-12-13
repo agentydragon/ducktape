@@ -68,7 +68,7 @@ func (c *Coordinator) Cleanup(ctx context.Context, cutoff time.Time) error {
 		_, err := tx.ExecContext(ctx, `DELETE FROM github_commit_current WHERE
 			(app_id, installation_id, repository_id, head_sha, event, entity_key) IN (
 				SELECT c.app_id, c.installation_id, c.repository_id, c.head_sha, c.event, c.entity_key
-				FROM github_commit_current c WHERE (c.payload->>'observedAt')::timestamptz < $1
+				FROM github_commit_current c WHERE c.observed_at < $1
 				AND NOT EXISTS (
 					SELECT 1 FROM subscription s JOIN github_pull_request p
 						ON p.repository_id = s.github_repository_id AND p.number::text = s.github_subject_key

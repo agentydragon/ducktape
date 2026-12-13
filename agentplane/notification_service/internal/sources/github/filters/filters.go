@@ -35,7 +35,7 @@ func (a *Args) CommitObservationClause(alias string, selection githubmodel.Commi
 	if selection.CheckRuns {
 		part := alias + ".event = " + a.Add(string(githubmodel.EventCheckRun))
 		if selection.CompletedCheckRunsOnly {
-			part += " AND " + alias + ".payload->>'status' = " + a.Add(string(githubmodel.CheckRunCompleted))
+			part += " AND " + alias + ".check_status = " + a.Add(string(githubmodel.CheckRunCompleted))
 		}
 		selected = append(selected, "("+part+")")
 	}
