@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.ClassParents
 public import EsmSplit.CoreJS.HoistedFunctionLink
 public import EsmSplit.CoreJS.Reachability
+public import EsmSplit.CoreJS.RetainedCallback
 
 @[expose] public section
 
@@ -41,8 +42,26 @@ theorem initializeCells_run {units : List LinkedUnit} {s t : State World.probe}
       · contradiction
     · contradiction
 
-def writer (key : DisplayKey) (target : Name) (bit : Bool) : Func :=
-  .mk (.binding key) .normal false [] [.expr (.assign (.var target) (.bool bit))]
+/-- The caller specifies the expected exit. Compare the complete closure
+body even if the host never chooses to deliver this callback. -/
+inductive Exit where
+  | normal
+  | raise (reason : String)
+
+def Exit.tail : Exit → List CoreJS.Stmt
+  | .normal => []
+  | .raise reason => [.throw (.str reason)]
+
+def Exit.finish {w : World} (s : State w) : Exit → Res w Val
+  | .normal => .ok .undef s
+  | .raise reason => .throw (.str reason) s
+
+def Exit.report : Exit → Told
+  | .normal => .value (.prim .undef)
+  | .raise reason => .threw (.prim (.str reason))
+
+def writer (key : DisplayKey) (target : Name) (bit : Bool) (mode : Exit) : Func :=
+  .mk (.binding key) .normal false [] (.expr (.assign (.var target) (.bool bit)) :: mode.tail)
 
 variable {w : World} {s : State w}
 
@@ -69,19 +88,19 @@ theorem readName {a : Addr} {o : Obj} {key : DisplayKey}
 
 /-- Invoke the exported closure through evaluator dispatch. Its one write
 uses the captured address, independent of the spelling printed there. -/
-theorem invoke {a cell : Addr} {o : Obj} {key : DisplayKey} {target : Name}
+theorem invoke {mode : Exit} {a cell : Addr} {o : Obj} {key : DisplayKey} {target : Name}
     {closed : Env} {bit old : Bool}
     (obj : s.objAt a = some o) (plain : o.proxy = none)
-    (code : o.code = some (.closure (writer key target bit) closed []))
+    (code : o.code = some (.closure (writer key target bit mode) closed []))
     (capture : closed.vars.lookup target = some cell)
     (live : s.cellAt cell = some ⟨some (.bool old), true⟩)
-    (args : (freeStmts (writer key target bit).body).contains "arguments" = false)
-    (nt : (freeStmts (writer key target bit).body).contains newTargetName = false)
+    (args : (freeStmts (writer key target bit mode).body).contains "arguments" = false)
+    (nt : (freeStmts (writer key target bit mode).body).contains newTargetName = false)
     (n : Nat) :
-    callFn (n + 5) (.obj a) .undef [] s = .ok .undef (s.assign cell (.bool bit)) := by
+    callFn (n + 5) (.obj a) .undef [] s = mode.finish (s.assign cell (.bool bit)) := by
   have get : getNonProxyObj a s = .ok o s := by simp [getNonProxyObj, obj, plain]
   have dispatch : callFn (n + 5) (.obj a) .undef [] s =
-      runLocalCall (execStmts (n + 4)) (writer key target bit) closed .undef [] s := by
+      runLocalCall (execStmts (n + 4)) (writer key target bit mode) closed .undef [] s := by
     simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
       State.proxyOf, pure, M.bind_apply, obj, Option.bind_some, plain, get, code]
     rfl
@@ -91,18 +110,29 @@ theorem invoke {a cell : Addr} {o : Obj} {key : DisplayKey} {target : Name}
     change (((writeVar inner target (.bool bit) >>= fun _ => pure (Val.bool bit)) >>= fun _ => pure Flow.normal) s) = _
     simp only [writeVar, inner, capture, M.bind_apply, getState, live]
     rfl
-  have enter : enterFunction (writer key target bit) closed .undef [] .undef s = .ok inner s := by
+  have enter : enterFunction (writer key target bit mode) closed .undef [] .undef s = .ok inner s := by
     simp only [enterFunction, strictArgumentsBindings, newTargetBindings, args, nt, Bool.and_false, Bool.false_eq_true,
       ↓reduceIte]
-    rfl
+    cases mode <;> rfl
   rw [dispatch]
-  change ((enterFunction (writer key target bit) closed .undef [] >>= fun env =>
-    execStmts (n + 4) env (writer key target bit).body >>= Flow.functionResult) s) = _
+  change ((enterFunction (writer key target bit mode) closed .undef [] >>= fun env =>
+    execStmts (n + 4) env (writer key target bit mode).body >>= Flow.functionResult) s) = _
   rw [M.bind_apply, enter]
   change ((continueBody (execStmt (n + 3) inner (.expr (.assign (.var target) (.bool bit))))
-    (execStmts (n + 3) inner []) >>= Flow.functionResult) s) = _
+    (execStmts (n + 3) inner mode.tail) >>= Flow.functionResult) s) = _
   simp only [continueBody, M.bind_apply, write]
-  rfl
+  cases mode <;> rfl
+
+/-- The actual callback request and reply conversion used by converse.
+An abrupt exit carries the store at the throw. -/
+theorem report {mode : Exit} {slot fuel : Nat} {a : Addr} {after : State w}
+    (held : s.world.handed[slot]? = some a)
+    (called : callFn fuel (.obj a) .undef [] s = mode.finish after) :
+    (attempt (RetainedCallback.invoke fuel slot) >>= toldOf) s = .ok mode.report after := by
+  have resolve : fromW (.handle slot) s = .ok (.obj a) s := by simp [fromW, held]
+  change (attempt (fromW (.handle slot) >>= fun fn => callFn fuel fn .undef [] >>= fun v =>
+    toW v >>= fun out => pure (Told.value out)) >>= toldOf) s = _
+  cases mode <;> simp only [attempt, M.bind_apply, resolve, called, Exit.finish] <;> rfl
 
 end EsmSplit.Approaches.Operations.DisplayWriter
 

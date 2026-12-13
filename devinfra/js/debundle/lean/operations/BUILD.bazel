@@ -1288,6 +1288,7 @@ lean_library(
     deps = [
         "//devinfra/js/debundle/lean:corejs_class_parents",
         "//devinfra/js/debundle/lean:corejs_reachability",
+        "//devinfra/js/debundle/lean:corejs_retained_callback",
         "//devinfra/js/debundle/lean:hoisted_function_link",
     ],
 )
@@ -1299,6 +1300,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.DisplayWriter.initializeCells_run",
         "EsmSplit.Approaches.Operations.DisplayWriter.invoke",
         "EsmSplit.Approaches.Operations.DisplayWriter.readName",
+        "EsmSplit.Approaches.Operations.DisplayWriter.report",
     ],
     deps = [":operations_display_writer"],
 )

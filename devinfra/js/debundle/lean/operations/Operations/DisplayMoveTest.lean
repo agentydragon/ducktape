@@ -43,10 +43,26 @@ private def checked (source : String) : Except String GraphState := do
   rejectObservableRename (source.replace "function commit() { flag = true; }" "class commit {}")
   return state
 
+private def abrupt (source : String) : Except String GraphState := do
+  let state ← plan source "flag"
+  let expected := DisplayWriter.Exit.raise "written"
+  discard <| DisplayMove.check state "selected" "commit" expected
+  let altered ← plan (source.replace "written" "other") "flag"
+  let .error "unexpected callback body" := DisplayMove.check altered "selected" "commit" expected
+    | throw "accepted an altered callback throw"
+  let redirected ← plan (source.replace "flag as selected" "spare as selected") "flag"
+  let .error "renamed declaration does not own the export" :=
+      DisplayMove.check redirected "selected" "commit" expected
+    | throw "accepted a redirected export on the throw path"
+  return state
+
 public def main (args : List String) : IO Unit := do
-  let [input, dir] := args | throw (IO.userError "expected source and output directory")
+  let (input, dir, validate) ← match args with
+    | [input, dir] => pure (input, dir, checked)
+    | [input, dir, "throw"] => pure (input, dir, abrupt)
+    | _ => throw (IO.userError "expected source and output directory")
   let source ← IO.FS.readFile input
-  let state ← IO.ofExcept (checked source)
+  let state ← IO.ofExcept (validate source)
   let graph := state.checked
   let [part] := graph.parts | throw (IO.userError "expected one source")
   let planned ← IO.ofExcept (EsmSplit.ESTreeEmit.corePrograms graph.program graph.nodes source

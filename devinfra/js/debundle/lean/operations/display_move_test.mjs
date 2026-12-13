@@ -35,3 +35,21 @@ const wrong = await load(rebound);
 assert.equal(wrong.selected, false);
 wrong.commit();
 assert.equal(wrong.selected, false);
+
+// The host catches the callback's reason and can immediately see the write.
+const abrupt = path.join(process.env.TEST_TMPDIR, "abrupt.mjs");
+const thrownOut = path.join(process.env.TEST_TMPDIR, "throw");
+mkdirSync(thrownOut);
+writeFileSync(abrupt, source.replace("flag = true;", 'flag = true; throw "written";'));
+execFileSync(process.env.DISPLAY_MOVE_RUNNER, [abrupt, thrownOut, "throw"], { stdio: "inherit" });
+for (const mod of [await load(abrupt), await load(path.join(thrownOut, "entry.mjs"))]) {
+  const saved = mod.commit;
+  assert.equal(mod.selected, false);
+  assert.throws(
+    () => saved(),
+    (reason) => reason === "written"
+  );
+  assert.equal(saved.name, "commit");
+  assert.equal(mod.selected, true);
+  assert.equal(mod.backup, false);
+}
