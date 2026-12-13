@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_pascal
 
 
 class BindMount(BaseModel, frozen=True):
@@ -102,12 +103,14 @@ class ContainerImageHistoryEntry(BaseModel):
     normalize to snake_case on our JSON output.
     """
 
-    id: str | None = Field(default=None, alias="Id")
-    created: int | None = Field(default=None, alias="Created")
-    created_by: str | None = Field(default=None, alias="CreatedBy")
-    tags: list[str] | None = Field(default=None, alias="Tags")
-    size: int | None = Field(default=None, alias="Size")
-    comment: str | None = Field(default=None, alias="Comment")
+    model_config = ConfigDict(alias_generator=to_pascal)
+
+    id: str | None = None
+    created: int | None = None
+    created_by: str | None = None
+    tags: list[str] | None = None
+    size: int | None = None
+    comment: str | None = None
 
 
 class ContainerInfo(BaseModel):
