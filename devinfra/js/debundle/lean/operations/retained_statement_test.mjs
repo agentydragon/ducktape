@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { stageMove, strictRefusal } from "./check_move.mjs";
-import { certify, certifyWindow } from "./exchange_checks.mjs";
+import { certify, certifyWindow, windowFlags } from "./exchange_checks.mjs";
 
 // Top-level statements that are neither declarations nor expression statements
 // stay in place while a neighbouring unit moves.
@@ -40,6 +40,116 @@ for (const [kind, statement, mode, expected = { output: "", exports: { a: 2 } }]
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
   });
 }
+
+// Each source also guards the expected result during startup: a wrong
+// case selection or scope must not get a normal-completion certificate.
+for (const [name, body, expected] of [
+  [
+    "evaluate the discriminant once outside the case environment",
+    `let q = a;
+     switch (q++) {
+       case 1: throw 1;
+       case 2: let q = 6; result = q; break;
+       default: throw 2;
+     }
+     if (q !== 3) throw 3;`,
+    6,
+  ],
+  [
+    "share a cell between a case test closure and a later initializer",
+    `let read;
+     switch (a) {
+       case (read = () => q, 1): throw 1;
+       case 2: const q = a + 3;
+     }
+     result = read();`,
+    5,
+  ],
+  [
+    "fall through without running further tests",
+    `switch (a) {
+       case 2: let q = a;
+       case q++: q += 3;
+       default: result = q;
+     }`,
+    5,
+  ],
+  ["skip unmatched initializers without a default", `switch (a) { case "2": let q = ++result; }`, 0],
+  [
+    "choose a trailing default after all tests miss",
+    `switch (a) { case 1: throw 1; default: const q = a; result = q; }`,
+    2,
+  ],
+  [
+    "propagate a return past the switch",
+    `function pick(n) {
+       switch (n) { case 2: const q = n + 1; return q; }
+       throw 1;
+     }
+     result = pick(a);`,
+    3,
+  ],
+  [
+    "pass continue to the enclosing loop and consume only switch break",
+    `for (let i = 0; i < a; i++) {
+       switch (i) { case 0: let q = i; continue; default: break; }
+       result++;
+     }`,
+    1,
+  ],
+]) {
+  test("lexical switch: " + name, () => {
+    const source = `const a = 2; let result = 0; ${body} if (result !== ${expected}) throw 0; export { result };`;
+    const { entry, operation, out } = stageMove(source, [0]);
+    certifyWindow(entry, operation, out);
+    for (const file of [entry, path.join(out, "entry.mjs")]) {
+      assert.deepEqual(observeModule(file), { output: "", exports: { result: expected } });
+    }
+  });
+}
+
+for (const [name, statement, error] of [
+  ["a test reads a later declaration", "switch (a) { case q: break; default: let q = 1; }", "ReferenceError"],
+  ["a matched body reads a skipped binding", "switch (a) { case 1: let q = 1; case 2: q; }", "ReferenceError"],
+  ["default reads a skipped binding", "switch (a) { case 1: const q = 1; default: q; }", "ReferenceError"],
+  ["a const cannot be reassigned", "switch (a) { case 2: const q = a; q++; }", "TypeError"],
+]) {
+  test("lexical switch throws: " + name, () => {
+    const { entry, operation, out } = stageMove(`const a = 2; const q = 3; ${statement} export { a };`, [0]);
+    const verdict = strictRefusal([...windowFlags(out), entry, operation, out]);
+    assert.equal(verdict.reference.end, "threw");
+    assert.equal(verdict.reference.position, 2);
+    assert.deepEqual(observeModule(entry), { output: "", error });
+  });
+}
+
+for (const [name, clauses] of [
+  ["a class", "case 2: let q = a; class C {}"],
+  ["a function", "case 2: let q = a; function f() { return q; }"],
+  ["destructuring", "case 2: const [q] = [a];"],
+  ["a nontrailing default", "default: let q = a; case 2: break;"],
+]) {
+  test("lexical switch stays unsupported: " + name, () => {
+    const { entry, operation, out } = stageMove(`const a = 2; switch (a) { ${clauses} } export { a };`, [0]);
+    const verdict = strictRefusal([...windowFlags(out), entry, operation, out]);
+    assert.equal(verdict.reference.end, "stopped");
+    assert.match(verdict.reference.reason, /opaque code/);
+    assert.deepEqual(observeModule(entry), { output: "", exports: { a: 2 } });
+  });
+}
+
+test("refuse to move a reader before a lexical switch writes its input", () => {
+  const source = `
+    let value = 0;
+    switch (1) { case 1: const next = value + 1; value = next; }
+    const snapshot = [value];
+    export { snapshot };
+  `;
+  const { entry, operation, out } = stageMove(source, [2]);
+  const verdict = strictRefusal([...windowFlags(out), entry, operation, out]);
+  assert.match(verdict.reason, /cannot exchange units 1 and 2/);
+  assert.deepEqual(observeModule(entry), { output: "", exports: { snapshot: [1] } });
+});
 
 // The Node realm supplies TypeError and the ECMAScript promise resolves String.
 test("retained throw: strict startup refuses the throw, both Node modules throw TypeError", () => {
