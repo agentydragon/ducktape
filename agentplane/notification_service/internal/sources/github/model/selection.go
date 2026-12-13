@@ -42,7 +42,7 @@ func (s Source) BranchHeadObservationsSelected() bool {
 		return false
 	}
 	for _, filter := range s.Filters() {
-		if slices.Contains(refEvents, filter.Event) {
+		if filter.Event.IsRef() {
 			return true
 		}
 	}
@@ -50,6 +50,7 @@ func (s Source) BranchHeadObservationsSelected() bool {
 }
 
 // CommitObservationSelection reports which generated commit facts a PR source selects.
+// Explicit check-run actions match raw webhooks only. The default completed filter also selects native facts.
 func (s Source) CommitObservationSelection() CommitObservationSelection {
 	if _, ok := s.Subject.(PullRequestSubject); !ok {
 		return CommitObservationSelection{}
@@ -66,17 +67,6 @@ func (s Source) CommitObservationSelection() CommitObservationSelection {
 		}
 	}
 	return selection
-}
-
-// CheckRunObservationsSelected reports whether generated check-run facts are selected. Explicit action filters
-// select only real webhook actions and leave check-run facts as ordinary raw deliveries.
-func (s Source) CheckRunObservationsSelected() bool {
-	return s.CommitObservationSelection().CheckRuns
-}
-
-// CommitStatusObservationsSelected reports whether generated commit-status facts are selected.
-func (s Source) CommitStatusObservationsSelected() bool {
-	return s.CommitObservationSelection().CommitStatuses
 }
 
 // CIEvents returns the GitHub events that can match a commit's CI observations.

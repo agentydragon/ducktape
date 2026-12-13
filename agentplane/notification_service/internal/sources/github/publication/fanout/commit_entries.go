@@ -22,25 +22,24 @@ func (c *Coordinator) readCommitObservations(ctx context.Context, tx transaction
 	if err != nil {
 		return page{}, err
 	}
-	selection := source.CommitObservationSelection()
-	if !selection.CheckRuns && !selection.CommitStatuses {
+	var args githubfilters.Args
+	selected := args.CommitObservationClause("e", source.CommitObservationSelection())
+	if selected == "" || len(fences) == 0 {
 		return page{}, nil
 	}
 	result, err := c.readObservationSnapshots(ctx, tx, subscriptionID, fences, "github_commit_subscription_snapshot")
 	if err != nil {
 		return page{}, err
 	}
-	if result.more || len(fences) == 0 {
+	if result.more {
 		return result, nil
 	}
-	var args argList
 	accessible := observationAccessClause(&args, fences)
-	selected := githubfilters.CommitObservationClause("e", selection, args.add)
-	repository := args.add(subject.RepositoryID)
-	kind := args.add(subject.Kind)
-	key := args.add(subject.Key)
-	sequence := args.add(after)
-	limit := args.add(githubmodel.DeliveryPageSize - len(result.entries) + 1)
+	repository := args.Add(subject.RepositoryID)
+	kind := args.Add(subject.Kind)
+	key := args.Add(subject.Key)
+	sequence := args.Add(after)
+	limit := args.Add(githubmodel.DeliveryPageSize - len(result.entries) + 1)
 	query := `SELECT e.app_id, e.repository_id, e.event, e.sequence, e.payload
 		FROM github_commit_event e
 		WHERE (` + accessible + `) AND ` + selected + `

@@ -57,14 +57,7 @@ func InitializeSubscriptionTx(ctx context.Context, tx transaction.Tx, id uuid.UU
 	if err := snapshotGitHubCommitObservations(ctx, tx, id, appID, repositoryID, kind, key, source); err != nil {
 		return err
 	}
-	return snapshotGitHubPRState(ctx, tx, id, appID, installationID, repositoryID, kind, key, githubfilters.PRStateFilters(source))
-}
-
-type argList []any
-
-func (a *argList) add(value any) string {
-	*a = append(*a, value)
-	return "$" + strconv.Itoa(len(*a))
+	return snapshotGitHubPRState(ctx, tx, id, appID, installationID, repositoryID, key, source)
 }
 
 // snapshotGitHubCommitObservations stores the current native state for current PR-head revisions at the
@@ -73,8 +66,11 @@ func snapshotGitHubCommitObservations(ctx context.Context, tx transaction.Tx, su
 	repositoryID int64, kind, key string, source githubmodel.Source,
 ) error {
 	selection := source.CommitObservationSelection()
-	args := argList{subscriptionID, appID, repositoryID, kind, key}
-	selected := githubfilters.CommitObservationClause("c", selection, args.add)
+	args := githubfilters.Args{subscriptionID, appID, repositoryID, kind, key}
+	selected := args.CommitObservationClause("c", selection)
+	if selected == "" {
+		return nil
+	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO github_commit_subscription_snapshot
 		(subscription_id, app_id, installation_id, repository_id, event, sequence, payload)
 		SELECT $1, c.app_id, c.installation_id, c.repository_id, c.event, c.last_sequence, c.payload
@@ -106,17 +102,17 @@ func snapshotGitHubCommitObservations(ctx context.Context, tx transaction.Tx, su
 }
 
 func snapshotGitHubPRState(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, appID, installationID int64,
-	repositoryID int64, kind, key string, filters []githubmodel.EventFilter,
+	repositoryID int64, key string, source githubmodel.Source,
 ) error {
-	if kind != "pull_request" {
-		return nil
-	}
 	number, err := strconv.ParseInt(key, 10, 64)
 	if err != nil {
 		return err
 	}
-	args := argList{subscriptionID, appID, installationID, repositoryID, number}
-	selected := githubfilters.PRStateFilterClause("c", filters, args.add)
+	args := githubfilters.Args{subscriptionID, appID, installationID, repositoryID, number}
+	selected := args.PRStateClause("c", source)
+	if selected == "" {
+		return nil
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO github_pr_state_subscription_snapshot
 		(subscription_id, app_id, installation_id, repository_id, pull_request_number, event, sequence, payload)
 		SELECT $1, c.app_id, c.installation_id, c.repository_id, c.pull_request_number, c.event, c.last_sequence, c.payload

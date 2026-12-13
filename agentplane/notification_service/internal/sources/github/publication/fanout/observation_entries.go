@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
+	githubfilters "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/filters"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
@@ -24,9 +25,9 @@ func (c *Coordinator) readObservationSnapshots(ctx context.Context, tx transacti
 	if len(fences) == 0 {
 		return page{}, nil
 	}
-	args := argList{subscriptionID}
+	args := githubfilters.Args{subscriptionID}
 	accessible := observationAccessClause(&args, fences)
-	limit := args.add(githubmodel.DeliveryPageSize)
+	limit := args.Add(githubmodel.DeliveryPageSize)
 	rows, err := tx.QueryContext(ctx, `SELECT e.app_id, e.repository_id, e.event, e.sequence, e.payload
 		FROM `+table+` e WHERE e.subscription_id = $1 AND (`+accessible+`)
 		ORDER BY e.sequence LIMIT `+limit, args...)
@@ -59,20 +60,20 @@ func recordObserved(ctx context.Context, tx transaction.Tx, subscriptionID uuid.
 }
 
 // observationAccessClause matches an observation row aliased e by the full access tuple of any of the fences.
-func observationAccessClause(args *argList, fences []githubstate.AccessFence) string {
+func observationAccessClause(args *githubfilters.Args, fences []githubstate.AccessFence) string {
 	clauses := make([]string, len(fences))
 	for i, fence := range fences {
 		key := fence.Key
 		clauses[i] = fmt.Sprintf("(e.app_id = %s AND e.installation_id = %s AND e.repository_id = %s)",
-			args.add(key.AppID), args.add(key.InstallationID), args.add(key.RepositoryID))
+			args.Add(key.AppID), args.Add(key.InstallationID), args.Add(key.RepositoryID))
 	}
 	return strings.Join(clauses, " OR ")
 }
 
 // notRecorded is the condition that the subscription has not been given the observation event aliased e.
-func notRecorded(args *argList, subscriptionID uuid.UUID) string {
+func notRecorded(args *githubfilters.Args, subscriptionID uuid.UUID) string {
 	return `NOT EXISTS (SELECT 1 FROM github_subscription_observation given
-			WHERE given.subscription_id = ` + args.add(subscriptionID) + `
+			WHERE given.subscription_id = ` + args.Add(subscriptionID) + `
 				AND given.event = e.event AND given.sequence = e.sequence)`
 }
 
@@ -98,7 +99,7 @@ func githubSourceOf(ctx context.Context, tx transaction.Tx, subscriptionID uuid.
 }
 
 // withTransitions fills the space left after the snapshots and records each transition on checkpoint.
-func (result page) withTransitions(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, query string, args argList) (page, error) {
+func (result page) withTransitions(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, query string, args githubfilters.Args) (page, error) {
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return page{}, err

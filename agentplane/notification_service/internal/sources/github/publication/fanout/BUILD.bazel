@@ -67,6 +67,7 @@ go_test(
         "//agentplane/notification_service/internal/mailbox/testing",
         "//agentplane/notification_service/internal/sourceadapter",
         "//agentplane/notification_service/internal/sources",
+        "//agentplane/notification_service/internal/sources/github/filters",
         "//agentplane/notification_service/internal/sources/github/model",
         "//agentplane/notification_service/internal/sources/github/publication",
         "//agentplane/notification_service/internal/sources/github/state",

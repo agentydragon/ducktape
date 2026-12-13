@@ -136,12 +136,13 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 		nextBranchRefresh := state.LastSuccessAt.Add(p.branchRefreshInterval)
 		retryAt = earlierRetryAt(retryAt, &nextBranchRefresh)
 	}
+	observations := source.CommitObservationSelection()
 	for _, selection := range []struct {
 		event    githubmodel.EventName
 		selected bool
 	}{
-		{githubmodel.EventCheckRun, source.CheckRunObservationsSelected()},
-		{githubmodel.EventStatus, source.CommitStatusObservationsSelected()},
+		{githubmodel.EventCheckRun, observations.CheckRuns},
+		{githubmodel.EventStatus, observations.CommitStatuses},
 	} {
 		if !selection.selected {
 			continue
@@ -167,8 +168,7 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 	deliveries, err := p.fanout.Deliveries(ctx, fanout.Match{
 		SubscriptionID: due.ID, AppID: binding.AppID, Subject: subject,
 		Filters: source.Filters(), Fences: fences,
-		ObserveCheckRuns:      source.CheckRunObservationsSelected(),
-		ObserveCommitStatuses: source.CommitStatusObservationsSelected(),
+		Observations: observations,
 	})
 	if err != nil {
 		return err

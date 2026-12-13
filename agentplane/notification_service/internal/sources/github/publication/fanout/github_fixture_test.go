@@ -392,8 +392,7 @@ func (g githubFixture) prepare(t *testing.T, sub githubSubscription) githubStep 
 	}
 	matched, err := g.coordinator.Deliveries(ctx, Match{
 		SubscriptionID: sub.ID, AppID: g.app, Subject: sub.Subject,
-		Filters: sub.Source.Filters(), ObserveCheckRuns: sub.Source.CheckRunObservationsSelected(),
-		ObserveCommitStatuses: sub.Source.CommitStatusObservationsSelected(), Fences: fences,
+		Filters: sub.Source.Filters(), Observations: sub.Source.CommitObservationSelection(), Fences: fences,
 	})
 	if err != nil {
 		t.Fatal(err)
