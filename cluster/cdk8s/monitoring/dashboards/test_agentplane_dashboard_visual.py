@@ -15,6 +15,7 @@ from testing.frontend_visual.context import FROZEN_NOW_MS
 
 _END = FROZEN_NOW_MS // 1000
 _START = _END - 3600
+_SHARED_PHASES = ("ready_to_result", "result_to_dispatch", "dispatch_to_commit", "commit_to_request")
 _SEND_PHASES = ("begin_and_name", "owner_lock", "session_lock", "encode", "flush", "commit")
 
 
@@ -86,10 +87,9 @@ def _samples() -> str:
                 )
     for direction, scale in [("model_to_cell", 1), ("cell_to_model", 2)]:
         labels = f'{job},direction="{direction}"'
-        paths = [("separate", 12)]
-        if direction == "model_to_cell":
-            paths.append(("shared", 20))
-        for path, total in paths:
+        shared = 20 * scale
+        for path, total in [("separate", 12), ("shared", shared)]:
+            series("sampler_handoff_to_request_seconds_count", f'{labels},commit_path="{path}"', total, counter=True)
             for bucket, count in [
                 ("1", total // 2 if path == "shared" else total // 4),
                 ("2.5", total if path == "shared" else total // 2),
@@ -103,6 +103,19 @@ def _samples() -> str:
                     counter=True,
                 )
             series("sampler_handoff_pairs_total", f'{labels},outcome="paired_{path}"', total, counter=True)
+        # Include shared sends from replicas that have yet to start reporting phases.
+        measured = shared - 2 * scale
+        durations = (0.07, 0.14, 0.05, 0.09)
+        series(
+            "sampler_handoff_to_request_seconds_sum",
+            f'{labels},commit_path="shared"',
+            sum(durations) * scale * shared,
+            counter=True,
+        )
+        for phase, seconds in zip(_SHARED_PHASES, durations, strict=True):
+            values = f'{labels},phase="{phase}"'
+            series("sampler_shared_handoff_phase_seconds_sum", values, seconds * scale * measured, counter=True)
+            series("sampler_shared_handoff_phase_seconds_count", values, measured, counter=True)
         for count, outcome in enumerate(["missing_start", "missing_send", "interrupted", "superseded"], start=1):
             series("sampler_handoff_pairs_total", f'{labels},outcome="{outcome}"', count, counter=True)
         for phase, seconds in [
@@ -161,9 +174,23 @@ async def test_agentplane_dashboard_visual(tmp_path: Path, test_outputs: BoundTe
             for outcome in ("ok", "error"):
                 for quantile in ("p50", "p95"):
                     await expect(page.get_by_text(f"{operation} {outcome} {quantile}", exact=True)).to_be_visible()
-        for legend in ("shared p50", "shared p95", "paired_shared"):
-            await expect(page.get_by_text(legend, exact=True)).to_be_visible()
-        for legend in ("separate p50", "separate p95", "paired_separate", "missing_start", "missing_send"):
+        for direction in ("Model → tool", "Tool → model"):
+            phases = page.get_by_role("region", name=f"{direction} · shared commit · mean time per phase", exact=True)
+            for phase in ("Shared mean", *_SHARED_PHASES):
+                await expect(phases.get_by_text(phase, exact=True)).to_be_visible()
+            coverage = page.get_by_role("region", name=f"{direction} · shared commit coverage · 5 min", exact=True)
+            for legend in ("Shared sends", "Without phases"):
+                await expect(coverage.get_by_text(legend, exact=True)).to_be_visible()
+        for legend in (
+            "shared p50",
+            "shared p95",
+            "paired_shared",
+            "separate p50",
+            "separate p95",
+            "paired_separate",
+            "missing_start",
+            "missing_send",
+        ):
             await expect(page.get_by_text(legend, exact=True)).to_have_count(2)
 
 
