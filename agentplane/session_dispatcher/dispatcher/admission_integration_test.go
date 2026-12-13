@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"sync"
 	"testing"
 	"time"
@@ -29,7 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
-func TestOnlyTheAppClosesAndReopensAdmission(t *testing.T) {
+func TestAppControlsAdmissionAndNotificationsCannot(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	hub, err := wakeups.Listen(t.Context(), databaseURL, store.MailboxNotifyChannel)
 	if err != nil {
@@ -50,9 +51,7 @@ func TestOnlyTheAppClosesAndReopensAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	methods := Methods(rule)
-	for method, rule := range AdmissionMethods(appOnly) {
-		methods[method] = rule
-	}
+	maps.Copy(methods, AdmissionMethods(appOnly, appOnly))
 	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
 		dispatcherpb.RegisterSessionDispatcherServer(server, service)
 	}, peertls.AppURI, peertls.NotificationsURI)
