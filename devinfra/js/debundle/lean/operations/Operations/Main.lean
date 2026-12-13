@@ -713,6 +713,13 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
   IO.ofExcept (validateModulePaths [name])
   let root := path.parent.getD "."
+  -- Resolution filters import priority to owners with claims. Check the
+  -- roster first, including chunks missing from the loaded tree entirely.
+  let loaded := Std.HashSet.ofList (tree.modules.toList.map fun m => (m.chunk, m.canonicalPath))
+  for (chunk, owners) in tree.config.importOrder do
+    for owner in owners do
+      unless loaded.contains (chunk, owner) do
+        throw (IO.userError s!"{chunk}::{owner}: import_order names a missing selector module (.yaml)")
   let sources := (tree.modules.toList.map (·.chunk) ++ tree.config.chunkImports.toList.map (·.1)).eraseDups
   let boundSources ← sources.mapM fun chunk => do
     let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
