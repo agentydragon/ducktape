@@ -67,7 +67,7 @@ repair or unbind against staging.
 [Lifecycle reads](../notification_service/internal/sources/github/state/mergeability.go) ·
 [Filters](../notification_service/internal/sources/github/filters/filters.go) ·
 [Snapshots](../notification_service/internal/sources/github/publication/subscription.go) ·
-[Retention](../notification_service/internal/sources/github/publication/fanout/ingest.go) ·
+[Retention](../notification_service/internal/sources/github/publication/fanout/retention.go) ·
 [Delivery fanout](../notification_service/internal/sources/github/publication/fanout/deliveries.go)
 
 ## 4. App — keep pending logins together (1)

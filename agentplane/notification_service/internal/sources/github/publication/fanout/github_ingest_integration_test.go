@@ -719,7 +719,7 @@ func TestGitHubRetentionBoundsEachDeletionBatch(t *testing.T) {
 	postgres.Exec(t, g.db, `INSERT INTO github_delivery
 		(app_id, delivery_id, installation_id, event, digest, payload, fact, received_at)
 		SELECT app_id, gen_random_uuid(), installation_id, event, digest, payload, fact, now() - interval '8 days'
-		FROM github_delivery CROSS JOIN generate_series(1,1001) WHERE delivery_id = $1`, seed.DeliveryID)
+		FROM github_delivery CROSS JOIN generate_series(1,$2::int) WHERE delivery_id = $1`, seed.DeliveryID, retentionPageSize+1)
 	cutoff := time.Now().Add(-7 * 24 * time.Hour)
 	if err := g.coordinator.Cleanup(t.Context(), cutoff); err != nil {
 		t.Fatal(err)
