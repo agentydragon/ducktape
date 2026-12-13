@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
@@ -17,9 +17,12 @@ for (const [entry, trace, modules] of [
   test(`move right across two initializers using ${entry} as the input`, () => {
     const input = path.join(fixture, entry);
     const out = path.join(process.env.TEST_TMPDIR, entry);
-    const verdict = JSON.parse(
-      execFileSync(process.env.OPERATIONS, [input, path.join(fixture, "operations.json"), out])
-    );
+    const run = spawnSync(process.env.OPERATIONS, [input, path.join(fixture, "operations.json"), out], {
+      encoding: "utf8",
+    });
+    assert.ifError(run.error);
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    const verdict = JSON.parse(run.stdout);
     assert.deepEqual(verdict.modules.toSorted(), modules);
     const original = observeModule(input);
     assert.deepEqual(original, { exports: { total: 59 }, output: trace });

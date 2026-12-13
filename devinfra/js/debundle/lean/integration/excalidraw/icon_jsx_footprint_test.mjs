@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { observeModule } from "../../TestSupport/observe_module.mjs";
@@ -46,7 +46,9 @@ writeFileSync(
     },
   ])
 );
-execFileSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, spec, out]);
+const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, spec, out], { encoding: "utf8" });
+assert.ifError(run.error);
+assert.equal(run.status, 0, run.stdout + run.stderr);
 const emitted = path.join(out, "icons.mjs");
 assert.match(readFileSync(path.join(out, "setup.mjs"), "utf8"), /globalThis\.onSetup\(/);
 const moved = readFileSync(path.join(out, "elements.mjs"), "utf8");
