@@ -35,9 +35,9 @@ lean_library(
     deps = [
         "//devinfra/js/debundle/lean:cli",
         "//devinfra/js/debundle/lean:correct",
-        "//devinfra/js/debundle/lean/x/translation_validation:effects",
         "//devinfra/js/debundle/lean:estree_decode",
         "//devinfra/js/debundle/lean:module_path",
+        "//devinfra/js/debundle/lean/x/translation_validation:effects",
         "//devinfra/js/debundle/lean/x/translation_validation:translate_input",
     ],
 )

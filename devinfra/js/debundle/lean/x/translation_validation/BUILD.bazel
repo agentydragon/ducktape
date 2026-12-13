@@ -69,12 +69,12 @@ lean_library(
     module_system = True,
     visibility = ["//visibility:private"],
     deps = [
+        ":effects",
+        ":translate_input",
         "//devinfra/js/debundle/lean:cli",
         "//devinfra/js/debundle/lean:correct",
-        ":effects",
         "//devinfra/js/debundle/lean:estree_decode",
         "//devinfra/js/debundle/lean:module_path",
-        ":translate_input",
     ],
 )
 
@@ -106,10 +106,10 @@ lean_library(
     module_system = True,
     visibility = ["//visibility:private"],
     deps = [
-        "//devinfra/js/debundle/lean:cli",
         ":effects",
-        "//devinfra/js/debundle/lean:estree_decode",
         ":translate_input",
+        "//devinfra/js/debundle/lean:cli",
+        "//devinfra/js/debundle/lean:estree_decode",
     ],
 )
 
