@@ -154,5 +154,3 @@ public def main : IO Unit := do
   | .stopped 0 _ _ .fuel => pure ()
   | .stopped _ _ _ (.threw _) => throw (IO.userError "fuel exhaustion was reported as a throw")
   | _ => throw (IO.userError "expected fuel exhaustion to remain a distinct stop")
-
-end
