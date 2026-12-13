@@ -214,7 +214,7 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
       unknown "unsupported typed array new target"
     let addr ← alloc {
       proto := some (integerViewProto kind), props := [],
-      integerView := some { backing, length, kind } }
+      kind := .integerView { backing, length, kind } }
     pure (.value (← toW (.obj addr)))
   | .newFunction part name length constructor => do
     pure (.value (← toW (← makeOpaque code part cells (.fixed name) length constructor)))
@@ -270,7 +270,7 @@ def enterBlock (env : Env) (ss : List Stmt) : M W Env := do
 def arrayObject (vs : List Val) : Obj :=
   let items :=
     vs.zipIdx.map fun (v, i) => (PropertyKey.str (toString i), Property.data v true true true)
-  { proto := some arrayProto, array := true,
+  { proto := some arrayProto, kind := .array,
     props :=
       items ++
         [(PropertyKey.str "length",
@@ -614,9 +614,11 @@ abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α �
 Preserve that exact identity on the return trip to native construction; an
 arbitrary handed object cannot be distinguished from it by handle number. -/
 def hostNewTarget (snapshot : Option ErrorRealmSnapshot) (name : String) (target : Val) : Val :=
-  if name == Error.identity && snapshot.isSome &&
-      target == .obj (snapshotConstructor snapshot chromiumErrorConstructor) then
-    .host Error.identity
+  if snapshot.isSome &&
+      ((name == Error.identity && target == .obj (snapshotConstructor snapshot chromiumErrorConstructor)) ||
+       (name == NativeErrorKind.type.identity &&
+        target == .obj (snapshotConstructor snapshot (nativeErrorConstructor .type)))) then
+    .host name
   else target
 
 /-- `new` of the host value `name`: a conversation in which the world is handed the new target as `this`, and the

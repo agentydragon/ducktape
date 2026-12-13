@@ -23,7 +23,7 @@ private def member (path binding readable : String) : SelectorCandidates.ModuleS
   { path, spec := { members := #[{ name := some readable, binding := { name := binding } }] } }
 
 private def resolve (source : String) (modules : Array SelectorCandidates.ModuleSpec) :
-    Except String (GraphInput × ChunkPlacement × List SelectorOutput.Matched) := do
+    Except String (GraphInput × ChunkPlacement × SelectorOutput.Receipt) := do
   let parsed ← NativeJs.resolveSource source
   let program := parsed.program
   let input ← ({} : GraphInput).push (← GraphModule.fromAST entry program)
@@ -31,6 +31,33 @@ private def resolve (source : String) (modules : Array SelectorCandidates.Module
   let (placement, hits) ← (SelectorOutput.resolveChunkWithDiagnostics
     { chunk := "main", program, modules, importOrder := modules.map (·.path), sourceSha256 := some digest }).mapError (·.reason)
   return (input, ⟨"main", entry, placement⟩, hits)
+
+private def structuralWitness : IO Unit := do
+  let pattern : SelectorCandidates.ModuleSpec := {
+    path := "part"
+    spec := { sourceMatches := #[{
+      matchSource := "const local = 5;"
+      kind := .bindings ⟨.detailed "local" (some "first"), #[]⟩ }] }
+  }
+  let (input, chunk, hits) ← IO.ofExcept (resolve "const a = 5; const b = 9;" #[pattern])
+  let _ ← IO.ofExcept (SelectorResolution.certify input #[pattern] chunk hits)
+  -- Preserve the target and ordinal; change both dependent records together.
+  let wrong := { chunk with placement := { chunk.placement with members := #[[("b", "first")], []] } }
+  let swapped := hits.hits.map fun hit => { hit with binding := some "b" }
+  unless swapped.all (SelectorResolution.placed wrong) do throw (IO.userError "expected matching placement")
+  if swapped.all (SelectorResolution.witnessed input entry) then
+    throw (IO.userError "accepted binding b at ordinal 0 which declares a")
+
+private def anonymousWitness : IO Unit := do
+  let modules : Array SelectorCandidates.ModuleSpec := #[{
+    path := "part"
+    spec := { sourceMatches := #[{ matchSource := "5;", kind := .claimStatement true none none }] }
+  }]
+  let (input, chunk, receipt) ← IO.ofExcept (resolve "5; 9;" modules)
+  let _ ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
+  let (_, other, different) ← IO.ofExcept (resolve "9; 5;" modules)
+  if (SelectorResolution.certify input modules other different).isOk then
+    throw (IO.userError "accepted an anonymous claim from another source at a real ordinal")
 
 private def omissions : IO Unit := do
   let structural : SelectorCandidates.ModuleSpec := {
@@ -80,10 +107,10 @@ private def omissions : IO Unit := do
       unless kept.moves.map (·.owner) == [second.owner] do throw (IO.userError "wrong survivor")
       if (SelectorCoverage.check [checked] [] all kept (failed.advance accepted)).isOk then
         throw (IO.userError "refusal on a different selection excused a required owner")
-  let (_, partialChunk, _) ← IO.ofExcept (resolve source #[direct])
+  let (_, partialChunk, emptyReceipt) ← IO.ofExcept (resolve source #[direct])
   if (SelectorResolution.certify input modules partialChunk hits).isOk then
     throw (IO.userError "lost structural owner while retaining the direct pin")
-  if (SelectorResolution.certify input modules partialChunk []).isOk then
+  if (SelectorResolution.certify input modules partialChunk emptyReceipt).isOk then
     throw (IO.userError "lost structural owner and its resolver evidence")
 
 private def controls : IO Unit := do
@@ -216,6 +243,8 @@ private def nested : IO Unit := do
 end EsmSplit.Approaches.Operations
 
 public def main : IO Unit := do
+  EsmSplit.Approaches.Operations.structuralWitness
+  EsmSplit.Approaches.Operations.anonymousWitness
   EsmSplit.Approaches.Operations.omissions
   EsmSplit.Approaches.Operations.controls
   EsmSplit.Approaches.Operations.renamedOwners

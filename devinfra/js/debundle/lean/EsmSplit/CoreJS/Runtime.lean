@@ -51,6 +51,11 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == IntrinsicName.symbol then symbolCreate (args.headD .undef)
   else if name == IntrinsicName.symbolFor then symbolFor (args.headD .undef)
   else if name == IntrinsicName.symbolKeyFor then symbolKeyFor (args.headD .undef)
+  -- The evaluator has already evaluated every argument. Only an absent
+  -- first argument defaults to the empty string; explicit undefined does not.
+  else if name == (IntrinsicIdentity.constructor "String").handle then do
+    let text ← lift (stringCallText (args.headD (.str "")))
+    pure (.str text)
   else if name == IntrinsicName.array then constructArray args
   else if name == Array.isArrayHandle then arrayIsArray (args.headD .undef)
   else if name == IntrinsicName.regExp then constructRegExp args
@@ -65,7 +70,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
 def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val) : Bool :=
   name == IntrinsicName.throwTypeError || name == IntrinsicName.symbol ||
     name == IntrinsicName.symbolFor || name == IntrinsicName.symbolKeyFor ||
-    name == IntrinsicName.array ||
+    name == (IntrinsicIdentity.constructor "String").handle || name == IntrinsicName.array ||
     (name == Array.isArrayHandle && !(args.headD .undef matches .host _)) ||
     name == IntrinsicName.regExp ||
     name == Object.createHandle ||

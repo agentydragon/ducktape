@@ -100,6 +100,20 @@ apply installation grants, event and action filters, creation boundaries and che
   or invalidated snapshot, including a racing refresh. Installation changes retain broad coverage.
   Webhooks and polled observations use the same adapter.
 
+In `targeted` mode, compare the current schedule with a narrower CI event prediction using
+`agentplane_notifications_github_event_shadow_pages_total{candidate,matched}`. A targeted
+wake opens a comparison window. A later match can promote the prediction on an already-due
+row without changing its generation or deadline or notifying workers. The window closes on
+a complete drain. The two comparisons share the window column, so exclude mixed-version
+and mixed-mode rollouts when evaluating coverage.
+
+Each successful checkpoint writes the effective CI event names alongside the existing schedule.
+An unknown selection keeps the candidate. An empty selection predicts no wake for CI.
+A revision-only change needs a selected CI event. A directly named subject with any CI
+interest stays eligible because a new revision link can expose earlier events. The prediction
+keeps all non-CI publications and leaves action filters and grants to workers. Investigate
+`candidate="false",matched="true"` before considering a scheduling change.
+
 In both shadow and targeted modes, the publisher locks the selected rows in ID order before
 checking their claims. An unclaimed, already-due row can read the committed facts on its next
 pass. A claimed row gets a generation bump so its older read cannot put it to sleep. A publication
@@ -150,6 +164,14 @@ Under the shared GitHub lock a worker selects the oldest position, applies its o
 links, schedules followers and removes the work row in one commit. A failed transaction leaves
 that position first for retry. An inline writer takes the shared lock before the receipt lock
 and joins a nonempty queue so a configuration roll preserves order.
+
+A check-run, review or PR lifecycle poll takes the highest pending receipt position before
+calling GitHub. When the poll succeeds it records that boundary on each returned entity,
+even when its state is unchanged. Earlier queued receipts still publish their links and raw
+actions, but cannot overwrite that entity's polled state. A receipt accepted during the read
+can still represent a new transition, including a rerun of the same check ID. Commit statuses
+already use the provider's increasing status ID. This orders accepted work relative to polls,
+not events that GitHub itself sends out of order.
 
 With zero body retention the transaction stores no request body. Body cleanup nulls only expired bodies.
 It takes row locks with `SKIP LOCKED` outside the GitHub advisory lock. A concurrent deletion

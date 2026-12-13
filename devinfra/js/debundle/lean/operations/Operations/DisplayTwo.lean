@@ -13,39 +13,43 @@ open RetainedCallback (withHostState)
 variable {state : GraphState} {valueName callback late : Name} {k : Nat} {param : Option Name}
   {c : Checked state valueName callback (.tdz late) (some k) param} {r : Registration c}
 
-/-- After the registration returns, the only remaining declaration copies
+/-- After the registration returns, the next declaration copies
 the live export into the lexical cell captured by the registered writer.
 Both checks use linked addresses, allowing import aliases. -/
-structure LateCopy (r : Registration c) where
+structure LateCopy (r : Registration c) (tail : List LinkedUnit := []) where
   id : Nat
   env : Env
   localName : Name
   source : Name
   delayed : Addr
-  rest : r.rest = [(id, .decl .let_ localName (.var source), env)]
+  rest : r.rest = (id, .decl .let_ localName (.var source), env) :: tail
   fromLive : env.vars.lookup source = some c.cell
   intoLate : env.vars.lookup localName = some delayed
   capture : c.closed.vars.lookup late = some delayed
   uninitialized : c.ready.cellAt delayed = some ⟨none, true⟩
   separate : delayed ≠ c.cell
 
-def lateCopy (r : Registration c) : Except String (LateCopy r) := do
-  let ⟨[(id, .decl .let_ localName (.var source), env)], rest⟩ := inspectValue r.rest
+def splitCopy (r : Registration c) : Except String (Σ tail, LateCopy r tail) := do
+  let ⟨(id, .decl .let_ localName (.var source), env) :: tail, rest⟩ := inspectValue r.rest
     | throw "expected a final lexical copy"
   let ⟨fromLive⟩ ← verify (env.vars.lookup source = some c.cell) "initializer reads a different cell"
   let ⟨some delayed, capture⟩ := inspectValue (c.closed.vars.lookup late) | throw "missing late capture"
   let ⟨intoLate⟩ ← verify (env.vars.lookup localName = some delayed) "initializer targets a different cell"
   let ⟨uninitialized⟩ ← verify (c.ready.cellAt delayed = some ⟨none, true⟩) "late binding already initialized"
   let ⟨separate⟩ ← verify (delayed ≠ c.cell) "late binding aliases the writer target"
-  return ⟨id, env, localName, source, delayed, rest, fromLive, intoLate, capture, uninitialized, separate⟩
+  return ⟨tail, id, env, localName, source, delayed, rest, fromLive, intoLate, capture, uninitialized, separate⟩
+
+def lateCopy (r : Registration c) : Except String (LateCopy r) := do
+  let ⟨[], copy⟩ ← splitCopy r | throw "expected a final lexical copy"
+  return copy
 
 variable {w : World}
 
 /-- The actual initializer runs in its own region and copies the surviving
 store. A second delivery must read through the separate late capture. -/
-theorem LateCopy.initialize (copy : LateCopy r) (s : State w) (bit : Bool)
+theorem LateCopy.continueWith {tail} (copy : LateCopy r tail) (s : State w) (bit : Bool)
     (live : s.cellAt c.cell = some ⟨some (.bool bit), true⟩) (n : Nat) :
-    runUnits (n + 2) r.rest s = .ok () {s.assign copy.delayed (.bool bit) with region := 0} := by
+    runUnits (n + 2) r.rest s = runUnits (n + 2) tail {s.assign copy.delayed (.bool bit) with region := 0} := by
   let inner := {s with region := copy.id + 1}
   have read : readVar copy.env copy.source inner = .ok (.bool bit) inner := by
     have here : inner.cellAt c.cell = some ⟨some (.bool bit), true⟩ := live
@@ -56,6 +60,11 @@ theorem LateCopy.initialize (copy : LateCopy r) (s : State w) (bit : Bool)
   simp only [runUnits, runUnit, CoreJS.inRegion, execStmt, evalExpr, M.bind_apply, modifyState, initVar,
     copy.intoLate, setCell, read]
   rfl
+
+theorem LateCopy.initialize (copy : LateCopy r) (s : State w) (bit : Bool)
+    (live : s.cellAt c.cell = some ⟨some (.bool bit), true⟩) (n : Nat) :
+    runUnits (n + 2) r.rest s = .ok () {s.assign copy.delayed (.bool bit) with region := 0} :=
+  copy.continueWith s bit live n
 
 def Registration.atHost (r : Registration c) (w : World) (d : Display) (st : w.σ) : State w :=
   withHostState {linkState w d c.ready with region := r.id + 1} st

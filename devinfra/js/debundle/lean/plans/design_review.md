@@ -71,7 +71,7 @@ older proof paths and the Rust comparison separately under E.
 - [ ] **B1. Intrinsics.** Give a built-in a typed identity and a realm object. Test that lookup, replacement and invocation see the same object before removing string dispatch.
 - [ ] **B2. Globals.** Resolve a writable global at execution time. Compare a saved binding and a fresh read across a replacement, including one inside a call.
 - [ ] **B3. Errors.** Model error objects with identity, prototypes and properties. Test catching and rethrowing the same object.
-- [ ] **B4. Object slots.** Rule out impossible slot combinations in `Obj`. Exercise object keys in Map and Set, including distinct objects with equal contents.
+- [ ] **B4. Object slots.** Fold `Obj.promise` into `Obj.kind` ([`ObjKind`](../EsmSplit/CoreJS/ObjectModel.lean)), after the Promise record change. Exercise object keys in Map and Set, including distinct objects with equal contents.
 - [ ] **B5. Primitives.** Separate language operations, built-in calls, ambient access and replay helpers in [`Prim`](../EsmSplit/CoreJS/Syntax.lean). Start with one overlapping dispatch path (C5).
 - [ ] **B6. Logging.** Represent `console.log` as an interaction. Test argument order and a throwing replacement before retiring `State.out` users.
 - [ ] **B7. Jobs.** Specify where promise reactions and [Window microtasks](../EsmSplit/CoreJS/Runtime/Web/Startup.lean) share a queue. Compare interleaving and reentry with a browser.

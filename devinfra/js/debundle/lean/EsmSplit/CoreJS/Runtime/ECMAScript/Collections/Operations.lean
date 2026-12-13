@@ -14,9 +14,11 @@ variable {W : World}
 carry their entries in private slots. WeakMap entries remain opaque. -/
 def collectionObject (k : CollectionKind) : Obj :=
   { proto := some (collectionProto k), props := [],
-    setData := if k == .set then some [] else none,
-    weakSetData := if k == .weakSet then some [] else none,
-    mapData := if k == .map then some [] else none }
+    kind := match k with
+      | .set => .set []
+      | .map => .map []
+      | .weakSet => .weakSet []
+      | .weakMap => .ordinary }
 
 def canonicalCollectionKey : Primitive → Primitive
   | .num n => .num (if n == 0 then 0 else n)
@@ -58,7 +60,7 @@ def setAdd (receiver value : Val) : M W Val :=
       if entries.any (·.sameValueZero key) then
         pure (.obj address)
       else
-        writeObj address fun o => {o with setData := some (entries ++ [key])}
+        writeObj address fun o => {o with kind := .set (entries ++ [key])}
         pure (.obj address)
     | none => unknown "Set.add requires a represented key"
   | .host name => unknown s!"cannot determine the Set brand of host value {name}"
@@ -90,7 +92,7 @@ with the value iteration kind. This model does not yet create key or entry itera
 def mapValues (receiver : Val) : M W Val := do
   let _ ← readMap receiver
   let .obj source := receiver | unknown "Map.values requires a modeled receiver"
-  let iterator ← alloc { proto := some mapIteratorProto, props := [], mapValueCursor := some ⟨some source, 0⟩ }
+  let iterator ← alloc { proto := some mapIteratorProto, props := [], kind := .mapValueCursor ⟨some source, 0⟩ }
   pure (.obj iterator)
 
 def iteratorResult (value : Val) (done : Bool) : M W Val := do
@@ -108,10 +110,10 @@ def mapIteratorNext (receiver : Val) : M W Val := do
   let entries ← readMap (.obj source)
   match entries[cursor.index]? with
   | some (_, value) =>
-    modifyObj a (fun o => {o with mapValueCursor := some {cursor with index := cursor.index + 1} })
+    modifyObj a (Obj.withMapValueCursor {cursor with index := cursor.index + 1})
     iteratorResult value false
   | none =>
-    modifyObj a (fun o => {o with mapValueCursor := some {cursor with source := none} })
+    modifyObj a (Obj.withMapValueCursor {cursor with source := none})
     iteratorResult .undef true
 
 def mapGet (receiver key : Val) : M W Val := do
@@ -134,7 +136,7 @@ def mapSet (receiver key value : Val) : M W Val :=
     let entries ← readMap (.obj address)
     match SetKey.ofVal? key with
     | some k =>
-      writeObj address fun o => {o with mapData := some (insertMapEntry k value entries)}
+      writeObj address fun o => {o with kind := .map (insertMapEntry k value entries)}
       pure (.obj address)
     | none => unknown "Map.set requires a represented key"
   | .host name => unknown s!"cannot determine the Map brand of host value {name}"
@@ -209,7 +211,7 @@ def primitiveSetEntries (iterable : Val) : M W (List Primitive) :=
 
 def constructPrimitiveSet (iterable : Val) : M W Val := do
   let entries ← primitiveSetEntries iterable
-  .obj <$> alloc { collectionObject .set with setData := some (entries.map SetKey.prim) }
+  .obj <$> alloc { collectionObject .set with kind := .set (entries.map SetKey.prim) }
 
 /-! [AddEntriesFromIterable](https://tc39.es/ecma262/#sec-add-entries-from-iterable)
 reads each entry with `Get(entry, "0")` and then `Get(entry, "1")`. The supported
@@ -242,7 +244,7 @@ def mapEntries (iterable : Val) : M W (List (SetKey × Val)) :=
 
 def constructMap (iterable : Val) : M W Val := do
   let entries ← mapEntries iterable
-  .obj <$> alloc { collectionObject .map with mapData := some entries }
+  .obj <$> alloc { collectionObject .map with kind := .map entries }
 
 /-- The native adder cannot run user code on supported keys. Other keys
 may require IteratorClose or unmodeled host/symbol identity. The bound is
@@ -256,7 +258,7 @@ def weakSetKeys (iterable : Val) : M W (List Addr) :=
 deduplication pass. No operation returns an address from this slot. -/
 def constructWeakSet (iterable : Val) : M W Val := do
   let keys ← weakSetKeys iterable
-  .obj <$> alloc { collectionObject .weakSet with weakSetData := some keys }
+  .obj <$> alloc { collectionObject .weakSet with kind := .weakSet keys }
 
 def checkEmptyWeakMapInput (iterable : Val) : M W Unit :=
   guardCollectionInput .weakMap "set" iterable () do

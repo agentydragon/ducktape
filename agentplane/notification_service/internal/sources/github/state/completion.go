@@ -50,22 +50,22 @@ func (g *State) completeRefresh(ctx context.Context, lease RefreshLease, fences 
 // CompleteCheckRuns commits a successful check-run read, including an empty result.
 func (g *State) CompleteCheckRuns(ctx context.Context, lease RefreshLease, fences []AccessFence, runs []githubmodel.CheckRun) error {
 	return completeCommit(ctx, g, lease, fences, githubmodel.EventCheckRun, runs,
-		func(run githubmodel.CheckRun) publication.Revision {
-			return publication.Revision{RepositoryID: run.RepositoryID, SHA: run.HeadSHA}
+		func(run githubmodel.CheckRun) (publication.Revision, int64) {
+			return publication.Revision{RepositoryID: run.RepositoryID, SHA: run.HeadSHA}, run.ID
 		}, observeGitHubCheckRun)
 }
 
 // CompleteCommitStatuses commits a successful commit-status read, including an empty result.
 func (g *State) CompleteCommitStatuses(ctx context.Context, lease RefreshLease, fences []AccessFence, statuses []githubmodel.CommitStatus) error {
 	return completeCommit(ctx, g, lease, fences, githubmodel.EventStatus, statuses,
-		func(status githubmodel.CommitStatus) publication.Revision {
-			return publication.Revision{RepositoryID: status.RepositoryID, SHA: status.SHA}
+		func(status githubmodel.CommitStatus) (publication.Revision, int64) {
+			return publication.Revision{RepositoryID: status.RepositoryID, SHA: status.SHA}, 0
 		}, observeGitHubCommitStatus)
 }
 
 func completeCommit[T any](ctx context.Context, g *State, lease RefreshLease, fences []AccessFence, event githubmodel.EventName,
-	observations []T, revision func(T) publication.Revision,
-	record func(context.Context, transaction.Tx, int64, int64, T, time.Time) (bool, error),
+	observations []T, revision func(T) (publication.Revision, int64),
+	record func(context.Context, transaction.Tx, int64, int64, T, time.Time, int64) (bool, error),
 ) error {
 	return g.completeRefresh(ctx, lease, fences, func(tx transaction.Tx) error {
 		commit, ok := lease.Key.(CommitRefreshKey)
@@ -88,9 +88,10 @@ func completeCommit[T any](ctx context.Context, g *State, lease RefreshLease, fe
 		for _, target := range targets {
 			current[publication.Revision{RepositoryID: target.Repository.ID, SHA: target.SHA}] = struct{}{}
 		}
-		var changes publication.Changes
+		changes := publication.Changes{CIEvent: event}
+		var repositories, installations, ids []int64
 		for _, observation := range observations {
-			head := revision(observation)
+			head, checkID := revision(observation)
 			if head.SHA != lease.HeadSHA {
 				return &RefreshDeferredError{Until: now()}
 			}
@@ -101,12 +102,28 @@ func completeCommit[T any](ctx context.Context, g *State, lease RefreshLease, fe
 			if _, ok := current[head]; !ok {
 				return &RefreshDeferredError{Until: now()}
 			}
-			changed, err := record(ctx, tx, commit.AppID, installationID, observation, at)
+			changed, err := record(ctx, tx, commit.AppID, installationID, observation, at, 0)
 			if err != nil {
 				return err
 			}
+			if lease.pendingThrough > 0 && checkID != 0 {
+				repositories = append(repositories, head.RepositoryID)
+				installations = append(installations, installationID)
+				ids = append(ids, checkID)
+			}
 			if changed && !slices.Contains(changes.Revisions, head) {
 				changes.Revisions = append(changes.Revisions, head)
+			}
+		}
+		// Advance even unchanged checks, but only the exact attempts returned
+		// by this poll. One update covers the base and any installed fork.
+		if len(ids) != 0 {
+			if _, err := tx.ExecContext(ctx, `UPDATE github_commit_current c SET poll_through_position = $1
+				FROM unnest($2::bigint[], $3::bigint[], $4::bigint[]) AS seen(repo, installation, id)
+				WHERE c.app_id = $5 AND c.installation_id = seen.installation AND c.repository_id = seen.repo
+					AND c.head_sha = $6 AND c.event = 'check_run' AND c.entity_key = seen.id::text
+					AND c.poll_through_position < $1`, lease.pendingThrough, repositories, installations, ids, commit.AppID, lease.HeadSHA); err != nil {
+				return err
 			}
 		}
 		if len(changes.Revisions) != 0 {
@@ -145,11 +162,20 @@ func (g *State) CompleteReviews(ctx context.Context, lease RefreshLease, fences 
 		changed := false
 		for _, observation := range reviews {
 			result, err := observeGitHubPRReview(ctx, tx, review.AppID, review.InstallationID,
-				review.Subject.RepositoryID, PRNumber(review.Subject), observation, at)
+				review.Subject.RepositoryID, PRNumber(review.Subject), observation, at, 0)
 			if err != nil {
 				return err
 			}
 			changed = changed || result.changed
+		}
+		if lease.pendingThrough > 0 && len(reviews) > 0 {
+			ids := make([]int64, len(reviews))
+			for i, r := range reviews {
+				ids[i] = r.ID
+			}
+			if err := lease.markPRPoll(ctx, tx, review.AppID, review.InstallationID, review.Subject, githubmodel.EventPullRequestReview, ids); err != nil {
+				return err
+			}
 		}
 		if changed {
 			if err := invalidateOtherGitHubReviewRefreshes(ctx, tx, review.AppID, review.InstallationID,
@@ -165,6 +191,14 @@ func (g *State) CompleteReviews(ctx context.Context, lease RefreshLease, fences 
 		}
 		return nil
 	})
+}
+
+func (lease RefreshLease) markPRPoll(ctx context.Context, tx transaction.Tx, app, installation int64, subject SubjectKey, event githubmodel.EventName, ids []int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE github_pr_state_current SET poll_through_position = $1
+		WHERE app_id = $2 AND installation_id = $3 AND repository_id = $4 AND pull_request_number = $5
+			AND event = $6 AND entity_id = ANY($7::bigint[]) AND poll_through_position < $1`,
+		lease.pendingThrough, app, installation, subject.RepositoryID, PRNumber(subject), string(event), ids)
+	return err
 }
 
 // SubjectObservation is the revision association learned by one subject refresh.
@@ -203,7 +237,7 @@ func (g *State) CompleteSubject(ctx context.Context, lease RefreshLease, fences 
 			return err
 		}
 		if observation.PullRequest != nil {
-			if err := observePullRequest(ctx, tx, subject, fences, *observation.PullRequest, at, &changed); err != nil {
+			if err := lease.observePullRequest(ctx, tx, subject, fences, *observation.PullRequest, at, &changed); err != nil {
 				return err
 			}
 		}

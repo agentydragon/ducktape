@@ -380,15 +380,16 @@ func (g githubFixture) prepare(t *testing.T, sub githubSubscription) githubStep 
 		}
 		fences = append(fences, fence)
 	}
+	filters := sub.Source.Filters()
 	matched, err := g.coordinator.Deliveries(ctx, Match{
 		SubscriptionID: sub.ID, AppID: g.app, Subject: sub.Subject,
-		Filters: sub.Source.Filters(), Observations: sub.Source.CommitObservationSelection(), Fences: fences,
+		Filters: filters, Observations: sub.Source.CommitObservationSelection(), Fences: fences,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return githubStep{Recording{
-		SubscriptionID: sub.ID, Version: version, Generation: generation, Matched: matched,
+		SubscriptionID: sub.ID, Version: version, Generation: generation, Filters: filters, Matched: matched,
 		More: len(matched) == DeliveryPageSize, Fences: fences, Subject: sub.Subject,
 		SubjectGeneration: subject.Generation, RetryAt: retryAt,
 	}}

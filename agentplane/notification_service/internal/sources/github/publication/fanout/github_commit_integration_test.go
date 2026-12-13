@@ -585,3 +585,78 @@ func TestCommitObservationsContinueFromLegacyCurrentPayloads(t *testing.T) {
 		t.Errorf("current rows matching their new transitions = %d, want two", got)
 	}
 }
+
+func TestPollOvertakesQueuedCheckRun(t *testing.T) {
+	g := routedFixture(t, "targeted")
+	ctx := t.Context()
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "check")
+	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
+	started := now().Add(-time.Minute)
+	running := checkRunObservation(g, commitA, githubmodel.CheckRunInProgress, "")
+	running.StartedAt = &started
+	if ok, err := g.coordinator.Receive(ctx, normalizedCheckRunDelivery(g, running), true); !ok || err != nil {
+		t.Fatalf("receive: %v %v", ok, err)
+	}
+	completed := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
+	completed.StartedAt, completed.CompletedAt = &started, utc(now())
+	g.pollCheckRuns(t, sub.Subject, []githubmodel.CheckRun{completed})
+	if ok, err := g.coordinator.applyNext(ctx); !ok || err != nil {
+		t.Fatalf("apply: %v %v", ok, err)
+	}
+	var current string
+	if err := g.db.QueryRowContext(ctx, "SELECT check_status FROM github_commit_current WHERE app_id = $1 AND event='check_run'", g.app).Scan(&current); err != nil {
+		t.Fatal(err)
+	}
+	if current != "completed" {
+		t.Errorf("older queued webhook changed current state of the same attempt from completed to %s", current)
+	}
+	if ok, err := g.coordinator.Receive(ctx, normalizedCheckRunDelivery(g, completed), true); !ok || err != nil {
+		t.Fatalf("receive completion: %v %v", ok, err)
+	}
+	if ok, err := g.coordinator.applyNext(ctx); !ok || err != nil {
+		t.Fatalf("apply completion: %v %v", ok, err)
+	}
+	g.reconcileAll(t, sub)
+	if n := len(commitObservationEntries(t, g.entries(t, sub.SessionID))); n != 1 {
+		t.Errorf("got %d completion notifications for a single attempt", n)
+	}
+}
+
+func TestCheckPollOnlyCoversReturnedRunsQueuedBeforeTheRead(t *testing.T) {
+	g := routedFixture(t, "targeted")
+	ctx := t.Context()
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "checks")
+	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
+		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
+		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
+	})
+	queue := func(run githubmodel.CheckRun) {
+		t.Helper()
+		if ok, err := g.coordinator.Receive(ctx, normalizedCheckRunDelivery(g, run), true); err != nil || !ok {
+			t.Fatalf("queue = %v, %v", ok, err)
+		}
+	}
+	running := checkRunObservation(g, commitA, githubmodel.CheckRunInProgress, "")
+	other := running
+	other.ID++
+	queue(other)
+	key := githubstate.CommitRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: sub.Subject, Event: githubmodel.EventCheckRun}
+	lease, err := g.state.Acquire(ctx, key)
+	if err != nil || lease == nil {
+		t.Fatalf("lease = %v, %v", lease, err)
+	}
+	// A real rerun of the same ID can arrive during the API call.
+	queue(running)
+	completed := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
+	if err := g.state.CompleteCheckRuns(ctx, *lease, []githubstate.AccessFence{g.validate(t, g.access())}, []githubmodel.CheckRun{completed}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if ok, err := g.coordinator.applyNext(ctx); err != nil || !ok {
+			t.Fatalf("apply = %v, %v", ok, err)
+		}
+	}
+	if n := postgres.Count(t, g.db, "SELECT count(*) FROM github_commit_current WHERE app_id=$1 AND check_status='in_progress'", g.app); n != 2 {
+		t.Errorf("in-progress checks = %d, want unpolled attempt and rerun", n)
+	}
+}

@@ -115,7 +115,8 @@ private theorem eval_write (env : Env) (n : Nat) {text : JSString} {key : String
       rw [setFromWithFuel.eq_1]
       rw [setFromWithOutcomeFuel.eq_1]
       simp only [M.bind_apply, inspectLookup, directProxy, setFrom]
-    simp only [setProp, M.bind_apply, toKey_literal decodes, directProxy, get, withoutPrototype, emptyObject]
+    simp only [setProp, M.bind_apply, toKey_literal decodes, directProxy, get, withoutPrototype, emptyObject,
+      Obj.integerView, ObjKind.integerView?]
     rw [dispatch]
     exact setFrom_nullProto _ _ _ receiver rfl rfl rfl rfl rfl rfl
   simp only [M.bind_apply, step]

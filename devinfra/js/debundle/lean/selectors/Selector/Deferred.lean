@@ -44,10 +44,10 @@ def settledBinding (results : Array Result) (entityIndex position : Nat) : Optio
 become available. `resolveAnchor` classifies a name in the deferred entity's
 context; for projected exports it should use `settledBinding`. `replay` binds
 the exact saved pattern and returns its candidate rows. -/
-def settle (initial : Array Entity) (deferred : Array Entry)
+def settleWithEntities (initial : Array Entity) (deferred : Array Entry)
     (resolveAnchor : Nat → String → Array Result → Option String)
     (replay : Nat → List (String × String) → Except String (Array Row)) :
-    Except String (Array Result) := do
+    Except String (Array Entity × Array Result) := do
   let mut seen := #[]
   for entry in deferred do
     if entry.entityIndex >= initial.size then
@@ -89,7 +89,13 @@ def settle (initial : Array Entity) (deferred : Array Entry)
   results := Resolution.settle entities
   for (entityIndex, why) in failures do
     results := results.set! entityIndex (.error (.invalid why))
-  return results
+  return (entities, results)
+
+def settle (initial : Array Entity) (deferred : Array Entry)
+    (resolveAnchor : Nat → String → Array Result → Option String)
+    (replay : Nat → List (String × String) → Except String (Array Row)) :
+    Except String (Array Result) :=
+  (settleWithEntities initial deferred resolveAnchor replay).map Prod.snd
 
 end Selector.Deferred
 
