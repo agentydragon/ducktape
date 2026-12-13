@@ -17,15 +17,26 @@ const (
 	awaitBound = 30 * time.Second
 )
 
-// ListenWakeups returns a signal for each channel and cleans up subscriptions before closing their shared Hub.
-func ListenWakeups(t testing.TB, dsn string, channels ...string) map[string]<-chan struct{} {
+// NewHub listens until test cleanup. Register dependent subscriptions after the hub
+// so they are removed before the connection closes.
+func NewHub(t testing.TB, dsn string, channels ...string) *wakeups.Hub {
 	t.Helper()
 	hub, err := wakeups.Listen(t.Context(), dsn, channels...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = hub.Close() })
+	t.Cleanup(func() {
+		if err := hub.Close(); err != nil {
+			t.Errorf("close PostgreSQL notification listener: %v", err)
+		}
+	})
+	return hub
+}
 
+// ListenWakeups returns a signal for each channel and cleans up subscriptions before closing their shared Hub.
+func ListenWakeups(t testing.TB, dsn string, channels ...string) map[string]<-chan struct{} {
+	t.Helper()
+	hub := NewHub(t, dsn, channels...)
 	signals := make(map[string]<-chan struct{}, len(channels))
 	for _, channel := range channels {
 		signal, unsubscribe, err := hub.Subscribe(channel)

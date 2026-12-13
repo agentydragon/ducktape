@@ -4,11 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
@@ -28,10 +26,7 @@ func testStoreWithURL(t *testing.T, cap int) (*Store, string) {
 	t.Helper()
 	databaseURL := integrationDatabase.Clone(t)
 	db := postgres.Open(t, databaseURL)
-	store := NewStore(db, cap)
-	testStoreDatabaseURLs.Store(db, databaseURL)
-	t.Cleanup(func() { testStoreDatabaseURLs.Delete(db) })
-	return store, databaseURL
+	return NewStore(db, cap), databaseURL
 }
 
 // connectStore opens a Store with queue capacity 3, the main store's in every test that calls it, on
@@ -41,27 +36,6 @@ func connectStore(t *testing.T, ctx context.Context, databaseURL string) (*Store
 	db := postgres.Open(t, databaseURL)
 	db.SetMaxOpenConns(1)
 	return NewStore(db, 3), postgres.BackendPID(t, ctx, db)
-}
-
-var testStoreDatabaseURLs sync.Map // map[*sql.DB]string
-
-func testWatchHub(t *testing.T, store *Store) *wakeups.Hub {
-	t.Helper()
-	value, ok := testStoreDatabaseURLs.Load(store.DB)
-	databaseURL, isString := value.(string)
-	if !ok || !isString {
-		t.Fatal("test store has no registered PostgreSQL URL")
-	}
-	hub, err := wakeups.Listen(t.Context(), databaseURL, NotifyChannel)
-	if err != nil {
-		t.Fatal("listen for dispatcher notifications:", err)
-	}
-	t.Cleanup(func() {
-		if err := hub.Close(); err != nil {
-			t.Errorf("close dispatcher notification listener: %v", err)
-		}
-	})
-	return hub
 }
 
 func claimSessionOwner(t *testing.T, store *Store, sessionID string) SessionOwner {
