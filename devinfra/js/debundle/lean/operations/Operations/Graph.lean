@@ -1694,6 +1694,22 @@ theorem applyAll_snoc {σ α : Type} {step : σ → α → Except Refusal σ}
   rw [List.zipIdx_append, List.foldlM_append, prior]
   simp [List.zipIdx_cons, accepted, Except.mapError, bind, Except.bind, pure, Except.pure]
 
+/-- A single accepted rename after a checked prefix changes only display metadata.
+Its promises and both installed programs remain those of the prefix state. -/
+theorem GraphState.applyAll_rename_frame {state next : GraphState} {op : RenameOperation}
+    {existing : List String}
+    (accepted : applyAll (·.apply · existing) state [.rename op] = .ok next) :
+    next.promises = state.promises ∧ next.installed = state.installed ∧
+      next.layout.installed = state.layout.installed := by
+  have applied : state.apply (.rename op) existing = .ok next := by
+    exact of_mapError_ok (by simpa [applyAll] using accepted)
+  unfold GraphState.apply at applied
+  have renamed := of_mapError_ok applied
+  dsimp only [GraphState.rename, bind, Except.bind] at renamed
+  repeat' first | contradiction | split at renamed
+  cases renamed
+  exact ⟨rfl, rfl, rfl⟩
+
 private theorem GraphState.applyAll_installed {state next : GraphState} {ops : List Operation}
     {existing : List String} (accepted : applyAll (·.apply · existing) state ops = .ok next) :
     next.installed = state.installed ∧ next.before = state.before ∧

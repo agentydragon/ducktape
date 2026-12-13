@@ -130,6 +130,64 @@ export { handler as run, enabled };
   assert.deepEqual(await split("renamed", [move, rename]), ["processItem", false]);
 });
 
+test("a retained batch rename reaches the host and public callback-name export", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-retained-reply-"));
+  const entry = path.join(tmp, "entry.mjs");
+  const ops = path.join(tmp, "operations.json");
+  const out = path.join(tmp, "out");
+  writeFileSync(
+    entry,
+    "export let live = false; export let callbackName = '';\n" +
+      "function read(next) { callbackName = read.name; live = next; return localLater; let localLater = false; }\n" +
+      "const savedRegister = register; const spare = 1; const result = savedRegister(read);\n" +
+      "export const seen = live; export const observed = live; const ignored = observe(live);\n" +
+      "if (result) live; else throw 'false reply';\n"
+  );
+  writeFileSync(
+    ops,
+    JSON.stringify([
+      {
+        op: "batch",
+        moves: [
+          { source: "entry.mjs", target: "callback.mjs", units: [0, 1, 2] },
+          { source: "entry.mjs", target: "saved.mjs", units: [3] },
+        ],
+      },
+      { op: "rename", module: "callback.mjs", binding: "read", to: "reader" },
+    ])
+  );
+  const history = [];
+  globalThis.register = (callback) => {
+    history.push(`register:${callback.name}`);
+    try {
+      callback(true);
+    } catch (error) {
+      assert.equal(error.name, "ReferenceError");
+      history.push("callback-threw");
+    }
+    return true;
+  };
+  globalThis.observe = (value) => {
+    history.push(`observe:${value}`);
+    return false;
+  };
+  try {
+    const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, ops, out], { encoding: "utf8" });
+    assert.ifError(run.error);
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.equal(JSON.parse(run.stdout).mode, "placement-only");
+    const api = await import(path.join(out, "entry.mjs"));
+    assert.deepEqual(
+      { live: api.live, callbackName: api.callbackName, seen: api.seen, observed: api.observed },
+      { live: true, callbackName: "reader", seen: true, observed: true }
+    );
+    assert.deepEqual(history, ["register:reader", "callback-threw", "observe:true"]);
+  } finally {
+    delete globalThis.register;
+    delete globalThis.observe;
+  }
+});
+
 test("a moved default export keeps its public key but an anonymous class takes the binding name", async () => {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-class-default-"));
   const entry = path.join(tmp, "entry.mjs");
