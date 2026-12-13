@@ -219,10 +219,10 @@ private def testOrderedStandIn : IO Unit := do
     "import { total } from './dependency.mjs'; const scale = 3; export const result = total * scale;")
   let file ← IO.ofExcept (GraphModule.fromAST entry main.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
-  let parsed ← IO.ofExcept (NativeJs.resolveSource "const factor = 2n; export const total = Number(3n * factor);")
+  let parsed ← IO.ofExcept (NativeJs.resolveSource "const parts = [, ...[2]]; export const total = 3 * parts[1];")
   let provider ← IO.ofExcept (GraphModule.fromAST dep parsed.program)
-  let .error why := input.push provider | throw (IO.userError "lowered an unsupported BigInt")
-  unless why == "dependency.mjs: statement 0: unsupported literal" do throw (IO.userError why)
+  let .error why := input.push provider | throw (IO.userError "lowered an unsupported array hole")
+  unless why == "dependency.mjs: statement 0: unsupported array hole" do throw (IO.userError why)
   let summary ← IO.ofExcept (ESTree.StandInSummary.summarize parsed.program parsed.writtenImports.toList)
   let (preview, _) ← IO.ofExcept (input.pushStandIn dep summary)
   match initialized : GraphState.init [] entry preview with
