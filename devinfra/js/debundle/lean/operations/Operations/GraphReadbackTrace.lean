@@ -8,9 +8,11 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS CoreJS.LinkedBehavior
 
-/-- A live namespace cell read from the exact ending of one linked startup
-trace. The link, export address, result and final state are kept together so
-an equal payload cannot stand in for the original cell. -/
+/-- A live namespace cell read from the exact ending of one synchronous linked
+startup trace. The final state includes the realm's pending job queue; this
+claim does not execute queued jobs. The link, export address, result and final
+state are kept together so an equal payload cannot stand in for the original
+cell. -/
 abbrev StartupTraceReadback (p : Program) {w : World} (display : Display) (fuel : Nat)
     (module name : String) (addr : Addr) (final : State w) (ending : Except Val Unit)
     (reading : Res w Val) : Prop :=
@@ -23,9 +25,11 @@ abbrev StartupTraceReadback (p : Program) {w : World} (display : Display) (fuel 
         readCell addr final = reading
 
 /-- The accepted subset of a keep-going graph log carries a source startup
-trace and its exact live export read to the final template-installed layout.
-Installation is derived from the initialized graph and accepted log; no
-ordered-layout premise or separate schedule check is needed. -/
+trace under the final `startupDisplay` and its exact live export read to the
+final template-installed layout. The synchronous outcome preserves the exact
+final state, including pending realm jobs; it does not run them. Installation
+is derived from the initialized graph and accepted log; no ordered-layout
+premise or separate schedule check is needed. -/
 theorem GraphState.applyKeepGoing_startupReadback {ps entry input} {state next : GraphState}
     {ops : List Operation} {existing : List String} {levels : Array (Option Level)}
     {refused : List LogRefusal}
@@ -33,16 +37,17 @@ theorem GraphState.applyKeepGoing_startupReadback {ps entry input} {state next :
     (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
       ((next, levels), refused))
     (exactRun : next.layout.strength = .allOutcomes)
-    {w : World} {display : Display} {fuel : Nat} {final : State w} {ending : Except Val Unit}
-    (admitted : HostPromise.Worlds ps w) (source : CheckedLink state.installed w display)
+    {w : World} {fuel : Nat} {final : State w} {ending : Except Val Unit}
+    (admitted : HostPromise.Worlds ps w)
+    (source : CheckedLink state.installed w next.startupDisplay)
     (trace : StartupTrace source fuel final ending)
     {original : CoreJS.Module} (originalMember : original ∈ state.before.modules)
     {cells : EntryExports.Bindings}
     (resolved : EntryExports.resolve original.name source.linked = .ok cells)
     {name : String} {addr : Addr} (member : (name, addr) ∈ cells) :
     LinkedInput.installTemplates next.checked.program next.templates = .ok next.layout.installed ∧
-      StartupTraceReadback next.layout.installed display fuel original.name name addr final ending
-        (readCell addr final) := by
+      StartupTraceReadback next.layout.installed next.startupDisplay fuel original.name name addr
+        final ending (readCell addr final) := by
   have accepted := GraphState.applyKeepGoing_accepted run
   have installed := GraphState.applyAll_installation initialized accepted
   have baselines := GraphState.applyKeepGoing_baselines run
@@ -55,10 +60,11 @@ theorem GraphState.applyKeepGoing_startupReadback {ps entry input} {state next :
     have exactHolds := exactRun ▸ next.layout.holds
     exact baselines.1 ▸ exactHolds
   obtain ⟨target, targetTrace⟩ := StartupTrace.transfer runs admittedNext source trace
-  have sourceEquation : link next.installed (initialState w next.installed.regions display) =
+  have sourceEquation : link next.installed (initialState w next.installed.regions next.startupDisplay) =
       .ok source.linked source.ready := by
     simpa only [baselines.1] using source.equation
-  let sourceNext : CheckedLink next.installed w display := ⟨source.linked, source.ready, sourceEquation⟩
+  let sourceNext : CheckedLink next.installed w next.startupDisplay :=
+    ⟨source.linked, source.ready, sourceEquation⟩
   have originalMemberNext : original ∈ next.before.modules := by
     rw [baselines.2.1]
     exact originalMember
