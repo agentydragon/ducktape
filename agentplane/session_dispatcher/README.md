@@ -170,6 +170,17 @@ text-dependent binary requires an isolated pre-00034 database backup and the mat
 binary; restoring that backup over later writes would lose data. Historical migration tests
 retain the mixed-version coverage for the rollout.
 
+## Mailbox storage
+
+Migration 46 splits each entry into immutable bytes or text in `mailbox_content` and a
+`mailbox_delivery` with its Session, cursor, timestamp, subscription matches or sender metadata.
+The store still reads and appends through `mailbox_entry`. This view also supports the existing
+subscription merge, so version 45 replicas can serve during the roll and after a binary rollback.
+The migration copies the table under an exclusive lock and swaps in the view in one transaction.
+Allow space for both copies and their indexes. Reads and appends wait during the copy.
+Acknowledgement advances a mailbox cursor. Session retention deletes the deliveries by cascade
+and reclaims their content.
+
 ## Optional central sampler
 
 The optional `central_sampler` configures one gRPC target and its service TLS credentials.
