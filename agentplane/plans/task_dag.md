@@ -4333,7 +4333,10 @@ permission for each recipient Identity. Producers own content schemas and subscr
 Keep recipient lists and subscription IDs out of the shared payload so recipients cannot see
 each other's delivery metadata.
 
-Store one immutable message per logical send and give each receiving mailbox its own entry
+[Dispatcher migrations 46 and 47](../session_dispatcher/README.md#mailbox-storage) separate
+content from deliveries and share identical provider events across Sessions. Notifications
+still appends per subscription. Direct messages still have one recipient. For multi-recipient
+sends, store one immutable message per logical send and give each receiving mailbox its own entry
 pointing to it. Each mailbox keeps its own cursor, acknowledgement, wakeup and retention rules.
 Retain the payload while any delivery needs it. A retry of the same send must not duplicate
 successful deliveries. Two intentional sends with identical bytes still get distinct message IDs.
