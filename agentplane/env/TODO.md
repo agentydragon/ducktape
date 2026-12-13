@@ -28,7 +28,7 @@ sequence across resume so an adapter can reproduce both histories.
 
 ## Reassess which environment variables the native executor should filter
 
-For each of the six names the [native executor](runtime/execution/README.md) strips even after
+For each of the six names the [native executor](runtime/execution/envpolicy/policy.go) strips even after
 explicit overrides, trace who sets it, whether it can reach the executor, and what access a child
 would gain. Identify which restrictions Agentplane needs for isolation, which Codex clients rely on
 for compatibility, and which can go.
