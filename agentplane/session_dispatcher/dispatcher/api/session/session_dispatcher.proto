@@ -676,7 +676,7 @@ message DeliverProviderObservationResponse {
   repeated ProviderDelivery deliveries = 1; // One result per subscription, in request order.
 }
 
-// Attached to AppendMailboxEvent failures so clients can distinguish refusals without parsing status text.
+// Attached to AppendMailboxEntry failures so clients can distinguish refusals without parsing status text.
 message MailboxAppendRefusal {
   enum Reason {
     REASON_UNSPECIFIED = 0;
