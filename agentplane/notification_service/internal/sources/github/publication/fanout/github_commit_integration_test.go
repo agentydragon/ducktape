@@ -456,6 +456,20 @@ func TestTypedCompletionRejectsAnotherResourceWithoutConsumingTheLease(t *testin
 			t.Errorf("%s completion accepted a check-run lease", name)
 		}
 	}
+	// A valid grant alone does not make a repository a holder of this PR's current head.
+	unrelated := g.grant(t, g.installation+1, g.fork(1))
+	run := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
+	other := run
+	other.RepositoryID = unrelated.RepositoryID
+	err = g.state.CompleteCheckRuns(t.Context(), *lease, append(fences, g.validate(t, unrelated)), []githubmodel.CheckRun{run, other})
+	var deferred *githubstate.RefreshDeferredError
+	if !errors.As(err, &deferred) {
+		t.Fatalf("mixed batch error = %v, want deferred", err)
+	}
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_event WHERE app_id = $1`, g.app); got != 0 {
+		t.Fatalf("mixed batch committed %d events", got)
+	}
+
 	// Each rejected transaction must leave the original lease usable. A typed completion represents a read,
 	// so an empty result is valid without a separate nil-versus-empty marker.
 	if err := g.state.CompleteCheckRuns(t.Context(), *lease, fences, nil); err != nil {
