@@ -160,13 +160,15 @@ func createConnection(ctx context.Context, tx *sql.Tx, g grant, displayName stri
 	if g.identity == nil {
 		return refusedCaller
 	}
-	bound, err := encodeIdentity(*g.identity)
+	uid, err := parseIdentityUID(*g.identity)
 	if err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO external_connection (id, display_name, bound_identity, binding_version, version, created_at, updated_at)
-		VALUES ($1, $2, $3::jsonb, 0, 1, $4, $4)`, g.connectionID, displayName, bound, g.createdAt); err != nil {
+		INSERT INTO external_connection (id, display_name, bound_identity_name, bound_identity_uid, binding_version, version,
+			created_at, updated_at)
+		VALUES ($1, $2, $3, $4, 0, 1, $5, $5)`,
+		g.connectionID, displayName, g.identity.Name, uid, g.createdAt); err != nil {
 		return err
 	}
 	if err := insertGrant(ctx, tx, g); err != nil {
@@ -180,15 +182,15 @@ func insertGrant(ctx context.Context, tx *sql.Tx, g grant) error {
 	if g.identity == nil {
 		return refusedCaller
 	}
-	identity, err := encodeIdentity(*g.identity)
+	uid, err := parseIdentityUID(*g.identity)
 	if err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `
-		INSERT INTO external_connection_grant (id, connection_id, revision, original_identity, issuer, client_id, status,
-			created_at, activated_at)
-		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9)`,
-		g.id, g.connectionID, g.revision, identity, g.issuer, g.clientID, g.status, g.createdAt, g.activatedAt)
+		INSERT INTO external_connection_grant (id, connection_id, revision, original_identity_name, original_identity_uid,
+			issuer, client_id, status, created_at, activated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		g.id, g.connectionID, g.revision, g.identity.Name, uid, g.issuer, g.clientID, g.status, g.createdAt, g.activatedAt)
 	return err
 }
 
@@ -204,13 +206,14 @@ func (s *Store) ResolveGrant(ctx context.Context, tx *sql.Tx, id uuid.UUID, issu
 	var status grantStatus
 	var grantIssuer, grantClientID string
 	var connectionID uuid.UUID
-	var bound []byte
+	var boundName *string
+	var boundUID *uuid.UUID
 	err := tx.QueryRowContext(
 		ctx, `
-		SELECT g.status, g.issuer, g.client_id, g.connection_id, c.bound_identity
+		SELECT g.status, g.issuer, g.client_id, g.connection_id, c.bound_identity_name, c.bound_identity_uid
 		FROM external_connection_grant g JOIN external_connection c ON c.id = g.connection_id
 		WHERE g.id = $1`, id,
-	).Scan(&status, &grantIssuer, &grantClientID, &connectionID, &bound)
+	).Scan(&status, &grantIssuer, &grantClientID, &connectionID, &boundName, &boundUID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return ResolvedGrant{}, refusedGrant
@@ -218,21 +221,21 @@ func (s *Store) ResolveGrant(ctx context.Context, tx *sql.Tx, id uuid.UUID, issu
 		return ResolvedGrant{}, err
 	case status != grantActive || grantIssuer != issuer || grantClientID != clientID:
 		return ResolvedGrant{}, refusedGrant
-	case bound == nil:
+	case boundName == nil && boundUID == nil:
 		return ResolvedGrant{}, refusedUnbound
 	}
-	identity, err := decodeIdentity(bound)
+	identity, err := identityFromColumns(boundName, boundUID)
 	if err != nil {
 		return ResolvedGrant{}, err
 	}
-	live, err := s.liveIdentity(ctx, identity)
+	live, err := s.liveIdentity(ctx, *identity)
 	if err != nil {
 		return ResolvedGrant{}, err
 	}
 	if !live {
 		return ResolvedGrant{}, refusedCaller
 	}
-	return ResolvedGrant{ConnectionID: connectionID, GrantID: id, Identity: identity}, nil
+	return ResolvedGrant{ConnectionID: connectionID, GrantID: id, Identity: *identity}, nil
 }
 
 // RevokeGrant revokes the grant unless it is revoked already; its Connection keeps its bound caller and its other

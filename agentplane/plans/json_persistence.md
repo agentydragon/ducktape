@@ -13,24 +13,18 @@ depend on Go decoding. GitHub has the most SQL reaching into documents.
       their compatibility triggers, legacy checks and conversion functions in a new migration.
       Keep the typed proof constraints and the independent Session execution Identity.
 
-## 2. MCP edge — separate active bindings from consent history (7)
+## 2. MCP edge — retire rollback storage (7)
 
-- [ ] Replace `external_connection.bound_identity`, `external_connection_grant.original_identity`
-      and `connection_enrollment.caller_identity` with nullable name and UUID pairs. Require
-      both halves together. Only the active binding creates a deletion claim. Recheck the
-      enrollment at exchange and preserve original consent across rebinds. Test unbind,
-      claim repair, same-name replacement and a grant whose original Identity has gone away.
-- [ ] Remove `external_connection.bound_caller` (already constrained to SQL NULL) after the
-      rollback window. Count non-null `legacy_bound_caller` rows before deciding their fate.
-      Preserve historical ServiceAccount facts in `external_connection_grant.original_caller`
-      as namespace and account name if still displayed. Inspect `connection_enrollment.caller`
-      before removal because its presence still affects decoding. Exercise old consent rows
-      and expired enrollments. Never infer an Identity from an old account name.
+[Migration 7](../mcp_edge/README.md#identity-storage-rollout) moves the active binding, original
+grant and pending consent to typed Identity name and UUID pairs. Only the active binding holds
+a deletion claim. The staging inventory on 2026-12-12 found no legacy ServiceAccount records.
 
-[Schema](../mcp_edge/migrations/mcp_edge/00006_baseline.sql) ·
-[Grant reads](../mcp_edge/internal/connections/store.go) ·
-[Enrollment reads](../mcp_edge/internal/connections/enrollments.go) ·
-[Claim ownership](../mcp_edge/internal/connections/claims.go)
+- [ ] After the rollback window, verify the typed pairs match the three retained Identity
+      documents and the four retired caller fields remain empty. Drop `external_connection`'s
+      `bound_identity`, `bound_caller` and `legacy_bound_caller`, `external_connection_grant`'s
+      `original_identity` and `original_caller`, and `connection_enrollment`'s `caller_identity`
+      and `caller`. Remove the compatibility functions and triggers. Verify exchange, rebind,
+      consent history, claim repair and unbind on the upgraded schema.
 
 ## 3. GitHub notifications — move comparisons and filters out of payloads (9)
 
