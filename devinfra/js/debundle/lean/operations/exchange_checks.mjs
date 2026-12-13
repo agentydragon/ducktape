@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 function run(source, operations, out, status, flags = []) {
   const result = spawnSync(process.env.OPERATIONS, [...flags, source, operations, out], { encoding: "utf8" });
@@ -13,8 +13,8 @@ function run(source, operations, out, status, flags = []) {
   return verdict;
 }
 
-export function certify(source, operations, out) {
-  const verdict = run(source, operations, out, 0);
+export function certify(source, operations, out, flags = []) {
+  const verdict = run(source, operations, out, 0, flags);
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.deepEqual(
@@ -27,6 +27,19 @@ export function certify(source, operations, out) {
   );
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  return verdict;
+}
+
+export function windowFlags(out) {
+  const file = out + "-window.json";
+  writeFileSync(file, JSON.stringify({ version: 1, profile: "window" }));
+  return ["--deployment", file];
+}
+
+export function certifyWindow(source, operations, out, flags = []) {
+  const verdict = certify(source, operations, out, [...windowFlags(out), ...flags]);
+  assert.equal(verdict.reference.world, "deployment");
+  assert.equal(verdict.certificateStartup.world, "deployment");
   return verdict;
 }
 

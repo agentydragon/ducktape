@@ -3441,6 +3441,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.ECMAScriptStartup.error_alternate_target",
         "CoreJS.ECMAScriptStartup.error_call_receiver",
+        "CoreJS.ECMAScriptStartup.typeError_message",
     ],
     deps = [":corejs_runtime_ecmascript_startup"],
 )

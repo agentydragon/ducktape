@@ -539,6 +539,9 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
     split
     · exact reachFrame_symbolKeyFor r R cells A _
     split
+    · exact (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind fun _ _ =>
+        reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+    split
     · exact reachFrame_constructArray arrayRoot (fun o hs => reachFrame_alloc o hs outside) args safe
     split
     · apply reachFrame_arrayIsArray away

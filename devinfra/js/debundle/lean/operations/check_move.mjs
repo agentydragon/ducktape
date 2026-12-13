@@ -3,13 +3,13 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-export function stageMove(source, units) {
+export function stageMove(source, units, target = "moved.mjs") {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "move-"));
   const entry = path.join(tmp, "entry.mjs");
   const operation = path.join(tmp, "move.json");
   const out = path.join(tmp, "out");
   writeFileSync(entry, source);
-  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target, units }]));
   return { entry, operation, out };
 }
 
@@ -67,11 +67,11 @@ export function refuseStagedSchedule(args, obligation = "structural_non_local_al
 }
 
 // Use the same recipe and host promises in both modes, with distinct output paths.
-export function previewAfterRefusal(args, { level, stop }) {
+export function previewAfterRefusal(args, { level, stop, reason = stop && "unsupported host reference " + stop }) {
   const strict = strictRefusal([...args.slice(0, -1), args.at(-1) + "-strict"]);
   assert.equal(strict.guarantee, level);
-  assert.equal(strict.reference.end, stop ? "stopped" : "normal");
-  if (stop) assert.equal(strict.reference.reason, "unsupported host reference " + stop);
+  assert.equal(strict.reference.end, reason ? "stopped" : "normal");
+  if (reason) assert.equal(strict.reference.reason, reason);
   if (level === "up-to-stop") {
     assert.equal(strict.reason, "startup requires all-outcomes equivalence; the final layout proves up-to-stop");
   } else {
