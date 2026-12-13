@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -30,24 +31,6 @@ var connectionDelegation = &delegationpb.Delegation{
 	}},
 }
 
-type metadataHealth struct {
-	healthpb.UnimplementedHealthServer
-	checks  chan metadata.MD
-	watches chan metadata.MD
-}
-
-func (s metadataHealth) Check(ctx context.Context, _ *healthpb.HealthCheckRequest) (*healthpb.HealthCheckResponse, error) {
-	md, _ := metadata.FromIncomingContext(ctx)
-	s.checks <- md
-	return &healthpb.HealthCheckResponse{Status: healthpb.HealthCheckResponse_SERVING}, nil
-}
-
-func (s metadataHealth) Watch(_ *healthpb.HealthCheckRequest, stream grpc.ServerStreamingServer[healthpb.HealthCheckResponse]) error {
-	md, _ := metadata.FromIncomingContext(stream.Context())
-	s.watches <- md
-	return stream.Send(&healthpb.HealthCheckResponse{Status: healthpb.HealthCheckResponse_SERVING})
-}
-
 func TestDialDelegatedInterceptorsUseActorProofForUnaryAndStream(t *testing.T) {
 	for _, svid := range []bool{false, true} {
 		name := "bearer"
@@ -59,34 +42,45 @@ func TestDialDelegatedInterceptorsUseActorProofForUnaryAndStream(t *testing.T) {
 }
 
 func testDelegatedActor(t *testing.T, svid bool) {
-	seen := metadataHealth{checks: make(chan metadata.MD, 1), watches: make(chan metadata.MD, 1)}
+	var wantAuthorization []string
+	var tokenPath string
 	var transport *peertls.ClientTLS
 	var serverOptions []grpc.ServerOption
 	if svid {
 		ca := peertlstesting.NewCA(t)
-		serverConfig := ca.Issue(t, peertls.ActionsURI)
-		serverTLS, err := serverConfig.WorkloadServerTLSConfigWithServices(peertls.ActionsURI, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		creds, err := peertls.ServerCredentials(serverTLS)
+		creds, err := ca.Issue(t, peertls.ActionsURI).ServerCredentials(peertls.MCPEdgeURI)
 		if err != nil {
 			t.Fatal(err)
 		}
 		serverOptions = append(serverOptions, grpc.Creds(creds))
 		transport = ca.IssueClientTLS(t, peertls.MCPEdgeURI, peertls.ActionsURI)
+	} else {
+		wantAuthorization = []string{auth.DelegatedScheme + " " + delegatedToken}
+		tokenPath = filepath.Join(t.TempDir(), "action-token")
+		if err := os.WriteFile(tokenPath, []byte(delegatedToken), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	server := grpc.NewServer(serverOptions...)
-	healthpb.RegisterHealthServer(server, seen)
+	grpcserver.RegisterHealthProbe(server, func(ctx context.Context) error {
+		method, _ := grpc.Method(ctx)
+		md, _ := metadata.FromIncomingContext(ctx)
+		if !slices.Equal(md.Get("authorization"), wantAuthorization) {
+			t.Errorf("%s received unexpected authorization metadata", method)
+		}
+		values := md.Get(auth.DelegationMetadataKey)
+		if len(values) != 1 {
+			t.Errorf("%s delegation envelope values = %d, want one", method, len(values))
+			return nil
+		}
+		got := new(delegationpb.Delegation)
+		if err := proto.Unmarshal([]byte(values[0]), got); err != nil || !proto.Equal(got, connectionDelegation) {
+			t.Errorf("%s delegation = %v, want %v (decode error %v)", method, got, connectionDelegation, err)
+		}
+		return nil
+	})
 	address := grpcserver.Serve(t, server)
 
-	tokenPath := filepath.Join(t.TempDir(), "action-token")
-	if err := os.WriteFile(tokenPath, []byte(delegatedToken), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if svid {
-		tokenPath = ""
-	}
 	attach := func(ctx context.Context) (context.Context, error) {
 		return workloadgrpc.WithDelegation(ctx, connectionDelegation)
 	}
@@ -111,39 +105,28 @@ func testDelegatedActor(t *testing.T, svid bool) {
 		t.Fatal(err)
 	}
 	defer connection.Close()
-	client := healthpb.NewHealthClient(connection)
-	// The connection's interceptor supplies the envelope for these calls; test
-	// the no-interceptor path separately below.
 	bare, err := workloadgrpc.DialDelegated(address, tokenPath, time.Second, transport, workloadgrpc.ClientInterceptors{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer bare.Close()
-	if _, err := healthpb.NewHealthClient(bare).Check(t.Context(), &healthpb.HealthCheckRequest{}); err == nil {
-		t.Fatal("delegated call without an envelope succeeded")
-	}
-	if _, err := client.Check(context.Background(), &healthpb.HealthCheckRequest{}); err != nil {
-		t.Fatalf("delegated unary call: %v", err)
-	}
-	watch, err := client.Watch(context.Background(), &healthpb.HealthCheckRequest{})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	explicit, err := attach(ctx)
 	if err != nil {
-		t.Fatalf("delegated stream call: %v", err)
+		t.Fatal(err)
 	}
-	if _, err := watch.Recv(); err != nil {
-		t.Fatalf("delegated stream response: %v", err)
+	for _, rpc := range grpcserver.HealthCalls(healthpb.NewHealthClient(bare)) {
+		if err := rpc.Call(explicit); err != nil {
+			t.Fatalf("%s with explicit delegation: %v", rpc.Method, err)
+		}
+		if err := rpc.Call(ctx); err == nil {
+			t.Errorf("%s without an envelope succeeded", rpc.Method)
+		}
 	}
-	for name, md := range map[string]metadata.MD{"unary": <-seen.checks, "stream": <-seen.watches} {
-		if got := md.Get("authorization"); (svid && len(got) != 0) || (!svid && (len(got) != 1 || got[0] != auth.DelegatedScheme+" "+delegatedToken)) {
-			t.Errorf("%s authorization = %v", name, got)
-		}
-		values := md.Get(auth.DelegationMetadataKey)
-		if len(values) != 1 {
-			t.Errorf("%s delegation envelope values = %d, want one", name, len(values))
-			continue
-		}
-		got := new(delegationpb.Delegation)
-		if err := proto.Unmarshal([]byte(values[0]), got); err != nil || !proto.Equal(got, connectionDelegation) {
-			t.Errorf("%s delegation = %v, want %v (decode error %v)", name, got, connectionDelegation, err)
+	for _, rpc := range grpcserver.HealthCalls(healthpb.NewHealthClient(connection)) {
+		if err := rpc.Call(ctx); err != nil {
+			t.Fatalf("%s with delegation: %v", rpc.Method, err)
 		}
 	}
 }
