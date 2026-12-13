@@ -65,8 +65,8 @@ Identity you queried before concluding that a Session, Environment or turn is mi
 If the task requires a target outside that view, inspect the live catalog for an Action offering
 service authority. Submit a separate request for the narrowest read that answers the question;
 include the target and the reason for wider access in its title or description. Use the identifiers
-its schema requires. For example, `orchestration_v1/read_turns`, where offered, needs the
-Session UUID and the correct Sandbox name and UID. Approval allows the Action to use its service
+its schema requires. For example, `history/read_turns` takes a Session UUID without a Sandbox
+lookup. Approval allows the Action to use its service
 principal; the backend still enforces that principal's grants and the request's target and filters.
 
 For a retained thread whose Session UUID you already have, first inspect
