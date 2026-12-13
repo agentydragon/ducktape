@@ -77,7 +77,8 @@ type EvidenceRecorder struct {
 	Fail func(protocol.ProviderEvidence) error
 }
 
-func (r *EvidenceRecorder) RecordBatch(_ context.Context, records []protocol.EvidenceRecord) error {
+func (r *EvidenceRecorder) RecordBatch(_ context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
+	records = next.AppendTo(records)
 	r.Batches = append(r.Batches, len(records))
 	for _, record := range records {
 		evidence := record.Payload

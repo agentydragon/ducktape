@@ -465,6 +465,10 @@ use the native payload. Current `notify()` output uses its existing tool-call an
 The native API packages receive a provider-neutral evidence sink. Each
 stream event and its derived History observations commit atomically before parsing continues;
 evidence failure stops the stream without acknowledging the pending effect.
+After the first projection commits, a drained HTTP stream buffer allows one read to overlap
+a parsed batch write. Ready raw bytes may commit at the end of that batch. The parser sees
+those bytes only after commit. If the write fails, the sampler cancels and joins the read
+and discards any uncommitted bytes.
 Each provider-evidence write also requires its sampling or compaction intent to remain the current
 open intent under the owner fence, so late stream evidence from a settled or superseded intent is rejected.
 
