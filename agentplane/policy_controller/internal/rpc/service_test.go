@@ -25,6 +25,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -790,18 +791,10 @@ func bindingWatchSnapshot(t *testing.T, client policypb.PolicyServiceClient, req
 		t.Fatal(err)
 	}
 	var snapshot []*policypb.PolicyBinding
-	for {
-		frame, err := stream.Recv()
-		if err != nil {
-			t.Fatal(err)
-		}
-		switch item := frame.GetFrame().(type) {
-		case *policypb.WatchPolicyBindingsResponse_Snapshot:
-			snapshot = append(snapshot, item.Snapshot.GetBindings()...)
-		case *policypb.WatchPolicyBindingsResponse_SnapshotComplete:
-			return snapshot
-		}
+	for _, chunk := range grpcstream.Snapshot(t, stream) {
+		snapshot = append(snapshot, chunk.GetBindings()...)
 	}
+	return snapshot
 }
 
 func TestDeleteIdentityIgnoresCredentialsActingAsAnotherIdentity(t *testing.T) {

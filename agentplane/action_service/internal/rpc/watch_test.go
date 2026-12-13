@@ -3,9 +3,7 @@ package rpc
 import (
 	"bufio"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"slices"
@@ -14,6 +12,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -30,60 +29,10 @@ func (s *served) watchSet(t *testing.T, token string, states ...action_servicepb
 	return stream
 }
 
-func recvFrame(t *testing.T, stream setStream) *action_servicepb.WatchActionRequestsResponse {
-	t.Helper()
-	frame, err := stream.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return frame
-}
-
-// snapshot reads the frames up to snapshot_complete and returns the chunks they carried.
-func snapshot(t *testing.T, stream setStream) [][]*action_servicepb.ActionRequest {
-	t.Helper()
-	var chunks [][]*action_servicepb.ActionRequest
-	for {
-		frame := recvFrame(t, stream)
-		switch frame := frame.GetFrame().(type) {
-		case *action_servicepb.WatchActionRequestsResponse_Snapshot:
-			chunks = append(chunks, frame.Snapshot.GetActionRequests())
-		case *action_servicepb.WatchActionRequestsResponse_SnapshotComplete:
-			return chunks
-		default:
-			t.Fatalf("a %T frame before snapshot_complete", frame)
-		}
-	}
-}
-
-// upsert reads the next frame, which must be an upsert.
-func upsert(t *testing.T, stream setStream) *action_servicepb.ActionRequest {
-	t.Helper()
-	frame := recvFrame(t, stream)
-	if frame.GetUpsert() == nil {
-		t.Fatalf("frame %v, want an upsert", frame)
-	}
-	return frame.GetUpsert()
-}
-
 func wantUpsert(t *testing.T, stream setStream, request store.ActionRequest, state action_servicepb.ActionState) {
 	t.Helper()
-	if got := upsert(t, stream); got.GetId() != request.ID.String() || got.GetState() != state {
+	if got := grpcstream.Upsert(t, stream); got.GetId() != request.ID.String() || got.GetState() != state {
 		t.Errorf("upsert of %s in %v, want %s in %v", got.GetId(), got.GetState(), request.ID, state)
-	}
-}
-
-// wantEnd reads the stream to its end, which must carry the code; OK is a clean end.
-func wantEnd[Frame any](t *testing.T, what string, stream grpc.ServerStreamingClient[Frame], code codes.Code) {
-	t.Helper()
-	frame, err := stream.Recv()
-	switch {
-	case err == nil:
-		t.Errorf("%s: frame %v, want the stream to end %v", what, frame, code)
-	case code == codes.OK && !errors.Is(err, io.EOF):
-		t.Errorf("%s: %v, want the stream to end", what, err)
-	case code != codes.OK:
-		wantCode(t, what, err, code)
 	}
 }
 
@@ -119,13 +68,13 @@ func TestASetWatchSendsTheFilteredSetInBoundedChunksThenEachChange(t *testing.T)
 	}
 	s.decide(t, s.submit(t, s.caller, "test-denied"), store.VerdictDeny)
 	stream := s.watchSet(t, callerCertificate, pending)
-	chunks := snapshot(t, stream)
+	chunks := grpcstream.Snapshot(t, stream)
 	got := map[string]bool{}
 	for _, chunk := range chunks {
-		if len(chunk) > snapshotChunk {
-			t.Errorf("a chunk of %d requests", len(chunk))
+		if len(chunk.GetActionRequests()) > snapshotChunk {
+			t.Errorf("a chunk of %d requests", len(chunk.GetActionRequests()))
 		}
-		for _, request := range chunk {
+		for _, request := range chunk.GetActionRequests() {
 			got[request.GetId()] = true
 		}
 	}
@@ -147,7 +96,7 @@ func TestAnEmptySetCompletesItsSnapshotAlone(t *testing.T) {
 	s := serve(t)
 	s.submit(t, s.caller, "test-pending")
 	stream := s.watchSet(t, s.operatorToken, action_servicepb.ActionState_ACTION_STATE_CANCELLED)
-	if frame := recvFrame(t, stream); frame.GetSnapshotComplete() == nil {
+	if frame := grpcstream.Recv(t, stream); frame.GetSnapshotComplete() == nil {
 		t.Errorf("first frame %v, want snapshot_complete", frame)
 	}
 }
@@ -158,10 +107,10 @@ func TestASetWatchShowsOnlyWhatItsPrincipalMayRead(t *testing.T) {
 	foreign := s.submit(t, s.otherCaller, "test-foreign")
 	callers := s.watchSet(t, callerCertificate)
 	readers := s.watchSet(t, readerCertificate)
-	if chunks := snapshot(t, callers); len(chunks) != 1 || !slices.Equal(orderedIDs(chunks[0]), []string{own.ID.String()}) {
+	if chunks := grpcstream.Snapshot(t, callers); len(chunks) != 1 || !slices.Equal(orderedIDs(chunks[0].GetActionRequests()), []string{own.ID.String()}) {
 		t.Errorf("the caller's snapshot: %v", chunks)
 	}
-	if chunks := snapshot(t, readers); len(chunks) != 1 || !slices.Equal(requestIDs(chunks[0]), idsOf(own, foreign)) {
+	if chunks := grpcstream.Snapshot(t, readers); len(chunks) != 1 || !slices.Equal(requestIDs(chunks[0].GetActionRequests()), idsOf(own, foreign)) {
 		t.Errorf("the reader's snapshot: %v", chunks)
 	}
 	foreignChange := s.decide(t, foreign, store.VerdictDeny)
@@ -174,13 +123,13 @@ func TestAWatchEndsWhenItsCredentialOrIdentityBindingIsRevoked(t *testing.T) {
 	s := serve(t)
 	unboundWatch := s.watchSet(t, callerCertificate)
 	revokedWatch := s.watchSet(t, otherCertificate)
-	snapshot(t, unboundWatch)
-	snapshot(t, revokedWatch)
+	grpcstream.Snapshot(t, unboundWatch)
+	grpcstream.Snapshot(t, revokedWatch)
 	s.removeCallerBinding(t)
 	s.submit(t, s.caller, "test-after-binding-removal")
-	wantEnd(t, "an unbound Identity's watch", unboundWatch, codes.Unauthenticated)
+	grpcstream.WantEnd(t, "an unbound Identity's watch", unboundWatch, codes.Unauthenticated)
 	s.revokeCertificate(t, otherCertificate)
-	wantEnd(t, "a revoked credential's idle watch", revokedWatch, codes.Unauthenticated)
+	grpcstream.WantEnd(t, "a revoked credential's idle watch", revokedWatch, codes.Unauthenticated)
 
 	// An operator token past its expiry, but within the clock skew for a few seconds more.
 	lapsing := s.issuer.Token(t, map[string]any{"exp": time.Now().Add(-operatorClockSkew + 5*time.Second).Unix()})
@@ -189,44 +138,38 @@ func TestAWatchEndsWhenItsCredentialOrIdentityBindingIsRevoked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := receipt.Recv(); err != nil {
-		t.Fatal(err)
-	}
-	wantEnd(t, "a lapsed operator token's watch", receipt, codes.Unauthenticated)
+	grpcstream.Recv(t, receipt)
+	grpcstream.WantEnd(t, "a lapsed operator token's watch", receipt, codes.Unauthenticated)
 }
 
 func TestDrainingRenewsASetWatchAndEndsAReceiptWatch(t *testing.T) {
 	s := serve(t)
 	request := s.submit(t, s.caller, "test-watched")
 	set := s.watchSet(t, s.operatorToken)
-	snapshot(t, set)
+	grpcstream.Snapshot(t, set)
 	receipt, err := s.client.WatchActionRequest(as(t, callerCertificate), &action_servicepb.WatchActionRequestRequest{RequestId: request.ID.String()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := receipt.Recv(); err != nil {
-		t.Fatal(err)
-	}
+	grpcstream.Recv(t, receipt)
 	s.gate.Drain()
-	if frame := recvFrame(t, set); frame.GetReconnectRequired() == nil {
+	if frame := grpcstream.Recv(t, set); frame.GetReconnectRequired() == nil {
 		t.Errorf("frame %v, want reconnect_required", frame)
 	}
-	wantEnd(t, "the set watch after reconnect_required", set, codes.OK)
-	wantEnd(t, "the receipt watch", receipt, codes.Unavailable)
+	grpcstream.WantEnd(t, "the set watch after reconnect_required", set, codes.OK)
+	grpcstream.WantEnd(t, "the receipt watch", receipt, codes.Unavailable)
 }
 
 func TestAWatchOutlivesTheNotificationConnectionAndReadsWhatChangedUnannounced(t *testing.T) {
 	s := serve(t)
 	request := s.submit(t, s.caller, "test-watched")
 	set := s.watchSet(t, s.operatorToken, pending)
-	snapshot(t, set)
+	grpcstream.Snapshot(t, set)
 	receipt, err := s.client.WatchActionRequest(as(t, callerCertificate), &action_servicepb.WatchActionRequestRequest{RequestId: request.ID.String()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := receipt.Recv(); err != nil {
-		t.Fatal(err)
-	}
+	grpcstream.Recv(t, receipt)
 	// A change no notification announces, then a dropped LISTEN connection: only the wakeup after it reconnects
 	// can show the change.
 	if _, err := s.db.ExecContext(t.Context(), `UPDATE action_request SET version = version + 1 WHERE id = $1`, request.ID); err != nil {
@@ -236,7 +179,7 @@ func TestAWatchOutlivesTheNotificationConnectionAndReadsWhatChangedUnannounced(t
 		WHERE application_name = $1 AND datname = current_database()`, updatesConnection); err != nil {
 		t.Fatal(err)
 	}
-	if got := upsert(t, set); got.GetId() != request.ID.String() || got.GetVersion() != request.Version+1 {
+	if got := grpcstream.Upsert(t, set); got.GetId() != request.ID.String() || got.GetVersion() != request.Version+1 {
 		t.Errorf("upsert %v, want version %d of %s", got, request.Version+1, request.ID)
 	}
 	if got, err := receipt.Recv(); err != nil || got.GetActionRequest().GetVersion() != request.Version+1 {
@@ -254,47 +197,38 @@ func TestAReceiptWatchSendsEachChangeUntilItsConditionHolds(t *testing.T) {
 		}
 		return stream
 	}
-	receive := func(stream grpc.ServerStreamingClient[action_servicepb.WatchActionRequestResponse]) *action_servicepb.ActionRequest {
-		t.Helper()
-		frame, err := stream.Recv()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return frame.GetActionRequest()
-	}
-
 	decided := s.submit(t, s.caller, "test-decision")
 	decision := watch(decided, action_servicepb.WatchUntil_WATCH_UNTIL_DECISION)
-	if got := receive(decision); got.GetState() != pending {
+	if got := grpcstream.Recv(t, decision).GetActionRequest(); got.GetState() != pending {
 		t.Errorf("first frame in %v", got.GetState())
 	}
 	s.decide(t, decided, store.VerdictAllow)
-	if got := receive(decision); got.GetState() != action_servicepb.ActionState_ACTION_STATE_ALLOWED {
+	if got := grpcstream.Recv(t, decision).GetActionRequest(); got.GetState() != action_servicepb.ActionState_ACTION_STATE_ALLOWED {
 		t.Errorf("decided frame in %v", got.GetState())
 	}
-	wantEnd(t, "a watch until the decision", decision, codes.OK)
+	grpcstream.WantEnd(t, "a watch until the decision", decision, codes.OK)
 
 	executed := s.submit(t, s.caller, "test-terminal")
 	terminal := watch(executed, action_servicepb.WatchUntil_WATCH_UNTIL_UNSPECIFIED)
-	last := receive(terminal)
+	last := grpcstream.Recv(t, terminal).GetActionRequest()
 	s.execute(t, s.decide(t, executed, store.VerdictAllow), store.ExecutionOutcome{State: store.ExecutionSucceeded})
 	// Changes in quick succession may arrive as one frame; each frame is newer than the last.
 	for last.GetState() != action_servicepb.ActionState_ACTION_STATE_SUCCEEDED {
-		next := receive(terminal)
+		next := grpcstream.Recv(t, terminal).GetActionRequest()
 		if next.GetVersion() <= last.GetVersion() {
 			t.Fatalf("version %d after %d", next.GetVersion(), last.GetVersion())
 		}
 		last = next
 	}
-	wantEnd(t, "a watch until a terminal state", terminal, codes.OK)
+	grpcstream.WantEnd(t, "a watch until a terminal state", terminal, codes.OK)
 
 	// A receipt that already holds the condition is the only frame.
 	denied := s.decide(t, s.submit(t, s.caller, "test-denied"), store.VerdictDeny)
 	done := watch(denied, action_servicepb.WatchUntil_WATCH_UNTIL_TERMINAL)
-	if got := receive(done); got.GetState() != action_servicepb.ActionState_ACTION_STATE_DENIED {
+	if got := grpcstream.Recv(t, done).GetActionRequest(); got.GetState() != action_servicepb.ActionState_ACTION_STATE_DENIED {
 		t.Errorf("frame in %v", got.GetState())
 	}
-	wantEnd(t, "a watch of a finished request", done, codes.OK)
+	grpcstream.WantEnd(t, "a watch of a finished request", done, codes.OK)
 }
 
 func TestAWatchOfWhatTheCallerMayNotReadOrCannotNameFails(t *testing.T) {
@@ -312,10 +246,10 @@ func TestAWatchOfWhatTheCallerMayNotReadOrCannotNameFails(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantEnd(t, name, stream, tc.code)
+		grpcstream.WantEnd(t, name, stream, tc.code)
 	}
 	set := s.watchSet(t, callerCertificate, action_servicepb.ActionState_ACTION_STATE_UNSPECIFIED)
-	wantEnd(t, "a set watch of an unspecified state", set, codes.InvalidArgument)
+	grpcstream.WantEnd(t, "a set watch of an unspecified state", set, codes.InvalidArgument)
 }
 
 func TestTheHTTPFacadeStreamsAWatchAsLinesOfJSON(t *testing.T) {
