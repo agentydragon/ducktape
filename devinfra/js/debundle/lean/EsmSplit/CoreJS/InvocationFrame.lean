@@ -147,7 +147,7 @@ private theorem reachFrame_startGenerator {r R cells A} (away : Away r R A)
     refine (reachFrame_alloc _ ?_ outside).bind fun a fresh => reachFrame_pure r R cells A _ (safeVal_obj.2 fresh)
     intro node mem
     simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy, Obj.generator,
-      ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, SuspendedStart.nodes, List.mem_append, List.mem_flatMap,
+      ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?, SuspendedStart.nodes, List.mem_append, List.mem_flatMap,
       Option.toList_some, Option.toList_none, List.mem_cons, List.not_mem_nil,
       List.flatMap_cons, List.flatMap_nil, List.append_nil, List.map_cons, List.map_nil] at mem
     rcases mem with (protoNode | absurd) | absurd | calleeNode | thisNode | ⟨arg, argMem, argNode⟩

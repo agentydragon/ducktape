@@ -120,7 +120,7 @@ theorem constructedArray_nodes {A : HeapNode → Prop} (root : A (.obj arrayProt
     (length : Nat) (values : List Val) (safe : ∀ v ∈ values, SafeVal A v) :
     ∀ node ∈ (constructedArrayObject length values).nodes, A node := by
   intro node hn
-  simp only [constructedArrayObject, Obj.nodes, Obj.internalNodes, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, List.nil_append, List.mem_append, List.mem_flatMap,
+  simp only [constructedArrayObject, Obj.nodes, Obj.internalNodes, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?, List.nil_append, List.mem_append, List.mem_flatMap,
     List.mem_map, Option.toList_some, List.mem_singleton, Option.toList_none,
     List.flatMap_nil, List.mem_nil_iff, or_false] at hn
   rcases hn with hroot | ⟨p, hmem, hnode⟩
@@ -257,15 +257,14 @@ theorem reachFrame_mapSet {r R cells A} (away : Away r R A)
           · exact Or.inr (safeEntry.1 node keyEdge)
           · exact Or.inr (safeEntry.2 node valueEdge)
         · left
-          simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy, Obj.generator,
-            ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, List.mem_append,
+          simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy, Obj.generator, Obj.promise,
+            ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?, List.mem_append,
             Option.toList_some, Option.toList_none, List.flatMap_cons, List.flatMap_nil, List.append_nil,
             List.not_mem_nil, false_or] at mem
           simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
-          rcases mem with old | new | promise
+          rcases mem with old | new
           · exact Or.inl old
           · exact (map new).elim
-          · exact Or.inr (Or.inl (Or.inl (Or.inl (Or.inr promise))))
   case host => exact reachFrame_unknown r R cells A _ _
   all_goals exact reachFrame_typeError _
 
@@ -333,14 +332,13 @@ private theorem reachFrame_setAdd {r R cells A} (away : Away r R A) (receiver va
             · obtain rfl := List.mem_singleton.1 last
               exact Or.inr (setKey_safe valueSafe found node edge)
           · left
-            simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy, Obj.generator,
-              ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, List.mem_append,
+            simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy, Obj.generator, Obj.promise,
+              ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?, List.mem_append,
               Option.toList_some, Option.toList_none, List.flatMap_cons, List.flatMap_nil, List.append_nil] at mem
             simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
-            rcases mem with old | new | promise
+            rcases mem with old | new
             · exact Or.inl old
             · exact (set new).elim
-            · exact Or.inr (Or.inl (Or.inl (Or.inl (Or.inr promise))))
     · exact reachFrame_unknown r R cells A _ _
   case host => exact reachFrame_unknown r R cells A _ _
   all_goals exact reachFrame_typeError _

@@ -127,7 +127,7 @@ def PromiseSlot.react (reaction : PromiseReaction) : PromiseSlot → PromiseSlot
 /-- FulfillPromise or RejectPromise (§ 27.2.1.4, § 27.2.1.7) of a promise that `pending` says is pending with
 `reactions`: record the result, then TriggerPromiseReactions (§ 27.2.1.8) enqueues one job for each reaction. -/
 def settlePending (promise : Addr) (reactions : List PromiseReaction) (reject : Bool) (value : Val) : M W Unit := do
-  modifyObj promise fun o => { o with promise := some (if reject then .rejected value else .fulfilled value) }
+  modifyObj promise (Obj.mapPromise fun _ => if reject then .rejected value else .fulfilled value)
   enqueueJobs (reactions.map (·.job (if reject then .reject else .fulfill) value))
 
 /-- A `then` handler (§ 27.2.5.4 steps 3–4): kept when callable, else empty. -/
@@ -139,7 +139,7 @@ def promiseHandler (v : Val) : M W (Option Val) := do
 settled one enqueues its job now. -/
 def performPromiseThen (promise : Addr) (reaction : PromiseReaction) : M W Unit := do
   match (← getNonProxyObj promise).promise with
-  | some (.pending _) => modifyObj promise fun o => { o with promise := o.promise.map (PromiseSlot.react reaction) }
+  | some (.pending _) => modifyObj promise (Obj.mapPromise (PromiseSlot.react reaction))
   | some (.fulfilled value) => enqueueJobs [reaction.job .fulfill value]
   | some (.rejected reason) => enqueueJobs [reaction.job .reject reason]
   | none => unknown "PerformPromiseThen requires a modeled Promise"
