@@ -1932,6 +1932,14 @@ theorem GraphState.applyKeepGoing_baseline {state next : GraphState} {ops : List
       ((next, levels), refused)) :
     next.installed = state.installed :=
   (applyAll_installed (applyKeepGoing_accepted run)).1
+/-- Accepted keep-going operations preserve the original module graph.
+The installed-program baseline is provided by `applyKeepGoing_baseline`. -/
+theorem GraphState.applyKeepGoing_before {state next : GraphState} {ops : List Operation}
+    {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
+    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused)) :
+    next.before = state.before :=
+  (applyAll_installed (applyKeepGoing_accepted run)).2.1
 
 /-- Installation of the final raw graph follows from the accepted log,
 including exchanges, empty logs and a final display-only operation. -/

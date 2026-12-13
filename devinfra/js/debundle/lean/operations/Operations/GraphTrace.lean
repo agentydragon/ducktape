@@ -32,6 +32,23 @@ def StartupTrace {p w display} (link : CheckedLink p w display) (fuel : Nat)
   | .ok () => ∃ n, trace = .normal n final
   | .error value => ∃ n u, trace = .stopped n final u (.threw value)
 
+/-- An all-outcomes proof transfers the exact completed or throwing linked
+trace at the same bound and with the same final state. Other stops, including
+fuel exhaustion, are not startup traces. -/
+theorem StartupTrace.transfer {ps before after w display fuel final ending}
+    (runs : Strength.Holds .allOutcomes (HostPromise.Worlds ps) before after)
+    (admitted : HostPromise.Worlds ps w) (source : CheckedLink before w display)
+    (trace : StartupTrace source fuel final ending) :
+    ∃ target : CheckedLink after w display, StartupTrace target fuel final ending := by
+  cases ending with
+  | ok =>
+    obtain ⟨_, done⟩ := trace
+    exact (certifiedStartup runs admitted (traceProgram_normal source done)).trace
+  | error value =>
+    obtain ⟨_, _, failed⟩ := trace
+    obtain ⟨_, target, stopped⟩ := certifiedThrow runs admitted source failed
+    exact ⟨target, stopped⟩
+
 /-- One source trace determines both the candidate ending and every
 subsequent live entry read, including a read that throws. -/
 theorem Checked.startupTraceRead {ps before after allow w display fuel final ending}
@@ -42,19 +59,17 @@ theorem Checked.startupTraceRead {ps before after allow w display fuel final end
       ∀ cells, LinkedBehavior.exports w before = some cells → ∀ name addr, (name, addr) ∈ cells →
         StartupRead after display fuel name addr ending (readCell addr final) := by
   have runs : Strength.Holds .allOutcomes (HostPromise.Worlds ps) before after := exactRun ▸ checked.proof.holds
+  refine ⟨StartupTrace.transfer runs admitted source trace, ?_⟩
   cases ending with
   | ok =>
     obtain ⟨_, done⟩ := trace
     have normal := traceProgram_normal source done
-    obtain ⟨target, complete⟩ := (certifiedStartup runs admitted normal).trace
-    refine ⟨⟨target, _, complete⟩, ?_⟩
     intro cells resolved name addr member
     exact (checked.startupRead exactRun admitted display fuel name addr (.ok ()) _).mp
       ⟨⟨cells, resolved, member⟩, final, normal, rfl⟩
   | error value =>
     obtain ⟨_, _, failed⟩ := trace
-    obtain ⟨thrown, target, stopped⟩ := certifiedThrow runs admitted source failed
-    refine ⟨⟨target, stopped⟩, ?_⟩
+    obtain ⟨thrown, _, _⟩ := certifiedThrow runs admitted source failed
     intro cells resolved name addr member
     exact (checked.startupRead exactRun admitted display fuel name addr (.error value) _).mp
       ⟨⟨cells, resolved, member⟩, final, (runs w admitted display fuel).trans thrown, rfl⟩
