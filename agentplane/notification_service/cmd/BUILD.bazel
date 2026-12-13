@@ -100,6 +100,7 @@ go_test(
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
         "//agentplane/notification_service/api/notifications:notifications_go_proto",
+        "//agentplane/notification_service/internal/mailbox/testing",
         "//agentplane/notification_service/internal/sourceadapter",
         "//agentplane/notification_service/internal/sources/github/testing",
         "//agentplane/notification_service/internal/subscriptionstore",
