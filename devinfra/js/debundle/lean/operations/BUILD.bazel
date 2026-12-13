@@ -1033,6 +1033,7 @@ js_test(
     name = "retained_declaration_test",
     data = [
         "check_move.mjs",
+        "exchange_checks.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
@@ -1077,6 +1078,8 @@ js_test(
 js_test(
     name = "retained_statement_test",
     data = [
+        "check_move.mjs",
+        "exchange_checks.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],

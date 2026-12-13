@@ -3,12 +3,21 @@ import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { previewAfterRefusal, refuseMove, stageMove } from "./check_move.mjs";
+import { certifyWindow, windowFlags } from "./exchange_checks.mjs";
 
-function accept(source, units, stop = "console") {
+const objectLog = { reason: "console.log requires primitive arguments" };
+// Only cases using Array, String or Object additionally assume stable ECMAScript intrinsics.
+const intrinsics = ["--host-promise", "ecmascript"];
+
+function accept(source, units, { reason, flags = [] } = {}) {
   const { entry, operation, out } = stageMove(source, units);
-  const verdict = previewAfterRefusal([entry, operation, out], { level: "all-outcomes", stop });
+  const verdict = reason
+    ? previewAfterRefusal([...windowFlags(out), ...flags, entry, operation, out], { level: "all-outcomes", reason })
+    : certifyWindow(entry, operation, out, flags);
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
+  const original = observeModule(entry);
+  assert.equal(original.error, undefined);
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
 }
 
 function refuse(source, units, reason) {
@@ -16,37 +25,48 @@ function refuse(source, units, reason) {
 }
 
 const kinds = [
-  ["`new C()`", "const b = new Array(a, a);", "console.log(b);", "Array"],
-  ["object literal that calls", "const b = { x: a, y: String(a) };", "console.log(b);", "String"],
+  ["`new C()`", "const b = new Array(a, a);", "console.log(b);", { ...objectLog, flags: intrinsics }],
+  [
+    "object literal that calls",
+    "const b = { x: a, y: String(a) };",
+    "console.log(b);",
+    { reason: "unimplemented host function String", flags: intrinsics },
+  ],
   ["function expression", "const f = function () { return a + 1; };", "console.log(f());"],
   ["async arrow", "const f = async () => a + 1;", "f().then(console.log);"],
   ["destructuring", "const { x, y: [z] } = { x: a, y: [a + 1] };", "console.log(x, z);"],
-  ["`let` with a non-primitive initializer", "let b = [a];", "b = [...b, a]; console.log(b);"],
+  ["`let` with a non-primitive initializer", "let b = [a];", "b = [...b, a]; console.log(b);", objectLog],
   ["template literal with an expression", "const b = `v${a}`;", "console.log(b);"],
 ];
 
-for (const [kind, declaration, observe, stop] of kinds) {
+for (const [kind, declaration, observe, options] of kinds) {
   test(`move a constant past a retained ${kind}`, () => {
-    accept(`const a = 2; ${declaration} ${observe}`, [0], stop);
+    accept(`const a = 2; ${declaration} ${observe}`, [0], options);
   });
 }
 
 // Each declaration moves with the constant it reads; the `let` also with its writer.
-for (const [kind, declaration, observe, units, stop] of [
+for (const [kind, declaration, observe, units, options] of [
   ...kinds
     .filter(([kind]) => !kind.startsWith("`let`"))
-    .map(([kind, declaration, observe, stop]) => [kind, declaration, observe, [0, 1], stop]),
-  ["`let` and its writer", "let b = [a]; b = [...b, a];", "console.log(b);", [0, 1, 2]],
+    .map(([kind, declaration, observe, options]) => [kind, declaration, observe, [0, 1], options]),
+  ["`let` and its writer", "let b = [a]; b = [...b, a];", "console.log(b);", [0, 1, 2], objectLog],
   [
     "arrow with an opaque body",
     "const f = (o) => { let n = 0; for (const k in o) n += o[k] * a; return n; };",
     "console.log(f({ x: 1, y: 2 }));",
     [0, 1],
   ],
-  ["generator function expression", "const g = function* () { yield a; };", "console.log([...g()]);", [0, 1]],
+  [
+    "generator function expression",
+    "const g = function* () { yield a; };",
+    "console.log([...g()]);",
+    [0, 1],
+    { reason: "deferred function g: generator invocation requires suspension semantics" },
+  ],
 ]) {
   test(`move a ${kind} with the constant it reads`, () =>
-    accept(`const a = 2; ${declaration} ${observe}`, units, stop));
+    accept(`const a = 2; ${declaration} ${observe}`, units, options));
 }
 
 // `C` logs when constructed; `note` logs when the object literal calls it.
@@ -59,7 +79,8 @@ for (const [kind, declaration] of [
   test(`move a ${kind} with its contiguous neighbours`, () => {
     accept(
       `${prologue} const a = 1; ${declaration} const c = new C(2); console.log(log, b.n ?? b.v, c.v); export { b, c };`,
-      [0, 1, 2, 3, 4, 5]
+      [0, 1, 2, 3, 4, 5],
+      objectLog
     );
   });
   test(`refuse to move a ${kind} ahead of an effect`, () => {
@@ -106,6 +127,8 @@ for (const [kind, declaration] of [
   ["`__proto__` entry", "const b = { __proto__: null, a };"],
 ]) {
   test(`move an object literal with a ${kind}`, () => {
-    accept(`const a = 2; ${declaration} console.log(b.x ?? b.a, Object.getPrototypeOf(b) === null);`, [0, 1]);
+    accept(`const a = 2; ${declaration} console.log(b.x ?? b.a, Object.getPrototypeOf(b) === null);`, [0, 1], {
+      flags: intrinsics,
+    });
   });
 }
