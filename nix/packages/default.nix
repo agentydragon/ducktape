@@ -175,52 +175,63 @@ let
       buildInputs ? [ ],
       mainProgram ? null,
       entrypointChecks ? [ ],
+      runtimeInputs ? [ ],
     }:
-    python314Packages.buildPythonApplication {
-      inherit pname;
-      version = "latest";
-      format = "wheel";
-      src = artifacts.${pname};
-      inherit propagatedBuildInputs buildInputs;
-      nativeBuildInputs = nativeBuildInputs ++ [ pkgs.cacert ];
-      # pygit2 (and anything else that calls OpenSSL at module import) needs
-      # a CA bundle visible during the imports-check phase, otherwise libgit2
-      # fails with "failed to load certificates" inside the sealed build env.
-      # stdenv pins SSL_CERT_FILE to /no-cert-file.crt when unset, AND nixpkgs'
-      # python314Packages.httpx ships a postHook that runs `unset SSL_CERT_FILE`
-      # after every build phase — so neither `env.SSL_CERT_FILE` nor cacert's
-      # own setup-hook survive long enough. Override the stock phase with one
-      # that sets the env var inside the same shell invocation.
-      dontUsePythonImportsCheck = true;
-      preDistPhases = [ "ducktapePythonImportsCheck" ];
-      ducktapePythonImportsCheck = ''
-        export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
-        echo "Check imports (SSL_CERT_FILE pinned): ${builtins.concatStringsSep " " importsCheck}"
-        export PYTHONPATH="$out/lib/${python314.libPrefix}/site-packages:$PYTHONPATH"
-        (cd "$out" && ${python314.interpreter} -c \
-          'import sys, importlib; [importlib.import_module(m) for m in sys.argv[1:]]' \
-          ${builtins.concatStringsSep " " importsCheck})
-      '';
-      # The Python builder sets doInstallCheck from doCheck.
-      doCheck = entrypointChecks != [ ];
-      dontUsePytestCheck = true;
-      installCheckPhase = ''
-        runHook preInstallCheck
-        (
+    python314Packages.buildPythonApplication (
+      {
+        inherit pname;
+        version = "latest";
+        format = "wheel";
+        src = artifacts.${pname};
+        inherit propagatedBuildInputs buildInputs;
+        nativeBuildInputs = nativeBuildInputs ++ [ pkgs.cacert ];
+        # pygit2 (and anything else that calls OpenSSL at module import) needs
+        # a CA bundle visible during the imports-check phase, otherwise libgit2
+        # fails with "failed to load certificates" inside the sealed build env.
+        # stdenv pins SSL_CERT_FILE to /no-cert-file.crt when unset, AND nixpkgs'
+        # python314Packages.httpx ships a postHook that runs `unset SSL_CERT_FILE`
+        # after every build phase — so neither `env.SSL_CERT_FILE` nor cacert's
+        # own setup-hook survive long enough. Override the stock phase with one
+        # that sets the env var inside the same shell invocation.
+        dontUsePythonImportsCheck = true;
+        preDistPhases = [ "ducktapePythonImportsCheck" ];
+        ducktapePythonImportsCheck = ''
           export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
-          cd "$(mktemp -d)"
-          unset PYTHONPATH
-          ${lib.concatMapStringsSep "\n" (command: ''"$out/bin/${command}" --help'') entrypointChecks}
-        )
-        runHook postInstallCheck
-      '';
-      meta = {
-        inherit description;
-        homepage = "https://github.com/agentydragon/ducktape";
-        license = lib.licenses.agpl3Only;
+          echo "Check imports (SSL_CERT_FILE pinned): ${builtins.concatStringsSep " " importsCheck}"
+          export PYTHONPATH="$out/lib/${python314.libPrefix}/site-packages:$PYTHONPATH"
+          (cd "$out" && ${python314.interpreter} -c \
+            'import sys, importlib; [importlib.import_module(m) for m in sys.argv[1:]]' \
+            ${builtins.concatStringsSep " " importsCheck})
+        '';
+        # The Python builder sets doInstallCheck from doCheck.
+        doCheck = entrypointChecks != [ ];
+        dontUsePytestCheck = true;
+        installCheckPhase = ''
+          runHook preInstallCheck
+          (
+            export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
+            cd "$(mktemp -d)"
+            unset PYTHONPATH
+            ${lib.concatMapStringsSep "\n" (command: ''"$out/bin/${command}" --help'') entrypointChecks}
+          )
+          runHook postInstallCheck
+        '';
+        meta = {
+          inherit description;
+          homepage = "https://github.com/agentydragon/ducktape";
+          license = lib.licenses.agpl3Only;
+        }
+        // lib.optionalAttrs (mainProgram != null) { inherit mainProgram; };
       }
-      // lib.optionalAttrs (mainProgram != null) { inherit mainProgram; };
-    };
+      // lib.optionalAttrs (runtimeInputs != [ ]) {
+        makeWrapperArgs = [
+          "--prefix"
+          "PATH"
+          ":"
+          (lib.makeBinPath runtimeInputs)
+        ];
+      }
+    );
 
   ducktape-util = mkWheel {
     pname = "ducktape-util";
@@ -399,46 +410,31 @@ rec {
     ];
   };
 
-  pr-visuals =
-    (mkWheel {
-      pname = "pr-visuals";
-      description = "Announce and publish CI visual reviews";
-      mainProgram = "pr-visuals-publish";
-      importsCheck = [
-        "devinfra.pr_visuals.check_run"
-        "devinfra.pr_visuals.publisher"
-      ];
-      # SYNC: requires in //devinfra/pr_visuals:wheel.
-      propagatedBuildInputs = with python314Packages; [
-        boto3
-        botocore
-        jinja2
-        more-itertools
-        pillow
-        pydantic
-        pygithub
-      ];
-    }).overrideAttrs
-      (old: {
-        # The publisher invokes bbapi; make it available even outside a devshell.
-        makeWrapperArgs = (old.makeWrapperArgs or [ ]) ++ [
-          "--prefix"
-          "PATH"
-          ":"
-          (lib.makeBinPath [ bbapi ])
-        ];
-        doInstallCheck = true;
-        installCheckPhase = ''
-          runHook preInstallCheck
-          (
-            cd "$(mktemp -d)"
-            unset PYTHONPATH
-            "$out/bin/pr-visuals-announce" --help
-            "$out/bin/pr-visuals-publish" --help
-          )
-          runHook postInstallCheck
-        '';
-      });
+  pr-visuals = mkWheel {
+    pname = "pr-visuals";
+    description = "Announce and publish CI visual reviews";
+    mainProgram = "pr-visuals-publish";
+    importsCheck = [
+      "devinfra.pr_visuals.check_run"
+      "devinfra.pr_visuals.publisher"
+    ];
+    entrypointChecks = [
+      "pr-visuals-announce"
+      "pr-visuals-publish"
+    ];
+    # The publisher invokes bbapi even outside a devshell.
+    runtimeInputs = [ bbapi ];
+    # SYNC: requires in //devinfra/pr_visuals:wheel.
+    propagatedBuildInputs = with python314Packages; [
+      boto3
+      botocore
+      jinja2
+      more-itertools
+      pillow
+      pydantic
+      pygithub
+    ];
+  };
 
   claude-statusline = mkWheel {
     pname = "claude-statusline";
@@ -663,46 +659,30 @@ rec {
   };
 }
 // lib.optionalAttrs (artifacts ? vm-interact) {
-  vm-interact =
-    (mkWheel {
-      pname = "vm-interact";
-      description = "Interact with Proxmox VMs over SSH";
-      mainProgram = "vm-interact";
-      importsCheck = [ "cluster.skills.proxmox_vm.vm_interact" ];
-      entrypointChecks = [ "vm-interact" ];
-      # SYNC: requires in //cluster/skills/proxmox_vm:vm_interact_wheel.
-      propagatedBuildInputs = with python314Packages; [
-        pillow
-        platformdirs
-        typer
-      ];
-    }).overrideAttrs
-      (old: {
-        makeWrapperArgs = (old.makeWrapperArgs or [ ]) ++ [
-          "--prefix"
-          "PATH"
-          ":"
-          (lib.makeBinPath [ pkgs.openssh ])
-        ];
-      });
+  vm-interact = mkWheel {
+    pname = "vm-interact";
+    description = "Interact with Proxmox VMs over SSH";
+    mainProgram = "vm-interact";
+    importsCheck = [ "cluster.skills.proxmox_vm.vm_interact" ];
+    entrypointChecks = [ "vm-interact" ];
+    runtimeInputs = [ pkgs.openssh ];
+    # SYNC: requires in //cluster/skills/proxmox_vm:vm_interact_wheel.
+    propagatedBuildInputs = with python314Packages; [
+      pillow
+      platformdirs
+      typer
+    ];
+  };
 }
 // lib.optionalAttrs (artifacts ? ws) {
-  ws =
-    (mkWheel {
-      pname = "ws";
-      description = "Disposable agent workspaces on the cluster";
-      mainProgram = "ws";
-      importsCheck = [ "devinfra.ws.cli" ];
-      entrypointChecks = [ "ws" ];
-      # SYNC: Requires-Dist in the currently pinned ws wheel.
-      propagatedBuildInputs = with python314Packages; [ typer ];
-    }).overrideAttrs
-      (old: {
-        makeWrapperArgs = (old.makeWrapperArgs or [ ]) ++ [
-          "--prefix"
-          "PATH"
-          ":"
-          (lib.makeBinPath [ pkgs.kubectl ])
-        ];
-      });
+  ws = mkWheel {
+    pname = "ws";
+    description = "Disposable agent workspaces on the cluster";
+    mainProgram = "ws";
+    importsCheck = [ "devinfra.ws.cli" ];
+    entrypointChecks = [ "ws" ];
+    runtimeInputs = [ pkgs.kubectl ];
+    # SYNC: Requires-Dist in the currently pinned ws wheel.
+    propagatedBuildInputs = with python314Packages; [ typer ];
+  };
 }
