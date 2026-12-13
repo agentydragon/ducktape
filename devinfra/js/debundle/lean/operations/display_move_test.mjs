@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -257,7 +257,18 @@ export { ${binding} as current, spare, update as send };`;
   const emitted = readFileSync(path.join(output, "cells.mjs"), "utf8");
   assert.ok(emitted.includes(`${to} = incoming`));
   assert.ok(emitted.includes(`let snapshot = ${to}`));
-  for (const file of [input, path.join(output, "entry.mjs")]) {
+  // A toggle would also pass if every call changed the Boolean. Use fresh
+  // module graphs for the repeat so each registration has one later call.
+  const repeat = path.join(root, "repeat");
+  cpSync(output, repeat, { recursive: true });
+  const repeatInput = path.join(root, "repeat.mjs");
+  writeFileSync(repeatInput, text);
+  for (const [file, second] of [
+    [input, !first],
+    [path.join(output, "entry.mjs"), !first],
+    [repeatInput, first],
+    [path.join(repeat, "entry.mjs"), first],
+  ]) {
     let saved;
     globalThis[spec.binding] = function (fn) {
       assert.equal(this, undefined);
@@ -272,8 +283,8 @@ export { ${binding} as current, spare, update as send };`;
       assert.equal(saved.name, "update");
       assert.equal(mod.current, first);
       assert.equal(mod.spare, !first);
-      assert.equal(saved(!first), first);
-      assert.equal(mod.current, !first);
+      assert.equal(saved(second), first);
+      assert.equal(mod.current, second);
       assert.equal(mod.spare, !first);
     } finally {
       delete globalThis[spec.binding];
