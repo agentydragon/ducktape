@@ -24,3 +24,26 @@ lean_proof_test(
     ],
     deps = [":witness"],
 )
+
+lean_library(
+    name = "resume",
+    srcs = ["QueuedReaction/Resume.lean"],
+    module_system = True,
+    deps = [
+        ":witness",
+        "//devinfra/js/debundle/lean:corejs_await_fulfillment",
+    ],
+)
+
+lean_proof_test(
+    name = "resume_axioms_test",
+    modules = ["QueuedReaction.Resume"],
+    required_theorems = [
+        "QueuedReaction.two_calls",
+        "QueuedReaction.first_resume",
+        "QueuedReaction.reversed",
+        "QueuedReaction.wrong_handler",
+        "QueuedReaction.after_settlement",
+    ],
+    deps = [":resume"],
+)
