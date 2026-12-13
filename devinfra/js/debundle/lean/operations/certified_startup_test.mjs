@@ -892,6 +892,29 @@ test("WeakSet construction retains only the supplied object identities", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("WeakSet.prototype.add inserts an object once and returns the set", () => {
+  const body = `
+    const a = {};
+    const b = {};
+    const set = new WeakSet();
+    if (set.add(a) !== set || set.add(a) !== set) throw 1;
+    if (!set.has(a) || set.has(b)) throw 2;
+    let rejected = 0;
+    try { set.add(1); } catch (e) { rejected++; }
+    try { set.add("k"); } catch (e) { rejected++; }
+    try { set.add(null); } catch (e) { rejected++; }
+    try { set.add(undefined); } catch (e) { rejected++; }
+    try { set.add(Symbol.for("r")); } catch (e) { rejected++; }
+    if (rejected !== 5 || set.has(b)) throw 3;
+  `;
+  runInNewContext(body);
+  const flags = ["--host-promise", "ecmascript"];
+  const verdict = run(exact + body, { flags, status: 0 });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const symbol = run(exact + "new WeakSet().add(Symbol());", { flags, status: 1 });
+  assert.equal(symbol.reference.end, "stopped", symbol.reason);
+});
+
 test("integrity changes preserve WeakSet membership and distinguish writable properties", () => {
   const flags = ["--host-promise", "ecmascript", "--host-promise", "native-object-freeze"];
   const body = `
