@@ -95,6 +95,7 @@ export function byteOffsets(code) {
 }
 
 export function classifyInput(library, file) {
+  if (library === "d3-shape" && /^(d3-shape|d3-path)\/src\/.+\.js$/.test(file)) return { file, level: "source_file" };
   if (file === library + ".mjs") return { file: "entry:" + file, level: "fixture" };
   const match = /(?:^|\/)node_modules\/((?:acorn|lodash-es|semver|zod)\/.+)$/.exec(file);
   assert(match, `unexpected build input: ${file}`);
@@ -132,7 +133,7 @@ export function attribute(library, code, units, map, metafile, sourceHome = () =
   const outputs = Object.values(metafile.outputs).filter(({ entryPoint }) => entryPoint);
   assert.equal(outputs.length, 1);
   const [output] = outputs;
-  assert.equal(output.entryPoint, library + ".mjs");
+  assert.equal(output.entryPoint, library === "d3-shape" ? "d3-shape/src/index.js" : library + ".mjs");
   assert.equal(output.bytes, Buffer.byteLength(code));
   const inputFiles = new Map(
     Object.entries(output.inputs).map(([name, { bytesInOutput }]) => {

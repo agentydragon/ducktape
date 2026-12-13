@@ -63,7 +63,10 @@ function binding(name: string, subject: string, ownerUid: string | null) {
     identity: { namespace: "fake-policies", name, uid: `uid-${name}` },
     subjectIdentityUid: ownerUid ?? `uid-${subject}`,
     labels: ownerUid ? { [IDENTITY_UID_LABEL]: ownerUid } : {},
-    spec: { subject: { identity: { name: subject, uid: ownerUid ?? `uid-${subject}` } }, policySets: ["base"] },
+    spec: {
+      subject: { identity: { name: subject, uid: ownerUid ?? `uid-${subject}` } },
+      policySetRefs: [{ name: "base", uid: "base-uid" }],
+    },
   });
 }
 const onDeleted = vi.fn();

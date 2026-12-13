@@ -40,15 +40,10 @@ from skills.eval_infra.eval_sandbox import eval_sandbox
 from skills.eval_infra.skill_staging import stage_skill
 from skills.eval_infra.termination import terminate_when
 from skills.info_gathering.evals.harness import output_dir_from_args, run_output_paths, save_summary
-from skills.info_gathering.evals.twenty_questions.prompts import (
-    build_guesser_system,
-    first_user_message,
-    load_sim_prompt,
-)
+from skills.info_gathering.evals.twenty_questions.prompts import build_guesser_system, comparison_variant
 from skills.info_gathering.evals.twenty_questions.result_types import Correct, Player, RunSummary, Timeout
 from skills.info_gathering.evals.twenty_questions.x.shared.cli import add_common_args, resolve_args
 from skills.info_gathering.evals.twenty_questions.x.shared.game_record import GameRecord, write_transcript
-from skills.info_gathering.evals.twenty_questions.x.shared.variants import VARIANTS
 from skills.info_gathering.info_gathering_skill_spec import SPEC as INFO_GATHERING_SKILL_SPEC
 from skills.skill_spec import SkillSpec
 
@@ -193,10 +188,10 @@ async def run_game(
     `SKILL_PATH`); `skill_md` is the SKILL.md text to inline (empty
     string for the off-arm — the empty-skill tar has an empty SKILL.md).
     """
-    variant = VARIANTS[variant_name]
-    sim_system = load_sim_prompt(secret=variant.secret, turn_limit=variant.turn_limit)
+    variant = comparison_variant(variant_name)
+    sim_system = variant.sim_prompt()
     guesser_system = build_guesser_system(skill=skill_md)
-    opening = first_user_message(variant.domain_description, variant.turn_limit)
+    opening = variant.first_user_message()
 
     game = GameContext(turn_limit=variant.turn_limit)
 

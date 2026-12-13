@@ -101,6 +101,7 @@ go_test(
         "native_context_test.go",
         "provider_attempt_snapshot_test.go",
         "provider_attempt_test.go",
+        "provider_working_set_test.go",
         "request_plan_test.go",
         "sampling_recovery_test.go",
         "status_test.go",

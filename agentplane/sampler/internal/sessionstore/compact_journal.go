@@ -516,8 +516,12 @@ func decodeRepackSource(source repackStorage) ([]packingEntry, error) {
 }
 
 func repackJournalEntries(entries []packingEntry, opening uint64, profile eventblock.Profile) ([]repackStorage, error) {
+	packer, err := eventblock.NewPacker(profile)
+	if err != nil {
+		return nil, err
+	}
 	var outputs []repackStorage
-	err := packJournal(entries, profile, opening, true, func(source []packingEntry, block []byte) error {
+	err = packJournal(entries, packer, opening, true, func(source []packingEntry, block []byte) error {
 		// When a candidate includes frames from an existing block, only
 		// the complete page has a comparable stored cost.
 		stored, comparable := standaloneBytes(source)

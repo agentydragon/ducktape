@@ -81,7 +81,7 @@ def unmatched_grader(
     expected_count = len(tps) + len(fps)
     assert expected_count > 0
 
-    @GraderMock.mock()
+    @GraderMock
     def mock(m: GraderMock) -> PlayGen:
         yield None
         drift = yield from m.get_drift_roundtrip()

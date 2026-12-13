@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 )
@@ -88,7 +89,7 @@ func TestGitHubCLIDraft(t *testing.T) {
 	port := portOf(api)
 	origin := "https://" + fixtureHost + ":" + port
 	credential := resources.Credential{
-		UID: testCredentialUID("github"), Name: "github", Source: resources.SecretKey{Name: "github", Key: "token"},
+		UID: policytest.CredentialUID("github"), Name: "github", Source: resources.SecretKey{Name: "github", Key: "token"},
 		Targets: []resources.Target{resources.SchemeToken{Header: "Authorization", Scheme: "Bearer"}},
 	}
 	l.index.PutCredential(credential)

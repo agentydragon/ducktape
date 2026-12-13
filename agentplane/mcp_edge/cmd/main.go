@@ -39,8 +39,6 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
 
-const shutdownGrace = 5 * time.Second
-
 func openDatabase(ctx context.Context, databaseURL string) (*sql.DB, error) {
 	db, err := postgres.Open(ctx, databaseURL, 6, 4)
 	if err != nil {
@@ -153,21 +151,13 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 	failed := make(chan error, 2)
 	go func() { failed <- fmt.Errorf("HTTP listener: %w", server.Serve(httpListener)) }()
 	go func() { failed <- fmt.Errorf("TLS gRPC listener: %w", tlsServer.Serve(rpcTLSListener)) }()
-	var result error
-	select {
-	case result = <-failed:
-	case <-ctx.Done():
-		result = ctx.Err()
-	}
+	result := graceful.Wait(ctx, failed)
 	health.Drain()
 	gate.Drain()
 	tlsGate.Drain()
-	stopped, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
+	stopped, cancel := graceful.DrainContext(ctx)
 	defer cancel()
-	if err := server.Shutdown(stopped); err != nil {
-		server.Close()
-	}
-	graceful.Stop(stopped, tlsServer)
+	_ = graceful.StopAfterHTTP(stopped, server, tlsServer)
 	return result
 }
 

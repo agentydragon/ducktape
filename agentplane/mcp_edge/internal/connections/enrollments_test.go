@@ -96,7 +96,7 @@ func (s *served) storedDecision(t *testing.T, handle string) storedDecision {
 	var d storedDecision
 	if err := s.db.QueryRowContext(
 		t.Context(), `
-		SELECT verdict, caller_identity->>'name', caller_identity->>'uid', display_name, connection_id::text, version,
+		SELECT verdict, caller_identity_name, caller_identity_uid::text, display_name, connection_id::text, version,
 			connection_version
 		FROM connection_enrollment WHERE handle_hash = $1`, sha256Hex(handle),
 	).Scan(

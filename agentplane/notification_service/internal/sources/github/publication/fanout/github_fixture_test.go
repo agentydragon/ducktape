@@ -22,6 +22,7 @@ import (
 	githubtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/google/uuid"
 )
 
@@ -42,7 +43,12 @@ var (
 // githubFixture is an App with one installation and one repository that no other test uses, one Session mailbox
 // that its subscriptions deliver to, and the shared GitHub state.
 type githubFixture struct {
-	fixture
+	*subscriptionstore.Store
+	db                            *sql.DB
+	databaseURL                   string
+	runner                        *transaction.Runner
+	owner                         subscriptionstore.Owner
+	sessionID                     string
 	app, installation, repository int64
 	state                         *githubstate.State
 	coordinator                   *Coordinator
@@ -52,17 +58,23 @@ type githubFixture struct {
 
 func newGitHubFixture(t *testing.T) githubFixture {
 	t.Helper()
-	return newGitHubFixtureWithStoreFixture(t, newFixture(t, defaultQuotas()))
+	return newGitHubFixtureAt(t, fanoutIntegrationDatabase.Clone(t))
 }
 
-func newGitHubFixtureWithStoreFixture(t *testing.T, f fixture) githubFixture {
+// A second App can share the same database while keeping its own Identity and Session.
+func newGitHubFixtureAt(t *testing.T, databaseURL string) githubFixture {
 	t.Helper()
+	db := postgres.Open(t, databaseURL)
+	runner := transaction.New(db)
+	store := subscriptionstore.New(db, runner, subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64})
 	base := 1<<41 + rand.Int64N(1<<40)
 	mailbox := &mailboxtesting.Fake{}
 	return githubFixture{
-		fixture: f, app: base, mailbox: mailbox, installation: base + 1, repository: base + 2,
-		state:       githubstate.New(f.db, f.runner, testFreshness, publication.Adapter{}),
-		coordinator: New(f.db, f.runner, f.Store, mailbox, publication.Adapter{}),
+		Store: store, db: db, databaseURL: databaseURL, runner: runner,
+		owner:     subscriptionstore.Owner{Identity: model.Identity{Name: "identity-" + uuid.NewString(), UID: uuid.NewString()}},
+		sessionID: uuid.NewString(), app: base, installation: base + 1, repository: base + 2, mailbox: mailbox,
+		state:       githubstate.New(db, runner, testFreshness, publication.Adapter{}),
+		coordinator: New(db, runner, store, mailbox, publication.Adapter{}),
 	}
 }
 
@@ -71,9 +83,31 @@ func utc(at time.Time) *time.Time {
 	return &value
 }
 
-func (g *githubFixture) setQuotas(quotas subscriptionstore.Quotas) {
-	g.Store = subscriptionstore.New(g.db, g.runner, quotas)
-	g.coordinator = New(g.db, g.runner, g.Store, g.mailbox, publication.Adapter{})
+func (g githubFixture) renew(t *testing.T, id uuid.UUID, version, lifetimeDays int64) subscriptionstore.Subscription {
+	t.Helper()
+	subscription, err := g.Renew(t.Context(), g.owner, id, version, lifetimeDays)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return subscription
+}
+
+func (g githubFixture) cancel(t *testing.T, id uuid.UUID) subscriptionstore.Subscription {
+	t.Helper()
+	subscription, err := g.Cancel(t.Context(), g.owner, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return subscription
+}
+
+func (g githubFixture) get(t *testing.T, id uuid.UUID) subscriptionstore.Subscription {
+	t.Helper()
+	subscription, err := g.GetSubscription(t.Context(), g.owner, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return subscription
 }
 
 // access is the installation's grant on the fixture's repository.
@@ -147,7 +181,7 @@ func (g githubFixture) delivery(event string, options ...deliveryOption) githubs
 	digest := sha256.Sum256(id[:])
 	ingest := githubstate.Ingest{
 		AppID: g.app, DeliveryID: id, InstallationID: g.installation,
-		Repository: &githubmodel.Repository{ID: g.repository, Name: testRepositoryName},
+		Projection: githubstate.Projection{Repository: &githubmodel.Repository{ID: g.repository, Name: testRepositoryName}},
 		Event:      event, Digest: digest[:], Payload: json.RawMessage(fmt.Sprintf(`{"delivery": %q}`, id)),
 	}
 	for _, option := range options {
@@ -158,7 +192,7 @@ func (g githubFixture) delivery(event string, options ...deliveryOption) githubs
 
 func (g githubFixture) ingest(t *testing.T, ingest githubstate.Ingest) bool {
 	t.Helper()
-	created, err := g.coordinator.Ingest(t.Context(), ingest)
+	created, err := g.coordinator.Receive(t.Context(), ingest, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +231,7 @@ func (g githubFixture) followIn(t *testing.T, label string, source githubmodel.S
 		t.Fatal(err)
 	}
 	access := g.access()
-	subscription, err := g.Subscribe(t.Context(), g.incarnation(), sourceadapter.Subscribe{
+	subscription, err := g.Subscribe(t.Context(), g.owner, sourceadapter.Subscribe{
 		SessionID: g.sessionForLabel(label), IdempotencyKey: key,
 		Source: sourceadapter.WrapGitHubSource(source), LifetimeDays: 7,
 	}, sourceadapter.GitHubAuthorization{Access: access})
@@ -358,8 +392,7 @@ func (g githubFixture) prepare(t *testing.T, sub githubSubscription) githubStep 
 	}
 	matched, err := g.coordinator.Deliveries(ctx, Match{
 		SubscriptionID: sub.ID, AppID: g.app, Subject: sub.Subject,
-		Filters: sub.Source.Filters(), ObserveCheckRuns: sub.Source.CheckRunObservationsSelected(),
-		ObserveCommitStatuses: sub.Source.CommitStatusObservationsSelected(), Fences: fences,
+		Filters: sub.Source.Filters(), Observations: sub.Source.CommitObservationSelection(), Fences: fences,
 	})
 	if err != nil {
 		t.Fatal(err)

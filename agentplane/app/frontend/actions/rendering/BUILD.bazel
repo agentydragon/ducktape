@@ -37,6 +37,7 @@ ts_library(
     deps = [
         ":home_assistant",
         ":home_assistant_secondary",
+        ":presentation",
     ],
 )
 
@@ -121,6 +122,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/zod",
+        "//agentplane/app/frontend/actions:home_assistant_titles",
         "//agentplane/app/frontend/ui:line",
         "//agentplane/app/frontend/ui:text_block",
         "//util/frontend:disclosure",
@@ -175,6 +177,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/zod",
+        "//agentplane/app/frontend/actions:home_assistant_titles",
         "//agentplane/app/frontend/ui:text_block",
         "//util/frontend:disclosure",
     ],
@@ -290,6 +293,7 @@ ts_library(
         "//:node_modules/react",
         "//:node_modules/zod",
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
+        "//agentplane/app/frontend/actions:grocy_titles",
         "//agentplane/app/frontend/ui:line",
         "//util/frontend:disclosure",
     ],
@@ -345,6 +349,7 @@ ts_library(
         "//:node_modules/zod",
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
         "//agentplane/app/frontend/actions:action_client",
+        "//agentplane/app/frontend/actions:grocy_titles",
     ],
 )
 

@@ -30,11 +30,7 @@ func standaloneBytes(entries []packingEntry) (int, bool) {
 // standalone rows. A gap or unpackable row closes a stream. Only live writes
 // leave the last partial block open. A repack may read a block spanning its
 // opening cursor, but must not combine later frames across that boundary.
-func packJournal(entries []packingEntry, profile eventblock.Profile, through uint64, flushTail bool, emit func([]packingEntry, []byte) error) error {
-	packer, err := eventblock.NewPacker(profile)
-	if err != nil {
-		return err
-	}
+func packJournal(entries []packingEntry, packer *eventblock.Packer, through uint64, flushTail bool, emit func([]packingEntry, []byte) error) error {
 	frames := make([][]byte, len(entries))
 	for i, entry := range entries {
 		frames[i] = entry.frame
@@ -60,6 +56,7 @@ func packJournal(entries []packingEntry, profile eventblock.Profile, through uin
 			case eventblock.Standalone:
 				// Keep the oversized frame in its own row.
 			case eventblock.Seal:
+				var err error
 				block, err = packer.Encode(frames[start : start+cut.N])
 				if err != nil {
 					return err

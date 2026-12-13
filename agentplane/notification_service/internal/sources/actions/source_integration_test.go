@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
@@ -25,6 +25,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -47,8 +48,8 @@ var testOwner = model.ServiceAccount{Namespace: testNamespace, Name: testSandbox
 var testIncarnation = subscriptionstore.Owner{Identity: model.Identity{Name: "test-identity", UID: "test-identity-uid"}}
 
 // wireEvent is the payload the Notification Service retains for an Action event.
-func wireEvent(sequence int64) string {
-	return fmt.Sprintf(`{"sequence":%d,"state":"decision_pending","at":"2026-10-20T03:56:03.123456Z","actor":null}`, sequence)
+func wireEvent(sequence int64) []byte {
+	return fmt.Appendf(nil, `{"sequence":%d,"state":"decision_pending","at":"2026-10-20T03:56:03.123456Z","actor":null}`, sequence)
 }
 
 type recordedCall struct {
@@ -175,7 +176,7 @@ type fixture struct {
 	server     *grpc.Server
 	connection *grpc.ClientConn
 	tokenFile  string
-	listener   net.Listener
+	target     string
 	source     *Source
 }
 
@@ -191,18 +192,14 @@ func newFixture(t *testing.T) fixture {
 	}
 	server := grpc.NewServer()
 	actionpb.RegisterActionServiceServer(server, service)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(server.Stop)
+
+	target := grpcserver.Serve(t, server)
 	tokenFile := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(tokenFile, []byte("test-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	f := fixture{
-		db: db, service: service, server: server, listener: listener, tokenFile: tokenFile,
+		db: db, service: service, server: server, target: target, tokenFile: tokenFile,
 		store: subscriptionstore.New(db, transaction.New(db), subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}),
 	}
 	f.mailbox = &fakeMailbox{}
@@ -212,7 +209,7 @@ func newFixture(t *testing.T) fixture {
 
 func (f fixture) client(t *testing.T, timeoutSeconds float64) actionpb.ActionServiceClient {
 	t.Helper()
-	connection, err := bearer.Dial(f.listener.Addr().String(), f.tokenFile, time.Duration(timeoutSeconds*float64(time.Second)), nil)
+	connection, err := bearer.Dial(f.target, f.tokenFile, time.Duration(timeoutSeconds*float64(time.Second)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,9 +321,7 @@ func TestReconcileRecordsTheEventsOfTheCallersRequest(t *testing.T) {
 		t.Fatalf("appended sequences = %v, want 1, 2, 3", got)
 	}
 	for i, appended := range f.mailbox.requests() {
-		if got, want := string(appended.GetEvent().GetPayload()), wireEvent(int64(i+1)); !sameJSON(t, got, want) {
-			t.Errorf("payload %s, want %s", got, want)
-		}
+		jsonassert.SameValue(t, appended.GetEvent().GetPayload(), wireEvent(int64(i+1)))
 	}
 	requireEqual(t, f.actionsAfterSequence(t, subscription.ID), int64(3))
 	calls := f.service.log()
@@ -657,18 +652,6 @@ func TestAnUnreadableTokenIsNotAFailureOfTheSubscription(t *testing.T) {
 	if got := f.service.log(); len(got) != 0 {
 		t.Errorf("calls were made without a token: %+v", got)
 	}
-}
-
-func sameJSON(t *testing.T, got, want string) bool {
-	t.Helper()
-	var a, b any
-	if err := json.Unmarshal([]byte(got), &a); err != nil {
-		t.Fatalf("%s: %v", got, err)
-	}
-	if err := json.Unmarshal([]byte(want), &b); err != nil {
-		t.Fatalf("%s: %v", want, err)
-	}
-	return reflect.DeepEqual(a, b)
 }
 
 func TestActionsRequireTheExactRecordedIdentityUID(t *testing.T) {

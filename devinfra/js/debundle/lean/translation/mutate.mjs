@@ -4,132 +4,154 @@
 //   node mutate.mjs <bundle.json> <output.json> <cert.json> [--count N] [--seed S]
 //
 // Mutants: a literal changed, an operator changed, a reference re-pointed at another module-scope name, a local
-// reference re-pointed at another local, a statement dropped from a block, two call arguments swapped. A mutant that is
-// still accepted is reported (it may be a no-op, for instance a swap of equal arguments).
+// binder changed, a statement dropped from a block, two distinct call arguments swapped.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { seededRandom } from "../seeded_random.mjs";
+import { checkerVerdict } from "./checker_verdict.mjs";
 import { bodyUnits } from "./frontend.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const translate = process.env.TRANSLATE ?? path.join(here, "../.lake/build/bin/translate");
-const [bundlePath, outputPath, certPath, ...rest] = process.argv.slice(2);
-const option = (name, fallback) =>
-  rest.includes(`--${name}`) ? Number(rest[rest.indexOf(`--${name}`) + 1]) : fallback;
-const count = option("count", 12);
-let seed = option("seed", 1);
-const random = (n) => {
-  seed = (seed * 1103515245 + 12345) % 2147483648;
-  return seed % n;
-};
-
-const output = JSON.parse(readFileSync(outputPath, "utf8"));
-const candidates = {
-  literal: [],
-  operator: [],
-  topReference: [],
-  localReference: [],
-  dropStatement: [],
-  swapArguments: [],
-};
-const topNamesOf = output.modules.map(() => new Set());
 const comparisonJson = (value) =>
   JSON.stringify(value, function (key, field) {
     if (["start", "end"].includes(key)) return undefined;
     if (this?.type === "Literal" && ["value", "raw", "regex", "bigint"].includes(key)) return undefined;
     return field;
   });
-output.modules.forEach((module, m) => {
-  for (const unit of bodyUnits(module.program)) {
-    const binders = new Set();
-    const walk = (node, parent, key) => {
-      if (Array.isArray(node)) {
-        node.forEach((child, i) => walk(child, node, i));
-        if (node.length >= 2 && key === "body" && parent?.type === "BlockStatement")
-          candidates.dropStatement.push({ array: node });
-        return;
-      }
-      if (node === null || typeof node !== "object") return;
-      if (node.type === "Literal" && /^[sn]:/.test(node.lit)) candidates.literal.push({ node });
-      else if (node.type === "BinaryExpression" && ["+", "-", "*", "<", ">", "==="].includes(node.operator))
-        candidates.operator.push({ node });
-      else if (
-        node.type === "CallExpression" &&
-        node.arguments.length >= 2 &&
-        comparisonJson(node.arguments[0]) !== comparisonJson(node.arguments[1])
-      )
-        candidates.swapArguments.push({ node });
-      if (node.type === "Identifier" && node.k === "T") {
-        topNamesOf[m].add(node.name);
-        if (node.d !== 1) candidates.topReference.push({ node, m });
-      }
-      if (node.type === "Identifier" && node.k === "L") {
-        binders.add(node.b);
-        candidates.localReference.push({ node, binders });
-      }
-      for (const [k, v] of Object.entries(node)) walk(v, node, k);
-    };
-    walk(unit, null, null);
-  }
-});
-
-const work = mkdtempSync(path.join(process.env.TEST_TMPDIR ?? tmpdir(), "mutate_"));
-const kinds = Object.keys(candidates);
-let survived = 0;
-for (let n = 0; n < count; n++) {
-  const kind = kinds[n % kinds.length];
-  const pool = candidates[kind];
-  if (pool.length === 0) continue;
-  const pick = pool[random(pool.length)];
-  let undo;
-  let what;
-  if (kind === "literal") {
-    const old = pick.node.lit;
-    pick.node.lit = old.startsWith("s:") ? `${old}!` : `n:${Number(old.slice(2)) + 1}`;
-    undo = () => (pick.node.lit = old);
-    what = `literal ${old}`;
-  } else if (kind === "operator") {
-    const old = pick.node.operator;
-    pick.node.operator = old === "+" ? "-" : "+";
-    undo = () => (pick.node.operator = old);
-    what = `operator ${old}`;
-  } else if (kind === "topReference") {
-    const old = pick.node.name;
-    const others = [...topNamesOf[pick.m]].filter((x) => x !== old);
-    if (others.length === 0) continue;
-    pick.node.name = others[random(others.length)];
-    undo = () => (pick.node.name = old);
-    what = `reference ${old} -> ${pick.node.name}`;
-  } else if (kind === "localReference") {
-    const old = pick.node.b;
-    const others = [...pick.binders].filter((x) => x !== old);
-    if (others.length === 0) continue;
-    pick.node.b = others[random(others.length)];
-    undo = () => (pick.node.b = old);
-    what = `local binder ${old} -> ${pick.node.b}`;
-  } else if (kind === "dropStatement") {
-    const index = random(pick.array.length);
-    const removed = pick.array.splice(index, 1);
-    undo = () => pick.array.splice(index, 0, ...removed);
-    what = "statement dropped";
-  } else {
-    const args = pick.node.arguments;
-    [args[0], args[1]] = [args[1], args[0]];
-    undo = () => ([args[0], args[1]] = [args[1], args[0]]);
-    what = "arguments swapped";
-  }
-  const file = path.join(work, "mutant.json");
-  writeFileSync(file, JSON.stringify(output));
-  undo();
-  const result = spawnSync(translate, [bundlePath, file, certPath], { encoding: "utf8", maxBuffer: 1 << 28 });
-  if (result.error) throw result.error;
-  const rejection = result.stdout.split("\n").find((l) => /^(TRANSLATION REJECT|PLAN NOT SOUND):/.test(l));
-  const verdict = rejection ?? result.stdout.split("\n").find((l) => /^TRANSLATION/.test(l)) ?? result.stderr;
-  const rejected = result.status === 1 && rejection !== undefined;
-  if (!rejected) survived++;
-  console.log(`${rejected ? "rejected" : "SURVIVED"}  ${kind}: ${what}  ->  ${verdict.slice(0, 120)}`);
+function changeLiteral(old) {
+  if (old.startsWith("s:")) return old + "!";
+  if (old.startsWith("b:")) return old === "b:true" ? "b:false" : "b:true";
+  return old === "n:0" ? "n:1" : "n:0";
 }
-rmSync(work, { recursive: true, force: true });
-if (survived) throw new Error(`${survived} mutants were still accepted`);
+
+// Record edits by site. Reference alternatives depend on the complete binder set,
+// so enumerate them lazily after traversal, without building a Cartesian product.
+function discover(output, random) {
+  const sites = {
+    literal: [],
+    operator: [],
+    topReference: [],
+    localReference: [],
+    dropStatement: [],
+    swapArguments: [],
+  };
+  function replace(kind, node, key, value) {
+    sites[kind].push([{ node, key, value }]);
+  }
+  function* redirect(node, key, names) {
+    for (const value of random.shuffle(names)) if (value !== node[key]) yield { node, key, value };
+  }
+  function* drops(node) {
+    for (const index of random.shuffle(node.body.keys()))
+      yield { node, key: "body", value: node.body.toSpliced(index, 1) };
+  }
+  output.modules.forEach((module) => {
+    const names = new Set();
+    for (const unit of bodyUnits(module.program)) {
+      const binders = new Set();
+      const walk = (node, parent, key) => {
+        if (Array.isArray(node)) {
+          node.forEach((child, i) => walk(child, node, i));
+          if (node.length >= 2 && key === "body" && parent?.type === "BlockStatement")
+            sites.dropStatement.push(drops(parent));
+          return;
+        }
+        if (node === null || typeof node !== "object") return;
+        if (node.type === "Literal" && /^[snb]:/.test(node.lit)) {
+          replace("literal", node, "lit", changeLiteral(node.lit));
+        } else if (node.type === "BinaryExpression" && ["+", "-", "*", "<", ">", "==="].includes(node.operator))
+          replace("operator", node, "operator", node.operator === "+" ? "-" : "+");
+        else if (
+          node.type === "CallExpression" &&
+          node.arguments.length >= 2 &&
+          comparisonJson(node.arguments[0]) !== comparisonJson(node.arguments[1])
+        )
+          replace(
+            "swapArguments",
+            node,
+            "arguments",
+            node.arguments.toSpliced(0, 2, node.arguments[1], node.arguments[0])
+          );
+        if (node.type === "Identifier" && node.k === "T") {
+          names.add(node.name);
+          if (node.d !== 1) sites.topReference.push(redirect(node, "name", names));
+        }
+        if (node.type === "Identifier" && node.k === "L") {
+          binders.add(node.b);
+          sites.localReference.push(redirect(node, "b", binders));
+        }
+        for (const [k, v] of Object.entries(node)) walk(v, node, k);
+      };
+      walk(unit, null, null);
+    }
+  });
+
+  function* edits(pool) {
+    for (const site of random.shuffle(pool)) yield* site;
+  }
+  return Object.fromEntries(Object.entries(sites).map(([kind, pool]) => [kind, edits(pool)]));
+}
+
+function* distinct(output, pools) {
+  const seen = new Set([comparisonJson(output)]);
+  const active = new Map(Object.entries(pools));
+  // Round robin without replacement. Empty sites and duplicates never consume a check.
+  while (active.size) {
+    for (const [kind, pool] of active) {
+      let next;
+      while (!(next = pool.next()).done) {
+        const { node, key, value } = next.value;
+        const old = node[key];
+        node[key] = value;
+        const signature = comparisonJson(output);
+        const json = seen.has(signature) ? null : JSON.stringify(output);
+        node[key] = old;
+        if (json === null) continue;
+        seen.add(signature);
+        yield { kind, json };
+        break;
+      }
+      if (next.done) active.delete(kind);
+    }
+  }
+}
+
+export function checkMutations(bundlePath, outputPath, certPath, { count = 12, seed = 1, find = discover } = {}) {
+  const check = (file) =>
+    checkerVerdict(spawnSync(translate, [bundlePath, file, certPath], { encoding: "utf8", maxBuffer: 1 << 28 }));
+  if (check(outputPath) !== "accept") throw new Error("mutation control was not accepted");
+  const output = JSON.parse(readFileSync(outputPath, "utf8"));
+  const pools = find(output, seededRandom(seed));
+  const rejected = Object.fromEntries(Object.keys(pools).map((kind) => [kind, 0]));
+  if (!Number.isSafeInteger(count) || count <= 0) throw new Error("expected positive integer --count");
+  const work = mkdtempSync(path.join(process.env.TEST_TMPDIR ?? tmpdir(), "mutate_"));
+  let total = 0;
+  for (const { kind, json } of distinct(output, pools)) {
+    // The first round covers every applicable kind. Do not report partial coverage as success.
+    if (total === count) {
+      if (!rejected[kind]) throw new Error(`--count ${count} misses applicable kind ${kind}`);
+      break;
+    }
+    const file = path.join(work, `${kind}.json`);
+    writeFileSync(file, json);
+    const verdict = check(file);
+    if (verdict !== "reject") throw new Error(`SURVIVED ${kind}: ${verdict} (${file}, seed ${seed})`);
+    rejected[kind]++;
+    total++;
+  }
+  if (!total) throw new Error("no distinct mutants");
+  rmSync(work, { recursive: true, force: true });
+  return { seed, total, rejected };
+}
+
+if (import.meta.main) {
+  const [bundlePath, outputPath, certPath, ...rest] = process.argv.slice(2);
+  const option = (name) => (rest.includes(`--${name}`) ? Number(rest[rest.indexOf(`--${name}`) + 1]) : undefined);
+  console.log(
+    JSON.stringify(checkMutations(bundlePath, outputPath, certPath, { count: option("count"), seed: option("seed") }))
+  );
+}

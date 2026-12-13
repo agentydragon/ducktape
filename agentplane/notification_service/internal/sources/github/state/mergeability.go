@@ -205,7 +205,7 @@ func invalidateChangedSubjects(ctx context.Context, tx transaction.Tx, ingest In
 					}
 				}
 			}
-		case subject.Kind == "branch" && (ingest.Event == string(githubmodel.EventPush) || ingest.Event == string(githubmodel.EventCreate) || ingest.Event == string(githubmodel.EventDelete)):
+		case subject.Kind == "branch" && githubmodel.EventName(ingest.Event).IsRef():
 			// Ref events also invalidate the branch's own current-head read. Preserve an existing error
 			// backoff; periodic repair remains responsible for webhooks that never arrive.
 			if _, err := tx.ExecContext(ctx, `UPDATE github_subject SET generation = generation + 1, last_success_at = NULL,

@@ -72,7 +72,8 @@ func readLiveTail(ctx context.Context, q journalQueryer, sessionID string, throu
 
 // sealJournalTail evaluates only the bounded live tail. A tail remains in ordinary
 // rows until the profile seals it or a cursor gap ends its stream.
-func sealJournalTail(ctx context.Context, tx *sql.Tx, sessionID string, through uint64, profile eventblock.Profile) error {
+func (s *Store) sealJournalTail(ctx context.Context, tx *sql.Tx, sessionID string, through uint64) error {
+	profile := s.eventBlockProfile
 	if err := profile.Validate(); err != nil {
 		return err
 	}
@@ -83,13 +84,29 @@ func sealJournalTail(ctx context.Context, tx *sql.Tx, sessionID string, through 
 	if len(frames) == 0 {
 		return nil
 	}
-	return packJournal(frames, profile, through, false, func(source []packingEntry, payload []byte) error {
+	return s.packLiveJournal(frames, through, func(source []packingEntry, payload []byte) error {
 		stored, comparable := standaloneBytes(source)
 		if payload == nil || !comparable || len(payload) >= stored {
 			return nil
 		}
 		return insertLiveJournalBlock(ctx, tx, sessionID, source, payload)
 	})
+}
+
+// Keep one idle encoder per store. An overlapping flush can allocate its own
+// instead of waiting for another transaction's block writes.
+func (s *Store) packLiveJournal(frames []packingEntry, through uint64, emit func([]packingEntry, []byte) error) error {
+	packer := s.idleJournalPacker.Swap(nil)
+	if packer == nil || packer.Profile() != s.eventBlockProfile {
+		var err error
+		packer, err = eventblock.NewPacker(s.eventBlockProfile)
+		if err != nil {
+			return err
+		}
+	}
+	err := packJournal(frames, packer, through, false, emit)
+	s.idleJournalPacker.CompareAndSwap(nil, packer)
+	return err
 }
 
 func insertLiveJournalBlock(ctx context.Context, tx *sql.Tx, sessionID string, source []packingEntry, payload []byte) error {

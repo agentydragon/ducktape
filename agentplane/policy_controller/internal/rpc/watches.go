@@ -242,9 +242,7 @@ func (s *Service) ListPolicySetNames(ctx context.Context, _ *policypb.ListPolicy
 }
 
 func bindingMessage(obj *policyapi.PolicyBinding) (*policypb.PolicyBinding, error) {
-	view := obj.Spec
-	view.PolicySetRefs = view.References()
-	spec, err := resourceproto.Encode(view, &resourcepb.PolicyBindingSpec{})
+	spec, err := resourceproto.Encode(obj.Spec, &resourcepb.PolicyBindingSpec{})
 	if err != nil {
 		return nil, err
 	}

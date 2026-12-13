@@ -45,6 +45,12 @@ ts_library(
 )
 
 ts_library(
+    name = "grocy_titles",
+    srcs = ["schemas/grocy_titles.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
     name = "presentation",
     srcs = ["presentation.ts"],
     tsconfig = TSCONFIG,
@@ -367,6 +373,12 @@ agentplane_vitest_test(
 )
 
 ts_library(
+    name = "home_assistant_titles",
+    srcs = ["schemas/home_assistant_titles.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
     name = "integration_preview_schemas",
     srcs = ["schemas/integration_previews.ts"],
     tsconfig = TSCONFIG,
@@ -412,6 +424,8 @@ ts_library(
     deps = [
         ":environment_read_schemas",
         ":github_action_schemas",
+        ":grocy_titles",
+        ":home_assistant_titles",
         ":integration_preview_schemas",
         ":kubernetes_action_schemas",
         ":presentation",

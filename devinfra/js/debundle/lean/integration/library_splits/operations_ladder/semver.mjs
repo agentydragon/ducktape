@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { parseModule } from "../../../native_js/parse_module.mjs";
+import { entryGraph, isolatedHost } from "../entry_graph.mjs";
+import { bindingReferences, checkImports } from "./import_readback.mjs";
 import { replay } from "./replay.mjs";
 
 const require = createRequire(import.meta.url);
@@ -13,7 +14,8 @@ function statements(source, nodes) {
   return nodes.map(({ start, end }) => source.slice(start, end));
 }
 
-function checkPlacement(source, inputs, { out, entry, verdict }) {
+function checkPlacement(source, inputs, { out, entry, verdict, input, graph }) {
+  assert.equal(input.sources.get("entry.mjs"), source);
   const { body } = parseModule(entry);
   // In the pinned bundle esbuild records the upstream path in each __commonJS
   // factory's method key. The metafile independently enumerates the bundled inputs.
@@ -35,13 +37,52 @@ function checkPlacement(source, inputs, { out, entry, verdict }) {
     expected.set(input.replace(/\.js$/, ".mjs"), [stmt]);
   }
   assert.deepEqual(verdict.modules.toSorted(), [...expected.keys()].sort());
+  assert.deepEqual([...graph.sources.keys()].sort(), [...expected.keys()].sort());
+  const moves = JSON.parse(readFileSync(new URL("./semver.json", import.meta.url)));
+  const owners = body.map(() => "entry.mjs");
+  const orders = new Map();
+  for (const { source, target, units, importOrder = [] } of moves) {
+    for (const i of units) {
+      assert.equal(owners[i], source);
+      owners[i] = target;
+    }
+    // A second move splits Range back out of Comparator. The source
+    // retains its provider priorities and gains a new edge to the target.
+    if (source !== "entry.mjs") orders.get(source).push(target);
+    orders.set(target, importOrder);
+  }
+  const edges = bindingReferences(body)
+    .map(({ use, definition, name }) => ({ from: owners[use], to: owners[definition], name }))
+    .filter((e) => e.from !== e.to);
+  // Keep all entry requests, even after the last named use moves out.
+  orders.set(
+    "entry.mjs",
+    moves.map((m) => m.target)
+  );
+  const verify = (file, program) => {
+    const order = orders.get(file);
+    const retained =
+      file === "entry.mjs" ? order : order.filter((to) => edges.some((e) => e.from === file && e.to === to));
+    checkImports(program, file, retained, edges);
+  };
   for (const [file, original] of expected) {
+    assert.deepEqual(
+      body.filter((_, i) => owners[i] === file),
+      original,
+      file
+    );
+
     const output = path.join(out, file);
-    const executable = parseModule(output).body.filter(
+    const program = parseModule(output);
+    const { sourceText } = program;
+    assert.equal(sourceText, graph.sources.get(file), file);
+    verify(file, program);
+    const executable = program.body.filter(
       (stmt) => stmt.type !== "ImportDeclaration" && !(stmt.type === "ExportNamedDeclaration" && !stmt.declaration)
     );
-    assert.deepEqual(statements(readFileSync(output, "utf8"), executable), statements(source, original), file);
+    assert.deepEqual(statements(sourceText, executable), statements(source, original), file);
   }
+  return verify;
 }
 
 export async function replaySemver(output) {
@@ -74,25 +115,29 @@ export async function replaySemver(output) {
       assert.ok(range.set[0][0] instanceof api.Comparator);
       assert.ok(range.test(new api.SemVer("2.4.1")));
       return Object.keys(api).sort();
-    }
+    },
+    { flags: isolatedHost, load: entryGraph }
   );
   if (result.verdict.status === "accepted") {
-    checkPlacement(bundle.outputFiles[0].text, Object.keys(bundle.metafile.inputs), result);
-    const load = (name) => import(pathToFileURL(path.join(result.out, name)));
-    const { default: api } = await load("entry.mjs");
-    const { require_index } = await load("index.mjs");
-    const { require_range } = await load("classes/range.mjs");
-    const { require_comparator } = await load("classes/comparator.mjs");
+    assert.equal(result.verdict.guarantees.length, 48);
+    assert.equal(result.verdict.reference.units, 50);
+    const checkImports = checkPlacement(bundle.outputFiles[0].text, Object.keys(bundle.metafile.inputs), result);
+    const load = (name) => result.graph.modules.get(name).namespace;
+    const { default: api } = load("entry.mjs");
+    const { require_index } = load("index.mjs");
+    const { require_range } = load("classes/range.mjs");
+    const { require_comparator } = load("classes/comparator.mjs");
     assert.equal(api, require_index());
     assert.equal(api.Range, require_range());
     assert.equal(api.Comparator, require_comparator());
-    const { require_constants } = await load("internal/constants.mjs");
-    const { require_re } = await load("internal/re.mjs");
+    const { require_constants } = load("internal/constants.mjs");
+    const { require_re } = load("internal/re.mjs");
     const { re, src, t } = require_re();
     assert.equal(api.RELEASE_TYPES, require_constants().RELEASE_TYPES);
     assert.equal(api.re, re);
     assert.equal(api.src, src);
     assert.equal(api.tokens, t);
+    return { ...result, checkImports };
   }
   return result;
 }

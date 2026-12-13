@@ -1,23 +1,120 @@
 # Operations CLI plan
 
+Recover readable ES modules from a bundle and an authored spec. A successful
+split needs two independent results: the requested implementations landed in
+the intended files, and the emitted program preserves observable behavior
+under the stated host and loader assumptions. Check both on the files we
+actually write. A re-export alone earns no credit for placing an implementation.
+
 ## Progress and next steps (2026-12-12)
 
 **First proof milestone: open.** These results cover startup and public bindings:
 
 - [x] Given an exact check (`.runs`) and a source startup trace in an admitted world, [`Checked.startupTraceRead`](Operations/GraphTrace.lean) gives the candidate the same normal or throwing ending and preserves subsequent live entry reads.
+- [x] For an ordered final layout, [`GraphState.applyKeepGoing_checkedLayout` and `applyKeepGoing_exportReads`](Operations/Graph.lean) connect the accepted operations to template installation, the linked schedule and live reads of resolved exports. The reads use the same display and direct-call dispatch. This leaves observable renames and more general interactions open.
 - [x] On the standalone path, `standaloneStartup_readback` carries the normal startup result through readback when the decoded output equals the checked program.
 - [x] For a checked rename chain, [`Renames.checked_export_target`](Operations/Rename.lean) shows that reading back a public export distinguishes two different resolved bindings even if their values agree. Observable function and class names remain a separate obligation.
-- [ ] Next, connect an order-preserving move and rename on the installed graph to [D1](#the-first-theorem). Exercise a host call with both return and throw replies. Require refusal when only the other branch changes. Keep the publication gate until the proof covers the graph the CLI actually emits.
+- [x] [Placement replay](Operations/PlacementIntent.lean) checks where each statement goes using its original ordinal and the accepted moves. It starts **after** selector resolution. It can reject a wrong module even when the files agree with the generated layout.
+- [x] [Retained replies](Operations/GraphRetainedReply.lean) cover one ordered graph operation at a reached direct host call. The [regression](Operations/GraphRetainedReplyTest.lean) checks that a callback write survives a subsequent uninitialized read and either host reply. Changing only the unobserved branch fails the schedule check.
+- [ ] [Compose these results](#next-milestone) across a move and rename, using the emitted files and both actual name maps.
 
 **Test cleanup.** Use [small JavaScript fixtures](../AGENTS.md#testing-debundle) for regressions and run real packages for integration.
 
-- [x] [Four library tests](../integration/library_splits/library_split_test.mjs) run nonempty `--placement-only` splits of the complete Acorn, Lodash, SemVer and Zod input bundles. Node compares exports and [API results](../integration/library_splits/smoke.mjs). Each recipe moves one group. This measures behavior on those inputs; it does not certify the packages or recover their full source layouts.
+- [x] [Four library tests](../integration/library_splits/library_split_test.mjs) each move one group from a complete bundle. They load through the entry, check the moved bindings and [API results](../integration/library_splits/smoke.mjs), and reject a disconnected output file. SemVer and Acorn require certified startup. Lodash and Zod still use `--placement-only` for their positive API checks.
 - [x] [Import cycle tests](import_cycles_test.mjs) isolate the early constructor call and the effect of choosing a different cycle root. They replace the numbered Acorn and Zod excerpts.
 - [x] Direct fixtures now exercise [loader reentry](closure_test.mjs), [constructor identity](constructor_identity_test.mjs), [exported values](exported_values_test.mjs), [icon initialization](../integration/excalidraw/README.md#icon-initialization-order), [class fields](../integration/library_splits/retrytask_class_test.mjs) and [queue order](../integration/library_splits/retrier_pending_test.mjs).
 - [x] The [object spread fixture](../integration/library_splits/zod_object_spread_test.mjs) replaced the last caller of `object-spread-sites`. The parser no longer collects those ranges.
 - [x] [Labeled loop tests](../translation/corejs_ast_lowering_test.mjs) compare switch and loop exits with Node and check the cause of a lowering refusal inside the loop. These replace the Acorn excerpt and its parser mode.
 - [x] [Bounds cache writes and reentry](../integration/excalidraw/bounds_cache_write_test.mjs) use a small field helper and classes in place of numbered editor statements.
-- [ ] Replace the Rough.js heritage projection with small inputs. Keep the real API and browser checks.
+- [x] [Rough.js heritage](../integration/excalidraw/roughjs_heritage_test.mjs) uses small class definitions independent of the package.
+
+## Next milestone
+
+**Prove one ordered move and rename on the graph the CLI writes.** Move a
+callback and a mutable binding into a new module. Rename the local binding
+but keep its public export name. Have the host invoke the callback during
+registration. It writes the binding, then reads a lexical binding before
+initialization. The host may handle the exception or throw. A normal reply
+reaches a second host call; a throw skips it. Both preserve the write.
+
+Three proofs must apply to **the same accepted operations and output**:
+
+1. **Replies.** Compose the single-operation result over a batch and the
+   accepted subset of a keep-going run. Relate every permitted reply, the
+   remaining statements and live export reads. Reject a change confined to
+   the branch the native run missed.
+2. **Names.** Use the actual original and emitted spellings. Show why a
+   private rename is safe. Reject a changed observable function name and
+   a public export rebound to a different cell with the same value.
+3. **Files.** Replay original ordinals through successive moves. After
+   printing, decoding, restoring bindings and installing template sites,
+   check the final locations against the accepted log. Substitute another
+   valid split or registry and require rejection.
+
+Integrate these on a parsed JavaScript fixture through the CLI. Require
+Lean axiom audits, native execution of the emitted entry and a refusal for
+each mutation at the intended check. Verify that a refused publication
+leaves no output. This milestone covers an ordered fragment of
+[D1](#the-first-theorem); keep the startup gate until the general result holds.
+
+### Parallel lanes
+
+The other seven lanes can land independently. Each needs a positive case
+and a counterexample that would pass a weaker check.
+
+- **Exchange proof.** After an effectful prefix, move an independent
+  initializer across a call that may return or throw. Reuse the
+  [frame lemmas](https://github.com/agentydragon/ducktape/pull/24285) to
+  cover the actual suffix. Refuse if a callback can observe the move.
+- **Proof selection (E4, Q7).** Find a weak first success hiding a stronger
+  proof or prove that path unreachable. Try admissible alternatives without
+  changing the request. Report both failures when neither proves the move.
+- **CoreJS globals (B1–B2, W4).** Compare saved and fresh typed-array
+  constructors across a replacement inside a call. Distinguish missing
+  backing storage from a stored zero and an out-of-range index.
+- **Acorn.** Keep the one-group and full layouts green. Add a well-formed
+  move that changes observable initialization and require the checker to
+  refuse it before publication. Compare the changed behavior with Node.
+- **Zod.** Keep the [strict refusal](../integration/library_splits/library_split_test.mjs)
+  on the original format split. Extend the reference model from `BigInt`
+  one observed operation at a time, checking each against Node.
+- **Mutation tests (F7–F8).** Require effective mutations. Fail on zero
+  comparisons, internal exceptions, crashes and I/O failures. Keep
+  unsupported inputs distinct.
+- **Excalidraw (I2–I5).** Derive expected eager imports independently
+  of the verdict. Check URLs and served bytes in Chromium. Disconnect one
+  module while the rest load. Track where strict publication stops.
+
+## Test inputs
+
+Snapshot on [`d920bb76b7`](https://github.com/agentydragon/ducktape/commit/d920bb76b717bdb9bb12b3355d87491e82617c07):
+[8 CoreJS targets](https://app.buildbuddy.io/invocation/713546de-0278-4345-92ad-3018ca16a715),
+[3 graph and move targets](https://app.buildbuddy.io/invocation/d2257fab-6350-43aa-b5a5-5a21cbf3bdce)
+and [14 CLI and integration targets](https://app.buildbuddy.io/invocation/ddb80972-ebc1-4ac1-af81-795ef3aeb58a)
+passed. These tests ask different questions:
+
+- **Language.** Run a [pinned Test262 subset](../model/README.md#test262-execution)
+  and compare global lookup with Node. Keep unsupported cases distinct from
+  mismatches. See the [architecture review](../plans/design_review.md#architecture-and-order-of-work).
+- **Small graphs.** [GraphHostReplyTest](Operations/GraphHostReplyTest.lean)
+  exercises both host replies. [GraphRetainedReplyTest](Operations/GraphRetainedReplyTest.lean)
+  adds reentry. [PlacementIntentTest](Operations/PlacementIntentTest.lean)
+  detects a different valid split even when the schedule is unchanged.
+- **Full layouts.** [SemVer, both D3 Shape layouts and Acorn](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
+  [passed together](https://app.buildbuddy.io/invocation/80fa7160-9e84-4b28-b57c-87f8b55bd336).
+  Each requires coverage and `all-outcomes` for every move, normal reference
+  startup and a normal candidate certificate. Readback checks the imports
+  independently: two bare Acorn imports can disappear without changing
+  evaluation order or the sampled Node results.
+- **Excalidraw v0.18.1.** The [font split](../integration/excalidraw/operations_font_subset.mjs)
+  checks 19 declarations from seven sources and compares actual Wasm output
+  for two glyph sets. The editor preview runs in Chromium. The [publication
+  verdict](https://app.buildbuddy.io/invocation/3795bae1-d8fb-45ad-9bd1-61578951295d)
+  is **rejected**: the final layout proves `up-to-stop`. The passing test
+  checks the refusal and absence of output. On the [planning baseline](https://app.buildbuddy.io/invocation/48a5c02c-e39f-44d4-a2b6-dd3968ae1435),
+  399 moves resolve but deployment startup stops at position 478 of 3,531
+  on `"top" in window`. Track the rename guard separately so an earlier
+  refusal cannot hide a startup regression. See [scope and next steps](../integration/excalidraw/README.md#active-spec-and-deferred-placements).
 
 ## The first theorem
 
@@ -30,6 +127,22 @@ A model gap or unanswered request on any reachable branch blocks this claim. Mat
 - [ ] Attach the result to [`GraphState.check` and `CheckedLayout`](Operations/Graph.lean). Compare the installed baseline with the candidate built for the accepted parts, including templates and public export cells. Use the actual linked schedules from [`checkMoveNaming`](Operations/Schedule.lean). Cover batches and the accepted subset of a keep-going run.
 - [ ] Account for [`GraphState.rename`](Operations/Graph.lean): it checks a [rename](Operations/Rename.lean) and updates the spelling map while retaining binding identities. Prove which CoreJS program and display the accepted log denotes. Equality under a common display alone cannot justify changing an observable function name.
 - [ ] Carry the same claim through the [standalone move path](Operations/Move.lean) before reporting it there. Pin both an accepted operation and a refusal in CLI tests. Audit the theorem’s axioms.
+
+## Planning a move
+
+For `A; B; C`, extracting B behind a static import can run it before A.
+The proposed default is to preserve the linked order: arrange for A first,
+keep the required interval together or explain the conflict. Reorder only
+when the checker proves the exchange. Use source evidence to decide whether
+A and B belong in different files.
+
+Compare the existing `phases` planner with a single batch planner that
+infers dependency edges and checks the resulting schedule. Use a module
+whose middle declaration reads `import.meta.url` and two static importers.
+Require both importers to see the original URL and effect order. The
+[continuation](https://github.com/agentydragon/ducktape/pull/24226) and
+[ownership inference](https://github.com/agentydragon/ducktape/pull/24227)
+drafts exercise this case. Their interface is still under review.
 
 ## Small specs
 
@@ -45,6 +158,47 @@ Keep one bundle, spec, expected verdict and near-miss refusal per step. Start in
 7. Exercise `import()`, `import.meta.url` and repeated lazy loads. Change the resolved URL.
 8. Use [public library splits](../integration/library_splits/COMPLEXITY_LADDER.md): Retrier, Acorn, SemVer and D3 Shape.
 9. Grow the [Excalidraw spec](../../excalidraw/spec) from one chunk to the editor to the whole app, then try Tana. Use [v0.18.1](../integration/excalidraw/README.md#what-a-successful-recovery-would-look-like) paths and grouping as a readability guide. Explain differences that preserve evaluation order or reduce cost.
+
+## Closing the acceptance gaps
+
+Use the [audit and strict target inventory](../../docs/acceptance_gaps.md) to pick
+regressions. Close each ID with a test that fails on the documented bad
+case, a nearby valid control and the fixing commit. Use small fresh JS for
+language and checker features. Use complete inputs for package regressions.
+
+**First integration check.** At [the planning baseline](https://github.com/agentydragon/ducktape/commit/c84c92a2de8602f112c394c8322090b5f1f179c0)
+the following fixes are under review. Exercise them together on the CLI and
+Bazel paths before closing the corresponding audit items:
+
+- [Printed names](https://github.com/agentydragon/ducktape/pull/24273) (P1),
+  [lazy URLs, output formats and ignored imports](https://github.com/agentydragon/ducktape/pull/24265)
+  (P2–P3, Q2) and [deployment consistency](https://github.com/agentydragon/ducktape/pull/24262)
+  (P4, W1–W2). Reproduce all four refusals with no output and test nearby
+  valid cases with a native consumer.
+- [Installed startup on readback](https://github.com/agentydragon/ducktape/pull/24267)
+  (E1) and [declared selector inputs](https://github.com/agentydragon/ducktape/pull/24279)
+  (Q1, I1). Check the emitted tree and the consumed inputs independently.
+  Placement replay alone cannot show that the log represents the authored spec.
+
+**Retiring previews.** Keep the full layouts in [the test matrix](#test-inputs).
+For Zod and Lodash require the original one-group moves, full input bundle,
+normal certificate, entry-loaded output and API checks. Pin the first
+strict refusal until each passes. Then tackle the static
+graphs (I10–I12), the font split and the editor (I4–I9, I13). A passing
+refusal test counts as a guard, never as a successful split.
+
+**After the next milestone.** Carry the ordered result through a checked
+exchange. Recheck the meaning of weaker endings (E3) and admission of host
+assumptions (E6). Track remaining model and frontend gaps (W3–W7, F4–F11)
+with native counterexamples. Preserve operation IDs and failed alternatives
+through retries and publication (Q3–Q9). Extend the axiom audit (E5) to
+each new producer and consumer.
+
+In parallel, test selector claims through ownership export (S1–S7).
+On the independent Rust path, prioritize the cyclic peer read and global
+capture (R1–R2), then validation and staged emission (R3–R7), browser URL
+and resource handling (R8–R12). Pair each with the affected process or
+behavior controls (T1–T9). A Rust success cannot discharge a Lean obligation.
 
 ## Publication gates
 
@@ -73,5 +227,5 @@ Choose the next item from a failing small spec. Keep [public reproductions](../.
 - [ ] **Lowering.** Reproduce failures on lone surrogates, derived constructors, `super`, Symbol and optional globals. Distinguish unsupported syntax from unresolved bindings. Keep direct `eval` and top-level await outside the fragment until modeled.
 - [ ] **Scheduling.** Extend [proven function facts](plans/proven_function_facts.md), [initializer rules](plans/setup_time_initializers.md) and [control flow](control_flow_move_test.mjs). Test each new exchange against aliasing, a [writable intrinsic](fixtures/writable_intrinsic/README.md) and an earlier throw.
 - [ ] **Modules.** Model promise jobs, loader reuse and lazy evaluation. Pin computed imports and location-sensitive reads until resolution is justified. Diagnose cycles and private back edges without adding observable exports. Check browser import depth and classic worker scripts separately.
-- [ ] **Authoring.** Test whether a spec needs multiple moves per owner, moves between workers or module merges. Track [binding rename limits](plans/binding_identities.md).
+- [ ] **Authoring.** Test whether a spec needs multiple moves per owner, moves between generated modules or module merges. Track [binding rename limits](plans/binding_identities.md).
 - [ ] **Cost.** Profile [production-sized graphs](debug/production_app_inventory/README.md), including refused moves. Measure [schedule checking](plans/schedule_check_scaling.md), reachability and [selector cost](plans/lean_pipeline_performance_2026_12_06.md) before caching more results.

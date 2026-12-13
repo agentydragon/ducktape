@@ -231,9 +231,13 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
             ]
         ),
         environment([{"boundIdentity": {"name": "worker"}}]),
+        environment([{"boundIdentity": pinned}]),
         environment([{"boundIdentity": {"self": True}}]),
         environment([{"boundIdentity": {"self": True}}], operations=["bind_session"]),
-        environment([{"sandbox": pinned, "boundIdentity": {"name": "worker"}}], operations=["resume", "bind_session"]),
+        environment([{"sandbox": pinned}], operations=["read"]),
+        environment(
+            [{"sandbox": pinned, "boundIdentity": {"name": "worker"}}], operations=["read", "resume", "bind_session"]
+        ),
         environment([{"sandbox": {"name": "worker"}}, {"boundIdentity": {"self": True}}]),
     )
     for index, rule in enumerate(rules):
@@ -277,10 +281,11 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
         environment([{"sandbox": {"name": "worker"}}], operations=["send_message"]),
         environment([{"sandbox": {"name": "worker"}}], operations=["bind_session"]),
         environment([{"sandbox": {"name": "worker"}}], operations=["resume", "bind_session"]),
-        environment([{"boundIdentity": {"self": True}}], operations=["read"]),
+        environment([{"boundIdentity": {"self": True}}], operations=["delete"]),
         environment([{}]),
         environment([{"sandbox": {}}]),
         environment([{"boundIdentity": {}}]),
+        environment([{"boundIdentity": {"self": True, "uid": pinned["uid"]}}]),
         environment([{"boundIdentity": {"name": "worker", "self": True}}]),
         environment([{"sandbox": {"name": "worker"}}], targets={"allSandboxes": True}),
     )

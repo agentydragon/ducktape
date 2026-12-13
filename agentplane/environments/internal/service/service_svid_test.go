@@ -93,7 +93,7 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 		t.Fatalf("service launcher acquired manager authority: %v", err)
 	}
 	launchRequest := &environmentpb.CreateEnvironmentRequest{
-		Name: "service-created", Template: "runner-vm", Identity: "agent",
+		Name: "service-created", Template: "runner-vm", Identity: "agent", IdentityUid: agent.UID,
 		LaunchOrigin: &environmentpb.EnvironmentLaunchOrigin{
 			CallerIdentity: &identitypb.Identity{Name: agent.Name, Uid: agent.UID}, ActionGroup: "group-a",
 		},

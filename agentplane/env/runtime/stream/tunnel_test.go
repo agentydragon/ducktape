@@ -12,6 +12,8 @@ import (
 
 	transport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/health"
@@ -27,20 +29,13 @@ func TestTunneledGRPCPreservesAuthorityAndVerifiesDestinationTLS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	upstream, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+
 	server := grpc.NewServer(grpc.Creds(credentials.NewTLS(security)))
 	healthServer := health.NewServer()
 	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	healthpb.RegisterHealthServer(server, healthServer)
-	go func() { _ = server.Serve(upstream) }()
-	t.Cleanup(server.Stop)
-	proxy, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	target := grpcserver.Serve(t, server)
+	proxy := listenertest.Loopback(t)
 	defer proxy.Close()
 	authority := "history.not-resolvable.invalid:8082"
 	finished := make(chan error, 1)
@@ -61,7 +56,7 @@ func TestTunneledGRPCPreservesAuthorityAndVerifiesDestinationTLS(t *testing.T) {
 			finished <- fmt.Errorf("CONNECT target=%q", request.Host)
 			return
 		}
-		remote, err := net.Dial("tcp", upstream.Addr().String())
+		remote, err := net.Dial("tcp", target)
 		if err != nil {
 			finished <- err
 			return

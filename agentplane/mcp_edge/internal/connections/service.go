@@ -108,10 +108,6 @@ func identityRef(identity auth.Identity) *identitypb.Identity {
 	return &identitypb.Identity{Name: identity.Name, Uid: identity.UID}
 }
 
-func serviceAccount(account auth.Account) *identitypb.ServiceAccount {
-	return &identitypb.ServiceAccount{Namespace: account.Namespace, Name: account.Name}
-}
-
 func timestamp(t *time.Time) *timestamppb.Timestamp {
 	if t == nil {
 		return nil
@@ -148,9 +144,6 @@ func connectionView(c connection) (*pb.Connection, error) {
 			Issuer: g.issuer, ClientId: g.clientID, Status: grantStatus,
 			CreatedAt:   timestamppb.New(g.createdAt),
 			ActivatedAt: timestamp(g.activatedAt), RevokedAt: timestamp(g.revokedAt),
-		}
-		if g.caller != nil {
-			apiGrant.Caller = serviceAccount(*g.caller)
 		}
 		if g.identity != nil {
 			apiGrant.Identity = identityRef(*g.identity)

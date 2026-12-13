@@ -86,3 +86,18 @@ func inputFor[T any](input catalog.Input[T]) commandInput {
 		},
 	}
 }
+
+func TestHiddenLauncherGrantsAffectAdmissionOnly(t *testing.T) {
+	inputs, err := NewInputs(time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admission, err := inputs.LaunchForAdmission(time.Second, map[string]struct{}{ActionSubmitInput: {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := `{"name":"test-worker","template":"test-template","launcher_grants":["submit_input"]}`
+	checkInputBoundary(t, inputFor(admission), old, false)
+	checkInputBoundary(t, inputFor(inputs.LaunchSandbox), old, true)
+	checkInputBoundary(t, inputFor(admission), `{"name":"test-worker","template":"test-template","launcher_grants":["session_create","session_control","session_read","send_message"]}`, true)
+}

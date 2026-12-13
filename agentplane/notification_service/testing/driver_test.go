@@ -33,6 +33,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -267,11 +268,8 @@ func TestNotificationProcessDriver(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	httpListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		_ = grpcListener.Close()
-		t.Fatal(err)
-	}
+	t.Cleanup(func() { _ = grpcListener.Close() })
+	httpListener := listenertest.Loopback(t)
 	ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	// Announce the bound listener. The caller's first ListSubscriptions establishes service readiness.

@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"net"
 	"net/http"
 	"os"
 	"testing"
@@ -15,6 +14,7 @@ import (
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
@@ -76,10 +76,7 @@ func TestEmbeddedInferenceUsesTheEgressReaderAndServedNamespaces(t *testing.T) {
 	}
 	t.Cleanup(closeIdle)
 	t.Cleanup(grpcServer.Stop)
-	address, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	address := listenertest.Loopback(t)
 	go func() {
 		if err := server.ServeTLS(address, "", ""); err != nil && err != http.ErrServerClosed {
 			t.Errorf("serve embedded inference: %v", err)

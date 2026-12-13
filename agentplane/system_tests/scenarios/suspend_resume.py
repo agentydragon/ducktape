@@ -195,14 +195,7 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
     harness = session_pb2.HARNESS_CODEX
     model_name = (await models_offered_for(client, [harness]))[harness]
     agent = await Agent.create(
-        client,
-        dispatcher,
-        sandbox=target.name,
-        sandbox_uid=target.uid,
-        identity_name=view.identity_name,
-        harness=harness,
-        model=model_name,
-        cwd=WORKING_DIRECTORY,
+        client, dispatcher, sandbox=view, harness=harness, model=model_name, cwd=WORKING_DIRECTORY
     )
     model = scripted.model(old_pod.name, harness)
     # A token is a generation precondition, not authority. Even the operator's current token
@@ -338,14 +331,7 @@ async def an_identity_creates_a_native_session_only_with_an_explicit_binding_gra
     harness = session_pb2.HARNESS_CODEX
     model_name = (await models_offered_for(client, [harness]))[harness]
     agent = await Agent.create(
-        client,
-        dispatcher,
-        sandbox=target.name,
-        sandbox_uid=target.uid,
-        identity_name=view.identity_name,
-        harness=harness,
-        model=model_name,
-        cwd=WORKING_DIRECTORY,
+        client, dispatcher, sandbox=view, harness=harness, model=model_name, cwd=WORKING_DIRECTORY
     )
     model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
     session_id = str(uuid4())
@@ -479,9 +465,7 @@ class _ResumeRun:
         agent = await Agent.create(
             self.client,
             self.dispatcher,
-            sandbox=self.view.target.name,
-            sandbox_uid=self.view.target.uid,
-            identity_name=self.view.identity_name,
+            sandbox=self.view,
             harness=harness,
             model=(await models_offered_for(self.client, [harness]))[harness],
             cwd=cwd,

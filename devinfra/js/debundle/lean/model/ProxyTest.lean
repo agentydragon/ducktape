@@ -2,6 +2,7 @@ module
 
 import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 
 public section
 
@@ -72,23 +73,24 @@ private def checkGetInvariant : IO Unit := do
 
 private def checkTargetDescriptors : IO Unit := do
   let displayKey : DisplayKey := ⟨0, "original"⟩
-  let state := { initialState world 1 [(displayKey, "renamed")] with region := 1 }
+  let initial := { initialState ECMAScriptStartup.world 1 [(displayKey, "renamed")] with region := 1 }
+  let ctor := Val.obj (integerViewConstructor .uint8)
+  let .ok (.obj addr) state := constructTarget 100 ctor ctor [.num 1] initial
+    | throw (IO.userError "could not allocate the proxy target")
+  let .ok () state := writeObj addr (fun o =>
+      { o with props := setOwn o.props (.str "fixed") (.data (.num 1) false false false) }) state
+    | throw (IO.userError "could not install fixed property")
   let targetName : Obj := {
     proto := some functionProto
     props := [(.str "name", .named displayKey false false false)] }
-  let view : Obj := {
-    proto := none
-    integerView := some ⟨"bytes", 1, .uint8⟩
-    props := [(.str "fixed", .data (.num 1) false false false)] }
-  let check (target : Obj) (key : String) (result : Val) : M world Val := do
-    proxyCheckGet (← alloc target) (.str key) result
-  for (target, key, result) in [(targetName, "name", Val.str "renamed"),
-      (view, "0", .num 9), (view, "1", .num 9)] do
-    match check target key result state with
+  let .ok named state := alloc targetName state | throw (IO.userError "could not allocate named target")
+  for (target, key, result) in [(named, "name", Val.str "renamed"),
+      (addr, "0", .num 9), (addr, "1", .num 9)] do
+    match proxyCheckGet target (.str key) result state with
     | .ok v _ => unless v == result do throw (IO.userError s!"wrong trap result for {key}")
     | _ => throw (IO.userError s!"legal trap result rejected for {key}")
-  for (target, key, result) in [(targetName, "name", Val.str "original"), (view, "fixed", .num 9)] do
-    match check target key result state with
+  for (target, key, result) in [(named, "name", Val.str "original"), (addr, "fixed", .num 9)] do
+    match proxyCheckGet target (.str key) result state with
     | .throw (.error .type _) _ => pure ()
     | _ => throw (IO.userError s!"expected TypeError for {key}")
 

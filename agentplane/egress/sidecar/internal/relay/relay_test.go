@@ -74,10 +74,7 @@ func startTestCentralProxy(t *testing.T) *testCentralProxy {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	proxy := &testCentralProxy{
 		listener:   tls.NewListener(listener, security),
 		client:     ca.IssueWithUsage(t, peer, x509.ExtKeyUsageClientAuth),
@@ -274,10 +271,7 @@ func testSidecarConfig(proxyAddress string, svid peertls.Config) config {
 
 func serveTestSidecar(t *testing.T, s *sidecar, middleware ...func(http.Handler) http.Handler) string {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	s.proxyListener = listener
 	handler := s.proxyHandler()
 	for _, wrap := range middleware {
@@ -449,11 +443,7 @@ func TestMTLSFailureRefusesWithoutSendingTheRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	clientCredentials := ca.IssueWithUsage(t, runtimeURI, x509.ExtKeyUsageClientAuth)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = listener.Close() })
+	listener := listenertest.Loopback(t)
 	accepted := make(chan []byte, 4)
 	go func() {
 		for {

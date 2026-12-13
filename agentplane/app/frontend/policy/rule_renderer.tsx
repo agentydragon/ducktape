@@ -178,6 +178,11 @@ function actionScope(actions: Record<string, ListValue>): LimitedText {
   return { value: limitedGroups.value, truncated: truncated || limitedGroups.truncated };
 }
 
+function boundIdentitySummary(identity: NonNullable<Rule["environments"][number]["boundIdentity"]>): string {
+  if (identity.self) return "bound Identity of the binding subject";
+  return `bound Identity ${identity.name || "not configured"}${identity.uid ? ` (UID ${identity.uid})` : " (no UID pin)"}`;
+}
+
 function selectorSummary(selector: Rule["environments"][number]): string {
   const fields: string[] = [];
   if (selector.sandbox) {
@@ -186,9 +191,7 @@ function selectorSummary(selector: Rule["environments"][number]): string {
     );
   }
   if (selector.boundIdentity) {
-    fields.push(
-      `bound Identity ${selector.boundIdentity.self ? "of binding subject" : selector.boundIdentity.name || "not configured"}`
-    );
+    fields.push(boundIdentitySummary(selector.boundIdentity));
   }
   return fields.length ? fields.join(" and ") : "selector has no fields";
 }
@@ -622,10 +625,7 @@ function renderRuleDetails({
                     )}
                     {selector.boundIdentity && (
                       <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-                        bound Identity{" "}
-                        {selector.boundIdentity.self
-                          ? "of the binding subject"
-                          : selector.boundIdentity.name || "not configured"}
+                        {boundIdentitySummary(selector.boundIdentity)}
                       </Text>
                     )}
                     {!selector.sandbox && !selector.boundIdentity && (

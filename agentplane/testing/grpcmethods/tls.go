@@ -61,12 +61,7 @@ func Anonymous(t *testing.T, address, caFile, serverURI string) *grpc.ClientConn
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := grpc.NewClient(address, grpc.WithNoProxy(), grpc.WithTransportCredentials(security))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	return conn
+	return grpcserver.NewClient(t, address, grpc.WithNoProxy(), grpc.WithTransportCredentials(security))
 }
 
 // ServeTLS exercises method policies over real TLS with separately issued client identities.

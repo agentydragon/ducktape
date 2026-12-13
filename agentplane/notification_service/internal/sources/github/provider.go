@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
@@ -61,21 +60,9 @@ func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedS
 // now, the source is deferred, and the cause shows on the shared row that failed rather than on the subscription.
 func (p *Provider) Process(ctx context.Context, claim subscriptionstore.Claim, due subscriptionstore.DueSubscription) (result error) {
 	started := time.Now()
-	if p.metrics != nil {
-		p.metrics.attempt(ctx, started, due.NextSourceCheckAt)
-	}
+	p.metrics.attempt(ctx, started, due.NextSourceCheckAt)
 	defer func() {
-		outcome := reconciliationOutcome(ctx, result)
-		if p.metrics != nil {
-			p.metrics.finish(ctx, started, outcome)
-		}
-		if outcome == "error" {
-			slog.WarnContext(ctx, "GitHub subscription reconciliation failed",
-				"outcome", outcome,
-				"error_type", fmt.Sprintf("%T", result),
-				"duration_seconds", time.Since(started).Seconds(),
-			)
-		}
+		p.metrics.finish(ctx, started, reconciliationOutcome(ctx, result))
 	}()
 
 	source, sourceOK := due.Source.(sourceadapter.GitHubSource)
@@ -149,12 +136,13 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 		nextBranchRefresh := state.LastSuccessAt.Add(p.branchRefreshInterval)
 		retryAt = earlierRetryAt(retryAt, &nextBranchRefresh)
 	}
+	observations := source.CommitObservationSelection()
 	for _, selection := range []struct {
 		event    githubmodel.EventName
 		selected bool
 	}{
-		{githubmodel.EventCheckRun, source.CheckRunObservationsSelected()},
-		{githubmodel.EventStatus, source.CommitStatusObservationsSelected()},
+		{githubmodel.EventCheckRun, observations.CheckRuns},
+		{githubmodel.EventStatus, observations.CommitStatuses},
 	} {
 		if !selection.selected {
 			continue
@@ -180,8 +168,7 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 	deliveries, err := p.fanout.Deliveries(ctx, fanout.Match{
 		SubscriptionID: due.ID, AppID: binding.AppID, Subject: subject,
 		Filters: source.Filters(), Fences: fences,
-		ObserveCheckRuns:      source.CheckRunObservationsSelected(),
-		ObserveCommitStatuses: source.CommitStatusObservationsSelected(),
+		Observations: observations,
 	})
 	if err != nil {
 		return err

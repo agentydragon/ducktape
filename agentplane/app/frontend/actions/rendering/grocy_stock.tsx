@@ -3,9 +3,18 @@ import type { ReactNode } from "react";
 import { z } from "zod";
 
 import { Line } from "../../ui/line";
-import { definePreview, defineReceiptPreview } from "./entry";
-import { apiId, batchError, batchOutcome, displayRef, grocyRequest, objectLink, reference } from "./grocy_shared";
-import type { ActionPresentation } from "./presentation";
+import { definePreview, defineReceiptPreview, type PreviewProps } from "./entry";
+import {
+  type GrocyRenderer,
+  apiId,
+  batchError,
+  batchOutcome,
+  displayRef,
+  grocyRequest,
+  objectLink,
+  reference,
+  stockAmount,
+} from "./grocy_shared";
 import { defineResultPreview, type ResultPreview } from "./result_entry";
 import { Disclosure, DisclosureBody } from "../../../../../util/frontend/disclosure";
 
@@ -168,8 +177,7 @@ function scopedAmount(item: {
 }) {
   return (
     <Line>
-      <strong>{displayRef(item.product, "products")}</strong> · {item.amount}{" "}
-      {item.qu == null ? "stock units" : displayRef(item.qu, "quantity_units")} in{" "}
+      <strong>{displayRef(item.product, "products")}</strong> · {stockAmount(item.amount, item.qu)} in{" "}
       {displayRef(item.location, "locations")}
     </Line>
   );
@@ -396,7 +404,7 @@ const volatileResult = defineResultPreview(
             </Line>
             {rows.map((row, i) => (
               <Line key={i}>
-                {objectLink("product", row.product_id, row.product.name)} · {row.amount} stock units
+                {objectLink("product", row.product_id, row.product.name)} · {stockAmount(row.amount)}
                 {row.best_before_date && ` · ${row.best_before_date}`}
               </Line>
             ))}
@@ -409,7 +417,7 @@ const volatileResult = defineResultPreview(
           {result.missing_products.map((item) => (
             <Line key={item.id}>
               {objectLink("product", item.id, item.product?.name ?? item.name ?? "Open product")} ·{" "}
-              {item.amount_missing} stock units short
+              {stockAmount(item.amount_missing)} short
             </Line>
           ))}
         </Stack>
@@ -433,7 +441,7 @@ const openedReceipt = defineResultPreview(
       {result.map((row, i) => (
         <Stack gap={2} key={i}>
           <Line>
-            Marked {row.amount} stock units as opened · {objectLink("product", row.product_id, "Open product")}
+            Marked {stockAmount(row.amount)} as opened · {objectLink("product", row.product_id, "Open product")}
           </Line>
           {row.transaction_id && (
             <Disclosure summary="Transaction reference">
@@ -448,15 +456,26 @@ const openedReceipt = defineResultPreview(
   )
 );
 
+function OpenStock({ args }: PreviewProps<z.infer<typeof openArgs>>): ReactNode {
+  return (
+    <Stack gap={4}>
+      <Line>
+        {stockAmount(args.amount)} of {displayRef(args.productId, "products")}
+      </Line>
+      {args.stock_entry_id && <Line>Exact stock entry · {args.stock_entry_id}</Line>}
+      {args.allow_subproduct_substitution && <Line>Use variant stock if needed</Line>}
+    </Stack>
+  );
+}
+
 const undoReceipt = defineResultPreview(z.null(), () => <Line>Transaction undone</Line>);
 const undoReview = definePreview(undoArgs, ({ args }) => <Line>Transaction · {args.transactionId}</Line>);
 
-export const grocyStockRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
+export const grocyStockRenderers: readonly GrocyRenderer[] = [
   [
     "stock_add",
     {
       ...grocyRequest(
-        "Add Grocy stock",
         addArgs,
         ({ args }) => (
           <Stack gap="xs">
@@ -484,7 +503,6 @@ export const grocyStockRenderers: ReadonlyMap<string, ActionPresentation> = new 
     "stock_consume",
     {
       ...grocyRequest(
-        "Consume Grocy stock",
         consumeArgs,
         ({ args }) => (
           <Stack gap="xs">
@@ -518,15 +536,14 @@ export const grocyStockRenderers: ReadonlyMap<string, ActionPresentation> = new 
     "stock_set",
     {
       ...grocyRequest(
-        "Set Grocy stock totals",
         setArgs,
         ({ args }) => (
           <Stack gap="xs">
             {args.items.map((item, i) => (
               <Stack gap={2} key={i}>
                 <Line>
-                  <strong>{displayRef(item.product, "products")}</strong> · Set total to {item.new_amount}{" "}
-                  {item.qu == null ? "stock units" : displayRef(item.qu, "quantity_units")}
+                  <strong>{displayRef(item.product, "products")}</strong> · Set total to{" "}
+                  {stockAmount(item.new_amount, item.qu)}
                 </Line>
                 <Line>Storage for added units · {displayRef(item.location, "locations")}</Line>
                 <Fields
@@ -545,8 +562,7 @@ export const grocyStockRenderers: ReadonlyMap<string, ActionPresentation> = new 
             items={args.items}
             show={(item) => (
               <Line>
-                {displayRef(item.product, "products")} · Set total to {item.new_amount}{" "}
-                {item.qu == null ? "stock units" : displayRef(item.qu, "quantity_units")} ·{" "}
+                {displayRef(item.product, "products")} · Set total to {stockAmount(item.new_amount, item.qu)} ·{" "}
                 {displayRef(item.location, "locations")}
               </Line>
             )}
@@ -560,13 +576,11 @@ export const grocyStockRenderers: ReadonlyMap<string, ActionPresentation> = new 
     "stock_transfer",
     {
       ...grocyRequest(
-        "Transfer Grocy stock",
         moveArgs,
         ({ args }) => (
           <Stack gap={4}>
             <Line>
-              <strong>{displayRef(args.product, "products")}</strong> · {args.amount}{" "}
-              {displayRef(args.qu, "quantity_units")}
+              <strong>{displayRef(args.product, "products")}</strong> · {stockAmount(args.amount, args.qu)}
             </Line>
             <Line>
               {displayRef(args.from_location, "locations")} → {displayRef(args.to_location, "locations")}
@@ -578,7 +592,7 @@ export const grocyStockRenderers: ReadonlyMap<string, ActionPresentation> = new 
         ({ args }) => (
           <Stack gap={4}>
             <Line>
-              {args.amount} {displayRef(args.qu, "quantity_units")} · {displayRef(args.product, "products")}
+              {stockAmount(args.amount, args.qu)} · {displayRef(args.product, "products")}
             </Line>
             <Line>
               {displayRef(args.from_location, "locations")} → {displayRef(args.to_location, "locations")}
@@ -593,7 +607,6 @@ export const grocyStockRenderers: ReadonlyMap<string, ActionPresentation> = new 
     "stock_entries_list",
     {
       ...grocyRequest(
-        "View Grocy stock entries",
         entryArgs,
         ({ args }) => (
           <Line>
@@ -621,7 +634,6 @@ export const grocyStockRenderers: ReadonlyMap<string, ActionPresentation> = new 
     "stock_entry_edit",
     {
       ...grocyRequest(
-        "Edit Grocy stock entries",
         editArgs,
         ({ args }) => (
           <Stack gap="xs">
@@ -663,81 +675,31 @@ export const grocyStockRenderers: ReadonlyMap<string, ActionPresentation> = new 
   ],
   [
     "get_product_stock",
-    grocyRequest(
-      "View stock for a Grocy product",
-      productArguments,
-      ({ args }) => <Line>{displayRef(args.productId, "products")}</Line>,
-      productStock
-    ),
+    grocyRequest(productArguments, ({ args }) => <Line>{displayRef(args.productId, "products")}</Line>, productStock),
   ],
   [
     "get_expiring_stock",
-    grocyRequest(
-      "View expiring Grocy stock",
-      expirationArgs,
-      ({ args }) => <Line>Within the next {args.days_ahead} days</Line>,
-      expiringResult
-    ),
+    grocyRequest(expirationArgs, ({ args }) => <Line>Within the next {args.days_ahead} days</Line>, expiringResult),
   ],
-  [
-    "get_expired_stock",
-    grocyRequest(
-      "View expired Grocy stock",
-      noArguments,
-      () => <Line>Stock past its expiration date</Line>,
-      expiredResult
-    ),
-  ],
+  ["get_expired_stock", grocyRequest(noArguments, () => <Line>Stock past its expiration date</Line>, expiredResult)],
   [
     "get_below_minimum_stock",
-    grocyRequest(
-      "View Grocy stock below minimum",
-      noArguments,
-      () => <Line>Compare quantities with each product’s minimum</Line>,
-      belowResult
-    ),
+    grocyRequest(noArguments, () => <Line>Compare quantities with each product’s minimum</Line>, belowResult),
   ],
   [
     "list_volatile_stock",
     grocyRequest(
-      "View Grocy stock needing attention",
       volatileArgs,
       ({ args }) => <Line>Due within {args.due_soon_days ?? 5} days, overdue, expired, or below minimum</Line>,
       volatileResult
     ),
   ],
-  [
-    "open_product_stock",
-    grocyRequest(
-      "Mark Grocy stock as opened",
-      openArgs,
-      ({ args }) => (
-        <Stack gap={4}>
-          <Line>
-            {args.amount} stock units of {displayRef(args.productId, "products")}
-          </Line>
-          {args.stock_entry_id && <Line>Exact stock entry · {args.stock_entry_id}</Line>}
-          {args.allow_subproduct_substitution && <Line>Use variant stock if needed</Line>}
-        </Stack>
-      ),
-      openedReceipt,
-      ({ args }) => (
-        <Stack gap={4}>
-          <Line>
-            {args.amount} stock units of {displayRef(args.productId, "products")}
-          </Line>
-          {args.stock_entry_id && <Line>Exact stock entry · {args.stock_entry_id}</Line>}
-          {args.allow_subproduct_substitution && <Line>Use variant stock if needed</Line>}
-        </Stack>
-      )
-    ),
-  ],
+  ["open_product_stock", grocyRequest(openArgs, OpenStock, openedReceipt, OpenStock)],
   [
     "transaction_undo",
     {
-      fallbackLabel: "Undo Grocy stock transaction",
       pane: { collapsed: undoReview, opened: undoReview },
       details: { arguments: undoReview, result: undoReceipt, emptyResult: <Line>Transaction undone</Line> },
     },
   ],
-]);
+];

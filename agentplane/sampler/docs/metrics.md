@@ -50,7 +50,30 @@ The names below use Prometheus unit and counter suffixes.
   result boundary to the next opposite dispatch boundary. Timestamps are taken
   at journal recording. A newer result or same-side dispatch clears the pending
   pair.
-- `sampler_handoff_phase_seconds` decomposes each completed gap into
+- `sampler_handoff_to_request_seconds` measures from a ready result before
+  persistence through the first matching transport start, immediately before the
+  provider HTTP call or the host frame write. Compare by `direction` and
+  `commit_path` (shared or separate). `sampler_handoff_pairs_total` counts
+  paired, superseded, interrupted and missing endpoints by outcome.
+- `sampler_shared_handoff_phase_seconds` splits that full interval for a shared
+  commit. Both directions use the sampler's own clock. Only the first matching
+  send publishes phases. Rollbacks, missing sends and unordered timestamps
+  produce no partial breakdown. An invalid intermediate timestamp leaves the
+  end-to-end measurement intact.
+  - `ready_to_result` covers preparation before recording the result.
+  - `result_to_dispatch` spans the two journal marks in one transaction.
+  - `dispatch_to_commit` includes remaining writes and the return from commit.
+  - `commit_to_request` includes request rendering and checks. On the host
+    path this can include JavaScript send journaling.
+
+  For a direction, divide each phase's sum by that phase's count over the same
+  interval. The four means should add up to the shared result-to-request mean
+  when counts agree. Check each count against the shared send count. Exclude
+  older replicas during rollout. Percentiles do not add, and the journal and
+  transaction metrics overlap these phases.
+
+- `sampler_handoff_phase_seconds` decomposes the narrower gap between journal
+  marks for separate transactions into
   `result_transaction_finish`, `intervening_transactions`,
   `dispatch_transaction_begin`, and `outside_transactions`. Its `direction` is
   `model_to_cell` or `cell_to_model`. The phase `_sum` values are additive per

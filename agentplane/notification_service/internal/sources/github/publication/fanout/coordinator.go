@@ -17,8 +17,9 @@ type Coordinator struct {
 	runner        *transaction.Runner
 	subscriptions *subscriptionstore.Store
 	// mailbox receives the events the Session Dispatcher stores for each Session.
-	mailbox     mailbox.Appender
-	publication publication.Adapter
+	mailbox        mailbox.Appender
+	publication    publication.Adapter
+	receiptMetrics *receiptMetrics
 }
 
 func New(db *sql.DB, runner *transaction.Runner, subscriptions *subscriptionstore.Store, mailbox mailbox.Appender, publisher publication.Adapter) *Coordinator {

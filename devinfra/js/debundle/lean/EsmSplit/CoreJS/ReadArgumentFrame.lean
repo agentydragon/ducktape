@@ -80,9 +80,9 @@ theorem readArgumentCall_frame {s : State W} {G : Nat → Prop} {R : Addr → Pr
     have orig := readArgumentCall_eq env fn x tail callee.live receiver.live n
     refine ⟨⟨fun H C => ?_, ?_⟩, ?_⟩
     · rw [orig, readArgumentCall_eq env fn x tail (callee.put H C) (receiver.put H C) n]
-      exact frame.replace s H C access runs
+      exact (frame.framesAt s access runs).replace H C
     · rw [orig]
-      exact frame.preserves s access runs
+      exact (frame.framesAt s access runs).preserves
     · rw [orig]
       exact frame.accessible s access runs
 

@@ -20,7 +20,10 @@ func (r *Reconciler) expandGrant(ctx context.Context, grant *policyapi.ServiceAc
 	}
 	var natives []native
 	missing := unavailableSets{reason: RoleSetUnavailable, kind: "KubernetesRoleSets"}
-	for _, ref := range spec.References() {
+	if len(spec.RoleSetRefs) == 0 {
+		return expansion{reason: RoleSetUnavailable, message: "missing RoleSet references"}, nil
+	}
+	for _, ref := range spec.RoleSetRefs {
 		name := ref.Name
 		var set policyapi.KubernetesRoleSet
 		record, err := r.Policies.ReferencedSet(ctx, identitystore.RoleSet, ref.UID)

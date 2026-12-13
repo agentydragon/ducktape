@@ -12,7 +12,6 @@ import (
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -27,6 +26,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -183,14 +183,8 @@ func restart(t *testing.T, tune func(*config)) running {
 		c.RPC.TLS = &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile}
 		c.RPC.Auth = []*listener.SPIFFEAuth{{CAFile: serving.CAFile}}
 	}
-	grpcListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	httpListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	grpcListener := listenertest.Loopback(t)
+	httpListener := listenertest.Loopback(t)
 	server := grpcserver.StartService(t, callDeadline, func(ctx context.Context) error {
 		return serve(ctx, c, grpcListener, httpListener)
 	})

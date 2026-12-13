@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/internal/resumetoken"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -103,12 +104,7 @@ func receiveCaughtUp(t *testing.T, run *sessionWatchRun) *dispatcherpb.WatchSess
 func sessionWatchHub(t *testing.T, databaseURL, name string) *wakeups.Hub {
 	t.Helper()
 	parsed := postgres.URLWithApplicationName(t, databaseURL, name)
-	hub, err := wakeups.Listen(t.Context(), parsed.String(), store.SessionNotifyChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = hub.Close() })
-	return hub
+	return testwakeups.NewHub(t, parsed.String(), store.SessionNotifyChannel)
 }
 
 func sessionWatchService(queueStore *store.Store, hub *wakeups.Hub) *Service {

@@ -23,16 +23,33 @@ Test reconnect after output eviction. In a [replay probe](https://app.buildbuddy
 a process exited with code 7 either before or after the first byte of output. A descendant wrote
 a second byte after exit. With only the second byte retained, gRPC `ReadProcess` returned identical
 responses for both histories at every cursor from 0 through 4. Codex WebSocket replay reported
-`process/exited` at sequence 1 or 2, then output at 3 and close at 4. Preserve the original exit
-sequence across resume so an adapter can reproduce both histories.
+`process/exited` at sequence 1 or 2, then output at 3 and close at 4.
 
-## Reassess which environment variables the native executor should filter
+A [second probe](https://app.buildbuddy.io/invocation/c5f807a2-75ab-43a0-b67a-255ed6d10a74)
+exposed the native exit and close sequence numbers as optional `ReadProcess` response fields.
+For a known, closed process, all 100 comparisons matched the WebSocket notifications across five
+runs, two histories, two retention limits and five cursors. The fields are experimental. A fresh
+adapter also needs to discover retained processes on resume. The [shim](runtime/execution/codexshim/shim.go)
+calls `Session.ProcessIDs()` directly. The typed API lacks that operation.
 
-For each of the six names the [native executor](runtime/execution/README.md) strips even after
-explicit overrides, trace who sets it, whether it can reach the executor, and what access a child
-would gain. Identify which restrictions Agentplane needs for isolation, which Codex clients rely on
-for compatibility, and which can go.
+## Decide which child environment restrictions belong in native execution
 
+The [native executor](runtime/execution/envpolicy/policy.go) follows
+[Codex 0.162.1](https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/protocol/src/shell_environment.rs#L14-L34)
+and strips six names even after explicit overrides. The launcher passes configured
+`harness_environment` values to the executor. A source audit found no Agentplane launcher
+configuration supplying these names. Check deployment-specific inputs before relaxing the policy.
+
+- `CODEX_EXEC_SERVER_NOISE_AUTH_TOKEN` authenticates Noise rendezvous.
+- `CODEX_GUARDIAN_DECISIONS_API_KEY` authenticates Guardian scoring requests.
+- `NODE_REPL_AUTH_TOKEN` authenticates Node REPL MCP requests. Codex separately
+  [allows HTTP header lookup](https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/exec-server/tests/http_request.rs#L46-L84)
+  for this token, as does the [shim](runtime/execution/codexshim/http.go).
+- `OPENAI_FEDERATION_RULE_ID`, `OPENAI_IDENTITY_TOKEN_FILE` and optional
+  `OPENAI_WORKLOAD_IDENTITY_CONTEXT` configure workload identity. Removing the assertion file
+  path from the environment leaves the file's access permissions unchanged.
+
+Decide whether native gRPC needs each restriction independently of Codex compatibility.
 Before removing a restriction, test the intended child environment through both gRPC and the
 Codex WebSocket shim with inheritance, policy overrides and explicit values.
 

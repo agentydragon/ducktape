@@ -2,7 +2,8 @@ package fanout
 
 import (
 	"context"
-	"slices"
+	"fmt"
+	"log/slog"
 	"time"
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
@@ -46,24 +47,22 @@ func (c *Coordinator) CatchUp(ctx context.Context, appID int64) error {
 	}
 }
 
-// Ingest stores a delivery and schedules affected followers, and reports whether the delivery was
-// new. A redelivery with the same content stores nothing and wakes nothing; with other content it fails with
-// githubstate.ErrDeliveryReused.
-//
-// An installation or installation_repositories event invalidates what was learned of the installation: its
-// generation, and those of its repositories' access rows and subjects, move on, so no result read earlier is
-// recorded.
-func (c *Coordinator) Ingest(ctx context.Context, ingest githubstate.Ingest) (bool, error) {
-	var created bool
+// Receive commits a deduplicated receipt. Inline writers also publish here
+// until the deployment has rolled out support for durable receipt processing.
+func (c *Coordinator) Receive(ctx context.Context, ingest githubstate.Ingest, async bool) (bool, error) {
+	var created, enqueued bool
 	err := c.runner.RunNamed(ctx, transaction.OperationIngest, func(tx transaction.Tx) error {
 		// Source facts commit under the GitHub lock before generic subscriptions are woken.
 		started := time.Now()
-		newDelivery, err := githubstate.IngestTx(ctx, tx, ingest, now())
+		newDelivery, queued, err := githubstate.ReceiveTx(ctx, tx, ingest, async)
 		tx.Phase(ctx, transaction.PhaseReceipt, time.Since(started))
 		if err != nil || !newDelivery {
 			return err
 		}
-		created = true
+		created, enqueued = true, queued
+		if queued {
+			return postgres.Notify(ctx, tx, wakeup.GitHubReceiptChannel, "")
+		}
 		return c.publication.Publish(ctx, tx, ingest.AppID, deliveryChanges(ingest))
 	})
 	outcome := transaction.ReceiptStorageNew
@@ -71,26 +70,75 @@ func (c *Coordinator) Ingest(ctx context.Context, ingest githubstate.Ingest) (bo
 		outcome = transaction.ReceiptStorageError
 	} else if !created {
 		outcome = transaction.ReceiptStorageDuplicate
+	} else if enqueued && c.receiptMetrics != nil {
+		c.receiptMetrics.enqueued.Add(context.WithoutCancel(ctx), 1)
 	}
 	transaction.RecordReceiptStorage(ctx, githubEventFamily(ingest.Event), outcome)
 	return created && err == nil, err
 }
 
+func (c *Coordinator) applyNext(ctx context.Context) (bool, error) {
+	var applied bool
+	err := c.runner.RunNamed(ctx, transaction.OperationApplyReceipt, func(tx transaction.Tx) error {
+		d, err := githubstate.ApplyNextTx(ctx, tx)
+		if err != nil || d == nil {
+			return err
+		}
+		applied = true
+		return c.publication.Publish(ctx, tx, d.AppID, deliveryChanges(*d))
+	})
+	if c.receiptMetrics != nil {
+		switch {
+		case err == nil && applied:
+			c.receiptMetrics.applied.Add(context.WithoutCancel(ctx), 1)
+		case err != nil && ctx.Err() == nil:
+			c.receiptMetrics.failures.Add(context.WithoutCancel(ctx), 1)
+		}
+	}
+	return applied && err == nil, err
+}
+
+// RunReceipts starts after LISTEN subscription. Startup, reconnect and coalesced
+// notifications all drain the durable queue to empty. Back off even under new traffic.
+func (c *Coordinator) RunReceipts(ctx context.Context, signals <-chan struct{}) error {
+	for ctx.Err() == nil {
+		applied, err := c.applyNext(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			slog.WarnContext(ctx, "GitHub receipt processing failed, retrying", "error_type", fmt.Sprintf("%T", err))
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(5 * time.Second):
+			}
+		} else if !applied {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-signals:
+			}
+		}
+	}
+	return nil
+}
+
 func githubEventFamily(event string) transaction.EventFamily {
-	switch githubmodel.EventName(event) {
+	name := githubmodel.EventName(event)
+	if name.IsRef() {
+		return transaction.EventFamilyPush
+	}
+	if name.IsCI() {
+		return transaction.EventFamilyCI
+	}
+	switch name {
 	case githubmodel.EventPullRequest, githubmodel.EventPullRequestReview,
 		githubmodel.EventPullRequestReviewComment, githubmodel.EventMergeabilityChanged:
 		return transaction.EventFamilyPullRequest
-	case githubmodel.EventPush, githubmodel.EventCreate, githubmodel.EventDelete:
-		return transaction.EventFamilyPush
 	case githubmodel.EventIssues:
 		return transaction.EventFamilyIssue
-	case githubmodel.EventIssueComment:
-		return transaction.EventFamilyOther
-	case githubmodel.EventCheckRun, githubmodel.EventCheckSuite, githubmodel.EventStatus,
-		githubmodel.EventWorkflowRun, githubmodel.EventWorkflowJob:
-		return transaction.EventFamilyCI
-	case "installation", "installation_repositories", "repository":
+	case githubmodel.EventIssueComment, "installation", "installation_repositories", "repository":
 		return transaction.EventFamilyOther
 	default:
 		return transaction.EventFamilyUnknown
@@ -98,15 +146,16 @@ func githubEventFamily(event string) transaction.EventFamily {
 }
 
 func deliveryChanges(ingest githubstate.Ingest) publication.Changes {
+	event := githubmodel.EventName(ingest.Event)
 	changes := publication.Changes{All: ingest.Event == "installation" || ingest.Event == "installation_repositories"}
 	for _, key := range ingest.Subjects {
 		subject := publication.Subject(key)
 		changes.Subjects = append(changes.Subjects, subject)
-		if key.Kind == "branch" && (ingest.Event == "push" || ingest.Event == "create" || ingest.Event == "delete") {
+		if key.Kind == "branch" && event.IsRef() {
 			changes.Bases = append(changes.Bases, subject)
 		}
 	}
-	if ingest.Repository != nil && ingest.HeadSHA != nil && slices.Contains(githubmodel.CIEvents(), githubmodel.EventName(ingest.Event)) {
+	if ingest.Repository != nil && ingest.HeadSHA != nil && event.IsCI() {
 		changes.Revisions = []publication.Revision{{RepositoryID: ingest.Repository.ID, SHA: *ingest.HeadSHA}}
 	}
 	return changes
@@ -140,6 +189,7 @@ func (c *Coordinator) Cleanup(ctx context.Context, cutoff time.Time) error {
 		if _, err := tx.ExecContext(ctx, `
 			DELETE FROM github_delivery WHERE position IN (
 				SELECT position FROM github_delivery WHERE received_at < $1
+                AND NOT EXISTS (SELECT 1 FROM github_delivery_work WHERE delivery_position = github_delivery.position)
 				ORDER BY received_at, position LIMIT 1000
 			)`, cutoff); err != nil {
 			return err

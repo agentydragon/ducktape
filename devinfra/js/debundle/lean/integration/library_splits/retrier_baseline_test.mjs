@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -104,6 +104,28 @@ const limits = await import(pathToFileURL(path.join(split, "retry-limits.mjs")).
 assert.deepEqual({ ...limits }, { MAX_TASK_TIMEOUT: 60000, MAX_TASK_DELAY: 100, MAX_CONCURRENCY: 1000 });
 const original = await observe(source);
 assert.deepEqual(await observe(path.join(split, "entry.mjs")), original);
+
+// A batch takes the graph route. Forward the last limit from its new owner
+// and exercise the same queue and failure paths through the published entry.
+const graph = path.join(process.env.TEST_TMPDIR, "forwarded");
+const requests = path.join(process.env.TEST_TMPDIR, "forward.json");
+const [move] = JSON.parse(readFileSync(operation, "utf8"));
+const entry = path.basename(source);
+writeFileSync(
+  requests,
+  JSON.stringify([
+    { op: "batch", moves: [{ ...move, source: entry }] },
+    { source: move.target, target: "concurrency.mjs", units: [2] },
+  ])
+);
+const forwarded = JSON.parse(execFileSync(process.env.OPERATIONS, [source, requests, graph]));
+assert.equal(forwarded.status, "accepted");
+assert.deepEqual(readdirSync(graph).sort(), ["concurrency.mjs", entry, move.target].sort());
+const remaining = await import(pathToFileURL(path.join(graph, move.target)));
+const concurrency = await import(pathToFileURL(path.join(graph, "concurrency.mjs")));
+assert.deepEqual({ ...remaining }, { MAX_TASK_TIMEOUT: 60000, MAX_TASK_DELAY: 100 });
+assert.deepEqual({ ...concurrency }, { MAX_CONCURRENCY: 1000 });
+assert.deepEqual(await observe(path.join(graph, entry)), original);
 
 assert.deepEqual(readFileSync(source), originalBytes);
 console.log(JSON.stringify({ original, candidate: verdict.status }));

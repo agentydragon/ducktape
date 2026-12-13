@@ -130,6 +130,7 @@ async def sandbox_scope(cluster: Cluster, client: Client, phase_tracer: trace.Tr
                 sets = sorted({*LAUNCH_DEFAULT_POLICY_SETS, *(policies or [])})
                 identity = await create_scenario_identity(cluster, name, sets)
                 request.identity = identity["name"]
+                request.identity_uid = identity["uid"]
                 try:
                     created = await client.create_sandbox(request)
                 except httpx.HTTPStatusError as error:

@@ -30,6 +30,7 @@ private inductive BindingKind where
   | lexical
   | hoisted
   | parameter
+  | separateParameter
   | simpleCatchParameter
   | imported
   | arguments
@@ -93,12 +94,25 @@ private def reserve (scope : Scope) (resolution : Resolution) (kind : BindingKin
   if kind != .arguments && (id.name == "arguments" || id.name == "eval") then
     throw s!"invalid binding name in JavaScript module: {id.name}"
   if let some existing := scope[id.name]? then
+    if kind == .hoisted && existing.kind == .separateParameter then
+      throw s!"unsupported separate parameter and body bindings: {id.name}"
     if kind == .hoisted && (existing.kind == .hoisted || existing.kind == .parameter) then
       return scope
     throw s!"duplicate binding in JavaScript scope: {id.name}"
   let state ← get
   modify fun state => { state with nextSerial := state.nextSerial + 1 }
   return scope.insert id.name ⟨kind, resolution, state.nextSerial, state.captures.size⟩
+
+/-- Parameter expressions create a separate variable environment for the entire body.
+A computed binding key can capture a parameter just like a default initializer. -/
+private partial def parameterExpression : Pattern → Bool
+  | .assign .. => true
+  | .rest argument => parameterExpression argument
+  | .object properties => properties.any fun
+    | .property (.computed _) _ _ => true
+    | .property _ value _ | .rest value => parameterExpression value
+  | .array elements => elements.any fun element => element.any parameterExpression
+  | .identifier _ | .member _ => false
 
 private partial def foldPatternBindings {α : Type} (add : α → Identifier → Resolver α)
     (acc : α) : Pattern → Resolver α
@@ -453,7 +467,8 @@ private partial def function (env : Environment) (role : FunctionRole) (f : Func
   modify fun state => { state with captures := state.captures.push {} }
   let paramsScope ← if role == .arrow then pure {}
     else reserve {} .nested .arguments { name := "arguments" }
-  let paramsScope ← f.params.foldlM (reservePattern .nested .parameter) paramsScope
+  let kind := if f.params.any parameterExpression then BindingKind.separateParameter else .parameter
+  let paramsScope ← f.params.foldlM (reservePattern .nested kind) paramsScope
   let paramsEnv := env.enterVariables paramsScope
   let params ← f.params.mapM (pattern paramsEnv (.declaration paramsScope))
   let body ← match f.body with

@@ -2,6 +2,7 @@ import { Badge, Code, Group, Paper, Stack, Text } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
 import { z } from "zod";
 
+import { homeAssistantTitles, type HomeAssistantAction } from "../../schemas/home_assistant_titles";
 import { Line } from "../../../ui/line";
 import { Disclosure, DisclosureBody } from "../../../../../../util/frontend/disclosure";
 import { JsonBlock, TextBlock } from "../../../ui/text_block";
@@ -9,10 +10,10 @@ import { definePreview } from "../entry";
 import type { ActionOutcome, ActionPresentation } from "../presentation";
 import { defineResultPreview, type ResultPreview } from "../result_entry";
 
-export type HaRecord = Record<string, unknown>;
+type HaRecord = Record<string, unknown>;
 const record = z.record(z.string(), z.unknown());
 
-export function asRecord(value: unknown): HaRecord | undefined {
+function asRecord(value: unknown): HaRecord | undefined {
   const parsed = record.safeParse(value);
   return parsed.success ? parsed.data : undefined;
 }
@@ -31,7 +32,7 @@ const acronyms: Readonly<Record<string, string>> = {
   ws: "WebSocket",
 };
 
-export function humanField(key: string): string {
+function humanField(key: string): string {
   const words = key
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .replace(/[_-]+/g, " ")
@@ -111,7 +112,7 @@ function Argument({ field, value }: { field: string; value: unknown }): ReactNod
   return <JsonBlock heading={name} value={value} />;
 }
 
-export interface HaResultSpec {
+interface HaResultSpec {
   fields?: readonly string[];
   rows?: readonly string[];
   text?: readonly string[];
@@ -334,7 +335,7 @@ function phase(value: unknown): ActionOutcome | undefined {
   return undefined;
 }
 
-export function haResult(spec: HaResultSpec): ResultPreview {
+function haResult(spec: HaResultSpec): ResultPreview {
   const displayed = [...(spec.fields ?? []), ...(spec.rows ?? []), ...(spec.text ?? []), ...(spec.objects ?? [])];
   const resultSchema = record.refine(
     (value) =>
@@ -400,8 +401,7 @@ export function haResult(spec: HaResultSpec): ResultPreview {
   });
 }
 
-export interface HaActionSpec {
-  title: string;
+interface HaActionSpec {
   modeTitle?: (args: HaRecord) => string;
   target?: readonly string[];
   fields: readonly string[];
@@ -410,7 +410,11 @@ export interface HaActionSpec {
   envelopeResult?: ResultPreview;
 }
 
-export function haAction(spec: HaActionSpec): ActionPresentation {
+export function haActions(specs: [HomeAssistantAction, HaActionSpec][]): [string, ActionPresentation][] {
+  return specs.map(([name, spec]) => [name, haAction(homeAssistantTitles[name], spec)]);
+}
+
+function haAction(title: string, spec: HaActionSpec): ActionPresentation {
   const known = new Set(spec.fields);
   const required = spec.required ?? [];
   const target = spec.target ?? [];
@@ -430,12 +434,12 @@ export function haAction(spec: HaActionSpec): ActionPresentation {
     ) : null;
   });
   return {
-    fallbackLabel: spec.title,
+    fallbackLabel: title,
     label: definePreview(schema, ({ args }) => {
       const targets = target.flatMap((key) => printable(args[key]) ?? []).filter(Boolean);
       return (
         <Text size="sm" fw={600} style={{ overflowWrap: "anywhere" }}>
-          {spec.modeTitle?.(args) ?? spec.title}
+          {spec.modeTitle?.(args) ?? title}
           {targets.length > 0 && (
             <>
               {" "}

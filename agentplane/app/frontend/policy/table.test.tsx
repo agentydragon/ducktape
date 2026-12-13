@@ -30,7 +30,13 @@ const invalidSet = create(PolicySetSchema, {
 const binding = create(PolicyBindingSchema, {
   identity: { name: "mixed", uid: "binding-uid" },
   labels: { [IDENTITY_UID_LABEL]: "identity-uid" },
-  spec: { policySets: ["missing", "invalid", "valid"] },
+  spec: {
+    policySetRefs: [
+      { name: "missing", uid: "missing-uid" },
+      { name: "invalid", uid: "bad-uid" },
+      { name: "valid", uid: "good-uid" },
+    ],
+  },
   egressDiagnostics: create(EgressBindingDiagnosticsSchema, {
     missingSets: ["missing"],
     invalidSets: [{ identity: invalidSet.identity, generation: 2n, reason: "rules[0]: invalid host" }],
@@ -103,7 +109,7 @@ it("keeps every PolicySet available when one binding names many sets", async () 
   );
   const manySetsBinding = create(PolicyBindingSchema, {
     identity: { name: "many-sets", uid: "many-sets-uid" },
-    spec: { policySets: names },
+    spec: { policySetRefs: policySets.map((set) => ({ name: set.identity!.name, uid: set.identity!.uid })) },
     egressDiagnostics: create(EgressBindingDiagnosticsSchema, {
       resolvedSets: policySets.map((set) => ({ identity: set.identity, generation: 1n, ruleIndices: [0] })),
     }),
@@ -118,4 +124,25 @@ it("keeps every PolicySet available when one binding names many sets", async () 
   );
   await act(async () => policySetNameButton(container, "set-17").click());
   expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("set-17.example.org");
+});
+
+it("marks a recreated PolicySet stale and refuses bindings without pinned references", async () => {
+  const stale = create(PolicyBindingSchema, {
+    identity: { name: "stale", uid: "stale-uid" },
+    spec: { policySetRefs: [{ name: "valid", uid: "old-uid" }] },
+  });
+  const absent = create(PolicyBindingSchema, { identity: { name: "absent", uid: "absent-uid" }, spec: {} });
+  const container = await renderWithMantine(
+    <MemoryRouter>
+      <BindingsTable bindings={[stale, absent]} policySets={[validSet]} onRevoke={null} subjectKind="identity" />
+    </MemoryRouter>
+  );
+  expect(container.querySelector('[aria-label="Binding has issues"]')).not.toBeNull();
+  expect(container.textContent).toContain("valid · stale");
+  expect(container.textContent).toContain("No pinned PolicySet references");
+  expect([...container.querySelectorAll("tbody button")].map((button) => button.textContent)).not.toContain("valid");
+  await act(async () => policySetNameButton(container, "valid · stale").click());
+  const details = document.body.querySelector('[role="dialog"]');
+  expect(details?.textContent).toContain("the current PolicySet has UID good-uid");
+  expect(details?.textContent).toContain("Explicitly rebind the current UID to restore this grant.");
 });

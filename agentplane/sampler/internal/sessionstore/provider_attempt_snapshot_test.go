@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -535,13 +536,72 @@ func TestPreparedSamplingCellHandoff(t *testing.T) {
 	}
 }
 
+// Lose the first COMMIT reply on a real PostgreSQL connection. The server may
+// have either committed or rolled back. Subsequent transactions run normally
+// unless the readback itself is the failure under test.
+type handoffConnector struct {
+	driver.Connector
+	mode        string
+	injected    bool
+	afterCommit func()
+}
+
+func (c *handoffConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	conn, err := c.Connector.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &handoffConn{Conn: conn, connector: c}, nil
+}
+
+type handoffConn struct {
+	driver.Conn
+	connector *handoffConnector
+}
+
+func (c *handoffConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
+	if c.connector.injected && c.connector.mode == "readback-failed" {
+		return nil, errors.New("handoff readback unavailable")
+	}
+	tx, err := c.Conn.(driver.ConnBeginTx).BeginTx(ctx, opts)
+	if err != nil || c.connector.injected {
+		return tx, err
+	}
+	return &handoffTx{Tx: tx, connector: c.connector}, nil
+}
+
+type handoffTx struct {
+	driver.Tx
+	connector *handoffConnector
+}
+
+func (tx *handoffTx) Commit() error {
+	finish := tx.Tx.Commit
+	if tx.connector.mode == "commit-rolled-back" {
+		finish = tx.Tx.Rollback
+	}
+	if err := finish(); err != nil {
+		return err
+	}
+	tx.connector.injected = true
+	if tx.connector.afterCommit != nil {
+		tx.connector.afterCommit()
+	}
+	return errors.New("lost handoff COMMIT reply")
+}
+
 func TestToolSamplingHandoff(t *testing.T) {
 	const host = "10000000-0000-4000-8000-000000000001"
 	const command = "tool-handoff"
-	for _, mode := range []string{"connected", "steering", "notification", "interrupt", "host-changed", "command-changed", "another-call", "compact", "dispatch-failed"} {
+	for _, mode := range []string{
+		"connected", "commit-reply-lost", "commit-rolled-back", "readback-failed", "owner-takeover",
+		"steering", "notification", "interrupt", "host-changed", "command-changed", "another-call", "compact", "dispatch-failed",
+	} {
 		t.Run(mode, func(t *testing.T) {
-			ctx := WithTurnCheckpoint(t.Context())
-			store, session, owner := claimedSession(t)
+			store, dsn := newTestStoreWithDSN(t)
+			session := openSessionForStore(t, store, "")
+			owner := claim(t, store, session)
+			ctx := WithTurnCheckpoint(t.Context(), owner)
 			admitProviderCommand(t, store, owner, session.ID, command, false)
 			if err := store.StampCodeHostInstance(ctx, owner, host); err != nil {
 				t.Fatal(err)
@@ -587,11 +647,40 @@ func TestToolSamplingHandoff(t *testing.T) {
 			}
 			before := snapshotFixtureCursor(t, store, session.ID)
 			result := ToolResult{Output: []protocol.ContentPart{{Type: "input_text", Text: "unique-tool-output"}}}
-			model, wire, started, err := store.FinishToolAndBeginSampling(ctx, owner, cell.IntentID, cell.Call, result, next)
-			if err != nil {
+			readerOwner := owner
+			writer := *store
+			var fault *handoffConnector
+			switch mode {
+			case "commit-reply-lost", "commit-rolled-back", "readback-failed", "owner-takeover":
+				connector, err := pq.NewConnector(dsn)
+				if err != nil {
+					t.Fatal(err)
+				}
+				fault = &handoffConnector{Connector: connector, mode: mode}
+				if mode == "owner-takeover" {
+					fault.afterCommit = func() {
+						expireLease(t, store, session)
+						readerOwner = claim(t, store, session)
+					}
+				}
+				writer.db = sql.OpenDB(fault)
+				defer writer.db.Close()
+			}
+			model, wire, started, err := writer.FinishToolAndBeginSampling(ctx, owner, cell.IntentID, cell.Call, result, next)
+			if fault != nil && !fault.injected {
+				t.Fatalf("did not reach COMMIT: %v", err)
+			}
+			if mode == "readback-failed" || mode == "owner-takeover" {
+				if !errors.As(err, new(*ProviderAdvanceReadError)) || started != nil || model != "" || len(wire) != 0 {
+					t.Fatalf("expected deferred provider recovery, got model=%q snapshot=%t wire=%d err=%v", model, started != nil, len(wire), err)
+				}
+			} else if err != nil {
 				t.Fatal(err)
 			}
-			current := snapshotFixtureRead(t, store, owner)
+			if mode == "owner-takeover" && !errors.As(err, new(*LostOwnershipError)) {
+				t.Fatalf("expected owner fence failure: %v", err)
+			}
+			current := snapshotFixtureRead(t, store, readerOwner)
 			transcript, err := json.Marshal(current.Transcript)
 			if err != nil || bytes.Count(transcript, []byte("unique-tool-output")) != 1 {
 				t.Fatalf("tool output not settled exactly once: %s %v", transcript, err)
@@ -603,7 +692,13 @@ func TestToolSamplingHandoff(t *testing.T) {
 			if len(events) < 3 || events[2].GetEvent().GetItemCompleted().GetTool() == nil {
 				t.Fatalf("missing tool completion in %d events", len(events))
 			}
-			if mode != "connected" {
+			if mode == "readback-failed" || mode == "owner-takeover" {
+				if current.Pending == nil || current.Pending.Kind != PendingIntentSampling || len(events) != 5 {
+					t.Fatalf("missing committed provider intent: pending=%v events=%d", current.Pending, len(events))
+				}
+				return
+			}
+			if mode != "connected" && mode != "commit-reply-lost" {
 				if started != nil || model != "" || len(wire) != 0 || current.Pending != nil || len(events) != 3 {
 					t.Fatalf("expected result only: model=%q pending=%v events=%d", model, current.Pending, len(events))
 				}

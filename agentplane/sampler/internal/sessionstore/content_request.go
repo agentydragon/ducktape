@@ -16,7 +16,7 @@ import (
 	"github.com/lib/pq"
 )
 
-func renderProviderRequest(store *contentdb.Store, request ProviderRequest) ([]byte, error) {
+func renderProviderRequest(store *contentdb.Reader, request ProviderRequest) ([]byte, error) {
 	ids, err := store.LoadContext(request.ContextID)
 	if err != nil {
 		return nil, err
@@ -37,10 +37,20 @@ func (s *Store) renderStartedProviderRequest(ctx context.Context, owner Owner, i
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
+	checkpoint := turnCheckpoint(ctx)
+	if checkpoint != nil && checkpoint.owner != owner {
+		checkpoint = nil
+	}
 	var body []byte
+	var reader *contentdb.Reader
 	err := postgres.ReadTransaction(ctx, s.db, sql.TxOptions{ReadOnly: true}, func(tx *sql.Tx) error {
+		if checkpoint != nil {
+			reader = contentdb.NewCachedReader(ctx, tx, samplerContentReferences, checkpoint.providerContent.Load())
+		} else {
+			reader = &newContentDB(ctx, tx).Reader
+		}
 		var err error
-		body, err = renderProviderRequest(newContentDB(ctx, tx), *request)
+		body, err = renderProviderRequest(reader, *request)
 		if err != nil {
 			return err
 		}
@@ -62,8 +72,18 @@ func (s *Store) renderStartedProviderRequest(ctx context.Context, owner Owner, i
 		}
 		return checkInterrupt(ctx, tx, owner)
 	})
+	var workingSet *contentdb.WorkingSet
+	if err == nil {
+		if checkpoint != nil {
+			workingSet = reader.TakeWorkingSet()
+		}
+		err = ctx.Err()
+	}
 	if err != nil {
 		return id, nil, fmt.Errorf("render committed provider request %s: %w", id, err)
+	}
+	if checkpoint != nil {
+		checkpoint.providerContent.Store(workingSet)
 	}
 	return id, body, nil
 }
@@ -116,7 +136,7 @@ func (s *Store) LoadProviderRequest(ctx context.Context, sessionID, ownerKey, re
 		if intent.ProviderRequest == nil || intent.ProfileID == "" {
 			return protocol.ErrMissing
 		}
-		body, err := renderProviderRequest(newContentDB(ctx, tx), *intent.ProviderRequest)
+		body, err := renderProviderRequest(&newContentDB(ctx, tx).Reader, *intent.ProviderRequest)
 		if err != nil {
 			return err
 		}

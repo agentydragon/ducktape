@@ -19,26 +19,11 @@ def live_openai_model() -> str:
     params=[pytest.param(False, id="mock"), pytest.param(True, id="live", marks=pytest.mark.live_openai_api)]
 )
 def mock_or_live(request, live_openai_model):
-    """Select a scripted model or the live client for the same test.
+    """Use @mock_or_live(DecoratorMock) to run a script or bypass it entirely with a live client."""
 
-    In MOCK mode, delegates to mock_cls.mock() so the generator runs.
-    In LIVE mode, returns a live OpenAI client; the generator is never executed.
-
-    Usage::
-
-        async def test_foo(mock_or_live, ...):
-            @mock_or_live(DecoratorMock)
-            def client(m: DecoratorMock):
-                yield
-                yield m.assistant_text("done")
-
-            agent = Agent(client=client, ...)
-    """
-
-    def factory(mock_cls, *args, **kwargs):
+    def factory(mock_cls):
         if request.param:
-            live_client = build_client(live_openai_model)
-            return lambda fn: live_client
-        return mock_cls.mock(*args, **kwargs)
+            return lambda fn: build_client(live_openai_model)
+        return mock_cls
 
     return factory

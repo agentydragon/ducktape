@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, readdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { build, version } from "esbuild";
 import { parseModule } from "../../../native_js/parse_module.mjs";
+import { bindingReferences, checkImports } from "./import_readback.mjs";
+import { attribute } from "../source_ownership.mjs";
 import { replay } from "./replay.mjs";
 
 const upstreamEntry = "d3-shape/src/index.js";
@@ -35,8 +37,7 @@ function syntax(nodes) {
   );
 }
 
-function checkPlacement(inputs, { entry, out, verdict }) {
-  const { body, sourceText } = parseModule(entry);
+function checkPlacement(inputs, { out, verdict }, { body, sourceText }, entryName, moves, moduleName) {
   const contributingInputs = Object.keys(inputs).filter((name) => inputs[name].bytesInOutput > 0);
   assert.deepEqual(
     Object.keys(inputs)
@@ -47,7 +48,7 @@ function checkPlacement(inputs, { entry, out, verdict }) {
 
   // In this hash-pinned esbuild bundle, path comments are on their own lines
   // between statements. Never scan inside a statement (including template strings).
-  const expected = new Map([[outputEntry, [body.at(-1)]]]);
+  const expected = new Map([[entryName, [body.at(-1)]]]);
   const markers = [];
   let statements;
   let end = 0;
@@ -58,7 +59,7 @@ function checkPlacement(inputs, { entry, out, verdict }) {
       if (!Object.hasOwn(inputs, file)) continue;
       markers.push(file);
       statements = [];
-      expected.set(file.replace(/^d3-shape\//, "").replace(/\.js$/, ".mjs"), statements);
+      expected.set(moduleName(file), statements);
     }
     statements.push(node);
     end = node.end;
@@ -70,15 +71,49 @@ function checkPlacement(inputs, { entry, out, verdict }) {
     .sort();
   assert.deepEqual(files, [...expected.keys()].sort());
   assert.deepEqual(verdict.modules.toSorted(), files);
+  // The original public export list stays in the entry. Check each ordinal,
+  // including writes such as prototype assignments, against the input markers.
+  const owners = new Map([[151, entryName]]);
+  for (const { source, target, units } of moves) {
+    assert.equal(source, entryName);
+    assert.deepEqual(
+      units,
+      expected.get(target).map((node) => body.indexOf(node)),
+      target
+    );
+    for (const i of units) {
+      assert(!owners.has(i));
+      owners.set(i, target);
+    }
+  }
+  assert.equal(owners.size, body.length);
+  const edges = bindingReferences(body)
+    .map(({ use, name, definition }) => ({
+      from: owners.get(use),
+      to: owners.get(definition),
+      name,
+    }))
+    .filter(({ from, to }) => from !== to);
+  const imports = new Map(moves.map(({ target, importOrder }) => [target, importOrder ?? []]));
+  imports.set(
+    entryName,
+    moves.map((m) => m.target).filter((to) => edges.some((e) => e.from === entryName && e.to === to))
+  );
   for (const [file, original] of expected) {
     assert.ok(original.length > 0, file);
-    const emitted = parseModule(path.join(out, file)).body.filter(
+    const program = parseModule(path.join(out, file));
+    checkImports(program, file, imports.get(file), edges);
+    const emitted = program.body.filter(
       (stmt) =>
         stmt.type !== "ImportDeclaration" &&
-        (file === outputEntry || stmt.type !== "ExportNamedDeclaration" || stmt.declaration)
+        (file === entryName || stmt.type !== "ExportNamedDeclaration" || stmt.declaration)
     );
     assert.deepEqual(syntax(emitted), syntax(original), file);
   }
+  const reached = new Set([entryName]);
+  for (const name of reached) for (const provider of imports.get(name)) reached.add(provider);
+  assert.deepEqual(reached, new Set(files), "detached output modules");
+  return { imports, edges };
 }
 
 function observe(api, exports) {
@@ -153,7 +188,7 @@ function observe(api, exports) {
   };
 }
 
-export async function replayD3Shape(output) {
+export async function replayD3Shape(output, sourceFiles = false) {
   assert.equal(version, "0.28.2");
   const root = path.join(output, "d3-sources");
   const inputs = [
@@ -169,6 +204,8 @@ export async function replayD3Shape(output) {
     mainFields: ["module", "main"],
     target: "es2022",
     write: false,
+    sourcemap: "external",
+    outfile: "bundle.mjs",
     metafile: true,
     plugins: [
       {
@@ -179,22 +216,66 @@ export async function replayD3Shape(output) {
       },
     ],
   });
-  const [artifact] = Object.values(bundle.metafile.outputs);
+  const artifact = bundle.metafile.outputs["bundle.mjs"];
   assert.deepEqual(artifact.imports, []);
   assert.deepEqual(Object.keys(artifact.inputs).sort(), inputs.sort());
 
   const exports = parseModule(path.join(root, upstreamEntry))
     .body.flatMap((stmt) => stmt.specifiers.map(({ exported }) => exported.name))
     .sort();
-  const source = bundle.outputFiles[0].text;
+  const source = bundle.outputFiles.find((f) => f.path.endsWith(".mjs")).text;
+  const map = JSON.parse(bundle.outputFiles.find((f) => f.path.endsWith(".map")).text);
+  const entryName = sourceFiles ? "entry.mjs" : outputEntry;
+  const moduleName = (file) => (sourceFiles ? file + ".mjs" : file.replace(/^d3-shape\//, "").replace(/\.js$/, ".mjs"));
+  const input = path.join(output, "bundle.mjs");
+  writeFileSync(input, source);
+  const parsed = parseModule(input);
+  assert.equal(parsed.body.length, 152);
+  assert.equal(parsed.body.at(-1).type, "ExportNamedDeclaration");
+  let operations = new URL("./d3_shape.json", import.meta.url);
+  if (sourceFiles) {
+    const units = parsed.body.map((node) => ({ node, start: node.start, end: node.end }));
+    const { rows } = attribute("d3-shape", source, units, map, bundle.metafile);
+    const owners = rows.map(({ classification, originals }, i) => {
+      if (i === 151) {
+        assert.equal(classification, "generated");
+        return entryName;
+      }
+      assert.equal(classification, "source_file");
+      return moduleName(originals[0].file);
+    });
+    const order = [...new Set(owners.slice(0, -1))];
+    const refs = bindingReferences(parsed.body);
+    const moves = order.map((target) => ({
+      source: entryName,
+      target,
+      units: owners.flatMap((owner, i) => (owner === target ? [i] : [])),
+      importOrder: order.filter(
+        (to) => to !== target && refs.some((r) => owners[r.use] === target && owners[r.definition] === to)
+      ),
+    }));
+    operations = path.join(output, "source-files.json");
+    writeFileSync(operations, JSON.stringify(moves));
+  }
   const result = await replay(
     output,
     "d3_shape",
     source,
     "a4b7d66db2dfa93ad77a6912cf088851cd8987b26c0e913d44c270ce314850f5",
     (api) => observe(api, exports),
-    outputEntry
+    {
+      flags: ["--host-promise", "ecmascript"],
+      outputEntry: entryName,
+      operations: sourceFiles ? operations : undefined,
+    }
   );
-  if (result.verdict.status === "accepted") checkPlacement(artifact.inputs, result);
+  if (result.verdict.status === "accepted") {
+    const { verdict } = result;
+    assert.equal(verdict.guarantees.length, 52);
+    assert.equal(verdict.reference.units, 151);
+    const moves = JSON.parse(readFileSync(operations));
+    const { imports, edges } = checkPlacement(artifact.inputs, result, parsed, entryName, moves, moduleName);
+    return { ...result, checkImports: (file, program) => checkImports(program, file, imports.get(file), edges) };
+  }
   return result;
 }

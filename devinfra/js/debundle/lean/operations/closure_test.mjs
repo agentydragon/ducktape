@@ -228,6 +228,82 @@ test("accept a cyclic move whose entry already exports the function's capture", 
   assert.equal(invokeExport(path.join(out, "entry.mjs")), '["result",15]\n');
 });
 
+test("an authored owner can import a retained public capture but cannot expose a private one", () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "owner-cycle-"));
+  const source = path.join(root, "entry.mjs");
+  const config = path.join(root, "config.yaml");
+  const modules = mkdtempSync(path.join(root, "modules-"));
+  writeFileSync(
+    config,
+    `main_chunk_id: main
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: inline_in_entry}}
+import_order: {main: [multiply]}
+`
+  );
+  const multiply = path.join(modules, "multiply.yaml");
+  const selector = `members:
+  - name: mul
+    selector:
+      binding: { name: mul, kind: function_declaration }
+`;
+  function split(name, exposed, extraMember = "") {
+    const out = path.join(root, name);
+    writeFileSync(multiply, selector + extraMember);
+    writeFileSync(
+      source,
+      `const scale = 3; function mul(x) { return x * scale; } export { mul as result${exposed ? ", scale" : ""} };`
+    );
+    const before = invokeExport(source);
+    assert.equal(before, '["mul",15]\n');
+    const run = spawnSync(
+      process.env.OPERATIONS,
+      ["--spec-config", config, "--modules-root", modules, "--chunk", "main=entry.mjs", source, out],
+      { encoding: "utf8" }
+    );
+    assert.ifError(run.error);
+    assert.equal(run.signal, null, run.stderr);
+    const verdict = JSON.parse(run.stdout);
+    if (run.status === 1) {
+      assert.equal(verdict.status, "rejected");
+      assert.equal(verdict.certificateStartup, undefined);
+      assert.equal(existsSync(out), false);
+    }
+    return { status: run.status, verdict, out, before };
+  }
+
+  const hidden = split("private", false);
+  assert.equal(hidden.status, 1, JSON.stringify(hidden.verdict));
+  assert.equal(hidden.verdict.refusal.primaryCause, "unclaimed");
+  assert.deepEqual(
+    hidden.verdict.refusal.missingDependencies.map(({ readerModule, module, binding }) => [
+      readerModule,
+      module,
+      binding,
+    ]),
+    [["main/multiply.mjs", "entry.mjs", "scale"]]
+  );
+
+  const { status, verdict, out, before } = split("public", true);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.status, "accepted");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(namedImports(path.join(out, "main/multiply.mjs")), [["../entry.mjs", ["scale"]]]);
+  assert.equal(invokeExport(path.join(out, "entry.mjs")), before);
+
+  const together = split(
+    "together",
+    false,
+    `  - name: scale
+    selector:
+      binding: { name: scale, kind: variable_declarator }
+`
+  );
+  assert.equal(together.status, 0, JSON.stringify(together.verdict));
+  assert.deepEqual(namedImports(path.join(together.out, "main/multiply.mjs")), []);
+  assert.equal(invokeExport(path.join(together.out, "entry.mjs")), together.before);
+});
+
 test("refuse a closure that can observe its original module URL", () => {
   rejectMove(
     "const url = () => import.meta.url; export const result = url;",

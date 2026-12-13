@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
+	githubfilters "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/filters"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
@@ -23,19 +23,19 @@ func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Deli
 	if len(match.Filters) == 0 || len(match.Fences) == 0 {
 		return nil, errors.New("a GitHub match needs filters and fences")
 	}
-	var args argList
+	var args githubfilters.Args
 	accessible := make([]string, len(match.Fences))
 	for i, fence := range match.Fences {
 		accessible[i] = fmt.Sprintf("(d.repository_id = %s AND d.installation_id = %s)",
-			args.add(fence.Key.RepositoryID), args.add(fence.Key.InstallationID))
+			args.Add(fence.Key.RepositoryID), args.Add(fence.Key.InstallationID))
 	}
 	selected := make([]string, len(match.Filters))
 	for i, filter := range match.Filters {
-		selected[i] = "(d.event = " + args.add(string(filter.Event))
+		selected[i] = "(d.event = " + args.Add(string(filter.Event))
 		if filter.Actions != nil {
 			actions := make([]string, len(filter.Actions))
 			for j, action := range filter.Actions {
-				actions[j] = args.add(action)
+				actions[j] = args.Add(action)
 			}
 			selected[i] += " AND d.action IN (" + strings.Join(actions, ", ") + ")"
 		}
@@ -53,11 +53,12 @@ func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Deli
 		}
 		selected[i] += ")"
 	}
-	ci := make([]string, len(model.CIEvents()))
-	for i, event := range model.CIEvents() {
-		ci[i] = args.add(string(event))
+	ciEvents := model.CIEvents()
+	ci := make([]string, len(ciEvents))
+	for i, event := range ciEvents {
+		ci[i] = args.Add(string(event))
 	}
-	repository, kind, key := args.add(match.Subject.RepositoryID), args.add(match.Subject.Kind), args.add(match.Subject.Key)
+	repository, kind, key := args.Add(match.Subject.RepositoryID), args.Add(match.Subject.Kind), args.Add(match.Subject.Key)
 	about := "(d.event IN (" + strings.Join(ci, ", ") + `) AND EXISTS (
 		SELECT 1 FROM github_subject_revision r
 		WHERE r.repository_id = ` + repository + ` AND r.kind = ` + kind + ` AND r.subject_key = ` + key + `
@@ -68,14 +69,14 @@ func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Deli
 		WHERE ds.delivery_position = d.position AND ds.repository_id = ` + repository + ` AND ds.kind = ` + kind + `
 			AND ds.subject_key = ` + key + `) OR ` + about
 	}
-	subscription := args.add(match.SubscriptionID)
+	subscription := args.Add(match.SubscriptionID)
 	excludeNormalizedCommit := ""
 	if match.Subject.Kind == "pull_request" {
 		var excluded []string
-		if match.ObserveCheckRuns {
+		if match.Observations.CheckRuns {
 			excluded = append(excluded, `(d.commit_normalized AND d.event = 'check_run')`)
 		}
-		if match.ObserveCommitStatuses {
+		if match.Observations.CommitStatuses {
 			excluded = append(excluded, `(d.commit_normalized AND d.event = 'status')`)
 		}
 		if len(excluded) > 0 {
@@ -85,7 +86,7 @@ func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Deli
 	rows, err := c.db.QueryContext(ctx, `
 		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.fact
 		FROM github_delivery d
-		WHERE d.app_id = `+args.add(match.AppID)+`
+		WHERE d.app_id = `+args.Add(match.AppID)+`
 			AND d.fact <> 'null'::jsonb
 			AND (`+strings.Join(accessible, " OR ")+`)
 			AND (`+strings.Join(selected, " OR ")+`)
@@ -124,7 +125,7 @@ func insertMatchingNoise(t *testing.T, g githubFixture, count int) {
 	err := g.runner.Run(t.Context(), func(tx transaction.Tx) error {
 		for range count {
 			noise := g.delivery("check_run", withAction("completed"), atCommit(commitC), labelled("unrelated commit"))
-			created, err := githubstate.IngestTx(t.Context(), tx, noise, time.Now())
+			created, _, err := githubstate.ReceiveTx(t.Context(), tx, noise, false)
 			if err != nil {
 				return err
 			}
@@ -166,6 +167,7 @@ func TestSubjectFirstDeliveryPagesMatchDeliveryFirstQuery(t *testing.T) {
 		AppID:          g.app,
 		Subject:        sub.Subject,
 		Filters:        sub.Source.Filters(),
+		Observations:   sub.Source.CommitObservationSelection(),
 		Fences: []githubstate.AccessFence{
 			g.validate(t, g.access()),
 			g.validate(t, secondBaseGrant),
@@ -257,13 +259,12 @@ func TestSubjectFirstDeliveryPagesPreserveCommitObservationSuppression(t *testin
 		g.app, generatedStatus.DeliveryID)
 
 	match := Match{
-		SubscriptionID:        sub.ID,
-		AppID:                 g.app,
-		Subject:               sub.Subject,
-		Filters:               sub.Source.Filters(),
-		ObserveCheckRuns:      sub.Source.CheckRunObservationsSelected(),
-		ObserveCommitStatuses: sub.Source.CommitStatusObservationsSelected(),
-		Fences:                []githubstate.AccessFence{g.validate(t, g.access())},
+		SubscriptionID: sub.ID,
+		AppID:          g.app,
+		Subject:        sub.Subject,
+		Filters:        sub.Source.Filters(),
+		Observations:   sub.Source.CommitObservationSelection(),
+		Fences:         []githubstate.AccessFence{g.validate(t, g.access())},
 	}
 	want, err := deliveryFirstPage(t.Context(), g.coordinator, match)
 	if err != nil {

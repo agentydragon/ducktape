@@ -11,4 +11,7 @@ go_test(
     name = "duplex_test",
     srcs = ["duplex_test.go"],
     embed = [":duplex"],
+    deps = [
+        "//agentplane/testing/listenertest",
+    ],
 )

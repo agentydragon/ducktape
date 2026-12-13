@@ -12,6 +12,7 @@ import (
 	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
@@ -22,6 +23,7 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -106,11 +108,7 @@ func serveGRPC(t *testing.T, workload rulesCaller, index *policy.Index) rulesFix
 				return &tls.Certificate{}, nil
 			}
 		}
-		connection, err := grpc.NewClient(socket.Addr().String(), grpc.WithTransportCredentials(grpccredentials.NewTLS(clientTLS)), grpc.WithNoProxy())
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = connection.Close() })
+		connection := grpcserver.NewClient(t, socket.Addr().String(), grpc.WithTransportCredentials(grpccredentials.NewTLS(clientTLS)), grpc.WithNoProxy())
 		return egressrulespb.NewEgressRulesClient(connection)
 	}
 	return rulesFixture{client: dial(true), noCertificate: dial(false), reader: reader}
@@ -157,7 +155,7 @@ func TestGetRulesDiscoversPostgresTargetWithoutCredentialMaterial(t *testing.T) 
 	workload := rulesWorkload(t, "db-reader")
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(workload.Identity)
-	index.Rules.PutPolicySet(policySet(workload.policy.Namespace(), "database", policyapi.Rule{
+	index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "database", policyapi.Rule{
 		Type: resources.PostgresRuleType, CredentialRef: &policyapi.CredentialRef{Name: "db-reader", UID: "credential-uid"},
 		Postgres: &policyapi.PostgresRule{
 			Host: "postgres.example.test", Port: 6432, Databases: []string{"application", "analytics"},
@@ -209,7 +207,7 @@ func TestGetRulesDoesNotAdvertiseUnpinnedCredential(t *testing.T) {
 			workload := rulesWorkload(t, "sb")
 			index := policy.NewIndex()
 			index.Rules.PutIdentity(workload.Identity)
-			index.Rules.PutPolicySet(policySet(workload.policy.Namespace(), "github", policyapi.Rule{
+			index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "github", policyapi.Rule{
 				Type: resources.EgressRuleType, Hosts: []string{"api.github.com"},
 				CredentialRef: &policyapi.CredentialRef{Name: githubCredential.Name, UID: uid},
 			}))
@@ -232,10 +230,10 @@ func TestGetRulesNamesEachTargetByItsOwnFields(t *testing.T) {
 	workload := rulesWorkload(t, "sb")
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(workload.Identity)
-	index.Rules.PutPolicySet(policySet(workload.policy.Namespace(), "all-targets", githubRule))
+	index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "all-targets", githubRule))
 	index.Rules.PutBinding(binding(workload.policy.Namespace(), workload.Identity, "b", "all-targets"))
 	index.PutCredential(resources.Credential{
-		UID: testCredentialUID("github-pat"), Name: "github-pat", Description: description, Source: resources.SecretKey{Name: "github", Key: "token"},
+		UID: policytest.CredentialUID("github-pat"), Name: "github-pat", Description: description, Source: resources.SecretKey{Name: "github", Key: "token"},
 		Targets: []resources.Target{
 			resources.WholeValue{Header: "X-Key"},
 			resources.SchemeToken{Header: "Authorization", Scheme: "Bearer"},
@@ -275,7 +273,7 @@ func TestGetRulesKeepsAnEmptyListDistinctFromAnAbsentOne(t *testing.T) {
 	workload := rulesWorkload(t, "sb")
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(workload.Identity)
-	index.Rules.PutPolicySet(policySet(workload.policy.Namespace(), "none", policyapi.Rule{
+	index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "none", policyapi.Rule{
 		Type: resources.EgressRuleType, Hosts: []string{"a.example.com"}, Methods: []string{}, Paths: []string{},
 	}))
 	index.Rules.PutBinding(binding(workload.policy.Namespace(), workload.Identity, "b", "none"))

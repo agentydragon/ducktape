@@ -6,4 +6,5 @@ go_library(
     srcs = ["yamltest.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/testing/yamltest",
     visibility = ["//agentplane:__subpackages__"],
+    deps = ["//agentplane/testing/jsonassert"],
 )

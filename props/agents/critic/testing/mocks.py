@@ -9,7 +9,7 @@ class CriticMock(SubprocessExecMock):
     """Mock for critic agent with tool convenience methods.
 
     Example:
-        @CriticMock.mock()
+        @CriticMock
         def mock(m: CriticMock) -> PlayGen:
             yield None  # First request
             yield m.insert_issue("issue-1", "Found dead code")

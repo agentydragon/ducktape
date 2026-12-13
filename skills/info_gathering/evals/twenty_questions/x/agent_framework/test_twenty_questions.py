@@ -8,9 +8,7 @@ simulator inline), so the replay sequence is:
 
 import json
 from pathlib import Path
-from unittest.mock import MagicMock
 
-import pytest
 import pytest_bazel
 from agent_framework import ChatResponse, Content, Message
 
@@ -57,14 +55,6 @@ def _sim_invalid(reason: str) -> ChatResponse:
     return _tool_call_reply("invalid_input", {"reason": reason})
 
 
-@pytest.fixture
-def _patch_prompts(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "skills.info_gathering.evals.twenty_questions.x.agent_framework.twenty_questions.load_sim_prompt",
-        MagicMock(return_value="You are the simulator."),
-    )
-
-
 async def _run_with_replay(
     *, completions: list[ChatResponse], tmp_path: Path, variant_name: str = "states"
 ) -> RunSummary:
@@ -96,7 +86,6 @@ async def _run_with_replay(
         )
 
 
-@pytest.mark.usefixtures("_patch_prompts")
 async def test_correct_guess(tmp_path: Path) -> None:
     """Guesser asks a question then guesses correctly on turn 2."""
     summary = await _run_with_replay(
@@ -110,7 +99,6 @@ async def test_correct_guess(tmp_path: Path) -> None:
     assert summary.framework == "agent_framework"
 
 
-@pytest.mark.usefixtures("_patch_prompts")
 async def test_timeout(tmp_path: Path) -> None:
     """Guesser never guesses correctly and hits the turn limit."""
     completions: list[ChatResponse] = []
@@ -125,7 +113,6 @@ async def test_timeout(tmp_path: Path) -> None:
     assert summary.turns == 20
 
 
-@pytest.mark.usefixtures("_patch_prompts")
 async def test_correct_on_first_turn(tmp_path: Path) -> None:
     """Guesser guesses correctly immediately on turn 1."""
     summary = await _run_with_replay(completions=[_guesser_guess("New Mexico"), _sim_correct()], tmp_path=tmp_path)
@@ -135,7 +122,6 @@ async def test_correct_on_first_turn(tmp_path: Path) -> None:
     assert summary.turns == 1
 
 
-@pytest.mark.usefixtures("_patch_prompts")
 async def test_sort_of_response(tmp_path: Path) -> None:
     """Simulator responds with sort_of, game continues."""
     summary = await _run_with_replay(
@@ -147,7 +133,6 @@ async def test_sort_of_response(tmp_path: Path) -> None:
     assert summary.result.turns == 2
 
 
-@pytest.mark.usefixtures("_patch_prompts")
 async def test_invalid_input_does_not_consume_turn(tmp_path: Path) -> None:
     """Simulator returns invalid_input, turn is refunded."""
     summary = await _run_with_replay(
@@ -182,7 +167,6 @@ def _check_output_files(tmp_path: Path) -> None:
     assert summary_data["result"]["kind"] == "correct"
 
 
-@pytest.mark.usefixtures("_patch_prompts")
 async def test_log_files_written(tmp_path: Path) -> None:
     """JSONL and summary files are written with correct content."""
     await _run_with_replay(completions=[_guesser_guess("New Mexico"), _sim_correct()], tmp_path=tmp_path)

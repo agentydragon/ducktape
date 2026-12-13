@@ -127,16 +127,17 @@ body and begins expiring existing bodies on the next maintenance pass. Expiring 
 its receipt position, digest, identity, compact fact and subject links. Each pass expires up to 1000
 bodies without backfilling. Matching skips receipts that predate compact facts. Their `fact`
 column contains JSON null. The same body and fact retention settings apply to them.
-Fact cleanup deletes the whole receipt and its links. Setting `fact_retention_hours: null`
-disables that cleanup while the body setting still applies independently. Mailbox payload copies keep
-their independent 30-day retention.
+Fact cleanup skips receipts awaiting [publication](docs/transactions.md#github-receipt-and-publication).
+Once published, an expired receipt and its links are eligible for deletion even if a subscription
+has yet to match it. Setting `fact_retention_hours: null` disables that cleanup while the body
+setting still applies independently. Neither setting deletes
+[Dispatcher mailbox entries](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
 
 The fact setting also deletes up to 1000 expired generated pull-request mergeability transitions,
 1000 generated CI transitions and 1000 generated review/lifecycle transitions per pass, including
 transitions not consumed by a mailbox. Current pull-request snapshots remain. Old CI heads without
-active PR followers are pruned in bounded batches; current facts for an actively followed head and
-copied mailbox payloads retain their independent lifetimes. These settings do not enable the GitHub
-provider.
+active PR followers are pruned in bounded batches. Current facts for an actively followed head
+remain. These settings do not enable the GitHub provider.
 
 For a rollback across the [hourly settings change](https://github.com/agentydragon/ducktape/pull/20054),
 omit both retention keys to use defaults with either binary. Older binaries reject hour keys and
@@ -164,10 +165,14 @@ The service exports these reconciliation metrics through the shared OTLP metrics
   time to when processing starts, for reads with a scheduled time. It describes worker delay for a claimed
   subscription; it does not measure webhook delivery gaps or branch-head recovery.
 
-Only the fixed `outcome` values are metric attributes. The service enables cumulative OTLP metric export in its
-Deployment. Failed reads also produce a structured warning with the error type and duration; the log excludes the
-error text, webhook body, repository, branch, commit SHA and credentials. There is no backlog count metric: the
-current scheduler read returns the earliest scheduled or lease deadline, not a faithful count of queued work.
+Only the fixed `outcome` values are metric attributes. The service exports cumulative OTLP metrics.
+A failed read counts toward `error` even if cancellation or renewal prevents a retry. Look for
+`notification source retry` to see which retries committed. Each warning identifies the subscription,
+provider, failure kind, safe cause and retry delay. A [closed mailbox](#mailbox-retries) can cause
+a retry even when webhook receipt and publication succeeded.
+
+The earliest scheduled or lease deadline cannot tell you how many subscriptions await processing.
+The [receipt queue](#github-webhook-troubleshooting) measures a separate stage.
 
 The `agentplane_notifications_github_lock_wait_seconds` histogram measures time waiting to acquire the shared
 GitHub-state advisory lock, including deadline and canceled attempts. The lock wait and hold histograms
@@ -274,6 +279,37 @@ per replica. Workers, gRPC and webhook requests share the pool. Under `github`, 
 up to `webhook_queue_wait_ms` (500) before a body read. The wait counts against `webhook_timeout_ms`
 (10000) from handler entry through commit. Set queue size to zero for immediate overflow rejection.
 Older configuration files omit the queue and keep immediate rejection.
+
+Roll out migration 40 and the receipt worker to **every replica** before enabling
+`github.async_receipts`. Omission keeps inline processing. The switch leaves admission limits
+and `github.wake_mode` unchanged. See [receipt and publication](docs/transactions.md#github-receipt-and-publication).
+
+HTTP 202 confirms durable receipt for non-ping deliveries. Compare `github.ingest` transaction
+latency with `github.apply_receipt`. The queue metrics share the prefix
+`agentplane_notifications_github_receipt_queue_`.
+
+- Take the maximum of `depth` and of `oldest_seconds` across replicas. Each samples the same
+  database. Age measures the receipt at the lowest pending position, the one the worker tries
+  next. Both gauges read zero on an empty queue and omit the sample if the query fails.
+- Sum rates of `enqueued_total` and `applied_total` across replicas to compare committed
+  arrivals and completions. Inline processing normally leaves both flat. An inline writer
+  joins an existing backlog to preserve order. Duplicates and empty polls count toward neither.
+- Sum increases in `failures_total` across replicas to count failed worker attempts.
+  Repeated failures can all refer to the same receipt.
+
+This query identifies the head of the queue in the Notifications database.
+
+```sql
+SELECT q.pending, q.oldest_position, now() - d.received_at AS oldest_age
+FROM (SELECT count(*) AS pending, min(delivery_position) AS oldest_position FROM github_delivery_work) q
+LEFT JOIN github_delivery d ON d.position = q.oldest_position;
+```
+
+If the oldest position stops advancing, look for `GitHub receipt processing failed`.
+A persistent failure blocks later receipts. Fix the cause and let the worker retry.
+Redelivering a pending ID only confirms the duplicate. To roll back, first disable
+`async_receipts` on every replica and verify the queue drains before reverting to a
+binary without a worker. Leave the additive migration in place.
 
 Compare `agentplane_notifications_github_webhook_attempts_total` with `accepted_total` (outcomes
 `new`, `duplicate`, `ping`) and `failures_total` under the same prefix. The `active` and `waiting`

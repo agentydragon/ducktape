@@ -264,7 +264,7 @@ func (s *Server) Start(ctx context.Context) error {
 	s.policyHealth.MarkDraining()
 	s.rpcHealth.Shutdown()
 	cancel()
-	closing, release := context.WithTimeout(context.Background(), 5*time.Second)
+	closing, release := graceful.DrainContext(context.Background())
 	defer release()
 	graceful.Stop(closing, s.server)
 	return err
