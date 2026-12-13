@@ -97,7 +97,7 @@ function split(text, { deployment = standalone, flags = [], provider, unit = 0, 
   const out = path.join(root, "out");
   writeFileSync(input, text);
   if (provider) writeFileSync(path.join(root, "provider.mjs"), provider);
-  const move = { source: provider ? "provider.mjs" : "entry.mjs", target: "worker.mjs", units: [unit] };
+  const move = { source: provider ? "provider.mjs" : "entry.mjs", target: "saved.mjs", units: [unit] };
   writeFileSync(log, JSON.stringify([move]));
   writeFileSync(config, JSON.stringify(deployment));
   const args = deployment ? ["--deployment", config] : [];
@@ -119,7 +119,7 @@ function split(text, { deployment = standalone, flags = [], provider, unit = 0, 
   assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "deployment", candidateCertifiedNormal: true });
   assert.deepEqual(
     verdict.modules.sort(),
-    provider ? ["entry.mjs", "provider.mjs", "worker.mjs"] : ["entry.mjs", "worker.mjs"]
+    provider ? ["entry.mjs", "provider.mjs", "saved.mjs"] : ["entry.mjs", "saved.mjs"]
   );
   // Run both entries in pristine processes. Their identity and construction checks must actually execute.
   for (const file of [input, path.join(out, "entry.mjs")]) execFileSync(process.execPath, [file]);

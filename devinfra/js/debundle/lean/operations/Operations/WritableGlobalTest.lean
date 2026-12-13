@@ -19,13 +19,13 @@ public def main (args : List String) : IO Unit := do
   let decoded ← IO.ofExcept (LinkedInput.decodeOperationsSourceNodes nodes "entry.mjs" []
     (profile := .standaloneECMAScript))
   let state ← IO.ofExcept (initialDecoded [] decoded)
-  let move (id : Nat) : MoveOperation := { source := "entry.mjs", target := "worker.mjs", units := [id] }
+  let move (id : Nat) : MoveOperation := { source := "entry.mjs", target := "saved.mjs", units := [id] }
   let moved ← IO.ofExcept (applyChecked state (move 0))
   let .ordered _ := moved.proof | throw (IO.userError "lost ordered schedule evidence")
-  unless (moved.program.find "worker.mjs").map (fun m => m.body.map Prod.fst) == some [0] do
+  unless (moved.program.find "saved.mjs").map (fun m => m.body.map Prod.fst) == some [0] do
     throw (IO.userError "the saved constructor did not move")
   let mut files : ESTree.Files := ∅
-  for name in ["entry.mjs", "worker.mjs"] do
+  for name in ["entry.mjs", "saved.mjs"] do
     let source ← IO.FS.readFile (System.FilePath.mk out / name)
     let read ← IO.ofExcept (NativeJs.resolveSource source)
     files := files.insert name read.program

@@ -16,7 +16,7 @@ function runSplit(files, units, flags, expectedStatus = 0) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reference-stop-"));
   for (const [name, source] of Object.entries(files)) writeFileSync(path.join(root, name), source);
   const ops = path.join(root, "operations.json");
-  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "values.mjs", units }]));
   const run = spawnSync(process.env.OPERATIONS, [...flags, path.join(root, "entry.mjs"), ops, path.join(root, "out")], {
     encoding: "utf8",
   });
@@ -30,7 +30,7 @@ async function checkPublished({ verdict, root }, expected) {
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "values.mjs"]);
   for (const dir of [root, path.join(root, "out")]) {
     const namespace = await import(pathToFileURL(path.join(dir, "entry.mjs")));
     assert.deepEqual({ ...namespace }, expected);
