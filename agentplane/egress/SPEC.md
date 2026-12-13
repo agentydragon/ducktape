@@ -125,6 +125,10 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   A rule names a credential; the credential names the targets. Its source is exactly one of
   `secretRef`, preserving the central-held Secret behavior, or `kubernetesServiceAccount`, naming
   an account the proxy acts as on its own API server.
+  Each credential reference carries an EgressCredential UID pin. The proxy substitutes only when
+  that nonempty, nonzero UID matches the live definition. Missing pins and the zero UUID fail
+  closed, even when the name resolves; `agentplane egress rules` omits presentation details for
+  an unresolved pin.
 - **A Kubernetes account is acted as by impersonation.** A `kubernetesServiceAccount` credential
   names a namespace and a ServiceAccount on the API server the proxy's own credential reaches. A
   named API server is the intended extension for remote clusters, not modelled for lack of a use

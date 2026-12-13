@@ -22,6 +22,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
 )
 
@@ -104,13 +105,20 @@ func TestAFailingKindKeepsTheIndexUnavailable(t *testing.T) {
 // A malformed definition from a buggy publisher invalidates the last good copy.
 func TestACredentialThatDoesNotParseIsRemoved(t *testing.T) {
 	index := policy.NewIndex()
-	index.Rules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-egress"},
-		Spec:       policyapi.PolicySetSpec{Rules: []policyapi.Rule{egressRule("test-cred")}},
-	})
+	set := &policyapi.PolicySet{
+		ObjectMeta: metav1.ObjectMeta{Name: "test-egress", UID: types.UID(testPolicySetUID("test-egress"))},
+		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
+			Type: resources.EgressRuleType, Hosts: []string{host},
+			CredentialRef: &policyapi.CredentialRef{Name: "test-cred", UID: "test-uid"},
+		}}},
+	}
+	index.Rules.PutPolicySet(set)
 	index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-grant"},
-		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySets: []string{"test-egress"}},
+		Spec: policyapi.PolicyBindingSpec{
+			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySets: []string{"test-egress"},
+			PolicySetUIDs: map[string]string{"test-egress": string(set.UID)},
+		},
 	})
 	index.PutSecret(resources.NewSecret("test-secret", map[string]string{"token": "test-value"}))
 	informer := &Informer{index: index}

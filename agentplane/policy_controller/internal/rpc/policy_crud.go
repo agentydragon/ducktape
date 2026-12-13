@@ -243,12 +243,6 @@ func updatePolicy[T any, O interface {
 		if err := record.Decode(current); err != nil {
 			return err
 		}
-		// Older bindings already carry a typed subject pin outside the spec.
-		if binding, ok := any(current).(*policyapi.PolicyBinding); ok && record.IdentityUID.Valid {
-			if subject := binding.Spec.Subject.Identity; subject != nil && subject.UID == "" {
-				subject.UID = record.IdentityUID.UUID.String()
-			}
-		}
 		if err := pinReferences(tx, desired, current); err != nil {
 			return err
 		}
@@ -291,7 +285,7 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous any) error {
 	case *policyapi.ServiceAccountGrant:
 		var prior map[string]string
 		if old, ok := previous.(*policyapi.ServiceAccountGrant); ok {
-			prior = old.Spec.RoleSetUIDs
+			prior = priorPins(old.Spec.RoleSets, old.Spec.RoleSetUIDs)
 		}
 		pins, err := pinSets(tx, identitystore.RoleSet, obj.Spec.RoleSets, obj.Spec.RoleSetUIDs, prior)
 		obj.Spec.RoleSetUIDs = pins
@@ -308,6 +302,9 @@ func pinBinding(tx *identitystore.PolicyTx, spec, previous *policyapi.PolicyBind
 		expected := uuid.Nil
 		if subject.UID == "" && previous != nil && previous.Subject.Identity != nil && previous.Subject.Identity.Name == subject.Name {
 			subject.UID = previous.Subject.Identity.UID
+			if subject.UID == "" {
+				return status.Error(codes.FailedPrecondition, "stored Identity reference lacks a UID, supply one explicitly")
+			}
 		}
 		if subject.UID != "" {
 			var err error
@@ -324,14 +321,24 @@ func pinBinding(tx *identitystore.PolicyTx, spec, previous *policyapi.PolicyBind
 	}
 	var prior map[string]string
 	if previous != nil {
-		prior = previous.PolicySetUIDs
+		prior = priorPins(previous.PolicySets, previous.PolicySetUIDs)
 	}
 	pins, err := pinSets(tx, identitystore.Set, spec.PolicySets, spec.PolicySetUIDs, prior)
 	spec.PolicySetUIDs = pins
 	return err
 }
 
-// A zero UUID records a known missing target. Only pre-migration records lack pins.
+// Keep omitted pins distinct from new references. An unrelated edit must
+// never repair a malformed stored reference by following the name.
+func priorPins(names []string, pins map[string]string) map[string]string {
+	prior := make(map[string]string, len(names))
+	for _, name := range names {
+		prior[name] = pins[name]
+	}
+	return prior
+}
+
+// A zero UUID records a known missing target.
 func pinSets(tx *identitystore.PolicyTx, kind identitystore.PolicyKind, names []string, requested, prior map[string]string) (map[string]string, error) {
 	for name := range requested {
 		if !slices.Contains(names, name) {
@@ -342,6 +349,9 @@ func pinSets(tx *identitystore.PolicyTx, kind identitystore.PolicyKind, names []
 	for _, name := range names {
 		want := requested[name]
 		if old, ok := prior[name]; ok && (want == "" || want == old) {
+			if old == "" {
+				return nil, status.Errorf(codes.FailedPrecondition, "stored %s reference %q lacks a UID, supply one explicitly", kind, name)
+			}
 			pins[name] = old
 			continue
 		}

@@ -70,8 +70,9 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			}
 			rules.PutIdentity(caller)
 			if tc.grant {
+				const policySetUID = "00000000-0000-4000-8000-00000000000e"
 				rules.PutPolicySet(&policyapi.PolicySet{
-					ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: "test-resume"},
+					ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: "test-resume", UID: types.UID(policySetUID)},
 					Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
 						Type: "environment", Operations: []string{"resume"},
 						Environments: []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}}},
@@ -79,7 +80,10 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 				})
 				rules.PutBinding(&policyapi.PolicyBinding{
 					ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: "test-binding"},
-					Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name}}, PolicySets: []string{"test-resume"}},
+					Spec: policyapi.PolicyBindingSpec{
+						Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name, UID: caller.UID}},
+						PolicySets: []string{"test-resume"}, PolicySetUIDs: map[string]string{"test-resume": policySetUID},
+					},
 				})
 			}
 			identities := policy.View()

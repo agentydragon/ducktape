@@ -109,17 +109,20 @@ func (r Resolution[R]) Rules() int {
 
 // Resolve classifies each referenced set.
 func (c *Catalog[R]) Resolve(names []string) Resolution[R] {
-	return c.ResolvePinned(names, nil)
+	return c.resolve(names, func(string, string) bool { return true })
 }
 
-// ResolvePinned treats a replacement as missing. A nil map is the legacy
-// name-only representation. Once populated, missing or empty pins grant nothing.
+// ResolvePinned treats missing pins and replaced targets as missing.
 func (c *Catalog[R]) ResolvePinned(names []string, pins map[string]string) Resolution[R] {
+	return c.resolve(names, func(name, uid string) bool { return policyapi.MatchesUID(pins[name], uid) })
+}
+
+func (c *Catalog[R]) resolve(names []string, matches func(string, string) bool) Resolution[R] {
 	var resolution Resolution[R]
 	for _, name := range names {
-		if set, ok := c.Get(name); ok && (pins == nil || pins[name] != "" && pins[name] == set.UID) {
+		if set, ok := c.Get(name); ok && matches(name, set.UID) {
 			resolution.Sets = append(resolution.Sets, set)
-		} else if refusal, ok := c.refused[name]; ok && (pins == nil || pins[name] != "" && pins[name] == refusal.UID) {
+		} else if refusal, ok := c.refused[name]; ok && matches(name, refusal.UID) {
 			resolution.Refused = append(resolution.Refused, refusal)
 		} else {
 			resolution.Missing = append(resolution.Missing, name)

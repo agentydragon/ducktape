@@ -28,7 +28,10 @@ persist the substituted real credential. A literal placeholder is not the real s
 The placeholder is `agentplane-credential-<name>`, where `<name>` is the EgressCredential's
 `metadata.name`, not a PolicySet name. If you already know that exact credential name, its derived
 literal is usable after checking the current route and presentation; no PolicySet lookup is needed
-just to construct it. The rules response gives the literal directly.
+just to construct it. Substitution still requires the rule's nonempty, nonzero UID pin to match the
+live EgressCredential. A missing or unresolved pin, or a same-name replacement, leaves the
+credential unavailable; `agentplane egress rules` omits its presentation details. When available,
+the rules response gives the literal directly.
 
 Preserve proxy settings in child tools. A placeholder forwarded to a different machine or remote
 execution service may remain inert: that process does not inherit your Sandbox's substitution

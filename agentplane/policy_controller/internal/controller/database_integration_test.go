@@ -87,6 +87,7 @@ func TestDatabaseBindingKeepsNativeGrantIdentityAndExpires(t *testing.T) {
 		Spec:       policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: "kubernetes_cluster_role_binding", ClusterRole: "read"}}},
 	}
 	insertPolicy(t, store, set)
+	binding.Spec.PolicySetUIDs = map[string]string{set.Name: string(set.UID)}
 	insertPolicy(t, store, binding)
 
 	account := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "bound", UID: "sa-uid"}}

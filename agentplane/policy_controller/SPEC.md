@@ -44,13 +44,13 @@ An edit that omits a UID preserves the existing pin for that name. To adopt a re
 submit its UID explicitly. Retrying a keyed create returns the original record.
 
 A missing Identity rejects the write. A missing set gets the all-zero UUID and grants
-nothing, even if a set later appears under that name. This differs from an absent UID
-on a legacy record, which readers temporarily resolve by name.
+nothing, even if a set later appears under that name. A missing or empty stored UID
+also grants nothing. An unrelated edit cannot turn a missing pin into authority over a
+same-named replacement. Supply a live UID explicitly to repair the reference.
 
-Deploy readers before writers. Pause target deletion and name reuse during the overlap.
-Once all old writers have drained, backfill legacy records and verify that no references
-lack UIDs. Then remove name-only resolution and redundant stored names in follow-up
-changes. Names remain useful for input and display.
+Complete the [migration 20 backfill](README.md#policy-reference-uid-backfill) before
+rolling out readers that require pins. A matching ownership label cannot substitute
+for an Identity subject UID.
 
 ## Grants
 

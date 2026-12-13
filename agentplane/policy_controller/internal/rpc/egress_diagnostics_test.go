@@ -17,7 +17,7 @@ import (
 func egressDiagnosticRecord(t *testing.T, name string, rules ...policyapi.Rule) identitystore.PolicyRecord {
 	t.Helper()
 	set := policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Generation: 4},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Generation: 4, UID: "set-uid"},
 		Spec:       policyapi.PolicySetSpec{Rules: rules},
 	}
 	object, err := json.Marshal(set)
@@ -47,7 +47,7 @@ func TestEgressDiagnosticsIncludesPostgresAndRefusesMixedInvalidSets(t *testing.
 		t.Fatal(err)
 	}
 	binding := &policypb.PolicyBinding{Spec: &resourcepb.PolicyBindingSpec{
-		PolicySets: []string{"postgres-only", "invalid-postgres", "invalid-http"},
+		PolicySetUids: map[string]string{"postgres-only": "set-uid", "invalid-postgres": "set-uid", "invalid-http": "set-uid"}, PolicySets: []string{"postgres-only", "invalid-postgres", "invalid-http"},
 	}}
 	project(binding)
 
