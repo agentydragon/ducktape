@@ -140,6 +140,9 @@ it("marks a recreated PolicySet stale and refuses bindings without pinned refere
   expect(container.querySelector('[aria-label="Binding has issues"]')).not.toBeNull();
   expect(container.textContent).toContain("valid · stale");
   expect(container.textContent).toContain("No pinned PolicySet references");
-  expect(container.textContent).toContain("the current PolicySet has UID good-uid");
   expect([...container.querySelectorAll("tbody button")].map((button) => button.textContent)).not.toContain("valid");
+  await act(async () => policySetNameButton(container, "valid · stale").click());
+  const details = document.body.querySelector('[role="dialog"]');
+  expect(details?.textContent).toContain("the current PolicySet has UID good-uid");
+  expect(details?.textContent).toContain("Explicitly rebind the current UID to restore this grant.");
 });

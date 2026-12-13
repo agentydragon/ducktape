@@ -235,9 +235,12 @@ export function PolicySetBadge({
                 <SetDefinition policySet={policySet} egressLabel={egressLabel} />
               </>
             ) : (
-              <Text size="sm" c="dimmed">
-                {unavailable}
-              </Text>
+              <Stack gap="xs">
+                {diagnostic && <Text size="sm">{diagnostic}</Text>}
+                <Text size="sm" c="dimmed">
+                  {unavailable}
+                </Text>
+              </Stack>
             )}
             {!!bindings?.length && <ContributingBindings bindings={bindings} onFollow={close} />}
           </Stack>

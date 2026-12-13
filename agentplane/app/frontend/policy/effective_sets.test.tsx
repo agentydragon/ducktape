@@ -23,10 +23,15 @@ const policySet = create(PolicySetSchema, {
   spec: { rules: [{ type: "egress", hosts: ["shared.example.org"] }] },
 });
 
-function binding(name: string, egressDiagnostics: EgressBindingDiagnostics, policySetName = "shared-policy") {
+function binding(
+  name: string,
+  egressDiagnostics: EgressBindingDiagnostics,
+  policySetName = "shared-policy",
+  policySetUID = policySet.identity?.uid ?? ""
+) {
   return create(PolicyBindingSchema, {
     identity: { name, uid: `uid-${name}` },
-    spec: { policySetRefs: [{ name: policySetName, uid: policySet.identity?.uid ?? "" }] },
+    spec: { policySetRefs: [{ name: policySetName, uid: policySetUID }] },
     egressDiagnostics,
   });
 }
@@ -108,7 +113,7 @@ it("shows resolved and refused diagnostics for a PostgreSQL-only set", async () 
     <MemoryRouter>
       <EffectivePolicySets
         identityName="tester"
-        bindings={[binding("db-grant", diagnostics, "postgres-only")]}
+        bindings={[binding("db-grant", diagnostics, "postgres-only", postgresPolicySet.identity?.uid ?? "")]}
         sets={[postgresPolicySet]}
       />
     </MemoryRouter>
