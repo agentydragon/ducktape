@@ -57,8 +57,8 @@ func (s *Service) EnsureStandingWorkloadRegistration(ctx context.Context, reques
 	if uid := request.GetRecordUid(); uid != "" && !validRegistrationUID(uid) {
 		return nil, status.Error(codes.InvalidArgument, "invalid registration UID")
 	}
-	if uid := request.GetIdentityUid(); uid != "" && !validRegistrationUID(uid) {
-		return nil, status.Error(codes.InvalidArgument, "invalid Identity UID")
+	if !validRegistrationUID(request.GetIdentityUid()) {
+		return nil, status.Error(codes.InvalidArgument, "exact Identity UID is required")
 	}
 	records, err := openPostgresRegistrations(ctx, s.policies)
 	if err != nil {
@@ -87,7 +87,7 @@ func (s *Service) EnsureStandingWorkloadRegistration(ctx context.Context, reques
 	if err != nil {
 		return nil, unavailable(ctx, err)
 	}
-	if !found || (request.GetIdentityUid() != "" && request.GetIdentityUid() != uid) {
+	if !found || request.GetIdentityUid() != uid {
 		return nil, status.Error(codes.FailedPrecondition, "standing workload Identity is missing or was replaced")
 	}
 	if missing {
@@ -104,17 +104,7 @@ func (s *Service) EnsureStandingWorkloadRegistration(ctx context.Context, reques
 			return nil, unavailable(ctx, err)
 		}
 	} else if pin := record.Spec.Subject.Identity.UID; pin == "" {
-		if request.GetRecordUid() == "" {
-			// A create retry from an older provider does not authorize an in-place update.
-			return &policypb.EnsureStandingWorkloadRegistrationResponse{Registration: identity(record.ObjectMeta)}, nil
-		}
-		version, err := registrationVersion(record)
-		if err != nil {
-			return nil, unavailable(ctx, err)
-		}
-		if err := records.store.PinStandingIdentity(ctx, records.epoch, key.Namespace, key.Name, version, uid); err != nil {
-			return nil, unavailable(ctx, err)
-		}
+		return nil, status.Error(codes.FailedPrecondition, "standing registration has no Identity UID pin; revoke and recreate it")
 	} else if string(pin) != uid {
 		return nil, status.Error(codes.FailedPrecondition, "revoke the exact standing registration before retargeting")
 	}

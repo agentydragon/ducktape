@@ -63,11 +63,12 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
 ## StandingWorkloadRegistration
 
 - `forProvider.identityName` selects the Identity and cannot change on an existing declaration. Optional
-  `forProvider.identityUid` pins a specific Identity record; when omitted, the provider resolves the name with
-  `GetIdentity`. `referencePolicies.identity.resolve` defaults to `IfNotPresent` and can be set to `Always`.
-- Existing registrations without an Identity UID are pinned in place using their observed registration UID. The provider
-  checks that PolicyService retained the requested Identity UID before reporting the pin as complete. An API server that
-  ignores the pin fields stays unready and reports a reconcile error.
+  `forProvider.identityUid` explicitly pins a specific Identity record; when omitted, the provider resolves the name with
+  `GetIdentity`. `referencePolicies.identity.resolve` defaults to `IfNotPresent` and can be set to `Always`. The provider
+  sends the resolved UID to PolicyService, which requires and verifies it on every registration write.
+- An existing registration without an Identity UID is refused by authentication and must be revoked and recreated.
+  The provider checks that PolicyService retained the requested UID before reporting the registration ready. An API
+  server that ignores the pin fields stays unready and reports a reconcile error.
 - Once a registration has an Identity UID, a later same-name Identity with another UID is never adopted. `Always` detects
   that replacement and reports that the declaration must be replaced; PolicyService only allows an empty-to-live pin
   update. `status.atProvider.uid` is the registration record UID used to fence pin updates and deletion.

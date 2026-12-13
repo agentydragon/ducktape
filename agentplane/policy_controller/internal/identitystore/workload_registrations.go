@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 	"k8s.io/apimachinery/pkg/api/equality"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 // RegistrationsChannel is notified when a registration row changes, so the provisioner issues
@@ -147,20 +146,20 @@ func rememberRegistrationURI(ctx context.Context, tx *sql.Tx, uri string, uid uu
 	return nil
 }
 
-// registrationSubjectColumns maps a name-following registration to a NULL pin.
-func registrationSubjectColumns(subject workloadapi.Subject) (string, uuid.NullUUID, error) {
+// registrationSubjectColumns projects a pinned Identity subject into the indexed columns.
+func registrationSubjectColumns(subject workloadapi.Subject) (string, uuid.UUID, error) {
 	if subject.Identity == nil || subject.Identity.Name == "" {
-		return "", uuid.NullUUID{}, errors.New("registration must name an Identity")
+		return "", uuid.Nil, errors.New("registration must name an Identity")
 	}
 	name := subject.Identity.Name
 	if subject.Identity.UID == "" {
-		return name, uuid.NullUUID{}, nil
+		return "", uuid.Nil, errors.New("registration must pin an Identity UID")
 	}
 	pin, err := uuid.Parse(string(subject.Identity.UID))
 	if err != nil || pin.String() != string(subject.Identity.UID) {
-		return "", uuid.NullUUID{}, errors.New("invalid workload registration subject UID")
+		return "", uuid.Nil, errors.New("invalid workload registration subject UID")
 	}
-	return name, uuid.NullUUID{UUID: pin, Valid: true}, nil
+	return name, pin, nil
 }
 
 func insertRegistration(ctx context.Context, tx *sql.Tx, record *workloadapi.WorkloadCredential) (RegistrationVersion, error) {
@@ -232,24 +231,6 @@ func (s *Store) UpdateWorkloadRegistration(ctx context.Context, epoch int64, nam
 		if accepted := record.Status.AcceptedBinding; accepted != nil && !equality.Semantic.DeepEqual(accepted, spec.Binding) {
 			invalidateRegistration(record)
 		}
-		return nil
-	})
-}
-
-// PinStandingIdentity narrows a legacy subject to the live incarnation without
-// replacing its issued credential. The caller has checked declaration ownership
-// at expected. The revision check and live Identity lock fence both objects.
-func (s *Store) PinStandingIdentity(ctx context.Context, epoch int64, namespace, name string, expected RegistrationVersion, uid string) error {
-	return s.changeRegistration(ctx, epoch, namespace, name, expected, func(tx *sql.Tx, record *workloadapi.WorkloadCredential) error {
-		subject := record.Spec.Subject.Identity
-		if subject == nil || subject.UID != "" || uid == "" || record.Spec.Binding != nil || record.Spec.Pod != nil || record.Status.AcceptedBinding != nil {
-			return ErrRegistrationChanged
-		}
-		subject.UID = types.UID(uid)
-		if err := requireRegistrationSubject(ctx, tx, record.Spec.Subject); err != nil {
-			return err
-		}
-		record.Generation++
 		return nil
 	})
 }
@@ -391,11 +372,18 @@ func requireRegistrationSubject(ctx context.Context, tx *sql.Tx, subject workloa
 	if subject.Identity == nil || subject.Identity.Name == "" {
 		return errors.New("registration must name an Identity")
 	}
+	if subject.Identity.UID == "" {
+		return errors.New("registration must pin an Identity UID")
+	}
+	uid, err := uuid.Parse(string(subject.Identity.UID))
+	if err != nil || uid.String() != string(subject.Identity.UID) {
+		return errors.New("invalid workload registration subject UID")
+	}
 	row, err := lock(ctx, tx, subject.Identity.Name)
 	if err != nil {
 		return err
 	}
-	if subject.Identity.UID != "" && row.UID.String() != string(subject.Identity.UID) {
+	if row.UID != uid {
 		return ErrChanged
 	}
 	return nil
@@ -410,8 +398,7 @@ func (e *WorkloadRegistrationReferencesError) Error() string {
 
 func refuseRegistrationReferences(ctx context.Context, tx *sql.Tx, name string, uid uuid.UUID) error {
 	names, err := postgres.QueryColumn[string](ctx, tx, `SELECT namespace || '/' || name FROM workload_registration
-		WHERE NOT revoked AND subject_identity_name = $1
-		AND (subject_identity_uid IS NULL OR subject_identity_uid = $2)
+		WHERE NOT revoked AND subject_identity_name = $1 AND subject_identity_uid = $2
 		ORDER BY namespace, name`, name, uid)
 	if err != nil {
 		return err
