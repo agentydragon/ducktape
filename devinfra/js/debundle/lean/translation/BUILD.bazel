@@ -57,12 +57,23 @@ js_test(
     entry_point = "fuzz_support_test.mjs",
 )
 
+_MUTATION_RUNFILES = [
+    "checker_verdict.mjs",
+    "mutate.mjs",
+    ":pair",
+    _SEEDED_RANDOM,
+] + _CHECKER_RUNFILES
+
+js_test(
+    name = "mutate_test",
+    data = _MUTATION_RUNFILES,
+    entry_point = "mutate_test.mjs",
+    env = {"TRANSLATE": "$(rootpath " + _TRANSLATE + ")"},
+)
+
 js_test(
     name = "fixtures_test",
-    data = [
-        "mutate.mjs",
-        ":pair",
-    ] + _CHECKER_RUNFILES + glob(
+    data = _MUTATION_RUNFILES + glob(
         ["fixtures/**"],
         allow_empty = False,
     ),
