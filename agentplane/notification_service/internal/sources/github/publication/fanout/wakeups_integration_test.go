@@ -44,3 +44,25 @@ func TestSharedGitHubChangesWakeOnlyAffectedSessionWatches(t *testing.T) {
 		}
 	}
 }
+
+func TestIdleRepairWakesWorkersOnlyForNewDeadlines(t *testing.T) {
+	g := newGitHubFixture(t)
+	branch := g.follow(t, g.source(githubmodel.BranchSubject{Name: "devel"}), "branch")
+	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
+	postgres.Exec(t, g.db, "UPDATE subscription SET next_attempt = NULL WHERE id IN ($1, $2)", branch.ID, pr.ID)
+	check := observeFanoutWakeups(t, g)
+	branches := func() {
+		if err := g.coordinator.ScheduleIdleBranches(t.Context(), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pulls := func() {
+		if err := g.coordinator.ScheduleIdlePullRequests(t.Context(), g.app, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("idle branch", true, branches)
+	check("already scheduled branch", false, branches)
+	check("idle PR", true, pulls)
+	check("already scheduled PR", false, pulls)
+}
