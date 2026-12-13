@@ -214,7 +214,7 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
       unknown "unsupported typed array new target"
     let addr ← alloc {
       proto := some (integerViewProto kind), props := [],
-      integerView := some { backing, length, kind } }
+      kind := .integerView { backing, length, kind } }
     pure (.value (← toW (.obj addr)))
   | .newFunction part name length constructor => do
     pure (.value (← toW (← makeOpaque code part cells (.fixed name) length constructor)))
@@ -270,7 +270,7 @@ def enterBlock (env : Env) (ss : List Stmt) : M W Env := do
 def arrayObject (vs : List Val) : Obj :=
   let items :=
     vs.zipIdx.map fun (v, i) => (PropertyKey.str (toString i), Property.data v true true true)
-  { proto := some arrayProto, array := true,
+  { proto := some arrayProto, kind := .array,
     props :=
       items ++
         [(PropertyKey.str "length",

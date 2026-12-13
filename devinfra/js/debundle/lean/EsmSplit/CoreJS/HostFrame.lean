@@ -120,7 +120,7 @@ theorem constructedArray_nodes {A : HeapNode → Prop} (root : A (.obj arrayProt
     (length : Nat) (values : List Val) (safe : ∀ v ∈ values, SafeVal A v) :
     ∀ node ∈ (constructedArrayObject length values).nodes, A node := by
   intro node hn
-  simp only [constructedArrayObject, Obj.nodes, Obj.internalNodes, List.nil_append, List.mem_append, List.mem_flatMap,
+  simp only [constructedArrayObject, Obj.nodes, Obj.internalNodes, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, List.nil_append, List.mem_append, List.mem_flatMap,
     List.mem_map, Option.toList_some, List.mem_singleton, Option.toList_none,
     List.flatMap_nil, List.mem_nil_iff, or_false] at hn
   rcases hn with hroot | ⟨p, hmem, hnode⟩
@@ -246,24 +246,26 @@ theorem reachFrame_mapSet {r R cells A} (away : Away r R A)
     | none => exact reachFrame_unknown r R cells A _ _
     | some k =>
       apply (reachFrame_writeObj away address (safeVal_obj.1 safe)
-        (fun o => {o with mapData := some (insertMapEntry k value entries)}) ?_).bind
+        (fun o => {o with kind := .map (insertMapEntry k value entries)}) ?_).bind
       · intro _ _
         exact reachFrame_pure r R cells A _ safe
       · intro obj node mem
-        simp only [Obj.nodes, Obj.internalNodes, List.mem_append, Option.toList_some, List.flatMap_cons, List.flatMap_nil,
-          List.append_nil] at mem
-        simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
-        rcases mem with old | ((((set | map) | promise) | cursor) | proxy)
-        · exact Or.inl (Or.inl old)
-        · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl (Or.inl set)))))
+        by_cases map : node ∈ (insertMapEntry k value entries).flatMap fun entry => entry.1.val.nodes ++ entry.2.nodes
         · obtain ⟨e, he, hnode⟩ := List.mem_flatMap.1 map
           have safeEntry := insertMapEntry_safe k value (setKey_safe keySafe hk) valueSafe entries entriesSafe e he
           rcases List.mem_append.1 hnode with keyEdge | valueEdge
           · exact Or.inr (safeEntry.1 node keyEdge)
           · exact Or.inr (safeEntry.2 node valueEdge)
-        · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inr promise))))
-        · exact Or.inl (Or.inr (Or.inl (Or.inr cursor)))
-        · exact Or.inl (Or.inr (Or.inr proxy))
+        · left
+          simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy,
+            ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, List.mem_append,
+            Option.toList_some, Option.toList_none, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+            List.not_mem_nil, false_or] at mem
+          simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
+          rcases mem with old | new | promise
+          · exact Or.inl old
+          · exact (map new).elim
+          · exact Or.inr (Or.inl (Or.inl (Or.inr promise)))
   case host => exact reachFrame_unknown r R cells A _ _
   all_goals exact reachFrame_typeError _
 
@@ -321,23 +323,24 @@ private theorem reachFrame_setAdd {r R cells A} (away : Away r R A) (receiver va
       split
       · exact reachFrame_pure r R cells A _ safe
       · apply (reachFrame_writeObj away address (safeVal_obj.1 safe)
-          (fun o => {o with setData := some (entries ++ [key])}) ?_).bind
+          (fun o => {o with kind := .set (entries ++ [key])}) ?_).bind
         · exact fun _ _ => reachFrame_pure r R cells A _ safe
         · intro obj node mem
-          simp only [Obj.nodes, Obj.internalNodes, List.mem_append, Option.toList_some, List.flatMap_cons,
-            List.flatMap_nil, List.append_nil] at mem
-          simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
-          rcases mem with old | ((((set | map) | promise) | cursor) | proxy)
-          · exact Or.inl (Or.inl old)
+          by_cases set : node ∈ (entries ++ [key]).flatMap fun entry => entry.val.nodes
           · obtain ⟨entry, he, edge⟩ := List.mem_flatMap.1 set
             rcases List.mem_append.1 he with previous | last
             · exact Or.inr (entriesSafe entry previous node edge)
             · obtain rfl := List.mem_singleton.1 last
               exact Or.inr (setKey_safe valueSafe found node edge)
-          · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl (Or.inr map)))))
-          · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inr promise))))
-          · exact Or.inl (Or.inr (Or.inl (Or.inr cursor)))
-          · exact Or.inl (Or.inr (Or.inr proxy))
+          · left
+            simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy,
+              ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, List.mem_append,
+              Option.toList_some, Option.toList_none, List.flatMap_cons, List.flatMap_nil, List.append_nil] at mem
+            simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
+            rcases mem with old | new | promise
+            · exact Or.inl old
+            · exact (set new).elim
+            · exact Or.inr (Or.inl (Or.inl (Or.inr promise)))
     · exact reachFrame_unknown r R cells A _ _
   case host => exact reachFrame_unknown r R cells A _ _
   all_goals exact reachFrame_typeError _

@@ -34,7 +34,7 @@ def accessorObject : Obj :=
   { proto := none, props := [("get", .accessor (.obj protectedAddr) .undef true true)] }
 
 def setObject : Obj :=
-  { proto := none, props := [], setData := some [.prim .undef, .obj protectedAddr] }
+  { proto := none, props := [], kind := .set [.prim .undef, .obj protectedAddr] }
 
 def capturedObject : Obj :=
   { proto := none, props := [],
@@ -63,7 +63,7 @@ theorem accessor_reachable : Reachable (objectState accessorObject) [] (.obj pro
 
 /-- The only path to this object is through the Set's internal entries. -/
 theorem set_key_reachable : Reachable (objectState setObject) [] (.obj protectedAddr) :=
-  fromHanded _ _ (by simp [setObject, Obj.nodes, SetKey.val, Primitive.val, Val.nodes])
+  fromHanded _ _ (by simp [setObject, Obj.nodes, Obj.setData, SetKey.val, Primitive.val, Val.nodes])
 
 theorem closure_cell_reachable : Reachable (objectState capturedObject) [] (.cell protectedAddr) :=
   fromHanded _ _ (by simp [capturedObject, Obj.nodes, Code.nodes, Env.nodes, Val.nodes])
