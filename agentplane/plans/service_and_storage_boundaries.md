@@ -1242,8 +1242,9 @@ required body with references from distinct observations.
 
 **Proposed production policy for the central sampler.** Keep the native items and request
 settings needed to check and continue a thread, including opaque reasoning or compaction items.
-Keep effect outcomes and the source links needed for recovery and the Thread view. Treat raw
-HTTP exchanges as optional diagnostics. A Session must still resume, settle pending work and
+Keep effect outcomes and the source links needed for recovery and the Thread view. Use one
+deployment-wide policy for raw HTTP request and response capture across Responses, Anthropic
+Messages and Chat Completions. A Session must still resume, settle pending work and
 show its history if no HTTP capture ever existed. Review [off, time-limited and indefinite
 capture](storage_representations.md#make-raw-http-capture-optional) separately from the lifetime
 of the Session journal. Native harness protocol frames need their own review.

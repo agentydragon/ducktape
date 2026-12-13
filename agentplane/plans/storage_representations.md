@@ -140,15 +140,21 @@ and is outside the native delta kinds that History settles.
 
 ### Make raw HTTP capture optional
 
-**Keep raw capture off by default in production** under this proposal. For each provider, verify that the
-sampler can check the active context and construct the next call from native items, request
-settings and durable outcomes alone. Preserve opaque items, tool call IDs and results,
-compaction state and aggregate context usage. The [request recipe](../sampler/internal/sessionstore/provider_request.go)
+Propose **one deployment-wide policy for raw HTTP requests and responses**, off by default
+in production. Apply it to every [Sampler API](../sampler/settings.py) and every route,
+including OpenAI Responses (Lite and standard), Anthropic Messages and Chat Completions.
+Cover sampling, retries and every supported form of compaction. A route change must not
+silently enable capture.
+
+For each API, verify that the sampler can check the active context and construct the next
+call from native items, request settings and durable outcomes alone. Preserve opaque items,
+tool call IDs and results, compaction state and aggregate context usage.
+The [request recipe](../sampler/internal/sessionstore/provider_request.go)
 already reconstructs equivalent JSON from shared content. A reconstructed request is distinct
 from a recording of what crossed the transport.
 
-Give the deployment one typed capture policy. Pin its value on each new attempt so a restart
-or configuration change cannot turn a partial capture into an apparently complete exchange.
+Pin the policy on each new attempt so a restart or configuration change cannot turn
+a partial capture into an apparently complete exchange.
 Exclude credentials and authentication headers in every mode.
 
 | Mode                  | Behavior                                                                                                                                                  |
@@ -156,6 +162,15 @@ Exclude credentials and authentication headers in every mode.
 | Off                   | Parse in memory. Never persist raw HTTP bodies, even on error. Record a bounded failure category, status and request ID where available.                  |
 | Retain for a duration | Store diagnostics with an absolute expiry measured from capture. Stop serving expired bytes and delete them in bounded batches, even for active Sessions. |
 | Retain all            | Keep captured exchanges until explicit purge or Session deletion.                                                                                         |
+
+Apply the policy in the [shared HTTP transport](../sampler/internal/providerio/http.go),
+including [stream reads that overlap a database write](../sampler/internal/providerio/sse.go).
+Keep the evidence sink active for required observations and progress. Each adapter also
+reads non-success bodies into failure details. Test each API with a marker unique to the
+raw exchange, such as an SSE comment or an unrecognized error field. Check successful,
+truncated and failed responses. In every mode the marker must be absent from the journal,
+intent results and History. Only authorized debug reads may return it for a captured attempt
+before expiry.
 
 Keep captured bytes outside the immutable export journal. Otherwise an expired exchange could
 still be readable from History or a retry of the same cursor could return different bytes.
