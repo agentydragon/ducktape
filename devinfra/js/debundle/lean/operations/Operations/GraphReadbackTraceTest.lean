@@ -18,9 +18,9 @@ private structure StagedGraphReadback (state : GraphState) where
 
 private def printGraph (input : GraphInput) (state : GraphState) (shouldThrow : Bool) : IO (StagedGraphReadback state) := do
   let checked := state.checked
-  let mut outputParts : List ModuleFiles.OutputPart := []
+  let mut outputParts : List EsmSplit.ModuleFiles.OutputPart := []
   for part in checked.parts do
-    let programs ← IO.ofExcept (ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
+    let programs ← IO.ofExcept (EsmSplit.ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
       checked.nodes part.file.source (some part.file.name) part.renames.display)
     outputParts := outputParts ++ [{
       programs
@@ -40,7 +40,7 @@ private def printGraph (input : GraphInput) (state : GraphState) (shouldThrow : 
   let workDir := root / s!"exchange-readback-work-{suffix}"
   let expectedThrowRefusal := "throwing startup is not publication evidence"
   let saved ← IO.mkRef (none : Option (StagedGraphReadback state))
-  let result ← ModuleFiles.certifyOutput (α := StagedGraphReadback state)
+  let result ← EsmSplit.ModuleFiles.certifyOutput (α := StagedGraphReadback state)
       outputParts outputDir workDir fun printed => do
     IO.ofExcept (ConstructedOutput.checkNoWrittenImports printed.writtenImports)
     unless printed.files.size == 2 && (printed.files.get? "entry.mjs").isSome &&
@@ -143,10 +143,9 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
                   let nameMember : ("functionName", nameAddr) ∈ sourceCells := CoreJS.lookup_mem nameFound
                   let fuel := 128
                   let staged ← printGraph input next shouldThrow
-                  let wrongCellCandidate : Program := { next.checked.program with modules :=
-                    next.checked.program.modules.map fun m =>
-                      { m with exports := m.exports.map fun (publicName, localName) =>
-                        (publicName, if publicName == "answer" then "decoy" else localName) } }
+                  let wrongCellCandidate : Program := { next.checked.program with modules := next.checked.program.modules.map fun m =>
+                    { m with exports := m.exports.map fun (publicName, localName) =>
+                      (publicName, if publicName == "answer" then "decoy" else localName) } }
                   if (ConstructedOutput.checkDecodedOutput staged.actual wrongCellCandidate).isOk then
                     throw (IO.userError "the staged readback accepted an equal-valued but different export cell")
                   if (next.checkInstallation (.ok wrongCellCandidate)).isOk then
