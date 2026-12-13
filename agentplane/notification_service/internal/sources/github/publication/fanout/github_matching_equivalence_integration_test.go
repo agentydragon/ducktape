@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	githubfilters "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/filters"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
@@ -22,19 +23,19 @@ func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Deli
 	if len(match.Filters) == 0 || len(match.Fences) == 0 {
 		return nil, errors.New("a GitHub match needs filters and fences")
 	}
-	var args argList
+	var args githubfilters.Args
 	accessible := make([]string, len(match.Fences))
 	for i, fence := range match.Fences {
 		accessible[i] = fmt.Sprintf("(d.repository_id = %s AND d.installation_id = %s)",
-			args.add(fence.Key.RepositoryID), args.add(fence.Key.InstallationID))
+			args.Add(fence.Key.RepositoryID), args.Add(fence.Key.InstallationID))
 	}
 	selected := make([]string, len(match.Filters))
 	for i, filter := range match.Filters {
-		selected[i] = "(d.event = " + args.add(string(filter.Event))
+		selected[i] = "(d.event = " + args.Add(string(filter.Event))
 		if filter.Actions != nil {
 			actions := make([]string, len(filter.Actions))
 			for j, action := range filter.Actions {
-				actions[j] = args.add(action)
+				actions[j] = args.Add(action)
 			}
 			selected[i] += " AND d.action IN (" + strings.Join(actions, ", ") + ")"
 		}
@@ -54,9 +55,9 @@ func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Deli
 	}
 	ci := make([]string, len(model.CIEvents()))
 	for i, event := range model.CIEvents() {
-		ci[i] = args.add(string(event))
+		ci[i] = args.Add(string(event))
 	}
-	repository, kind, key := args.add(match.Subject.RepositoryID), args.add(match.Subject.Kind), args.add(match.Subject.Key)
+	repository, kind, key := args.Add(match.Subject.RepositoryID), args.Add(match.Subject.Kind), args.Add(match.Subject.Key)
 	about := "(d.event IN (" + strings.Join(ci, ", ") + `) AND EXISTS (
 		SELECT 1 FROM github_subject_revision r
 		WHERE r.repository_id = ` + repository + ` AND r.kind = ` + kind + ` AND r.subject_key = ` + key + `
@@ -67,7 +68,7 @@ func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Deli
 		WHERE ds.delivery_position = d.position AND ds.repository_id = ` + repository + ` AND ds.kind = ` + kind + `
 			AND ds.subject_key = ` + key + `) OR ` + about
 	}
-	subscription := args.add(match.SubscriptionID)
+	subscription := args.Add(match.SubscriptionID)
 	excludeNormalizedCommit := ""
 	if match.Subject.Kind == "pull_request" {
 		var excluded []string
@@ -84,7 +85,7 @@ func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Deli
 	rows, err := c.db.QueryContext(ctx, `
 		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.fact
 		FROM github_delivery d
-		WHERE d.app_id = `+args.add(match.AppID)+`
+		WHERE d.app_id = `+args.Add(match.AppID)+`
 			AND d.fact <> 'null'::jsonb
 			AND (`+strings.Join(accessible, " OR ")+`)
 			AND (`+strings.Join(selected, " OR ")+`)

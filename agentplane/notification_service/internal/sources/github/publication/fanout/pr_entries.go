@@ -21,8 +21,9 @@ func (c *Coordinator) readPRState(ctx context.Context, tx transaction.Tx,
 	if err != nil {
 		return page{}, err
 	}
-	filters := githubfilters.PRStateFilters(source.Source)
-	if len(filters) == 0 || len(fences) == 0 {
+	var args githubfilters.Args
+	selected := args.PRStateClause("e", source.Source)
+	if selected == "" || len(fences) == 0 {
 		return page{}, nil
 	}
 	result, err := c.readObservationSnapshots(ctx, tx, subscriptionID, fences, "github_pr_state_subscription_snapshot")
@@ -32,11 +33,9 @@ func (c *Coordinator) readPRState(ctx context.Context, tx transaction.Tx,
 	if result.more {
 		return result, nil
 	}
-	var args argList
 	accessible := observationAccessClause(&args, fences)
-	selected := githubfilters.PRStateFilterClause("e", filters, args.add)
-	repository, number, afterSequence := args.add(subject.RepositoryID), args.add(githubstate.PRNumber(subject)), args.add(after)
-	limit := args.add(githubmodel.DeliveryPageSize - len(result.entries) + 1)
+	repository, number, afterSequence := args.Add(subject.RepositoryID), args.Add(githubstate.PRNumber(subject)), args.Add(after)
+	limit := args.Add(githubmodel.DeliveryPageSize - len(result.entries) + 1)
 	query := `SELECT e.app_id, e.repository_id, e.event, e.sequence, e.payload
 		FROM github_pr_state_event e WHERE (` + accessible + `) AND ` + selected + `
 		AND e.repository_id = ` + repository + ` AND e.pull_request_number = ` + number + ` AND e.sequence > ` + afterSequence + `

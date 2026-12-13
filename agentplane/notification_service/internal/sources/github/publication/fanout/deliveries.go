@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
+	githubfilters "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/filters"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
@@ -51,14 +52,6 @@ type Delivery struct {
 	Fact     json.RawMessage
 }
 
-// argList collects query arguments and names each by its placeholder.
-type argList []any
-
-func (a *argList) add(value any) string {
-	*a = append(*a, value)
-	return "$" + strconv.Itoa(len(*a))
-}
-
 // Deliveries returns the next compact-fact deliveries, by position, that the subscription is owed and has not
 // been given: those after its start position, of its App, of a repository it reads under a fence, selected by its
 // filters, and about its subject. Legacy receipts marked with JSON null are retained but not matched. A delivery
@@ -73,22 +66,15 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		transaction.RecordPhase(ctx, transaction.OperationPagePreparation, transaction.PhaseRawMatching, time.Since(started))
 	}()
 	family := matchingEventFamily(match.Filters)
-	var args argList
+	var args githubfilters.Args
 	accessible := make([]string, len(match.Fences))
 	for i, fence := range match.Fences {
 		accessible[i] = fmt.Sprintf("(d.repository_id = %s AND d.installation_id = %s)",
-			args.add(fence.Key.RepositoryID), args.add(fence.Key.InstallationID))
+			args.Add(fence.Key.RepositoryID), args.Add(fence.Key.InstallationID))
 	}
 	selected := make([]string, len(match.Filters))
 	for i, filter := range match.Filters {
-		selected[i] = "(d.event = " + args.add(string(filter.Event))
-		if filter.Actions != nil {
-			actions := make([]string, len(filter.Actions))
-			for j, action := range filter.Actions {
-				actions[j] = args.add(action)
-			}
-			selected[i] += " AND d.action IN (" + strings.Join(actions, ", ") + ")"
-		}
+		selected[i] = "(" + args.EventClause(filter, "d.event", "d.action")
 		if match.Subject.Kind == "pull_request" {
 			switch filter.Event {
 			case githubmodel.EventPullRequestReview:
@@ -110,12 +96,12 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 	ci := make([]string, 0, len(selectedCIEvents))
 	for _, event := range githubmodel.CIEvents() {
 		if _, selected := selectedCIEvents[event]; selected {
-			ci = append(ci, args.add(string(event)))
+			ci = append(ci, args.Add(string(event)))
 		}
 	}
-	repository, kind, key := args.add(match.Subject.RepositoryID), args.add(match.Subject.Kind), args.add(match.Subject.Key)
-	subscription := args.add(match.SubscriptionID)
-	app := args.add(match.AppID)
+	repository, kind, key := args.Add(match.Subject.RepositoryID), args.Add(match.Subject.Kind), args.Add(match.Subject.Key)
+	subscription := args.Add(match.SubscriptionID)
+	app := args.Add(match.AppID)
 	start := `(SELECT github_start_position FROM subscription WHERE id = ` + subscription + `)`
 	var candidate, about string
 	from := "github_delivery d"
