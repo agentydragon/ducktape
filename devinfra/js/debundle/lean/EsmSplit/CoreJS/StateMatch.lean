@@ -46,10 +46,10 @@ def codeMatch : MatchEq Code
   | _, _ => none
 
 def objMatch : MatchEq Obj
-  | ⟨proto, props, code, array, view, rx, frozen, promise, setData, mapData, mapValueCursor, revision, snapshot, proxy,
+  | ⟨proto, props, code, array, view, rx, extensible, promise, setData, mapData, mapValueCursor, revision, snapshot, proxy,
       generator⟩,
-    ⟨proto', props', code', array', view', rx', frozen', promise', setData', mapData', mapValueCursor', revision', snapshot',
-      proxy', generator'⟩ => do
+    ⟨proto', props', code', array', view', rx', extensible', promise', setData', mapData', mapValueCursor', revision',
+      snapshot', proxy', generator'⟩ => do
     let ⟨p⟩ ← scalarEq proto proto'
     let ⟨ps⟩ ← scalarEq props props'
     let ⟨c⟩ ← optionEq codeMatch code code'
@@ -57,7 +57,7 @@ def objMatch : MatchEq Obj
     let ⟨iv⟩ ← scalarEq view view'
 
     let ⟨r⟩ ← scalarEq rx rx'
-    let ⟨f⟩ ← scalarEq frozen frozen'
+    let ⟨f⟩ ← scalarEq extensible extensible'
     let ⟨pr⟩ ← scalarEq promise promise'
     let ⟨set⟩ ← scalarEq setData setData'
     let ⟨map⟩ ← scalarEq mapData mapData'

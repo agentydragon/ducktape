@@ -39,7 +39,7 @@ private theorem body_runs {s : State w} {o : Obj} {a c : Addr} (n : Nat)
     (address : env.vars.lookup param = some c)
     (cell : s.cellAt c = some { value := some (.obj a), mutable := true })
     (obj : s.objAt a = some o) (hp : o.proto = none) (noProxy : o.proxy = none) (ha : o.props.lookup (.str name) = none)
-    (ordinary : o.array = false) (noView : o.integerView = none) (ext : o.frozen = false) :
+    (ordinary : o.array = false) (noView : o.integerView = none) (ext : o.extensible = true) :
     evalExpr (n + 4) env (body param key value) s =
       (writeObj a (FreshPropertyWrite.insertField (.str name) (.str value))
         >>= fun _ => pure (Val.obj a)) s := by

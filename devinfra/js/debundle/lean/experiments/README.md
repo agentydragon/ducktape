@@ -64,7 +64,7 @@ It scans what each statement declares, mentions and assigns. The scan is total a
 - a name is local only if a _recognized_ binder introduces it;
 - any node type it does not recognize goes through a fallback: every identifier below is a reference. That can add dependencies, never drop one.
 
-Whether a statement touches the world, and which names it may change, is not decided here: [`Effects.lean`](../EsmSplit/Effects.lean) does that (§ 13), and the model uses no other classification.
+Whether a statement touches the world, and which names it may change, is not decided here: [`Effects.lean`](../x/translation_validation/Effects.lean) does that (§ 13), and the model uses no other classification.
 
 Adding precision is the only way to get something wrong. So I compared against the oracle on real code
 ([`compare.mjs`](../lowering/compare.mjs)), on four packages bundled by esbuild (readable and minified) and on a hand-written scoping stress file:

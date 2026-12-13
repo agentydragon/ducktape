@@ -56,6 +56,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == IntrinsicName.regExp then constructRegExp args
   else if name == Object.createHandle then objectCreate args
   else if name == Object.freezeHandle then objectFreeze (args.headD .undef)
+  else if let some call := IntegrityCall.ofIntrinsic? name then integrityCall call (args.headD .undef)
   else if let some kind := OwnKeyKind.ofIntrinsic? name then reflectedOwnKeys kind (args.headD .undef)
   else hostCallRemaining name this args
 
@@ -69,6 +70,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     name == IntrinsicName.regExp ||
     name == Object.createHandle ||
     (name == Object.freezeHandle && !(args.headD .undef matches .host _ | .error ..)) ||
+    ((IntegrityCall.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
     ((OwnKeyKind.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
     name.startsWith "get TypedArray.prototype." ||
     regexpWordReplaceEligible state name this args ||
@@ -163,7 +165,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     let v := arg 0
     let .obj a := v | unknown "Array.from source needs a modeled iterable"
     let o ← getNonProxyObj a
-    if !(o.array && o.frozen) then
+    if !(o.array && o.testIntegrity .frozen) then
       unknown "Array.from source is not a template array"
     else
       match ← lookupProp a (.wellKnownSymbol .iterator) with

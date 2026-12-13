@@ -1093,7 +1093,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
       if let .identifier string := callee then
         if string.binding == some .global && (ESTreeName.identifier string).toOption == some "String" then
           if let [.expr arg] := args then
-            return .unary .toString (← lower arg)
+            return .unary .string (← lower arg)
     if let .member { object := .identifier owner, property, .. } := callee then
       if !(property matches .computed _) && owner.binding == some .global then
         if let some p := profile.recordedPrim (← liftStringError (ESTreeName.identifier owner))

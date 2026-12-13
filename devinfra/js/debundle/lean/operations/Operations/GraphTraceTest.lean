@@ -105,7 +105,7 @@ private def scheduleTest : IO Unit := do
   let exchanged := split [second, first]
   let .ok (.exchanged _ proof none) := checkMoveSchedule [] source exchanged true
     | throw (IO.userError "expected an exact exchange of the independent initializers")
-  if exactRun : proof.strength = .runs then
+  if exactRun : proof.strength = .allOutcomes then
     match normal : runProgram World.probe [] 16 source with
     | .ok () final =>
       have _matched : StartupMatch source exchanged World.probe [] 16 final := by
@@ -151,8 +151,8 @@ private def throwTest : IO Unit := do
   let original ← IO.ofExcept (checkLink source)
   match trace : traceUnits 32 0 (unitsOf original.linked) original.ready with
   | .stopped _ _ _ (.threw value) =>
-    if exactRun : proof.strength = .runs then
-      have runs : Strength.Holds .runs (HostPromise.Worlds []) source candidate := exactRun ▸ proof.holds
+    if exactRun : proof.strength = .allOutcomes then
+      have runs : Strength.Holds .allOutcomes (HostPromise.Worlds []) source candidate := exactRun ▸ proof.holds
       have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
       have _transfer := certifiedThrow runs admitted original trace
       pure ()
@@ -183,7 +183,7 @@ private def endingReadTest (raises : Bool) : IO Unit := do
   let checked ← IO.ofExcept ((checkMoveSchedule [] source candidate true).mapError (·.reason))
   unless checked matches .exchanged .. do throw (IO.userError "expected a real exchange")
   let original ← IO.ofExcept (checkLink source)
-  if exactRun : checked.proof.strength = .runs then
+  if exactRun : checked.proof.strength = .allOutcomes then
     have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
     match trace : traceUnits 32 0 (unitsOf original.linked) original.ready with
     | .normal _ final =>
@@ -397,7 +397,7 @@ private def graphReadbackTest : IO Unit := do
     throw (IO.userError "expected an exchange, not ordered links")
   let raw : Except String CoreJS.Program := .ok exchanged.checked.program
   let ⟨installed⟩ ← IO.ofExcept (exchanged.checkInstallation raw)
-  if exactRun : exchanged.layout.strength = .runs then
+  if exactRun : exchanged.layout.strength = .allOutcomes then
     let .ok link := checkLink exchanged.installed | throw (IO.userError "link failed")
     let ⟨completed⟩ ← IO.ofExcept (ReferenceRun.of link exchanged.promises).certificate
     have matched := completed.transfer exchanged.layout.holds exactRun
@@ -424,7 +424,7 @@ private def keepGoingTest : IO Unit := do
       have _replay := applyKeepGoing_replay run
       let [first, last] := refused | throw (IO.userError "expected two refusals")
       unless first.operation == 1 && first.refusal.implicated == some [2] && last.operation == 3 &&
-          acceptedNumbers ops.length refused == [2] && levels.toList == [some (.runs, [move])] do
+          acceptedNumbers ops.length refused == [2] && levels.toList == [some (.allOutcomes, [move])] do
         throw (IO.userError "the failed batch leaked into the accepted steps")
       if ordered : (next.layout.proof matches .ordered _) = true then
         unless unit == 0 do throw (IO.userError "the exchange gained ordered evidence")
@@ -462,7 +462,7 @@ private def checkedLayoutTest : IO Unit := do
     | ((next, levels), refused) =>
       let [failure] := refused | throw (IO.userError "expected just the middle refusal")
       unless failure.operation == 2 && failure.refusal.reason.contains "dependency import order" &&
-          levels.toList == [some (.runs, [tag]), some (.runs, [site])] do
+          levels.toList == [some (.allOutcomes, [tag]), some (.allOutcomes, [site])] do
         throw (IO.userError failure.refusal.reason)
       let .isTrue ordered := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
         | throw (IO.userError "the retained steps lost their ordered schedule")

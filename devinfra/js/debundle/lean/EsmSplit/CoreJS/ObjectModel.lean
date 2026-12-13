@@ -228,7 +228,9 @@ structure Obj where
   array : Bool := false
   integerView : Option IntegerView := none
   regexp : Option RegExpData := none
-  frozen : Bool := false
+  /-- [[Extensible]]. Whether the object is sealed or frozen follows from this and its descriptors
+  (`Obj.testIntegrity`). -/
+  extensible : Bool := true
   /-- Internal Promise state, independent of ordinary properties. -/
   promise : Option PromiseSlot := none
   /-- The [[SetData]] internal slot is present only on Sets. -/
@@ -243,6 +245,22 @@ structure Obj where
   proxy : Option ProxySlots := none
   /-- Present on generator objects suspended at their start. -/
   generator : Option SuspendedStart := none
+
+inductive IntegrityLevel where
+  | sealed
+  | frozen
+  deriving DecidableEq
+
+/-- The per-property condition of TestIntegrityLevel (§7.3.16). -/
+def Property.meets : IntegrityLevel → Property → Bool
+  | .sealed, p => !p.configurable
+  | .frozen, .data _ writable _ configurable | .frozen, .named _ writable _ configurable => !writable && !configurable
+  | .frozen, .accessor _ _ _ configurable => !configurable
+
+/-- TestIntegrityLevel (§7.3.16) for an object whose own properties are all in `props`. The elements of an
+integer view are not, so callers handle a nonempty view first. -/
+def Obj.testIntegrity (level : IntegrityLevel) (o : Obj) : Bool :=
+  !o.extensible && o.props.all fun (_, p) => p.meets level
 
 def Obj.propertySnapshot (o : Obj) : Option ProxySlots × List (PropertyKey × Property) :=
   (o.proxy, o.props)
@@ -270,7 +288,8 @@ def Obj.withWrite (f : Obj → Obj) (old : Obj) : Obj :=
   unfold Obj.withWrite
   split <;> rfl
 
-@[simp] theorem Obj.withWrite_frozen (f : Obj → Obj) (o : Obj) : (o.withWrite f).frozen = (f o).frozen := by
+@[simp] theorem Obj.withWrite_extensible (f : Obj → Obj) (o : Obj) :
+    (o.withWrite f).extensible = (f o).extensible := by
   unfold Obj.withWrite
   split <;> rfl
 

@@ -692,7 +692,8 @@ LAYOUT = ManifestLayout(
     output_dir=f"{HAND_WRITTEN_ROOT}/{STAGING_NAMESPACE}",
     image_pins=f"{HAND_WRITTEN_ROOT}/{STAGING_NAMESPACE}/image-pins",
     delivery_output_dir=f"{GENERATED_ROOT}/{STAGING_NAMESPACE}-delivery",
-    extra_resources=(_WEB_PUSH_SECRET_FILE, "github-app.sops.yaml"),
+    # postgres-pvc-resize.yaml: incident pin on the Postgres claims; its CLEANUP says when it goes.
+    extra_resources=(_WEB_PUSH_SECRET_FILE, "github-app.sops.yaml", "postgres-pvc-resize.yaml"),
 )
 
 
