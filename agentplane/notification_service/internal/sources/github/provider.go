@@ -29,15 +29,14 @@ var _ sources.Provider = (*Provider)(nil)
 // under a lease that an invalidating event or a takeover cancels, so that however many subscriptions need an
 // answer, GitHub is asked once.
 type Provider struct {
-	client                *client.Client
-	fanout                *fanout.Coordinator
-	state                 *githubstate.State
-	appID                 int64
-	metrics               *reconciliationMetrics
-	branchRefreshInterval time.Duration
-	prRepairInterval      time.Duration
-	prRequestSpacing      time.Duration
-	prRequestBurst        int
+	client           *client.Client
+	fanout           *fanout.Coordinator
+	state            *githubstate.State
+	appID            int64
+	metrics          *reconciliationMetrics
+	prRepairInterval time.Duration
+	prRequestSpacing time.Duration
+	prRequestBurst   int
 }
 
 func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedState *githubstate.State, settings settings.Settings) (*Provider, error) {
@@ -47,11 +46,10 @@ func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedS
 	}
 	return &Provider{
 		client: client, fanout: coordinator, state: sharedState, appID: settings.AppID,
-		metrics:               metrics,
-		branchRefreshInterval: time.Duration(settings.FreshnessSeconds) * time.Second,
-		prRepairInterval:      settings.PRRepairInterval(),
-		prRequestSpacing:      time.Hour / time.Duration(settings.PRAPIRequestsPerHour),
-		prRequestBurst:        settings.PRAPIRequestBurst,
+		metrics:          metrics,
+		prRepairInterval: settings.PRRepairInterval(),
+		prRequestSpacing: time.Hour / time.Duration(settings.PRAPIRequestsPerHour),
+		prRequestBurst:   settings.PRAPIRequestBurst,
 	}, nil
 }
 
@@ -133,7 +131,7 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 	if source.BranchHeadObservationsSelected() {
 		// Freshness alone is a cache bound. Schedule another source pass so a missing webhook cannot leave
 		// an active branch subscription idle forever. Shared subject leases coalesce overlapping followers.
-		nextBranchRefresh := state.LastSuccessAt.Add(p.branchRefreshInterval)
+		nextBranchRefresh := state.LastSuccessAt.Add(p.state.Freshness())
 		retryAt = earlierRetryAt(retryAt, &nextBranchRefresh)
 	}
 	observations := source.CommitObservationSelection()

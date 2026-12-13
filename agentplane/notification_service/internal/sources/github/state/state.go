@@ -268,6 +268,10 @@ func New(db *sql.DB, runner *transaction.Runner, freshness time.Duration, public
 	return &State{db: db, runner: runner, freshness: freshness, publication: publication}
 }
 
+// Freshness is the lifetime of a shared observation. Branch followers schedule
+// their next read when the cached head expires.
+func (g *State) Freshness() time.Duration { return g.freshness }
+
 func now() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
 
 func utc(at time.Time) *time.Time {

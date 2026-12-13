@@ -118,6 +118,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return err
 	}
 	defer dispatcherConnection.Close()
+	dispatcher := dispatcherpb.NewSessionDispatcherClient(dispatcherConnection)
 	actionEndpoint, err := c.Actions.grpcEndpoint()
 	if err != nil {
 		return err
@@ -140,7 +141,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	}
 	defer retryMetrics.Unregister()
 	publisher := publication.Adapter{Mode: c.GitHub.WakeMode}
-	githubFanout := fanout.New(db, runner, subscriptions, dispatcherpb.NewSessionDispatcherClient(dispatcherConnection), publisher)
+	githubFanout := fanout.New(db, runner, subscriptions, dispatcher, publisher)
 	receiptMetrics, err := githubFanout.RegisterReceiptMetrics(otel.Meter("agentplane/notification_service/github"))
 	if err != nil {
 		return fmt.Errorf("initialize GitHub receipt metrics: %w", err)
@@ -148,10 +149,18 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	defer receiptMetrics.Unregister()
 	actionsSource := &actions.Source{
 		Service: actionpb.NewActionServiceClient(actionsConnection), Store: subscriptions,
-		Mailbox: dispatcherpb.NewSessionDispatcherClient(dispatcherConnection),
+		Mailbox: dispatcher,
+	}
+	options := rpc.Options{
+		Store: subscriptions, Wakeups: hub,
+		// The Action Service source authorizes a subscription the same way it reads one.
+		Actions:                actionsSource,
+		Sessions:               dispatcher,
+		OperatorReaderServices: c.OperatorReaderServices,
+		RequestTimeout:         seconds(c.RequestTimeoutSeconds),
 	}
 	// Source processing is independent of mailbox delivery and the destination being online.
-	var githubAPI rpc.GitHub
+	maintenance := github.Maintenance{Fanout: githubFanout, Retention: c.GitHub.Retention}
 	providers := map[string]sources.Provider{"actions": actionsSource}
 	var webhookHandler http.Handler
 	if c.githubEnabled() {
@@ -169,18 +178,12 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		if err != nil {
 			return err
 		}
-		githubAPI, providers["github"] = provider, provider
+		options.GitHub = provider
+		providers["github"] = provider
+		maintenance.Provider = provider
 		webhookHandler = webhook.New(c.GitHub.Settings, c.GitHub.Retention, githubFanout)
 	}
 
-	options := rpc.Options{
-		Store: subscriptions, Wakeups: hub,
-		// The Action Service source authorizes a subscription the same way it reads one.
-		Actions: actionsSource, GitHub: githubAPI,
-		Sessions:               dispatcherpb.NewSessionDispatcherClient(dispatcherConnection),
-		OperatorReaderServices: c.OperatorReaderServices,
-		RequestTimeout:         seconds(c.RequestTimeoutSeconds),
-	}
 	// A worker that stops ends the process, so a ready replica's workers are running.
 	health := probes.New(db, hub)
 	methods := auth.HealthMethods()
@@ -222,12 +225,6 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return err
 	}
 	defer unsubscribeReceipts()
-	maintenance := github.Maintenance{Fanout: githubFanout, Retention: c.GitHub.Retention}
-	if c.githubEnabled() {
-		maintenance.BranchRefreshInterval = time.Duration(c.GitHub.FreshnessSeconds) * time.Second
-		maintenance.PRRepairInterval = c.GitHub.PRRepairInterval()
-		maintenance.AppID = c.GitHub.AppID
-	}
 	failed := make(chan error, workers+4)
 	// The workers outlive the listeners, so a claim in progress is released before the database closes: the
 	// deferred cancel ends them, and the wait after it returns once they have released their claims.
