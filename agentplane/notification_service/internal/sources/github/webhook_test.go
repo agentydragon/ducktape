@@ -93,6 +93,33 @@ func TestDeliveriesPythonRefusesAreRefusedForTheSameReason(t *testing.T) {
 	}
 }
 
+func TestCIWebhookUsesOnlyItsOwnSubjectFields(t *testing.T) {
+	pr := githubstate.SubjectKey{RepositoryID: 100, Kind: "pull_request", Key: "7"}
+	branch := githubstate.SubjectKey{RepositoryID: 100, Kind: "branch", Key: "main"}
+	for _, tc := range []struct {
+		event  string
+		fields string
+		want   []githubstate.SubjectKey
+	}{
+		{"check_run", `"head_branch":42,"pull_requests":[{"number":7}]`, []githubstate.SubjectKey{pr}},
+		{"check_suite", `"head_branch":"main","pull_requests":[{"number":7}]`, []githubstate.SubjectKey{pr}},
+		{"workflow_job", `"head_branch":"main","pull_requests":null`, []githubstate.SubjectKey{branch}},
+		{"workflow_run", `"head_branch":"main","pull_requests":[{"number":7}]`, []githubstate.SubjectKey{pr, branch}},
+	} {
+		t.Run(tc.event, func(t *testing.T) {
+			raw := `{"installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},"` + tc.event +
+				`":{"head_sha":"` + fixture.SHA + `",` + tc.fields + `}}`
+			got, err := ParseDelivery(fixture.AppID, tc.event, uuid.New(), []byte(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got.Subjects, tc.want) {
+				t.Errorf("subjects = %+v, want %+v", got.Subjects, tc.want)
+			}
+		})
+	}
+}
+
 func TestWebhookCheckRunObservationPreservesAppIDAndNativeStatus(t *testing.T) {
 	raw := []byte(`{"action":"created","installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},"check_run":{"id":42,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"build","status":"completed","conclusion":"success","app":{"id":812,"slug":"ci","name":"CI"}}}`)
 	ingest, err := ParseDelivery(fixture.AppID, string(githubmodel.EventCheckRun), uuid.New(), raw)
@@ -133,6 +160,11 @@ func TestMinimalCIWebhooksRemainRawWithoutClaimingCoverage(t *testing.T) {
 		raw   []byte
 	}{
 		{
+			name:  "check run with differently cased ID",
+			event: string(githubmodel.EventCheckRun),
+			raw:   []byte(`{"action":"created","installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},"check_run":{"ID":42,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"build","status":"queued"}}`),
+		},
+		{
 			name:  "check run",
 			event: string(githubmodel.EventCheckRun),
 			raw:   []byte(`{"action":"created","installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},"check_run":{"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}`),
@@ -163,6 +195,16 @@ func TestMalformedCompleteCIWebhookFactsAreRejected(t *testing.T) {
 		event string
 		raw   string
 	}{
+		{
+			name:  "null pull request in workflow",
+			event: string(githubmodel.EventWorkflowRun),
+			raw:   `{"installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},"workflow_run":{"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","pull_requests":[null]}}`,
+		},
+		{
+			name:  "non-object branch in status",
+			event: string(githubmodel.EventStatus),
+			raw:   `{"installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","branches":["main"]}`,
+		},
 		{
 			name:  "check run has invalid status",
 			event: string(githubmodel.EventCheckRun),
