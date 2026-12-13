@@ -8,8 +8,8 @@ namespace CoreJS.WritableGlobal
 
 variable {W : World}
 
-/-- An opaque request cannot acquire the internal object record and use it
-to delete a binding, install an accessor or obtain a global object alias. -/
+/-- A direct opaque request for the integer-view global record is rejected.
+This lemma does not address aliases already present in the input state. -/
 theorem privateRecord (call : Call W) (construct : Val → List Val → M W Val) (code : Nat)
     (cells : List (Option Addr)) (args : List WVal) (s : State W) :
     perform call construct code cells (.prim .integerViewGlobals args) s =
