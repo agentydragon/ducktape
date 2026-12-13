@@ -75,18 +75,25 @@ def editor_routes(bundle: Path, index: Path, fonts: Path) -> Starlette:
 
 # Capture in the new document, before its first script. Browser getters have
 # different identities in every realm, including the initial about:blank.
-_NAVIGATOR_GUARD = """
+# Clock identity is a refusal check only. No time samples enter the deployment.
+_WINDOW_GUARD = """
 (() => {
     const {getOwnPropertyDescriptor: descriptor, getPrototypeOf} = Object;
     const device = window.navigator;
     const proto = getPrototypeOf(device);
     const navigatorGetter = descriptor(window, "navigator").get;
-    const getters = ["platform", "userAgent"].map(key => [key, descriptor(proto, key).get]);
-    Object.defineProperty(document, Symbol.for("checkNavigator"), {value: () => {
-        if (descriptor(window, "navigator")?.get !== navigatorGetter ||
-            window.navigator !== device || navigator !== device || getPrototypeOf(device) !== proto) return false;
-        return getters.every(([key, get]) =>
-            !descriptor(device, key) && descriptor(proto, key)?.get === get);
+    const scaleGetter = descriptor(window, "devicePixelRatio").get;
+    const clock = window.Date, now = clock.now;
+    const unchanged = key => {
+        const getter = descriptor(proto, key).get;
+        return () => !descriptor(device, key) && descriptor(proto, key)?.get === getter;
+    };
+    const platform = unchanged("platform"), userAgent = unchanged("userAgent");
+    Object.defineProperty(document, "__checkWindowDeployment", {value: () => {
+        return descriptor(window, "navigator")?.get === navigatorGetter &&
+            window.navigator === device && navigator === device && getPrototypeOf(device) === proto &&
+            platform() && userAgent() && descriptor(window, "devicePixelRatio")?.get === scaleGetter &&
+            descriptor(window, "Date")?.value === clock && Date === clock && descriptor(clock, "now")?.value === now;
     }});
 })();
 """
@@ -94,7 +101,7 @@ _NAVIGATOR_GUARD = """
 
 async def check_window_deployment(page: Page, deployment: dict) -> None:
     observed = await page.evaluate("""() => {
-        if (!document[Symbol.for("checkNavigator")]()) return null;
+        if (!document.__checkWindowDeployment()) return null;
         return {
             origin: location.origin,
             devicePixelRatio,
@@ -108,21 +115,36 @@ async def check_window_deployment(page: Page, deployment: dict) -> None:
             }
         };
     }""")
-    assert observed is not None, "Navigator lookup changed"
+    assert observed is not None, "Window lookup changed"
     assert observed.pop("windowScale") == observed["devicePixelRatio"]
     for key, value in observed.items():
         assert deployment[key] == value, key
 
 
-@pytest.mark.parametrize("case", ["clean", "own", "inherited", "other-realm", "port"])
+@pytest.mark.parametrize(
+    "case", ["clean", "own", "inherited", "other-realm", "port", "scale", "clock", "clock-getter", "clock-global"]
+)
 async def test_window_deployment(playwright_driver: Playwright, runfiles: Runfiles, case: str) -> None:
     deployment = json.loads(bundled_file(runfiles, "SPEC_INPUTS", "spec/deployment.json").read_text())
     async with deterministic_browser_context(
         playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
     ) as context:
         page = await context.new_page()
-        await page.add_init_script(_NAVIGATOR_GUARD)
+        await page.add_init_script(_WINDOW_GUARD)
         html = "<!doctype html>"
+        patches = {
+            "scale": 'Object.defineProperty(window, "devicePixelRatio", {get() { reads++; return scale; }});',
+            "clock": "Date.now = () => 0;",
+            "clock-getter": 'Object.defineProperty(Date, "now", {get() { reads++; return original; }});',
+            "clock-global": "window.Date = class extends Date {};",
+        }
+        if case in patches:
+            html += f"""<script>
+                let reads = 0;
+                const original = Date.now, scale = devicePixelRatio;
+                function install() {{ {patches[case]} }}
+                install();
+            </script>"""
         if case in {"own", "inherited"}:
             target = "navigator" if case == "own" else "Navigator.prototype"
             html += f"""<script>
@@ -152,10 +174,10 @@ async def test_window_deployment(playwright_driver: Playwright, runfiles: Runfil
                 Object.defineProperty(Navigator.prototype, "platform", descriptor);
                 return navigator.platform === original;
             }""")
-            with pytest.raises(AssertionError, match="Navigator lookup changed"):
+            with pytest.raises(AssertionError, match="Window lookup changed"):
                 await check_window_deployment(page, deployment)
         else:
-            with pytest.raises(AssertionError, match="Navigator lookup changed"):
+            with pytest.raises(AssertionError, match="Window lookup changed"):
                 await check_window_deployment(page, deployment)
             assert await page.evaluate("reads") == 0
 
