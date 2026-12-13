@@ -8,7 +8,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from dateutil.rrule import rrulestr
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, AliasGenerator, BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
 
@@ -199,7 +199,7 @@ class CalendarEventReminders(BaseModel):
 class CalendarEvent(BaseModel):
     """Focused, stable event projection shared by create/get/list/instances."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, alias_generator=AliasGenerator(validation_alias=to_camel))
 
     event_id: str = Field(validation_alias="id")
     etag: str | None = None
@@ -213,38 +213,34 @@ class CalendarEvent(BaseModel):
     start: EventDateTime | None = None
     end: EventDateTime | None = None
     recurrence: list[str] = Field(default_factory=list)
-    recurring_event_id: str | None = Field(default=None, validation_alias="recurringEventId")
-    original_start_time: EventDateTime | None = Field(default=None, validation_alias="originalStartTime")
+    recurring_event_id: str | None = None
+    original_start_time: EventDateTime | None = None
     organizer: CalendarEventOrganizer | None = None
     attendees: list[CalendarEventAttendee] = Field(default_factory=list)
     reminders: CalendarEventReminders | None = None
-    html_link: str | None = Field(
-        default=None, validation_alias="htmlLink", description="Link to the event in Google Calendar."
-    )
+    html_link: str | None = Field(default=None, description="Link to the event in Google Calendar.")
 
 
 class CalendarEventsPage(BaseModel):
     """Focused page returned by list_events and list_event_instances."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, alias_generator=AliasGenerator(validation_alias=to_camel))
 
     events: list[CalendarEvent] = Field(default_factory=list, validation_alias="items")
-    next_page_token: str | None = Field(default=None, validation_alias="nextPageToken")
+    next_page_token: str | None = None
     summary: str | None = Field(
         default=None, description="Calendar display name returned by events.list; absent from event-instance pages."
     )
 
 
 class _CalendarPageArgs(BaseModel):
-    calendar_id: str = Field(default="primary", serialization_alias="calendarId")
-    time_min: str | None = Field(
-        default=None, serialization_alias="timeMin", description="RFC3339 lower bound for event end time."
-    )
-    time_max: str | None = Field(
-        default=None, serialization_alias="timeMax", description="RFC3339 upper bound for event start time."
-    )
-    max_results: int = Field(default=50, ge=1, le=250, serialization_alias="maxResults")
-    page_token: str | None = Field(default=None, serialization_alias="pageToken")
+    model_config = ConfigDict(alias_generator=AliasGenerator(serialization_alias=to_camel))
+
+    calendar_id: str = "primary"
+    time_min: str | None = Field(default=None, description="RFC3339 lower bound for event end time.")
+    time_max: str | None = Field(default=None, description="RFC3339 upper bound for event start time.")
+    max_results: int = Field(default=50, ge=1, le=250)
+    page_token: str | None = None
 
 
 class ListCalendarEventsArgs(_CalendarPageArgs):
