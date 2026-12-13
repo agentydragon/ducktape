@@ -693,6 +693,7 @@ js_test(
     data = [
         "fixtures/tagged_templates/consumer.mjs",
         "fixtures/tagged_templates/entry.mjs",
+        "fixtures/tagged_templates/observe.mjs",
         "fixtures/tagged_templates/operations.json",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
