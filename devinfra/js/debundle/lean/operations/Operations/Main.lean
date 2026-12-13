@@ -168,7 +168,7 @@ private def GraphState.locate (state : GraphState) (id : Nat) : Option (String Ã
 
 /-- Where the guarantee report goes, and the reference run's wall-clock budget. -/
 private structure ReportSink where
-  budgetMs : Nat
+  budgetMs : UInt32
   report : IO.Ref (Option Report)
   frameMap : Option (IO.Ref (Option Json)) := none
   placementOnly : Bool
@@ -688,7 +688,7 @@ private structure Flags where
   /-- `--max-import-depth N`: refuse to emit an output deeper than `N` nested modules. -/
   maxImportDepth : Option Nat := none
   /-- `--reference-budget-ms N`: the reference run's wall-clock budget (`ReferenceRun.bounded`). -/
-  referenceBudgetMs : Nat := 20000
+  referenceBudgetMs : UInt32 := 20000
 
 /-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-promise ID` (repeatable),
 `--browser-empty-import-map`, `--deployment FILE.json`, `--max-import-depth N`,
@@ -713,7 +713,10 @@ private partial def flags (acc : Flags) : List String â†’ Except String (Flags Ã
     flags { acc with maxImportDepth := some limit } rest
   | "--reference-budget-ms" :: n :: rest => do
     let some ms := n.toNat? | throw s!"expected --reference-budget-ms N, got {n}"
-    flags { acc with referenceBudgetMs := ms } rest
+    if h : ms < UInt32.size then
+      flags { acc with referenceBudgetMs := UInt32.ofNatLT ms h } rest
+    else
+      throw s!"--reference-budget-ms exceeds {UInt32.size - 1}: {n}"
   | arg :: rest =>
     if arg.startsWith "--renames" then throw s!"expected --renames=on or --renames=off, got {arg}"
     else pure (acc, arg :: rest)
