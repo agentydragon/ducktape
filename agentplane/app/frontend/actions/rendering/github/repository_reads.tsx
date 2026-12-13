@@ -3,12 +3,13 @@ import type { JSX } from "react";
 import { z } from "zod";
 
 import { TextBlock } from "../../../ui/text_block";
-import type { ActionOutcome, ActionPresentation } from "../presentation";
+import type { ActionOutcome } from "../presentation";
 import { defineResultPreview, type ResultPreviewProps } from "../result_entry";
 import {
   displayState,
   Field,
   githubPresentation,
+  type GitHubRenderer,
   GitHubItem,
   pageInput,
   RepoSlug,
@@ -198,11 +199,10 @@ function refHref(repo: z.infer<typeof repoInput>, mode: "tree" | "releases/tag",
 }
 const commitDetail = { none: "Summary only", stats: "Includes change counts", full_patch: "Includes file patches" };
 
-export const repositoryRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
+export const repositoryRenderers: GitHubRenderer[] = [
   [
     "create_repository",
     githubPresentation({
-      label: "Create GitHub repository",
       schema: repoCreate,
       compact: ({ args }) => <Text size="sm">{args.name}</Text>,
       request: ({ args }) => (
@@ -229,7 +229,6 @@ export const repositoryRenderers: ReadonlyMap<string, ActionPresentation> = new 
   [
     "fork_repository",
     githubPresentation({
-      label: "Fork GitHub repository",
       schema: forkArgs,
       outcome: forkOutcome,
       compact: RepoSlug,
@@ -255,7 +254,6 @@ export const repositoryRenderers: ReadonlyMap<string, ActionPresentation> = new 
   [
     "get_file_contents",
     githubPresentation({
-      label: "Read GitHub repository contents",
       schema: fileArgs,
       cardDecision: true,
       compact: ({ args }) => (
@@ -306,7 +304,6 @@ export const repositoryRenderers: ReadonlyMap<string, ActionPresentation> = new 
   [
     "get_commit",
     githubPresentation({
-      label: "Read GitHub commit",
       schema: commitGet,
       cardDecision: true,
       compact: ({ args }) => (
@@ -328,7 +325,6 @@ export const repositoryRenderers: ReadonlyMap<string, ActionPresentation> = new 
   [
     "list_commits",
     githubPresentation({
-      label: "List GitHub commits",
       cardDecision: true,
       schema: commitList,
       compact: RepoSlug,
@@ -355,7 +351,6 @@ export const repositoryRenderers: ReadonlyMap<string, ActionPresentation> = new 
   [
     "list_branches",
     githubPresentation({
-      label: "List GitHub branches",
       schema: pagedRepo,
       cardDecision: true,
       compact: RepoSlug,
@@ -385,7 +380,6 @@ export const repositoryRenderers: ReadonlyMap<string, ActionPresentation> = new 
   [
     "list_tags",
     githubPresentation({
-      label: "List GitHub tags",
       cardDecision: true,
       schema: pagedRepo,
       compact: RepoSlug,
@@ -414,7 +408,6 @@ export const repositoryRenderers: ReadonlyMap<string, ActionPresentation> = new 
   [
     "get_tag",
     githubPresentation({
-      label: "Read GitHub tag",
       schema: releaseTag,
       cardDecision: true,
       compact: ({ args }) => (
@@ -447,7 +440,6 @@ export const repositoryRenderers: ReadonlyMap<string, ActionPresentation> = new 
   [
     "list_releases",
     githubPresentation({
-      label: "List GitHub releases",
       cardDecision: true,
       schema: releaseList,
       compact: RepoSlug,
@@ -469,7 +461,6 @@ export const repositoryRenderers: ReadonlyMap<string, ActionPresentation> = new 
   [
     "get_latest_release",
     githubPresentation({
-      label: "Read latest GitHub release",
       cardDecision: true,
       schema: repoInput,
       compact: RepoSlug,
@@ -480,7 +471,6 @@ export const repositoryRenderers: ReadonlyMap<string, ActionPresentation> = new 
   [
     "get_release_by_tag",
     githubPresentation({
-      label: "Read GitHub release by tag",
       schema: releaseTag,
       cardDecision: true,
       compact: ({ args }) => (
@@ -500,7 +490,6 @@ export const repositoryRenderers: ReadonlyMap<string, ActionPresentation> = new 
   [
     "search_commits",
     githubPresentation({
-      label: "Search GitHub commits",
       schema: searchCommits,
       compact: ({ args }) => <Field name="Query" value={args.query} />,
       request: ({ args }) => (
@@ -533,4 +522,4 @@ export const repositoryRenderers: ReadonlyMap<string, ActionPresentation> = new 
       ),
     }),
   ],
-]);
+];

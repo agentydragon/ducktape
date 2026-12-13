@@ -3,7 +3,7 @@ import type { JSX } from "react";
 import { z } from "zod";
 
 import { TextBlock } from "../../../ui/text_block";
-import type { ActionOutcome, ActionPresentation } from "../presentation";
+import type { ActionOutcome } from "../presentation";
 import { defineResultPreview, type ResultPreviewProps } from "../result_entry";
 import {
   account,
@@ -12,6 +12,7 @@ import {
   displayState,
   Field,
   githubPresentation,
+  type GitHubRenderer,
   GitHubItem,
   pageInput,
   pagination,
@@ -352,11 +353,10 @@ const postedComment = z.object({
 });
 const replyResult = z.union([postedComment, z.object({ comment: postedComment, reaction: postedComment })]);
 
-export const reviewRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
+export const reviewRenderers: GitHubRenderer[] = [
   [
     "list_pull_requests",
     githubPresentation({
-      label: "List GitHub pull requests",
       schema: listPulls,
       cardDecision: true,
       result: listPullsResult,
@@ -375,7 +375,6 @@ export const reviewRenderers: ReadonlyMap<string, ActionPresentation> = new Map(
   [
     "pull_request_read",
     githubPresentation({
-      label: "Read GitHub pull request",
       schema: readPull,
       result: pullReadResult,
       cardDecision: true,
@@ -397,7 +396,6 @@ export const reviewRenderers: ReadonlyMap<string, ActionPresentation> = new Map(
   [
     "merge_pull_request",
     githubPresentation({
-      label: "Merge GitHub pull request",
       schema: merge,
       result: defineResultPreview(mergeReply, MergeReceipt),
       outcome: mergeOutcome,
@@ -425,7 +423,6 @@ export const reviewRenderers: ReadonlyMap<string, ActionPresentation> = new Map(
   [
     "request_copilot_review",
     githubPresentation({
-      label: "Request Copilot review",
       schema: target,
       compact: ({ args }) => (
         <Text size="sm">
@@ -439,7 +436,6 @@ export const reviewRenderers: ReadonlyMap<string, ActionPresentation> = new Map(
   [
     "pull_request_review_write",
     githubPresentation({
-      label: "Change GitHub pull request review",
       schema: review,
       compact: ({ args }) => <Text size="sm">{reviewMethod[args.method]}</Text>,
       request: ({ args }) => (
@@ -460,7 +456,6 @@ export const reviewRenderers: ReadonlyMap<string, ActionPresentation> = new Map(
   [
     "add_comment_to_pending_review",
     githubPresentation({
-      label: "Comment on pending GitHub review",
       schema: reviewComment,
       compact: ({ args }) => (
         <Text size="sm" style={{ overflowWrap: "anywhere" }}>
@@ -487,7 +482,6 @@ export const reviewRenderers: ReadonlyMap<string, ActionPresentation> = new Map(
   [
     "add_reply_to_pull_request_comment",
     githubPresentation({
-      label: "Reply or react to GitHub review comment",
       schema: commentReply,
       compact: ({ args }) => (
         <Text size="sm">
@@ -519,4 +513,4 @@ export const reviewRenderers: ReadonlyMap<string, ActionPresentation> = new Map(
       }),
     }),
   ],
-]);
+];
