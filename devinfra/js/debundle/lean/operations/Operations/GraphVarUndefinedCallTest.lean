@@ -1,0 +1,113 @@
+module
+
+import Operations.Graph
+import EsmSplit.CoreJS.LinkedBehavior
+import EsmSplit.CoreJS.Run
+import NativeJs.Input
+
+namespace EsmSplit.Approaches.Operations
+
+open CoreJS CoreJS.LinkedBehavior
+
+private def replyWorld (throwReply : Bool) : World where
+  σ := List Bool
+  init := []
+  step := fun _ _ _ state => (.unknown "unexpected primitive call", state)
+  hostRef := fun
+    | .binding "prepare", state => some (.identity "prepare", state)
+    | .binding "oracle", state => some (.identity "oracle", state)
+    | _, _ => none
+  talk := fun
+    | .host "prepare" (.prim .undef) [] false, state =>
+      (.done (.prim (.bool false)), state ++ [false])
+    | .host "oracle" (.prim .undef) [.handle k] false, state =>
+      if throwReply then (.throw (.prim (.str "oracle failed")), state ++ [true])
+      else (.call (.handle k) (.prim .undef) [], state ++ [true])
+    | .value (.prim (.bool _)), state => (.done (.prim (.bool true)), state)
+    | .threw _, state =>
+      if throwReply then (.throw (.prim (.str "oracle failed")), state ++ [true])
+      else (.done (.prim (.bool true)), state ++ [false])
+    | _, state => (.unknown "unexpected initializer conversation", state)
+
+private def parseGraph (source : String) : IO GraphState := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  IO.ofExcept (GraphState.init [] file.name input)
+
+private def sourceText (callbackReadsMovedVar : Bool) : String :=
+  "export let live = prepare(); " ++
+    (if callbackReadsMovedVar then
+      "function update() { live = moved; return true; } "
+    else
+      "function update() { live = true; return true; } ") ++
+    "export const result = oracle(update); var moved = undefined; export const seen = live;"
+
+private def moveVar (graph : GraphState) : Operation :=
+  .move ⟨graph.entry, "moved.mjs", [3], .exact []⟩
+
+private def checkReply (throwReply : Bool) (graph moved : GraphState) : IO Unit := do
+  let world := replyWorld throwReply
+  match moved.layout.proof with
+  | .ordered _ | .behavioral .runs _ => pure ()
+  | .behavioral _ _ => throw (IO.userError "the undefined var move lost all-outcome exactness")
+  let original := runProgram world [] 80 graph.installed
+  let candidate := runProgram world [] 80 moved.layout.installed
+  match original, candidate with
+  | .ok () originalFinal, .ok () candidateFinal =>
+    let originalTrace : List Bool := originalFinal.world.state
+    let candidateTrace : List Bool := candidateFinal.world.state
+    unless originalTrace == candidateTrace do
+      throw (IO.userError "the moved graph changed the normal host dialogue")
+  | .throw (.str "oracle failed") originalFinal, .throw (.str "oracle failed") candidateFinal =>
+    let originalTrace : List Bool := originalFinal.world.state
+    let candidateTrace : List Bool := candidateFinal.world.state
+    unless originalTrace == candidateTrace do
+      throw (IO.userError "the moved graph changed the throwing host dialogue")
+  | _, _ => throw (IO.userError "the moved graph changed the host completion kind")
+  let movedLink ← IO.ofExcept (checkLink moved.layout.installed)
+  let movedLinked := movedLink.forWorld world []
+  let some (_, cells) := movedLinked.linked.find? (fun (m, _) => m.name == moved.layout.installed.entry)
+    | throw (IO.userError "missing moved entry")
+  let some live := cells.vars.lookup "live" | throw (IO.userError "missing live binding")
+  let some result := cells.vars.lookup "result" | throw (IO.userError "missing result binding")
+  let some seen := cells.vars.lookup "seen" | throw (IO.userError "missing suffix binding")
+  match throwReply, candidate with
+  | false, .ok () final =>
+    let hostState : List Bool := final.world.state
+    unless hostState == [false, true] do
+      throw (IO.userError s!"the normal host trace was {reprStr hostState}")
+    unless final.cellAt live == some ⟨some (.bool true), true⟩ do
+      throw (IO.userError "the normal callback did not leave live true")
+    unless final.cellAt result == some ⟨some (.bool true), false⟩ do
+      throw (IO.userError "the normal reply did not initialize result")
+    unless final.cellAt seen == some ⟨some (.bool true), false⟩ do
+      throw (IO.userError "the normal suffix did not observe live true")
+  | true, .throw (.str "oracle failed") final =>
+    let hostState : List Bool := final.world.state
+    unless hostState == [false, true] do
+      throw (IO.userError s!"the throwing host trace was {reprStr hostState}")
+    unless final.cellAt live == some ⟨some (.bool false), true⟩ do
+      throw (IO.userError "the host throw ran the callback before throwing")
+    unless final.cellAt result == some ⟨none, false⟩ && final.cellAt seen == some ⟨none, false⟩ do
+      throw (IO.userError "the throwing reply initialized the result or ran the suffix")
+  | _, _ => throw (IO.userError "the moved graph reached the wrong host-reply completion")
+
+def test : IO Unit := do
+  let positive ← parseGraph (sourceText false)
+  match positive.apply (moveVar positive) [] with
+  | .error why => throw (IO.userError s!"independent undefined var move refused: {why.reason}")
+  | .ok moved =>
+    checkReply false positive moved
+    checkReply true positive moved
+
+  let negative ← parseGraph (sourceText true)
+  match negative.apply (moveVar negative) [] with
+  | .error why =>
+    unless why.reason.contains "cannot exchange units 2 and 3" do
+      throw (IO.userError s!"unexpected callback-read refusal: {why.reason}")
+  | .ok _ => throw (IO.userError "the checker moved a var read by a reentrant callback")
+
+end EsmSplit.Approaches.Operations
+
+public def main : IO Unit := EsmSplit.Approaches.Operations.test

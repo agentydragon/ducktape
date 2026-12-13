@@ -2036,6 +2036,7 @@ lean_library(
         ":corejs_cell_footprint",
         ":corejs_evaluator_frame",
         ":corejs_linked_pivot_check",
+        ":corejs_linked_pivot_reads",
         ":corejs_prefix_projection",
         ":corejs_ready_completion",
     ],
@@ -2048,6 +2049,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.ExactProjectedSwap.check",
         "CoreJS.ExactProjectedSwap.checkSchedule",
+        "CoreJS.ExactProjectedSwap.swapVarUndefinedAcrossCall",
     ],
     deps = [":corejs_exact_projected_swap"],
 )
