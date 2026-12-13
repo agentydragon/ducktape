@@ -38,9 +38,8 @@ go_test(
     srcs = ["branch_metric_test.go"],
     embed = [":state"],
     deps = [
-        "@io_opentelemetry_go_otel//:otel",
+        "//agentplane/testing/metrics",
         "@io_opentelemetry_go_otel//attribute",
-        "@io_opentelemetry_go_otel_sdk_metric//:metric",
         "@io_opentelemetry_go_otel_sdk_metric//metricdata",
     ],
 )
@@ -50,8 +49,8 @@ go_test(
     srcs = ["lock_metric_test.go"],
     embed = [":state"],
     deps = [
+        "//agentplane/testing/metrics",
         "@io_opentelemetry_go_otel//attribute",
-        "@io_opentelemetry_go_otel_sdk_metric//:metric",
         "@io_opentelemetry_go_otel_sdk_metric//metricdata",
     ],
 )
