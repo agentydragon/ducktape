@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { appendFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { previewAfterRefusal, refuseMove, stageMove } from "./check_move.mjs";
+import { previewAfterRefusal, refuseMove, stageMove, strictRefusal } from "./check_move.mjs";
 import { certifyWindow, windowFlags } from "./exchange_checks.mjs";
 
 const objectLog = { reason: "console.log requires primitive arguments" };
@@ -15,14 +16,34 @@ function accept(source, units, { reason, flags = [] } = {}) {
     ? previewAfterRefusal([...windowFlags(out), ...flags, entry, operation, out], { level: "all-outcomes", reason })
     : certifyWindow(entry, operation, out, flags);
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
+  if (reason === objectLog.reason) {
+    assert.deepEqual(verdict.deployment, { version: 1, profile: "window" });
+    assert.equal(verdict.reference.world, "deployment");
+    assert.equal(verdict.reference.reason, reason);
+  }
   const original = observeModule(entry);
   assert.equal(original.error, undefined);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+  // The Chromium test imports these exact files after the Node checks.
+  if (reason === objectLog.reason && process.env.RETAINED_CONSOLE_CASES) {
+    appendFileSync(process.env.RETAINED_CONSOLE_CASES, JSON.stringify({ entry, out }) + "\n");
+  }
 }
 
 function refuse(source, units, reason) {
   assert.match(refuseMove(source, units).reason, reason);
 }
+
+test("a replaced logger can mutate a retained object and throw", () => {
+  const source = `const a = 1;
+    const x = { n: a };
+    console.log = value => { value.n++; throw new RangeError(); };
+    console.log(x);`;
+  const { entry, operation, out } = stageMove(source, [0]);
+  assert.deepEqual(observeModule(entry), { output: "", error: "RangeError" });
+  const verdict = strictRefusal([...windowFlags(out), entry, operation, out]);
+  assert.equal(verdict.reference.reason, "an object is written to a property of host value console");
+});
 
 const kinds = [
   ["`new C()`", "const b = new Array(a, a);", "console.log(b);", { ...objectLog, flags: intrinsics }],

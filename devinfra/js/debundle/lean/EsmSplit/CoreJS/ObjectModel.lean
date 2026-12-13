@@ -239,6 +239,16 @@ structure Obj where
   forInSnapshot : List Nat := []
   proxy : Option ProxySlots := none
 
+/-- Only the prototype, properties and array flag may vary for a fresh
+data record or array. Check those separately. Destructure the entire row
+so adding an internal slot requires revisiting this boundary. -/
+def Obj.hasPlainDataSlots (o : Obj) : Bool :=
+  let ⟨_, _, code, _, integerView, regexp, extensible, promise, setData, weakSetData,
+    mapData, mapValueCursor, forInRevision, forInSnapshot, proxy⟩ := o
+  extensible && code.isNone && integerView.isNone && regexp.isNone && promise.isNone &&
+    setData.isNone && weakSetData.isNone && mapData.isNone && mapValueCursor.isNone &&
+    forInRevision.isNone && forInSnapshot.isEmpty && proxy.isNone
+
 inductive IntegrityLevel where
   | sealed
   | frozen

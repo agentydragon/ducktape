@@ -641,6 +641,35 @@ theorem perform_prim {r R cells A} (away : Away r R A) (call : Call W)
     | exact regular _
     | exact reachFrame_unknown r R cells A _ _
 
+theorem reachFrame_console {r R cells A} (away : Away r R A) (args : List WVal) :
+    ReachFrame G r R cells A (fun _ => True) (Console.observe args : M W Told) := by
+  constructor
+  · intro s H C hs _
+    have slots : Console.slot (s.put r H C) = Console.slot s := by
+      funext v
+      cases v with
+      | handle k =>
+        have same : (s.put r H C).world.handed = s.world.handed := rfl
+        simp only [Console.slot, same]
+        cases ha : s.world.handed[k]? with
+        | none => rfl
+        | some a =>
+          have outside : a.region ≠ r := away.region _ (hs.handed a (Array.mem_of_getElem? ha))
+          simp [State.objAt_put, outside]
+      | _ => rfl
+    have cap : Console.capture (s.put r H C) args = Console.capture s args := by
+      simp only [Console.capture, slots]
+    simp only [Console.observe, cap]
+    cases Console.capture s args <;> rfl
+  · intro s _ _
+    unfold Console.observe
+    cases Console.capture s args <;> exact Preserves.refl r R s
+  · intro s hs _
+    unfold Console.observe
+    cases Console.capture s args
+    · exact hs
+    · exact ⟨trivial, hs⟩
+
 /-- All requests frame separation when the invoked functions and constructors
 frame their smaller executions. Fresh objects of the running region and the
 intrinsic objects lie in the envelope. End markers retain their existing refusal. -/
@@ -662,6 +691,7 @@ theorem perform_reachFrame {r R cells A} (away : Away r R A)
   | writeVar i v
   | initVar i v => exact perform_bindingOrKeys away call construct code _ rfl
   | get o k => exact perform_get away call construct code hf root (intrinsic _) intrinsic o k
+  | console args => exact reachFrame_console away args
   | numericArray o =>
     exact (reachFrame_fromW r R cells A o).bind fun v safe =>
       (reachFrame_readNumericArray away (intrinsic _) v safe).bind fun numbers _ =>

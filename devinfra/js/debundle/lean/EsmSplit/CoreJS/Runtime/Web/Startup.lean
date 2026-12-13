@@ -32,6 +32,8 @@ structure Config extends ECMAScriptStartup.Config where
   undefinedGlobals : List String := []
   expandos : List Expando := []
   recordListenerArguments : Bool := false
+  /-- Explicit, effect-free own-data observer. Not implied by console identity. -/
+  observeConsole : Bool := false
 
 /-- Argument shape recorded by the browser wrapper without reading option properties. -/
 structure ListenerArguments where
@@ -49,6 +51,7 @@ def eventTargetKind (config : Config) : String → Option EventTarget.TargetKind
 
 inductive Frame where
   | consoleLog
+  | consoleObservation
   | enqueueMicrotask (callback : WVal)
   | listenerKind (receiver : WVal) (args : List WVal)
   | optionKind (receiver : WVal) (args : List WVal) (kind : String)
@@ -56,6 +59,7 @@ inductive Frame where
   | mutationObserver (pending : MutationObserver.Pending)
 
 structure State extends ECMAScriptStartup.State where
+  console : Array (List ConsoleSlot) := #[]
   events : Events := {}
   expandoValues : List ((String × String) × WVal) := []
   callableExpandos : List (String × String) := []
@@ -138,6 +142,8 @@ def start (config : Config) (msg : Told) (s : State) : Option Next := do
   let .host name self args false := msg | none
   match ← windowCall? name, self, args with
   | .consoleLog, .host "console", _ =>
+    if config.observeConsole then
+      return ⟨.console args, s, some .consoleObservation⟩
     -- Use the evaluator's trace and format checks. Do not inspect objects.
     unless args.all (fun v => v matches .prim _) do
       return ⟨.unknown "console.log requires primitive arguments", s, none⟩
@@ -165,6 +171,8 @@ def start (config : Config) (msg : Told) (s : State) : Option Next := do
 def resume (config : Config) (frame : Frame) (reply : Told) (s : State) : Next :=
   match frame, reply with
   | .consoleLog, .value (.prim .undef) => ⟨.done (.prim .undef), s, none⟩
+  | .consoleObservation, .console slots =>
+    ⟨.done (.prim .undef), {s with console := s.console.push slots}, none⟩
   | .enqueueMicrotask callback, .value (.prim (.str "function")) =>
     ⟨.done (.prim .undef), {s with calls := s.calls.push "queueMicrotask", microtasks := s.microtasks.push callback}, none⟩
   | .enqueueMicrotask _, .value (.prim (.str _)) => ⟨.throw (.error .type "queueMicrotask callback is not a function"), s, none⟩
@@ -181,6 +189,11 @@ def resume (config : Config) (frame : Frame) (reply : Told) (s : State) : Next :
   | .eventOptions r, .value v => eventRequest s (r.resume v s.events.toState)
   | _, .threw v => ⟨.throw v, s, none⟩
   | _, _ => ⟨.unknown "unexpected Window host response", s, none⟩
+
+theorem append_call (config : Config) (st : State) (xs : List ConsoleSlot) :
+    resume config .consoleObservation (.console xs) st =
+      ⟨.done (.prim .undef), {st with console := st.console.push xs}, none⟩ := by
+  simp [resume]
 
 def windowRef (config : Config) (r : HostRef) (s : State) : Option (HostValue × State) := do
   if let .property owner key := r then

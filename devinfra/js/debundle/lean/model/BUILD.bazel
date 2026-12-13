@@ -45,6 +45,11 @@ js_test(
     entry_point = "differential_oracle_test.mjs",
 )
 
+js_test(
+    name = "weak_set_console_test",
+    entry_point = "weak_set_console_test.mjs",
+)
+
 _DIFFERENTIAL_ENV = {
     "COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)",
     "EVALORDER": "$(rootpath //devinfra/js/debundle/lean/x/es_order:evalorder)",
@@ -530,6 +535,13 @@ executable_test(
     src = "EventTargetTest.lean",
     module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_runtime_web_event_target"],
+)
+
+executable_test(
+    name = "console_observation_test",
+    src = "ConsoleObservationTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_console_observation"],
 )
 
 executable_test(

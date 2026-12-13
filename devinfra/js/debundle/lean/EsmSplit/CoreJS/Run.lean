@@ -103,6 +103,7 @@ def Request.fill (regs : Array WVal) (r : Request) : Request :=
   | .keys o => .keys (v o)
   | .stringKeys o => .stringKeys (v o)
   | .numericArray o => .numericArray (v o)
+  | .console args => .console (args.map v)
   | .setEntry receiver index => .setEntry (v receiver) index
   | .call f this args => .call (v f) (v this) (args.map v)
   | .construct f args => .construct (v f) (args.map v)
@@ -164,6 +165,7 @@ def Replay.told (told : Told) (st : Replay) : Request × Replay :=
     | [] => (.unknown "model: own keys have no Node expectation", st)
   | .threw v, _ :: rest => (.throw v, { st with talks := rest })
   | .numbers _, _ => (.unknown "model: a numeric array snapshot has no Node expectation", st)
+  | .console _, _ => (.unknown "model: a Window console observation has no Node expectation", st)
   | .setEntry _, _ => (.unknown "model: a Set entry has no Node expectation", st)
   | _, [] => (.unknown "world: no conversation is under way", st)
 

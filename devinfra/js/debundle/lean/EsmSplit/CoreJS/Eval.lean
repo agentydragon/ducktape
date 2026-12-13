@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.AsyncPrefix
+public import EsmSplit.CoreJS.Console
 public import EsmSplit.CoreJS.Iterator
 public import EsmSplit.ModuleOrder
 public import Std.Data.HashMap.Lemmas
@@ -191,6 +192,7 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
     pure (.keys (keys.filterMap PropertyKey.string?))
   | .numericArray o => do
     pure (.numbers (← readNumericArray (← fromW o)))
+  | .console args => Console.observe args
   | .setEntry receiver index => do
     let entries ← readSet (← fromW receiver)
     match entries[index]? with

@@ -17,6 +17,12 @@ inductive WVal where
   | error (kind : ErrorKind) (msg : String)
   | host (name : String)
 
+/-- One evaluated console argument. A reference retains its host capability
+alongside, not replaced by, the own data seen at the instant of the call. -/
+inductive ConsoleSlot where
+  | scalar (value : Primitive)
+  | reference (handle : Nat) (array : Bool) (fields : List (String × Primitive))
+
 /-- What the model tells the world: run part `part` of the opaque code `code` (part 0 is a statement, another part a
 function the world made or a statement declared), as a call of `callee` with `this` and `args`; call the host value
 `fn`; or how the last request ended. -/
@@ -29,6 +35,7 @@ inductive Told where
   | threw (v : WVal)
   | keys (ks : List String)
   | numbers (values : List Float)
+  | console (slots : List ConsoleSlot)
   | setEntry (value : Option WVal)
 
 /-- What the world asks of the model while it runs opaque code. `readVar`, `writeVar` and `initVar` name a binding by
@@ -52,6 +59,8 @@ inductive Request where
   | stringKeys (o : WVal)
   /-- Read a dense array of own numeric data through its intrinsic array iterator. -/
   | numericArray (o : WVal)
+  /-- Read only the flat own data of already handed console arguments. -/
+  | console (args : List WVal)
   /-- Read the Set's current entry at an insertion-order index.
   A missing entry ends traversal. The value `undefined` is an entry. -/
   | setEntry (receiver : WVal) (index : Nat)
