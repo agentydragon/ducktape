@@ -380,16 +380,6 @@ func (g githubFixture) prepare(t *testing.T, sub githubSubscription) githubStep 
 		}
 		fences = append(fences, fence)
 	}
-	var repairAt time.Time
-	for _, fence := range fences {
-		validUntil, err := g.state.ValidUntil(ctx, fence.Key)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if repairAt.IsZero() || validUntil.Before(repairAt) {
-			repairAt = validUntil
-		}
-	}
 	matched, err := g.coordinator.Deliveries(ctx, Match{
 		SubscriptionID: sub.ID, AppID: g.app, Subject: sub.Subject,
 		Filters: sub.Source.Filters(), Observations: sub.Source.CommitObservationSelection(), Fences: fences,
@@ -400,7 +390,7 @@ func (g githubFixture) prepare(t *testing.T, sub githubSubscription) githubStep 
 	return githubStep{Recording{
 		SubscriptionID: sub.ID, Version: version, Generation: generation, Matched: matched,
 		More: len(matched) == DeliveryPageSize, Fences: fences, Subject: sub.Subject,
-		SubjectGeneration: subject.Generation, RepairAt: repairAt, RetryAt: retryAt,
+		SubjectGeneration: subject.Generation, RetryAt: retryAt,
 	}}
 }
 

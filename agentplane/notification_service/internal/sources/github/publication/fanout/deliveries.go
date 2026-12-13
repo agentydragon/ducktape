@@ -230,10 +230,23 @@ type Recording struct {
 	Fences            []githubstate.AccessFence
 	Subject           githubstate.SubjectKey
 	SubjectGeneration int64
-	// RepairAt is the earliest expiry among access fences, checked again while recording.
-	RepairAt time.Time
 	// RetryAt is when pending work should resume after this page, if any.
 	RetryAt *time.Time
+}
+
+// Check the original deadlines after reading the current grants so time spent in SQL counts too.
+func (r Recording) fencesValidTx(ctx context.Context, tx transaction.Tx) (bool, error) {
+	valid, err := githubstate.FencesValidTx(ctx, tx, r.Fences)
+	if err != nil || !valid {
+		return false, err
+	}
+	at := now()
+	for _, fence := range r.Fences {
+		if !fence.ValidUntil.After(at) {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // recordingCheck is what a Recording is checked against: the subscription and the grants it was read under.
@@ -271,10 +284,10 @@ func (c *Coordinator) checkRecording(ctx context.Context, tx transaction.Tx, cla
 	if check.subjectGeneration, err = githubstate.SubjectGenerationTx(ctx, tx, recording.Subject); err != nil {
 		return recordingCheck{}, err
 	}
-	check.current = len(recording.Fences) > 0 && recording.RepairAt.After(now()) &&
+	check.current = len(recording.Fences) > 0 &&
 		check.subjectGeneration == recording.SubjectGeneration
 	if check.current {
-		if check.current, err = githubstate.FencesValidTx(ctx, tx, recording.Fences); err != nil {
+		if check.current, err = recording.fencesValidTx(ctx, tx); err != nil {
 			return recordingCheck{}, err
 		}
 	}
@@ -374,11 +387,11 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 		if finalGeneration != generation || finalSubjectGeneration != subjectGeneration {
 			return &githubstate.RefreshDeferredError{Until: now()}
 		}
-		valid, err := githubstate.FencesValidTx(ctx, tx, recording.Fences)
+		valid, err := recording.fencesValidTx(ctx, tx)
 		if err != nil {
 			return err
 		}
-		if !valid || !recording.RepairAt.After(now()) {
+		if !valid {
 			return &githubstate.RefreshDeferredError{Until: now()}
 		}
 		checkpointed = true
