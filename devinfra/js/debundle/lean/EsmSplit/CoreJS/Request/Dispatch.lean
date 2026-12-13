@@ -540,7 +540,9 @@ theorem runAsyncBody_reachFrame {r R cells A} (away : Away r R A)
       intro awaited ha
       have handler (rejected : Bool) : ∀ node ∈ (awaitHandler rest env target promise rejected).nodes, A node := by
         intro node member
-        simp only [awaitHandler, Obj.nodes, Obj.internalNodes, Code.nodes, Option.toList_some, Option.toList_none,
+        simp only [awaitHandler, Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy,
+          Obj.generator, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?,
+          Code.nodes, Option.toList_some, Option.toList_none,
           List.map_cons, List.map_nil, List.flatMap_cons, List.flatMap_nil, List.append_nil,
           List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at member
         rcases member with protoNode | inEnv | promiseNode
