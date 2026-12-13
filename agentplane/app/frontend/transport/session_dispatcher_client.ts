@@ -1,4 +1,4 @@
-import { fromJson } from "@bufbuild/protobuf";
+import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 
 import {
   WatchSessionsResponseSchema,
@@ -9,10 +9,48 @@ import {
 import { fetchWithLogin, HttpError } from "./client";
 import { followWatch, WatchStreamError, type WatchHandlers } from "./watch_stream";
 
+export const DISPATCHER_BASE = "/upstream/dispatcher/v1";
+
+export function dispatcherSessionPath(sessionId: string): string {
+  return `${DISPATCHER_BASE}/sessions/${encodeURIComponent(sessionId)}`;
+}
+
+type InventoryHandlers<T> = Omit<WatchHandlers, "onOpen" | "onFrame" | "onError"> & {
+  onOpen: (snapshot: boolean) => void;
+  onFrame: (frame: T) => void;
+};
+
+function followInventory<T extends WatchSessionsResponse | WatchHistoricalThreadsResponse>(
+  collection: "sessions" | "historicalThreads",
+  decode: (value: JsonValue) => T,
+  handlers: InventoryHandlers<T>
+): () => void {
+  // A checkpoint belongs to one browser watch and its effective read scope.
+  let token = "";
+  return followWatch(() => `${DISPATCHER_BASE}/${collection}:watch?${new URLSearchParams({ resume_token: token })}`, {
+    ...handlers,
+    onOpen: () => handlers.onOpen(token === ""),
+    onFrame: (value) => {
+      const frame = decode(value);
+      if (frame.frame.case === undefined) {
+        const kind = collection === "sessions" ? "Session" : "historical Thread";
+        throw new Error(`Dispatcher returned an empty ${kind} watch frame`);
+      }
+      // A failed apply must replay this frame on the next connection.
+      handlers.onFrame(frame);
+      // On lease renewal the historical inventory stages a replacement snapshot.
+      token = collection === "historicalThreads" && frame.frame.case === "reconnectRequired" ? "" : frame.resumeToken;
+    },
+    onError: (reason) => {
+      if ((reason instanceof WatchStreamError || reason instanceof HttpError) && reason.code === 3) token = "";
+    },
+  });
+}
+
 /** One browser client for the generated SessionDispatcher facade, through the App proxy. */
 export const sessionDispatcherClient = {
   post(path: string, body: string): Promise<Response> {
-    return fetchWithLogin(new URL(`/upstream/dispatcher/v1${path}`, window.location.href), {
+    return fetchWithLogin(new URL(`${DISPATCHER_BASE}${path}`, window.location.href), {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body,
@@ -20,56 +58,18 @@ export const sessionDispatcherClient = {
   },
   watchDispatches(query: URLSearchParams | (() => URLSearchParams), handlers: WatchHandlers): () => void {
     return followWatch(
-      () => `/upstream/dispatcher/v1/dispatches:watch?${typeof query === "function" ? query() : query}`,
+      () => `${DISPATCHER_BASE}/dispatches:watch?${typeof query === "function" ? query() : query}`,
       handlers
     );
   },
-  watchSessions(
-    handlers: Omit<WatchHandlers, "onOpen" | "onFrame" | "onError"> & {
-      onOpen: (snapshot: boolean) => void;
-      onFrame: (frame: WatchSessionsResponse) => void;
-    }
-  ): () => void {
-    // Scoped to this browser watch's lifetime; never persisted across a login or page reload.
-    let token = "";
-    return followWatch(() => `/upstream/dispatcher/v1/sessions:watch?${new URLSearchParams({ resume_token: token })}`, {
-      ...handlers,
-      onOpen: () => handlers.onOpen(token === ""),
-      onFrame: (value) => {
-        const frame = fromJson(WatchSessionsResponseSchema, value);
-        if (frame.frame.case === undefined) throw new Error("Dispatcher returned an empty Session watch frame");
-        handlers.onFrame(frame);
-        token = frame.resumeToken;
-      },
-      onError: (reason) => {
-        if ((reason instanceof WatchStreamError || reason instanceof HttpError) && reason.code === 3) token = "";
-      },
-    });
+  watchSessions(handlers: InventoryHandlers<WatchSessionsResponse>): () => void {
+    return followInventory("sessions", (value) => fromJson(WatchSessionsResponseSchema, value), handlers);
   },
-  watchHistoricalThreads(
-    handlers: Omit<WatchHandlers, "onOpen" | "onFrame" | "onError"> & {
-      onOpen: (snapshot: boolean) => void;
-      onFrame: (frame: WatchHistoricalThreadsResponse) => void;
-    }
-  ): () => void {
-    let token = "";
-    return followWatch(
-      () => `/upstream/dispatcher/v1/historicalThreads:watch?${new URLSearchParams({ resume_token: token })}`,
-      {
-        ...handlers,
-        onOpen: () => handlers.onOpen(token === ""),
-        onFrame: (value) => {
-          const frame = fromJson(WatchHistoricalThreadsResponseSchema, value);
-          if (frame.frame.case === undefined)
-            throw new Error("Dispatcher returned an empty historical Thread watch frame");
-          handlers.onFrame(frame);
-          token = frame.resumeToken;
-          if (frame.frame.case === "reconnectRequired") token = "";
-        },
-        onError: (reason) => {
-          if ((reason instanceof WatchStreamError || reason instanceof HttpError) && reason.code === 3) token = "";
-        },
-      }
+  watchHistoricalThreads(handlers: InventoryHandlers<WatchHistoricalThreadsResponse>): () => void {
+    return followInventory(
+      "historicalThreads",
+      (value) => fromJson(WatchHistoricalThreadsResponseSchema, value),
+      handlers
     );
   },
 };
