@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,7 +8,6 @@ import (
 	"strings"
 
 	bbapipb "github.com/agentydragon/ducktape/devinfra/buildbuddy/bbapi/proto"
-	bespb "github.com/buildbuddy-io/buildbuddy/proto/build_event_stream"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/proto"
 )
@@ -192,23 +190,14 @@ func listToolLogs(c *client, invocationID string) ([]toolLog, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fetch BES event stream: %w", err)
 	}
-	var rawEvents []json.RawMessage
-	if err := json.Unmarshal(data, &rawEvents); err != nil {
-		return nil, fmt.Errorf("parse BES event stream: %w", err)
-	}
 	var result []toolLog
-	for _, raw := range rawEvents {
-		var ev bespb.BuildEvent
-		if err := unmarshalJSON(raw, &ev); err != nil {
-			return nil, fmt.Errorf("parse BES event: %w", err)
-		}
-		logs := ev.GetBuildToolLogs()
-		if logs == nil {
-			continue
-		}
-		for _, f := range logs.GetLog() {
+	err = visitBuildEvents(data, func(event decodedBuildEvent) {
+		for _, f := range event.GetBuildToolLogs().GetLog() {
 			result = append(result, toolLog{&bbapipb.ToolLog{InvocationId: invocationID, File: f}})
 		}
+	})
+	if err != nil {
+		return nil, err
 	}
 	return result, nil
 }
