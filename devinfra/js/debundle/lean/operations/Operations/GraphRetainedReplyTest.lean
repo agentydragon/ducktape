@@ -2,9 +2,12 @@ module
 
 import Operations.GraphRetainedReply
 import Operations.GraphRetainedReplyReadback
+import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.LinkedBehavior
 import EsmSplit.CoreJS.OpenCall
 import EsmSplit.CoreJS.Run
+import EsmSplit.ESTreeEmit
+import EsmSplit.ModuleFiles
 import Lean.Data.Json
 import NativeJs.Input
 
@@ -79,6 +82,7 @@ private def parseInitializedGraph (source : String) : IO InitializedGraph := do
   match initialized : GraphState.init [] file.name input with
   | .error why => throw (IO.userError (toString why))
   | .ok state => return ⟨file.name, input, state, initialized⟩
+
 
 private def changedFalseBranch (candidate : Program) : Program :=
   { candidate with modules := candidate.modules.map fun m =>
@@ -203,6 +207,10 @@ private structure ReachedRegistration (p : Program) (w : World) where
   object : Obj
   allocated : atCall.objAt address = some object
 
+private structure DecodedBatchReadback (state : GraphState) where
+  actual : Except String Program
+  readback : state.Readback false actual
+
 private def findRegistration {p : Program} {w : World}
     (linked : CheckedLink p w []) (root : linked.ready.region = 0) :
     (pre : List LinkedUnit) → (state : State w) →
@@ -320,6 +328,102 @@ private def checkStrictWorld (graph moved : GraphState) {ops : List Operation}
     reached.callee reached.argument reached.route reached.allocated
   checkActualWorld graph moved.layout.installed throwReply reached
 
+private def printedBatchReadback {ps entry input} {graph moved : GraphState}
+    (initialized : GraphState.init ps entry input = .ok graph)
+    {ops : List Operation} {moves : List MoveOperation} {imports : List (String × List String)}
+    {levels : Array (Option Level)} {refused : List LogRefusal}
+    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · [])) (graph, #[]) ops =
+      ((moved, levels), refused))
+    (acceptedBatch : acceptedOperations ops refused = [.batch moves imports])
+    (ordered : (moved.layout.proof matches .ordered _) = true)
+    (admitted : HostPromise.Worlds ps (replyWorld false)) :
+    IO (DecodedBatchReadback moved) := do
+  let checked := moved.checked
+  let mut outputParts : List ModuleFiles.OutputPart := []
+  for part in checked.parts do
+    unless part.renames.isEmpty do
+      throw (IO.userError "the emitted readback fixture unexpectedly renames a binding")
+    let programs ← IO.ofExcept (ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
+      checked.nodes part.file.source (some part.file.name) part.renames.display)
+    outputParts := outputParts ++ [{
+      programs
+      source := part.file.source
+      sourceNodes := part.file.nodes
+      constructorOffsets := part.file.constructorOffsets
+      writtenImports := part.file.writtenImports
+      standIn := part.standIn
+      renames := part.renames
+    }]
+  unless checked.program.modules.any (·.name == "callback.mjs") &&
+      checked.program.modules.any (·.name == "saved.mjs") do
+    throw (IO.userError "the batch fixture did not produce its two emitted modules")
+  let paths := checked.parts.toArray.flatMap fun part => part.file.nodes.map fun _ => part.file.name
+  let originalUnits : CoreJS.LinkedInput.OriginalUnits := { nodes := checked.nodes, paths }
+  let some tmp ← IO.getEnv "TEST_TMPDIR" | throw (IO.userError "missing test directory")
+  let root := System.FilePath.mk tmp
+  let outputDir := root / "retained-batch-readback"
+  let workDir := root / "retained-batch-readback-work"
+  let links := GraphState.applyKeepGoing_orderedLinks run ordered
+  have graphFrame : moved.promises = graph.promises ∧ moved.installed = graph.installed := by
+    have kept : acceptedOperations ops refused = [] ++ .batch moves imports :: [] := by
+      simpa using acceptedBatch
+    obtain ⟨prior, checked, prefixRun, batchAccepted, suffix, _, _, _⟩ :=
+      GraphState.applyKeepGoing_batchAt initialized run kept
+    have priorSame : prior = graph := by
+      rw [applyAll_nil] at prefixRun
+      cases prefixRun
+      rfl
+    have acceptedOnGraph : graph.apply (.batch moves imports) [] = .ok checked := by
+      simpa [priorSame] using batchAccepted
+    have frame := GraphState.apply_batch_frame acceptedOnGraph
+    have checkedSame : checked = moved := by
+      rw [applyAll_nil] at suffix
+      cases suffix
+      rfl
+    exact ⟨
+      (congrArg GraphState.promises checkedSame.symm).trans frame.1,
+      (congrArg GraphState.installed checkedSame.symm).trans frame.2⟩
+  have promisesPreserved := graphFrame.1
+  have baselinePreserved := graphFrame.2
+  have initialPromises : graph.promises = ps := GraphState.init_promises initialized
+  have movedAdmitted : HostPromise.Worlds moved.promises (replyWorld false) := by
+    rw [promisesPreserved, initialPromises]
+    exact admitted
+  let result ← ModuleFiles.certifyOutput (α := DecodedBatchReadback moved)
+      outputParts outputDir workDir fun printed => do
+    IO.ofExcept (ConstructedOutput.checkNoWrittenImports printed.writtenImports)
+    let actual := ConstructedOutput.decodeConstructedOutput printed.files checked.program input.profile
+      (some originalUnits) (checked.parts.map (·.file.name))
+      (checked.parts.filterMap fun part => if part.standIn then some part.original else none)
+      input.absentKeys input.emptyMap
+    let ⟨decoded⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual checked.program)
+    let ⟨installed⟩ ← IO.ofExcept (moved.checkInstallation actual)
+    let otherCandidate := changedFalseBranch checked.program
+    if (ConstructedOutput.checkDecodedOutput actual otherCandidate).isOk then
+      throw (IO.userError "the printed readback accepted a different candidate program")
+    if (moved.checkInstallation (.ok otherCandidate)).isOk then
+      throw (IO.userError "template reinstallation accepted a different candidate program")
+    match normal : runProgram (replyWorld false) [] 100 graph.installed with
+    | .ok () final =>
+      have allOutcomes : ScheduleEquivalent .allOutcomes (HostPromise.Worlds moved.promises)
+          graph.installed moved.layout.installed := by
+        intro world _ display fuel
+        exact links.equalRuns world display fuel
+      let matched0 : StartupMatch graph.installed moved.layout.installed (replyWorld false) [] 100 final :=
+        certifiedStartup allOutcomes movedAdmitted normal
+      let matched : StartupMatch moved.installed moved.layout.installed (replyWorld false) [] 100 final :=
+        Eq.mp (congrArg (fun source =>
+          StartupMatch source moved.layout.installed (replyWorld false) [] 100 final)
+          baselinePreserved.symm) matched0
+      let startup : MatchedStartup moved.promises moved.installed moved.layout.installed :=
+        ⟨replyWorld false, 100, final, movedAdmitted, matched⟩
+      let readback := moved.readback (placementOnly := false) decoded installed (fun _ => startup)
+      return .ok ⟨actual, readback⟩
+    | _ => throw (IO.userError "the original graph did not complete in the normal reply world")
+  match result with
+  | .error why => throw (IO.userError (toString why))
+  | .ok readback => return readback
+
 private def checkKeepGoingWorld {ps entry input} (graph moved : GraphState)
     (initialized : GraphState.init ps entry input = .ok graph)
     {ops pre post : List Operation} {moves : List MoveOperation} {imports : List (String × List String)}
@@ -327,20 +431,12 @@ private def checkKeepGoingWorld {ps entry input} (graph moved : GraphState)
     (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · [])) (graph, #[]) ops =
       ((moved, levels), refused))
     (kept : acceptedOperations ops refused = pre ++ .batch moves imports :: post)
-    (ordered : (moved.layout.proof matches .ordered _) = true) (throwReply : Bool) : IO Unit := do
-  let installed := (GraphState.applyKeepGoing_checkedLayout initialized run ordered
-    (replyWorld throwReply) []).1
-  have installedReadback :
-      (.ok moved.checked.program : Except String Program) >>= (LinkedInput.installTemplates · moved.templates) =
-        .ok moved.layout.installed := by
-    change LinkedInput.installTemplates moved.checked.program moved.templates = .ok moved.layout.installed
-    exact installed
-  have decoded : moved.Readback true (.ok moved.checked.program) := by
-    exact moved.readback (placementOnly := true) (actual := .ok moved.checked.program) rfl
-      installedReadback (by intro impossible; cases impossible)
+    (ordered : (moved.layout.proof matches .ordered _) = true)
+    (readback : DecodedBatchReadback moved)
+    (throwReply : Bool) : IO Unit := do
   let reached ← reachRegistration graph throwReply
   let _batchReadback := GraphState.applyKeepGoing_batchReadback_retainedReplies initialized run
-    kept ordered decoded [] reached.hit reached.callee reached.argument reached.route reached.allocated
+    kept ordered readback.readback [] reached.hit reached.callee reached.argument reached.route reached.allocated
   checkActualWorld graph moved.layout.installed throwReply reached
 
 private def checkFiniteReplyPrefix : IO Unit := do
@@ -453,6 +549,29 @@ def test : IO Unit := do
       checkStrictWorld graph moved accepted ordered true
     else throw (IO.userError "the strict operation sequence lost ordered links")
 
+  let middleRefusedMove : Operation := .move ⟨graph.entry, "refused.json", [3], .exact []⟩
+  let surroundingOps := [callbackMove, middleRefusedMove, savedMove]
+  let surroundingStep := leveled (fun state : GraphState => state.layout.strength) (·.apply · [])
+  match surroundingRun : applyKeepGoing surroundingStep (graph, #[]) surroundingOps with
+  | ((surrounding, levels), refused) =>
+    match refused with
+    | [refusal] =>
+      unless refusal.operation == 2 && levels.size == 2 do
+        throw (IO.userError "keep-going did not retain the accepted moves around its refusal")
+      let acceptedOps := acceptedOperations surroundingOps refused
+      unless acceptedOps.length == 2 &&
+          acceptedOps[0]?.map Operation.targets == some ["callback.mjs"] &&
+          acceptedOps[1]?.map Operation.targets == some ["saved.mjs"] do
+        throw (IO.userError "keep-going changed the accepted move/refusal/move sequence")
+      if ordered : (surrounding.layout.proof matches .ordered _) = true then
+        for throwReply in [false, true] do
+          let reached ← reachRegistration graph throwReply
+          let _replies := GraphState.applyKeepGoing_retainedReplies surroundingRun ordered []
+            reached.hit reached.callee reached.argument reached.route reached.allocated
+          checkActualWorld graph surrounding.layout.installed throwReply reached
+      else throw (IO.userError "the accepted moves around the refusal lost ordered links")
+    | _ => throw (IO.userError "keep-going did not preserve its middle refusal")
+
   let initializedGraph ← parseInitializedGraph
     ("export let live = false; " ++
       "function read(next) { live = next; return localLater; let localLater = false; } " ++
@@ -494,8 +613,13 @@ def test : IO Unit := do
             throw (IO.userError "the skipped request was refused at the wrong operation index")
         | .ok _ => throw (IO.userError "the skipped request succeeded when replayed as accepted")
         if ordered : (moved.layout.proof matches .ordered _) = true then
-          checkKeepGoingWorld graph moved initializedGraph.initialized run kept ordered false
-          checkKeepGoingWorld graph moved initializedGraph.initialized run kept ordered true
+          have acceptedBatch : acceptedOperations keepGoingOps refused = [.batch batchMoves []] := by
+            simpa [batchOp] using kept
+          have admitted : HostPromise.Worlds [] (replyWorld false) := by
+            simp [HostPromise.Worlds]
+          let readback ← printedBatchReadback initializedGraph.initialized run acceptedBatch ordered admitted
+          checkKeepGoingWorld graph moved initializedGraph.initialized run kept ordered readback false
+          checkKeepGoingWorld graph moved initializedGraph.initialized run kept ordered readback true
         else throw (IO.userError "the keep-going accepted batch lost ordered links")
       else throw (IO.userError "keep-going refused a different operation")
     | _ => throw (IO.userError "keep-going did not record its single refused request")

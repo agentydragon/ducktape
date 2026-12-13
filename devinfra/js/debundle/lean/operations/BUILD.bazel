@@ -2146,6 +2146,8 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.acceptedOperations_skipFirstOfTwo",
+        "EsmSplit.Approaches.Operations.GraphState.apply_batch_frame",
+        "EsmSplit.Approaches.Operations.GraphState.init_promises",
         "EsmSplit.Approaches.Operations.GraphState.apply_retainedReplies",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_retainedReplies",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_twoPrefixReplies",
@@ -2163,9 +2165,12 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_graph_retained_reply_readback",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -2176,9 +2181,12 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_graph_retained_reply_readback",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )

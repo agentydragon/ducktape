@@ -1273,6 +1273,15 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
     (checkExactOrder request (state.together next.parts)).mapError Refusal.ofReason
     return next
 
+/-- A retained batch changes the checked layout while keeping the host
+promises and original program under which the graph was initialized. -/
+theorem GraphState.apply_batch_frame {state next : GraphState} {moves imports existing}
+    (accepted : state.apply (.batch moves imports) existing = .ok next) :
+    next.promises = state.promises ∧ next.installed = state.installed := by
+  simp only [GraphState.apply] at accepted
+  obtain ⟨parts, layout, checked, rfl⟩ := GraphState.batch_checked accepted
+  exact ⟨rfl, rfl⟩
+
 private theorem GraphState.apply_move {state next : GraphState} {request existing}
     (accepted : state.apply (.move request) existing = .ok next) :
     state.applyMove request existing = .ok next := by
@@ -1806,8 +1815,8 @@ private theorem acceptedOperations_append (ops : List α) (op : α) (rs : List L
     exact List.getElem?_append_left lt
   · split <;> simp_all
 
-/-- With two requests, a refusal at the first position leaves exactly the
-second request in the retained replay. -/
+/-- When the first of two requests is refused, the accepted replay contains
+exactly the second request. -/
 theorem acceptedOperations_skipFirstOfTwo (first second : α) (why : Refusal) :
     acceptedOperations [first, second] [{ operation := 1, refusal := why }] = [second] := by
   simp [acceptedOperations, acceptedNumbers, List.range_succ]
@@ -2059,6 +2068,15 @@ theorem GraphState.applyKeepGoing_checkedLayout {ps entry input} {state next : G
   exact ⟨(install.1 (init_installed initialized).1).1, pair.before.forWorld w display, pair.after.forWorld w display,
     congrArg (linkState w display) ready, OrderedRegion.sameUnits_capture same,
     publicCells (pair.before.forWorld w display) (pair.after.forWorld w display)⟩
+
+/-- Initialization records exactly the promise profile used to decode and
+check the graph. -/
+theorem GraphState.init_promises {ps entry input state}
+    (initialized : GraphState.init ps entry input = .ok state) : state.promises = ps := by
+  simp only [GraphState.init, bind, Except.bind] at initialized
+  repeat' first | contradiction | split at initialized
+  cases initialized
+  rfl
 
 /-- Observe a public binding in the state left by normal completion or
 an uncaught throw. The address distinguishes aliases from equal values.
