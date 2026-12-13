@@ -748,3 +748,24 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 	_, err = f.provider.UpdatePolicyBinding(ctx, edit)
 	wantCode(t, "stale rebind", err, codes.Aborted)
 }
+
+func TestRetiredSetFieldsStayReserved(t *testing.T) {
+	binding := (&resourcepb.PolicyBindingSpec{}).ProtoReflect().Descriptor()
+	grant := (&resourcepb.ServiceAccountGrantSpec{}).ProtoReflect().Descriptor()
+	for _, spec := range []proto.Message{&resourcepb.PolicyBindingSpec{}, &resourcepb.ServiceAccountGrantSpec{}} {
+		desc := spec.ProtoReflect().Descriptor()
+		if !desc.ReservedRanges().Has(2) || !desc.ReservedRanges().Has(4) {
+			t.Errorf("%s must reserve the former set list and UID map numbers", desc.FullName())
+		}
+	}
+	if !binding.ReservedNames().Has("policy_sets") || !binding.ReservedNames().Has("policy_set_uids") ||
+		!grant.ReservedNames().Has("role_sets") || !grant.ReservedNames().Has("role_set_uids") {
+		t.Error("the former set list and UID map names must remain reserved")
+	}
+	if refs := binding.Fields().ByName("policy_set_refs"); refs == nil || refs.Number() != 5 {
+		t.Error("policy_set_refs must remain field 5")
+	}
+	if refs := grant.Fields().ByName("role_set_refs"); refs == nil || refs.Number() != 5 {
+		t.Error("role_set_refs must remain field 5")
+	}
+}
