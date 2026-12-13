@@ -460,12 +460,11 @@ func ParseDelivery(appID int64, event string, deliveryID uuid.UUID, raw []byte) 
 		AppID:          appID,
 		DeliveryID:     deliveryID,
 		InstallationID: common.installationID,
-		Repository:     common.repository,
+		Projection:     githubstate.Projection{Repository: common.repository, HeadSHA: found.sha},
 		Event:          event,
 		Payload:        raw,
 		Fact:           fact,
 		Action:         common.action,
-		HeadSHA:        found.sha,
 	}
 	digest := sha256.New()
 	digest.Write([]byte(event))
@@ -500,6 +499,21 @@ func ParseDelivery(appID int64, event string, deliveryID uuid.UUID, raw []byte) 
 		return githubstate.Ingest{}, fmt.Errorf("%w: %w", ErrInvalidPayload, err)
 	}
 
+	// Enforce the same storage bounds as REST observations before an invalid
+	// delivery can become the head of the durable queue.
+	switch {
+	case ingest.CheckRun != nil:
+		*ingest.CheckRun, err = githubmodel.NormalizeCheckRun(*ingest.CheckRun)
+	case ingest.CommitStatus != nil:
+		*ingest.CommitStatus, err = githubmodel.NormalizeCommitStatus(*ingest.CommitStatus)
+	case ingest.Review != nil:
+		ingest.Review.Review, err = githubmodel.NormalizeReview(ingest.Review.Review)
+	case ingest.Lifecycle != nil:
+		*ingest.Lifecycle, err = githubmodel.NormalizePRLifecycle(*ingest.Lifecycle)
+	}
+	if err != nil {
+		return githubstate.Ingest{}, fmt.Errorf("%w: %w", ErrInvalidPayload, err)
+	}
 	return ingest, nil
 }
 

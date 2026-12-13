@@ -225,7 +225,7 @@ func (h *harness) deliver(event string, payload map[string]any) error {
 	if err != nil {
 		return err
 	}
-	_, err = h.provider.fanout.Ingest(h.t.Context(), ingest)
+	_, err = h.provider.fanout.Receive(h.t.Context(), ingest, false)
 	return err
 }
 

@@ -45,29 +45,31 @@ const (
 
 // Handler bounds both readers holding a body through commit and requests waiting to start a read.
 type Handler struct {
-	appID        int64
-	secret       []byte
-	maxBodyBytes int64
-	payloadHours *int
-	slots        chan struct{}
-	waiting      chan struct{}
-	queueWait    time.Duration
-	database     *fanout.Coordinator
-	bound        time.Duration
+	asyncReceipts bool
+	appID         int64
+	secret        []byte
+	maxBodyBytes  int64
+	payloadHours  *int
+	slots         chan struct{}
+	waiting       chan struct{}
+	queueWait     time.Duration
+	database      *fanout.Coordinator
+	bound         time.Duration
 }
 
 // New is the handler for the App that settings name. The settings are validated by their owner.
 func New(appSettings settings.Settings, retention settings.Retention, database *fanout.Coordinator) *Handler {
 	return &Handler{
-		appID:        appSettings.AppID,
-		secret:       []byte(appSettings.WebhookSecret),
-		maxBodyBytes: int64(appSettings.MaxBodyBytes),
-		payloadHours: retention.PayloadHours,
-		slots:        make(chan struct{}, appSettings.WebhookConcurrency),
-		waiting:      make(chan struct{}, appSettings.WebhookQueueSize),
-		queueWait:    time.Duration(appSettings.WebhookQueueWaitMS) * time.Millisecond,
-		database:     database,
-		bound:        time.Duration(appSettings.WebhookTimeoutMS) * time.Millisecond,
+		asyncReceipts: appSettings.AsyncReceipts,
+		appID:         appSettings.AppID,
+		secret:        []byte(appSettings.WebhookSecret),
+		maxBodyBytes:  int64(appSettings.MaxBodyBytes),
+		payloadHours:  retention.PayloadHours,
+		slots:         make(chan struct{}, appSettings.WebhookConcurrency),
+		waiting:       make(chan struct{}, appSettings.WebhookQueueSize),
+		queueWait:     time.Duration(appSettings.WebhookQueueWaitMS) * time.Millisecond,
+		database:      database,
+		bound:         time.Duration(appSettings.WebhookTimeoutMS) * time.Millisecond,
 	}
 }
 
@@ -197,7 +199,7 @@ func (h *Handler) receive(ctx context.Context, header http.Header, raw []byte) (
 	if h.payloadHours != nil && *h.payloadHours == 0 {
 		ingest.Payload = nil
 	}
-	created, err := h.database.Ingest(ctx, ingest)
+	created, err := h.database.Receive(ctx, ingest, h.asyncReceipts)
 	switch {
 	case errors.Is(err, githubstate.ErrDeliveryReused):
 		logRequestFailure(ctx, header, http.StatusConflict, "delivery_reused", nil)

@@ -733,3 +733,27 @@ func TestNoFollowersDoNotNeedWorkerWakeups(t *testing.T) {
 		t.Error("a redelivery woke the workers")
 	}
 }
+
+func TestReceiptDoesNotWaitForReconciliation(t *testing.T) {
+	db := openDatabase(t, integrationDatabase.Clone(t))
+	handler := newHandlerWithRetention(db, settings.Retention{Hours: new(7), PayloadHours: new(0)}, func(s *settings.Settings) { s.AsyncReceipts = true })
+	url := serve(t, handler)
+	d := signedDelivery("issue_comment", issueComment(7, "pending"))
+	err := transaction.New(db).Run(t.Context(), func(tx transaction.Tx) error {
+		if err := githubstate.Lock(t.Context(), tx); err != nil {
+			return err
+		}
+		d.post(t, url).expect(t, http.StatusAccepted, receipt{Accepted: true})
+		d.post(t, url).expect(t, http.StatusAccepted, receipt{Accepted: true, Duplicate: true})
+		changed := signedDelivery("issue_comment", issueComment(7, "changed"))
+		changed.id = d.id
+		changed.post(t, url).expect(t, http.StatusConflict, refusal{Detail: githubstate.ErrDeliveryReused.Error()})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM github_delivery_work w JOIN github_delivery d ON d.position=w.delivery_position WHERE payload IS NULL AND delivery_id=$1`, d.id) != 1 {
+		t.Fatal("missing pending receipt without raw payload")
+	}
+}

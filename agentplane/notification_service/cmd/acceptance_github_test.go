@@ -221,6 +221,7 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 	tune := func(c *config) {
 		c.GitHub.Settings = fixture.Settings(apiServer.URL)
 		c.GitHub.WebhookSecret = acceptanceWebhookKey
+		c.GitHub.AsyncReceipts = true
 		c.SessionDispatcher.Target = dispatcherAddress
 	}
 	service := start(t, tune)
@@ -343,6 +344,13 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 		}
 		postSignedGitHubDelivery(t, service, event, payload)
 	}
+	eventually.Eventually(t, "late GitHub receipts processed", func() bool {
+		var empty bool
+		if err := service.db.QueryRowContext(t.Context(), "SELECT NOT EXISTS (SELECT 1 FROM github_delivery_work)").Scan(&empty); err != nil {
+			t.Fatal(err)
+		}
+		return empty
+	})
 	if got := mailboxEvents(t, dispatcher); !reflect.DeepEqual(got, recovered) {
 		t.Fatalf("late webhooks changed the recovered identities or payloads: %v", got)
 	}

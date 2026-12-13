@@ -109,7 +109,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return fmt.Errorf("initialize database pool metrics: %w", err)
 	}
 	defer poolMetrics.Unregister()
-	hub, err := wakeups.Listen(ctx, c.DatabaseURL, wakeup.WorkChannel, wakeup.SubscriptionChannel)
+	hub, err := wakeups.Listen(ctx, c.DatabaseURL, wakeup.WorkChannel, wakeup.SubscriptionChannel, wakeup.GitHubReceiptChannel)
 	if err != nil {
 		return fmt.Errorf("Notification Service PostgreSQL listener unavailable: %w", err)
 	}
@@ -214,6 +214,11 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		signals[i] = changes
 	}
 	sourceWorker := &sources.Worker{Store: subscriptions, Providers: providers}
+	receipts, unsubscribeReceipts, err := hub.Subscribe(wakeup.GitHubReceiptChannel)
+	if err != nil {
+		return err
+	}
+	defer unsubscribeReceipts()
 	maintenance := github.Maintenance{Fanout: githubFanout, Retention: c.GitHub.Retention}
 	if c.githubEnabled() {
 		maintenance.BranchRefreshInterval = time.Duration(c.GitHub.FreshnessSeconds) * time.Second
@@ -224,7 +229,10 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	// The workers outlive the listeners, so a claim in progress is released before the database closes: the
 	// deferred cancel ends them, and the wait after it returns once they have released their claims.
 	workContext, stopWorkers := context.WithCancel(context.WithoutCancel(ctx))
-	running := runWorkers(workContext, workers+1, failed, func(ctx context.Context, index int) error {
+	running := runWorkers(workContext, workers+2, failed, func(ctx context.Context, index int) error {
+		if index == workers+1 {
+			return githubFanout.RunReceipts(ctx, receipts)
+		}
 		if index == workers {
 			return maintenance.Run(ctx)
 		}

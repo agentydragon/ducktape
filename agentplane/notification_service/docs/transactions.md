@@ -129,11 +129,29 @@ by bounded event family after the transaction completes. Mailbox append results 
 normalized gRPC codes. These measurements use the service's existing OpenTelemetry
 export path; IDs, repository names, backend PIDs, and error text are not metric dimensions.
 
-Webhook ingress verifies and digests the complete signed request before its transaction.
-The receipt identity, digest, compact fact and subject/revision links commit together; with
-zero body retention the transaction stores no request body. Body cleanup nulls only expired bodies.
+### GitHub receipt and publication
+
+Ingress authenticates the complete signed request and validates its projection before storage.
+A receipt-only advisory lock serializes delivery IDs and position allocation through commit.
+Subscription creation reads the maximum committed position, including pending receipts. Its raw
+delivery boundary therefore stays at receipt even if publication lags. Generated observations
+use their own sequence at publication, as they do for observations discovered by REST repair.
+
+With `github.async_receipts` enabled, the receipt, digest, compact fact, optional raw body,
+parsed work and worker notification commit together. A pending receipt has neither a head SHA
+nor subject links, so neither matching path can return it. Installation events first take the
+shared GitHub lock and invalidate grants and refresh leases in the receipt transaction.
+Other asynchronous requests never take that lock.
+
+Each replica listens before draining on startup, after reconnect and on a receipt notification.
+Under the shared GitHub lock a worker selects the oldest position, applies its observations and
+links, schedules followers and removes the work row in one commit. A failed transaction leaves
+that position first for retry. An inline writer takes the shared lock before the receipt lock
+and joins a nonempty queue so a configuration roll preserves order.
+
+With zero body retention the transaction stores no request body. Body cleanup nulls only expired bodies.
 It takes row locks with `SKIP LOCKED` outside the GitHub advisory lock. A concurrent deletion
 serializes on the receipt row. A later batch revisits skipped rows through the partial body index.
 Migration 00033 marks legacy receipts without a compact fact as JSON null, which is not matchable.
 Body cleanup leaves the receipt's position, digest, links and delivery checkpoint intact. Receipt
-cleanup at fact retention later removes the whole receipt and its links.
+cleanup at fact retention skips pending work and later removes the whole receipt and its links.
