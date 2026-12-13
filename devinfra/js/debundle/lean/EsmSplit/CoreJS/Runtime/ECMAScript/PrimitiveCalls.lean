@@ -21,13 +21,14 @@ private def mathExtremum (maximum : Bool) (args : List Primitive) : Except Abort
     (if maximum then -Num.inf else Num.inf)
 
 inductive NumericOperation where
-  | max | min | parseFloat | abs | sign | floor | trunc | imul | number | clz32
+  | max | min | parseFloat | abs | sign | floor | trunc | imul | number | clz32 | atan2
   deriving BEq
 
 def numericOperation? : String → Option NumericOperation
   | "%Math.max%" => some .max
   | "%Math.min%" => some .min
   | "parseFloat" => some .parseFloat
+  | "%Math.atan2%" => some .atan2
   | "%Math.abs%" => some .abs
   | "%Math.sign%" => some .sign
   | "%Math.floor%" => some .floor
@@ -35,6 +36,16 @@ def numericOperation? : String → Option NumericOperation
   | "%Math.imul%" => some .imul
   | "Number" => some .number
   | "%Math.clz32%" => some .clz32
+  | _ => none
+
+/-- Writable methods provided by the reference realm itself. A different
+world can answer the same property read with a different function. This
+does not add a stable-read premise to the layout checker. -/
+def referenceMathMember? (owner key : String) : Option HostValue := do
+  guard (owner == IntrinsicName.math)
+  let fn := (IntrinsicIdentity.member "Math" key).handle
+  match ← numericOperation? fn with
+  | .atan2 => return .identity fn
   | _ => none
 
 private def evalNumeric (op : NumericOperation) (args : List Primitive) : Except Abort Float := do
@@ -45,6 +56,13 @@ private def evalNumeric (op : NumericOperation) (args : List Primitive) : Except
   | .parseFloat =>
     let text ← toStr first.val
     return Num.parseFloat (text.units.map (Char.ofNat ∘ UInt16.toNat))
+  | .atan2 =>
+    -- [Math.atan2](https://tc39.es/ecma262/#sec-math.atan2) converts y
+    -- then x, even when y is NaN. Binary64 atan2 preserves the signs of
+    -- both zeros and implements the quadrant rules for infinite arguments.
+    let y ← toNumber first.val
+    let x ← toNumber (args[1]?.getD Primitive.undef).val
+    return Float.atan2 y x
   | .abs => return (← toNumber first.val).abs
   | .sign =>
     let n ← toNumber first.val

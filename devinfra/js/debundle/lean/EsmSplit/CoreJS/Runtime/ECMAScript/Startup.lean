@@ -154,7 +154,9 @@ def errorConstructor (config : Config) (name : String) : Option HostValue := do
 
 def hostRef (config : Config) : HostRef → State → Option (HostValue × State)
   | .property owner key, s =>
-    ((s.finalizationRegistries.ref owner key).orElse fun _ => TypedArrays.read s.memory owner key).map (·, s)
+    let value := (referenceMathMember? owner key).orElse fun _ =>
+      (s.finalizationRegistries.ref owner key).orElse fun _ => TypedArrays.read s.memory owner key
+    value.map (·, s)
   | .binding name, s => (errorConstructor config name).map (·, s)
   | _, _ => none
 

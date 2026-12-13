@@ -7,6 +7,7 @@ function bits(value) {
   buffer.setFloat64(0, value);
   return buffer.getBigUint64(0).toString();
 }
+const coordinates = [-Infinity, -1, -0, 0, 1, Infinity, NaN];
 const native = [
   ...[Math.min, Math.max].flatMap((fn) => [
     fn(),
@@ -59,6 +60,13 @@ const native = [
     fn(true),
     fn(undefined),
   ]),
+  ...coordinates.flatMap((y) => coordinates.map((x) => Math.atan2(y, x))),
+  Math.atan2(),
+  Math.atan2(1),
+  Math.atan2("-0", "-1"),
+  Math.atan2(true, null),
+  Math.atan2("1", 2, "ignored"),
+  Math.atan2("bad", 1),
 ];
 const output = execFileSync(process.env.PRIMITIVE_MATH, { encoding: "utf8" });
 assert.deepEqual(output.trimEnd().split("\n"), native.map(bits));

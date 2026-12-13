@@ -10,11 +10,15 @@ const entry = path.join(fixture, "entry.mjs");
 const original = observeModule(path.join(fixture, "consumer.mjs"));
 
 function run(flags, unit, target, expectedExit, source = entry) {
+  return runOperations(["--placement-only", ...flags], unit, target, expectedExit, source);
+}
+
+function runOperations(flags, unit, target, expectedExit, source) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "math-member-"));
   const operations = path.join(dir, "operations.json");
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target, units: [unit] }]));
   const out = path.join(dir, "out");
-  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...flags, source, operations, out], {
+  const result = spawnSync(process.env.OPERATIONS, [...flags, source, operations, out], {
     encoding: "utf8",
   });
   assert.ifError(result.error);
@@ -87,5 +91,42 @@ test("ecmascript refuses to hoist a Math.min read across a write through an alia
   writeFileSync(source, "const alias = Math; alias.min = () => 7; var saved = Math.min; export {saved};");
   const { verdict, out } = run(standard, 2, "saved.mjs", 1, source);
   assert.equal(verdict.status, "rejected");
+  assert.equal(existsSync(out), false);
+});
+
+test("strict startup moves a stored Math.atan2 and calls it by identity", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "math-angle-"));
+  const source = path.join(dir, "entry.mjs");
+  writeFileSync(
+    source,
+    `
+    const angle = Math.atan2;
+    if (typeof angle !== "function" || angle !== Math.atan2 || angle === Math.abs) throw 1;
+    export const quadrant = angle("-0", -1);
+    export const negativeZero = Object.is(angle(-0, 1), -0);
+    if (quadrant !== -Math.PI || !negativeZero || angle(true, null) !== Math.PI / 2) throw 2;
+    `
+  );
+  const { verdict, out } = runOperations(standard, 0, "angle.mjs", 0, source);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const before = observeModule(source);
+  assert.deepEqual(before.exports, { quadrant: -Math.PI, negativeZero: true });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), before);
+
+  const missing = runOperations([], 0, "angle.mjs", 1, source);
+  assert.deepEqual(missing.verdict.reference.unansweredHostRef, { kind: "binding", name: "Math" });
+  assert.equal(existsSync(missing.out), false);
+});
+
+test("a NaN first argument cannot hide an effectful second conversion", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "math-coercion-"));
+  const source = path.join(dir, "entry.mjs");
+  writeFileSync(source, `const angle = Math.atan2; angle(0 / 0, { valueOf() { throw new Error(); } });`);
+  assert.deepEqual(observeModule(source), { output: "", error: "Error" });
+  const { verdict, out } = runOperations(standard, 0, "angle.mjs", 1, source);
+  assert.equal(verdict.reference.end, "stopped");
+  assert.match(verdict.reference.reason, /%Math.atan2%/);
+  assert.equal(verdict.certificateStartup, undefined);
   assert.equal(existsSync(out), false);
 });

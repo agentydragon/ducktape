@@ -43,7 +43,14 @@ def main : IO Unit := do
     | throw (IO.userError "Math.imul replacement failed")
   unless n == 2 do
     throw (IO.userError "Math.imul ignored its observed replacement")
-  for key in ["imul", "trunc", "min", "max", "sign"] do
+  let replacement : HostPremises := { refs := [(.property IntrinsicName.math "atan2", .identity "%Math.abs%")] }
+  let .ok (.num changed) _ := evaluate (replacement.specialize standard) "atan2" [.num (-2), .num 1]
+    | throw (IO.userError "replaced Math.atan2 failed")
+  unless changed == 2 do
+    throw (IO.userError "Math.atan2 ignored the observed function identity")
+  unless evaluate standard "atan2" [.num Num.nan, .obj []] matches .unknown .. do
+    throw (IO.userError "Math.atan2 skipped the second conversion after NaN")
+  for key in ["imul", "trunc", "min", "max", "sign", "atan2"] do
     unless evaluate observed key [.obj []] matches .unknown .. do
       throw (IO.userError s!"assumed object coercion in Math.{key}")
   for fn in ["min", "max"] do
@@ -62,5 +69,12 @@ def main : IO Unit := do
   for args in [[], [.num 0], [.num negativeZero], [.num (-2.5)], [.num 3.5], [.num Num.nan],
       [.num Num.inf], [.num (-Num.inf)], [.str "-0"], [.str "bad"], [.null], [.bool true], [.undef]] do
     result "sign" args
+  let coordinates := [-Num.inf, -1, negativeZero, 0, 1, Num.inf, Num.nan]
+  for y in coordinates do
+    for x in coordinates do
+      result "atan2" [.num y, .num x]
+  for args in [[], [.num 1], [.str "-0", .str "-1"], [.bool true, .null],
+      [.str "1", .num 2, .str "ignored"], [.str "bad", .num 1]] do
+    result "atan2" args
 
 end
