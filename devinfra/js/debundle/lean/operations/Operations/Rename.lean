@@ -384,7 +384,7 @@ theorem RenameOperation.check_separated {op : RenameOperation} {facts : RenameFa
   split <;> simp only [List.mem_cons, List.mem_filter] <;> grind
 
 /-- Module names are scoped to one original file, even after its declarations
-move to several workers. Both declaration sites and later assignments matter. -/
+move to several generated modules. Both declaration sites and later assignments matter. -/
 def RenameFacts.suppliesName (facts : RenameFacts) (target : String) : Prop :=
   facts.named.contains target ∨ facts.namedInBody.contains target
 
@@ -510,10 +510,10 @@ theorem Renames.checked_export_target {facts : RenameFacts} {after : Renames}
   simp [restoreExportSpecifier, restoreName, separated.restore_display known]
 
 /-- Map each printed spelling of a module's bindings back to its identity.
-`worker target` says whether an import target is a module split from the
+`isGenerated target` says whether an import target is a module split from the
 same original module, whose generated export names follow the table; other
 targets keep their public names. `ownExports` says the same for this module. -/
-def restoreItem (restore : String → String) (worker : String → Bool) (importer : String) (ownExports : Bool)
+def restoreItem (restore : String → String) (isGenerated : String → Bool) (importer : String) (ownExports : Bool)
     (item : ModuleItem) : ModuleItem :=
   match item with
   | .import_ d =>
@@ -521,7 +521,7 @@ def restoreItem (restore : String → String) (worker : String → Bool) (import
       match d.source.value with
       | some (.string request) =>
         match CoreJS.ModuleInput.resolve importer request with
-        | .ok target => worker target
+        | .ok target => isGenerated target
         | .error _ => false
       | _ => false
     .import_ { d with specifiers := d.specifiers.map fun
@@ -538,9 +538,9 @@ def restoreItem (restore : String → String) (worker : String → Bool) (import
       taggedQuasi := pure
       identifier := restoreIdentifier restore classSelf } item
 
-def restoreProgram (restore : String → String) (worker : String → Bool) (name : String) (p : Program) : Program :=
+def restoreProgram (restore : String → String) (isGenerated : String → Bool) (name : String) (p : Program) : Program :=
   { p with body := p.body.map fun node =>
-      { node with item := restoreItem restore worker name (worker name) node.item } }
+      { node with item := restoreItem restore isGenerated name (isGenerated name) node.item } }
 
 end EsmSplit.Approaches.Operations
 

@@ -485,7 +485,7 @@ private def standaloneOutput (entry : GraphModule) (profile : CoreJS.HostProfile
     (program : CoreJS.Program) (renames : Renames) : IO { layout : OutputLayout // layout.program = program } := do
   let name := entry.name
   let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes entry.source (some name) renames.display)
-  let worker (module : String) := module != name && (program.find module).isSome
+  let isGenerated (module : String) := module != name && (program.find module).isSome
   return ⟨{
     profile
     program
@@ -496,7 +496,7 @@ private def standaloneOutput (entry : GraphModule) (profile : CoreJS.HostProfile
       constructorOffsets := entry.constructorOffsets
       renames }]
     nodes := .single name entry.nodes
-    restore := restoreProgram renames.restore worker
+    restore := restoreProgram renames.restore isGenerated
     pinned := [name] }, rfl⟩
 
 /-- `record` receives the refused operations once all are checked, before

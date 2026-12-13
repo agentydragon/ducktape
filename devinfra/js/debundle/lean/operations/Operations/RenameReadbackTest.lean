@@ -46,7 +46,7 @@ private def check : Except String Unit := do
   unless changed.contains "processItem as handler" do throw s!"missing handler export in {printed}"
   let renamed ← NativeJs.resolveSource changed
   let .error reason := ESTree.OutputCheck.compare original cells renamed.program |
-    throw "accepted a changed function name in the printed worker"
+    throw "accepted a changed function name in the emitted module"
   unless reason.contains "module syntax differs" do throw reason
 
   let some entry := planned.get? file.name | throw "missing entry"
