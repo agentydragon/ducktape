@@ -51,11 +51,17 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == IntrinsicName.symbol then symbolCreate (args.headD .undef)
   else if name == IntrinsicName.symbolFor then symbolFor (args.headD .undef)
   else if name == IntrinsicName.symbolKeyFor then symbolKeyFor (args.headD .undef)
+  -- The evaluator has already evaluated every argument. Only an absent
+  -- first argument defaults to the empty string; explicit undefined does not.
+  else if name == (IntrinsicIdentity.constructor "String").handle then do
+    let text ← lift (stringCallText (args.headD (.str "")))
+    pure (.str text)
   else if name == IntrinsicName.array then constructArray args
   else if name == Array.isArrayHandle then arrayIsArray (args.headD .undef)
   else if name == IntrinsicName.regExp then constructRegExp args
   else if name == Object.createHandle then objectCreate args
   else if name == Object.freezeHandle then objectFreeze (args.headD .undef)
+  else if let some call := IntegrityCall.ofIntrinsic? name then integrityCall call (args.headD .undef)
   else if let some kind := OwnKeyKind.ofIntrinsic? name then reflectedOwnKeys kind (args.headD .undef)
   else hostCallRemaining name this args
 
@@ -64,11 +70,12 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
 def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val) : Bool :=
   name == IntrinsicName.throwTypeError || name == IntrinsicName.symbol ||
     name == IntrinsicName.symbolFor || name == IntrinsicName.symbolKeyFor ||
-    name == IntrinsicName.array ||
+    name == (IntrinsicIdentity.constructor "String").handle || name == IntrinsicName.array ||
     (name == Array.isArrayHandle && !(args.headD .undef matches .host _)) ||
     name == IntrinsicName.regExp ||
     name == Object.createHandle ||
     (name == Object.freezeHandle && !(args.headD .undef matches .host _ | .error ..)) ||
+    ((IntegrityCall.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
     ((OwnKeyKind.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
     name.startsWith "get TypedArray.prototype." ||
     regexpWordReplaceEligible state name this args ||
@@ -94,7 +101,9 @@ def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : Li
     | some .set, .host target, iterable :: _ =>
       if target == name then constructPrimitiveSet iterable else other
     | some .map, .host target, iterable :: _ =>
-      if target == name then constructPrimitiveMap iterable else other
+      if target == name then constructMap iterable else other
+    | some .weakSet, .host target, iterable :: _ =>
+      if target == name then constructWeakSet iterable else other
     | some .weakMap, .host target, iterable :: _ =>
       if target == name then constructEmptyWeakMap iterable else other
     | _, _, _ => other

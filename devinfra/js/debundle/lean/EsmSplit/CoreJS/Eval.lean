@@ -614,9 +614,11 @@ abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α �
 Preserve that exact identity on the return trip to native construction; an
 arbitrary handed object cannot be distinguished from it by handle number. -/
 def hostNewTarget (snapshot : Option ErrorRealmSnapshot) (name : String) (target : Val) : Val :=
-  if name == Error.identity && snapshot.isSome &&
-      target == .obj (snapshotConstructor snapshot chromiumErrorConstructor) then
-    .host Error.identity
+  if snapshot.isSome &&
+      ((name == Error.identity && target == .obj (snapshotConstructor snapshot chromiumErrorConstructor)) ||
+       (name == NativeErrorKind.type.identity &&
+        target == .obj (snapshotConstructor snapshot (nativeErrorConstructor .type)))) then
+    .host name
   else target
 
 /-- `new` of the host value `name`: a conversation in which the world is handed the new target as `this`, and the
@@ -1007,6 +1009,12 @@ def callFn : Nat → Val → Val → List Val → M W Val
     reflectedSetWith (fun run => run) (callFn n) args
   | n + 1, .host IntrinsicName.reflectGet, _, args =>
     reflectedGetWith (fun run => run) (callFn n) args
+  -- Descriptor operations consume PropertyKeys inside the engine. Keep
+  -- symbols intact and let descriptor getters use the smaller call fuel.
+  | n + 1, .host Object.definePropertyHandle, _, args =>
+    prim (callFn n) .defineProperty args
+  | n + 1, .host IntrinsicName.objectGetOwnPropertyDescriptor, _, args =>
+    prim (callFn n) .getOwnPropertyDescriptor args
   | n + 1, .host Object.definePropertiesHandle, _, args =>
     prim (callFn n) .defineProperties args
   | n + 1, .host name, this, args =>

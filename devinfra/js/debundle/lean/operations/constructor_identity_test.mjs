@@ -24,10 +24,11 @@ function observe(api) {
 }
 
 test("retained factories use the moved constructors and their installed prototype", async () => {
-  const { entry, operation, out } = stageMove(source, [0, 1, 2]);
+  const target = "constructors.mjs";
+  const { entry, operation, out } = stageMove(source, [0, 1, 2], target);
   certify(entry, operation, out);
   const api = await import(path.join(out, "entry.mjs"));
-  const { Point, Span } = await import(path.join(out, "worker.mjs"));
+  const { Point, Span } = await import(path.join(out, target));
   assert.deepEqual(Object.keys(api), Object.keys(original));
   const expected = observe(original);
   assert.deepEqual(expected, ["first", "second", [3, 7]]);

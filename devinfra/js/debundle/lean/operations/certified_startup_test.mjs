@@ -94,6 +94,98 @@ test("Error layout is explicit evidence, including absence, descriptors and inhe
   }
 });
 
+test("native descriptor aliases keep symbol keys distinct and read descriptor fields in order", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const body = `
+    const define = Object.defineProperty;
+    const read = Object.getOwnPropertyDescriptor;
+    const key = Symbol.hasInstance;
+    const target = { "Symbol.hasInstance": 4 };
+    let order = "";
+    const result = define(target, key, {
+      get enumerable() { order += "e"; return true; },
+      get configurable() { order += "c"; return true; },
+      get value() { order += "v"; return 17; },
+      get writable() { order += "w"; return false; }
+    });
+    if (result !== target || order !== "ecvw") throw 1;
+    if (read(target, "Symbol.hasInstance").value !== 4 || target[key] !== 17) throw 2;
+    const desc = read(target, key);
+    if (!desc.enumerable || !desc.configurable || desc.writable || desc.value !== 17) throw 3;
+  `;
+  runInNewContext(body);
+  const verdict = run(exact + body, { flags, status: 0 });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const opaque = run(exact + "Object.is(Symbol.hasInstance, Symbol.hasInstance);", { flags, status: 1 });
+  assert.equal(opaque.reference.end, "stopped");
+  assert.equal(opaque.certificateStartup, undefined);
+});
+
+test("instanceof distinguishes inherited intrinsic, absent and noncallable methods", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const body = `
+    function Box() {}
+    const item = new Box();
+    const key = Symbol.hasInstance;
+    if (!(item instanceof Box) || ({} instanceof Box) || (1 instanceof Box)) throw 1;
+    const plain = { [key]: Box[key] };
+    if (item instanceof plain) throw 2;
+    Object.defineProperty(Box, key, { value: undefined });
+    if (!(item instanceof Box)) throw 3;
+  `;
+  runInNewContext(body);
+  assert.equal(run(exact + body, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  for (const expression of ["1 instanceof {}", "1 instanceof { [Symbol.hasInstance]: 42 }"]) {
+    assert.throws(() => runInNewContext(expression), { name: "TypeError" });
+    const verdict = run(exact + expression + ";", { flags, status: 1 });
+    assert.equal(verdict.reference.end, "threw", verdict.reason);
+  }
+});
+
+test("instanceof reads the live inherited method and honors an own override", () => {
+  const body = `
+    const key = Symbol.hasInstance;
+    const proto = { [key]() { return false; } };
+    const rhs = Object.create(proto);
+    if (2 instanceof rhs) throw 1;
+    proto[key] = function (x) { return this === rhs && x === 2; };
+    if (!(2 instanceof rhs) || (3 instanceof rhs)) throw 2;
+    Object.defineProperty(rhs, key, { value() { return false; } });
+    if (2 instanceof rhs) throw 3;
+  `;
+  runInNewContext(body);
+  const missing = run(exact + body, { status: 1 });
+  assert.equal(missing.reference.end, "stopped");
+  assert.equal(missing.certificateStartup, undefined);
+  const flags = ["--host-promise", "ecmascript"];
+  assert.equal(run(exact + body, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("nonextensible receivers observe live inherited instance methods but cannot add an override", () => {
+  const flags = ["--host-promise", "ecmascript", "--host-promise", "native-object-freeze"];
+  const body = `
+    const key = Symbol.hasInstance;
+    const proto = { [key]() { return false; } };
+    const rhs = Object.preventExtensions(Object.create(proto));
+    if (1 instanceof rhs) throw 1;
+    Object.seal(proto);
+    Object.defineProperty(proto, key, { value(x) { return this === rhs && x === 1; } });
+    if (!(1 instanceof rhs) || (2 instanceof rhs)) throw 2;
+    Object.freeze(proto);
+    const desc = Object.getOwnPropertyDescriptor(proto, key);
+    if (desc.writable || desc.configurable || !(1 instanceof rhs)) throw 3;
+  `;
+  runInNewContext(body);
+  assert.equal(run(exact + body, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  for (const name of ["rhs", "proto"]) {
+    const attempt = body + `Object.defineProperty(${name}, key, { value: null });`;
+    assert.throws(() => runInNewContext(attempt), { name: "TypeError" });
+    const result = run(exact + attempt, { flags, status: 1 });
+    assert.equal(result.reference.end, "threw", result.reason);
+    assert.equal(result.certificateStartup, undefined);
+  }
+});
+
 test("BigInt calls preserve precision, identity, type and truthiness", () => {
   const flags = ["--host-promise", "ecmascript"];
   const source =
@@ -127,6 +219,76 @@ test("BigInt conversion throws for invalid primitives and refuses effectful or u
     const refused = run(exact + call + ";", { flags, status: 1 });
     assert.equal(refused.reference.end, "stopped", call + ": " + refused.reason);
     assert.equal(refused.certificateStartup, undefined);
+  }
+});
+
+test("Map lookup through an alias survives key mutation without coercion", () => {
+  const body = `
+    const key = { n: 0, toString() { throw 1; } };
+    const alias = key;
+    const value = { n: 1 };
+    const m = new Map([[key, value]]);
+    alias.n = 2;
+    if (m.get(alias) !== value || !m.has(key) || m.has({ n: 2 })) throw 2;
+  `;
+  runInNewContext(body);
+  const verdict = run(exact + body, { flags: ["--host-promise", "ecmascript"], status: 0 });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("Map updates preserve SameValueZero and live iteration order", () => {
+  const body = `
+    const first = /same/;
+    const alias = first;
+    const other = /same/;
+    const m = new Map([[first, "old"], [other, "second"], [alias, "first"], [0/0, "nan"], [-0, "zero"]]);
+    if (m.get(alias) !== "first" || m.get(other) !== "second" || m.has(/same/)) throw 1;
+    if (m.get(0/0) !== "nan" || !m.has(0) || m.get(0) !== "zero") throw 2;
+    const values = m.values();
+    if (m.set(alias, "new") !== m || m.get(first) !== "new") throw 3;
+    m.set(0, "updated zero");
+    m.set(0/0, "updated nan");
+    const last = {};
+    m.set(last, last);
+    if (values.next().value !== "new" || values.next().value !== "second") throw 4;
+    if (values.next().value !== "updated nan" || values.next().value !== "updated zero") throw 5;
+    if (values.next().value !== last || !values.next().done) throw 6;
+  `;
+  runInNewContext(body);
+  const verdict = run(exact + body, { flags: ["--host-promise", "ecmascript"], status: 0 });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("Map refuses unverified key identities and effectful iteration or conversion", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const [body, reason, throws] of [
+    ["new Map([[Object, 1]]);", "Map entries require represented keys"],
+    ["new Map().get(Object);", "Map.get requires a represented key"],
+    ["new Map().has(Object);", "Map.has requires a represented key"],
+    ["try { null.x; } catch (e) { new Map().set(e, 1); }", "Map.set requires a represented key"],
+    [
+      "const a = [[{}, 1]]; a[Symbol.iterator] = () => { throw 1; }; new Map(a);",
+      "expected the intrinsic Array iterator",
+      true,
+    ],
+    ["new Map([{get 0() { throw 1; }, 1: 2}]);", "Map entry Get requires an effectful accessor call", true],
+    ["new Map([{0: {}, get 1() { throw 1; }}]);", "Map entry Get requires an effectful accessor call", true],
+    [
+      "const k = { valueOf() { throw 1; } }; BigInt(new Map([[k, k]]).get(k));",
+      "BigInt requires primitive conversion",
+      true,
+    ],
+  ]) {
+    if (throws)
+      assert.throws(
+        () => runInNewContext(body),
+        (error) => error === 1
+      );
+    else runInNewContext(body);
+    const verdict = run(exact + body, { flags, status: 1 });
+    assert.equal(verdict.reference.end, "stopped", body);
+    assert.equal(verdict.reference.reason, reason, body);
+    assert.equal(verdict.certificateStartup, undefined);
   }
 });
 
@@ -167,6 +329,61 @@ test("a closure can move ahead of a regular-expression literal", () => {
   const verdict = run(source, { units: [1], status: 0 });
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("RegExp constructors preserve slashes within classes and respect escaped brackets", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const pattern of ["[/]", "^[a-z+/]{3}$", "[^/]", "[\\]/]", "[[/]", "[/][x/]", "[/]\\/"]) {
+    const spelling = JSON.stringify(pattern);
+    const body = `
+      const pattern = ${spelling};
+      const r = new RegExp(pattern, "i");
+      if (r.source !== pattern || r.flags !== "i" || r.lastIndex !== 0) throw 1;
+      if (RegExp(pattern).source !== pattern) throw 2;
+    `;
+    runInNewContext(body);
+    const result = run(exact + body, { flags, status: 0 });
+    assert.equal(result.certificateStartup.candidateCertifiedNormal, true);
+  }
+});
+
+test("RegExp construction still declines changed spelling, invalid classes and coercion", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const pattern of ["[/]/", "\\[/", "[/\n]", "[/z-a]", "[/"]) {
+    if (pattern === "[/z-a]" || pattern === "[/") assert.throws(() => new RegExp(pattern), SyntaxError);
+    else assert.notEqual(new RegExp(pattern).source, pattern);
+    const result = run(exact + `new RegExp(${JSON.stringify(pattern)});`, { flags, status: 1 });
+    assert.equal(result.reference.reason, "unsupported or invalid RegExp constructor pattern");
+    assert.equal(result.certificateStartup, undefined);
+  }
+  for (const [args, thrown] of [
+    ['"[/]", "gg"', { name: "SyntaxError" }],
+    ['"[/]", "gi"', null],
+    ["{ toString() { throw 1; } }", 1],
+    ['"[/]", { toString() { throw 2; } }', 2],
+  ]) {
+    const body = `new RegExp(${args});`;
+    if (thrown === null) assert.equal(runInNewContext(body).flags, "gi");
+    else if (typeof thrown === "number") {
+      assert.throws(
+        () => runInNewContext(body),
+        (error) => error === thrown
+      );
+    } else assert.throws(() => runInNewContext(body), thrown);
+    const result = run(exact + body, { flags, status: 1 });
+    assert.equal(result.reference.end, "stopped");
+    assert.equal(result.certificateStartup, undefined);
+  }
+});
+
+test("constructing a class does not authorize unsupported execution", () => {
+  const body = 'new RegExp("[/]", "i").test("/");';
+  assert.equal(runInNewContext(body), true);
+  const flags = ["--host-promise", "ecmascript"];
+  const result = run(exact + body, { flags, status: 1 });
+  assert.equal(result.reference.end, "stopped");
+  assert.match(result.reference.reason, /RegExp.test/);
+  assert.equal(result.certificateStartup, undefined);
 });
 
 test("RegExp treats explicit undefined flags as omitted for string patterns", () => {
@@ -503,6 +720,78 @@ test("a record initializer cannot exchange with a declaration it reads", () => {
   const verdict = run(source, { units: [1], status: 1 });
   assert.equal(verdict.status, "rejected");
   assert.notEqual(verdict.guarantee, "all-outcomes");
+});
+
+test("WeakSet construction retains only the supplied object identities", () => {
+  const body = `
+    const key = {};
+    const xs = [key, key];
+    const set = new WeakSet(xs);
+    xs[0] = {};
+    if (!set.has(key) || set.has(xs[0]) || set.has(1)) throw 1;
+    if (new WeakSet().has(key) || new WeakSet(null).has(key)) throw 2;
+    if (new WeakSet(xs) === set) throw 3;
+  `;
+  runInNewContext(body);
+  const source = exact + body;
+  const missing = run(source, { status: 1 });
+  assert.equal(missing.reference.end, "stopped");
+  assert.equal(missing.certificateStartup, undefined);
+  const flags = ["--host-promise", "ecmascript"];
+  const verdict = run(source, { flags, status: 0 });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("integrity changes preserve WeakSet membership and distinguish writable properties", () => {
+  const flags = ["--host-promise", "ecmascript", "--host-promise", "native-object-freeze"];
+  const body = `
+    const key = {};
+    const set = new WeakSet([key]);
+    set.tag = 1;
+    Object.preventExtensions(set);
+    if (Object.isExtensible(set) || Object.isSealed(set) || !set.has(key)) throw 1;
+    Object.seal(set);
+    set.tag = 2;
+    if (!Object.isSealed(set) || Object.isFrozen(set) || !set.has(key)) throw 2;
+    Object.freeze(set);
+    Object.freeze(key);
+    if (!Object.isFrozen(set) || set.tag !== 2 || !set.has(key) || set.has({})) throw 3;
+  `;
+  runInNewContext(body);
+  const result = run(exact + body, { flags, status: 0 });
+  assert.equal(result.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("WeakSet declines unsupported keys and array reads", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const body of [
+    "new WeakSet([3]);",
+    "new WeakSet(new Array(4294967295));",
+    "const xs = [{}]; Object.defineProperty(xs, '0', { get() { throw 1; } }); new WeakSet(xs);",
+    "Object.getPrototypeOf([][Symbol.iterator]()).next = () => { throw 1; }; new WeakSet([{}]);",
+  ]) {
+    assert.throws(() => runInNewContext(body));
+    const refused = run(exact + body, { flags, status: 1 });
+    assert.equal(refused.reference.end, "stopped", refused.reason);
+    assert.equal(refused.certificateStartup, undefined);
+  }
+});
+
+test("WeakSet construction cannot skip a replaced adder or iterator", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const construct = "new WeakSet(xs);";
+  const init = "const xs = [{}];";
+  runInNewContext(init + construct);
+  for (const target of ["WeakSet.prototype.add", "xs[Symbol.iterator]"]) {
+    const body = init + `${target} = () => { throw 42; };` + construct;
+    assert.throws(
+      () => runInNewContext(body),
+      (e) => e === 42
+    );
+    const refused = run(exact + body, { flags, status: 1 });
+    assert.notEqual(refused.reference.end, "normal");
+    assert.equal(refused.certificateStartup, undefined);
+  }
 });
 
 test("a weaker layout refuses even when the source finishes", () => {
