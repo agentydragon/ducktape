@@ -701,13 +701,19 @@ lean_library(
     name = "corejs_integer_view_read",
     srcs = ["EsmSplit/CoreJS/IntegerViewRead.lean"],
     module_system = True,
-    deps = [":corejs_class_parents"],
+    deps = [
+        ":corejs_class_parents",
+        ":corejs_runtime_ecmascript_startup",
+    ],
 )
 
 lean_proof_test(
     name = "integer_view_read_axioms_test",
     modules = ["EsmSplit.CoreJS.IntegerViewRead"],
-    required_theorems = ["CoreJS.getProp_integerView"],
+    required_theorems = [
+        "CoreJS.getProp_integerView",
+        "CoreJS.getProp_integerView_missingStorage",
+    ],
     deps = [":corejs_integer_view_read"],
 )
 
@@ -724,6 +730,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.WritableGlobal.initial",
         "CoreJS.WritableGlobal.initialIdentity",
+        "CoreJS.WritableGlobal.newBeforeArguments",
         "CoreJS.WritableGlobal.objectReference",
         "CoreJS.WritableGlobal.overwrite",
         "CoreJS.WritableGlobal.privateRecord",

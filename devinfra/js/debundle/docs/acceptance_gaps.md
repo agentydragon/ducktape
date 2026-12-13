@@ -85,6 +85,8 @@ Here and below O = [lean/operations/Operations](../lean/operations/Operations), 
 
 ## CoreJS and world fidelity
 
+**W4 repair.** [8564c60b](https://github.com/agentydragon/ducktape/commit/8564c60b4b) made storage evidence mandatory. The [read proof](../lean/EsmSplit/CoreJS/IntegerViewRead.lean) and [constructed view regression](../lean/model/TypedArrayMetadataStateTest.lean) distinguish a stored `+0`, an in-bounds read that stops on missing or truncated storage even inside a catch, and an out-of-bounds read that returns `undefined` without consulting storage.
+
 - **W1 · Mutable DOM.** `R/Web/DOM:94–108` and `C/World:202–209` can keep answering absent ahead of a live expando written by `R/Web/Startup:193–208`. Test absent `document._x` → write 7 → read 7 and present → write undefined and still present. Read live storage first or reject overlapping adapters.
 - **W2 · Inconsistent profile.** `O/Deployment:117–142,286–295` checks selected Window features separately from numeric properties. Reject `devicePixelRatio:2` with `windowPresence.devicePixelRatio:false` in the composed profile. For P4 also cross `startup.windowStrings.mode` with `window-property-undefined:mode` (`C/HostPremises:66–76`); do not infer permanent stability from a sample.
 - **W3 · Error construction.** [Native dispatch](../lean/EsmSplit/CoreJS/Runtime/ECMAScript/Startup.lean) now stops before allocation for an alternate `newTarget`. [Node controls](../lean/model/error_realm_differential.mjs) show why: lookup can supply an inherited message or throw. The [CLI regression](../lean/operations/certified_startup_test.mjs) requires refusal for a derived Error. Supporting it requires evaluating prototype lookup and propagating its effects.
