@@ -439,8 +439,16 @@ test("certification must not miss a startup throw from the printed name", async 
   const entry = path.join(tmp, "entry.mjs");
   const ops = path.join(tmp, "operations.json");
   writeFileSync(entry, 'function handler() {}\nif (handler.name !== "handler") throw 7;\nexport { handler };');
-  const move = { source: "entry.mjs", target: "worker.mjs", units: [0] };
-  const rename = { op: "rename", module: "worker.mjs", binding: "handler", to: "processItem" };
+  // Renaming the binding and retaining the public export still changes
+  // Function.name. Run the unsafe spelling independently of the checker.
+  const unsafe = path.join(tmp, "unsafe.mjs");
+  writeFileSync(
+    unsafe,
+    'function processItem() {} if (processItem.name !== "handler") throw 7; export { processItem as handler };'
+  );
+  await assert.rejects(import(unsafe), (error) => error === 7);
+  const move = { source: "entry.mjs", target: "handlers.mjs", units: [0] };
+  const rename = { op: "rename", module: "handlers.mjs", binding: "handler", to: "processItem" };
   const moved = path.join(tmp, "moved");
   writeFileSync(ops, JSON.stringify([move]));
   assert.equal(operations(entry, ops, moved).status, 0);
@@ -454,6 +462,18 @@ test("certification must not miss a startup throw from the printed name", async 
   assert.match(JSON.parse(run.stdout).reason, /operation 2: .*handler.*observable/);
   assert.equal(JSON.parse(run.stdout).certificateStartup, undefined);
   assert.equal(existsSync(out), false);
+
+  // The same move and rename can publish when the function supplies its own name.
+  writeFileSync(
+    entry,
+    'const handler = function handler() {}; if (handler.name !== "handler") throw 7; export { handler };'
+  );
+  const safe = path.join(tmp, "fixed");
+  const accepted = operations(entry, ops, safe);
+  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+  assert.equal(JSON.parse(accepted.stdout).certificateStartup.candidateCertifiedNormal, true);
+  assert.match(readFileSync(path.join(safe, "handlers.mjs"), "utf8"), /const processItem = function handler/);
+  assert.equal((await import(path.join(safe, "entry.mjs"))).handler.name, "handler");
 });
 
 test("an independent module can rename a value with a callable's spelling", async () => {
