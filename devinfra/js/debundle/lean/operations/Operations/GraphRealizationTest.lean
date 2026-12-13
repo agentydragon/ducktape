@@ -20,7 +20,8 @@ private def last := "last.mjs"
 
 private def inputGraph : Except String GraphInput := do
   let input ← add {} entry "import { answer } from './library.mjs'; export const result = answer;"
-  add input library "const a = 7; const b = 7; const c = 7; export const answer = a + b + c;"
+  add input library
+    "const a = 7; const b = 7; const c = 7; function tag(strings) { return 1; } export const answer = a + b + c + tag`x`;"
 
 private def first : Operation := .move ⟨library, pair, [0, 2], .exact []⟩
 private def renameScalar : Operation := .rename ⟨pair, "c", "forwarded"⟩
@@ -54,6 +55,10 @@ private def test (root : System.FilePath) : IO Unit := do
       let ⟨tree, checked⟩ ← IO.ofExcept (← stage root "strict" input initial final final)
       have result : Realized input initial final ops tree := checked.down.strict start accepted
       have _installed := result.installed
+      let decoded ← IO.ofExcept (decode input final tree)
+      let installed ← IO.ofExcept (CoreJS.LinkedInput.installTemplates decoded final.templates)
+      unless installed.modules.length == decoded.modules.length + 1 do
+        throw (IO.userError "reinstallation did not add the live template provider")
       let text ← IO.FS.readFile (root / "strict" / last)
       unless text.contains "forwarded" do throw (IO.userError "missing private rename in physical worker")
       let some file := tree.files.get? last | throw (IO.userError "missing worker")
