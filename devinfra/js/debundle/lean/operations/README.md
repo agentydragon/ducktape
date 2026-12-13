@@ -165,17 +165,17 @@ The fundamental object is a CoreJS state that is already known to preserve the
 baseline program semantics. Conceptually, it has this shape:
 
 ```text
-ProvenCoreJS {
-  state: CoreJS,
-  preservesBaseline: SemanticallyEquivalent(baseline, state)
+GraphState {
+  layout: CoreJS,
+  preservesBaseline: SemanticallyEquivalent(baseline, layout)
 }
 ```
 
 An operation consumes one proven state and can only produce another proven
-state:
+state (`GraphState.apply`):
 
 ```text
-applyChecked : ProvenCoreJS -> Operation -> CheckResult ProvenCoreJS
+apply : GraphState -> Operation -> CheckResult GraphState
 ```
 
 The checker must establish the preservation result for every accepted
@@ -778,7 +778,7 @@ Giving an inline function its own export would add an ESM cell and
 change the closure's allocation region. The operations guarantee compares
 the full CoreJS heap and binding state.
 
-For a standalone input, losing an entry import can change when a provider
+Losing an entry import can change when a provider
 evaluates even if another module still imports it. If the first plan fails
 and retaining the old entry requests gives a different schedule, the checker
 tries that schedule too. A request with no remaining named imports becomes a
@@ -807,8 +807,9 @@ For a graph, a move can name any reachable original module or a module
 created earlier in the log. Its units use ordinals in the owner's original
 source file, including import and export slots. A statement keeps its ordinal
 even if it moves again. A moved declaration can import named or default
-bindings directly from the original providers under their original local names. For a standalone input, the
-first move still supplies the entry's logical output name.
+bindings directly from the original providers under their original local names. For an input without
+imports, the first operation's module is the entry's logical output name. An input that uses `import()` or
+`import.meta` must keep its file name.
 
 Each graph move links the complete reachable input and candidate, checks every
 original module's public names and live cells, and compares the schedule and
@@ -1280,7 +1281,7 @@ to `registry.make(seed)` and a read of `registry.current`. The host records
 the method lookup, receiver, argument and getter order. A retained block
 observes the two exports referencing the object allocated by the factory.
 
-A standalone move that extracts `export const first = …` and `export const second = …`
+A move that extracts `export const first = …` and `export const second = …`
 together with `first.current = first` can be refused when the generated entry
 cannot resolve both public names to their original cells. Declaring `first`
 and `second` locally and writing `export { first, second }` gives the checker
@@ -1713,9 +1714,7 @@ list can only choose among checked layouts.
 
 An omitted `importOrder` declares nothing: the target must have no
 dependencies when it is created, and later operations order its imports
-as before. On an import-free input, a log of single moves takes the
-standalone route, where `importOrder` must list exactly the target's
-dependencies, without bare entries.
+as before.
 
 The [lazy cycle fixtures](fixtures/lazy_cycles/) use lists to order an
 import cycle between moved modules. In `two_module`, `a.mjs` and `b.mjs`

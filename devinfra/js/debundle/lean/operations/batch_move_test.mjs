@@ -96,7 +96,7 @@ test("only the successful occurrence of a repeated batch has a level in the fina
   assert.equal(observe(path.join(kept.out, "entry.mjs")), observe(entry));
 });
 
-test("a bare import in a declared batch is not an exact dependency of a standalone move", () => {
+test("a declared import list adds a bare import, in a log of moves or in a batch", () => {
   const source = "ordered-entry.mjs";
   const input = path.join(tmp, source);
   writeFileSync(input, "const a = 1; const b = 2; export { a, b };");
@@ -104,15 +104,15 @@ test("a bare import in a declared batch is not an exact dependency of a standalo
     { source, target: "first.mjs", units: [0], importOrder: [] },
     { source, target: "second.mjs", units: [1], importOrder: ["first.mjs"] },
   ];
-  const standalone = split("exact-order", moves, input);
-  assert.equal(standalone.status, 1, JSON.stringify(standalone.verdict));
-  assert.match(standalone.verdict.reason, /dependency import order for `second.mjs` must list exactly \[\]/);
-  assert.equal(existsSync(standalone.out), false);
-
-  const batch = split("declared-order", [{ op: "batch", moves }], input);
-  assert.equal(batch.status, 0, JSON.stringify(batch.verdict));
-  assert.match(readFileSync(path.join(batch.out, "second.mjs"), "utf8"), /import ["']\.\/first\.mjs["']/);
-  assert.equal(observe(path.join(batch.out, source)), observe(input));
+  for (const [name, log] of [
+    ["declared-log", moves],
+    ["declared-batch", [{ op: "batch", moves }]],
+  ]) {
+    const result = split(name, log, input);
+    assert.equal(result.status, 0, JSON.stringify(result.verdict));
+    assert.match(readFileSync(path.join(result.out, "second.mjs"), "utf8"), /import ["']\.\/first\.mjs["']/);
+    assert.equal(observe(path.join(result.out, source)), observe(input));
+  }
 });
 
 test("a batch accepts moves whose intermediate layout is refused", () => {

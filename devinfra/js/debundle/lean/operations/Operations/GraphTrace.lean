@@ -99,27 +99,6 @@ theorem certified_normal_of_trace {worlds : World → Prop} {strength : Strength
   have hu : Ends w display candidate (.unknown why s) := ⟨n, stopped, by intro h; cases h⟩
   cases hc.unique hu
 
-/-- Standalone output has no template provider. In certified mode the
-independent decode itself completes the schedule at the source bound.
-Preview layouts retain only the unconditional syntax check. -/
-@[expose]
-def StandaloneStartup (state : ProvenCoreJS) (actual : Except String Program) : Prop :=
-  actual = .ok state.program ∧
-    ∀ output, actual = .ok output → state.strength = .runs →
-      ∀ w, HostPromise.Worlds state.promises w → ∀ fuel final,
-        runProgram w [] fuel state.baseline = .ok () final →
-        StartupMatch state.baseline output w [] fuel final
-
-theorem standaloneStartup_readback (state : ProvenCoreJS) {actual : Except String Program}
-    (same : actual = .ok state.program) : StandaloneStartup state actual := by
-  refine ⟨same, ?_⟩
-  intro output read exactRun w admitted fuel final normal
-  have eq := Except.ok.inj (read.symm.trans same)
-  subst output
-  have runs := state.holds
-  rw [exactRun] at runs
-  exact certifiedStartup runs admitted normal
-
 /-- A normal run of the original and its transfer to the certified candidate,
 in the same admitted world, at the same bound and with the same final state. -/
 @[expose]

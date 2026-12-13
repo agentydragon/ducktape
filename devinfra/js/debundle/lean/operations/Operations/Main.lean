@@ -96,20 +96,6 @@ private def operations (json : Json) : Except String (List Operation) := do
   rows.toList.zipIdx.mapM fun (item, i) =>
     (operation item).mapError fun why => s!"operation {i + 1}: {why}"
 
-/-- The import-free constructor has no template registry and checks every
-move. A source with tagged template sites, or a log with a batch, takes the
-one-file graph route. `nodes` are the units of the input at path `name`; units with
-nonrelocatable `import()` or `import.meta` uses stay in it. -/
-private def standalone? (name : String) (nodes : Array ESTree.TopLevel) (requests : List Operation)
-    (absentKeys : List String) (emptyMap : Bool) (profile : CoreJS.HostProfile) :
-    Except String (Option (CoreJS.LinkedInput.DecodedSource × LocationUses)) := do
-  let some module := requests.head?.bind (·.modules.head?) | throw "expected at least one operation"
-  let uses ← LocationUses.scan [(name, nodes)]
-  if uses.dependent && module != name then
-    throw s!"the operation module `{module}` must name the input `{name}`, which uses import() or import.meta"
-  let source ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes module absentKeys emptyMap profile
-  return if source.hasTemplates || requests.any (· matches .batch .. | .phases ..) then none else some (source, uses)
-
 /-- The module name of a dependency-free input at path `name`: its first operation's module.
 An input that uses `import()` or `import.meta` resolves against its path, so it keeps it. -/
 private def logicalEntry (name : String) (nodes : Array ESTree.TopLevel) (requests : List Operation) :
@@ -283,42 +269,6 @@ private def GraphState.report (state : GraphState) (sink : ReportSink) (levels :
       cases Option.some.inj (same.symm.trans h)
       exact ⟨v⟩⟩
 
-/-- One operation on an import-free input. `existing` is as for `GraphState.apply`.
-Renames change only the display table of the input's bindings, which is kept
-beside the proven program. A batch takes the graph route (`standalone?`). -/
-private def checkedStep (uses : LocationUses) (facts : RenameFacts) (existing : List String)
-    (state : ProvenCoreJS × Renames) (operation : Operation) : Except Refusal (ProvenCoreJS × Renames) :=
-  match operation with
-  | .move request => do
-    (uses.checkTarget existing request.target).mapError Refusal.ofReason
-    let next ← (applyCheckedNaming state.1 request).mapError fun why =>
-      { reason := why.reason, scheduleFailure := why.scheduleFailure, retainedFailure := why.retainedFailure }
-    return (next, state.2)
-  | .rename op => do
-    let some current := state.1.program.find op.module |
-      throw (Refusal.ofReason s!"the rename module `{op.module}` does not name a current module")
-    let identity ←
-      (op.check facts state.2 (fun unit => current.body.any (·.1 == unit))
-        (opaqueMeans state.1.program.modules)).mapError (Refusal.ofReason ∘ RenameRefusal.reason)
-    return (state.1, state.2.set identity op.to)
-  | .batch .. | .phases .. => throw (Refusal.ofReason "multi-module operations take the graph route")
-
-private def checked (promises : List CoreJS.HostPromise) (emptyMap : Bool)
-    (source : CoreJS.LinkedInput.DecodedSource × LocationUses)
-    (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
-    (guarantees : ReportSink) :
-    IO ((ProvenCoreJS × Renames) × List LogRefusal) := do
-  let (source, uses) := source
-  let ((state, renames), levels, refused) ← checkLog keepGoing refusal (·.1.strength)
-    (checkedStep uses (RenameFacts.ofNodes source.nodes) existing)
-    (← IO.ofExcept (initialDecoded promises source emptyMap), []) requests
-  -- One module: a move's units are the linked unit ids.
-  let ⟨matched⟩ ← guarantees.check state.strength state.holds (CoreJS.LinkedBehavior.checkLink state.baseline)
-    (fun id => some (state.baseline.entry, id)) (·.units)
-    levels (allOutcomesFailure := state.allOutcomesFailure)
-  guarantees.recordStartup matched
-  return ((state, renames), refused)
-
 private def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input : GraphInput)
     (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
     (guarantees : ReportSink) : IO (ReportedGraph guarantees × List LogRefusal) := do
@@ -480,24 +430,6 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
         exact verified.startup certified _ verified.installed
   return layout.program
 
-private def standaloneOutput (entry : GraphModule) (profile : CoreJS.HostProfile)
-    (program : CoreJS.Program) (renames : Renames) : IO { layout : OutputLayout // layout.program = program } := do
-  let name := entry.name
-  let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes entry.source (some name) renames.display)
-  let worker (module : String) := module != name && (program.find module).isSome
-  return ⟨{
-    profile
-    program
-    parts := [{
-      programs
-      source := entry.source
-      sourceNodes := entry.nodes
-      constructorOffsets := entry.constructorOffsets
-      renames }]
-    nodes := .single name entry.nodes
-    restore := restoreProgram renames.restore worker
-    pinned := [name] }, rfl⟩
-
 /-- `record` receives the refused operations once all are checked, before
 anything is published. Without `keepGoing`, `refusal` receives the refusal. -/
 private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out work : System.FilePath)
@@ -513,15 +445,6 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
   let existing ← (requests.flatMap (·.targets)).filterM fun (target : String) => (root / target).pathExists
   let absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises
   let profile := guarantees.deployment.profile
-  if deps.isEmpty && guarantees.callback.isNone then
-    if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests absentKeys emptyMap profile) then
-      let ((state, renames), refused) ← checked promises emptyMap decoded requests existing keepGoing refusal guarantees
-      record refused
-      let ⟨layout, prepared⟩ ← standaloneOutput entry profile state.program renames
-      let _ ← publish layout out work maxImportDepth absentKeys emptyMap guarantees.frameMap
-        (StandaloneStartup state) fun _ read =>
-          .ok ⟨standaloneStartup_readback state (read.trans (congrArg Except.ok prepared))⟩
-      return layout.program
   -- Without dependencies, the first operation's module names the input, as in annotated AST mode.
   let name ← if deps.isEmpty then IO.ofExcept (logicalEntry name entry.nodes requests) else pure name
   let entry := { entry with name }
@@ -1007,23 +930,18 @@ def main (args : List String) : IO UInt32 := do
         if flagged.frameMap then throw (IO.userError "--frame-map needs an output directory")
         if keepGoing then throw (IO.userError "--keep-going needs an output directory")
         let ast ← readProgram sourcePath
-        let nodes ← IO.ofExcept (ESTreeUnits.nodes ast)
         let some module := requests.head?.bind (·.modules.head?) |
           throw (IO.userError "expected at least one operation")
         -- The AST has no file path. The first operation's module names the input.
-        match ← IO.ofExcept (standalone? module nodes requests
-            (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap deployment.profile) with
-        | some decoded => return (← checked promises emptyMap decoded requests [] false refusal guarantees).1.1.program
-        | none =>
-          let file ← IO.ofExcept (GraphModule.fromAST module ast)
-          let graph : GraphInput := {
-            absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises
-            emptyMap
-            profile := deployment.profile }
-          let input ← IO.ofExcept (graph.push file)
-          let (⟨state, evidence⟩, _) ← checkedGraphLog promises module input requests [] false refusal guarantees
-          guarantees.recordStartup evidence.matched
-          return state.checked.program
+        let file ← IO.ofExcept (GraphModule.fromAST module ast)
+        let graph : GraphInput := {
+          absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises
+          emptyMap
+          profile := deployment.profile }
+        let input ← IO.ofExcept (graph.push file)
+        let (⟨state, evidence⟩, _) ← checkedGraphLog promises module input requests [] false refusal guarantees
+        guarantees.recordStartup evidence.matched
+        return state.checked.program
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
         runSource promises emptyMap sourcePath out work requests standIns keepGoing flagged.maxImportDepth refusal guarantees
