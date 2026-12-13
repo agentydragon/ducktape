@@ -39,6 +39,15 @@ func TestSubscriptionRejectsInvalidSubjectsBeforeSelectingDefaults(t *testing.T)
 	}
 }
 
+func TestSelectedCIEventsDistinguishesUnknownAndEmpty(t *testing.T) {
+	if got := SelectedCIEvents(nil); got != nil {
+		t.Errorf("missing filters produced a known selection: %v", got)
+	}
+	if got := SelectedCIEvents([]EventFilter{{Event: EventPush}}); got == nil || len(got) != 0 {
+		t.Errorf("push-only filter should have a known empty CI selection: %#v", got)
+	}
+}
+
 func TestWorkflowRunsAreOptInForRevisionSubjects(t *testing.T) {
 	for _, subject := range []Subject{
 		PullRequestSubject{Number: 7}, BranchSubject{Name: "main"}, CommitSubject{SHA: strings.Repeat("a", 40)},

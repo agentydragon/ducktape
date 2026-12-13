@@ -75,8 +75,11 @@ func (s Source) CommitObservationSelection() CommitObservationSelection {
 }
 
 // SelectedCIEvents returns distinct CI event names in a stable order for revision matching.
-// A non-nil empty slice distinguishes a known empty selection from an uninitialized projection.
+// Missing filters leave the projection unknown. A known selection without CI returns an empty array.
 func SelectedCIEvents(filters []EventFilter) []string {
+	if filters == nil {
+		return nil
+	}
 	events := make([]string, 0, len(ciEvents))
 	for _, event := range ciEvents {
 		if slices.ContainsFunc(filters, func(f EventFilter) bool { return f.Event == event }) {

@@ -222,17 +222,21 @@ func TestTargetedBranchWakeIncludesUnknownAndRacingBases(t *testing.T) {
 func TestTargetedPollWakesSameHeadAcrossPullRequests(t *testing.T) {
 	g := routedFixture(t, "targeted")
 	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
-	other := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 8}), "same-head")
+	other := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 8}, githubmodel.EventFilter{Event: githubmodel.EventStatus}), "same-head")
 	unrelated := g.follow(t, g.source(githubmodel.IssueSubject{Number: 8}), "issue")
 	g.parkFollowers(t)
 	g.observePullRequest(t, pr, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting})
 	g.checkSchedule(t, true, pr)
 	g.checkSchedule(t, false, other, unrelated)
 	g.addRevisions(t, other.Subject, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA})
+	g.drainAndRelease(t, other)
 	g.parkFollowers(t)
 	g.pollCheckRuns(t, pr.Subject, []githubmodel.CheckRun{checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")})
 	g.checkSchedule(t, true, pr, other)
 	g.checkSchedule(t, false, unrelated)
+	if got := g.shadowCandidate(t, other); !got.Valid || got.Bool {
+		t.Fatalf("polled check predicted a wake for a status-only PR: %v", got)
+	}
 }
 
 func (g githubFixture) shadowCandidate(t *testing.T, sub githubSubscription) sql.NullBool {
