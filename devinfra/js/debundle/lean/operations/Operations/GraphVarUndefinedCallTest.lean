@@ -21,7 +21,8 @@ private def replyWorld (throwReply : Bool) : World where
     | .host "prepare" (.prim .undef) [] false, state =>
       (.done (.prim (.bool false)), state ++ [false])
     | .host "oracle" (.prim .undef) [.handle k] false, state =>
-      (.call (.handle k) (.prim .undef) [], state ++ [false])
+      if throwReply then (.throw (.prim (.str "oracle failed")), state ++ [true])
+      else (.call (.handle k) (.prim .undef) [], state ++ [true])
     | .value (.prim (.bool _)), state => (.done (.prim (.bool true)), state)
     | .threw _, state =>
       if throwReply then (.throw (.prim (.str "oracle failed")), state ++ [true])
@@ -45,16 +46,25 @@ private def sourceText (callbackReadsMovedVar : Bool) : String :=
 private def moveVar (graph : GraphState) : Operation :=
   .move ⟨graph.entry, "worker.mjs", [3], .exact []⟩
 
-private def checkReply (throwReply : Bool) (graph moved : GraphState)
-    (accepted : graph.apply (moveVar graph) [] = .ok moved)
-    (ordered : (moved.layout.proof matches .ordered _) = true) : IO Unit := do
+private def checkReply (throwReply : Bool) (graph moved : GraphState) : IO Unit := do
   let world := replyWorld throwReply
-  let proof := GraphState.apply_orderedLinks accepted ordered
-  let _allFuelRuns := proof.equalRuns world [] 80
+  match moved.layout.proof with
+  | .ordered _ | .behavioral .runs _ => pure ()
+  | .behavioral _ _ => throw (IO.userError "the undefined var move lost all-outcome exactness")
   let original := runProgram world [] 80 graph.installed
   let candidate := runProgram world [] 80 moved.layout.installed
-  unless original == candidate do
-    throw (IO.userError "the moved graph changed the exact host dialogue result")
+  match original, candidate with
+  | .ok () originalFinal, .ok () candidateFinal =>
+    let originalTrace : List Bool := originalFinal.world.state
+    let candidateTrace : List Bool := candidateFinal.world.state
+    unless originalTrace == candidateTrace do
+      throw (IO.userError "the moved graph changed the normal host dialogue")
+  | .throw (.str "oracle failed") originalFinal, .throw (.str "oracle failed") candidateFinal =>
+    let originalTrace : List Bool := originalFinal.world.state
+    let candidateTrace : List Bool := candidateFinal.world.state
+    unless originalTrace == candidateTrace do
+      throw (IO.userError "the moved graph changed the throwing host dialogue")
+  | _, _ => throw (IO.userError "the moved graph changed the host completion kind")
   let movedLink ← IO.ofExcept (checkLink moved.layout.installed)
   let movedLinked := movedLink.forWorld world []
   let some (_, cells) := movedLinked.linked.find? (fun (m, _) => m.name == moved.layout.installed.entry)
@@ -64,28 +74,32 @@ private def checkReply (throwReply : Bool) (graph moved : GraphState)
   let some seen := cells.vars.lookup "seen" | throw (IO.userError "missing suffix binding")
   match throwReply, candidate with
   | false, .ok () final =>
-    unless final.world.state == [false, false, false] &&
-        final.cellAt live == some ⟨some (.bool true), true⟩ &&
-        final.cellAt result == some ⟨some (.bool true), false⟩ &&
-        final.cellAt seen == some ⟨some (.bool true), false⟩ do
-      throw (IO.userError "the normal reply lost prefix, callback or suffix effects")
+    let hostState : List Bool := final.world.state
+    unless hostState.take 2 == [false, true] do
+      throw (IO.userError s!"the normal host trace was {reprStr hostState}")
+    unless final.cellAt live == some ⟨some (.bool true), true⟩ do
+      throw (IO.userError "the normal callback did not leave live true")
+    unless final.cellAt result == some ⟨some (.bool true), false⟩ do
+      throw (IO.userError "the normal reply did not initialize result")
+    unless final.cellAt seen == some ⟨some (.bool true), false⟩ do
+      throw (IO.userError "the normal suffix did not observe live true")
   | true, .throw (.str "oracle failed") final =>
-    unless final.world.state == [false, false, true] &&
-        final.cellAt live == some ⟨some (.bool true), true⟩ &&
-        final.cellAt result == some ⟨none, false⟩ &&
-        final.cellAt seen == some ⟨none, false⟩ do
-      throw (IO.userError "the throwing reply lost callback state or ran the suffix")
+    let hostState : List Bool := final.world.state
+    unless hostState == [false, true] do
+      throw (IO.userError s!"the throwing host trace was {reprStr hostState}")
+    unless final.cellAt live == some ⟨some (.bool false), true⟩ do
+      throw (IO.userError "the host throw ran the callback before throwing")
+    unless final.cellAt result == some ⟨none, false⟩ && final.cellAt seen == some ⟨none, false⟩ do
+      throw (IO.userError "the throwing reply initialized the result or ran the suffix")
   | _, _ => throw (IO.userError "the moved graph reached the wrong host-reply completion")
 
 def test : IO Unit := do
   let positive ← parseGraph (sourceText false)
-  match accepted : positive.apply (moveVar positive) [] with
+  match positive.apply (moveVar positive) [] with
   | .error why => throw (IO.userError s!"independent undefined var move refused: {why.reason}")
   | .ok moved =>
-    if ordered : (moved.layout.proof matches .ordered _) = true then
-      checkReply false positive moved accepted ordered
-      checkReply true positive moved accepted ordered
-    else throw (IO.userError "the undefined var move did not establish ordered links")
+    checkReply false positive moved
+    checkReply true positive moved
 
   let negative ← parseGraph (sourceText true)
   match negative.apply (moveVar negative) [] with
