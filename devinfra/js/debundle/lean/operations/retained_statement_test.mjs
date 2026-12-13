@@ -45,7 +45,7 @@ for (const [kind, statement, mode, expected = { output: "", exports: { a: 2 } }]
         : mode
           ? previewAfterRefusal([entry, operation, out], { level: "all-outcomes", reason: mode })
           : certify(entry, operation, out);
-    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
     const original = observeModule(entry);
     assert.deepEqual(original, expected);
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);

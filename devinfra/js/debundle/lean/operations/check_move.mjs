@@ -3,13 +3,13 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-export function stageMove(source, units) {
+export function stageMove(source, units, target = "moved.mjs") {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "move-"));
   const entry = path.join(tmp, "entry.mjs");
   const operation = path.join(tmp, "move.json");
   const out = path.join(tmp, "out");
   writeFileSync(entry, source);
-  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target, units }]));
   return { entry, operation, out };
 }
 

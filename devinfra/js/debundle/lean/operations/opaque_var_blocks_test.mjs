@@ -32,7 +32,7 @@ test("move an if with its writer and the constants that retained if and try bloc
 test("refuse to move an if away from the writer of its var", () => {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "opaque-var-blocks-"));
   const log = path.join(root, "operations.json");
-  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units: [0, 1] }]));
+  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", units: [0, 1] }]));
   const verdict = strictRefusal([entry, log, path.join(root, "out")]);
   assert.equal(verdict.refusal.operation, 1);
   assert.match(verdict.reason, /assignment to imported binding counter/);

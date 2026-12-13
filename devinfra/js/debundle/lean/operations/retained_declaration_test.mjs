@@ -14,7 +14,7 @@ function accept(source, units, { reason, flags = [] } = {}) {
   const verdict = reason
     ? previewAfterRefusal([...windowFlags(out), ...flags, entry, operation, out], { level: "all-outcomes", reason })
     : certifyWindow(entry, operation, out, flags);
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
   const original = observeModule(entry);
   assert.equal(original.error, undefined);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
@@ -99,8 +99,8 @@ test("an exchange refusal names each unit's module and schedule position, and th
     new RegExp(
       String.raw`unit 5 may throw ahead of units it follows in the source \(` +
         String.raw`unit 4 in \`entry\.mjs\` at 4, then in \`entry\.mjs\` at 5; ` +
-        String.raw`unit 5 in \`entry\.mjs\` at 5, then in \`worker\.mjs\` at 4; ` +
-        String.raw`module evaluation order \[\`entry\.mjs\`\], then \[\`worker\.mjs\`, \`entry\.mjs\`\]\)`
+        String.raw`unit 5 in \`entry\.mjs\` at 5, then in \`moved\.mjs\` at 4; ` +
+        String.raw`module evaluation order \[\`entry\.mjs\`\], then \[\`moved\.mjs\`, \`entry\.mjs\`\]\)`
     )
   );
 });
@@ -116,7 +116,7 @@ for (const [name, source, units, reason] of [
     "a reader of one destructured name moved away from its declaration",
     "const { x, y } = { x: 1, y: 2 }; const a = [y]; export { a, x };",
     [1],
-    /import cycle between worker\.mjs and entry\.mjs/,
+    /import cycle between moved\.mjs and entry\.mjs/,
   ],
 ]) {
   test("refuse " + name, () => refuse(source, units, reason));
