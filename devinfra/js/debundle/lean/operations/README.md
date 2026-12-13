@@ -1201,12 +1201,19 @@ A `duplicate-name` refuses every claim, never the second only, so the outcome
 does not depend on order. A chunk is one original module, with one display
 table. Move refusals and request-file refusals carry no `category`.
 
-The selector conversion is outside what the guarantee depends on. Every
-converted move is checked exactly like a hand-written one, so a wrong
-conversion can only yield a refused or unwanted move, never an unsound split;
-it therefore carries no proof. The [authored spec test](authored_spec_test.mjs)
-checks moves, output behavior, sequential and batch equivalence, exclusions,
-keep-going renames, and declared chunk imports.
+For a [direct name selector](Operations/SelectorResolution.lean), the checker
+looks up the original spelling in the split source declarations. It requires
+one source ordinal, the requested owner and the requested alias at that row.
+For example, swapping two equal-valued declarators must swap their ordinals
+even though the program returns the same result. This check does not prove
+how structural or regex selectors generate candidates.
+
+[Publication](Operations/SelectorReadback.lean) checks the retained selections
+against the resolved owner rows and the moves actually applied to the graph.
+The placement proof uses the same decoded output as startup. Under
+`--keep-going`, a refused alias leaves the original spelling in the output;
+only successful renames appear in `renames`. The [CLI tests](selector_resolution_test.mjs)
+load the emitted entry and each selected module in Node.
 
 ## Sequential placement
 

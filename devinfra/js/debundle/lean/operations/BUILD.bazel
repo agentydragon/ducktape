@@ -1100,6 +1100,13 @@ js_test(
 )
 
 js_test(
+    name = "selector_resolution_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "selector_resolution_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "selector_refusal_test",
     data = [
         "fixtures/selector_refusal/ambiguous/config.yaml",
@@ -1638,6 +1645,50 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_selector_readback",
+    testonly = False,
+    srcs = ["Operations/SelectorReadback.lean"],
+    module_system = True,
+    deps = [
+        ":operations_placement_intent",
+        ":operations_resolved",
+    ],
+)
+
+lean_proof_test(
+    name = "selector_readback_axioms_test",
+    modules = ["Operations.SelectorReadback"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SelectorReadback.check",
+        "EsmSplit.Approaches.Operations.SelectorReadback.published",
+    ],
+    deps = [":operations_selector_readback"],
+)
+
+lean_library(
+    name = "operations_selector_resolution",
+    testonly = False,
+    srcs = ["Operations/SelectorResolution.lean"],
+    module_system = True,
+    deps = [
+        ":operations_selector_candidates",
+        ":operations_selector_readback",
+    ],
+)
+
+lean_proof_test(
+    name = "selector_resolution_axioms_test",
+    modules = ["Operations.SelectorResolution"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SelectorResolution.Checked.binding",
+        "EsmSplit.Approaches.Operations.SelectorResolution.certify",
+        "EsmSplit.Approaches.Operations.SelectorResolution.published",
+        "EsmSplit.Approaches.Operations.SelectorResolution.Published.selected",
+    ],
+    deps = [":operations_selector_resolution"],
+)
+
+lean_library(
     name = "operations_spec_yaml",
     testonly = False,
     srcs = ["Operations/SpecYaml.lean"],
@@ -1727,6 +1778,8 @@ lean_library(
         ":operations_schedule_report",
         ":operations_selector_candidates",
         ":operations_selector_output",
+        ":operations_selector_readback",
+        ":operations_selector_resolution",
         ":operations_selector_spec_tree",
         ":operations_unit_trace",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
@@ -1749,6 +1802,25 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
+    ],
+)
+
+executable_test(
+    name = "operations_selector_readback_test",
+    src = "Operations/SelectorReadbackTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph_trace",
+        ":operations_reference",
+        ":operations_selector_output",
+        ":operations_selector_readback",
+        ":operations_selector_resolution",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+        "//devinfra/js/debundle/lean/native_js:input",
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
     ],
 )
 
