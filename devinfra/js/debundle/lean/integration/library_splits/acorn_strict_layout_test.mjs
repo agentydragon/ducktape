@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
@@ -59,6 +60,43 @@ const moves = order.map((target) => ({
   units: owners.flatMap((owner, i) => (owner === target ? [i] : [])),
   importOrder: order.filter((dep) => imports.get(target).has(dep)),
 }));
+// In this pinned, dependency-first layout every move takes the next
+// contiguous group. Predict the entry requests before inspecting the output.
+const dependencies = new Map(moves.map(({ target, importOrder }) => [target, importOrder]));
+function schedule(roots, requests) {
+  const done = new Set();
+  function visit(file) {
+    if (done.has(file)) return;
+    for (const dep of requests.get(file)) visit(dep);
+    done.add(file);
+  }
+  roots.forEach(visit);
+  return [...done];
+}
+assert.deepEqual(
+  moves.flatMap((m) => m.units),
+  units.slice(0, -1).map((_, i) => i)
+);
+let retained = [];
+for (const [i, move] of moves.entries()) {
+  const moved = order.slice(0, i + 1);
+  assert(move.importOrder.every((dep) => order.indexOf(dep) < i));
+  // The entry still contains all later groups plus the export list. Start
+  // with their named dependencies, then request all unreachable owners.
+  const remaining = [...order.slice(i + 1), entry];
+  const named = moved.filter((dep) => remaining.some((file) => imports.get(file).has(dep)));
+  const reached = new Set(schedule(named, dependencies));
+  const plain = moved.filter((dep) => named.includes(dep) || !reached.has(dep));
+  // For this bundle a changed schedule needs the preceding entry requests
+  // back as bare imports. The combined order must restore the entire prefix.
+  const plainOrder = schedule(plain, dependencies);
+  retained = isDeepStrictEqual(plainOrder, moved)
+    ? plain
+    : moved.filter((dep) => plain.includes(dep) || retained.includes(dep));
+  assert.deepEqual(schedule(retained, dependencies), moved);
+}
+dependencies.set(entry, retained);
+
 const tmp = process.env.TEST_TMPDIR;
 const spec = path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "moves.json");
 const out = path.join(tmp, "out");
@@ -92,11 +130,7 @@ function syntax(node) {
     JSON.stringify(node, (k, v) => (["start", "end", "b", "k", "d", "opaqueCaptures"].includes(k) ? undefined : v))
   );
 }
-const requests = new Map();
-for (const file of [entry, ...order]) {
-  const parsed = parseModule(path.join(out, file));
-  assert.equal(parsed.sourceText, graph.sources.get(file));
-  const nodes = topLevelStatements(parsed).map(({ node }) => node);
+function readImports(file, nodes) {
   const providers = [];
   while (nodes[0]?.type === "ImportDeclaration") {
     const { source, specifiers } = nodes.shift();
@@ -109,31 +143,24 @@ for (const file of [entry, ...order]) {
       file
     );
   }
-  // The entry also has bare imports for initialization. Verify their
-  // relative order here and the complete evaluation order below.
-  const deps = imports.get(file);
-  for (const dep of deps.keys()) assert(providers.includes(dep), `missing ${file} -> ${dep}`);
-  assert.deepEqual(
-    providers,
-    order.filter((dep) => (file === entry ? providers.includes(dep) : deps.has(dep))),
-    file
-  );
+  return providers;
+}
+function checkRequests(file, providers) {
+  assert.deepEqual(providers, dependencies.get(file), `import requests for ${file}`);
+}
+const requests = new Map();
+for (const file of [entry, ...order]) {
+  const parsed = parseModule(path.join(out, file));
+  assert.equal(parsed.sourceText, graph.sources.get(file));
+  const nodes = topLevelStatements(parsed).map(({ node }) => node);
+  const providers = readImports(file, nodes);
+  checkRequests(file, providers);
   requests.set(file, providers);
   if (file !== entry && nodes.at(-1)?.type === "ExportNamedDeclaration") nodes.pop();
   const expected = units.flatMap(({ node }, i) => (owners[i] === file ? [syntax(node)] : []));
   assert.deepEqual(nodes.map(syntax), expected, file);
 }
-const evaluated = new Set();
-function evaluate(file) {
-  if (evaluated.has(file)) return;
-  for (const dep of requests.get(file)) {
-    assert(file === entry || order.indexOf(dep) < order.indexOf(file), `forward dependency: ${file} -> ${dep}`);
-    evaluate(dep);
-  }
-  evaluated.add(file);
-}
-evaluate(entry);
-assert.deepEqual([...evaluated], [...order, entry]);
+assert.deepEqual(schedule([entry], requests), [...order, entry]);
 
 const baseline = await smoke("acorn", input);
 assert.ok(baseline.ok, baseline.error);
@@ -141,6 +168,35 @@ const original = await entryGraph(input);
 assert.deepEqual(Object.keys(graph.api), Object.keys(original.api));
 for (const api of [original.api, graph.api]) assert.deepEqual(exercise("acorn", api), baseline.value);
 assert.deepEqual(await smoke("acorn", output), baseline);
+
+// These retained imports can each disappear without changing the DFS
+// evaluation order. Node and named bindings alone cannot detect the loss.
+const bare = retained.filter((dep) => !imports.get(entry).has(dep));
+const redundant = bare.filter((dep) => {
+  const without = retained.filter((file) => file !== dep);
+  return isDeepStrictEqual(schedule(without, dependencies), order);
+});
+assert.deepEqual(redundant, ["acorn/src/parseutil.js.mjs", "acorn/src/regexp.js.mjs"]);
+const published = parseModule(output);
+for (const dep of redundant) {
+  const node = published.body.find(
+    (n) => n.type === "ImportDeclaration" && path.posix.normalize(n.source.value) === dep
+  );
+  assert.equal(node.specifiers.length, 0);
+  const dir = path.join(tmp, "without-" + path.basename(dep));
+  cpSync(out, dir, { recursive: true });
+  const file = path.join(dir, entry);
+  writeFileSync(file, published.sourceText.slice(0, node.start) + published.sourceText.slice(node.end));
+  const changed = await entryGraph(file);
+  assert.deepEqual(new Set(changed.modules.keys()), new Set(graph.modules.keys()));
+  assert.deepEqual(exercise("acorn", changed.api), baseline.value);
+  assert.deepEqual(await smoke("acorn", file), baseline);
+  const nodes = parseModule(file).body;
+  const providers = readImports(entry, nodes);
+  assert.deepEqual(nodes.map(syntax), [syntax(units.at(-1).node)]);
+  assert.deepEqual(schedule(providers, requests), order);
+  assert.throws(() => checkRequests(entry, providers), /import requests for entry.mjs/);
+}
 
 // Disable newline detection in a copy of the recovered provider. The entry
 // still loads but its public location API must see the changed live binding.
