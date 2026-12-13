@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -97,3 +97,182 @@ writeFileSync(
   earlySource.replace("register(commit); let late = false;", "let late = false; register(commit);")
 );
 assert.equal(await observe(swapped), false);
+
+// Snapshot the first write before a second call can overwrite it.
+const two = path.join(process.env.TEST_TMPDIR, "two.mjs");
+const twoOut = path.join(process.env.TEST_TMPDIR, "two");
+mkdirSync(twoOut);
+const twoSource = `let flag = false;
+let spare = false;
+function commit() { flag = true; return late; }
+function other() { flag = true; return late; }
+register(commit);
+let late = flag;
+export { flag as selected, flag as alias, spare as backup, commit, commit as again, other };`;
+writeFileSync(two, twoSource);
+execFileSync(process.env.DISPLAY_MOVE_RUNNER, [two, twoOut, "two"], { stdio: "inherit" });
+assert.match(readFileSync(path.join(twoOut, "cells.mjs"), "utf8"), /let late = changed/);
+
+async function deliverTwice(file, expected, callback) {
+  let saved;
+  globalThis.register = (fn) => {
+    assert.equal(saved, undefined);
+    saved = fn;
+    assert.throws(() => fn(), { name: "ReferenceError", message });
+  };
+  try {
+    const mod = await load(file);
+    assert.equal(saved, mod[callback]);
+    assert.equal(saved.name, callback);
+    assert.equal(mod.again, mod.commit);
+    assert.notEqual(mod.other, mod.commit);
+    assert.equal(mod.selected, true);
+    assert.equal(mod.alias, true);
+    assert.equal(mod.backup, false);
+    assert.equal(saved(), expected);
+    assert.equal(mod.selected, true);
+    assert.equal(mod.backup, false);
+  } finally {
+    delete globalThis.register;
+  }
+}
+
+await deliverTwice(two, true, "commit");
+await deliverTwice(path.join(twoOut, "entry.mjs"), true, "commit");
+const redirected = path.join(process.env.TEST_TMPDIR, "redirected.mjs");
+writeFileSync(redirected, twoSource.replace("let late = flag", "let late = spare"));
+await deliverTwice(redirected, false, "commit");
+const other = path.join(process.env.TEST_TMPDIR, "other.mjs");
+writeFileSync(other, twoSource.replace("register(commit)", "register(other)"));
+await deliverTwice(other, true, "other");
+
+// The checker derives the registration, callback, and snapshot from the
+// transformed graph. Run the actual CLI on the same move and rename.
+for (const [binding, to, first] of [
+  ["flag", "published", true],
+  ["active", "enabled", false],
+]) {
+  const root = path.join(process.env.TEST_TMPDIR, to);
+  const input = path.join(root, "entry.mjs");
+  const checked = path.join(root, "checked");
+  const output = path.join(root, "output");
+  const ops = path.join(root, "operations.json");
+  mkdirSync(checked, { recursive: true });
+  const text = `let ${binding} = ${!first};
+let spare = ${!first};
+function update(incoming) { ${binding} = incoming; return snapshot; }
+subscribe(update);
+let snapshot = ${binding};
+export { ${binding} as current, spare, update as send };`;
+  writeFileSync(input, text);
+  execFileSync(process.env.DISPLAY_MOVE_RUNNER, [input, checked, "derived", binding, to], { stdio: "inherit" });
+  writeFileSync(
+    ops,
+    JSON.stringify([
+      { source: "entry.mjs", target: "cells.mjs", units: [0, 1, 2, 3, 4] },
+      { op: "rename", module: "cells.mjs", binding, to },
+    ])
+  );
+  // Without an explicit registration the reference world must still stop here.
+  const startup = spawnSync(process.env.OPERATIONS, [input, ops, path.join(root, "startup")], { encoding: "utf8" });
+  assert.equal(startup.status, 1);
+  const stopped = JSON.parse(startup.stdout);
+  assert.equal(stopped.reference.unansweredHostRef.name, "subscribe");
+  assert.equal(stopped.certificateStartup, undefined);
+  assert.equal(existsSync(path.join(root, "startup")), false);
+  const spec = { binding: "subscribe", callback: "send", late: "snapshot", first };
+  const config = path.join(root, "registration.json");
+  writeFileSync(config, JSON.stringify(spec));
+  if (first) {
+    const refused = (label, spec, source, length, reason, flags = []) => {
+      const dir = path.join(root, label);
+      mkdirSync(dir);
+      const target = path.join(dir, "out");
+      const entry = path.join(dir, "entry.mjs");
+      const log = path.join(dir, "operations.json");
+      const settings = path.join(dir, "registration.json");
+      const moves = JSON.parse(readFileSync(ops, "utf8"));
+      moves[0].units = Array.from({ length }, (_, i) => i);
+      writeFileSync(entry, source);
+      writeFileSync(log, JSON.stringify(moves));
+      writeFileSync(settings, JSON.stringify(spec));
+      const args = ["--callback-registration", settings, ...flags, entry, log, target];
+      const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      const verdict = JSON.parse(result.stdout);
+      assert.match(verdict.reason, reason);
+      assert.equal(verdict.certificateStartup, undefined);
+      assert.equal(existsSync(target), false);
+    };
+    // A second writer would produce the same result. It is not the configured export.
+    const substitute = text
+      .replace(
+        "subscribe(update);",
+        `function other(incoming) { ${binding} = incoming; return snapshot; } subscribe(other);`
+      )
+      .replace("update as send", "update as send, other");
+    refused("wrong-argument", spec, substitute, 6, /argument is not the configured export/);
+    refused(
+      "wrong-host",
+      spec,
+      text.replace("subscribe(update)", "missing(update)"),
+      5,
+      /unexpected registration host/
+    );
+    refused(
+      "repeat",
+      spec,
+      text.replace("subscribe(update);", "subscribe(update); subscribe(update);"),
+      6,
+      /unsupported initializer/
+    );
+    refused("wrong-throw", { ...spec, late: "different" }, text, 5, /unexpected callback result binding/);
+    refused("extra", { ...spec, acceptUnknown: true }, text, 5, /unknown callback registration field/);
+    const atomic = /requires an atomic certified source log without other hosts/;
+    refused("preview", spec, text, 5, atomic, ["--placement-only"]);
+    refused("realm", spec, text, 5, atomic, ["--reference-error-realm", "node"]);
+    refused("partial", spec, text, 5, atomic, ["--keep-going"]);
+  }
+  const args = ["--callback-registration", config, input, ops, output];
+  const run = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(verdict.status, "accepted");
+  assert.equal(verdict.mode, "certified-startup");
+  assert.deepEqual(verdict.callbackRegistration, spec);
+  assert.equal(verdict.reference.end, "normal");
+  assert.deepEqual(verdict.certificateStartup, {
+    world: "callback-registration",
+    end: "normal",
+    candidateCertifiedNormal: true,
+  });
+  assert.equal(verdict.guarantee, "all-outcomes");
+  for (const name of ["entry.mjs", "cells.mjs"]) {
+    assert.equal(readFileSync(path.join(output, name), "utf8"), readFileSync(path.join(checked, name), "utf8"));
+  }
+  const emitted = readFileSync(path.join(output, "cells.mjs"), "utf8");
+  assert.ok(emitted.includes(`${to} = incoming`));
+  assert.ok(emitted.includes(`let snapshot = ${to}`));
+  for (const file of [input, path.join(output, "entry.mjs")]) {
+    let saved;
+    globalThis[spec.binding] = function (fn) {
+      assert.equal(this, undefined);
+      assert.equal(arguments.length, 1);
+      assert.equal(saved, undefined);
+      saved = fn;
+      assert.throws(() => fn(spec.first), { name: "ReferenceError", message: new RegExp(spec.late) });
+    };
+    try {
+      const mod = await load(file);
+      assert.equal(saved, mod[spec.callback]);
+      assert.equal(saved.name, "update");
+      assert.equal(mod.current, first);
+      assert.equal(mod.spare, !first);
+      assert.equal(saved(!first), first);
+      assert.equal(mod.current, !first);
+      assert.equal(mod.spare, !first);
+    } finally {
+      delete globalThis[spec.binding];
+    }
+  }
+}

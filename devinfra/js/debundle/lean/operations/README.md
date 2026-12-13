@@ -34,6 +34,30 @@ uses only a complete proof.
 
 For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](certified_startup_test.mjs)
 
+## Synchronous callback registration
+
+For a source log that moves a writer and renames its captured Boolean, pass
+`--callback-registration registration.json` with a host description like:
+
+```json
+{ "binding": "subscribe", "callback": "send", "late": "snapshot", "first": true }
+```
+
+In the [example](display_move_test.mjs), `subscribe(update)` runs before
+`let snapshot = flag`. The host calls the exact function exported as `send`
+with `true`. The writer sets `flag`, then reads the uninitialized `snapshot`.
+The host catches that specific ReferenceError, so the initializer copies
+the surviving write. A later call with `false` returns `true` and changes the
+live export to `false`. The [proof](Operations/CallbackStartup.lean) covers
+both calls. The startup certificate covers only the synchronous registration
+and initialization.
+
+The checker derives the writer, argument and snapshot from the linked graph.
+Another function with an identical body cannot substitute for the named
+export. The option requires an atomic certified source log with no additional
+host promises, error realm or deployment. Without the option the default
+world stops at the unresolved `subscribe` binding.
+
 ## Standalone ECMAScript deployment
 
 Pass `--deployment deployment.json` with this complete JSON object to check
