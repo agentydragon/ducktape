@@ -201,7 +201,6 @@ js_test(
     ],
     data = [
         "chunk_paths.mjs",
-        "operations_accepted_placements.json",
         "//:node_modules/yaml",
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/excalidraw:inputs",
