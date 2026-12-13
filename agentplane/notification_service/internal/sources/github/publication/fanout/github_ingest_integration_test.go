@@ -291,8 +291,8 @@ func TestInstallationEventNamingNoRepositoryIsStoredWithoutOne(t *testing.T) {
 	if stored.repository.Valid {
 		t.Errorf("repository_id = %d, want none", stored.repository.Int64)
 	}
-	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_installation WHERE app_id = $1 AND installation_id = $2`, g.app, g.installation); got != 1 {
-		t.Errorf("%d installation rows, want 1", got)
+	if got := postgres.Count(t, g.db, `SELECT generation FROM github_installation WHERE app_id = $1 AND installation_id = $2`, g.app, g.installation); got != 1 {
+		t.Errorf("first installation generation = %d, want 1", got)
 	}
 }
 
@@ -361,10 +361,32 @@ func TestInstallationEventsInvalidateWhatWasLearnedUnderTheInstallation(t *testi
 			if _, err := g.state.Fence(t.Context(), g.access()); err == nil {
 				t.Error("a fence was taken on an invalidated grant")
 			}
+			// A worker can revalidate access after acknowledgement but before publication.
+			// Neither a retry from an inline replica nor queued processing may revoke it again.
+			g.validate(t, g.access())
+			renewed := g.invalidationState(t, sub.Subject)
+			if renewed.accessValidUntil == nil {
+				t.Fatal("expected a revalidated grant")
+			}
+			conflict := d
+			digest := sha256.Sum256([]byte("different installation change"))
+			conflict.Digest = digest[:]
+			for _, async := range []bool{false, true} {
+				if created, err := g.coordinator.Receive(t.Context(), d, async); err != nil || created {
+					t.Fatalf("installation retry = %t, %v", created, err)
+				}
+				if _, err := g.coordinator.Receive(t.Context(), conflict, async); !errors.Is(err, githubstate.ErrDeliveryReused) {
+					t.Fatalf("installation ID reuse = %v, want conflict", err)
+				}
+				requireEqual(t, g.invalidationState(t, sub.Subject), renewed)
+			}
 			if applied, err := g.coordinator.applyNext(t.Context()); err != nil || !applied {
 				t.Fatalf("apply installation = %v, %v", applied, err)
 			}
-			requireEqual(t, g.invalidationState(t, sub.Subject), after)
+			requireEqual(t, g.invalidationState(t, sub.Subject), renewed)
+			if applied, err := g.coordinator.applyNext(t.Context()); err != nil || applied {
+				t.Fatalf("queue after installation retries = %t, %v, want empty", applied, err)
+			}
 		})
 	}
 }
