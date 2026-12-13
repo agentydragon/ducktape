@@ -1344,7 +1344,7 @@ private partial def linkedFunctionParts (cx : Lowering) (kind : FuncKind) (name 
     -- The evaluator hoists body vars at entry. Only admit that hoisting when
     -- it cannot shadow a reference in a default or merge a body's var with the parameter cell.
     let reads := freeStmts initializers.toList
-    if bodyVars.any reads.contains then
+    if bodyVars.any (fun x => bound.contains x || reads.contains x) then
       throw "body var overlaps default parameters or their references"
     return .defaults slots.toList arity initializers.toList stmts
   -- Static keys and identifier targets have no parameter expressions. The reads

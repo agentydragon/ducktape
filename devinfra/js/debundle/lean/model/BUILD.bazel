@@ -775,6 +775,20 @@ js_test(
 )
 
 js_test(
+    name = "parameter_cells_test",
+    data = [
+        "//devinfra/js/debundle/lean:corejs",
+        "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/native_js",
+    ],
+    entry_point = "parameter_cells_test.mjs",
+    env = {
+        "COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)",
+        "NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)",
+    },
+)
+
+js_test(
     name = "corejs_binding_differential_test",
     size = "medium",
     args = [
