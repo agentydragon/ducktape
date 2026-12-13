@@ -49,7 +49,6 @@ import {
   type ListSessionDispatchesResponse,
   type Dispatch,
   type Session,
-  ListHistoricalThreadsResponseSchema,
   ArchiveHistoricalThreadResponseSchema,
   UnarchiveHistoricalThreadResponseSchema,
   type HistoricalThread,
@@ -580,30 +579,6 @@ export async function listThreadMetadata(signal?: AbortSignal): Promise<Map<stri
     tokens.add(token);
   }
   return metadata;
-}
-
-/** Read the historical Thread catalog, including unarchived entries. */
-export async function listHistoricalThreads(signal?: AbortSignal): Promise<Map<string, HistoricalThread>> {
-  const historical = new Map<string, HistoricalThread>();
-  const tokens = new Set<string>();
-  let token = "";
-  for (;;) {
-    const query = new URLSearchParams({ limit: "100" });
-    if (token) query.set("page_token", token);
-    const page = await fetchProto(
-      `${DISPATCHER_BASE}/historicalThreads?${query}`,
-      (json) => fromJson(ListHistoricalThreadsResponseSchema, json),
-      "Historical Thread list",
-      signal
-    );
-    if (!page) throw new Error("Historical Thread list was not found");
-    for (const row of page.threads) historical.set(row.sessionId, row);
-    if (!page.nextPageToken) break;
-    if (tokens.has(page.nextPageToken)) throw new Error("Historical Thread page token did not advance");
-    token = page.nextPageToken;
-    tokens.add(token);
-  }
-  return historical;
 }
 
 export function selectThreadWindow(
