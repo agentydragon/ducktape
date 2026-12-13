@@ -5,6 +5,7 @@ import (
 	"database/sql"
 
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 )
@@ -15,7 +16,8 @@ import (
 func (s *Store) HostSessions(ctx context.Context, ownerKey string) ([]*harnesshostpb.Session, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	options := postgres.SnapshotOptions()
+	tx, err := s.db.BeginTx(ctx, &options)
 	if err != nil {
 		return nil, err
 	}

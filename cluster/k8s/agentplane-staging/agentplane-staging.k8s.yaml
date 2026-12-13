@@ -533,7 +533,7 @@ spec:
       memory: 1536Mi
   storage:
     resizeInUseVolumes: true
-    size: 96Gi
+    size: 128Gi
     storageClass: piraeus-ssd-local
 ---
 apiVersion: postgresql.cnpg.io/v1
@@ -16816,8 +16816,6 @@ rules:
     resources:
       - serviceaccounts
     verbs:
-      - create
-      - delete
       - get
       - list
       - watch

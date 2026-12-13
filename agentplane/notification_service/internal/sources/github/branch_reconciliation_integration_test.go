@@ -183,7 +183,7 @@ func TestBranchReconciliationRetriesAfterGitHubRateLimit(t *testing.T) {
 	postgres.Exec(t, h.db, `UPDATE subscription SET next_attempt = now() WHERE id = $1`, sub.ID)
 	due := h.next(claim)
 	retryAt := fixture.AsError[*sources.ProviderDeferred](t, h.provider.Process(t.Context(), claim, due)).Until
-	if err := h.store.SourceDeferred(t.Context(), claim, due.Subscription, retryAt); err != nil {
+	if err := h.store.SourceDeferred(t.Context(), claim, due, retryAt); err != nil {
 		t.Fatal(err)
 	}
 	if entries := h.entries(sub.SessionID); len(entries) != 1 {

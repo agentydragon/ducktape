@@ -1,12 +1,10 @@
 """Filter comparison and synchronization logic."""
 
 import contextlib
-from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Self
 
 from gmail_api.filters import SizeComparison
-from gmail_api.labels import GmailLabel, SystemLabel, resolve_label_id
+from gmail_api.labels import SystemLabel, resolve_label_id
 from gmail_archiver.filter_planner import criteria_to_gmail_query
 from gmail_archiver.gmail_api_models import CreateFilterRequest, FilterAction, FilterCriteria, GmailFilter
 from gmail_archiver.gmail_yaml_filters_models import CompoundCondition, FilterRule
@@ -239,28 +237,6 @@ def normalized_to_create_request(normalized: NormalizedFilter, label_name_to_id:
     action = FilterAction(add_label_ids=add_label_ids, remove_label_ids=remove_label_ids, forward=normalized.forward)
 
     return CreateFilterRequest(criteria=criteria, action=action)
-
-
-@dataclass
-class LabelMaps:
-    """Bidirectional label ID <-> name mappings."""
-
-    by_id: dict[str, str]
-    by_name: dict[str, str]
-
-    @classmethod
-    def from_labels(cls, labels: list[GmailLabel]) -> Self:
-        return cls(by_id={label.id: label.name for label in labels}, by_name={label.name: label.id for label in labels})
-
-    def ensure_label(self, name: str, get_or_create_fn: Callable[[str], str]) -> str:
-        """Ensure label exists and return its ID. Creates if needed."""
-        try:
-            return resolve_label_id(name, self.by_name)
-        except ValueError:
-            label_id = get_or_create_fn(name)
-            self.by_name[name] = label_id
-            self.by_id[label_id] = name
-            return label_id
 
 
 def format_filter_for_display(f: NormalizedFilter) -> str:

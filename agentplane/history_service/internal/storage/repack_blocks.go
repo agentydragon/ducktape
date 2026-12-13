@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"google.golang.org/protobuf/proto"
@@ -87,7 +88,8 @@ func insertRawFrame(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, frame 
 // reproducible inventory snapshot while writers continue.
 func (s *Store) InventoryEventBlocks(ctx context.Context) (BlockInventory, error) {
 	var inventory BlockInventory
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	options := postgres.SnapshotOptions()
+	tx, err := s.db.BeginTx(ctx, &options)
 	if err != nil {
 		return inventory, err
 	}

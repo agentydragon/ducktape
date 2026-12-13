@@ -1228,8 +1228,17 @@ For a [direct name selector](Operations/SelectorResolution.lean), the checker
 looks up the original spelling in the split source declarations. It requires
 one source ordinal, the requested owner and the requested alias at that row.
 For example, swapping two equal-valued declarators must swap their ordinals
-even though the program returns the same result. This check does not prove
-how structural or regex selectors generate candidates.
+even though the program returns the same result. For a structural selector,
+the checker compares the authored targets with the matcher's decisions and
+checks each decision against the placement table. The proof assumes the
+matcher generated the right candidates.
+
+[Coverage](Operations/SelectorCoverage.lean) accounts for each requested
+owner in each input chunk. An explicit exclusion may leave a group in
+place. Every other group must move or, under `--keep-going`, fail its own
+check on a prefix of the accepted steps. A failed batch cannot excuse a
+missing group. Nor can a refusal for a different declaration under the
+same owner name.
 
 [Publication](Operations/SelectorReadback.lean) checks the retained selections
 against the resolved owner rows and the moves actually applied to the graph.

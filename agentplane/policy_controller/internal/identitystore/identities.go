@@ -197,7 +197,7 @@ type Snapshot struct {
 // Snapshot reads the record set in one consistent read, and the deletion revisions of the incarnations in held.
 func (s *Store) Snapshot(ctx context.Context, held []uuid.UUID) (Snapshot, error) {
 	var snapshot Snapshot
-	err := postgres.ReadTransaction(ctx, s.db, sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}, func(tx *sql.Tx) error {
+	err := postgres.ReadTransaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		if err := tx.QueryRowContext(ctx, `SELECT revision FROM identity_revision`).Scan(&snapshot.Revision); err != nil {
 			return fmt.Errorf("read Identity revision: %w", err)
 		}

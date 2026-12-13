@@ -466,37 +466,3 @@ type ServiceAccountGrant struct {
 	Spec              ServiceAccountGrantSpec   `json:"spec"`
 	Status            ServiceAccountGrantStatus `json:"status,omitempty"`
 }
-
-// The ServiceAccount is created on the apiserver the egress proxy and the Policy Controller themselves authenticate to: impersonation
-// only works there. A named apiserver field is the intended extension for remote clusters, left out because no
-// use case needs one yet, and additive when one does.
-type ManagedServiceAccountSpec struct {
-	// The Policy Controller deletes the account, and with it everything it owns, at this instant.
-	ExpiresAt *metav1.Time `json:"expiresAt,omitempty" proto:"2"`
-}
-
-// CreatedServiceAccount is the ServiceAccount incarnation the Policy Controller created.
-type CreatedServiceAccount struct {
-	// +kubebuilder:validation:MinLength=1
-	Namespace string `json:"namespace" proto:"1"`
-	// +kubebuilder:validation:MinLength=1
-	Name string `json:"name" proto:"2"`
-	// +kubebuilder:validation:Format=uuid
-	UID types.UID `json:"uid" proto:"3"`
-}
-
-type ManagedServiceAccountStatus struct {
-	ServiceAccount *CreatedServiceAccount `json:"serviceAccount,omitempty" proto:"1"`
-	// +listType=map
-	// +listMapKey=type
-	Conditions []metav1.Condition `json:"conditions,omitempty" proto:"2"`
-}
-
-// ManagedServiceAccount is a ServiceAccount Agentplane creates and deletes, holding the expiry and owner the
-// ServiceAccount itself cannot carry across namespaces or apiservers.
-type ManagedServiceAccount struct {
-	metav1.TypeMeta   `json:",inline"`
-	metav1.ObjectMeta `json:"metadata,omitempty"`
-	Spec              ManagedServiceAccountSpec   `json:"spec"`
-	Status            ManagedServiceAccountStatus `json:"status,omitempty"`
-}

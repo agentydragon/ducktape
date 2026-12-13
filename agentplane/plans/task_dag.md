@@ -1937,14 +1937,13 @@ temporary PolicyBinding for the caller's current SA; approval, policy convergenc
 access are distinct. A dedicated request should make the target SA, PolicySets, duration and shared
 scope clear: every workload using that SA can acquire its grants. The same mechanism can grant an
 existing EgressCredential through an egress PolicySet, including the shared GitHub bot credential.
-Kubernetes access beyond the caller's own account is the identity plan's mechanism, decided
-2026-11-05: an approved request creates an expiring `ServiceAccountGrant` on a shared account or a
-`ManagedServiceAccount` owned by the identity, used through the proxy's impersonation source.
+For temporary Kubernetes access, the remaining option from the 2026-11-05 plan is an
+expiring `ServiceAccountGrant` on an existing account. Temporary account provisioning is
+[retired](service_and_storage_boundaries.md#who-owns-requests-for-kubernetes-accounts-and-access).
 
 ### `MANAGED_SA_RBAC` — grants for accounts without a Sandbox
 
-**Blocked on the caller review** (the Policy Controller already reconciles account grants and
-managed ServiceAccounts). The claude.ai caller's Kubernetes access
+**Blocked on the caller review** (the Policy Controller already reconciles grants on existing accounts). The claude.ai caller's Kubernetes access
 becomes a Flux-owned `ServiceAccountGrant` on its ServiceAccount, referencing the
 `KubernetesRoleSet`s `CLAUDE_AI_SA` approves, replacing its remaining static per-namespace grants
 in `agent_access_profiles.py` (`STATIC_GRANTS["claude-ai"]`; the acceptance-testing RBAC already
@@ -3121,8 +3120,8 @@ ask for a Session with a fresh `Identity` used only by it. Decide:
 - **Policy.** Where the launch PolicySets and later grants bind, owned by the Identity so they go
   with it.
 - **Kubernetes account.** None by default: an Identity reaches the Kubernetes API only through an
-  account a use rule names. Decide whether a Session-scoped Identity uses shared accounts, gets a
-  temporary managed account on approval, or needs neither. Agentplane calls need no Kubernetes
+  account a use rule names. Decide whether a Session-scoped Identity needs a standing account.
+  Agentplane calls need no Kubernetes
   object: egress and services authenticate the SVID's Identity, and the sampler acts for a central
   Session under [Dispatcher's Session-to-Identity binding](../sampler/SPEC.md#identity-and-admission).
 - **Scale.** The operator expects fewer than 10,000 Sessions in existence; one Identity and

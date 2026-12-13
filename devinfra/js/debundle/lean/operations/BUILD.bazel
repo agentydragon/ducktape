@@ -1320,6 +1320,40 @@ lean_library(
 )
 
 lean_proof_test(
+    name = "graph_realization_axioms_test",
+    modules = [
+        "Operations.Graph",
+        "Operations.GraphRealization",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphState.applyAll_installation",
+        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_accepted",
+        "EsmSplit.Approaches.Operations.GraphRealization.check",
+        "EsmSplit.Approaches.Operations.GraphRealization.locate",
+        "EsmSplit.Approaches.Operations.GraphRealization.Checked.strict",
+        "EsmSplit.Approaches.Operations.GraphRealization.Checked.keepGoing",
+        "EsmSplit.Approaches.Operations.GraphRealization.Realized.atOwner",
+    ],
+    deps = [
+        ":operations_graph",
+        ":operations_graph_realization",
+    ],
+)
+
+lean_library(
+    name = "operations_graph_realization",
+    testonly = False,
+    srcs = ["Operations/GraphRealization.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+lean_proof_test(
     name = "full_layout_axioms_test",
     modules = [
         "Operations.Graph",
@@ -1707,7 +1741,7 @@ lean_library(
     srcs = ["Operations/SelectorResolution.lean"],
     module_system = True,
     deps = [
-        ":operations_selector_candidates",
+        ":operations_selector_output",
         ":operations_selector_readback",
     ],
 )
@@ -1717,11 +1751,34 @@ lean_proof_test(
     modules = ["Operations.SelectorResolution"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SelectorResolution.Checked.binding",
+        "EsmSplit.Approaches.Operations.SelectorResolution.Checked.matched",
         "EsmSplit.Approaches.Operations.SelectorResolution.certify",
         "EsmSplit.Approaches.Operations.SelectorResolution.published",
         "EsmSplit.Approaches.Operations.SelectorResolution.Published.selected",
     ],
     deps = [":operations_selector_resolution"],
+)
+
+lean_library(
+    name = "operations_selector_coverage",
+    testonly = False,
+    srcs = ["Operations/SelectorCoverage.lean"],
+    module_system = True,
+    deps = [":operations_selector_resolution"],
+)
+
+lean_proof_test(
+    name = "selector_coverage_axioms_test",
+    modules = ["Operations.SelectorCoverage"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SelectorCoverage.check",
+        "EsmSplit.Approaches.Operations.SelectorCoverage.Covers.required",
+        "EsmSplit.Approaches.Operations.SelectorCoverage.Covers.strict",
+        "EsmSplit.Approaches.Operations.SelectorCoverage.Covers.skipped",
+        "EsmSplit.Approaches.Operations.SelectorCoverage.Refusals.record",
+        "EsmSplit.Approaches.Operations.SelectorCoverage.Refusals.advance",
+    ],
+    deps = [":operations_selector_coverage"],
 )
 
 lean_library(
@@ -1813,6 +1870,7 @@ lean_library(
         ":operations_resolved",
         ":operations_schedule_report",
         ":operations_selector_candidates",
+        ":operations_selector_coverage",
         ":operations_selector_output",
         ":operations_selector_readback",
         ":operations_selector_resolution",
@@ -1842,12 +1900,25 @@ lean_library(
 )
 
 executable_test(
+    name = "operations_graph_realization_test",
+    src = "Operations/GraphRealizationTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph_realization",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
     name = "operations_selector_readback_test",
     src = "Operations/SelectorReadbackTest.lean",
     module_system = True,
     deps = [
         ":operations_graph_trace",
         ":operations_reference",
+        ":operations_selector_coverage",
         ":operations_selector_output",
         ":operations_selector_readback",
         ":operations_selector_resolution",
