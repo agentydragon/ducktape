@@ -472,6 +472,7 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
     (p : Prim) (args : List Val)
     (safe : ∀ x ∈ args, SafeVal A x) : ReachFrame G r R cells A (SafeVal A) (prim call p args) := by
   cases p with
+  | bigint n => exact reachFrame_pure r R cells A (Val.bigint n) (fun _ hn => by cases hn)
   | regExpGet getter => exact reachFrame_readRegExp away call hf root arrayRoot intrinsic getter _ (safe_arg safe 0)
   | valueTypeof => exact reachFrame_unop away .typeof _ (safe_arg safe 0)
   | isConcatSpreadable =>
