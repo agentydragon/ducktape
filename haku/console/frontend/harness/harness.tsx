@@ -1,6 +1,7 @@
 // Full-page screenshot harness for Haku Console. The shell is rendered with mocked API data;
 // the test's request fence answers the real iframe request with a striped Haku UI document.
-import "./mock_api";
+import { api } from "../client";
+import { createHarnessApi } from "./mock_api";
 
 import { QueryClientProvider } from "@tanstack/react-query";
 
@@ -14,6 +15,8 @@ import { HakuUiEmbed } from "../haku_ui_embed";
 import type { ConsoleNavigationView, ConsoleView } from "../routing";
 import { ShellChrome, type ShellChromeProps } from "../shell_chrome";
 import { hakuTheme } from "../theme";
+
+api.use(createHarnessApi());
 
 const noop = () => {};
 const noopNavigate = (_view: ConsoleNavigationView) => {};
