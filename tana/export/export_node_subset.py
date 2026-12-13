@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from tana.domain.nodes import MIN_TUPLE_CHILDREN, BaseNode, TupleNode
+from tana.domain.nodes import MIN_TUPLE_CHILDREN, Node
 from tana.domain.system_nodes import SUPERTAG_KEY_ID
 from tana.domain.types import NodeId
 from tana.export.convert import RenderContext, format_tanapaste
@@ -21,7 +21,7 @@ class TrackingGraph(TanaGraph):
 
     accessed_nodes: set[NodeId] | None = None
 
-    def __getitem__(self, node_id: NodeId) -> BaseNode:
+    def __getitem__(self, node_id: NodeId) -> Node:
         node = super().__getitem__(node_id)
         if self.accessed_nodes is not None:
             self.accessed_nodes.add(node_id)
@@ -54,11 +54,7 @@ def collect_supertag_dependencies(store: TanaGraph, node_ids: set[NodeId]) -> se
             if child_id not in store:
                 continue
             child = store[child_id]
-            if (
-                isinstance(child, TupleNode)
-                and len(child.children) >= MIN_TUPLE_CHILDREN
-                and child.children[0] == SUPERTAG_KEY_ID
-            ):
+            if child.is_tuple and len(child.children) >= MIN_TUPLE_CHILDREN and child.children[0] == SUPERTAG_KEY_ID:
                 dependencies.add(child.id)
                 # The graph needs the key document to index supertags.
                 if SUPERTAG_KEY_ID in store:

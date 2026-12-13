@@ -43,17 +43,21 @@ class Props(BaseModel):
         return bool(self.owner_id and self.owner_id.endswith("_TRASH"))
 
 
-class BaseNode(BaseModel):
-    """Common base model for all Tana nodes."""
+class Node(BaseModel):
+    """A Tana document. Its _docType determines how the graph and renderer interpret it."""
 
     model_config = ConfigDict(extra="allow", frozen=True, alias_generator=to_camel)
 
     id: NodeId
-    props: Props
+    props: Props = Field(default_factory=Props)
     children: list[NodeId] = Field(default_factory=list)
     modified_ts: list[int] | None = None
     touch_counts: list[int] | None = None
     association_map: Mapping[NodeId, NodeId] | None = None
+
+    @property
+    def is_tuple(self) -> bool:
+        return self.props.doc_type == "tuple"
 
     @property
     def name(self) -> str | None:
@@ -66,35 +70,3 @@ class BaseNode(BaseModel):
 
 # A tuple's first child is its key; a tuple with fewer children has no value.
 MIN_TUPLE_CHILDREN = 2
-
-
-class TupleNode(BaseNode):
-    """Node representing a tuple (key/value pairs)."""
-
-
-class TagDefNode(BaseNode):
-    """Node representing a tag definition."""
-
-
-class VisualNode(BaseNode):
-    """Node representing visual content (images).
-
-    Use tana.query.nodes.get_image_url(node) to extract image URLs.
-    """
-
-
-class CodeBlockNode(BaseNode):
-    """Node representing a code block."""
-
-
-class UnknownNode(BaseNode):
-    """Fallback node type when _docType is not recognised."""
-
-
-DOC_CLASS: Mapping[str | None, type[BaseNode]] = {
-    "tuple": TupleNode,
-    "tagDef": TagDefNode,
-    "visual": VisualNode,
-    "codeblock": CodeBlockNode,
-    None: UnknownNode,
-}
