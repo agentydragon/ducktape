@@ -226,13 +226,14 @@ func (s *Store) Subscribe(ctx context.Context, owner Owner, body sourceadapter.S
 			INSERT INTO subscription (id, session_id, idempotency_key, creation_proto, source_provider,
 				version, actions_after_sequence,
 				github_start_position, github_app_id, github_installation_id, github_repository_id, github_subject_kind,
-				github_subject_key, github_commit_after_sequence, github_pr_state_after_sequence, generation, cancelled, expires_at, next_attempt,
+				github_subject_key, github_commit_after_sequence, github_pr_state_after_sequence,
+				github_mergeability_after_sequence, generation, cancelled, expires_at, next_attempt,
 				owner_identity_name, owner_identity_uid)
-			VALUES ($1, $2, $3, $4, $5, 1, $6, $7, $8, $9, $10, $11, $12, coalesce($13, 0), coalesce($14, 0), 0, false, $15, $16, $17, $18)`,
+			VALUES ($1, $2, $3, $4, $5, 1, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 0, false, $16, $17, $18, $19)`,
 			id, body.SessionID, body.IdempotencyKey, creationProto, sourceProvider, binding.ActionsAfterSequence,
 			binding.GitHubStartPosition, binding.GitHubApp, binding.GitHubInstallation, binding.GitHubRepository,
 			binding.GitHubSubjectKind, binding.GitHubSubjectKey, binding.GitHubCommitAfterSequence,
-			binding.GitHubPRStateAfterSequence, expiry(written, body.LifetimeDays), written,
+			binding.GitHubPRStateAfterSequence, binding.GitHubMergeabilityAfterSequence, expiry(written, body.LifetimeDays), written,
 			owner.Identity.Name, owner.Identity.UID); err != nil {
 			return err
 		}

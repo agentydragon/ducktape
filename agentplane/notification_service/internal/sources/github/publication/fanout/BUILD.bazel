@@ -6,7 +6,6 @@ go_library(
     name = "fanout",
     srcs = [
         "branch_entries.go",
-        "commit_entries.go",
         "coordinator.go",
         "deliveries.go",
         "idle_schedule.go",
@@ -14,7 +13,6 @@ go_library(
         "mergeability_entries.go",
         "observation_entries.go",
         "page.go",
-        "pr_entries.go",
         "receipt_metrics.go",
         "retention.go",
     ],
