@@ -4146,7 +4146,9 @@ the registration, credential binding, runtime attachment and optional provisioni
 the managed Pod and local process traces in the
 [Environment sketch](service_and_storage_boundaries.md#sketch-two-ways-to-start-an-environment).
 Also test the split against [shutdown and deletion](service_and_storage_boundaries.md#what-must-stop-before-an-environment-can-go-away).
-Use one model for [Action-created Pods and hosted Environments](service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment).
+Share the compute resource type and Identity binding across
+[Action boxes and Session hosts](service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment).
+Keep workspace and harness storage independently manageable.
 Decide whether Session hosting needs a separate lifetime and what depends on it.
 
 ### `ENVIRONMENT_ATTACHMENT_AUTH` — authenticate the Environment attachment, not a Kubernetes owner
