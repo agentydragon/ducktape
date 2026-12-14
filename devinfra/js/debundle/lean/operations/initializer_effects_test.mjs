@@ -326,7 +326,7 @@ const ordinaryEnumPromises = ["first", "second", "third"].map((key) => `object-p
 
 function refuteEnumCrossing(entry, log, promises) {
   const keys = promises.map((promise) => promise.slice("object-prototype-own-absent:".length));
-  execFileSync(process.env.ENUM_EVIDENCE, [entry, log, ...keys]);
+  execFileSync(process.env.HOST_STOP_EVIDENCE, ["enum", entry, log, ...keys]);
 }
 
 test("a single enum write changes the exported binding at an unanswered log", () => {
@@ -616,7 +616,7 @@ test("advance two dense string-array spread initializers under native array iter
   assert.deepEqual(observeModule(path.join(out, path.basename(entry))), expected);
 });
 
-test("advance a dense spread whose producer runs after an opaque prefix", () => {
+test("refute crossing the console prefix even under native array iteration", () => {
   const fixture = path.join(import.meta.dirname, "fixtures", "array_spread");
   const entry = path.join(fixture, "reacquired.mjs");
   const operations = path.join(fixture, "reacquired.json");
@@ -624,6 +624,7 @@ test("advance a dense spread whose producer runs after an opaque prefix", () => 
   const out = path.join(dir, "split");
   const refused = strictRefusal(["--host-promise", "ecmascript", entry, operations, out]);
   assert.ok(refused.refusal.scheduleFailure);
+  execFileSync(process.env.HOST_STOP_EVIDENCE, ["spread", entry, operations]);
   // A normal Window log cannot establish an exact swap for all admitted worlds.
   previewAfterRefusal([...windowFlags(out), ...nativeIteration, entry, operations, out], { level: "up-to-stop" });
   const expected = { output: "initialize\n", exports: { prefixes: ["date:", "name:", "path:", "type:"] } };
