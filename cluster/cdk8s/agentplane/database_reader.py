@@ -82,6 +82,9 @@ def grant_network_policy(scope: Construct, cluster: PostgresRef) -> None:
 
 
 def grant_job(scope: Construct, *, cluster: PostgresRef, database: Database, tables: Sequence[str]) -> None:
+    # TODO: Consider moving reader grants and revocations into each service's Goose migrations
+    # so they change alongside the tables and we can retire these psql Jobs. Account for
+    # deployments without a reader and for CNPG creating the login after migrations have run.
     owner_credentials = SecretRef(namespace=cluster.namespace, name=database.secret_name)
     name = "database-reader-grants-" + database.replace("_", "-")
     # Embed the transaction in the Job template so each allowlist change re-runs provisioning.
