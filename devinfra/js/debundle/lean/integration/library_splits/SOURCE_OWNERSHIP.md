@@ -7,8 +7,8 @@ unit origins and replays that digest's `halves` placement. For a changed input,
 it checks the current pin and derives fresh unit origins and `fresh_halves` plus
 `source_files` placements from the current parsed bundle. It does not apply a
 historical placement to a different digest. Each placement must assign every
-current ordinal exactly once. The test writes the resulting source and placement
-evidence as an undeclared output; the historical snapshot below is not updated.
+current ordinal exactly once. The test writes its evidence as an undeclared
+output; refreshing the committed ledger is a separate step.
 
 `source_files` assigns each single-file unit to its mapped source home and leaves
 the remaining units in entry. Nonentry owner priority follows first appearance
@@ -20,9 +20,9 @@ audit.
 | Readable bundle  | Bundle bytes | Single-file units / input span bytes | Source-file homes | Generated glue | Fixture entry | Unmapped | Outside all units (bytes) |
 | ---------------- | -----------: | -----------------------------------: | ----------------: | -------------: | ------------: | -------: | ------------------------: |
 | Acorn 8.19.0     |      204,565 |                        446 / 203,627 |                25 |        1 / 405 |             — |        — |                       533 |
-| lodash-es 4.18.1 |       97,358 |                         669 / 76,739 |               202 |        1 / 290 |             — |        — |                    20,329 |
+| lodash-es 4.18.1 |      276,330 |                      1,791 / 207,494 |               602 |     1 / 10,054 |             — |        — |                    58,782 |
 | semver 7.8.6     |       78,583 |                          47 / 72,651 |                47 |     10 / 1,400 |        1 / 50 |   1 / 42 |                     4,440 |
-| Zod 4.6.7        |      767,238 |                      1,048 / 716,800 |                90 |    23 / 38,216 |        1 / 92 |        — |                    12,130 |
+| Zod 4.6.7        |      771,376 |                      1,048 / 716,800 |                90 |    23 / 42,459 |        1 / 92 |        — |                    12,117 |
 
 The counts are disjoint within each row. No unit had anchors in multiple
 original files. The classifier would keep such units in the mixed bucket.
@@ -82,11 +82,11 @@ Artifact bytes count the printed JS files, including imports and exports.
 | ------ | ------------------------------ | ------------ | ---------------: | -------------------------: | --------------------------------------------: | ---------------------------: |
 | Acorn  | 223 / 111,645; 224 / 92,387    | Halves       |                2 |                2 / 219,786 |                                 446 / 203,627 |                        0 / 0 |
 | Acorn  |                                | Source files |               26 |               26 / 234,384 |                                 445 / 203,333 |                        0 / 0 |
-| lodash | 335 / 30,496; 335 / 46,533     | Halves       |                2 |                 2 / 84,408 |                                  669 / 76,739 |                        0 / 0 |
-| lodash |                                | Source files |              203 |              203 / 244,069 |                                  669 / 76,739 |                        0 / 0 |
+| lodash | 896 / 95,986; 896 / 121,562    | Fresh halves |                2 |                2 / 237,394 |                               1,791 / 207,494 |                        0 / 0 |
+| lodash |                                | Source files |              603 |            603 / 1,130,229 |                               1,791 / 207,494 |                        0 / 0 |
 | semver | 29 / 25,709; 30 / 48,434       | Halves       |                2 |                 2 / 89,748 |                                   57 / 64,189 |                        0 / 0 |
 | semver |                                | Source files |               48 |                      0 / 0 |                                             — |                        0 / 0 |
-| Zod    | 536 / 534,208; 536 / 220,900   | Halves       |                2 |                      0 / 0 |                                             — |                        0 / 0 |
+| Zod    | 535 / 529,588; 536 / 229,671   | Fresh halves |                2 |                      0 / 0 |                                             — |                        0 / 0 |
 | Zod    |                                | Source files |               91 |                      0 / 0 |                                             — |                        0 / 0 |
 
 All five Rust outputs matched the original public API smoke probe in Node.
@@ -104,13 +104,14 @@ input (unknown matches reduce this lower bound).
 | ------------------- | --------------------------------------: | -------------------------------------------: |
 | Acorn halves        |                         10,062 / 49,506 |                              10,062 / 10,638 |
 | Acorn source files  |                         10,597 / 10,597 |                              10,597 / 10,638 |
-| lodash halves       |                         2,106 / 111,556 |                                2,106 / 2,106 |
-| lodash source files |                           2,106 / 2,106 |                                2,106 / 2,106 |
+| lodash fresh halves |                         4,640 / 801,025 |                                4,640 / 4,640 |
+| lodash source files |                           4,640 / 4,640 |                                4,640 / 4,640 |
 | semver halves       |                                 0 / 522 |                 — (one unit per source home) |
 
-Lodash halves keep every source file intact, yet co-locate 109,450 pairs from
-different files. Acorn's source-file layout leaves one authored unit unlocated
-by the AST matcher; that is an evidence gap, not evidence of a dropped unit.
+Lodash fresh halves keep all 4,640 same-file pairs together, yet also co-locate
+796,385 pairs from different files. Its source-file layout keeps all known
+pairs together. Acorn's source-file layout leaves one authored unit unlocated by
+the AST matcher; that is an evidence gap, not evidence of a dropped unit.
 
 ## Read or regenerate the evidence
 
