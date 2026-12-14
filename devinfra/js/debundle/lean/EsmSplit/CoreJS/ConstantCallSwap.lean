@@ -123,4 +123,34 @@ theorem independent {id j : Nat} {env other : Env} {name : DisplayName}
   exact ⟨first.commutes second sep.2.2 ca cb, second.commutes first sep.2.2.symm cb ca,
     first.total, second.total, first.keeps ca, second.keeps cb⟩
 
+
+/-- At the head of the executable schedule, linking supplies the actual callee.
+Do not reuse this snapshot past a prefix that could replace the binding. -/
+def check? (ready : State World.probe) : (pre : List LinkedUnit) → (u v : LinkedUnit) →
+    Option (PLift (∀ w display n, runUnits n (pre ++ [u, v]) (linkState w display ready) =
+      runUnits n (pre ++ [v, u]) (linkState w display ready)))
+  | [], (i, .decl .const result (.call (.var f) []), env),
+      (j, .decl .const label (.str marker), other) => do
+    let some src := env.vars.lookup f | none
+    let some dst := env.vars.lookup result | none
+    let some mark := other.vars.lookup label | none
+    if linked : env.vars.lookup f = some src ∧ env.vars.lookup result = some dst ∧
+        other.vars.lookup label = some mark ∧ src ≠ dst ∧ src ≠ mark ∧ dst ≠ mark then
+      match binding : ready.cellAt src with
+      | some ⟨some (.obj a), writable⟩ =>
+        match obj : ready.objAt a with
+        | some o =>
+          match plain : o.proxy, code : o.code with
+          | none, some (.closure (.mk _ .normal _ [] [.ret (.num _)]) _ []) =>
+            return ⟨by
+              intro w display n
+              have h := independent (w := w) (id := i) (j := j) (fn := a) (writable := writable)
+                (marker := marker) linked.1 linked.2.1 linked.2.2.1 plain code linked.2.2.2 n
+              exact h.swap [] (linkState w display ready) ⟨binding, obj⟩⟩
+          | _, _ => none
+        | none => none
+      | _ => none
+    else none
+  | _, _, _ => none
+
 end CoreJS.ConstantCallSwap

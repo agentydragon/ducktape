@@ -2251,6 +2251,7 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.ConstantCallSwap"],
     required_theorems = [
         "CoreJS.ConstantCallSwap.callResult",
+        "CoreJS.ConstantCallSwap.check?",
         "CoreJS.ConstantCallSwap.independent",
     ],
     deps = [":corejs_constant_call_swap"],
@@ -2263,6 +2264,7 @@ lean_library(
     deps = [
         ":corejs_caught_allocation",
         ":corejs_cell_footprint",
+        ":corejs_constant_call_swap",
         ":corejs_evaluator_frame",
         ":corejs_indep_swap",
         ":corejs_linked_pivot_check",
