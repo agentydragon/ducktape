@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -102,4 +102,89 @@ test("a grant recording misses a changed denial", async () => {
   host.allow = false;
   await assert.rejects(import(pathToFileURL(path.join(out, "entry.mjs"))), (reason) => reason === "different");
   assert.deepEqual(host.events, ["ask"]);
+});
+
+test("one choice, three outcomes: first throw, guard write, or retained registration", async () => {
+  const input = temp();
+  const entry = path.join(input, "entry.mjs");
+  // The host can inspect the cell even when the entry fails to initialize.
+  writeFileSync(
+    entry,
+    `import { choose, keep, host } from "./host.mjs";
+    export const ticket = "ticket";
+    let live = false;
+    function receive(value) { live = value; return live; }
+    export let touched = false;
+    host.read = () => touched;
+    const question = choose;
+    const saved = keep;
+    const choice = question(ticket);
+    if (choice === "no") { touched = true; throw "closed"; }
+    export const result = saved(receive);
+    export const seen = live;
+    export { live as current };`
+  );
+  writeFileSync(
+    path.join(input, "host.mjs"),
+    `export const host = { answer: "go", events: [] };
+    export function choose(ticket) {
+      host.events.push(ticket);
+      if (host.answer === "offline") throw "offline";
+      return host.answer;
+    }
+    export function keep(callback) {
+      host.events.push("keep");
+      host.retained = callback;
+      return callback(true);
+    }`
+  );
+  const root = temp();
+  const log = path.join(root, "ops.json");
+  const out = path.join(root, "out");
+  const move = { source: "entry.mjs", target: "callback.mjs", units: [2, 3] };
+  const rename = { op: "rename", module: "callback.mjs", binding: "receive", to: "deliver" };
+  writeFileSync(log, JSON.stringify([move, rename]));
+  const run = spawnSync(process.env.OPERATIONS, ["--lower-all", entry, log, out], { encoding: "utf8" });
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.equal(JSON.parse(run.stdout).certificateStartup.candidateCertifiedNormal, true);
+
+  async function play(tree, answer, mutate = false) {
+    const dir = temp();
+    cpSync(tree, dir, { recursive: true });
+    const file = path.join(dir, "entry.mjs");
+    if (mutate) {
+      const code = readFileSync(file, "utf8");
+      assert.match(code, /touched = true;/);
+      writeFileSync(file, code.replace("touched = true;", ""));
+    }
+    const { host } = await import(pathToFileURL(path.join(dir, "host.mjs")));
+    host.answer = answer;
+    const start = import(pathToFileURL(file));
+    if (answer !== "go") {
+      const expected = answer === "offline" ? "offline" : "closed";
+      await assert.rejects(start, (reason) => reason === expected);
+      assert.deepEqual(host.events, ["ticket"]);
+      assert.equal(host.retained, undefined);
+    } else {
+      const api = await start;
+      assert.deepEqual(host.events, ["ticket", "keep"]);
+      assert.equal(host.retained.name, tree === input ? "receive" : "deliver");
+      assert.equal(api.current, true);
+      assert.equal(api.result, true);
+      assert.equal(host.retained(false), false);
+      assert.equal(api.current, false);
+      assert.equal(api.seen, true);
+    }
+    return host.read();
+  }
+
+  for (const tree of [input, out]) {
+    assert.equal(await play(tree, "offline"), false);
+    assert.equal(await play(tree, "no"), true);
+    assert.equal(await play(tree, "go"), false);
+  }
+  // A recording of approval alone cannot detect the missing guard write.
+  assert.equal(await play(out, "go", true), false);
+  assert.equal(await play(out, "no", true), false);
 });

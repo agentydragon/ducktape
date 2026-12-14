@@ -2741,6 +2741,24 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_protocol_branching",
+    testonly = True,
+    srcs = ["Operations/ProtocolBranching.lean"],
+    module_system = True,
+    deps = [":operations_prefix_outcomes"],
+)
+
+lean_proof_test(
+    name = "protocol_branching_axioms_test",
+    modules = ["Operations.ProtocolBranching"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ProtocolBranching.Certificate.installed",
+        "EsmSplit.Approaches.Operations.ProtocolBranching.Certificate.realize",
+    ],
+    deps = [":operations_protocol_branching"],
+)
+
+lean_library(
     name = "operations_prefix_outcomes",
     testonly = True,
     srcs = ["Operations/PrefixOutcomes.lean"],
@@ -2765,6 +2783,7 @@ executable_test(
     deps = [
         ":operations_graph_realization",
         ":operations_prefix_outcomes",
+        ":operations_protocol_branching",
         ":operations_retained_alias",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
