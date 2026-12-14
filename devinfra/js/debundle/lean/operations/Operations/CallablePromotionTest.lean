@@ -1,6 +1,7 @@
 module
 
 import Operations.CallablePromotion
+import Operations.InputSlices
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 
@@ -12,22 +13,14 @@ private def target := "parts/make.mjs"
 private def used := "function make() { return 7; }"
 private def nested := "function () { /* 🌱 */ return 8; }"
 private def unused := "function spare() { return " ++ nested ++ "; }"
-private def full : Entries := [((1, 1), used), ((2, 1), unused), ((2, 2), nested)]
 
 private def source (other : String) :=
-  "export {}; " ++ used ++ "\n" ++ other ++ "\nexport const answer = make();"
+  "export {}; " ++ used ++ "\n" ++ other ++ "\nexport const answer = make(); export const alias = spare;"
 
 private def fixture (other : String) (rename := false) : Except String CallableReceiver.Plan :=
   let ops : List Operation := [.move ⟨entry, target, [1], .exact []⟩]
   let ops := if rename then ops ++ [.rename ⟨target, "make", "build"⟩] else ops
   CallableReceiver.prepare [(entry, source other)] entry ops
-
-/-- A fixed fixture expectation independent of the list under test. The full
-connector must instead use its authenticated view derivation. -/
-private def fixtureView : Derive := fun plan display =>
-  if plan.entry == entry && plan.sources == [(entry, source unused)] && display.isEmpty then
-    some full
-  else none
 
 private inductive Outcome where
   | publish
@@ -56,7 +49,7 @@ private def stage (root : System.FilePath) (label : String) (author plan : Calla
       throw (IO.userError s!"{label}: unexpected per-entry result")
     if label == "edited" then
       let _ ← IO.ofExcept (check plan tree [((1, 1), used)])
-    let result := (checkView fixtureView plan tree entries).map fun _ => ()
+    let result := (InputSlices.checkRequired plan tree entries).map fun _ => ()
     match outcome, result with
     | .countLimit, .error "callable source count limit exceeded"
     | .byteLimit, .error "callable source byte limit exceeded"
@@ -87,15 +80,29 @@ private def limits (root : System.FilePath) (original : CallableReceiver.Plan) :
 public def main : IO Unit := IO.FS.withTempDir fun root => do
   let original ← IO.ofExcept (fixture unused)
   limits root original
-  -- A separate submission; the gate derives the required rows from
-  -- the fixture plan, including the uncalled nested function.
-  stage root "unchanged" original original [((1, 1), used), ((2, 1), unused), ((2, 2), nested)] .publish
+  let some full := InputSlices.required original original.final.startupDisplay
+    | throw (IO.userError "missing original projection")
+  -- An alias does not create a site. The uncalled nested site is still required.
+  unless full == [((1, 1), used), ((2, 1), unused), ((2, 2), nested)] do
+    throw (IO.userError "unexpected original projection")
+  stage root "unchanged" original original full .publish
   let edited ← IO.ofExcept (fixture (unused.replace "🌱" "🌲"))
   stage root "edited" edited original full .invalid
   stage root "omitted" original original [((1, 1), used), ((2, 1), unused)] .incomplete
   stage root "empty" original original [] .incomplete
   let renamed ← IO.ofExcept (fixture unused true)
-  stage root "renamed" renamed renamed full .invalid
+  let some current := InputSlices.required renamed renamed.final.startupDisplay
+    | throw (IO.userError "missing renamed projection")
+  unless current == full.drop 1 && (InputSlices.required renamed []).isNone do
+    throw (IO.userError "stale display or lost untouched sites")
+  stage root "renamed" renamed renamed current .publish
+  stage root "stale" renamed renamed full .invalid
+  -- The smaller view is individually valid on the original tree too.
+  stage root "wrong-plan" original original current .incomplete
+  let absent ← IO.ofExcept (CallableReceiver.prepare
+    [(entry, "const seed = 7; export const answer = seed;")] entry
+    [.move ⟨entry, target, [0], .exact []⟩])
+  stage root "absent" absent absent [] .incomplete
   stage root "missing" original original [((1, 1), used), ((2, 3), nested)] .invalid
   stage root "zero" original original [((1, 0), used)] .invalid
   stage root "duplicate" original original (full ++ full) .invalid

@@ -1,5 +1,6 @@
 module
 
+public import Operations.CallablePromotion
 public import Operations.CallableReceiver
 public import EsmSplit.ModulePath
 
@@ -178,6 +179,36 @@ theorem unique (s : InputSlices p d) (t : InputSlices p d')
   obtain ⟨y, hy, _, right⟩ := t.projected hb
   cases Option.some.inj (hx.symm.trans hy)
   exact Option.some.inj (left.symm.trans right)
+
+open CallablePromotion
+
+/-- This test gate requires a nonempty projection under the accepted
+display. Unsupported syntax can lose coverage; there is no claim that
+every possible runtime receiver is represented. -/
+def required : Derive := fun plan display =>
+  if display = plan.final.startupDisplay then do
+    let s ← derive? plan
+    if s.entries = [] then none else some s.entries
+  else none
+
+/-- Fix the projection independently of both the submission and readback.
+The bounds and physical checks are those of CallablePromotion. -/
+def checkRequired (plan : CallableReceiver.Plan) (tree : ModuleFiles.Readback) (rows : Entries) :
+    Except String (PLift (ForView required plan tree rows)) :=
+  checkView required plan tree rows
+
+theorem coverage {tree rows} (h : ForView required p tree rows) :
+    rows ≠ [] ∧ rows = projection p ∧
+    ∀ e ∈ projection p, CallablePromotion.Valid p tree h.physical e := by
+  have whole := h.whole
+  cases found : derive? p with
+  | none => simp [required, found] at whole
+  | some s =>
+    by_cases empty : s.entries = []
+    · simp [required, found, empty] at whole
+    · have same : s.entries = rows := by simpa [required, found, empty] using whole
+      rw [← s.derived, same]
+      exact ⟨same ▸ empty, rfl, h.supplied⟩
 
 end InputSlices
 
