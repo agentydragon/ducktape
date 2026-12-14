@@ -191,7 +191,7 @@ func readRefresh(ctx context.Context, q Querier, key RefreshKey, requireResource
 	table, where, args := refreshWhere(key)
 	if requireResourceParent {
 		switch key.(type) {
-		case CommitRefreshKey, ReviewRefreshKey:
+		case CommitRefreshKey, feedbackResource:
 			where += ` AND EXISTS (SELECT 1 FROM github_pull_request p
 				WHERE p.repository_id = ` + table + `.repository_id AND p.number::text = ` + table + `.subject_key`
 			if _, ok := key.(CommitRefreshKey); ok {
@@ -315,11 +315,11 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 			commitHeadSHA = headSHA
 		}
 		var reviewGeneration *int64
-		if review, ok := key.(ReviewRefreshKey); ok {
-			if err := ensureGitHubReviewRefresh(ctx, tx, review); err != nil {
+		if review, ok := key.(feedbackResource); ok {
+			if err := review.ensure(ctx, tx); err != nil {
 				return err
 			}
-			generation, exists, err := githubReviewParent(ctx, tx, review)
+			generation, exists, err := githubReviewParent(ctx, tx, review.parent())
 			if err != nil {
 				return err
 			}
@@ -421,8 +421,8 @@ func leased(ctx context.Context, tx transaction.Tx, refresh RefreshLease) (refre
 		}
 		current = refresh.SubjectGeneration != nil && generation == *refresh.SubjectGeneration && headSHA == refresh.HeadSHA
 	}
-	if review, ok := refresh.Key.(ReviewRefreshKey); ok && current {
-		generation, exists, err := githubReviewParent(ctx, tx, review)
+	if review, ok := refresh.Key.(feedbackResource); ok && current {
+		generation, exists, err := githubReviewParent(ctx, tx, review.parent())
 		if err != nil {
 			return refreshRow{}, err
 		}

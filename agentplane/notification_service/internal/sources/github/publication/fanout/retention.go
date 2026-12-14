@@ -44,7 +44,7 @@ func (c *Coordinator) Cleanup(ctx context.Context, cutoff time.Time) error {
 			return err
 		}
 		// Each event log has its own sequence and its own page.
-		for _, table := range []string{"github_mergeability_event", "github_commit_event", "github_pr_state_event"} {
+		for _, table := range []string{"github_mergeability_event", "github_commit_event", "github_pr_state_event", "github_comment_event"} {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE sequence IN (
 				SELECT sequence FROM `+table+` WHERE created_at < $1 ORDER BY created_at, sequence LIMIT $2
 			)`, cutoff, retentionPageSize); err != nil {
@@ -59,6 +59,7 @@ func (c *Coordinator) Cleanup(ctx context.Context, cutoff time.Time) error {
 				WHERE g.created_at < $1
 				AND NOT EXISTS (SELECT 1 FROM github_commit_event e WHERE e.event = g.event AND e.sequence = g.sequence)
 				AND NOT EXISTS (SELECT 1 FROM github_pr_state_event e WHERE e.event = g.event AND e.sequence = g.sequence)
+				AND NOT EXISTS (SELECT 1 FROM github_comment_event e WHERE e.event = g.event AND e.sequence = g.sequence)
 				LIMIT $2
 			)`, cutoff, retentionPageSize); err != nil {
 			return err

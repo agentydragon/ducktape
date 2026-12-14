@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -72,11 +73,16 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		match.Fence.Key.InstallationID, // $6
 		DeliveryPageSize,               // $7
 	}
+	comments := githubmodel.SelectedCommentEvents(match.Filters)
 	selected := make([]string, len(match.Filters))
 	for i, filter := range match.Filters {
 		selected[i] = "(" + args.EventClause(filter, "d.event", "d.action")
 		if match.Subject.Kind == "pull_request" {
 			switch filter.Event {
+			case githubmodel.EventIssueComment, githubmodel.EventPullRequestReviewComment:
+				if slices.Contains(comments, filter.Event) {
+					selected[i] += " AND (d.comment_covered_through IS NULL OR d.comment_covered_through < (SELECT github_comments_since FROM subscription WHERE id = $4))"
+				}
 			case githubmodel.EventPullRequestReview:
 				selected[i] += " AND NOT d.pr_normalized"
 			case githubmodel.EventPullRequest:

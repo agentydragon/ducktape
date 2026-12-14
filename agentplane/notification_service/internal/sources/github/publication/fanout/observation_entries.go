@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubfilters "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/filters"
@@ -24,11 +25,12 @@ func (r *Recording) readPending(ctx context.Context, tx transaction.Tx) (page, e
 	var provider, key string
 	var mergeAfter, commitAfter, prAfter int64
 	var initialized bool
+	var commentsSince time.Time
 	if err := tx.QueryRowContext(ctx, `SELECT creation_proto, source_provider, idempotency_key,
 		github_mergeability_after_sequence, github_mergeability_initialized,
-		github_commit_after_sequence, github_pr_state_after_sequence
+		github_commit_after_sequence, github_pr_state_after_sequence, github_comments_since
 		FROM subscription WHERE id = $1`, r.SubscriptionID).Scan(
-		&creation, &provider, &key, &mergeAfter, &initialized, &commitAfter, &prAfter); err != nil {
+		&creation, &provider, &key, &mergeAfter, &initialized, &commitAfter, &prAfter, &commentsSince); err != nil {
 		return page{}, err
 	}
 	body, err := sourceadapter.DecodeStoredSubscriptionCreation(r.SubscriptionID, creation, provider, key)
@@ -60,6 +62,23 @@ func (r *Recording) readPending(ctx context.Context, tx transaction.Tx) (page, e
 		return page{}, err
 	}
 	pending.add(pr)
+	if selected := source.CommentEvents(); len(selected) != 0 {
+		names := make([]string, len(selected))
+		for i, event := range selected {
+			names[i] = string(event)
+		}
+		args := r.observationArgs(githubstate.PRNumber(r.Subject), names, commentsSince)
+		// Do not replay old threads, including for a follower joining while a
+		// shared poll is in flight. Comments have no creation snapshots.
+		comments, err := r.readTransitions(ctx, tx, "github_comment_event", `e.pull_request_number = $5
+            AND e.event = ANY($6::text[]) AND e.payload IS NOT NULL
+            AND least(e.updated_at, e.created_at) >= $7`,
+			args, DeliveryPageSize)
+		if err != nil {
+			return page{}, err
+		}
+		pending.add(comments)
+	}
 	return pending, nil
 }
 
@@ -117,11 +136,21 @@ func (r *Recording) readObservations(ctx context.Context, tx transaction.Tx, pre
 		result.more = true
 		return result, nil
 	}
-	where := match + ` AND e.sequence > $5
+	transitions, err := r.readTransitions(ctx, tx, prefix+"_event", match+" AND e.sequence > $5", args, remaining)
+	if err != nil {
+		return page{}, err
+	}
+	result.add(transitions)
+	return result, nil
+}
+
+func (r *Recording) readTransitions(ctx context.Context, tx transaction.Tx, table, match string, args githubfilters.Args, remaining int) (page, error) {
+	var result page
+	where := match + `
 		AND NOT EXISTS (SELECT 1 FROM github_subscription_observation given
 			WHERE given.subscription_id = $1
 			AND given.event = e.event AND given.sequence = e.sequence)`
-	events, err := r.queryObservations(ctx, tx, prefix+"_event", where, args, remaining+1)
+	events, err := r.queryObservations(ctx, tx, table, where, args, remaining+1)
 	if err != nil {
 		return page{}, err
 	}

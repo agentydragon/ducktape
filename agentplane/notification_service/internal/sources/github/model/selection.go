@@ -74,6 +74,26 @@ func (s Source) CommitObservationSelection() CommitObservationSelection {
 	return selection
 }
 
+// CommentEvents selects current PR comment versions. An action filter asks for
+// a webhook occurrence, which GitHub's list endpoints cannot reconstruct.
+func (s Source) CommentEvents() []EventName {
+	if _, ok := s.Subject.(PullRequestSubject); !ok {
+		return nil
+	}
+	return SelectedCommentEvents(s.Filters())
+}
+
+func SelectedCommentEvents(filters []EventFilter) []EventName {
+	var selected []EventName
+	for _, filter := range filters {
+		if filter.Actions == nil && (filter.Event == EventIssueComment || filter.Event == EventPullRequestReviewComment) &&
+			!slices.Contains(selected, filter.Event) {
+			selected = append(selected, filter.Event)
+		}
+	}
+	return selected
+}
+
 // SelectedCIEvents returns distinct CI event names in a stable order for revision matching.
 // Missing filters leave the projection unknown. A known selection without CI returns an empty array.
 func SelectedCIEvents(filters []EventFilter) []string {
