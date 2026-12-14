@@ -116,22 +116,20 @@ def Stack.semWith (frame : Frame → Except Val Ret → M W Ret) : List Frame �
 def Next.semWith (S : Sem W) (frame : Frame → Except Val Ret → M W Ret) (next : Next) : M W Ret :=
   attempt (Control.sem S next.1) >>= Stack.semWith frame next.2
 
-/-- What the machine does with the frame `f` on the outcome `o`, then with what it pushed, up to `d` frames deep. -/
+/-- What the machine does with the frame `f` on the outcome `o`, then with what it pushed, up to `d` frames deep.
+Deeper is out of fuel, so that a deeper bound only adds results (`Frame.sem_le_succ`); no frame pushes frames more
+than three deep. -/
 def Frame.sem : Nat → Sem W → Frame → Except Val Ret → M W Ret
-  | 0, _, _ => fun _ => unknown "model: frames nest deeper than the machine pushes them"
+  | 0, _, _ => fun _ => outOfFuel
   | d + 1, S, f =>
     Outcome.elim (fun r => guarded (resume S.hooks r f) >>= Next.semWith S (Frame.sem d S)) fun v =>
       guarded (unwind S.hooks v f) >>= Next.semWith S (Frame.sem d S)
 
-/-- No frame pushes frames more than three deep (`loopTest`, `loopBody`, `loopPostTest`, `loopUpdate`). -/
-def Frame.rule (S : Sem W) : Frame → Except Val Ret → M W Ret :=
-  Frame.sem 4 S
-
-/-- What a configuration computes, its control unfolded one level. -/
-def Config.rule (S : Sem W) : Config → M W Ret
-  | (.ret r, f :: k) => attempt (Frame.rule S f (.ok r)) >>= Stack.semWith (Frame.rule S) k
-  | (.raise v, f :: k) => attempt (Frame.rule S f (.error v)) >>= Stack.semWith (Frame.rule S) k
-  | (c, k) => attempt (Control.rule S c) >>= Stack.semWith (Frame.rule S) k
+/-- What a configuration computes, its control unfolded one level, its frames up to `d` deep. -/
+def Config.rule (d : Nat) (S : Sem W) : Config → M W Ret
+  | (.ret r, f :: k) => attempt (Frame.sem d S f (.ok r)) >>= Stack.semWith (Frame.sem d S) k
+  | (.raise v, f :: k) => attempt (Frame.sem d S f (.error v)) >>= Stack.semWith (Frame.sem d S) k
+  | (c, k) => attempt (Control.rule S c) >>= Stack.semWith (Frame.sem d S) k
 
 /-! ## Laws of `attempt` -/
 
@@ -243,7 +241,7 @@ macro_rules
       simp only [Frame.passes, Control.rule, Control.sem, enter, give, loopAdvance, Option.map_some,
         Option.map_none, Option.elim, Option.getD_some, Option.getD_none, Option.isSome_some, Option.isSome_none, guarded_bind_semWith, next_semWith,
         semWith_cons, semWith_nil, attempt_bind_elim, attempt_bind_pure_throw, attempt_map_bind_elim,
-        attempt_pure_bind, attempt_throwVal_bind, elim_ok, elim_error, Frame.rule, frame_sem_ok, frame_sem_error,
+        attempt_pure_bind, attempt_throwVal_bind, elim_ok, elim_error, frame_sem_ok, frame_sem_error,
         resume, unwind, Ret.val?, Ret.vals?, Ret.ref?, Ret.unit?, Ret.flow?, Ret.keys?, bind_assoc, pure_bind,
         throwVal_bind', unknown_bind', ite_bind', Sem.hooks, ite_true, ite_false, Bool.false_eq_true, ↓reduceIte] <;>
       try simp only [Rule.expr, Rule.args, Rule.target, Rule.props, Rule.members, Rule.fields, Rule.binding,
@@ -268,8 +266,8 @@ macro_rules
             try machine_sem)
         | (congr 1; funext _))
 
-theorem Control.rule_eq_expr (S : Sem W) (env : Env) (e : Expr) :
-    Control.rule S (.expr env e) = guarded (enter S.hooks (.expr env e)) >>= Next.semWith S (Frame.rule S) := by
+theorem Control.rule_eq_expr (S : Sem W) (d : Nat) (env : Env) (e : Expr) :
+    Control.rule S (.expr env e) = guarded (enter S.hooks (.expr env e)) >>= Next.semWith S (Frame.sem (d + 4) S) := by
   cases e
   case unary op a =>
     cases op
@@ -284,10 +282,10 @@ def Control.final : Control → Bool
   | _ => false
 
 set_option maxHeartbeats 1000000 in
-theorem Control.rule_eq (S : Sem W) (c : Control) (hc : c.final = false) :
-    Control.rule S c = guarded (enter S.hooks c) >>= Next.semWith S (Frame.rule S) := by
+theorem Control.rule_eq (S : Sem W) (d : Nat) (c : Control) (hc : c.final = false) :
+    Control.rule S c = guarded (enter S.hooks c) >>= Next.semWith S (Frame.sem (d + 4) S) := by
   cases c
-  case expr env e => exact Control.rule_eq_expr S env e
+  case expr env e => exact Control.rule_eq_expr S d env e
   case ret => simp [Control.final] at hc
   case raise => simp [Control.final] at hc
   case args env es => cases es <;> machine_sem <;> machine_close
@@ -349,11 +347,11 @@ theorem Control.rule_eq (S : Sem W) (c : Control) (hc : c.final = false) :
   case forOfNext => simp [Control.final] at hc
 
 /-- The next turn of a `for … of` loop with `n + 1` turns left means entering it, the rest with `n` turns left. -/
-theorem forOfNext_eq (S : Sem W) (n : Nat) (env : Env) (kind : DeclKind) (pattern : BindingPattern) (body : Stmt)
+theorem forOfNext_eq (S : Sem W) (n d : Nat) (env : Env) (kind : DeclKind) (pattern : BindingPattern) (body : Stmt)
     (cursor : IteratorCursor) :
     Control.sem { S with fuel := n + 1 } (.forOfNext env kind pattern body cursor) =
       guarded (enter S.hooks (.forOfNext env kind pattern body cursor)) >>=
-        Next.semWith { S with fuel := n } (Frame.rule { S with fuel := n }) := by
+        Next.semWith { S with fuel := n } (Frame.sem (d + 4) { S with fuel := n }) := by
   machine_sem
   simp only [loopIterator]
   machine_sem <;> machine_close

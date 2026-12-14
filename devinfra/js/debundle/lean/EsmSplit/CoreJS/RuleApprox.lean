@@ -258,7 +258,7 @@ variable {S : Sem W} {F : Nat → Sem W} (h : Sem.approx S F)
 
 include h
 
-private theorem chain_approx (env : Env) (steps : List (ChainStep Expr)) (value receiver : Val) (skipped : Bool) :
+theorem chain_approx (env : Env) (steps : List (ChainStep Expr)) (value receiver : Val) (skipped : Bool) :
     Approx (evalChain (S.expr env) (S.args env) S.call steps value receiver skipped)
       fun k => evalChain ((F k).expr env) ((F k).args env) (F k).call steps value receiver skipped := by
   induction steps generalizing value receiver skipped with
