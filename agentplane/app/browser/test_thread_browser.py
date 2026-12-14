@@ -31,7 +31,14 @@ from playwright.async_api import (
 from python.runfiles import Runfiles
 from sqlalchemy import func, select, update
 
-from agentplane.app.frontend.testing.history_interactions import frames, holding_still, read_at, tool_call_in, wheel
+from agentplane.app.frontend.testing.history_interactions import (
+    frames,
+    holding_still,
+    read_at,
+    scroll_into_tool_output,
+    tool_call_in,
+    wheel,
+)
 from agentplane.app.testing import thread_view_marks
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.history_requests import older_page_bound
@@ -1775,13 +1782,7 @@ async def test_opening_a_call_while_output_streams_in_keeps_it_collapsible(threa
             await expect(show_all).to_be_visible()
         await three_delivered.wait()
         await read_at(page, show_all, 0.3)
-        await show_all.click()
-        collapse = call.locator(".agentplane-output-disclosure .ui-disclosure-summary")
-        output_line = call.locator('.ui-clamped-block[data-label="Output"] .cm-line').filter(has_text="output line 45")
-        await wheel(page, 500)
-        await expect(output_line).to_be_visible()
-        await read_at(page, output_line, 0.5)
-        await expect(collapse).to_be_in_viewport()
+        collapse, _ = await scroll_into_tool_output(page, call, show_all)
         await collapse.click()
         await expect(collapse).to_have_attribute("aria-expanded", "false")
     assert len(delivered) >= 3, "the tail's output was not arriving while the call was opened"
