@@ -1,6 +1,7 @@
 module
 
 import Operations.OrderedMachine
+import Operations.SuspendExchange
 import Operations.GraphRealization
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
@@ -15,35 +16,56 @@ private def checkedLink (p : Program) (w : World) (d : Display) : IO (CheckedLin
   | .ok linked ready => return ⟨linked, ready, h⟩
   | _ => throw (IO.userError "machine fixture failed to link")
 
+open SuspendExchange in
+private structure Delivery {p : Program} {w : World} {d : Display}
+    (l : CheckedLink p w d) (entry : String) (reject : Bool) where
+  cells : EntryExports.Bindings
+  resolved : EntryExports.resolve entry l.linked = .ok cells
+  paused : State w
+  hit : startup l 256 = .ok () paused
+  live : Addr
+  result : Addr
+  promise : Addr
+  saved : waiting paused result promise reject = true
+  value : Val
+  answer : Val
+  done : OrderedMachine.observed cells live result promise value answer
+    (Machine.drainJobs 256 256 paused) = true
+
 private def checkRun {p : Program} {w : World} {d : Display}
-    (l : CheckedLink p w d) (reject : Bool) : IO Unit := do
-  let cells ← IO.ofExcept (EntryExports.resolve "entry.mjs" l.linked)
+    (l : CheckedLink p w d) (entry : String) (reject : Bool) : IO (Delivery l entry reject) := do
+  let ⟨cells, resolved⟩ ← show IO {cs // EntryExports.resolve entry l.linked = .ok cs} from do
+    match h : EntryExports.resolve entry l.linked with
+    | .ok cs => return ⟨cs, h⟩
+    | .error why => throw (IO.userError why)
   let cell (name : String) : IO Addr := do
     let some a := cells.lookup name | throw (IO.userError s!"missing export {name}")
     return a
   let live ← cell "live"
   let result ← cell "result"
   let late ← cell "late"
-  let .ok () paused := Machine.runUnits true 256 (unitsOf l.linked) l.ready
-    | throw (IO.userError "machine stopped before draining jobs")
+  let ⟨paused, hit⟩ ← show IO {s // SuspendExchange.startup l 256 = .ok () s} from do
+    match h : SuspendExchange.startup l 256 with
+    | .ok () s => return ⟨s, h⟩
+    | _ => throw (IO.userError "machine stopped before draining jobs")
   let .ok (.obj promise) _ := readCell result paused | throw (IO.userError "missing async promise")
   let .ok (.num 1) _ := readCell live paused | throw (IO.userError "missing pre-await write")
   let .ok (.num 40) _ := readCell late paused | throw (IO.userError "late initializer did not run")
-  let [.reaction kind none (some handler) (.num 2)] := paused.jobs.toList
-    | throw (IO.userError "expected exactly one pending await job")
-  let .ok (some (frames, target, rejected)) _ := Machine.continuation? handler paused
-    | throw (IO.userError "missing saved machine frames")
-  unless rejected == reject && kind == (if reject then .reject else .fulfill) && !frames.isEmpty &&
-      target == promise && (paused.objAt promise).bind Obj.promise == some (.pending []) do
-    throw (IO.userError "the pending job does not resume the exported promise")
+  let [.reaction _ none (some _) (.num 2)] := paused.jobs.toList
+    | throw (IO.userError "expected exactly one pending await job with argument 2")
+  let .isTrue saved := (inferInstance : Decidable
+      (SuspendExchange.waiting paused result promise reject = true))
+    | throw (IO.userError "the pending job does not resume the exported promise")
   let expected : Float := if reject then 38 else 49
   let answer := Val.num (expected + 1)
   let observe := fun (a id : Addr) (out : Res w Unit) =>
     OrderedMachine.observed cells a result id (.num expected) answer out
+  let .isTrue success := (inferInstance : Decidable
+      (observe live promise (Machine.drainJobs 256 256 paused) = true))
+    | throw (IO.userError "the saved continuation did not complete the named delivery")
   let full := Machine.runProgram true w d 256 p
-  let .isTrue success := (inferInstance : Decidable (observe live promise full = true))
-    | throw (IO.userError "the machine did not complete the named delivery")
-  have _reads := OrderedMachine.observed_success success
+  unless observe live promise full do
+    throw (IO.userError "the machine did not complete the named delivery")
   let .ok () final := full | throw (IO.userError "missing final state")
   let twin ← cell "twin"
   let decoy ← cell "decoy"
@@ -52,21 +74,26 @@ private def checkRun {p : Program} {w : World} {d : Display}
       (final.cellAt twin).bind Binding.value == some (.num expected) &&
       (final.objAt other).bind Obj.promise == some (.fulfilled answer) do
     throw (IO.userError "expected distinct cells and promises with identical results")
-  if observe twin promise full || observe live other full then
+  if observe twin promise full || observe live other full ||
+      SuspendExchange.waiting paused result other reject then
     throw (IO.userError "matched a different cell or promise by value")
 
   let small := Machine.runProgram true w d 8 p
   let .fuel := small | throw (IO.userError "expected machine budget exhaustion")
   let noJobs := Machine.drainJobs 256 0 paused
   let .fuel := noJobs | throw (IO.userError "an exhausted job budget ran the continuation")
-  let lost := Machine.drainJobs 256 256 { paused with jobs := #[] }
+  let missing := { paused with jobs := #[] }
+  if SuspendExchange.waiting missing result promise reject then
+    throw (IO.userError "accepted a lost continuation")
+  let lost := Machine.drainJobs 256 256 missing
   let .ok () skipped := lost | throw (IO.userError "empty drain should return normally")
   unless (skipped.objAt promise).bind Obj.promise == some (.pending []) do
     throw (IO.userError "the missing continuation settled the async promise")
   if [small, noJobs, lost].any (observe live promise) then
     throw (IO.userError "a budget stop or missing continuation counted as completion")
+  return ⟨cells, resolved, paused, hit, live, result, promise, saved, .num expected, answer, success⟩
 
-private def check (source : String) (outputDir : System.FilePath) (reject : Bool) : IO Unit := do
+private def check (source : String) (outputDir : System.FilePath) (reject exchange : Bool) : IO Unit := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program
     (some parsed.writtenImports.toList))
@@ -75,20 +102,15 @@ private def check (source : String) (outputDir : System.FilePath) (reject : Bool
   match initialized : GraphState.init [HostPromise.ecmascript] "entry.mjs" input with
   | .error why => throw (IO.userError why)
   | .ok graph =>
-    let move : MoveOperation := ⟨"entry.mjs", "tag.mjs", [0], .exact []⟩
+    let move : MoveOperation := if exchange then ⟨"entry.mjs", "right.mjs", [1], .exact []⟩
+      else ⟨"entry.mjs", "tag.mjs", [0], .exact []⟩
     let rename : RenameOperation := ⟨"entry.mjs", "start", "renamedStart"⟩
     let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
     match log : applyKeepGoing step (graph, #[]) [.move move, .rename rename] with
-    | ((next, _), refused) =>
-      unless refused.isEmpty && next.startupDisplay.any (fun (_, v) => v == "renamedStart") do
-        throw (IO.userError "missing ordered move or final rename")
-      let .isTrue ordered := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
-        | throw (IO.userError "missing ordered links")
-      let left ← checkedLink graph.installed world next.startupDisplay
-      let right ← checkedLink next.layout.installed world next.startupDisplay
-      let .isTrue ok := (inferInstance : Decidable
-          (OrderedMachine.compatible (OrderedMachine.active left) (OrderedMachine.active right) = true))
-        | throw (IO.userError "unsupported change to a machine scope")
+    | ((next, levels), refused) =>
+      unless refused.isEmpty && levels.toList == [some (.allOutcomes, [move]), none] &&
+          next.startupDisplay.any (fun (_, v) => v == "renamedStart") do
+        throw (IO.userError "missing all-outcomes move or final rename")
       let checked := next.checked
       let mut parts : List EsmSplit.ModuleFiles.OutputPart := []
       for part in checked.parts do
@@ -106,22 +128,51 @@ private def check (source : String) (outputDir : System.FilePath) (reject : Bool
             throw (IO.userError "expected a physical split")
           let actual := GraphRealization.decode input next printed
           let ⟨decoded⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual checked.program)
-          have transfer := OrderedMachine.staged initialized log ordered decoded left right ok 248
-          match installed : actual >>= (LinkedInput.installTemplates · next.templates) with
-          | .error why => throw (IO.userError why)
-          | .ok candidate =>
-            have same := Except.ok.inj (installed.symm.trans transfer.1)
-            unless (candidate.find templateProviderName).isSome do
-              throw (IO.userError "missing template provider")
-            let output ← checkedLink candidate world next.startupDisplay
-            have _sameRuns : Machine.runProgram true world next.startupDisplay 256 graph.installed =
-                Machine.runProgram true world next.startupDisplay 256 candidate := by
-              rw [same]; exact transfer.2.2.2.1
-            checkRun left reject
-            checkRun output reject
-            pure (.ok ())
+          if exchange then
+            let .isTrue strength := (inferInstance : Decidable (next.layout.strength = .allOutcomes))
+              | throw (IO.userError "expected all-outcomes layout")
+            let c ← IO.ofExcept (SuspendExchange.check graph.installed next.layout.installed 2)
+            match h : graph.before.modules.find? (·.name == graph.entry) with
+            | none => throw (IO.userError "missing entry module")
+            | some m =>
+              let run ← checkRun (c.pair.before.forWorld world next.startupDisplay) m.name reject
+              have transfer := SuspendExchange.staged (n := 248) initialized log strength decoded c
+                (List.mem_of_find?_eq_some h) run.resolved run.hit run.saved run.done
+              match installed : actual >>= (LinkedInput.installTemplates · next.templates) with
+              | .error why => throw (IO.userError why)
+              | .ok candidate =>
+                have same := Except.ok.inj (installed.symm.trans transfer.1)
+                have _resumed : ∃ final,
+                    Machine.runProgram true world next.startupDisplay 256 candidate = .ok () final := by
+                  obtain ⟨_, final, _, _, _, _, resumed, _⟩ := transfer.2.2.2.2
+                  rw [same]
+                  exact ⟨final, resumed⟩
+                pure (.ok ())
+          else
+            let .isTrue ordered := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
+              | throw (IO.userError "missing ordered links")
+            let left ← checkedLink graph.installed world next.startupDisplay
+            let right ← checkedLink next.layout.installed world next.startupDisplay
+            let .isTrue ok := (inferInstance : Decidable
+                (OrderedMachine.compatible (OrderedMachine.active left) (OrderedMachine.active right) = true))
+              | throw (IO.userError "unsupported change to a machine scope")
+            have transfer := OrderedMachine.staged initialized log ordered decoded left right ok 248
+            match installed : actual >>= (LinkedInput.installTemplates · next.templates) with
+            | .error why => throw (IO.userError why)
+            | .ok candidate =>
+              have same := Except.ok.inj (installed.symm.trans transfer.1)
+              unless (candidate.find templateProviderName).isSome do
+                throw (IO.userError "missing template provider")
+              let output ← checkedLink candidate world next.startupDisplay
+              have _sameRuns : Machine.runProgram true world next.startupDisplay 256 graph.installed =
+                  Machine.runProgram true world next.startupDisplay 256 candidate := by
+                rw [same]; exact transfer.2.2.2.1
+              discard <| checkRun left "entry.mjs" reject
+              discard <| checkRun output "entry.mjs" reject
+              pure (.ok ())
         IO.ofExcept result
 
 public def main (args : List String) : IO Unit := do
-  let [entry, output, path] := args | throw (IO.userError "expected entry, output, await path")
-  check (← IO.FS.readFile entry) output (path == "reject")
+  let [entry, output, path, layout] := args
+    | throw (IO.userError "expected entry, output, await path, layout")
+  check (← IO.FS.readFile entry) output (path == "reject") (layout == "exchange")
