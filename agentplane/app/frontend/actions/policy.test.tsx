@@ -85,7 +85,7 @@ it("uses the generated watch and drops the old subject when the target changes",
   );
   const first = watch.calls[0]!;
   expect(first.url).toContain("identity.uid=first");
-  expect(first.url).toContain("identity.name=old");
+  expect(first.url).not.toContain("identity.name");
   await act(async () =>
     first.handlers.onFrame({ actionPolicy: { identity: { uid: "first", name: "old" }, synced: true } })
   );
@@ -121,7 +121,7 @@ it("requires the exact Identity on every frame and clears the previous incarnati
   const replacement = { ...original, uid: "second" };
   const { container, rerender } = await mountWithMantine(<ActionPolicyWatch subject={original} />);
   const first = watch.calls[0]!;
-  expect(first.url).toBe("/upstream/actions/v1/action-policy:watch?identity.name=builder&identity.uid=first");
+  expect(first.url).toBe("/upstream/actions/v1/action-policy:watch?identity.uid=first");
   await act(async () => first.handlers.onFrame({ actionPolicy: { identity: original, synced: true } }));
   expect(container.textContent).toContain("No auto-approval rules for this Identity.");
   await rerender(<ActionPolicyWatch subject={replacement} />);
