@@ -3974,3 +3974,24 @@ js_test(
     entry_point = "implicit_source_test.mjs",
     env = {"IMPLICIT_SOURCE_RUNNER": "$(rootpath :implicit_source_runner)"},
 )
+
+lean_library(
+    name = "operations_argument_source",
+    testonly = True,
+    srcs = ["Operations/ArgumentSource.lean"],
+    module_system = True,
+    deps = [":operations_implicit_source"],
+)
+
+lean_proof_test(
+    name = "argument_source_axioms_test",
+    modules = ["Operations.ArgumentSource"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ArgumentSource.conversion_throw",
+        "EsmSplit.Approaches.Operations.ArgumentSource.invoke_frame",
+        "EsmSplit.Approaches.Operations.ArgumentSource.invoke_stock",
+        "EsmSplit.Approaches.Operations.ArgumentSource.split_args",
+        "EsmSplit.Approaches.Operations.ArgumentSource.stock",
+    ],
+    deps = [":operations_argument_source"],
+)
