@@ -1,11 +1,18 @@
 """Agentplane dashboard layout: four summary stats above two columns of time series."""
 
 from grafana_foundation_sdk.builders import stat
-from grafana_foundation_sdk.builders.common import ReduceDataOptions, VizLegendOptions
+from grafana_foundation_sdk.builders.common import ReduceDataOptions, StackingConfig, VizLegendOptions
 from grafana_foundation_sdk.builders.dashboard import Dashboard, FieldColor, ThresholdsConfig
 from grafana_foundation_sdk.models import common, dashboard
 
-from cluster.cdk8s.monitoring.dashboards.foundation import line_panel, mimir, mimir_query
+from cluster.cdk8s.monitoring.dashboards.foundation import HeaderLink, line_panel, mimir, mimir_query
+
+_PAGES = {
+    "agentplane-services": "Services",
+    "agentplane": "Sampler",
+    "agentplane-postgres": "PostgreSQL",
+    "agentplane-notifications": "GitHub notifications",
+}
 
 
 class AgentplaneDashboard:
@@ -66,16 +73,22 @@ class AgentplaneDashboard:
         description: str,
         *queries: tuple[str, str],
         min_value: float | None = 0,
+        stacked: bool = False,
+        slot: int | None = None,
     ) -> None:
+        # Keep existing panel links stable when a chart moves.
+        position = number if slot is None else slot
         panel = (
             line_panel()
             .id(number + 5)
             .title(title)
             .description(description)
-            .grid_pos(dashboard.GridPos(h=8, w=12, x=12 * (number % 2), y=4 + 8 * (number // 2)))
+            .grid_pos(dashboard.GridPos(h=8, w=12, x=12 * (position % 2), y=4 + 8 * (position // 2)))
             .unit(unit)
             .legend(VizLegendOptions().display_mode(common.LegendDisplayMode.LIST).show_legend(True))
         )
+        if stacked:
+            panel.stacking(StackingConfig().mode(common.StackingMode.NORMAL).group("A")).fill_opacity(50)
         if min_value is not None:
             panel.min(min_value)
         for ref, (expr, legend) in zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", queries, strict=False):
@@ -85,4 +98,9 @@ class AgentplaneDashboard:
     def build(self) -> dashboard.Dashboard:
         built = self._dashboard.build()
         built.schema_version = 39
+        built.links = [
+            HeaderLink(title=title, icon="dashboard", url=f"/d/{uid}", keep_time=True)
+            for uid, title in _PAGES.items()
+            if uid != built.uid
+        ]
         return built

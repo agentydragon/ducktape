@@ -195,6 +195,8 @@ py_library(
     data = [
         "//cluster/cdk8s/monitoring/dashboards:agentplane.json",
         "//cluster/cdk8s/monitoring/dashboards:agentplane-notifications.json",
+        "//cluster/cdk8s/monitoring/dashboards:agentplane-postgres.json",
+        "//cluster/cdk8s/monitoring/dashboards:agentplane-services.json",
         "//cluster/cdk8s/monitoring/dashboards:authentik.json",
         "//cluster/cdk8s/monitoring/dashboards:buildbuddy-executor-pool.json",
         "//cluster/cdk8s/monitoring/dashboards:cilium-agent.json",

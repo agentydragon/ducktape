@@ -7,14 +7,9 @@ from cluster.cdk8s.monitoring.dashboards.agentplane_panels import AgentplaneDash
 _DIRECTIONS = (("model_to_cell", "Model → tool"), ("cell_to_model", "Tool → model"))
 _JOB = 'job="agentplane/central-sampler"'
 _NS = 'namespace="agentplane-staging"'
-_SERVICES = "central-sampler|actions|history-service|llm-ingress|app"
-_CONTAINERS = f'{_NS},container=~"{_SERVICES}"'
 _PENDING = f"sampler_pending_provider_events{{{_JOB}}}"
 _AGE = f"sampler_oldest_unpersisted_event_age_seconds{{{_JOB}}}"
 _AVAILABLE = f'kube_deployment_status_replicas_available{{{_NS},deployment="central-sampler"}}'
-_WAL = _NS
-_ARCHIVER = _NS
-_BACKUP_BUCKET = 'namespace="seaweedfs",bucket="agentplane-staging-db-backups"'
 
 
 def _quantile(metric: str, q: float = 0.95, *, group: str = "", filters: str = "") -> str:
@@ -30,7 +25,7 @@ def _replica(expr: str) -> str:
 
 def build_dashboard() -> dashboard.Dashboard:
     result = AgentplaneDashboard(
-        "Sampler and services",
+        "Sampler",
         "agentplane",
         "Agentplane staging. Follow provider events from the network read through persistence and tool dispatch.",
         "inference",
@@ -134,43 +129,27 @@ def build_dashboard() -> dashboard.Dashboard:
         "short",
         "Connections by state across staging database instances.",
         (f'sum by (state) (cnpg_backends_total{{{_NS},datname="central_sampler"}})', "{{state}}"),
+        stacked=True,
     )
     result.chart(
-        10,
-        "Available replicas",
+        50,
+        "History export backlog · Sessions",
         "short",
-        "Ready-to-serve replicas of core staging deployments.",
-        (
-            f'max by (deployment) (kube_deployment_status_replicas_available{{{_NS},deployment=~"{_SERVICES}"}})',
-            "{{deployment}}",
-        ),
+        "Distinct Sessions with journal entries not yet covered by a completed History snapshot. Each Sampler replica "
+        "reports the same database-wide gauge; max avoids counting it once per replica. HTTP body handoff cleanup is "
+        "a separate queue and is not included.",
+        (f"max(sampler_history_export_pending_sessions{{{_JOB}}})", "Pending Sessions"),
+        slot=10,
     )
     result.chart(
-        11,
-        "Container restarts · 15 min",
+        51,
+        "History export backlog · entries",
         "short",
-        "Rolling 15-minute increase across core service containers. Planned pod replacements do not count as restarts.",
-        (
-            f"sum by (container) (increase(kube_pod_container_status_restarts_total{{{_CONTAINERS}}}[15m]))",
-            "{{container}}",
-        ),
-    )
-    result.chart(
-        12,
-        "CPU usage",
-        "suffix: cores",
-        "Five-minute CPU usage summed across replicas.",
-        (
-            f'sum by (container) (rate(container_cpu_usage_seconds_total{{{_CONTAINERS},cpu="total"}}[5m]))',
-            "{{container}}",
-        ),
-    )
-    result.chart(
-        13,
-        "Memory working set",
-        "bytes",
-        "Container working set summed across replicas.",
-        (f"sum by (container) (container_memory_working_set_bytes{{{_CONTAINERS}}})", "{{container}}"),
+        "Journal entries not yet covered by a completed History snapshot. Each Sampler replica reports the same "
+        "database-wide gauge; max avoids counting it once per replica. HTTP body handoff cleanup is a separate queue "
+        "and is not included.",
+        (f"max(sampler_history_export_pending_entries{{{_JOB}}})", "Pending entries"),
+        slot=11,
     )
     for offset, (direction, label) in enumerate(_DIRECTIONS):
         selector = f'{_JOB},direction="{direction}"'
@@ -185,6 +164,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 f"sum by (phase) (rate(sampler_handoff_phase_seconds_sum{{{selector}}}[5m])) / scalar({count})",
                 "{{phase}}",
             ),
+            stacked=True,
         )
         result.chart(
             16 + offset,
@@ -197,6 +177,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 f" / scalar({count})",
                 "{{operation_group}}",
             ),
+            stacked=True,
         )
         boundary = (
             "From a usable model reply to the host frame write attempt for the first tool."
@@ -249,6 +230,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 f" / sum by (phase) (rate(sampler_javascript_send_phase_seconds_count{{{selector}}}[5m]))",
                 "{{phase}}",
             ),
+            stacked=True,
         )
     result.chart(
         26,
@@ -260,6 +242,7 @@ def build_dashboard() -> dashboard.Dashboard:
             f"sum by (source, outcome) (increase(sampler_turn_checkpoint_lookups_total{{{_JOB}}}[5m]))",
             "{{source}} · {{outcome}}",
         ),
+        stacked=True,
     )
     completions = f"sum(increase(sampler_terminal_wire_reads_count{{{_JOB}}}[5m]))"
     result.chart(
@@ -387,6 +370,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "Estimated verified rows used by successful renders with a matching turn checkpoint. "
         "Each distinct row counts once per render, either reused from the previous working set or fetched from PostgreSQL.",
         (f"sum by (source) (increase({rows}{{{_JOB}}}[5m]))", "{{source}}"),
+        stacked=True,
     )
     result.chart(
         41,
@@ -403,6 +387,8 @@ def build_dashboard() -> dashboard.Dashboard:
         "Estimated successful renders with a matching turn checkpoint. Cold means no previous working set. "
         "With a previous set, a hit reused at least one row and a miss reused none.",
         (f"sum by (reuse) (increase({renders}[5m]))", "{{reuse}}"),
+        slot=12,
+        stacked=True,
     )
     result.chart(
         43,
@@ -411,101 +397,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "The same renders grouped by whether their working set was retained for the next request. "
         "A render can reuse rows and still exceed the 1 MiB or 1,024-row limit. Oversized sets are discarded in full.",
         (f"sum by (result) (increase({renders}[5m]))", "{{result}}"),
-    )
-    result.chart(
-        44,
-        "PostgreSQL WAL · cluster and database attribution",
-        "Bps",
-        "Five-minute rate of WAL bytes generated by the cluster and attributed to top-level statements by database. "
-        "Rates are calculated per PostgreSQL Pod before selecting one series, so statistics resets are handled and "
-        "replicas are not added together. The statement totals omit background and non-statement WAL. "
-        "pg_stat_statements can evict entries; a resulting counter decrease can appear as a rate spike.",
-        (f"max by (datname) (rate(cnpg_sampler_wal_bytes_total{{{_WAL}}}[5m]))", "{{datname}} · statements"),
-        (f"max(rate(cnpg_sampler_wal_cluster_bytes_total{{{_NS}}}[5m]))", "Cluster total"),
-    )
-    wal_bytes = f"cnpg_sampler_wal_bytes_total{{{_WAL}}}"
-    wal_fpi = f"cnpg_sampler_wal_fpi_total{{{_WAL}}}"
-    cluster_wal_bytes = f"cnpg_sampler_wal_cluster_bytes_total{{{_NS}}}"
-    cluster_wal_fpi = f"cnpg_sampler_wal_cluster_fpi_total{{{_NS}}}"
-    result.chart(
-        45,
-        "WAL bytes per full-page image · indicator",
-        "bytes",
-        "Five-minute ratio of WAL bytes to full-page images from top-level statements by database and from the full "
-        "cluster counters. PostgreSQL does not expose pre-compression bytes saved by wal_compression; these "
-        "workload-sensitive ratios are indicators, not compression ratios. They include non-image WAL bytes in the "
-        "numerator and are absent when there are no full-page images.",
-        (
-            f"max by (datname) (rate({wal_bytes}[5m])) / (max by (datname) (rate({wal_fpi}[5m])) > 0)",
-            "{{datname}} · statements",
-        ),
-        (f"max(rate({cluster_wal_bytes}[5m])) / (max(rate({cluster_wal_fpi}[5m])) > 0)", "Cluster total"),
-    )
-    result.chart(
-        52,
-        "Full-page images · cluster and statement activity",
-        "suffix: FPIs/s",
-        "Five-minute rates. Cluster totals include background and non-statement WAL. Database series are the "
-        "full-page images attributed to top-level statements by pg_stat_statements. Rates are calculated per Pod "
-        "before selecting one value so replicas are not double-counted.",
-        (f"max(rate({cluster_wal_fpi}[5m]))", "Cluster total"),
-        (f"max by (datname) (rate({wal_fpi}[5m]))", "{{datname}} · statements"),
-    )
-    result.chart(
-        46,
-        "Archived WAL · raw 16 MiB equivalents",
-        "Bps",
-        "Five-minute rate of successfully archived WAL segments converted to their raw PostgreSQL segment size. "
-        "This is the pre-compression input equivalent; it is not the compressed size stored in SeaweedFS. "
-        "Rates are calculated per Pod before selecting one value across the primary transition.",
-        (
-            f"max(rate(cnpg_pg_stat_archiver_archived_count{{{_ARCHIVER}}}[5m])) * 16 * 1024 * 1024",
-            "Raw WAL segment equivalents",
-        ),
-    )
-    result.chart(
-        47,
-        "WAL archive failures · 15 min",
-        "short",
-        "Increase in PostgreSQL archive failures over 15 minutes, deduplicated across database instances.",
-        (f"max(increase(cnpg_pg_stat_archiver_failed_count{{{_ARCHIVER}}}[15m]))", "Failures"),
-    )
-    result.chart(
-        48,
-        "Agentplane database backup bucket size",
-        "bytes",
-        "SeaweedFS logical and physical bucket size for the shared Agentplane PostgreSQL Cluster's CNPG backup destination. "
-        "It contains WAL and base backups for all databases in that Cluster, compressed with gzip; physical size is a "
-        "SeaweedFS estimate and may include its own allocation effects.",
-        (f"max by (bucket) (SeaweedFS_s3_bucket_size_bytes{{{_BACKUP_BUCKET}}})", "Logical · {{bucket}}"),
-        (f"max by (bucket) (SeaweedFS_s3_bucket_physical_size_bytes{{{_BACKUP_BUCKET}}})", "Physical · {{bucket}}"),
-    )
-    result.chart(
-        49,
-        "Agentplane backup bucket · net logical size change",
-        "Bps",
-        "One-hour linear trend of the SeaweedFS logical bucket-size gauge. This includes compressed base backups and "
-        "WAL for all Agentplane databases, and reflects retention deletions as well as new objects. Negative values "
-        "show net shrinkage. Multiple metric reporters are deduplicated by taking the maximum slope for this bucket.",
-        (f"max by (bucket) (deriv(SeaweedFS_s3_bucket_size_bytes{{{_BACKUP_BUCKET}}}[1h]))", "{{bucket}}"),
-        min_value=None,
-    )
-    result.chart(
-        50,
-        "History export backlog · Sessions",
-        "short",
-        "Distinct Sessions with journal entries not yet covered by a completed History snapshot. Each Sampler replica "
-        "reports the same database-wide gauge; max avoids counting it once per replica. HTTP body handoff cleanup is "
-        "a separate queue and is not included.",
-        (f"max(sampler_history_export_pending_sessions{{{_JOB}}})", "Pending Sessions"),
-    )
-    result.chart(
-        51,
-        "History export backlog · entries",
-        "short",
-        "Journal entries not yet covered by a completed History snapshot. Each Sampler replica reports the same "
-        "database-wide gauge; max avoids counting it once per replica. HTTP body handoff cleanup is a separate queue "
-        "and is not included.",
-        (f"max(sampler_history_export_pending_entries{{{_JOB}}})", "Pending entries"),
+        slot=13,
+        stacked=True,
     )
     return result.build()

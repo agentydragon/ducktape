@@ -95,6 +95,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "Estimated counts by reason. ingress_busy means a full queue. admission_timeout means the queue wait expired. "
         "Check body_timeout and ingest_timeout for stalls after admission.",
         (f"sum by (reason) (increase({_WEBHOOK}_failures_total{{{_JOB}}}[5m]))", "{{reason}}"),
+        stacked=True,
     )
     result.chart(
         2,
@@ -162,6 +163,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "suffix: queries/s",
         "Five-minute rates of raw matching queries returning zero or more deliveries, before the final mailbox checks.",
         (f"sum by (outcome) (rate({_GITHUB}_matches_total{{{_JOB}}}[5m]))", "{{outcome}}"),
+        stacked=True,
     )
     result.chart(
         11,
@@ -169,6 +171,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "short",
         f"{_LIFETIME} A matching webhook may arrive after the poll. A change without a receipt at poll time alone does not prove a lost delivery.",
         (f"sum by (webhook) ({_GITHUB}_branch_observations_total{{{_JOB}}})", "{{webhook}}"),
+        stacked=True,
     )
     result.chart(
         12,
@@ -176,6 +179,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "suffix: reads/s",
         "Five-minute rates of completed GitHub subscription reads, including retries and deferred work.",
         (f"sum by (outcome) (rate({_RECONCILIATION}_completed{{{_JOB}}}[5m]))", "{{outcome}}"),
+        stacked=True,
     )
     result.chart(
         13,
@@ -193,6 +197,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "short",
         "Estimated number of append calls by gRPC status across sources. A call can contain multiple entries.",
         (f"sum by (code) (increase(agentplane_notifications_mailbox_append_rpc_total{{{_JOB}}}[5m]))", "{{code}}"),
+        stacked=True,
     )
     result.chart(
         15,
@@ -212,6 +217,7 @@ def build_dashboard() -> dashboard.Dashboard:
             f"sum by (provider, reason) (increase(agentplane_notifications_mailbox_retries_total{{{_JOB}}}[5m]))",
             "{{provider}} · {{reason}}",
         ),
+        stacked=True,
     )
     result.chart(
         17,
@@ -292,6 +298,7 @@ def build_dashboard() -> dashboard.Dashboard:
                     f'sum by (resource) (rate({_PR_API_REQUESTS}{{{_JOB},scope="{scope}",outcome="{outcome}"}}[5m]))',
                     "{{resource}}",
                 ),
+                stacked=True,
             )
     result.chart(
         30,
@@ -299,6 +306,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "short",
         "Actual GitHub responses that start or extend a provider block, summed across replicas by resource and scope. Includes responses with zero remaining quota. Local pacing decisions are not counted here.",
         (f"sum by (resource, scope) (increase({_PR_API_RATE_LIMITS}{{{_JOB}}}[5m]))", "{{resource}} · {{scope}}"),
+        stacked=True,
     )
     for offset, percentile in enumerate((50, 95, 99)):
         result.chart(

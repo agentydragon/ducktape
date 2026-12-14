@@ -46,9 +46,35 @@ def test_embedded_dashboard_inputs_resolve_to_provisioned_datasource_uids(scratc
 def test_agentplane_dashboard_links_and_folder(scratch_app: App) -> None:
     resources = grafana_instance.chart(scratch_app).to_json()
     dashboards = {doc["metadata"]["name"]: doc["spec"] for doc in resources if doc["kind"] == "GrafanaDashboard"}
-    for name in ("agentplane", "agentplane-notifications"):
+    pages = {"agentplane", "agentplane-notifications", "agentplane-postgres", "agentplane-services"}
+    for name in pages:
         assert dashboards[name]["folder"] == "Agentplane"
-        assert json.loads(dashboards[name]["json"])["uid"] == name
+        dashboard = json.loads(dashboards[name]["json"])
+        assert dashboard["uid"] == name
+        assert {link["url"] for link in dashboard["links"] if link["keepTime"]} == {
+            f"/d/{uid}" for uid in pages - {name}
+        }
+        panels = dashboard["panels"]
+        assert len({p["id"] for p in panels}) == len(panels)
+        assert len({(p["gridPos"]["x"], p["gridPos"]["y"]) for p in panels}) == len(panels)
+        stacked = {
+            p["title"]
+            for p in panels
+            if p["fieldConfig"]["defaults"].get("custom", {}).get("stacking", {}).get("mode") == "normal"
+        }
+        assert stacked
+        if name == "agentplane-postgres":
+            assert stacked == {
+                "Statement WAL by database",
+                "Statement full-page images by database",
+                "Connections by database",
+            }
+        if name == "agentplane":
+            assert "cnpg_sampler_wal" not in dashboards[name]["json"]
+            assert "Stream throughput" not in stacked
+        if name == "agentplane-notifications":
+            assert "Webhook traffic" not in stacked
+            assert "Mailbox retries scheduled · 5 min" in stacked
 
 
 if __name__ == "__main__":
