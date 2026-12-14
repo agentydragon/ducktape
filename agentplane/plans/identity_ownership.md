@@ -132,7 +132,8 @@ Session names it, many Sessions can name it, and no Session or Sandbox owns its 
 A hosted Session runs its harness inside the Sandbox. A central Session runs in the sampler and acts in
 attached Sandboxes through their execution service.
 
-**Invariant:** a Session has at most one bound Identity at a time. It must never act as another
+**Invariant:** an Environment serves at most one Identity at a time. A Session has at most
+one bound Identity at a time. It must never act as another
 Identity, whether through a host, an attached executor or a direct service call. An unbound
 Session cannot act. The proposed guard requires every running Environment hosting or attached
 to a Session to match its exact Identity UID. Apply it to every attachment, including when a
@@ -149,21 +150,22 @@ its original Identity. What must survive the split?
 
 - If selected context suffices, could B continue in a new Session and fresh Environment under
   the new Identity, leaving both original bindings intact?
-- If B must keep its Session ID, could it change Identity and move to a different Environment?
-  If A and B share a running Environment, B cannot keep using it after the split.
-- If B already has a dedicated Environment, does keeping that Environment justify changing
-  its binding too? Compare with moving just the workspace.
+- In the proposed many-to-many model, could a central B keep its Session ID, detach from
+  A's Environment and change Identity before attaching to another executor?
+- A [hosted B](session_environment_model.md#session-relationships) must keep its host and
+  harness storage. If A and B share that host, they cannot continue there under different
+  Identities. If B has a dedicated host, could changing both bindings preserve B?
 
 Moving an Environment and **all** its Sessions together is a separate use case: it preserves
 their shared authority and cannot by itself split A from B. If supported, consider a single
 operator action to move the group from Identity X to Y. The stopped-only rules below are an
 earlier proposal for comparison.
 
-Walk through a Sandbox hosting Claude Code and Codex, also attached to a central Session.
+Walk through an Environment hosting Claude Code and Codex, also attached to a central Session.
 Native commands use the [Environment's egress authority](../egress/SPEC.md#identity).
 The [central sampler](../sampler/SPEC.md#action-tools) submits code-mode Actions for the
 Session even without an executor. Track the submitting Identity separately from the
-execution profile an Action uses. Pausing the Sandbox alone does not pause those submissions.
+execution profile an Action uses. Pausing the Environment alone does not pause those submissions.
 
 - **Pause and restart.** Pause the Environment, change its Identity, change the Sessions,
   then restart. What keeps an automatic wake or concurrent attachment from exposing a

@@ -664,6 +664,18 @@ need that operation? Similarly, readiness can be learned from a reconnecting run
 attachment facts must a replacement replica remember to avoid routing commands to a stale runtime?
 The answers inform the API, table layout and owning service.
 
+Prefer **Environment** in the design and phase out “Sandbox” as terminology permits.
+Compare today's running/suspended Environment with a durable **Workspace** (today a PVC)
+and an optional **compute instance** (a Pod, VM or Firecracker microVM). Could suspension
+mean that the Workspace exists and no compute instance is attached? Could an operator
+distinguish that from a requested instance that has not started yet?
+
+Trace a [hosted Session](session_environment_model.md#session-relationships) across compute
+replacement. What still identifies its host, where does its harness storage live, and which
+object enforces workload isolation and the single acting Identity? Giving storage a separate
+lifetime need not allow moving or forking workspaces between Environments. Neither operation
+is a current requirement.
+
 Use [quiescence](#what-must-stop-before-an-environment-can-go-away) to test proposed object
 boundaries. For each part we could replace or delete independently, ask which work must stop
 and which obligations survive. Could a separate Session host record track responsibility for

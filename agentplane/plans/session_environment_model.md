@@ -40,6 +40,31 @@ Agentplane `Identity` ([Sessions, identities and environments](#sessions-identit
 identities may share a Kubernetes account and none is auto-provisioned. Sessions execute as an exact
 Identity incarnation ([current contract](identity_and_kubernetes_accounts.md#cutover)).
 
+## Session relationships
+
+A **Session** carries the ongoing sequence of model requests, responses, tool calls and
+context compactions. We deliberately avoid “agent” as a domain term because it has several
+meanings. There is no separate Agent object that owns this sequence.
+
+- **Identity.** At any instant a Session has at most one Identity and an Environment serves
+  at most one Identity. Many Sessions and Environments may share it. Whether either binding
+  can [change over time](identity_ownership.md#changing-identity-together) is a separate question.
+- **Central execution.** The target is many-to-many: a central Session can attach to zero
+  or more Environments, each usable by many Sessions. V1 requires one fixed executor.
+- **Hosted execution.** A Claude Code or Codex Session keeps one host Environment for life.
+  It resumes from the same harness storage there (for example, the Codex database in its
+  data directory or Claude Code's `.claude`). Replacing a Pod or restarting the harness
+  can preserve that Session. Additional executor attachments are a possible later extension.
+- **Conversation.** An [authored conversation](../x/authored_conversation/README.md) is a
+  proposed thread that Sessions could read and write through message tools. Its authors
+  choose what to publish independently of each model's context window. The intended
+  relationship is many-to-many: a Session could participate in several conversations and
+  several Sessions could contribute to one. This is not a separate object in today's API.
+- **Workspace.** Sessions in one Environment intentionally share its workspace mount.
+  The Environment is today's workload isolation boundary. Separate Session IDs do not
+  isolate their actions or files. The [storage and compute review](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
+  considers whether the workspace needs its own lifecycle.
+
 <a id="central-session-environment-independence"></a>
 
 ## Central Session without a required executor environment
