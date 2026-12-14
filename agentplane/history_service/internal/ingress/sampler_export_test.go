@@ -273,9 +273,13 @@ func (f samplerExportFixture) openSessionWithAPI(t *testing.T, identity *identit
 var samplerTestPaging = historyexport.Paging{PageEntries: 16, PagesPerTurn: 16}
 
 func startSamplerExport(ctx context.Context, f samplerExportFixture, sessionID string) <-chan error {
+	return startSamplerExportWithPaging(ctx, f, sessionID, samplerTestPaging)
+}
+
+func startSamplerExportWithPaging(ctx context.Context, f samplerExportFixture, sessionID string, paging historyexport.Paging) <-chan error {
 	done := make(chan error, 1)
 	go func() {
-		done <- historyexport.ExportSession(ctx, f.source.Outbox(), sessionID, f.target, "", f.tls, samplerTestPaging)
+		done <- historyexport.ExportSession(ctx, f.source.Outbox(), sessionID, f.target, "", f.tls, paging)
 	}()
 	return done
 }
@@ -658,7 +662,7 @@ func TestConcurrentSamplerExportsKeepNewestSnapshotAndAcceptCumulativeAcknowledg
 func TestSamplerExporterContinuesConsecutivelyAfterAnAheadOfPageAcknowledgement(t *testing.T) {
 	bootstrap := newSamplerExportPlan(0, 0, false)
 	first := newSamplerExportPlan(0, 17, false)
-	peer := newSamplerExportPlan(36, 37, false)
+	peer := newSamplerExportPlan(36, 0, false)
 	fixture := newSamplerExportFixture(t, bootstrap, first, peer)
 	session := fixture.openSession(t)
 
@@ -679,7 +683,10 @@ func TestSamplerExporterContinuesConsecutivelyAfterAnAheadOfPageAcknowledgement(
 	firstDone := startSamplerExport(firstContext, fixture, session)
 	waitSamplerExportSignal(t, first.incomingHeld, "the old export's first entry after the bootstrap cursor")
 	peerContext, cancelPeer := samplerExportContext(t)
-	peerDone := startSamplerExport(peerContext, fixture, session)
+	// End the peer's first page at 36, ahead of the first exporter's 17–32 page.
+	peerPaging := samplerTestPaging
+	peerPaging.PageEntries = 20
+	peerDone := startSamplerExportWithPaging(peerContext, fixture, session, peerPaging)
 	waitSamplerExportSignal(t, peer.ackHeld, "the peer's committed cursor 36")
 	if got := committedCursor(t, fixture.history, session); got != 36 {
 		t.Fatalf("peer committed through %d while its acknowledgement was gated, want 36", got)

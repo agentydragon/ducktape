@@ -71,7 +71,11 @@ authorization metadata. For runner writes the WorkloadCredential must name an Id
 `Store.Append` accepts exact replays and refuses gaps and conflicting entries. Each acknowledgement
 follows its commit. The ingress queues at most 16 decoded frames and commits at most 128 entries
 or 1 MiB of serialized entries per transaction (one oversized entry forms its own transaction).
-A full queue applies backpressure to the stream.
+A full queue applies backpressure to the stream. Runtime pushes commit when the queue drains
+so a writer waiting for an acknowledgement can make progress. Central Sampler sends a heartbeat
+at the end of every page before waiting for the page acknowledgement. History can therefore
+accumulate entries across short gaps in delivery until the heartbeat, a transaction limit,
+a seal or a clean end of stream. A failed stream resumes from the durable cursor.
 
 For authenticated central sampler pushes, `Acknowledgement.http_body_handoff` confirms that
 History committed the retention decision through the acknowledged cursor. Set
