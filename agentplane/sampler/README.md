@@ -280,15 +280,17 @@ table overhead, WAL, and filesystem reclamation.
 
 ## APB v1 journal repacking and verification
 
-Sampler stores a journal event as a standalone protobuf row until it can pack it into an APB v1
-block. For rows of at least 4 KiB, it tries gzip and keeps the result only if it saves space.
-The live APB writer unwraps those rows before compressing the framed protobuf bytes with zstd.
+Sampler compares each APB v1 block with its events' standalone encodings. For a protobuf of at
+least 4 KiB, the standalone encoding uses gzip when compression saves space. An APB block
+compresses the framed, unwrapped protobuf bytes with zstd.
 
-With `event_block_v2_writes` enabled, each append checks the bounded journal tail in the same
-transaction. It seals a contiguous run when the byte or entry target is reached, or a gap or
-unpackable frame ends the run. It writes the block only if it is smaller than the source rows.
-An event larger than the byte target can still fit; the hard limit is 8 MiB including framing.
-A partial tail can remain in standalone rows when a Session goes idle.
+With `event_block_v2_writes` enabled, each append combines pending events with the bounded
+persisted tail in the same transaction. It seals a contiguous run when the byte or entry target
+is reached, or a gap or unpackable frame ends the run. If the block is smaller than the
+standalone encoding, it writes the block directly and removes any rows the block replaces.
+Events outside such a block stay in standalone rows, including a partial tail when a Session
+goes idle. An event larger than the byte target can still fit within the 8 MiB hard limit,
+including framing.
 
 The `compact-journal` command repacks retained rows and APB blocks with the configured profile.
 For each Session, it captures a fixed opening cursor and processes batches
