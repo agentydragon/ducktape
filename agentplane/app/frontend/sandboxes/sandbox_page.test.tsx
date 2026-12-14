@@ -307,18 +307,12 @@ async function render(
       });
       return Promise.resolve(Response.json(testSandboxPresetsProtoJSON([preset])));
     }
-    const diagnostics = path.match(
-      /^\/upstream\/environments\/v1\/environments\/([^/]+)\/([^/]+):runtime-diagnostics$/
-    );
+    const diagnostics = path.match(/^\/upstream\/environments\/v1\/environment-uids\/([^/]+):runtime-diagnostics$/);
     if (diagnostics)
       return runtimeDiagnostics(
-        create(EnvironmentTargetSchema, {
-          namespace: decodeURIComponent(diagnostics[1]),
-          name: decodeURIComponent(diagnostics[2]),
-          uid: new URL(request.url).searchParams.get("target.uid") ?? "",
-        })
+        create(EnvironmentTargetSchema, { ...readySandbox.target!, uid: decodeURIComponent(diagnostics[1]) })
       );
-    if (/^\/upstream\/environments\/v1\/environments\/[^/]+\/[^/]+:identity-record$/.test(path)) {
+    if (/^\/upstream\/environments\/v1\/environment-uids\/[^/]+:identity-record$/.test(path)) {
       return Promise.resolve(Response.json({}));
     }
     if (/^\/upstream\/app\/v1\/threads\/[^/]+$/.test(path)) {
@@ -745,7 +739,7 @@ it("reports suspended Runtime diagnostics without a read or wake request", async
   });
   expect(paths).not.toContainEqual([
     "GET",
-    `/upstream/environments/v1/environments/${readySandbox.target!.namespace}/startup-test:runtime-diagnostics`,
+    `/upstream/environments/v1/environment-uids/${readySandbox.target!.uid}:runtime-diagnostics`,
   ]);
   expect(paths).not.toContainEqual(["POST", "/sandboxes/startup-test/resume"]);
 });

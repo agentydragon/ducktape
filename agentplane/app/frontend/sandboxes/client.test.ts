@@ -154,16 +154,13 @@ it("sends the generated exact target through the EnvironmentService facade", asy
   await setEnvironmentIdleSuspend(target, 90);
   await deleteEnvironment(target);
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-    "/upstream/environments/v1/environments/team/box:suspend",
-    "/upstream/environments/v1/environments/team/box:resume",
-    "/upstream/environments/v1/environments/team/box:idle-suspend",
-    "/upstream/environments/v1/environments/team/box?target.uid=opaque-uid",
+    "/upstream/environments/v1/environment-uids/opaque-uid:suspend",
+    "/upstream/environments/v1/environment-uids/opaque-uid:resume",
+    "/upstream/environments/v1/environment-uids/opaque-uid:idle-suspend",
+    "/upstream/environments/v1/environment-uids/opaque-uid",
   ]);
-  expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({
-    target: { namespace: "team", name: "box", uid: "opaque-uid" },
-  });
+  expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({});
   expect(JSON.parse(fetchMock.mock.calls[2]![1].body)).toEqual({
-    target: { namespace: "team", name: "box", uid: "opaque-uid" },
     idleSuspendAfter: "90s",
   });
 });
@@ -180,19 +177,15 @@ it("reads the current credential and patches an exact stopped Environment identi
   await setEnvironmentIdentity(exact, { name: "next", uid: "next-uid" });
   await setEnvironmentIdentity(exact, null);
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-    "/upstream/environments/v1/environments/team/box:identity-record?target.uid=opaque-uid",
-    "/upstream/environments/v1/environments/team/box:identity",
-    "/upstream/environments/v1/environments/team/box:identity",
+    "/upstream/environments/v1/environment-uids/opaque-uid:identity-record",
+    "/upstream/environments/v1/environment-uids/opaque-uid:identity",
+    "/upstream/environments/v1/environment-uids/opaque-uid:identity",
   ]);
   expect(fetchMock.mock.calls[1]![1].method).toBe("PATCH");
   expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({
-    target: { namespace: "team", name: "box", uid: "opaque-uid" },
-    identityName: "next",
     identityUid: "next-uid",
   });
-  expect(JSON.parse(fetchMock.mock.calls[2]![1].body)).toEqual({
-    target: { namespace: "team", name: "box", uid: "opaque-uid" },
-  });
+  expect(JSON.parse(fetchMock.mock.calls[2]![1].body)).toEqual({});
 });
 
 it("reads exact-target Runtime diagnostics and preserves lifecycle cursors", async () => {
@@ -226,7 +219,7 @@ it("reads exact-target Runtime diagnostics and preserves lifecycle cursors", asy
 
   expect(fetchMock).toHaveBeenCalledTimes(1);
   const [url, init] = fetchMock.mock.calls[0]!;
-  expect(url).toBe("/upstream/environments/v1/environments/team/test:runtime-diagnostics?target.uid=sandbox-uid");
+  expect(url).toBe("/upstream/environments/v1/environment-uids/sandbox-uid:runtime-diagnostics");
   expect(new Headers(init.headers).get("Accept")).toBe("application/json");
   expect(status.environmentRuntimeBootId).toBe("fixture-boot");
   expect(status.lifecycle?.desiredMode).toBe(EnvironmentRuntimeLifecycleMode.QUIESCING);

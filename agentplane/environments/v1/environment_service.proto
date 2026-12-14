@@ -34,6 +34,7 @@ service EnvironmentService {
     option (google.api.http) = {
       get: "/v1/environments/{target.namespace}/{target.name}"
       additional_bindings {get: "/v1/environments/{target.name}"}
+      additional_bindings {get: "/v1/environment-uids/{target.uid}"}
     };
   }
   // Discovers a live, caller-visible Environment by name. Use the returned target for exact requests.
@@ -42,10 +43,16 @@ service EnvironmentService {
   }
   // Live diagnostic evidence, available only to the App service peer. Never wakes an environment.
   rpc GetRuntimeDiagnostics(GetRuntimeDiagnosticsRequest) returns (GetRuntimeDiagnosticsResponse) {
-    option (google.api.http) = {get: "/v1/environments/{target.namespace}/{target.name}:runtime-diagnostics"};
+    option (google.api.http) = {
+      get: "/v1/environments/{target.namespace}/{target.name}:runtime-diagnostics"
+      additional_bindings {get: "/v1/environment-uids/{target.uid}:runtime-diagnostics"}
+    };
   }
   rpc GetEnvironmentResources(GetEnvironmentRequest) returns (EnvironmentResources) {
-    option (google.api.http) = {get: "/v1/environments/{target.namespace}/{target.name}:resources"};
+    option (google.api.http) = {
+      get: "/v1/environments/{target.namespace}/{target.name}:resources"
+      additional_bindings {get: "/v1/environment-uids/{target.uid}:resources"}
+    };
   }
   rpc BatchGetEnvironmentResourceSummaries(BatchGetEnvironmentResourceSummariesRequest)
       returns (BatchGetEnvironmentResourceSummariesResponse) {
@@ -57,6 +64,7 @@ service EnvironmentService {
     option (google.api.http) = {
       get: "/v1/environments/{target.namespace}/{target.name}:identity-record"
       additional_bindings {get: "/v1/environments/{target.name}:identity-record"}
+      additional_bindings {get: "/v1/environment-uids/{target.uid}:identity-record"}
     };
   }
   // Sends the current snapshot, then updated snapshots of the exact target. Intermediate
@@ -65,6 +73,7 @@ service EnvironmentService {
     option (google.api.http) = {
       get: "/v1/environments/{target.namespace}/{target.name}:watch"
       additional_bindings {get: "/v1/environments/{target.name}:watch"}
+      additional_bindings {get: "/v1/environment-uids/{target.uid}:watch"}
     };
   }
   rpc ResumeEnvironment(ResumeEnvironmentRequest) returns (ResumeEnvironmentResponse) {
@@ -72,6 +81,7 @@ service EnvironmentService {
       post: "/v1/environments/{target.namespace}/{target.name}:resume"
       body: "*"
       additional_bindings {post: "/v1/environments/{target.name}:resume" body: "*"}
+      additional_bindings {post: "/v1/environment-uids/{target.uid}:resume" body: "*"}
     };
   }
   // Automatic wake for a delivery waiting on this Environment, called only by a configured wake
@@ -80,19 +90,34 @@ service EnvironmentService {
   // budget and reserves that generation's attempt before calling. Explicit resume is ResumeEnvironment.
   rpc WakeEnvironment(WakeEnvironmentRequest) returns (WakeEnvironmentResponse);
   rpc SuspendEnvironment(EnvironmentMutationRequest) returns (google.protobuf.Empty) {
-    option (google.api.http) = {post: "/v1/environments/{target.namespace}/{target.name}:suspend" body: "*"};
+    option (google.api.http) = {
+      post: "/v1/environments/{target.namespace}/{target.name}:suspend" body: "*"
+      additional_bindings {post: "/v1/environment-uids/{target.uid}:suspend" body: "*"}
+    };
   }
   rpc DeleteEnvironment(EnvironmentMutationRequest) returns (google.protobuf.Empty) {
-    option (google.api.http) = {delete: "/v1/environments/{target.namespace}/{target.name}"};
+    option (google.api.http) = {
+      delete: "/v1/environments/{target.namespace}/{target.name}"
+      additional_bindings {delete: "/v1/environment-uids/{target.uid}"}
+    };
   }
   rpc SetEnvironmentWakeOnSend(SetEnvironmentWakeOnSendRequest) returns (google.protobuf.Empty) {
-    option (google.api.http) = {patch: "/v1/environments/{target.namespace}/{target.name}:wake-policy" body: "*"};
+    option (google.api.http) = {
+      patch: "/v1/environments/{target.namespace}/{target.name}:wake-policy" body: "*"
+      additional_bindings {patch: "/v1/environment-uids/{target.uid}:wake-policy" body: "*"}
+    };
   }
   rpc SetEnvironmentIdleSuspend(SetEnvironmentIdleSuspendRequest) returns (google.protobuf.Empty) {
-    option (google.api.http) = {patch: "/v1/environments/{target.namespace}/{target.name}:idle-suspend" body: "*"};
+    option (google.api.http) = {
+      patch: "/v1/environments/{target.namespace}/{target.name}:idle-suspend" body: "*"
+      additional_bindings {patch: "/v1/environment-uids/{target.uid}:idle-suspend" body: "*"}
+    };
   }
   rpc SetEnvironmentIdentity(SetEnvironmentIdentityRequest) returns (google.protobuf.Empty) {
-    option (google.api.http) = {patch: "/v1/environments/{target.namespace}/{target.name}:identity" body: "*"};
+    option (google.api.http) = {
+      patch: "/v1/environments/{target.namespace}/{target.name}:identity" body: "*"
+      additional_bindings {patch: "/v1/environment-uids/{target.uid}:identity" body: "*"}
+    };
   }
   // The template CRUD is for template writers only: the services named in `template_writers`.
   rpc GetEnvironmentTemplate(GetEnvironmentTemplateRequest) returns (GetEnvironmentTemplateResponse);
