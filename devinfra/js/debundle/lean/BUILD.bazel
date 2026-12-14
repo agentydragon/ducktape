@@ -432,13 +432,54 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "corejs_fuel",
-    srcs = ["EsmSplit/CoreJS/Fuel.lean"],
+    name = "corejs_approx",
+    srcs = ["EsmSplit/CoreJS/Approx.lean"],
     module_system = True,
     deps = [
         ":corejs_async_prefix",
         ":corejs_eval",
         ":corejs_iterator",
+    ],
+)
+
+lean_library(
+    name = "corejs_fuel",
+    srcs = ["EsmSplit/CoreJS/Fuel.lean"],
+    module_system = True,
+    deps = [":corejs_approx"],
+)
+
+lean_library(
+    name = "corejs_machine_fuel",
+    srcs = ["EsmSplit/CoreJS/MachineFuel.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_fuel",
+        ":corejs_machine",
+    ],
+)
+
+lean_library(
+    name = "corejs_machine_compose",
+    srcs = ["EsmSplit/CoreJS/MachineCompose.lean"],
+    module_system = True,
+    deps = [":corejs_machine_fuel"],
+)
+
+lean_library(
+    name = "corejs_eval_rules",
+    srcs = ["EsmSplit/CoreJS/EvalRules.lean"],
+    module_system = True,
+    deps = [":corejs_eval"],
+)
+
+lean_library(
+    name = "corejs_rule_approx",
+    srcs = ["EsmSplit/CoreJS/RuleApprox.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_approx",
+        ":corejs_eval_rules",
     ],
 )
 

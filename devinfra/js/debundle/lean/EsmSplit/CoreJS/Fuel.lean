@@ -1,8 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.AsyncPrefix
-public import EsmSplit.CoreJS.Eval
-public import EsmSplit.CoreJS.Iterator
+public import EsmSplit.CoreJS.Approx
 
 @[expose] public section
 
@@ -19,16 +17,6 @@ every rule of the interpreter keeps `⊑` when its parts do.
 namespace CoreJS
 
 variable {W : World}
-
-/-- `r'` is `r`, unless `r` is out of fuel. -/
-def Res.le {α : Type} (r r' : Res W α) : Prop :=
-  r = .fuel ∨ r = r'
-
-/-- `m'` does what `m` does, in every state where `m` finishes. -/
-def M.le {α : Type} (m m' : M W α) : Prop :=
-  ∀ s, (m s).le (m' s)
-
-@[inherit_doc] scoped infix:50 " ⊑ " => M.le
 
 theorem M.le_refl {α : Type} (m : M W α) : m ⊑ m := fun _ => .inr rfl
 
@@ -84,478 +72,86 @@ macro_rules
       | with_reducible refine M.le_discard ?_
       | split)
 
-private theorem getOrdinaryFromWith_le {call call' : Call W} (h : Call.le call call') (a : Addr)
-    (base : Val) (k : PropertyKey) :
-    getOrdinaryFromWith (fun x => x) call a base k ⊑ getOrdinaryFromWith (fun x => x) call' a base k := by
-  unfold getOrdinaryFromWith
-  repeat' first | exact h _ _ _ | mono_step
+theorem Call.le.approx {call call' : Call W} (h : Call.le call call') : Call.approx call fun _ => call' :=
+  fun f this args => (h f this args).approx
 
-/-- Compare a single dispatch, leaving both nested reads abstract. -/
-private theorem getFromStep_le {call call' : Call W} (h : Call.le call call')
-    {read read' : Addr → Val → PropertyKey → M W Val}
-    (reads : ∀ a base k, read a base k ⊑ read' a base k) (a : Addr) (base : Val) (k : PropertyKey) :
-    getFromStep (fun x => x) call read a base k ⊑ getFromStep (fun x => x) call' read' a base k := by
-  unfold getFromStep
-  refine M.le_bind (M.le_refl _) ?_
-  intro found
-  cases found with
-  | none => exact getOrdinaryFromWith_le h a base k
-  | some proxy =>
-    refine M.le_bind (reads proxy.handler (.obj proxy.handler) (.str "get")) ?_
-    intro trap
-    have forward := reads proxy.target base k
-    have check (result : Val) : proxyCheckGetWith (fun x => x) read proxy.target k result ⊑
-        proxyCheckGetWith (fun x => x) read' proxy.target k result := by
-      unfold proxyCheckGetWith
-      refine M.le_bind (M.le_refl _) ?_
-      intro slot
-      cases slot with
-      | none => exact M.le_refl _
-      | some inner =>
-        exact M.le_bind (reads inner.handler (.obj inner.handler) (.str "getOwnPropertyDescriptor"))
-          (fun _ => M.le_refl _)
-    have trapped := M.le_bind (h trap (.obj proxy.handler) [.obj proxy.target, k.val, base]) check
-    cases trap <;> first | exact forward | exact trapped
+section operations
 
-private theorem getFromWithFuel_le {call call' : Call W} (h : Call.le call call') (depth : Nat)
-    (a : Addr) (base : Val) (k : PropertyKey) :
-    getFromWithFuel (fun x => x) call depth a base k ⊑ getFromWithFuel (fun x => x) call' depth a base k := by
-  induction depth generalizing a base k with
-  | zero =>
-    unfold getFromWithFuel
-    refine M.le_bind (M.le_refl _) ?_
-    intro found
-    cases found with
-    | none => exact getOrdinaryFromWith_le h a base k
-    | some _ => exact M.le_refl _
-  | succ depth ih => exact getFromStep_le h ih a base k
+variable {call call' : Call W} (h : Call.le call call')
 
-theorem getFrom_le {call call' : Call W} (h : Call.le call call') (a : Addr) (base : Val)
-    (k : PropertyKey) : getFrom call a base k ⊑ getFrom call' a base k :=
-  getFromWithFuel_le h proxyGetDispatchLimit a base k
+include h
 
-theorem reflectedGetWith_le {call call' : Call W} (h : Call.le call call') (args : List Val) :
-    reflectedGetWith (fun run => run) call args ⊑ reflectedGetWith (fun run => run) call' args := by
-  unfold reflectedGetWith
-  cases args with
-  | nil => exact M.le_refl _
-  | cons target rest =>
-    cases target with
-    | obj a =>
-      let keyValue := (Val.obj a :: rest)[1]?.getD .undef
-      let receiver := (Val.obj a :: rest)[2]?.getD (.obj a)
-      change (toKey keyValue >>= fun key => getFromWith (fun run => run) call a receiver key) ⊑
-        (toKey keyValue >>= fun key => getFromWith (fun run => run) call' a receiver key)
-      refine M.le_bind (M.le_refl _) fun key => ?_
-      exact getFrom_le h a receiver key
-    | undef => exact M.le_refl _
-    | null => exact M.le_refl _
-    | bool _ => exact M.le_refl _
-    | bigint _ => exact M.le_refl _
-    | num _ => exact M.le_refl _
-    | str _ => exact M.le_refl _
-    | symbol _ => exact M.le_refl _
-    | error _ _ => exact M.le_refl _
-    | host _ => exact M.le_refl _
+theorem getFrom_le (a : Addr) (base : Val) (k : PropertyKey) : getFrom call a base k ⊑ getFrom call' a base k :=
+  (getFrom_approx h.approx a base k).le
 
-theorem copySpreadKeys_le {call call' : Call W} (h : Call.le call call') (target source : Addr)
-    (keys : List PropertyKey) :
-    copySpreadKeys call target source keys ⊑ copySpreadKeys call' target source keys := by
-  induction keys with
-  | nil => exact M.le_refl _
-  | cons key rest ih =>
-    unfold copySpreadKeys
-    repeat'
-      first
-      | exact ih
-      | exact getFrom_le h _ _ _
-      | mono_step
+theorem reflectedGetWith_le (args : List Val) :
+    reflectedGetWith (fun run => run) call args ⊑ reflectedGetWith (fun run => run) call' args :=
+  (reflectedGetWith_approx h.approx args).le
 
-theorem copySpread_le {call call' : Call W} (h : Call.le call call') (target : Addr)
-    (excluded : List Name) (v : Val) :
-    copySpread call target excluded v ⊑ copySpread call' target excluded v := by
-  cases v <;> unfold copySpread <;>
-    repeat'
-      first
-      | exact copySpreadKeys_le h _ _ _
-      | mono_step
-
-theorem protoProp_le {call call' : Call W} (h : Call.le call call') (owner : String)
-    (names : List String) (base : Val) (k : PropertyKey) :
-    protoProp call owner names base k ⊑ protoProp call' owner names base k := by
-  rcases k with _ | (_ | _ | _) <;> simp only [protoProp, protoPropWith] <;> try split
-  all_goals
-    first
-    | exact M.le_refl _
-    | exact getFrom_le h _ _ _
-
-theorem getProp_le {call call' : Call W} (h : Call.le call call') (base key : Val) :
-    getProp call base key ⊑ getProp call' base key := by
-  unfold getProp getPropWith
-  repeat'
-    first
-    | exact getFrom_le h _ _ _
-    | exact protoProp_le h _ _ _ _
-    | mono_step
-
-theorem getSuperProp_le {call call' : Call W} (h : Call.le call call') (home : Option Addr)
-    (receiver key : Val) :
-    getSuperProp call home receiver key ⊑ getSuperProp call' home receiver key := by
-  cases home with
-  | none => exact M.le_refl _
-  | some a =>
-    unfold getSuperProp
-    refine M.le_bind (M.le_refl _) fun key => M.le_bind (M.le_refl _) fun obj => ?_
-    cases obj.proto <;> simp only []
-    · exact M.le_refl _
-    · exact getFrom_le h _ _ key
-
-theorem setFrom_le {call call' : Call W} (h : Call.le call call') (a : Addr)
-    (receiver : Val) (k : PropertyKey) (v : Val) :
-    setFrom call a receiver k v ⊑ setFrom call' a receiver k v := by
-  unfold setFrom ordinarySetOutcome
-  repeat' mono_step
-  exact h _ _ _
-
-theorem setFromResult_le {call call' : Call W} (h : Call.le call call') (a : Addr)
-    (receiver : Val) (k : PropertyKey) (v : Val) :
-    setFromResult call a receiver k v ⊑ setFromResult call' a receiver k v := by
-  unfold setFromResult ordinarySetOutcome
-  repeat' mono_step
-  exact h _ _ _
-
-theorem setOnReceiverOutcome_le (receiver : Val) (key : PropertyKey) (value : Val) :
-    (setOnReceiverOutcome (W := W) receiver key value : M W SetOutcome) ⊑
-      (setOnReceiverOutcome (W := W) receiver key value : M W SetOutcome) := by
-  exact M.le_refl _
-
-theorem ordinarySetOutcome_le {call call' : Call W} (h : Call.le call call') (a : Addr)
-    (receiver : Val) (key : PropertyKey) (value : Val) :
-    ordinarySetOutcome call a receiver key value ⊑ ordinarySetOutcome call' a receiver key value := by
-  unfold ordinarySetOutcome
-  repeat'
-    first
-    | exact h _ _ _
-    | mono_step
-
-private theorem setOnReceiverWithOutcome_le {call call' : Call W} (h : Call.le call call')
-    (receiver : Val) (key : PropertyKey) (value : Val) :
-    setOnReceiverWithOutcome call receiver key value ⊑
-      setOnReceiverWithOutcome call' receiver key value := by
-  unfold setOnReceiverWithOutcome
-  repeat'
-    first
-    | exact getFrom_le h _ _ _
-    | exact setOnReceiverOutcome_le receiver key value
-    | mono_step
-
-private theorem ordinarySetWithOutcome_le {call call' : Call W} (h : Call.le call call')
-    (a : Addr) (receiver : Val) (key : PropertyKey) (value : Val) :
-    ordinarySetWithOutcome call a receiver key value ⊑
-      ordinarySetWithOutcome call' a receiver key value := by
-  unfold ordinarySetWithOutcome
-  repeat'
-    first
-    | exact h _ _ _
-    | exact setOnReceiverWithOutcome_le h _ _ _
-    | mono_step
-private theorem setFromWithOutcomeFuel_le {fuel : Nat} {call call' : Call W}
-    (h : Call.le call call') (a : Addr) (receiver : Val) (key : PropertyKey) (value : Val) :
-    setFromWithOutcomeFuel fuel call a receiver key value ⊑
-      setFromWithOutcomeFuel fuel call' a receiver key value := by
-  induction fuel generalizing a receiver key value with
-  | zero =>
-    unfold setFromWithOutcomeFuel
-    repeat'
-      first
-      | exact ordinarySetOutcome_le h _ _ _ _
-      | exact ordinarySetWithOutcome_le h _ _ _ _
-      | mono_step
-  | succ fuel ih =>
-    unfold setFromWithOutcomeFuel
-    repeat'
-      first
-      | exact getFrom_le h _ _ _
-      | exact ih _ _ _ _
-      | exact ordinarySetOutcome_le h _ _ _ _
-      | exact ordinarySetWithOutcome_le h _ _ _ _
-      | exact h _ _ _
-      | mono_step
-
-theorem setFromWithOutcome_le {call call' : Call W} (h : Call.le call call') (a : Addr)
-    (receiver : Val) (key : PropertyKey) (value : Val) :
-    setFromWithOutcome call a receiver key value ⊑ setFromWithOutcome call' a receiver key value := by
-  simpa [setFromWithOutcome] using
-    (setFromWithOutcomeFuel_le (fuel := proxySetDispatchLimit) h a receiver key value)
-
-theorem setFromWithResult_le {call call' : Call W} (h : Call.le call call') (a : Addr)
-    (receiver : Val) (key : PropertyKey) (value : Val) :
-    setFromWithResult call a receiver key value ⊑ setFromWithResult call' a receiver key value := by
-  unfold setFromWithResult
-  exact M.le_bind (setFromWithOutcome_le h a receiver key value) fun _ => M.le_refl _
-
-private theorem setFromWithFuel_le {fuel : Nat} {call call' : Call W}
-    (h : Call.le call call') (a : Addr) (receiver : Val) (key : PropertyKey) (value : Val) :
-    setFromWithFuel fuel call a receiver key value ⊑ setFromWithFuel fuel call' a receiver key value := by
-  unfold setFromWithFuel
-  exact M.le_bind (setFromWithOutcomeFuel_le h a receiver key value) fun _ => M.le_refl _
-
-theorem setFromWith_le {call call' : Call W} (h : Call.le call call') (a : Addr)
-    (receiver : Val) (key : PropertyKey) (value : Val) :
-    setFromWith call a receiver key value ⊑ setFromWith call' a receiver key value := by
-  simpa [setFromWith] using (setFromWithFuel_le (fuel := proxySetDispatchLimit) h a receiver key value)
-
-theorem reflectedSetWith_le {call call' : Call W} (h : Call.le call call') (args : List Val) :
+theorem reflectedSetWith_le (args : List Val) :
     reflectedSetWith (W := W) (m := M W) (fun run => run) call args ⊑
-      reflectedSetWith (W := W) (m := M W) (fun run => run) call' args := by
-  unfold reflectedSetWith
-  cases args with
-  | nil => exact M.le_refl _
-  | cons target rest =>
-    cases target with
-    | obj a =>
-      let keyValue := (Val.obj a :: rest)[1]?.getD .undef
-      let receiver := (Val.obj a :: rest)[3]?.getD (.obj a)
-      let value := (Val.obj a :: rest)[2]?.getD .undef
-      change (toKey keyValue >>= fun key =>
-          (fun result => Val.bool result) <$> setFromWithResult call a receiver key value) ⊑
-        (toKey keyValue >>= fun key =>
-          (fun result => Val.bool result) <$> setFromWithResult call' a receiver key value)
-      exact M.le_bind (M.le_refl _) fun key =>
-        M.le_map (fun result => Val.bool result) (setFromWithResult_le h a receiver key value)
-    | _ => exact M.le_refl _
+      reflectedSetWith (W := W) (m := M W) (fun run => run) call' args :=
+  (reflectedSetWith_approx h.approx args).le
 
-theorem setProp_le {call call' : Call W} (h : Call.le call call') (base key v : Val) :
-    setProp call base key v ⊑ setProp call' base key v := by
-  unfold setProp
-  repeat'
-    first
-    | exact setFromWith_le h _ _ _ _
-    | mono_step
+theorem copySpread_le (target : Addr) (excluded : List Name) (v : Val) :
+    copySpread call target excluded v ⊑ copySpread call' target excluded v :=
+  (copySpread_approx h.approx target excluded v).le
 
-theorem toDesc_le {call call' : Call W} (h : Call.le call call') (v : Val) :
-    toDesc call v ⊑ toDesc call' v := by
-  unfold toDesc
-  repeat'
-    first
-    | exact getProp_le h _ _
-    | mono_step
+theorem getProp_le (base key : Val) : getProp call base key ⊑ getProp call' base key :=
+  (getProp_approx h.approx base key).le
 
-private theorem collectDefineProperties_le {call call' : Call W} (h : Call.le call call')
-    (source : Val) (keys : List PropertyKey) :
-    collectDefineProperties call source keys ⊑ collectDefineProperties call' source keys := by
-  induction keys with
-  | nil => exact M.le_refl _
-  | cons key rest ih =>
-    unfold collectDefineProperties
-    repeat'
-      first
-      | exact ih
-      | exact getProp_le h _ _
-      | exact toDesc_le h _
-      | mono_step
+theorem getSuperProp_le (home : Option Addr) (receiver key : Val) :
+    getSuperProp call home receiver key ⊑ getSuperProp call' home receiver key :=
+  (getSuperProp_approx h.approx home receiver key).le
 
-private theorem objectDefineProperties_le {call call' : Call W} (h : Call.le call call')
-    (args : List Val) : objectDefineProperties call args ⊑ objectDefineProperties call' args := by
-  unfold objectDefineProperties
-  repeat'
-    first
-    | exact collectDefineProperties_le h _ _
-    | mono_step
+theorem setProp_le (base key v : Val) : setProp call base key v ⊑ setProp call' base key v :=
+  (setProp_approx h.approx base key v).le
 
-theorem regexpFlags_le {call call' : Call W} (h : Call.le call call') (v : Val)
-    (keys : List (String × String)) : regexpFlags call v keys ⊑ regexpFlags call' v keys := by
-  induction keys with
-  | nil => exact M.le_refl _
-  | cons pair rest ih =>
-    rcases pair with ⟨k, flag⟩
-    unfold regexpFlags
-    repeat'
-      first
-      | exact ih
-      | exact getProp_le h _ _
-      | mono_step
+theorem prim_le (p : Prim) (args : List Val) : prim call p args ⊑ prim call' p args :=
+  (prim_approx h.approx p args).le
 
-theorem ordinaryInstance_le {call call' : Call W} (h : Call.le call call') (value ctor : Val) :
-    ordinaryInstance call value ctor ⊑ ordinaryInstance call' value ctor := by
-  cases value <;> unfold ordinaryInstance <;>
-    repeat'
-      first
-      | exact getProp_le h _ _
-      | mono_step
+theorem getRef_le (env : Env) (r : Ref) : getRef call env r ⊑ getRef call' env r :=
+  (getRef_approx h.approx env r).le
 
-theorem instanceOf_le {call call' : Call W} (h : Call.le call call') (value ctor : Val) :
-    instanceOf call value ctor ⊑ instanceOf call' value ctor := by
-  unfold instanceOf
-  repeat'
-    first
-    | exact ordinaryInstance_le h _ _
-    | exact getProp_le h _ _
-    | exact h _ _ _
-    | mono_step
+theorem putRef_le (env : Env) (r : Ref) (v : Val) : putRef call env r v ⊑ putRef call' env r v :=
+  (putRef_approx h.approx env r v).le
 
-theorem privateSlot_le {call call' : Call W} (h : Call.le call call') (op : PrivateOp)
-    (table receiver value setter : Val) :
-    privateSlot call op table receiver value setter ⊑
-      privateSlot call' op table receiver value setter := by
-  unfold privateSlot
-  repeat'
-    first
-    | exact h _ _ _
-    | mono_step
+theorem perform_le {cons cons' : Val → List Val → M W Val} (hc : ∀ f args, cons f args ⊑ cons' f args)
+    (code : Nat) (cells : List (Option Addr)) (req : Request) :
+    perform call cons code cells req ⊑ perform call' cons' code cells req :=
+  (perform_approx h.approx (cons' := fun _ => cons') (fun f args => (hc f args).approx) code cells req).le
 
-theorem stringSplit_le {call call' : Call W} (h : Call.le call call') (receiver separator limit : Val) :
-    stringSplit call receiver separator limit ⊑ stringSplit call' receiver separator limit := by
-  cases receiver <;> cases separator <;> simp only [stringSplit] <;>
-    repeat'
-      first
-      | exact getProp_le h _ _
-      | exact h _ _ _
-      | mono_step
+theorem classParents_le (base : Val) : classParents call base ⊑ classParents call' base :=
+  (classParents_approx h.approx base).le
 
-theorem concatSpreadable_le {call call' : Call W} (h : Call.le call call') (value : Val) :
-    concatSpreadable call value ⊑ concatSpreadable call' value := by
-  cases value <;> simp only [concatSpreadable] <;>
-    repeat'
-      first
-      | exact getProp_le h _ _
-      | mono_step
+theorem getIterator_le (v : Val) : getIterator call v ⊑ getIterator call' v :=
+  (getIterator_approx h.approx v).le
 
-theorem prim_le {call call' : Call W} (h : Call.le call call') (p : Prim) (args : List Val) :
-    prim call p args ⊑ prim call' p args := by
-  unfold prim
-  repeat'
-    first
-    | exact privateSlot_le h _ _ _ _ _
-    | exact stringSplit_le h _ _ _
-    | exact instanceOf_le h _ _
-    | exact concatSpreadable_le h _
-    | exact objectDefineProperties_le h args
-    | exact h _ _ _
-    | exact toDesc_le h _
-    | exact regexpFlags_le h _ _
-    | unfold readRegExp
-    | mono_step
+theorem iteratorStep_le (cursor : IteratorCursor) (readValue : Bool) :
+    iteratorStep call cursor readValue ⊑ iteratorStep call' cursor readValue :=
+  (iteratorStep_approx h.approx cursor readValue).le
 
-theorem getRef_le {call call' : Call W} (h : Call.le call call') (env : Env) (r : Ref) :
-    getRef call env r ⊑ getRef call' env r := by
-  cases r with
-  | superProp home parent receiver key =>
-    cases parent with
-    | none => exact M.le_refl _
-    | some parent => exact M.le_bind (M.le_refl _) fun k => getFrom_le h _ _ k
-  | _ =>
-    first
-    | exact M.le_refl _
-    | exact getProp_le h _ _
+theorem iteratorClose_le {α : Type} (cursor : IteratorCursor) (completion : Except Val α) :
+    iteratorClose call cursor completion ⊑ iteratorClose call' cursor completion :=
+  (iteratorClose_approx h.approx cursor completion).le
 
-theorem putRef_le {call call' : Call W} (h : Call.le call call') (env : Env) (r : Ref) (v : Val) :
-    putRef call env r v ⊑ putRef call' env r v := by
-  cases r with
-  | superProp home parent receiver key =>
-    refine M.le_bind (M.le_refl _) fun obj => ?_
-    split
-    · exact M.le_refl _
-    · cases parent with
-      | none => exact M.le_refl _
-      | some parent => exact M.le_bind (M.le_refl _) fun k => setFromWith_le h _ _ k _
-  | _ =>
-    first
-    | exact M.le_refl _
-    | exact setProp_le h _ _ _
+theorem collectIterator_le {n m : Nat} (hFuel : n ≤ m) (cursor : IteratorCursor) :
+    collectIterator call n cursor ⊑ collectIterator call' m cursor :=
+  (collectIterator_approx h.approx (G := fun _ => m) ⟨0, fun _ _ => hFuel⟩ cursor).le
 
-theorem attempt_le {α : Type} {m m' : M W α} (h : m ⊑ m') : attempt m ⊑ attempt m' := by
-  intro s
-  unfold attempt
-  rcases h s with h | h
-  · rw [h]; exact .inl rfl
-  · rw [← h]; exact .inr rfl
+theorem iteratorValues_le {n m : Nat} (hFuel : n ≤ m) (source : Val) :
+    iteratorValues n call source ⊑ iteratorValues m call' source :=
+  (iteratorValues_approx h.approx (G := fun _ => m) ⟨0, fun _ _ => hFuel⟩ source).le
 
-theorem perform_le {call call' : Call W} {cons cons' : Val → List Val → M W Val}
-    (h : Call.le call call') (hc : ∀ f args, cons f args ⊑ cons' f args) (code : Nat)
-    (cells : List (Option Addr)) (req : Request) :
-    perform call cons code cells req ⊑ perform call' cons' code cells req := by
-  cases req <;> unfold perform <;> dsimp only <;>
-    repeat'
-      first
-      | exact getProp_le h _ _
-      | exact setProp_le h _ _ _
-      | exact prim_le h _ _
-      | exact (h _ _ _)
-      | exact (hc _ _)
-      | mono_step
-      | exact M.le_refl _
+end operations
 
-theorem classParents_le {call call' : Call W} (h : Call.le call call') (base : Val) :
-    classParents call base ⊑ classParents call' base := by
-  cases base <;> simp only [classParents, classParentsNonNull] <;>
-    repeat'
-      first
-      | exact getProp_le h _ _
-      | mono_step
+theorem attempt_le {α : Type} {m m' : M W α} (h : m ⊑ m') : attempt m ⊑ attempt m' :=
+  (Approx.attempt h.approx).le
 
-private theorem evalStaticInitializers_le {eval eval' : Expr → M W Val} (h : ∀ e, eval e ⊑ eval' e)
+theorem evalStaticInitializers_le {eval eval' : Expr → M W Val} (h : ∀ e, eval e ⊑ eval' e)
     (target : Addr) (plan : List (Option PropertyKey × Expr)) :
-    evalStaticInitializers eval target plan ⊑ evalStaticInitializers eval' target plan := by
-  induction plan with
-  | nil => exact M.le_refl _
-  | cons step rest ih =>
-    rcases step with ⟨key, init⟩
-    exact M.le_bind (h init) fun _ => M.le_bind (M.le_refl _) fun _ => ih
-
-theorem getIterator_le {call call' : Call W} (h : Call.le call call') (v : Val) :
-    getIterator call v ⊑ getIterator call' v := by
-  unfold getIterator
-  repeat'
-    first
-    | exact getProp_le h _ _
-    | exact h _ _ _
-    | mono_step
-
-theorem iteratorStep_le {call call' : Call W} (h : Call.le call call') (cursor : IteratorCursor)
-    (readValue : Bool) :
-    iteratorStep call cursor readValue ⊑ iteratorStep call' cursor readValue := by
-  cases cursor <;> simp only [iteratorStep] <;>
-    repeat'
-      first
-      | exact getProp_le h _ _
-      | exact h _ _ _
-      | mono_step
-
-theorem callIteratorReturn_le {call call' : Call W} (h : Call.le call call')
-    (cursor : IteratorCursor) :
-    callIteratorReturn call cursor ⊑ callIteratorReturn call' cursor := by
-  cases cursor <;> simp only [callIteratorReturn] <;>
-    repeat'
-      first
-      | exact getProp_le h _ _
-      | exact h _ _ _
-      | mono_step
-
-theorem iteratorClose_le {α : Type} {call call' : Call W} (h : Call.le call call')
-    (cursor : IteratorCursor) (completion : Except Val α) :
-    iteratorClose call cursor completion ⊑ iteratorClose call' cursor completion := by
-  unfold iteratorClose
-  exact M.le_bind (attempt_le (callIteratorReturn_le h cursor)) (fun _ => M.le_refl _)
-
-theorem collectIterator_le {call call' : Call W} (h : Call.le call call') {n m : Nat}
-    (hFuel : n ≤ m) (cursor : IteratorCursor) :
-    collectIterator call n cursor ⊑ collectIterator call' m cursor := by
-  induction n generalizing m cursor with
-  | zero => exact M.le_outOfFuel _
-  | succ n ih =>
-    cases m with
-    | zero => omega
-    | succ m =>
-      simp only [collectIterator]
-      refine M.le_bind (iteratorStep_le h cursor true) fun step => ?_
-      cases step with
-      | none => exact M.le_refl _
-      | some next => exact M.le_map _ (ih (by omega) next.2)
-
-theorem iteratorValues_le {call call' : Call W} (h : Call.le call call') {n m : Nat} (hFuel : n ≤ m)
-    (source : Val) : iteratorValues n call source ⊑ iteratorValues m call' source :=
-  M.le_bind (getIterator_le h source) (collectIterator_le h hFuel)
+    evalStaticInitializers eval target plan ⊑ evalStaticInitializers eval' target plan :=
+  (evalStaticInitializers_approx (eval' := fun _ => eval') (fun e => (h e).approx) target plan).le
 
 private theorem optionElim_le {α β : Type} (a : Option α) (fallback : M W β)
     {some some' : α → M W β} (h : ∀ x, some x ⊑ some' x) :
