@@ -58,6 +58,15 @@ test("move reads through three and four own descriptors", () => {
   assert.deepEqual(observeModule(path.join(out, "early.mjs")), { output: "", exports: { values } });
 });
 
+test("refuse a nested getter that would write setup before initialization", () => {
+  const source = `const setup = [1];
+    const catalog = { theme: { get button() { setup[0] = 9; return { size: 8 }; } } };
+    const values = [catalog.theme.button.size]; export { setup, values };`;
+  const { entry, operation, out } = stageMove(source, [1, 2]);
+  assert.deepEqual(observeModule(entry), { output: "", exports: { setup: [9], values: [8] } });
+  refuseStagedSchedule([entry, operation, out]);
+});
+
 test("exchange a deep primitive read with a literal at every evaluator fuel", () => {
   const source = `const catalog = { ui: { button: { size: 8 } } };
     const first = 1; const size = catalog.ui.button.size; export { first, size };`;
