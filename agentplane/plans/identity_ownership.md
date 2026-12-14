@@ -142,6 +142,27 @@ to a Session to match its exact Identity UID. Apply it to every attachment, incl
 stopped Environment restarts. A central Session with zero attachments still needs the same
 guarantee for direct calls.
 
+### What each binding authorizes
+
+**Clarified 2026-12-14.** Suppose a Session bound to Identity I submits an Action
+and runs a command that fetches a private repository.
+
+- **Session binding.** Actions and other Agentplane services evaluate requests on the
+  Session's behalf under I's current grants and approval rules, even without an executor.
+  [Acting as I](../docs/adr_environment_rules.md) includes executing commands on compute
+  bound to the same Identity UID. It does not by itself authorize rebinding that compute.
+- **Compute binding.** When the command contacts the repository, the local proxy presents
+  the workload's SVID to the central egress proxy. The proxy resolves the authenticated
+  workload through its [registration](../docs/workload_authentication.md#workload-registrations)
+  to I and applies I's current egress rules, including any permitted credential substitution.
+
+On host replacement, check the new compute's binding against each Session before it runs
+there. Reattaching a workspace or harness store confers no authority.
+
+**Open question.** Agentplane services and the egress proxy use the same Identity object
+today. Should they ever use separate Identities? If so, specify when a Session authorized
+to execute on a host may use that host's egress grants through the commands it runs.
+
 ### Changing Identity together
 
 **Open: should either binding be mutable?** The operator leans yes for both (2026-12-14),
