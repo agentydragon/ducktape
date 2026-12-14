@@ -462,12 +462,28 @@ func TestLegacyHTTPPruningUsesLiveHistoryPrefix(t *testing.T) {
 	if probeCall.entriesReceived() != 0 || history.GetLastCursor() != first || uint64(len(source)) != second {
 		t.Fatal("maintenance sent events or changed a journal cursor")
 	}
-	released := source[first-1].GetEvent().GetBoundaryRecord()
+	// Each read also appends a progress event. Select the wire records by
+	// their boundary, independently of the journal's final cursor.
+	var reads []uint64
+	for _, entry := range source {
+		if entry.GetEvent().GetBoundaryRecord().GetBoundary() == "provider_wire" {
+			reads = append(reads, entry.GetCursor())
+		}
+	}
+	if len(reads) != 2 || reads[0] > first || reads[1] <= first {
+		t.Fatalf("wire cursors %v do not straddle the handoff at %d", reads, first)
+	}
+	exported, pending := reads[0]-1, reads[1]-1
+	released := source[exported].GetEvent().GetBoundaryRecord()
 	digest := sha256.Sum256([]byte(": exported\n\n"))
-	if len(released.GetPayload()) != 0 || !bytes.Equal(released.GetHttpBodySha256(), digest[:]) ||
-		string(source[second-1].GetEvent().GetBoundaryRecord().GetPayload()) != ": pending\n\n" ||
-		string(history.GetEntries()[first-1].GetEvent().GetBoundaryRecord().GetPayload()) != ": exported\n\n" {
-		t.Fatal("maintenance released the wrong prefix or changed History")
+	if len(released.GetPayload()) != 0 || !bytes.Equal(released.GetHttpBodySha256(), digest[:]) {
+		t.Fatal("Sampler did not release the acknowledged read")
+	}
+	if string(source[pending].GetEvent().GetBoundaryRecord().GetPayload()) != ": pending\n\n" {
+		t.Fatal("Sampler lost the unacknowledged read")
+	}
+	if len(history.GetEntries()) != int(first) || string(history.GetEntries()[exported].GetEvent().GetBoundaryRecord().GetPayload()) != ": exported\n\n" {
+		t.Fatal("Sampler maintenance changed History")
 	}
 
 	// A normal export still delivers the pending body despite the stale local
@@ -489,8 +505,16 @@ func TestLegacyHTTPPruningUsesLiveHistoryPrefix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if page.GetLastCursor() != second || !proto.Equal(page.GetEntries()[first-1], source[first-1]) {
-		t.Fatal("History and Sampler disagree on the pruned event or journal cursor")
+	if page.GetLastCursor() != second || len(page.GetEntries()) != len(source) {
+		t.Fatal("History lost journal entries")
+	}
+	pendingDigest := sha256.Sum256([]byte(": pending\n\n"))
+	expected := source[pending].GetEvent().GetBoundaryRecord()
+	expected.Payload, expected.HttpBodySha256 = nil, pendingDigest[:]
+	for i, entry := range page.GetEntries() {
+		if !proto.Equal(entry, source[i]) {
+			t.Fatalf("History and Sampler disagree at cursor %d", entry.GetCursor())
+		}
 	}
 }
 
