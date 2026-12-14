@@ -757,7 +757,7 @@ func (s *Store) readPage(ctx context.Context, sessionID uuid.UUID, afterCursor u
 			return err
 		}
 		if includeHTTPBodies {
-			if err := rehydrateHTTPBodies(ctx, tx, sessionID, page.Entries); err != nil {
+			if err := s.rehydrateHTTPBodies(ctx, tx, sessionID, page.Entries); err != nil {
 				return err
 			}
 		}
@@ -832,7 +832,7 @@ func (s *Store) ReadSequences(ctx context.Context, sessionID uuid.UUID, sequence
 		}
 		for start := 0; start < len(retained); start += batchSize {
 			end := min(start+batchSize, len(retained))
-			if err := readSequenceChunk(ctx, tx, sessionID, page.LastCursor, retained[start:end], retainedIndexes[start:end], page.Reads); err != nil {
+			if err := s.readSequenceChunk(ctx, tx, sessionID, page.LastCursor, retained[start:end], retainedIndexes[start:end], page.Reads); err != nil {
 				return err
 			}
 		}
@@ -841,7 +841,7 @@ func (s *Store) ReadSequences(ctx context.Context, sessionID uuid.UUID, sequence
 	return page, err
 }
 
-func readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, lastCursor uint64, sequences []int64, readIndexes []int, reads []SequenceRead) error {
+func (s *Store) readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, lastCursor uint64, sequences []int64, readIndexes []int, reads []SequenceRead) error {
 	rows, err := tx.QueryContext(ctx, `SELECT requested.sequence, candidate.cursor, candidate.kind, candidate.size,
 			EXISTS (SELECT FROM session_event_settled_range r
 				WHERE r.session_id=$1 AND r.first_cursor<=requested.sequence AND r.last_cursor>=requested.sequence)
@@ -938,7 +938,7 @@ func readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, las
 	if err != nil {
 		return err
 	}
-	if err := rehydrateHTTPBodies(ctx, tx, sessionID, entries); err != nil {
+	if err := s.rehydrateHTTPBodies(ctx, tx, sessionID, entries); err != nil {
 		return err
 	}
 	for index, entry := range entries {
