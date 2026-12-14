@@ -236,10 +236,11 @@ at 642 in that experiment. Keep `--placement-only` until these gates pass:
    staged text. Carry [intrinsic dispatch](Operations/LiveClosureSource.lean)
    through startup under the production semantics. Check the complete cached
    source set within explicit work bounds. Reject stale or omitted rows.
-   Repeat the [altered-tree control](https://app.buildbuddy.io/invocation/cb66094d-688f-4199-b626-c68713c4bc02)
-   with a verified sibling so the projection stays nonempty. Require the
-   checker to reject a comment change in the function stored in a static
-   object data property even when both calls return 7.
+   Keep the [verified sibling regression](https://app.buildbuddy.io/invocation/4e775c21-5ce8-498c-a82b-2951c5358f4a):
+   check the function stored in the object data property as well as its
+   sibling. Accept each input with its own output, but reject the other
+   output when only a comment differs. Verify the difference with
+   `String(read)` in Node. Audit other syntax the traversal skips.
 2. **Clock.** Justify the values and call order in the unmodified realm or
    prove the result for every permitted clock trace. A forwarding proxy
    can change the count. Reject missing or unused samples.
