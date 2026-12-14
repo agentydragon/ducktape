@@ -2632,6 +2632,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.CallableSource.Evidence.exact",
         "EsmSplit.Approaches.Operations.CallableSource.Evidence.unique",
+        "EsmSplit.Approaches.Operations.CallableSource.check_of_locations",
     ],
     deps = [":operations_callable_source"],
 )

@@ -15,10 +15,8 @@ open ModuleFiles
 abbrev Entry := (Nat × Nat) × String
 abbrev Entries := List Entry
 
-/-- Bound the test-only gate before any per-site reparsing. Nested functions
-cost their full UTF-8 length again, even inside another charged slice.
-These limits bound supplied evidence, not the size of the files reparsed
-for each entry. A 217-site view is unsupported; never truncate it. -/
+/-- Nested functions cost their full UTF-8 length again, even inside
+another charged slice. Reject the whole submission on overflow. -/
 def maxEntries := 128
 def maxBytes := 1048576
 
@@ -37,6 +35,39 @@ def bounds (entries : Entries) : Except String (PLift (Bounded entries)) := do
     else throw "callable source byte limit exceeded"
   else throw "callable source count limit exceeded"
 
+/-- The strings actually sent to the parser, including files with no
+requested sites. Missing physical text cannot supply a location. -/
+def parserInputs (plan : CallableReceiver.Plan) (tree : Readback) : List String :=
+  plan.input.files.toList.map (·.1.source) ++ tree.files.toList.filterMap (·.2.sourceText)
+
+def units (plan : CallableReceiver.Plan) : Nat :=
+  plan.input.nextUnit.toNat + (plan.final.checked.program.modules.map (·.body.length)).sum
+
+/-- Work after plan preparation and readback. Charge full file bytes per
+row as well: raw UTF-16 slicing can traverse both entire sources. -/
+abbrev Within (texts : List String) (unitCount rows : Nat) : Prop :=
+  let total := (texts.map String.utf8ByteSize).sum
+  texts.length ≤ 256 ∧ total ≤ 4194304 ∧ unitCount ≤ 16384 ∧ total * rows ≤ 536870912
+
+def preflight (texts : List String) (unitCount rows : Nat) :
+    Except String (PLift (Within texts unitCount rows)) :=
+  if h : Within texts unitCount rows then .ok ⟨h⟩
+  else .error "callable source replay work limit exceeded"
+
+private structure Parsed where
+  text : String
+  nodes : Array ESTree.TopLevel
+  parsed : CallableSource.parse? text = some nodes
+
+def cache? (texts : List String) {unitCount rows : Nat} (_ : Within texts unitCount rows) :
+    Option CallableSource.Lookup := do
+  let files : List Parsed ← texts.mapM fun text =>
+    match h : CallableSource.parse? text with
+    | none => none
+    | some nodes => some ⟨text, nodes, h⟩
+  return fun text => files.findSome? fun file =>
+    if eq : file.text = text then some ⟨file.nodes, by rw [← eq]; exact file.parsed⟩ else none
+
 variable {plan : CallableReceiver.Plan} {tree : Readback} {entries : Entries}
 
 /-- A supplied entry is discharged only by the exact result of physical
@@ -51,23 +82,27 @@ def Valid (plan : CallableReceiver.Plan) (tree : Readback)
 can satisfy this predicate; publication requires the independent ForView. -/
 structure Checked (plan : CallableReceiver.Plan) (tree : Readback) (entries : Entries) : Prop where
   bounded : Bounded entries
+  work : Within (parserInputs plan tree) (units plan) entries.length
   physical : GraphRealization.Realized plan.input plan.initial plan.final plan.ops tree
   supplied : ∀ e ∈ entries, Valid plan tree physical e
 
-private def scan (plan : CallableReceiver.Plan) (tree : Readback)
+private def scan (lookup : CallableSource.Lookup) (plan : CallableReceiver.Plan) (tree : Readback)
     (physical : GraphRealization.Realized plan.input plan.initial plan.final plan.ops tree) :
     (xs : Entries) → Except String (PLift (∀ e ∈ xs, Valid plan tree physical e))
   | [] => pure ⟨by simp⟩
   | e :: rest => do
-    match found : CallableSource.check? physical.toChecked e.1.1 e.1.2 with
+    let some ⟨(src, dst), located⟩ :=
+      CallableSource.cachedLocations? lookup plan.input plan.initial plan.final tree e.1.1
+      | throw "missing or changed physical callable source"
+    match found : CallableSource.checkAt? physical.toChecked e.1.1 e.1.2 src dst located with
     | none => throw "missing or changed physical callable source"
     | some evidence =>
       if same : evidence.text = e.2 then
-        let ⟨tail⟩ ← scan plan tree physical rest
+        let ⟨tail⟩ ← scan lookup plan tree physical rest
         return ⟨by
           intro item mem
           rcases List.mem_cons.mp mem with rfl | later
-          · exact ⟨evidence, found, same⟩
+          · exact ⟨evidence, (CallableSource.check_of_locations _ located).trans found, same⟩
           · exact tail item later⟩
       else throw "callable source differs from the supplied text"
 
@@ -76,10 +111,13 @@ belong to the startup view; that requires a separate derivation. -/
 def check (plan : CallableReceiver.Plan) (tree : Readback) (entries : Entries) :
     Except String (PLift (Checked plan tree entries)) := do
   let ⟨bounded⟩ ← bounds entries
+  let texts := parserInputs plan tree
+  let ⟨work⟩ ← preflight texts (units plan) entries.length
   let ⟨physical⟩ ← GraphRealization.check plan.input plan.initial plan.final tree
   let realized := physical.strict plan.initialized plan.moved
-  let ⟨supplied⟩ ← scan plan tree realized entries
-  return ⟨bounded, realized, supplied⟩
+  let some lookup := cache? texts work | throw "callable source reparse failed"
+  let ⟨supplied⟩ ← scan lookup plan tree realized entries
+  return ⟨bounded, work, realized, supplied⟩
 
 theorem Checked.exact (h : Checked plan tree entries) {unit part : Nat} {text : String}
     (member : ((unit, part), text) ∈ entries) :

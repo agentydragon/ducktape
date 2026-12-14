@@ -30,6 +30,28 @@ private inductive Outcome where
   | byteLimit
   deriving BEq
 
+private def probe (texts : List String) : IO CallableSource.Lookup := do
+  let ⟨budget⟩ ← IO.ofExcept (preflight texts 10 1)
+  let some lookup := cache? texts budget | throw (IO.userError "reparse failed")
+  return lookup
+
+private def cacheChecks (plan : CallableReceiver.Plan) (tree : Readback) : IO Unit := do
+  let some file := tree.files.get? target | throw (IO.userError "missing target")
+  let some moved := file.sourceText | throw (IO.userError "missing staged text")
+  let original := source unused
+  let lookup ← probe (parserInputs plan tree)
+  unless (lookup moved).isSome && (lookup original).isSome &&
+      (lookup (original.replace "🌱" "🌲")).isNone do
+    throw (IO.userError "cache key must include exact source bytes")
+  let locate := fun cache readback =>
+    CallableSource.cachedLocations? cache plan.input plan.initial plan.final readback 1
+  let missing ← probe [original]
+  unless (locate lookup tree).isSome && (locate missing tree).isNone do
+    throw (IO.userError "missing physical parse must fail without fallback")
+  -- Both texts are cached, but these physical nodes belong to a different file.
+  let crossed := { tree with files := tree.files.insert target { file with sourceText := some original } }
+  if (locate lookup crossed).isSome then throw (IO.userError "crossed nodes and text")
+
 private def stage (root : System.FilePath) (label : String) (author plan : CallableReceiver.Plan)
     (entries : Entries) (outcome : Outcome) : IO Unit := do
   let parts ← author.final.checked.parts.mapM fun part => do
@@ -42,6 +64,7 @@ private def stage (root : System.FilePath) (label : String) (author plan : Calla
     if ← out.pathExists then throw (IO.userError s!"{label}: published before check")
     -- All negatives reach source checking with a valid physical replay.
     let _ ← IO.ofExcept (GraphRealization.check plan.input plan.initial plan.final tree)
+    if label == "unchanged" then cacheChecks plan tree
     -- A partial list can pass per-entry checks, but never the view check.
     -- Conversely, do not let a view mismatch mask a bad per-entry validator.
     let supplied := check plan tree entries
@@ -68,6 +91,13 @@ private def limits (root : System.FilePath) (original : CallableReceiver.Plan) :
   unless (bounds (batch maxEntries)).isOk && !(bounds (batch (maxEntries + 1))).isOk do
     throw (IO.userError "wrong count limit")
   let text := String.ofList (List.replicate (maxBytes / 4) '🌱')
+  let inputs := List.replicate 4 text
+  unless (preflight inputs 16384 128).isOk && !(preflight (inputs ++ ["x"]) 1 1).isOk &&
+      !(preflight inputs 16385 1).isOk && !(preflight inputs 1 129).isOk do
+    throw (IO.userError "wrong parser byte, unit or traversal limit")
+  let files := List.replicate 256 "export {};"
+  unless (preflight files 1 1).isOk && !(preflight ("x" :: files) 1 1).isOk do
+    throw (IO.userError "wrong parser input count limit")
   unless (bounds [((1, 1), text)]).isOk && !(bounds [((1, 1), text ++ "a")]).isOk do
     throw (IO.userError "wrong UTF-8 byte limit")
   stage root "count" original original (batch 217) .countLimit
