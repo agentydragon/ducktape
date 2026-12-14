@@ -61,6 +61,12 @@ require (
 	go.uber.org/zap v1.28.0
 )
 
+// The sampler shares immutable tool-call indexes between native context snapshots.
+require (
+	github.com/hashicorp/go-immutable-radix/v2 v2.1.0
+	github.com/hashicorp/golang-lru/v2 v2.0.7 // indirect
+)
+
 // Direct dependency for the central sampler's view_image decoding and resizing
 require golang.org/x/image v0.48.0
 

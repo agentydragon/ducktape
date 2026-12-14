@@ -1,15 +1,13 @@
 """Pydantic models mirroring Gmail's filter REST resources.
 
-Field names and shapes follow the Gmail API (camelCase on the wire, snake_case in
-Python via `to_camel` aliases + `populate_by_name`), so an API JSON response validates
-directly with `Model.model_validate(response)` and serializes back unchanged. See:
 https://developers.google.com/gmail/api/reference/rest/v1/users.settings.filters
 """
 
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field
-from pydantic.alias_generators import to_camel
+from pydantic import Field
+
+from gmail_api.model import GmailModel
 
 
 class SizeComparison(StrEnum):
@@ -19,38 +17,32 @@ class SizeComparison(StrEnum):
     LARGER = "larger"
 
 
-class FilterCriteria(BaseModel):
+class FilterCriteria(GmailModel):
     """Message-matching criteria for a filter (`users.settings.filters` `criteria`)."""
-
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
     from_: str | None = Field(default=None, alias="from", description="The sender.")
     to: str | None = Field(default=None, description="The recipient.")
-    subject: str | None = Field(default=None)
+    subject: str | None = None
     query: str | None = Field(default=None, description="Gmail search query, only return messages matching it.")
     negated_query: str | None = Field(
         default=None, description="Gmail search query, only return messages NOT matching it."
     )
-    has_attachment: bool | None = Field(default=None)
-    exclude_chats: bool | None = Field(default=None)
+    has_attachment: bool | None = None
+    exclude_chats: bool | None = None
     size: int | None = Field(default=None, description="Message size in bytes; paired with `size_comparison`.")
-    size_comparison: SizeComparison | None = Field(default=None)
+    size_comparison: SizeComparison | None = None
 
 
-class FilterAction(BaseModel):
+class FilterAction(GmailModel):
     """Action a filter performs on its matched messages (`users.settings.filters` `action`)."""
 
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
-
-    add_label_ids: list[str] | None = Field(default=None)
-    remove_label_ids: list[str] | None = Field(default=None)
+    add_label_ids: list[str] | None = None
+    remove_label_ids: list[str] | None = None
     forward: str | None = Field(default=None, description="Email address to forward matched messages to.")
 
 
-class GmailFilter(BaseModel):
+class GmailFilter(GmailModel):
     """Gmail filter resource."""
-
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
     id: str
     criteria: FilterCriteria = Field(default_factory=FilterCriteria)

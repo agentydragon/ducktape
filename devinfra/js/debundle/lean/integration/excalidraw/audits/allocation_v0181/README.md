@@ -2,7 +2,7 @@
 
 Pinned release: [Excalidraw v0.18.1](https://github.com/excalidraw/excalidraw/tree/v0.18.1).
 Measurement base: [ducktape devel b394c69](https://github.com/agentydragon/ducktape/commit/b394c691eb63582cc35cbfa13a24a86a4a3e09c8).
-[Current Rust build and artifact reports](https://app.buildbuddy.io/invocation/59d1e6ca-f314-4bc0-a50e-ed7578306232).
+[Rust build at b394c69 and artifact reports](https://app.buildbuddy.io/invocation/59d1e6ca-f314-4bc0-a50e-ed7578306232).
 
 | Input chunk       | Original rows | Import/export metadata | Executable | Known owner | Correct named | Known in residual | Unknown in residual | Known wrong named | Unknown in named |
 | ----------------- | ------------: | ---------------------: | ---------: | ----------: | ------------: | ----------------: | ------------------: | ----------------: | ---------------: |
@@ -29,31 +29,56 @@ The manifest SHA-256 checks cover all physical JS files in this output. File siz
 
 ## Reconcile the snapshots
 
-| Placement or view                                       | Editor                                                                 | Main                                                                                                                                               |
-| ------------------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Historical canonical Rust snapshot](../../recovery.md) | 272 of 1,787 total rows in 35 named modules                            | [1,628 of 1,628 outside entry in 43 modules](../../README.md#replaying-the-authored-excalidraw-placements), including 19 generated residual groups |
-| [Historical joint deployment selection](../../joint.md) | 365 executable units across 45 owner bags                              | 1 executable unit, `strokeEllipseWithRotation`                                                                                                     |
-| Historical selection joined to current canonical output | 283 of the 365 correctly named; 82 retained                            | 1 of 1 correctly named                                                                                                                             |
-| Current canonical Rust output, full owner join          | 403 correctly named in 37 named modules; 98 other known units retained | 71 correctly named in 24 named modules; 1,557 total rows outside named modules, all in residual groups                                             |
+| Placement or view                                       | Editor                                                                 | Main                                                                                                   |
+| ------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| [Earlier canonical Rust snapshot][placement]            | 272 of 1,787 total rows in 35 named modules                            | 1,628 of 1,628 outside entry in 43 modules, including 19 generated residual groups                     |
+| [Historical joint deployment selection](../../joint.md) | 365 executable units across 45 owner bags                              | 1 executable unit, `strokeEllipseWithRotation`                                                         |
+| Historical selection joined to b394c69                  | 283 of the 365 correctly named; 82 retained                            | 1 of 1 correctly named                                                                                 |
+| Canonical Rust output at b394c69, full owner join       | 403 correctly named in 37 named modules; 98 other known units retained | 71 correctly named in 24 named modules; 1,557 total rows outside named modules, all in residual groups |
 
-The 272 figure describes the older canonical output. The 365 figure describes a different selected deployment; it is neither an increment over 272 nor the full editor owner denominator. The current canonical output has 131 more named editor units and two more named modules than the older canonical count. The old aggregate alone does not establish which individual units changed. The [recorded selection](https://github.com/agentydragon/ducktape/blob/957926c0b9b54fa8a9868afc5f6ad31906cb8210/devinfra/js/debundle/excalidraw/deployment_smoke_subset.json) establishes that overlap: joining its binding selectors to the pinned source ordinals gives the exact 283/82 partition, with the corresponding columns in both TSVs. The historical [316/317 owner audits](../owner_clusters/README.md) record outcomes for their particular placements and owner trials. For example, their 317 snapshot classified the 1,787 editor rows as 317 placed, 1 known residual, 129 in refused additions, and 1,340 unattributed. Those counts describe a separate trial, so they do not add to the current ledger.
+[placement]: https://github.com/agentydragon/ducktape/blob/145eaf45ea97fdfd1c3d479b4a8485677bb2dad8/devinfra/js/debundle/x/split_proof/integration/excalidraw/README.md#building-and-replaying-the-authored-excalidraw-specs
+
+The [earlier editor output](../../recovery.md) and b394c69 differ by 131 named units and
+two named modules. The selected deployment's 365 units are a separate sample. To identify
+which of those moved, use the join. The [recorded selection](https://github.com/agentydragon/ducktape/blob/957926c0b9b54fa8a9868afc5f6ad31906cb8210/devinfra/js/debundle/excalidraw/deployment_smoke_subset.json) establishes that overlap: joining its binding selectors to the pinned source ordinals gives the exact 283/82 partition, with the corresponding columns in both TSVs. The historical [316/317 owner audits](../owner_clusters/README.md) record outcomes for their particular placements and owner trials. For example, their 317 snapshot classified the 1,787 editor rows as 317 placed, 1 known residual, 129 in refused additions, and 1,340 unattributed. Those counts describe a separate trial, so they do not add to the b394c69 ledger.
 
 ## Reproduce and interpret
 
-In a checkout of the measurement base, build the producer targets and point the audit at the downloaded Bazel artifact directory (the path below is the usual `bbr` output path):
+The producer targets and subset belong to `b394c69`. The
+[analysis script](account.py) arrived later in [#20708](https://github.com/agentydragon/ducktape/pull/20708).
+Run from this checkout. Pin the remote build to the measurement commit and package the
+output directories on the runner to include the graph, raw bundle and emitted files.
 
 ```sh
+bbr --run_from_commit=b394c691eb63582cc35cbfa13a24a86a4a3e09c8 --script='set -eu
 m=//devinfra/js/debundle/excalidraw
-bbr build --remote_build_event_upload=all \
+bazelisk build --remote_download_outputs=toplevel \
   "$m:spec_graphs" "$m:canonical_deployment_placements" "$m:canonical_summary" "$m:debundle" "$m:bundle"
+mkdir -p "$BUILDBUDDY_ARTIFACTS_DIRECTORY"
+tar -czf "$BUILDBUDDY_ARTIFACTS_DIRECTORY/allocation.tar.gz" \
+  -C bazel-bin/devinfra/js/debundle/excalidraw \
+  canonical_deployment_placements.json canonical_summary.json bundle debundle.out debundle.dependency_graphs'
+```
+
+Set `invocation` to the
+[outer runner ID](../../../../../../../buildbuddy/docs/remote.md#invocation-ids) and
+`scratch` to your task directory. Compare the regenerated tables there with the saved audit.
+
+```sh
+mkdir -p "$scratch/inputs"
+bbapi artifact download "$invocation" 'steps[0]/allocation.tar.gz' -o "$scratch/allocation.tar.gz"
+tar -xzf "$scratch/allocation.tar.gz" -C "$scratch/inputs"
+git show b394c691eb:devinfra/js/debundle/excalidraw/deployment_smoke_subset.json > "$scratch/subset.json"
 a=devinfra/js/debundle/lean/integration/excalidraw/audits/allocation_v0181
-python3 "$a/account.py" bb-out/bazel-out/k8-fastbuild/bin/devinfra/js/debundle/excalidraw \
-  devinfra/js/debundle/excalidraw/deployment_smoke_subset.json "$a"
+python3 "$a/account.py" "$scratch/inputs" "$scratch/subset.json" "$scratch/tables"
+for table in chunks destinations owners; do
+  diff -u "$a/$table.tsv" "$scratch/tables/$table.tsv"
+done
 ```
 
 The join uses the Rust graph and final module reports, the canonical deployment placement report (the full-context selector solve used to prepare the historical subset), the pinned raw bundle, and the Rust output manifest. It checks original chunk hashes for editor and main, ordinal continuity in every chunk, all historical selectors, original unit membership in named artifacts, and physical file hashes.
 
-## Supported authored replay
+## Authored replay at b394c69
 
 The [replay at b394c69](https://app.buildbuddy.io/invocation/59d1e6ca-f314-4bc0-a50e-ed7578306232) passed the full authored test, diagnostic census, spec converter, and both scroll tests. The upstream harness change in [#20683](https://github.com/agentydragon/ducktape/pull/20683) replaced the obsolete forced path with read-only `--diagnostic --plan --move-report` and separate ordinary `--require all-outcomes` requests. The replay used the original bytes and unchanged selectors. It checks that diagnostics leave the JS output path absent.
 

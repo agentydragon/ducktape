@@ -211,7 +211,7 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
     session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
 
     seed_id = str(uuid4())
-    seed = await dispatcher.submit_input(session_id, seed_id, sandbox.uid, "Reply SEAL-SEED")
+    seed = await dispatcher.submit_input(session_id, seed_id, "Reply SEAL-SEED")
     seed_admission = (await admitted(dispatcher, seed)).admission
     seed_request = await model.request()
     assert seed_request.user_texts[-1] == "Reply SEAL-SEED"
@@ -224,7 +224,7 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
     ] == ["SEED COMPLETE"]
 
     active_id, delayed_id = str(uuid4()), str(uuid4())
-    active = await dispatcher.submit_input(session_id, active_id, sandbox.uid, "Wait for teardown")
+    active = await dispatcher.submit_input(session_id, active_id, "Wait for teardown")
     active_admission = (await admitted(dispatcher, active)).admission
     active_request = await model.request()
     assert active_request.user_texts[-1] == "Wait for teardown"
@@ -343,9 +343,7 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
         )
 
         successor_id = str(uuid4())
-        successor = await dispatcher.submit_input(
-            session_id, successor_id, sandbox.uid, "Reply after successor adoption"
-        )
+        successor = await dispatcher.submit_input(session_id, successor_id, "Reply after successor adoption")
         successor_admission = (await admitted(dispatcher, successor)).admission
         successor_request = await model.request()
         assert successor_request.user_texts[-1] == "Reply after successor adoption"

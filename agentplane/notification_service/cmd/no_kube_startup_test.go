@@ -10,21 +10,15 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
-	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 const (
@@ -44,30 +38,13 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 	configtest.WithoutKubernetes(t)
 
 	ca := peertesting.NewCA(t)
-	scheme := runtime.NewScheme()
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	objects := clientfake.NewClientBuilder().WithScheme(scheme).Build()
-	policy, _ := policyservice.NewWithWorkloadReader(
-		t, objects, noKubeTestNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{noKubeTestNamespace},
+	policy := policyservice.NewWithWorkloadReader(
+		t, noKubeTestNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{noKubeTestNamespace},
 	)
 	identity := policy.CreateIdentityAndWait(t, "no-kube-workload")
-	workloadID := workloadid.ID{
+	workloadURI := policy.RegisterStandingWorkload(t, identity, workloadid.ID{
 		Namespace: noKubeTestNamespace, Name: "no-kube-workload", CredentialID: "0123456789abcdef0123456789abcdef",
-	}
-	workloadURI, err := workloadID.URI()
-	if err != nil {
-		t.Fatal(err)
-	}
-	record := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: noKubeTestNamespace, Name: workloadID.Name},
-		Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{
-			Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)},
-		}},
-		Status: workloadapi.WorkloadCredentialStatus{CredentialID: workloadID.CredentialID, URI: workloadURI},
-	}
-	policy.RegisterWorkload(t, record)
+	})
 	serving := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)
 
 	grpcListener, grpcAddressFD := listenertest.InheritedTCP(t)

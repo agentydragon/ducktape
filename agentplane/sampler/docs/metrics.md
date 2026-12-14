@@ -31,7 +31,12 @@ The names below use Prometheus unit and counter suffixes.
 - `sampler_evidence_transaction_seconds` covers provider evidence writes across
   protocols, including HTTP headers and wire reads, by outcome (ok or error).
   `sampler_evidence_batch_size` counts provider payloads per successful transaction.
-  Headers and raw transport reads still commit separately before parsing.
+  Headers commit separately. Every raw read commits before parsing.
+- `sampler_evidence_coalesced_reads_total` counts raw reads committed with
+  the previous parsed batch. Each saves one standalone transaction for the
+  same read boundaries. Compare its rate with the successful transaction rate
+  alongside wire-to-projection and terminal latency. Read boundaries can
+  change when the sampler drains the network faster.
 - `sampler_evidence_phase_seconds` splits writes by phase. begin_and_name includes
   pool acquisition, BEGIN and transaction naming. owner_lock includes the header
   query. attempt_and_session combines the DB-clock lease check and optional renewal
@@ -45,7 +50,30 @@ The names below use Prometheus unit and counter suffixes.
   result boundary to the next opposite dispatch boundary. Timestamps are taken
   at journal recording. A newer result or same-side dispatch clears the pending
   pair.
-- `sampler_handoff_phase_seconds` decomposes each completed gap into
+- `sampler_handoff_to_request_seconds` measures from a ready result before
+  persistence through the first matching transport start, immediately before the
+  provider HTTP call or the host frame write. Compare by `direction` and
+  `commit_path` (shared or separate). `sampler_handoff_pairs_total` counts
+  paired, superseded, interrupted and missing endpoints by outcome.
+- `sampler_shared_handoff_phase_seconds` splits that full interval for a shared
+  commit. Both directions use the sampler's own clock. Only the first matching
+  send publishes phases. Rollbacks, missing sends and unordered timestamps
+  produce no partial breakdown. An invalid intermediate timestamp leaves the
+  end-to-end measurement intact.
+  - `ready_to_result` covers preparation before recording the result.
+  - `result_to_dispatch` spans the two journal marks in one transaction.
+  - `dispatch_to_commit` includes remaining writes and the return from commit.
+  - `commit_to_request` includes request rendering and checks. On the host
+    path this can include JavaScript send journaling.
+
+  For a direction, divide each phase's sum by that phase's count over the same
+  interval. The four means should add up to the shared result-to-request mean
+  when counts agree. Check each count against the shared send count. Exclude
+  older replicas during rollout. Percentiles do not add, and the journal and
+  transaction metrics overlap these phases.
+
+- `sampler_handoff_phase_seconds` decomposes the narrower gap between journal
+  marks for separate transactions into
   `result_transaction_finish`, `intervening_transactions`,
   `dispatch_transaction_begin`, and `outside_transactions`. Its `direction` is
   `model_to_cell` or `cell_to_model`. The phase `_sum` values are additive per
@@ -86,8 +114,15 @@ configuration. Omitting them leaves the defaults in the sampler binary.
 | `provider_batch_events`      |     128 |     1–4096 | Maximum parsed events per transaction. Set 1 for single-event commits. |
 | `provider_read_buffer_bytes` |   32768 | 16–1048576 | Size of the SSE reader buffer in bytes.                                |
 
-The reader flushes before another read, on a terminal frame or on failure.
-It never waits to fill a batch. One event can span multiple reads, so the
+The first projection commits before another read. After that, when the
+buffer is empty, one HTTP read can overlap the parsed batch's transaction.
+After checking ownership and the attempt lease, the store takes the raw
+bytes if already available. Otherwise they commit separately. Neither path
+waits for network data while holding database locks. Terminal frames and
+failures flush immediately. The extra buffer is at most one configured
+read buffer per active stream.
+
+One event can span multiple reads, so the
 buffer size does not cap the size of an individual event. The existing 64 MiB
 provider stream limit still applies. The journal may split bulk inserts to
 fit the block packer's lookback within the same transaction.

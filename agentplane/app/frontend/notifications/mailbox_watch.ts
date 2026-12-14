@@ -6,6 +6,7 @@ import {
   type MailboxEntry,
   type MailboxStatus,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { dispatcherSessionPath } from "../transport/session_dispatcher_client";
 import { followWatch, WatchStreamError, type WatchHandlers } from "../transport/watch_stream";
 
 /** gRPC codes of a Session the Dispatcher cannot show a mailbox for: unknown, or created before mailboxes. */
@@ -21,7 +22,7 @@ export function followMailboxStatus(
   onStatus: (status: MailboxStatus | null) => void,
   onConnection: WatchHandlers["onConnection"]
 ): () => void {
-  return followWatch(`/upstream/dispatcher/v1/sessions/${encodeURIComponent(sessionId)}/mailbox/status:watch`, {
+  return followWatch(`${dispatcherSessionPath(sessionId)}/mailbox/status:watch`, {
     onOpen: () => undefined,
     onConnection,
     onError: (reason) => {
@@ -38,7 +39,7 @@ export function followMailboxStatus(
 
 /**
  * A Session's mailbox entries after `afterCursor`, in cursor order, then new ones, as the Dispatcher's `WatchMailbox`
- * sends them with their stored content. A reconnect resumes after the last entry received, so no entry repeats.
+ * sends them with their stored content. A reconnect resumes after the last entry the consumer accepted.
  */
 export function followMailboxEntries(
   sessionId: string,
@@ -47,19 +48,15 @@ export function followMailboxEntries(
   onConnection: WatchHandlers["onConnection"]
 ): () => void {
   let last = afterCursor;
-  return followWatch(
-    () =>
-      `/upstream/dispatcher/v1/sessions/${encodeURIComponent(sessionId)}/mailbox/entries:watch?after_cursor=${last}`,
-    {
-      onOpen: () => undefined,
-      onConnection,
-      onFrame: (json) => {
-        const { frame } = fromJson(WatchMailboxResponseSchema, json);
-        if (frame.case !== "entry") return;
-        last = frame.value.cursor;
-        onEntry(frame.value);
-      },
-      initialFrameTimeoutMs: 5000,
-    }
-  );
+  return followWatch(() => `${dispatcherSessionPath(sessionId)}/mailbox/entries:watch?after_cursor=${last}`, {
+    onOpen: () => undefined,
+    onConnection,
+    onFrame: (json) => {
+      const { frame } = fromJson(WatchMailboxResponseSchema, json);
+      if (frame.case !== "entry") return;
+      onEntry(frame.value);
+      last = frame.value.cursor;
+    },
+    initialFrameTimeoutMs: 5000,
+  });
 }

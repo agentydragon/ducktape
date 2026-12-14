@@ -35,12 +35,11 @@ async fn main() -> anyhow::Result<()> {
     let args = Args::parse();
 
     let model = args.model.unwrap_or_else(|| default_model(&args.api));
-    let variant = game::variant::get_variant(&args.variant)?;
     let output_dir = args
         .output_dir
         .unwrap_or_else(|| PathBuf::from("eval_results"));
 
-    let summary = game::run_game(&model, &args.api, &variant, &output_dir).await?;
+    let summary = game::run_game(&model, &args.api, &args.variant, &output_dir).await?;
 
     println!("{}", serde_json::to_string_pretty(&summary)?);
     Ok(())

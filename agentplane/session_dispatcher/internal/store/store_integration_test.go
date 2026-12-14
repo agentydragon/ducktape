@@ -8,13 +8,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -342,7 +345,7 @@ func TestOnlyRunnerAdmissionRecordsAdmission(t *testing.T) {
 
 func TestDeletedSandboxWakesReplicasAndRetainsSessionCommands(t *testing.T) {
 	ctx := context.Background()
-	store, _ := testStoreWithURL(t, 3)
+	store, databaseURL := testStoreWithURL(t, 3)
 	uid := "00000000-0000-4000-8000-000000000099"
 	if _, err := enqueueWithSession(t, store, ctx, "session-deleted", "sandbox-deleted", uid, input("deleted-queued", "q")); err != nil {
 		t.Fatal(err)
@@ -376,7 +379,7 @@ func TestDeletedSandboxWakesReplicasAndRetainsSessionCommands(t *testing.T) {
 	// Both replicas must wake to read the settled outcomes.
 	subscribers := make([]<-chan struct{}, 0, 2)
 	for range 2 {
-		hub := testWatchHub(t, store)
+		hub := testwakeups.NewHub(t, databaseURL, NotifyChannel)
 		sub, unsubscribe, err := hub.Subscribe(NotifyChannel)
 		if err != nil {
 			t.Fatal(err)
@@ -464,16 +467,13 @@ func TestSandboxCleanupWaitsForInFlightSession(t *testing.T) {
 }
 
 func TestSessionRejectionSerializesWithAdmissionAndFencesSessionLeases(t *testing.T) {
-	for _, kind := range []string{"native", "central"} {
-		t.Run(kind, func(t *testing.T) {
+	for _, harness := range []sessionpb.Harness{sessionpb.Harness_HARNESS_CODEX, sessionpb.Harness_HARNESS_CENTRAL_SAMPLER} {
+		t.Run(harness.String(), func(t *testing.T) {
 			store, databaseURL := testStoreWithURL(t, 3)
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			sessionID, uid, commandID := uuid.NewString(), uuid.NewString(), uuid.NewString()
-			spec := &sessionpb.SessionSpec{}
-			if kind == "central" {
-				spec.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: "test-rejection-race", Uid: uid}}}}
-			}
+			spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, &sessionpb.ExactEnvironment{Name: "test-rejection-race", Uid: uid})}
 			if _, err := createSession(store, ctx, sessionID, "test-rejection-race", uid, spec, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -644,5 +644,77 @@ func TestDeletedAdmittedInputRetainsKnownAdmissionWithUnknownEffect(t *testing.T
 	row, err := store.GetDispatch(ctx, head.CommandID)
 	if err != nil || row.State != UnknownState || !proto.Equal(row.Admission, admission) || !proto.Equal(row.Command, head.Command) {
 		t.Fatalf("retained input = %+v, %v; want original command and admission with unknown effect", row, err)
+	}
+}
+
+func TestServiceProofSurvivesLostReplies(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, 3)
+	creator := &identitypb.Identity{Name: "original", Uid: uuid.NewString()}
+	execution := testExecutionIdentity()
+	action := ActionCorrelation{RequestID: uuid.NewString(), ExecutionID: uuid.NewString()}
+	caller := IdentityCaller{
+		Identity: creator, AdditionalOwners: []*identitypb.Identity{execution},
+		Proof: IdentityServiceDelegation{ActorSPIFFEID: peertls.ActionsURI, Action: action},
+	}
+	id := uuid.NewString()
+	spec := &sessionpb.SessionSpec{}
+	command := input(uuid.NewString(), "test")
+	if _, err := createSessionForCaller(store, ctx, id, "sandbox", sandboxUID, spec, nil, execution, caller); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Enqueue(ctx, id, "sandbox", sandboxUID, command, caller); err != nil {
+		t.Fatal(err)
+	}
+
+	// Retry from a new process with a new Action envelope. Both receipts must
+	// carry the originally admitted proof, including the distinct creator UID.
+	restarted := NewStore(store.DB, 3)
+	caller.Proof = IdentityServiceDelegation{ActorSPIFFEID: peertls.ActionsURI, Action: ActionCorrelation{
+		RequestID: uuid.NewString(), ExecutionID: uuid.NewString(),
+	}}
+	session, err := createSessionForCaller(restarted, ctx, id, "sandbox", sandboxUID, spec, nil, execution, caller)
+	if err != nil || !SameIdentity(session.ExecutionIdentity, execution) {
+		t.Fatalf("Session retry: %+v, %v", session, err)
+	}
+	dispatch, err := restarted.Enqueue(ctx, id, "sandbox", sandboxUID, command, caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for table, recorded := range map[string]Attribution{"session": session.Attribution, "dispatch": dispatch.Attribution} {
+		a, ok := recorded.(*ServiceAttribution)
+		if !ok || a.ActorSPIFFEID != peertls.ActionsURI || !SameIdentity(a.Identity, creator) || a.Action == nil || *a.Action != action {
+			t.Fatalf("%s retry proof = %#v", table, recorded)
+		}
+		if n := postgres.Count(t, store.DB, "SELECT count(*) FROM "+table+` WHERE service_spiffe_id=$1
+			AND delegated_identity_name=$2 AND delegated_identity_uid=$3::uuid
+			AND action_request_id=$4::uuid AND action_execution_id=$5::uuid`,
+			peertls.ActionsURI, creator.Name, creator.Uid, action.RequestID, action.ExecutionID); n != 1 {
+			t.Fatalf("%s: typed reader cannot recover the original proof", table)
+		}
+	}
+}
+
+func TestWorkloadProofKeepsPodProvenance(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, 3)
+	owner := testExecutionIdentity()
+	for _, pod := range []*PodIdentity{nil, {Name: "pod", UID: uuid.NewString()}} {
+		caller := IdentityCaller{Identity: owner, Proof: IdentitySVID{Pod: pod}}
+		id := uuid.NewString()
+		session, err := createSessionForCaller(store, ctx, id, "sandbox", sandboxUID, &sessionpb.SessionSpec{}, nil, owner, caller)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dispatch, err := store.Enqueue(ctx, id, "sandbox", sandboxUID, input(uuid.NewString(), "test"), caller)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, recorded := range []Attribution{session.Attribution, dispatch.Attribution} {
+			a, ok := recorded.(*IdentityAttribution)
+			if !ok || !SameIdentity(a.Identity, owner) || (pod == nil) != (a.Pod == nil) || pod != nil && *a.Pod != *pod {
+				t.Fatalf("workload proof = %#v, want Pod %+v", recorded, pod)
+			}
+		}
 	}
 }

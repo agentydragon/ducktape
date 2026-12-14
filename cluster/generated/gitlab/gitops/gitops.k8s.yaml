@@ -170,17 +170,6 @@ rules:
   - apiGroups:
       - ""
     resourceNames:
-      - haku-state-gitlab-agentplane
-    resources:
-      - secrets
-    verbs:
-      - get
-      - update
-      - patch
-      - delete
-  - apiGroups:
-      - ""
-    resourceNames:
       - haku-state-gitlab-claude
     resources:
       - secrets
@@ -204,17 +193,6 @@ rules:
       - ""
     resourceNames:
       - haku-state-gitlab-flux-write
-    resources:
-      - secrets
-    verbs:
-      - get
-      - update
-      - patch
-      - delete
-  - apiGroups:
-      - ""
-    resourceNames:
-      - haku-state-gitlab-runtime
     resources:
       - secrets
     verbs:

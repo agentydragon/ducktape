@@ -164,12 +164,17 @@ theorem read_linked {s : State w} {env : Env} {x : Name} {v : Val}
 variable {dispatch : Nat → Call w} {n : Nat} {u : LinkedUnit} {rest : List LinkedUnit}
   {s : State w} {site : TerminalCall}
 
-/-- A cursor on the actual captured schedule. Each advance needs a successful
-reply and initialization, never an evaluation of the remaining units. -/
+/-- A cursor on the actual captured schedule. A call advances only on a
+successful reply; ordinary units advance only after their actual evaluator
+step completes. The untouched suffix is never evaluated by the relation. -/
 inductive AfterPrefix (p : Program) (display : Display) (dispatch : Nat → Call w) (n : Nat) :
     List LinkedUnit → State w → Prop where
   | start (linked : CheckedLink p w display) (root : linked.ready.region = 0) :
       AfterPrefix p display dispatch n (executableUnits linked) linked.ready
+  | runUnit {u rest s next}
+      (before : AfterPrefix p display dispatch n (u :: rest) s)
+      (ran : DirectCallSchedule.run dispatch (n + 4) [u] s = .ok () next) :
+      AfterPrefix p display dispatch n rest next
   | resume {u rest s site next}
       (before : AfterPrefix p display dispatch n (u :: rest) s)
       (checked : directInitializer? s u = some site)
@@ -206,6 +211,13 @@ private theorem AfterPrefix.cut (before : AfterPrefix source display dispatch n 
       run dispatch (n + 4) pre linked.ready = .ok () s := by
   induction before with
   | start linked root => exact ⟨linked, [], root, rfl, rfl⟩
+  | @runUnit u rest s next _ ran ih =>
+    obtain ⟨linked, pre, root, cut, prefixRun⟩ := ih
+    refine ⟨linked, pre ++ [u], root, ?_, ?_⟩
+    · rw [cut]
+      simp [List.append_assoc]
+    rw [run_append]
+    simp only [M.bind_apply, prefixRun, ran]
   | @resume u rest s site next _ checked reply ih =>
     obtain ⟨linked, pre, root, cut, ran⟩ := ih
     obtain ⟨env, x, f, arg, rfl, hit⟩ := suspend_checked ran checked []
@@ -224,6 +236,24 @@ theorem AfterPrefix.reaches (before : AfterPrefix source display dispatch n (u :
   obtain ⟨linked, pre, root, cut, ran⟩ := before.cut
   obtain ⟨env, x, f, arg, rfl, hit⟩ := suspend_checked ran checked rest
   exact ⟨linked, pre, env, x, .var f, [.var arg], rest, root, cut, hit⟩
+
+/-- An ordered link preserves every finite prefix of successful calls and
+completed ordinary units. The cursor and state stay shared, so the next
+request observes writes made by earlier replies. -/
+theorem OrderedLinks.afterPrefix (proof : OrderedLinks source candidate)
+    (before : AfterPrefix source display dispatch n units s) :
+    AfterPrefix candidate display dispatch n units s := by
+  induction before with
+  | start linked root =>
+    obtain ⟨pair, ready, _, _, same, _⟩ := proof
+    have eq := linked.equation.symm.trans (link_from_probe pair.before w display)
+    simp only [Res.ok.injEq] at eq
+    have root' := root
+    rw [eq.2, ready] at root'
+    rw [executableUnits, eq.1, OrderedRegion.sameUnits_capture same, eq.2, ready]
+    exact .start (pair.after.forWorld w display) root'
+  | runUnit _ ran ih => exact ih.runUnit ran
+  | resume _ checked reply ih => exact ih.resume checked reply
 
 /-- A normal reply gives the next cursor and factors both schedules through
 the untouched suffix, whatever it does. A throw ends both at the handler's
@@ -251,6 +281,123 @@ theorem OrderedLinks.prefixReplies (proof : OrderedLinks source candidate)
     · simp [OpenCall.invoke, TerminalCall.withRest, M.bind_apply, h, init]
   · intro e next h
     simp [OpenCall.invoke, TerminalCall.withRest, M.bind_apply, h]
+
+/-- A request reached in a successful evaluator prefix. The cursor and
+checked initializer tie the reply contract to the actual linked schedule. -/
+structure ReplyCheckpoint (p : Program) (display : Display)
+    (dispatch : Nat → Call w) (n : Nat) where
+  unit : LinkedUnit
+  rest : List LinkedUnit
+  state : State w
+  site : TerminalCall
+  before : AfterPrefix p display dispatch n (unit :: rest) state
+  checked : directInitializer? state unit = some site
+
+/-- Every possible response at one reached request preserves both linked
+programs. A normal response resumes the checked continuation and exposes the
+same actual suffix; a throw preserves the handler's state and stops there. -/
+abbrev ReplyCheckpointContract (source candidate : Program) (display : Display)
+    (dispatch : Nat → Call w) (n : Nat)
+    (checkpoint : ReplyCheckpoint source display dispatch n) : Prop :=
+  let reply := dispatch (n + 2) checkpoint.site.callee .undef [checkpoint.site.argument]
+    { checkpoint.state with region := checkpoint.site.id + 1 }
+  let full := fun p => ((link p >>= fun linked => run dispatch (n + 4) (unitsOf linked))
+    (initialState w p.regions display))
+  let both := fun outcome => full source = outcome ∧ full candidate = outcome
+  (∀ v next, reply = .ok v next → ∃ after,
+    checkpoint.site.pending.resume v next = .ok () after ∧
+    AfterPrefix source display dispatch n checkpoint.rest after ∧
+    both (run dispatch (n + 4) checkpoint.rest after)) ∧
+  (∀ e next, reply = .throw e next → both (.throw e next))
+
+/-- A finite successful prefix of direct initializer requests, with any number
+of completed evaluator units between them. Each request records its actual
+cursor and reply; the untouched tail is left for its caller. -/
+inductive SuccessfulReplyPrefix (p : Program) (display : Display)
+    (dispatch : Nat → Call w) (n : Nat) :
+    List LinkedUnit → State w → List LinkedUnit → State w →
+      List (ReplyCheckpoint p display dispatch n) → Prop where
+  | stop {units s} (cursor : AfterPrefix p display dispatch n units s) :
+      SuccessfulReplyPrefix p display dispatch n units s units s []
+  | runUnit {u rest s next finalUnits finalState checkpoints}
+      (cursor : AfterPrefix p display dispatch n (u :: rest) s)
+      (ordinary : directInitializer? s u = none)
+      (ran : run dispatch (n + 4) [u] s = .ok () next)
+      (tail : SuccessfulReplyPrefix p display dispatch n rest next finalUnits finalState checkpoints) :
+      SuccessfulReplyPrefix p display dispatch n (u :: rest) s finalUnits finalState checkpoints
+  | reply {u rest s site v next after finalUnits finalState checkpoints}
+      (cursor : AfterPrefix p display dispatch n (u :: rest) s)
+      (checked : directInitializer? s u = some site)
+      (response : dispatch (n + 2) site.callee .undef [site.argument]
+        { s with region := site.id + 1 } = .ok v next)
+      (resumed : site.pending.resume v next = .ok () after)
+      (tail : SuccessfulReplyPrefix p display dispatch n rest after finalUnits finalState checkpoints) :
+      SuccessfulReplyPrefix p display dispatch n (u :: rest) s finalUnits finalState
+        (⟨u, rest, s, site, cursor, checked⟩ :: checkpoints)
+
+/-- Ordered links preserve the response contract at every request in an
+arbitrary finite successful prefix. The prefix may interleave ordinary
+evaluator units; each later checkpoint therefore uses the state left by all
+earlier callbacks and units. -/
+theorem OrderedLinks.successfulReplyPrefix (proof : OrderedLinks source candidate)
+    (trace : SuccessfulReplyPrefix source display dispatch n units s rest finalState checkpoints) :
+    (∀ checkpoint, checkpoint ∈ checkpoints →
+      ReplyCheckpointContract source candidate display dispatch n checkpoint) ∧
+    AfterPrefix candidate display dispatch n rest finalState := by
+  induction trace with
+  | stop cursor => exact ⟨by simp, proof.afterPrefix cursor⟩
+  | runUnit _ _ _ _ ih => exact ih
+  | @reply u rest s site v next after finalUnits finalState checkpoints cursor checked response resumed tail ih =>
+    have current := proof.prefixReplies cursor checked
+    refine ⟨?_, ih.2⟩
+    intro checkpoint member
+    cases member with
+    | head => exact current
+    | tail _ member => exact ih.1 checkpoint member
+
+/-- Outcomes and next cursors for two consecutive direct initializer requests.
+The second request's state is the first reply's resumed state. -/
+abbrev TwoPrefixReplyResult (source candidate : Program) (display : Display)
+    (dispatch : Nat → Call w) (n : Nat) (u₂ : LinkedUnit) (rest : List LinkedUnit)
+    (s : State w) (site₁ : TerminalCall) : Prop :=
+  let reply₁ := dispatch (n + 2) site₁.callee .undef [site₁.argument]
+    { s with region := site₁.id + 1 }
+  let full := fun p => ((link p >>= fun linked => DirectCallSchedule.run dispatch (n + 4)
+    (unitsOf linked)) (initialState w p.regions display))
+  let both := fun outcome => full source = outcome ∧ full candidate = outcome
+  (∀ e next, reply₁ = .throw e next → both (.throw e next)) ∧
+  (∀ v₁ next₁, reply₁ = .ok v₁ next₁ → ∃ after₁,
+    site₁.pending.resume v₁ next₁ = .ok () after₁ ∧
+    AfterPrefix source display dispatch n (u₂ :: rest) after₁ ∧
+    AfterPrefix candidate display dispatch n (u₂ :: rest) after₁ ∧
+    ∀ site₂, directInitializer? after₁ u₂ = some site₂ →
+      let reply₂ := dispatch (n + 2) site₂.callee .undef [site₂.argument]
+        { after₁ with region := site₂.id + 1 }
+      (∀ e next, reply₂ = .throw e next → both (.throw e next)) ∧
+      (∀ v next, reply₂ = .ok v next → ∃ final,
+        site₂.pending.resume v next = .ok () final ∧
+        AfterPrefix source display dispatch n rest final ∧
+        AfterPrefix candidate display dispatch n rest final ∧
+        both (DirectCallSchedule.run dispatch (n + 4) rest final)))
+
+/-- A first throw needs no evidence of reaching the second call. Only a
+successful reply supplies the cursor at which to check the next operands. -/
+theorem OrderedLinks.twoPrefixReplies (proof : OrderedLinks source candidate)
+    {u₁ u₂ : LinkedUnit} {rest : List LinkedUnit} {s : State w} {site₁ : TerminalCall}
+    (before : AfterPrefix source display dispatch n (u₁ :: u₂ :: rest) s)
+    (checked₁ : directInitializer? s u₁ = some site₁) :
+    TwoPrefixReplyResult source candidate display dispatch n u₂ rest s site₁ := by
+  have first := proof.prefixReplies before checked₁
+  refine ⟨first.2, ?_⟩
+  intro v₁ next₁ reply₁
+  obtain ⟨after₁, resumed, cursor, _⟩ := first.1 v₁ next₁ reply₁
+  refine ⟨after₁, resumed, cursor, proof.afterPrefix cursor, ?_⟩
+  intro site₂ checked₂
+  have second := proof.prefixReplies cursor checked₂
+  refine ⟨second.2, ?_⟩
+  intro v next reply
+  obtain ⟨final, resume, sourceCursor, run⟩ := second.1 v next reply
+  exact ⟨final, resume, sourceCursor, proof.afterPrefix sourceCursor, run⟩
 
 /-- Two ticks evaluate the direct callee and singleton argument list.
 Neither the dispatch nor an evaluation of the program is a premise. -/

@@ -29,7 +29,7 @@ inductive Told where
   | threw (v : WVal)
   | keys (ks : List String)
   | numbers (values : List Float)
-  | setEntry (value : Option Primitive)
+  | setEntry (value : Option WVal)
 
 /-- What the world asks of the model while it runs opaque code. `readVar`, `writeVar` and `initVar` name a binding by
 its position in the names of the code (`opaqueNames`); every other request names objects by handle. -/
@@ -52,7 +52,7 @@ inductive Request where
   | stringKeys (o : WVal)
   /-- Read a dense array of own numeric data through its intrinsic array iterator. -/
   | numericArray (o : WVal)
-  /-- Read the primitive Set's current entry at an insertion-order index.
+  /-- Read the Set's current entry at an insertion-order index.
   A missing entry ends traversal. The value `undefined` is an entry. -/
   | setEntry (receiver : WVal) (index : Nat)
   | call (f this : WVal) (args : List WVal)
@@ -116,10 +116,25 @@ classification. HTML's `document.all` is the HTMLDDA object. -/
 structure HostObjectIdentity where
   identity : String
   htmlDda : Bool := false
+  /-- For an observed ordinary callable linked directly to this realm's
+  Function.prototype throughout startup, whether it has an own @@toStringTag
+  descriptor. Neither its value nor a getter result is observed. The two
+  inherited descriptors live in the mutable CoreJS heap. -/
+  ownFunctionTag : Option Bool := none
+  /-- Object.prototype.toString reaches the builtin tag Function without
+  effects before its Get of @@toStringTag. Presence alone cannot supply
+  this observation. -/
+  builtinFunctionTag : Bool := false
+
+/-- An allocated ordinary Error. Only an explicit string creates an own message. -/
+structure ErrorInstance where
+  message : Option JSString
 
 /-- A supported initial snapshot for the host Error and DOMException constructors. -/
 inductive ErrorRealmSnapshot where
   | chromium
+  | node
+  | standard
 
 /-- **The world**: the host functions that work on primitives, without their definitions. It has a state of its own
 and one deterministic step: the host function `fn`, called with the receiver `this` and the arguments `args` in a
@@ -137,9 +152,13 @@ structure World where
   /-- Classify a host object handle without running JavaScript or changing state.
   Return `none` when the handle's value is unknown or is not a host-owned object. -/
   hostObject : String → Option HostObjectIdentity := fun _ => none
+  /-- Inspect an allocated Error without invoking JavaScript. Unknown handles
+  do not supply evidence about own properties. -/
+  errorInstance : String → σ → Option ErrorInstance := fun _ _ => none
   /-- Snapshot a previously allocated view's in-bounds integer element.
-  This reads private bytes, without invoking JavaScript. -/
-  integerElement : String → Nat → σ → Float := fun _ _ _ => 0
+  This reads private bytes, without invoking JavaScript. Missing storage
+  or a mismatch with the heap view must return no answer. -/
+  integerElement : IntegerView → Nat → σ → Option Float := fun _ _ _ => none
   /-- Assign a primitive to a string property of a host-owned identity. -/
   hostSet : String → String → Primitive → σ → Option (HostResult × σ) := fun _ _ _ _ => none
   /-- **Stage two**: opaque code, a conversation. Told what to run, or how its last request ended, the world makes its
@@ -168,7 +187,7 @@ structure World where
   hostGetValue : String → String → σ → Option (WVal × σ) := fun _ _ _ => none
   /-- `%Error%` and `%DOMException%` observations name the constructors of
   the same realm, with the initial own properties and prototype links of
-  the pinned Chromium snapshot modeled below. Those objects use the CoreJS
+  the selected Error snapshot. Those objects use the CoreJS
   heap for property operations and still delegate calls and construction. -/
   errorRealm : Option ErrorRealmSnapshot := none
 
@@ -200,6 +219,46 @@ def World.observeRef (w : World) (ref : HostRef) (state : w.σ) :
     match ref with
     | .property owner key => (w.hostGetValue owner key state).map fun (value, next) => (.inr value, next)
     | _ => none
+
+/-- A legal reply to an ambient reference read. Direct observations take
+precedence; only properties may be answered by a represented world value.
+In particular, `HostValue.undef` is an answer, while `none` is unavailable. -/
+def World.RefReply (w : World) (ref : HostRef) (before : w.σ)
+    (answer : HostValue ⊕ WVal) (after : w.σ) : Prop :=
+  match w.hostRef ref before with
+  | some (value, next) => answer = .inl value ∧ after = next
+  | none =>
+    match ref with
+    | .property owner key =>
+      ∃ value next, w.hostGetValue owner key before = some (value, next) ∧
+        answer = .inr value ∧ after = next
+    | .binding _ | .importMeta _ => False
+
+/-- The common observation path accepts exactly the replies provided by the
+world's direct reference observation or its property-value fallback. -/
+theorem World.observeRef_reply_iff (w : World) (ref : HostRef) (before : w.σ)
+    (answer : HostValue ⊕ WVal) (after : w.σ) :
+    w.observeRef ref before = some (answer, after) ↔ w.RefReply ref before answer after := by
+  cases observed : w.hostRef ref before with
+  | none =>
+    cases ref with
+    | binding name => simp [World.observeRef, World.RefReply, observed]
+    | importMeta key => simp [World.observeRef, World.RefReply, observed]
+    | property owner key =>
+      cases fallback : w.hostGetValue owner key before with
+      | none => simp [World.observeRef, World.RefReply, observed, fallback]
+      | some result =>
+        rcases result with ⟨value, next⟩
+        simp [World.observeRef, World.RefReply, observed, fallback]
+        constructor
+        · rintro ⟨hanswer, hstate⟩
+          exact ⟨value, ⟨rfl, hstate⟩, hanswer.symm⟩
+        · rintro ⟨other, ⟨hvalue, hstate⟩, hanswer⟩
+          subst other
+          exact ⟨hanswer.symm, hstate⟩
+  | some result =>
+    rcases result with ⟨value, next⟩
+    simp [World.observeRef, World.RefReply, observed, eq_comm]
 
 end CoreJS
 

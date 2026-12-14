@@ -11,21 +11,8 @@ mod own_field_reads;
 mod record_shapes;
 mod retained_arrays;
 
-use analysis_vocabulary::report_schema::SynchronousExecutionReport;
-use debundle_e2e_graph_support::node_declaring;
+use debundle_e2e_graph_support::execution_for as execution;
 use debundle_e2e_support::*;
-use graph::report::DependencyGraphReport;
-
-/// The synchronous-execution report of the source unit declaring `binding`.
-fn execution<'g>(
-    graph: &'g DependencyGraphReport,
-    binding: &str,
-) -> &'g SynchronousExecutionReport {
-    node_declaring(graph, binding)
-        .synchronous_execution
-        .as_ref()
-        .unwrap_or_else(|| panic!("no synchronous execution report for `{binding}`"))
-}
 
 /// Binding members, with `factory` carrying the retained-record-factory annotation.
 fn members(factory: &str, names: &[&'static str]) -> Vec<Member> {

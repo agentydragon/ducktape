@@ -16,12 +16,11 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Claimer registers, with PolicyService, a claim on the Identity incarnation each Connection's `bound_identity`
-// names, so that PolicyService refuses to delete an Identity a Connection is bound to. The claim key is the
-// Connection ID.
+// Claimer registers, with PolicyService, a claim on the Identity incarnation each Connection's typed binding names,
+// so that PolicyService refuses to delete an Identity a Connection is bound to. The claim key is the Connection ID.
 //
-// Only `bound_identity` is claimed. A grant's `original_identity` is the consent fact the grant keeps after a
-// rebind, and an enrollment's `caller_identity` is a consent still waiting for its exchange: neither delegates
+// Only the current Connection binding is claimed. A grant's original Identity is the consent fact it keeps after a
+// rebind, and an enrollment's caller Identity is a consent still waiting for its exchange: neither delegates
 // anything, and Activate re-checks the enrollment's Identity before binding it.
 //
 // A bind registers before the row commits and releases afterwards (the incarnation a rebind left, or an unbind
@@ -160,22 +159,25 @@ func (s *Store) RunClaimSync(ctx context.Context, period time.Duration) {
 func (s *Store) boundClaims(ctx context.Context) ([]identityclaims.Claim, error) {
 	var claims []identityclaims.Claim
 	err := s.read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT id, bound_identity FROM external_connection WHERE bound_identity IS NOT NULL ORDER BY id`)
+		rows, err := tx.QueryContext(ctx, `
+			SELECT id, bound_identity_name, bound_identity_uid FROM external_connection
+			WHERE bound_identity_uid IS NOT NULL ORDER BY id`)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var id uuid.UUID
-			var document []byte
-			if err := rows.Scan(&id, &document); err != nil {
+			var name *string
+			var uid *uuid.UUID
+			if err := rows.Scan(&id, &name, &uid); err != nil {
 				return err
 			}
-			identity, err := decodeIdentity(document)
+			identity, err := identityFromColumns(name, uid)
 			if err != nil {
 				return err
 			}
-			claims = append(claims, identityclaims.Claim{Identity: identity, Key: id.String()})
+			claims = append(claims, identityclaims.Claim{Identity: *identity, Key: id.String()})
 		}
 		return rows.Err()
 	})

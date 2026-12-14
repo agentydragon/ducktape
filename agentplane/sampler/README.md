@@ -48,8 +48,9 @@ The [HarnessHost API](../harness_host/harness_host.proto) and
 `service_callers` grants the lifecycle and command API;
 `admin_service_callers` separately grants diagnostics, provider-request reads and recovery. Both
 use the same mTLS listener and retain the exact caller SPIFFE ID for Session ownership.
-[sampler.proto](api/sampler.proto) retains internal command and status types and the legacy creation
-request shape needed to decode stored configuration; it declares no gRPC service.
+The store and History exporter use the same Session description as `SamplerAdmin.GetSession`.
+[CommandOutcome](api/sampler.proto) fixes the numeric values shared by the command table and
+`SamplerAdmin.GetCommand`.
 [SPEC.md](SPEC.md) defines admission, recovery and evidence.
 
 Agentplane owns the sampler's provider loop and stores provider and tool-effect evidence in its
@@ -65,10 +66,8 @@ reason and linked evidence without replaying an uncertain operation.
 Build `//agentplane/sampler/cmd:main_bin`. Supply a JSON file matching the Go
 [`Settings`](internal/settings/) package, then run the binary with `--config PATH` to serve. Use a PostgreSQL URL
 (`postgresql://`). Startup applies Goose migrations before opening the service database connection
-or starting workers. Baseline 15 creates the current schema on an empty database and adopts fully upgraded
-version-14 databases after checking their history and schema. Adoption preserves Session records,
-conversation state, evidence, and export checkpoints. Older or partial histories must first finish
-migrating with the previous image.
+or starting workers. Check the [Sampler baseline](../postgres/migrate/README.md#sampler-and-history-baselines)
+before starting against an existing database.
 For an explicit migration-only run, set `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL` and pass
 `--migrate-only` as the sole argument. Normal service startup performs the same migration before
 it serves.
@@ -76,31 +75,16 @@ it serves.
 For the effect payload backfill and JSONB column retirement, see the
 [rollout guide](docs/effect_json_rollout.md).
 
-Migrations 21–24 add journal blocks, record background compaction progress, allow APB blocks
-of up to 256 entries, and index command-admission response metadata. Migration 25 adds an
-attempt-keyed projection for sampling recovery: dispatch
-turn/sequence, source sequences attached to started items, and deduplicated started item IDs. It
-stores no provider payloads or conversation content. Complete projected attempts recover without
-scanning journal blocks; legacy attempts and projections invalidated by an older writer fall back to
-the journal, which remains authoritative. Settlement removes the projection in the same transaction
-that no longer needs it. During a mixed-version roll, an older binary's journal append clears the
-projection's completeness marker so a new owner cannot mistake partial metadata for a complete
-report. Image rollback leaves the journal intact for the older recovery path. See
-[journal packing and verification](#apb-v1-journal-repacking-and-verification) for writer settings,
-rollback and manual maintenance.
+For image rollback, check [provider intent requirements](SPEC.md#continuation-and-schema-compatibility),
+[sampling recovery](SPEC.md#sampling-recovery) and [journal packing and verification](#apb-v1-journal-repacking-and-verification).
+An image that appends journal entries without maintaining the recovery projection can leave
+the next owner with incomplete evidence of started items.
 
 `context_source_writes` enables sourced context entries. Deploy the reader to every sampler
 replica before enabling writes. With the setting omitted, the sampler reads both formats and
 writes bare native records. After enabling writes, keep a reader that understands sourced context
 entries as the rollback floor. Disabling writes and rolling that reader preserves existing
 entries and stops adding sources to new records.
-
-Migration 16 adds required durable provider-attempt metadata to every sampling and compaction intent.
-It preserves existing Sessions, conversations, raw evidence, and History export checkpoints, but the
-new constraint prevents an older sampler image from inserting provider intents. Staging uses its
-inherited rolling profile. To roll back to a pre-migration image, stop new writers and restore a
-pre-migration database backup before starting it; an image-only rollback cannot write provider
-intents under the new required-metadata constraint.
 
 `//agentplane/sampler/cmd:service_image` packages the service and pinned code-mode host.
 The [k3s acceptance scenarios](../system_tests/README.md#central-sampler) run that image in its
@@ -204,17 +188,111 @@ when the shared host exits.
 TODO: Evaluate a stronger kernel-enforced isolation boundary for cells or Sessions if aggregate
 container limits stop meeting the production resource contract.
 
+## Provider HTTP diagnostics
+
+The sampler reconstructs requests from the saved context and request recipe. It captures raw
+response reads by default, including HTTP error bodies and incomplete streams. These diagnostics
+are optional for Responses, Chat Completions and Anthropic Messages, including retries and
+compaction. Parsed provider events, model context, usage and tool outcomes remain available.
+
+| Sampler `keep_http_bodies_after_export` | History `ingress.http_body_retention` | Where new response bodies remain                                                                    |
+| --------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `true` or omitted                       | `indefinite` or omitted               | Both databases                                                                                      |
+| `true` or omitted                       | `none` or a duration                  | Sampler keeps its copy. History discards its copy or expires it after the duration.                 |
+| `false`                                 | `indefinite` or omitted               | Only History after acknowledgement                                                                  |
+| `false`                                 | A duration such as `24h` or `7d`      | Only History after acknowledgement, until the duration elapses from capture                         |
+| `false`                                 | `none`                                | Neither. The deployment sets `omit_http_body_capture: true` to skip the initial write and transfer. |
+
+New `provider_wire/received` records carry the bytes read from the HTTP response directly in
+the protobuf payload (`application/octet-stream`). Sampler splits reads over 1 MiB at byte
+boundaries. The digest covers each fragment’s original bytes. Older `application/json` records
+retain their base64 wrapper. Use the record’s `media_type` when inspecting mixed journals.
+
+Each new detached `payload` is a standard zstd frame. The `payload_format` column records
+`zstd` or `identity` for older uncompressed rows. Sampler bounds decompression by
+`original_bytes` and checks the digest before serving or exporting the fragment.
+
+Without a History target, `false` skips capture. With an independently configured target, set
+`omit_http_body_capture` only when History also discards bodies. An outage never disables capture.
+Pending bodies can outlive History's retention period while the sampler waits for handoff.
+`http_body_gc_batch_size` bounds each acknowledgement-driven deletion batch and defaults to
+`history_export_page_entries`. When body release is enabled, `http_body_gc_interval_s` also rescans
+the pending export queue for missed notifications. Deletion still requires a handoff acknowledgement.
+Changing the settings leaves existing inline evidence and backups intact. The separate
+[LLM ingress debug log](../llm_ingress/README.md) is governed by `log_llm_requests`.
+
+Deploy the updated readers and History ingress everywhere before enabling release or expiry.
+During rollback, drain pending rows in `sampler_http_body` against their original destination
+before disabling release. Keep readers that understand detached bodies while references exist.
+Changing the target cannot acknowledge the old target's pending rows. See the
+[evidence contract](SPEC.md#evidence-and-continuation) for replay and recovery.
+
+To check a backlog or verify that an old destination has drained, run this read-only query
+against the sampler database. It counts the stored fragment bytes, excluding table overhead.
+
+```sql
+SELECT destination, count(*) AS fragments, sum(octet_length(payload)) AS pending_bytes,
+       statement_timestamp() - min(queued_at) AS oldest_pending_age
+FROM sampler_http_body
+GROUP BY destination;
+```
+
+### Historical inline HTTP body cleanup
+
+Use the temporary `prune-http-bodies` maintenance command with the serving Sampler settings.
+It scans one Session or all retained Sessions, including inactive ones. It replaces legacy
+inline `provider_wire/received` payloads with SHA-256 digests of their original fragment bytes,
+including original JSON wrappers. Other journal fields, cursor ordering, and provider
+continuation are preserved. The command leaves detached bodies to normal acknowledgement-driven
+cleanup.
+
+```text
+central-sampler prune-http-bodies --config PATH --session ID --dry-run
+central-sampler prune-http-bodies --config PATH --session ID --apply --guard-file PATH
+central-sampler prune-http-bodies --config PATH --all --apply --guard-file PATH
+```
+
+Dry runs read the Sampler database only. Reported eligibility and payload byte savings use the
+local export checkpoint for the configured release destination. The estimates can differ from
+a live acknowledgement. Apply requires `keep_http_bodies_after_export: false`, a configured
+History target with verified History Ingress TLS, and a fresh
+[maintenance health file](../httpbody/maintenance/README.md). The pause file and source byte
+rate apply to both modes.
+
+Apply calls History's read-only `HTTPBodyMaintenance.GetHTTPBodyHandoff` as the configured
+Sampler service. The lookup checks the retained Session, source ID, executor and execution
+Identity, including UIDs. It works after the Identity retires. History returns only the durable
+prefix for that binding. Sampler checks the handoff flag, seal and cursor bounds before releasing
+bytes. Any newer fragments stay pending.
+
+Roll out History support before running Sampler maintenance. A missing RPC, mismatched binding
+or unavailable receiver leaves the bytes in Sampler. Never substitute the local checkpoint for
+this proof. The regular exporter still delegates to the live Identity and owns all uploads and
+checkpoint advancement.
+
+Apply changes one ordinary row or one APB block per transaction. It compresses replacements
+before taking the Session lock, then checks the original bytes under the lock. The scan restarts
+at the beginning on a new invocation and skips fragments already reduced to digests. Review the
+logs for pending fragments, oversized sources, blocks whose replacements could not fit the APB
+limit, and failed Sessions before declaring the cleanup complete. Compare `source_bytes` and
+`replacement_bytes` for the changed journal payloads. These byte counts exclude PostgreSQL
+table overhead, WAL, and filesystem reclamation.
+
 ## APB v1 journal repacking and verification
 
-Sampler stores a journal event as a standalone protobuf row until it can pack it into an APB v1
-block. For rows of at least 4 KiB, it tries gzip and keeps the result only if it saves space.
-The live APB writer unwraps those rows before compressing the framed protobuf bytes with zstd.
+Sampler compares each APB v1 block with its events' standalone encodings. For a protobuf of at
+least 4 KiB, the standalone encoding uses gzip when compression saves space. An APB block
+compresses the framed, unwrapped protobuf bytes with zstd.
 
-With `event_block_v2_writes` enabled, each append checks the bounded journal tail in the same
-transaction. It seals a contiguous run when the byte or entry target is reached, or a gap or
-unpackable frame ends the run. It writes the block only if it is smaller than the source rows.
-An event larger than the byte target can still fit; the hard limit is 8 MiB including framing.
-A partial tail can remain in standalone rows when a Session goes idle.
+With `event_block_v2_writes` enabled, each append combines pending events with the bounded
+persisted tail in the same transaction. It seals a contiguous run when the byte or entry target
+is reached, or a gap or unpackable frame ends the run. If the block is smaller than the
+standalone encoding, it writes the block directly and removes any rows the block replaces.
+A final partial run can seal early when it has at least eight new events and those events
+fill a quarter of the entry target. Every frame in the run must be at most 2 KiB. The block
+must use less than half the bytes needed for the new standalone encodings. Other events stay
+in standalone rows. An event larger than the byte target can still fit within the 8 MiB
+hard limit, including framing.
 
 The `compact-journal` command repacks retained rows and APB blocks with the configured profile.
 For each Session, it captures a fixed opening cursor and processes batches
@@ -243,9 +321,9 @@ on-disk block profile; none changes the event format or the cursor used to resum
 | `history_export_pages_per_turn` |      16 | Maximum pages before a worker yields the Session to the queue (positive integer).             |
 | `follow_events_page_entries`    |     256 | Maximum events fetched per admin stream read (1–4096). Each event is streamed separately.     |
 
-For example, 64 export entries × 4 pages keeps the existing 256-event ceiling per turn and
-reduces catch-up round trips. A larger page can retain more bytes in memory per active worker;
-the exporter reads available events immediately without waiting to fill a page. See the
+Staging configures 512 entries and four pages per turn, allowing up to 2,048 events before a
+worker yields the Session. A larger page can retain more bytes in memory per active worker; the
+exporter reads available events immediately without waiting to fill a page. See the
 [sequential read model](../debug/2026_11_25_postgres_event_compaction.md#sampler-sequential-read-model).
 
 Set the repack flags `--event-block-target-bytes`, `--event-block-target-entries` and

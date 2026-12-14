@@ -195,7 +195,7 @@ func (a *Authority) Linkages(ctx context.Context) ([]*operator_action_servicepb.
 
 // read runs f on one snapshot, so a linkage and its token agree.
 func (a *Authority) read(ctx context.Context, f func(*sql.Tx) error) error {
-	return postgres.ReadTransaction(ctx, a.db, sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}, f)
+	return postgres.ReadTransaction(ctx, a.db, postgres.SnapshotOptions(), f)
 }
 
 // stored is a server's linkage row, and the token it holds.

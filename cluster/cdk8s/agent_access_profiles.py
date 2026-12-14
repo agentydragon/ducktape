@@ -20,7 +20,6 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySetSpecForProviderRules,
     PolicySetSpecForProviderRulesCredentialRef,
     PolicySetSpecForProviderRulesMethods,
-    PolicySetSpecForProviderRulesRoleKind,
 )
 from cdk8s_plus_34 import Group, ISubject, ServiceAccount, k8s
 from constructs import Construct
@@ -180,22 +179,6 @@ def _bindings_for_grants(grants: Sequence[KubernetesGrant]) -> tuple[list[tuple[
         else:
             cluster_roles.add(grant.role_ref.name)
     return [(kind, name, sorted(namespaces[(kind, name)])) for kind, name in sorted(namespaces)], sorted(cluster_roles)
-
-
-def rules_for_grants(grants: Sequence[KubernetesGrant]) -> list[PolicySetSpecForProviderRules]:
-    """Render Kubernetes grants as the rules a PolicySet materializes."""
-    role_kinds = {
-        "Role": PolicySetSpecForProviderRulesRoleKind.ROLE,
-        "ClusterRole": PolicySetSpecForProviderRulesRoleKind.CLUSTER_ROLE,
-    }
-    role_bindings, cluster_roles = _bindings_for_grants(grants)
-    return [
-        *(
-            Rule.kubernetes_role_binding(kind=role_kinds[kind], name=name, namespaces=namespaces)
-            for kind, name, namespaces in role_bindings
-        ),
-        *(Rule.kubernetes_cluster_role_binding(cluster_role=name) for name in cluster_roles),
-    ]
 
 
 def role_set_rules_for_grants(grants: Sequence[KubernetesGrant]) -> list[KubernetesRoleSetSpecForProviderRules]:

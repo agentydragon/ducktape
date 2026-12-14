@@ -69,6 +69,7 @@ class OutputTextPart(BaseModel):
 
     type: Literal["output_text"] = "output_text"
     text: str
+    annotations: list[dict[str, Any]] | None = None
     model_config = ConfigDict(extra="allow")
 
 
@@ -222,52 +223,14 @@ class ResponsesRequest(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
-class OutputText(BaseModel):
-    text: str
-    annotations: list[dict[str, Any]] | None = None
-    model_config = ConfigDict(extra="allow")
-
-
-class AssistantMessageOut(BaseModel):
-    """Adapter-level assistant message output (text content only for now).
-
-    Matches the SDK's message content shape we actually use: a list of text items
-    with optional annotations. This keeps a stable, Pydantic-validated shape
-    for downstream use and can be extended if we support non-text content later.
-
-    When an assistant message follows a reasoning item, OpenAI requires the message
-    id when sending back as input (to link the message to the reasoning item).
-
-    Uses type="message" to match the OpenAI Responses API wire format.
-    """
-
-    type: Literal["message"] = "message"
-    content: list[OutputText]
-    id: str | None = None  # Message ID from SDK response (required for reasoning continuation)
-    model_config = ConfigDict(extra="allow")
-
-    @property
-    def text(self) -> str:
-        return "\n".join(part.text for part in self.content if part.text)
-
-    def to_input_item(self) -> AssistantMessage:
-        content_parts: list[OutputTextPart] = []
-        for part in self.content:
-            part_data = part.model_dump()
-            part_data.setdefault("type", "output_text")
-            content_parts.append(OutputTextPart.model_validate(part_data))
-        # When following a reasoning item, OpenAI requires id
-        return AssistantMessage(role="assistant", content=content_parts, id=self.id)
-
-
 ResponseOutItem = Annotated[
-    ReasoningItem | FunctionCallItem | FunctionCallOutputItem | AssistantMessageOut, Field(discriminator="type")
+    ReasoningItem | FunctionCallItem | FunctionCallOutputItem | AssistantMessage, Field(discriminator="type")
 ]
 
 
-def _message_output_to_assistant(message: ResponseOutputMessage) -> AssistantMessageOut:
+def _message_output_to_assistant(message: ResponseOutputMessage) -> AssistantMessage:
     parts = [
-        OutputText(
+        OutputTextPart(
             text=content_item.text,
             annotations=[annotation.model_dump() for annotation in content_item.annotations]
             if content_item.annotations
@@ -279,7 +242,7 @@ def _message_output_to_assistant(message: ResponseOutputMessage) -> AssistantMes
     if not parts:
         raise ValueError("ResponseOutputMessage has no text parts")
     # Preserve id - OpenAI requires it when the message follows a reasoning item
-    return AssistantMessageOut(content=parts, id=message.id)
+    return AssistantMessage(content=parts, id=message.id)
 
 
 def _reasoning_content_from_sdk(content: SdkReasoningContent) -> ReasoningContent:

@@ -7,7 +7,7 @@ curation overlay: which params to `expose`, which constants to `pin`) into a Fas
 input schema is generated from the discovery doc and whose handler is one generic
 ``googleapiclient`` executor. Tools match Google's native parameter names and result shapes verbatim
 — no bespoke aliasing — and dispatch them through the Google API service supplied by the server
-builder. The same builder supplies a service with no access token during schema reflection.
+builder.
 
 The Discovery dialect is an old JSON-Schema draft plus Google extensions; the converter maps the
 handful of divergences we hit (bare-name ``$ref``, ``repeated`` params, ``int64`` string-encoding,

@@ -6,7 +6,14 @@ from pathlib import Path
 import pytest
 import pytest_bazel
 
-from x.ai_sub_value.langfuse_usage_extract import main, normalize_row, resolve_provider, write_checkpoint
+from x.ai_sub_value.langfuse_usage_extract import (
+    aggregate_records,
+    hourly_bucket,
+    main,
+    normalize_row,
+    resolve_provider,
+    write_checkpoint,
+)
 
 
 def usage_row(raw_usage: dict[str, int], **overrides: object) -> dict[str, object]:
@@ -74,6 +81,37 @@ def test_reasoning_subset_is_not_added_to_output() -> None:
     assert normalized["output_tokens"] == 20
     assert normalized["reasoning_output_tokens"] == 10
     assert normalized["total_reconciliation_delta"] == 0
+
+
+def test_rollup_keeps_unknown_totals_separate_from_reported_zeros() -> None:
+    known = usage_row(
+        {"input": 10, "output": 0, "total": 10},
+        bucket_start_utc="2026-01-01T00:05:00Z",
+        input_positive_cache_requests=0,
+        raw_provided_usage_sums={"input": 9},
+    )
+    partial = usage_row(
+        {"input": 3, "output": 0},
+        bucket_start_utc="2026-01-01T00:10:00Z",
+        input_positive_cache_requests=0,
+        total_known_requests=0,
+    )
+    other = {**known, "bucket_start_utc": "2026-01-01T01:00:00Z"}
+
+    mixed, complete = aggregate_records([normalize_row(row) for row in (other, known, partial)], hourly_bucket)
+
+    assert mixed["total_tokens"] is None
+    assert mixed["output_tokens"] == 0
+    assert mixed["normalized_field_nulls"] == {
+        "total_tokens": 1,
+        "total_reconciliation_delta": 1,
+        "reasoning_output_tokens": 2,
+    }
+    assert mixed["total_token_source"] == "unreported,usage_details.total"
+    assert mixed["raw_usage_sums"] == {"input": 13, "output": 0, "total": 10}
+    assert mixed["raw_provided_usage_sums"] == {"input": 9}
+    assert complete["total_tokens"] == 10
+    assert complete["total_token_source"] == "usage_details.total"
 
 
 def test_transport_provider_does_not_override_model_family() -> None:

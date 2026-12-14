@@ -31,6 +31,7 @@ go_test(
     embed = [":policy"],
     deps = [
         "//agentplane/egress/internal/decision",
+        "//agentplane/egress/internal/policytest",
         "//agentplane/egress/internal/presentation",
         "//agentplane/egress/resources",
         "//agentplane/policy/api/v1alpha1",

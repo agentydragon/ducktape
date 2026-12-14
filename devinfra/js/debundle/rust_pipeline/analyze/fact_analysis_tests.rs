@@ -620,11 +620,11 @@ fn analyze_facts_with_policy(module: &Module, policy: LocalEffectPolicy) -> Vec<
 
 #[test]
 fn local_property_writes_policy_handles_comma_sequences_and_nested_paths() {
-    // Minified annotation runs comma-join writes; a nested static
-    // path (`C.propTypes.id`) still roots at `C`.
+    // Comma-separated property writes remain rooted at their receiver;
+    // a nested static path (`D.metadata.id`) still roots at `D`.
     let module = parse(
         r#"function C() { return 1; } function D() { return 2; }
-(C.displayName = "C", D.propTypes.id = 1);"#,
+(C.label = "C", D.metadata.id = 1);"#,
     );
     let facts = analyze_facts_with_policy(&module, LocalEffectPolicy::LocalPropertyWrites);
     assert_eq!(
@@ -713,13 +713,13 @@ var methods = {
   clear: function () { return this.splice(0); },
   replace: function (items) { return this.splice(0, this.length, items); }
 };
-function ObservableArray() {}
+function ListStore() {}
 Object.entries(methods).forEach(function (entry) {
   var key = entry[0], value = entry[1];
-  key !== "concat" && define(ObservableArray.prototype, key, value);
+  key !== "length" && define(ListStore.prototype, key, value);
 });"#,
             3,
-            "ObservableArray",
+            "ListStore",
         ),
         (
             "target-first wrapper",
@@ -729,13 +729,13 @@ Object.entries(methods).forEach(function (entry) {
 var methods = {
   clear: function () { return this.splice(0); },
 };
-function ObservableArray() {}
+function ListStore() {}
 Object.entries(methods).forEach(function (entry) {
   var key = entry[0], value = entry[1];
-  key !== "concat" && define(ObservableArray.prototype, key, value);
+  key !== "length" && define(ListStore.prototype, key, value);
 });"#,
             3,
-            "ObservableArray",
+            "ListStore",
         ),
         (
             "local binding write",
@@ -748,9 +748,8 @@ Object.entries(methods).forEach(function (entry) {
             r#"var module = { exports: {} };
 (function (target) {
   (function () {
-var has = {}.hasOwnProperty;
-function clsx() {}
-target.exports ? ((clsx.default = clsx), (target.exports = clsx)) : (window.classNames = clsx);
+function createValue() {}
+target.exports ? ((createValue.default = createValue), (target.exports = createValue)) : (globalThis.sharedValue = createValue);
   })();
 })(module);"#,
             1,

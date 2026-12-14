@@ -16,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	execfake "github.com/agentydragon/ducktape/agentplane/testing/executor"
 	"github.com/google/uuid"
@@ -674,9 +675,9 @@ func TestExecCommandExpectedIncarnationDoesNotRevealUIDOnAuthorizationFailure(t 
 
 func resumedExecutorStore(t *testing.T, api protocol.APIStyle) (*sessionstore.Store, sessionstore.Owner, *sessionconfig.Configuration) {
 	t.Helper()
-	store := newTestStore(t)
+	store := storetest.New(t, integrationDatabase)
 	request := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"}, Executor: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Namespace: "agents", Name: "sandbox", Uid: "sandbox-uid"}, Owner: &identitypb.ServiceAccount{Namespace: "agents", Name: "sandbox"}}, ExpectedIncarnationUid: "original"}
-	session, err := openStoreSession(t, store, request, "fixture-account", api)
+	session, err := storetest.CreateSession(t, store, request, "fixture-account", api)
 	if err != nil {
 		t.Fatal(err)
 	}

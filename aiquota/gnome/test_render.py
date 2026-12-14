@@ -43,13 +43,8 @@ from gnome.testing.session import GnomeMenuCapture, GnomeSession, gnome_session,
 
 pytest_plugins = ("gnome.testing.fixtures",)
 
-_EXTENSION_UUID = "aiquota@allegedly.works"
 _EMPTY_FIXTURE = "empty"
 
-_TEST_DBUS_DEST = "works.allegedly.AiQuotaTest"
-_TEST_DBUS_PATH = "/works/allegedly/AiQuotaTest"
-_FAKE_DBUS_DEST = "works.allegedly.AiQuotaFake"
-_FAKE_DBUS_PATH = "/works/allegedly/AiQuotaFake"
 _FAKE_DBUS_SERVICE = "ducktape/aiquota/gnome/fake-daemon.js"
 _SETTINGS_SCHEMA = "org.gnome.shell.extensions.aiquota"
 
@@ -140,12 +135,9 @@ def session(
     with gnome_session(
         gnome_shell_test_image,
         extension_dir=extension_dir,
-        extension=_EXTENSION_UUID,
         fixture_dir=fixture_json_dir,
         fake_daemon_script=runfiles.root() / _FAKE_DBUS_SERVICE,
         screenshot_dir=tmp_path_factory.mktemp("gnome-renders"),
-        destination=_TEST_DBUS_DEST,
-        object_path=_TEST_DBUS_PATH,
         environment={"AI_QUOTA_FIXTURE": f"/fixtures/{_EMPTY_FIXTURE}.json"},
         # Keep GNOME's centered privileged-session banner clear of the right-aligned menu.
         display_size=(1920, 1024),
@@ -850,7 +842,7 @@ def test_render_disconnected_stream(session: GnomeSession, capture_menu: GnomeMe
     _reload_fixture(session, "hot")
     last_view = string_reply(session.call("GetCurrentView"))
     error = "ReadError: Connection to quota API was lost"
-    with fake_daemon(session, destination=_FAKE_DBUS_DEST, object_path=_FAKE_DBUS_PATH) as daemon:
+    with fake_daemon(session) as daemon:
         daemon.call("SetViewSilently", last_view)
         session.call("ConnectDaemon")
         wait_until(lambda: daemon.counters()[0] == 1, "extension did not request initial view")
@@ -903,7 +895,7 @@ def _view_json(revision: int) -> str:
 
 
 def test_view_signal_wins_getter_and_owner_restart_invalidates_reply(session: GnomeSession) -> None:
-    with fake_daemon(session, destination=_FAKE_DBUS_DEST, object_path=_FAKE_DBUS_PATH) as daemon:
+    with fake_daemon(session) as daemon:
         session.call("ConnectDaemon")
         wait_until(lambda: daemon.counters()[0] == 1, "extension did not request initial view")
 

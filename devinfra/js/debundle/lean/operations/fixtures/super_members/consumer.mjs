@@ -1,4 +1,5 @@
-import { Shape, Square, first } from "./entry.mjs";
+import { Shape, Square, first, startup } from "./entry.mjs";
+console.log(...startup);
 console.log(first instanceof Square, first.size, first.scaled([2, 3]).join(","));
 // Super assignment leaves the parent's prototype alone.
 console.log(Object.hasOwn(first, "unit"), Shape.prototype.unit, "factor" in Shape.prototype, Shape.prototype.tag);

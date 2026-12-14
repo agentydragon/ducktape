@@ -3,11 +3,11 @@ package main
 import (
 	"context"
 	"crypto/x509"
-	"net"
 	"testing"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
@@ -15,15 +15,20 @@ import (
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 // svidConfig configures History with a verified workload listener and its PolicyService peer.
@@ -37,6 +42,9 @@ func svidConfig(t *testing.T, ca *peertlstesting.CA) config {
 		{CAFile: serving.CAFile},
 	}
 	c.ReaderServiceCallers = []string{peertls.AppURI}
+	c.Ingress.CommitEntryLimit = 128
+	c.Ingress.CommitByteLimit = 1 << 20
+	c.Ingress.FrameQueueLimit = 16
 	c.Ingress.WriterNamespaces = []string{"test-sandbox-namespace"}
 	c.FoldIntervalSeconds = 3600
 	return c
@@ -49,13 +57,13 @@ func startWithSVIDs(t *testing.T, ca *peertlstesting.CA, policy *policyservicete
 }
 
 // newRunner creates, through policy, the Identity workload that pushes to History.
-func newRunner(t *testing.T, policy *policyservicetesting.Fixture) workloadauthtesting.IdentityWorkload {
+func newRunner(t *testing.T, policy *policyservicetesting.Fixture) workloadauthtesting.Workload {
 	t.Helper()
-	return workloadauthtesting.NewIdentityWorkload(t, kube, policy, "test-sandbox-namespace", "history-runner-"+uuid.NewString()[:8])
+	return workloadauthtesting.NewWorkload(t, kube, policy, "test-sandbox-namespace", "history-runner-"+uuid.NewString()[:8])
 }
 
 // startWithIdentities is startWithSVIDs resolving Identities through identities.
-func startWithIdentities(t *testing.T, ca *peertlstesting.CA, policy *policyservicetesting.Fixture, workload workloadauthtesting.IdentityWorkload, identities identityView, tune func(*config)) running {
+func startWithIdentities(t *testing.T, ca *peertlstesting.CA, policy *policyservicetesting.Fixture, workload workloadauthtesting.Workload, identities identityView, tune func(*config)) running {
 	t.Helper()
 	c := svidConfig(t, ca)
 	c.PolicyService = policy.Peer()
@@ -68,10 +76,7 @@ func startWithIdentities(t *testing.T, ca *peertlstesting.CA, policy *policyserv
 	}
 	t.Cleanup(func() { _ = connection.Close() })
 	policyClient := policypb.NewPolicyServiceClient(connection)
-	rpcListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	rpcListener := listenertest.Loopback(t)
 	server := grpcserver.StartService(t, callDeadline, func(ctx context.Context) error {
 		return serve(ctx, c, rpcListener, policyClient, identities, nil)
 	})
@@ -90,7 +95,7 @@ func startWithIdentities(t *testing.T, ca *peertlstesting.CA, policy *policyserv
 
 func TestSharedListenerPreservesHistoryReadAndWriterPolicies(t *testing.T) {
 	policy := newPolicyFixture(t)
-	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policy, "test-sandbox-namespace", "svid-"+uuid.NewString()).Workload
+	workload := workloadauthtesting.NewWorkload(t, kube, policy, "test-sandbox-namespace", "svid-"+uuid.NewString())
 	ca := peertlstesting.NewCA(t)
 	service := startWithSVIDs(t, ca, policy, func(c *config) {
 		c.PolicyService = policy.Peer()
@@ -145,11 +150,7 @@ func TestSharedListenerPreservesHistoryReadAndWriterPolicies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bareConnection, err := grpc.NewClient(service.rpcAddress, grpc.WithTransportCredentials(noClientCertificate))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = bareConnection.Close() })
+	bareConnection := grpcserver.NewClient(t, service.rpcAddress, grpc.WithTransportCredentials(noClientCertificate))
 	barePush, err := session_ingresspb.NewSessionJournalIngressClient(bareConnection).Push(
 		metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+writerToken),
 	)
@@ -166,8 +167,8 @@ const testPolicyNamespace = "test-policies"
 // newPolicyFixture admits History's workload lookup over credentials in test-sandbox-namespace.
 func newPolicyFixture(t *testing.T) *policyservicetesting.Fixture {
 	t.Helper()
-	policy, _ := workloadauthtesting.PolicyWithWorkloadReader(
-		t, kube, testPolicyNamespace, peertls.HistoryIngressURI, peertls.HistoryIngressURI, []string{"test-sandbox-namespace"},
+	policy := policyservicetesting.NewWithWorkloadReader(
+		t, testPolicyNamespace, peertls.HistoryIngressURI, peertls.HistoryIngressURI, []string{"test-sandbox-namespace"},
 	)
 	return policy
 }
@@ -215,8 +216,8 @@ func TestTheServiceIsNotServingUntilItsIdentityViewIsCurrent(t *testing.T) {
 func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
 	policy := newPolicyFixture(t)
-	first := workloadauthtesting.NewIdentityWorkload(t, kube, policy, "test-sandbox-namespace", "test-first-"+uuid.NewString()[:8])
-	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, "test-sandbox-namespace", "test-other-"+uuid.NewString()[:8])
+	first := workloadauthtesting.NewWorkload(t, kube, policy, "test-sandbox-namespace", "test-first-"+uuid.NewString()[:8])
+	other := workloadauthtesting.NewWorkload(t, kube, policy, "test-sandbox-namespace", "test-other-"+uuid.NewString()[:8])
 	runner := newRunner(t, policy)
 	service := startWithIdentities(t, ca, policy, runner, policy.View(), nil)
 	firstConnection := ca.Connect(t, service.rpcAddress, first.URI, peertls.HistoryIngressURI)
@@ -259,9 +260,8 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 		t.Fatalf("another Identity read the Session: %v", err)
 	}
 
-	successorIdentity := policy.ReplaceIdentityAndWait(t, auth.Identity{Name: first.Identity.Name, UID: string(first.Identity.UID)})
-	successor := successorIdentity
-	successorWorkload := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, policy, "test-sandbox-namespace", "test-successor-"+uuid.NewString()[:8]), successor)
+	successor := policy.ReplaceIdentityAndWait(t, first.Identity)
+	successorWorkload := workloadauthtesting.NewWorkloadForIdentity(t, kube, policy, "test-sandbox-namespace", "test-successor-"+uuid.NewString()[:8], successor)
 	// The view has the successor, so its credential is authenticated and reads nothing of its predecessor's.
 	if err := read(ca.Connect(t, service.rpcAddress, successorWorkload.URI, peertls.HistoryIngressURI)); status.Code(err) != codes.NotFound {
 		t.Fatalf("a same-named successor Identity read its predecessor's Session: %v", err)
@@ -286,11 +286,7 @@ func TestSharedListenerAdmitsOnlyGrantedServiceReaders(t *testing.T) {
 		{"mixed bearer cannot rescue ungranted peer", peertls.NotificationsURI, true, codes.Unauthenticated},
 	} {
 		t.Run(attempt.name, func(t *testing.T) {
-			leaf := ca.Issue(t, attempt.uri)
-			security, err := (&peertls.ClientTLS{
-				CAFile: leaf.CAFile, ServerURI: peertls.HistoryIngressURI,
-				CertFile: leaf.CertFile, KeyFile: leaf.KeyFile, ClientURI: attempt.uri,
-			}).Credentials()
+			security, err := ca.IssueClientTLS(t, attempt.uri, peertls.HistoryIngressURI).Credentials()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -309,5 +305,87 @@ func TestSharedListenerAdmitsOnlyGrantedServiceReaders(t *testing.T) {
 				t.Fatalf("service reader: got %v, want %v", err, attempt.want)
 			}
 		})
+	}
+}
+
+func TestHTTPBodyMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *testing.T) {
+	ca := peertlstesting.NewCA(t)
+	policy := newPolicyFixture(t)
+	runner := newRunner(t, policy)
+	dsn := integrationDatabase.Clone(t)
+	service := startWithSVIDs(t, ca, policy, func(c *config) {
+		c.DatabaseURL = dsn
+		c.Ingress.SamplerServiceActor = peertls.CentralSamplerURI
+	})
+	connect := func(uri string) *grpc.ClientConn {
+		return ca.Connect(t, service.rpcAddress, uri, peertls.HistoryIngressURI)
+	}
+	ctx := callContext(t)
+	sampler := connect(peertls.CentralSamplerURI)
+	for _, method := range grpcmethods.Of(session_ingresspb.HTTPBodyMaintenance_ServiceDesc) {
+		for _, tc := range []struct {
+			name string
+			ctx  context.Context
+			conn *grpc.ClientConn
+			want codes.Code
+		}{
+			{"reader", ctx, connect(peertls.AppURI), codes.PermissionDenied},
+			{"runner", ctx, connect(runner.URI), codes.Unauthenticated},
+			{"delegated", metadata.AppendToOutgoingContext(ctx, auth.DelegationMetadataKey, "unexpected"), sampler, codes.PermissionDenied},
+			{"direct with empty request", ctx, sampler, codes.InvalidArgument},
+		} {
+			if err := method.Call(tc.ctx, tc.conn); status.Code(err) != tc.want {
+				t.Errorf("%s as %s: %v, want %s", method.Name, tc.name, err, tc.want)
+			}
+		}
+	}
+
+	db := postgres.Open(t, dsn)
+	store := storage.NewStore(db, storage.Options{})
+	// No live Policy identity exists for the retained name/UID.
+	identity := storage.Identity{Name: "retired", UID: uuid.NewString()}
+	executor := storage.Sandbox{Namespace: "test", Name: "executor", UID: uuid.NewString()}
+	seed := func(writer string) string {
+		t.Helper()
+		id := uuid.New()
+		if _, err := store.BindServiceWriter(ctx, id, storage.ServiceWriter{SPIFFEID: writer}, executor, &identity); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Append(ctx, id, []*eventlogpb.EventEntry{journalEntry(1)}); err != nil {
+			t.Fatal(err)
+		}
+		return id.String()
+	}
+	client := session_ingresspb.NewHTTPBodyMaintenanceClient(sampler)
+	req := &session_ingresspb.GetHTTPBodyHandoffRequest{
+		SessionId: seed(peertls.CentralSamplerURI), SourceId: journalEntry(1).GetOrigin().GetSourceId(),
+		ExecutionIdentity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID},
+		Executor:          &identitypb.EnvironmentTarget{Namespace: executor.Namespace, Name: executor.Name, Uid: executor.UID},
+	}
+	otherWriter, missing := seed(peertls.AppURI), uuid.NewString()
+	for name, change := range map[string]func(*session_ingresspb.GetHTTPBodyHandoffRequest){
+		"missing":      func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.SessionId = missing },
+		"other writer": func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.SessionId = otherWriter },
+		"source":       func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.SourceId = "other" },
+		"Identity UID": func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.ExecutionIdentity.Uid = uuid.NewString() },
+		"Identity":     func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.ExecutionIdentity.Name = "other" },
+		"executor":     func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.Executor.Uid = uuid.NewString() },
+		"namespace":    func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.Executor.Namespace = "other" },
+		"name":         func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.Executor.Name = "other" },
+	} {
+		wrong := proto.CloneOf(req)
+		change(wrong)
+		if _, err := client.GetHTTPBodyHandoff(ctx, wrong); status.Code(err) != codes.PermissionDenied {
+			t.Errorf("%s: %v, want PermissionDenied", name, err)
+		}
+	}
+	var created bool
+	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT FROM session_history WHERE id=$1)", missing).Scan(&created); err != nil || created {
+		t.Fatalf("lookup created a Session: %t, err=%v", created, err)
+	}
+	response, err := client.GetHTTPBodyHandoff(ctx, req)
+	ack := response.GetAcknowledgement()
+	if err != nil || !ack.GetHttpBodyHandoff() || ack.GetSealed() || ack.GetCursor() != 1 {
+		t.Fatalf("retained checkpoint = %v, err=%v", ack, err)
 	}
 }

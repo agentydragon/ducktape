@@ -202,7 +202,7 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	if err := objects.Update(ctx, account); err != nil {
 		t.Fatal(err)
 	}
-	policy := policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "watch-identity")
 	sandbox.Spec.Identity.UID = identity.UID
 	recordstoretesting.Record(t, db, sandbox)
@@ -227,7 +227,7 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	}
 	service.collectionAuthInterval = setup.authInterval
 	revalidation := &switchableIdentities{inner: identities}
-	methods, err := WithServiceCallers(Methods(nil), []string{peertls.CentralSamplerURI}, nil, nil, nil, nil)
+	methods, err := Callers{Readers: []string{peertls.CentralSamplerURI}}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

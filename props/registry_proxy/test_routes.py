@@ -193,31 +193,36 @@ async def test_registry_postgres_auth_and_acl(db: Database, monkeypatch: pytest.
     async with AsyncDatabase(db.config) as async_db:
         with TestClient(create_app(db=async_db)) as client:
             path = "/v2/critic/blobs/sha256:abc"
-            assert client.get("/v2/").status_code == 401
-            assert client.get(path, headers=_basic_auth(db.config.user, db.config.password)).status_code == 200
-            assert client.get(path, headers=_basic_auth("evaluator", "registry-test-evaluator")).status_code == 200
-            assert client.get(path, headers=_basic_auth(critic_dev.username, critic_dev.password)).status_code == 200
-            assert client.get(path, headers=_basic_auth(freeform.username, freeform.password)).status_code == 403
+            manifest_path = "/v2/critic/manifests/sha256:" + "c" * 64
+            tag_path = "/v2/critic/manifests/latest"
+            evaluator_auth = _basic_auth("evaluator", "registry-test-evaluator")
+            dev_auth = _basic_auth(critic_dev.username, critic_dev.password)
+            freeform_auth = _basic_auth(freeform.username, freeform.password)
+
+            for response in (client.get(path), client.put(manifest_path)):
+                assert response.status_code == 401
+                assert response.headers["www-authenticate"] == 'Basic realm="props"'
             assert client.get(path, headers=_basic_auth(critic_dev.username, "wrong")).status_code == 401
 
-            digest_ref = "sha256:" + "c" * 64
-            manifest_path = f"/v2/critic/manifests/{digest_ref}"
-            assert (
-                client.put(manifest_path, headers=_basic_auth(critic_dev.username, critic_dev.password)).status_code
-                == 201
-            )
-            assert (
-                client.put(
-                    "/v2/critic/manifests/latest", headers=_basic_auth(critic_dev.username, critic_dev.password)
-                ).status_code
-                == 403
-            )
-            assert (
-                client.put(
-                    "/v2/critic/manifests/latest", headers=_basic_auth("evaluator", "registry-test-evaluator")
-                ).status_code
-                == 201
-            )
+            for response, action in (
+                (client.get(path, headers=freeform_auth), "read from registry"),
+                (client.post("/v2/critic/blobs/uploads/", headers=freeform_auth), "push to registry"),
+                (client.put(manifest_path, headers=freeform_auth), "push to registry"),
+            ):
+                assert response.status_code == 403
+                assert action in response.json()["detail"]
+                assert freeform.password not in response.text
+
+            denied = client.put(tag_path, headers=dev_auth)
+            assert denied.status_code == 403
+            assert "push by tag" in denied.json()["detail"]
+            assert critic_dev.password not in denied.text
+
+            assert client.get(path, headers=_basic_auth(db.config.user, db.config.password)).status_code == 200
+            assert client.get(path, headers=evaluator_auth).status_code == 200
+            assert client.get(path, headers=dev_auth).status_code == 200
+            assert client.put(manifest_path, headers=dev_auth).status_code == 201
+            assert client.put(tag_path, headers=evaluator_auth).status_code == 201
 
     with db.session() as session:
         definition = session.get(AgentDefinition, "sha256:" + hashlib.sha256(b"").hexdigest())

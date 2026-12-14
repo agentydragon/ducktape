@@ -56,7 +56,6 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
-        "@pypi//testcontainers",
     ],
 )
 
@@ -114,6 +113,7 @@ py_library(
     srcs = ["asgi.py"],
     visibility = ["//visibility:public"],
     deps = [
+        "//util:async_cleanup",
         "//util:net",
         "@pypi//starlette",
         "@pypi//uvicorn",
@@ -130,6 +130,18 @@ py_library(
         "@pypi//cryptography",
         "@pypi//pyjwt",
         "@pypi//starlette",
+    ],
+)
+
+py_library(
+    name = "oidc_session",
+    testonly = True,
+    srcs = ["oidc_session.py"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//util:oidc_login",
+        "@pypi//itsdangerous",
+        "@pypi//pydantic",
     ],
 )
 

@@ -136,7 +136,32 @@ def opensBody : Node → Bool
   | .stmt (.declaration (.function_ _)) | .stmt (.declaration (.class_ _)) => true
   | _ => false
 
-def scanNode (unit : Nat) (exported inBody : Bool) (facts : RenameFacts) (node : Node) : RenameFacts :=
+/-- The inner binding of a class declaration is nested too, but the emitter
+respells references to it. -/
+def RenameFacts.recordShorthand (facts : RenameFacts) (self : Option ClassSelf.Binding)
+    (id : Identifier) : RenameFacts :=
+  if id.binding == some .nested && id.binder.isSome && !ClassSelf.references self id then facts
+  else { facts with shorthand := facts.shorthand.insert id.name }
+
+/-- Every shorthand omitted from the refusal set keeps its exact identifier
+under any display table, so the implicit property key cannot change. -/
+theorem RenameFacts.omitted_shorthand_preserved {facts : RenameFacts} {self : Option ClassSelf.Binding}
+    {id : Identifier} (omitted : (facts.recordShorthand self id).shorthand.contains id.name = false)
+    (display : String → String) : ESTreeEmit.displayIdentifier display self id = id := by
+  unfold recordShorthand at omitted
+  split at omitted
+  · rename_i localId
+    simp only [Bool.and_eq_true] at localId
+    have notSelf : ClassSelf.references self id = false := by simpa using localId.2
+    have distinct : (id.binding == some .nested) = true → (id.binding == some .module) = false := by
+      cases id.binding with
+      | none => decide
+      | some b => cases b <;> decide
+    simp [ESTreeEmit.displayIdentifier, distinct localId.1.1, notSelf]
+  · simp at omitted
+
+def scanNode (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : Bool)
+    (facts : RenameFacts) (node : Node) : RenameFacts :=
   let name (facts : RenameFacts) (x : String) : RenameFacts :=
     if inBody then facts else { facts with named := facts.named.insert x }
   let assigned (facts : RenameFacts) (left : Pattern) : RenameFacts :=
@@ -171,24 +196,49 @@ def scanNode (unit : Nat) (exported inBody : Bool) (facts : RenameFacts) (node :
       | none => facts
     | .property p =>
       match p.shorthand, p.value with
-      | true, .identifier id => { facts with shorthand := facts.shorthand.insert id.name }
+      | true, .identifier id => facts.recordShorthand self id
       | _, _ => facts
-    | .patternProperty _ (.identifier id) true => { facts with shorthand := facts.shorthand.insert id.name }
-    | .patternProperty _ (.assign (.identifier id) _) true =>
-      { facts with shorthand := facts.shorthand.insert id.name }
+    | .patternProperty _ (.identifier id) true
+    | .patternProperty _ (.assign (.identifier id) _) true => facts.recordShorthand self id
     | .expr (.unknown _ _ ids) | .stmt (.unknown _ _ ids) =>
       { facts with unknown := ids.foldl (fun s id => s.insert id.name) facts.unknown }
     | _ => facts
   facts
 
-partial def scan (unit : Nat) (exported inBody : Bool) (facts : RenameFacts) (node : Node) : RenameFacts :=
-  node.children.foldl (scan unit exported (inBody || opensBody node))
-    (scanNode unit exported inBody facts node)
+/-- In a body, a destructuring default such as `{ run: task = () => 7 }`
+names the arrow after the target, not the property key. The child enumerated
+by the scanner records the target regardless of the preceding key's facts. -/
+theorem scan_default_arrow (self : Option ClassSelf.Binding) (unit : Nat) (exported : Bool)
+    (key : PropertyKey) (target : Identifier) (arrow : ESTree.Function)
+    (resolved : target.binding = some .module) :
+    let property := Node.patternProperty key (.assign (.identifier target) (.arrow arrow)) false
+    ∃ child ∈ property.children, ∀ facts : RenameFacts,
+      (scanNode self unit exported true facts child).namedInBody.contains target.name := by
+  refine ⟨.pattern (.assign (.identifier target) (.arrow arrow)), ?_, ?_⟩
+  · simp [Node.children, Node.ofPattern]
+  · intro facts
+    simp [scanNode, anonymousDefinition, resolved, show (Resolution.module == Resolution.module) = true from rfl]
+
+partial def scan (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : Bool)
+    (facts : RenameFacts) (node : Node) : RenameFacts :=
+  node.children.foldl (scan self unit exported (inBody || opensBody node))
+    (scanNode self unit exported inBody facts node)
 
 def RenameFacts.ofNodes (nodes : Array TopLevel) : RenameFacts :=
   nodes.zipIdx.foldl (init := {}) fun facts (node, i) =>
     let exported := node.item matches .exportNamed { declaration := some _, .. }
-    scan i exported false facts (Node.ofModuleItem node.item)
+    scan (ClassSelf.ofItem node.item) i exported false facts (Node.ofModuleItem node.item)
+
+/-- Once renamed, a binding no longer answers to its original name.
+No other identity may already own that spelling in the incoming table. -/
+theorem Renames.stale (r : Renames) (x shown : String) (changed : x ≠ shown)
+    (reserved : ∀ p ∈ r, p.2 ≠ x) : (r.set x shown).identity? x = none := by
+  have absent : (r.filter (·.1 != x)).find? (·.2 == x) = none := by
+    apply List.find?_eq_none.mpr
+    simp only [List.mem_filter, beq_iff_eq]
+    grind
+  simp [Renames.set, Renames.identity?, beq_eq_false_iff_ne.mpr changed,
+    beq_eq_false_iff_ne.mpr (Ne.symm changed), absent]
 
 /-- Why a rename was refused, for reports that count refusals by kind. -/
 inductive RenameRefusal.Category where
@@ -267,6 +317,67 @@ def RenameOperation.check (op : RenameOperation) (facts : RenameFacts) (renames 
     refuse .collision s!"`{op.to}` already names a binding or global in `{op.module}`"
   return x
 
+/-- A temporary spelling is neither an original name nor shared by two
+identities. This leaves every original spelling available for restoration. -/
+def Renames.Separated (r : Renames) (facts : RenameFacts) : Prop :=
+  (∀ p ∈ r, facts.resolved.contains p.2 = false) ∧
+  ∀ p ∈ r, ∀ q ∈ r, p.2 = q.2 → p.1 = q.1
+
+theorem Renames.separated_empty (facts : RenameFacts) : Separated [] facts := by
+  simp [Separated]
+
+private theorem lookup_mem {r : Renames} {x shown : String} (h : r.lookup x = some shown) :
+    (x, shown) ∈ r := by
+  induction r with
+  | nil => contradiction
+  | cons p tail ih =>
+    obtain ⟨key, value⟩ := p
+    simp only [List.lookup_cons] at h
+    split at h <;> simp only [List.mem_cons] <;> grind
+
+/-- Renamed identifiers read back through the unique owner of their
+spelling. Unchanged identifiers cannot be mistaken for any chosen alias. -/
+theorem Renames.Separated.restore_display {r : Renames} {facts : RenameFacts}
+    (separated : r.Separated facts) {x : String} (resolved : facts.resolved.contains x) :
+    r.restore (r.display x) = x := by
+  unfold Renames.display Renames.restore
+  cases entry : r.lookup x with
+  | none =>
+    have absent : r.find? (·.2 == x) = none := by
+      apply List.find?_eq_none.mpr
+      intro p mem
+      have := separated.1 p mem
+      grind
+    simp [absent]
+  | some shown =>
+    have owner := lookup_mem entry
+    cases found : r.find? (·.2 == shown) with
+    | none => exact False.elim (List.find?_eq_none.mp found _ owner (by simp))
+    | some p =>
+      have matchName : p.2 = shown := by simpa using List.find?_some found
+      have same := separated.2 p (List.mem_of_find?_eq_some found) _ owner matchName
+      simpa [found] using same
+
+theorem RenameOperation.check_separated {op : RenameOperation} {facts : RenameFacts}
+    {r : Renames} {holds : Nat → Bool} {opaqueCode : String → Bool} {x : String}
+    (before : r.Separated facts) (accepted : op.check facts r holds opaqueCode = .ok x) :
+    (r.set x op.to).Separated facts := by
+  have fresh : op.to = x ∨
+      (facts.resolved.contains op.to = false ∧ ∀ p ∈ r, p.2 ≠ op.to) := by
+    cases found : r.identity? op.binding with
+    | none => simp only [RenameOperation.check, found] at accepted; contradiction
+    | some original =>
+      have refusal (reason : RenameRefusal) :
+          (throw reason : Except RenameRefusal Unit) = .error reason := rfl
+      simp only [RenameOperation.check, found, refusal, bind, Except.bind, pure, Except.pure] at accepted
+      have passed : (op.to != x && (facts.resolved.contains op.to || r.any (·.2 == op.to))) = false := by
+        grind
+      simp at passed
+      grind
+  unfold Renames.Separated at *
+  unfold Renames.set
+  split <;> simp only [List.mem_cons, List.mem_filter] <;> grind
+
 /-- In a body, assigning an anonymous function or class to a module binding
 can give it the target's spelling as its observable name. An accepted rename
 preserves the display of every such target recorded by the scan. -/
@@ -290,10 +401,11 @@ theorem RenameOperation.check_preserves_body_name {op : RenameOperation} {facts 
 /-- At a body assignment `task = () => ...`, the resolved module target
 supplies the inferred name. The scan step provides the guard's premise. -/
 theorem RenameOperation.check_preserves_arrow_assignment {op : RenameOperation}
+    {self : Option ClassSelf.Binding}
     {unit : Nat} {exported : Bool} {facts : RenameFacts} {target : Identifier} {arrow : ESTree.Function}
     {r : Renames} {holds : Nat → Bool} {opaqueCode : String → Bool} {x : String}
     (resolved : target.binding = some .module)
-    (accepted : op.check (scanNode unit exported true facts
+    (accepted : op.check (scanNode self unit exported true facts
       (.expr (.assign .assign (.identifier target) (.arrow arrow)))) r holds opaqueCode = .ok x) :
     (r.set x op.to).display target.name = r.display target.name := by
   apply check_preserves_body_name accepted
@@ -322,6 +434,62 @@ def restoreName (restore : String → String) : ModuleExportName → ModuleExpor
   | .identifier id => .identifier { id with name := restore id.name }
   | name => name
 
+def restoreIdentifier (restore : String → String) (classSelf : Option ClassSelf.Binding)
+    (id : Identifier) : Identifier :=
+  if id.binding == some .module || id.binding == some .imported || ClassSelf.references classSelf id then
+    { id with name := restore id.name }
+  else id
+
+/-- For a chain checked against one part's original facts, even identifiers
+other than the last selected binding read back through the final table.
+This compares the two identifier callbacks, assuming module resolution. -/
+theorem Renames.checked_emission {facts : RenameFacts} {before after : Renames}
+    {holds : Nat → Bool} {opaqueCode : String → Bool} {ops : List RenameOperation}
+    (initial : before.Separated facts)
+    (accepted : ops.foldlM (fun (r : Renames) op => do
+      let x ← op.check facts r holds opaqueCode
+      pure (r.set x op.to)) before = .ok after) :
+    after.Separated facts ∧
+    ∀ (id : Identifier) (source output : Option ClassSelf.Binding),
+      id.binding = some .module → facts.resolved.contains id.name →
+      restoreIdentifier after.restore output (ESTreeEmit.displayIdentifier after.display source id) = id := by
+  induction ops generalizing before with
+  | nil =>
+    cases accepted
+    refine ⟨initial, ?_⟩
+    intro id source output resolved known
+    simp [ESTreeEmit.displayIdentifier, restoreIdentifier, resolved, initial.restore_display known,
+      show (Resolution.module == Resolution.module) = true from rfl]
+    rw [← resolved]
+  | cons op ops ih =>
+    rw [List.foldlM_cons] at accepted
+    cases step : op.check facts before holds opaqueCode with
+    | error why => rw [step] at accepted; contradiction
+    | ok x =>
+      rw [step] at accepted
+      exact ih (RenameOperation.check_separated initial step) accepted
+
+def restoreExportSpecifier (restore : String → String) (ownExports : Bool) (s : ExportSpecifier) :
+    ExportSpecifier :=
+  { local_ := restoreName restore s.local_
+    exported := if ownExports then restoreName restore s.exported else s.exported }
+
+/-- A public export keeps its external name. After a checked chain, reading
+back a local reference to a different resolved binding cannot reproduce the
+expected export, even when the two cells contain the same value. -/
+theorem Renames.checked_export_target {facts : RenameFacts} {after : Renames}
+    {holds : Nat → Bool} {opaqueCode : String → Bool} {ops : List RenameOperation}
+    (accepted : ops.foldlM (fun (r : Renames) op => do
+      let x ← op.check facts r holds opaqueCode
+      pure (r.set x op.to)) [] = .ok after)
+    (id : Identifier) (known : facts.resolved.contains id.name)
+    (published : ModuleExportName) (expected : String) :
+    restoreExportSpecifier after.restore false
+        ⟨.identifier { id with name := after.display id.name }, published⟩ =
+      ⟨.identifier { id with name := expected }, published⟩ ↔ id.name = expected := by
+  have separated := (checked_emission (separated_empty facts) accepted).1
+  simp [restoreExportSpecifier, restoreName, separated.restore_display known]
+
 /-- Map each printed spelling of a module's bindings back to its identity.
 `worker target` says whether an import target is a module split from the
 same original module, whose generated export names follow the table; other
@@ -343,18 +511,13 @@ def restoreItem (restore : String → String) (worker : String → Bool) (import
       | .default l => .default { l with name := restore l.name }
       | .namespace l => .namespace { l with name := restore l.name } }
   | .exportNamed e@{ declaration := none, source := none, .. } =>
-    .exportNamed { e with specifiers := e.specifiers.map fun s =>
-      { local_ := restoreName restore s.local_
-        exported := if ownExports then restoreName restore s.exported else s.exported } }
+    .exportNamed { e with specifiers := e.specifiers.map (restoreExportSpecifier restore ownExports) }
   | _ =>
     let classSelf := ClassSelf.ofItem item
     Id.run <| ESTree.Map.moduleItem {
       function := fun f => pure { f with opaqueCaptures := f.opaqueCaptures.map (·.map restore) }
       taggedQuasi := pure
-      identifier := fun id =>
-        if id.binding == some .module || id.binding == some .imported || ClassSelf.references classSelf id then
-          { id with name := restore id.name }
-        else id } item
+      identifier := restoreIdentifier restore classSelf } item
 
 def restoreProgram (restore : String → String) (worker : String → Bool) (name : String) (p : Program) : Program :=
   { p with body := p.body.map fun node =>

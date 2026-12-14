@@ -1,6 +1,7 @@
+load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
-load("//haku/console/frontend/tool_rendering/screenshot:screenshot_test.bzl", "preview_screenshots")
+load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -12,50 +13,46 @@ typed_lint_sources(
 TSCONFIG = "//haku/console/frontend:tsconfig"
 
 ts_library(
-    name = "requests",
-    srcs = ["requests.tsx"],
+    name = "preview_harness",
+    testonly = True,
+    srcs = ["preview_harness.tsx"],
     isolated_typecheck = True,
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
-        "//:node_modules/ajv",
+        "//:node_modules/@types/react-dom",
         "//:node_modules/react",
-        "//haku/console/frontend:code_block",
-        "//haku/console/frontend:field",
+        "//:node_modules/react-dom",
+        "//haku/console/frontend:theme",
+        "//haku/console/frontend:tool_call_card",
+        "//haku/console/frontend:tool_call_state",
         "//haku/console/frontend/tool_rendering:vocabulary",
-        "//haku/console/mcp:launch_routine_arguments",
     ],
 )
 
-# Sources Tailwind must scan; aggregated by the parent's tailwind_srcs.
-filegroup(
-    name = "tailwind_srcs",
-    srcs = glob(["*.tsx"]),
-)
-
-ts_library(
-    name = "preview_fixtures",
-    srcs = ["preview_fixtures.ts"],
-    isolated_typecheck = True,
-    tsconfig = TSCONFIG,
-    deps = ["//haku/console/frontend/tool_rendering"],
-)
-
-ts_library(
-    name = "preview_harness",
-    srcs = ["preview_harness.tsx"],
-    isolated_typecheck = True,
-    tsconfig = TSCONFIG,
-    deps = [
-        ":preview_fixtures",
-        "//haku/console/frontend/tool_rendering/screenshot:mount",
-    ],
-)
-
-preview_screenshots(
-    name = "previews",
-    entry = "preview_harness.js",
-    fixtures = "preview_fixtures.js",
+esbuild(
+    name = "previews_bundle",
+    testonly = True,
+    config = {"jsx": "automatic"},
+    entry_point = "preview_harness.js",
+    format = "iife",
+    minify = False,
+    output = "dist/preview_harness.js",
+    platform = "browser",
+    sourcemap = False,
+    target = ["es2022"],
     deps = [":preview_harness"],
+)
+
+py_visual_test(
+    name = "previews",
+    size = "medium",
+    base_href = "https://haku-console.test/",
+    harness = "dist/preview_harness.js",
+    inline_page = True,
+    stylesheets = ["//haku/console/frontend:preview_styles_css"],
+    test_deps = ["//haku/console/frontend/tool_rendering/screenshot:preview_visual"],
+    test_module = "haku.console.frontend.tool_rendering.screenshot.preview_visual",
+    title = "Haku Console previews",
 )

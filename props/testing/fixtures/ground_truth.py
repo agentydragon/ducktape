@@ -4,8 +4,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from props.core.ids import SnapshotSlug
-from props.db.examples import Example
-from props.db.models import FalsePositiveOccurrenceORM, FileSet, FileSetMember, TruePositiveOccurrenceORM
+from props.db.models import Example, FalsePositiveOccurrenceORM, FileSet, FileSetMember, TruePositiveOccurrenceORM
 
 
 def get_tp_occurrences_for_snapshot(snapshot_slug: str, session: Session) -> list[tuple[str, str]]:

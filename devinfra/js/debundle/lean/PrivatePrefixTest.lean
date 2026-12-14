@@ -14,7 +14,31 @@ private def program (init : Expr) (arg := "read") : Program :=
     .decl .const "result" (.call (.var "register") [.var arg]),
     .throw (.var "result")]
 
+private def numeric (flag : Bool) (arg : Expr) : Program :=
+  Program.single [
+    .funDecl (.mk (.fixed "id") .normal false ["x"] [.ret (.var "x")]),
+    .decl .const "hidden" (.bool flag),
+    .decl .const "result" (.call (.var "id") [arg]),
+    .throw (.var "result")]
+
+private def testNumbers : IO Unit := do
+  let p := numeric false (.num 2)
+  let q := numeric true (.binary .add (.num 1) (.num 1))
+  let l ← IO.ofExcept (checkLink p)
+  let r ← IO.ofExcept (checkLink q)
+  let some e := check l r .numeric | throw (IO.userError "missed equivalent numeric arguments")
+  have _pair := e.pair World.probe [] 95
+  for (program, flag) in [(p, false), (q, true)] do
+    let .throw (.num 2) t := runProgram World.probe [] 100 program
+      | throw (IO.userError "lost numeric result")
+    unless (t.cellAt e.cell).bind Binding.value == some (.bool flag) do
+      throw (IO.userError "wrong private initializer")
+  for arg in [Expr.binary .add (.num 1) (.num 2), .call (.var "id") [.num 2]] do
+    let other ← IO.ofExcept (checkLink (numeric true arg))
+    if (check l other .numeric).isSome then throw (IO.userError "accepted unequal or nested call argument")
+
 def main : IO Unit := do
+  testNumbers
   let l ← IO.ofExcept (checkLink (program (.bool false)))
   let r ← IO.ofExcept (checkLink (program (.bool true)))
   let some e := check l r | throw (IO.userError "did not match distinct literal prefixes")

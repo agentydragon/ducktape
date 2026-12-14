@@ -1,12 +1,10 @@
 //! Encoder and empty-collection inputs select one exact construction and reject wrong shapes, slots or digests.
 
-use super::selected_native_input;
+use super::{native_uses, only_native_use, selected_native_input};
 use debundle_e2e_graph_support::reflective_provider::{
     REFLECT_CHUNKS, REFLECT_FILES, unknown_receiver_witness,
 };
-use debundle_e2e_graph_support::{
-    FixtureGraphExt, json_execution_rows, json_has_unknown_call_target, json_node_declaring,
-};
+use debundle_e2e_graph_support::{FixtureGraphExt, has_unknown_call_target, node_declaring};
 use debundle_e2e_support::*;
 
 fn encoder_input(source: &str) -> NativeOperationInputContract {
@@ -56,10 +54,8 @@ fn exact_encoder_input_keeps_adjacent_construction_and_returned_methods_opaque()
         .with_extra_files(REFLECT_FILES)
     };
     let control = run_fixture_with_graphs(opts());
-    let graph = serde_json::to_value(control.dependency_graph()).unwrap();
-    assert!(json_has_unknown_call_target(json_node_declaring(
-        &graph, "encoder"
-    )));
+    let graph = control.dependency_graph();
+    assert!(has_unknown_call_target(&graph, "encoder"));
     let all = run_fixture_with_graphs(
         opts().with_program_premises(
             serde_json::from_value(serde_json::json!({
@@ -68,10 +64,10 @@ fn exact_encoder_input_keeps_adjacent_construction_and_returned_methods_opaque()
             .unwrap(),
         ),
     );
-    let all_graph = serde_json::to_value(all.dependency_graph()).unwrap();
+    let all_graph = all.dependency_graph();
     assert!(
-        json_has_unknown_call_target(json_node_declaring(&all_graph, "encoder")),
-        "old all-family assertions cannot supply a new host identity: {all_graph}"
+        has_unknown_call_target(&all_graph, "encoder"),
+        "old all-family assertions cannot supply a new host identity: {all_graph:#?}"
     );
     let mut input = encoder_input(source);
     input.selector = SourceUnitSelector::ResolvedMember(ResolvedMemberSelector {
@@ -81,26 +77,14 @@ fn exact_encoder_input_keeps_adjacent_construction_and_returned_methods_opaque()
     let fixture =
         run_fixture_with_graphs(opts().with_native_operation_inputs("static/app", vec![input]));
     assert_preserved_entry_output(&fixture, "2 utf-8 true\n");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let program = serde_json::to_value(fixture.program_graph()).unwrap();
+    let graph = fixture.dependency_graph();
+    let program = fixture.program_graph();
     unknown_receiver_witness(&program);
-    assert!(
-        !json_has_unknown_call_target(json_node_declaring(&graph, "encoder")),
-        "{graph}"
-    );
-    assert!(
-        json_has_unknown_call_target(json_node_declaring(&graph, "adjacent")),
-        "{graph}"
-    );
-    assert!(
-        json_has_unknown_call_target(json_node_declaring(&graph, "encoded")),
-        "{graph}"
-    );
-    let uses = json_execution_rows(&graph, "native_operation_input_uses");
-    assert_eq!(uses.len(), 1, "{graph}");
-    assert_eq!(uses[0]["evidence"]["operation"], "text_encoder_empty");
-    assert_eq!(uses[0]["evidence"]["selected_binding"], "encoder");
-    assert_eq!(uses[0]["source_location"]["start_line"], 3);
+    assert!(!has_unknown_call_target(&graph, "encoder"), "{graph:#?}");
+    assert!(has_unknown_call_target(&graph, "adjacent"), "{graph:#?}");
+    assert!(has_unknown_call_target(&graph, "encoded"), "{graph:#?}");
+    let site = only_native_use(&graph, "encoder", NativeOperationKind::TextEncoderEmpty);
+    assert_eq!(site.source_location.as_ref().unwrap().start_line, 3);
 }
 
 #[test]
@@ -122,11 +106,7 @@ fn exact_encoder_input_removes_only_selected_reentry_constraint() {
         .with_extra_chunks(REFLECT_CHUNKS)
         .with_extra_files(REFLECT_FILES)
     };
-    assert!(
-        !run_rejection_fixture_with_graphs(opts())
-            .atomic_group_conflicts()
-            .is_empty()
-    );
+    run_rejection_fixture_with_graphs(opts()).assert_atomic_conflict(&["encoder", "later"], &[]);
     let fixture = run_fixture_with_graphs(
         opts().with_native_operation_inputs("static/app", vec![encoder_input(source)]),
     );
@@ -381,20 +361,23 @@ fn unannotated_encoder_census_proves_timing_but_preserves_purity_fallback() {
     let opts = || FixtureOpts::new(source, vec![]).with_unassigned_mode(unassigned_mode_inline());
     let fixture = run_fixture_with_graphs(opts());
     assert_preserved_entry_output(&fixture, "utf-8\n");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let node = json_node_declaring(&graph, "encoder");
-    assert!(!json_has_unknown_call_target(node), "{graph}");
-    assert_eq!(node["purity"]["kind"], "not_pure");
-    assert!(json_execution_rows(&graph, "native_operation_input_uses").is_empty());
+    let graph = fixture.dependency_graph();
+    assert!(!has_unknown_call_target(&graph, "encoder"), "{graph:#?}");
+    assert!(!node_declaring(&graph, "encoder").purity.is_pure());
+    assert!(native_uses(&graph).next().is_none());
     let fixture = run_fixture_with_graphs(
         opts().with_native_operation_inputs("static/app", vec![encoder_input(source)]),
     );
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let node = json_node_declaring(&graph, "encoder");
-    assert_eq!(node["purity"]["kind"], "pure");
+    let graph = fixture.dependency_graph();
+    let encoder = node_declaring(&graph, "encoder");
+    let deps = encoder
+        .purity
+        .dependencies()
+        .expect("certified encoder is pure");
+    let site = only_native_use(&graph, "encoder", NativeOperationKind::TextEncoderEmpty);
     assert_eq!(
-        node["purity"]["dependencies"]["native_operation_inputs"][0]["input_index"],
-        0
+        deps.native_operation_inputs.first(),
+        Some(&site.evidence.reference)
     );
 }
 
@@ -421,16 +404,8 @@ fn encoder_input_selects_one_comma_declarator_without_parentheses() {
         encoder_opts(source).with_native_operation_inputs("static/app", vec![input]),
     );
     assert_preserved_entry_output(&fixture, "10000 utf-8\n");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let uses = json_execution_rows(&graph, "native_operation_input_uses");
-    assert_eq!(uses.len(), 1, "{graph}");
-    assert_eq!(uses[0]["evidence"]["selected_binding"], "encoder");
-    assert!(
-        !json_has_unknown_call_target(json_node_declaring(&graph, "encoder")),
-        "{graph}"
-    );
-    assert_eq!(
-        json_node_declaring(&graph, "encoder")["purity"]["kind"],
-        "pure"
-    );
+    let graph = fixture.dependency_graph();
+    only_native_use(&graph, "encoder", NativeOperationKind::TextEncoderEmpty);
+    assert!(!has_unknown_call_target(&graph, "encoder"), "{graph:#?}");
+    assert!(node_declaring(&graph, "encoder").purity.is_pure());
 }

@@ -27,8 +27,8 @@ route-specific cache headers.
   Bazel sandboxes inputs. Renderer-only styles and utility classes are added by
   `preview_styles.src.css` for the per-server preview targets.
 - `tool_call_card.tsx` + `tool_rendering/` — development preview for historical calls. The sole
-  custom widget displays `haku_routine.launch_routine` instructions, validated against the schema
-  exported from the historical Python request model. Other arguments and completed results use
+  custom widget displays `haku_routine.launch_routine` instructions, validated by the
+  [historical request schema](tool_rendering/index.tsx). Other arguments and completed results use
   generic JSON views. The production `:bundle` excludes this subtree and its stylesheet inputs.
 - `icons.tsx` — shell icon defaults and renderer exports. Use
   [individual Tabler imports](../../../util/frontend/README.md#tabler-icons).

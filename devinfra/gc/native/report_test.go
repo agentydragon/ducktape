@@ -302,7 +302,7 @@ func TestNonTerminalSummaryUsesInventoryOrderAndPreservesCleanupCounts(t *testin
 	}
 
 	for _, kind := range []itemKind{gitWorktrees, gitBranches, gitForeignClones} {
-		report.addGitInventory(gitInventory{kind: kind, total: 2})
+		report.addInventory(kind, 2)
 		report.gitInspected(gitFinding{kind: kind, item: "kept", verdict: keep})
 		report.gitFinished(gitOutcome{kind: kind, item: "removed", status: removed})
 	}
@@ -333,7 +333,7 @@ func TestNonTerminalSummaryUsesInventoryOrderAndPreservesCleanupCounts(t *testin
 func TestCleanupDetailsSurviveUnavailableDetailLog(t *testing.T) {
 	var output bytes.Buffer
 	report := newReport(&output, &output, true, false, false)
-	report.addGitInventory(gitInventory{kind: gitBranches, total: 5})
+	report.addInventory(gitBranches, 5)
 
 	stateHome := filepath.Join(t.TempDir(), "not-a-directory")
 	if err := os.WriteFile(stateHome, nil, 0o600); err != nil {
@@ -384,7 +384,7 @@ func TestCleanupDetailsSurviveUnavailableDetailLog(t *testing.T) {
 func TestCleanupDetailsStayInLogWhenAvailable(t *testing.T) {
 	var output bytes.Buffer
 	report := newReport(&output, &output, true, false, false)
-	report.addGitInventory(gitInventory{kind: gitBranches, total: 1})
+	report.addInventory(gitBranches, 1)
 	log, err := report.openLog(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

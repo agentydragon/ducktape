@@ -172,32 +172,35 @@ partial def derivedCtorEq : MatchEq (Option (List Stmt × SuperCall × Func))
     return ⟨p ▸ a ▸ b ▸ rfl⟩
   | _, _ => none
 partial def funcEq : MatchEq Func
-  | .mk name kind self params body, .mk name' kind' self' params' body' => do
+  | .mk name kind self params body site, .mk name' kind' self' params' body' site' => do
     let ⟨n⟩ ← scalarEq name name'
     let ⟨k⟩ ← scalarEq kind kind'
     let ⟨s⟩ ← scalarEq self self'
     let ⟨p⟩ ← scalarEq params params'
+    let ⟨i⟩ ← scalarEq site site'
     let ⟨b⟩ ← listEq stmtEq body body'
-    return ⟨n ▸ k ▸ s ▸ p ▸ b ▸ rfl⟩
-  | .withDefaults name kind self params arity body,
-    .withDefaults name' kind' self' params' arity' body' => do
+    return ⟨n ▸ k ▸ s ▸ p ▸ b ▸ i ▸ rfl⟩
+  | .withDefaults name kind self params arity body site,
+    .withDefaults name' kind' self' params' arity' body' site' => do
     let ⟨n⟩ ← scalarEq name name'
     let ⟨k⟩ ← scalarEq kind kind'
     let ⟨s⟩ ← scalarEq self self'
     let ⟨p⟩ ← scalarEq params params'
     let ⟨a⟩ ← scalarEq arity arity'
+    let ⟨i⟩ ← scalarEq site site'
     let ⟨b⟩ ← listEq stmtEq body body'
-    return ⟨n ▸ k ▸ s ▸ p ▸ a ▸ b ▸ rfl⟩
-  | .withRest name kind self fixed rest body, .withRest name' kind' self' fixed' rest' body' => do
+    return ⟨n ▸ k ▸ s ▸ p ▸ a ▸ b ▸ i ▸ rfl⟩
+  | .withRest name kind self fixed rest body site, .withRest name' kind' self' fixed' rest' body' site' => do
     let ⟨n⟩ ← scalarEq name name'
     let ⟨k⟩ ← scalarEq kind kind'
     let ⟨s⟩ ← scalarEq self self'
     let ⟨p⟩ ← scalarEq fixed fixed'
     let ⟨r⟩ ← scalarEq rest rest'
+    let ⟨i⟩ ← scalarEq site site'
     let ⟨b⟩ ← listEq stmtEq body body'
-    return ⟨n ▸ k ▸ s ▸ p ▸ r ▸ b ▸ rfl⟩
-  | .opaque name kind self arity code part free refusal,
-    .opaque name' kind' self' arity' code' part' free' refusal' => do
+    return ⟨n ▸ k ▸ s ▸ p ▸ r ▸ b ▸ i ▸ rfl⟩
+  | .opaque name kind self arity code part free invocation,
+    .opaque name' kind' self' arity' code' part' free' invocation' => do
     let ⟨n⟩ ← scalarEq name name'
     let ⟨k⟩ ← scalarEq kind kind'
     let ⟨s⟩ ← scalarEq self self'
@@ -205,7 +208,7 @@ partial def funcEq : MatchEq Func
     let ⟨c⟩ ← scalarEq code code'
     let ⟨p⟩ ← scalarEq part part'
     let ⟨f⟩ ← scalarEq free free'
-    let ⟨r⟩ ← scalarEq refusal refusal'
+    let ⟨r⟩ ← scalarEq invocation invocation'
     return ⟨n ▸ k ▸ s ▸ a ▸ c ▸ p ▸ f ▸ r ▸ rfl⟩
   | _, _ => none
 partial def classMemberEq : MatchEq ClassMember

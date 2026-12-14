@@ -110,7 +110,7 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 		{http.MethodPost, "/upstream/environments/v1/environments", `{"name":"created","template":"pod"}`, "v1/environments"},
 		{http.MethodDelete, "/upstream/environments/v1/environments/agentplane/created?target.uid=sandbox-uid", "", "v1/environments/agentplane/created"},
 		{http.MethodGet, "/upstream/environments/v1/environments/agentplane/created:identity-record?target.uid=sandbox-uid", "", "v1/environments/agentplane/created:identity-record"},
-		{http.MethodPatch, "/upstream/environments/v1/environments/agentplane/created:identity", `{"target":{"namespace":"agentplane","name":"created","uid":"sandbox-uid"},"identityName":"test-agent"}`, "v1/environments/agentplane/created:identity"},
+		{http.MethodPatch, "/upstream/environments/v1/environment-uids/sandbox-uid:identity", `{"actingIdentity":{"uid":"actor-uid"}}`, "v1/environment-uids/sandbox-uid:identity"},
 	} {
 		request := httptest.NewRequest(operation.method, operation.url, strings.NewReader(operation.body))
 		request.Header.Set("Content-Type", "application/json")
@@ -125,7 +125,7 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 	if service.created.GetName() != "created" || service.created.GetTemplate() != "pod" ||
 		service.deleted.GetNamespace() != "agentplane" || service.deleted.GetName() != "created" || service.deleted.GetUid() != "sandbox-uid" ||
 		service.recordTarget.GetNamespace() != "agentplane" || service.recordTarget.GetName() != "created" || service.recordTarget.GetUid() != "sandbox-uid" ||
-		service.identityChange.GetTarget().GetUid() != "sandbox-uid" || service.identityChange.GetIdentityName() != "test-agent" {
+		service.identityChange.GetTarget() != nil || service.identityChange.GetEnvironment().GetUid() != "sandbox-uid" || service.identityChange.GetActingIdentity().GetUid() != "actor-uid" {
 		t.Fatalf("generated facade requests: create=%+v delete=%+v record=%+v change=%+v", service.created, service.deleted, service.recordTarget, service.identityChange)
 	}
 	if len(service.authorization) != 0 {
@@ -597,9 +597,5 @@ func appMTLSPeer(t *testing.T, serverURI string, serve func(*grpc.Server)) (stri
 	server := grpc.NewServer(grpc.Creds(serverCredentials))
 	serve(server)
 	address := grpcserver.Serve(t, server)
-	appSVID := ca.Issue(t, peertls.AppURI)
-	return address, &peertls.ClientTLS{
-		CAFile: ca.RootFile, ServerURI: serverURI,
-		CertFile: appSVID.CertFile, KeyFile: appSVID.KeyFile, ClientURI: peertls.AppURI,
-	}
+	return address, ca.IssueClientTLS(t, peertls.AppURI, serverURI)
 }

@@ -17,5 +17,5 @@ const child = {
   },
 };
 Object.setPrototypeOf(child, base);
-console.log(child.greet());
-export { base, child };
+const greeting = child.greet();
+export { base, child, greeting };

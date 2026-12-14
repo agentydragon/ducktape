@@ -18,11 +18,11 @@ type Draft struct {
 }
 
 // DraftThreads lists only the caller's Threads with a nonblank visible revision.
-func (s *Store) DraftThreads(ctx context.Context, issuer, subject string) ([]string, error) {
-	return postgres.QueryColumn[string](ctx, s.db, `SELECT DISTINCT thread_id FROM thread_draft_revision WHERE operator_issuer=$1 AND operator_subject=$2 AND body ~ '[^[:space:]]'`, issuer, subject)
+func (s *Store) DraftThreads(ctx context.Context, operator Operator) ([]string, error) {
+	return postgres.QueryColumn[string](ctx, s.db, `SELECT DISTINCT thread_id FROM thread_draft_revision WHERE operator_issuer=$1 AND operator_subject=$2 AND body ~ '[^[:space:]]'`, operator.Issuer, operator.Subject)
 }
 
-func (s *Store) ListDrafts(ctx context.Context, scope NoticeScope) ([]Draft, error) {
+func (s *Store) ListDrafts(ctx context.Context, scope OperatorScope) ([]Draft, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT revision_id, body, updated_at
 		FROM thread_draft_revision WHERE thread_id=$1 AND operator_issuer=$2
 		AND operator_subject=$3 AND body IS NOT NULL ORDER BY updated_at DESC, revision_id`,
@@ -44,13 +44,13 @@ func (s *Store) ListDrafts(ctx context.Context, scope NoticeScope) ([]Draft, err
 
 // WriteDraft inserts a successor before retiring its parent, within one transaction. An
 // already-retired parent produces a separate draft. A replay never mutates either revision.
-func (s *Store) WriteDraft(ctx context.Context, scope NoticeScope, base, revision uuid.UUID, text string) (bool, error) {
+func (s *Store) WriteDraft(ctx context.Context, scope OperatorScope, base, revision uuid.UUID, text string) (bool, error) {
 	return s.writeDraft(ctx, scope, base, uuid.Nil, revision, text)
 }
 
 // WriteDraftSequence commits a linear edit chain. The reply reports whether the
 // first edit forked. Its successors all replace their direct, then-live parents.
-func (s *Store) WriteDraftSequence(ctx context.Context, scope NoticeScope, base, first, last uuid.UUID, text string) (bool, error) {
+func (s *Store) WriteDraftSequence(ctx context.Context, scope OperatorScope, base, first, last uuid.UUID, text string) (bool, error) {
 	if text == "" || first.Version() != 8 || !bytes.Equal(first[:12], last[:12]) ||
 		bytes.Compare(first[:], last[:]) >= 0 || (bytes.Compare(base[:], first[:]) >= 0 && bytes.Compare(base[:], last[:]) <= 0) {
 		return false, ErrDraftSequenceInvalid
@@ -58,7 +58,7 @@ func (s *Store) WriteDraftSequence(ctx context.Context, scope NoticeScope, base,
 	return s.writeDraft(ctx, scope, base, first, last, text)
 }
 
-func (s *Store) writeDraft(ctx context.Context, scope NoticeScope, base, first, revision uuid.UUID, text string) (bool, error) {
+func (s *Store) writeDraft(ctx context.Context, scope OperatorScope, base, first, revision uuid.UUID, text string) (bool, error) {
 	const retire = `UPDATE thread_draft_revision SET body=NULL WHERE thread_id=$1 AND operator_issuer=$2
 		AND operator_subject=$3 AND revision_id=$4 AND body IS NOT NULL`
 	if text == "" {

@@ -75,8 +75,8 @@ Validate each rule against a positive corpus slice and a crossed effect that obs
 At `78e5390a38`, advancing editor 682 (`PlusPromoIcon`) into the existing
 icons module puts its initializer before editor 675. That earlier unit installs
 the ShapeCache static fields. In the Operations refusal they appear as linked
-units 2351 and 2344 respectively. The [pinned runtime test](../lean/integration/excalidraw/icon_jsx_footprint_test.mjs)
-executes both orders with the original field installer, RoughJS constructor,
+units 2351 and 2344 respectively. The [pinned runtime test at #24032](https://github.com/agentydragon/ducktape/blob/727936ec0e50e7b4647a15a515b94aabb5474293/devinfra/js/debundle/lean/integration/excalidraw/icon_jsx_footprint_test.mjs)
+executed both orders with the original field installer, RoughJS constructor,
 React JSX namespace, clsx, icon factory and all five SVG children.
 
 In an ordinary realm both orders produce the same SVG. If a host supplies an
@@ -87,7 +87,7 @@ Checking just JSX's `key` and `ref` cannot justify this move. The wrapper reads
 `mirror` when destructuring its options. Even within JSX, `{ key: undefined }`
 takes the props-copy branch and `{}` reuses its input in an ordinary realm.
 
-The same test executes the entire contiguous group, editor 682–860, on both
+That run covered the entire contiguous group, editor 682–860, on both
 sides of 675. The inherited `mirror` changes 158 SVG class names. A separate
 inherited `key` changes the own element keys of all 162 JSX results, including
 the two direct JSX producers. The remaining 17 initializers call
@@ -97,6 +97,11 @@ those 17 results a different display name. The controls check the two sets are
 disjoint and cover all 179 declarations. This comparison concerns initialization
 across 675 in the pinned slice. It leaves open placements that preserve that
 order.
+
+The current [JSX regression](../lean/integration/excalidraw/icon_jsx_footprint_test.mjs)
+isolates these effects with a wrapped icon, an explicit mirror option, a direct
+element and a memo call. It compares the original and emitted phases with an
+early evaluation control. The counts above describe the pinned run only.
 
 The strict nine-chunk replay used the authored members, renames, import
 priorities and production host promises. Moving all 179 remaining icons to the

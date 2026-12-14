@@ -1,5 +1,5 @@
-load("//agentplane/env/e2e/testing:exec_properties.bzl", "NATIVE_RUNNER_DOCKER_ENV", "NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES")
-load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load("//agentplane/env/e2e:defs.bzl", "runtime_integration_test")
+load("//devinfra/python:defs.bzl", "py_library")
 
 package(default_testonly = True)
 
@@ -28,20 +28,13 @@ py_library(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_recovery",
     size = "medium",
     srcs = ["test_recovery.py"],
     data = [
         "//agentplane/env/runtime/cmd:agentplane-environment-runtime",  # keep: production Runtime subprocess
-        "@claude_code_cli_linux_x64//:claude",  # keep: this contract launches the pinned Claude CLI
-    ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
+        "//agentplane/native/claude:pinned_cli",  # keep: this contract launches the pinned Claude CLI
     ],
     deps = [
         ":conftest",
@@ -72,20 +65,13 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_admission_reply_loss",
     size = "medium",
     srcs = ["test_admission_reply_loss.py"],
     data = [
         "//agentplane/env/runtime/cmd:admission-reply-loss-test-environment-runtime",
-        "@claude_code_cli_linux_x64//:claude",
-    ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
+        "//agentplane/native/claude:pinned_cli",
     ],
     deps = [
         ":conftest",
@@ -110,20 +96,13 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_quiesce_cutoff",
     size = "medium",
     srcs = ["test_quiesce_cutoff.py"],
     data = [
         "//agentplane/env/runtime/cmd:deletion-test-environment-runtime",
-        "@claude_code_cli_linux_x64//:claude",
-    ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
+        "//agentplane/native/claude:pinned_cli",
     ],
     deps = [
         ":conftest",
@@ -157,20 +136,13 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_session_driver",
     size = "medium",
     srcs = ["test_session_driver.py"],
     data = [
         "//agentplane/env/runtime/cmd:agentplane-environment-runtime",  # keep: production Runtime subprocess
-        "@claude_code_cli_linux_x64//:claude",  # keep: this contract launches the pinned Claude CLI
-    ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
+        "//agentplane/native/claude:pinned_cli",  # keep: this contract launches the pinned Claude CLI
     ],
     deps = [
         ":conftest",

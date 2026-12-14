@@ -116,29 +116,18 @@ policySets: [app-db-read, reports-read]
 bbr test //agentplane/egress/...
 ```
 
-PolicyService resolves a rule's `credentialRef.name` to an EgressCredential UID when the
-reference is added. Ordinary name-only edits keep the stored UID. An explicitly supplied live
-UID allows an authorized policy writer to select a replacement. A reference resolved while the
-name is absent remains unavailable until a writer explicitly selects a credential. The visible
+PolicyService stores an EgressCredential UID with each credential reference. Ordinary name-only
+edits keep that pin; an authorized policy writer must explicitly select a replacement. A reference
+whose credential was absent carries the zero UUID and stays unavailable until selected. The proxy
+substitutes only when the pin is nonempty, nonzero, and matches the live EgressCredential UID.
+Missing and unresolved pins fail closed, even if a credential with that name exists. The visible
 credential name still determines its placeholder.
 
 The proxy checks the resolved UID for HTTP substitution, Git Smart HTTP, GitHub REST and GraphQL,
 and PostgreSQL admission. Deleting the pinned credential revokes its use, including established
 credentialed traffic after the proxy observes the change. A same-name successor cannot satisfy the
-old pin. Re-evaluation also fences an active request to the UID actually admitted when an operator
-changes the policy explicitly or when a legacy reference is still in use.
-
-### Credential UID rollout
-
-Pause EgressCredential deletion and same-name reuse until every PolicyService writer and proxy
-replica can preserve and enforce pins and the policy reference backfill has completed. Empty UIDs
-from older PolicyService versions temporarily retain legacy name-following behavior. The backfill
-must record the current UID for each resolvable legacy reference and the zero UUID for one whose
-name is absent. Confirm the backfill and that no older writers or watch readers remain before
-resuming replacement. A rollback to an image that follows names needs the same hold and requires
-checking for existing dangling pins whose names have already been reused. Remove the empty-UID
-fallback after the rollout verifies that all credential references carry their pin or the explicit
-unresolved marker.
+old pin. The `agentplane egress rules` response exposes credential presentation details only when
+the same UID check succeeds.
 
 ## Experimental Git and GitHub routes
 
@@ -466,10 +455,13 @@ The API's `at` field is the `decided_at` column; `ingested_at` is the row's inse
 `Store.Recent` takes the newest `decision_history_size` rows (200 by default, at most
 1,000) inside the retention window and returns them oldest first.
 
-The schema is Goose SQL in `internal/history/migrations/history/`, tracked by `egress_goose_version`.
-TODO: a row names an Identity subject by name alone, as it does a ServiceAccount, so a recreated
-Identity of the same name shares its predecessor's history; a UID column is the additive fix.
-Staging and testing each hold an `egress` database in their CNPG cluster. Both use Goose; existing
+[Baseline 5](internal/history/migrations/history/00005_baseline.sql) creates fresh history or
+upgrades Goose version 4 after checking for the Identity index. Older decisions and writes from
+older replicas can lack `subject_identity_uid`; [`exact_identity`](SPEC.md#decisions) excludes those
+rows and never infers an incarnation from the name. The stored legacy attribution remains unknown.
+
+Staging and testing each hold an `egress` database in their CNPG cluster. Both track migrations in
+`egress_goose_version`. Existing
 history rows and the inert `egress_alembic_version` table remain in place. The proxy migrates before starting its
 listeners or workers, so a failed migration keeps that Pod unready while previous proxies keep enforcing.
 

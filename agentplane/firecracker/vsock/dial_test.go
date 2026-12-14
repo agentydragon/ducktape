@@ -8,137 +8,102 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
 
-func TestDialPreservesBytesAfterHandshake(t *testing.T) {
+// An empty reply leaves the peer waiting for Dial to close the socket.
+func dialWithReply(t *testing.T, reply string, timeout time.Duration) (net.Conn, error) {
+	t.Helper()
 	socketPath := filepath.Join(t.TempDir(), "vsock.sock")
 	listener, err := net.Listen("unix", socketPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
 
-	accepted := make(chan error, 1)
+	done := make(chan struct{})
 	go func() {
-		connection, err := listener.Accept()
+		defer close(done)
+		peer, err := listener.Accept()
 		if err != nil {
-			accepted <- err
+			t.Error(err)
 			return
 		}
-		defer connection.Close()
-		request, err := bufio.NewReader(connection).ReadString('\n')
-		if err != nil {
-			accepted <- err
+		defer peer.Close()
+		if err := peer.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
+			t.Error(err)
 			return
 		}
-		if request != "CONNECT 1234\n" {
-			accepted <- errors.New("unexpected vsock CONNECT request: " + request)
+		reader := bufio.NewReader(peer)
+		request, err := reader.ReadString('\n')
+		if err != nil || request != "CONNECT 1234\n" {
+			t.Errorf("vsock request = %q, %v", request, err)
 			return
 		}
-		_, err = io.WriteString(connection, "OK 9876\nHTTP/2 preface")
-		accepted <- err
+		if reply == "" {
+			if _, err := reader.ReadByte(); !errors.Is(err, io.EOF) {
+				t.Errorf("read after CONNECT = %v, want EOF", err)
+			}
+			return
+		}
+		if _, err := io.WriteString(peer, reply); err != nil {
+			t.Error(err)
+		}
 	}()
 
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	defer cancel()
-	connection, err := Dial(ctx, socketPath, 1234)
-	if err != nil {
-		t.Fatal(err)
+	conn, err := Dial(ctx, socketPath, 1234)
+	listener.Close()
+	<-done
+	if conn != nil {
+		t.Cleanup(func() { conn.Close() })
 	}
-	defer connection.Close()
-	preface := make([]byte, len("HTTP/2 preface"))
-	if _, err := io.ReadFull(connection, preface); err != nil {
-		t.Fatal(err)
-	}
-	if string(preface) != "HTTP/2 preface" {
-		t.Fatalf("post-handshake bytes = %q, want %q", preface, "HTTP/2 preface")
-	}
-	if err := <-accepted; err != nil {
-		t.Fatal(err)
+	return conn, err
+}
+
+func TestDialPreservesBytesAfterHandshake(t *testing.T) {
+	for _, port := range []string{"9876", "4294967295", strings.Repeat("0", maxHandshakeBytes-len("OK 1\n")) + "1"} {
+		t.Run(port, func(t *testing.T) {
+			const payload = "HTTP/2 preface"
+			conn, err := dialWithReply(t, "OK "+port+"\n"+payload, time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			preface := make([]byte, len(payload))
+			if _, err := io.ReadFull(conn, preface); err != nil {
+				t.Fatal(err)
+			}
+			if string(preface) != payload {
+				t.Fatalf("post-handshake bytes = %q, want %q", preface, payload)
+			}
+		})
 	}
 }
 
 func TestDialHandshakeHonorsContextDeadline(t *testing.T) {
-	socketPath := filepath.Join(t.TempDir(), "vsock.sock")
-	listener, err := net.Listen("unix", socketPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-
-	accepted := make(chan net.Conn, 1)
-	go func() {
-		connection, err := listener.Accept()
-		if err != nil {
-			accepted <- nil
-			return
-		}
-		accepted <- connection
-	}()
-
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
-	defer cancel()
-	connection, err := Dial(ctx, socketPath, 1234)
-	if err == nil {
-		_ = connection.Close()
-		t.Fatal("Dial succeeded without a handshake response")
-	}
+	_, err := dialWithReply(t, "", 30*time.Millisecond)
 	if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, net.ErrClosed) && !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("Dial error = %v, want a context deadline", err)
-	}
-	peer := <-accepted
-	if peer == nil {
-		t.Fatal("Firecracker socket did not accept the connection")
-	}
-	defer peer.Close()
-	peerReader := bufio.NewReader(peer)
-	request, err := peerReader.ReadString('\n')
-	if err != nil {
-		t.Fatal(err)
-	}
-	if request != "CONNECT 1234\n" {
-		t.Fatalf("vsock request = %q", request)
-	}
-	_ = peer.SetReadDeadline(time.Now().Add(time.Second))
-	if _, err := peerReader.ReadByte(); !errors.Is(err, io.EOF) {
-		t.Fatalf("Firecracker-side read after the CONNECT line = %v, want EOF", err)
 	}
 }
 
 func TestDialRejectsMalformedOKResponse(t *testing.T) {
-	socketPath := filepath.Join(t.TempDir(), "vsock.sock")
-	listener, err := net.Listen("unix", socketPath)
-	if err != nil {
-		t.Fatal(err)
+	for _, line := range []string{"ERR 1234", "OK ", "OK host", "OK +1", "OK 1_0", "OK 1 ", "OK 4294967296"} {
+		t.Run(line, func(t *testing.T) {
+			_, err := dialWithReply(t, line+"\n", time.Second)
+			if err == nil || !strings.Contains(err.Error(), "rejected port") {
+				t.Fatalf("Dial error = %v, want handshake rejection", err)
+			}
+		})
 	}
-	defer listener.Close()
+}
 
-	accepted := make(chan error, 1)
-	go func() {
-		connection, err := listener.Accept()
-		if err != nil {
-			accepted <- err
-			return
-		}
-		defer connection.Close()
-		if _, err := bufio.NewReader(connection).ReadString('\n'); err != nil {
-			accepted <- err
-			return
-		}
-		_, err = io.WriteString(connection, "OK host\n")
-		accepted <- err
-	}()
-
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-	connection, err := Dial(ctx, socketPath, 1234)
-	if err == nil {
-		_ = connection.Close()
-		t.Fatal("Dial accepted a non-decimal handshake port")
-	}
-	if err := <-accepted; err != nil {
-		t.Fatal(err)
+func TestDialBoundsUnterminatedHandshake(t *testing.T) {
+	reply := "OK " + strings.Repeat("0", maxHandshakeBytes-len("OK "))
+	_, err := dialWithReply(t, reply, time.Second)
+	if err == nil || !strings.Contains(err.Error(), "handshake exceeded") {
+		t.Fatalf("Dial error = %v, want handshake size limit", err)
 	}
 }

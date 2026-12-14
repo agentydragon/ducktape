@@ -5,8 +5,8 @@ public import EsmSplit.CoreJS.Runtime
 public section
 
 /-! Modeled bound functions forward ordinary calls to a modeled function
-with the remembered receiver and arguments. Ordinary targets require own
-prototype, name, and length keys. The supported native target, Object.setPrototypeOf,
+with the remembered receiver and arguments. Ordinary targets, including arrows and
+methods, require own name and length keys. The supported native target, Object.setPrototypeOf,
 uses observed length and name metadata. The model declines constructing bound functions. -/
 
 open CoreJS
@@ -92,9 +92,9 @@ def resume (state : State) (pending : Pending) (reply : Told) : Next :=
   | .targetType _, .value _ =>
     (.unknown "Function.prototype.bind target is not a modeled ordinary function", none, state)
   | .targetKeys call, .keys keys =>
-    if ["prototype", "name", "length"].all keys.contains then
+    if ["name", "length"].all keys.contains then
       (.get call.target (.prim (.str "length")), some (.targetLength call), state)
-    else (.unknown "Function.prototype.bind requires an ordinary function with own prototype, name, and length",
+    else (.unknown "Function.prototype.bind requires an ordinary function with own name and length",
       none, state)
   | .targetLength call, .value value =>
     match boundLength value call.prefixArgs.length with

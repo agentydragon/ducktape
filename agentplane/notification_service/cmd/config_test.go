@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
@@ -52,6 +53,9 @@ const deploymentFile = `rpc:
     key_file: /test/tls.key
 namespace: test-agentplane
 operator_reader_services: [spiffe://agentplane/app]
+source_workers: 6
+database_max_open: 20
+database_max_idle: 0
 actions:
   url: http://test-actions.invalid:8080
   token_file: /test/tokens/actions
@@ -80,12 +84,32 @@ github:
   request_timeout_s: 5
   api_version: "2022-11-28"
   freshness_seconds: 600
+  pr_repair_interval_seconds: 1200
+  pr_api_requests_per_hour: 2400
+  pr_api_request_burst: 24
   max_body_bytes: 1048576
+  wake_mode: shadow
+  async_receipts: true
   webhook_concurrency: 8
+  webhook_queue_size: 16
+  webhook_queue_wait_ms: 175
+  webhook_timeout_ms: 9000
 request_timeout_s: 15
 `
 
 var loadTestConfig = configtest.FileLoader(settingPrefix, loadConfig, databaseURLEnv)
+
+func TestPoolAndWorkerLimits(t *testing.T) {
+	c, err := loadTestConfig(t, requiredFile)
+	if err != nil || c.DatabaseMaxOpen != 16 || c.DatabaseMaxIdle != 8 || c.SourceWorkers != 4 || c.GitHub.WebhookQueueSize != 0 {
+		t.Fatalf("old deployment configuration defaults: %v", err)
+	}
+	for _, invalid := range []string{"source_workers: 0", "database_max_open: 0", "database_max_idle: 17", "database_max_idle: -1"} {
+		if _, err := loadTestConfig(t, requiredFile+invalid+"\n"); err == nil {
+			t.Errorf("accepted %s", invalid)
+		}
+	}
+}
 
 func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironment(t *testing.T) {
 	c, err := loadTestConfig(t, deploymentFile, webhookSecretEnv, privateKeyEnv)
@@ -93,6 +117,8 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 		t.Fatal(err)
 	}
 	if c.DatabaseURL == "" || c.Namespace != "test-agentplane" ||
+		c.SourceWorkers != 6 || c.DatabaseMaxOpen != 20 || c.DatabaseMaxIdle != 0 ||
+		c.GitHub.WebhookQueueSize != 16 || c.GitHub.WebhookQueueWaitMS != 175 || c.GitHub.WebhookTimeoutMS != 9000 ||
 		len(c.OperatorReaderServices) != 1 || c.OperatorReaderServices[0] != peertls.AppURI || (c.GitHub.Retention.Hours == nil || *c.GitHub.Retention.Hours != 85) ||
 		c.GitHub.Retention.PayloadHours == nil || *c.GitHub.Retention.PayloadHours != 3 ||
 		c.Actions.URL != "http://test-actions.invalid:8080" || c.Actions.TokenFile != "/test/tokens/actions" ||
@@ -100,7 +126,11 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 		c.RequestTimeoutSeconds != 15 || c.GitHub.APIVersion != "2022-11-28" {
 		t.Errorf("settings were not read: %+v", c)
 	}
-	if !c.githubEnabled() || c.GitHub.AppID != 1234 || c.GitHub.PrivateKey == "" || c.GitHub.WebhookSecret == "" {
+	if c.GitHub.PRRepairInterval() != 1200*time.Second || c.GitHub.PRAPIRequestsPerHour != 2400 || c.GitHub.PRAPIRequestBurst != 24 {
+		t.Errorf("settings for periodic PR repair = %v, %d/hour, burst %d", c.GitHub.PRRepairInterval(),
+			c.GitHub.PRAPIRequestsPerHour, c.GitHub.PRAPIRequestBurst)
+	}
+	if !c.githubEnabled() || !c.GitHub.AsyncReceipts || c.GitHub.WakeMode != "shadow" || c.GitHub.AppID != 1234 || c.GitHub.PrivateKey == "" || c.GitHub.WebhookSecret == "" {
 		t.Errorf("the GitHub App was not read from the file and the environment: %+v", c.GitHub)
 	}
 	if c.Actions.TLS == nil || c.Actions.TLS.ServerURI != "spiffe://agentplane/actions" ||

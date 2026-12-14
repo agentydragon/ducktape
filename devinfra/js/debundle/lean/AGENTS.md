@@ -2,6 +2,12 @@
 
 The operations CLI is the product: extend its checker with reusable, local proof obligations (one rule per move shape, checked against the actual linked schedule), and add a committed fixture plus a near-miss refusal for each. New work goes to [`operations/PLAN.md`](operations/PLAN.md). Contract: [SPEC.md](SPEC.md).
 
+## Testing debundle
+
+Follow the [debundler testing policy](../AGENTS.md#testing). For a checker regression,
+run the relevant checker or emitter on a minimal fixture and assert the behavior or refusal.
+Do not add parser modes to extract fixtures from pinned applications.
+
 ## Lean proof output
 
 Do not commit `#print axioms` commands in split-proof Lean sources. Lean emits each

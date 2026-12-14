@@ -9,6 +9,7 @@ go_library(
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "//agentplane/net/peertls",
+        "//agentplane/testing/grpcserver",
         "@org_golang_google_grpc//:grpc",
     ],
 )

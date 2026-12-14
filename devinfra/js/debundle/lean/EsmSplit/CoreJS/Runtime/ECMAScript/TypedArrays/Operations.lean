@@ -1,6 +1,8 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Prototypes
 public import EsmSplit.CoreJS.Runtime.Operators
+public import EsmSplit.CoreJS.Runtime.Host.Interaction
 
 @[expose] public section
 
@@ -23,9 +25,32 @@ structure View where
   byteOffset : Nat
   length : Nat
 
+/-- Only a successful length allocation supplies implicit zeroes. Copies have
+concrete bytes, and an absent or truncated buffer cannot answer a read. -/
+inductive Buffer where
+  | zeroed (size : Nat) (writes : Std.HashMap Nat UInt8)
+  | copied (bytes : Array UInt8)
+
+def Buffer.size : Buffer → Nat
+  | .zeroed size _ => size
+  | .copied bytes => bytes.size
+
+def Buffer.read : Buffer → Nat → Option UInt8
+  | .zeroed size writes, i => if i < size then some (writes.getD i 0) else none
+  | .copied bytes, i => bytes[i]?
+
+def Buffer.write (buffer : Buffer) (i : Nat) (value : UInt8) : Buffer :=
+  match buffer with
+  | .zeroed size writes =>
+    .zeroed size (if value == 0 then writes.erase i else writes.insert i value)
+  | .copied bytes => .copied (bytes.set! i value)
+
 structure Memory where
   littleEndian : Bool
-  buffers : Array (Array UInt8) := #[]
+  /-- Per-allocation resource budget of the host model. The default retains
+  the existing maximum of 1,048,576 32-bit elements for every view width. -/
+  maxBufferBytes : Nat := 4 * 1024 * 1024
+  buffers : Array Buffer := #[]
   views : Array View := #[]
   /-- The numeric snapshot reads only ordinary data and cannot reenter the host. -/
   pendingCopy : Option (Kind × WVal) := none
@@ -40,11 +65,6 @@ def view (memory : Memory) (kind : Kind) (target : WVal) (buffer byteOffset leng
   (.newIntegerView kind.name s!"{viewPrefix}{memory.views.size}" length target,
     { memory with views := memory.views.push { buffer, kind, byteOffset, length } })
 
-def allocate (memory : Memory) (kind : Kind) (target : WVal) (bytes : Array UInt8) : Request × Memory :=
-  let buffer := memory.buffers.size
-  let memory := { memory with buffers := memory.buffers.push bytes }
-  view memory kind target buffer 0 (bytes.size / kind.width)
-
 def byte (width : Nat) (littleEndian : Bool) (offset : Nat) : Nat :=
   if littleEndian then offset else width - 1 - offset
 
@@ -53,20 +73,34 @@ def encode (littleEndian : Bool) (kind : Kind) (n : Float) : List UInt8 :=
   (List.range kind.width).map fun i =>
     (word >>> (8 * byte kind.width littleEndian i)).toUInt8
 
-def decode (littleEndian : Bool) (kind : Kind) (bytes : Array UInt8) (index : Nat) : Float :=
-  let n := (List.range kind.width).foldl (fun word i =>
-    word + ((bytes.getD (index * kind.width + i) 0).toNat <<< (8 * byte kind.width littleEndian i))) 0
-  if kind == .int32 then Float.ofInt (int32Of n) else Float.ofNat n
+def decode (littleEndian : Bool) (kind : Kind) (bytes : Buffer) (start : Nat) : Option Float := do
+  let n ← (List.range kind.width).foldlM (fun word i => do
+    let octet ← bytes.read (start + i)
+    return word + (octet.toNat <<< (8 * byte kind.width littleEndian i))) 0
+  return if kind == .int32 then Float.ofInt (int32Of n) else Float.ofNat n
 
-def lengthLimit : Nat := 1048576
+/-- Both a numeric length and a dense copy request one new backing store.
+An alias of an existing buffer only needs the offset and bounds checks. -/
+def allocate (memory : Memory) (kind : Kind) (target : WVal) (source : Nat ⊕ List Float) : Request × Memory :=
+  let length := Sum.elim id List.length source
+  let size := length * kind.width
+  if size > 9007199254740991 then
+    (.throw (.error .range "typed-array byte length is out of range"), memory)
+  else if size > memory.maxBufferBytes then
+    (.unknown s!"typed-array allocation needs {size} bytes, exceeding the {memory.maxBufferBytes}-byte buffer budget", memory)
+  else
+    let bytes : Buffer := match source with
+      | .inl _ => .zeroed size {}
+      | .inr values => .copied (values.flatMap (encode memory.littleEndian kind)).toArray
+    let buffer := memory.buffers.size
+    let memory := { memory with buffers := memory.buffers.push bytes }
+    view memory kind target buffer 0 length
 
 def allocateLength (memory : Memory) (kind : Kind) (target : WVal) (n : Float) : Request × Memory :=
   let length := if n.isNaN then 0 else n.toUInt64.toNat
   if n ≤ -1 || n.isInf || n > 9007199254740991 then
     (.throw (.error .range "typed-array length is out of range"), memory)
-  else if length > lengthLimit then
-    (.unknown "typed-array allocation exceeds the host model bound", memory)
-  else allocate memory kind target (Array.replicate (length * kind.width) 0)
+  else allocate memory kind target (.inl length)
 
 def toIndex (value : Primitive) : Except Abort Nat := do
   let n ← toNumber value.val
@@ -110,7 +144,7 @@ def bufferView (memory : Memory) (kind : Kind) (target : WVal) (name : String)
 
 def construct (memory : Memory) (kind : Kind) (target : WVal) (args : List WVal) : Request × Memory :=
   match args with
-  | [] => allocate memory kind target #[]
+  | [] => allocate memory kind target (.inl 0)
   | [.prim primitive] =>
     match toNumber primitive.val with
     | .ok n => allocateLength memory kind target n
@@ -123,16 +157,19 @@ def construct (memory : Memory) (kind : Kind) (target : WVal) (args : List WVal)
     bufferView memory kind target name (some offset) (some length)
   | _ => (.unknown "unsupported typed-array constructor arguments", memory)
 
-/-- A whole-buffer constructor or the answer to its verified numeric-array snapshot. -/
+/-- [TypedArray constructors](https://tc39.es/ecma262/#sec-typedarray-constructors).
+A call without NewTarget throws before inspecting the already evaluated arguments.
+Construction can suspend for a verified numeric-array snapshot. -/
 def talk (message : Told) (memory : Memory) : Option (Request × Memory) :=
   match message with
-  | .host name target args true => do
-    let kind ← IntegerViewKind.ofName? name
+  | .host handle target args constructCall => do
+    let kind ← IntegerViewKind.ofHostHandle? handle
+    if !constructCall then return (.throw (.error .type s!"{kind.name} requires new"), memory)
     return construct memory kind target args
   | .numbers values => do
     let (kind, target) ← memory.pendingCopy
     let memory := { memory with pendingCopy := none }
-    return allocate memory kind target (values.flatMap (encode memory.littleEndian kind)).toArray
+    return allocate memory kind target (.inr values)
   | _ => none
 
 def index? (key : String) : Option Nat :=
@@ -140,12 +177,23 @@ def index? (key : String) : Option Nat :=
 
 def number (n : Nat) : HostValue := .number (Float.ofNat n).toBits
 
+/-- Only a complete fixed-length view of an allocated buffer supplies evidence
+for [GetValueFromBuffer](https://tc39.es/ecma262/#sec-getvaluefrombuffer).
+An absent or truncated buffer cannot supply even a zero byte. -/
+def storage (memory : Memory) (name : String) : Option (View × Buffer) := do
+  let id ← identityIndex viewPrefix name
+  guard (name == s!"{viewPrefix}{id}")
+  let view ← memory.views[id]?
+  let bytes ← memory.buffers[view.buffer]?
+  guard (view.byteOffset % view.kind.width == 0 &&
+    view.byteOffset + view.length * view.kind.width ≤ bytes.size)
+  return (view, bytes)
+
 def read (memory : Memory) (receiver key : String) : Option HostValue := do
   if let some buffer := identityIndex bufferPrefix receiver then
     guard (key == "byteLength")
     return number (← memory.buffers[buffer]?).size
-  let view ← memory.views[(← identityIndex viewPrefix receiver)]?
-  let bytes ← memory.buffers[view.buffer]?
+  let (view, bytes) ← storage memory receiver
   match key with
   | "buffer" => return .identity s!"{bufferPrefix}{view.buffer}"
   | "byteLength" => return number (view.length * view.kind.width)
@@ -155,20 +203,19 @@ def read (memory : Memory) (receiver key : String) : Option HostValue := do
     let index ← index? key
     if index < view.length then
       return .number
-        (decode memory.littleEndian view.kind bytes (view.byteOffset / view.kind.width + index)).toBits
+        (← decode memory.littleEndian view.kind bytes (view.byteOffset + index * view.kind.width)).toBits
     return .undef
 
 /-- A pure snapshot of a view element for the CoreJS property walker. -/
-def element (memory : Memory) (backing : String) (index : Nat) : Float :=
-  match read memory backing (toString index) with
-  | some (.number bits) => Float.ofBits bits
-  | _ => 0
+def element (memory : Memory) (heap : IntegerView) (index : Nat) : Option Float := do
+  let (view, bytes) ← storage memory heap.backing
+  guard (heap.kind == view.kind && heap.length == view.length && index < view.length)
+  decode memory.littleEndian view.kind bytes (view.byteOffset + index * view.kind.width)
 
 /-- Convert the value before checking bounds, as integer-indexed `[[Set]]` does. -/
 def write (receiver key : String) (value : Primitive) (memory : Memory) : Option (HostResult × Memory) := do
-  let view ← memory.views[(← identityIndex viewPrefix receiver)]?
+  let (view, bytes) ← storage memory receiver
   let index ← index? key
-  let bytes ← memory.buffers[view.buffer]?
   match toNumber value.val with
   | .error (.error kind message) => return (.error kind message, memory)
   | .error (.unknown reason) => return (.unknown reason, memory)
@@ -176,7 +223,7 @@ def write (receiver key : String) (value : Primitive) (memory : Memory) : Option
     if index ≥ view.length then return (.ret .undef, memory)
     let start := view.byteOffset + index * view.kind.width
     let bytes := ((encode memory.littleEndian view.kind n).zipIdx).foldl
-      (fun bytes (byte, i) => bytes.set! (start + i) byte) bytes
+      (fun bytes (byte, i) => bytes.write (start + i) byte) bytes
     return (.ret .undef, { memory with buffers := memory.buffers.set! view.buffer bytes })
 
 end CoreJS.TypedArrays
@@ -195,10 +242,8 @@ def integerViewGetter (key : String) (receiver : Val) : M W Val := do
   if key == "[Symbol.toStringTag]" then
     return view.map (fun v => .str v.kind.name) |>.getD .undef
   let some view := view | throwErr .type "typed array getter requires a typed array"
-  fun s =>
-    match W.hostRef (.property view.backing key) s.world.state with
-    | some (value, state) => .ok value.val { s with world := { s.world with state } }
-    | none => unknown s!"unsupported typed array metadata {key}" s
+  worldAnswer (W.hostRef (.property view.backing key)) (fun value => pure value.val)
+    (.model s!"unsupported typed array metadata {key}")
 
 end CoreJS
 

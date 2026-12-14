@@ -1,7 +1,7 @@
 //! Exact, source-bound inputs let one imported primitive-array spread retain
 //! native yields while keeping provider ownership and caller effects visible.
 
-use debundle_e2e_graph_support::{FixtureGraphExt, source_unit_for_binding};
+use debundle_e2e_graph_support::{FixtureGraphExt, execution_for};
 use debundle_e2e_support::*;
 use spec::input_contracts::{
     ImportedPrimitiveArrayLifetimeContract, ImportedPrimitiveArrayOperandContract,
@@ -263,12 +263,7 @@ fn empty_imported_spread_breaks_the_callback_read_cycle_and_preserves_unrelated_
         &[],
     );
     let graph = fixture.dependency_graph();
-    let merged = source_unit_for_binding(&graph, "merged");
-    let merged_node = graph.nodes.iter().find(|node| node.id == merged).unwrap();
-    let execution = merged_node
-        .synchronous_execution
-        .as_ref()
-        .expect("spread execution evidence");
+    let execution = execution_for(&graph, "merged");
     assert_eq!(
         execution.imported_primitive_array_spread_input_uses.len(),
         2
@@ -317,13 +312,7 @@ fn nonempty_imported_spread_keeps_callback_effects_and_later_provider_mutation()
         &[],
     );
     let graph = fixture.dependency_graph();
-    let merged = source_unit_for_binding(&graph, "merged");
-    let merged_node = graph.nodes.iter().find(|node| node.id == merged).unwrap();
-    let uses = &merged_node
-        .synchronous_execution
-        .as_ref()
-        .expect("spread execution evidence")
-        .imported_primitive_array_spread_input_uses;
+    let uses = &execution_for(&graph, "merged").imported_primitive_array_spread_input_uses;
     assert_eq!(uses.len(), 2);
     assert_eq!(uses[0].evidence.operands[0].primitive_slots.len(), 1);
 }

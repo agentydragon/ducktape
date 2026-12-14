@@ -28,6 +28,7 @@ import (
 	environmentruntimestatepb "github.com/agentydragon/ducktape/agentplane/proto/environmentruntimestatepb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
@@ -169,11 +170,7 @@ func testAnyReplicaObservesAndCallsOneRuntime(t *testing.T, uri string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	directConn, err := grpc.NewClient(destinationA.target, grpc.WithTransportCredentials(credentials), grpc.WithNoProxy())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = directConn.Close() })
+	directConn := grpcserver.NewClient(t, destinationA.target, grpc.WithTransportCredentials(credentials), grpc.WithNoProxy())
 	directClient := environmentruntimepb.NewEnvironmentRuntimeClient(directConn)
 	staleWatch, err := directClient.WatchState(t.Context(), &environmentruntimepb.WatchStateRequest{
 		SandboxUid: string(f.sandbox.UID), IncarnationUid: "replaced-incarnation",
@@ -258,11 +255,7 @@ func startProductionRuntime(t *testing.T, f *sandboxFixture, g *Server) (runtime
 	if err != nil {
 		t.Fatal(err)
 	}
-	controllerConn, err := grpc.NewClient(destination.target, grpc.WithTransportCredentials(controllerCredentials), grpc.WithNoProxy())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = controllerConn.Close() })
+	controllerConn := grpcserver.NewClient(t, destination.target, grpc.WithTransportCredentials(controllerCredentials), grpc.WithNoProxy())
 	controllerCtx, stopController := context.WithCancel(t.Context())
 	t.Cleanup(stopController)
 	controllerWatch, err := environmentruntimepb.NewEnvironmentRuntimeClient(controllerConn).WatchState(controllerCtx, &environmentruntimepb.WatchStateRequest{
@@ -325,7 +318,7 @@ func testRuntimeObserver(t *testing.T, mode peertls.SecurityMode) {
 		t.Fatal("Runtime call did not reach server")
 	}
 	publicConn := serveServer(t, g, g.RegisterExecutor)
-	execCtx, stopExec := context.WithTimeout(context.WithValue(t.Context(), serviceConnectionKey{}, peertls.CentralSamplerURI), 5*time.Second)
+	execCtx, stopExec := context.WithTimeout(grpcmethods.Caller(t.Context(), peertls.CentralSamplerURI), 5*time.Second)
 	defer stopExec()
 	exec, err := executorpb.NewExecutorClient(publicConn).OpenSession(execCtx, &executorpb.OpenSessionRequest{
 		Scope: &executorpb.ExecutionScope{

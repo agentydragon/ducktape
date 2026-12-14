@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Literal
 from urllib.parse import urlsplit
 
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySetSpecForProviderRules
@@ -86,6 +87,9 @@ class CentralSamplerProps:
     actions: settings.ActionsConfig | None = None
     context_source_writes: bool = False
     event_block_v2_writes: bool = False
+    keep_http_bodies_after_export: bool | None = None
+    http_body_gc_batch_size: int | None = None
+    http_body_gc_interval_s: int | None = None
     history_export_page_entries: int | None = None
     history_export_pages_per_turn: int | None = None
     follow_events_page_entries: int | None = None
@@ -247,6 +251,9 @@ class Environment:
     # Whether the History Service's writers remove an item's streamed delta entries once its
     # completion provably holds them (agentplane/history_service/README.md#delta-settlement).
     settle_deltas: bool
+    history_commit_entry_limit: int
+    history_commit_byte_limit: int
+    history_frame_queue_limit: int
     llm_ingress: LlmIngressProps
     egress: EgressProps
     app: AppProps | None
@@ -255,17 +262,19 @@ class Environment:
     # Whether this environment has VM Sandboxes: the runner VM template (environment_vm.py) and the egress
     # relay for their KubeVirt launchers (launcher_relay.py).
     vm_sandboxes: bool
+    # Deploy compatible readers before enabling providers, then switch clients.
+    subscription_rollout: Literal["legacy", "providers", "dispatcher"] = "legacy"
+    subscription_cutover_before: str | None = None
     history_event_block_writes: bool = False
+    history_http_body_retention: str | None = None
+    history_http_body_gc_batch_size: int | None = None
+    history_http_body_gc_interval_s: float | None = None
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: Catalog | None = None
     # Query the cluster Mimir gateway for Sandbox resource readings.
     resource_metrics_enabled: bool = False
     # Static services that should retain replicas across hosts.
     hostname_spread_services: frozenset[str] = frozenset()
-    # Whether the policy catalog renders in the identity shapes: every Flux `PolicyBinding` names an
-    # `Identity`, Kubernetes rules are `KubernetesRoleSet`s, and agents reach the API server only as
-    # accounts (kubernetes_account_ref.py), not as the Sandbox's own ServiceAccount through `basic`.
-    identity_catalog: bool = False
     # None keeps the central code-mode service, its route, and its cross-service grants absent.
     central_sampler: CentralSamplerProps | None = None
     # Optional StorageClass for both claims owned by a VM Sandbox. If unset, they use the runner
@@ -294,6 +303,8 @@ class Environment:
     harness_inherited_env: Sequence[str] = ("TZDIR",)
 
     def __post_init__(self) -> None:
+        if self.subscription_cutover_before and self.subscription_rollout != "dispatcher":
+            raise ValueError("subscription notice requires Dispatcher clients and providers")
         if self.firecracker_sandboxes and self.vm_resources is None:
             raise ValueError("firecracker_sandboxes requires vm_resources")
         if self.vm_storage_class is not None:

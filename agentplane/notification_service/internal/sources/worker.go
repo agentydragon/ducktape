@@ -138,7 +138,7 @@ func (w *Worker) ProcessOne(ctx context.Context) (worked bool, err error) {
 	var quota *subscriptionstore.QuotaError
 	switch {
 	case errors.As(processErr, &deferred):
-		return true, w.Store.SourceDeferred(ctx, *claim, due.Subscription, deferred.Until)
+		return true, w.Store.SourceDeferred(ctx, *claim, *due, deferred.Until)
 	case errors.As(processErr, &failure):
 		return true, w.recordFailure(ctx, *claim, *due, failure)
 	case errors.As(processErr, &quota):
@@ -155,10 +155,5 @@ func (w *Worker) recordFailure(ctx context.Context, claim subscriptionstore.Clai
 	if retry == 0 {
 		retry = DefaultRetry
 	}
-	if err := w.Store.SourceFailed(ctx, claim, due.Subscription, failure.Kind, failure.Message, retry); err != nil {
-		return err
-	}
-	slog.WarnContext(ctx, "notification source retry", "subscription", due.ID,
-		"cause", failure.Message, "retry_seconds", retry.Seconds())
-	return nil
+	return w.Store.SourceFailed(ctx, claim, due.Subscription, failure.Kind, failure.Message, retry)
 }

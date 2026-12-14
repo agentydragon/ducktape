@@ -569,6 +569,30 @@ describe("Action presentation slots", () => {
     );
   });
 
+  it("only reports Grocy failures that match the tool's result shape", () => {
+    const outcome = (name: string, structuredContent: unknown) =>
+      appActionRendering.renderActionOutcome(identity("grocy_sf", name), {
+        content: [],
+        isError: false,
+        structuredContent,
+      });
+    const error = { kind: "error", error: "Unknown product" };
+    const failed = { label: "All items failed", failed: true };
+    expect(outcome("stock_transfer", error)).toEqual(failed);
+    expect(outcome("stock_transfer", [error])).toBeUndefined();
+    expect(outcome("product_delete", error)).toEqual({ label: "Delete failed", failed: true });
+
+    for (const name of ["locations_create", "shopping_lists_create", "entities_create"]) {
+      expect(outcome(name, [error])).toEqual(failed);
+      expect(outcome(name, [error, { kind: "ok", created_object_id: null }])).toEqual({
+        label: "Partially completed",
+        failed: true,
+      });
+      expect(outcome(name, [error, { kind: "ok", object_id: 17 }])).toBeUndefined();
+      expect(outcome(name, error)).toBeUndefined();
+    }
+  });
+
   it("names removed Grocy items only when the recorded successful result matches the requested ID", async () => {
     const action = identity("grocy_sf", "shopping_list_items_remove");
     const result = {

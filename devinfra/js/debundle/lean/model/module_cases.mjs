@@ -219,14 +219,26 @@ export const moduleCases = [
   },
   {
     name: "an import cannot be assigned",
+    end: "normal",
+    expectedOutput: [
+      "assign 1",
+      "update 1",
+      "right side runs",
+      "compound 1",
+      "1 1",
+      "logical rhs",
+      "logical 0",
+      "2 1",
+      "block!",
+    ],
     files: {
       "main.mjs": `
-        import { n, zero, late } from "./m.mjs";
+        import { n, zero } from "./m.mjs";
         try { n = 5; } catch (e) { console.log("assign", n); }
         try { n++; } catch (e) { console.log("update", n); }
         try { n += (console.log("right side runs"), 1); } catch (e) { console.log("compound", n); }
-        console.log(n ||= 7, n);
-        try { zero ||= 7; } catch (e) { console.log("logical", zero); }
+        console.log(n ||= (console.log("unexpected rhs"), 7), n);
+        try { zero ||= (console.log("logical rhs"), 7); } catch (e) { console.log("logical", zero); }
         function shadow(n) { n = n + 1; return n; }
         console.log(shadow(1), n);
         { let n = "block"; n = n + "!"; console.log(n); }

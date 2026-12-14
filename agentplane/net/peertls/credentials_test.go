@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/health"
@@ -243,8 +244,7 @@ func TestClientTLSConfigReloadsSameIdentityAndRejectsChangedIdentity(t *testing.
 	}
 
 	rotatedClient := ca.IssueWithUsage(t, runtimeURI, x509.ExtKeyUsageClientAuth)
-	copyFile(t, rotatedClient.CertFile, client.CertFile)
-	copyFile(t, rotatedClient.KeyFile, client.KeyFile)
+	rotateLeaf(t, client, rotatedClient)
 	afterClientState, afterServerState, err := tlsHandshake(t, clientTLS, proxyTLS)
 	if err != nil {
 		t.Fatalf("same-identity rotated handshake: %v", err)
@@ -267,8 +267,7 @@ func TestClientTLSConfigReloadsSameIdentityAndRejectsChangedIdentity(t *testing.
 	}
 
 	changedIdentity := ca.IssueWithUsage(t, otherRuntimeURI, x509.ExtKeyUsageClientAuth)
-	copyFile(t, changedIdentity.CertFile, client.CertFile)
-	copyFile(t, changedIdentity.KeyFile, client.KeyFile)
+	rotateLeaf(t, client, changedIdentity)
 	if _, _, err := tlsHandshake(t, clientTLS, proxyTLS); err == nil {
 		t.Fatal("rotated handshake accepted a changed local SPIFFE identity")
 	}
@@ -277,12 +276,9 @@ func TestClientTLSConfigReloadsSameIdentityAndRejectsChangedIdentity(t *testing.
 // loopbackPair returns both ends of a TCP connection over the loopback interface, closed when the test ends.
 func loopbackPair(t *testing.T) (client, server net.Conn) {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	defer listener.Close()
-	client, err = net.Dial("tcp", listener.Addr().String())
+	client, err := net.Dial("tcp", listener.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -574,8 +570,7 @@ func TestCredentialsReloadRotatedCertificateAndRoots(t *testing.T) {
 		t.Fatal(err)
 	}
 	replaceFile(t, oldCA.RootFile, append(oldRoots, newRoots...))
-	copyFile(t, rotatedRunner.CertFile, runner.CertFile)
-	copyFile(t, rotatedRunner.KeyFile, runner.KeyFile)
+	rotateLeaf(t, runner, rotatedRunner)
 
 	afterInfo, _, err := handshake(t, clientCredentials, serverCredentials)
 	if err != nil {
@@ -610,8 +605,7 @@ func TestGRPCClientConnReconnectsAfterFileSVIDExpiryAndRotation(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertGRPCClientReconnectsAfterExpiry(t, clientCredentials, serverCredentials, shortLeaf.NotAfter, func() {
-		copyFile(t, rotated.CertFile, short.CertFile)
-		copyFile(t, rotated.KeyFile, short.KeyFile)
+		rotateLeaf(t, short, rotated)
 	})
 }
 
@@ -668,10 +662,7 @@ func assertGRPCClientReconnectsAfterExpiry(
 	rotate func(),
 ) {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	defer listener.Close()
 	peerCertificates := make(chan []byte, 8)
 	server := grpc.NewServer(
@@ -857,6 +848,14 @@ func replaceFile(t *testing.T, path string, contents []byte) {
 	if err := os.Rename(temporary, path); err != nil {
 		t.Fatalf("replace file: %v", err)
 	}
+}
+
+// rotateLeaf replaces each file by rename, as a projected volume changes
+// inodes. The trust bundle can rotate independently.
+func rotateLeaf(t *testing.T, current, replacement peertls.Config) {
+	t.Helper()
+	copyFile(t, replacement.CertFile, current.CertFile)
+	copyFile(t, replacement.KeyFile, current.KeyFile)
 }
 
 func copyFile(t *testing.T, source, destination string) {

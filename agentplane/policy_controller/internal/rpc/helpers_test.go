@@ -7,6 +7,7 @@ import (
 	"time"
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -21,15 +22,6 @@ func testContext(t *testing.T) context.Context {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(cancel)
 	return ctx
-}
-
-// startInformers runs service's Watch informers for the rest of the test.
-func startInformers(t *testing.T, service *Service) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	stopped := make(chan struct{})
-	go func() { _ = service.Start(ctx); close(stopped) }()
-	t.Cleanup(func() { cancel(); <-stopped })
 }
 
 func refusalViolations(err error) []string {
@@ -83,14 +75,21 @@ func (e *testEnvironments) requestDeletion(sandbox *sandboxRecord) {
 }
 
 func (e *testEnvironments) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest, _ ...grpc.CallOption) (*environmentpb.EnvironmentDescriptor, error) {
-	target := request.GetTarget()
-	key := types.NamespacedName{Namespace: target.GetNamespace(), Name: target.GetName()}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	sandbox, ok := e.sandboxes[key]
-	if !ok || sandbox.uid != target.GetUid() {
+	uid := request.GetEnvironment().GetUid()
+	var key types.NamespacedName
+	var sandbox sandboxRecord
+	for k, candidate := range e.sandboxes {
+		if candidate.uid == uid {
+			key, sandbox = k, candidate
+			break
+		}
+	}
+	if uid == "" || sandbox.uid != uid {
 		return nil, status.Error(codes.NotFound, "environment not found")
 	}
+	target := &identitypb.EnvironmentTarget{Namespace: key.Namespace, Name: key.Name, Uid: uid}
 	descriptor := &environmentpb.EnvironmentDescriptor{Target: target, ObservedState: &environmentpb.EnvironmentObservedState{}}
 	if sandbox.identity != "" {
 		descriptor.IdentityName = proto.String(sandbox.identity)

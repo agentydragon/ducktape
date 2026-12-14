@@ -5,7 +5,6 @@ package records
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -17,7 +16,6 @@ import (
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -52,16 +50,6 @@ type Operations[M Declaration, S proto.Message] struct {
 	Create                  func(ctx context.Context, name, key string, spec S) error
 	Update                  func(context.Context, Key, S) error
 	Delete                  func(context.Context, Key) error
-}
-
-// ToProto converts a forProvider spec to the record's message: proto field JSON names come from the same Kubernetes
-// API structs used in spec.forProvider.
-func ToProto[S proto.Message](from any, to S) (S, error) {
-	data, err := json.Marshal(from)
-	if err != nil {
-		return to, err
-	}
-	return to, protojson.Unmarshal(data, to)
 }
 
 type external[M Declaration, S proto.Message] struct{ ops Operations[M, S] }
@@ -169,6 +157,9 @@ func (e external[M, S]) Update(ctx context.Context, cr M) (managed.ExternalUpdat
 		}
 		if current.UID != key.UID {
 			return managed.ExternalUpdate{}, fmt.Errorf("%s %q changed from UID %q to %q before its update", e.ops.Kind.Kind, key.Name, key.UID, current.UID)
+		}
+		if !current.Spec.ProtoReflect().IsValid() {
+			return managed.ExternalUpdate{}, fmt.Errorf("the service returned an incomplete %s %q before its update", e.ops.Kind.Kind, key.Name)
 		}
 		previous = current.Spec
 	}

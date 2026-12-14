@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
 	fixture "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing"
@@ -23,17 +22,24 @@ func TestBranchReconcilesMissingPushAcrossRestartAndDeletion(t *testing.T) {
 	sub := h.follow(source, "branch")
 	claim := h.claim()
 	h.reconcile(claim)
+	// Recording the first head wakes overlapping followers, including this claim. The
+	// generation fence requires one more pass, which must reuse the cached head.
+	requests := h.fake.Total()
+	h.reconcile(claim)
+	if h.fake.Total() != requests {
+		t.Fatal("draining the branch wake repeated the GitHub read")
+	}
 	view := h.subscription(sub.ID)
 	if view.NextSourceCheckAt == nil || !view.NextSourceCheckAt.After(time.Now()) {
 		t.Fatalf("branch next source check = %v, want a future reconciliation", view.NextSourceCheckAt)
 	}
 	check := func(wantCount int, head, previous *string, seen *bool) {
 		t.Helper()
-		entries := h.page(sub.SessionID).Entries
+		entries := h.entries(sub.SessionID)
 		if len(entries) != wantCount {
 			t.Fatalf("got %d entries, want %d", len(entries), wantCount)
 		}
-		identity, ok := entries[len(entries)-1].Event.(sourceadapter.GitHubObservationEvent)
+		identity, ok := entries[len(entries)-1].Event.(githubmodel.ObservationEvent)
 		if !ok || identity.Event != "branch_head" {
 			t.Fatalf("event identity = %#v, want branch-head observation", entries[len(entries)-1].Event)
 		}
@@ -87,6 +93,9 @@ func TestBranchReconcilesMissingPushAcrossRestartAndDeletion(t *testing.T) {
 // A shared observation is appended once to the same Session even with overlapping followers.
 func TestBranchRepairSchedulesIdleFollowersAndDeduplicates(t *testing.T) {
 	h := newHarness(t)
+	h.settings.FreshnessSeconds = 120
+	h.settings.PRRepairIntervalSeconds = new(900)
+	h.restart()
 	source := githubmodel.Source{
 		Repository: baseRepositoryName, Subject: githubmodel.BranchSubject{Name: "devel"},
 		Events: []githubmodel.EventFilter{{Event: githubmodel.EventPush}},
@@ -95,21 +104,29 @@ func TestBranchRepairSchedulesIdleFollowersAndDeduplicates(t *testing.T) {
 	second := h.follow(source, "second")
 	claim := h.claim()
 	h.reconcileAll(claim)
-	entries := h.page(first.SessionID).Entries
+	entries := h.entries(first.SessionID)
 	if len(entries) != 1 {
 		t.Fatalf("baseline entries = %d, want one", len(entries))
 	}
 	requireEqual(t, entries[0].SubscriptionIDs, sortedIDs(first.ID, second.ID))
 	h.world.update(func(w *world) { w.head = nextSHA })
-	postgres.Exec(t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '11 minutes'
+	postgres.Exec(t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '3 minutes'
 		WHERE repository_id = $1 AND kind = 'branch' AND subject_key = 'devel'`, baseRepository)
-	postgres.Exec(t, h.db, `UPDATE subscription SET next_attempt = NULL, last_success_at = now() - interval '11 minutes'
+	postgres.Exec(t, h.db, `UPDATE subscription SET next_attempt = NULL, last_success_at = now() - interval '3 minutes'
 		WHERE id IN ($1, $2)`, first.ID, second.ID)
-	if err := h.provider.fanout.ScheduleIdleBranches(t.Context(), time.Now().Add(-10*time.Minute)); err != nil {
+	maintenance := Maintenance{Fanout: h.provider.fanout}
+	if err := maintenance.Cleanup(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if next := h.subscription(first.ID).NextSourceCheckAt; next != nil {
+		t.Fatalf("retention alone scheduled a branch check at %v", next)
+	}
+	maintenance.Provider = h.provider
+	if err := maintenance.Cleanup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	h.reconcileAll(claim)
-	entries = h.page(first.SessionID).Entries
+	entries = h.entries(first.SessionID)
 	if len(entries) != 2 {
 		t.Fatalf("entries after repair = %d, want baseline and changed head", len(entries))
 	}
@@ -132,7 +149,7 @@ func TestBranchObservationDistinguishesAReceivedWebhook(t *testing.T) {
 		"ref":          "refs/heads/devel", "after": nextSHA,
 	})
 	h.reconcile(claim)
-	entries := h.page(sub.SessionID).Entries
+	entries := h.entries(sub.SessionID)
 	if len(entries) != 3 {
 		t.Fatalf("got %d entries, want baseline, real webhook, and distinct observation", len(entries))
 	}
@@ -166,17 +183,17 @@ func TestBranchReconciliationRetriesAfterGitHubRateLimit(t *testing.T) {
 	postgres.Exec(t, h.db, `UPDATE subscription SET next_attempt = now() WHERE id = $1`, sub.ID)
 	due := h.next(claim)
 	retryAt := fixture.AsError[*sources.ProviderDeferred](t, h.provider.Process(t.Context(), claim, due)).Until
-	if err := h.store.SourceDeferred(t.Context(), claim, due.Subscription, retryAt); err != nil {
+	if err := h.store.SourceDeferred(t.Context(), claim, due, retryAt); err != nil {
 		t.Fatal(err)
 	}
-	if entries := h.page(sub.SessionID).Entries; len(entries) != 1 {
+	if entries := h.entries(sub.SessionID); len(entries) != 1 {
 		t.Fatalf("got %d entries while GitHub was rate-limited, want the baseline only", len(entries))
 	}
 	h.world.update(func(w *world) { w.limited = false })
 	postgres.Exec(t, h.db, `UPDATE github_subject SET next_attempt = now() WHERE repository_id = $1 AND kind = 'branch' AND subject_key = 'devel'`, baseRepository)
 	postgres.Exec(t, h.db, `UPDATE subscription SET next_attempt = now() WHERE id = $1`, sub.ID)
 	h.reconcile(claim)
-	entries := h.page(sub.SessionID).Entries
+	entries := h.entries(sub.SessionID)
 	if len(entries) != 2 {
 		t.Fatalf("got %d entries after GitHub recovered, want the new head", len(entries))
 	}
@@ -203,7 +220,7 @@ func TestBranchReconciliationDoesNotTreatLostAccessAsDeletion(t *testing.T) {
 		WHERE repository_id = $1 AND kind = 'branch' AND subject_key = 'devel'`, baseRepository)
 	postgres.Exec(t, h.db, `UPDATE subscription SET next_attempt = now() WHERE id = $1`, sub.ID)
 	fixture.AsError[*sources.ProviderDeferred](t, h.provider.Process(t.Context(), claim, h.next(claim)))
-	if entries := h.page(sub.SessionID).Entries; len(entries) != 1 {
+	if entries := h.entries(sub.SessionID); len(entries) != 1 {
 		t.Fatalf("got %d entries after losing access, want the baseline only", len(entries))
 	}
 }

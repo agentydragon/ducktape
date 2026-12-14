@@ -178,7 +178,7 @@ def providerUses (file : ESTree.Program) (name : String) (resource : Resource) (
 and the same effective target URL and source for every literal relative dynamic import. The plan
 must use fresh output paths. Import maps, custom loaders and context-dependent responses require
 a different deployment model. This is a location check, separate from the execution semantics. -/
-def check (source : ESTree.Program) (sourceEntry : String) (P : EsmSplit.Plan)
+def check (source : ESTree.Program) (sourceEntry : String) (P : EsmSplit.ModulePlan)
     (before after : String → Option Resource) (options : BrowserOptions := {}) :
     Except String (Array (Nat × Use)) := do
   let names := P.mods.map (·.name)

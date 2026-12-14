@@ -26,4 +26,5 @@ go_test(
     name = "routes_test",
     srcs = ["routes_test.go"],
     embed = [":streams"],
+    deps = ["//agentplane/app/internal/sandboxes"],
 )

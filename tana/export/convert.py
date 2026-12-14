@@ -9,7 +9,7 @@ from datetime import datetime
 from itertools import chain
 from pathlib import Path
 
-from tana.domain.nodes import MIN_TUPLE_CHILDREN, BaseNode, CodeBlockNode, TupleNode, VisualNode
+from tana.domain.nodes import MIN_TUPLE_CHILDREN, Node
 from tana.domain.system_nodes import (
     CHECKBOX_CHECKED_ID,
     CHECKBOX_KEY_ID,
@@ -37,11 +37,11 @@ def _journal_headline(name: str) -> str:
         return name
 
 
-def _is_supertag_tuple(t: TupleNode) -> bool:
+def _is_supertag_tuple(t: Node) -> bool:
     return len(t.children) > 0 and t.children[0] == SUPERTAG_KEY_ID
 
 
-def _is_url_tuple(t: TupleNode) -> bool:
+def _is_url_tuple(t: Node) -> bool:
     return len(t.children) > 0 and t.children[0] == URL_KEY_ID
 
 
@@ -55,7 +55,7 @@ class RenderContext:
     visited: set[NodeId] = field(default_factory=set)
     roots: set[NodeId] = field(default_factory=set)
 
-    def _scalar_text(self, node: BaseNode) -> str | None:
+    def _scalar_text(self, node: Node) -> str | None:
         # Check if the node itself is a checkbox value
         if node.id == CHECKBOX_CHECKED_ID:
             return "[X] "  # Note: trailing space for consistency with expected output
@@ -106,7 +106,7 @@ class RenderContext:
             return str(html_to_markdown(txt))
         return str(html.unescape(txt))
 
-    def _render_reference(self, node: BaseNode) -> str:
+    def _render_reference(self, node: Node) -> str:
         name = self._strip_md_formatting(self._inline_to_text(node.name or node.id))
         return f"{self.indent}- [[{name}^{node.id}]]"
 
@@ -120,7 +120,7 @@ class RenderContext:
         finally:
             self.indent = old_indent
 
-    def _headline(self, node: BaseNode) -> str:
+    def _headline(self, node: Node) -> str:
         raw = node.name or node.id
         # Map calendar container name to golden label
         if (node.name or "").strip() == "Calendar":
@@ -150,7 +150,7 @@ class RenderContext:
             base += " " + ", ".join(formatted_tags)
         return base
 
-    def render_tuple(self, t: TupleNode):
+    def render_tuple(self, t: Node):
         """Render a tuple node with its key and value(s)."""
         # need at least key + value
         if len(t.children) < MIN_TUPLE_CHILDREN or not (key_node := self.store.get(t.children[0])):
@@ -194,21 +194,21 @@ class RenderContext:
             if val_node.name or val_node.children:
                 yield from self.render_node(val_node)
 
-    def render_node(self, n: BaseNode):
+    def render_node(self, n: Node):
         if is_wrapper(n):
             for child in self.store.child_nodes(n):
                 yield from self.render_node(child)
             return
 
         # Special handling for visual (image) nodes
-        if isinstance(n, VisualNode) and (url := get_image_url(n, self.store)):
+        if n.props.doc_type == "visual" and (url := get_image_url(n, self.store)):
             # Use the visual node's name as caption if it has one
             caption = self._inline_to_text(n.name) if n.name else ""
             yield f"{self.indent}-  ![{caption}]({url})"
             return
 
         # Special handling for code blocks
-        if isinstance(n, CodeBlockNode) and self.style == "tana":
+        if n.props.doc_type == "codeblock" and self.style == "tana":
             language = self.store.get_language(n)
             # Write code block with triple backticks
             yield f"```{language}"
@@ -246,7 +246,7 @@ class RenderContext:
 
         # URL tuples first (for link nodes)
         for c in self.store.child_nodes(n):
-            if isinstance(c, TupleNode) and _is_url_tuple(c):
+            if c.is_tuple and _is_url_tuple(c):
                 with self.add_indent():
                     yield from self.render_tuple(c)
 
@@ -256,7 +256,7 @@ class RenderContext:
                 if (self.style == "tana") and (n.props.doc_type == "search" or (n.association_map is not None)):
                     # Render children as plain references; if association_map is provided,
                     # include associated data tuples for that child.
-                    if isinstance(c, TupleNode):
+                    if c.is_tuple:
                         continue
                     yield self._render_reference(c)
                     if n.association_map and c.id in n.association_map:
@@ -266,11 +266,11 @@ class RenderContext:
                                 yield f"{self.indent}- **Associated data**"
                                 with self.add_indent():
                                     for assoc_child in self.store.child_nodes(assoc_node):
-                                        if isinstance(assoc_child, TupleNode):
+                                        if assoc_child.is_tuple:
                                             yield from self.render_tuple(assoc_child)
                     continue
                 # Render all children in their original order
-                elif not isinstance(c, TupleNode):
+                elif not c.is_tuple:
                     # Render as reference if non-owned AND already visited; else recurse
                     if c.props.owner_id != n.id and c.id in self.visited:
                         yield self._render_reference(c)
@@ -283,11 +283,11 @@ class RenderContext:
             if n.props.doc_type == "search" and self.style == "tana":
                 emitted: set[NodeId] = set()
                 for c in self.store.child_nodes(n):
-                    if isinstance(c, TupleNode):
+                    if c.is_tuple:
                         continue
                     if is_wrapper(c):
                         for gc in self.store.child_nodes(c):
-                            if isinstance(gc, TupleNode):
+                            if gc.is_tuple:
                                 continue
                             if gc.id not in emitted:
                                 yield self._render_reference(gc)
@@ -302,7 +302,7 @@ def _collect_inline_refs(store: TanaGraph) -> set[NodeId]:
     return ids
 
 
-def _roots(store: TanaGraph) -> list[BaseNode]:
+def _roots(store: TanaGraph) -> list[Node]:
     # nodes that *have* an owner (i.e. are children)
     owned_nodes = {n.id for n in store.values() if n.props.owner_id and not n.is_trash}
 
@@ -321,7 +321,7 @@ def _roots(store: TanaGraph) -> list[BaseNode]:
                 and n.id not in childed  # referenced as child anywhere
                 and n.id not in meta  # pure meta-nodes
                 and n.id not in inline  # only inline-referenced
-                and not isinstance(n, TupleNode)  # tuples never roots
+                and not n.is_tuple  # tuples never roots
             )
         ],
         key=lambda n: n.props.created or 0,
@@ -348,7 +348,7 @@ def _export(store: TanaGraph, style: str) -> str:
             lines.append("=" * len(ttl))
             ctx.visited.remove(r.id)  # show owned children again
             for c in store.child_nodes(r):
-                if not isinstance(c, TupleNode) and c.props.owner_id == r.id:
+                if not c.is_tuple and c.props.owner_id == r.id:
                     lines.extend(ctx.render_node(c))
         else:
             lines.extend(node_lines)

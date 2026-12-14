@@ -23,7 +23,12 @@ func egressDiagnostics(records []identitystore.PolicyRecord) (func(*policypb.Pol
 		identities[set.Name] = identity(set.ObjectMeta)
 	}
 	return func(binding *policypb.PolicyBinding) {
-		resolved := catalog.ResolvePinned(binding.GetSpec().GetPolicySets(), binding.GetSpec().GetPolicySetUids())
+		spec := binding.GetSpec()
+		var refs []policyapi.SetReference
+		for _, ref := range spec.GetPolicySetRefs() {
+			refs = append(refs, policyapi.SetReference{Name: ref.GetName(), UID: ref.GetUid()})
+		}
+		resolved := catalog.ResolvePinned(refs)
 		diagnostics := &policypb.EgressBindingDiagnostics{MissingSets: resolved.Missing}
 		for _, set := range resolved.Refused {
 			diagnostics.InvalidSets = append(diagnostics.InvalidSets, &policypb.EgressBindingDiagnostics_InvalidSet{

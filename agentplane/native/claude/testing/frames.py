@@ -33,26 +33,6 @@ def tool_uses(frames: list[Frame]) -> list[ToolUseBlock]:
     ]
 
 
-def hook_callbacks(frames: list[Frame]) -> list[wire.HookCallback]:
-    return [
-        frame.request
-        for frame in parse(frames)
-        if isinstance(frame, wire.ControlRequestFrame) and isinstance(frame.request, wire.HookCallback)
-    ]
-
-
-def pretooluse_callbacks(frames: list[Frame]) -> list[wire.HookCallback]:
-    return [callback for callback in hook_callbacks(frames) if callback.input.get("hook_event_name") == "PreToolUse"]
-
-
-def permission_prompts(frames: list[Frame]) -> list[wire.CanUseTool]:
-    return [
-        frame.request
-        for frame in parse(frames)
-        if isinstance(frame, wire.ControlRequestFrame) and isinstance(frame.request, wire.CanUseTool)
-    ]
-
-
 def tool_results(frames: list[Frame]) -> list[dict[str, Any] | str | list[dict[str, Any]]]:
     """The harness's `tool_use_result` of each tool round trip: structured on success, a message on
     failure."""

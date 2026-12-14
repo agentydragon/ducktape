@@ -36,12 +36,8 @@ func newOperatorAPILinkageClient(t *testing.T, service linkage_servicepb.Linkage
 	server := grpc.NewServer()
 	linkage_servicepb.RegisterLinkageServiceServer(server, service)
 	address := grpcserver.Serve(t, server)
-	connection, err := grpc.NewClient(address,
+	connection := grpcserver.NewClient(t, address,
 		grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithDisableRetry())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = connection.Close() })
 	return linkage_servicepb.NewLinkageServiceClient(connection)
 }
 

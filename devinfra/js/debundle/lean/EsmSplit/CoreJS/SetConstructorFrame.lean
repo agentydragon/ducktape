@@ -36,9 +36,15 @@ private theorem inert_setEntries (input : Val) : Inert (primitiveSetEntries inpu
         apply inert_bind (inert_lift _) fun indices => ?_
         apply inert_mapM
         intro index
-        split <;> try exact inert_unknown _
-        dsimp only
-        split <;> first | exact inert_pure _ | exact inert_unknown _
+        split
+        · dsimp only
+          split <;> first | exact inert_pure _ | exact inert_unknown _
+        · apply inert_bind (inert_lookupProp _ _) fun _ => ?_
+          split
+          · dsimp only
+            split <;> first | exact inert_pure _ | exact inert_unknown _
+          · exact inert_unknown _
+        · exact inert_unknown _
     · exact inert_unknown _
 
 /-- Successful construction with the actual intrinsic only reads the input,
@@ -67,7 +73,7 @@ theorem intrinsicSet_extends {w : World} {n : Nat} {env : Env} {args : List Expr
     | cons input rest =>
       change constructPrimitiveSet input mid = _ at made
       obtain ⟨entries, readState, read, allocates⟩ := bind_ok (m := primitiveSetEntries input)
-        (f := fun entries => Val.obj <$> alloc { collectionObject .set with setData := some entries }) made
+        (f := fun entries => Val.obj <$> alloc { collectionObject .set with kind := .set (entries.map SetKey.prim) }) made
       rw [(inert_setEntries input).ok read] at allocates
       exact allocated _ allocates
 

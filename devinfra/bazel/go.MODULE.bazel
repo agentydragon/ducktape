@@ -604,6 +604,7 @@ use_repo(
     "com_github_google_uuid",
     "com_github_goretk_gore",
     "com_github_goretk_redress",
+    "com_github_hashicorp_go_immutable_radix_v2",
     "com_github_henvic_httpretty",
     "com_github_invopop_jsonschema",
     "com_github_jackc_pgpassfile",

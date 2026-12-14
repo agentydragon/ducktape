@@ -77,7 +77,7 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 	rows, db := recordstoretesting.Listening(t)
 	recordstoretesting.Record(t, db, sandbox)
 	objects := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(executionAccount).Build()
-	identities := policyservicetesting.New(t, objects, "agentplane", peertls.SandboxControllerURI).View()
+	identities := policyservicetesting.New(t, "agentplane", peertls.SandboxControllerURI).View()
 	lifecycleManager, err := resume.NewManager(lifecycle.Options{
 		Namespace: "agentplane", Objects: objects, Records: recordstore.Records{Objects: objects, Store: rows},
 		Identities: identities,
@@ -94,7 +94,7 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(nil), config.ServiceReaders, nil, nil, nil, nil)
+	methods, err := environmentservice.Callers{Readers: config.ServiceReaders}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

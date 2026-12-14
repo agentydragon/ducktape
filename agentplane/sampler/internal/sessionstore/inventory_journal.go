@@ -58,7 +58,7 @@ type journalCoverage struct {
 // Session and journal row. It does not skip based on repack state or skip busy Sessions.
 func (s *Store) VerifyJournalInventory(ctx context.Context) (JournalInventoryResult, error) {
 	var result JournalInventoryResult
-	err := postgres.Transaction(ctx, s.db, sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
+	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `
 			SELECT COALESCE(s.service_spiffe_id,s.account_uid),s.id,'session',0,s.cursor,NULL::BYTEA
 			FROM sampler_session s

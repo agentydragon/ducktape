@@ -13,6 +13,7 @@ import (
 
 const (
 	ruleType    = "environment"
+	read        = "read"
 	resume      = "resume"
 	bindSession = "bind_session"
 )
@@ -40,12 +41,12 @@ func ParseRule(rule policyapi.Rule) (Rule, error) {
 	if rule.Type != ruleType {
 		return Rule{}, fmt.Errorf("rule type %q is not %q", rule.Type, ruleType)
 	}
-	if len(rule.Operations) == 0 || len(rule.Operations) > 2 {
-		return Rule{}, errors.New("operations must contain resume, bind_session, or both")
+	if len(rule.Operations) == 0 || len(rule.Operations) > 3 {
+		return Rule{}, errors.New("operations must contain read, resume, or bind_session")
 	}
 	seen := map[string]bool{}
 	for _, operation := range rule.Operations {
-		if (operation != resume && operation != bindSession) || seen[operation] {
+		if (operation != read && operation != resume && operation != bindSession) || seen[operation] {
 			return Rule{}, fmt.Errorf("unsupported or duplicate operation %q", operation)
 		}
 		seen[operation] = true
@@ -70,6 +71,9 @@ func ParseRule(rule policyapi.Rule) (Rule, error) {
 		}
 		if selector.BoundIdentity != nil {
 			identity := selector.BoundIdentity
+			if (identity.UID != "") == identity.Self {
+				return Rule{}, fmt.Errorf("environments[%d].boundIdentity requires a UID only for a named Identity", i)
+			}
 			if (identity.Name != "") == identity.Self {
 				return Rule{}, fmt.Errorf("environments[%d].boundIdentity must set exactly one of name or self", i)
 			}
@@ -96,13 +100,13 @@ type Environment struct {
 	Name string
 	UID  types.UID
 	// Identity names the Identity the Environment is bound to; nil while it is bound to none.
-	Identity *string
+	Identity *reader.Identity
 }
 
 // Evaluate reports how the caller's current Identity grants operation on this Environment as it is now.
 // Callers check policy readiness and live target/Identity facts separately.
 func Evaluate(index *reader.Index[Rule], caller reader.Identity, operation string, environment Environment) Grant {
-	if index == nil || environment.Name == "" || environment.UID == "" || caller.Name == "" || caller.UID == "" || (operation != resume && operation != bindSession) {
+	if index == nil || environment.Name == "" || environment.UID == "" || caller.Name == "" || caller.UID == "" || (operation != read && operation != resume && operation != bindSession) {
 		return Denied
 	}
 	grant := Denied
@@ -114,7 +118,7 @@ func Evaluate(index *reader.Index[Rule], caller reader.Identity, operation strin
 				}
 				for _, selector := range numbered.Rule.Environments {
 					switch {
-					case !matches(selector, caller.Name, environment):
+					case !matches(selector, caller, environment):
 					case selector.BoundIdentity == nil:
 						return Granted
 					default:
@@ -127,7 +131,7 @@ func Evaluate(index *reader.Index[Rule], caller reader.Identity, operation strin
 	return grant
 }
 
-func matches(selector policyapi.EnvironmentSelector, caller string, environment Environment) bool {
+func matches(selector policyapi.EnvironmentSelector, caller reader.Identity, environment Environment) bool {
 	if selector.Sandbox != nil {
 		target := selector.Sandbox
 		if environment.Name != target.Name || (target.UID != "" && target.UID != environment.UID) {
@@ -138,11 +142,11 @@ func matches(selector policyapi.EnvironmentSelector, caller string, environment 
 		if environment.Identity == nil {
 			return false
 		}
-		identity := selector.BoundIdentity.Name
+		identity := reader.Identity{Name: selector.BoundIdentity.Name, UID: selector.BoundIdentity.UID}
 		if selector.BoundIdentity.Self {
 			identity = caller
 		}
-		if *environment.Identity != identity {
+		if identity.UID == "" || *environment.Identity != identity {
 			return false
 		}
 	}

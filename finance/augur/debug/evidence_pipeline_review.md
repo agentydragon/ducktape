@@ -17,11 +17,10 @@ FRED / Yahoo / Zillow / Ken French / prediction markets
     -> sampled paths -> Augur simulation or calibration results
 ```
 
-[`finance/scraper/fetch.py`](../../scraper/fetch.py) fetches raw bytes, maintains a
-per-source last-successful-fetch manifest and commits the evidence repository. Studies can
-instead use [`snapshot_evidence`](../study/trinity/evidence_snapshot.py) to fetch the same
-source specifications directly into a temporary directory. The study fetch has no repository
-history or scraper freshness policy.
+[`write_sources`](../../scraper/http_fetch.py) downloads the raw files for both paths.
+A study requires every download to succeed before it writes the temporary snapshot.
+The [scraper](../../scraper/fetch.py) refreshes healthy sources, tracks each source's
+last successful fetch and commits the result to the evidence repository.
 
 [`finance/evidence/loading.py`](../../evidence/loading.py) parses sources into Polars frames.
 [`load_exogenous_evidence`](../fit/evidence_data.py) builds aligned level and return matrices

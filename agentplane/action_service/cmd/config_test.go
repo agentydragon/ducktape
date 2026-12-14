@@ -483,8 +483,7 @@ action_groups:
     executor: {kind: orchestration_v1, description: brokered orchestration, namespace: test-agentplane}
     actions:
       launch_sandbox: {description: Create a Sandbox, allowed_profiles: [broker]}
-      get_session: {description: Read one Session, allowed_profiles: [caller, broker]}
-      list_sessions: {description: List retained Sessions, allowed_profiles: [caller, broker]}
+      submit_input: {description: Submit input, allowed_profiles: [caller, broker]}
 `
 	const orchestrationPeers = `session_dispatcher:
   target: test-dispatcher:8080

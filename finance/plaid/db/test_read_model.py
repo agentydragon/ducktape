@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -8,36 +8,18 @@ import pytest
 import pytest_bazel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from finance.plaid.db.link_store import ApiEvent, PlaidLinkStorage
+from finance.plaid.db.link_store import PlaidLinkStorage
 from finance.plaid.db.read_model import read_current_cash_balances, read_current_holdings
+from finance.plaid.db.testing import record_holdings_event
+from finance.plaid.payloads import PlaidAccount, PlaidBalance, PlaidHolding, PlaidSecurity
 
 
-async def _capture_holdings(
-    storage: PlaidLinkStorage,
-    *,
-    item_id: str,
-    securities: Sequence[Mapping[str, object]],
-    holdings: Sequence[Mapping[str, object]],
-    current: Decimal,
-    captured_at: datetime,
-) -> None:
-    api_event_id = await storage.record_api_event(
-        ApiEvent(endpoint="investments/holdings/get", status="ok", item_id=item_id, request_json={}, response_json={})
-    )
-    await storage.apply_holdings(
-        item_id=item_id,
-        securities=[dict(security) for security in securities],
-        holdings=[dict(holding) for holding in holdings],
-        accounts=[
-            {
-                "account_id": "brokerage",
-                "name": "Brokerage",
-                "type": "investment",
-                "balances": {"current": current, "iso_currency_code": "USD"},
-            }
-        ],
-        api_event_id=api_event_id,
-        captured_at=captured_at,
+def _deposit(account_id: str, *, current: str, available: str, currency: str = "USD") -> PlaidAccount:
+    return PlaidAccount(
+        account_id=account_id,
+        name=account_id.title(),
+        type="depository",
+        balances=PlaidBalance(current=Decimal(current), available=Decimal(available), iso_currency_code=currency),
     )
 
 
@@ -50,254 +32,215 @@ async def test_read_current_cash_balances_returns_latest_selected_usd_snapshot(
     await storage.apply_accounts(
         item_id="item-cash",
         accounts=[
-            {
-                "account_id": "checking",
-                "name": "Checking",
-                "type": "depository",
-                "balances": {
-                    "available": Decimal("100.0"),
-                    "current": Decimal("110.0"),
-                    "limit": None,
-                    "iso_currency_code": "USD",
-                },
-            },
-            {
-                "account_id": "cad",
-                "name": "CAD",
-                "type": "depository",
-                "balances": {
-                    "available": Decimal("5.0"),
-                    "current": Decimal("6.0"),
-                    "limit": None,
-                    "iso_currency_code": "CAD",
-                },
-            },
+            _deposit("checking", available="100.0", current="110.0"),
+            _deposit("detached", available="3.0", current="4.0"),
+            _deposit("cad", available="1.0", current="2.0"),
         ],
         captured_at=datetime(2026, 5, 31, 12, 0, tzinfo=UTC),
     )
+    # The latest snapshot determines the currency. Never fall back to an older USD balance.
     await storage.apply_accounts(
         item_id="item-cash",
         accounts=[
-            {
-                "account_id": "checking",
-                "name": "Checking",
-                "type": "depository",
-                "balances": {
-                    "available": Decimal("150.0"),
-                    "current": Decimal("9007199254740993.01"),
-                    "limit": None,
-                    "iso_currency_code": "USD",
-                },
-            }
+            _deposit("checking", available="150.0", current="9007199254740993.01"),
+            _deposit("cad", available="5.0", current="6.0", currency="CAD"),
+            _deposit("unselected", available="7.0", current="8.0"),
         ],
         captured_at=datetime(2026, 6, 1, 12, 0, tzinfo=UTC),
     )
 
-    balances = await read_current_cash_balances(
-        session_factory=session_factory, account_ids=("checking", "cad", "missing")
-    )
-
+    selected = ("checking", "cad", "detached", "missing")
+    balances = await read_current_cash_balances(session_factory=session_factory, account_ids=selected)
     assert [balance.account_id for balance in balances] == ["checking"]
     assert balances[0].current == Decimal("9007199254740993.01")
     assert balances[0].available == Decimal("150.0")
     assert balances[0].institution_name == "Investment Test"
 
+    cad = await read_current_cash_balances(
+        session_factory=session_factory, account_ids=selected, iso_currency_code="CAD"
+    )
+    assert [(balance.account_id, balance.current) for balance in cad] == [("cad", Decimal("6.0"))]
 
-async def test_read_current_holdings_returns_latest_selected_usd_holdings(
-    storage: PlaidLinkStorage,
-    add_link: Callable[[str], Awaitable[None]],
-    session_factory: async_sessionmaker[AsyncSession],
-) -> None:
+
+def _brokerage(current: str) -> PlaidAccount:
+    return PlaidAccount(
+        account_id="brokerage",
+        name="Brokerage",
+        type="investment",
+        balances=PlaidBalance(current=Decimal(current), iso_currency_code="USD"),
+    )
+
+
+@pytest.fixture
+async def brokerage(storage: PlaidLinkStorage, add_link: Callable[[str], Awaitable[None]]) -> PlaidLinkStorage:
     await add_link("item-investments")
     await storage.apply_accounts(
         item_id="item-investments",
-        accounts=[
-            {
-                "account_id": "brokerage",
-                "name": "Brokerage",
-                "type": "investment",
-                "balances": {
-                    "available": None,
-                    "current": Decimal("1000.0"),
-                    "limit": None,
-                    "iso_currency_code": "USD",
-                },
-            }
+        accounts=[_brokerage("1000.0")],
+        captured_at=datetime(2026, 5, 31, 12, 0, tzinfo=UTC),
+    )
+    return storage
+
+
+async def _capture_holdings(
+    storage: PlaidLinkStorage,
+    *,
+    accounts: Sequence[PlaidAccount],
+    securities: Sequence[PlaidSecurity],
+    holdings: Sequence[PlaidHolding],
+    captured_at: datetime,
+) -> None:
+    api_event_id = await record_holdings_event(storage, "item-investments")
+    await storage.apply_holdings(
+        item_id="item-investments",
+        securities=securities,
+        holdings=holdings,
+        accounts=accounts,
+        api_event_id=api_event_id,
+        captured_at=captured_at,
+    )
+
+
+async def test_read_current_holdings_returns_latest_selected_usd_holdings(
+    brokerage: PlaidLinkStorage, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    voo = PlaidSecurity(security_id="sec-voo", name="Vanguard 500", ticker_symbol="VOO", type="etf")
+    cad = PlaidSecurity(security_id="sec-cad", name="CAD Fund", ticker_symbol="CADF", type="etf")
+    await _capture_holdings(
+        brokerage,
+        accounts=[_brokerage("1000.0")],
+        securities=[voo],
+        holdings=[
+            PlaidHolding(
+                account_id="brokerage",
+                security_id=voo.security_id,
+                quantity=Decimal("2.0"),
+                cost_basis=Decimal("700.0"),
+                institution_price=Decimal("400.0"),
+                institution_value=Decimal("800.0"),
+                iso_currency_code="USD",
+            )
         ],
         captured_at=datetime(2026, 5, 31, 12, 0, tzinfo=UTC),
     )
-    securities = [
-        {"security_id": "sec-voo", "name": "Vanguard 500", "ticker_symbol": "VOO", "type": "etf", "raw_json": {}},
-        {"security_id": "sec-cad", "name": "CAD Fund", "ticker_symbol": "CADF", "type": "etf", "raw_json": {}},
-    ]
     await _capture_holdings(
-        storage,
-        item_id="item-investments",
-        securities=securities,
+        brokerage,
+        accounts=[_brokerage("1000.0")],
+        securities=[voo, cad],
         holdings=[
-            {
-                "account_id": "brokerage",
-                "security_id": "sec-voo",
-                "quantity": Decimal("2.0"),
-                "cost_basis": Decimal("700.0"),
-                "institution_price": Decimal("400.0"),
-                "institution_value": Decimal("800.0"),
-                "iso_currency_code": "USD",
-            },
-            {
-                "account_id": "brokerage",
-                "security_id": "sec-cad",
-                "quantity": Decimal("1.0"),
-                "cost_basis": Decimal("10.0"),
-                "institution_price": Decimal("11.0"),
-                "institution_value": Decimal("11.0"),
-                "iso_currency_code": "CAD",
-            },
+            PlaidHolding(
+                account_id="brokerage",
+                security_id=voo.security_id,
+                quantity=Decimal("3.0"),
+                cost_basis=Decimal("900.0"),
+                institution_price=Decimal("450.0"),
+                institution_value=Decimal("1350.0"),
+                iso_currency_code="USD",
+            ),
+            PlaidHolding(
+                account_id="brokerage",
+                security_id=cad.security_id,
+                institution_value=Decimal("11.0"),
+                iso_currency_code="CAD",
+            ),
         ],
-        current=Decimal("1000.0"),
-        captured_at=datetime(2026, 5, 31, 12, 0, tzinfo=UTC),
-    )
-    await _capture_holdings(
-        storage,
-        item_id="item-investments",
-        securities=securities,
-        holdings=[
-            {
-                "account_id": "brokerage",
-                "security_id": "sec-voo",
-                "quantity": Decimal("3.0"),
-                "cost_basis": Decimal("900.0"),
-                "institution_price": Decimal("450.0"),
-                "institution_value": Decimal("1350.0"),
-                "iso_currency_code": "USD",
-            }
-        ],
-        current=Decimal("1000.0"),
         captured_at=datetime(2026, 6, 1, 12, 0, tzinfo=UTC),
     )
 
-    holdings = await read_current_holdings(session_factory=session_factory, account_ids=("brokerage", "missing"))
-
+    selected = ("brokerage", "missing")
+    holdings = await read_current_holdings(session_factory=session_factory, account_ids=selected)
     assert [holding.security_id for holding in holdings] == ["sec-voo"]
     assert holdings[0].ticker_symbol == "VOO"
     assert holdings[0].quantity == Decimal("3.0")
     assert holdings[0].institution_value == Decimal("1350.0")
     assert holdings[0].cost_basis == Decimal("900.0")
 
+    canadian = await read_current_holdings(
+        session_factory=session_factory, account_ids=selected, iso_currency_code="CAD"
+    )
+    assert [(holding.security_id, holding.institution_value) for holding in canadian] == [("sec-cad", Decimal("11.0"))]
+
 
 async def test_read_current_holdings_uses_latest_capture_and_preserves_empty_coverage(
-    storage: PlaidLinkStorage,
-    add_link: Callable[[str], Awaitable[None]],
-    session_factory: async_sessionmaker[AsyncSession],
+    brokerage: PlaidLinkStorage, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    await add_link("item-investments")
-    await storage.apply_accounts(
-        item_id="item-investments",
-        accounts=[{"account_id": "brokerage", "name": "Brokerage", "type": "investment"}],
-        captured_at=datetime(2026, 5, 31, 12, 0, tzinfo=UTC),
+    a = PlaidSecurity(security_id="security-a", name="Security A")
+    b = PlaidSecurity(security_id="security-b", name="Security B")
+    first = PlaidHolding(account_id="brokerage", security_id=a.security_id, institution_value=Decimal("10.01"))
+    second = PlaidHolding(
+        account_id="brokerage", security_id=b.security_id, institution_value=Decimal("9007199254740993.01")
     )
-    securities = [
-        {"security_id": "security-a", "name": "Security A"},
-        {"security_id": "security-b", "name": "Security B"},
-    ]
     await _capture_holdings(
-        storage,
-        item_id="item-investments",
-        securities=[securities[0]],
-        holdings=[{"account_id": "brokerage", "security_id": "security-a", "institution_value": Decimal("10.01")}],
-        current=Decimal("10.01"),
+        brokerage,
+        accounts=[_brokerage("10.01")],
+        securities=[a],
+        holdings=[first],
         captured_at=datetime(2026, 5, 30, 12, 0, tzinfo=UTC),
     )
     await _capture_holdings(
-        storage,
-        item_id="item-investments",
-        securities=securities,
-        holdings=[
-            {"account_id": "brokerage", "security_id": "security-a", "institution_value": Decimal("10.01")},
-            {
-                "account_id": "brokerage",
-                "security_id": "security-b",
-                "institution_value": Decimal("9007199254740993.01"),
-            },
-        ],
-        current=Decimal("9007199254741003.02"),
+        brokerage,
+        accounts=[_brokerage("9007199254741003.02")],
+        securities=[a, b],
+        holdings=[first, second],
         captured_at=datetime(2026, 6, 1, 12, 0, tzinfo=UTC),
     )
     await _capture_holdings(
-        storage,
-        item_id="item-investments",
-        securities=[securities[1]],
-        holdings=[
-            {
-                "account_id": "brokerage",
-                "security_id": "security-b",
-                "institution_value": Decimal("9007199254740993.01"),
-            }
-        ],
-        current=Decimal("9007199254740993.01"),
+        brokerage,
+        accounts=[_brokerage("9007199254740993.01")],
+        securities=[b],
+        holdings=[second],
         captured_at=datetime(2026, 6, 2, 12, 0, tzinfo=UTC),
     )
-
     holdings = await read_current_holdings(session_factory=session_factory, account_ids=("brokerage",))
-
     assert [holding.security_id for holding in holdings] == ["security-b"]
     assert holdings[0].institution_value == Decimal("9007199254740993.01")
 
+    # Omitting this active account cannot prove its positions are gone.
     await _capture_holdings(
-        storage,
-        item_id="item-investments",
+        brokerage, accounts=[], securities=[], holdings=[], captured_at=datetime(2026, 6, 3, 12, 0, tzinfo=UTC)
+    )
+    with pytest.raises(RuntimeError, match="No latest holding capture covers active Plaid account 'brokerage'"):
+        await read_current_holdings(session_factory=session_factory, account_ids=("brokerage",))
+
+    # At the same timestamp, the newer capture explicitly covers the empty account.
+    await _capture_holdings(
+        brokerage,
+        accounts=[_brokerage("9007199254740993.01")],
         securities=[],
         holdings=[],
-        current=Decimal("9007199254740993.01"),
         captured_at=datetime(2026, 6, 3, 12, 0, tzinfo=UTC),
     )
-
     assert await read_current_holdings(session_factory=session_factory, account_ids=("brokerage",)) == ()
 
 
 async def test_read_current_holdings_fails_closed_on_unapplied_successful_api_event(
-    storage: PlaidLinkStorage,
-    add_link: Callable[[str], Awaitable[None]],
-    session_factory: async_sessionmaker[AsyncSession],
+    brokerage: PlaidLinkStorage, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    await add_link("item-investments")
-    await storage.apply_accounts(
-        item_id="item-investments",
-        accounts=[{"account_id": "brokerage", "name": "Brokerage", "type": "investment"}],
-        captured_at=datetime(2026, 5, 31, 12, 0, tzinfo=UTC),
-    )
+    security = PlaidSecurity(security_id="security-a", name="Security A")
     await _capture_holdings(
-        storage,
-        item_id="item-investments",
-        securities=[{"security_id": "security-a", "name": "Security A"}],
-        holdings=[{"account_id": "brokerage", "security_id": "security-a", "institution_value": Decimal("10.01")}],
-        current=Decimal("10.01"),
+        brokerage,
+        accounts=[_brokerage("10.01")],
+        securities=[security],
+        holdings=[
+            PlaidHolding(account_id="brokerage", security_id=security.security_id, institution_value=Decimal("10.01"))
+        ],
         captured_at=datetime(2026, 6, 1, 12, 0, tzinfo=UTC),
     )
-    await storage.record_api_event(
-        ApiEvent(
-            endpoint="investments/holdings/get",
-            status="ok",
-            item_id="item-investments",
-            request_json={},
-            response_json={"accounts": [], "holdings": [], "securities": []},
-        )
-    )
-
+    await record_holdings_event(brokerage, "item-investments")
     with pytest.raises(
         RuntimeError, match="Unapplied holding observations make Item 'item-investments' unsafe to read"
     ):
         await read_current_holdings(session_factory=session_factory, account_ids=("brokerage",))
 
     await _capture_holdings(
-        storage,
-        item_id="item-investments",
-        securities=[{"security_id": "security-a", "name": "Security A"}],
-        holdings=[{"account_id": "brokerage", "security_id": "security-a", "institution_value": Decimal("11.02")}],
-        current=Decimal("11.02"),
+        brokerage,
+        accounts=[_brokerage("11.02")],
+        securities=[security],
+        holdings=[
+            PlaidHolding(account_id="brokerage", security_id=security.security_id, institution_value=Decimal("11.02"))
+        ],
         captured_at=datetime(2026, 6, 2, 12, 0, tzinfo=UTC),
     )
-
     holdings = await read_current_holdings(session_factory=session_factory, account_ids=("brokerage",))
     assert [holding.security_id for holding in holdings] == ["security-a"]
     assert holdings[0].institution_value == Decimal("11.02")

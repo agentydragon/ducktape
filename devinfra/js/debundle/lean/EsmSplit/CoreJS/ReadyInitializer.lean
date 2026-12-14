@@ -306,7 +306,7 @@ private theorem applyDesc_configurable {cur : Option Property}
 /-- An ordinary extensible object whose properties are all configurable,
 except properties named in `K`. -/
 def Open (s : State W) (a : Addr) (K : List String) : Prop :=
-  ∃ o, s.objAt a = some o ∧ o.frozen = false ∧ o.array = false ∧ o.integerView = none ∧ o.proxy = none ∧
+  ∃ o, s.objAt a = some o ∧ o.extensible = true ∧ o.array = false ∧ o.integerView = none ∧ o.proxy = none ∧
     ∀ q ∈ o.props, q.2.configurable = true ∨ ∃ k ∈ K, q.1 = .str k
 
 theorem props_lookup_mem {props : List (PropertyKey × Property)} {k : PropertyKey}
@@ -428,8 +428,10 @@ theorem safeOn_makeClassMethod {proto c : Addr} (env : Env) (home : Addr) (key :
   refine ⟨?_, fun v s' h => ?_⟩
   · cases key with
     | str => exact neverThrows_makeFunc _ f _ s
-    | wellKnownSymbol => exact neverThrows_makeFunc _ f _ s
-    | symbol | registeredSymbol => trivial
+    | symbol id =>
+      cases id with
+      | wellKnown => exact neverThrows_makeFunc _ f _ s
+      | registered | fresh => trivial
   · have k := makeClassMethod_keeps env home key affix f (Extends.refl s)
     rw [h] at k
     exact hs.of_objs k.objs
@@ -816,8 +818,10 @@ theorem ready_noThrow (n : Nat) :
           have made : (makeClassMethod env a name "" f s2).NoThrow := by
             cases name with
             | str => exact neverThrows_makeFunc _ f _ s2
-            | wellKnownSymbol => exact neverThrows_makeFunc _ f _ s2
-            | symbol | registeredSymbol => trivial
+            | symbol id =>
+              cases id with
+              | wellKnown => exact neverThrows_makeFunc _ f _ s2
+              | registered | fresh => trivial
           refine noThrow_bind made fun vv s3 h3 => ?_
           have keep : Extends s2 s3 := by
             have k := makeClassMethod_keeps env a name "" f (Extends.refl s2)

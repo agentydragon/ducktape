@@ -60,8 +60,8 @@ private theorem methodsFrame {r source} (nz : r ≠ 0) (env : Env) (safe : Env.S
         intro k _
         have method : ReachFrame (fun _ => True) r (· = source) [] (ArgumentEnvelope r source) (SafeVal (ArgumentEnvelope r source))
             (makeClassMethod env home k "" f : M W Val) := by
-          cases k <;> unfold makeClassMethod
-          case symbol | registeredSymbol => exact reachFrame_unknown _ _ _ _ _ _
+          rcases k with _ | (_ | _ | _) <;> unfold makeClassMethod
+          case symbol.registered | symbol.fresh => exact reachFrame_unknown _ _ _ _ _ _
           all_goals
             apply reachFrame_makeFuncWithScope (displayName := _) ArgumentEnvelope.away
               (fun kind => ArgumentEnvelope.obj _ (show kind.instanceProto.region ≠ r by cases kind <;> exact Ne.symm nz))

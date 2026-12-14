@@ -5,16 +5,29 @@ import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 
-function split(source, units) {
+// Certified startup by default. `typeof Inner` is the only ambient read, so
+// promising it lets the reference run reach the end of the module.
+function split(source, units, flags = []) {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "class-definition-"));
   const entry = path.join(tmp, "entry.mjs");
   const ops = path.join(tmp, "operations.json");
   const out = path.join(tmp, "split");
   writeFileSync(entry, source);
   writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
-  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, ops, out], { encoding: "utf8" });
+  const args = [...flags, "--host-promise", "typeof-undefined:Inner", entry, ops, out];
+  const run = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
   assert.ifError(run.error);
   return { entry, out, run };
+}
+
+function assertCertified(run) {
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  return verdict;
 }
 
 // Units 0-3: `log`, `note`, `Base`, `pick`. `note` and `pick` log when called.
@@ -41,6 +54,7 @@ const shapes = [
   {
     name: "class with static fields and a static block",
     crossesEffects: false,
+    readsSelfDuringDefinition: true,
     heritage: "",
     body: '{ static f = note("field"); static { note("block"); this.g = SELF.f; } }',
   },
@@ -53,29 +67,45 @@ const forms = [
   { name: "class declaration", define: (h, b) => `class X ${h} ${b.replaceAll("SELF", "X")}` },
   {
     name: "anonymous `const` class expression",
+    outerSelf: true,
     define: (h, b) => `const X = class ${h} ${b.replaceAll("SELF", "X")};`,
   },
   {
     name: "named `let` class expression",
     define: (h, b) => `let X = class Inner ${h} ${b.replaceAll("SELF", "Inner")};`,
   },
-  { name: "anonymous `var` class expression", define: (h, b) => `var X = class ${h} ${b.replaceAll("SELF", "X")};` },
+  {
+    name: "anonymous `var` class expression",
+    outerSelf: true,
+    define: (h, b) => `var X = class ${h} ${b.replaceAll("SELF", "X")};`,
+  },
 ];
 
+// Observe through an export so that certified startup can run the whole module.
 const observe =
-  "console.log(log.join(), X.name, typeof Inner, new X() instanceof Base, X.make?.() instanceof X, X.t?.(), X.g); " +
-  'const x = new X(); console.log(typeof x.m === "function" ? x.m() : x.key?.()); export { X };';
+  "const seen = [log.join(), X.name, typeof Inner, new X() instanceof Base, X.make?.() instanceof X, X.t?.(), X.g]; " +
+  'const x = new X(); seen.push(typeof x.m === "function" ? x.m() : x.key?.()); export { X, seen };';
 
 for (const form of forms) {
   for (const shape of shapes) {
     const definition = form.define(shape.heritage, shape.body);
 
+    // The static block reads the outer binding while it is still uninitialized
+    // (`const`) or undefined (`var`), so both programs throw and startup cannot
+    // be certified. The other definitions finish and certify all outcomes.
+    const throws = Boolean(shape.readsSelfDuringDefinition && form.outerSelf);
     test(`move a ${shape.name} as a ${form.name} with the units it reads`, () => {
       const source = `${prologue} ${definition} ${observe}`;
-      const { entry, out, run } = split(source, [0, 1, 2, 3, 4]);
-      assert.equal(run.status, 0, run.stdout + run.stderr);
-      assert.deepEqual(JSON.parse(run.stdout).modules.toSorted(), ["entry.mjs", "worker.mjs"]);
-      assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
+      const { entry, out, run } = split(source, [0, 1, 2, 3, 4], throws ? ["--placement-only"] : []);
+      if (throws) {
+        assert.equal(run.status, 0, run.stdout + run.stderr);
+        assert.equal(JSON.parse(run.stdout).reference.end, "stopped");
+      } else {
+        assert.deepEqual(assertCertified(run).modules.toSorted(), ["entry.mjs", "worker.mjs"]);
+      }
+      const original = observeModule(entry);
+      assert.equal("error" in original, throws);
+      assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
     });
 
     // An effect between the prologue and the class stays behind. Only a class
@@ -89,9 +119,11 @@ for (const form of forms) {
         assert.equal(existsSync(out), false);
       });
     } else {
+      // Crossing the effect proves only up-to-stop, which certified startup refuses.
       test(`move a ${shape.name} as a ${form.name} ahead of an effect`, () => {
-        const { entry, out, run } = split(source, [0, 1, 2, 3, 5]);
+        const { entry, out, run } = split(source, [0, 1, 2, 3, 5], ["--placement-only"]);
         assert.equal(run.status, 0, run.stdout + run.stderr);
+        assert.equal(JSON.parse(run.stdout).guarantee, "up-to-stop");
         assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
       });
     }
@@ -100,7 +132,8 @@ for (const form of forms) {
 
 test("a `const` class whose static initializer reads its own binding throws in both programs", () => {
   const source = "const X = class { static f = X; }; export { X };";
-  const { entry, out, run } = split(source, [0]);
+  // A startup that throws cannot be certified; the preview still keeps the throw.
+  const { entry, out, run } = split(source, [0], ["--placement-only"]);
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const original = observeModule(entry);
   assert.deepEqual(original, { output: "", error: "ReferenceError" });

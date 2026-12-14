@@ -13,7 +13,6 @@ import (
 
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
-	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
@@ -22,7 +21,6 @@ import (
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/tooloutput"
-	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/proto"
@@ -64,12 +62,9 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 			return nil, nil, err
 		}
 	} else {
-		connection, err = grpc.NewClient(
-			settings.DirectExecutorTarget,
-			grpc.WithTransportCredentials(insecure.NewCredentials()),
-			observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(),
+		connection, err = grpc.NewClient(settings.DirectExecutorTarget, observability.GRPCClientOptions(insecure.NewCredentials(),
 			grpc.WithDisableRetry(),
-		)
+		)...)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -84,29 +79,10 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 		environment: map[string]string{"AGENTPLANE_SESSION_ID": session.ID}, processLocks: map[string]*sync.Mutex{}, processChanges: processChanges,
 	}
 	executor.workspacePrepared.Store(session.WorkspacePrepared)
-	state, err := store.ExecutionState(ctx, owner)
+	initialSessionID, err := store.ExecutorSessionToResume(ctx, owner)
 	if err != nil {
 		_ = connection.Close()
 		return nil, nil, err
-	}
-	conversation, err := store.Read(ctx, owner)
-	if err != nil {
-		_ = connection.Close()
-		return nil, nil, err
-	}
-	needsRemote := false
-	initialSessionID := ""
-	for _, process := range state.Processes {
-		if process.Status != executionstate.ProcessExited && process.Status != executionstate.ProcessExitedUnread && process.Status != executionstate.ProcessAbandoned {
-			needsRemote = true
-		}
-	}
-	if needsRemote {
-		if conversation.ExecutorSession == nil {
-			_ = connection.Close()
-			return nil, nil, &protocol.UnknownEffectError{Reason: "live execution handles have no retained execution session; session substitution is unsafe"}
-		}
-		initialSessionID = *conversation.ExecutorSession
 	}
 	bindings := &storeBindings{store: store, owner: owner, workspacePrepared: &executor.workspacePrepared}
 	executor.transport = transport.New(transport.Config{

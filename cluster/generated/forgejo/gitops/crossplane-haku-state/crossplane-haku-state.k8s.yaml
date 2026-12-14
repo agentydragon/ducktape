@@ -63,29 +63,7 @@ rules:
   - apiGroups:
       - ""
     resourceNames:
-      - forgejo-token-mint-haku
-    resources:
-      - secrets
-    verbs:
-      - get
-      - update
-      - patch
-      - delete
-  - apiGroups:
-      - ""
-    resourceNames:
       - haku-forgejo-registry-pull
-    resources:
-      - secrets
-    verbs:
-      - get
-      - update
-      - patch
-      - delete
-  - apiGroups:
-      - ""
-    resourceNames:
-      - haku-ci-runner-token
     resources:
       - secrets
     verbs:

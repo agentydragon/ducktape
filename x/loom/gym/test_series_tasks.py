@@ -4,7 +4,8 @@ from datetime import date
 
 import pytest_bazel
 
-from x.loom.gym.monthly_series import MonthlySeries, add_months
+from finance.calendar_months import offset_calendar_month
+from x.loom.gym.monthly_series import AnchorGrid, MonthlySeries
 from x.loom.gym.series_tasks import SeriesTaskSpec, tasks_for_spec
 from x.loom.gym.task import BinaryOutcome, GridCoordinates, GridShape, ScalarOutcome, Task
 
@@ -15,7 +16,7 @@ RAMP = MonthlySeries(
     description="test ramp",
     unit="units",
     provenance="synthetic",
-    values={add_months(date(2020, 1, 1), n): 100.0 + 2 * n for n in range(12) if n != 4},
+    values={offset_calendar_month(date(2020, 1, 1), n): 100.0 + 2 * n for n in range(12) if n != 4},
 )
 
 # Linear decline 100, 98, ... over 2020-01..2020-12.
@@ -24,7 +25,7 @@ DECLINE = MonthlySeries(
     description="test decline",
     unit="units",
     provenance="synthetic",
-    values={add_months(date(2020, 1, 1), n): 100.0 - 2 * n for n in range(12)},
+    values={offset_calendar_month(date(2020, 1, 1), n): 100.0 - 2 * n for n in range(12)},
 )
 
 FLAT = MonthlySeries(
@@ -32,7 +33,7 @@ FLAT = MonthlySeries(
     description="test flat",
     unit="units",
     provenance="synthetic",
-    values={add_months(date(2020, 1, 1), n): 100.0 for n in range(12)},
+    values={offset_calendar_month(date(2020, 1, 1), n): 100.0 for n in range(12)},
 )
 
 
@@ -42,7 +43,7 @@ def test_floor_threshold_outcomes() -> None:
         spec = SeriesTaskSpec(
             series=series, binary_thresholds=(), binary_floor_thresholds=((6, 0.9),), scalar_horizons=()
         )
-        (task,) = tasks_for_spec(spec, anchor_start=date(2020, 1, 1), anchor_step_months=12)
+        (task,) = tasks_for_spec(spec, grid=AnchorGrid(date(2020, 1, 1), step_months=12))
         return task
 
     decline_task = floor_task(DECLINE)
@@ -54,7 +55,7 @@ def test_floor_threshold_outcomes() -> None:
 
 def test_scalar_horizon_emission() -> None:
     spec = SeriesTaskSpec(series=RAMP, binary_thresholds=(), scalar_horizons=(3,))
-    (task,) = tasks_for_spec(spec, anchor_start=date(2020, 1, 1), anchor_step_months=12)
+    (task,) = tasks_for_spec(spec, grid=AnchorGrid(date(2020, 1, 1), step_months=12))
     assert task.task_id == "ramp-level-2020-01-h3"
     assert task.outcome == ScalarOutcome(value=106.0)
     # The generator stamps its grid point onto the task — the structured form
@@ -64,8 +65,9 @@ def test_scalar_horizon_emission() -> None:
 
 def test_generated_outcomes_match_series() -> None:
     spec = SeriesTaskSpec(series=RAMP, binary_thresholds=((6, 1.05), (6, 1.5)), scalar_horizons=(6,))
-    tasks = {task.task_id: task for task in tasks_for_spec(spec, anchor_start=date(2020, 1, 1), anchor_step_months=3)}
-    assert len(tasks) == len(set(tasks))
+    generated = tasks_for_spec(spec, grid=AnchorGrid(date(2020, 1, 1), step_months=3))
+    tasks = {task.task_id: task for task in generated}
+    assert len(tasks) == len(generated)
 
     # Anchor 2020-01 (level 100): +6m level is 112; ramp reaches 112 ≥ 105 (YES) but never 150 (NO).
     scalar = tasks["ramp-level-2020-01-h6"]
@@ -77,9 +79,23 @@ def test_generated_outcomes_match_series() -> None:
     assert tasks["ramp-ge-1.5x-2020-01-h6"].outcome == BinaryOutcome(value=False)
 
 
+def test_thresholds_skip_an_empty_window_and_include_a_touch_at_the_horizon() -> None:
+    # April is followed by a gap, then June at exactly 110.
+    spec = SeriesTaskSpec(
+        series=RAMP,
+        binary_thresholds=((1, 1.0), (2, 110 / 106)),
+        binary_floor_thresholds=((1, 1.0), (2, 110 / 106)),
+        scalar_horizons=(),
+    )
+    ceiling, floor = tasks_for_spec(spec, grid=AnchorGrid(date(2020, 4, 1), step_months=12))
+    assert ceiling.outcome == floor.outcome == BinaryOutcome(value=True)
+    assert "at or above 110.00" in ceiling.question.text
+    assert "at or below 110.00" in floor.question.text
+
+
 def test_windows_beyond_data_are_not_emitted() -> None:
     spec = SeriesTaskSpec(series=RAMP, binary_thresholds=((6, 1.05),), scalar_horizons=(6,))
-    tasks = tasks_for_spec(spec, anchor_start=date(2020, 1, 1), anchor_step_months=3)
+    tasks = tasks_for_spec(spec, grid=AnchorGrid(date(2020, 1, 1), step_months=3))
     # Last month is 2020-12; anchors 2020-07/2020-10 have no +6m data, so only 2020-01/2020-04 yield tasks.
     assert {task.as_of for task in tasks} == {date(2020, 2, 1), date(2020, 5, 1)}
 

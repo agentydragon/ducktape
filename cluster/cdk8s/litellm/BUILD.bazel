@@ -169,6 +169,7 @@ py_library(
     ],
     deps = [
         ":endpoint",
+        "//cluster/cdk8s:external_creds",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:generation",
         "//cluster/cdk8s:manifest_roots",

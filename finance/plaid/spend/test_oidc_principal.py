@@ -8,15 +8,15 @@ import json
 import time
 from dataclasses import dataclass
 from datetime import datetime, tzinfo
-from typing import Any, Self, cast
+from typing import Any, Self
 from urllib.parse import parse_qs, urlparse
 
 import httpx
 import jwt
 import pytest
 import pytest_bazel
-from cryptography.hazmat.primitives.asymmetric import ec, rsa
-from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from jwt.algorithms import RSAAlgorithm
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -30,7 +30,7 @@ from finance.plaid.spend.oidc_principal import (
     VerifiedOidcPrincipal,
 )
 from testing.asgi import bind_http_server
-from testing.mock_oidc import build_mock_oidc_app, generate_rsa_keypair
+from testing.mock_oidc import SigningKey, build_mock_oidc_app
 
 _ISSUER = "https://auth.example.test/application/o/haku-mcp/"
 _CLIENT_ID = "haku-mcp"
@@ -38,10 +38,9 @@ _SUBJECT = "authentik-user-id"
 
 
 @dataclass(frozen=True, slots=True)
-class _SigningKey:
-    kid: str
-    private: RSAPrivateKey
-    public: RSAPublicKey
+class SigningKeys:
+    primary: SigningKey
+    rotated: SigningKey
 
 
 @dataclass(slots=True)
@@ -58,21 +57,6 @@ class _JwksState:
         return JSONResponse(self.document, status_code=self.status_code)
 
 
-def _new_signing_key(kid: str) -> _SigningKey:
-    private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    return _SigningKey(kid=kid, private=private, public=private.public_key())
-
-
-def _jwk(key: _SigningKey, *, algorithm: str = "RS256") -> dict[str, Any]:
-    value = cast(dict[str, Any], json.loads(RSAAlgorithm.to_jwk(key.public)))
-    value.update({"alg": algorithm, "kid": key.kid, "use": "sig"})
-    return value
-
-
-def _jwks(*keys: _SigningKey) -> dict[str, Any]:
-    return {"keys": [_jwk(key) for key in keys]}
-
-
 def _claims(**overrides: Any) -> dict[str, Any]:
     now = int(time.time())
     claims: dict[str, Any] = {
@@ -85,10 +69,6 @@ def _claims(**overrides: Any) -> dict[str, Any]:
     }
     claims.update(overrides)
     return claims
-
-
-def _token(key: _SigningKey, *, claims: dict[str, Any] | None = None, headers: dict[str, Any] | None = None) -> str:
-    return jwt.encode(claims or _claims(), key.private, algorithm="RS256", headers={"kid": key.kid, **(headers or {})})
 
 
 def _replace_header_without_resigning(token: str, **overrides: Any) -> str:
@@ -114,33 +94,29 @@ def _resolver(jwks_uri: str) -> AuthentikOidcPrincipalResolver:
 
 
 @pytest.fixture(scope="module")
-def signing_keys() -> tuple[_SigningKey, _SigningKey, _SigningKey]:
-    return _new_signing_key("key-1"), _new_signing_key("key-2"), _new_signing_key("key-3")
+def signing_keys() -> SigningKeys:
+    return SigningKeys(primary=SigningKey("key-1"), rotated=SigningKey("key-2"))
 
 
 @pytest.fixture
-async def jwks_server(signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey]):
-    state = _JwksState(document=_jwks(signing_keys[0]))
+async def jwks_server(signing_keys: SigningKeys):
+    state = _JwksState(document={"keys": [signing_keys.primary.public_jwk()]})
     with bind_http_server() as endpoint:
         async with endpoint.serve(Starlette(routes=[Route("/jwks", state.serve)])) as origin:
             yield state, f"{origin}/jwks"
 
 
-async def test_resolves_only_issuer_and_subject_from_access_token(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey]
-) -> None:
+async def test_resolves_only_issuer_and_subject_from_access_token(jwks_server, signing_keys: SigningKeys) -> None:
     state, jwks_uri = jwks_server
     result = await _resolver(jwks_uri).resolve(
-        _token_response(_token(signing_keys[0]), token_type="bEaReR", id_token="deliberately-not-a-jwt")
+        _token_response(signing_keys.primary.sign(_claims()), token_type="bEaReR", id_token="deliberately-not-a-jwt")
     )
 
     assert result == VerifiedOidcPrincipal(issuer=_ISSUER, subject=_SUBJECT)
     assert state.requests == 1
 
 
-async def test_issuer_comparison_preserves_original_url_spelling(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey]
-) -> None:
+async def test_issuer_comparison_preserves_original_url_spelling(jwks_server, signing_keys: SigningKeys) -> None:
     _state, jwks_uri = jwks_server
     # Distinct StringOrURI identifiers: https://www.rfc-editor.org/rfc/rfc7519.html#section-2
     issuer = "https://AUTH.example.test:443"
@@ -151,12 +127,10 @@ async def test_issuer_comparison_preserves_original_url_spelling(
         signing_algorithms=["RS256"],
         client_id=_CLIENT_ID,
     )
-    result = await resolver.resolve(_token_response(_token(signing_keys[0], claims=_claims(iss=issuer))))
+    result = await resolver.resolve(_token_response(signing_keys.primary.sign(_claims(iss=issuer))))
     assert result.issuer == issuer
     with pytest.raises(InvalidOidcPrincipalError):
-        await resolver.resolve(
-            _token_response(_token(signing_keys[0], claims=_claims(iss="https://auth.example.test/")))
-        )
+        await resolver.resolve(_token_response(signing_keys.primary.sign(_claims(iss="https://auth.example.test/"))))
 
 
 @pytest.mark.parametrize(
@@ -204,13 +178,13 @@ async def test_deeply_nested_token_header_is_invalid(jwks_server) -> None:
     [{}, {"kid": ""}, {"kid": 42}, {"kid": "key-1", "crit": []}, {"kid": "key-1", "crit": ["custom"], "custom": True}],
 )
 async def test_requires_nonblank_string_kid_and_no_crit(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey], headers: dict[str, Any]
+    jwks_server, signing_keys: SigningKeys, headers: dict[str, Any]
 ) -> None:
     state, jwks_uri = jwks_server
     token = (
-        _replace_header_without_resigning(_token(signing_keys[0]), **headers)
+        _replace_header_without_resigning(signing_keys.primary.sign(_claims()), **headers)
         if "kid" in headers and not isinstance(headers["kid"], str)
-        else jwt.encode(_claims(), signing_keys[0].private, algorithm="RS256", headers=headers)
+        else jwt.encode(_claims(), signing_keys.primary.private, algorithm="RS256", headers=headers)
     )
     with pytest.raises(InvalidOidcPrincipalError):
         await _resolver(jwks_uri).resolve(_token_response(token))
@@ -219,7 +193,7 @@ async def test_requires_nonblank_string_kid_and_no_crit(
 
 @pytest.mark.parametrize("algorithm", ["HS256", "ES256", "PS256", "none"])
 async def test_rejects_every_non_rs256_algorithm_before_jwks_lookup(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey], algorithm: str
+    jwks_server, signing_keys: SigningKeys, algorithm: str
 ) -> None:
     state, jwks_uri = jwks_server
     match algorithm:
@@ -228,12 +202,12 @@ async def test_rejects_every_non_rs256_algorithm_before_jwks_lookup(
         case "ES256":
             key = ec.generate_private_key(ec.SECP256R1())
         case "PS256":
-            key = signing_keys[0].private
+            key = signing_keys.primary.private
         case "none":
             key = ""
         case _:
             raise AssertionError("unhandled test algorithm")
-    token = jwt.encode(_claims(), key, algorithm=algorithm, headers={"kid": signing_keys[0].kid})
+    token = jwt.encode(_claims(), key, algorithm=algorithm, headers={"kid": signing_keys.primary.kid})
 
     with pytest.raises(InvalidOidcPrincipalError):
         await _resolver(jwks_uri).resolve(_token_response(token))
@@ -263,33 +237,29 @@ async def test_rejects_every_non_rs256_algorithm_before_jwks_lookup(
         pytest.param("exp", float("inf"), id="exp-positive-infinity"),
     ],
 )
-async def test_rejects_invalid_claim_values(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey], claim: str, value: Any
-) -> None:
+async def test_rejects_invalid_claim_values(jwks_server, signing_keys: SigningKeys, claim: str, value: Any) -> None:
     _state, jwks_uri = jwks_server
     with pytest.raises(InvalidOidcPrincipalError):
-        await _resolver(jwks_uri).resolve(_token_response(_token(signing_keys[0], claims=_claims(**{claim: value}))))
+        await _resolver(jwks_uri).resolve(_token_response(signing_keys.primary.sign(_claims(**{claim: value}))))
 
 
 @pytest.mark.parametrize("missing_claim", ["iss", "aud", "azp", "sub", "iat", "exp"])
 async def test_rejects_missing_required_identity_and_lifetime_claims(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey], missing_claim: str
+    jwks_server, signing_keys: SigningKeys, missing_claim: str
 ) -> None:
     _state, jwks_uri = jwks_server
     claims = _claims()
     del claims[missing_claim]
     with pytest.raises(InvalidOidcPrincipalError):
-        await _resolver(jwks_uri).resolve(_token_response(_token(signing_keys[0], claims=claims)))
+        await _resolver(jwks_uri).resolve(_token_response(signing_keys.primary.sign(claims)))
 
 
-async def test_rejects_nonpositive_token_lifetime(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey]
-) -> None:
+async def test_rejects_nonpositive_token_lifetime(jwks_server, signing_keys: SigningKeys) -> None:
     _state, jwks_uri = jwks_server
     timestamp = int(time.time()) + 10
     with pytest.raises(InvalidOidcPrincipalError):
         await _resolver(jwks_uri).resolve(
-            _token_response(_token(signing_keys[0], claims=_claims(iat=timestamp, exp=timestamp)))
+            _token_response(signing_keys.primary.sign(_claims(iat=timestamp, exp=timestamp)))
         )
 
 
@@ -299,7 +269,7 @@ async def test_rejects_nonpositive_token_lifetime(
 async def test_applies_thirty_second_clock_skew(
     jwks_server,
     monkeypatch: pytest.MonkeyPatch,
-    signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey],
+    signing_keys: SigningKeys,
     iat_offset: int,
     exp_offset: int,
     accepted: bool,
@@ -316,7 +286,7 @@ async def test_applies_thirty_second_clock_skew(
     # one-second margin survives key loading, signing, and loopback JWKS I/O.
     monkeypatch.setattr(jwt.api_jwt, "datetime", FixedUtcClock)
     resolution = _resolver(jwks_uri).resolve(
-        _token_response(_token(signing_keys[0], claims=_claims(iat=now + iat_offset, exp=now + exp_offset)))
+        _token_response(signing_keys.primary.sign(_claims(iat=now + iat_offset, exp=now + exp_offset)))
     )
     if accepted:
         assert await resolution == VerifiedOidcPrincipal(issuer=_ISSUER, subject=_SUBJECT)
@@ -325,30 +295,28 @@ async def test_applies_thirty_second_clock_skew(
             await resolution
 
 
-async def test_rejects_bad_signature(jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey]) -> None:
+async def test_rejects_bad_signature(jwks_server, signing_keys: SigningKeys) -> None:
     _state, jwks_uri = jwks_server
-    token_with_forged_kid = _token(signing_keys[1], headers={"kid": signing_keys[0].kid})
+    token_with_forged_kid = jwt.encode(
+        _claims(), signing_keys.rotated.private, algorithm="RS256", headers={"kid": signing_keys.primary.kid}
+    )
     with pytest.raises(InvalidOidcPrincipalError):
         await _resolver(jwks_uri).resolve(_token_response(token_with_forged_kid))
 
 
-async def test_known_kid_uses_bounded_jwks_set_cache(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey]
-) -> None:
+async def test_known_kid_uses_bounded_jwks_set_cache(jwks_server, signing_keys: SigningKeys) -> None:
     state, jwks_uri = jwks_server
     resolver = _resolver(jwks_uri)
-    response = _token_response(_token(signing_keys[0]))
+    response = _token_response(signing_keys.primary.sign(_claims()))
 
     assert await resolver.resolve(response) == await resolver.resolve(response)
     assert state.requests == 1
 
 
-async def test_concurrent_first_lookups_share_one_jwks_fetch(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey]
-) -> None:
+async def test_concurrent_first_lookups_share_one_jwks_fetch(jwks_server, signing_keys: SigningKeys) -> None:
     state, jwks_uri = jwks_server
     resolver = _resolver(jwks_uri)
-    response = _token_response(_token(signing_keys[0]))
+    response = _token_response(signing_keys.primary.sign(_claims()))
 
     results = await asyncio.gather(*(resolver.resolve(response) for _ in range(8)))
 
@@ -356,78 +324,68 @@ async def test_concurrent_first_lookups_share_one_jwks_fetch(
     assert state.requests == 1
 
 
-async def test_new_kid_forces_one_jwks_refresh(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey]
-) -> None:
+async def test_new_kid_forces_one_jwks_refresh(jwks_server, signing_keys: SigningKeys) -> None:
     state, jwks_uri = jwks_server
     resolver = _resolver(jwks_uri)
-    assert await resolver.resolve(_token_response(_token(signing_keys[0])))
-    state.document = _jwks(signing_keys[1])
+    assert await resolver.resolve(_token_response(signing_keys.primary.sign(_claims())))
+    state.document = {"keys": [signing_keys.rotated.public_jwk()]}
 
-    result = await resolver.resolve(_token_response(_token(signing_keys[1])))
+    result = await resolver.resolve(_token_response(signing_keys.rotated.sign(_claims())))
 
     assert result == VerifiedOidcPrincipal(issuer=_ISSUER, subject=_SUBJECT)
     assert state.requests == 2
 
 
-async def test_rsa_jwk_without_optional_alg_uses_rs256(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey]
-) -> None:
+async def test_rsa_jwk_without_optional_alg_uses_rs256(jwks_server, signing_keys: SigningKeys) -> None:
     state, jwks_uri = jwks_server
-    jwk = _jwk(signing_keys[0])
+    jwk = signing_keys.primary.public_jwk()
     del jwk["alg"]
     state.document = {"keys": [jwk]}
 
-    result = await _resolver(jwks_uri).resolve(_token_response(_token(signing_keys[0])))
+    result = await _resolver(jwks_uri).resolve(_token_response(signing_keys.primary.sign(_claims())))
 
     assert result == VerifiedOidcPrincipal(issuer=_ISSUER, subject=_SUBJECT)
 
 
 async def test_jwk_with_incompatible_algorithm_is_verification_unavailable(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey]
+    jwks_server, signing_keys: SigningKeys
 ) -> None:
     state, jwks_uri = jwks_server
-    state.document = {"keys": [_jwk(signing_keys[0], algorithm="PS256")]}
+    state.document = {"keys": [signing_keys.primary.public_jwk() | {"alg": "PS256"}]}
 
     with pytest.raises(OidcPrincipalVerificationUnavailableError):
-        await _resolver(jwks_uri).resolve(_token_response(_token(signing_keys[0])))
+        await _resolver(jwks_uri).resolve(_token_response(signing_keys.primary.sign(_claims())))
 
 
-async def test_unknown_kid_is_invalid_after_successful_refresh(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey]
-) -> None:
+async def test_unknown_kid_is_invalid_after_successful_refresh(jwks_server, signing_keys: SigningKeys) -> None:
     state, jwks_uri = jwks_server
     with pytest.raises(InvalidOidcPrincipalError):
-        await _resolver(jwks_uri).resolve(_token_response(_token(signing_keys[1])))
+        await _resolver(jwks_uri).resolve(_token_response(signing_keys.rotated.sign(_claims())))
     assert state.requests == 2
 
 
-async def test_jwks_http_failure_is_verification_unavailable(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey]
-) -> None:
+async def test_jwks_http_failure_is_verification_unavailable(jwks_server, signing_keys: SigningKeys) -> None:
     state, jwks_uri = jwks_server
     state.status_code = 503
     with pytest.raises(OidcPrincipalVerificationUnavailableError):
-        await _resolver(jwks_uri).resolve(_token_response(_token(signing_keys[0])))
+        await _resolver(jwks_uri).resolve(_token_response(signing_keys.primary.sign(_claims())))
 
 
 @pytest.mark.parametrize("malformed_document", [b"not-json", b"[]", b'{"keys":"not-a-list"}'])
 async def test_malformed_jwks_is_verification_unavailable(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey], malformed_document: bytes
+    jwks_server, signing_keys: SigningKeys, malformed_document: bytes
 ) -> None:
     state, jwks_uri = jwks_server
     state.raw_body = malformed_document
     with pytest.raises(OidcPrincipalVerificationUnavailableError):
-        await _resolver(jwks_uri).resolve(_token_response(_token(signing_keys[0])))
+        await _resolver(jwks_uri).resolve(_token_response(signing_keys.primary.sign(_claims())))
 
 
-async def test_malformed_jwks_is_not_cached_after_server_repair(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey]
-) -> None:
+async def test_malformed_jwks_is_not_cached_after_server_repair(jwks_server, signing_keys: SigningKeys) -> None:
     state, jwks_uri = jwks_server
     state.raw_body = b"not-json"
     resolver = _resolver(jwks_uri)
-    response = _token_response(_token(signing_keys[0]))
+    response = _token_response(signing_keys.primary.sign(_claims()))
 
     with pytest.raises(OidcPrincipalVerificationUnavailableError):
         await resolver.resolve(response)
@@ -437,28 +395,26 @@ async def test_malformed_jwks_is_not_cached_after_server_repair(
     assert state.requests == 2
 
 
-async def test_deeply_nested_jwks_is_verification_unavailable(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey]
-) -> None:
+async def test_deeply_nested_jwks_is_verification_unavailable(jwks_server, signing_keys: SigningKeys) -> None:
     state, jwks_uri = jwks_server
     state.raw_body = b"[" * 1_200 + b"0" + b"]" * 1_200
     with pytest.raises(OidcPrincipalVerificationUnavailableError):
-        await _resolver(jwks_uri).resolve(_token_response(_token(signing_keys[0])))
+        await _resolver(jwks_uri).resolve(_token_response(signing_keys.primary.sign(_claims())))
 
 
 async def test_jwks_transport_failure_is_verification_unavailable(
-    signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey], monkeypatch: pytest.MonkeyPatch
+    signing_keys: SigningKeys, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def fail(*_args: object, **_kwargs: object) -> httpx.Response:
         raise httpx.RemoteProtocolError("incomplete response")
 
     monkeypatch.setattr("finance.plaid.spend.oidc_principal.httpx.get", fail)
     with pytest.raises(OidcPrincipalVerificationUnavailableError):
-        await _resolver("https://auth.example.test/jwks").resolve(_token_response(_token(signing_keys[0])))
+        await _resolver("https://auth.example.test/jwks").resolve(_token_response(signing_keys.primary.sign(_claims())))
 
 
 async def test_jwks_key_conversion_overflow_is_verification_unavailable(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey], monkeypatch: pytest.MonkeyPatch
+    jwks_server, signing_keys: SigningKeys, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _state, jwks_uri = jwks_server
 
@@ -467,12 +423,12 @@ async def test_jwks_key_conversion_overflow_is_verification_unavailable(
 
     monkeypatch.setattr("finance.plaid.spend.oidc_principal.PyJWKSet.from_dict", fail)
     with pytest.raises(OidcPrincipalVerificationUnavailableError):
-        await _resolver(jwks_uri).resolve(_token_response(_token(signing_keys[0])))
+        await _resolver(jwks_uri).resolve(_token_response(signing_keys.primary.sign(_claims())))
 
 
 @pytest.mark.parametrize("target", ["http://non-loopback.example.test/jwks", "ftp://non-loopback.example.test/jwks"])
 async def test_jwks_redirect_target_is_never_requested(
-    signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey], monkeypatch: pytest.MonkeyPatch, target: str
+    signing_keys: SigningKeys, monkeypatch: pytest.MonkeyPatch, target: str
 ) -> None:
     source = "https://auth.example.test/jwks"
     requests: list[str] = []
@@ -485,7 +441,7 @@ async def test_jwks_redirect_target_is_never_requested(
 
     monkeypatch.setattr("finance.plaid.spend.oidc_principal.httpx.get", redirect)
     with pytest.raises(OidcPrincipalVerificationUnavailableError):
-        await _resolver(source).resolve(_token_response(_token(signing_keys[0])))
+        await _resolver(source).resolve(_token_response(signing_keys.primary.sign(_claims())))
 
     assert requests == [source]
     assert target not in requests
@@ -496,54 +452,48 @@ async def test_jwks_redirect_target_is_never_requested(
     [None, "not-an-object", {"kty": "RSA", "kid": "key-1", "use": "sig", "alg": "RS256", "n": 1, "e": "AQAB"}],
 )
 async def test_malformed_jwks_key_material_is_verification_unavailable(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey], malformed_key: Any
+    jwks_server, signing_keys: SigningKeys, malformed_key: Any
 ) -> None:
     state, jwks_uri = jwks_server
     state.document = {"keys": [malformed_key]}
     with pytest.raises(OidcPrincipalVerificationUnavailableError):
-        await _resolver(jwks_uri).resolve(_token_response(_token(signing_keys[0])))
+        await _resolver(jwks_uri).resolve(_token_response(signing_keys.primary.sign(_claims())))
 
 
-async def test_private_rsa_jwk_is_verification_unavailable(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey]
-) -> None:
+async def test_private_rsa_jwk_is_verification_unavailable(jwks_server, signing_keys: SigningKeys) -> None:
     state, jwks_uri = jwks_server
-    private_jwk = cast(dict[str, Any], json.loads(RSAAlgorithm.to_jwk(signing_keys[0].private)))
-    private_jwk.update({"alg": "RS256", "kid": signing_keys[0].kid, "use": "sig"})
+    private_jwk = RSAAlgorithm.to_jwk(signing_keys.primary.private, as_dict=True)
+    private_jwk.update({"alg": "RS256", "kid": signing_keys.primary.kid, "use": "sig"})
     state.document = {"keys": [private_jwk]}
 
     with pytest.raises(OidcPrincipalVerificationUnavailableError):
-        await _resolver(jwks_uri).resolve(_token_response(_token(signing_keys[0])))
+        await _resolver(jwks_uri).resolve(_token_response(signing_keys.primary.sign(_claims())))
 
 
-async def test_failed_rotation_refresh_is_verification_unavailable(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey]
-) -> None:
+async def test_failed_rotation_refresh_is_verification_unavailable(jwks_server, signing_keys: SigningKeys) -> None:
     state, jwks_uri = jwks_server
     resolver = _resolver(jwks_uri)
-    assert await resolver.resolve(_token_response(_token(signing_keys[0])))
+    assert await resolver.resolve(_token_response(signing_keys.primary.sign(_claims())))
     cached = resolver._cached_signing_keys
     assert cached is not None
     state.status_code = 503
 
     with pytest.raises(OidcPrincipalVerificationUnavailableError):
-        await resolver.resolve(_token_response(_token(signing_keys[1])))
-    assert await resolver.resolve(_token_response(_token(signing_keys[0])))
+        await resolver.resolve(_token_response(signing_keys.rotated.sign(_claims())))
+    assert await resolver.resolve(_token_response(signing_keys.primary.sign(_claims())))
     assert resolver._cached_signing_keys is not None
     assert resolver._cached_signing_keys.expires_at == cached.expires_at
     assert state.requests == 2
 
 
-async def test_public_errors_do_not_expose_token_or_claims(
-    jwks_server, signing_keys: tuple[_SigningKey, _SigningKey, _SigningKey]
-) -> None:
+async def test_public_errors_do_not_expose_token_or_claims(jwks_server, signing_keys: SigningKeys) -> None:
     state, jwks_uri = jwks_server
     private_subject = "do-not-leak-this-subject"
-    invalid_token = _token(signing_keys[0], claims=_claims(sub=private_subject, aud="wrong"))
+    invalid_token = signing_keys.primary.sign(_claims(sub=private_subject, aud="wrong"))
     with pytest.raises(InvalidOidcPrincipalError) as invalid:
         await _resolver(jwks_uri).resolve(_token_response(invalid_token))
     state.status_code = 503
-    unavailable_token = _token(signing_keys[0], claims=_claims(sub=private_subject))
+    unavailable_token = signing_keys.primary.sign(_claims(sub=private_subject))
     with pytest.raises(OidcPrincipalVerificationUnavailableError) as unavailable:
         await _resolver(jwks_uri).resolve(_token_response(unavailable_token))
 
@@ -649,13 +599,10 @@ async def _authorization_and_refresh_tokens(
 
 
 async def test_authentik_compatible_mock_access_tokens_match_authentik_audience_contract() -> None:
-    private_key, public_key = generate_rsa_keypair()
     with bind_http_server() as endpoint:
         base_url = endpoint.origin
         issuer = f"{base_url}/application/o/test/"
-        app = build_mock_oidc_app(
-            issuer_url=issuer, private_key=private_key, public_key=public_key, authentik_compatible=True
-        )
+        app = build_mock_oidc_app(issuer_url=issuer, authentik_compatible=True)
         async with endpoint.serve(app), httpx.AsyncClient(base_url=base_url, follow_redirects=False) as client:
             token_responses = await _authorization_and_refresh_tokens(
                 client, authorization_path="/application/o/authorize/", token_path="/application/o/token/"
@@ -674,15 +621,18 @@ async def test_authentik_compatible_mock_access_tokens_match_authentik_audience_
 
 
 async def test_default_mock_access_token_audience_behavior_is_unchanged() -> None:
-    private_key, public_key = generate_rsa_keypair()
     with bind_http_server() as endpoint:
         issuer = endpoint.origin
-        app = build_mock_oidc_app(issuer_url=issuer, private_key=private_key, public_key=public_key)
+        app = build_mock_oidc_app(issuer_url=issuer)
         async with endpoint.serve(app), httpx.AsyncClient(base_url=issuer, follow_redirects=False) as client:
             issued, refreshed = await _authorization_and_refresh_tokens(
                 client, authorization_path="/authorize", token_path="/token"
             )
 
+            [jwk] = (await client.get("/jwks")).raise_for_status().json()["keys"]
+
+    public_key = RSAAlgorithm.from_jwk(jwk)
+    assert isinstance(public_key, RSAPublicKey)
     issued_claims = jwt.decode(
         issued["access_token"],
         public_key,

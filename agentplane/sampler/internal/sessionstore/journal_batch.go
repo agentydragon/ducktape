@@ -38,17 +38,6 @@ func (batch *transactionJournalBatch) flush(ctx context.Context, tx *sql.Tx) err
 	return nil
 }
 
-func (batch *transactionJournalBatch) notify(ctx context.Context, tx *sql.Tx) error {
-	if batch.notified {
-		return nil
-	}
-	if err := notify(ctx, tx); err != nil {
-		return err
-	}
-	batch.notified = true
-	return nil
-}
-
 // flushBeforeRead makes appended rows and their cursor visible to subsequent
 // reads in this transaction. Its wakeup remains transactional and is emitted once.
 func (batch *transactionJournalBatch) flushBeforeRead(ctx context.Context, tx *sql.Tx, sessionID string) error {

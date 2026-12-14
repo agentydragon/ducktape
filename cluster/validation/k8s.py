@@ -42,13 +42,11 @@ class Condition(CamelCaseModel):
     message: str | None = None
 
 
-class K8sResource(BaseModel):
+class K8sResource(CamelCaseModel):
     """Parsed Kubernetes resource from YAML (generic base; see module docstring)."""
 
-    model_config = ConfigDict(populate_by_name=True)
-
     kind: str
-    api_version: str = Field(default="", alias="apiVersion")
+    api_version: str = ""
     metadata: K8sMetadata = Field(default_factory=K8sMetadata)
 
     @property
@@ -209,7 +207,7 @@ class RbacRoleRef(CamelCaseModel):
 
 
 class RoleBindingResource(K8sResource):
-    role_ref: RbacRoleRef | None = Field(default=None, alias="roleRef")
+    role_ref: RbacRoleRef | None = None
 
 
 class SecretStoreKubernetesProvider(CamelCaseModel):

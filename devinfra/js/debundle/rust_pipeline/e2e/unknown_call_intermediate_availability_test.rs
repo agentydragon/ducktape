@@ -21,25 +21,25 @@ fn heritage_read_proof_does_not_cover_other_class_evaluation() {
              later = 42;\n\
              console.log(globalThis.observed, later);\n"
         );
-        let mut colocated = FixtureOpts::new(
+        let colocated = FixtureOpts::new(
             &source,
             vec![logical_module_with_anon(
                 "all",
                 &binding_members(["later", "Core", "holder", "Derived"]),
                 &["later = 42;"],
             )],
-        );
-        colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+        )
+        .without_synchronous_module_loader();
         assert_preserved_entry_output(&run_fixture(colocated), "0 42\n");
 
-        let mut split = FixtureOpts::new(
+        let split = FixtureOpts::new(
             &source,
             vec![
                 logical_module("classes", &binding_members(["Core", "holder", "Derived"])),
                 logical_module_with_anon("later", &[Member::new("later")], &["later = 42;"]),
             ],
-        );
-        split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+        )
+        .without_synchronous_module_loader();
         expect_atomic_conflict_rejection(split, &["classes", "later"], &[]);
     }
 }
@@ -83,14 +83,15 @@ impl ClassSplitCase {
             .map(|peer| ("static/peer", peer))
             .into_iter()
             .collect();
-        let mut colocated = FixtureOpts::new(self.source, vec![self.colocated])
+        let colocated = FixtureOpts::new(self.source, vec![self.colocated])
             .with_unassigned_mode(unassigned_mode_inline())
-            .with_extra_chunks(&peer);
-        colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+            .with_extra_chunks(&peer)
+            .without_synchronous_module_loader();
         assert_preserved_entry_output(&run_fixture(colocated), self.colocated_output);
 
-        let mut split = FixtureOpts::new(self.source, self.split).with_extra_chunks(&peer);
-        split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+        let split = FixtureOpts::new(self.source, self.split)
+            .with_extra_chunks(&peer)
+            .without_synchronous_module_loader();
         match self.outcome {
             SplitOutcome::Conflict(modules) => {
                 expect_atomic_conflict_rejection(split, modules, &[])

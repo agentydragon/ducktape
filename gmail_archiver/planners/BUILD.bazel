@@ -14,25 +14,10 @@ py_library(
 )
 
 py_library(
-    name = "anthem_eob",
-    srcs = ["anthem_eob.py"],
+    name = "anthem",
+    srcs = ["anthem.py"],
     visibility = ["//:__subpackages__"],
-    deps = [
-        ":age_archive",
-        "//gmail_archiver:inbox",
-        "//gmail_archiver:plan",
-    ],
-)
-
-py_library(
-    name = "anthem_reimbursement",
-    srcs = ["anthem_reimbursement.py"],
-    visibility = ["//:__subpackages__"],
-    deps = [
-        ":age_archive",
-        "//gmail_archiver:inbox",
-        "//gmail_archiver:plan",
-    ],
+    deps = [":age_archive"],
 )
 
 py_library(
@@ -42,9 +27,7 @@ py_library(
     deps = [
         ":age_archive",
         "//gmail_archiver:date_patterns",
-        "//gmail_archiver:inbox",
         "//gmail_archiver:models",
-        "//gmail_archiver:plan",
         "@pypi//python_dateutil",
     ],
 )
@@ -56,9 +39,7 @@ py_library(
     deps = [
         ":age_archive",
         "//gmail_archiver:event_classifier",
-        "//gmail_archiver:inbox",
         "//gmail_archiver:models",
-        "//gmail_archiver:plan",
     ],
 )
 
@@ -118,9 +99,7 @@ py_library(
     deps = [
         ":age_archive",
         "//gmail_archiver:date_patterns",
-        "//gmail_archiver:inbox",
         "//gmail_archiver:models",
-        "//gmail_archiver:plan",
     ],
 )
 
@@ -175,6 +154,7 @@ py_test(
     srcs = ["test_age_archive.py"],
     deps = [
         ":age_archive",
+        ":anthem",
         ":conftest",
         "//:conftest",
         "//gmail_api:labels",

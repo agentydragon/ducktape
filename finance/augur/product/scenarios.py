@@ -84,32 +84,29 @@ from finance.augur.sim.tax_profile import FilingStatus, TaxProfile, compile_inco
 from finance.augur.sim.world import World
 
 PRIMARY_ACCOUNT_ID = AccountId("checking")
-SPEND_SINK_AGENT_ID = AgentId("spend_sink")
-SPEND_SINK_ACCOUNT_ID = AccountId("checking")
+
+
+def _counterparty(agent: str) -> AccountRef:
+    return AccountRef(agent_id=AgentId(agent), account_id=AccountId("checking"))
+
+
+_SPEND_SINK = _counterparty("spend_sink")
+_LANDLORD = _counterparty("landlord")
+_TAX_AUTHORITY = _counterparty("tax_authority")
+_PROPERTY_SELLER = _counterparty("property_seller")
+_MORTGAGE_LENDER = _counterparty("mortgage_lender")
+_HOA = _counterparty("hoa")
+_INSURER = _counterparty("insurer")
+_MAINTENANCE_VENDOR = _counterparty("maintenance_vendor")
+_TENANT = _counterparty("tenant")
+_PROPERTY_MANAGEMENT = _counterparty("property_management_agency")
+
 SPEND_OBLIGATION_ID = "monthly_spend"
-LANDLORD_AGENT_ID = AgentId("landlord")
-LANDLORD_ACCOUNT_ID = AccountId("checking")
 RENT_OBLIGATION_ID = "outside_rent"
-TAX_AUTHORITY_AGENT_ID = AgentId("tax_authority")
-TAX_AUTHORITY_ACCOUNT_ID = AccountId("checking")
-PROPERTY_SELLER_AGENT_ID = AgentId("property_seller")
-PROPERTY_SELLER_ACCOUNT_ID = AccountId("checking")
-MORTGAGE_LENDER_AGENT_ID = AgentId("mortgage_lender")
-MORTGAGE_LENDER_ACCOUNT_ID = AccountId("checking")
-HOA_AGENT_ID = AgentId("hoa")
-HOA_ACCOUNT_ID = AccountId("checking")
 HOA_OBLIGATION_ID = "hoa_dues"
-INSURER_AGENT_ID = AgentId("insurer")
-INSURER_ACCOUNT_ID = AccountId("checking")
 INSURANCE_OBLIGATION_ID = "homeowners_insurance"
-MAINTENANCE_VENDOR_AGENT_ID = AgentId("maintenance_vendor")
-MAINTENANCE_VENDOR_ACCOUNT_ID = AccountId("checking")
 MAINTENANCE_OBLIGATION_ID = "property_maintenance"
-TENANT_AGENT_ID = AgentId("tenant")
-TENANT_ACCOUNT_ID = AccountId("checking")
 RENTAL_INCOME_CAUSE_ID = "rental_income"
-PROPERTY_MANAGEMENT_AGENT_ID = AgentId("property_management_agency")
-PROPERTY_MANAGEMENT_ACCOUNT_ID = AccountId("checking")
 MANAGEMENT_FEE_CAUSE_ID = "management_fee"
 LEASING_FEE_CAUSE_ID = "leasing_fee"
 # The wire has no land-fraction field. 20% land / 80% building is a common cost-segregation
@@ -225,18 +222,14 @@ def build_situation(
     currency = Currency(code=scenario_key.currency_code, quantum=scenario_key.currency_quantum)
     primary = AccountRef(agent_id=primary_agent_id, account_id=PRIMARY_ACCOUNT_ID)
 
-    accounts = [
-        (primary, currency.quanta(initial_cash)),
-        _empty_account(SPEND_SINK_AGENT_ID, SPEND_SINK_ACCOUNT_ID),
-        _empty_account(TAX_AUTHORITY_AGENT_ID, TAX_AUTHORITY_ACCOUNT_ID),
-    ]
+    accounts = [(primary, currency.quanta(initial_cash)), (_SPEND_SINK, 0), (_TAX_AUTHORITY, 0)]
     obligations = [
         Obligation(
             schedule=Recurring(start_month=0, end_month=end_month),
             obligation_id=SPEND_OBLIGATION_ID,
             obligation_type=ObligationType.CASH_SPEND,
             from_account=primary,
-            to_account=AccountRef(agent_id=SPEND_SINK_AGENT_ID, account_id=SPEND_SINK_ACCOUNT_ID),
+            to_account=_SPEND_SINK,
             amount_due=_monthly_spend_amount(scenario_key, currency=currency),
             property_id=None,
             deduction_category=None,
@@ -246,14 +239,14 @@ def build_situation(
 
     if scenario_key.monthly_rent > 0:
         assert scenario_key.rental_location_id is not None  # wire validator guarantees
-        accounts.append(_empty_account(LANDLORD_AGENT_ID, LANDLORD_ACCOUNT_ID))
+        accounts.append((_LANDLORD, 0))
         obligations.append(
             Obligation(
                 schedule=Recurring(start_month=0, end_month=end_month),
                 obligation_id=RENT_OBLIGATION_ID,
                 obligation_type=ObligationType.OUTSIDE_RENT,
                 from_account=primary,
-                to_account=AccountRef(agent_id=LANDLORD_AGENT_ID, account_id=LANDLORD_ACCOUNT_ID),
+                to_account=_LANDLORD,
                 amount_due=_indexed(
                     currency.quanta(scenario_key.monthly_rent),
                     RentKey(location_id=LocationId(scenario_key.rental_location_id)),
@@ -269,9 +262,9 @@ def build_situation(
         agent_id=primary_agent_id,
         filing_status=FilingStatus.SINGLE,
         jurisdiction_ids=[JurisdictionId("federal_us"), JurisdictionId("california")],
-        tax_authority_agent_id=TAX_AUTHORITY_AGENT_ID,
+        tax_authority_agent_id=_TAX_AUTHORITY.agent_id,
         payment_account_id=PRIMARY_ACCOUNT_ID,
-        tax_authority_account_id=TAX_AUTHORITY_ACCOUNT_ID,
+        tax_authority_account_id=_TAX_AUTHORITY.account_id,
     )
     jurisdictions = load_jurisdictions_for([profile])
     tax_profile = compile_profile(profile, jurisdictions, currency=currency)
@@ -280,11 +273,11 @@ def build_situation(
     if scenario_key.property_purchase is not None:
         purchase = scenario_key.property_purchase
         property_ = properties_by_id[purchase.property_id]
-        accounts.append(_empty_account(PROPERTY_SELLER_AGENT_ID, PROPERTY_SELLER_ACCOUNT_ID))
+        accounts.append((_PROPERTY_SELLER, 0))
         mortgage = _mortgage_for(purchase, property_, currency=currency)
         interest_deduction = None
         if mortgage is not None:
-            accounts.append(_empty_account(MORTGAGE_LENDER_AGENT_ID, MORTGAGE_LENDER_ACCOUNT_ID))
+            accounts.append((_MORTGAGE_LENDER, 0))
             if purchase.is_primary_residence:
                 interest_deduction = MortgageInterestDeduction(
                     liability_id=mortgage.liability_id,
@@ -298,14 +291,10 @@ def build_situation(
         for expense in _property_expenses(scenario_key, property_=property_, primary=primary, currency=currency):
             accounts.append((expense.to_account, 0))
             obligations.append(expense)
-        rental_wiring = _wire_landlord_rental(
-            purchase,
-            property_=property_,
-            primary_agent_id=primary_agent_id,
-            horizon_months=horizon_months,
-            currency=currency,
+        rental = _wire_landlord_rental(
+            purchase, property_=property_, owner=primary, horizon_months=horizon_months, currency=currency
         )
-        accounts.extend(rental_wiring.accounts)
+        accounts.extend(rental.accounts)
         home = Home(
             housing=_housing(
                 purchase,
@@ -319,15 +308,15 @@ def build_situation(
                 property_id=property_.id,
                 owner_agent_id=primary_agent_id,
                 from_account_id=PRIMARY_ACCOUNT_ID,
-                tax_authority_agent_id=TAX_AUTHORITY_AGENT_ID,
-                tax_authority_account_id=TAX_AUTHORITY_ACCOUNT_ID,
+                tax_authority_agent_id=_TAX_AUTHORITY.agent_id,
+                tax_authority_account_id=_TAX_AUTHORITY.account_id,
                 # The app's month 0 is January of the year its bundled income-tax tables are law for.
                 start_year=one({rules.law_year for rules in tax_profile.jurisdictions}),
                 start_month=0,
                 end_month=end_month,
             ),
             interest_deduction=interest_deduction,
-            cashflows=(*rental_wiring.scheduled_property_cashflows, *rental_wiring.recurring_property_cashflows),
+            cashflows=rental.cashflows,
         )
 
     tender_policy = _tender_policy(
@@ -503,25 +492,6 @@ def compose(situation: Situation, market: MarketPath) -> World:
     return world
 
 
-def _resolve_monthly_rent(rental: RentalIncomePlan, *, property_: Property) -> Decimal:
-    """Resolve full-property gross monthly rent for a landlord rental.
-
-    User-supplied `full_property_monthly_rent` wins. Otherwise fall back to the
-    deployment's `Property.rent_estimate`. The caller scales the resulting full-property
-    rent by `fraction_rented` and vacancy. If neither rent source is set, reject the request —
-    the deployment is missing data the scenario needs.
-    """
-
-    if rental.full_property_monthly_rent is not None:
-        return rental.full_property_monthly_rent
-    if property_.rent_estimate is None:
-        raise ValueError(
-            f"property {property_.id!r} has no rent_estimate and the scenario did not supply "
-            "full_property_monthly_rent; one or the other is required to model rental income"
-        )
-    return _amount(property_.rent_estimate)
-
-
 def _property_expenses(
     scenario_key: ScenarioKey, *, property_: Property, primary: AccountRef, currency: Currency
 ) -> Iterator[Obligation]:
@@ -555,44 +525,28 @@ def _property_expenses(
         )
 
     if property_.hoa_monthly > 0:
-        yield bill(
-            HOA_OBLIGATION_ID,
-            ObligationType.HOA_DUES,
-            AccountRef(agent_id=HOA_AGENT_ID, account_id=HOA_ACCOUNT_ID),
-            _amount(property_.hoa_monthly),
-        )
+        yield bill(HOA_OBLIGATION_ID, ObligationType.HOA_DUES, _HOA, _amount(property_.hoa_monthly))
     # Heuristics for landlord insurance (DP-3 vs HO-3) and higher rental upkeep.
     if scenario_key.annual_insurance_pct > 0:
         yield bill(
             INSURANCE_OBLIGATION_ID,
             ObligationType.HOMEOWNERS_INSURANCE,
-            AccountRef(agent_id=INSURER_AGENT_ID, account_id=INSURER_ACCOUNT_ID),
+            _INSURER,
             monthly_cost(scenario_key.annual_insurance_pct, landlord_multiplier=1.20),
         )
     if scenario_key.annual_maintenance_pct > 0:
         yield bill(
             MAINTENANCE_OBLIGATION_ID,
             ObligationType.PROPERTY_MAINTENANCE,
-            AccountRef(agent_id=MAINTENANCE_VENDOR_AGENT_ID, account_id=MAINTENANCE_VENDOR_ACCOUNT_ID),
+            _MAINTENANCE_VENDOR,
             monthly_cost(scenario_key.annual_maintenance_pct, landlord_multiplier=1.50),
         )
 
 
 @dataclass(frozen=True)
-class LandlordRentalWiring:
-    """Per-property landlord rental wiring produced by `_wire_landlord_rental`. Caller
-    extends its parallel account/property cashflow lists with these
-    fields — one merge site per property, instead of mutating caller-owned lists
-    threaded through the helper as kwargs."""
-
-    accounts: tuple[tuple[AccountRef, int], ...]
-    recurring_property_cashflows: tuple[PropertyCashflow, ...]
-    scheduled_property_cashflows: tuple[PropertyCashflow, ...]
-
-
-_EMPTY_LANDLORD_RENTAL_WIRING = LandlordRentalWiring(
-    accounts=(), recurring_property_cashflows=(), scheduled_property_cashflows=()
-)
+class _LandlordRental:
+    accounts: tuple[tuple[AccountRef, int], ...] = ()
+    cashflows: tuple[PropertyCashflow, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -609,13 +563,8 @@ class _RentalCashflowTerms:
 
 
 def _wire_landlord_rental(
-    purchase: PropertyPurchase,
-    *,
-    property_: Property,
-    primary_agent_id: AgentId,
-    horizon_months: int,
-    currency: Currency,
-) -> LandlordRentalWiring:
+    purchase: PropertyPurchase, *, property_: Property, owner: AccountRef, horizon_months: int, currency: Currency
+) -> _LandlordRental:
     """Wire up tenant→owner rent + owner→agency management/leasing fees.
 
     Tenant rent and agency fees follow the property's effective rented-fraction timeline:
@@ -628,122 +577,97 @@ def _wire_landlord_rental(
 
     terms = _rental_cashflow_terms(purchase, property_=property_)
     if terms is None:
-        return _EMPTY_LANDLORD_RENTAL_WIRING
-    rent_series = RentKey(location_id=LocationId(property_.location_id))
-    base_monthly_rent = terms.base_monthly_rent
-    vacancy_multiplier = terms.vacancy_multiplier
-    rental_segments = _rental_cashflow_segments(purchase, horizon_months=horizon_months)
-    if not rental_segments:
-        return _EMPTY_LANDLORD_RENTAL_WIRING
+        return _LandlordRental()
+    segments = _rental_cashflow_segments(purchase, horizon_months=horizon_months)
+    if not segments:
+        return _LandlordRental()
 
-    owner = AccountRef(agent_id=primary_agent_id, account_id=PRIMARY_ACCOUNT_ID)
-    agency = AccountRef(agent_id=PROPERTY_MANAGEMENT_AGENT_ID, account_id=PROPERTY_MANAGEMENT_ACCOUNT_ID)
-    accounts = [_empty_account(TENANT_AGENT_ID, TENANT_ACCOUNT_ID)]
-    recurring_property_cashflows: list[PropertyCashflow] = []
-    scheduled_property_cashflows: list[PropertyCashflow] = []
-    for segment in rental_segments:
-        leased_monthly_rent = base_monthly_rent * segment.fraction_rented
-        base_monthly_collected = round_currency_amount(
-            leased_monthly_rent * vacancy_multiplier, quantum=currency.quantum
+    accounts = [(_TENANT, 0)]
+    management = purchase.rental_management
+    if management is not None:
+        accounts.append((_PROPERTY_MANAGEMENT, 0))
+
+    rent_series = RentKey(location_id=LocationId(property_.location_id))
+
+    def indexed(amount: Decimal) -> IndexedAmount:
+        return _indexed(currency.quanta(amount), rent_series, adjustment_period_months=12)
+
+    def agency_fee(schedule: Schedule, cause_id: str, amount: IndexedAmount) -> PropertyCashflow:
+        return PropertyCashflow(
+            schedule=schedule,
+            property_id=property_.id,
+            cause_id=cause_id,
+            from_account=owner,
+            to_account=_PROPERTY_MANAGEMENT,
+            amount=amount,
+            income_category=None,
+            deduction_category="ordinary",  # Both agency fees are Schedule E deductions.
         )
-        recurring_property_cashflows.append(
+
+    # Price each segment once, preserving declaration order across segments.
+    leasing_fees: list[PropertyCashflow] = []
+    rents: list[PropertyCashflow] = []
+    management_fees: list[PropertyCashflow] = []
+    for segment in segments:
+        schedule = Recurring(start_month=segment.start_month, end_month=segment.end_month)
+        leased = terms.base_monthly_rent * segment.fraction_rented
+        collected = round_currency_amount(leased * terms.vacancy_multiplier, quantum=currency.quantum)
+        rents.append(
             PropertyCashflow(
-                schedule=Recurring(start_month=segment.start_month, end_month=segment.end_month),
+                schedule=schedule,
                 property_id=property_.id,
                 cause_id=f"{RENTAL_INCOME_CAUSE_ID}:{property_.id}",
-                from_account=AccountRef(agent_id=TENANT_AGENT_ID, account_id=TENANT_ACCOUNT_ID),
+                from_account=_TENANT,
                 to_account=owner,
-                amount=_indexed(currency.quanta(base_monthly_collected), rent_series, adjustment_period_months=12),
-                # Rental income is ordinary income (taxed at owner's marginal bracket).
-                # §469 passive-loss limitation is not modeled.
-                income_category=ORDINARY_INCOME,
+                amount=indexed(collected),
+                income_category=ORDINARY_INCOME,  # §469 passive-loss limitation is not modeled.
                 deduction_category=None,
             )
         )
+        if management is None:
+            continue
+        if management.management_fee_pct > 0:
+            fraction = _amount(management.management_fee_pct) / Decimal(100)
+            monthly_fee = round_currency_amount(collected * fraction, quantum=currency.quantum)
+            management_fees.append(
+                agency_fee(schedule, f"{MANAGEMENT_FEE_CAUSE_ID}:{property_.id}", indexed(monthly_fee))
+            )
+        if management.leasing_fee_months > 0:
+            fee = indexed(
+                round_currency_amount(leased * _amount(management.leasing_fee_months), quantum=currency.quantum)
+            )
+            leasing_fees.extend(
+                agency_fee(Once(month=month), f"{LEASING_FEE_CAUSE_ID}:{property_.id}:m{month}", fee)
+                for month in range(segment.start_month, segment.end_month + 1, management.avg_tenancy_months)
+            )
 
-    management = purchase.rental_management
-    if management is not None:
-        accounts.append(_empty_account(PROPERTY_MANAGEMENT_AGENT_ID, PROPERTY_MANAGEMENT_ACCOUNT_ID))
-        management_fee_fraction = Decimal(str(management.management_fee_pct)) / Decimal(100)
-        if management_fee_fraction > 0:
-            for segment in rental_segments:
-                base_monthly_collected = round_currency_amount(
-                    base_monthly_rent * segment.fraction_rented * vacancy_multiplier, quantum=currency.quantum
-                )
-                recurring_property_cashflows.append(
-                    PropertyCashflow(
-                        schedule=Recurring(start_month=segment.start_month, end_month=segment.end_month),
-                        property_id=property_.id,
-                        cause_id=f"{MANAGEMENT_FEE_CAUSE_ID}:{property_.id}",
-                        from_account=owner,
-                        to_account=agency,
-                        amount=_indexed(
-                            currency.quanta(
-                                round_currency_amount(
-                                    base_monthly_collected * management_fee_fraction, quantum=currency.quantum
-                                )
-                            ),
-                            rent_series,
-                            adjustment_period_months=12,
-                        ),
-                        income_category=None,
-                        # Management fee is a Schedule E deduction against rental income.
-                        deduction_category="ordinary",
-                    )
-                )
-        leasing_fee_months_val = Decimal(str(management.leasing_fee_months))
-        if leasing_fee_months_val > 0:
-            for segment in rental_segments:
-                leasing_fee_base = round_currency_amount(
-                    base_monthly_rent * segment.fraction_rented * leasing_fee_months_val, quantum=currency.quantum
-                )
-                scheduled_property_cashflows.extend(
-                    PropertyCashflow(
-                        schedule=Once(month=fire_month),
-                        property_id=property_.id,
-                        cause_id=f"{LEASING_FEE_CAUSE_ID}:{property_.id}:m{fire_month}",
-                        from_account=owner,
-                        to_account=agency,
-                        amount=_indexed(currency.quanta(leasing_fee_base), rent_series, adjustment_period_months=12),
-                        income_category=None,
-                        # Leasing fee is a Schedule E deduction against rental income.
-                        deduction_category="ordinary",
-                    )
-                    for fire_month in range(
-                        segment.start_month, segment.end_month + 1, int(management.avg_tenancy_months)
-                    )
-                )
-    return LandlordRentalWiring(
-        accounts=tuple(accounts),
-        recurring_property_cashflows=tuple(recurring_property_cashflows),
-        scheduled_property_cashflows=tuple(scheduled_property_cashflows),
-    )
+    return _LandlordRental(accounts=tuple(accounts), cashflows=(*leasing_fees, *rents, *management_fees))
 
 
 def _rental_cashflow_terms(purchase: PropertyPurchase, *, property_: Property) -> _RentalCashflowTerms | None:
-    if purchase.initial_rental is not None:
-        return _RentalCashflowTerms(
-            base_monthly_rent=_resolve_monthly_rent(purchase.initial_rental, property_=property_),
-            vacancy_multiplier=Decimal(1) - Decimal(str(purchase.initial_rental.vacancy_pct)),
-        )
-    if not _has_positive_rented_fraction_event(purchase):
-        return None
-    if property_.rent_estimate is None:
+    plan = purchase.initial_rental
+    if plan is None:
+        if not any(
+            isinstance(event, SetRentedFractionEventWire) and event.rented_fraction > 0
+            for event in purchase.lifecycle_events
+        ):
+            return None
+        plan = RentalIncomePlan()
+
+    rent = plan.full_property_monthly_rent
+    if rent is None:
+        rent = property_.rent_estimate
+    if rent is None:
+        if purchase.initial_rental is None:
+            raise ValueError(
+                f"property {property_.id!r} has a future rented-fraction event but no rent_estimate; "
+                "set initial_rental.full_property_monthly_rent so product lowering knows full-property rent"
+            )
         raise ValueError(
-            f"property {property_.id!r} has a future rented-fraction event but no rent_estimate; "
-            "set initial_rental.full_property_monthly_rent so product lowering knows full-property rent"
+            f"property {property_.id!r} has no rent_estimate and the scenario did not supply "
+            "full_property_monthly_rent; one or the other is required to model rental income"
         )
-    return _RentalCashflowTerms(
-        base_monthly_rent=_amount(property_.rent_estimate),
-        vacancy_multiplier=Decimal(1) - Decimal(str(RentalIncomePlan().vacancy_pct)),
-    )
-
-
-def _has_positive_rented_fraction_event(purchase: PropertyPurchase) -> bool:
-    return any(
-        isinstance(event, SetRentedFractionEventWire) and float(event.rented_fraction) > 0.0
-        for event in purchase.lifecycle_events
-    )
+    return _RentalCashflowTerms(base_monthly_rent=rent, vacancy_multiplier=Decimal(1) - _amount(plan.vacancy_pct))
 
 
 def _rental_cashflow_segments(purchase: PropertyPurchase, *, horizon_months: int) -> tuple[_RentalCashflowSegment, ...]:
@@ -793,8 +717,8 @@ def _mortgage_for(purchase: PropertyPurchase, property_: Property, *, currency: 
         return None
     return MortgageFinancing(
         liability_id=LiabilityId(f"{property_.id}_mortgage"),
-        lender_agent_id=MORTGAGE_LENDER_AGENT_ID,
-        lender_account_id=MORTGAGE_LENDER_ACCOUNT_ID,
+        lender_agent_id=_MORTGAGE_LENDER.agent_id,
+        lender_account_id=_MORTGAGE_LENDER.account_id,
         # Derived from the rounded down payment rather than rounded independently from the
         # percentage: the down payment and the principal must sum to the price exactly, and two
         # half-quantum roundings of a split can each go up and overshoot it by one.
@@ -875,8 +799,8 @@ def _housing(
                 market=property_.location_id,
                 buyer_agent_id=primary_agent_id,
                 buyer_account_id=PRIMARY_ACCOUNT_ID,
-                seller_agent_id=PROPERTY_SELLER_AGENT_ID,
-                seller_account_id=PROPERTY_SELLER_ACCOUNT_ID,
+                seller_agent_id=_PROPERTY_SELLER.agent_id,
+                seller_account_id=_PROPERTY_SELLER.account_id,
                 purchase_price=currency.quanta(purchase_price),
                 down_payment=currency.quanta(_down_payment_for(purchase, property_, currency=currency)),
                 buyer_closing_cost=currency.quanta(
@@ -937,12 +861,6 @@ def _monthly_spend_amount(scenario_key: ScenarioKey, *, currency: Currency) -> A
     if scenario_key.spend_index == SpendIndex.NONE:
         return currency.quanta(scenario_key.monthly_spend)
     raise ValueError(f"unsupported spend_index: {scenario_key.spend_index!r}")
-
-
-def _empty_account(agent_id: AgentId, account_id: AccountId) -> tuple[AccountRef, int]:
-    """A counterparty's account, opening empty."""
-
-    return AccountRef(agent_id=agent_id, account_id=account_id), 0
 
 
 def _indexed(base_amount: int, series: InflationKey | RentKey, *, adjustment_period_months: int) -> IndexedAmount:

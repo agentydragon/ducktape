@@ -8,6 +8,7 @@ import (
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
@@ -19,7 +20,8 @@ type ResponseEvidence struct {
 	ProgressLease time.Duration
 }
 
-func (e *ResponseEvidence) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord) error {
+func (e *ResponseEvidence) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
+	batchSize := len(records)
 	semanticProgress := false
 	for _, r := range records {
 		semanticProgress = semanticProgress || r.SemanticProgress
@@ -29,7 +31,8 @@ func (e *ResponseEvidence) RecordBatch(ctx context.Context, records []protocol.E
 	}
 	start := time.Now()
 	var finished time.Time
-	err := e.Store.transaction(ctx, "sampler.record_provider_evidence", func(ctx context.Context, tx *sql.Tx) error {
+	var databaseTiming postgres.NamedTransactionTiming
+	transaction := func(ctx context.Context, tx *sql.Tx) error {
 		samplermetrics.Phase(ctx, "begin_and_name", start)
 		step := time.Now()
 		conversation, err := lockOwnerHeader(ctx, tx, e.Owner)
@@ -53,6 +56,7 @@ func (e *ResponseEvidence) RecordBatch(ctx context.Context, records []protocol.E
 		}
 		samplermetrics.Phase(ctx, "attempt_and_session", step)
 		step = time.Now()
+		records = next.AppendTo(records)
 		session.pendingJournal = make([][]byte, 0, 3*len(records))
 		var startedSources []int64
 		var startedItems []string
@@ -97,11 +101,16 @@ func (e *ResponseEvidence) RecordBatch(ctx context.Context, records []protocol.E
 		samplermetrics.Phase(ctx, "append", step)
 		finished = time.Now()
 		return nil
-	})
+	}
+	err := e.Store.transactionWithTiming(ctx, "sampler.record_provider_evidence", nil, &databaseTiming, transaction)
 	if !finished.IsZero() {
 		samplermetrics.Phase(ctx, "commit", finished)
 	}
-	samplermetrics.Transaction(ctx, start, len(records), err)
+	samplermetrics.Transaction(ctx, start, len(records), len(records) > batchSize, err)
+	samplermetrics.DatabaseTransactionPhase(ctx, "begin", databaseTiming.Begin)
+	if databaseTiming.NameAttempted {
+		samplermetrics.DatabaseTransactionPhase(ctx, "name", databaseTiming.Name)
+	}
 	return err
 }
 

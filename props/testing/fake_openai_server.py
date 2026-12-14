@@ -30,7 +30,7 @@ from openai.types.responses.response_reasoning_item import ResponseReasoningItem
 from pydantic import ValidationError
 
 from openai_utils.model import (
-    AssistantMessageOut,
+    AssistantMessage,
     FunctionCallItem,
     InputTokensDetails,
     Model,
@@ -54,7 +54,7 @@ def _to_sdk_output_item(item: ResponseOutItem) -> _SDKOutputItem:
 
     FunctionCallItem and ReasoningItem fields match the SDK closely, so
     model_dump() + model_validate() works with minimal fixups.
-    AssistantMessageOut uses different field names and needs explicit construction.
+    Assistant messages need an output status and an annotations list on each part.
     """
     if isinstance(item, FunctionCallItem):
         return ResponseFunctionToolCall.model_validate(
@@ -62,7 +62,7 @@ def _to_sdk_output_item(item: ResponseOutItem) -> _SDKOutputItem:
         )
     if isinstance(item, ReasoningItem):
         return ResponseReasoningItem.model_validate(item.model_dump() | {"id": item.id or "rs_test"})
-    if isinstance(item, AssistantMessageOut):
+    if isinstance(item, AssistantMessage):
         return ResponseOutputMessage(
             type="message",
             role="assistant",
@@ -72,7 +72,7 @@ def _to_sdk_output_item(item: ResponseOutItem) -> _SDKOutputItem:
                 ResponseOutputText.model_validate(
                     {"type": "output_text", "text": part.text, "annotations": part.annotations or []}
                 )
-                for part in item.content
+                for part in item.content or []
             ],
         )
     raise ValueError(f"Unexpected output item type: {type(item)}")

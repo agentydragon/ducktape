@@ -1,23 +1,27 @@
 # Operations CLI on a private production app
 
-Measurements, 2026-11-30: the [operations CLI](../../README.md) on a private
-production app (Vite build, `browser-page` host profile). This report keeps the
-measurements; open work lives in [PLAN.md](../../PLAN.md#reach-production-scale-application-bundles).
-The harness and per-chunk detail (real names, snippets) live in the private repo
-beside the app snapshot; this report names no app chunks or identifiers.
+On 2026-11-30 and 2026-12-01 we ran the [Operations CLI](../../README.md) on a private
+Vite build with the `browser-page` host profile. The [whole-entry trial](#whole-entry-peeled-2026-12-01)
+eventually moved all 9,707 executable entry units. That measures acceptance of a requested
+split. It does not establish that the workers match the app's original source modules.
+
+See the [plan](../../PLAN.md#follow-up-work) for open work on large graphs. The harness
+and per-chunk details stay in the private repository with the snapshot.
+
+## Runs and inputs
 
 | Run     | Ducktape                                      | Includes                                                                   |
 | ------- | --------------------------------------------- | -------------------------------------------------------------------------- |
 | current | `eb16667a34` (#21112 tip; devel `1810c1f664`) | #21105 retained declarations, #21108 `new.target`, #21112 tagged templates |
 | before  | `cdf8302bfa` (devel)                          | —                                                                          |
 
-Landed after `1810c1f664`, not measured here: #21114 (any single-name
+The two runs above predate #21114 (any single-name
 declaration whose initializer lowers moves), #21117 (destructuring declarations
 move), #21118 (class expressions and effectful class definitions move), #21121
 (allocation-only declarations that read bindings cross effects). All target
 retained-declaration shapes or peel refusals below.
 
-## Latest run: devel `ba1432d497`
+## Trivial moves at `ba1432d497`
 
 Includes everything since `1810c1f664`: #21114/#21117/#21118 more movable
 declarations, #21119 dynamic-import step 2, #21120 retained statements, #21121
@@ -28,8 +32,8 @@ private members, the profiling speedups #21124–#21141.
 |                                             |     `cdf8302bfa` |  `1810c1f664` | `ba1432d497` |
 | ------------------------------------------- | ---------------: | ------------: | -----------: |
 | chunks accepting a trivial move, real input |             8/84 |          9/84 |        79/84 |
-| entry graph accepts a trivial move          | after ~400 stubs | after 2 stubs |      pending |
-| entry peel, units moved                     |                0 |             0 |      pending |
+| entry graph accepts a trivial move          | after ~400 stubs | after 2 stubs |   unreported |
+| entry peel, units moved                     |                0 |             0 |   unreported |
 
 Refused on real input at `ba1432d497`, each on its own units:
 
@@ -50,7 +54,10 @@ Accepted trivial moves, wall time and peak RSS:
 | lazy + vendor         | 62–99 s (median 73), 1.8–2.3 GiB    | 36–68 s (median 40), 1.2–2.0 GiB |
 | import-free           | 0.7–3.9 s                           | 0.5–8.7 s                        |
 
-Sections below describe the `cdf8302bfa` and `1810c1f664` runs.
+## Initial comparison
+
+The headline and timing tables compare `cdf8302bfa` (before) with the #21112 build (current).
+The [later peel trials](#trajectory-2026-11-30-to-2026-12-01) identify their own builds.
 
 Input: 84 chunks, 46,977 top-level units (`topLevelStatements` ordinals).
 
@@ -381,14 +388,14 @@ requests, and with it all 48 blocks are accepted unmerged.
 
 Entry executable units peeled front to back in one accepted run (of 9,707):
 
-| Units | Share | Enabled by                                                                                    |
-| ----: | ----: | --------------------------------------------------------------------------------------------- |
-|   420 |    4% | forward blocks over devel with #21114–#21122 (#21151)                                         |
-| 4,800 |   49% | dynamic-import step 3, units with literal `import()` move (#21184)                            |
-| 5,442 |   56% | same, the whole stretch before units kept with `import.meta.url` readers (#21194)             |
-| 8,785 | 90.5% | origin-relative `import.meta.url` units move (#21199; #21201)                                 |
-| 9,585 | 98.7% | template-object provider always first (#21207, open)                                          |
-| 9,707 |  100% | #21207 plus merging the last four blocks (peel script); 48 unmerged blocks with #21210 (open) |
+| Units | Share | Enabled by                                                                             |
+| ----: | ----: | -------------------------------------------------------------------------------------- |
+|   420 |    4% | forward blocks over devel with #21114–#21122 (#21151)                                  |
+| 4,800 |   49% | dynamic-import step 3, units with literal `import()` move (#21184)                     |
+| 5,442 |   56% | same, the whole stretch before units kept with `import.meta.url` readers (#21194)      |
+| 8,785 | 90.5% | origin-relative `import.meta.url` units move (#21199; #21201)                          |
+| 9,585 | 98.7% | template-object provider always first (#21207)                                         |
+| 9,707 |  100% | #21207 plus merging the last four blocks (peel script); 48 unmerged blocks with #21210 |
 
 ## Timing and memory
 

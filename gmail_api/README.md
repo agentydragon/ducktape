@@ -1,6 +1,9 @@
 # gmail_api
 
 The archiver and Google MCP server share Gmail label models, filter criteria and message headers.
+[`GmailModel`](model.py) accepts Gmail's camelCase keys and Python field names. Use `to_gmail()`
+for request bodies so nested models use Gmail keys and omit `None` while retaining empty lists.
+
 The archiver requires known criteria when replaying filters, treats absent action label lists as empty,
 and reads metadata-only messages. Its response models live in `gmail_archiver/gmail_api_models.py`.
 

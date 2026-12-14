@@ -1,0 +1,7 @@
+members:
+  - name: isNewLine
+    selector:
+      binding: { name: isNewLine, kind: function_declaration }
+  - name: nextLineBreak
+    selector:
+      binding: { name: nextLineBreak, kind: function_declaration }

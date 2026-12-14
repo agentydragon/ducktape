@@ -7,6 +7,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Error
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Prototypes
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise.Intrinsics
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Symbol
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Prototypes
 
 @[expose] public section
@@ -22,7 +23,18 @@ def ecmascriptBindings : List (String × String) :=
   CollectionKind.all.map (fun k => (k.global, k.identity)) ++
   [("FinalizationRegistry", IntrinsicName.finalizationRegistry)] ++
   sameNames ["Date", "String", "Number", "Proxy", "parseFloat", "parseInt", IntrinsicName.encodeURIComponent] ++
-  IntegerViewKind.all.map (fun kind => (kind.name, kind.identity))
+  IntegerViewKind.all.map (fun kind => (kind.name, kind.identity.handle))
+
+/-- The isolated realm exposes its global this value through the writable
+globalThis binding and its standard constructors through ordinary global
+object properties. These reads need evidence separate from identifier reads. -/
+def ecmascriptGlobal : HostPremises :=
+  { typeofIdentities := [("globalThis", .object)]
+    refs := (.binding "globalThis", .identity "globalThis") ::
+      (.property Symbol.prototypeHandle "toString", .identity Symbol.toStringHandle) ::
+      (.property Symbol.prototypeHandle "valueOf", .identity Symbol.valueOfHandle) ::
+      (("globalThis", "globalThis") :: ecmascriptBindings).map fun (key, id) =>
+        (.property "globalThis" key, .identity id) }
 
 def mapIteratorFunctions : List String :=
   [Collection.mapPrototypeValuesHandle, Collection.mapIteratorPrototypeNextHandle, Iterator.prototypeIteratorHandle]
@@ -34,7 +46,7 @@ def ecmascript : HostPremises := Id.run do
   let members := fun owner (rows : List (String × String)) =>
     rows.map fun (key, handle) => member owner key handle
   let fromCharCode := IntrinsicName.stringFromCharCode
-  let mathMethods := ["abs", "clz32", "floor", "log", "max", "min", "random", "round", "sign"].map fun key =>
+  let mathMethods := ["abs", "ceil", "clz32", "floor", "log", "max", "min", "random", "round", "sign"].map fun key =>
     member IntrinsicName.math key (IntrinsicIdentity.member "Math" key).handle
   return {
     typeofBindings := types .function ["BigInt"]
@@ -45,16 +57,22 @@ def ecmascript : HostPremises := Id.run do
       IntrinsicName.arrayPrototypeJoin,
       Object.isHandle, Object.assignHandle, Object.setPrototypeOfHandle,
       "String.prototype.match", "RegExp.prototype[Symbol.match]",
-      Error.isErrorHandle, Error.prototypeToStringHandle] ++ IntegerViewKind.all.map IntegerViewKind.identity)
+      Error.isErrorHandle, Error.prototypeToStringHandle] ++ IntegerViewKind.all.map (·.identity.handle))
     refs := bindings ecmascriptBindings ++
       [member IntrinsicName.reflect "get" IntrinsicName.reflectGet,
        member IntrinsicName.reflect "set" IntrinsicName.reflectSet,
        member IntrinsicName.reflect "ownKeys" IntrinsicName.reflectOwnKeys,
+       member IntrinsicName.reflect "isExtensible" IntrinsicName.reflectIsExtensible,
+       member IntrinsicName.reflect "preventExtensions" IntrinsicName.reflectPreventExtensions,
        member IntrinsicName.symbol "for" IntrinsicName.symbolFor] ++
       members IntrinsicName.object [
         ("assign", Object.assignHandle), ("create", Object.createHandle),
         ("defineProperties", Object.definePropertiesHandle), ("defineProperty", Object.definePropertyHandle),
-        ("is", Object.isHandle), ("getOwnPropertyDescriptor", (IntrinsicIdentity.member "Object" "getOwnPropertyDescriptor").handle),
+        ("hasOwn", Object.hasOwnHandle), ("is", Object.isHandle),
+        ("isExtensible", Object.isExtensibleHandle), ("isFrozen", Object.isFrozenHandle),
+        ("isSealed", Object.isSealedHandle), ("preventExtensions", Object.preventExtensionsHandle),
+        ("seal", Object.sealHandle),
+        ("getOwnPropertyDescriptor", (IntrinsicIdentity.member "Object" "getOwnPropertyDescriptor").handle),
         ("getOwnPropertyDescriptors", Object.getOwnPropertyDescriptorsHandle),
         ("getOwnPropertyNames", Object.getOwnPropertyNamesHandle),
         ("getOwnPropertySymbols", Object.getOwnPropertySymbolsHandle),

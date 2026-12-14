@@ -64,10 +64,23 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		"a short webhook secret":         func(s *Settings) { s.WebhookSecret = secret[:15] },
 		"too little freshness":           func(s *Settings) { s.FreshnessSeconds = 59 },
 		"too much freshness":             func(s *Settings) { s.FreshnessSeconds = 3601 },
+		"repair before cache expiry":     func(s *Settings) { s.PRRepairIntervalSeconds = new(599) },
+		"repair beyond a day":            func(s *Settings) { s.PRRepairIntervalSeconds = new(86401) },
+		"zero repair interval":           func(s *Settings) { s.PRRepairIntervalSeconds = new(0) },
+		"no PR API budget":               func(s *Settings) { s.PRAPIRequestsPerHour = 0 },
+		"too much PR API budget":         func(s *Settings) { s.PRAPIRequestsPerHour = 5001 },
+		"no PR API burst":                func(s *Settings) { s.PRAPIRequestBurst = 0 },
+		"too much PR API burst":          func(s *Settings) { s.PRAPIRequestBurst = 101 },
 		"a tiny body limit":              func(s *Settings) { s.MaxBodyBytes = 1023 },
 		"a huge body limit":              func(s *Settings) { s.MaxBodyBytes = 25<<20 + 1 },
 		"no webhook concurrency":         func(s *Settings) { s.WebhookConcurrency = 0 },
+		"unknown wake mode":              func(s *Settings) { s.WakeMode = "typo" },
 		"too much concurrency":           func(s *Settings) { s.WebhookConcurrency = 65 },
+		"negative queue":                 func(s *Settings) { s.WebhookQueueSize = -1 },
+		"large queue":                    func(s *Settings) { s.WebhookQueueSize = 1025 },
+		"no admission time":              func(s *Settings) { s.WebhookQueueWaitMS = 0 },
+		"no time for commit":             func(s *Settings) { s.WebhookQueueWaitMS = s.WebhookTimeoutMS },
+		"long ingress deadline":          func(s *Settings) { s.WebhookTimeoutMS = 60001 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings := validSettings()

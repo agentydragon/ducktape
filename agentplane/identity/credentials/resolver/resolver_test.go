@@ -122,7 +122,7 @@ type testWorld struct {
 
 func newWorld(t *testing.T) testWorld {
 	t.Helper()
-	policy := policyservice.New(t, objects, policyNamespace, peertls.SessionsURI)
+	policy := policyservice.New(t, policyNamespace, peertls.SessionsURI)
 	return testWorld{policy: policy, identity: policy.CreateIdentityAndWait(t, subjectIdentity)}
 }
 
@@ -142,17 +142,15 @@ func newResolverWithIdentities(t *testing.T, reader client.Reader, identities au
 	return resolves
 }
 
-func podSpec(uid types.UID) workloadapi.WorkloadCredentialSpec {
+func podSpec(uid, identity types.UID) workloadapi.WorkloadCredentialSpec {
 	return workloadapi.WorkloadCredentialSpec{
-		Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subjectIdentity}}, Binding: &workloadapi.Binding{PodUID: uid},
+		Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subjectIdentity, UID: identity}}, Binding: &workloadapi.Binding{PodUID: uid},
 		Pod: &workloadapi.PodRef{Name: "test-pod", UID: uid},
 	}
 }
 
 func identityPodSpec(pod, identity types.UID) workloadapi.WorkloadCredentialSpec {
-	spec := podSpec(pod)
-	spec.Subject = workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subjectIdentity, UID: identity}}
-	return spec
+	return podSpec(pod, identity)
 }
 
 func requireRefused(t *testing.T, resolves *resolver.Resolver, leaf *x509.Certificate) {
@@ -166,7 +164,7 @@ func TestAnAcceptedIncarnationResolvesToItsIdentity(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	pod := types.UID("11111111-1111-4111-8111-111111111111")
 	world := newWorld(t)
-	owned := issue(t, ca, servedNamespace, "test-accepted", sandboxOwner("test-accepted"), podSpec(pod), &workloadapi.Binding{PodUID: pod}, credentialIDs[0])
+	owned := issue(t, ca, servedNamespace, "test-accepted", sandboxOwner("test-accepted"), podSpec(pod, world.uid()), &workloadapi.Binding{PodUID: pod}, credentialIDs[0])
 	peer, err := world.resolver(t, objects).Resolve(t.Context(), owned.leaf)
 	if err != nil {
 		t.Fatal(err)
@@ -237,11 +235,8 @@ func TestADeletedIdentityRevokesItsCredentials(t *testing.T) {
 	requireRefused(t, resolves, record.leaf)
 }
 
-// Naming the Identity's UID is the requester's choice. A standing record rendered from git cannot
-// know it, so it names the Identity by name alone and follows a same-named successor, which git
-// applies as deliberately as the first; a bound record may choose the same.
-func TestARecordNamingNoUIDFollowsTheLiveIdentity(t *testing.T) {
-	ctx := t.Context()
+// A registration without an Identity UID is refused, including after a same-name replacement.
+func TestARecordWithoutIdentityUIDIsRefused(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	world := newWorld(t)
 	policy := world.policy
@@ -249,21 +244,18 @@ func TestARecordNamingNoUIDFollowsTheLiveIdentity(t *testing.T) {
 	spec := workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: identity.Name}}}
 	standing := issue(t, ca, servedNamespace, "test-standing-identity", nil, spec, nil, credentialIDs[0])
 	resolves := newResolverWithIdentities(t, objects, policy.View())
-	peer, err := resolves.Resolve(ctx, standing.leaf)
-	if err != nil || peer.Subject != (resolver.Identity{Name: identity.Name, UID: types.UID(identity.UID)}) || peer.Binding != nil || peer.Owner != nil {
-		t.Fatalf("resolved %+v, %v", peer, err)
-	}
+	requireRefused(t, resolves, standing.leaf)
 	policy.DeleteIdentityAndWait(t, identity)
 	requireRefused(t, resolves, standing.leaf)
-	successor := policy.CreateIdentityAndWait(t, identity.Name)
-	if peer, err = resolves.Resolve(ctx, standing.leaf); err != nil || peer.Subject != (resolver.Identity{Name: successor.Name, UID: types.UID(successor.UID)}) {
-		t.Fatalf("resolved %+v, %v; want the successor", peer, err)
-	}
+	policy.CreateIdentityAndWait(t, identity.Name)
+	requireRefused(t, resolves, standing.leaf)
 	pod := types.UID("14141414-1414-4141-8141-141414141414")
-	bound := issue(t, ca, servedNamespace, "test-bound-unpinned-identity", nil, identityPodSpec(pod, ""), &workloadapi.Binding{PodUID: pod}, credentialIDs[1])
-	if peer, err := resolves.Resolve(ctx, bound.leaf); err != nil || peer.Subject != (resolver.Identity{Name: subjectIdentity, UID: world.uid()}) || peer.Pod == nil || peer.Pod.UID != pod {
-		t.Fatalf("resolved %+v, %v", peer, err)
+	boundSpec := workloadapi.WorkloadCredentialSpec{
+		Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subjectIdentity}},
+		Binding: &workloadapi.Binding{PodUID: pod}, Pod: &workloadapi.PodRef{Name: "test-pod", UID: pod},
 	}
+	bound := issue(t, ca, servedNamespace, "test-bound-unpinned-identity", nil, boundSpec, &workloadapi.Binding{PodUID: pod}, credentialIDs[1])
+	requireRefused(t, resolves, bound.leaf)
 }
 
 // A standing workload has no owner and no binding; its record alone is its incarnation.
@@ -271,7 +263,7 @@ func TestAStandingWorkloadNeedsNoBinding(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	world := newWorld(t)
 	standing := issue(t, ca, servedNamespace, "test-standing", nil, workloadapi.WorkloadCredentialSpec{
-		Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subjectIdentity}},
+		Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subjectIdentity, UID: world.uid()}},
 	}, nil, credentialIDs[0])
 	peer, err := world.resolver(t, objects).Resolve(t.Context(), standing.leaf)
 	if err != nil || peer.Binding != nil || peer.Owner != nil || peer.Subject != (resolver.Identity{Name: subjectIdentity, UID: world.uid()}) {
@@ -297,10 +289,10 @@ func TestRefusals(t *testing.T) {
 			return leafFor(t, ca, "spiffe://agentplane/environment-runtime/"+servedNamespace+"/"+string(pod)+"/"+credentialIDs[0], x509.ExtKeyUsageClientAuth)
 		},
 		"a server-only certificate": func(t *testing.T) *x509.Certificate {
-			return sameURI(issue(t, ca, servedNamespace, "test-server-only", sandboxOwner("test-server-only"), podSpec(pod), accepted, credentialIDs[0]), x509.ExtKeyUsageServerAuth)
+			return sameURI(issue(t, ca, servedNamespace, "test-server-only", sandboxOwner("test-server-only"), podSpec(pod, world.uid()), accepted, credentialIDs[0]), x509.ExtKeyUsageServerAuth)
 		},
 		"an expired certificate": func(t *testing.T) *x509.Certificate {
-			record := issue(t, ca, servedNamespace, "test-expired", sandboxOwner("test-expired"), podSpec(pod), accepted, credentialIDs[0])
+			record := issue(t, ca, servedNamespace, "test-expired", sandboxOwner("test-expired"), podSpec(pod, world.uid()), accepted, credentialIDs[0])
 			config := ca.IssueWithValidity(t, record.record.Status.URI, time.Now().Add(-2*time.Hour), time.Now().Add(-time.Hour), x509.ExtKeyUsageClientAuth)
 			pair, err := tls.LoadX509KeyPair(config.CertFile, config.KeyFile)
 			if err != nil {
@@ -313,7 +305,7 @@ func TestRefusals(t *testing.T) {
 			return leaf
 		},
 		"a namespace the verifier does not serve": func(t *testing.T) *x509.Certificate {
-			return issue(t, ca, unservedNamespace, "test-unserved", sandboxOwner("test-unserved"), podSpec(pod), accepted, credentialIDs[0]).leaf
+			return issue(t, ca, unservedNamespace, "test-unserved", sandboxOwner("test-unserved"), podSpec(pod, world.uid()), accepted, credentialIDs[0]).leaf
 		},
 		"no record": func(t *testing.T) *x509.Certificate {
 			uri, err := workloadid.ID{Namespace: servedNamespace, Name: "test-missing", CredentialID: credentialIDs[0]}.URI()
@@ -323,7 +315,7 @@ func TestRefusals(t *testing.T) {
 			return leafFor(t, ca, uri, x509.ExtKeyUsageClientAuth)
 		},
 		"a rotated credential ID": func(t *testing.T) *x509.Certificate {
-			record := issue(t, ca, servedNamespace, "test-rotated", sandboxOwner("test-rotated"), podSpec(pod), accepted, credentialIDs[1])
+			record := issue(t, ca, servedNamespace, "test-rotated", sandboxOwner("test-rotated"), podSpec(pod, world.uid()), accepted, credentialIDs[1])
 			uri, err := workloadid.ID{Namespace: servedNamespace, Name: record.record.Name, CredentialID: credentialIDs[0]}.URI()
 			if err != nil {
 				t.Fatal(err)
@@ -331,23 +323,23 @@ func TestRefusals(t *testing.T) {
 			return leafFor(t, ca, uri, x509.ExtKeyUsageClientAuth)
 		},
 		"an owned record with no accepted binding": func(t *testing.T) *x509.Certificate {
-			return issue(t, ca, servedNamespace, "test-unaccepted", sandboxOwner("test-unaccepted"), podSpec(pod), nil, credentialIDs[0]).leaf
+			return issue(t, ca, servedNamespace, "test-unaccepted", sandboxOwner("test-unaccepted"), podSpec(pod, world.uid()), nil, credentialIDs[0]).leaf
 		},
 		"an owned record before its incarnation exists": func(t *testing.T) *x509.Certificate {
-			spec := podSpec(pod)
+			spec := podSpec(pod, world.uid())
 			spec.Binding, spec.Pod = nil, nil
 			return issue(t, ca, servedNamespace, "test-unbound", sandboxOwner("test-unbound"), spec, nil, credentialIDs[0]).leaf
 		},
 		"a binding the owner cleared": func(t *testing.T) *x509.Certificate {
-			spec := podSpec(pod)
+			spec := podSpec(pod, world.uid())
 			spec.Binding, spec.Pod = nil, nil
 			return issue(t, ca, servedNamespace, "test-cleared", sandboxOwner("test-cleared"), spec, accepted, credentialIDs[0]).leaf
 		},
 		"a binding the owner replaced": func(t *testing.T) *x509.Certificate {
-			return issue(t, ca, servedNamespace, "test-replaced", sandboxOwner("test-replaced"), podSpec(other), accepted, credentialIDs[0]).leaf
+			return issue(t, ca, servedNamespace, "test-replaced", sandboxOwner("test-replaced"), podSpec(other, world.uid()), accepted, credentialIDs[0]).leaf
 		},
 		"an ownerless record with a binding but no acceptance": func(t *testing.T) *x509.Certificate {
-			return issue(t, ca, servedNamespace, "test-ownerless", nil, podSpec(pod), nil, credentialIDs[0]).leaf
+			return issue(t, ca, servedNamespace, "test-ownerless", nil, podSpec(pod, world.uid()), nil, credentialIDs[0]).leaf
 		},
 		"an Identity subject with another UID": func(t *testing.T) *x509.Certificate {
 			return issue(t, ca, servedNamespace, "test-identity-uid", sandboxOwner("test-identity-uid"), identityPodSpec(pod, other), accepted, credentialIDs[0]).leaf
@@ -372,8 +364,9 @@ func TestAStaleCredentialIsRefusedAfterNameReuse(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	pod := types.UID("44444444-4444-4444-8444-444444444444")
 	accepted := &workloadapi.Binding{PodUID: pod}
-	first := issue(t, ca, servedNamespace, "test-reused", sandboxOwner("test-reused"), podSpec(pod), accepted, credentialIDs[0])
-	resolves := newWorld(t).resolver(t, objects)
+	world := newWorld(t)
+	first := issue(t, ca, servedNamespace, "test-reused", sandboxOwner("test-reused"), podSpec(pod, world.uid()), accepted, credentialIDs[0])
+	resolves := world.resolver(t, objects)
 	if _, err := resolves.Resolve(t.Context(), first.leaf); err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +374,7 @@ func TestAStaleCredentialIsRefusedAfterNameReuse(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireRefused(t, resolves, first.leaf)
-	second := issue(t, ca, servedNamespace, "test-reused", sandboxOwner("test-reused"), podSpec(pod), accepted, credentialIDs[1])
+	second := issue(t, ca, servedNamespace, "test-reused", sandboxOwner("test-reused"), podSpec(pod, world.uid()), accepted, credentialIDs[1])
 	requireRefused(t, resolves, first.leaf)
 	if _, err := resolves.Resolve(t.Context(), second.leaf); err != nil {
 		t.Fatal(err)
@@ -391,7 +384,8 @@ func TestAStaleCredentialIsRefusedAfterNameReuse(t *testing.T) {
 func TestADeletingRecordIsRefused(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	pod := types.UID("55555555-5555-4555-8555-555555555555")
-	deleting := issue(t, ca, servedNamespace, "test-deleting", sandboxOwner("test-deleting"), podSpec(pod), &workloadapi.Binding{PodUID: pod}, credentialIDs[0])
+	world := newWorld(t)
+	deleting := issue(t, ca, servedNamespace, "test-deleting", sandboxOwner("test-deleting"), podSpec(pod, world.uid()), &workloadapi.Binding{PodUID: pod}, credentialIDs[0])
 	deleting.record.Finalizers = []string{"test.agentplane.allegedly.works/hold"}
 	if err := objects.Update(t.Context(), deleting.record); err != nil {
 		t.Fatal(err)
@@ -402,23 +396,23 @@ func TestADeletingRecordIsRefused(t *testing.T) {
 	if err := objects.Get(t.Context(), client.ObjectKeyFromObject(deleting.record), deleting.record); err != nil || deleting.record.DeletionTimestamp.IsZero() {
 		t.Fatalf("record not held in deletion: %v", err)
 	}
-	requireRefused(t, newWorld(t).resolver(t, objects), deleting.leaf)
+	requireRefused(t, world.resolver(t, objects), deleting.leaf)
 }
 
 func TestAnAPIErrorIsUnavailableNotRefused(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	pod := types.UID("66666666-6666-4666-8666-666666666666")
-	record := issue(t, ca, servedNamespace, "test-unavailable", sandboxOwner("test-unavailable"), podSpec(pod), &workloadapi.Binding{PodUID: pod}, credentialIDs[0])
+	world := newWorld(t)
+	record := issue(t, ca, servedNamespace, "test-unavailable", sandboxOwner("test-unavailable"), podSpec(pod, world.uid()), &workloadapi.Binding{PodUID: pod}, credentialIDs[0])
 	failing := interceptor.NewClient(objects, interceptor.Funcs{
 		Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
 			return errors.New("test API server outage")
 		},
 	})
-	if _, err := newWorld(t).resolver(t, failing).Resolve(t.Context(), record.leaf); !errors.Is(err, resolver.ErrUnavailable) {
+	if _, err := world.resolver(t, failing).Resolve(t.Context(), record.leaf); !errors.Is(err, resolver.ErrUnavailable) {
 		t.Fatalf("an API error resolved as %v", err)
 	}
 
-	world := newWorld(t)
 	identityRecord := issue(t, ca, servedNamespace, "test-identity-unavailable", sandboxOwner("test-identity-unavailable"), identityPodSpec(pod, world.uid()), &workloadapi.Binding{PodUID: pod}, credentialIDs[0])
 	identitiesFailing := failingIdentities{IdentityUIDReader: world.policy.View()}
 	if _, err := newResolverWithIdentities(t, objects, identitiesFailing).Resolve(t.Context(), identityRecord.leaf); !errors.Is(err, resolver.ErrUnavailable) {

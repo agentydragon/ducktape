@@ -1,13 +1,11 @@
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
-import { loadInterfaceXml } from "./dbus.js";
+import { exportTestControl, loadInterfaceXml } from "./dbus.js";
 
 export class FakeViewDaemon {
-  constructor({ name, path, controlName, controlPath, initialView }) {
+  constructor({ name, path, initialView }) {
     this.name = name;
     this.path = path;
-    this.controlName = controlName;
-    this.controlPath = controlPath;
     this.currentView = initialView;
     this.lastAttemptAt = 0;
     this.nextRetryAt = 0;
@@ -15,7 +13,6 @@ export class FakeViewDaemon {
     this.replies = 0;
     this.pendingViews = [];
     this.nameOwner = 0;
-    this.controlOwner = 0;
     this.loop = GLib.MainLoop.new(null, false);
   }
 
@@ -66,7 +63,8 @@ export class FakeViewDaemon {
       },
     });
     service.export(Gio.DBus.session, this.path);
-    const control = Gio.DBusExportedObject.wrapJSObject(loadInterfaceXml("fake-control.xml"), {
+    this.acquireName();
+    const unexportControl = exportTestControl("fake-control.xml", {
       ...controlMethods,
       SetView(view) {
         daemon.currentView = view;
@@ -93,22 +91,12 @@ export class FakeViewDaemon {
       Stop() {
         GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
           daemon.releaseName();
-          Gio.bus_unown_name(daemon.controlOwner);
           daemon.loop.quit();
           return GLib.SOURCE_REMOVE;
         });
       },
     });
-    control.export(Gio.DBus.session, this.controlPath);
-    this.acquireName();
-    this.controlOwner = Gio.bus_own_name(
-      Gio.BusType.SESSION,
-      this.controlName,
-      Gio.BusNameOwnerFlags.NONE,
-      null,
-      null,
-      null
-    );
     this.loop.run();
+    unexportControl();
   }
 }

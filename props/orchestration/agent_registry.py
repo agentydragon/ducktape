@@ -69,8 +69,8 @@ def _slug_to_container_segment(slug: str) -> str:
 class AgentRegistry:
     """Own the executor and collectors; containers own their agent loops.
 
-    `run_*` methods wait for exit. Background `start_*` methods return a run ID
-    to poll at `/api/runs/{id}`; `start_snapshot_grader` returns an `AgentRunHandle`.
+    Critic and critic-dev calls return a run ID after exit or immediately for polling
+    at `/api/runs/{id}` when wait_for_exit=False. Snapshot graders return a lifecycle handle.
     """
 
     def __init__(
@@ -268,18 +268,21 @@ class AgentRegistry:
 
     async def _start_agent(
         self,
-        agent_run_id: UUID,
+        prepared: PreparedAgentRun,
         *,
-        image: str,
         timeout_seconds: int | None = None,
-        name: str,
         extra_labels: dict[str, str] | None = None,
         annotations: dict[str, str] | None = None,
     ) -> AgentRunHandle:
         """Start a container and its registry-owned exit collector; return a lifecycle handle."""
+        agent_run_id = prepared.agent_run_id
         try:
             handle = await self._create_container(
-                agent_run_id, image=image, name=name, extra_labels=extra_labels, annotations=annotations
+                agent_run_id,
+                image=prepared.image.oci_ref,
+                name=prepared.container_name,
+                extra_labels=extra_labels,
+                annotations=annotations,
             )
         except (asyncio.CancelledError, Exception) as error:
             status = (
@@ -316,15 +319,23 @@ class AgentRegistry:
                     f"(${status.tree_spent_usd:.2f} spent of ${status.budget_usd:.2f})"
                 )
 
-    def _prepare_critic_run(
-        self, *, image: ResolvedImage, example: ExampleSpec, model: str, parent_run_id: UUID | None, budget_usd: float
-    ) -> PreparedAgentRun:
+    async def run_critic(
+        self,
+        *,
+        image: ResolvedImage,
+        example: ExampleSpec,
+        model: str,
+        timeout_seconds: int,
+        parent_run_id: UUID | None,
+        budget_usd: float,
+        wait_for_exit: bool,
+    ) -> UUID:
         if parent_run_id is not None:
             self._validate_spawn_budget(parent_run_id, budget_usd)
 
         agent_run_id = uuid4()
         slug_seg = _slug_to_container_segment(example.snapshot_slug)
-        return PreparedAgentRun(
+        prepared = PreparedAgentRun(
             agent_run_id=agent_run_id,
             image=image,
             model=model,
@@ -334,8 +345,9 @@ class AgentRegistry:
             parent_run_id=parent_run_id,
             verify_snapshot=example.snapshot_slug,
         )
+        return await self._run_prepared(prepared, timeout_seconds=timeout_seconds, wait_for_exit=wait_for_exit)
 
-    def _prepare_critic_dev_optimize_run(
+    async def run_critic_dev_optimize(
         self,
         *,
         image: ResolvedImage,
@@ -343,9 +355,11 @@ class AgentRegistry:
         optimizer_model: str,
         critic_model: str,
         target_metric: TargetMetric,
-    ) -> PreparedAgentRun:
+        timeout_seconds: int,
+        wait_for_exit: bool,
+    ) -> UUID:
         agent_run_id = uuid4()
-        return PreparedAgentRun(
+        prepared = PreparedAgentRun(
             agent_run_id=agent_run_id,
             image=image,
             model=optimizer_model,
@@ -355,8 +369,9 @@ class AgentRegistry:
             budget_usd=budget_usd,
             container_name=f"critic-dev-opt-{str(agent_run_id)[:8]}",
         )
+        return await self._run_prepared(prepared, timeout_seconds=timeout_seconds, wait_for_exit=wait_for_exit)
 
-    async def _prepare_critic_dev_improve_run(
+    async def run_critic_dev_improve(
         self,
         *,
         image: ResolvedImage,
@@ -365,13 +380,15 @@ class AgentRegistry:
         budget_usd: float,
         improvement_model: str,
         critic_model: str,
-    ) -> PreparedAgentRun:
+        timeout_seconds: int,
+        wait_for_exit: bool,
+    ) -> UUID:
         if not examples:
             raise ValueError("examples must not be empty")
 
         resolved_baselines = [await self._resolve_image_ref(AgentType.CRITIC, ref) for ref in baseline_image_digests]
         agent_run_id = uuid4()
-        return PreparedAgentRun(
+        prepared = PreparedAgentRun(
             agent_run_id=agent_run_id,
             image=image,
             model=improvement_model,
@@ -384,6 +401,7 @@ class AgentRegistry:
             budget_usd=budget_usd,
             container_name=f"critic-dev-imp-{str(agent_run_id)[:8]}",
         )
+        return await self._run_prepared(prepared, timeout_seconds=timeout_seconds, wait_for_exit=wait_for_exit)
 
     def _create_run(self, prepared: PreparedAgentRun) -> None:
         """Create an agent_run DB record."""
@@ -403,60 +421,16 @@ class AgentRegistry:
             )
             session.commit()
 
-    async def _create_and_start(
-        self,
-        prepared: PreparedAgentRun,
-        *,
-        timeout_seconds: int | None = None,
-        extra_labels: dict[str, str] | None = None,
-        annotations: dict[str, str] | None = None,
-    ) -> AgentRunHandle:
-        """Create DB record and start container, returning a handle."""
-        self._create_run(prepared)
-        return await self._start_agent(
-            prepared.agent_run_id,
-            image=prepared.image.oci_ref,
-            name=prepared.container_name,
-            timeout_seconds=timeout_seconds,
-            extra_labels=extra_labels,
-            annotations=annotations,
-        )
-
-    async def run_critic(
-        self,
-        *,
-        image: ResolvedImage,
-        example: ExampleSpec,
-        model: str,
-        timeout_seconds: int,
-        parent_run_id: UUID | None,
-        budget_usd: float,
-    ) -> UUID:
-        """Run a critic agent. Blocks until the container exits. Returns agent run ID."""
-        prepared = self._prepare_critic_run(
-            image=image, example=example, model=model, parent_run_id=parent_run_id, budget_usd=budget_usd
-        )
-        async with self._model_slot(prepared.model):
-            handle = await self._create_and_start(prepared, timeout_seconds=timeout_seconds)
-            await handle
-        return prepared.agent_run_id
-
-    async def start_critic(
-        self,
-        *,
-        image: ResolvedImage,
-        example: ExampleSpec,
-        model: str,
-        timeout_seconds: int,
-        parent_run_id: UUID | None,
-        budget_usd: float,
-    ) -> UUID:
-        """Start in the background; use `wait_until_graded()` after the run exits."""
-        prepared = self._prepare_critic_run(
-            image=image, example=example, model=model, parent_run_id=parent_run_id, budget_usd=budget_usd
-        )
-        self._create_run(prepared)
-        self._spawn_background_run(prepared, timeout_seconds=timeout_seconds)
+    async def _run_prepared(self, prepared: PreparedAgentRun, *, timeout_seconds: int, wait_for_exit: bool) -> UUID:
+        if wait_for_exit:
+            async with self._model_slot(prepared.model):
+                self._create_run(prepared)
+                handle = await self._start_agent(prepared, timeout_seconds=timeout_seconds)
+                await handle
+        else:
+            # The caller can poll the run even while it queues for a model slot.
+            self._create_run(prepared)
+            self._spawn_background_run(prepared, timeout_seconds=timeout_seconds)
         return prepared.agent_run_id
 
     def _spawn_background_run(self, prepared: PreparedAgentRun, *, timeout_seconds: int) -> None:
@@ -469,12 +443,7 @@ class AgentRegistry:
             handle: AgentRunHandle | None = None
             try:
                 async with self._model_slot(prepared.model):
-                    handle = await self._start_agent(
-                        prepared.agent_run_id,
-                        image=prepared.image.oci_ref,
-                        timeout_seconds=timeout_seconds,
-                        name=prepared.container_name,
-                    )
+                    handle = await self._start_agent(prepared, timeout_seconds=timeout_seconds)
                     await handle
             except asyncio.CancelledError:
                 self._finalize_run_if_in_progress(
@@ -493,100 +462,6 @@ class AgentRegistry:
         self._running_agents[prepared.agent_run_id] = task
         task.add_done_callback(lambda _: self._running_agents.pop(prepared.agent_run_id, None))
 
-    async def run_critic_dev_optimize(
-        self,
-        *,
-        image: ResolvedImage,
-        budget: float,
-        optimizer_model: str,
-        critic_model: str,
-        target_metric: TargetMetric,
-        timeout_seconds: int,
-    ) -> UUID:
-        """Wait for optimizer exit and return its run ID."""
-        prepared = self._prepare_critic_dev_optimize_run(
-            image=image,
-            budget_usd=budget,
-            optimizer_model=optimizer_model,
-            critic_model=critic_model,
-            target_metric=target_metric,
-        )
-        async with self._model_slot(prepared.model):
-            handle = await self._create_and_start(prepared, timeout_seconds=timeout_seconds)
-            await handle
-        return prepared.agent_run_id
-
-    async def run_critic_dev_improve(
-        self,
-        *,
-        image: ResolvedImage,
-        examples: list[ExampleSpec],
-        baseline_image_digests: list[str],
-        budget_usd: float,
-        improvement_model: str,
-        critic_model: str,
-        timeout_seconds: int,
-    ) -> UUID:
-        """Wait for the improve agent to create definitions against allowed-example baselines."""
-        prepared = await self._prepare_critic_dev_improve_run(
-            image=image,
-            examples=examples,
-            baseline_image_digests=baseline_image_digests,
-            budget_usd=budget_usd,
-            improvement_model=improvement_model,
-            critic_model=critic_model,
-        )
-        async with self._model_slot(prepared.model):
-            handle = await self._create_and_start(prepared, timeout_seconds=timeout_seconds)
-            await handle
-        return prepared.agent_run_id
-
-    async def start_critic_dev_optimize(
-        self,
-        *,
-        image: ResolvedImage,
-        budget: float,
-        optimizer_model: str,
-        critic_model: str,
-        target_metric: TargetMetric,
-        timeout_seconds: int,
-    ) -> UUID:
-        """Start in the background, holding an optimizer-model slot for the whole run."""
-        prepared = self._prepare_critic_dev_optimize_run(
-            image=image,
-            budget_usd=budget,
-            optimizer_model=optimizer_model,
-            critic_model=critic_model,
-            target_metric=target_metric,
-        )
-        self._create_run(prepared)
-        self._spawn_background_run(prepared, timeout_seconds=timeout_seconds)
-        return prepared.agent_run_id
-
-    async def start_critic_dev_improve(
-        self,
-        *,
-        image: ResolvedImage,
-        examples: list[ExampleSpec],
-        baseline_image_digests: list[str],
-        budget_usd: float,
-        improvement_model: str,
-        critic_model: str,
-        timeout_seconds: int,
-    ) -> UUID:
-        """Start in the background and return the run ID."""
-        prepared = await self._prepare_critic_dev_improve_run(
-            image=image,
-            examples=examples,
-            baseline_image_digests=baseline_image_digests,
-            budget_usd=budget_usd,
-            improvement_model=improvement_model,
-            critic_model=critic_model,
-        )
-        self._create_run(prepared)
-        self._spawn_background_run(prepared, timeout_seconds=timeout_seconds)
-        return prepared.agent_run_id
-
     async def start_snapshot_grader(
         self, *, image: ResolvedImage, snapshot_slug: SnapshotSlug, model: str
     ) -> AgentRunHandle:
@@ -603,7 +478,8 @@ class AgentRegistry:
             container_name=container_name,
             verify_snapshot=snapshot_slug,
         )
-        return await self._create_and_start(
+        self._create_run(prepared)
+        return await self._start_agent(
             prepared,
             extra_labels={LABEL_AGENT_TYPE: str(AgentType.GRADER), LABEL_SNAPSHOT: slug_seg},
             annotations={ANNOTATION_SNAPSHOT_SLUG: str(snapshot_slug)},

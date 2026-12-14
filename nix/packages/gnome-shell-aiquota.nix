@@ -1,14 +1,13 @@
 {
   artifacts,
+  extension,
   lib,
-  pkgs,
   python314Packages,
   claudeApi,
   networkMonitor,
 }:
 let
   wheel = artifacts.aiquota;
-  extensionZip = artifacts.aiquota-extension;
 in
 python314Packages.buildPythonApplication {
   pname = "aiquota";
@@ -53,21 +52,10 @@ python314Packages.buildPythonApplication {
     ')
   '';
 
-  nativeBuildInputs = [
-    pkgs.glib
-    pkgs.unzip
-  ];
-  postInstall = ''
-    uuid="aiquota@allegedly.works"
-    extDir="$out/share/gnome-shell/extensions/$uuid"
-    mkdir -p "$extDir"
-    unzip -o ${extensionZip} -d "$extDir"
-    if [ -d "$extDir/schemas" ]; then
-      glib-compile-schemas "$extDir/schemas"
-    fi
-  '';
+  inherit (extension) nativeBuildInputs;
+  postInstall = extension.install;
 
-  passthru.extensionUuid = "aiquota@allegedly.works";
+  passthru.extensionUuid = extension.uuid;
 
   meta = {
     description = "AI subscription quota tracker (CLI + GNOME Shell extension)";

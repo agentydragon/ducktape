@@ -1,10 +1,6 @@
-"""A minimal MCP server answered entirely through `mcp_message` control requests, for driving
-Claude Code's SDK MCP host role (`sdkMcpServers`) from the harness tests, not a real subprocess.
+"""Route Claude Code SDK `mcp_message` envelopes to an in-process FastMCP server.
 
-The tool registry and its execution run on a real `fastmcp.FastMCP` server reached over an
-in-memory `fastmcp` `Client` (the same in-process pattern as
-`x/postscanmail_mcp_server/conftest.py`); only the outer JSON-RPC-over-`mcp_message` envelope, which
-is Claude's own control-protocol framing and not part of MCP itself, is handled directly.
+The harness handles Claude's control framing. FastMCP owns tool discovery and execution.
 """
 
 from __future__ import annotations
@@ -12,14 +8,9 @@ from __future__ import annotations
 from typing import Any
 
 from fastmcp import Client, FastMCP
-from fastmcp.client.transports import FastMCPTransport
 from mcp.types import TextContent
 
 from agentplane.native.claude import driver, wire
-
-# A JSON-RPC notification carries no `id`; the CLI's own gotcha requires an ack anyway, with this
-# literal id, or its handshake with an SDK-hosted server times out.
-_NOTIFICATION_RESPONSE_ID = 0
 
 
 class DriverMcpServer:
@@ -28,43 +19,34 @@ class DriverMcpServer:
 
     def __init__(self, name: str, server: FastMCP):
         self.name = name
-        self._client = Client(FastMCPTransport(server))
+        self._client = Client(server)
 
     async def respond(self, frame: dict[str, Any]) -> wire.ControlResponse | None:
         match wire.parse_frame(frame):
             case wire.ControlRequestFrame(
                 request_id=request_id, request=wire.McpMessage(server_name=name, message=message)
             ) if name == self.name:
-                return driver.mcp_response(request_id, await self._handle(message))
+                # Even notifications need a reply envelope to complete the SDK handshake.
+                reply = {"jsonrpc": "2.0", "id": message.get("id"), "result": await self._result(message)}
+                return driver.mcp_response(request_id, reply)
         return None
 
-    async def _handle(self, message: dict[str, Any]) -> dict[str, Any]:
-        request_id = message.get("id", _NOTIFICATION_RESPONSE_ID)
+    async def _result(self, message: dict[str, Any]) -> dict[str, Any]:
         match message.get("method"):
             case "initialize":
                 return {
-                    "jsonrpc": "2.0",
-                    "id": request_id,
-                    "result": {
-                        "protocolVersion": "2025-11-25",
-                        "capabilities": {"tools": {}},
-                        "serverInfo": {"name": self.name, "version": "0.1"},
-                    },
+                    "protocolVersion": "2025-11-25",
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": self.name, "version": "0.1"},
                 }
-            case "notifications/initialized":
-                return {"jsonrpc": "2.0", "id": _NOTIFICATION_RESPONSE_ID, "result": {}}
             case "tools/list":
                 async with self._client:
                     tools = await self._client.list_tools()
                 return {
-                    "jsonrpc": "2.0",
-                    "id": request_id,
-                    "result": {
-                        "tools": [
-                            {"name": tool.name, "description": tool.description, "inputSchema": tool.input_schema}
-                            for tool in tools
-                        ]
-                    },
+                    "tools": [
+                        {"name": tool.name, "description": tool.description, "inputSchema": tool.input_schema}
+                        for tool in tools
+                    ]
                 }
             case "tools/call":
                 params = message.get("params") or {}
@@ -75,6 +57,6 @@ class DriverMcpServer:
                 content = [
                     {"type": "text", "text": block.text} for block in result.content if isinstance(block, TextContent)
                 ]
-                return {"jsonrpc": "2.0", "id": request_id, "result": {"content": content, "isError": result.is_error}}
+                return {"content": content, "isError": result.is_error}
             case _:
-                return {"jsonrpc": "2.0", "id": request_id, "result": {}}
+                return {}

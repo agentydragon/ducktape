@@ -1,5 +1,5 @@
 //! A selected local helper can borrow an enum table without making it escape.
-use debundle_e2e_graph_support::{FixtureGraphExt, source_unit_for_binding};
+use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
 use debundle_e2e_support::*;
 
 const SOURCE: &str = r#"var Status = ((values) => ((values.READY = "ready"), values))(Status || {});
@@ -33,8 +33,7 @@ const DECLARATION: &str =
 
 fn purity(fixture: &Fixture, binding: &str) -> String {
     let graph = fixture.dependency_graph();
-    let unit = source_unit_for_binding(&graph, binding);
-    let node = graph.nodes.iter().find(|node| node.id == unit).unwrap();
+    let node = node_declaring(&graph, binding);
     serde_json::to_value(node).unwrap()["purity"]["kind"]
         .as_str()
         .unwrap()
@@ -51,8 +50,7 @@ fn selected_helper_borrow_preserves_enum_plain_data() {
     assert_preserved_entry_output(&fixture, "READY true\n");
     assert_eq!(purity(&fixture, "preferences"), "pure");
     let graph = fixture.dependency_graph();
-    let node_id = source_unit_for_binding(&graph, "preferences");
-    let node = graph.nodes.iter().find(|node| node.id == node_id).unwrap();
+    let node = node_declaring(&graph, "preferences");
     let report = serde_json::to_value(node).unwrap();
     assert_eq!(
         report["purity"]["dependencies"]["argument_inputs"][0]["input_index"],

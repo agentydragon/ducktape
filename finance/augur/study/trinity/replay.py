@@ -133,8 +133,8 @@ from finance.augur.sim.results import Finished, Rollout
 from finance.augur.sim.schedule import Once
 from finance.augur.sim.session import ActionSession
 from finance.augur.sim.world import Capture, World
-from finance.augur.study.trinity.evidence_snapshot import snapshot_evidence
 from finance.augur.study.trinity.synthetic import synthetic_history
+from finance.scraper.http_fetch import write_sources
 
 logger = logging.getLogger(__name__)
 
@@ -552,7 +552,7 @@ def main() -> None:
     else:
         with tempfile.TemporaryDirectory() as raw:
             directory = Path(raw)
-            asyncio.run(snapshot_evidence(directory, EVIDENCE))
+            asyncio.run(write_sources(directory, EVIDENCE))
             replay = sample_replay(directory)
     if cell:
         outcomes = replay.run(equity_share=args.equity_share, withdrawal_rate=args.withdrawal_rate)

@@ -34,8 +34,9 @@ harness behavior, not a runner capability.
   model the hook did not answer; the turn continues.
 - **Order**: `PreToolUse` runs before the permission check, so a deny means no `can_use_tool`
   request follows.
-- **Visibility**: `--include-hook-events` adds `hook_started`, `hook_progress`, `hook_response`
-  system frames to the stream.
+- With `--include-hook-events`, a configured Bash `PreToolUse` command running `true` emitted
+  `hook_started` and `hook_response` system frames. With only the driver registration, both
+  allow and deny produced the callback alone, without any `hook_*` system frames.
 - **Gotcha**: `--safe-mode`, which the scenarios use to keep plugins out of the prompt, also
   disables hooks. A hooks scenario has to drop it and rely on `--setting-sources=` alone.
 - **Observed live.** In a turn with one Bash call the callbacks came in this order, each
@@ -43,9 +44,7 @@ harness behavior, not a runner capability.
   and before `system/init`; `PreToolUse` 4 ms after the assistant frame carrying the
   `tool_use`; `PostToolUse` after the command ran and before the `tool_result` user frame;
   `Stop` after the final assistant text and 2 ms before `result`. No `SessionStart` or
-  `SessionEnd` callback fired for a registration made at `initialize`, and no
-  `hook_started`/`hook_progress`/`hook_response` frames appeared under `--include-hook-events`:
-  those report command hooks, not SDK callbacks. Every callback carries a top-level
+  `SessionEnd` callback fired for a registration made at `initialize`. Every callback carries a top-level
   `tool_use_id`, an id per firing even for events without a tool.
 - **`SessionStart` fires on compaction** (measured 2.1.233), with `source: "compact"`: for an
   `initialize` registration that is its only firing, mid-session, just after the context was

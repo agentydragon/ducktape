@@ -28,7 +28,7 @@ locals {
     openid = [data.authentik_property_mapping_provider_scope.openid.id]
   }
 
-  # Keys match the former resource labels so moved blocks can retain provider state.
+  # Keys are state addresses. Preserve the previous address with a moved block on rename.
   oauth2_providers = {
     agentplane_mcp = {
       name              = "agentplane-staging-mcp"
@@ -66,6 +66,15 @@ locals {
       property_mappings     = local.oidc_property_mappings.profile_email
       callback_urls         = ["https://airlock.allegedly.works/auth/callback"]
     }
+    attendant = {
+      name                  = "attendant-oidc"
+      client_id             = "attendant"
+      grant_types           = ["authorization_code"]
+      sub_mode              = "user_id"
+      access_token_validity = "hours=1"
+      property_mappings     = local.oidc_property_mappings.profile_email
+      callback_urls         = ["https://attendant.allegedly.works/auth/callback"]
+    }
     claude_session_sync = {
       name        = "claude-session-sync-oidc"
       client_id   = "claude-session-sync"
@@ -90,12 +99,22 @@ locals {
         "https://cli-proxy-api-admin.allegedly.works/v8/management/auth/oidc/callback",
       ]
     }
+    forgejo = {
+      name          = "forgejo-oauth2"
+      client_id     = "forgejo"
+      callback_urls = ["https://git.allegedly.works/user/oauth2/authentik/callback"]
+    }
     gitlab = {
       name          = "gitlab-oauth2"
       client_id     = "gitlab"
       grant_types   = ["authorization_code"]
       sub_mode      = "hashed_user_id"
       callback_urls = ["https://gitlab.allegedly.works/users/auth/openid_connect/callback"]
+    }
+    grafana = {
+      name          = "grafana-oauth2"
+      client_id     = "grafana"
+      callback_urls = ["https://grafana.allegedly.works/login/generic_oauth"]
     }
     headlamp = {
       name      = "headlamp"
@@ -110,6 +129,16 @@ locals {
       client_id     = "home-assistant"
       client_type   = "public"
       callback_urls = ["https://home.allegedly.works/auth/oidc/callback"]
+    }
+    langfuse = {
+      name          = "langfuse-oauth2"
+      client_id     = "langfuse"
+      callback_urls = ["https://langfuse.allegedly.works/api/auth/callback/custom"]
+    }
+    matrix = {
+      name          = "matrix-oauth2"
+      client_id     = "matrix"
+      callback_urls = ["https://matrix.allegedly.works/_synapse/client/oidc/callback"]
     }
     plaid_link = {
       name                  = "plaid-link-oidc"
@@ -136,6 +165,20 @@ locals {
       access_token_validity = "hours=24"
       property_mappings     = local.oidc_property_mappings.profile_email
       callback_urls         = ["https://plaid-spend.allegedly.works/auth/callback"]
+    }
+    platform_sessions = {
+      name                  = "platform-sessions-oidc"
+      client_id             = "platform-sessions"
+      grant_types           = ["authorization_code"]
+      sub_mode              = "user_id"
+      access_token_validity = "hours=1"
+      property_mappings     = local.oidc_property_mappings.profile_email
+      callback_urls         = ["https://platform-sessions.allegedly.works/auth/callback"]
+    }
+    props = {
+      name          = "props-oauth2"
+      client_id     = "props"
+      callback_urls = ["https://props.allegedly.works/auth/callback"]
     }
     quest_diagnostics = {
       name                  = "quest-diagnostics-oidc"
@@ -244,4 +287,39 @@ moved {
 moved {
   from = authentik_provider_oauth2.study_casino
   to   = authentik_provider_oauth2.providers["study_casino"]
+}
+
+moved {
+  from = authentik_provider_oauth2.attendant
+  to   = authentik_provider_oauth2.providers["attendant"]
+}
+
+moved {
+  from = authentik_provider_oauth2.confidential["forgejo"]
+  to   = authentik_provider_oauth2.providers["forgejo"]
+}
+
+moved {
+  from = authentik_provider_oauth2.confidential["grafana"]
+  to   = authentik_provider_oauth2.providers["grafana"]
+}
+
+moved {
+  from = authentik_provider_oauth2.confidential["langfuse"]
+  to   = authentik_provider_oauth2.providers["langfuse"]
+}
+
+moved {
+  from = authentik_provider_oauth2.confidential["matrix"]
+  to   = authentik_provider_oauth2.providers["matrix"]
+}
+
+moved {
+  from = authentik_provider_oauth2.platform_sessions
+  to   = authentik_provider_oauth2.providers["platform_sessions"]
+}
+
+moved {
+  from = authentik_provider_oauth2.confidential["props"]
+  to   = authentik_provider_oauth2.providers["props"]
 }

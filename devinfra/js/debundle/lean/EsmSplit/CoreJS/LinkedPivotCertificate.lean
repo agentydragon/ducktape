@@ -914,6 +914,10 @@ private def checkGroup? (promises : List HostPromise) (ready : State World.probe
               List.cons_append, List.nil_append] at before moveB moveGroup after ⊢
             exact before.symm.trans (moveB.trans (moveGroup.trans after))⟩⟩
         | none =>
+          -- A prefix capture can block the rotation's stop proof even when
+          -- postponing observers justifies each exchange in the requested order.
+          if let some ⟨run⟩ := checkRun? (checkMove promises ready incoming) pre crossed suffix (group ++ [b]) then
+            return ⟨true, ⟨by simpa only [List.append_assoc] using run⟩⟩
           return ⟨false, ⟨by
             simp only [original, List.map_append, List.map_cons, List.append_assoc,
               List.cons_append, List.nil_append] at before moveB moveGroup after ⊢
@@ -1071,6 +1075,31 @@ structure ScheduleResult (promises : List HostPromise) (source candidate : Progr
   exports : SameExports source candidate
   holds : strength.Holds (HostPromise.Worlds promises) source candidate
 
+/-- Compare the complete states at a common sufficient budget, including
+the addresses allocated in each unit's region. Monotonicity transports
+those states back to any budget where both original schedules finish.
+Below their common threshold both return fuel, regardless of the depth
+of the literals used in the sufficient-budget comparison. -/
+theorem exactAtDepth {w : World} {s : State w} {a b : List LinkedUnit} {d bound : Nat}
+    (left : ∀ n, if d ≤ n then ∃ t, runUnits n a s = .ok () t else runUnits n a s = .fuel)
+    (right : ∀ n, if d ≤ n then ∃ t, runUnits n b s = .ok () t else runUnits n b s = .fuel)
+    (agree : ∀ m, bound ≤ m → ∀ t, runUnits m a s = .ok () t ↔ runUnits m b s = .ok () t)
+    (n : Nat) : runUnits n a s = runUnits n b s := by
+  have ha := left n
+  have hb := right n
+  by_cases enough : d ≤ n
+  · simp only [enough, ↓reduceIte] at ha hb
+    obtain ⟨t, ht⟩ := ha
+    obtain ⟨u, hu⟩ := hb
+    have up := Nat.le_max_left n bound
+    rcases runUnits_le up a s with short | ea
+    · rw [ht] at short; contradiction
+    rcases runUnits_le up b s with short | eb
+    · rw [hu] at short; contradiction
+    exact ht.trans (((agree _ (Nat.le_max_right _ _) t).mp (ea.symm.trans ht)).symm.trans eb.symm)
+  · simp only [enough, ↓reduceIte] at ha hb
+    exact ha.trans hb.symm
+
 private def finishProjected {promises : List HostPromise} {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
     (initial : before.ready = after.ready) (exports : SameExports source candidate)
@@ -1100,17 +1129,39 @@ private def finishProjected {promises : List HostPromise} {source candidate : Pr
         (by simp) 0 fun n _ => and_congr_left fun _ => middle.1.1 w hw display n final
     · intro w hw display v out world view
       obtain ⟨minimum, thrown⟩ := middle.1.2
-      exact bridge hw display (fun r => ∃ t, r = .throw v t ∧ t.out = out ∧ t.world = world ∧ View t v = view)
-        (by simp) minimum fun n enough => thrown w hw display n enough ⟨v, out, world, view⟩
-  if enabled : stops = true then
-    refine ⟨.stops, exports, preserved, ?_⟩
-    intro w hw display out world view
-    obtain ⟨minimum, stopped⟩ := middle.2 enabled
-    exact bridge hw display
-      (fun r => ∃ why t, r = .unknown why t ∧ t.out = out ∧ t.world = world ∧ View t .undef = view)
-      (by simp) minimum fun n enough => stopped w hw display n enough ⟨out, world, view⟩
-  else
-    exact ⟨.endings, exports, preserved⟩
+      exact and_congr_right fun _ =>
+        bridge hw display (fun r => ∃ t, r = .throw v t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t v = view)
+          (by simp) minimum fun n enough => thrown w hw display n enough ⟨v, out, world, view⟩
+  let fallback : ScheduleResult promises source candidate := by
+    if enabled : stops = true then
+      refine ⟨.upToStop, exports, preserved, ?_⟩
+      intro w hw display out world view
+      obtain ⟨minimum, stopped⟩ := middle.2 enabled
+      obtain ⟨thrownMinimum, thrown⟩ := middle.1.2
+      exact bridge hw display (fun r => r.StopsWith out world view) (by simp [Res.StopsWith])
+        (max minimum thrownMinimum) fun n enough =>
+          or_congr (stopped w hw display n (by omega) ⟨out, world, view⟩)
+            (exists_congr fun kind => exists_congr fun msg =>
+              thrown w hw display n (by omega) ⟨.error kind msg, out, world, view⟩)
+    else
+      exact ⟨.endings, exports, preserved⟩
+
+  exact Id.run do
+    let some ⟨d, ⟨first⟩⟩ := PrefixProjection.denseDepth? promises before.ready (unitsOf before.linked) | return fallback
+    let some ⟨k, ⟨second⟩⟩ := PrefixProjection.denseDepth? promises before.ready (unitsOf after.linked) | return fallback
+    if same : d = k then
+      return ⟨.allOutcomes, exports, by
+        intro w hw display n
+        rw [run_after_link n (before.forWorld w display), run_after_link n (after.forWorld w display)]
+        change runUnits n (unitsOf before.linked) (linkState w display before.ready) =
+          runUnits n (unitsOf after.linked) (linkState w display after.ready)
+        rw [← congrArg (linkState w display) initial]
+        subst k
+        apply exactAtDepth (bound := bound) (first w hw display) (second w hw display) _ n
+        intro m enough t
+        rw [left w hw display m enough, right w hw display m enough]
+        exact middle.1.1 w hw display m t⟩
+    else return fallback
 
 /-- Compare the linked initial states and entry exports before checking the unit order. -/
 private def checkSchedulesWith (promises : List HostPromise) {source candidate : Program}
@@ -1143,7 +1194,7 @@ private def checkSchedulesWith (promises : List HostPromise) {source candidate :
   let finishExact (runs : ∀ w display n,
       runUnits n sourceUnits (linkState w display before.ready) =
         runUnits n candidateUnits (linkState w display before.ready)) : ScheduleResult promises source candidate :=
-    ⟨.runs, sameExports, by
+    ⟨.allOutcomes, sameExports, by
       intro w _ display n
       rw [run_after_link n (before.forWorld w display), run_after_link n (after.forWorld w display)]
       change runUnits n sourceUnits (linkState w display before.ready) =
@@ -1179,7 +1230,9 @@ private def checkSchedulesWith (promises : List HostPromise) {source candidate :
           | .decl _ _ (.unary .toString _) => true
           | _ => false) do
       throw why
-    let projected (leftReceiver rightReceiver : Option (PrefixProjection.RecordReceiver before.ready)) : Except StructuralRefusal (ScheduleResult promises source candidate) := do
+    let projected
+        (leftReceiver rightReceiver : Option (PrefixProjection.RecordReceiver before.ready)) :
+        Except StructuralRefusal (ScheduleResult promises source candidate) := do
       let project (units : List LinkedUnit) (keepOriginal : Std.HashSet Nat) receiver :=
         PrefixProjection.prepareAtOrAbove true promises recordPivots before.ready units
           (keepOriginal := keepOriginal) (receiver := receiver)
@@ -1207,9 +1260,9 @@ private def checkSchedulesWith (promises : List HostPromise) {source candidate :
         if let .ok result := projected left right then return result
       let leftFactory := receiver sourceUnits true
       let rightFactory := receiver candidateUnits true
-      if leftFactory.isNone && rightFactory.isNone then throw reason
-      let .ok result := projected (leftFactory.or left) (rightFactory.or right) | throw reason
-      return result
+      if leftFactory.isSome || rightFactory.isSome then
+        if let .ok result := projected (leftFactory.or left) (rightFactory.or right) then return result
+      throw reason
 
 /-- A top-level property store or deletion has an explicit receiver. Computed keys
 can overwrite any property for that receiver. -/

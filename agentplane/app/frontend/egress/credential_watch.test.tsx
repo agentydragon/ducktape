@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanupMounted, mountReact } from "../../../../util/frontend/testing/react";
 
 import { useCredentialMetadata } from "./credential_watch";
 import type { WatchHandlers } from "../transport/watch_stream";
@@ -26,11 +26,10 @@ function Host() {
   );
 }
 
+afterEach(cleanupMounted);
+
 it("replaces snapshots and removes stale details on disconnect", async () => {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  await act(async () => root.render(<Host />));
+  const { container, unmount } = await mountReact(<Host />);
   const handlers = watch.handlers;
   if (!handlers) throw new Error("watch not started");
   await act(async () =>
@@ -53,7 +52,6 @@ it("replaces snapshots and removes stale details on disconnect", async () => {
     handlers.onConnection({ phase: "reconnecting", since: Date.now(), attempt: 1, lastError: "lost" })
   );
   expect(container.textContent).toBe("unavailable");
-  await act(async () => root.unmount());
+  await unmount();
   expect(watch.stopped).toBe(true);
-  container.remove();
 });

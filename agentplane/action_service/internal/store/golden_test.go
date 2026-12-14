@@ -10,6 +10,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/google/uuid"
 )
 
@@ -56,7 +57,7 @@ func TestTerminalStatesMapToStoredRequestStates(t *testing.T) {
 func TestEndedExecutionsHoldStoredErrors(t *testing.T) {
 	for _, vector := range loadGolden(t).UnknownOutcomes {
 		t.Run(vector.Reason, func(t *testing.T) {
-			sameJSON(t, []byte(unknownOutcomeError(errorKindFromStored(vector.Reason))), vector.Error)
+			jsonassert.SameValue(t, []byte(unknownOutcomeError(errorKindFromStored(vector.Reason))), vector.Error)
 		})
 	}
 }
@@ -89,7 +90,7 @@ func TestRequestsSatisfyStoredContract(t *testing.T) {
 			if err := json.Unmarshal(vector.Stored.Action, &historicalAction); err != nil || historicalAction != input.Action {
 				t.Errorf("historical action identity = %+v, %v; want %+v", historicalAction, err, input.Action)
 			}
-			sameJSON(t, input.Arguments, vector.Stored.Arguments)
+			jsonassert.SameValue(t, input.Arguments, vector.Stored.Arguments)
 			if input.Title != vector.Stored.Title || !reflect.DeepEqual(input.Description, vector.Stored.Description) {
 				t.Errorf("title and description %q, %v are not stored as %q, %v", input.Title, input.Description,
 					vector.Stored.Title, vector.Stored.Description)

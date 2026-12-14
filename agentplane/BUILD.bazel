@@ -2,6 +2,7 @@ load("//devinfra/python:defs.bzl", "py_library")
 
 # Generated Python modules are emitted outside their proto source package.
 # gazelle:proto file
+# gazelle:alias_kind runtime_integration_test py_test
 # gazelle:resolve py agentplane.egress.api.admin.egress_admin_pb2 //agentplane/egress/api/admin:egress_admin_pb2
 # gazelle:resolve py agentplane.egress.api.admin.egress_admin_pb2_grpc //agentplane/egress/api/admin:egress_admin_pb2_grpc
 # gazelle:resolve py agentplane.egress.api.rules.egress_rules_pb2 //agentplane/egress/api/rules:egress_rules_pb2

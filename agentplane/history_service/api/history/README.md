@@ -27,6 +27,20 @@ Correctness requirements:
 - Existing completion-based settlement remains independent and may remove proven redundant
   pairs from either storage form. Only settlement/removal records authorize missing cursors.
 
+Central Sampler `provider_wire` / `received` boundaries may store `payload` separately from their
+immutable `EventEntry`. The entry retains `http_body_sha256`, computed over that fragment's exact
+bytes. New `application/octet-stream` records carry the HTTP read directly. For older
+`application/json` records, reassemble the fragments before decoding the JSON wrapper.
+Authorized `ReadSessionEvents`, `FollowSession`, and sequence reads rehydrate the bytes while
+the current retention window includes the capture time. After expiry they return an empty payload and
+the digest still present. A bounded cleanup worker deletes only expired body rows. Replaying an
+inline event against its hash reference is equivalent only for the authenticated central Sampler
+writer, and a replay never restores an expired or previously released body. Other boundary kinds
+and runner-authored events keep their existing representation.
+
+Follow budgets a detached fragment by its original payload size, even when it compresses
+to a few bytes in storage. This keeps the response bound independent of the storage codec.
+
 History writes use `ingress.event_block_writes` and the APB v1 zstd profile. Every concrete event kind may be packed once the writer is enabled; readers always decode the same versioned block format. The setting affects new writes only and does not rewrite existing Sessions. Disabling it leaves existing APB blocks readable and stores later eligible entries as ordinary rows.
 
 APB blocks contain at most 256 entries and 8 MiB of decoded event bodies. Larger

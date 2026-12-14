@@ -1,0 +1,88 @@
+package service
+
+import (
+	"fmt"
+	"slices"
+
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+)
+
+// Callers grants direct service access at the RPC boundary. Handlers independently
+// check the matching role before returning inventory or making a mutation.
+type Callers struct {
+	Readers         []string
+	Managers        []string
+	Launchers       []string
+	Operators       []string
+	WakeExecutors   []string
+	TemplateWriters []string
+}
+
+// Methods admits workload Identities only for inventory and resume. Reading the
+// Identity registration behind an Environment requires a service certificate.
+func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
+	readers, err := auth.Services(c.Readers)
+	if err != nil {
+		return nil, fmt.Errorf("environment readers: %w", err)
+	}
+	managers, err := auth.Services(c.Managers)
+	if err != nil {
+		return nil, fmt.Errorf("environment managers: %w", err)
+	}
+	launchers := slices.Concat(c.Managers, c.Launchers)
+	slices.Sort(launchers)
+	create, err := auth.Services(slices.Compact(launchers))
+	if err != nil {
+		return nil, fmt.Errorf("environment launchers: %w", err)
+	}
+	wake, err := auth.Services(c.WakeExecutors)
+	if err != nil {
+		return nil, fmt.Errorf("wake executors: %w", err)
+	}
+	allowWorkload := auth.Services
+	if resolver != nil {
+		allowWorkload = auth.AnySubject(resolver).AllowServiceCallers
+	}
+	resume, err := allowWorkload(c.Operators)
+	if err != nil {
+		return nil, fmt.Errorf("environment operators: %w", err)
+	}
+	writers, err := auth.Services(c.TemplateWriters)
+	if err != nil {
+		return nil, fmt.Errorf("template writers: %w", err)
+	}
+	diagnostics, err := auth.Services([]string{peertls.AppURI})
+	if err != nil {
+		return nil, err
+	}
+	inventory, err := allowWorkload(c.Readers)
+	if err != nil {
+		return nil, err
+	}
+	return auth.Methods{
+		environmentpb.EnvironmentService_GetEnvironmentResources_FullMethodName:              diagnostics,
+		environmentpb.EnvironmentService_BatchGetEnvironmentResourceSummaries_FullMethodName: diagnostics,
+		environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName:                diagnostics,
+		environmentpb.EnvironmentService_ListEnvironments_FullMethodName:                     inventory,
+		environmentpb.EnvironmentService_WatchEnvironments_FullMethodName:                    inventory,
+		environmentpb.EnvironmentService_GetEnvironment_FullMethodName:                       inventory,
+		environmentpb.EnvironmentService_GetEnvironmentByName_FullMethodName:                 inventory,
+		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName:                     inventory,
+		environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName:         readers,
+		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName:                    resume,
+		environmentpb.EnvironmentService_WakeEnvironment_FullMethodName:                      wake,
+		environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName:                   managers,
+		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName:                    managers,
+		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName:             managers,
+		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName:            managers,
+		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName:               managers,
+		environmentpb.EnvironmentService_ListEnvironmentTemplates_FullMethodName:             create,
+		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName:                    create,
+		environmentpb.EnvironmentService_GetEnvironmentTemplate_FullMethodName:               writers,
+		environmentpb.EnvironmentService_CreateEnvironmentTemplate_FullMethodName:            writers,
+		environmentpb.EnvironmentService_UpdateEnvironmentTemplate_FullMethodName:            writers,
+		environmentpb.EnvironmentService_DeleteEnvironmentTemplate_FullMethodName:            writers,
+	}, nil
+}

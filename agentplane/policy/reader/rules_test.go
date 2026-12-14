@@ -11,7 +11,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 func TestRelistRemovesNamesThatVanishedWhileTheWatchWasDown(t *testing.T) {
@@ -66,7 +65,10 @@ func TestAKindWhoseRequestsFailIsUnavailableUntilItsWatchResumes(t *testing.T) {
 func TestTheConditionFollowsTheSetsABindingNames(t *testing.T) {
 	f := newFixture(t)
 	f.create(f.policySet("test-early", testRule(), testRule()))
-	f.create(f.policyBinding("test-grant", "test-early", "test-late"))
+	agent := f.policy.CreateIdentityAndWait(t, "test-agent")
+	grant := f.policyBinding("test-grant", "test-early", "test-late")
+	grant.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: agent.Name}}
+	f.create(grant)
 	// Another reader's condition, which this one must leave alone.
 	f.policy.ReportBindingCondition(t, "test-grant", &resourcepb.Condition{
 		Type: "EnvironmentReady", Status: "True", Reason: "Applied", Message: "another service report",
@@ -90,7 +92,11 @@ func TestTheConditionFollowsTheSetsABindingNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := got.GetBinding().GetSpec()
-	spec.PolicySetUids = map[string]string{late.Name: string(late.UID)}
+	for _, ref := range spec.PolicySetRefs {
+		if ref.Name == late.Name {
+			ref.Uid = string(late.UID)
+		}
+	}
 	if _, err := manager.UpdatePolicyBinding(t.Context(), &policypb.UpdatePolicyBindingRequest{
 		Name: written.Name, RecordUid: string(written.UID), Spec: spec,
 	}); err != nil {
@@ -178,7 +184,7 @@ func TestAnIdentityBindingAnswersOnlyALookupOfItsLiveIdentity(t *testing.T) {
 	identityGrant.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: agent.Name}}
 	f.create(identityGrant)
 	f.start()
-	live := Identity{Name: agent.Name, UID: types.UID(agent.UID)}
+	live := Identity(agent)
 	f.eventually("the identity binding to grant", func() bool {
 		return slices.Equal(grantedBindings(f.index.Grants(live)), []string{"test-identity-grant"})
 	})
@@ -206,7 +212,7 @@ func TestAnIdentityBindingAnswersOnlyALookupOfItsLiveIdentity(t *testing.T) {
 	recreated := f.policy.CreateIdentityAndWait(t, agent.Name)
 	f.create(identityGrant)
 	f.eventually("the recreated Identity to grant", func() bool {
-		return slices.Equal(grantedBindings(f.index.Grants(Identity{Name: recreated.Name, UID: types.UID(recreated.UID)})), []string{"test-identity-grant"})
+		return slices.Equal(grantedBindings(f.index.Grants(Identity(recreated))), []string{"test-identity-grant"})
 	})
 	if got := f.index.Grants(live); len(got) != 0 {
 		t.Errorf("the deleted incarnation inherited %v from the recreated one", grantedBindings(got))

@@ -23,15 +23,17 @@ spec:
 - **Selectors.** A rule covers a Sandbox matching every field of at least one selector, checked
   against the current Sandbox on every lookup:
   - `sandbox`: by name, optionally pinned to one incarnation by UID;
-  - `boundIdentity: {name: I}`: its current `spec.identity.name` is `I`; a Sandbox with no
-    `spec.identity` matches none;
-  - `boundIdentity: {self: true}`: as `{name: I}` with `I` the caller's Identity, so one set serves
+  - `boundIdentity: {name: I, uid: U}`: its current bound Identity has exactly this name and UID.
+    PolicyService resolves a new name under its writer lock and verifies supplied UIDs. A name-only
+    edit preserves a previous pin, including after Identity replacement. An old unpinned selector
+    or conflicting previous pins require an explicit UID on update;
+  - `boundIdentity: {self: true}`: the caller's authenticated name and UID, so one set serves
     every Identity it is bound to (operator, 2026-11-11);
   - both together: that Sandbox while it is bound to that Identity.
 - **`bind_session` on a named Sandbox also names its Identity** (CEL and the parser enforce it). A
   Session bound to an environment runs as the environment's Identity. A grant on `sandbox: worker-1`
   alone, written while it runs as `worker`, would allow Sessions as `audit` after a rebind; pinning
-  the UID does not help, since a rebind keeps it. Naming the Identity makes a rebind void the grant
+  the Sandbox UID does not help, since a rebind keeps it. Pinning the Identity voids the grant
   instead of widening it.
 - **No selector by inbox tag, label, namespace or creator** (operator, 2026-11-11). Tags address
   messages, lifecycle by namespace or label would be selection, and a creator never changes, so a

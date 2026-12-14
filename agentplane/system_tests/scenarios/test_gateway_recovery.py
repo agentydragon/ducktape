@@ -4,8 +4,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from dataclasses import replace
-from types import SimpleNamespace
-from typing import Any, cast
+from typing import Literal, cast
 from unittest.mock import AsyncMock, MagicMock, create_autospec
 
 import pytest
@@ -13,9 +12,13 @@ import pytest_bazel
 
 from agentplane.native.codex.testing.requests import ResponsesRequest
 from agentplane.native.testing.model_endpoint import ModelExchange
+from agentplane.proto import event_pb2
+from agentplane.sampler.api import sampler_admin_pb2
 from agentplane.system_tests.scenarios import gateway_recovery
 from agentplane.testing.codex_model import CodexModel
 from agentplane.testing.scripted_model import ModelRequest, ToolOutput
+
+# gazelle:include_dep @pypi//protobuf
 
 _NOTICE = (
     "The retained exec-server session was definitively lost. Its live process handles have been abandoned; "
@@ -83,54 +86,66 @@ async def test_follow_cell_preserves_notice_across_wait_call_ids(notice_channel:
         assert json.loads(item["arguments"])["cell_id"] == "retained-cell"
 
 
-@pytest.mark.parametrize("replacement", [False, True])
-async def test_resume_assertions_wait_for_later_events(replacement: bool) -> None:
+def _executor_event(correlation_id: str, direction: str, **payload: str) -> sampler_admin_pb2.FollowEventsResponse:
+    frame = sampler_admin_pb2.FollowEventsResponse()
+    frame.entry.event.boundary_record.CopyFrom(
+        event_pb2.BoundaryRecord(
+            boundary="executor",
+            direction=direction,
+            correlation_id=correlation_id,
+            fragment_count=1,
+            payload=json.dumps(payload).encode(),
+        )
+    )
+    return frame
+
+
+@pytest.mark.parametrize("expect", ["resume", "replacement"])
+async def test_recovery_waits_for_a_matching_completed_initialize(expect: Literal["resume", "replacement"]) -> None:
     started = asyncio.Event()
     published = asyncio.Event()
+    matching_result = asyncio.Event()
     old_session = "original-session"
-    completed_session = "replacement-session" if replacement else old_session
+    expected_id = "replacement-session" if expect == "replacement" else old_session
     event_stream = MagicMock()
+    deployed = MagicMock()
 
-    def follow_events(request: Any, *, timeout: int) -> AsyncIterator[Any]:
-        async def stream() -> AsyncIterator[Any]:
+    def follow_events(request: sampler_admin_pb2.FollowEventsRequest, *, timeout: float) -> MagicMock:
+        async def stream() -> AsyncIterator[sampler_admin_pb2.FollowEventsResponse]:
             started.set()
+            assert request.after_cursor == 17
             if not request.follow:
                 return
             await published.wait()
-            for direction, payload in (
-                ("dispatch", {"method": "initialize", "resume_session_id": old_session}),
-                ("result", {"outcome": "completed", "execution_session_id": completed_session}),
-            ):
-                boundary = SimpleNamespace(
-                    boundary="executor",
-                    direction=direction,
-                    correlation_id="call",
-                    fragment_count=1,
-                    payload=json.dumps(payload).encode(),
-                )
-                event = SimpleNamespace(boundary_record=boundary, HasField=lambda _: True)
-                yield SimpleNamespace(entry=SimpleNamespace(event=event))
+            yield _executor_event("other", "result", outcome="completed", execution_session_id=expected_id)
+            yield _executor_event("init", "dispatch", method="initialize", resume_session_id=old_session)
+            yield _executor_event("init", "result", outcome="failed", execution_session_id=expected_id)
+            if expect == "resume":
+                yield _executor_event("fresh", "dispatch", method="initialize")
+                yield _executor_event("fresh", "result", outcome="completed", execution_session_id=old_session)
+            yield _executor_event("mismatch", "dispatch", method="initialize", resume_session_id=old_session)
+            yield _executor_event(
+                "mismatch",
+                "result",
+                outcome="completed",
+                execution_session_id=old_session if expect == "replacement" else "other-session",
+            )
+            yield _executor_event("retry", "dispatch", method="initialize", resume_session_id=old_session)
+            matching_result.set()
+            yield _executor_event("retry", "result", outcome="completed", execution_session_id=expected_id)
 
         event_stream.__aiter__.side_effect = stream
         return event_stream
 
-    deployed = cast(Any, SimpleNamespace(sampler_admin=SimpleNamespace(FollowEvents=follow_events)))
-    result: asyncio.Task[str] | asyncio.Task[None]
-    if replacement:
-        result = asyncio.create_task(
-            gateway_recovery._assert_replacement_native_session_started(deployed, "session", 17, old_session)
-        )
-    else:
-        result = asyncio.create_task(
-            gateway_recovery._assert_original_native_session_resumed(deployed, "session", 17, old_session)
-        )
+    deployed.sampler_admin.FollowEvents.side_effect = follow_events
+    result = asyncio.create_task(
+        gateway_recovery._wait_for_native_session(deployed, "session", 17, old_session, expect=expect)
+    )
     await started.wait()
     published.set()
-    actual = await result
-    if replacement:
-        assert actual == completed_session
-    else:
-        event_stream.cancel.assert_called_once_with()
+    assert await result == expected_id
+    assert matching_result.is_set()
+    event_stream.cancel.assert_called_once_with()
 
 
 @pytest.mark.parametrize("success", [False, True])

@@ -10,9 +10,64 @@ namespace CoreJS.HoistedFunctionLink.PrivatePrefix
 open LinkedBehavior DirectCallSchedule
 variable {p q : Program} {w : World}
 
-/-- Exactly one executable boolean initializer before a direct lexical
-call. Neither linking nor these operands can ask the world a question. -/
-def find? (link : CheckedLink p World.probe []) (flag : Bool) :
+inductive Operand where
+  | lexical
+  | numeric
+
+/-- Evaluating a binary sum takes one more tick than a variable read. -/
+def Operand.fuel : Operand → Nat → Nat
+  | .lexical, n => n
+  | .numeric, n => n + 1
+
+def initializer? (mode : Operand) (s : State w) (u : LinkedUnit) : Option TerminalCall :=
+  match mode with
+  | .lexical => directInitializer? s u
+  | .numeric =>
+    match u with
+    | (id, .decl .const x (.call (.var f) [arg]), env) =>
+      match linkedValue s env f, EqualArguments.number? arg, env.vars.lookup x with
+      | some callee, some v, some result =>
+        if s.cellAt result = some ⟨none, false⟩ then some ⟨id, callee, .num v, result⟩ else none
+      | _, _, _ => none
+    | _ => none
+
+private theorem suspendAt {mode : Operand} {n : Nat} {pre : List LinkedUnit}
+    {s initial : State w} {probe : State World.probe} {u : LinkedUnit} {site : TerminalCall}
+    (ran : run callFn (mode.fuel n + 4) pre initial = .ok () s) (cells : s.cells = probe.cells)
+    (checked : initializer? mode probe u = some site) (rest : List LinkedUnit) :
+    ∃ env x f arg, u = (site.id, .decl .const x (.call (.var f) [arg]), env) ∧
+      suspend callFn (mode.fuel n + 2) pre site.id env x (.var f) [arg] rest initial =
+        .ok (site.withRest callFn (mode.fuel n) rest) { s with region := site.id + 1 } := by
+  have read : ∀ env name, linkedValue s env name = linkedValue probe env name := by
+    intros
+    simp only [linkedValue, State.cellAt, cells]
+  cases mode with
+  | lexical =>
+    have valid : directInitializer? s u = some site := by
+      simp only [initializer?, directInitializer?, read, State.cellAt, cells] at checked ⊢
+      exact checked
+    obtain ⟨env, x, f, arg, rfl, hit⟩ := suspend_checked (n := n) ran valid rest
+    exact ⟨env, x, f, .var arg, rfl, hit⟩
+  | numeric =>
+    simp only [initializer?] at checked
+    split at checked <;> try contradiction
+    next id x f arg env =>
+      split at checked <;> try contradiction
+      next callee v result hf ha hx =>
+        split at checked <;> try contradiction
+        cases checked
+        refine ⟨env, x, f, arg, rfl, ?_⟩
+        have fn := read_linked (s := { s with region := id + 1 }) (env := env)
+          (x := f) (v := callee) ((read env f).trans hf)
+        simp only [Operand.fuel] at ran ⊢
+        rw [suspend, EqualArguments.arguments ha n]
+        simp only [M.bind_apply, ran, modifyState, evalExpr, fn,
+          TerminalCall.withRest, TerminalCall.pending, initVar, hx, bind_assoc, pure_bind]
+        rfl
+
+/-- Exactly one executable boolean initializer precedes a call with
+a lexical or pure numeric argument. Neither operand can query the world. -/
+def find? (link : CheckedLink p World.probe []) (flag : Bool) (mode : Operand := .lexical) :
     Option (Addr × EqualArguments.Cut) :=
   if link.ready.region = 0 then
     match executableUnits link with
@@ -21,7 +76,7 @@ def find? (link : CheckedLink p World.probe []) (flag : Bool) :
         match env.vars.lookup name with
         | some a =>
           if link.ready.cellAt a = some ⟨none, false⟩ then
-            (directInitializer? (link.ready.assign a (.bool b)) u).map fun site => (a, ⟨site, rest⟩)
+            (initializer? mode (link.ready.assign a (.bool b)) u).map fun site => (a, ⟨site, rest⟩)
           else none
         | none => none
       else none
@@ -29,9 +84,9 @@ def find? (link : CheckedLink p World.probe []) (flag : Bool) :
   else none
 
 theorem reaches {link : CheckedLink p World.probe []} {flag : Bool} {a : Addr} {cut : EqualArguments.Cut}
-    (checked : find? link flag = some (a, cut)) (w : World) (display : Display) (n : Nat) :
+    {mode : Operand} (checked : find? link flag mode = some (a, cut)) (w : World) (display : Display) (n : Nat) :
     let before := (linkState w display link.ready).assign a (.bool flag)
-    Reaches p display callFn (n + 2) cut.site.id (cut.site.withRest callFn n cut.rest)
+    Reaches p display callFn (mode.fuel n + 2) cut.site.id (cut.site.withRest callFn (mode.fuel n) cut.rest)
       { before with region := cut.site.id + 1 } ∧
       before.cellAt a = some ⟨some (.bool flag), false⟩ := by
   unfold find? at checked
@@ -51,19 +106,15 @@ theorem reaches {link : CheckedLink p World.probe []} {flag : Bool} {a : Addr} {
             let start := linkState w display link.ready
             let before := start.assign a (.bool flag)
             let first : LinkedUnit := (id, .decl .const name (.bool flag), env)
-            have ran : run callFn (n + 4) [first] start = .ok () before := by
+            have ran : run callFn (mode.fuel n + 4) [first] start = .ok () before := by
               simp only [first, run_cons, step, LinkedUnit.id, LinkedUnit.env, inRegion,
                 execStmt, evalExpr, pure_bind, initVar, lookup, M.bind_apply, modifyState, setCell]
               have zero : start.region = 0 := root
               unfold before State.assign
               rw [zero]
               rfl
-            have valid : directInitializer? before u = some site := by
-              unfold directInitializer? at found
-              split at found <;> try contradiction
-              exact found
-            obtain ⟨e, x, f, arg, rfl, hit⟩ := suspend_checked ran valid rest
-            refine ⟨⟨link.forWorld w display, [first], e, x, .var f, [.var arg], rest,
+            obtain ⟨e, x, f, arg, rfl, hit⟩ := suspendAt (n := n) ran rfl found rest
+            refine ⟨⟨link.forWorld w display, [first], e, x, .var f, [arg], rest,
               root, units, hit⟩, ?_⟩
             have cell : start.cellAt a = some ⟨none, false⟩ := fresh
             exact (State.cellAt_assign_self start a (.bool flag)).trans (by rw [cell]; rfl)
@@ -86,17 +137,17 @@ private theorem overwrite (s : State w) (a : Addr) (x y : Val) :
       by_cases hi : a.index = i <;> simp [Array.getElem?_modify, hi, Option.map_map, Function.comp_def]
   · simp [Array.getElem?_modify, hr]
 
-structure Evidence (l : CheckedLink p World.probe []) (r : CheckedLink q World.probe []) where
+structure Evidence (l : CheckedLink p World.probe []) (r : CheckedLink q World.probe []) (mode : Operand := .lexical) where
   cell : Addr
   cut : EqualArguments.Cut
-  left : find? l false = some (cell, cut)
-  right : find? r true = some (cell, cut)
+  left : find? l false mode = some (cell, cut)
+  right : find? r true mode = some (cell, cut)
   ready : l.ready = r.ready
 
 /-- Compare linker output, never post-prefix states or traces. -/
-def check (l : CheckedLink p World.probe []) (r : CheckedLink q World.probe []) :
-    Option (Evidence l r) :=
-  match hl : find? l false, hr : find? r true with
+def check (l : CheckedLink p World.probe []) (r : CheckedLink q World.probe []) (mode : Operand := .lexical) :
+    Option (Evidence l r mode) :=
+  match hl : find? l false mode, hr : find? r true mode with
   | some (a, x), some (b, y) => do
     let ⟨addr⟩ ← SyntaxMatch.scalarEq a b
     let ⟨same⟩ ← EqualArguments.cutMatch x y
@@ -108,11 +159,11 @@ def check (l : CheckedLink p World.probe []) (r : CheckedLink q World.probe []) 
 No calls or host interactions precede the common dispatch. Isolation of
 the cell during dispatch and in the suffix is a separate obligation. -/
 theorem Evidence.pair {l : CheckedLink p World.probe []} {r : CheckedLink q World.probe []}
-    (e : Evidence l r) (w : World) (display : Display) (n : Nat) :
+    {mode : Operand} (e : Evidence l r mode) (w : World) (display : Display) (n : Nat) :
     let before := (linkState w display l.ready).assign e.cell (.bool false)
     let s := { before with region := e.cut.site.id + 1 }
-    let hit := fun program => Reaches program display callFn (n + 2) e.cut.site.id
-      (e.cut.site.withRest callFn n e.cut.rest)
+    let hit := fun program => Reaches program display callFn (mode.fuel n + 2) e.cut.site.id
+      (e.cut.site.withRest callFn (mode.fuel n) e.cut.rest)
     hit p s ∧ hit q (s.assign e.cell (.bool true)) ∧
       s.cellAt e.cell = some ⟨some (.bool false), false⟩ := by
   obtain ⟨left, cell⟩ := reaches e.left w display n

@@ -56,6 +56,7 @@ py_library(
         "//agentplane/egress:sidecar_config",
         "//cluster/cdk8s:config_format",
         "//cluster/cdk8s:container_resources",
+        "//cluster/cdk8s:external_creds",
         "//cluster/cdk8s:settings_file",
         "//cluster/cdk8s/agentplane:actions",
         "//cluster/cdk8s/agentplane:egress",

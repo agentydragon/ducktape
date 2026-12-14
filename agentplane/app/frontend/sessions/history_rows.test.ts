@@ -2,14 +2,7 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 
 import { EventSchema, ItemKind, TurnStatus } from "../../../proto/event_pb";
-import {
-  historyRows,
-  rowKey,
-  summarizeLifecycleGroup,
-  summarizeRun,
-  summarizeSetup,
-  setupProgress,
-} from "./history_rows";
+import { historyRows, rowKey, summarizeLifecycleGroup, summarizeRun, setupPreview } from "./history_rows";
 import { testEntity, testItem } from "./testing/entity";
 import type { ThreadEntity } from "../../../history_service/api/history/history_service_pb";
 
@@ -102,12 +95,12 @@ describe("historyRows", () => {
     ];
     expect(historyRows(segments).map((row) => row.kind)).toEqual(["setup", "lifecycle_group"]);
     expect(historyRows(segments)[0]?.entities).toEqual(segments.slice(0, 3));
-    expect(summarizeSetup(segments.slice(0, 2))).toBe("Thread setup running");
-    expect(summarizeSetup(segments.slice(0, 3))).toBe("Thread setup failed (exit 7)");
+    expect(setupPreview(segments.slice(0, 2))).toEqual({ summary: "Thread setup running", lines: ["ok"] });
+    expect(setupPreview(segments.slice(0, 3))).toEqual({ summary: "Thread setup failed (exit 7)", lines: ["ok"] });
   });
 });
 
-describe("setupProgress", () => {
+describe("setupPreview", () => {
   const started = lifecycleItem(1, { case: "setupStarted", value: {} });
   const output = (cursor: number, channel: "stdout" | "stderr", bytes: Uint8Array) =>
     lifecycleItem(cursor, {
@@ -123,11 +116,17 @@ describe("setupProgress", () => {
       output(3, "stdout", bytes("Preparing workspace\n")),
       output(4, "stderr", bytes("Updating files: 90%\rUpdating files: 100%\n")),
     ];
-    expect(setupProgress(partial.slice(0, 2))).toEqual(["Cloning into repo...", "Updating files: 10%"]);
-    expect(setupProgress(partial)).toEqual(["Cloning into repo...", "Preparing workspace", "Updating files: 100%"]);
+    expect(setupPreview(partial.slice(0, 2)).lines).toEqual(["Cloning into repo...", "Updating files: 10%"]);
+    expect(setupPreview(partial).lines).toEqual([
+      "Cloning into repo...",
+      "Preparing workspace",
+      "Updating files: 100%",
+    ]);
     const finished = [...partial, lifecycleItem(5, { case: "setupFinished", value: { exitCode: 7 } })];
-    expect(setupProgress(finished)).toEqual(setupProgress(partial));
-    expect(summarizeSetup(finished)).toBe("Thread setup failed (exit 7)");
+    expect(setupPreview(finished)).toEqual({
+      summary: "Thread setup failed (exit 7)",
+      lines: setupPreview(partial).lines,
+    });
     expect(historyRows(finished)[0]?.entities).toEqual(finished); // Raw evidence remains available on expansion.
   });
 
@@ -139,11 +138,11 @@ describe("setupProgress", () => {
       output(3, "stdout", bytes("Ready\n")),
       output(4, "stderr", euro.slice(1)),
     ];
-    expect(setupProgress(partial)).toEqual(["Ready", "€"]);
-    expect(setupProgress([...partial, lifecycleItem(5, { case: "setupInterrupted", value: {} })])).toEqual([
-      "Ready",
-      "€",
-    ]);
+    expect(setupPreview(partial).lines).toEqual(["Ready", "€"]);
+    expect(setupPreview([...partial, lifecycleItem(5, { case: "setupInterrupted", value: {} })])).toEqual({
+      summary: "Thread setup interrupted",
+      lines: ["Ready", "€"],
+    });
   });
 });
 

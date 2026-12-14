@@ -29,8 +29,7 @@ from props.core.models.examples import ExampleKind, ExampleSpec
 from props.core.oci_utils import BUILTIN_TAG
 from props.core.splits import Split
 from props.db.database import Database
-from props.db.examples import Example
-from props.db.models import AgentRun, AgentRunStatus, GradingEdge, RecallByDefinitionSplitKind, Snapshot
+from props.db.models import AgentRun, AgentRunStatus, Example, GradingEdge, RecallByDefinitionSplitKind, Snapshot
 from props.db.query_builders import query_recall_by_example
 from props.orchestration.agent_registry import AgentRegistry
 from props.orchestration.agent_run import BudgetExceededError, ImageResolutionError
@@ -190,6 +189,7 @@ async def _run_validation_batch(job: ValidationJob, registry: AgentRegistry, db:
                     image=image,
                     example=example,
                     model=job.critic_model,
+                    wait_for_exit=True,
                     timeout_seconds=timeout_seconds,
                     parent_run_id=None,
                     budget_usd=job.budget_usd,
@@ -248,12 +248,13 @@ class OptimizeRunResponse(BaseModel):
 async def trigger_optimize_run(body: OptimizeRunRequest, registry: Registry) -> OptimizeRunResponse:
     """Launch a critic developer optimize agent."""
     image = await registry.resolve_image(AgentType.CRITIC_DEV_OPTIMIZE, BUILTIN_TAG)
-    run_id = await registry.start_critic_dev_optimize(
+    run_id = await registry.run_critic_dev_optimize(
         image=image,
-        budget=body.budget_usd,
+        budget_usd=body.budget_usd,
         optimizer_model=body.optimizer_model,
         critic_model=body.critic_model,
         target_metric=body.target_metric,
+        wait_for_exit=False,
         timeout_seconds=body.timeout_seconds,
     )
     return OptimizeRunResponse(agent_run_id=run_id)
@@ -369,13 +370,14 @@ async def trigger_improve_run(body: ImproveRunRequest, admin_db: AdminDb, regist
             allowed_examples = [ex for ex, _ in sorted_examples[: body.n_examples]]
 
     image = await registry.resolve_image(AgentType.CRITIC_DEV_IMPROVE, BUILTIN_TAG)
-    run_id = await registry.start_critic_dev_improve(
+    run_id = await registry.run_critic_dev_improve(
         image=image,
         examples=allowed_examples,
         baseline_image_digests=body.baseline_image_digests or [definition_id],
         budget_usd=body.budget_usd,
         improvement_model=body.improvement_model,
         critic_model=body.critic_model,
+        wait_for_exit=False,
         timeout_seconds=body.timeout_seconds,
     )
 
@@ -429,10 +431,11 @@ async def start_critic(
 
     # Start critic in the background — returns immediately
     try:
-        critic_run_id = await registry.start_critic(
+        critic_run_id = await registry.run_critic(
             image=image,
             example=body.example,
             model=body.critic_model,
+            wait_for_exit=False,
             timeout_seconds=body.timeout_seconds,
             parent_run_id=parent_run_id,
             budget_usd=body.budget_usd,

@@ -149,7 +149,7 @@ def _latest_check(checks: Sequence[Mapping[str, Any]], name: str) -> Mapping[str
     matches = [check for check in checks if check.get("__typename") == "CheckRun" and check.get("name") == name]
     if not matches:
         return None
-    unordered = [check for check in matches if _valid_check_time(check.get("startedAt")) is None]
+    unordered = [check for check in matches if _valid_time(check.get("startedAt")) is None]
     if unordered:
         # A queued check can carry a year-1 sentinel instead of a start clock.
         # Preserve the unknown state rather than letting an older green attempt
@@ -161,7 +161,7 @@ def _latest_check(checks: Sequence[Mapping[str, Any]], name: str) -> Mapping[str
     )
 
 
-def _valid_check_time(value: Any) -> dt.datetime | None:
+def _valid_time(value: object) -> dt.datetime | None:
     if not isinstance(value, str):
         return None
     try:
@@ -171,11 +171,7 @@ def _valid_check_time(value: Any) -> dt.datetime | None:
 
 
 def classify_gate(pr: Mapping[str, Any], gate: str) -> dict[str, Any]:
-    merged_at = pr.get("mergedAt")
-    try:
-        merged = _parse_time(merged_at) if isinstance(merged_at, str) else None
-    except ValueError:
-        merged = None
+    merged = _valid_time(pr.get("mergedAt"))
     rollup = pr.get("statusCheckRollup")
     checks = rollup if isinstance(rollup, list) else []
     check = _latest_check(checks, gate)
@@ -191,8 +187,8 @@ def classify_gate(pr: Mapping[str, Any], gate: str) -> dict[str, Any]:
     completed_at = check.get("completedAt")
     status = check.get("status")
     conclusion = check.get("conclusion")
-    started = _valid_check_time(started_at)
-    completed = _valid_check_time(completed_at)
+    started = _valid_time(started_at)
+    completed = _valid_time(completed_at)
     common = {
         "name": gate,
         "status": status,
@@ -223,17 +219,15 @@ def classify_pr(pr: Mapping[str, Any], gates: list[str]) -> dict[str, Any]:
     check_states = {gate: classify_gate(pr, gate) for gate in gates}
     classes = {check["class"] for check in check_states.values()}
     priority = (
-        ("visible_red_by_merge", "visible_red_by_merge"),
-        ("visible_cancelled_by_merge", "visible_cancelled_by_merge"),
-        ("visible_non_green_by_merge", "visible_non_green_by_merge"),
-        ("latest_attempt_straddled_merge", "latest_attempt_straddled_merge"),
-        ("latest_attempt_started_after_merge", "latest_attempt_started_after_merge"),
-        ("missing_from_current_rollup", "missing_from_current_rollup"),
-        ("unclassifiable_current_rollup", "unclassifiable_current_rollup"),
+        "visible_red_by_merge",
+        "visible_cancelled_by_merge",
+        "visible_non_green_by_merge",
+        "latest_attempt_straddled_merge",
+        "latest_attempt_started_after_merge",
+        "missing_from_current_rollup",
+        "unclassifiable_current_rollup",
     )
-    overall = next(
-        (label for class_name, label in priority if class_name in classes), "all_gates_visible_green_by_merge"
-    )
+    overall = next((label for label in priority if label in classes), "all_gates_visible_green_by_merge")
     return {
         "number": pr.get("number"),
         "url": pr.get("url"),
