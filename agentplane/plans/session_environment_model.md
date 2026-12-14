@@ -69,6 +69,10 @@ meanings. There is no separate Agent object that owns this sequence.
 
 ## Central Session without a required executor environment
 
+Two intended uses need zero attachments: a central Session that only chats with the user,
+and one whose only tools submit Actions. An Action may itself need compute without the
+Session attaching to it. See [independent lifetimes](service_and_storage_boundaries.md#when-does-an-environment-need-running-compute).
+
 **Later work; not part of Central sampler V1.** V1 stores the sampler conversation centrally but
 requires one exact executor environment in `SessionSpec.placement.central_sampler_v1`. That
 environment remains required for V1 placement and execution admission. Its Sandbox identity is

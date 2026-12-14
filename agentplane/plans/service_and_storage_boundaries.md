@@ -710,6 +710,23 @@ resume to lifecycle operations; a later Git reconciliation should leave an opera
 Environment suspended. A successful resume request and an Environment ready for a Session are
 distinct observations regardless of backend.
 
+#### When does an Environment need running compute?
+
+Today an operator creates an Environment first and manages its lifecycle separately from
+the Sessions that use it. Explicit controls made the transitions easier to reason about.
+Keeping compute running with no active Sessions may be convenient, but the operator does
+not require it. Whether an Environment needs to exist before its first use is also open.
+
+Compare explicit control with creating an Environment on the first request to host a
+Session and releasing compute when the last Session closes or all Sessions go idle.
+What would resume from storage on the next message? How would an operator tell why compute
+stayed up, stopped or restarted, especially if new work arrived during shutdown?
+
+An [Action box](#could-an-action-box-be-an-execution-only-environment) could use the same
+provisioning path without ever hosting a Session. A build running there still needs compute
+even with zero Sessions. Conversely, a caller might finish with the box long before its
+Session closes. What signals that the caller is done, and who cleans up if it disappears?
+
 #### What must stop before an Environment can go away?
 
 **Open design question.** Why should deleting an Environment require one operation that
