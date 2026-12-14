@@ -860,6 +860,16 @@ metadata:
   namespace: seaweedfs
 spec:
   groups:
+    - name: seaweedfs-maintenance
+      rules:
+        - alert: SeaweedFSFilerLogPurgeOverdue
+          annotations:
+            description: Check the filer-log-purge AdminScript, CronJob and Job logs in seaweedfs. Verify filer connectivity and inspect /topics/.system/log before retrying. See cluster/docs/runbooks/seaweedfs_filer_logs.md.
+            summary: SeaweedFS filer log retention is overdue
+          expr: time() - (max(kube_cronjob_status_last_successful_time{namespace="seaweedfs",cronjob="filer-log-purge"}) or max(kube_cronjob_created{namespace="seaweedfs",cronjob="filer-log-purge"}) or vector(0)) > 36 * 3600
+          for: 1h
+          labels:
+            severity: warning
     - name: seaweedfs-replication
       rules:
         - alert: SeaweedFSReplicaPlacementMismatch
