@@ -94,11 +94,10 @@ const identityCredentials = [
  * The Policy Service's DeleteIdentity: its Flux, unowned-binding and credential refusals, then garbage collection.
  * `validateOnly` runs the same refusals and deletes nothing.
  */
-export function deleteIdentity(name: string, uid: string | null, validateOnly: boolean): unknown {
-  const identity = identities.find((item) => item.identity?.name === name);
-  if (!identity) return undefined;
-  if (identity.identity?.uid !== uid)
-    return Response.json({ code: 10, message: "Identity changed; refresh the identities view" }, { status: 409 });
+export function deleteIdentity(uid: string, validateOnly: boolean): unknown {
+  const identity = identities.find((item) => item.identity?.uid === uid);
+  if (!identity?.identity) return Response.json({ code: 5, message: "Identity not found" }, { status: 404 });
+  const name = identity.identity.name;
   if ("kustomize.toolkit.fluxcd.io/name" in identity.labels)
     return Response.json({ code: 9, message: "Identity is managed by Flux" }, { status: 400 });
   const owned = (binding: PolicyBinding): boolean => !!uid && binding.labels[IDENTITY_UID_LABEL] === uid;

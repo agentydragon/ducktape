@@ -58,15 +58,11 @@ function references(body: unknown): Reference[] | null {
 
 /** Sends DeleteIdentity for exactly this incarnation; null when the Policy Controller accepted. */
 async function requestIdentityDelete(identity: Identity, validateOnly: boolean): Promise<DeleteRefusal | null> {
-  const { namespace, name, uid } = identity.identity ?? {};
-  if (!namespace || !name || !uid) return { case: "failed", error: "Identity has no namespace, name and UID" };
-  const query = new URLSearchParams({ uid });
-  if (validateOnly) query.set("validateOnly", "true");
+  const uid = identity.identity?.uid;
+  if (!uid) return { case: "failed", error: "Identity has no UID" };
+  const query = validateOnly ? "?validateOnly=true" : "";
   try {
-    await fetchText(
-      `/upstream/policy/v1/identities/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}?${query}`,
-      { method: "DELETE" }
-    );
+    await fetchText(`/upstream/policy/v1/identity-uids/${encodeURIComponent(uid)}${query}`, { method: "DELETE" });
   } catch (error) {
     if (!(error instanceof HttpError)) return { case: "failed", error: displayableError(error) };
     const named = references(error.body);
@@ -109,13 +105,13 @@ export async function grantIdentityPolicyBinding(
   policySets: string[],
   expiresAt?: string
 ): Promise<void> {
-  const { name, uid } = identity.identity ?? {};
-  if (!name || !uid) throw new Error("Identity has no name and UID");
+  const uid = identity.identity?.uid;
+  if (!uid) throw new Error("Identity has no UID");
   fromJson(
     GrantIdentityPolicyBindingResponseSchema,
     await fetchJson(
-      `/upstream/policy/v1/identities/${encodeURIComponent(name)}/policy-bindings`,
-      policyPost({ identityUid: uid, policySets, ...(expiresAt ? { expiresAt } : {}) })
+      `/upstream/policy/v1/identity-uids/${encodeURIComponent(uid)}/policy-bindings`,
+      policyPost({ policySets, ...(expiresAt ? { expiresAt } : {}) })
     )
   );
 }

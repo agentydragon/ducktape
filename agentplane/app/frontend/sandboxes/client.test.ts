@@ -41,7 +41,7 @@ it("launches through the operator APIs with the exact picked PolicySets and Iden
 
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
     "/upstream/policy/v1/identities",
-    "/upstream/policy/v1/identities/launched/policy-bindings",
+    "/upstream/policy/v1/identity-uids/identity-uid/policy-bindings",
     "/upstream/environments/v1/environments",
   ]);
   expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({
@@ -49,7 +49,6 @@ it("launches through the operator APIs with the exact picked PolicySets and Iden
     description: "Agent of Sandbox launched, launched from the app.",
   });
   expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({
-    identityUid: "identity-uid",
     policySets: ["test-basic", "test-packages"],
   });
   expect(JSON.parse(fetchMock.mock.calls[2]![1].body)).toEqual({
@@ -80,7 +79,7 @@ it("leaves the Identity when the Environment create outcome is uncertain", async
   await expect(launchEnvironment(request, ["test-basic"])).rejects.toMatchObject({ code: 4 });
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
     "/upstream/policy/v1/identities",
-    "/upstream/policy/v1/identities/uncertain/policy-bindings",
+    "/upstream/policy/v1/identity-uids/identity-uid/policy-bindings",
     "/upstream/environments/v1/environments",
   ]);
 });
@@ -105,7 +104,7 @@ it.each([408, 429])("keeps the Identity after an Environment create response wit
   await expect(launchEnvironment(request, ["test-basic"])).rejects.toMatchObject({ code: 4 });
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
     "/upstream/policy/v1/identities",
-    `/upstream/policy/v1/identities/${request.name}/policy-bindings`,
+    `/upstream/policy/v1/identity-uids/identity-uid/policy-bindings`,
     "/upstream/environments/v1/environments",
   ]);
 });
@@ -129,9 +128,9 @@ it("deletes the Identity after a definite Environment create refusal", async () 
   await expect(launchEnvironment(request, ["test-basic"])).rejects.toMatchObject({ code: 3 });
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
     "/upstream/policy/v1/identities",
-    "/upstream/policy/v1/identities/rejected/policy-bindings",
+    "/upstream/policy/v1/identity-uids/identity-uid/policy-bindings",
     "/upstream/environments/v1/environments",
-    "/upstream/policy/v1/identities/policies/rejected?uid=identity-uid",
+    "/upstream/policy/v1/identity-uids/identity-uid",
   ]);
   expect(fetchMock.mock.calls[3]![1].method).toBe("DELETE");
 });

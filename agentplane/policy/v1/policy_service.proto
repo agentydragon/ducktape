@@ -17,6 +17,7 @@ service PolicyService {
   rpc RevokeSandboxPolicyBinding(RevokeSandboxPolicyBindingRequest) returns (RevokeSandboxPolicyBindingResponse) {
     option (google.api.http) = {
       delete: "/v1/sandboxes/{sandbox_namespace}/{sandbox_name}/policy-bindings/{binding_name}"
+      additional_bindings {delete: "/v1/sandbox-uids/{sandbox_uid}/policy-bindings/{binding_uid}"}
     };
   }
   rpc WatchPolicyBindings(WatchPolicyBindingsRequest) returns (stream WatchPolicyBindingsResponse) {
@@ -76,7 +77,10 @@ service PolicyService {
   // Claim violations carry the owner kind (SandboxClaim, SessionClaim or ConnectionClaim)
   // and claim key. validate_only performs the same checks without deleting anything.
   rpc DeleteIdentity(DeleteIdentityRequest) returns (DeleteIdentityResponse) {
-    option (google.api.http) = {delete: "/v1/identities/{namespace}/{name}"};
+    option (google.api.http) = {
+      delete: "/v1/identities/{namespace}/{name}"
+      additional_bindings {delete: "/v1/identity-uids/{uid}"}
+    };
   }
   // Creates an Identity in the policy namespace. Nothing owns it: its creator deletes it, through
   // DeleteIdentity. A launch creates the Identity, grants it PolicySets, then creates the
@@ -101,11 +105,15 @@ service PolicyService {
     option (google.api.http) = {
       post: "/v1/identities/{identity_name}/policy-bindings"
       body: "*"
+      additional_bindings {post: "/v1/identity-uids/{identity_uid}/policy-bindings" body: "*"}
     };
   }
   // Revokes a grant owned by this exact Identity incarnation.
   rpc RevokeIdentityPolicyBinding(RevokeIdentityPolicyBindingRequest) returns (RevokeIdentityPolicyBindingResponse) {
-    option (google.api.http) = {delete: "/v1/identities/{identity_name}/policy-bindings/{binding_name}"};
+    option (google.api.http) = {
+      delete: "/v1/identities/{identity_name}/policy-bindings/{binding_name}"
+      additional_bindings {delete: "/v1/identity-uids/{identity_uid}/policy-bindings/{binding_uid}"}
+    };
   }
 
   // Claims one Identity incarnation for an object of the caller's kind, which makes DeleteIdentity
@@ -208,6 +216,7 @@ message RevokeIdentityPolicyBindingRequest {
 message RevokeIdentityPolicyBindingResponse {}
 
 message RevokeSandboxPolicyBindingRequest {
+  // Only the two UIDs are required. Supplied names and namespace are additional checks.
   string sandbox_namespace = 1;
   string sandbox_name = 2;
   string binding_name = 3;
