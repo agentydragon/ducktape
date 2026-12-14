@@ -835,12 +835,39 @@ Prefer **Environment** in the design and phase out “Sandbox” as terminology 
 keep and delete storage without attaching compute. Releasing a Pod, VM or Firecracker
 microVM leaves the workspace and any persistent harness state intact.
 
+**Selected direction: Environment as a composition.** Keep the named Environment.
+It brings together an Identity, compute configuration and references to independently
+managed storage. Start with one **Volume** resource with a purpose, `Workspace` or
+`HarnessStore`. Purpose describes what the data is for; layout describes how a backend
+can mount it. Replacing the workspace changes one Volume reference. Hosted Sessions
+still need the original harness data to resume.
+
+**Proposed storage contract.** Environments Postgres records the Volume ID, purpose,
+desired configuration and exact backing reference. Kubernetes answers whether the
+referenced PVC still exists. Extend the [current claim UID and layout checks](../environments/SPEC.md#state-pvc)
+to independently managed Volumes. Show the last observation and its age separately
+from the operator's intent to keep or delete the Volume.
+
+- Before the first binding, report provisioning. Once bound, check the claim by cluster,
+  namespace, name and UID. Even a matching PVC can be pending, terminating or lost.
+  A bound claim alone cannot establish that a harness can read its database.
+- If Kubernetes confirms the pinned claim is missing or a different UID occupies the
+  name, report that the original backing is unavailable. Preserve the reference for
+  diagnosis. Never silently provision an empty replacement, adopt the new claim or
+  delete it during cleanup. The underlying data may still be recoverable.
+- If the API is unreachable or access is denied, report unknown with the reason.
+  Recheck before a new attachment and use a UID precondition for deletion.
+
+For example, delete a harness PVC while compute is stopped, then create an empty PVC
+under its old name. A wake must explain why the Session cannot resume and leave the new
+claim untouched. The Session and its retained History remain addressable.
+
 How should the operator distinguish an intentionally idle Environment from one waiting
 for a requested compute instance to start?
 
-**Proposal for replacing a shared host (2026-12-14).** Can [hosted Sessions](session_environment_model.md#session-relationships)
-resume from references to their workspace, harness store and shared acting Identity
-without a permanent Environment record? A provisioner could select a compatible template,
+**Proposal for replacing shared compute (2026-12-14).** Can [hosted Sessions](session_environment_model.md#session-relationships)
+resume on replacement compute using the Environment's Volume references and shared
+acting Identity? A provisioner could select a compatible template,
 recheck the Identity UID and authorization, and issue a fresh workload credential for
 the replacement compute. Decide when a default template suffices and when the operator
 needs to pin one.
