@@ -217,7 +217,7 @@ flowchart LR
     SCHEDULED_AGENT_WAKE --> MANAGED_SUBSCRIPTION_PROTECTION
     NOTIFICATION_SERVICE_SPLIT[Deferred split: keep Notifications in one service]
     GITHUB_OBSERVATION_SERVICE[Unscheduled: decide whether to share GitHub observations]
-    DISPATCHER_INBOX_APPEND_CONVERGENCE[In review: unify Dispatcher mailbox writes]
+    DISPATCHER_INBOX_APPEND_CONVERGENCE[Deferred: unify Dispatcher mailbox writes]
     DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
     SESSION_ADMISSION_CLOSE_REOPEN[Unscheduled: stop the host when a Session closes]
     SESSION_CLOSE_SUBSCRIPTIONS[Unscheduled: cancel subscriptions on close and notify on reopen]
@@ -360,7 +360,8 @@ failure and revocation behavior. Create implementation and rollout nodes only fo
 
 ### `DISPATCHER_INBOX_APPEND_CONVERGENCE` — unify event and direct-message append
 
-**In review, GitHub 2026-12-12 21:45 PST.** The [Dispatcher change](https://github.com/agentydragon/ducktape/pull/23826)
+**Deferred December 14 while other Notifications work is in flight.** Recheck the
+three open layers against that work before resuming. The [Dispatcher change](https://github.com/agentydragon/ducktape/pull/23826)
 adds `AppendMailboxEntry` with typed event and message variants. Roll it out to every replica
 before switching [Notifications and the CLI](https://github.com/agentydragon/ducktape/pull/23827).
 [Remove the separate RPCs](https://github.com/agentydragon/ducktape/pull/23829) only after
@@ -1404,11 +1405,6 @@ relationships alongside existing projected threads, with reasoning, tool calls a
 evidence accessible through a debug view. Keep the ability to retain harness evidence. Evaluate
 OTel/Langfuse as a possible destination, including fidelity and retention; do not assume ordinary
 telemetry replaces durable evidence or continuation state.
-
-For the [Sampler journal reclamation proposal](sampler_journal_retention.md), first measure
-how much of each exported prefix History can reproduce exactly. Gate local deletion on durable
-protection, recovery independence and old-cursor reads. A cumulative export acknowledgement
-alone cannot prove that every original event is still available.
 
 **TODO (operator, 2026-11-12):** Follow the
 [storage representation and compression plan](storage_representations.md), including shared content
@@ -2674,7 +2670,10 @@ filter and optional live follow. The browser follows Threads through Electric
 
 ```mermaid
 flowchart TD
-    JOURNAL_STORAGE_BASELINE[Pending rollout: measure staging journal packing]
+    JOURNAL_STORAGE_BASELINE[Measure retained bytes and growth after packing]
+    SAMPLER_JOURNAL_AUDIT[Verify exported journal prefixes]
+    HTTP_BODY_PREVIEW[In progress: guarded preview of both journals]
+    JOURNAL_WAL_MONITORING[Track WAL and export backlog]
     JOURNAL_STORAGE_DESIGN[Decision: efficient retained event storage]
     JOURNAL_STORAGE_BASELINE -->|measured baseline for final comparison| JOURNAL_STORAGE_DESIGN
     JOURNAL_REPRESENTATION_DESIGN[Decision, unscheduled: History as stored journals]
@@ -2693,10 +2692,32 @@ Automatic titles remain deferred under
 
 ### `JOURNAL_STORAGE_BASELINE` — measure staging journal packing
 
-**Pending staging rollout, 2026-11-24.** History and sampler packing merged. Each writer waits
-for its own reader rollout. Record when each writer starts packing, whether historical History
-rows were backfilled, and the subsequent relation growth and event volume. Compare with the
-[November 24 recurrence and earlier incidents](storage_representations.md#november-24-recurrence-and-storage-decision).
+Both writers now pack events. The [December samples](storage_representations.md#why-ordinary-rows-still-churn)
+measure insert and delete churn. Compare relation growth per day and bytes per retained event
+against the [November baseline](storage_representations.md#november-24-recurrence-and-storage-decision).
+Distinguish historical backfill from new writes and measure append sizes and partial seal
+outcomes by kind before tuning.
+
+### `SAMPLER_JOURNAL_AUDIT` — verify exported prefixes
+
+The [replica estimate](storage_representations.md#estimate-the-exported-sampler-prefix)
+bounds candidate block bytes. Compare decoded entries and quantify exclusions for local
+recovery, pending work and retention. Keep deletion blocked on
+[durable History protection, recovery independence and old-cursor reads](sampler_journal_retention.md).
+A cumulative acknowledgement alone cannot prove the original events remain available.
+
+### `HTTP_BODY_PREVIEW` — measure both journals
+
+**Staging Job logs, 2026-12-14 22:23 UTC.** The guarded dry run started with Sampler.
+Review both summaries, skipped ranges, estimated savings and WAL budget against backup
+coverage before deciding whether to apply. The [migration checklist](storage_representations.md#complete-the-historical-http-body-migration)
+owns verification and retirement of the temporary paths.
+
+### `JOURNAL_WAL_MONITORING` — track WAL and export backlog
+
+Use the [staging samples](storage_representations.md#staging-results-for-larger-batches-and-wal-compression)
+as the starting point. Track WAL by writer, full-page images, archive growth and export
+backlog continuously. Check that missing samples remain distinguishable from zero activity.
 
 ### `JOURNAL_STORAGE_DESIGN` — choose how to store retained event values
 

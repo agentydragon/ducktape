@@ -87,8 +87,9 @@ Use [History packing](https://github.com/agentydragon/ducktape/pull/19805) and
 [sampler journal blocks](https://github.com/agentydragon/ducktape/pull/19801) as the stopgap
 baseline. On November 24 both implementations had merged and staging activation was pending
 ([History](https://github.com/agentydragon/ducktape/pull/19822),
-[sampler](https://github.com/agentydragon/ducktape/pull/19827)). Record activation times and any
-historical backfill separately. The [CNPG table graphs](https://github.com/agentydragon/ducktape/pull/19816)
+[sampler](https://github.com/agentydragon/ducktape/pull/19827)). Both writers produced blocks in the
+[December 14 samples](#why-ordinary-rows-still-churn). Those samples do not establish
+the first activation time or coverage of historical backfill. The [CNPG table graphs](https://github.com/agentydragon/ducktape/pull/19816)
 can show which relations continue to grow. Report bytes per retained event alongside bytes/day
 so a quieter day or space reused after vacuum does not masquerade as a better representation.
 
@@ -119,6 +120,27 @@ The [architecture review](service_and_storage_boundaries.md#who-retains-raw-even
 leaves long-term journal ownership open. Direct packing preserves the event contract.
 The [Sampler retention proposal](sampler_journal_retention.md) describes what History would
 have to preserve before Sampler could reclaim an exported journal prefix.
+
+### Estimate the exported Sampler prefix
+
+On December 14 a read-only staging replica query matched all 132 Sampler Sessions to
+History by Session and source ID. Each local export checkpoint covered its observed tip
+and History had reached at least that cursor. No matching Session had a recorded removed
+or settled range. The query stopped at the earliest of those ranges, the local tip,
+the export checkpoint and the History cursor. It counted whole blocks only.
+
+| Sampler state                                    | Sessions | Whole blocks | Encoded payload bytes | Bytes outside a sample 1,024-event tail |
+| ------------------------------------------------ | -------: | -----------: | --------------------: | --------------------------------------: |
+| No active turn, active command or recovery block |      125 |      952,160 |        26,847,949,590 |                          26,799,994,060 |
+| At least one of those flags                      |        7 |      229,213 |         7,491,154,301 |                           7,488,027,895 |
+
+These are sums of PostgreSQL column sizes, excluding indexes, row overhead and ordinary
+entries. The illustrative tail excludes any block touching the last 1,024 cursors.
+The two databases were read at different instants. The roughly 25 GiB in the first group
+is a candidate pool. The query did not inspect pending work, legacy admissions, diagnostic
+holds or exact event content. HTTP body migration can change the encoded size. Verify
+the original entries and every recovery dependency before choosing a retention policy.
+No prefix has durable History protection or approval for deletion.
 
 ### Avoid writing History events twice
 
@@ -179,10 +201,12 @@ inline bodies or skipped ranges in this Session.
 | Sampler |               20 |                    266,924 |                               835,084 |
 | History |               14 |                    244,847 |                             1,138,595 |
 
-**Next run.** Use the [bulk staging Job](../httpbody/maintenance/README.md) to cover all
-Sessions under one approval. Preview and review the full scope. Run Sampler first and History
-second, with automatic pauses for database, replication and archive pressure. Size the extra
-archive threshold for the next base backup and live traffic. Sampler estimates from its
+**December 14 preview.** The [bulk staging Job](../httpbody/maintenance/README.md) started
+at 22:23 UTC with both phases in dry-run mode. Sampler opened with 77,701,873 cursor
+positions. History runs only after Sampler succeeds. A stale disk sample paused the scan
+and fresh measurements allowed it to resume. Keep the 88 GiB per-disk archive threshold.
+Review both final summaries, skipped ranges and backup coverage before proposing a cleanup.
+Recheck the reserve against the next base backup and live traffic. Sampler estimates from its
 local checkpoint during preview. Release only the prefix confirmed by live History, even if a
 restore moved History behind that checkpoint. Apply requires the receiver to confirm the recorded
 writer, Session, journal source, executor and original Identity including UIDs. A mismatch
@@ -334,30 +358,86 @@ compression. Staging uses logical WAL. This isolates the writer on full pages an
 transport, projections and HTTP body handoff. A live exporter reads the available prefix
 without waiting to fill a page, so sparse Sessions may see little change.
 
-#### Sequence the staging experiments
+#### Staging results for larger batches and WAL compression
 
-1. Increase Sampler pages and History's entry limit to 512 and History's byte limit to
-   4 MiB. The advertised wire budget reserves protobuf framing. Keep the queue at 16 and
-   HTTP body cleanup at 64 rows. Four pages per turn now permit up to 2,048 events,
-   so check lag for quieter Sessions alongside throughput for busy ones. Sampler reads
-   and attaches bodies to the page before splitting it into frames. The wire limit
-   therefore does not bound peak page memory.
-2. Once both services have rolled, repeat the counters above over multiple checkpoints.
-   Compare event mix and bytes per event, acknowledgement latency, Session lock waits,
-   exporter memory, pending HTTP bodies and the oldest unexported cursor. Revert the
-   deployment settings if tail latency, memory pressure or backlog regresses. Preserve
-   per-kind blocks and replay behavior.
-3. Trial LZ4 separately after the batching comparison. The running PostgreSQL 18 build
-   reports LZ4 support. Compare raw WAL per event, full-page image bytes, CPU,
-   commit latency, replication lag and archived bytes at the same checkpoint budget.
-   Return to `off` if raw WAL savings do not justify the CPU or latency cost.
+[Sampler and History](https://github.com/agentydragon/ducktape/pull/24757) both rolled to
+512 entries on December 14. History reserves framing within its 4 MiB limit. The queue still
+holds 16 frames. Sampler loads bodies before splitting a page and can now process 2,048 events
+per turn across four pages. Watch peak memory and quiet Sessions' export delay under load.
+
+[PostgreSQL reloaded LZ4](https://github.com/agentydragon/ducktape/pull/24763) at 22:05:22 UTC
+without restarting. Both samples below used 512 entries and a 1 GiB checkpoint budget. Each
+crossed two scheduled checkpoint starts and no requested checkpoints.
+
+| December 14 UTC   | Compression | History advances | Cluster WAL | WAL bytes per advance | Image bytes per record carrying images | Image share of decoded WAL |
+| ----------------- | ----------- | ---------------: | ----------: | --------------------: | -------------------------------------: | -------------------------: |
+| 21:53:34–21:59:55 | Off         |           39,641 |   261.8 MiB |                 6,926 |                                  4,134 |                      39.6% |
+| 22:08:30–22:15:23 | LZ4         |          116,819 |   500.7 MiB |                 4,494 |                                  3,219 |                      25.3% |
+
+Keep LZ4 provisionally. Image bytes per image-bearing record fell 22%. Page contents and
+images per record can vary. Sampler and History redeployed during the second window, which
+also had nearly three times the cursor advances. The cluster-wide ratio includes unrelated
+writers. These observations cannot isolate compression savings. The physical replica caught
+up by the end and the archiver reported no new failures in either interval. Compare compressed
+archive bytes, commit latency and CPU at comparable load over a backup cycle before revisiting
+the setting.
+
+#### Why ordinary rows still churn
+
+The [Sampler exporter](../sampler/historyexport/exporter.go) reads the available prefix for
+one Session. It does not wait for 512 events. [History](../history_service/internal/ingress/ingress.go)
+commits each explicit batch and acknowledges it after commit. Interleaving further reduces
+the number of fresh events available to any one kind. At the measured density of 32 boundary
+records per 83 cursor positions, a 13–20 event append brings roughly 5–8 boundary records.
+
+[History packing](../history_service/internal/storage/pack.go) considers a partial block at
+16 entries with at least eight fresh entries. Old input bytes cannot exceed fresh bytes and
+total input cannot exceed 64 KiB. The encoded block including overhead must fit both 75% of
+fresh bytes and 384 bytes per fresh entry. If the partial block fails, History writes the
+new entries as ordinary rows. When a later append seals the block, it deletes the old rows.
+
+| December 14 UTC                        | Advances per append | Ordinary inserts | Rows deleted by cursor array | Event WAL bytes per advance |
+| -------------------------------------- | ------------------: | ---------------: | ---------------------------: | --------------------------: |
+| 21:30:40–21:31:55, 64 entries          |                14.3 |   12,808 (44.2%) |                       12,486 |                       2,141 |
+| 21:53:34–21:59:55, 512 entries         |                13.2 |   16,155 (40.8%) |                       15,594 |                       1,536 |
+| 22:08:30–22:15:23, 512 entries and LZ4 |                19.9 |   42,456 (36.3%) |                       42,069 |                       1,370 |
+
+The percentages divide inserts by cursor advances. Event WAL covers ordinary inserts and
+deletes plus block inserts. The array delete can include explicit repacking. Aggregate
+counts cannot identify which rows churned or which eligibility check dominated in staging.
+
+A [disposable PostgreSQL 18.6 experiment](https://app.buildbuddy.io/invocation/0e25a123-2a66-403b-b5bf-ae57df752d9a)
+replayed the same 2,048 events per arm, with 37.5% boundary records, 37.5% execution
+progress and 25% native events. Boundary payloads shared a 4.5 KiB pseudorandom prefix
+and varied the final 320 bytes. Each run started after a checkpoint with full-page writes
+on and WAL compression off. Ordered readback and replay passed in every arm.
+
+| Actual append entries | Partial seal rule | Ordinary inserts / deletes | Final blocks | Estimated retained bytes | Generated WAL |
+| --------------------: | ----------------- | -------------------------: | -----------: | -----------------------: | ------------: |
+|                    13 | Current           |              1,872 / 1,872 |           64 |                  411,278 |  5.59–5.90 MB |
+|                    20 | Current           |              1,805 / 1,805 |           64 |                  411,278 |       5.36 MB |
+|                    64 | Current           |                  768 / 768 |           80 |                  415,470 |       3.14 MB |
+|                   512 | Current           |                      0 / 0 |           64 |                  411,278 |       0.52 MB |
+|                    13 | Earlier           |              1,120 / 1,113 |          207 |                1,078,598 |       2.08 MB |
+|                    20 | Earlier           |                  677 / 672 |          228 |                  830,732 |       1.58 MB |
+|                    64 | Earlier           |                  824 / 808 |           87 |                  526,360 |       3.58 MB |
+
+The earlier seal tried four fresh entries and a 75% size limit, retaining the input byte
+bounds. It saved WAL for short appends but repeated the shared prefix in many more blocks.
+At 64 entries it increased both ordinary inserts and WAL. Retained bytes include estimated
+row and index overhead. The fixture excludes delta settlement.
+
+Keep homogeneous blocks and the current thresholds. Count append sizes by writer and
+partial seal outcomes by kind before tuning. First test a bounded wait for small Sampler
+backlogs. Keep catch-up immediate, avoid occupying an export worker while waiting, and
+measure time to first and final observations for quiet Sessions. Preserve ordered replay,
+HTTP handoff and acknowledgement after commit.
 
 #### Compare WAL compression and checkpoint frequency
 
-**Keep the staging settings for the cleanup.** In a burst, LZ4 and a larger checkpoint budget
+**Budget for the cleanup using the measured rewrite costs.** In a burst, LZ4 and a larger checkpoint budget
 together reduced raw WAL by 10.5% and the gzip archive by 1.1%. Rewriting packed payloads
-saved less than 0.5% with LZ4. Revisit LZ4 if replication bandwidth or WAL writes become
-the constraint. Budget archive space for the cleanup independently.
+saved less than 0.5% with LZ4. Reserve archive space independently of any raw WAL savings.
 
 **December 14 experiment.** The disposable PostgreSQL 18.6 instances used logical WAL,
 full-page writes, fsync and synchronous commit. Each measurement started after a checkpoint.
@@ -410,10 +490,10 @@ volume-triggered checkpoint but leaves the timer in effect. It also allows more 
 to accumulate locally and can increase crash recovery time. Neither setting reclaims
 journal space.
 
-**Keep the 1 GiB checkpoint budget during both trials.** Extending the log sample through
+**Keep the 1 GiB checkpoint budget.** Extending the log sample through
 21:26:16 UTC gives 29 starts, 11 from WAL volume and 18 from the timer. The 28 intervals
 spanned 129 minutes 27 seconds, about 26 timer periods. Only four intervals were shorter
-than four minutes. Recheck after batching and compression. If sustained load still forces
+than four minutes. If sustained load forces
 frequent early checkpoints, test 4 GiB alone, comparing checkpoint distances, full-page
 image bytes and write latency. Check free space on both shared data/WAL volumes and recovery
 time before adopting it. The replication slot retention limit is a separate control.
