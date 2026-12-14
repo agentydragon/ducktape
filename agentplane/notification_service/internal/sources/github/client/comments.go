@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"errors"
+	"iter"
 	"time"
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
@@ -21,11 +22,6 @@ func (c *Client) PullRequestComments(ctx context.Context, repository string, num
 	if number <= 0 {
 		return nil, errors.New("pull request number must be above 0")
 	}
-	if event != githubmodel.EventIssueComment && event != githubmodel.EventPullRequestReviewComment {
-		return nil, errors.New("event must be issue_comment or pull_request_review_comment")
-	}
-
-	observations := make([]githubmodel.CommentObservation, 0)
 	since = since.UTC()
 	switch event {
 	case githubmodel.EventIssueComment:
@@ -35,18 +31,7 @@ func (c *Client) PullRequestComments(ctx context.Context, repository string, num
 				ListOptions: opts,
 			})
 		})
-		for comments, err := range pages {
-			if err != nil {
-				return nil, err
-			}
-			for _, comment := range comments {
-				observation, err := issueCommentObservation(comment)
-				if err != nil {
-					return nil, err
-				}
-				observations = append(observations, observation)
-			}
-		}
+		return collectComments(pages, issueCommentObservation)
 	case githubmodel.EventPullRequestReviewComment:
 		pages := installationPages(ctx, c, installationID, coreReads, "pull request review comments", func(ctx context.Context, client *github.Client, opts github.ListOptions) ([]*github.PullRequestComment, *github.Response, error) {
 			return client.PullRequests.ListComments(ctx, owner, name, number, &github.PullRequestListCommentsOptions{
@@ -54,17 +39,24 @@ func (c *Client) PullRequestComments(ctx context.Context, repository string, num
 				ListOptions: opts,
 			})
 		})
-		for comments, err := range pages {
+		return collectComments(pages, pullRequestCommentObservation)
+	default:
+		return nil, errors.New("event must be issue_comment or pull_request_review_comment")
+	}
+}
+
+func collectComments[T any](pages iter.Seq2[[]T, error], normalize func(T) (githubmodel.CommentObservation, error)) ([]githubmodel.CommentObservation, error) {
+	var observations []githubmodel.CommentObservation
+	for comments, err := range pages {
+		if err != nil {
+			return nil, err
+		}
+		for _, comment := range comments {
+			observation, err := normalize(comment)
 			if err != nil {
 				return nil, err
 			}
-			for _, comment := range comments {
-				observation, err := pullRequestCommentObservation(comment)
-				if err != nil {
-					return nil, err
-				}
-				observations = append(observations, observation)
-			}
+			observations = append(observations, observation)
 		}
 	}
 	return observations, nil

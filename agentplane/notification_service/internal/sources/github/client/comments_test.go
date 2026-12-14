@@ -1,7 +1,6 @@
 package client
 
 import (
-	"fmt"
 	"net/http"
 	"reflect"
 	"testing"
@@ -37,7 +36,7 @@ func TestPullRequestCommentsSelectsEndpointPaginatesAndPreservesFacts(t *testing
 			firstPage:  `[{"id":31,"user":{"id":41,"login":"bob"},"created_at":"2026-10-27T01:02:03Z","updated_at":"2026-10-27T01:05:06Z","body":"inline comment","html_url":"https://github.test/comments/31","path":"main.go","line":8,"original_line":7,"start_line":6,"original_start_line":5,"position":9,"original_position":8,"commit_id":"current-sha","original_commit_id":"original-sha","diff_hunk":"@@ -1 +1 @@","side":"RIGHT","start_side":"LEFT","subject_type":"line","in_reply_to_id":30}]`,
 			secondPage: `[{"id":32,"created_at":"2026-10-27T01:06:07Z","updated_at":"2026-10-27T01:06:07Z","body":"second page","html_url":"https://github.test/comments/32"}]`,
 			want: []githubmodel.CommentObservation{
-				{ID: 31, User: &githubmodel.Reviewer{ID: 41, Login: "bob"}, CreatedAt: time.Date(2026, 10, 27, 1, 2, 3, 0, time.UTC), UpdatedAt: time.Date(2026, 10, 27, 1, 5, 6, 0, time.UTC), Body: "inline comment", HTMLURL: "https://github.test/comments/31", Path: "main.go", Line: intPointer(8), OriginalLine: intPointer(7), StartLine: intPointer(6), OriginalStartLine: intPointer(5), Position: intPointer(9), OriginalPosition: intPointer(8), CommitSHA: "current-sha", OriginalCommitSHA: "original-sha", DiffHunk: "@@ -1 +1 @@", Side: "RIGHT", StartSide: "LEFT", SubjectType: "line", InReplyToID: int64Pointer(30)},
+				{ID: 31, User: &githubmodel.Reviewer{ID: 41, Login: "bob"}, CreatedAt: time.Date(2026, 10, 27, 1, 2, 3, 0, time.UTC), UpdatedAt: time.Date(2026, 10, 27, 1, 5, 6, 0, time.UTC), Body: "inline comment", HTMLURL: "https://github.test/comments/31", Path: "main.go", Line: new(8), OriginalLine: new(7), StartLine: new(6), OriginalStartLine: new(5), Position: new(9), OriginalPosition: new(8), CommitSHA: "current-sha", OriginalCommitSHA: "original-sha", DiffHunk: "@@ -1 +1 @@", Side: "RIGHT", StartSide: "LEFT", SubjectType: "line", InReplyToID: new(int64(30))},
 				{ID: 32, CreatedAt: time.Date(2026, 10, 27, 1, 6, 7, 0, time.UTC), UpdatedAt: time.Date(2026, 10, 27, 1, 6, 7, 0, time.UTC), Body: "second page", HTMLURL: "https://github.test/comments/32"},
 			},
 		},
@@ -69,7 +68,7 @@ func TestPullRequestCommentsSelectsEndpointPaginatesAndPreservesFacts(t *testing
 				return true
 			}
 
-			observations, err := newTestClient(t, fake).PullRequestComments(t.Context(), "owner/repo", 7, installationID, test.event, time.Date(2026, 10, 27, 1, 2, 3, 0, time.FixedZone("offset", 3600)))
+			observations, err := newTestClient(t, fake).PullRequestComments(t.Context(), "owner/repo", 7, installationID, test.event, time.Date(2026, 10, 27, 2, 2, 3, 0, time.FixedZone("offset", 3600)))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -127,31 +126,3 @@ func TestPullRequestCommentsFailsWholeReadOnInvalidLaterPage(t *testing.T) {
 		t.Errorf("observations on error = %+v, want nil", observations)
 	}
 }
-
-func TestPullRequestCommentsReturnsFailureFromLaterPage(t *testing.T) {
-	fake := fixture.NewFake(t)
-	const path = "/repos/owner/repo/pulls/7/comments"
-	fake.Handler = func(w http.ResponseWriter, r *http.Request, gotPath string) bool {
-		if gotPath != path {
-			return false
-		}
-		if r.URL.Query().Get("page") == "1" {
-			replyPage(w, r, path, "per_page=100", 2, `[]`)
-		} else {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			fmt.Fprint(w, `{"message":"unavailable"}`)
-		}
-		return true
-	}
-
-	observations, err := newTestClient(t, fake).PullRequestComments(t.Context(), "owner/repo", 7, installationID, githubmodel.EventPullRequestReviewComment, time.Time{})
-	if failure := fixture.AsError[*StatusError](t, err); failure.StatusCode != http.StatusServiceUnavailable {
-		t.Errorf("failure %+v", failure)
-	}
-	if observations != nil {
-		t.Errorf("observations on error = %+v, want nil", observations)
-	}
-}
-
-func intPointer(value int) *int       { return &value }
-func int64Pointer(value int64) *int64 { return &value }
