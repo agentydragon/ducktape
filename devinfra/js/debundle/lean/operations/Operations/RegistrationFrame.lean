@@ -128,6 +128,21 @@ def check? (pair : CheckedProbePair p q) (pre : List LinkedUnit) (pivot call : L
       exact cross (s := linkState w d ready) link nz root (Access.linkState (accessOk_outsideRegion closed)) preOk callOk id b tail n⟩
   none
 
+/-- A throw after the initializer is distinguishable even if no closure
+could read it. Missing bindings, other errors and stops do not count. -/
+def atThrow (cell : Addr) (err : Val) : Res w Unit → Option (Option Val)
+  | .throw e t => if e = err then (t.cellAt cell).map (·.value) else none
+  | _ => none
+
+theorem Certificate.notAllOutcomes (c : Certificate p q) {worlds : World → Prop}
+    {d : Display} {fuel : Nat} {err : Val} (hw : worlds w)
+    (early : atThrow c.cell err (runProgram w d fuel p) = some (some (.bool c.flag)))
+    (late : atThrow c.cell err (runProgram w d fuel q) = some none) :
+    ¬ ScheduleEquivalent .allOutcomes worlds p q := by
+  intro h
+  rw [h w hw d fuel, late] at early
+  simp at early
+
 end EsmSplit.Approaches.Operations.RegistrationFrame
 
 end

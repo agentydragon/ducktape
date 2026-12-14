@@ -259,10 +259,24 @@ lean_proof_test(
     modules = ["Operations.RegistrationFrame"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.RegistrationFrame.Certificate.normal",
+        "EsmSplit.Approaches.Operations.RegistrationFrame.Certificate.notAllOutcomes",
         "EsmSplit.Approaches.Operations.RegistrationFrame.Matched.normal",
         "EsmSplit.Approaches.Operations.RegistrationFrame.cross",
     ],
     deps = [":operations_registration_frame"],
+)
+
+executable_test(
+    name = "registration_frame_test",
+    src = "Operations/RegistrationFrameTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_normal_export",
+        ":operations_registration_frame",
+        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
 )
 
 lean_library(
