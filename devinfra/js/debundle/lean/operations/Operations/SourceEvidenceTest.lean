@@ -145,9 +145,89 @@ private def apiStage (root : System.FilePath) (label : String) (author p : Calla
   unless verdict.isOk == !stale && (← out.pathExists) == !stale do
     throw (IO.userError s!"{label}: unexpected promotion {repr verdict}")
 
+private def method (tag : String) := "read /* " ++ tag ++ " */ () { return 7; }"
+
+private def methodPlan (root : System.FilePath) (tag : String) : IO CallableReceiver.Plan := do
+  let source := "/* 🌱 */ const api = { " ++ method tag ++ " }; " ++ kept ++
+    " export { kept }; export const read = api.read;"
+  IO.FS.writeFile (root / (tag ++ ".mjs")) source
+  IO.ofExcept (CallableReceiver.prepare [(entry, source)] entry [.move ⟨entry, target, [0], .exact []⟩])
+
+private def getter (tag : String) := "get value /* " ++ tag ++ " */ () { return 4; }"
+private def setter (tag : String) := "set value(v) { /* " ++ tag ++ " */ this.saved = v; }"
+private def nested (tag : String) := "['inner'] /* " ++ tag ++ " */ () { return 8; }"
+private def maker (tag : String) := "make() { return { " ++ nested tag ++ " }; }"
+
+private def objectPlan (root : System.FilePath) (label g s n : String) : IO CallableReceiver.Plan := do
+  let source := "/* 🌱 */ const api = { " ++ getter g ++ ", " ++ setter s ++ ", " ++ maker n ++
+    " }; " ++ kept ++ " export { kept, api };"
+  IO.FS.writeFile (root / (label ++ ".mjs")) source
+  IO.ofExcept (CallableReceiver.prepare [(entry, source)] entry [.move ⟨entry, target, [0], .exact []⟩])
+
+private def methodStage (root : System.FilePath) (label : String) (texts : List String)
+    (author p : CallableReceiver.Plan)
+    (stale := false) :
+    IO Unit := do
+  let out := root / label
+  let verdict ← certifyOutput (← outputParts author) out (root / "work") fun tree => do
+    let _ ← IO.ofExcept (GraphRealization.check p.input p.initial p.final tree)
+    let decoded ← IO.ofExcept (GraphRealization.decode p.input p.final tree)
+    let installed ← IO.ofExcept (LinkedInput.installTemplates decoded p.final.templates)
+    let some owner := installed.find target | throw (IO.userError "missing method owner")
+    let [(0, .decl _ _ (.obj props))] := owner.body
+      | throw (IO.userError "expected the moved object")
+    let funcs ← match props with
+      | [.method _ f] => pure [f]
+      | [.getter _ g, .setter _ s, .method _ f] => do
+        let [.ret (.obj [.method _ inner])] := f.body
+          | throw (IO.userError "missing nested method on installed reparse")
+        pure [g, s, f, inner]
+      | _ => throw (IO.userError "wrong installed property kinds")
+    unless funcs.length == texts.length && funcs.all (fun f => f.kind == .method && f.sourceSite.isNone) do
+      throw (IO.userError "unexpected ordinary source site")
+    let sibling := [((1, 1), kept)]
+    let _ ← IO.ofExcept (CallablePromotion.check p tree sibling)
+    if (InputSlices.checkRequired p tree sibling).isOk then
+      throw (IO.userError "accepted missing method")
+    let methods := texts.zipIdx.map fun (text, i) => ((0, i + 1), text)
+    let rows := methods ++ sibling
+    if !stale then
+      -- Even the nested site is required independently of its enclosing text.
+      for i in [:methods.length] do
+        let fewer := rows.eraseIdx i
+        let _ ← IO.ofExcept (CallablePromotion.check p tree fewer)
+        if (InputSlices.checkRequired p tree fewer).isOk then
+          throw (IO.userError "accepted incomplete method rows")
+      if let a :: b :: rest := methods then
+        let swapped := (a.1, b.2) :: (b.1, a.2) :: rest ++ sibling
+        if (InputSlices.checkRequired p tree swapped).isOk then
+          throw (IO.userError "accepted swapped accessor text")
+    unless (InputSlices.checkRequired p tree rows).isOk == !stale do
+      throw (IO.userError "wrong physical method verdict")
+    let joined := LiveClosureSource.check p tree
+    if let .ok view := joined then
+      unless view.input.entries == rows do throw (IO.userError "wrong method coordinate")
+    return joined.map fun _ => ()
+  unless verdict.isOk == !stale && (← out.pathExists) == !stale do
+    throw (IO.userError s!"{label}: unexpected method promotion {repr verdict}")
+
 public def main (args : List String) : IO Unit := do
   let [dir] := args | throw (IO.userError "expected output directory")
   let root := System.FilePath.mk dir
+  let old ← methodPlan root "before"
+  let new ← methodPlan root "change"
+  methodStage root "before" [method "before"] old old
+  methodStage root "change" [method "change"] new new
+  methodStage root "crossed" [method "before"] new old true
+  methodStage root "reverse" [method "change"] old new true
+  let texts := fun g s n => [getter g, setter s, maker n, nested n]
+  let base ← objectPlan root "access" "L" "L" "L"
+  methodStage root "access" (texts "L" "L" "L") base base
+  for (label, g, s, n) in [("get", "R", "L", "L"), ("set", "L", "R", "L"), ("inner", "L", "L", "R")] do
+    let changed ← objectPlan root label g s n
+    methodStage root label (texts g s n) changed changed
+    methodStage root (label ++ "-cross") (texts "L" "L" "L") changed base true
+    methodStage root (label ++ "-reverse") (texts g s n) base changed true
   let a ← apiPlan root "left"
   let b ← apiPlan root "edit"
   apiStage root "left" a a "left"

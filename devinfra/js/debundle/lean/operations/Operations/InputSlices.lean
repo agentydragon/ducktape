@@ -32,10 +32,11 @@ private partial def inFunction (f : Func) : List Key :=
 private partial def inExpression : Expr → List Key
   | .func f => inFunction f
   | .arr xs => xs.flatMap inExpression
-  -- A data-property function can escape through an exported alias even
-  -- when startup never invokes it. Keep methods and accessors out.
+  -- Method functions have no ordinary sourceSite. Their bodies can
+  -- still contain ordinary closures; the property itself is indexed below.
   | .obj props => props.flatMap fun
-    | .init (.str _) (.func f) => inFunction f
+    | .init (.str _) value => inExpression value
+    | .method _ f | .getter _ f | .setter _ f => f.body.flatMap inStatement
     | _ => []
   | .call f args | .new f args => inExpression f ++ args.flatMap inExpression
   | .cond c t e => inExpression c ++ inExpression t ++ inExpression e
@@ -52,7 +53,7 @@ end
 /-- Postorder over the same tree that the printer visits. An edit spoils
 the complete containing interval, even across several function boundaries.
 Reject all dynamic requests in relocated code, including ones that might
-happen to retain their spelling. Classes and methods fail ranges? below. -/
+happen to retain their spelling. A method also includes its key. -/
 private partial def inspect (unit : Nat) (renames : Renames) (moved : Bool)
     (node : ESTree.Node) (clean : Std.HashSet Nat) : Bool × Std.HashSet Nat := Id.run do
   let mut touched := match node with
@@ -69,6 +70,10 @@ private partial def inspect (unit : Nat) (renames : Renames) (moved : Bool)
     if let some site := f.site then
       if !touched && site.unit == unit && site.ranged && !site.scripted && !f.async && !f.generator then
         parts := parts.insert site.part
+  | .property p =>
+    if touched && (p.method || p.kind != .init) then
+      if let .function_ f := p.value then
+        if let some site := f.site then parts := parts.erase site.part
   | _ => pure ()
   return (touched, parts)
 
@@ -96,7 +101,7 @@ private def resolve (p : CallableReceiver.Plan) (before after : Owners) (unit : 
   let [(source, original)] ← before[unit]? | none
   let [(owner, final)] ← after[unit]? | none
   let keys := inStatement original
-  guard (!keys.isEmpty && keys == inStatement final && decide keys.Nodup && keys.all (·.1 == unit))
+  guard (keys == inStatement final && decide keys.Nodup && keys.all (·.1 == unit))
   let ⟨src, h⟩ ← (match found : p.initial.locateUnitSource (.ofNat unit) with
     | .ok src => some (⟨src, found⟩ : {x // p.initial.locateUnitSource (.ofNat unit) = .ok x})
     | .error _ => none)
@@ -108,13 +113,20 @@ private def resolve (p : CallableReceiver.Plan) (before after : Owners) (unit : 
   let .isTrue named := (inferInstance : Decidable (raw.val.1 = src.module)) | none
   let [part] := p.final.parts.toList.filter (·.file.name == source) | none
   guard (part.file.source == text && part.modules.any (·.name == owner))
-  let spans ← CallableSource.ranges? unit src.node.item
+  -- Property rows are text obligations, never invented CoreJS receiver
+  -- IDs. The placement check compares this numbered unit with the physical
+  -- slot; the raw check numbers the actual reparse independently.
+  let sites ← CallableSource.sites? unit src.node.item
   let (_, clean) := inspect unit part.renames (source != owner) (LinkedInput.numberedSyntax unit src.node.item) {}
-  let mut eligible := []
   for (_, k) in keys do
-    guard (0 < k && k ≤ spans.size)
-    if clean.contains k then eligible := k :: eligible
-  return ⟨src, text, h, kept, by rw [← named]; exact raw.property, eligible.mergeSort⟩
+    guard (0 < k && k ≤ sites.size)
+    let site ← sites[k - 1]?
+    guard (!site.property)
+  let eligible := sites.toList.filterMap fun site =>
+    if clean.contains site.part && (site.property || keys.contains (unit, site.part)) then
+      some site.part
+    else none
+  return ⟨src, text, h, kept, by rw [← named]; exact raw.property, eligible⟩
 
 def origin? (p : CallableReceiver.Plan) : (unit : Nat) → Option (Origin p unit) :=
   resolve p (owners p.initial.installed) (owners p.final.layout.installed)

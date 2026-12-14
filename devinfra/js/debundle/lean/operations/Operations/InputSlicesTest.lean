@@ -26,8 +26,7 @@ private def check (p : CallableReceiver.Plan) (wanted : List (Nat × String)) : 
     throw (IO.userError s!"unexpected eligible slices: {repr s.entries}")
 
 public def main : IO Unit := do
-  -- An arrow rules out its whole unit. Dynamic keys, methods and
-  -- accessors must not supply a row either.
+  -- Arrows and computed data-property callbacks remain outside this view.
   let source := "const seed = 7; const key = 'choose'; " ++
     "const api = { read: " ++ left ++ ", other: " ++ right ++ " }; " ++
     "const mixed = { skip: () => 0, read: " ++ right ++ " }; " ++
@@ -36,11 +35,12 @@ public def main : IO Unit := do
   let properties := fun ops => CallableReceiver.prepare [(entry, source)] entry ops
   let some original := InputSlices.derive? (← IO.ofExcept (properties [])) |
     throw (IO.userError "missing object projection")
-  unless original.entries == [((2, 1), left), ((2, 2), right)] do
+  let members := [((5, 1), "read(){ return 2; }"), ((6, 1), "get read(){ return 3; }")]
+  unless original.entries == [((2, 1), left), ((2, 2), right)] ++ members do
     throw (IO.userError s!"wrong object sites: {repr original.entries}")
   let renamed ← IO.ofExcept (properties [.rename ⟨entry, "seed", "initial"⟩])
   let some edited := InputSlices.derive? renamed | throw (IO.userError "missing renamed projection")
-  unless edited.entries == [((2, 2), right)] do throw (IO.userError "wrong object capture after rename")
+  unless edited.entries == [((2, 2), right)] ++ members do throw (IO.userError "wrong object capture after rename")
   check (← IO.ofExcept (split left)) [(1, outer left), (2, left), (3, right)]
   check (← IO.ofExcept (split left [.rename ⟨target, "seed", "start"⟩])) [(3, right)]
   check (← IO.ofExcept (split "function () { return import('./dep.mjs'); }")) [(3, right)]

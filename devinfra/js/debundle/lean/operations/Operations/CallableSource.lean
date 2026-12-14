@@ -12,35 +12,50 @@ namespace EsmSplit.Approaches.Operations.CallableSource
 
 open CoreJS ModuleFiles
 
-/-- The whole unit must admit the linker's lexical numbering. Do not
-use the compact-fixture fallback or treat method bodies as functions. -/
+/-- Numbering uses the function start (the opening parenthesis for a
+method). Source text uses the full property, including its key and prefix.
+A computed key can itself contain an earlier callable. -/
+structure Site where
+  part : Nat
+  start : Nat
+  span : ESTree.Span
+  property : Bool
+
 private partial def collect (unit : Nat) (node : ESTree.Node)
-    (acc : Array (Nat × ESTree.Span)) : Option (Array (Nat × ESTree.Span)) := do
+    (acc : Array Site) (owner : Option ESTree.Span := none) : Option (Array Site) := do
+  if let .property p := node then
+    if p.method || p.kind != .init then
+      let .function_ f := p.value | none
+      let span ← p.span
+      let key ← collect unit (.ofKey p.key) acc
+      return ← collect unit (.expr (.function_ f)) key (some span)
   let acc ← match node with
     | .stmt (.declaration (.function_ f)) | .expr (.function_ f) => do
       let site ← f.site
       let span ← f.span
       guard (f.opaqueCaptures.isSome && site.unit == unit && site.ranged && !site.scripted && !f.async && !f.generator)
-      pure (acc.push (site.part, span))
+      if let some outer := owner then
+        guard (outer.start < span.start && span.stop == outer.stop)
+      pure (acc.push ⟨site.part, span.start, owner.getD span, owner.isSome⟩)
     | .expr (.arrow _) => none
-    | .property p => do
-      guard (!p.method && p.kind == .init)
-      pure acc
     | .stmt (.declaration (.class_ _)) | .expr (.class_ _) | .classMember _ => none
     | _ => pure acc
   node.children.foldlM (init := acc) fun a child => collect unit child a
 
 /-- Independently require a unique start and the actual one-based part
 at every lexical rank. A bad sibling cannot shift another site's number. -/
-def ranges? (unit : Nat) (item : ESTree.ModuleItem) : Option (Array ESTree.Span) := do
+def sites? (unit : Nat) (item : ESTree.ModuleItem) : Option (Array Site) := do
   let entries ← collect unit (LinkedInput.numberedSyntax unit item) #[]
-  let ordered := entries.qsort fun a b => a.2.start < b.2.start
-  let mut spans := #[]
-  for ((part, span), i) in ordered.zipIdx do
-    guard (part == i + 1 && span.start < span.stop)
-    if let some prev := spans.back? then guard (prev.start < span.start)
-    spans := spans.push span
-  return spans
+  let ordered := entries.qsort fun a b => a.start < b.start
+  let mut prev := none
+  for (site, i) in ordered.zipIdx do
+    guard (site.part == i + 1 && site.start < site.span.stop)
+    if let some last := prev then guard (last < site.start)
+    prev := some site.start
+  return ordered
+
+def ranges? (unit : Nat) (item : ESTree.ModuleItem) : Option (Array ESTree.Span) :=
+  (sites? unit item).map (·.map (·.span))
 
 def slice? (text : String) (span : ESTree.Span) : Option String := do
   (ESTreeSource.ranges text |>.validate (some span)).toOption
