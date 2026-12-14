@@ -4107,3 +4107,23 @@ lean_proof_test(
     ],
     deps = [":operations_argument_source"],
 )
+
+lean_library(
+    name = "operations_return_argument",
+    testonly = True,
+    srcs = ["Operations/ReturnArgument.lean"],
+    module_system = True,
+    deps = [":operations_argument_source"],
+)
+
+lean_proof_test(
+    name = "return_argument_axioms_test",
+    modules = ["Operations.ReturnArgument"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ArgumentSource.invokeWith_stock",
+        "EsmSplit.Approaches.Operations.ReturnArgument.call_stock",
+        "EsmSplit.Approaches.Operations.ReturnArgument.run_stock",
+        "EsmSplit.Approaches.Operations.ReturnArgument.site_stock",
+    ],
+    deps = [":operations_return_argument"],
+)

@@ -11,17 +11,19 @@ open CoreJS ModuleFiles LiveClosureSource
 
 variable {W : World} {p : CallableReceiver.Plan} {tree : Readback}
 
+abbrev ReturnSite (W : World) := Call W → Nat → Env → Expr → M W Val
+
 /-- Enter the existing expression rule only for a single returned expression.
 Three ticks pay for the statement list, return and root expression. -/
-private def body (next : Call W) (fuel : Nat) (env : Env) : List CoreJS.Stmt → M W Flow
+private def body (site : ReturnSite W) (next : Call W) (fuel : Nat) (env : Env) : List CoreJS.Stmt → M W Flow
   | [.ret e] =>
     match fuel with
-    | n + 3 => continueBody (Flow.ret <$> callSite next n env e) (execStmts (n + 2) env [])
+    | n + 3 => continueBody (Flow.ret <$> site next n env e) (execStmts (n + 2) env [])
     | _ => execStmts fuel env [.ret e]
   | ss => execStmts fuel env ss
 
 private theorem body_stock (n : Nat) :
-    body (W := W) (callFn (n - 3)) n = execStmts n := by
+    body callSite (W := W) (callFn (n - 3)) n = execStmts n := by
   funext env ss
   unfold body
   split
@@ -32,31 +34,39 @@ private theorem body_stock (n : Nat) :
 
 /-- Keep ordinary dispatch in charge of proxy resolution, closure selection,
 deferred calls and conversations. Only a normal local body gets the next call. -/
-private def route (source : Option (View p tree)) (n : Nat) (next : Call W) : Call W :=
+private def route (site : ReturnSite W) (source : Option (View p tree)) (n : Nat) (next : Call W) : Call W :=
   fun callee this args =>
     match callee with
     | .obj a =>
       let regular := dispatchCall (fun x => x)
-        (fun f => runLocalCall (if f.kind = .normal then body next n else execStmts n) f)
+        (fun f => runLocalCall (if f.kind = .normal then body site next n else execStmts n) f)
         (converse n) callee this args
       match source, this with
       | some view, .obj addr => if a = functionToString then LiveClosureSource.read view addr else regular
       | _, _ => regular
     | _ => callFn (n + 1) callee this args
 
-def call (source : Option (View p tree)) : Nat → Call W
+def callWith (site : ReturnSite W) (source : Option (View p tree)) : Nat → Call W
   | 0 => callFn 0
-  | n + 1 => route source n (call source (n - 3))
+  | n + 1 => route site source n (callWith site source (n - 3))
 termination_by n => n
+
+abbrev call (source : Option (View p tree)) : Nat → Call W :=
+  callWith callSite source
+
+private theorem step (source : Option (View p tree)) (n : Nat) :
+    call (W := W) source (n + 1) = route callSite source n (call source (n - 3)) := by
+  unfold call
+  rw [callWith]
 
 theorem call_stock (n : Nat) :
     call (W := W) (p := p) (tree := tree) none n = callFn n := by
   induction n using Nat.strongRecOn with
   | ind n ih =>
     cases n with
-    | zero => rw [call]
+    | zero => unfold call; rw [callWith]
     | succ n =>
-      rw [call, ih (n - 3) (by omega)]
+      rw [step, ih (n - 3) (by omega)]
       funext callee this args
       cases callee <;> simp only [route, body_stock, ite_self] <;> rfl
 
@@ -68,7 +78,7 @@ theorem run_stock (d : Display) (n : Nat) (program : Program) :
 theorem intrinsic (view : View p tree) (n : Nat) (addr : Addr) (args : List Val) :
     call (some view) (n + 1) (.obj functionToString) (.obj addr) args =
       dispatch view (n + 1) (.obj functionToString) (.obj addr) args := by
-  rw [call]
+  rw [step]
   simp only [route, dispatch, ↓reduceIte]
 
 theorem site_frame {G r R cells A n env} {next : Call W}
@@ -99,7 +109,7 @@ include away fresh roots
 
 private theorem body_frame {next : Call W} (framed : CallFramed G r R cells A next)
     (n : Nat) (env : Env) (safe : Env.Safe A env) (ss : List CoreJS.Stmt) :
-    ReachFrame G r R cells A (FlowSafe A) (body next n env ss) := by
+    ReachFrame G r R cells A (FlowSafe A) (body callSite next n env ss) := by
   have stock := evaluatorFramesIn W away fresh roots
   unfold body
   split
@@ -127,7 +137,7 @@ private theorem local_frame {next : Call W} (framed : CallFramed G r R cells A n
     (n : Nat) (f : Func) (closed : Env) (this : Val) (args : List Val)
     (safe : Env.Safe A closed) (ht : SafeVal A this) (ha : ∀ a ∈ args, SafeVal A a) :
     ReachFrame G r R cells A (SafeVal A)
-      (runLocalCall (if f.kind = .normal then body next n else execStmts n) f closed this args) := by
+      (runLocalCall (if f.kind = .normal then body callSite next n else execStmts n) f closed this args) := by
   have stock := evaluatorFramesIn W away fresh roots n
   have object (a : Addr) (h : Runs G r a.region) := (fresh a h).1
   have enter : ReachFrame G r R cells A (Env.Safe A) (enterFunction f closed this args : M W Env) :=
@@ -148,7 +158,7 @@ private theorem local_frame {next : Call W} (framed : CallFramed G r R cells A n
     apply enter.bind
     intro env henv
     have run : ReachFrame G r R cells A (FlowSafe A)
-        ((if f.kind = .normal then body next n else execStmts n) env f.body) := by
+        ((if f.kind = .normal then body callSite next n else execStmts n) env f.body) := by
       split
       · exact body_frame away fresh roots framed n env henv f.body
       · exact stock.stmts cells env f.body henv
@@ -160,12 +170,12 @@ private theorem local_frame {next : Call W} (framed : CallFramed G r R cells A n
 
 private theorem route_frame (source : Option (View p tree)) (n : Nat)
     {next : Call W} (framed : CallFramed G r R cells A next) :
-    CallFramed G r R cells A (route source n next) := by
+    CallFramed G r R cells A (route callSite source n next) := by
   have stock := evaluatorFramesIn W away fresh roots
   intro callee this args hc ht ha
   have regular := dispatchCall_reachFrame (W := W) (n := n) away (roots _) (roots _) (roots _)
     (fun a h => (fresh a h).1) (fun code inner told _ => (stock n).converse code inner told)
-    (fun f => runLocalCall (if f.kind = .normal then body next n else execStmts n) f)
+    (fun f => runLocalCall (if f.kind = .normal then body callSite next n else execStmts n) f)
     (local_frame away fresh roots framed n) callee this args hc ht ha
   have standard := (stock (n + 1)).call cells callee this args hc ht ha
   cases callee <;> try exact standard
@@ -182,9 +192,9 @@ theorem call_frame (source : Option (View p tree)) (n : Nat) :
   induction n using Nat.strongRecOn with
   | ind n ih =>
     cases n with
-    | zero => rw [call]; exact (evaluatorFramesIn W away fresh roots 0).call cells
+    | zero => unfold call; rw [callWith]; exact (evaluatorFramesIn W away fresh roots 0).call cells
     | succ n =>
-      rw [call]
+      rw [step]
       exact route_frame away fresh roots source n (ih (n - 3) (by omega))
 
 end
@@ -202,7 +212,7 @@ private theorem site_le {n m : Nat} (le : n ≤ m) {a b : Call W}
 
 private theorem body_le {n m : Nat} (le : n ≤ m) {a b : Call W}
     (calls : Call.le a b) (env : Env) (ss : List CoreJS.Stmt) :
-    body a n env ss ⊑ body b m env ss := by
+    body callSite a n env ss ⊑ body callSite b m env ss := by
   have stock := (mono (W := W) n m le).stmts env ss
   cases ss with
   | nil => exact stock
@@ -221,15 +231,15 @@ private theorem body_le {n m : Nat} (le : n ≤ m) {a b : Call W}
 
 private theorem route_le (source : Option (View p tree)) {n m : Nat} (le : n ≤ m)
     {a b : Call W} (calls : Call.le a b) :
-    Call.le (route source n a) (route source m b) := by
+    Call.le (route callSite source n a) (route callSite source m b) := by
   intro callee this args
   have h := mono (W := W) n m le
   have regular :
       (dispatchCall (fun x => x)
-        (fun f => runLocalCall (if f.kind = .normal then body a n else execStmts n) f)
+        (fun f => runLocalCall (if f.kind = .normal then body callSite a n else execStmts n) f)
         (converse n) callee this args : M W Val) ⊑
       dispatchCall (fun x => x)
-        (fun f => runLocalCall (if f.kind = .normal then body b m else execStmts m) f)
+        (fun f => runLocalCall (if f.kind = .normal then body callSite b m else execStmts m) f)
         (converse m) callee this args := by
     unfold dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
     repeat' first
@@ -259,12 +269,12 @@ theorem call_le (source : Option (View p tree)) (n m : Nat) (le : n ≤ m) :
   induction n using Nat.strongRecOn generalizing m with
   | ind n ih =>
     cases n with
-    | zero => rw [call]; exact fun _ _ _ => M.le_outOfFuel _
+    | zero => unfold call; rw [callWith]; exact fun _ _ _ => M.le_outOfFuel _
     | succ n =>
       cases m with
       | zero => omega
       | succ m =>
-        rw [call, call]
+        rw [step, step]
         exact route_le source (by omega) (ih (n - 3) (by omega) (m - 3) (by omega))
 
 end EsmSplit.Approaches.Operations.RecursiveSource
