@@ -94,7 +94,7 @@ private def parsePresence (json : Json) : Except String (List (String × Bool)) 
 private def parseProfilePresence (owner : String) (json : Json) : Except String (List (String × Bool)) := do
   let members ← parsePresence json
   for (name, present) in members do
-    let known := (HostPremises.windowStartup.refs.lookup (.property owner name)).isSome
+    let known := (HostPremises.windowStartup.refs.lookup (.property owner name)).any (· != .undef)
     if known && !present then throw s!"{name}: present in the Window profile"
   return members
 
@@ -363,10 +363,8 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
       throw s!"startup.expandos: window.{e.key} is also a fixed Window observation"
   let w := deployment.world
   for (name, present) in window.windowPresence do
-    if !present then
-      if let some (value, _) := w.hostRef (.property "window" name) w.init then
-        unless value == .undef do
-          throw s!"features.windowPresence.{name}: conflicts with the deployed Window value"
+    unless w.allowsWindowPresence name present do
+      throw s!"features.windowPresence.{name}: conflicts with the deployed Window value"
   for (ref, expected) in config.readOnlyRefs do
     let .property _ key := ref | throw "expected a Window property"
     unless (w.hostRef ref w.init).map Prod.fst == some expected do
