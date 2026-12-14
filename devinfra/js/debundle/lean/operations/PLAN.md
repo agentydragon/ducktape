@@ -112,6 +112,11 @@ scopes support numeric constants and direct zero-argument calls.
 export and checks the original promise on fulfillment and caught rejection.
 The strict CLI still stops without publishing this fixture.
 
+For [discarded `await`](../EsmSplit/CoreJS/AwaitFulfillment.lean), the
+reaction has no result capability. [Settling the outer promise](../debug/queued_reaction/QueuedReaction/Resume.lean)
+with a Boolean leaves the next job runnable. These bounded checks do not
+establish general settlement or host scheduling.
+
 **Next:** Transfer the suspended continuation across a checked exchange.
 Require the original export cell and promise after resumption. Reject an
 equal-valued substitute, a lost continuation or an exhausted budget.
@@ -231,6 +236,10 @@ at 642 in that experiment. Keep `--placement-only` until these gates pass:
    staged text. Carry [intrinsic dispatch](Operations/LiveClosureSource.lean)
    through startup under the production semantics. Check the complete cached
    source set within explicit work bounds. Reject stale or omitted rows.
+   Repeat the [altered-tree control](https://app.buildbuddy.io/invocation/cb66094d-688f-4199-b626-c68713c4bc02)
+   with a verified sibling so the projection stays nonempty. Require the
+   checker to reject a comment change in the function stored in a static
+   object data property even when both calls return 7.
 2. **Clock.** Justify the values and call order in the unmodified realm or
    prove the result for every permitted clock trace. A forwarding proxy
    can change the count. Reject missing or unused samples.
