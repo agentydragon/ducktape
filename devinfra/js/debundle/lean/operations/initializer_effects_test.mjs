@@ -165,14 +165,9 @@ test("a temporary inherited setter intercepts a callback despite absence before 
 });
 
 test("public-field installation must precede an observable record initializer", async (t) => {
-  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "public-field-order-"));
-  const entry = path.join(dir, "entry.mjs");
-  const reordered = path.join(dir, "reordered.mjs");
-  const host = path.join(dir, "host.mjs");
-
   // Esbuild's public-field helper performs the presence test before writing.
   // A proxy in the constructor's prototype chain can observe it.
-  const prefix = [
+  const prefix = (key) => [
     `function publicField(target, key, value) {
       if (key in target) {
         Object.defineProperty(target, key, { enumerable: true, configurable: true, writable: true, value });
@@ -182,53 +177,50 @@ test("public-field installation must precede an observable record initializer", 
       return value;
     }`,
     "class Fonts {}",
-    "globalThis.readCodes = () => codes;",
+    `globalThis.${key} = () => codes;`,
   ];
   const install = 'publicField(Fonts, "_initialized", false);';
   const record = 'var codes = { A: "KeyA" };';
-  writeFileSync(entry, [...prefix, install, record].join("\n"));
-  writeFileSync(reordered, [...prefix, record, install].join("\n"));
-  writeFileSync(
-    host,
-    `Object.setPrototypeOf(Function.prototype, new Proxy(Object.prototype, {
-      has(target, key) {
-        if (key !== "_initialized") return Reflect.has(target, key);
-        console.log(globalThis.readCodes()?.A ?? "unset");
-        throw new RangeError("static field probe");
-      },
-    }));`
-  );
-
-  function split(name, units) {
-    const log = path.join(dir, name + ".json");
-    const out = path.join(dir, name);
-    writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "fields.mjs", units }]));
-    return { out, args: ["--host-promise", "ecmascript", entry, log, out] };
+  const ordered = (key) => [...prefix(key), install, record].join("\n");
+  const units = [0, 1, 2, 3, 4];
+  const flags = ["--host-promise", "ecmascript"];
+  const legacy = stageMove(ordered("readCodes"), units, "fields.mjs");
+  for (const [extra, reason] of [
+    [[], "unsupported host reference globalThis"],
+    [windowFlags(legacy.out), "an object is written to a property of host value window"],
+  ]) {
+    const refused = strictRefusal([...extra, ...flags, legacy.entry, legacy.operation, legacy.out]);
+    assert.equal(refused.guarantee, "all-outcomes");
+    assert.equal(refused.reference.end, "stopped");
+    assert.equal(refused.reference.reason, reason);
   }
 
-  // Moving the declarations together keeps the actual field installation
-  // and the record initializer in source order.
-  const ordered = split("ordered", [0, 1, 2, 3, 4]);
-  // Window stops at the callback write. Only the native preload below installs
-  // the prototype proxy that observes the ordering.
-  previewAfterRefusal([...windowFlags(ordered.out), ...ordered.args], {
-    level: "all-outcomes",
-    reason: "an object is written to a property of host value window",
-  });
-  const emitted = path.join(ordered.out, "entry.mjs");
+  const fresh = [...flags, "--reference-fresh-global", "__readCodes"];
+  const { entry, operation, out } = stageMove(ordered("__readCodes"), units, "fields.mjs");
+  const verdict = certify(entry, operation, out, fresh);
+  assert.deepEqual(verdict.referenceFreshGlobals, ["__readCodes"]);
+  assert.ok(readFileSync(path.join(out, "fields.mjs")).length);
+  const emitted = path.join(out, "entry.mjs");
 
-  await t.test("the original and ordered preview install a live callback in a fresh realm", () => {
+  const dir = path.dirname(entry);
+  const early = path.join(dir, "early.json");
+  writeFileSync(early, JSON.stringify([{ source: "entry.mjs", target: "fields.mjs", units: [0, 1, 2, 4] }]));
+  const refused = strictRefusal([...fresh, entry, early, path.join(dir, "early")]);
+  assert.match(refused.refusal.scheduleFailure.exactExchange, /cannot exchange units 3 and 4/);
+
+  await t.test("the original and certified split install a live callback in a fresh realm", () => {
     // Use a new process for each entry so neither can reuse the other's callback.
     const check = `
       import assert from "node:assert/strict";
       import { pathToFileURL } from "node:url";
-      assert.equal("readCodes" in globalThis, false);
+      assert.equal("__readCodes" in globalThis, false);
       await import(pathToFileURL(process.argv[1]));
-      const read = globalThis.readCodes;
+      const read = globalThis.__readCodes;
       const codes = read();
       assert.equal(codes.A, "KeyA");
       codes.A = "edited";
-      assert.equal(globalThis.readCodes(), codes);
+      assert.equal(globalThis.__readCodes, read);
+      assert.equal(globalThis.__readCodes(), codes);
       assert.equal(read().A, "edited");
     `;
     for (const file of [entry, emitted]) {
@@ -237,13 +229,24 @@ test("public-field installation must precede an observable record initializer", 
   });
 
   await t.test("the prototype trap sees the uninitialized record unless the move runs it early", () => {
+    const reordered = path.join(dir, "reordered.mjs");
+    const host = path.join(dir, "host.mjs");
+    writeFileSync(reordered, [...prefix("__readCodes"), record, install].join("\n"));
+    writeFileSync(
+      host,
+      `Object.setPrototypeOf(Function.prototype, new Proxy(Object.prototype, {
+        has(target, key) {
+          if (key !== "_initialized") return Reflect.has(target, key);
+          console.log(globalThis.__readCodes()?.A ?? "unset");
+          throw new RangeError("static field probe");
+        },
+      }));`
+    );
+
     const before = { output: "unset\n", error: "RangeError" };
     assert.deepEqual(observeModule(entry, host), before);
     assert.deepEqual(observeModule(emitted, host), before);
     assert.deepEqual(observeModule(reordered, host), { output: "KeyA\n", error: "RangeError" });
-
-    const early = split("early", [0, 1, 2, 4]);
-    assert.match(strictRefusal(early.args).refusal.scheduleFailure.exactExchange, /cannot exchange units 3 and 4/);
   });
 });
 
