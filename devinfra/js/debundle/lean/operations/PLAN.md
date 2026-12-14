@@ -60,6 +60,14 @@ callback and writer in separate modules. Check the live write on return and
 throw. Reject a lost write or changed public cell; refuse the private frame
 if the callback captures the flag.
 
+The idempotent control is only a step toward [D1](#the-first-theorem).
+Split the writer from its cell, keep a public alias, and replay accepted IDs
+across a refusal and rename. After an effectful prefix, cover every reply and
+reentry, call the retained handle again and check that only the handled path
+reaches confirmation. Separately reject a branch mutation missed by one
+recording and a dropped write. Run the published entry in Node, verify that
+refusals leave no output or certificate, and audit the Lean axioms.
+
 **Exact swaps (#24577).** [Local proof search](../EsmSplit/CoreJS/ExactProjectedSwap.lean)
 now tries a literal allocation beside a scalar. Both units still need independent
 regions and uniform bounded runs. The [strict split](graph_exchange_test.mjs)
