@@ -1,6 +1,7 @@
+import { log } from "./log.mjs";
 import { value, initial } from "./state.mjs";
 export function read() {
   return value;
 }
 export const snapshot = value;
-console.log(initial, snapshot);
+log.push([initial, snapshot].join(" "));
