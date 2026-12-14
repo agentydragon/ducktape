@@ -1,4 +1,5 @@
-import { record, trace } from "./before.mjs";
+import "./before.mjs";
+import { record, trace } from "./state.mjs";
 import { advance, current } from "./lib/api.mjs";
 
 record("consumer starts " + current);

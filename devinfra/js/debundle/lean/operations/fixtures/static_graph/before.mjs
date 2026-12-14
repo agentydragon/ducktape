@@ -1,6 +1,3 @@
-export let trace = "";
-export function record(event) {
-  trace += event + "\n";
-}
+import { record } from "./state.mjs";
 
 record("before provider");

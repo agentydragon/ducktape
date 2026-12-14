@@ -492,6 +492,7 @@ js_test(
         "fixtures/static_graph/lib/api.mjs",
         "fixtures/static_graph/lib/provider.mjs",
         "fixtures/static_graph/operations.json",
+        "fixtures/static_graph/state.mjs",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "static_graph_test.mjs",
