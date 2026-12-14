@@ -1,9 +1,11 @@
 # Source-file ownership of the four full readable bundles
 
-The [full blocker census](FULL_BLOCKER_CENSUS.md) and committed source-ownership
-ledger are historical evidence keyed by exact source digest. For a digest found
-in the census, this test checks every ordinal and UTF-16 span against its recorded
-unit origins and replays that digest's `halves` placement. For a changed input,
+The [full blocker census](FULL_BLOCKER_CENSUS.md) records historical inputs and
+request evidence by exact source digest. The committed source-ownership ledger
+is a separate snapshot of the latest Rust attribution and placements, also
+keyed by digest. For a digest found in the census, this test checks every
+ordinal and UTF-16 span against its recorded unit origins and replays that
+digest's `halves` placement. For a changed input,
 it checks the current pin and derives fresh unit origins and `fresh_halves` plus
 `source_files` placements from the current parsed bundle. It does not apply a
 historical placement to a different digest. Each placement must assign every
@@ -12,8 +14,9 @@ output; refreshing the committed ledger is a separate step.
 
 `source_files` assigns each single-file unit to its mapped source home and leaves
 the remaining units in entry. Nonentry owner priority follows first appearance
-in the bundle. Rust uses that priority; the historical Lean comparison requested
-sequential placement, so its scheduling contract is stronger. The minified
+in the bundle. Rust uses that priority. The older Lean comparison requested
+sequential placement, but the current audit does not rerun Lean strict-placement
+checks. The minified
 bundles, ladder extractions and historical structural previews are outside this
 audit.
 
@@ -22,7 +25,7 @@ audit.
 | Acorn 8.19.0     |      204,565 |                        446 / 203,627 |                25 |        1 / 405 |             — |        — |                       533 |
 | lodash-es 4.18.1 |      276,330 |                      1,791 / 207,494 |               602 |     1 / 10,054 |             — |        — |                    58,782 |
 | semver 7.8.6     |       78,583 |                          47 / 72,651 |                47 |     10 / 1,400 |        1 / 50 |   1 / 42 |                     4,440 |
-| Zod 4.6.7        |      771,376 |                      1,048 / 716,800 |                90 |    23 / 42,459 |        1 / 92 |        — |                    12,117 |
+| Zod 4.6.7        |      771,376 |                      1,048 / 716,800 |                90 |    23 / 42,459 |             — |        — |                    12,117 |
 
 The counts are disjoint within each row. No unit had anchors in multiple
 original files. The classifier would keep such units in the mixed bucket.
@@ -39,7 +42,7 @@ entry alias; the audit does not infer its origin from neighboring statements.
 
 - **All four bundles:** esbuild 0.28.2 emits an external map and build metafile
   in a second build. The builder checks that the JavaScript is byte-for-byte
-  identical before writing the sidecars. The audit checks the historical pins,
+  identical before writing the sidecars. The audit checks the source pins,
   verifies the metafile's output size and input membership, and records both
   map and metafile evidence. Metafile `bytesInOutput` is an independent esbuild
   measure; it is neither a source-map span count nor an emitted Rust byte count.
@@ -78,21 +81,29 @@ of its pathname and printing. Import/export rows, rewrites and nonunique
 matches are left unknown. All observed matches landed in the requested owner.
 Artifact bytes count the printed JS files, including imports and exports.
 
-| Bundle | Halves requested (left; right) | Layout       | Requested owners | Rust files / emitted bytes | Original units / bytes located in Rust output | Strict files / emitted bytes |
-| ------ | ------------------------------ | ------------ | ---------------: | -------------------------: | --------------------------------------------: | ---------------------------: |
-| Acorn  | 223 / 111,645; 224 / 92,387    | Halves       |                2 |                2 / 219,786 |                                 446 / 203,627 |                        0 / 0 |
-| Acorn  |                                | Source files |               26 |               26 / 234,384 |                                 445 / 203,333 |                        0 / 0 |
-| lodash | 896 / 95,986; 896 / 121,562    | Fresh halves |                2 |                2 / 237,394 |                               1,791 / 207,494 |                        0 / 0 |
-| lodash |                                | Source files |              603 |            603 / 1,130,229 |                               1,791 / 207,494 |                        0 / 0 |
-| semver | 29 / 25,709; 30 / 48,434       | Halves       |                2 |                 2 / 89,748 |                                   57 / 64,189 |                        0 / 0 |
-| semver |                                | Source files |               48 |                      0 / 0 |                                             — |                        0 / 0 |
-| Zod    | 535 / 529,588; 536 / 229,671   | Fresh halves |                2 |                      0 / 0 |                                             — |                        0 / 0 |
-| Zod    |                                | Source files |               91 |                      0 / 0 |                                             — |                        0 / 0 |
+The current ledger records Rust placement results only; this run does not execute
+Lean strict-placement checks, so no strict result is included below.
 
-All five Rust outputs matched the original public API smoke probe in Node.
-Rust refused semver's source-file layout with a module-quotient initialization
-cycle and both Zod layouts with an atomic-group conflict. At the recorded revision, all eight Lean requests refused before producing a deployment. The current test reruns the Rust placements and native observations. Rust smoke results are finite observations;
-they do not establish the strict proof scope.
+| Bundle | Halves requested (left; right) | Layout       | Requested owners | Rust files / emitted bytes | Original units / bytes located in Rust output |
+| ------ | ------------------------------ | ------------ | ---------------: | -------------------------: | --------------------------------------------: |
+| Acorn  | 223 / 111,645; 224 / 92,387    | Halves       |                2 |                2 / 219,786 |                                 446 / 203,627 |
+| Acorn  |                                | Source files |               26 |               26 / 234,384 |                                 445 / 203,333 |
+| lodash | 896 / 95,986; 896 / 121,562    | Fresh halves |                2 |                2 / 237,394 |                               1,791 / 207,494 |
+| lodash |                                | Source files |              603 |            603 / 1,130,229 |                               1,791 / 207,494 |
+| semver | 29 / 25,709; 30 / 48,434       | Halves       |                2 |                 2 / 89,748 |                                   57 / 64,189 |
+| semver |                                | Source files |               48 |                      0 / 0 |                                             — |
+| Zod    | 535 / 529,588; 536 / 229,671   | Fresh halves |                2 |                      0 / 0 |                                             — |
+| Zod    |                                | Source files |               91 |                      0 / 0 |                                             — |
+
+All five emitted Rust outputs matched the original public API smoke probe in
+Node. Rust refused semver's source-file layout with a module-quotient
+initialization cycle and both Zod layouts with an atomic-group conflict. The
+earlier Lean comparison [at d6fa1cf3](https://app.buildbuddy.io/invocation/cceda8fa-d96f-4a00-8782-b990203e1db4)
+refused all eight requests before producing a deployment; those outcomes apply
+only to their recorded input digests and do not measure the fresh lodash or Zod
+layouts in this ledger. This current run
+reruns Rust placements and native observations only. Rust smoke results are
+finite observations and do not establish Lean acceptance.
 
 Grouping exposes what the halves counts hide. Among units with known source
 and output homes, compare correctly co-located pairs against all known output
@@ -121,8 +132,8 @@ per-owner requested and actual counts, and emitted file bytes. Join the
 existing census by library variant and source SHA-256; join requests by
 `specSha256`. The `grouping.perFile` records give surviving members,
 destinations, largest recovered group(s), unrelated members, residual members,
-and unknown output owners. `rust.output.matches` and `strict.output.matches`
-give the observed ordinal and file where available.
+and unknown output owners. `rust.output.matches` gives the observed ordinal and
+file where available. The current ledger contains no strict Lean results.
 
 Run the audit at optimized settings, since the full Zod Rust graph can exceed
 the child-process deadline in fastbuild. The target writes
@@ -135,7 +146,7 @@ bbr test -c opt "$p:source_ownership_test" "$p:source_ownership_unit_test" \
   --test_output=all --remote_build_event_upload=all
 ```
 
-[Recorded replay on d6fa1cf3](https://app.buildbuddy.io/invocation/cceda8fa-d96f-4a00-8782-b990203e1db4).
+[Current Rust ownership run on 4606e49b7ecc4e69dfdb02e344e388273bd068aa](https://app.buildbuddy.io/invocation/3e0a401e-32d4-436a-8f14-dca1c6289eee).
 To refresh the Acorn map, use the release commit above and its locked Rollup
 and Bublé dependency closure with install scripts disabled. Run
 `rollup -c acorn/rollup.config.mjs --sourcemap` from that checkout. Pass the
