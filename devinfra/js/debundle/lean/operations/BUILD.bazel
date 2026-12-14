@@ -283,9 +283,15 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_graph",
+        ":operations_graph_realization",
+        ":operations_graph_trace",
         ":operations_normal_export",
         ":operations_registration_frame",
+        ":operations_registration_readback",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
