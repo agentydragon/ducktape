@@ -444,6 +444,65 @@ private theorem reachFrame_withKeyReflection {r R cells A} (away : Away r R A)
       all_goals subst value; simp [SafeVal, Val.nodes]
   · exact regular
 
+/-- Frame ordinary dispatch independently of the runner for local, non-opaque bodies. -/
+theorem dispatchCall_reachFrame {r R cells A n} (away : Away r R A)
+    (objectRoot : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
+    (regexpRoot : A (.obj regexpProto))
+    (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
+    (conversation :
+      ∀ code inner told,
+        (∀ a, some a ∈ inner → A (.cell a)) →
+          ReachFrame G r R inner A (SafeVal A) (converse n code inner told : M W Val))
+    (localBody : Func → Env → Val → List Val → M W Val)
+    (run : ∀ f closed this args, Env.Safe A closed → SafeVal A this →
+      (∀ a ∈ args, SafeVal A a) →
+      ReachFrame G r R cells A (SafeVal A) (localBody f closed this args)) :
+    CallFramed G r R cells A (dispatchCall (fun x => x) localBody (converse n)) := by
+  intro callee this args hc ht ha
+  simp only [dispatchCall, dispatchCallWithDeferred]
+  apply (reachFrame_proxyCallTarget away callee hc).bind
+  intro callable hc
+  cases callable
+  case host name => exact reachFrame_hostInvoke away outside objectRoot arrayRoot regexpRoot conversation name this args ht ha
+  case obj a =>
+    apply (reachFrame_getNonProxyObj away (safeVal_obj.1 hc)).bind
+    intro obj safe
+    cases kind : obj.code with
+    | none => exact reachFrame_typeError "not a function"
+    | some code =>
+      have caps := objectCode_safe safe kind
+      cases code with
+      | derived
+      | derivedFields
+      | derivedBody =>
+        exact reachFrame_typeError "class constructor cannot be invoked without 'new'"
+      | host name => exact reachFrame_hostInvoke away outside objectRoot arrayRoot regexpRoot conversation name this args ht ha
+      | «opaque» code part inner _ =>
+        exact
+          reachFrame_invokesOpaque conversation _ _ _ hc ht ha code part inner
+            (fun a h => opaque_cells_safe caps h) false
+      | awaitResume | awaitContinuation => exact reachFrame_unknown r R cells A _ _
+      | closure f closed fields =>
+        simp only []
+        split
+        · exact reachFrame_typeError "class constructor cannot be invoked without 'new'"
+        · cases h : f.opaqueBody with
+          | none => exact run f closed this args caps ht ha
+          | some body =>
+            rcases body with ⟨code, part, free, invocation⟩
+            cases invocation with
+            | refused reason => exact reachFrame_unknown r R cells A _ _
+            | suspended => exact reachFrame_startGenerator away outside (safeVal_obj.1 hc) ht ha
+            | world =>
+              have safeThis : SafeVal A (if f.kind.isArrow then closed.this else this) := by
+                split
+                · exact Env.Safe.this caps
+                · exact ht
+              exact
+                reachFrame_invokesOpaque conversation _ _ _ hc safeThis ha code part _
+                  (fun _ mem => env_cells_safe caps mem) false
+  all_goals exact reachFrame_typeError "not a function"
+
 theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
     (prev : CallFramed G r R cells A (callFn n : Call W))
     (promiseRoot : A (.obj promiseProto)) (objectRoot : A (.obj objectProto))
@@ -524,55 +583,14 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
   · cases args with
     | nil => simp [SafeVal, Val.nodes]
     | cons target rest => exact ha target (by simp)
-  simp only [dispatchCall, dispatchCallWithDeferred]
-  apply (reachFrame_proxyCallTarget away callee hc).bind
-  intro callable hc
-  cases callable
-  case host name => exact reachFrame_hostInvoke away outside objectRoot arrayRoot regexpRoot conversation name this args ht ha
-  case obj a =>
-    simp only [runLocalCall]
-    apply (reachFrame_getNonProxyObj away (safeVal_obj.1 hc)).bind
-    intro obj safe
-    cases kind : obj.code with
-    | none => exact reachFrame_typeError "not a function"
-    | some code =>
-      have caps := objectCode_safe safe kind
-      cases code with
-      | derived
-      | derivedFields
-      | derivedBody =>
-        exact reachFrame_typeError "class constructor cannot be invoked without 'new'"
-      | host name => exact reachFrame_hostInvoke away outside objectRoot arrayRoot regexpRoot conversation name this args ht ha
-      | «opaque» code part inner _ =>
-        exact
-          reachFrame_invokesOpaque conversation _ _ _ hc ht ha code part inner
-            (fun a h => opaque_cells_safe caps h) false
-      | awaitResume | awaitContinuation => exact reachFrame_unknown r R cells A _ _
-      | closure f closed fields =>
-        simp only []
-        split
-        · exact reachFrame_typeError "class constructor cannot be invoked without 'new'"
-        · cases h : f.opaqueBody with
-          | none =>
-            by_cases isAsync : f.kind.isAsync = true
-            · simpa only [ite_eq_left isAsync] using
-                (AsyncPrefix.invokeBody_reachFrame away promiseProto promiseRoot outside
-                  fun promise hp => runAsync f closed this args promise caps ht ha hp)
-            · simpa only [ite_eq_right isAsync] using run f closed this args caps ht ha
-          | some body =>
-            rcases body with ⟨code, part, free, invocation⟩
-            cases invocation with
-            | refused reason => exact reachFrame_unknown r R cells A _ _
-            | suspended => exact reachFrame_startGenerator away outside (safeVal_obj.1 hc) ht ha
-            | world =>
-              have safeThis : SafeVal A (if f.kind.isArrow then closed.this else this) := by
-                split
-                · exact Env.Safe.this caps
-                · exact ht
-              exact
-                reachFrame_invokesOpaque conversation _ _ _ hc safeThis ha code part _
-                  (fun _ mem => env_cells_safe caps mem) false
-  all_goals exact reachFrame_typeError "not a function"
+  refine dispatchCall_reachFrame away objectRoot arrayRoot regexpRoot outside conversation
+    (runLocalCall (execStmts n)) ?_ callee this args hc ht ha
+  intro f closed self vs caps hs hv
+  unfold runLocalCall
+  split
+  · exact AsyncPrefix.invokeBody_reachFrame away promiseProto promiseRoot outside
+      fun promise hp => runAsync f closed self vs promise caps hs hv hp
+  · exact run f closed self vs caps hs hv
 
 theorem reachFrame_isConstructor {r R cells A} (away : Away r R A) (v : Val) (hv : SafeVal A v) :
     ReachFrame G r R cells A (fun _ => True) (isConstructor v : M W Bool) := by

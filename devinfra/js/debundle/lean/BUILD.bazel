@@ -4423,6 +4423,7 @@ lean_proof_test(
         "CoreJS.perform_construct",
         "CoreJS.perform_reachFrame",
         "CoreJS.callFn_reachFrame_of_steps",
+        "CoreJS.dispatchCall_reachFrame",
         "CoreJS.constructTarget_reachFrame_of_steps",
         "CoreJS.reachFrame_prim_defineProperty",
         "CoreJS.reachFrame_prim_getPrototypeOf",
