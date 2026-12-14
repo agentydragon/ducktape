@@ -4186,8 +4186,8 @@ data:
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/history-ingress
     ingress:
-      commit_entry_limit: 128
-      commit_byte_limit: 1048576
+      commit_entry_limit: 512
+      commit_byte_limit: 4194304
       frame_queue_limit: 16
       event_block_writes: true
       writer_namespaces:
@@ -4866,7 +4866,7 @@ data:
       "max_live_sessions": 32,
       "context_source_writes": true,
       "event_block_v2_writes": true,
-      "history_export_page_entries": 64,
+      "history_export_page_entries": 512,
       "history_export_pages_per_turn": 4,
       "provider_response_header_timeout_seconds": 120,
       "provider_idle_timeout_seconds": 600,
