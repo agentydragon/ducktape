@@ -258,7 +258,13 @@ database names. Sharing the cluster alone does not give two databases a common t
 - [ ] **Agentplane Crossplane provider.** _Decision recorded._ Keep the Git-authored Identity declaration. The provider reconciles through the Identity API and reports status in Kubernetes. Which objects benefit from this optional writer, and which state does Agentplane need when it is absent?
 - [ ] **LLM ingress.** _Decision recorded._ Move inference handling into the central proxy. Which Identities may spend through the gateway is still open. [Decision and cutover](#should-llm-ingress-run-in-the-central-egress-proxy)
 
-### What should survive an Actions or History outage?
+### What should keep running during a service outage?
+
+Once Claude Code or Codex has accepted input, its harness runs the turn inside the
+Environment. Losing contact with Dispatcher or Environments alone should neither pause
+nor terminate that work. New input may have to wait. A proxy request can fail, History
+may miss events, or an Action to update a conversation may fail. The harness can keep
+working with the tools and services still available to it.
 
 **Operator direction, 2026-12-14.** An Actions outage should leave ordinary Session chat,
 direct shell execution and proxy egress working. If the central sampler later submits
