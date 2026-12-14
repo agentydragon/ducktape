@@ -27,6 +27,9 @@ def _valid_http_body_retention(value: str) -> bool:
 
 
 class IngressSettings(BaseModel):
+    commit_entry_limit: int = Field(ge=1, le=4096)
+    commit_byte_limit: int = Field(ge=1, le=4 << 20)
+    frame_queue_limit: int = Field(ge=1, le=4096)
     event_block_writes: bool = Field(default=False, exclude_if=lambda v: not v)
     event_block_profile: EventBlockProfile | None = Field(default=None, exclude_if=lambda v: v is None)
     event_block_target_bytes_by_kind: dict[str, int] | None = Field(default=None, exclude_if=lambda v: v is None)

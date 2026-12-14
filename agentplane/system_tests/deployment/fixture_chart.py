@@ -455,6 +455,9 @@ def environment(
         # debounce deadlines. Keep batching enabled without a minute-long wait per notice.
         runtime_catalog=runtime_catalog(routes),
         settle_deltas=True,
+        history_commit_entry_limit=128,
+        history_commit_byte_limit=1 << 20,
+        history_frame_queue_limit=16,
         central_sampler=central_sampler,
         history_http_body_retention="7d" if central_sampler is not None else None,
         history_http_body_gc_batch_size=1000 if central_sampler is not None else None,
