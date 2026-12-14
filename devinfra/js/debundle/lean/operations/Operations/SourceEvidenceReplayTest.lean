@@ -38,6 +38,46 @@ private inductive Case where
   | normal | tamper | omitted | edited | wrong | fuel | stale | mismatch | stripped | earlier
   deriving BEq
 
+private def hiddenRow {p tree fuel} (c : SourceEvidenceReplay.Checked p tree fuel) : IO Unit := do
+  let program := p.initial.installed
+  let .ok linked _ := link program (initialState World.probe program.regions p.final.startupDisplay)
+    | throw (IO.userError "link failed")
+  let some (_, env) := linked.find? fun pair => (pair.2.vars.lookup "read").isSome
+    | throw (IO.userError "missing reader")
+  let .ok fn _ := readVar env "read" c.state | throw (IO.userError "missing read")
+  let .ok pair _ := readVar env "pair" c.state | throw (IO.userError "missing pair")
+  let .ok receiver _ := getProp (callFn fuel) pair (.str "1") c.state
+    | throw (IO.userError "missing second closure")
+  let args := [receiver, Val.bool false]
+  let r := c.state.heap.size
+  unless c.state.cells.size == r do throw (IO.userError "unaligned private rows")
+  let hidden : Addr := ⟨r, 0⟩
+  let s := { c.state with
+    heap := c.state.heap.push #[{ proto := none, props := [] }]
+    cells := c.state.cells.push #[⟨some (.obj hidden), true⟩] }
+  -- Same visible arguments, but a captured binding now points into the private row.
+  let some slot := env.vars.lookup "show" | throw (IO.userError "missing captured show binding")
+  if SourceEvidenceReplay.isolated (s.assign slot (.obj hidden)) r fn .undef args then
+    throw (IO.userError "accepted a visible reference into the hidden row")
+  if (c.privateCall? s r (.obj hidden) .undef args).isSome then
+    throw (IO.userError "accepted a callee in the hidden row")
+  if (c.privateCall? s r fn (.obj hidden) args).isSome then
+    throw (IO.userError "accepted a receiver in the hidden row")
+  if (c.privateCall? s r fn .undef [receiver, .obj hidden]).isSome then
+    throw (IO.userError "accepted an argument in the hidden row")
+  let some result := c.privateCall? s r fn .undef args
+    | throw (IO.userError "independent row rejected")
+  let .ok (.str text) after := result.val | throw (IO.userError "recursive read failed")
+  unless text == .text right && after.cellAt hidden == s.cellAt hidden do
+    throw (IO.userError "wrong authenticated source or changed hidden binding")
+  let objects : Array Obj := #[]
+  let bindings : Array CoreJS.Binding := #[⟨some (.num 42), false⟩]
+  let .ok (.str other) actual :=
+      SourceEvidenceReplay.invoke c.view fuel fn .undef args (s.put r objects bindings)
+    | throw (IO.userError "replaced row stopped recursive read")
+  unless other == text && (StateMatch.probe actual (after.put r objects bindings)).isSome do
+    throw (IO.userError "recursive read depended on hidden state")
+
 private def stage (root : System.FilePath) (name : String) (author p : CallableReceiver.Plan)
     (kind : Case) : IO Unit := do
   let parts ← author.final.checked.parts.mapM fun part => do
@@ -97,6 +137,7 @@ private def stage (root : System.FilePath) (name : String) (author p : CallableR
       return bad.map fun _ => ()
     unless witness.state.display == p.final.startupDisplay && !p.final.startupDisplay.isEmpty do
       throw (IO.userError "expected a nonempty final display")
+    hiddenRow witness
     return accept
   let expected := kind == .normal
   unless verdict.isOk == expected && (← out.pathExists) == expected do

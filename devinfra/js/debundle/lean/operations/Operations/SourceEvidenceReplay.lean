@@ -42,6 +42,39 @@ def check (p : CallableReceiver.Plan) (tree : Readback) (fuel : Nat) :
 
 variable {p : CallableReceiver.Plan} {tree : Readback} {fuel : Nat}
 
+/-- A private row can be replaced before or after this call. Check the stored
+graph as well as all three call inputs; a visible capture can expose a hidden
+binding even when the callee address itself is outside the row. -/
+def isolated {W : World} (s : State W) (r : Nat) (callee this : Val) (args : List Val) : Bool :=
+  let allowed := fun node : HeapNode => node.addr.region != r
+  r != 0 && s.region != r && accessOk s [] allowed &&
+    callee.nodes.all allowed && this.nodes.all allowed && args.all fun v => v.nodes.all allowed
+
+theorem isolated_frame {W : World} {s : State W} {r callee this args}
+    (view : LiveClosureSource.View p tree) (n : Nat) (ok : isolated s r callee this args) :
+    FramesAt r (fun _ => False) (RecursiveSource.call (some view) n callee this args) s := by
+  simp only [isolated, Bool.and_eq_true, bne_iff_ne, List.all_eq_true] at ok
+  obtain ⟨⟨⟨⟨⟨root, region⟩, graph⟩, hc⟩, ht⟩, ha⟩ := ok
+  have access := accessOk_sound graph
+  simp only [bne_iff_ne] at access
+  have away : Away r (fun _ => False) (fun node => node.addr.region ≠ r) :=
+    ⟨fun _ h => h, fun _ _ h => h⟩
+  have frame := RecursiveSource.call_frame (W := W) (cells := []) (G := fun _ => True)
+    away (fun _ h => ⟨h.1, h.1⟩) (fun _ => Ne.symm root) (some view) n callee this args hc ht ha
+  exact frame.framesAt s access ⟨region, trivial⟩
+
+/-- Run once and certify the complete reply under any replacement of the private row. -/
+def Checked.privateCall? (c : Checked p tree fuel) (s : State World.probe)
+    (r : Nat) (callee this : Val) (args : List Val) :
+    Option { result : Res World.probe Val //
+      invoke c.view fuel callee this args s = result ∧
+      result.Preserves r (fun _ => False) s ∧
+      ∀ H C, invoke c.view fuel callee this args (s.put r H C) = result.put r H C } :=
+  if ok : isolated s r callee this args then
+    let frame := isolated_frame c.view fuel ok
+    some ⟨invoke c.view fuel callee this args s, rfl, frame.preserves, frame.replace⟩
+  else none
+
 /-- The same dispatcher, final spellings and bound executed both actual
 installations before the staging callback could return success. -/
 theorem Checked.normal (c : Checked p tree fuel) :
