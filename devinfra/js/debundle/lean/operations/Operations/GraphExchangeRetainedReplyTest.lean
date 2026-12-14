@@ -30,7 +30,7 @@ private def terminalCallEq? (a b : TerminalCall) : Option (PLift (a = b)) := do
       cases b with
       | mk id' callee' argument' result' => simp_all⟩
 
-private abbrev exchangeWorld (throwReply : Bool) : World where
+private abbrev exchangeWorldWithReply (throwReply returnedValue : Bool) : World where
   σ := List String
   init := []
   step := fun _ _ _ state => (.unknown "unexpected primitive call", state)
@@ -44,8 +44,65 @@ private abbrev exchangeWorld (throwReply : Bool) : World where
       if throwReply then
         (.throw (.prim (.str "registration failed")), state ++ ["host-throw"])
       else
-        (.done (.prim (.bool true)), state ++ ["callback-return"])
+          (.done (.prim (.bool returnedValue)), state ++ ["callback-return"])
     | _, state => (.unknown "unexpected exchange reply", state)
+
+private abbrev exchangeWorld (throwReply : Bool) : World := exchangeWorldWithReply throwReply true
+
+private def actualExchangeReply (throwReply : Bool) {k : Nat}
+    (handed : State (exchangeWorld throwReply)) :
+    IO (Σ next : State (exchangeWorld throwReply), PLift
+      (RetainedReply k 97 (.host "register" (.prim .undef) [.handle k] false) handed
+        (if throwReply then .error (.str "registration failed") else .ok (.bool true)) next)) := by
+  cases throwReply with
+  | false =>
+    exact do
+      let initial : Told := .host "register" (.prim .undef) [.handle k] false
+      let entered := { handed with world := { handed.world with state := handed.world.state ++ ["register"] } }
+      have ask : talk initial handed =
+          .ok (.call (.handle k) (.prim .undef) [.prim (.bool true)]) entered := by
+        rfl
+      let call := attempt (perform (callFn 96) (construct 96) hostCode []
+        (.call (.handle k) (.prim .undef) [.prim (.bool true)])) entered
+      match called : call with
+      | .ok result next =>
+        match reported : toldOf result next with
+        | .ok (.value (.prim (.str "renamedReader"))) sent =>
+          match answer : talk (.value (.prim (.str "renamedReader"))) sent with
+          | .ok (.done raw) middle =>
+            match decoded : fromW raw middle with
+            | .ok (.bool true) final =>
+              let rest : RetainedReply k 96 (.value (.prim (.str "renamedReader"))) sent
+                  (.ok (.bool true)) final := .done answer decoded
+              pure ⟨final, ⟨.call ask called reported rest⟩⟩
+            | _ => throw (IO.userError "the real host completion did not decode to true")
+          | _ => throw (IO.userError "the real normal host reply was not done")
+        | _ => throw (IO.userError "the callback did not report the final renamed function name")
+      | _ => throw (IO.userError "the retained callback invocation did not complete")
+  | true =>
+    exact do
+      let initial : Told := .host "register" (.prim .undef) [.handle k] false
+      let entered := { handed with world := { handed.world with state := handed.world.state ++ ["register"] } }
+      have ask : talk initial handed =
+          .ok (.call (.handle k) (.prim .undef) [.prim (.bool true)]) entered := by
+        rfl
+      let call := attempt (perform (callFn 96) (construct 96) hostCode []
+        (.call (.handle k) (.prim .undef) [.prim (.bool true)])) entered
+      match called : call with
+      | .ok result next =>
+        match reported : toldOf result next with
+        | .ok (.value (.prim (.str "renamedReader"))) sent =>
+          match answer : talk (.value (.prim (.str "renamedReader"))) sent with
+          | .ok (.throw raw) middle =>
+            match decoded : fromW raw middle with
+            | .ok (.str "registration failed") final =>
+              let rest : RetainedReply k 96 (.value (.prim (.str "renamedReader"))) sent
+                  (.error (.str "registration failed")) final := .threw answer decoded
+              pure ⟨final, ⟨.call ask called reported rest⟩⟩
+            | _ => throw (IO.userError "the real host throw did not decode to registration failed")
+          | _ => throw (IO.userError "the real throwing host reply was not thrown")
+        | _ => throw (IO.userError "the callback did not report the final renamed function name")
+      | _ => throw (IO.userError "the retained callback invocation did not complete")
 
 private def sourceText : String :=
   "const left = 11; const right = 22; export let live = false; " ++
@@ -216,15 +273,12 @@ private def samePrefixState {source candidate : Program} {w : World} {display : 
     injection equal with sameState
   return ⟨sameState⟩
 
-private def checkReplies (throwReply : Bool) (display : Display)
-    (sourceReach : ReachedRegistration source (exchangeWorld throwReply) display)
-    (candidateReach : ReachedRegistration candidate (exchangeWorld throwReply) display)
-    (sourceExports candidateExports : EntryExports.Bindings) : IO Unit := do
-  let some live := sourceExports.lookup "live" | throw (IO.userError "source omitted public live")
-  let some candidateLive := candidateExports.lookup "live"
-    | throw (IO.userError "decoded candidate omitted public live")
-  unless live == candidateLive do
-    throw (IO.userError "the public live export changed cells")
+private def matchedExchangeTransfer {source candidate : Program} {w : World} (display : Display)
+    (sourceReach : ReachedRegistration source w display)
+    (candidateReach : ReachedRegistration candidate w display) :
+    IO (MatchedRetainedReplyTransfer (source := source) (candidate := candidate)
+      display 96 sourceReach.site sourceReach.suffix sourceReach.atCall "register"
+      sourceReach.address sourceReach.object) := do
   let ⟨samePrefix⟩ ← samePrefixState sourceReach candidateReach
   let some ⟨sameSuffix⟩ := sameUnits? sourceReach.suffix candidateReach.suffix
     | throw (IO.userError "the callbacks had different captured suffix schedules")
@@ -237,8 +291,91 @@ private def checkReplies (throwReply : Bool) (display : Display)
     have hit := candidateReach.hit
     rw [← siteEq, ← atCallEq] at hit
     exact hit
-  let _transfer := matchedReaches_retainedReplies sourceReach.hit candidateHit sameSuffix
+  let transfer := matchedReaches_retainedReplyData sourceReach.hit candidateHit sameSuffix
     sourceReach.callee sourceReach.argument sourceReach.route sourceReach.allocated
+  let theoremTransfer := matchedReaches_retainedReplies sourceReach.hit candidateHit sameSuffix
+    sourceReach.callee sourceReach.argument sourceReach.route sourceReach.allocated
+  let _sameContract : transfer.toRetainedReplyTransfer = theoremTransfer :=
+    Subsingleton.elim _ _
+  pure transfer
+
+private def checkNormalReplies (display : Display)
+    (sourceReach : ReachedRegistration source (exchangeWorld false) display)
+    (candidateReach : ReachedRegistration candidate (exchangeWorld false) display) : IO Unit := do
+  let transfer ← matchedExchangeTransfer display sourceReach candidateReach
+  let ⟨replyState, ⟨reply⟩⟩ ← actualExchangeReply false (k := transfer.slot) transfer.handed
+  let ⟨_resumed, _written, _preserved, normalSuffix, _throwSuffix⟩ :=
+    transfer.normal (.bool true) replyState reply
+  let start : State (exchangeWorld false) :=
+    { replyState.assign sourceReach.site.result (.bool true) with region := 0 }
+  match suffix : runUnits 100 sourceReach.suffix start with
+  | .ok () final =>
+    let sameFinal := normalSuffix final suffix
+    match sourceResult : runProgram (exchangeWorld false) display 100 source with
+    | .ok () sourceFinal =>
+      have sourceAgrees := sameFinal.1
+      have sourceState : sourceFinal = final := by
+        have sameOutcome := sourceResult.symm.trans sourceAgrees
+        cases sameOutcome
+        rfl
+      match candidateResult : runProgram (exchangeWorld false) display 100 candidate with
+      | .ok () candidateFinal =>
+        have candidateAgrees := sameFinal.2
+        have candidateState : candidateFinal = final := by
+          have sameOutcome := candidateResult.symm.trans candidateAgrees
+          cases sameOutcome
+          rfl
+        let _bothSame : sourceFinal = candidateFinal := sourceState.trans candidateState.symm
+        pure ()
+      | _ => throw (IO.userError "the candidate did not complete at the theorem's reply fuel")
+    | _ => throw (IO.userError "the source did not complete at the theorem's reply fuel")
+  | _ => throw (IO.userError "the callback suffix did not complete at the theorem's reply fuel")
+
+private def checkThrowReplies (display : Display)
+    (sourceReach : ReachedRegistration source (exchangeWorld true) display)
+    (candidateReach : ReachedRegistration candidate (exchangeWorld true) display) : IO Unit := do
+  let transfer ← matchedExchangeTransfer display sourceReach candidateReach
+  let ⟨replyState, ⟨reply⟩⟩ ← actualExchangeReply true (k := transfer.slot) transfer.handed
+  let sameThrow := transfer.thrown (.str "registration failed") replyState reply
+  match sourceResult : runProgram (exchangeWorld true) display 100 source with
+  | .throw (.str "registration failed") sourceFinal =>
+    have sourceAgrees := sameThrow.1
+    have sourceState : sourceFinal = replyState := by
+      have sameOutcome := sourceResult.symm.trans sourceAgrees
+      cases sameOutcome
+      rfl
+    match candidateResult : runProgram (exchangeWorld true) display 100 candidate with
+    | .throw (.str "registration failed") candidateFinal =>
+      have candidateAgrees := sameThrow.2
+      have candidateState : candidateFinal = replyState := by
+        have sameOutcome := candidateResult.symm.trans candidateAgrees
+        cases sameOutcome
+        rfl
+      let _bothSame : sourceFinal = candidateFinal := sourceState.trans candidateState.symm
+      pure ()
+    | _ => throw (IO.userError "the candidate changed the retained throw at the theorem's fuel")
+  | _ => throw (IO.userError "the source changed the retained throw at the theorem's fuel")
+
+private def checkReplies (throwReply : Bool) (display : Display)
+    (sourceReach : ReachedRegistration source (exchangeWorld throwReply) display)
+    (candidateReach : ReachedRegistration candidate (exchangeWorld throwReply) display) : IO Unit := by
+  cases throwReply with
+  | false => exact checkNormalReplies display sourceReach candidateReach
+  | true => exact checkThrowReplies display sourceReach candidateReach
+
+private def checkRetainedSecondUse {throwReply : Bool} (final : State (exchangeWorld throwReply))
+    (live snapshot branch : Addr) : IO Unit := do
+  match fromW (.handle 0) final with
+  | .ok (.obj callback) resolved =>
+    match callFn 100 (.obj callback) .undef [.bool false] resolved with
+    | .ok (.str "renamedReader") after =>
+      unless after.cellAt live == some ⟨some (.bool false), true⟩ &&
+          after.cellAt snapshot == some ⟨some (.bool true), false⟩ &&
+          after.cellAt branch == some ⟨some (.bool true), false⟩ &&
+          after.world.state == final.world.state do
+        throw (IO.userError "the second retained-handle call changed the snapshot or host history")
+    | _ => throw (IO.userError "the retained callback handle did not accept its second false call")
+  | _ => throw (IO.userError "the retained callback handle did not resolve to the handed object")
 
 private def checkWorld (source candidate : Program) (display : Display) (throwReply : Bool)
     (sourceReach : ReachedRegistration source (exchangeWorld throwReply) display)
@@ -255,7 +392,7 @@ private def checkWorld (source candidate : Program) (display : Display) (throwRe
   let some branch := candidateExports.lookup "branch" | throw (IO.userError "missing missed-branch export")
   unless sourceExports.lookup "live" == some candidateLive do
     throw (IO.userError "the callback write no longer targets the source public live cell")
-  checkReplies throwReply display sourceReach candidateReach sourceExports candidateExports
+  checkReplies throwReply display sourceReach candidateReach
   match (runProgram (exchangeWorld throwReply) display 128 source,
       runProgram (exchangeWorld throwReply) display 128 candidate) with
   | (.ok () sourceFinal, .ok () candidateFinal) =>
@@ -273,6 +410,7 @@ private def checkWorld (source candidate : Program) (display : Display) (throwRe
         candidateFinal.cellAt name == some ⟨some (.str "renamedReader"), false⟩ &&
         candidateFinal.cellAt branch == some ⟨some (.bool true), false⟩ do
       throw (IO.userError "the normal callback write, public reads, or final name changed")
+    checkRetainedSecondUse candidateFinal candidateLive seen branch
   | (.throw (.str "registration failed") sourceFinal,
       .throw (.str "registration failed") candidateFinal) =>
     unless sourceFinal.world.state == candidateFinal.world.state &&
@@ -308,8 +446,25 @@ private def checkMissedBranch (graph : GraphState) (display : Display) : IO Unit
         throw (IO.userError "the false-branch mutation was not missed by the exercised true branch")
     | _ => throw (IO.userError "the missed-branch control changed the exercised outcome")
   | _ => throw (IO.userError "the missed-branch control changed the exercised outcome")
+  let alternateWorld := exchangeWorldWithReply false false
+  let some exports := exports alternateWorld graph.installed
+    | throw (IO.userError "the alternate normal reply omitted entry exports")
+  let some branch := exports.lookup "branch"
+    | throw (IO.userError "the alternate normal reply omitted the branch export")
+  match runProgram alternateWorld display 128 graph.installed with
+  | .ok () original =>
+    match runProgram alternateWorld display 128 mutant with
+    | .ok () changed =>
+      unless (original.world.state : List String) == ["register", "callback-return"] &&
+          changed.world.state == original.world.state &&
+          original.cellAt branch != changed.cellAt branch do
+        throw (IO.userError "the false-arm mutation was not observable under the other normal reply")
+    | _ => throw (IO.userError "the false-arm mutation changed completion under the alternate reply")
+  | _ => throw (IO.userError "the alternate normal reply did not complete")
   match checkMoveSchedule [] graph.installed mutant true with
-  | .error _ => pure ()
+  | .error refusal =>
+    unless refusal.scheduleFailure.isSome do
+      throw (IO.userError "the move checker refused the false-arm mutation without schedule evidence")
   | .ok _ => throw (IO.userError "the move checker accepted the changed conditional branch")
 
 def test : IO Unit := do
