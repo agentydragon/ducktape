@@ -4,7 +4,6 @@ go_library(
     name = "ops_lib",
     srcs = [
         "main.go",
-        "metrics.go",
         "publish.go",
     ],
     embedsrcs = ["job.yaml.tmpl"],
@@ -28,5 +27,8 @@ go_test(
         "publish_test.go",
     ],
     embed = [":ops_lib"],
-    deps = ["@in_gopkg_yaml_v3//:yaml_v3"],
+    deps = [
+        "//agentplane/httpbody/maintenance",
+        "@in_gopkg_yaml_v3//:yaml_v3",
+    ],
 )

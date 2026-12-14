@@ -120,7 +120,7 @@ done
 bb run "$p/lowering:compare_footprints" -- "$out/"*.json
 ```
 
-To run the same builder outside Bazel, copy `package.json.in` to `package.json` in [the fixture package](../integration/library_splits), run `npm ci` there, then `node prepare.mjs "$out"`. Pass library variants after the output directory (for example, `semver zod.min`) to build a subset. The comparison uses Acorn and `eslint-scope` as its independent reference.
+To run the same builder outside Bazel, copy `package.json.in` to `package.json` in [the fixture package](../integration/library_splits), run `npm ci` there, then `node prepare.mjs "$out"`. Pass library variants after the output directory (for example, `semver zod.min`) to select which complete bundle outputs to build; this does not select exports within a bundle. The comparison uses Acorn and `eslint-scope` as its independent reference.
 
 ## 7. Library placement experiments
 

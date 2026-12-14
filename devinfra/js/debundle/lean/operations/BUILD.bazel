@@ -3,6 +3,7 @@ load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_te
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load(":materialize.bzl", "lean_debundle")
 
 package(
     default_testonly = True,
@@ -37,6 +38,29 @@ py_test(
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
     ],
+)
+
+lean_debundle(
+    name = "strict_split",
+    srcs = ["fixtures/strict_action/js-files.txt"],
+    chunk_modules = {"main": "entry.mjs"},
+    deployment = "fixtures/strict_action/deployment.json",
+    entry = "fixtures/strict_action/entry.mjs",
+    modules = ["fixtures/strict_action/modules/input/math/offset.yaml"],
+    modules_root = "fixtures/strict_action/modules",
+    report = "strict_split.json",
+    spec_config = "fixtures/strict_action/config.yaml",
+)
+
+js_test(
+    name = "materialize_action_test",
+    data = [
+        "fixtures/strict_action/deployment.json",
+        "fixtures/strict_action/entry.mjs",
+        ":strict_split",
+        ":strict_split.json",
+    ],
+    entry_point = "materialize_action_test.mjs",
 )
 
 js_test(
@@ -3035,6 +3059,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.RecursiveSource.call_frame",
         "EsmSplit.Approaches.Operations.RecursiveSource.call_le",
+        "EsmSplit.Approaches.Operations.RecursiveSource.call_return",
         "EsmSplit.Approaches.Operations.RecursiveSource.call_stock",
         "EsmSplit.Approaches.Operations.RecursiveSource.site_frame",
         "EsmSplit.Approaches.Operations.RecursiveSource.intrinsic",
@@ -3137,11 +3162,35 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_source_call_frame",
+    testonly = True,
+    srcs = ["Operations/SourceCallFrame.lean"],
+    module_system = True,
+    deps = [":operations_source_read_frame"],
+)
+
+lean_proof_test(
+    name = "source_call_frame_axioms_test",
+    modules = ["Operations.SourceCallFrame"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SourceCallFrame.confined",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.entry_local",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.method?",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.call?",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.prefix?",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.site?",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.step?",
+    ],
+    deps = [":operations_source_call_frame"],
+)
+
+lean_library(
     name = "operations_source_startup_origin",
     testonly = True,
     srcs = ["Operations/SourceStartupOrigin.lean"],
     module_system = True,
     deps = [
+        ":operations_source_call_frame",
         ":operations_source_link_origin",
         ":operations_source_read_frame",
     ],
@@ -4014,4 +4063,112 @@ js_test(
     ],
     entry_point = "reporter_parser_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+lean_library(
+    name = "operations_implicit_source",
+    testonly = True,
+    srcs = ["Operations/ImplicitSource.lean"],
+    module_system = True,
+    deps = [":operations_recursive_source"],
+)
+
+lean_proof_test(
+    name = "implicit_source_axioms_test",
+    modules = ["Operations.ImplicitSource"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ImplicitSource.binary_frame",
+        "EsmSplit.Approaches.Operations.ImplicitSource.binary_le",
+        "EsmSplit.Approaches.Operations.ImplicitSource.ordinary_exact",
+        "EsmSplit.Approaches.Operations.ImplicitSource.stock",
+    ],
+    deps = [":operations_implicit_source"],
+)
+
+test_runner(
+    name = "implicit_source_runner",
+    src = "Operations/ImplicitSourceTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_argument_source",
+        ":operations_implicit_source",
+        ":operations_source_replay_world",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+js_test(
+    name = "implicit_source_test",
+    data = [":implicit_source_runner"],
+    entry_point = "implicit_source_test.mjs",
+    env = {"IMPLICIT_SOURCE_RUNNER": "$(rootpath :implicit_source_runner)"},
+)
+
+js_test(
+    name = "argument_source_test",
+    data = [":implicit_source_runner"],
+    entry_point = "argument_source_test.mjs",
+    env = {"IMPLICIT_SOURCE_RUNNER": "$(rootpath :implicit_source_runner)"},
+)
+
+lean_library(
+    name = "operations_argument_source",
+    testonly = True,
+    srcs = ["Operations/ArgumentSource.lean"],
+    module_system = True,
+    deps = [":operations_implicit_source"],
+)
+
+lean_proof_test(
+    name = "argument_source_axioms_test",
+    modules = ["Operations.ArgumentSource"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ArgumentSource.conversion_throw",
+        "EsmSplit.Approaches.Operations.ArgumentSource.invoke_frame",
+        "EsmSplit.Approaches.Operations.ArgumentSource.invoke_stock",
+        "EsmSplit.Approaches.Operations.ArgumentSource.split_args",
+        "EsmSplit.Approaches.Operations.ArgumentSource.stock",
+    ],
+    deps = [":operations_argument_source"],
+)
+
+lean_library(
+    name = "operations_return_argument",
+    testonly = True,
+    srcs = ["Operations/ReturnArgument.lean"],
+    module_system = True,
+    deps = [":operations_argument_source"],
+)
+
+lean_proof_test(
+    name = "return_argument_axioms_test",
+    modules = ["Operations.ReturnArgument"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ArgumentSource.invokeWith_stock",
+        "EsmSplit.Approaches.Operations.ReturnArgument.call_stock",
+        "EsmSplit.Approaches.Operations.ReturnArgument.run_stock",
+        "EsmSplit.Approaches.Operations.ReturnArgument.site_stock",
+    ],
+    deps = [":operations_return_argument"],
+)
+
+test_runner(
+    name = "return_argument_runner",
+    src = "Operations/ReturnArgumentTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_return_argument",
+        ":operations_source_allocation",
+        ":operations_source_evidence_replay",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+js_test(
+    name = "return_argument_test",
+    data = [":return_argument_runner"],
+    entry_point = "return_argument_test.mjs",
+    env = {"RETURN_ARGUMENT_RUNNER": "$(rootpath :return_argument_runner)"},
 )

@@ -21,7 +21,9 @@ def _relative_path(path):
 
 def _lean_debundle_impl(ctx):
     entry = _entry_path(ctx)
-    modules = paths.join(ctx.label.workspace_root, ctx.label.package, _relative_path(ctx.attr.modules_root))
+    modules = paths.normalize(paths.join(ctx.label.workspace_root, ctx.label.package, _relative_path(ctx.attr.modules_root)))
+    manifest = ctx.actions.declare_file(ctx.label.name + ".modules.json")
+    ctx.actions.write(manifest, json.encode(sorted([file.path for file in ctx.files.modules])))
     tree = ctx.actions.declare_directory(ctx.label.name)
     operations = ctx.attr._operations[DefaultInfo].files_to_run
     args = ctx.actions.args()
@@ -29,6 +31,7 @@ def _lean_debundle_impl(ctx):
     args.add("--entry", entry)
     args.add("--config", ctx.file.spec_config)
     args.add("--modules-root", modules)
+    args.add("--modules-manifest", manifest)
     args.add("--out", tree.path)
     args.add("--report", ctx.outputs.report)
     args.add("--renames", "on" if ctx.attr.rename_members else "off")
@@ -50,7 +53,7 @@ def _lean_debundle_impl(ctx):
         arguments = [args],
         # Match the CLI launcher and avoid stalls in transparent huge page compaction.
         env = {"MIMALLOC_ALLOW_THP": "0"},
-        inputs = depset(ctx.files.srcs + ctx.files.source_tree + ctx.files.entry + ctx.files.deployment + ctx.files.source_aliases + ctx.files.modules + [ctx.file.spec_config]),
+        inputs = depset(ctx.files.srcs + ctx.files.source_tree + ctx.files.entry + ctx.files.deployment + ctx.files.source_aliases + ctx.files.modules + [ctx.file.spec_config, manifest]),
         tools = [operations],
         outputs = [tree, ctx.outputs.report],
         mnemonic = "LeanDebundle",
@@ -67,7 +70,8 @@ lean_debundle = rule(
 
 For ordinary sources, set `entry` and include its source graph in `srcs`.
 For a generated bundle, set `source_tree` and an `entry_path` within it.
-The module root is relative to the calling BUILD package.
+The module root is relative to the calling BUILD package. Only declared
+`.yaml` modules are loaded. Each must belong to a configured chunk root.
 Set `deployment` to a versioned JSON file for the startup witness.
 The `report` output group contains the verdict JSON. By default, publication
 requires exact CoreJS equivalence and normal startup in the model. Use

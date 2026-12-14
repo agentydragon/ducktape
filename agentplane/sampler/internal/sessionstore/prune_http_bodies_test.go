@@ -168,6 +168,8 @@ func TestLegacyHTTPPruneRetriesAChangedLayout(t *testing.T) {
 	first := entries[0].GetCursor()
 	store.httpBodyReleaseTarget = "history"
 	var guarded, confirmed int
+	var pacedBytes, retriedBytes, scannedBytes, savedBytes int64
+	var scannedEvents uint64
 	options := HTTPBodyPruneOptions{
 		Apply:      true,
 		LockBudget: DefaultJournalCompactionOptions().LockBudget,
@@ -176,18 +178,30 @@ func TestLegacyHTTPPruneRetriesAChangedLayout(t *testing.T) {
 			return opening, nil
 		},
 		BeforeBatch: func(_ context.Context, sourceBytes int64) error {
+			pacedBytes += sourceBytes
 			if sourceBytes != 0 && confirmed > 0 {
 				guarded++
 				if guarded == 1 {
+					retriedBytes = sourceBytes
 					replaceRowsWithBlock(t, store, session.ID, first, opening)
 				}
 			}
 			return nil
 		},
+		OnProgress: func(events uint64, scanned, saved int64) {
+			scannedEvents += events
+			scannedBytes += scanned
+			savedBytes += saved
+		},
 	}
 	result, err := store.PruneLegacyHTTPBodies(t.Context(), session.ID, options)
 	if err != nil || result.PrunedFragments != 4 || result.ChangedBlocks != 1 || result.ChangedOrdinaryRows != 0 || guarded != 2 || confirmed != 1 {
 		t.Fatalf("apply after concurrent repack: %+v, guarded=%d, confirmed=%d, %v", result, guarded, confirmed, err)
+	}
+	if scannedEvents != result.ScannedEvents || scannedBytes != pacedBytes-retriedBytes ||
+		savedBytes != result.SourceBytes-result.ReplacementBytes {
+		t.Fatalf("scan progress events=%d scanned=%d saved=%d; paced=%d retried=%d; result=%+v",
+			scannedEvents, scannedBytes, savedBytes, pacedBytes, retriedBytes, result)
 	}
 	assertHTTPPruneFixture(t, readHTTPPruneFixture(t, store, session.ID, first), entries, opening)
 }

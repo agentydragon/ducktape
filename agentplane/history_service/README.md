@@ -72,8 +72,8 @@ authorization metadata. For runner writes the WorkloadCredential must name an Id
 follows its commit. The required `ingress.frame_queue_limit` bounds decoded frames waiting per stream.
 A full queue applies backpressure. Each transaction accepts up to `ingress.commit_entry_limit`
 entries or `ingress.commit_byte_limit` serialized entry bytes. One oversized entry commits alone.
-Staging sets these to 16 frames, 128 entries and 1 MiB. The advertised byte budget also reserves
-space for protobuf framing within the 4 MiB gRPC receive limit. Sampler controls its own reads
+Staging configures these to 16 frames, 512 entries and 4 MiB. The advertised byte budget is capped
+to leave room for protobuf framing within the 4 MiB gRPC receive limit. Sampler controls its own reads
 and scheduling with `history_export_page_entries` and `history_export_pages_per_turn`. Runtime pushes commit when the queue drains
 so a writer waiting for an acknowledgement can make progress. On a Central Sampler stream, History advertises
 the transaction limits in the initial acknowledgement. Sampler divides each export page into

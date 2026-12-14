@@ -81,6 +81,8 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert config["keep_http_bodies_after_export"] is False
     assert config["http_body_gc_batch_size"] == 64
     assert config["http_body_gc_interval_s"] == 60
+    assert config["history_export_page_entries"] == 512
+    assert config["history_export_pages_per_turn"] == 4
     assert "omit_http_body_capture" not in config
     assert config["service_callers"] == [GATEWAY_SESSIONS_URI]
     assert "admin_service_callers" not in config
@@ -181,8 +183,8 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     )
 
     history = mounted_settings.history(staging_manifests)
-    assert history["ingress"]["commit_entry_limit"] == 128
-    assert history["ingress"]["commit_byte_limit"] == 1 << 20
+    assert history["ingress"]["commit_entry_limit"] == 512
+    assert history["ingress"]["commit_byte_limit"] == 4 << 20
     assert history["ingress"]["frame_queue_limit"] == 16
     assert history["ingress"]["http_body_retention"] == "7d"
     assert history["ingress"]["http_body_gc_batch_size"] == 1000

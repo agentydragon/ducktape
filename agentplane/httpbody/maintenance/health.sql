@@ -17,6 +17,8 @@ WITH slots AS (
     FROM slots
 )
 SELECT json_build_object(
+    'primary', CASE WHEN NOT pg_is_in_recovery() THEN
+        inet_server_addr()::text || '/' || extract(epoch FROM pg_postmaster_start_time())::text END,
     'updated_at', :'observed_at'::timestamptz,
     'free_bytes', :'free_bytes'::bigint,
     'archive_free_bytes', :'archive_free_bytes'::bigint,

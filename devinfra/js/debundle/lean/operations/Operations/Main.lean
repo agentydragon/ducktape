@@ -620,6 +620,7 @@ private structure KeepGoingReport where
 private structure ResolvedArgs where
   config : String
   modulesRoot : String
+  modulesManifest : Option System.FilePath := none
   /-- `ID=MODULE` bindings of each chunk ID to its module path relative to the entry. -/
   chunks : Array String := #[]
   /-- Owners to leave unmoved. -/
@@ -631,6 +632,7 @@ private structure ResolvedArgs where
 private structure RawResolvedArgs where
   specConfig : Option String := none
   modulesRoot : Option String := none
+  modulesManifest : Option System.FilePath := none
   chunks : Array String := #[]
   excluded : Array ChunkOwner := #[]
   sequential : Bool := false
@@ -641,6 +643,7 @@ private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String Resolv
   pure {
     config
     modulesRoot
+    modulesManifest := raw.modulesManifest
     chunks := raw.chunks
     excluded := raw.excluded
     sequential := raw.sequential
@@ -842,6 +845,7 @@ private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Excep
   | "--sequential" :: rest => resolvedArgs { acc with sequential := true } rest
   | "--spec-config" :: file :: rest => resolvedArgs { acc with specConfig := some file } rest
   | "--modules-root" :: dir :: rest => resolvedArgs { acc with modulesRoot := some dir } rest
+  | "--modules-manifest" :: file :: rest => resolvedArgs { acc with modulesManifest := some file } rest
   | "--chunk" :: id :: rest => resolvedArgs { acc with chunks := acc.chunks.push id } rest
   | "--exclude" :: pair :: rest =>
     match pair.splitOn "::" with
@@ -852,7 +856,7 @@ private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Excep
 private def usage : String :=
   "usage: operations [FLAGS] SOURCE.js OPERATION.json OUT, " ++
     "operations [FLAGS] AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
-    "--spec-config CONFIG.yaml --modules-root DIR " ++
+    "--spec-config CONFIG.yaml --modules-root DIR [--modules-manifest FILE.json] " ++
     "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
     "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
       "--deployment FILE.json, --callback-registration FILE.json, --reference-fresh-global KEY, " ++
@@ -1093,7 +1097,7 @@ def main (args : List String) : IO UInt32 := do
       let outDir ← IO.ofExcept (outputDirectory out)
       let renameMembers := flagged.renames.getD keepGoing
       let program ← IO.FS.withTempDir fun work => do
-        let tree ← AuthoredSpec.loadTree options.config options.modulesRoot
+        let tree ← AuthoredSpec.loadTree options.config options.modulesRoot options.modulesManifest
         runAuthored promises emptyMap entry outDir work tree chunkModules options standIns keepGoing
           flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal selectorFailure guarantees
       return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]

@@ -1405,6 +1405,11 @@ evidence accessible through a debug view. Keep the ability to retain harness evi
 OTel/Langfuse as a possible destination, including fidelity and retention; do not assume ordinary
 telemetry replaces durable evidence or continuation state.
 
+For the [Sampler journal reclamation proposal](sampler_journal_retention.md), first measure
+how much of each exported prefix History can reproduce exactly. Gate local deletion on durable
+protection, recovery independence and old-cursor reads. A cumulative export acknowledgement
+alone cannot prove that every original event is still available.
+
 **TODO (operator, 2026-11-12):** Follow the
 [storage representation and compression plan](storage_representations.md), including shared content
 across sampler request/response logs, History's native/semantic events and projected bodies.

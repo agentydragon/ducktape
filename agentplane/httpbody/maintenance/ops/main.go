@@ -8,6 +8,7 @@ import (
 	"flag"
 	"io"
 	"log/slog"
+	"math"
 	"os"
 	"os/signal"
 	"regexp"
@@ -20,32 +21,96 @@ import (
 //go:embed job.yaml.tmpl
 var jobYAML string
 
+type phase struct {
+	Name, Service, Image, Session string
+	Sampler, All, Apply, Bulk     bool
+	Rate, ArchiveFloor            int64
+}
+
+func (p phase) validateImage() error {
+	repo := "git.allegedly.works/ducktape-ci/agentplane-" + p.Service
+	if !regexp.MustCompile("^" + regexp.QuoteMeta(repo) + "(:devel-[0-9]{14}-[a-f0-9]{7,40}|@sha256:[a-f0-9]{64})$").MatchString(p.Image) {
+		return errors.New("expected deployed image for " + p.Service)
+	}
+	return nil
+}
+
 type job struct {
-	Service, Image, Session string
-	Sampler, All, Apply     bool
-	Deadline, Rate          int64
+	Deadline int64
+	// With two phases the first runs to completion as an init container.
+	First *phase
+	Main  phase
+}
+
+func (j job) write(out io.Writer) error {
+	return template.Must(template.New("job").Parse(jobYAML)).Execute(out, j)
+}
+
+func renderBulk(out io.Writer, args []string) error {
+	flags := flag.NewFlagSet("render-bulk", flag.ContinueOnError)
+	sampler := flags.String("sampler-image", "", "include all Sampler Sessions using this deployed image")
+	history := flags.String("history-image", "", "include all History Sessions using this deployed image")
+	apply := flags.Bool("apply", false, "prune eligible bodies, default is dry-run")
+	deadline := flags.Int64("deadline-seconds", 48*60*60, "total Job deadline including pauses")
+	rate := flags.Int64("bytes-per-second", 1<<20, "source bytes per second")
+	reserve := flags.Int64("backup-reserve-gib", 80, "headroom for backups and live traffic above the 8 GiB archive floor")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	// An empty image lookup must not silently turn a two-phase run into a
+	// History-only cleanup.
+	var emptyImage bool
+	flags.Visit(func(f *flag.Flag) {
+		if (f.Name == "sampler-image" || f.Name == "history-image") && f.Value.String() == "" {
+			emptyImage = true
+		}
+	})
+	if flags.NArg() != 0 || emptyImage || (*sampler == "" && *history == "") || *deadline <= 0 || *rate <= 0 ||
+		*reserve <= 0 || *reserve > (math.MaxInt64>>30)-8 {
+		return errors.New("provide deployed image(s) and positive deadline, rate and backup reserve")
+	}
+	j := job{Deadline: *deadline}
+	for _, p := range []phase{
+		{Name: "sampler", Service: "central-sampler", Image: *sampler, Sampler: true},
+		{Name: "history", Service: "history-service", Image: *history},
+	} {
+		if p.Image == "" {
+			continue
+		}
+		if err := p.validateImage(); err != nil {
+			return err
+		}
+		p.All, p.Bulk, p.Apply = true, true, *apply
+		p.Rate, p.ArchiveFloor = *rate, (*reserve+8)<<30
+		if j.Main.Image != "" {
+			first := j.Main
+			j.First = &first
+		}
+		j.Main = p
+	}
+	return j.write(out)
 }
 
 func render(out io.Writer, args []string) error {
-	var j job
+	j := phase{Name: "prune"}
+	var deadline int64
 	flags := flag.NewFlagSet("render", flag.ContinueOnError)
 	flags.StringVar(&j.Service, "service", "", "central-sampler or history-service")
 	flags.StringVar(&j.Image, "image", "", "deployed service image with a devel tag or sha256 digest")
 	flags.StringVar(&j.Session, "session", "", "one Session UUID")
 	flags.BoolVar(&j.All, "all", false, "scan every Session")
 	flags.BoolVar(&j.Apply, "apply", false, "require live measurements and prune, default is dry-run")
-	flags.Int64Var(&j.Deadline, "deadline-seconds", 3600, "Job deadline including pauses")
+	flags.Int64Var(&deadline, "deadline-seconds", 3600, "Job deadline including pauses")
 	flags.Int64Var(&j.Rate, "bytes-per-second", 1<<20, "source bytes per second")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	j.Sampler = j.Service == "central-sampler"
-	if flags.NArg() != 0 || (!j.Sampler && j.Service != "history-service") || j.Deadline <= 0 || j.Rate <= 0 {
+	if flags.NArg() != 0 || (!j.Sampler && j.Service != "history-service") || deadline <= 0 || j.Rate <= 0 {
 		return errors.New("provide a supported service and positive deadline and rate")
 	}
-	repo := "git.allegedly.works/ducktape-ci/agentplane-" + j.Service
-	if !regexp.MustCompile("^" + regexp.QuoteMeta(repo) + "(:devel-[0-9]{14}-[a-f0-9]{7,40}|@sha256:[a-f0-9]{64})$").MatchString(j.Image) {
-		return errors.New("expected deployed image for " + j.Service)
+	if err := j.validateImage(); err != nil {
+		return err
 	}
 	if j.All == (j.Session != "") {
 		return errors.New("select exactly one of --session ID or --all")
@@ -57,19 +122,21 @@ func render(out io.Writer, args []string) error {
 		}
 		j.Session = id.String()
 	}
-	return template.Must(template.New("job").Parse(jobYAML)).Execute(out, j)
+	return (job{Deadline: deadline, Main: j}).write(out)
 }
 
 func run(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		switch args[0] {
+		case "render-bulk":
+			return renderBulk(os.Stdout, args[1:])
 		case "render":
 			return render(os.Stdout, args[1:])
 		case "sample", "publish":
 			return monitor(ctx, args[0], args[1:])
 		}
 	}
-	return errors.New("use render -h to prepare a Job, sample -h to inspect health or publish -h to feed the guard")
+	return errors.New("use render-bulk -h or render -h to prepare a Job, sample -h to inspect health or publish -h to feed the guard")
 }
 
 func main() {
