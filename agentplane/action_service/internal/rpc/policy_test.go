@@ -217,7 +217,11 @@ func TestIdentityPolicyWatchStaysWithTheSelectedUID(t *testing.T) {
 	empty := &action_servicepb.GetActionPolicyResponse{ActionPolicy: &action_servicepb.CallerActionPolicy{
 		Identity: request.Identity, Synced: true,
 	}}
-	if err != nil || !proto.Equal(cleared, empty) {
+	// Binding deletion may arrive before the Identity deletion, while the
+	// display name is still available. Both frames must clear the grants.
+	if err != nil || (!proto.Equal(cleared, empty) && !proto.Equal(cleared, &action_servicepb.GetActionPolicyResponse{
+		ActionPolicy: &action_servicepb.CallerActionPolicy{Identity: initial.GetActionPolicy().GetIdentity(), Synced: true},
+	})) {
 		t.Fatalf("watch after replacement = %v, %v; want %v", cleared, err, empty)
 	}
 	got, err := s.client.GetActionPolicy(ctx, request)
@@ -515,7 +519,7 @@ func TestTheHTTPFacadeAnswersActionPolicyAsTheRPC(t *testing.T) {
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
 	account := fmt.Sprintf("?subject.namespace=%s&subject.name=%s", otherAccount.Namespace, otherAccount.Name)
 	identity := s.otherCaller.Identity.Proto()
-	named := "?" + url.Values{"identity.name": {identity.GetName()}, "identity.uid": {identity.GetUid()}}.Encode()
+	named := "?" + url.Values{"identity.uid": {identity.GetUid()}}.Encode()
 	for name, tc := range map[string]struct {
 		token, query string
 		request      *action_servicepb.GetActionPolicyRequest
