@@ -590,7 +590,7 @@ class Egress(Construct):
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
         tls_passthrough_services: Sequence[ServiceRef] = (),
-        upstream_ca_secret: str | None = None,
+        upstream_ca_secrets: Sequence[str] = (),
     ) -> None:
         """`runners` are the runner Pods, which the proxy admits."""
         super().__init__(scope, id)
@@ -604,7 +604,7 @@ class Egress(Construct):
         self.container_env = container_env or {}
         self.memory_request = memory_request
         self.memory_limit = memory_limit
-        self.upstream_ca_secret = upstream_ca_secret
+        self.upstream_ca_secrets = tuple(upstream_ca_secrets)
 
         workload_tls.certificate(
             self,
@@ -693,8 +693,8 @@ class Egress(Construct):
         """Add fleet CA issuance, trust bundle, and Cilium network admission."""
         self._add_certificate_and_bundle()
         self._add_upstream_bundle()
-        if self.upstream_ca_secret is not None:
-            self._add_upstream_bundle(extra_ca=self.upstream_ca_secret)
+        if self.upstream_ca_secrets:
+            self._add_upstream_bundle(extra_cas=self.upstream_ca_secrets)
         self._add_network_policy(self.runners)
 
     def _add_rbac(self, service_account: ServiceAccount) -> None:
@@ -725,11 +725,11 @@ class Egress(Construct):
             ),
         )
 
-    def _upstream_bundle_name(self, extra_ca: str | None) -> str:
+    def _upstream_bundle_name(self, extra_cas: Sequence[str]) -> str:
         base = f"{self.env.namespace}-egress-upstream-ca"
-        return base if extra_ca is None else f"{base}-internal"
+        return base if not extra_cas else f"{base}-internal"
 
-    def _add_upstream_bundle(self, *, extra_ca: str | None = None) -> Bundle:
+    def _add_upstream_bundle(self, *, extra_cas: Sequence[str] = ()) -> Bundle:
         """What this proxy verifies destinations against, as distinct from what a runner trusts.
 
         The runner's bundle carries the interception root, because the proxy is what answers it.
@@ -739,21 +739,18 @@ class Egress(Construct):
 
         `kube-root-ca.crt` is the ConfigMap kube-controller-manager publishes into every namespace,
         and is the Kubernetes CA -- not `cluster-root-ca-secret`, which is cert-manager's own root
-        for issuing internal leaves and signs nothing the API server presents.
+        for issuing internal leaves and signs nothing the API server presents. The internal
+        bundle also trusts the CNPG server CAs of the configured PostgreSQL destinations.
         """
         return Bundle(
             self,
-            "upstream-bundle" if extra_ca is None else "upstream-bundle-internal",
-            metadata=ApiObjectMetadata(name=self._upstream_bundle_name(extra_ca)),
+            "upstream-bundle" if not extra_cas else "upstream-bundle-internal",
+            metadata=ApiObjectMetadata(name=self._upstream_bundle_name(extra_cas)),
             spec=BundleSpec(
                 sources=[
                     BundleSpecSources(use_default_c_as=True),
                     BundleSpecSources(config_map=BundleSpecSourcesConfigMap(name="kube-root-ca.crt", key="ca.crt")),
-                    *(
-                        [BundleSpecSources(secret=BundleSpecSourcesSecret(name=extra_ca, key="ca.crt"))]
-                        if extra_ca
-                        else []
-                    ),
+                    *(BundleSpecSources(secret=BundleSpecSourcesSecret(name=ca, key="ca.crt")) for ca in extra_cas),
                 ],
                 target=BundleSpecTarget(
                     config_map=BundleSpecTargetConfigMap(
@@ -785,7 +782,7 @@ class Egress(Construct):
             self,
             "upstream-ca-volume",
             ConfigMap.from_config_map_name(
-                self, "upstream-ca-ref", self._upstream_bundle_name(self.upstream_ca_secret)
+                self, "upstream-ca-ref", self._upstream_bundle_name(self.upstream_ca_secrets)
             ),
             name="upstream-ca",
         )
