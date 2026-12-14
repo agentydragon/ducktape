@@ -444,6 +444,31 @@ eslint_test(
 )
 
 js_binary(
+    name = "preview_inventory",
+    testonly = True,
+    data = [
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/excalidraw:operations_placement_preview",
+        "//devinfra/js/debundle/excalidraw:operations_placement_preview.json",
+        "//devinfra/js/debundle/lean/frontend:parser",
+    ],
+    entry_point = "preview_inventory.mjs",
+    env = {
+        "PREVIEW": "$(rootpath //devinfra/js/debundle/excalidraw:operations_placement_preview)",
+        "REPORT": "$(rootpath //devinfra/js/debundle/excalidraw:operations_placement_preview.json)",
+    },
+)
+
+js_test(
+    name = "preview_inventory_test",
+    data = [
+        "preview_inventory.mjs",
+        "//devinfra/js/debundle/lean/frontend:parser",
+    ],
+    entry_point = "preview_inventory_test.mjs",
+)
+
+js_binary(
     name = "mapped_bindings",
     data = ["//devinfra/js/debundle/lean/frontend:parser"],
     entry_point = "mapped_bindings.mjs",
