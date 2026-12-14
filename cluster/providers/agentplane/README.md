@@ -108,9 +108,13 @@ Add the API type and register it in `apis/v1alpha1/scheme.go`. Add a CRD `genrul
 a `cdk8s_import` in `cluster/cdk8s/providers/crossplane/BUILD.bazel`. Register the reconciler in `cmd/provider/main.go`
 and the kind in `cluster/validation/crd_layering.py`. The service must admit the provider SVID on the kind's RPCs.
 
-## TODO
+## Identity acceptance test
 
-- CLEANUP(added 2026-11-30): k3s system test (provider, database-mode PolicyService and a claim: apply
-  creates the record and reports the UID; re-apply keeps it; delete under a claim stays held and releases when
-  the claim goes). Gate: slice 4.4 (database-backed Identity records) merged. The unit tests here run the
-  real Crossplane reconciler against a fake PolicyService.
+```sh
+bbr test //agentplane/system_tests/deployment:test_identity_provider
+```
+
+The test installs the generated CRDs and runs the provider image against PostgreSQL-backed PolicyService
+in disposable k3s. It compares the reported UID with the API record before and after reapplying the declaration.
+A Session claim registered through the API blocks deletion and holds the Crossplane finalizer. After
+release, the controller deletes the record and clears the finalizer.
