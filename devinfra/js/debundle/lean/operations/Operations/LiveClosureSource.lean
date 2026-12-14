@@ -193,6 +193,87 @@ theorem View.installed_exact {p : CallableReceiver.Plan} (j : View p tree) {n ad
   · exact Or.inl initial
   · exact Or.inr (final.symm ▸ j.gate.toChecked.installed)
 
+/-- At the actual call boundary the ordinary receiver selects exactly one
+lookup. A missing row is an uncatchable stop, even if the function runs. -/
+theorem dispatch_lookup {s : State World.probe} {method addr receiver f closed fields key}
+    (shown : s.display = plan.final.startupDisplay)
+    (found : s.objAt functionToString = some method) (plain : method.proxy = none)
+    (code : method.code = some (.host IntrinsicName.functionPrototypeToString))
+    (live : s.objAt addr = some receiver) (ordinary : receiver.proxy = none)
+    (closure : receiver.code = some (.closure f closed fields))
+    (kind : f.kind = .normal) (site : f.sourceSite = some key) (n : Nat) (args : List Val) :
+    dispatch view (n + 1) (.obj functionToString) (.obj addr) args s =
+      match view.input.entries.lookup key with
+      | some text => .ok (.str text) s
+      | none => .unknown (.model "unverified ordinary callable source") s := by
+  cases row : view.input.entries.lookup key <;>
+    simp [dispatch, read, current, shown, getNonProxyObj, M.bind_apply, found, plain, authentic, code,
+      live, ordinary, site?, closure, kind, site, row, pure, unknown]
+
+/-- Only the final method invocation in a top-level
+const initializer is extended. Subexpressions and getter bodies run with
+ordinary CoreJS fuel; a stop inside one stays a stop. -/
+private def rhs (call : Nat → Call World.probe) : Nat → Env → Expr → M World.probe Val
+  | n + 1, env, .callMethod o k args => do
+    let base ← evalExpr n env o
+    let key ← evalExpr n env k
+    let callee ← getProp (callFn n) base key
+    call n callee base (← evalArgs n env args)
+  | n, env, e => evalExpr n env e
+
+private def step (call : Nat → Call World.probe) : Nat → Env → CoreJS.Stmt → M World.probe Flow
+  | n + 1, env, .decl .const name e => do
+    initVar env name (← rhs call n env e)
+    pure .normal
+  | n, env, stmt => execStmt n env stmt
+
+private def units (call : Nat → Call World.probe) (fuel : Nat) : List LinkedUnit → M World.probe Unit
+  | [] => pure ()
+  | (id, stmt, env) :: rest => do
+    let _ ← inRegion id (step call fuel env stmt)
+    units call fuel rest
+
+def run (call : Nat → Call World.probe) (display : Display) (n : Nat) (p : Program) :
+    Res World.probe Unit :=
+  (do units call n (unitsOf (← link p))) (initialState World.probe p.regions display)
+
+/-- Substituting the stock dispatcher recovers the ordinary evaluator at
+every fuel, including throws, model stops and resource exhaustion. -/
+theorem run_stock (display : Display) (n : Nat) (p : Program) :
+    run callFn display n p = runProgram World.probe display n p := by
+  have hr : rhs callFn = evalExpr := by
+    funext fuel env e
+    cases fuel <;> cases e <;> rfl
+  have hs : step callFn = execStmt := by
+    funext fuel env stmt
+    cases fuel <;> cases stmt <;> try rfl
+    case decl k x e =>
+      cases k <;> simp only [step, hr, execStmt]
+  have hu : units callFn n = runUnits n := by
+    funext us
+    induction us with
+    | nil => rfl
+    | cons u us ih =>
+      obtain ⟨id, stmt, env⟩ := u
+      simp only [units, runUnits, runUnit, hs, ih]
+  simp only [run, hu, runProgram]
+
+/-- The opt-in runner is paired: both programs get the same authenticated
+view and final presentation. The second must come from physical readback. -/
+def replay (n : Nat) : Except String (Res World.probe Unit × Res World.probe Unit) := do
+  let candidate ← GraphRealization.decode plan.input plan.final tree >>=
+    (LinkedInput.installTemplates · plan.final.templates)
+  let start := run (dispatch view) plan.final.startupDisplay n
+  return (start plan.initial.installed, start candidate)
+
+theorem replay_installed (n : Nat) :
+    replay view n =
+      .ok (run (dispatch view) plan.final.startupDisplay n plan.initial.installed,
+           run (dispatch view) plan.final.startupDisplay n plan.final.layout.installed) := by
+  unfold replay
+  rw [view.gate.physical.installed]
+  rfl
+
 end EsmSplit.Approaches.Operations.LiveClosureSource
 
 end
