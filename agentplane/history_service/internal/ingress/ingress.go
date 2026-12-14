@@ -258,9 +258,9 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 			return err
 		}
 	}
-	httpBodyHandoff := sampler != nil
+	isSampler := sampler != nil
 	if err := c.stream.Send(&session_ingresspb.Acknowledgement{
-		Cursor: checkpoint.Cursor, Sealed: checkpoint.Seal != nil, HttpBodyHandoff: httpBodyHandoff,
+		Cursor: checkpoint.Cursor, Sealed: checkpoint.Seal != nil, HttpBodyHandoff: isSampler,
 	}); err != nil {
 		return err
 	}
@@ -269,7 +269,7 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 	}
 	j := &journal{
 		history: c.history, sessionID: sessionID, announce: announce, committed: checkpoint.Cursor,
-		last: checkpoint.Cursor, revalidate: c.revalidateStream, httpBodyHandoff: httpBodyHandoff,
+		last: checkpoint.Cursor, revalidate: c.revalidateStream, sampler: isSampler,
 	}
 	if err := j.commit(ctx); err != nil {
 		return err
@@ -298,7 +298,7 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 				}
 			} else if err := c.revalidateStream(ctx); err != nil {
 				return err
-			} else if err := c.acknowledge(j.committed, false, j.httpBodyHandoff); err != nil {
+			} else if err := c.acknowledge(j.committed, false, j.sampler); err != nil {
 				return err
 			}
 		case *session_ingresspb.PushFrame_Entry:
@@ -311,8 +311,10 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 			if err := j.take(body.Entry, size); err != nil {
 				return err
 			}
-			// Keep transactions bounded even if the sender never pauses.
-			if len(j.batch) >= commitEntryLimit || !c.frames.ready() {
+			// Sampler ends every export page with a heartbeat, even a short one.
+			// An empty receive queue mid-page is just a scheduling gap. Runners
+			// can wait for an ACK before sending more, so drain them immediately.
+			if len(j.batch) >= commitEntryLimit || j.batchBytes >= commitByteLimit || (!j.sampler && !c.frames.ready()) {
 				if err := c.commitAndAcknowledge(ctx, j); err != nil {
 					return err
 				}
@@ -321,7 +323,7 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 			if err := j.seal(ctx, body.Sealed); err != nil {
 				return err
 			}
-			return c.acknowledge(j.committed, true, j.httpBodyHandoff)
+			return c.acknowledge(j.committed, true, j.sampler)
 		default:
 			return status.Error(codes.InvalidArgument, "unexpected frame")
 		}
@@ -332,7 +334,7 @@ func (c *pushCall) commitAndAcknowledge(ctx context.Context, j *journal) error {
 	if err := j.commit(ctx); err != nil {
 		return err
 	}
-	return c.acknowledge(j.committed, false, j.httpBodyHandoff)
+	return c.acknowledge(j.committed, false, j.sampler)
 }
 
 func (c *pushCall) acknowledge(cursor uint64, sealed, httpBodyHandoff bool) error {
@@ -367,12 +369,12 @@ func (c *pushCall) failure(err error) error {
 
 // journal is one call's view of a Session: what it committed and what the writer may send next.
 type journal struct {
-	history         *storage.Store
-	sessionID       uuid.UUID
-	announce        *sessionpb.Attached
-	httpBodyHandoff bool
-	revalidate      func(context.Context) error
-	committed       uint64
+	history    *storage.Store
+	sessionID  uuid.UUID
+	announce   *sessionpb.Attached
+	sampler    bool
+	revalidate func(context.Context) error
+	committed  uint64
 	// last is the cursor of the last entry this call carried, or the committed cursor before it carried any.
 	last uint64
 	// started is set by the call's first entry, which may start anywhere through one past the committed
