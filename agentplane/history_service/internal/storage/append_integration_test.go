@@ -127,6 +127,12 @@ func TestAppendLeavesUneconomicalGroupsOutsideTail(t *testing.T) {
 
 func TestDirectBlockContainsOnlyHTTPReferences(t *testing.T) {
 	store, id, _ := samplerHTTPBodyStore(t, &HTTPBodyRetentionPolicy{Retain: true})
+	// Expiry tests sweep every Session in this shared database.
+	t.Cleanup(func() {
+		if _, err := store.db.Exec("DELETE FROM session_http_body WHERE session_id=$1", id); err != nil {
+			t.Error(err)
+		}
+	})
 	store.options.EventPackers = repackTestPackers(t)
 	var batch []*eventlogpb.EventEntry
 	for cursor := uint64(1); cursor <= 32; cursor++ {
