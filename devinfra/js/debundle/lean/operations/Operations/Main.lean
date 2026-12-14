@@ -3,6 +3,7 @@ module
 public import Operations.ScheduleReport
 public import Operations.Deployment
 public import Operations.DeploymentStartup
+public import Operations.StartupTransfer
 public import Operations.Discover
 public import Operations.Graph
 public import Operations.GraphTrace
@@ -340,7 +341,12 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (display : Co
   let .isTrue exactProof := (inferInstance : Decidable (strength = .allOutcomes)) |
     throw (IO.userError s!"startup requires all-outcomes equivalence; the final layout proves {strength.label}")
   let ⟨completed⟩ ← IO.ofExcept run.certificate
-  return ⟨fun _ => completed.transfer holds exactProof⟩
+  -- The shared-fragment proof can run both schedules; bound that work too.
+  let transfer := Task.spawn (prio := .dedicated) fun _ => checkStartup completed holds exactProof
+  let timer ← IO.asTask (prio := .dedicated) (IO.sleep sink.budgetMs)
+  let ⟨matched⟩ ← IO.ofExcept (← IO.waitAny [transfer,
+    timer.map fun _ => .error "startup transfer exceeded its wall-clock budget"])
+  return ⟨fun _ => matched⟩
 
 /-- Keep registration tied to the state passed to the selector and output checks. -/
 private structure GraphReport (sink : ReportSink) (state : GraphState) : Prop where

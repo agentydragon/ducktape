@@ -94,16 +94,16 @@ theorem step_le (c : Config) : step h c ⊑ step h' c := by
 end step
 
 /-- The hooks of `run`'s steps with the bound `n + 1`. -/
-def hooks (n : Nat) : Hooks W :=
-  { call := Machine.call false n, construct := Machine.construct false n, converse := Machine.converse false n,
-    expr := fun env e => Machine.run false n (.expr env e, []) >>= Ret.val?, fuel := n }
+def hooks (n : Nat) (mode : Mode := false) : Hooks W :=
+  { call := Machine.call mode n, construct := Machine.construct mode n, converse := Machine.converse mode n,
+    expr := fun env e => Machine.run mode n (.expr env e, []) >>= Ret.val?, fuel := n }
 
 /-- The machine's functions with the bound `n`, against the same with the bound `m`. -/
-structure Mono (W : World) (n m : Nat) : Prop where
-  call : Call.le (Machine.call false n : Call W) (Machine.call false m)
-  construct : ∀ target callee args, (Machine.construct false n target callee args : M W _) ⊑ Machine.construct false m target callee args
-  converse : ∀ code cells told, (Machine.converse false n code cells told : M W _) ⊑ Machine.converse false m code cells told
-  run : ∀ c, (Machine.run false n c : M W _) ⊑ Machine.run false m c
+structure Mono (W : World) (n m : Nat) (a : Mode := false) (b : Mode := false) : Prop where
+  call : Call.le (Machine.call a n : Call W) (Machine.call b m)
+  construct : ∀ target callee args, (Machine.construct a n target callee args : M W _) ⊑ Machine.construct b m target callee args
+  converse : ∀ code cells told, (Machine.converse a n code cells told : M W _) ⊑ Machine.converse b m code cells told
+  run : ∀ c, (Machine.run a n c : M W _) ⊑ Machine.run b m c
 
 /-- A part of a rule: one of the machine's functions with the smaller bound. -/
 syntax "machine_mono_part " ident : tactic
@@ -127,11 +127,13 @@ variable {n m : Nat} (ih : Mono W n m)
 
 include ih
 
-theorem Mono.hooks (hnm : n ≤ m) : Hooks.le (hooks n : Hooks W) (hooks m) where
-  call := ih.call
-  construct := ih.construct
-  converse := ih.converse
-  expr _ _ := M.le_bind (ih.run _) fun _ => M.le_refl _
+omit ih in
+theorem Mono.hooks {a b : Mode} (h : Mono W n m a b) (hnm : n ≤ m) :
+    Hooks.le (hooks n a : Hooks W) (hooks m b) where
+  call := h.call
+  construct := h.construct
+  converse := h.converse
+  expr _ _ := M.le_bind (h.run _) fun _ => M.le_refl _
   fuel := hnm
 
 theorem Mono.run_succ (hnm : n ≤ m) (c : Config) : (Machine.run false (n + 1) c : M W _) ⊑ Machine.run false (m + 1) c := by
@@ -190,6 +192,38 @@ private theorem withKeyReflection_le {call call' : Call W} (h : Call.le call cal
         | exact M.le_bind (h _ _ _) (activeProxyKeys_le h _)
   · exact regular
 
+omit ih in
+theorem Mono.call_of_dispatch {a b : Mode} (sim : Mono W n m a b) (callee this : Val) (args : List Val)
+    (regular : ∀ f, (dispatch a (Machine.run a n) (Machine.converse a n) f this args : M W Val) ⊑
+      dispatch b (Machine.run b m) (Machine.converse b m) f this args) :
+    (Machine.call a (n + 1) callee this args : M W _) ⊑ Machine.call b (m + 1) callee this args := by
+  cases callee with
+  | host name =>
+    by_cases reflectSet : name = IntrinsicName.reflectSet
+    · subst name
+      change reflectedSetWith (W := W) (m := M W) (fun run => run) (Machine.call a n) args ⊑
+        reflectedSetWith (W := W) (m := M W) (fun run => run) (Machine.call b m) args
+      exact reflectedSetWith_le sim.call args
+    · by_cases reflectGet : name = IntrinsicName.reflectGet
+      · subst name
+        change reflectedGetWith (fun run => run) (Machine.call a n) args ⊑
+          reflectedGetWith (fun run => run) (Machine.call b m) args
+        exact reflectedGetWith_le sim.call args
+      · by_cases special : name = Object.definePropertiesHandle
+        · subst name
+          change prim (Machine.call a n) .defineProperties args ⊑ prim (Machine.call b m) .defineProperties args
+          exact prim_le sim.call .defineProperties args
+        · by_cases define : name = Object.definePropertyHandle
+          · subst name
+            exact prim_le sim.call .defineProperty args
+          by_cases read : name = IntrinsicName.objectGetOwnPropertyDescriptor
+          · subst name
+            exact prim_le sim.call .getOwnPropertyDescriptor args
+          simpa [Machine.call, reflectSet, reflectGet, special, define, read] using
+            withArgumentsTag_le sim.call (.host name) this
+              (withKeyReflection_le sim.call (.host name) (args.headD .undef) (regular (.host name)))
+  | _ => exact regular _
+
 theorem Mono.call_succ (callee this : Val) (args : List Val) :
     (Machine.call false (n + 1) callee this args : M W _) ⊑ Machine.call false (m + 1) callee this args := by
   have regular (callee : Val) :
@@ -203,38 +237,20 @@ theorem Mono.call_succ (callee this : Val) (args : List Val) :
     intro promise
     exact M.le_bind (M.le_refl _) fun env =>
       runAsyncBody_le (fun env stmts => M.le_bind (ih.run _) fun _ => M.le_refl _) promise env _
-  cases callee with
-  | host name =>
-    by_cases reflectSet : name = IntrinsicName.reflectSet
-    · subst name
-      change reflectedSetWith (W := W) (m := M W) (fun run => run) (Machine.call false n) args ⊑
-        reflectedSetWith (W := W) (m := M W) (fun run => run) (Machine.call false m) args
-      exact reflectedSetWith_le ih.call args
-    · by_cases reflectGet : name = IntrinsicName.reflectGet
-      · subst name
-        change reflectedGetWith (fun run => run) (Machine.call false n) args ⊑
-          reflectedGetWith (fun run => run) (Machine.call false m) args
-        exact reflectedGetWith_le ih.call args
-      · by_cases special : name = Object.definePropertiesHandle
-        · subst name
-          change prim (Machine.call false n) .defineProperties args ⊑ prim (Machine.call false m) .defineProperties args
-          exact prim_le ih.call .defineProperties args
-        · by_cases define : name = Object.definePropertyHandle
-          · subst name
-            exact prim_le ih.call .defineProperty args
-          by_cases read : name = IntrinsicName.objectGetOwnPropertyDescriptor
-          · subst name
-            exact prim_le ih.call .getOwnPropertyDescriptor args
-          simpa [Machine.call, dispatch, reflectSet, reflectGet, special, define, read] using
-            withArgumentsTag_le ih.call (.host name) this
-              (withKeyReflection_le ih.call (.host name) (args.headD .undef) (regular (.host name)))
-  | _ => exact regular _
+  exact ih.call_of_dispatch callee this args regular
+
+end succ
+
+section simulation
+
+variable {a b : Mode} {n m : Nat} (ih : Mono W n m a b)
+include ih
 
 theorem Mono.construct_succ (target callee : Val) (args : List Val) :
-    (Machine.construct false (n + 1) target callee args : M W _) ⊑ Machine.construct false (m + 1) target callee args := by
+    (Machine.construct a (n + 1) target callee args : M W _) ⊑ Machine.construct b (m + 1) target callee args := by
   have superArgsMono (argExprs : SuperCall) (env : Env) :
-      (evalSuperArguments (fun es => Machine.run false n (.args env es, []) >>= Ret.vals?) env args argExprs : M W _) ⊑
-        evalSuperArguments (fun es => Machine.run false m (.args env es, []) >>= Ret.vals?) env args argExprs := by
+      (evalSuperArguments (fun es => Machine.run a n (.args env es, []) >>= Ret.vals?) env args argExprs : M W _) ⊑
+        evalSuperArguments (fun es => Machine.run b m (.args env es, []) >>= Ret.vals?) env args argExprs := by
     cases argExprs with
     | forward => exact M.le_refl _
     | explicit es => exact M.le_bind (ih.run _) fun _ => M.le_refl _
@@ -248,11 +264,11 @@ theorem Mono.construct_succ (target callee : Val) (args : List Val) :
   repeat' first | machine_mono_part ih | exact superArgsMono _ _ | mono_step
 
 theorem Mono.converse_succ (code : Nat) (cells : List (Option Addr)) (told : Told) :
-    (Machine.converse false (n + 1) code cells told : M W _) ⊑ Machine.converse false (m + 1) code cells told := by
+    (Machine.converse a (n + 1) code cells told : M W _) ⊑ Machine.converse b (m + 1) code cells told := by
   unfold Machine.converse
   repeat' first | machine_mono_part ih | mono_step
 
-end succ
+end simulation
 
 theorem mono : ∀ n m, n ≤ m → Mono W n m := by
   intro n

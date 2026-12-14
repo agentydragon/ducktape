@@ -1,5 +1,6 @@
 module
 
+import Operations.StartupTransfer
 import Operations.GraphReadbackTrace
 import Operations.GraphRealization
 import Operations.GraphReadbackThenStep
@@ -655,22 +656,12 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false)
                       unless final.jobs.size == (if rejectHandler then 2 else 1) && candidateFinal.jobs == final.jobs do
                         throw (IO.userError "the synchronous readback did not preserve its pending realm jobs")
                       let sourceNormal := traceProgram_normal source sourceTraceEq
-                      let baseline := GraphState.applyKeepGoing_baseline run
                       let promiseBaseline := (GraphState.applyKeepGoing_context run).2.trans
                         (GraphState.init_promises initialized)
                       let admittedNext : HostPromise.Worlds next.promises world := by
                         rw [promiseBaseline]
                         exact admitted
-                      have exactHolds := exactRun ▸ next.layout.holds
-                      have sourceHolds : Strength.Holds .allOutcomes (HostPromise.Worlds next.promises)
-                          graph.installed next.layout.installed := baseline ▸ exactHolds
-                      let matched0 := certifiedStartup sourceHolds admittedNext sourceNormal
-                      let matched : StartupMatch next.installed next.layout.installed world
-                          next.startupDisplay fuel final :=
-                        Eq.mp (congrArg (fun before => StartupMatch before next.layout.installed world
-                          next.startupDisplay fuel final) baseline.symm) matched0
-                      let startup : MatchedStartup next.promises next.installed next.layout.installed
-                          next.startupDisplay := ⟨world, fuel, final, admittedNext, matched⟩
+                      let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup next.startupDisplay next.layout.holds admittedNext)
                       let stagedPublication ← printGraph input next fun staged => do
                         let ⟨installedProof, _answerReadback⟩ := GraphState.applyKeepGoing_startupReadback
                           initialized run exactRun staged.decoded admitted source trace

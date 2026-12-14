@@ -38,11 +38,12 @@ private def run (evaluator : CoreJS.Evaluator) : List String → IO UInt32
   | ["--ast-ecmascript", file] => runAst evaluator file (some CoreJS.ECMAScriptStartup.world)
   | args => CoreJS.main args
 
-/-- `--machine` first runs the programs on the frame-stack machine instead of the evaluator; `--suspend`, on the
-machine that suspends at `await` and then runs the queued jobs. -/
+/-- Run through the FIFO drain by default. The two synchronous evaluators
+remain available for differential checks of the adequacy theorem. -/
 def main (args : List String) : IO UInt32 := do
   match args with
   | "--lowering-census" :: rest => CoreJS.LinkedInputCensus.runCensusArgs rest
   | "--machine" :: rest => run .machine rest
   | "--suspend" :: rest => run .suspending rest
-  | _ => run .bigStep args
+  | "--big-step" :: rest => run .bigStep rest
+  | _ => run .suspending args

@@ -1,5 +1,6 @@
 module
 
+import Operations.StartupTransfer
 import Operations.GraphRealization
 import Operations.PrefixOutcomes
 import Operations.ProtocolBranching
@@ -118,19 +119,15 @@ private def stage (text : String) (world : World)
       let actual := GraphRealization.decode input state printed
       let ⟨decoded⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual checked.program)
       let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
-      match normal : runProgram world state.startupDisplay 100 state.installed with
-      | .ok () final =>
-        have allowed : HostPromise.Worlds state.promises world := by
-          rw [empty]
-          simp [HostPromise.Worlds]
-        have holds : Strength.Holds .allOutcomes (HostPromise.Worlds state.promises)
-            state.installed state.layout.installed := strength ▸ state.layout.holds
-        have startup : MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay :=
-          ⟨_, _, final, allowed, certifiedStartup holds allowed normal⟩
-        have files := state.readback (placementOnly := false) decoded installed (fun _ => startup)
-        inspect state files
-        pure (.ok ())
-      | _ => throw (IO.userError "grant did not complete")
+      have allowed : HostPromise.Worlds state.promises world := by
+        rw [empty]
+        simp [HostPromise.Worlds]
+      have holds : Strength.Holds .allOutcomes (HostPromise.Worlds state.promises)
+          state.installed state.layout.installed := strength ▸ state.layout.holds
+      let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup state.startupDisplay holds allowed)
+      have files := state.readback (placementOnly := false) decoded installed (fun _ => startup)
+      inspect state files
+      pure (.ok ())
     IO.ofExcept result
 
 private def exercise (mutated : Bool) : IO Unit := do

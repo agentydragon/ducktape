@@ -1,5 +1,6 @@
 module
 
+import Operations.StartupTransfer
 import Operations.GraphTrace
 import Operations.Reference
 import Operations.SelectorCoverage
@@ -183,7 +184,7 @@ private def physical (root : System.FilePath) (expected chosen : ChunkPlacement)
     if exactRun : state.layout.strength = .allOutcomes then
       let .ok link := checkLink state.installed | throw (IO.userError "original did not link")
       let ⟨completed⟩ ← IO.ofExcept (ReferenceRun.of link state.promises (display := state.startupDisplay)).certificate
-      have matched := completed.transfer state.layout.holds exactRun
+      let ⟨matched⟩ ← IO.ofExcept (checkStartup completed state.layout.holds exactRun)
       have _startup := state.readback (placementOnly := false) read installed (fun _ => matched)
       let ops := operations false steps
       let _ ← IO.ofExcept (check [chosen] run.moves ops state)

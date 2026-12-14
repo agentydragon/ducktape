@@ -1,5 +1,6 @@
 module
 
+import Operations.StartupTransfer
 import Operations.GraphRetainedReply
 import Operations.GraphRetainedReplyReadback
 import Operations.GraphRealization
@@ -446,23 +447,13 @@ private def printedBatchReadback {ps entry input} {graph moved : GraphState}
       throw (IO.userError "the printed readback accepted a mismatched callback spelling")
     if (moved.checkInstallation wrongDecoded).isOk then
       throw (IO.userError "template reinstallation accepted a mismatched callback spelling")
-    match normal : runProgram (replyWorld false) display 100 graph.installed with
-    | .ok () final =>
-      have allOutcomes : ScheduleEquivalent .allOutcomes (HostPromise.Worlds moved.promises)
-          graph.installed moved.layout.installed := by
-        intro world _ display fuel
-        exact links.equalRuns world display fuel
-      let matched0 : StartupMatch graph.installed moved.layout.installed (replyWorld false) display 100 final :=
-        certifiedStartup allOutcomes movedAdmitted normal
-      let matched : StartupMatch moved.installed moved.layout.installed (replyWorld false) display 100 final :=
-        Eq.mp (congrArg (fun source =>
-          StartupMatch source moved.layout.installed (replyWorld false) display 100 final)
-          baselinePreserved.symm) matched0
-      let startup : MatchedStartup moved.promises moved.installed moved.layout.installed display :=
-        ⟨replyWorld false, 100, final, movedAdmitted, matched⟩
-      let readback := moved.readback (placementOnly := false) decoded installed (fun _ => startup)
-      return .ok ⟨actual, readback⟩
-    | _ => throw (IO.userError "the original graph did not complete in the normal reply world")
+    have holds : Strength.Holds .allOutcomes (HostPromise.Worlds moved.promises)
+        moved.installed moved.layout.installed := by
+      rw [baselinePreserved]
+      exact fun host _ names n => links.equalRuns host names n
+    let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup display holds movedAdmitted)
+    let readback := moved.readback (placementOnly := false) decoded installed (fun _ => startup)
+    return .ok ⟨actual, readback⟩
   match result with
   | .error why => throw (IO.userError (toString why))
   | .ok readback => return readback

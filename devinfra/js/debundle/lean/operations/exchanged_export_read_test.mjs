@@ -375,20 +375,21 @@ for (const [layout, prefix, operand, move] of [
         encoding: "utf8",
       });
       assert.ifError(run.error);
-      assert.equal(run.status, 1, run.stdout + run.stderr);
+      assert.equal(run.status, 0, run.stdout + run.stderr);
       const verdict = JSON.parse(run.stdout);
       assert.equal(verdict.mode, "certified-startup");
-      assert.equal(verdict.status, "rejected");
-      assert.equal(verdict.reference.end, "stopped");
-      assert.equal(verdict.reference.cause, "model");
-      assert.equal(verdict.certificateStartup, undefined);
-      assert.match(verdict.reference.reason, /await outside a top-level await statement needs a machine that suspends/);
-      assert.equal(existsSync(out), false);
+      assert.equal(verdict.status, "accepted");
+      assert.equal(verdict.reference.end, "normal");
+      assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 
-      // Publish only the staged files checked by the test-only suspending machine.
-      const emitted = spawnSync(process.env.MACHINE_EMITTER, [entry, out, reject ? "reject" : "fulfill", layout], {
-        encoding: "utf8",
-      });
+      // The proof fixture additionally inspects the saved activation before draining.
+      const emitted = spawnSync(
+        process.env.MACHINE_EMITTER,
+        [entry, path.join(root, "staged"), reject ? "reject" : "fulfill", layout],
+        {
+          encoding: "utf8",
+        }
+      );
       assert.ifError(emitted.error);
       assert.equal(emitted.status, 0, emitted.stdout + emitted.stderr);
       for (const file of [entry, path.join(out, "entry.mjs")]) {
@@ -491,15 +492,16 @@ test("an exchanged startup drains two successive expression awaits", async () =>
     encoding: "utf8",
   });
   assert.ifError(stock.error);
-  assert.equal(stock.status, 1, stock.stdout + stock.stderr);
+  assert.equal(stock.status, 0, stock.stdout + stock.stderr);
   const verdict = JSON.parse(stock.stdout);
   assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.status, "rejected");
-  assert.equal(verdict.reference.end, "stopped");
-  assert.match(verdict.reference.reason, /await outside a top-level await statement/);
-  assert.equal(existsSync(out), false);
+  assert.equal(verdict.status, "accepted");
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 
-  const emitted = spawnSync(process.env.MACHINE_EMITTER, [entry, out, "twice", "exchange"], { encoding: "utf8" });
+  const emitted = spawnSync(process.env.MACHINE_EMITTER, [entry, path.join(root, "staged"), "twice", "exchange"], {
+    encoding: "utf8",
+  });
   assert.ifError(emitted.error);
   assert.equal(emitted.status, 0, emitted.stdout + emitted.stderr);
   for (const file of [entry, path.join(out, "entry.mjs")]) {
@@ -507,4 +509,34 @@ test("an exchanged startup drains two successive expression awaits", async () =>
     assert.equal(await api.finished, 15);
     assert.equal(api.progress, 14);
   }
+});
+
+test("a stop in a resumed activation prevents certified publication", () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-drain-stop-"));
+  const entry = path.join(root, "entry.mjs");
+  const operations = path.join(root, "operations.json");
+  const out = path.join(root, "out");
+  writeFileSync(
+    entry,
+    `
+    const left = 3;
+    const right = 4;
+    async function start() {
+      const value = left + (await Promise.resolve(right));
+      return value + (await {});
+    }
+    export const result = start();`
+  );
+  writeFileSync(operations, JSON.stringify([graphReadbackTraceMove]));
+  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
+    encoding: "utf8",
+  });
+  assert.ifError(run.error);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(verdict.reference.end, "stopped");
+  assert.equal(verdict.reference.phase, "jobs");
+  assert.equal(verdict.reference.cause, "model");
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
 });

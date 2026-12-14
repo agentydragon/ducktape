@@ -110,16 +110,22 @@ ordered split across an expression containing `await` (budget ≥ 8). Changed
 scopes support numeric constants and direct zero-argument calls.
 [After resumption](Operations/OrderedMachineTest.lean) it reads the live
 export and checks the original promise on fulfillment and caught rejection.
-The strict CLI still stops without publishing this fixture.
+The strict CLI now publishes these fixtures after checking the same
+[post-drain state](Operations/StartupTransfer.lean) on both installed programs.
+[The test](exchanged_export_read_test.mjs) also checks rejection when a
+resumed job stops.
 
 For [discarded `await`](../EsmSplit/CoreJS/AwaitFulfillment.lean), the
 reaction has no result capability. [Settling the outer promise](../debug/queued_reaction/QueuedReaction/Resume.lean)
 with a Boolean leaves the next job runnable. These bounded checks do not
 establish general settlement or host scheduling.
 
-**Under review:** [#24675](https://github.com/agentydragon/ducktape/pull/24675) transfers suspension across a numeric
-constant prefix exchange on the test machine. Keep the live cell and
-promise identity checks when extending beyond that prefix.
+**Retire the synchronous evaluator.** The suspending machine is the
+default runner and supplies the startup certificate. Port the remaining
+schedule rules and observation predicates to this machine, including
+changes of scope across suspension. Replace the shared-fragment argument
+as those proofs land. Remove the big-step differential oracle and the
+non-suspending mode once no proof or diagnostic needs them.
 
 ## Test inputs
 
