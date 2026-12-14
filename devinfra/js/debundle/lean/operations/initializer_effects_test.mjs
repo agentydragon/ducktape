@@ -616,20 +616,40 @@ test("advance two dense string-array spread initializers under native array iter
   assert.deepEqual(observeModule(path.join(out, path.basename(entry))), expected);
 });
 
-test("refute crossing the console prefix even under native array iteration", () => {
+test("dense spread: refute crossing the log and certify an ordered producer and consumer split", () => {
   const fixture = path.join(import.meta.dirname, "fixtures", "array_spread");
   const entry = path.join(fixture, "reacquired.mjs");
   const operations = path.join(fixture, "reacquired.json");
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reacquire-array-"));
-  const out = path.join(dir, "split");
-  const refused = strictRefusal(["--host-promise", "ecmascript", entry, operations, out]);
+  const refused = strictRefusal(["--host-promise", "ecmascript", entry, operations, path.join(dir, "no-native")]);
   assert.ok(refused.refusal.scheduleFailure);
   execFileSync(process.env.HOST_STOP_EVIDENCE, ["spread", entry, operations]);
-  // A normal Window log cannot establish an exact swap for all admitted worlds.
-  previewAfterRefusal([...windowFlags(out), ...nativeIteration, entry, operations, out], { level: "up-to-stop" });
+  const preview = path.join(dir, "preview");
+  const verdict = previewAfterRefusal([...windowFlags(preview), ...nativeIteration, entry, operations, preview], {
+    level: "up-to-stop",
+  });
+  assert.deepEqual(
+    verdict.hostPromises.map((p) => p.id),
+    ["native-array-iteration"]
+  );
   const expected = { output: "initialize\n", exports: { prefixes: ["date:", "name:", "path:", "type:"] } };
   assert.deepEqual(observeModule(entry), expected);
-  assert.deepEqual(observeModule(path.join(out, path.basename(entry))), expected);
+  assert.deepEqual(observeModule(path.join(preview, path.basename(entry))), expected);
+
+  // Keep the log with the producer. The spread imports terms, so neither
+  // declaration crosses the log and no iteration promise is needed.
+  const ordered = path.join(dir, "ordered");
+  const recipe = path.join(dir, "ordered.json");
+  const source = path.basename(entry);
+  writeFileSync(
+    recipe,
+    JSON.stringify([
+      { source, target: "terms.mjs", units: [0, 1] },
+      { source, target: "prefixes.mjs", units: [2], importOrder: ["terms.mjs"] },
+    ])
+  );
+  certifyWindow(entry, recipe, ordered);
+  assert.deepEqual(observeModule(path.join(ordered, source)), expected);
 });
 
 test("advance an empty spread above the depth needed to allocate the copy", () => {
