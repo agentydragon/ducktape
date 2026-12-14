@@ -19439,6 +19439,14 @@ spec:
         paths:
           - /api/account-docs/**
         type: egress
+      - hosts:
+          - api.postscanmail.com
+        methods:
+          - GET
+        paths:
+          - /account-docs/v2/items/*/pdf-content
+          - /account-docs/v2/items/*/cover-image
+        type: egress
   referencePolicies:
     credentials:
       postscanmail-read:

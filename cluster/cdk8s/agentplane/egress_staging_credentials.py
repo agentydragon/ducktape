@@ -218,7 +218,14 @@ def _postscanmail_read(scope: Construct, *, reader: ServiceAccount, namespace: s
                 "api.postscanmail.com",
                 method=PolicySetSpecForProviderRulesMethods.GET,
                 paths=["/api/account-docs/**"],
-            )
+            ),
+            # Item listings return signed URLs for the scanned content and cover image.
+            # These requests authenticate with the URL signature, not the API key.
+            Rule.egress(
+                hosts=["api.postscanmail.com"],
+                methods=[PolicySetSpecForProviderRulesMethods.GET],
+                paths=["/account-docs/v2/items/*/pdf-content", "/account-docs/v2/items/*/cover-image"],
+            ),
         ],
     )
 
