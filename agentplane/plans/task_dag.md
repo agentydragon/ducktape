@@ -2672,7 +2672,7 @@ filter and optional live follow. The browser follows Threads through Electric
 flowchart TD
     JOURNAL_STORAGE_BASELINE[Measure retained bytes and growth after packing]
     SAMPLER_JOURNAL_AUDIT[Verify exported journal prefixes]
-    HTTP_BODY_PREVIEW[In progress: guarded preview of both journals]
+    HTTP_BODY_MIGRATION[In progress: guarded HTTP body cleanup]
     JOURNAL_WAL_MONITORING[Track WAL and export backlog]
     JOURNAL_STORAGE_DESIGN[Decision: efficient retained event storage]
     JOURNAL_STORAGE_BASELINE -->|measured baseline for final comparison| JOURNAL_STORAGE_DESIGN
@@ -2706,12 +2706,13 @@ recovery, pending work and retention. Keep deletion blocked on
 [durable History protection, recovery independence and old-cursor reads](sampler_journal_retention.md).
 A cumulative acknowledgement alone cannot prove the original events remain available.
 
-### `HTTP_BODY_PREVIEW` — measure both journals
+### `HTTP_BODY_MIGRATION` — finish the legacy HTTP body cleanup
 
-**Staging Job logs, 2026-12-14 22:23 UTC.** The guarded dry run started with Sampler.
-Review both summaries, skipped ranges, estimated savings and WAL budget against backup
-coverage before deciding whether to apply. The [migration checklist](storage_representations.md#complete-the-historical-http-body-migration)
-owns verification and retirement of the temporary paths.
+**Staging Job logs, 2026-12-14 22:52 UTC.** The operator switched from a partial preview
+to the guarded apply at 1 MiB/s. Sampler began committing replacements. History waits for
+Sampler to succeed. Review both summaries and skipped ranges, check backup and archive
+health, and verify remaining eligible bodies before retiring any compatibility paths.
+Follow the [migration checklist](storage_representations.md#complete-the-historical-http-body-migration).
 
 ### `JOURNAL_WAL_MONITORING` — track WAL and export backlog
 

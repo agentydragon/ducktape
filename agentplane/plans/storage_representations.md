@@ -201,12 +201,19 @@ inline bodies or skipped ranges in this Session.
 | Sampler |               20 |                    266,924 |                               835,084 |
 | History |               14 |                    244,847 |                             1,138,595 |
 
-**December 14 preview.** The [bulk staging Job](../httpbody/maintenance/README.md) started
-at 22:23 UTC with both phases in dry-run mode. Sampler opened with 77,701,873 cursor
-positions. History runs only after Sampler succeeds. A stale disk sample paused the scan
-and fresh measurements allowed it to resume. Keep the 88 GiB per-disk archive threshold.
-Review both final summaries, skipped ranges and backup coverage before proposing a cleanup.
-Recheck the reserve against the next base backup and live traffic. Sampler estimates from its
+**December 14 staging run.** The [bulk Job](../httpbody/maintenance/README.md) started
+in preview mode at 22:23 UTC. At 22:50 UTC Sampler had scanned 3,226,595 of 77,701,873
+opening cursor positions and estimated 283,114,972 bytes of payload savings. The preview
+stopped early at operator request. History never started in that run.
+
+The replacement Job started applying at 22:52 UTC at 1 MiB/s with the same 88 GiB per-disk
+archive threshold. Sampler reported live handoff and 10,289,181 payload bytes saved after
+one minute. History starts only if Sampler succeeds. The most recent successful base
+backup was December 13. Continuous archiving was healthy at launch. Check both phase
+summaries, skipped ranges and subsequent backup coverage before declaring completion.
+Do not add preview estimates to committed savings.
+
+Sampler estimates from its
 local checkpoint during preview. Release only the prefix confirmed by live History, even if a
 restore moved History behind that checkpoint. Apply requires the receiver to confirm the recorded
 writer, Session, journal source, executor and original Identity including UIDs. A mismatch
