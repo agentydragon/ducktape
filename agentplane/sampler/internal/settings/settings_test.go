@@ -56,6 +56,34 @@ func TestJournalPagingSettings(t *testing.T) {
 	}
 }
 
+func TestExportCoalescingSettings(t *testing.T) {
+	for _, tc := range []struct {
+		overrides string
+		window    time.Duration
+		entries   int
+		valid     bool
+	}{
+		{`{}`, 0, 64, true},
+		{`{"history_export_coalesce_window_ms":50,"history_export_coalesce_entries":96}`, 50 * time.Millisecond, 96, true},
+		{`{"history_export_coalesce_window_ms":-1}`, 0, 0, false},
+		{`{"history_export_coalesce_window_ms":1001}`, 0, 0, false},
+		{`{"history_export_coalesce_entries":0}`, 0, 0, false},
+		{`{"history_export_coalesce_entries":4097}`, 0, 0, false},
+	} {
+		settings := fixtureSettings()
+		if err := json.Unmarshal([]byte(tc.overrides), &settings); err != nil {
+			t.Fatal(err)
+		}
+		if err := settings.Validate(); (err == nil) != tc.valid {
+			t.Fatalf("%s: validation error=%v, want valid=%v", tc.overrides, err, tc.valid)
+		}
+		if tc.valid && (settings.ExportCoalesceWindow() != tc.window || settings.ExportCoalesceEntries() != tc.entries) {
+			t.Fatalf("%s: collection window=%v entries=%d, want %v and %d", tc.overrides,
+				settings.ExportCoalesceWindow(), settings.ExportCoalesceEntries(), tc.window, tc.entries)
+		}
+	}
+}
+
 func TestHTTPBodyGCSettingsKeepAcknowledgementFallbackAndGateRescansOnRelease(t *testing.T) {
 	settings := fixtureSettings()
 	if got := settings.HTTPBodyDeleteBatchSize(); got != settings.ExportPageEntries() {

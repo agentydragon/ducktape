@@ -1005,7 +1005,12 @@ ordered by cursor. Newer commits receive a fresh announcement. A sampler Pod rep
 seal its Sessions' logical journals. History export never retries model/tool operations.
 
 Bounded pages and concurrent send/ack handling apply backpressure independently of sampling.
-The exporter reuses its connection and drains pending pages without an unconditional timer delay.
+The exporter reuses its connection for pending pages. Optional collection delays queue admission
+for short backlogs on active turns after the first completed snapshot. The deadline starts at the
+first pending scan and stays fixed across wakeups. Startup and recovery scans, first snapshots,
+terminal and idle work, body-only recovery, and incomplete snapshots bypass collection. A finished
+snapshot advances the checkpoint before new commits become eligible for their own window.
+Cancellation leaves durable pending work for the next replica to catch up.
 Bounded exporter scheduling quanta share exporter capacity between Sessions, independently of
 active-execution slots. The shared PostgreSQL wakeups Hub dispatches `central_sampler_work` signals
 to resident Session drivers and `central_sampler_outbox` signals to the idle exporter. Listener

@@ -47,7 +47,7 @@ func (acknowledgementOutbox) CommitCheckpoint(context.Context, string, string, u
 	return errors.New("unexpected checkpoint write")
 }
 
-func (acknowledgementOutbox) PendingSessionIDs(context.Context, string, string, int) ([]string, error) {
+func (acknowledgementOutbox) PendingSessions(context.Context, string, string, int) ([]PendingSession, error) {
 	return nil, errors.New("unexpected pending-session read")
 }
 
@@ -145,13 +145,13 @@ func TestExportQueueBacksOffFailuresAndResetsAfterProgress(t *testing.T) {
 	delaying := &recordingDelayingQueue{TypedDelayingInterface: workqueue.NewTypedDelayingQueue[string]()}
 	unavailable := errors.New("History unavailable")
 	outcomes := []exportOutcome{{err: unavailable}, {err: unavailable}, {caughtUp: false}, {err: unavailable}, {caughtUp: true}}
-	queue := newExportQueue(workqueue.TypedRateLimitingQueueConfig[string]{DelayingQueue: delaying}, func(context.Context, string) (bool, error) {
+	queue := newExportQueue(workqueue.TypedRateLimitingQueueConfig[string]{DelayingQueue: delaying}, func(context.Context, string) (exportTurn, error) {
 		outcome := outcomes[0]
 		outcomes = outcomes[1:]
-		return outcome.caughtUp, outcome.err
+		return exportTurn{caughtUp: outcome.caughtUp}, outcome.err
 	})
 	defer queue.queue.ShutDown()
-	queue.queue.Add("backoff-session")
+	queue.schedule(PendingSession{ID: "backoff-session"}, 0)
 	for range 5 {
 		if !queue.processNext(t.Context()) {
 			t.Fatal("export queue shut down")
@@ -174,13 +174,13 @@ type flakyScanOutbox struct {
 	cancel   context.CancelFunc
 }
 
-func (o *flakyScanOutbox) PendingSessionIDs(context.Context, string, string, int) ([]string, error) {
+func (o *flakyScanOutbox) PendingSessions(context.Context, string, string, int) ([]PendingSession, error) {
 	o.scans++
 	if o.scans <= o.failures {
 		return nil, errors.New("database failover")
 	}
 	o.cancel()
-	return []string{"pending-session"}, nil
+	return []PendingSession{{ID: "pending-session"}}, nil
 }
 
 type periodicScanOutbox struct {
@@ -188,21 +188,21 @@ type periodicScanOutbox struct {
 	scans chan struct{}
 }
 
-func (o periodicScanOutbox) PendingSessionIDs(context.Context, string, string, int) ([]string, error) {
+func (o periodicScanOutbox) PendingSessions(context.Context, string, string, int) ([]PendingSession, error) {
 	o.scans <- struct{}{}
-	return []string{"pending-session"}, nil
+	return []PendingSession{{ID: "pending-session"}}, nil
 }
 
 func TestPendingScanSurvivesTransientErrors(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	outbox := &flakyScanOutbox{failures: 2, cancel: cancel}
-	queue := newExportQueue(workqueue.TypedRateLimitingQueueConfig[string]{}, func(context.Context, string) (bool, error) {
-		return true, nil
+	queue := newExportQueue(workqueue.TypedRateLimitingQueueConfig[string]{}, func(context.Context, string) (exportTurn, error) {
+		return exportTurn{caughtUp: true}, nil
 	})
 	defer queue.queue.ShutDown()
 	queue.scanBackoff = workqueue.NewTypedItemExponentialFailureRateLimiter[string](time.Millisecond, time.Millisecond)
-	if err := queue.scanPending(ctx, outbox, "history", make(chan struct{}), nil); !errors.Is(err, context.Canceled) {
+	if err := queue.scanPending(ctx, outbox, "history", make(chan struct{}), nil, func() uint64 { return 0 }, Paging{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("scanPending err=%v, expected context.Canceled", err)
 	}
 	if outbox.scans != 3 || queue.queue.Len() != 1 {
@@ -215,12 +215,14 @@ func TestPendingScanRepeatsOnPeriodicFallbackWithoutActivity(t *testing.T) {
 	defer cancel()
 	outbox := periodicScanOutbox{scans: make(chan struct{}, 2)}
 	ticks := make(chan time.Time, 1)
-	queue := newExportQueue(workqueue.TypedRateLimitingQueueConfig[string]{}, func(context.Context, string) (bool, error) {
-		return true, nil
+	queue := newExportQueue(workqueue.TypedRateLimitingQueueConfig[string]{}, func(context.Context, string) (exportTurn, error) {
+		return exportTurn{caughtUp: true}, nil
 	})
 	defer queue.queue.ShutDown()
 	done := make(chan error, 1)
-	go func() { done <- queue.scanPending(ctx, outbox, "history", make(chan struct{}), ticks) }()
+	go func() {
+		done <- queue.scanPending(ctx, outbox, "history", make(chan struct{}), ticks, func() uint64 { return 0 }, Paging{})
+	}()
 
 	for scan := 0; scan < 2; scan++ {
 		if scan == 1 {

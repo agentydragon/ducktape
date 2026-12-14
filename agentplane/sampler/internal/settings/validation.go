@@ -147,6 +147,12 @@ func (s Settings) Validate() error {
 	if s.ExportPagesPerTurn() < 1 {
 		return invalidSetting("history_export_pages_per_turn", "must be positive")
 	}
+	if ms := valueOr(s.HistoryExportCoalesceWindowMS, 0); ms < 0 || ms > 1000 {
+		return invalidSetting("history_export_coalesce_window_ms", "must be between 0 and 1000")
+	}
+	if n := s.ExportCoalesceEntries(); n < 1 || n > MaxJournalPageEntries {
+		return invalidSetting("history_export_coalesce_entries", fmt.Sprintf("must be between 1 and %d", MaxJournalPageEntries))
+	}
 	if err := s.PackingProfile().Validate(); err != nil {
 		return invalidSetting("event_block_profile", err.Error())
 	}

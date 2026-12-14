@@ -48,6 +48,8 @@ type Settings struct {
 	EventBlockV2Writes                     bool                        `json:"event_block_v2_writes,omitempty"`
 	HistoryExportPageEntries               *int                        `json:"history_export_page_entries,omitempty"`
 	HistoryExportPagesPerTurn              *int                        `json:"history_export_pages_per_turn,omitempty"`
+	HistoryExportCoalesceWindowMS          *int                        `json:"history_export_coalesce_window_ms,omitempty"`
+	HistoryExportCoalesceEntries           *int                        `json:"history_export_coalesce_entries,omitempty"`
 	FollowEventsPageEntries                *int                        `json:"follow_events_page_entries,omitempty"`
 	EventBlockProfile                      eventblock.Profile          `json:"event_block_profile,omitzero"`
 	ProviderResponseHeaderTimeoutSeconds   *int                        `json:"provider_response_header_timeout_seconds,omitempty"`
@@ -119,6 +121,14 @@ func (s Settings) ExportPageEntries() int {
 
 func (s Settings) ExportPagesPerTurn() int {
 	return valueOr(s.HistoryExportPagesPerTurn, 16)
+}
+
+func (s Settings) ExportCoalesceWindow() time.Duration {
+	return time.Duration(valueOr(s.HistoryExportCoalesceWindowMS, 0)) * time.Millisecond
+}
+
+func (s Settings) ExportCoalesceEntries() int {
+	return valueOr(s.HistoryExportCoalesceEntries, 64)
 }
 
 func (s Settings) FollowPageEntries() int {

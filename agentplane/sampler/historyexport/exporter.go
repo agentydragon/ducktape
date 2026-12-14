@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -44,7 +43,15 @@ type Outbox interface {
 	Checkpoint(context.Context, string, string) (*uint64, error)
 	CommitCheckpoint(context.Context, string, string, uint64) error
 	AcknowledgeHTTPBodies(context.Context, string, string, uint64) error
-	PendingSessionIDs(context.Context, string, string, int) ([]string, error)
+	PendingSessions(context.Context, string, string, int) ([]PendingSession, error)
+}
+
+// PendingSession is a committed outbox position. CoalesceTurn is empty for
+// Sessions whose lifecycle or first export requires immediate admission.
+type PendingSession struct {
+	ID           string
+	Entries      int
+	CoalesceTurn string
 }
 
 // dialHistory connects with the sampler's own credential; each push delegates to the Identity the
@@ -72,12 +79,14 @@ const (
 	exportRetryMax    = 5 * time.Minute
 )
 
-// Paging controls journal reads and the scheduling quantum independently.
+// Paging controls journal reads, the scheduling quantum, and optional collection before queue admission.
 type Paging struct {
 	PageEntries         int
 	PagesPerTurn        int
 	Timeout             time.Duration
 	PendingScanInterval time.Duration
+	CoalesceWindow      time.Duration
+	CoalesceEntries     int
 }
 
 func (p Paging) timeout() time.Duration {
@@ -93,19 +102,27 @@ func ExportSession(ctx context.Context, outbox Outbox, sessionID, target, tokenF
 		return err
 	}
 	defer history.Close()
+	// Direct exports run immediately through the full quantum.
+	paging.CoalesceWindow = 0
 	_, err = exportSession(ctx, outbox, sessionID, target, history, paging)
 	return err
 }
 
-// exportSession sends at most one scheduling quantum and reports whether History has caught up.
-func exportSession(ctx context.Context, outbox Outbox, sessionID, target string, history *grpc.ClientConn, paging Paging) (bool, error) {
+type exportTurn struct {
+	caughtUp        bool
+	allowCollection bool
+}
+
+// exportSession sends at most one scheduling quantum.
+func exportSession(ctx context.Context, outbox Outbox, sessionID, target string, history *grpc.ClientConn, paging Paging) (exportTurn, error) {
 	pages := 0
 	for refresh := 0; refresh < paging.PagesPerTurn; refresh++ {
 		session, err := outbox.ExportSnapshot(ctx, sessionID)
 		if err != nil {
-			return false, err
+			return exportTurn{}, err
 		}
 		callCtx, cancel := context.WithTimeout(ctx, paging.timeout())
+		completedSnapshot := false
 		err = func() error {
 			call, first, err := announceSampler(callCtx, history, session)
 			if err != nil {
@@ -178,28 +195,32 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 			// covered snapshot and successful RPC completion advance the durable
 			// completion checkpoint; a partial quantum stays pending locally.
 			if acknowledged >= session.Cursor {
+				completedSnapshot = true
 				return outbox.CommitCheckpoint(callCtx, sessionID, target, session.Cursor)
 			}
 			return nil
 		}()
 		cancel()
 		if err != nil {
-			return false, err
+			return exportTurn{}, err
 		}
 		current, err := outbox.CurrentCursor(ctx, sessionID)
 		if err != nil {
-			return false, err
+			return exportTurn{}, err
 		}
 		checkpoint, err := outbox.Checkpoint(ctx, sessionID, target)
 		if err != nil {
-			return false, err
+			return exportTurn{}, err
 		}
 		caughtUp := checkpoint != nil && *checkpoint == current && session.Cursor == current
-		if caughtUp || pages == paging.PagesPerTurn {
-			return caughtUp, nil
+		// After completing the snapshot, let the scheduler classify later commits
+		// against the advanced checkpoint. An unfinished snapshot stays ready.
+		allowCollection := completedSnapshot && paging.CoalesceWindow > 0
+		if caughtUp || pages == paging.PagesPerTurn || allowCollection {
+			return exportTurn{caughtUp: caughtUp, allowCollection: allowCollection}, nil
 		}
 	}
-	return false, nil
+	return exportTurn{}, nil
 }
 
 func sendExportPage(call grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb.Acknowledgement], entries []*eventlogpb.EventEntry, limits *ingresspb.BatchLimits) error {
@@ -309,93 +330,6 @@ func checkExportAcknowledgement(ctx context.Context, outbox Outbox, sessionID, t
 	return nil
 }
 
-// exportQueue schedules Sessions with pending outbox entries. One worker at a
-// time exports a Session; one that exhausts its quantum goes to the back of
-// the queue, and one that fails waits out a per-Session exponential backoff
-// that resets on success.
-type exportQueue struct {
-	queue  workqueue.TypedRateLimitingInterface[string]
-	export func(ctx context.Context, sessionID string) (caughtUp bool, err error)
-	// scanBackoff spaces pending-Session scans after a failed one; success resets it.
-	scanBackoff workqueue.TypedRateLimiter[string]
-}
-
-func newExportQueue(config workqueue.TypedRateLimitingQueueConfig[string], export func(context.Context, string) (bool, error)) *exportQueue {
-	return &exportQueue{
-		queue:       workqueue.NewTypedRateLimitingQueueWithConfig(workqueue.NewTypedItemExponentialFailureRateLimiter[string](exportRetryBase, exportRetryMax), config),
-		export:      export,
-		scanBackoff: workqueue.NewTypedItemExponentialFailureRateLimiter[string](exportRetryBase, exportRetryMax),
-	}
-}
-
-// scanPending enqueues pending Sessions after each outbox change and optional periodic rescan until
-// ctx ends. A failed scan (a DB timeout or failover) is retried after a backoff rather than ending
-// the export loop.
-func (q *exportQueue) scanPending(ctx context.Context, outbox Outbox, target string, changed <-chan struct{}, rescan <-chan time.Time) error {
-	const scanKey = "pending-scan"
-	for {
-		wake := changed
-		rescanWake := rescan
-		var retry <-chan time.Time
-		if err := q.enqueuePending(ctx, outbox, target); err == nil {
-			q.scanBackoff.Forget(scanKey)
-		} else if ctx.Err() == nil {
-			delay := q.scanBackoff.When(scanKey)
-			slog.Warn("History export pending-Session scan failed; retrying", "target", target, "error", err, "retry_in", delay)
-			wake, rescanWake, retry = nil, nil, time.After(delay)
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-wake:
-		case <-rescanWake:
-		case <-retry:
-		}
-	}
-}
-
-func (q *exportQueue) enqueuePending(ctx context.Context, outbox Outbox, target string) error {
-	after := ""
-	for {
-		ids, err := outbox.PendingSessionIDs(ctx, target, after, exportListPage)
-		if err != nil {
-			return err
-		}
-		for _, id := range ids {
-			// Add would cut a failing Session's backoff short; its AddRateLimited already holds it.
-			if q.queue.NumRequeues(id) == 0 {
-				q.queue.Add(id)
-			}
-		}
-		if len(ids) < exportListPage {
-			return nil
-		}
-		after = ids[len(ids)-1]
-	}
-}
-
-// processNext exports one queued Session; it returns false once the queue shuts down.
-func (q *exportQueue) processNext(ctx context.Context) bool {
-	id, shutdown := q.queue.Get()
-	if shutdown {
-		return false
-	}
-	defer q.queue.Done(id)
-	caughtUp, err := q.export(ctx, id)
-	switch {
-	case ctx.Err() != nil:
-	case err != nil:
-		slog.Warn("History export failed; retaining outbox for replay", "session_id", id, "error", err, "failures", q.queue.NumRequeues(id)+1)
-		q.queue.AddRateLimited(id)
-	case caughtUp:
-		q.queue.Forget(id)
-	default:
-		q.queue.Forget(id)
-		q.queue.Add(id)
-	}
-	return true
-}
-
 func Run(ctx context.Context, outbox Outbox, target, tokenFile, outboxChannel string, hub *wakeups.Hub, tls *peertls.ClientTLS, paging Paging) error {
 	changed, unsubscribe, err := hub.Subscribe(outboxChannel)
 	if err != nil {
@@ -413,9 +347,10 @@ func Run(ctx context.Context, outbox Outbox, target, tokenFile, outboxChannel st
 		defer ticker.Stop()
 		rescan = ticker.C
 	}
-	queue := newExportQueue(workqueue.TypedRateLimitingQueueConfig[string]{}, func(ctx context.Context, sessionID string) (bool, error) {
+	queue := newExportQueue(workqueue.TypedRateLimitingQueueConfig[string]{}, func(ctx context.Context, sessionID string) (exportTurn, error) {
 		return exportSession(ctx, outbox, sessionID, target, history, paging)
 	})
+	defer queue.stopCollectionTimers()
 	tasks, taskCtx := errgroup.WithContext(ctx)
 	for range exportConcurrency {
 		tasks.Go(func() error {
@@ -426,7 +361,7 @@ func Run(ctx context.Context, outbox Outbox, target, tokenFile, outboxChannel st
 	}
 	tasks.Go(func() error {
 		defer queue.queue.ShutDown()
-		return queue.scanPending(taskCtx, outbox, target, changed, rescan)
+		return queue.scanPending(taskCtx, outbox, target, changed, rescan, hub.Generation, paging)
 	})
 	return tasks.Wait()
 }
