@@ -44,6 +44,7 @@ from cluster.cdk8s.agentplane.egress_staging_credentials import (
     FINANCE_AGENT_POLICY,
     GAFFER_CONTRIBUTE_POLICY,
     PLAID_POSTGRES_READ_POLICY,
+    POSTSCANMAIL_READ_POLICY,
 )
 from cluster.cdk8s.monitoring.grafana_instance import GRAFANA_BASE_URL, TEMPO_DATASOURCE_UID
 from model_catalog.catalog import GPT6_LUNA_RESPONSES, TABBYAPI_QWEN_STOCK
@@ -196,6 +197,7 @@ def config(
         # Identity launches it.
         policy_sets=[
             *HAKU_SHARED_CORE_POLICIES,
+            POSTSCANMAIL_READ_POLICY,
             *HAKU_SHARED_GITHUB_POLICIES,
             *HAKU_SHARED_ACTION_SETS,
             # Only the launched Sandbox gets to rerun failed ducktape CI jobs.

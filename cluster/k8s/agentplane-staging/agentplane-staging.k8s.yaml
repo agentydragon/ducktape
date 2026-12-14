@@ -5975,6 +5975,7 @@ data:
           - quest-scheduler-read
           - thrive-read
           - haku-mailbox
+          - postscanmail-read
           - github-clone
           - github-agentydragon-agent
           - github-actions-logs
@@ -11638,6 +11639,7 @@ data:
                   - quest-scheduler-read
                   - thrive-read
                   - haku-mailbox
+                  - postscanmail-read
                   - github-clone
                   - github-agentydragon-agent
                   - github-actions-logs
@@ -18304,6 +18306,7 @@ spec:
       - grocy-sf-reads
       - ssh-reads
       - kubernetes-inspection-reads
+      - postscanmail-read
       - k8s-account-haku-agent
     subject:
       identity:
@@ -18357,6 +18360,8 @@ spec:
       packages:
         resolve: Always
       plaid-diagnostics-identity:
+        resolve: Always
+      postscanmail-read:
         resolve: Always
       quest-scheduler-read:
         resolve: Always
