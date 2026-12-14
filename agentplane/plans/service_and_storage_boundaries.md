@@ -293,6 +293,13 @@ a process with control plane services where that fits. For example, serving the 
 from an existing service need not make Session execution depend on serving web requests.
 When comparing deployments, identify what else would restart if that process crashed.
 
+Prefer rolling out app changes independently. A shared rollout is acceptable if the
+affected services support multiple replicas and ongoing work continues without disruption.
+
+Test Session continuity by replacing a sampler replica several minutes into compaction.
+That attempt may fail once. Another replica should pick up the same Session and continue
+automatically, without requiring the user to resend input or restart the turn.
+
 - [ ] **Frontend.** _Inventoried._ The static web frontend ships separately from the integration API. Which browser state is disposable, and should the frontend be served by the app binary or deployed separately?
 - [ ] **Agent CLI.** _Inventoried._ The CLI calls backend services directly. Which local configuration does it need, and which operations must work with the integration app absent?
 - [ ] **Electric.** _Inventoried._ The replication service reads History's PostgreSQL projections and keeps a local shape cache for browser sync. Should browser delivery be independently deployable, and which state can be regenerated after a restart?
