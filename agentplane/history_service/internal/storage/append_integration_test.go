@@ -2,7 +2,9 @@ package storage
 
 import (
 	"bytes"
+	"encoding/hex"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -209,6 +211,81 @@ func TestDirectBlockContainsOnlyHTTPReferences(t *testing.T) {
 		if !proto.Equal(entry, reference) {
 			t.Fatalf("unexpected HTTP reference at cursor %d", entry.Cursor)
 		}
+	}
+	assertEntries(t, readPage(t, store, id, 0, 32).Entries, batch...)
+}
+
+func nativePackingStore(t *testing.T, targetEntries int) *Store {
+	t.Helper()
+	p, err := eventblock.NewPacker(eventblock.DefaultProfile(targetEntries))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return NewStore(testDB(t), Options{EventPackers: map[historypb.EventKind]*eventblock.Packer{historypb.EventKind_EVENT_KIND_NATIVE: p}})
+}
+
+func TestAppendSealsProfitablePartialTail(t *testing.T) {
+	store := nativePackingStore(t, 32)
+	id := opened(t, store)
+	events := []*eventlogpb.EventEntry{nativeEntry(1, strings.Repeat("tail payload ", 64)), entry(2)}
+	appendEntries(t, store, id, events...)
+	if raw, blocks := packedRows(t, store, id); raw != 2 || blocks != 0 {
+		t.Fatalf("small append: got %d rows and %d blocks", raw, blocks)
+	}
+	for cursor := uint64(3); cursor <= 17; cursor++ {
+		events = append(events, nativeEntry(cursor, strings.Repeat("tail payload ", 64)))
+	}
+	forbidOrdinaryInserts(t, store, id, 3, 17)
+	appendEntries(t, store, id, events[2:]...)
+	if raw, blocks := packedRows(t, store, id); raw != 1 || blocks != 1 {
+		t.Fatalf("partial seal: got %d rows and %d blocks", raw, blocks)
+	}
+	reader := NewStore(store.db, Options{})
+	assertEntries(t, readPage(t, reader, id, 0, 20).Entries, events...)
+	assertEntries(t, followPage(t, reader, id, 2, historypb.EventKind_EVENT_KIND_NATIVE).Entries, events[2:]...)
+	if cursor := appendEntries(t, store, id, events...); cursor != 17 {
+		t.Fatalf("replay cursor %d, want 17", cursor)
+	}
+}
+
+func TestAppendPreservesUneconomicalPartialTailForFullSeal(t *testing.T) {
+	store := nativePackingStore(t, 32)
+	id := opened(t, store)
+	var events []*eventlogpb.EventEntry
+	for cursor := uint64(1); cursor <= 32; cursor++ {
+		line := "short"
+		if cursor > 16 {
+			line = strings.Repeat("tail payload ", 64)
+		}
+		events = append(events, nativeEntry(cursor, line))
+	}
+	appendEntries(t, store, id, events[:16]...)
+	if raw, blocks := packedRows(t, store, id); raw != 16 || blocks != 0 {
+		t.Fatalf("uneconomical partial tail: got %d rows and %d blocks", raw, blocks)
+	}
+	forbidOrdinaryInserts(t, store, id, 17, 32)
+	appendEntries(t, store, id, events[16:]...)
+	if raw, blocks := packedRows(t, store, id); raw != 0 || blocks != 1 {
+		t.Fatalf("full seal: got %d rows and %d blocks", raw, blocks)
+	}
+	assertEntries(t, readPage(t, store, id, 0, 32).Entries, events...)
+}
+
+func TestAppendKeepsLargeSharedPrefixInTail(t *testing.T) {
+	store := nativePackingStore(t, 16)
+	id := opened(t, store)
+
+	// Zstd shares this prefix across frames, but each new block would pay for it again.
+	var prefix [3800]byte
+	rand.NewChaCha8([32]byte{}).Read(prefix[:])
+	line := hex.EncodeToString(prefix[:])
+	var batch []*eventlogpb.EventEntry
+	for cursor := uint64(1); cursor <= 8; cursor++ {
+		batch = append(batch, nativeEntry(cursor, line))
+	}
+	appendEntries(t, store, id, batch...)
+	if raw, blocks := packedRows(t, store, id); raw != 8 || blocks != 0 {
+		t.Fatalf("got %d rows and %d blocks", raw, blocks)
 	}
 	assertEntries(t, readPage(t, store, id, 0, 32).Entries, batch...)
 }
