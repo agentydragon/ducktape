@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strconv"
 	"strings"
 	"time"
 
@@ -64,7 +63,15 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		transaction.RecordPhase(ctx, transaction.OperationPagePreparation, transaction.PhaseRawMatching, time.Since(started))
 	}()
 	family := matchingEventFamily(match.Filters)
-	var args githubfilters.Args
+	args := githubfilters.Args{
+		match.Subject.RepositoryID,     // $1
+		match.Subject.Kind,             // $2
+		match.Subject.Key,              // $3
+		match.SubscriptionID,           // $4
+		match.Fence.Key.AppID,          // $5
+		match.Fence.Key.InstallationID, // $6
+		DeliveryPageSize,               // $7
+	}
 	selected := make([]string, len(match.Filters))
 	for i, filter := range match.Filters {
 		selected[i] = "(" + args.EventClause(filter, "d.event", "d.action")
@@ -86,10 +93,7 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 	for i, event := range ci {
 		ci[i] = args.Add(event)
 	}
-	repository, kind, key := args.Add(match.Subject.RepositoryID), args.Add(match.Subject.Kind), args.Add(match.Subject.Key)
-	subscription := args.Add(match.SubscriptionID)
-	app, installation := args.Add(match.Fence.Key.AppID), args.Add(match.Fence.Key.InstallationID)
-	start := `(SELECT github_start_position FROM subscription WHERE id = ` + subscription + `)`
+	start := `(SELECT github_start_position FROM subscription WHERE id = $4)`
 	var candidate, about string
 	from := "github_delivery d"
 	if match.Subject.Kind == "branch" && len(ci) > 0 {
@@ -97,11 +101,11 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		// visiting all retained revisions. Keep this path ordered by delivery position.
 		about = `AND (EXISTS (
 			SELECT 1 FROM github_delivery_subject ds
-			WHERE ds.delivery_position = d.position AND ds.repository_id = ` + repository + `
-				AND ds.kind = ` + kind + ` AND ds.subject_key = ` + key + `
+			WHERE ds.delivery_position = d.position AND ds.repository_id = $1
+				AND ds.kind = $2 AND ds.subject_key = $3
 		) OR (d.event IN (` + strings.Join(ci, ", ") + `) AND EXISTS (
 			SELECT 1 FROM github_subject_revision r
-			WHERE r.repository_id = ` + repository + ` AND r.kind = ` + kind + ` AND r.subject_key = ` + key + `
+			WHERE r.repository_id = $1 AND r.kind = $2 AND r.subject_key = $3
 				AND r.head_repository_id = d.repository_id AND r.sha = d.head_sha
 		)))`
 	} else {
@@ -110,14 +114,14 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 			candidates = append(candidates, `SELECT d.position
 				FROM github_delivery_subject ds
 				JOIN github_delivery d ON d.position = ds.delivery_position
-				WHERE ds.repository_id = `+repository+` AND ds.kind = `+kind+` AND ds.subject_key = `+key+`
-					AND d.app_id = `+app+` AND d.position > `+start)
+				WHERE ds.repository_id = $1 AND ds.kind = $2 AND ds.subject_key = $3
+					AND d.app_id = $5 AND d.position > `+start)
 		}
 		if len(ci) > 0 {
 			candidates = append(candidates, `SELECT ci.position
 				FROM github_subject_revision r
-				JOIN github_delivery ci ON ci.app_id = `+app+` AND ci.repository_id = r.head_repository_id AND ci.head_sha = r.sha
-				WHERE r.repository_id = `+repository+` AND r.kind = `+kind+` AND r.subject_key = `+key+`
+				JOIN github_delivery ci ON ci.app_id = $5 AND ci.repository_id = r.head_repository_id AND ci.head_sha = r.sha
+				WHERE r.repository_id = $1 AND r.kind = $2 AND r.subject_key = $3
 					AND r.head_repository_id = r.repository_id AND ci.event IN (`+strings.Join(ci, ", ")+`) AND ci.position > `+start)
 		}
 		if len(candidates) == 0 {
@@ -150,16 +154,16 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 	rows, err := c.db.QueryContext(ctx, candidate+`
 		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.fact
 		FROM `+from+`
-		WHERE d.app_id = `+app+`
+		WHERE d.app_id = $5
 			AND d.fact <> 'null'::jsonb
-			AND d.repository_id = `+repository+` AND d.installation_id = `+installation+`
+			AND d.repository_id = $1 AND d.installation_id = $6
 			AND (`+strings.Join(selected, " OR ")+`)
 			`+excludeNormalizedCommit+`
 			`+about+`
 			AND d.position > `+start+`
 			AND NOT EXISTS (SELECT 1 FROM github_subscription_delivery given
-				WHERE given.subscription_id = `+subscription+` AND given.delivery_position = d.position)
-		ORDER BY d.position LIMIT `+strconv.Itoa(DeliveryPageSize), args...)
+				WHERE given.subscription_id = $4 AND given.delivery_position = d.position)
+		ORDER BY d.position LIMIT $7`, args...)
 	if err != nil {
 		return nil, err
 	}

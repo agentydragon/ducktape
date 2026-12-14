@@ -64,34 +64,51 @@ func (r *Recording) readPending(ctx context.Context, tx transaction.Tx) (page, e
 }
 
 func (r *Recording) readCommitObservations(ctx context.Context, tx transaction.Tx, source githubmodel.Source, after int64) (page, error) {
-	var args githubfilters.Args
-	selected := args.CommitObservationClause("e", source.CommitObservationSelection())
-	if selected == "" {
+	selection := source.CommitObservationSelection()
+	if !selection.CheckRuns && !selection.CommitStatuses {
 		return page{}, nil
 	}
-	match := selected + ` AND EXISTS (SELECT 1 FROM github_subject_revision r
-		WHERE r.repository_id = ` + args.Add(r.Subject.RepositoryID) + ` AND r.kind = ` + args.Add(r.Subject.Kind) + `
-		AND r.subject_key = ` + args.Add(r.Subject.Key) + `
-		AND r.head_repository_id = e.repository_id AND r.sha = e.head_sha)`
-	return r.readObservations(ctx, tx, "github_commit", after, match, args)
+	return r.readObservations(ctx, tx, "github_commit", after,
+		[]any{r.Subject.RepositoryID, r.Subject.Kind, r.Subject.Key},
+		func(args *githubfilters.Args) string {
+			selected := args.CommitObservationClause("e", selection)
+			return selected + ` AND EXISTS (SELECT 1 FROM github_subject_revision r
+				WHERE r.repository_id = $7 AND r.kind = $8 AND r.subject_key = $9
+				AND r.head_repository_id = e.repository_id AND r.sha = e.head_sha)`
+		})
 }
 
 func (r *Recording) readPRState(ctx context.Context, tx transaction.Tx, source githubmodel.Source, after int64) (page, error) {
-	var args githubfilters.Args
-	selected := args.PRStateClause("e", source)
-	if selected == "" {
+	selected := false
+	for _, filter := range source.Filters() {
+		if filter.Event == githubmodel.EventPullRequest || filter.Event == githubmodel.EventPullRequestReview {
+			selected = true
+			break
+		}
+	}
+	if !selected {
 		return page{}, nil
 	}
-	match := selected + " AND e.repository_id = " + args.Add(r.Subject.RepositoryID) +
-		" AND e.pull_request_number = " + args.Add(githubstate.PRNumber(r.Subject))
-	return r.readObservations(ctx, tx, "github_pr_state", after, match, args)
+	return r.readObservations(ctx, tx, "github_pr_state", after,
+		[]any{r.Subject.RepositoryID, githubstate.PRNumber(r.Subject)},
+		func(args *githubfilters.Args) string {
+			return args.PRStateClause("e", source) + " AND e.repository_id = $7 AND e.pull_request_number = $8"
+		})
 }
 
 // readObservations drains creation snapshots before transitions in the same
 // sequence space. The two callers supply literal table prefixes.
-func (r *Recording) readObservations(ctx context.Context, tx transaction.Tx, prefix string, after int64, match string, args githubfilters.Args) (page, error) {
+func (r *Recording) readObservations(ctx context.Context, tx transaction.Tx, prefix string, after int64, subjectArgs []any, match func(*githubfilters.Args) string) (page, error) {
 	table := prefix + "_subscription_snapshot"
-	snapshots, err := r.queryObservations(ctx, tx, table, "e.subscription_id = $1", githubfilters.Args{r.SubscriptionID}, DeliveryPageSize)
+	key := r.Fence.Key
+	snapshotArgs := githubfilters.Args{
+		r.SubscriptionID,
+		key.AppID,
+		key.InstallationID,
+		key.RepositoryID,
+		DeliveryPageSize,
+	}
+	snapshots, err := r.queryObservations(ctx, tx, table, "e.subscription_id = $1", snapshotArgs)
 	if err != nil {
 		return page{}, err
 	}
@@ -112,11 +129,20 @@ func (r *Recording) readObservations(ctx context.Context, tx transaction.Tx, pre
 		result.more = true
 		return result, nil
 	}
-	where := match + " AND e.sequence > " + args.Add(after) + `
+	args := githubfilters.Args{
+		r.SubscriptionID,
+		key.AppID,
+		key.InstallationID,
+		key.RepositoryID,
+		remaining + 1,
+		after,
+	}
+	args = append(args, subjectArgs...)
+	where := match(&args) + ` AND e.sequence > $6
 		AND NOT EXISTS (SELECT 1 FROM github_subscription_observation given
-			WHERE given.subscription_id = ` + args.Add(r.SubscriptionID) + `
+			WHERE given.subscription_id = $1
 			AND given.event = e.event AND given.sequence = e.sequence)`
-	events, err := r.queryObservations(ctx, tx, prefix+"_event", where, args, remaining+1)
+	events, err := r.queryObservations(ctx, tx, prefix+"_event", where, args)
 	if err != nil {
 		return page{}, err
 	}
@@ -138,14 +164,10 @@ func recordObserved(ctx context.Context, tx transaction.Tx, subscriptionID uuid.
 }
 
 // Both snapshots and transitions require a current App, installation and repository grant.
-func (r *Recording) queryObservations(ctx context.Context, tx transaction.Tx, table, where string, args githubfilters.Args, limit int) ([]githubObservation, error) {
-	key := r.Fence.Key
-	accessible := fmt.Sprintf("e.app_id = %s AND e.installation_id = %s AND e.repository_id = %s",
-		args.Add(key.AppID), args.Add(key.InstallationID), args.Add(key.RepositoryID))
-	bound := args.Add(limit)
+func (r *Recording) queryObservations(ctx context.Context, tx transaction.Tx, table, where string, args githubfilters.Args) ([]githubObservation, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT e.app_id, e.repository_id, e.event, e.sequence, e.payload
-		FROM `+table+` e WHERE (`+accessible+`) AND `+where+`
-		ORDER BY e.sequence LIMIT `+bound, args...)
+		FROM `+table+` e WHERE (e.app_id = $2 AND e.installation_id = $3 AND e.repository_id = $4) AND `+where+`
+		ORDER BY e.sequence LIMIT $5`, args...)
 	if err != nil {
 		return nil, err
 	}
