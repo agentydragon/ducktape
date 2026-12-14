@@ -1065,6 +1065,13 @@ js_test(
 )
 
 js_test(
+    name = "source_presentation_node_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "source_presentation_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "rename_binding_test",
     data = [
         "fixtures/rename_binding/consumer.mjs",
@@ -2738,6 +2745,39 @@ executable_test(
     deps = [
         ":operations_callable_promotion",
         ":operations_input_slices",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+lean_library(
+    name = "operations_source_presentation",
+    testonly = True,
+    srcs = ["Operations/SourcePresentation.lean"],
+    module_system = True,
+    deps = [
+        ":operations_callable_receiver",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean:estree_output_check",
+    ],
+)
+
+lean_proof_test(
+    name = "source_presentation_axioms_test",
+    modules = ["Operations.SourcePresentation"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SourcePresentation.View.installed",
+        "EsmSplit.Approaches.Operations.SourcePresentation.dispatch_exact",
+    ],
+    deps = [":operations_source_presentation"],
+)
+
+executable_test(
+    name = "source_presentation_test",
+    src = "Operations/SourcePresentationTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_source_presentation",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
     ],
