@@ -915,6 +915,17 @@ js_test(
 )
 
 js_test(
+    name = "class_parent_replacement_test",
+    size = "medium",
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "class_parent_replacement_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "classes_test",
     data = [
         "fixtures/classes/consumer.mjs",

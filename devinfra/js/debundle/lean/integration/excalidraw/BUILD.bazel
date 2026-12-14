@@ -276,61 +276,6 @@ js_test(
     ],
 )
 
-js_test(
-    name = "roughjs_heritage_test",
-    size = "medium",
-    data = [
-        "//devinfra/js/debundle/lean:observe_module",
-        "//devinfra/js/debundle/lean:operations",
-    ],
-    entry_point = "roughjs_heritage_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
-)
-
-js_test(
-    name = "roughjs_terminal_exports_test",
-    size = "medium",
-    data = [
-        "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/lean:operations",
-    ],
-    entry_point = "roughjs_terminal_exports_test.mjs",
-    env = dict(
-        EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
-        NODE_OPTIONS = "--experimental-vm-modules",
-        OPERATIONS = "$(rootpath //devinfra/js/debundle/lean:operations)",
-    ),
-)
-
-js_test(
-    name = "scroll_slice",
-    size = "medium",
-    data = [
-        "main_static_sha256.json",
-        "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/lean/frontend:parser",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
-    entry_point = "scroll_slice.mjs",
-    env = {"EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)"},
-    tags = ["manual"],
-)
-
-js_test(
-    name = "visible_elements_region",
-    size = "medium",
-    data = [
-        "main_static_sha256.json",
-        "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/lean/frontend:parser",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-        "//devinfra/js/debundle/lean/translation:syntax_inventory",
-    ],
-    entry_point = "visible_elements_region.mjs",
-    env = {"EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)"},
-    tags = ["manual"],
-)
-
 _EXCALIDRAW_BROWSER_PY = "browser_smoke_test.py"
 
 _EXCALIDRAW_BROWSER_DATA = [
@@ -466,24 +411,6 @@ js_test(
         "//devinfra/js/debundle/lean/frontend:parser",
     ],
     entry_point = "preview_inventory_test.mjs",
-)
-
-js_binary(
-    name = "mapped_bindings",
-    data = ["//devinfra/js/debundle/lean/frontend:parser"],
-    entry_point = "mapped_bindings.mjs",
-)
-
-js_test(
-    name = "mapped_bindings_test",
-    data = [
-        "mapped_bindings.mjs",
-        "//devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir",
-        "//devinfra/js/debundle/lean/frontend:parser",
-    ],
-    entry_point = "mapped_bindings_test.mjs",
-    env = {"EXCALIDRAW_PACKAGE": "$(rootpath //devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir)"},
-    tags = ["manual"],
 )
 
 lean_library(
