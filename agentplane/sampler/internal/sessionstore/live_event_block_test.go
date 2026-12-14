@@ -117,6 +117,96 @@ func TestLiveJournalWritesCompletedBlocksDirectly(t *testing.T) {
 	assertFramesEqual(t, eventFrames(t, store, session.ID, 1, last), want)
 }
 
+func TestLiveJournalWritesProfitablePartialTailDirectly(t *testing.T) {
+	store := newTestStore(t)
+	session := openSessionForStore(t, store, "")
+	store.eventBlockV2Writes = true
+	store.eventBlockProfile = eventblock.DefaultProfile(32)
+	traceLiveJournalInserts(t, store)
+
+	shared := bytes.Repeat([]byte("parsed provider event "), 24)
+	small := appendLiveTestEvents(t, store, session.ID, shared, shared)
+	through := session.Cursor + uint64(len(small))
+	written := []int64{int64(session.Cursor + 1), int64(through)}
+	assertLiveJournalInserts(t, store, written...)
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event_block WHERE session_id=$1`, session.ID); got != 0 {
+		t.Fatalf("short commit installed %d blocks", got)
+	}
+	prefix := eventFrames(t, store, session.ID, 1, through)
+	assertFramesEqual(t, prefix[session.Cursor:], small)
+
+	pending := make([][]byte, 8)
+	for i := range pending {
+		pending[i] = shared
+	}
+	want := append(prefix, appendLiveTestEvents(t, store, session.ID, pending...)...)
+	last := uint64(len(want))
+	assertLiveJournalInserts(t, store, written...)
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event_block
+		WHERE session_id=$1 AND first_sequence=1 AND last_sequence=$2`, session.ID, last); got != 1 {
+		t.Fatalf("partial commit installed %d expected blocks", got)
+	}
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event WHERE session_id=$1`, session.ID); got != 0 {
+		t.Fatalf("partial commit retained %d ordinary rows", got)
+	}
+	assertFramesEqual(t, eventFrames(t, store, session.ID, 1, last), want)
+	// The exporter can start a page inside the block at its acknowledged cursor.
+	assertFramesEqual(t, eventFrames(t, store, session.ID, through, through+2), want[through-1:through+2])
+}
+
+func TestLiveJournalKeepsIneligiblePartialTailsOpen(t *testing.T) {
+	for _, name := range []string{"large prior frame", "low compression savings"} {
+		t.Run(name, func(t *testing.T) {
+			store := newTestStore(t)
+			session := openSessionForStore(t, store, "")
+			through := session.Cursor
+			random := rand.New(rand.NewSource(17))
+			shared := bytes.Repeat([]byte("parsed provider event "), 36)
+			pending := make([][]byte, 8)
+			if name == "large prior frame" {
+				catalog := make([]byte, 2400)
+				_, _ = random.Read(catalog)
+				appendLiveTestEvents(t, store, session.ID, catalog)
+				through++
+				for i := range pending {
+					pending[i] = shared
+				}
+			} else {
+				for i := range pending {
+					pending[i] = make([]byte, len(shared))
+					_, _ = random.Read(pending[i])
+				}
+			}
+			store.eventBlockV2Writes = true
+			store.eventBlockProfile = eventblock.DefaultProfile(32)
+			traceLiveJournalInserts(t, store)
+
+			open := appendLiveTestEvents(t, store, session.ID, pending...)
+			var written []int64
+			for i := range pending {
+				written = append(written, int64(through)+int64(i)+1)
+			}
+			assertLiveJournalInserts(t, store, written...)
+			if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event_block WHERE session_id=$1`, session.ID); got != 0 {
+				t.Fatalf("partial commit installed %d blocks", got)
+			}
+
+			// Both partial runs can still share a later full block.
+			more := make([][]byte, 32-int(through)-len(pending))
+			for i := range more {
+				more[i] = shared
+			}
+			want := append(open, appendLiveTestEvents(t, store, session.ID, more...)...)
+			assertLiveJournalInserts(t, store, written...)
+			if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event_block
+				WHERE session_id=$1 AND first_sequence=1 AND last_sequence=32`, session.ID); got != 1 {
+				t.Fatalf("full commit installed %d expected blocks", got)
+			}
+			assertFramesEqual(t, eventFrames(t, store, session.ID, through+1, 32), want)
+		})
+	}
+}
+
 func TestLiveJournalKeepsOversizedAndUnprofitableRows(t *testing.T) {
 	store := newTestStore(t)
 	session := openSessionForStore(t, store, "")
@@ -284,13 +374,30 @@ func TestLiveTailGuardPreservesRollbackOnMalformedCompressedRow(t *testing.T) {
 	}
 }
 
-func TestJournalSealRollsBackOnShortDelete(t *testing.T) {
+func TestPartialJournalSealRollsBackOnShortDelete(t *testing.T) {
 	store, dsn := newTestStoreWithDSN(t)
 	session := openSessionForStore(t, store, "")
 	appendAPBTestJournalThrough(t, store, session.ID, 3)
 	prefix := eventFrames(t, store, session.ID, 1, 3)
 	store.eventBlockV2Writes = true
-	store.eventBlockProfile = eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: 4, Level: 3}
+	store.eventBlockProfile = eventblock.DefaultProfile(32)
+	const pending = 8
+	appendPartial := func() error {
+		return store.transaction(t.Context(), "sampler.test_partial_append", func(ctx context.Context, tx *sql.Tx) error {
+			_, locked, err := lockSession(ctx, tx, session.ID)
+			if err != nil {
+				return err
+			}
+			for range pending {
+				if _, err := store.appendEvent(ctx, tx, locked, &eventpb.Event{Observation: &eventpb.Event_TextDelta{
+					TextDelta: &eventpb.TextDelta{ItemId: "item", Text: strings.Repeat("observation", 40)},
+				}}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
 	observe := wakeups.Observe(t, store.DB(), dsn, OutboxChannel)
 
 	// Suppress one deletion after the block has been installed. The delete count
@@ -301,7 +408,7 @@ func TestJournalSealRollsBackOnShortDelete(t *testing.T) {
 		CREATE TRIGGER keep_second BEFORE DELETE ON sampler_event
 		FOR EACH ROW WHEN (OLD.sequence = 2) EXECUTE FUNCTION keep_row()`)
 	failed := observe(func() {
-		err := appendOneJournalEvent(t.Context(), store, session.ID)
+		err := appendPartial()
 		if err == nil || !strings.Contains(err.Error(), "deleted 2 live journal rows") {
 			t.Fatalf("short delete error = %v", err)
 		}
@@ -319,14 +426,18 @@ func TestJournalSealRollsBackOnShortDelete(t *testing.T) {
 
 	postgres.Exec(t, store.DB(), `DROP TRIGGER keep_second ON sampler_event`)
 	committed := observe(func() {
-		if err := appendOneJournalEvent(t.Context(), store, session.ID); err != nil {
+		if err := appendPartial(); err != nil {
 			t.Fatal(err)
 		}
 	})
 	if !committed[OutboxChannel] {
 		t.Fatal("committed seal did not wake the exporter")
 	}
-	assertFramesEqual(t, eventFrames(t, store, session.ID, 1, 4)[:3], prefix)
+	last := uint64(3 + pending)
+	if cursor, err := store.CurrentCursor(t.Context(), session.ID); err != nil || cursor != last {
+		t.Fatalf("committed partial seal cursor=%d err=%v, want %d", cursor, err, last)
+	}
+	assertFramesEqual(t, eventFrames(t, store, session.ID, 1, last)[:3], prefix)
 }
 
 func TestJournalPackingBoundaries(t *testing.T) {
@@ -372,7 +483,7 @@ func TestLiveJournalPackerReuse(t *testing.T) {
 			{sequence: 2, standaloneWire: []byte("end")},
 		}
 		sealed := false
-		err := store.packLiveJournal(slices.Values(entries), 2, func(source []packingEntry, payload []byte) error {
+		err := store.packLiveJournal(slices.Values(entries), 0, 2, func(source []packingEntry, payload []byte) error {
 			if hold != nil {
 				hold()
 			}
@@ -422,7 +533,7 @@ func TestLiveJournalPackerReuse(t *testing.T) {
 
 	store.eventBlockProfile.TargetEntries = 3
 	entries := []packingEntry{{sequence: 1, standaloneWire: []byte("a")}, {sequence: 2, standaloneWire: []byte("b")}}
-	if err := store.packLiveJournal(slices.Values(entries), 2, func([]packingEntry, []byte) error {
+	if err := store.packLiveJournal(slices.Values(entries), 0, 2, func([]packingEntry, []byte) error {
 		return errors.New("sealed a partial tail with the old profile")
 	}); err != nil {
 		t.Fatal(err)
