@@ -63,6 +63,46 @@ theorem isolated_frame {W : World} {s : State W} {r callee this args}
     away (fun _ h => ⟨h.1, h.1⟩) (fun _ => Ne.symm root) (some view) n callee this args hc ht ha
   exact frame.framesAt s access ⟨region, trivial⟩
 
+/-- Advance an already evaluated write across a successful recursive call.
+All checks are on the incoming graph and call inputs. An abrupt call does
+not license a speculative write. -/
+def canAdvance {W : World} (s : State W) (a : Addr) (callee this : Val) (args : List Val) : Bool :=
+  writableAt s a && isolated s a.region callee this args
+
+private theorem write_ready {W : World} {s : State W} {a : Addr} (ready : Writable s a) (v : Val) :
+    writeCell a v s = .ok () (s.assign a v) := by
+  obtain ⟨old, found⟩ := ready
+  simp only [writeCell, M.bind_apply, getState, found]
+  rfl
+
+theorem advance_write {W : World} (view : LiveClosureSource.View p tree) (n : Nat)
+    (a : Addr) (v callee this : Val) (args : List Val) :
+    CommuteOn (fun s : State W => canAdvance s a callee this args)
+      (RecursiveSource.call (some view) n callee this args) (writeCell a v) := by
+  intro s ok t final result unit ran wrote
+  simp only [canAdvance, Bool.and_eq_true] at ok
+  obtain ⟨ready, outside⟩ := ok
+  have frame := isolated_frame view n outside
+  have keep := frame.preserves
+  rw [ran] at keep
+  change Preserves a.region (fun _ => False) s t at keep
+  have before := writable_of_writableAt ready
+  have after : Writable t a := by
+    simpa only [Writable, State.cellAt, ← keep.cells] using before
+  rw [write_ready after] at wrote
+  cases wrote
+  refine ⟨s.assign a v, write_ready before v, ?_⟩
+  have replace := frame.replace (s.heap[a.region]?.getD #[])
+    ((s.cells[a.region]?.getD #[]).modify a.index fun b => { b with value := some v })
+  rw [ran] at replace
+  have put (u : State W) (h : Preserves a.region (fun _ => False) s u) :
+      u.put a.region (s.heap[a.region]?.getD #[])
+        ((s.cells[a.region]?.getD #[]).modify a.index fun b => { b with value := some v }) =
+        u.assign a v := by
+    simp only [State.put, State.assign, ← h.heap, ← h.cells, set!_same rfl]
+    rw [modify_eq_set! _ _ _ #[]]
+  simpa only [Res.put, put s (Preserves.refl _ _ _), put t keep] using replace
+
 /-- Run once and certify the complete reply under any replacement of the private row. -/
 def Checked.privateCall? (c : Checked p tree fuel) (s : State World.probe)
     (r : Nat) (callee this : Val) (args : List Val) :

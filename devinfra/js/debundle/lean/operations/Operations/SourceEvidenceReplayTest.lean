@@ -57,7 +57,7 @@ private def hiddenRow {p tree fuel} (c : SourceEvidenceReplay.Checked p tree fue
     cells := c.state.cells.push #[⟨some (.obj hidden), true⟩] }
   -- Same visible arguments, but a captured binding now points into the private row.
   let some slot := env.vars.lookup "show" | throw (IO.userError "missing captured show binding")
-  if SourceEvidenceReplay.isolated (s.assign slot (.obj hidden)) r fn .undef args then
+  if SourceEvidenceReplay.canAdvance (s.assign slot (.obj hidden)) hidden fn .undef args then
     throw (IO.userError "accepted a visible reference into the hidden row")
   if (c.privateCall? s r (.obj hidden) .undef args).isSome then
     throw (IO.userError "accepted a callee in the hidden row")
@@ -70,6 +70,15 @@ private def hiddenRow {p tree fuel} (c : SourceEvidenceReplay.Checked p tree fue
   let .ok (.str text) after := result.val | throw (IO.userError "recursive read failed")
   unless text == .text right && after.cellAt hidden == s.cellAt hidden do
     throw (IO.userError "wrong authenticated source or changed hidden binding")
+  -- Test the successful swap covered by advance_write, including the final heap.
+  unless SourceEvidenceReplay.canAdvance s hidden fn .undef args do
+    throw (IO.userError "independent write move rejected")
+  let .ok () late := writeCell hidden (.num 42) after | throw (IO.userError "late write failed")
+  let .ok () early := writeCell hidden (.num 42) s | throw (IO.userError "early write failed")
+  let .ok (.str moved) final := SourceEvidenceReplay.invoke c.view fuel fn .undef args early
+    | throw (IO.userError "advanced write stopped recursive read")
+  unless moved == text && (StateMatch.probe late final).isSome do
+    throw (IO.userError "write did not commute with recursive read")
   let objects : Array Obj := #[]
   let bindings : Array CoreJS.Binding := #[⟨some (.num 42), false⟩]
   let .ok (.str other) actual :=

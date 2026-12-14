@@ -2991,6 +2991,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SourceEvidenceReplay.Checked.dispatch",
         "EsmSplit.Approaches.Operations.SourceEvidenceReplay.Checked.normal",
+        "EsmSplit.Approaches.Operations.SourceEvidenceReplay.advance_write",
         "EsmSplit.Approaches.Operations.SourceEvidenceReplay.isolated_frame",
     ],
     deps = [":operations_source_evidence_replay"],
