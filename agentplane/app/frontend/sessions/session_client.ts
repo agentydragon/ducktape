@@ -18,27 +18,25 @@ import { facadeBody } from "./facade_body";
 /** Submit once; an uncertain response is reconciled by the caller-minted Session ID. */
 export async function createSession(
   target: EnvironmentTarget,
-  identityName: string,
+  identityUid: string,
   sessionId: string,
   spec: SessionSpec,
   setupScript?: string | null
 ): Promise<Session> {
   const request = create(CreateSessionRequestSchema, {
-    name: target.name,
     sessionId,
     sandboxUid: target.uid,
-    // The app resolves this Identity's live UID itself and rejects a name the Sandbox no longer runs as.
-    identityName,
+    identityUid,
     // The app overlays omitted fields from the Sandbox preset; the form owns every field.
     spec: toJson(SessionSpecSchema, spec, { alwaysEmitImplicit: true }) as JsonObject,
     setupScript: setupScript === undefined ? undefined : fromJson(ValueSchema, setupScript),
   });
   const session = fromJson(
     SessionSchema,
-    await fetchJson(`/sandboxes/${encodeURIComponent(request.name)}/sessions`, {
+    await fetchJson(`/environment-uids/${encodeURIComponent(request.sandboxUid)}/sessions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: facadeBody(toJson(CreateSessionRequestSchema, request, { useProtoFieldName: true }), "name"),
+      body: facadeBody(toJson(CreateSessionRequestSchema, request, { useProtoFieldName: true }), "sandbox_uid"),
     })
   );
   if (session.sessionId !== request.sessionId) {

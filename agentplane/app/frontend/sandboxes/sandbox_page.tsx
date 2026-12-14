@@ -239,11 +239,10 @@ export function SandboxPage({
 
   async function createThread(spec: SessionSpec, setupScript: string): Promise<void> {
     if (!sandbox || creatingThread || pendingCreate) return;
-    if (!sandbox.identityName) {
+    if (!identityUid) {
       setError("This Sandbox has no Identity. Assign one before creating a thread.");
       return;
     }
-    const identityName = sandbox.identityName;
     const threadId = crypto.randomUUID();
     // Only the Session ID survives reload. In particular, never persist instructions or bootstrap.
     rememberCreateAttempt({ threadId });
@@ -254,7 +253,7 @@ export function SandboxPage({
     let createAccepted = false;
     try {
       const session = await withinSessionCreate(threadId, () =>
-        createSession(sandbox.target!, identityName, threadId, spec, setupScript)
+        createSession(sandbox.target!, identityUid, threadId, spec, setupScript)
       );
       if (!session.sessionId) throw new Error("Create returned without a Session ID");
       createAccepted = true;

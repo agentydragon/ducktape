@@ -199,7 +199,7 @@ Archiving closes Session admission, while the host process may remain live. The 
 for observable active turns, setup, pending commands, harness startup or unknown activity. Dispatcher
 enforces the close even if another client submits work concurrently.
 The app's protobuf-defined `AppService` serves generated HTTP routes at
-`POST /sandboxes/{name}/sessions` and `GET /upstream/app/v1/system/status`. System status
+`POST /environment-uids/{sandbox_uid}/sessions` and `GET /upstream/app/v1/system/status`. System status
 returns a `components` list using the generated component-state enum, optional error detail, and
 ProtoJSON `checkedAt` timestamp. It uses the same authenticated caller boundary and refreshes every
 15 seconds in the browser.

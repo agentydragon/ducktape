@@ -1904,7 +1904,7 @@ routes.push(
   ],
   [
     "POST",
-    /^\/sandboxes\/([^/]+)\/sessions$/,
+    /^\/environment-uids\/([^/]+)\/sessions$/,
     (_match, _query, _signal, body) => {
       if (!queueCreateResponses || body === undefined)
         throw new Error("No queued Session Create fixture is configured");
@@ -2582,14 +2582,14 @@ routes.unshift(
     /^\/upstream\/environments\/v1\/environment-uids\/([^/]+):identity$/,
     (match, _query, _signal, body) => {
       const sandbox = SANDBOXES.find((item) => item.target?.uid === decodeURIComponent(match[1]));
-      const request = body ? (JSON.parse(body) as { identityUid?: string }) : {};
+      const request = body ? (JSON.parse(body) as { actingIdentity?: { uid: string } }) : {};
       if (!sandbox?.target) return Response.json({ code: 5, message: "environment not found" }, { status: 404 });
       if (sandbox.observedState?.stopStage !== "Stopped")
         return Response.json({ code: 9, message: "spec.identity changes only while nothing runs" }, { status: 400 });
-      const identity = request.identityUid
-        ? identities.find((item) => item.identity?.uid === request.identityUid)?.identity
+      const identity = request.actingIdentity?.uid
+        ? identities.find((item) => item.identity?.uid === request.actingIdentity?.uid)?.identity
         : undefined;
-      if (request.identityUid && !identity)
+      if (request.actingIdentity?.uid && !identity)
         return Response.json({ code: 9, message: "Expected the exact test Identity" }, { status: 400 });
       if (identity?.name === "git-origin-identity") {
         sandbox.observedState.stopStage = "";

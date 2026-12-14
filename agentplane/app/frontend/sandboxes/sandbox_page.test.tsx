@@ -340,7 +340,7 @@ async function render(
           : Response.json({ detail: "not found" }, { status: 404 })
       );
     }
-    if (/^\/sandboxes\/(startup-test|other-test)\/sessions/.test(path)) return sessions(request);
+    if (/^\/environment-uids\/[^/]+\/sessions/.test(path)) return sessions(request);
     throw new Error(`Unexpected request: ${request.method} ${path}`);
   });
   const onOpenThread = vi.fn();
@@ -870,8 +870,8 @@ it("uses the configured preset working directory template and setup script for l
   const body = await postedBody(sessions);
   expect(body.spec.cwd).toBe("/state/custom/{session_id}/work");
   expect(body.session_id).toMatch(/^[0-9a-f-]{36}$/);
-  expect(body.sandbox_uid).toBe("00000000-0000-4000-8000-000000000001");
-  expect(body.identity_name).toBe("test-identity");
+  expect(body.sandbox_uid).toBeUndefined();
+  expect(body.identity_uid).toBe("test-identity-uid");
   expect(body.setup_script).toBe("printf 'ready\\n'");
 });
 

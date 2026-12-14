@@ -50,6 +50,7 @@ func TestSessionRoutesRequireCallerAuthentication(t *testing.T) {
 		path   string
 	}{
 		{http.MethodPost, "/sandboxes/demo/sessions"},
+		{http.MethodPost, "/environment-uids/uid/sessions"},
 	} {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, httptest.NewRequest(test.method, test.path, nil))
@@ -239,12 +240,21 @@ func TestSessionGatewayAcceptsCentralPlacementWithoutPreset(t *testing.T) {
 	peer := &sessionTestPeer{sandbox: sessionTestSandbox()}
 	peer.sandbox.Configuration = nil
 	handler, fixture := sessionTestGateway(t, peer)
-	body := `{"session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_name":"demo-identity","sandbox_uid":"uid",
- "spec":{"placement":{"centralSamplerV1":{"executorEnvironment":{"name":"demo","uid":"uid"}}}}}`
-	response := sessionTestRequest(fixture, handler, http.MethodPost, "/sandboxes/demo/sessions", body)
+	body := `{"session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"identity-uid",
+ "spec":{"placement":{"centralSamplerV1":{"executorEnvironment":{"uid":"uid"}}}}}`
+	response := sessionTestRequest(fixture, handler, http.MethodPost, "/environment-uids/uid/sessions", body)
 	target := peer.opening.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
 	if response.Code != http.StatusCreated || target.GetName() != "demo" || target.GetUid() != "uid" {
 		t.Fatalf("HTTP %d, opening %v: %s", response.Code, peer.opening, response.Body.String())
+	}
+}
+
+func TestSessionGatewayRejectsStaleIdentityUID(t *testing.T) {
+	peer := &sessionTestPeer{sandbox: sessionTestSandbox()}
+	handler, fixture := sessionTestGateway(t, peer)
+	response := sessionTestRequest(fixture, handler, http.MethodPost, "/environment-uids/uid/sessions", `{"spec":{},"session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"stale"}`)
+	if response.Code != http.StatusConflict || len(peer.calls) != 0 {
+		t.Fatalf("create against a stale binding = HTTP %d, calls %v", response.Code, peer.calls)
 	}
 }
 

@@ -38,7 +38,7 @@ it.each([undefined, null, "", "setup"])(
     vi.stubGlobal("fetch", fetchMock);
     const session = await createSession(
       target,
-      "test-identity",
+      "test-identity-uid",
       id,
       create(SessionSpecSchema, {
         placement: {
@@ -53,11 +53,10 @@ it.each([undefined, null, "", "setup"])(
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe("/sandboxes/test/sessions");
+    expect(url).toBe("/environment-uids/uid/sessions");
     expect(JSON.parse(init.body)).toEqual({
       session_id: id,
-      sandbox_uid: "uid",
-      identity_name: "test-identity",
+      identity_uid: "test-identity-uid",
       spec: {
         placement: {
           environmentHosted: {
@@ -93,13 +92,13 @@ it("looks up the same Session identity without repeating an uncertain Create", a
       })
     );
   vi.stubGlobal("fetch", fetchMock);
-  await expect(createSession(target, "test-identity", id, create(SessionSpecSchema))).rejects.toMatchObject({
+  await expect(createSession(target, "test-identity-uid", id, create(SessionSpecSchema))).rejects.toMatchObject({
     code: 4,
   });
   const session = await getSession(id);
   expect(session.status?.materialization).toBe(SessionStatus_Materialization.SESSION_MATERIALIZATION_ACCEPTED);
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-    "/sandboxes/test/sessions",
+    "/environment-uids/uid/sessions",
     `/upstream/dispatcher/v1/sessions/${id}`,
   ]);
 });
@@ -107,7 +106,7 @@ it("looks up the same Session identity without repeating an uncertain Create", a
 it("keeps a non-JSON intermediary failure uncertain and retains its diagnostics", async () => {
   const fetchMock = vi.fn().mockResolvedValue(new Response("temporary edge failure", { status: 429 }));
   vi.stubGlobal("fetch", fetchMock);
-  const error: unknown = await createSession(target, "test-identity", id, create(SessionSpecSchema)).catch(
+  const error: unknown = await createSession(target, "test-identity-uid", id, create(SessionSpecSchema)).catch(
     (reason: unknown) => reason
   );
 
@@ -128,7 +127,7 @@ it.each([
     })
   );
   vi.stubGlobal("fetch", fetchMock);
-  const error: unknown = await createSession(target, "test-identity", id, create(SessionSpecSchema)).catch(
+  const error: unknown = await createSession(target, "test-identity-uid", id, create(SessionSpecSchema)).catch(
     (reason: unknown) => reason
   );
 
@@ -141,7 +140,7 @@ it.each([
 it("keeps malformed creation acknowledgements uncertain", async () => {
   const fetchMock = vi.fn().mockResolvedValue(Response.json({ sessionId: id, placement: [] }));
   vi.stubGlobal("fetch", fetchMock);
-  const error: unknown = await createSession(target, "test-identity", id, create(SessionSpecSchema)).catch(
+  const error: unknown = await createSession(target, "test-identity-uid", id, create(SessionSpecSchema)).catch(
     (reason: unknown) => reason
   );
 

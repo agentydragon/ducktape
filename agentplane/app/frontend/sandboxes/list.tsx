@@ -190,8 +190,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
     if (identityChanged) return;
     const request = createProto(CreateEnvironmentRequestSchema, {
       name: sandboxName,
-      identity: identityName,
-      identityUid: selectedIdentityUid,
+      actingIdentity: selectedIdentityUid ? { uid: selectedIdentityUid } : undefined,
       template: form.template,
       inboxTags: form.inbox_tags,
       bootstrap: form.bootstrap,
@@ -203,7 +202,9 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
       preset: selectedPreset ?? undefined,
     });
     try {
-      const data = existing ? await createEnvironment(request) : await launchEnvironment(request, form.policy_sets);
+      const data = existing
+        ? await createEnvironment(request)
+        : await launchEnvironment(request, identityName, form.policy_sets);
       setIdentityOverride(null);
       setForm({ ...EMPTY_FORM, ...defaults });
       setSelectedPreset(null);

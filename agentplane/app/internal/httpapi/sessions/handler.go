@@ -80,7 +80,7 @@ func NewHandler(dependencies Dependencies) *Handler {
 }
 
 func validateSessionIdentity(name, id string) (uuid.UUID, error) {
-	if !reference.IsValidSandboxName(name) {
+	if name != "" && !reference.IsValidSandboxName(name) {
 		return uuid.Nil, status.Error(codes.InvalidArgument, "invalid Sandbox name")
 	}
 	parsed, err := uuid.Parse(id)
@@ -116,14 +116,18 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if err != nil {
 		return nil, sessionRPCError(err, "Environment service could not look up the Sandbox")
 	}
-	if target := sandbox.GetTarget(); target.GetNamespace() != h.sandboxNamespace || target.GetName() != request.GetName() || target.GetUid() != request.GetSandboxUid() {
+	target := sandbox.GetTarget()
+	if target.GetNamespace() != h.sandboxNamespace || !reference.IsValidSandboxName(target.GetName()) || (request.GetName() != "" && target.GetName() != request.GetName()) || target.GetUid() != request.GetSandboxUid() {
 		return nil, status.Error(codes.NotFound, "Sandbox not found")
 	}
-	if request.GetIdentityName() == "" || request.GetIdentityName() != sandbox.GetIdentityName() {
-		return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Sandbox runs as")
+	if sandbox.GetIdentityName() == "" ||
+		(request.GetIdentityUid() == "" && (request.GetName() == "" || request.GetIdentityName() == "")) ||
+		(request.GetIdentityUid() != "" && request.GetIdentityUid() != sandbox.GetIdentityUid()) ||
+		(request.GetIdentityName() != "" && request.GetIdentityName() != sandbox.GetIdentityName()) {
+		return nil, status.Error(codes.FailedPrecondition, "the selected Identity is not the Identity the Sandbox runs as")
 	}
 	// Confirm the recorded binding against PolicyService before creating Thread metadata.
-	identity, err := h.identities.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: request.GetIdentityName()})
+	identity, err := h.identities.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: sandbox.GetIdentityName()})
 	if err != nil {
 		return nil, sessionRPCError(err, "Policy service could not look up the Identity")
 	}
@@ -141,7 +145,10 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if setupScript != nil && utf8.RuneCountInString(*setupScript) > MaxSetupScriptCharacters {
 		return nil, status.Error(codes.InvalidArgument, "setup script exceeds maximum length")
 	}
-	if !matchesSandbox(request, spec.GetPlacement()) {
+	if exact := sessionplacement.Target(spec.GetPlacement()); exact != nil && exact.GetName() == "" {
+		exact.Name = target.GetName()
+	}
+	if !matchesSandbox(target.GetName(), target.GetUid(), spec.GetPlacement()) {
 		return nil, status.Error(codes.InvalidArgument, "Session placement does not match requested Sandbox")
 	}
 	spec.Cwd = replaceSessionID(spec.GetCwd(), id.String())
@@ -151,7 +158,7 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	}
 	opening := &dispatcherpb.CreateSessionRequest{
 		SessionId: id.String(), Spec: spec, SetupScript: setupScript,
-		Identity: &identitypb.Identity{Name: request.GetIdentityName(), Uid: sandbox.GetIdentityUid()},
+		Identity: &identitypb.Identity{Name: sandbox.GetIdentityName(), Uid: sandbox.GetIdentityUid()},
 	}
 	dispatchCtx, dispatchSpan := observability.Start(ctx, "agentplane.dispatcher.create_session")
 	response, err := h.dispatcher.CreateSession(dispatchCtx, opening)
@@ -160,16 +167,16 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 		return nil, sessionRPCError(err, "Session Dispatcher could not confirm Thread creation; check this attempt before retrying")
 	}
 	session := response.GetSession()
-	if session.GetSessionId() != id.String() || !matchesSandbox(request, session.GetPlacement()) {
+	if session.GetSessionId() != id.String() || !matchesSandbox(target.GetName(), target.GetUid(), session.GetPlacement()) {
 		slog.ErrorContext(ctx, "Dispatcher session response did not confirm requested identity", "session_id", id)
 		return nil, status.Errorf(codes.Unknown, "Dispatcher result for session %s was not confirmed; reconcile this identity", id)
 	}
 	return &apppb.CreateSessionResponse{Session: session}, nil
 }
 
-func matchesSandbox(request *apppb.CreateSessionRequest, placement *sessionpb.SessionPlacement) bool {
+func matchesSandbox(name, uid string, placement *sessionpb.SessionPlacement) bool {
 	target := sessionplacement.Target(placement)
-	return target.GetName() == request.GetName() && target.GetUid() == request.GetSandboxUid()
+	return target.GetName() == name && target.GetUid() == uid
 }
 
 func sessionRPCError(err error, operation string) error {
