@@ -1,6 +1,7 @@
 // Each host keeps the standard global bindings. It makes one evaluator step
 // observable, so moving the initializer ahead of the log reverses two events.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -323,7 +324,20 @@ test("refuse advancing an enum IIFE ahead of a bundle write to Object.prototype"
 
 const ordinaryEnumPromises = ["first", "second", "third"].map((key) => `object-prototype-own-absent:${key}`);
 
-function checkAcceptedEnum(name, promises, expected) {
+function refuteEnumCrossing(entry, log, promises) {
+  const keys = promises.map((promise) => promise.slice("object-prototype-own-absent:".length));
+  execFileSync(process.env.ENUM_EVIDENCE, [entry, log, ...keys]);
+}
+
+test("a single enum write changes the exported binding at an unanswered log", () => {
+  const { entry, operation } = stageMove(
+    'console.log("before"); var Kind = (r => (r.item = "a", r))(Kind || {}); export { Kind };',
+    [1]
+  );
+  refuteEnumCrossing(entry, operation, ["object-prototype-own-absent:item"]);
+});
+
+function checkEnumCrossing(name, promises, expected) {
   const fixture = path.join(import.meta.dirname, "fixtures", name);
   const entry = path.join(fixture, "entry.mjs");
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "ordinary-enum-"));
@@ -336,15 +350,33 @@ function checkAcceptedEnum(name, promises, expected) {
   // Window can log, and the ambient Object reads need ECMAScript. The
   // per-key promises still do not justify crossing a possibly stopping call.
   const keys = [...promises, "ecmascript"];
-  const accepted = previewAfterRefusal([...windowFlags(path.join(dir, "accepted")), ...args("accepted", keys)], {
-    level: "up-to-stop",
-  });
+  const operation = path.join(fixture, "operations.json");
+  refuteEnumCrossing(entry, operation, promises);
+  const [request] = JSON.parse(readFileSync(operation, "utf8"));
+  const [initializer] = request.units;
+  const preview = previewAfterRefusal(
+    [...windowFlags(path.join(dir, "preview")), "--report-exchanges", ...args("preview", keys)],
+    { level: "up-to-stop" }
+  );
+  assert.ok(
+    preview.allOutcomesFailure.exchangeInventory.refusals.some(
+      ([before, after]) => before === initializer - 1 && after === initializer
+    )
+  );
   assert.deepEqual(
-    accepted.hostPromises.filter((p) => p.impliedBy === null).map((p) => p.id),
+    preview.hostPromises.filter((p) => p.impliedBy === null).map((p) => p.id),
     keys
   );
   assert.deepEqual(observeModule(entry), expected);
-  assert.deepEqual(observeModule(path.join(dir, "accepted", "entry.mjs")), expected);
+  assert.deepEqual(observeModule(path.join(dir, "preview", "entry.mjs")), expected);
+  // Separate layout: extract the whole prefix through the enum. The log
+  // still runs before its initializer; this needs no per-key assumptions.
+  const ordered = path.join(dir, "ordered");
+  const log = path.join(dir, "ordered.json");
+  const units = Array.from({ length: initializer + 1 }, (_, i) => i);
+  writeFileSync(log, JSON.stringify([{ ...request, units }]));
+  certifyWindow(entry, log, ordered, ["--host-promise", "ecmascript"]);
+  assert.deepEqual(observeModule(path.join(ordered, "entry.mjs")), expected);
   for (const key of promises) {
     const refused = strictRefusal(
       args(
@@ -356,15 +388,15 @@ function checkAcceptedEnum(name, promises, expected) {
   }
 }
 
-test("advance a fresh ordinary string enum under the promises for its own first writes", () => {
-  checkAcceptedEnum("ordinary_enum", ordinaryEnumPromises, {
+test("a fresh string enum can move with the log but cannot cross it under its first-write promises", () => {
+  checkEnumCrossing("ordinary_enum", ordinaryEnumPromises, {
     output: "before\nfirst,second,third true allowed\n",
     exports: { Kind: { first: "one", second: "two", third: "three" } },
   });
 });
 
-test("advance numeric forward and reverse assignments with a promise per converted key", () => {
-  checkAcceptedEnum(
+test("a numeric enum cannot cross the log even with a promise per converted key", () => {
+  checkEnumCrossing(
     "numeric_enum",
     ["low", "0", "description", "high", "4.5"].map((k) => `object-prototype-own-absent:${k}`),
     {

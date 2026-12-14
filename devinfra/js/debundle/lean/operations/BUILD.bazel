@@ -50,6 +50,17 @@ js_test(
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
+test_runner(
+    name = "enum_crossing_evidence",
+    src = "Operations/EnumCrossingTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_enum_crossing",
+        ":operations_graph",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 js_test(
     name = "initializer_effects_test",
     data = [
@@ -65,11 +76,15 @@ js_test(
         "fixtures/numeric_enum/operations.json",
         "fixtures/ordinary_enum/entry.mjs",
         "fixtures/ordinary_enum/operations.json",
+        ":enum_crossing_evidence",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "initializer_effects_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = {
+        "ENUM_EVIDENCE": "$(rootpath :enum_crossing_evidence)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
 )
 
 _PARSE_DATA = [
