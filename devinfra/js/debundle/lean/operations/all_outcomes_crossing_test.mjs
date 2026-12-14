@@ -133,8 +133,9 @@ for (const [first, second] of [
     const { entry, ops, out } = split(source, [0, 1, 3]);
     const original = observeAlias(entry);
     assert.deepEqual(original, { exports: { retained: 1, moved: "marker", same: true, value: 1 }, output: "" });
-    const verdict = strictRefusal([entry, ops, out]);
-    assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 2 and 3\b/);
+    const verdict = certify(entry, ops, out);
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
+    assert.deepEqual(observeAlias(path.join(out, "entry.mjs")), original);
   });
 }
 

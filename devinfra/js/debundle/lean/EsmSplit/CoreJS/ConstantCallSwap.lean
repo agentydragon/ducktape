@@ -206,6 +206,43 @@ private def stable? (ready : State World.probe) (pre : List LinkedUnit) (src fn 
       calleeAfterPrefix same nonzero (CoreJS.LinkedBehavior.Access.linkState access) isolated run⟩
   else none
 
+/-- Carry the actual address and mutability into the existing call proof.
+The function object itself must still be the one inspected in ready. -/
+private def callee? (ready : State World.probe) (pre : List LinkedUnit) (src : Addr) :
+    Option (Σ fn : Addr, Σ writable : Bool, PLift (∀ w display n t,
+      runUnits n pre (linkState w display ready) = .ok () t →
+      t.cellAt src = some ⟨some (.obj fn), writable⟩ ∧ t.objAt fn = ready.objAt fn)) := do
+  match binding : ready.cellAt src with
+  | some ⟨some (.obj fn), writable⟩ =>
+    let ⟨stable⟩ ← stable? ready pre src fn
+    return ⟨fn, writable, ⟨fun w d n t run => by
+      obtain ⟨cell, obj⟩ := stable w d n t run
+      exact ⟨cell.trans binding, obj⟩⟩⟩
+  | some ⟨none, false⟩ =>
+    -- Locate the save by linked destination, not by spelling.
+    let i := pre.findIdx fun u => match u.stmt with
+      | .decl .const x (.var _) => u.env.vars.lookup x == some src
+      | _ => false
+    match rest : pre.drop i with
+    | (id, .decl .const x (.var f), env) :: after =>
+      let some supplier := env.vars.lookup f | none
+      if linked : env.vars.lookup f = some supplier ∧ env.vars.lookup x = some src then
+        match found : ready.cellAt supplier with
+        | some ⟨some (.obj fn), _⟩ =>
+          if safe : (pre.take i).all (CalleeReadPrefix.checkUnit supplier fn) = true ∧
+              (pre.take i).all (CalleeReadPrefix.checkUnit src fn) = true ∧
+              after.all (CalleeReadPrefix.checkUnit src fn) = true then
+            return ⟨fn, false, ⟨by
+              intro w display n t run
+              rw [← List.take_append_drop i pre, rest] at run
+              exact savedAfterPrefix linked.1 linked.2 found binding safe.1 safe.2.1 safe.2.2
+                w display n t run⟩⟩
+          else none
+        | _ => none
+      else none
+    | _ => none
+  | _ => none
+
 /-- Reuse the linked closure only with evidence for every state reaching the pair. -/
 def check? (ready : State World.probe) : (pre : List LinkedUnit) → (u v : LinkedUnit) →
     Option (PLift (∀ w display n, runUnits n (pre ++ [u, v]) (linkState w display ready) =
@@ -217,27 +254,24 @@ def check? (ready : State World.probe) : (pre : List LinkedUnit) → (u v : Link
     let some mark := other.vars.lookup label | none
     if linked : env.vars.lookup f = some src ∧ env.vars.lookup result = some dst ∧
         other.vars.lookup label = some mark ∧ src ≠ dst ∧ src ≠ mark ∧ dst ≠ mark then
-      match binding : ready.cellAt src with
-      | some ⟨some (.obj a), writable⟩ =>
-        match obj : ready.objAt a with
-        | some o =>
-          match plain : o.proxy, code : o.code with
-          | none, some (.closure (.mk _ .normal _ [] [.ret (.num _)] site) _ []) =>
-            let ⟨stable⟩ ← stable? ready pre src a
-            return ⟨by
-              intro w display n
-              have h := independent (w := w) (id := i) (j := j) (fn := a) (site := site)
-                (writable := writable)
-                (marker := marker) linked.1 linked.2.1 linked.2.2.1 plain code linked.2.2.2 n
-              simp only [runUnits_append, M.bind_apply]
-              cases run : runUnits n pre (linkState w display ready) with
-              | ok _ t =>
-                obtain ⟨cell, closure⟩ := stable w display n t run
-                exact h.swap [] t ⟨cell.trans binding, closure.trans obj⟩
-              | _ => rfl⟩
-          | _, _ => none
-        | none => none
-      | _ => none
+      let ⟨a, writable, ⟨stable⟩⟩ ← callee? ready pre src
+      match obj : ready.objAt a with
+      | some o =>
+        match plain : o.proxy, code : o.code with
+        | none, some (.closure (.mk _ .normal _ [] [.ret (.num _)] site) _ []) =>
+          return ⟨by
+            intro w display n
+            have h := independent (w := w) (id := i) (j := j) (fn := a) (site := site)
+              (writable := writable)
+              (marker := marker) linked.1 linked.2.1 linked.2.2.1 plain code linked.2.2.2 n
+            simp only [runUnits_append, M.bind_apply]
+            cases run : runUnits n pre (linkState w display ready) with
+            | ok _ t =>
+              obtain ⟨cell, closure⟩ := stable w display n t run
+              exact h.swap [] t ⟨cell, closure.trans obj⟩
+            | _ => rfl⟩
+        | _, _ => none
+      | none => none
     else none
   | _, _, _ => none
 
