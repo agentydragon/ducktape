@@ -126,13 +126,14 @@ test("one choice, three outcomes: first throw, guard write, or retained registra
   );
   writeFileSync(
     path.join(input, "host.mjs"),
-    `export const host = { answer: "go", events: [] };
+    `export const host = { answer: "go", record: true, events: [] };
     export function choose(ticket) {
-      host.events.push(ticket);
+      if (host.record) host.events.push(ticket);
       if (host.answer === "offline") throw "offline";
       return host.answer;
     }
     export function keep(callback) {
+      if (host.events[0] !== "ticket") throw "missing choice";
       host.events.push("keep");
       host.retained = callback;
       return callback(true);
@@ -149,7 +150,7 @@ test("one choice, three outcomes: first throw, guard write, or retained registra
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.equal(JSON.parse(run.stdout).certificateStartup.candidateCertifiedNormal, true);
 
-  async function play(tree, answer, mutate = false) {
+  async function play(tree, answer, { mutate = false, record = true } = {}) {
     const dir = temp();
     cpSync(tree, dir, { recursive: true });
     const file = path.join(dir, "entry.mjs");
@@ -160,11 +161,16 @@ test("one choice, three outcomes: first throw, guard write, or retained registra
     }
     const { host } = await import(pathToFileURL(path.join(dir, "host.mjs")));
     host.answer = answer;
+    host.record = record;
     const start = import(pathToFileURL(file));
-    if (answer !== "go") {
+    if (!record && answer === "go") {
+      await assert.rejects(start, (reason) => reason === "missing choice");
+      assert.deepEqual(host.events, []);
+      assert.equal(host.retained, undefined);
+    } else if (answer !== "go") {
       const expected = answer === "offline" ? "offline" : "closed";
       await assert.rejects(start, (reason) => reason === expected);
-      assert.deepEqual(host.events, ["ticket"]);
+      assert.deepEqual(host.events, record ? ["ticket"] : []);
       assert.equal(host.retained, undefined);
     } else {
       const api = await start;
@@ -183,8 +189,13 @@ test("one choice, three outcomes: first throw, guard write, or retained registra
     assert.equal(await play(tree, "offline"), false);
     assert.equal(await play(tree, "no"), true);
     assert.equal(await play(tree, "go"), false);
+    // Suppress only the event. The reply and guard stay unchanged, but
+    // the next request can no longer register the callback.
+    assert.equal(await play(tree, "offline", { record: false }), false);
+    assert.equal(await play(tree, "no", { record: false }), true);
+    assert.equal(await play(tree, "go", { record: false }), false);
   }
   // A recording of approval alone cannot detect the missing guard write.
-  assert.equal(await play(out, "go", true), false);
-  assert.equal(await play(out, "no", true), false);
+  assert.equal(await play(out, "go", { mutate: true }), false);
+  assert.equal(await play(out, "no", { mutate: true }), false);
 });
