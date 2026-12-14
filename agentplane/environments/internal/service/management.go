@@ -226,19 +226,17 @@ func managementError(ctx context.Context, err error) error {
 // identityName supplies a routing hint only. Access rechecks the live UID before writing.
 func (s *Service) identityName(uid string) (string, error) {
 	catalog, ok := s.identities.(interface {
-		List() ([]auth.Identity, error)
+		LookupUID(string) (auth.Identity, bool, error)
 	})
 	if !ok {
 		return "", status.Error(codes.Unavailable, "identity catalog unavailable")
 	}
-	identities, err := catalog.List()
+	identity, found, err := catalog.LookupUID(uid)
 	if err != nil {
 		return "", status.Error(codes.Unavailable, "identity catalog unavailable")
 	}
-	for _, identity := range identities {
-		if identity.UID == uid {
-			return identity.Name, nil
-		}
+	if found {
+		return identity.Name, nil
 	}
 	return "", status.Error(codes.InvalidArgument, "unknown identity UID")
 }

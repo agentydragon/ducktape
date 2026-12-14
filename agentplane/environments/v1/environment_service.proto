@@ -141,7 +141,7 @@ message CreateEnvironmentRequest {
   // Legacy alternative to acting_identity.
   string identity_uid = 15;
   // Select the acting Identity instead of supplying identity and identity_uid.
-  IdentitySelector acting_identity = 16;
+  agentplane.proto.IdentitySelector acting_identity = 16;
   // The app's preset this Environment was made from, recorded as a label; the controller never resolves it.
   optional string preset = 9;
   // Whether an incoming message may resume this Environment after suspension.
@@ -194,7 +194,7 @@ message SetEnvironmentIdentityRequest {
   // Required when identity_name is nonempty; it pins the selected Identity incarnation.
   string identity_uid = 3;
   // Use with environment. Omit all Identity fields to clear the binding.
-  IdentitySelector acting_identity = 5;
+  agentplane.proto.IdentitySelector acting_identity = 5;
   // Supply exactly one of environment or the legacy target.
   EnvironmentSelector environment = 4;
 }
@@ -523,10 +523,6 @@ message EnvironmentSelector {
   string uid = 1;
 }
 
-message IdentitySelector {
-  string uid = 1;
-}
-
 message WakeEnvironmentRequest {
   // Supply exactly one of environment or the legacy target.
   EnvironmentSelector environment = 5;
@@ -539,7 +535,7 @@ message WakeEnvironmentRequest {
     agentplane.proto.Identity identity = 3;
     // A first-party service's exact SPIFFE ID; it must be one of Environments' wake service callers.
     string service_spiffe_id = 4;
-    IdentitySelector requester_identity = 6;
+    agentplane.proto.IdentitySelector requester_identity = 6;
   }
 }
 

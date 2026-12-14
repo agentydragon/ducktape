@@ -86,6 +86,7 @@ func (s *Service) BatchGetEnvironmentResourceSummaries(ctx context.Context, requ
 		}
 		if err == nil {
 			target = resolved
+			summary.Target = resolved
 			details, err := s.environmentResources(ctx, target, series)
 			switch status.Code(err) {
 			case codes.OK:

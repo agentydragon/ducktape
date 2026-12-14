@@ -29,6 +29,7 @@ const UpdatesChannel = "agentplane_connection_updates"
 
 // IdentityCatalog is the current live view of Identities the operator may bind to Connections.
 type IdentityCatalog interface {
+	LookupUID(string) (auth.Identity, bool, error)
 	// ConnectionIdentities returns the live Identities in name order, and whether the view is current: none when it is not.
 	ConnectionIdentities() ([]auth.Identity, bool)
 }
@@ -60,16 +61,12 @@ func (s *Store) liveIdentity(ctx context.Context, identity auth.Identity) (bool,
 // Resolve the selected UID from a current catalog, then recheck liveness
 // against the authoritative Identity reader before storing consent or a rebind.
 func (s *Store) selectableIdentity(ctx context.Context, requested auth.Identity) (auth.Identity, bool, error) {
-	identities, current := s.identities.ConnectionIdentities()
-	if current {
-		for _, candidate := range identities {
-			if candidate.UID == requested.UID && (requested.Name == "" || requested.Name == candidate.Name) {
-				live, err := s.liveIdentity(ctx, candidate)
-				return candidate, live, err
-			}
-		}
+	candidate, found, err := s.identities.LookupUID(requested.UID)
+	if err != nil || !found || candidate.UID != requested.UID || (requested.Name != "" && requested.Name != candidate.Name) {
+		return auth.Identity{}, false, nil
 	}
-	return auth.Identity{}, false, nil
+	live, err := s.liveIdentity(ctx, candidate)
+	return candidate, live, err
 }
 
 type grantStatus string

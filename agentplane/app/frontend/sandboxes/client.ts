@@ -52,7 +52,9 @@ export async function getResourceSummaries(
   const result = [];
   for (let offset = 0; offset < targets.length; offset += 100) {
     const batch = targets.slice(offset, offset + 100);
-    const request = create(BatchGetEnvironmentResourceSummariesRequestSchema, { targets: batch });
+    const request = create(BatchGetEnvironmentResourceSummariesRequestSchema, {
+      environments: batch.map(({ uid }) => ({ uid })),
+    });
     const { items } = fromJson(
       BatchGetEnvironmentResourceSummariesResponseSchema,
       await environmentJSON("/upstream/environments/v1/environments:batchGetResourceSummaries", {
