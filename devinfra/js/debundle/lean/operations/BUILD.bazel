@@ -1065,6 +1065,13 @@ js_test(
 )
 
 js_test(
+    name = "source_presentation_node_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "source_presentation_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "rename_binding_test",
     data = [
         "fixtures/rename_binding/consumer.mjs",
