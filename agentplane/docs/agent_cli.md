@@ -56,7 +56,9 @@ group, so another service joins as one more group under them.
 | `environments list [--limit N] [--after TOKEN]`                                                                                                                                                         | `EnvironmentService.ListEnvironments`                                |
 | `environments get {NAME \| [NAMESPACE] NAME UID}`                                                                                                                                                       | `EnvironmentService.GetEnvironmentByName` or `GetEnvironment`        |
 | `environments resume [NAMESPACE] NAME UID --resume-token TOKEN`                                                                                                                                         | `EnvironmentService.ResumeEnvironment`                               |
-| `notifications subscribe github pr OWNER/REPO#NUMBER [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                                                | `Notifications.CreateSubscription`                                   |
+| `notifications subscribe github pr OWNER/REPO#NUMBER [--feedback] [--conflicts] [--lifecycle] [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`            | `Notifications.CreateSubscription`                                   |
+| `notifications subscribe github branch OWNER/REPO NAME [--head] [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                          | `Notifications.CreateSubscription`                                   |
+| `notifications subscribe github commit OWNER/REPO SHA [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                                    | `Notifications.CreateSubscription`                                   |
 | `notifications subscribe create --request-file FILE\|-`                                                                                                                                                 | `Notifications.CreateSubscription` from protobuf JSON                |
 | `notifications inbox get SESSION_ID`                                                                                                                                                                    | `SessionDispatcher.GetMailboxStatus`                                 |
 | `notifications inbox read SESSION_ID [--after CURSOR] [--limit N]`                                                                                                                                      | `SessionDispatcher.ReadMailbox`, one page                            |
@@ -127,7 +129,6 @@ look for an offered service profile and `agentplane guide /actions/session_deleg
 
 Left out on purpose:
 
-- **Other GitHub subjects.** `issue`, `branch` and `commit` would take `subscribe` the same way; only `pr` exists.
 - **Following an Action by subscription,** and operator and cluster-internal routes. The CLI never calls
   `/v1/operator/...` or the egress `/decisions` read side.
 - **Selecting rules by host, method or path.** `egress rules` prints the caller's view and `jq` selects
@@ -327,7 +328,18 @@ order), so repeating the command returns the same subscription; `--key` override
 returns a **cancelled** subscription when a cancelled key is reused, so `subscribe` exits `4` when the
 response is cancelled and says to pass a new `--key`. A changed `--lifetime-days` under the same key is a
 `409` (exit `4`); `renew` changes the lifetime. `--event` replaces the subject's default events rather
-than adding to them, as the service does.
+than adding to them when used alone. When an interest flag is also selected, `--event` adds its filter to
+that selected group.
+
+The GitHub `pr` command keeps the service defaults when no interest flag is given. `--feedback`,
+`--conflicts`, `--lifecycle` and `--checks` select composable event groups. `--checks` selects an
+unfiltered `check_run` and `status`, including in-progress check runs and the service's current-fact
+repair. `--event` alone replaces defaults. Alongside an interest flag, it adds its filter to the selected
+groups. The `branch` command explicitly selects `push`, `create` and `delete` by default. `--head`
+selects those same ref events, and `--checks` adds CI events. With only `--checks`, it selects CI without
+ref events. Branch and commit CI selections follow webhook activity and do not enable periodic CI repair.
+A bare `commit` command keeps the service defaults. `--checks` explicitly selects check runs and statuses.
+`--event` works on all three commands and replaces defaults when used alone.
 
 `notifications send` generates a random key when `--key` is absent and writes it to stderr before the
 `POST`, as `submit` does. The service answers an identical retry under the key with the message it already
