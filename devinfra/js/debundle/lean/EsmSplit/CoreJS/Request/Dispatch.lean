@@ -744,7 +744,7 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
       · exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
       · exact reachFrame_unknown r R cells A _ _
     · exact reachFrame_unknown r R cells A _ _
-  | await _ => exact reachFrame_unknown r R cells A _ _
+  | await _ | awaitValue => exact reachFrame_unknown r R cells A _ _
   | performPromiseThen =>
     simp only [prim]
     split

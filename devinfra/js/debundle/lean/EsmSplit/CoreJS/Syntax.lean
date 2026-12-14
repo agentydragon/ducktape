@@ -254,6 +254,9 @@ inductive Prim where
   statement before it computed. Only the async function's own body runner (`runAsyncBody`) suspends here;
   evaluating it anywhere else stops. -/
   | await (target : AwaitTarget)
+  /-- An `await` expression anywhere else in an async function body, on its one argument. Only a machine that
+  suspends (`Machine.lean`) pauses here; evaluating it anywhere else stops. -/
+  | awaitValue
   deriving DecidableEq, Repr
 
 /-- `normal` can be called and constructed, `methods and arrows only called, `classCtor` only constructed. -/
@@ -571,6 +574,7 @@ def Stmt.varNames : Stmt → List Name
   | .tryCatch body _ handler => body.varNames ++ handler.varNames
   | .tryFinally body finalizer => body.varNames ++ finalizer.varNames
   | .opaque _ decls _ _ _ => decls.filterMap fun (x, kind) => if kind == .var then some x else none
+  | .expr (.prim (.await (.declare .var x)) _) => [x]
   | _ => []
 def varNamesOf : List Stmt → List Name
   | [] => []
@@ -585,6 +589,8 @@ def lexDecls (ss : List Stmt) : List (Name × Bool) :=
     | .bind .let_ pattern _ => pattern.names.map (·, true)
     | .bind .const pattern _ => pattern.names.map (·, false)
     | .funDecl f => [(f.name, true)]
+    | .expr (.prim (.await (.declare .let_ x)) _) => [(x, true)]
+    | .expr (.prim (.await (.declare .const x)) _) => [(x, false)]
     | _ => []
 
 /-- The function declarations of a statement list: bound and initialized when the scope is entered. -/

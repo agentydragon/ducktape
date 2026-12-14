@@ -547,7 +547,7 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
         exact
           reachFrame_invokesOpaque conversation _ _ _ hc ht ha code part inner
             (fun a h => opaque_cells_safe caps h) false
-      | awaitResume => exact reachFrame_unknown r R cells A _ _
+      | awaitResume | awaitContinuation => exact reachFrame_unknown r R cells A _ _
       | closure f closed fields =>
         simp only []
         split
@@ -602,7 +602,7 @@ theorem reachFrame_isConstructor {r R cells A} (away : Away r R A) (v : Val) (hv
           · exact yes
           · exact reachFrame_unknown r R cells A _ _
       | «opaque» code part cells ctor => exact reachFrame_pure r R _ A ctor trivial
-      | awaitResume => exact no
+      | awaitResume | awaitContinuation => exact no
 
 private theorem objectProto_safe {A : HeapNode → Prop} {o : Obj} (safe : ∀ n ∈ o.nodes, A n)
     {parent : Addr} (hp : o.proto = some parent) : SafeVal A (.obj parent) :=
@@ -1016,7 +1016,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
       have active := reachFrame_getNonProxyObj (W := W) (G := G) (cells := cells) away (safeVal_obj.1 safeCallee)
       cases code with
       | host name => exact reachFrame_hostNew conversation name target args safeTarget safeArgs
-      | awaitResume => exact reachFrame_typeError "not a constructor"
+      | awaitResume | awaitContinuation => exact reachFrame_typeError "not a constructor"
       | derived =>
         exact active.bind fun original safeObj => parentRun original safeObj args safeArgs
       | derivedFields closed fs =>

@@ -25,7 +25,7 @@ open CoreJS CoreJS.LinkedBehavior
 machine run. -/
 theorem exists_run_iff {W : World} {display : Display} {P : Program} (Q : Res W Unit → Prop)
     (hQ : ∀ r, Q r → r ≠ .fuel) :
-    (∃ k, Q (CoreJS.runProgram W display k P)) ↔ ∃ n, Q (Machine.runProgram W display n P) := by
+    (∃ k, Q (CoreJS.runProgram W display k P)) ↔ ∃ n, Q (Machine.runProgram false W display n P) := by
   constructor
   · rintro ⟨k, hk⟩
     obtain ⟨n, hn⟩ := (runProgram_agree W display P _ (hQ _ hk)).mp ⟨k, rfl⟩
@@ -36,7 +36,7 @@ theorem exists_run_iff {W : World} {display : Display} {P : Program} (Q : Res W 
 
 /-- The program ends with `r` on the machine: some bound on the steps is enough. -/
 def Ends (W : World) (display : Display) (P : Program) (r : Res W Unit) : Prop :=
-  ∃ n, Machine.runProgram W display n P = r ∧ r ≠ .fuel
+  ∃ n, Machine.runProgram false W display n P = r ∧ r ≠ .fuel
 
 theorem ends_iff {W : World} {display : Display} {P : Program} {r : Res W Unit} :
     CoreJS.Ends W display P r ↔ Ends W display P r :=
@@ -46,7 +46,7 @@ theorem ends_iff {W : World} {display : Display} {P : Program} {r : Res W Unit} 
 def ThrowsWith (w : World) (display : Display) (P : Program) (v : Val) (out : Array String) (world : Host w)
     (view : HeapNode → Option (Obj ⊕ Binding)) : Prop :=
   v.engineError = false ∧
-    ∃ n t, Machine.runProgram w display n P = .throw v t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧
+    ∃ n t, Machine.runProgram false w display n P = .throw v t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧
       View t v = view
 
 theorem throwsWith_iff {w : World} {display : Display} {P : Program} {v : Val} {out : Array String}
@@ -60,7 +60,7 @@ theorem throwsWith_iff {w : World} {display : Display} {P : Program} {v : Val} {
 /-- `LinkedBehavior.StopsWith` on the machine. -/
 def StopsWith (w : World) (display : Display) (P : Program) (out : Array String) (world : Host w)
     (view : HeapNode → Option (Obj ⊕ Binding)) : Prop :=
-  ∃ n, (Machine.runProgram w display n P).StopsWith out world view
+  ∃ n, (Machine.runProgram false w display n P).StopsWith out world view
 
 theorem stopsWith_iff {w : World} {display : Display} {P : Program} {out : Array String} {world : Host w}
     {view : HeapNode → Option (Obj ⊕ Binding)} :

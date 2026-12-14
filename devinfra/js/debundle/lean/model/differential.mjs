@@ -1,9 +1,10 @@
 // The CoreJS model against Node: every program the front end accepts must print the same and end the same way in both.
 //
-//   node differential.mjs [--count N] [--seed S] [--show] [--machine]
+//   node differential.mjs [--count N] [--seed S] [--show] [--machine | --suspend]
 //
 // `--machine` also runs every program on the frame-stack machine (`corejs --machine`). Its report, state hash
-// included, must be the evaluator's.
+// included, must be the evaluator's. `--suspend` runs every program on the machine that suspends at `await` and then
+// runs the queued jobs (`corejs --suspend`) instead of the evaluator.
 //
 // Sources of programs:
 //   - `cases.mjs`, written by hand;
@@ -45,7 +46,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { format } from "node:util";
 import { kindOf } from "../translation/testing/gen/core.mjs";
 import { FAMILY_SAMPLES, generateProgram, renderProgram } from "../translation/testing/gen/index.mjs";
-import { cases, inheritanceCases, inheritanceSplitCases, splitCases, bindingSplitCases } from "./cases.mjs";
+import {
+  cases,
+  inheritanceCases,
+  inheritanceSplitCases,
+  splitCases,
+  bindingSplitCases,
+  suspendCases,
+} from "./cases.mjs";
 import {
   BINARY,
   LOGICAL,
@@ -87,7 +95,6 @@ const bindingOnly = process.argv.includes("--bindings-only");
 const inheritanceOnly = process.argv.includes("--inheritance-only");
 assert(!(bindingOnly && inheritanceOnly), "select one differential suite");
 const broad = !bindingOnly && !inheritanceOnly;
-const selectedCases = bindingOnly ? [] : inheritanceOnly ? inheritanceCases : cases;
 const requestedCount = option("count", 40);
 const shards = Number(process.env.TEST_TOTAL_SHARDS ?? 1);
 const shard = Number(process.env.TEST_SHARD_INDEX ?? 0);
@@ -99,6 +106,15 @@ const firstSeed = option("seed", 1) + seedOffset;
 if (process.env.TEST_SHARD_STATUS_FILE) writeFileSync(process.env.TEST_SHARD_STATUS_FILE, "");
 const show = process.argv.includes("--show");
 const machine = process.argv.includes("--machine");
+const suspend = process.argv.includes("--suspend");
+assert(!(machine && suspend), "select one machine");
+const selectedCases = bindingOnly
+  ? []
+  : inheritanceOnly
+    ? inheritanceCases
+    : suspend
+      ? [...cases, ...suspendCases]
+      : cases;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const built = (name) => path.join(here, "../.lake/build/bin", name);
 const corejs = process.env.COREJS ?? built("corejs");
@@ -371,7 +387,7 @@ function runCorejs(args, lines, label) {
   const input = path.join(work, "asts.jsonl");
   writeFileSync(input, lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
   checkpoint(`CoreJS batch: ${label}`);
-  const answers = corejsAnswers(args, input, lines.length);
+  const answers = corejsAnswers(suspend ? ["--suspend", ...args] : args, input, lines.length);
   if (!machine) return answers;
   const machineAnswers = corejsAnswers(["--machine", ...args], input, lines.length);
   machineAnswers.forEach((answer, i) =>

@@ -543,6 +543,8 @@ def showCode : Code → String
   | .opaque code part cells ctor => s!"opaque {code} {part} {cells.map (·.map showAddr)} {ctor}"
   | .awaitResume rest env _ promise rejected =>
     s!"await resume {rest.length} {env.vars.map fun (x, a) => (x, showAddr a)} {showAddr promise} {rejected}"
+  | .awaitContinuation frames promise rejected =>
+    s!"await continuation {frames.length} {showAddr promise} {rejected}"
 
 def showObj (o : Obj) : String :=
   let promise :=
@@ -573,14 +575,17 @@ def report {W : World} (order : List String) (s : State W) (world : Replay)
         ("hostLeft", world.hostScripts.length),
         ("handed", s.world.handed.size), ("state", toString (hash (showState s)))]).compress
 
-/-- Which evaluator runs a program: `Eval.lean`'s, or the frame-stack machine (`Machine.lean`). -/
+/-- Which evaluator runs a program: `Eval.lean`'s, or the frame-stack machine (`Machine.lean`), which agrees with it,
+or the machine that suspends at `await` and then runs the queued jobs. -/
 inductive Evaluator where
   | bigStep
   | machine
+  | suspending
 
 def Evaluator.runProgram : Evaluator → (W : World) → Display → Nat → Program → Res W Unit
   | .bigStep => CoreJS.runProgram
-  | .machine => Machine.runProgram
+  | .machine => Machine.runProgram false
+  | .suspending => Machine.runProgram true
 
 private def runAndReport (evaluator : Evaluator) (fuel : Nat) (program : Program) (W : World)
     (status : W.σ → Replay) : String :=

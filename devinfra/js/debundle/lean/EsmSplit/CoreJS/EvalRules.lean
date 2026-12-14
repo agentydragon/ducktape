@@ -393,7 +393,7 @@ def Rule.construct (S : Sem W) : Val → Val → List Val → M W Val
           baseConstructorResult (.obj this) result
       | some (.host name) =>
         hostNew (S.converse) name newTarget args
-      | some (.awaitResume ..) | none =>
+      | some (.awaitResume ..) | some (.awaitContinuation ..) | none =>
         throwErr .type "not a constructor"
     | .host name => constructHost (hostNew (S.converse) name newTarget args) name newTarget args
     | _ => throwErr .type "not a constructor"

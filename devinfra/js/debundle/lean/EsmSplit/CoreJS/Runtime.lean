@@ -299,6 +299,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     | some _ => pure .undef
     | none => unknown "settlement requires a modeled Promise"
   | .await _ => unknown "await outside the top level of an async function body"
+  | .awaitValue => unknown "await outside a top-level await statement needs a machine that suspends"
   | .performPromiseThen => do
     let .obj promise := arg 0 | unknown "PerformPromiseThen requires a modeled Promise"
     let onFulfilled ← promiseHandler (arg 1)
