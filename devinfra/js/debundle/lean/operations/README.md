@@ -141,9 +141,9 @@ A same-named function has a different identity. The record adds no binding
 observations or permission to compile strings. The example uses
 `--host-promise ecmascript` to resolve the original intrinsics. The CLI rejects
 a different record or a conflicting `window-startup` or `ecmascript-global`
-promise. A program requiring both native source and string compilation
-therefore has no compatible startup configuration here. Measuring them in
-separate runs does not establish that one deployment supports both.
+promise. For a program requiring both native source and string compilation,
+see the [isolated Node VM](#isolated-node-vm). Measuring them in separate
+runs does not establish that one deployment supports both.
 
 The tests measure the call in separate fresh realms for the original and
 emitted entries. They check the own data descriptors and identities again
@@ -264,6 +264,55 @@ this case. Direct symbol access on the constructor remains unsupported.
 The [lookup proof](../EsmSplit/CoreJS/WeakMapTag.lean) and
 [dispatch proof](../EsmSplit/CoreJS/WeakMapToString.lean) relate the
 guard to the actual inherited read and the ordinary evaluator call.
+
+## Isolated Node VM
+
+Use this separate deployment only when **one fresh Node VM context** supplies
+both observations. Its original `Function` constructor must permit string
+compilation, and the original source method must return the recorded text
+for that realm's own `Object.prototype.hasOwnProperty`.
+
+```json
+{
+  "version": 1,
+  "profile": "node-isolated-vm",
+  "node": "22.23.5",
+  "codeGeneration": { "strings": true },
+  "callee": "%Function.prototype.toString%",
+  "receiver": "Object.prototype.hasOwnProperty",
+  "source": "function hasOwnProperty() { [native code] }"
+}
+```
+
+Pass `--deployment vm.json --host-promise ecmascript --host-promise ecmascript-global`.
+The record supplies compilation permission. The CLI rejects the reference-only
+flags `--reference-string-compilation`, `--reference-fresh-global` and
+`--reference-absent-global` with this deployment. Window’s `features.stringCompilation`
+applies only to that Window and supplies no Node source observations.
+The ordinary `node-native-source` deployment still rejects `ecmascript-global`.
+
+The [Node test](../integration/library_splits/native_source_test.mjs)
+checks the own data descriptors and identities in each original and emitted
+realm. It calls the observed constructor and checks that the resulting
+function returns that realm's global. Another context can return identical
+native text while denying string compilation or providing a different global.
+The CLI validates the record's shape and values. It cannot authenticate the
+VM that supplied it. The deployment must maintain the promised reads, original
+identities and compilation policy throughout initialization. Before and after
+observations cannot rule out a temporary replacement.
+
+Only the [closed bodies](../EsmSplit/CoreJS/Runtime/ECMAScript/Function/Dynamic.lean)
+supported in the isolated reference world can compile. Each source record
+covers an ordinary zero-argument call on its own builtin. No source is
+supplied for JavaScript functions. The [proof](Operations/NodeVmSource.lean)
+shows that reading the first source preserves the compilation state for the
+next unobserved request, including calls to previously compiled functions.
+
+The [optional Node observations](#pinned-node-function-source) above can be
+included when measured in this same VM. For example, the constructor's
+`tagLookup` is independent of its `weakMapSource`. Omitting either leaves
+that operation unsupported. The base record supplies neither. Declare a
+missing binding or property separately only with evidence for that exact read.
 
 ## Window deployment configuration
 
@@ -1808,8 +1857,9 @@ their [initial identities](../EsmSplit/CoreJS/Runtime/ECMAScript/Premises.lean).
 The profile also observes the initial `Symbol.prototype.toString` and
 `valueOf` methods. These are separate observations from reading the
 corresponding identifiers.
-Use this profile only in the reference world. It conflicts with `--deployment`
-(including pinned Node and Window) and the `window-startup` promise.
+Use these promises in the reference world or the [isolated Node VM](#isolated-node-vm).
+They conflict with the pinned Node source and Window deployments and the
+`window-startup` promise.
 
 Reading the global object gives no evidence that the host permits string
 compilation. Only add `--reference-string-compilation` when the reference
