@@ -2,10 +2,15 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "maintenance",
-    srcs = ["guard.go"],
+    srcs = [
+        "guard.go",
+        "health.go",
+    ],
+    embedsrcs = ["health.sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/httpbody/maintenance",
     visibility = [
         "//agentplane/history_service/cmd:__pkg__",
+        "//agentplane/httpbody/maintenance/ops:__pkg__",
         "//agentplane/sampler/cmd:__pkg__",
     ],
 )
@@ -21,7 +26,6 @@ go_test(
     size = "medium",
     srcs = ["health_test.go"],
     embed = [":maintenance"],
-    embedsrcs = ["health.sql"],
     tags = ["requires_docker"],
     deps = [
         "//agentplane/testing/postgres",

@@ -4,9 +4,101 @@ Sampler and History use the same guard for `prune-http-bodies`. Each invocation 
 (`--session ID` or `--all`) and a mode (`--dry-run` or `--apply`). Only apply requires
 `--guard-file PATH`. No service runs this maintenance on startup.
 
-## Supply live measurements
+## Run a staging Job
 
-Use a separate operator process to refresh the file every five seconds. Leave monitoring
+Use the [operator CLI](ops/) from a workstation with an authorized kubectl context. Nothing
+schedules this Job. Rendering only writes YAML. The operator needs access to inspect Deployments,
+Pods and logs and to create, inspect and delete Jobs in `agentplane-staging`. Publishing also
+requires `get` on the Mimir gateway's `services/proxy` in `monitoring` and exec access to the
+primary's `postgres` container and the Job's `control` sidecar. The Job gets no Kubernetes token
+or monitoring credentials. Only Sampler apply mounts the workload certificate for live History
+acknowledgements.
+
+### Preview one Session
+
+Set `context`, `session` and `workdir` to the reviewed cluster context, an idle Session UUID and a
+private scratch directory. Start with Sampler and repeat with `service=history-service` after
+verifying Sampler. Check that the Deployment has finished rolling before taking its image.
+
+```bash
+staging_kubectl() {
+  kubectl --context "$context" -n agentplane-staging "$@"
+}
+prune_ops() {
+  bb run //agentplane/httpbody/maintenance/ops -- "$@"
+}
+service=central-sampler
+staging_kubectl rollout status "deployment/$service"
+image=$(staging_kubectl get deployment "$service" -o jsonpath='{.spec.template.spec.containers[0].image}')
+prune_ops render --service "$service" --image "$image" --session "$session" > "$workdir/preview.yaml"
+cat "$workdir/preview.yaml"
+```
+
+Review the scope, image and `--dry-run` argument. Use `create` so the fixed name prevents an
+overlapping run. Check the Job condition and save the scan result, including any skipped records.
+Delete the finished Job before the next run.
+
+```bash
+staging_kubectl create -f "$workdir/preview.yaml"
+staging_kubectl logs -f job/http-body-prune -c prune
+staging_kubectl get job http-body-prune -o yaml
+staging_kubectl delete job http-body-prune --cascade=foreground --wait
+```
+
+### Apply the reviewed scope
+
+Deletion is irreversible without a suitable restore point. Review backup coverage and the risk of
+any gap before proceeding. No cleanup command creates a backup. Confirm the
+[disk inventory](ops/metrics.go) still matches the database and WAL placement and the archive
+servers. Use a synchronized workstation clock. Inspect a fresh sample against the thresholds
+below, including `slots_ok` and `archive_ok`. A successful `sample` means the probe returned data.
+It can report unhealthy values or a pause.
+
+```bash
+primary=$(staging_kubectl get pods -l cnpg.io/cluster=postgres,cnpg.io/instanceRole=primary \
+  -o jsonpath='{.items[*].metadata.name}')
+prune_ops sample --context "$context" --primary "$primary"
+prune_ops render --service "$service" --image "$image" --session "$session" --apply > "$workdir/apply.yaml"
+diff -u "$workdir/preview.yaml" "$workdir/apply.yaml"
+```
+
+After reviewing the differences, create the Job. It waits for the first usable guard file before
+writing. The Pod deliberately stays unready so the service's disruption budget counts only serving
+replicas. Wait for the phase `Running`. Verify the Pod name and arguments before publishing.
+
+```bash
+staging_kubectl create -f "$workdir/apply.yaml"
+staging_kubectl get pods -l batch.kubernetes.io/job-name=http-body-prune
+pod=$(staging_kubectl get pods -l batch.kubernetes.io/job-name=http-body-prune \
+  -o jsonpath='{.items[*].metadata.name}')
+staging_kubectl get pod "$pod" -o jsonpath='{.spec.containers[0].args}'
+prune_ops publish --context "$context" --primary "$primary" --pod "$pod"
+```
+
+Keep one publisher running. It samples every five seconds and atomically replaces the file in
+a memory-backed volume mounted read-only by `prune`. Each round starts a 30-second clock
+before querying Mimir and PostgreSQL. Staging scrapes disk capacity once a minute. The publisher
+checks the oldest source timestamp across both database PVCs, both SSD pools, all three archive
+disks and their HDD pools. If it is over 60 seconds old at the start of the round, the publisher
+sends a pause until fresh readings arrive. This bounds disk age at 90 seconds even on disconnect.
+A missing series, a failed query, a primary restart or loss of the primary role stops publication.
+The publisher tries to remove the file on error or interruption. The Job checks expiry independently.
+
+In a second terminal, watch `kubectl logs` and the database. For a manual hold, run
+`staging_kubectl exec "$pod" -c control -- touch /control/pause`. Remove the file with
+`rm -f /control/pause` in that container to resume. An in-flight batch may finish.
+To stop, interrupt the publisher and delete the Job with foreground propagation. Check the
+Job's `Complete` or `Failed` condition and the prune logs before removing a finished Job.
+A publisher exit alone cannot establish success. Repeat the preview to verify the result.
+
+For a full scan, replace `--session "$session"` with `--all` in both renders and choose
+`--deadline-seconds` to cover scanning and pauses. The default is one hour with no Job retries.
+At the default `--bytes-per-second=1048576`, 70 GiB of paced input alone takes about 20 hours.
+A deadline can end a partially committed scan.
+
+## Supply live measurements manually
+
+For a custom publisher, use a separate operator process to refresh the file every five seconds. Leave monitoring
 credentials outside the service. Share a directory that supports atomic rename. Avoid a projected
 ConfigMap with a refresh interval longer than the guard's freshness limit.
 
@@ -51,8 +143,8 @@ policy change, restore or failover. Recheck the deployment and restart with fres
 
 ## Run one service at a time
 
-Start with a preview. Verify a recent recoverable backup and stable replication, then apply
-to one small Session. Inspect the before/after payload sizes, WAL generated by the maintenance
+Start with a preview. Check restore options and verify stable replication, then apply to one
+small Session. Inspect the before/after payload sizes, WAL generated by the maintenance
 connections, archive throughput, replica replay and append latency. Check reads from the middle of
 rewritten blocks, unchanged non-HTTP events and identical Session cursors. Compare the results with
 a second preview. Scale up only if the measured write rate leaves headroom for live traffic.

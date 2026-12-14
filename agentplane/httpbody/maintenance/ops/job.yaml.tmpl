@@ -1,0 +1,145 @@
+# Manual staging maintenance. Never include this Job in Flux.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: http-body-prune
+  namespace: agentplane-staging
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{.Deadline}}
+  template:
+    metadata:
+      labels:
+        # Reuse the service's network policy, without its Service selector.
+        app.kubernetes.io/name: {{.Service}}
+    spec:
+      restartPolicy: Never
+      # The network-policy label also selects the serving disruption budget.
+      # Never count this Pod as an available replica.
+      readinessGates:
+        - conditionType: agentplane.allegedly.works/serving
+      serviceAccountName: {{.Service}}
+      automountServiceAccountToken: false
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      imagePullSecrets:
+        - name: forgejo-images-creds
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: settings
+          configMap:
+            name: {{if .Sampler}}central-sampler-settings{{else}}history-service-config{{end}}
+{{- if .Apply}}
+        - name: control
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+{{- if .Sampler}}
+        - name: workload-tls
+          secret:
+            secretName: central-sampler-workload-tls
+        - name: workload-trust
+          configMap:
+            name: agentplane-workload-ca-bundle
+{{- end}}
+      initContainers:
+        # Native sidecar. Only the external publisher writes the emptyDir.
+        - name: control
+          restartPolicy: Always
+          image: busybox:1.38
+          command: ["sleep", "{{.Deadline}}"]
+          volumeMounts:
+            - name: control
+              mountPath: /control
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 5m
+              memory: 4Mi
+            limits:
+              cpu: 100m
+              memory: 32Mi
+{{- end}}
+      containers:
+        - name: prune
+          image: {{.Image}}
+          args:
+            - prune-http-bodies
+{{- if .All}}
+            - --all
+{{- else}}
+            - --session={{.Session}}
+{{- end}}
+            - --bytes-per-second={{.Rate}}
+{{- if .Sampler}}
+            - --lock-wait=5s
+            - --lock-hold=250ms
+{{- else}}
+            - --lock-wait=250ms
+{{- end}}
+{{- if .Apply}}
+            - --apply
+            - --guard-file=/control/health.json
+            - --pause-file=/control/pause
+            - --guard-check-interval=5s
+            - --guard-max-age=30s
+{{- else}}
+            - --dry-run
+{{- end}}
+          env:
+{{- if .Sampler}}
+            - name: AGENTPLANE_CENTRAL_SAMPLER_CONFIG
+              value: /settings/settings.json
+            - name: AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-central-sampler
+                  key: uri
+{{- else}}
+            - name: AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE
+              value: /settings/config.yaml
+            - name: AGENTPLANE_HISTORY_SERVICE_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-sandbox-service
+                  key: uri
+{{- end}}
+          volumeMounts:
+            - name: settings
+              mountPath: /settings
+              readOnly: true
+{{- if .Apply}}
+            - name: control
+              mountPath: /control
+              readOnly: true
+{{- if .Sampler}}
+            - name: workload-tls
+              mountPath: /run/agentplane/workload-tls
+              readOnly: true
+            - name: workload-trust
+              mountPath: /run/agentplane/workload-trust
+              readOnly: true
+{{- end}}
+{{- end}}
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]

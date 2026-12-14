@@ -2,7 +2,6 @@ package maintenance
 
 import (
 	"database/sql"
-	_ "embed"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -10,9 +9,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	_ "github.com/lib/pq"
 )
-
-//go:embed health.sql
-var healthSQL string
 
 func TestHealthWithoutReplicationOrArchiving(t *testing.T) {
 	ctx := t.Context()
@@ -28,7 +24,7 @@ func TestHealthWithoutReplicationOrArchiving(t *testing.T) {
 	defer db.Close()
 
 	// Supply the three operator measurements as parameters in place of psql.
-	query := strings.NewReplacer(":'observed_at'", "$1", ":'free_bytes'", "$2", ":'archive_free_bytes'", "$3").Replace(healthSQL)
+	query := strings.NewReplacer(":'observed_at'", "$1", ":'free_bytes'", "$2", ":'archive_free_bytes'", "$3").Replace(HealthSQL)
 	var raw []byte
 	if err := db.QueryRowContext(ctx, query, "2026-12-13T19:25:41Z", 50<<30, 9<<30).Scan(&raw); err != nil {
 		t.Fatal(err)
