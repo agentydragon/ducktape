@@ -449,8 +449,11 @@ private def printedBatchReadback {ps entry input} {graph moved : GraphState}
       throw (IO.userError "template reinstallation accepted a mismatched callback spelling")
     have holds : Strength.Holds .allOutcomes (HostPromise.Worlds moved.promises)
         moved.installed moved.layout.installed := by
-      rw [baselinePreserved]
-      exact fun host _ names n => links.equalRuns host names n
+      have original : ScheduleEquivalent .allOutcomes (HostPromise.Worlds moved.promises)
+          graph.installed moved.layout.installed :=
+        fun host _ names n => links.equalRuns host names n
+      exact Eq.mp (congrArg (fun source => ScheduleEquivalent .allOutcomes
+        (HostPromise.Worlds moved.promises) source moved.layout.installed) baselinePreserved.symm) original
     let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup display holds movedAdmitted)
     let readback := moved.readback (placementOnly := false) decoded installed (fun _ => startup)
     return .ok ⟨actual, readback⟩
