@@ -27,7 +27,7 @@ func (unavailable) Get(context.Context, client.ObjectKey, client.Object, ...clie
 func TestCheckPinnedVolume(t *testing.T) {
 	ctx := t.Context()
 	s, _ := recordstoretesting.Listening(t)
-	v := recordstore.Volume{UID: uuid.New(), Purpose: recordstore.HarnessStore, Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}}
+	v := recordstore.Volume{UID: uuid.New(), StorageClass: "piraeus-ssd-local", CapacityBytes: 10 << 30, Purpose: recordstore.HarnessStore, Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}}
 	if err := s.CreateVolume(ctx, v); err != nil {
 		t.Fatal(err)
 	}
