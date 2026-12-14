@@ -337,8 +337,6 @@ py_test(
         "-k",
         "test_native_metadata_preset",
     ],
-    data = _EXCALIDRAW_BROWSER_DATA,
-    env = _EXCALIDRAW_BROWSER_ENV,
     main = _EXCALIDRAW_BROWSER_PY,
     deps = _EXCALIDRAW_BROWSER_DEPS,
 )
