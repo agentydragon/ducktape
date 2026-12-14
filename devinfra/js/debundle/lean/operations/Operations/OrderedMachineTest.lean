@@ -60,9 +60,12 @@ private def checkRun {p : Program} {w : World} {d : Display}
   let answer := Val.num (expected + 1)
   let observe := fun (a id : Addr) (out : Res w Unit) =>
     OrderedMachine.observed cells a result id (.num expected) answer out
-  let full := Machine.drainJobs 256 256 paused
-  let .isTrue success := (inferInstance : Decidable (observe live promise full = true))
-    | throw (IO.userError "the machine did not complete the named delivery")
+  let .isTrue success := (inferInstance : Decidable
+      (observe live promise (Machine.drainJobs 256 256 paused) = true))
+    | throw (IO.userError "the saved continuation did not complete the named delivery")
+  let full := Machine.runProgram true w d 256 p
+  unless observe live promise full do
+    throw (IO.userError "the machine did not complete the named delivery")
   let .ok () final := full | throw (IO.userError "missing final state")
   let twin ← cell "twin"
   let decoy ← cell "decoy"

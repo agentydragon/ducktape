@@ -392,3 +392,24 @@ for (const layout of ["ordered", "exchange"]) {
     });
   }
 }
+
+test("the suspended exchange refuses to hide a temporal dead zone", async () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-tdz-"));
+  const entry = path.join(root, "entry.mjs");
+  const operations = path.join(root, "operations.json");
+  const out = path.join(root, "out");
+  writeFileSync(
+    entry,
+    "const left = right; const right = 2; async function start() { return 1 + (await left); } export const result = start();"
+  );
+  await assert.rejects(import(pathToFileURL(entry)), ReferenceError);
+  writeFileSync(operations, JSON.stringify([graphReadbackTraceMove]));
+  const verdict = check(entry, operations, out, 1);
+  assert.ok(verdict.refusal.scheduleFailure, JSON.stringify(verdict));
+  assert.equal(verdict.reference, undefined);
+  const emitted = spawnSync(process.env.MACHINE_EMITTER, [entry, out, "fulfill", "exchange"], { encoding: "utf8" });
+  assert.ifError(emitted.error);
+  assert.equal(emitted.status, 1, emitted.stdout + emitted.stderr);
+  assert.match(emitted.stderr, /missing all-outcomes move/);
+  assert.equal(existsSync(out), false);
+});
