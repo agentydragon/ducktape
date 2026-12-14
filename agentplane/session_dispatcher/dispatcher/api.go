@@ -92,7 +92,7 @@ type Service struct {
 	Hub                *wakeups.Hub
 	WatchLease         time.Duration
 	CentralTarget      *CentralTarget
-	// MailboxLimits bound direct messages appended through AppendMailboxMessage.
+	// MailboxLimits bound direct messages appended through AppendMailboxEntry.
 	MailboxLimits store.MailboxLimits
 	// SendRules are the `session_inbox_access` rules an Identity sender needs for another Identity's Session.
 	SendRules *reader.Index[inboxaccess.Rule]
@@ -145,6 +145,7 @@ func Methods(rule auth.Rule) auth.Methods {
 		dispatcherpb.SessionDispatcher_WatchMailboxStatus_FullMethodName:    rule,
 		dispatcherpb.SessionDispatcher_GetMailboxStatus_FullMethodName:      rule,
 		dispatcherpb.SessionDispatcher_GetMailboxMessage_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcher_AppendMailboxEntry_FullMethodName:    rule,
 		dispatcherpb.SessionDispatcher_AppendMailboxEvent_FullMethodName:    rule,
 		dispatcherpb.SessionDispatcher_AppendMailboxMessage_FullMethodName:  rule,
 	}
