@@ -831,7 +831,11 @@ A hosted harness runs the agent loop for a **Session**. For example, one Codex a
 host several Sessions, while Claude Code runs a process per Session. An execution backend runs
 commands and handles files in an **Environment**. Agentplane's native executor and upstream
 `codex exec-server` are implementations. A hosted Codex Session can use a separate executor.
-An external MCP agent can want a shell even though its conversation runs entirely elsewhere.
+
+An Environment can serve as an executor without ever hosting a harness. For example,
+the [central sampler](../sampler/SPEC.md) runs the Session loop and uses `exec_command`
+to run a command in the Environment's shell, such as Bash. An external MCP agent can
+also use a shell while its conversation runs elsewhere.
 [Session runtime model](session_runtime_model.md#role-boundaries-and-routing) · [Execution backends](../env/runtime/execution/README.md#backend-configuration)
 
 Runtime already distinguishes these. Dispatcher delivers Session commands through `HarnessHost`.
