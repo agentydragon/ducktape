@@ -31,11 +31,12 @@ func (a *commands) resumeEnvironmentCommand() *cobra.Command {
 	resume := a.environmentCommand(func(ctx context.Context, client environmentpb.EnvironmentServiceClient, args []string) error {
 		target := exactTarget(args)
 		request := &environmentpb.ResumeEnvironmentRequest{ResumeToken: resumeToken}
-		if target.GetName() == "" {
-			request.Environment = &environmentpb.EnvironmentSelector{Uid: target.GetUid()}
-		} else {
-			request.Target = target
+		if target.GetName() != "" || target.GetNamespace() != "" {
+			if _, err := ReadExact(ctx, client, target); err != nil {
+				return err
+			}
 		}
+		request.Environment = &environmentpb.EnvironmentSelector{Uid: target.GetUid()}
 		response, err := client.ResumeEnvironment(ctx, request)
 		if err != nil {
 			return resumeFailure(ctx, err)
@@ -183,12 +184,7 @@ func matchesExactTarget(actual, requested *identitypb.EnvironmentTarget) bool {
 }
 
 func ReadExact(ctx context.Context, client environmentpb.EnvironmentServiceClient, target *identitypb.EnvironmentTarget) (*environmentpb.EnvironmentDescriptor, error) {
-	request := &environmentpb.GetEnvironmentRequest{}
-	if target.GetName() == "" && target.GetNamespace() == "" {
-		request.Environment = &environmentpb.EnvironmentSelector{Uid: target.GetUid()}
-	} else {
-		request.Target = target
-	}
+	request := &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}}
 	response, err := client.GetEnvironment(ctx, request)
 	if err != nil {
 		return nil, invocation.GRPCFailure(ctx, err)
