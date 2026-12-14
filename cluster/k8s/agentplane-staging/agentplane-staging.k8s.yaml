@@ -4191,6 +4191,9 @@ data:
         - agentplane-staging
       sampler_service_actor: spiffe://agentplane/central-sampler
       settle_deltas: true
+      http_body_retention: 7d
+      http_body_gc_batch_size: 1000
+      http_body_gc_interval_s: 60
     fold_concurrency: 4
     fold_page_size: 1000
     fold_interval_s: 2
@@ -4851,6 +4854,9 @@ data:
       "code_mode_host": "/usr/local/bin/codex-code-mode-host",
       "executor_codex": "codex",
       "logs": "/var/log/central-sampler",
+      "keep_http_bodies_after_export": false,
+      "http_body_gc_batch_size": 64,
+      "http_body_gc_interval_s": 60,
       "history_target": "history-service.agentplane-staging.svc.cluster.local:8080",
       "gateway_target": "environments.agentplane-staging.svc.cluster.local:8082",
       "direct_executor_insecure_localtest": false,
