@@ -54,7 +54,9 @@ async def test_environment_unary_and_watch_send_no_bearer(monkeypatch: pytest.Mo
     assert (
         await client.create_environment(
             environment_service_pb2.CreateEnvironmentRequest(
-                name="native", template="pod", identity="identity", identity_uid="b7ffe091-0393-4a82-bfa4-233623c9594d"
+                name="native",
+                template="pod",
+                acting_identity=identity_pb2.IdentitySelector(uid="b7ffe091-0393-4a82-bfa4-233623c9594d"),
             )
         )
         == target
@@ -93,6 +95,10 @@ async def test_environment_waits_end_at_the_first_match_and_at_not_found(monkeyp
     assert stopped.observed_state.stop_stage == "Stopped"
     await client.wait_for_environment_removal(target, timeout_s=5)
     assert all(stream.cancelled for stream in streams)
+    for call in stub.WatchEnvironment.call_args_list:
+        request = call.args[0]
+        assert request.environment.uid == target.uid
+        assert not request.HasField("target")
 
 
 if __name__ == "__main__":
