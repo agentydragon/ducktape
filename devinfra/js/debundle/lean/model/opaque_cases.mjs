@@ -12,12 +12,10 @@
 // callable body, slots follow `opaqueCaptures` (unique captured names in first-reference
 // order), followed by any private-name cells Lean appends. A function made with
 // `newFunction` inherits the current unit's cell list.
-//
-// Diagnostic split fixtures still use `to_core.mjs`; its opaque cell order is kept
-// aligned with these Lean-defined slots until those checks move to the certified path.
+
 // An operand is a primitive (`["u"]`, `["n"]`, `["b", true]`, `["d", bits]`, `["s", text]`) or a register,
 // `["r", k]`: register 0 is the callee, 1 is `this`, then the arguments, then the answer to each request in turn.
-const bits = (x) => {
+export const bits = (x) => {
   const view = new DataView(new ArrayBuffer(8));
   view.setFloat64(0, x);
   return view.getBigUint64(0).toString(16).padStart(16, "0");

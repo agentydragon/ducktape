@@ -3063,16 +3063,6 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_decode",
-    srcs = ["EsmSplit/CoreJS/Decode.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_number",
-        ":corejs_syntax",
-    ],
-)
-
-lean_library(
     name = "corejs_fragment",
     srcs = ["EsmSplit/CoreJS/Fragment.lean"],
     module_system = True,
@@ -3933,9 +3923,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Run.lean"],
     module_system = True,
     deps = [
-        ":corejs_decode",
         ":corejs_eval",
-        ":corejs_fragment",
         ":corejs_from_estree",
         ":corejs_machine",
         ":corejs_runtime_ecmascript_premises",
@@ -3970,7 +3958,6 @@ lean_proof_test(
         "CoreJS.PrimitiveRhs.weaken",
     ],
     deps = [
-        ":corejs_decode",
         ":corejs_eval",
         ":corejs_fragment",
         ":corejs_from_estree",
@@ -3994,7 +3981,6 @@ lean_library(
     module_system = True,
     visibility = ["//visibility:private"],
     deps = [
-        ":corejs_fragment",
         ":corejs_linked_input",
         ":corejs_linked_input_census",
         ":corejs_run",

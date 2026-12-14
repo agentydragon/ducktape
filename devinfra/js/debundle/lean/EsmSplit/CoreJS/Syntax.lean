@@ -8,7 +8,7 @@ public import EsmSplit.CoreJS.JSString
 # CoreJS: the syntax of a core fragment of JavaScript
 
 Strict-mode module code: closures, objects with prototypes and accessors, base and derived classes, exceptions.
-`model/to_core.mjs` produces these trees from acorn's ESTree and refuses the rest of the language.
+[`FromESTree.lean`](FromESTree.lean) produces these trees from the annotated ESTree and refuses the rest of the language.
 What the front end rewrites, so that one construct here has one rule:
 
 - `while (c) s` is `for (; c; ) s`;
