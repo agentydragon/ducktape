@@ -3839,7 +3839,6 @@ flowchart LR
     IDENTITY_OWNERSHIP_DESIGN -. binding shape .-> POLICY_SUBJECTS_IDENTITY_ONLY
     POLICY_SUBJECTS_IDENTITY_ONLY -. launcher grant shape .-> ORCHESTRATION_V1_BACKEND_GRANTS
     IDENTITY_OWNERSHIP_DESIGN -. cross-store invariants .-> RECORD_COLOCATION_DESIGN
-    IDENTITY_CROSSPLANE_PROVIDER[Exercise the Identity provider against PolicyService in k3s]
     IDENTITY_DB_CUTOVER[Verify Identity consumers on staging]
     IDENTITY_CLAIMS_RETIRE[Unscheduled: retire the Identity claims mechanism]
     ENVIRONMENT_SERVICE_SOLE_OWNER[EnvironmentService is the only reader and writer of Sandbox records]
@@ -3896,14 +3895,6 @@ Session release also depends on the [archive contract](#session_archive_contract
 The [record colocation decision](#record_colocation_design--which-records-share-a-database-or-service)
 covers which live references should block deletion.
 
-### `IDENTITY_CROSSPLANE_PROVIDER` — exercise the Identity provider in k3s
-
-The provider reconciles declared Identities through PolicyService. Its unit tests use a fake service.
-The remaining [provider test](../../cluster/providers/agentplane/README.md#todo) runs against the real
-services in k3s. Apply a declaration, compare its reported UID to the record, and reapply it. The UID
-must stay stable. While a live claim blocks deletion, the finalizer must hold. Release the claim and
-verify reconciliation finishes.
-
 ### `IDENTITY_DB_CUTOVER` — verify Identity consumers on staging
 
 Identities serve from the PostgreSQL record store; the replacement GitOps declarations reported
@@ -3916,7 +3907,8 @@ Ready and Synced after the cutover ([#21211](https://github.com/agentydragon/duc
 - Check the launcher's Identity-create, grant and Environment-create flow and the intended
   same-principal Session creation path under its required grant.
 
-The k3s provider test owns UID stability on reapply and refusal and release under a claim.
+The [k3s provider test](../../cluster/providers/agentplane/README.md#identity-acceptance-test)
+covers UID stability on reapply and refusal and release under a claim.
 For the five staging Identity declarations, confirm each reported UID matches the PolicyService record.
 
 ### `IDENTITY_CLAIMS_RETIRE` — retire the Identity claims mechanism
@@ -4011,16 +4003,11 @@ carry the Identity UID wherever a stored reference or service handoff must prese
   [UI follow-up](identity_ownership.md#follow-ups) still needs the PolicyService dry-run before the
   Sandbox dialog's optional Identity delete.
 
-The callers checked above use names for lookup, configuration and display. Two rollout checks remain.
-
-1. **P1, `IDENTITY_CROSSPLANE_PROVIDER`:** run its real PolicyService k3s acceptance. Apply and
-   reapply a declaration and confirm the reported UID stays stable; hold deletion while a claim
-   exists, then release the claim and confirm finalization. The provider's unit fake is not rollout
-   evidence.
-2. **P2, `IDENTITY_DB_CUTOVER`:** finish the remaining staging checks on the post-cutover Connection,
-   Sandbox credentials, standing callers and launch-to-Session path. Existing Environment schema 10
-   and Policy schema 23 postflight checks cover only the recorded rows and writers. Keep `8eb639d`
-   as the direct-reference rollback boundary until the supported-reader contract is confirmed.
+The callers checked above use names for lookup, configuration and display. `IDENTITY_DB_CUTOVER`
+still needs staging checks on the post-cutover Connection, Sandbox credentials, standing callers and
+launch-to-Session path. Existing Environment schema 10 and Policy schema 23 postflight checks cover
+only the recorded rows and writers. Keep `8eb639d` as the direct-reference rollback boundary until
+the supported-reader contract is confirmed.
 
 The `identity_ownership.md` unknown-UID UI behavior is an explicit legacy-data question, not a reason
 to resolve names to new UIDs. The mandatory mailbox Sandbox-name dependency remains with
