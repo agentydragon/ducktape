@@ -127,6 +127,174 @@ structure GlobalEnv where
   object : Addr
   globalThis : Val
 
+/-! ## The machine stack
+
+What the frame-stack machine (`Machine.lean`) keeps of one function activation: its control and its frames. They
+are plain data, so a suspended activation can live in the heap. -/
+
+/-- How a statement ends, when it does not throw. -/
+inductive Flow where
+  | normal
+  | ret (v : Val)
+  | brk
+  | cont
+  | breakTo (label : Name)
+  | continueTo (label : Name)
+
+/-- What an assignment writes to. -/
+inductive Ref where
+  | name (x : Name)
+  /-- A name that an `import` binds. -/
+  | frozen (x : Name)
+  | prop (base key : Val)
+  /-- A super reference: the home object, its prototype when the reference was made (`none` for
+  null), the receiver and the raw key. -/
+  | superProp (home : Addr) (parent : Option Addr) (receiver key : Val)
+
+/-- A position in a synchronous iteration. -/
+inductive IteratorCursor where
+  | array (source : Addr) (index : Nat)
+  | object (receiver : Addr) (next : Val)
+
+namespace Machine
+
+/-- What a finished control hands to the frame below it. -/
+inductive Ret where
+  | val (v : Val)
+  | vals (vs : List Val)
+  | ref (r : Ref)
+  | unit
+  | flow (f : Flow)
+  | keys (ks : List (Bool × PropertyKey))
+
+/-- What the machine does next. -/
+inductive Control where
+  | expr (env : Env) (e : Expr)
+  /-- An argument or element list, spreads expanded: `vals`. -/
+  | args (env : Env) (es : List Expr)
+  | target (env : Env) (t : Target)
+  /-- The rest of an object literal's properties on the object at `a`: `unit`. -/
+  | props (env : Env) (a : Addr) (ps : List PropDef)
+  /-- The rest of a class body: the field keys, as `evalMembers`. -/
+  | members (env : Env) (proto c : Addr) (ms : List ClassMember)
+  /-- The rest of the fields to define on the object at `a`: `unit`. -/
+  | fields (env : Env) (a : Addr) (fs : List (PropertyKey × Expr))
+  /-- The rest of an optional chain, as `evalChain`. -/
+  | chain (env : Env) (steps : List (ChainStep Expr)) (value receiver : Val) (shorted : Bool)
+  | bind (env : Env) (kind : DeclKind) (pattern : BindingPattern) (value : Val)
+  /-- The rest of an object pattern's properties, read from `value`. -/
+  | bindProps (env : Env) (kind : DeclKind) (props : List (Expr × BindingPattern)) (value : Val)
+  /-- The rest of an array pattern's elements (`bindArrayElements`), then its rest element. -/
+  | bindElems (env : Env) (kind : DeclKind) (elements : List (Option BindingPattern))
+      (cursor : Option IteratorCursor) (rest : Option BindingPattern)
+  /-- An array pattern's rest element, after its elements (`bindArrayPattern`). -/
+  | bindRest (env : Env) (kind : DeclKind) (cursor : Option IteratorCursor) (rest : Option BindingPattern)
+  | stmt (env : Env) (s : Stmt)
+  | stmts (env : Env) (ss : List Stmt)
+  /-- A loop turn, as `loop`. -/
+  | loop (env : Env) (fresh : List Name) (test update : Expr) (body : Stmt) (postTest : Bool)
+  /-- The next turn of a `for … of` loop over `cursor`, as `loopIterator`. -/
+  | forOfNext (env : Env) (kind : DeclKind) (pattern : BindingPattern) (body : Stmt) (cursor : IteratorCursor)
+  /-- One turn of a `for … of` loop on `value`: its scope, binding and body. -/
+  | forOfTurn (env : Env) (kind : DeclKind) (pattern : BindingPattern) (body : Stmt) (value : Val)
+  | ret (r : Ret)
+  | raise (v : Val)
+
+/-- An evaluation context that waits for the control above it. -/
+inductive Frame where
+  -- expressions
+  | objectDone (a : Addr)
+  | arrayDone
+  | baseClassMembers (env : Env) (name : DisplayName) (self : Bool) (ctor : Func) (members : List ClassMember)
+      (c : Addr) (closed : Env)
+  | derivedParent (env : Env) (name : DisplayName) (self : Bool) (members : List ClassMember)
+      (ctor : Option (List Stmt × SuperCall × Func))
+  | derivedMembers (env : Env) (name : DisplayName) (self : Bool) (members : List ClassMember)
+      (ctor : Option (List Stmt × SuperCall × Func)) (c : Addr) (ctorEnv : Env)
+  | getBase (env : Env) (k : Expr)
+  | getKey (base : Val)
+  | superGetKey (env : Env)
+  | chainBase (env : Env) (steps : List (ChainStep Expr)) (superReceiver : Bool)
+  | chainGet (env : Env) (steps : List (ChainStep Expr)) (value : Val)
+  | chainCall (env : Env) (steps : List (ChainStep Expr)) (value receiver : Val)
+  | hasKey (env : Env) (o : Expr)
+  | hasBase (key : Val)
+  | deleteBase (env : Env) (k : Expr)
+  | deleteKey (base : Val)
+  | assignTarget (env : Env) (rhs : Expr)
+  | assignPut (env : Env) (r : Ref)
+  | assignOpTarget (env : Env) (op : BinOp) (rhs : Expr)
+  | assignOpRhs (env : Env) (r : Ref) (op : BinOp) (old : Val)
+  | assignLogicalTarget (env : Env) (op : LogOp) (rhs : Expr)
+  | updateTarget (env : Env) (inc pre : Bool)
+  | callCallee (env : Env) (args : List Expr)
+  | callArgs (callee this : Val)
+  | methodBase (env : Env) (k : Expr) (args : List Expr)
+  | methodKey (env : Env) (base : Val) (args : List Expr)
+  | superCallKey (env : Env) (args : List Expr)
+  | newCallee (env : Env) (args : List Expr)
+  | newArgs (callee : Val)
+  | primArgs (p : Prim)
+  | unaryOperand (op : UnOp)
+  | binaryLeft (env : Env) (op : BinOp) (b : Expr)
+  | binaryRight (op : BinOp) (x : Val)
+  | logicalLeft (env : Env) (op : LogOp) (b : Expr)
+  | condTest (env : Env) (t e : Expr)
+  | seqLeft (env : Env) (b : Expr)
+  -- argument lists and targets
+  | argHead (env : Env) (spread : Bool) (es : List Expr)
+  | argTail (vs : List Val)
+  | targetBase (env : Env) (k : Expr)
+  | targetKey (base : Val)
+  | targetSuperKey (env : Env)
+  -- object literals, class bodies and fields
+  | propsRest (env : Env) (a : Addr) (ps : List PropDef)
+  | propKey (env : Env) (a : Addr) (p : PropDef)
+  | propValue (a : Addr) (key : PropertyKey)
+  | propSpread (a : Addr) (excluded : List Name)
+  | propProto (a : Addr)
+  | memberKey (env : Env) (proto c : Addr) (m : ClassMember) (ms : List ClassMember)
+  | membersCons (field : Option (Bool × PropertyKey))
+  | fieldValue (env : Env) (a : Addr) (k : PropertyKey) (init : Expr) (rest : List (PropertyKey × Expr))
+  -- binding patterns
+  | bindPropKey (env : Env) (kind : DeclKind) (field : BindingPattern) (rest : List (Expr × BindingPattern))
+      (value : Val)
+  | bindPropsRest (env : Env) (kind : DeclKind) (rest : List (Expr × BindingPattern)) (value : Val)
+  /-- Catches a throw of an element's binding to close the iterator (`bindArrayElements`). -/
+  | bindElemGuard (env : Env) (kind : DeclKind) (elements : List (Option BindingPattern))
+      (cursor : Option IteratorCursor) (rest : Option BindingPattern)
+  | bindDefault (env : Env) (kind : DeclKind) (pattern : BindingPattern)
+  -- statements
+  | exprStmt
+  | declStmt (env : Env) (kind : DeclKind) (x : Name)
+  | bindStmt (env : Env) (kind : DeclKind) (pattern : BindingPattern)
+  | unitNormal
+  | retStmt
+  | iteTest (env : Env) (t e : Stmt)
+  | loopInit (env : Env) (init : List Stmt) (test update : Expr) (body : Stmt) (postTest : Bool)
+  | loopTest (env : Env) (fresh : List Name) (test update : Expr) (body : Stmt) (postTest : Bool)
+  | loopBody (env : Env) (fresh : List Name) (test update : Expr) (body : Stmt) (postTest : Bool)
+  | loopPostTest (env : Env) (fresh : List Name) (test update : Expr) (body : Stmt) (postTest : Bool)
+  | loopUpdate (env : Env) (fresh : List Name) (test update : Expr) (body : Stmt) (postTest : Bool)
+  | breakScope
+  | forOfSource (env : Env) (kind : DeclKind) (pattern : BindingPattern) (body : Stmt)
+  | forOfBound (env : Env) (body : Stmt)
+  /-- Catches a turn's completion and throw to close the iterator (`loopIterator`). -/
+  | forOfTurn (env : Env) (kind : DeclKind) (pattern : BindingPattern) (body : Stmt) (cursor : IteratorCursor)
+  | labelScope (label : Name)
+  | labelContinue (label : Name)
+  | throwStmt
+  /-- Catches a throw of the protected statement. -/
+  | catch (env : Env) (param : Option Name) (handler : Stmt)
+  /-- Catches every completion of the protected statement to run the finalizer. -/
+  | finally (env : Env) (finalizer : Stmt)
+  | afterFinally (body : Except Val Flow)
+  | stmtsRest (env : Env) (ss : List Stmt)
+
+abbrev Config := Control × List Frame
+
+end Machine
+
 /-- What a callable object runs. `fields` are the instance fields of a class constructor. -/
 inductive Code where
   /-- An implicit derived constructor forwards to its current internal prototype. -/
