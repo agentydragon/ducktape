@@ -5047,6 +5047,9 @@ spec:
     - secret:
         key: ca.crt
         name: agentplane-plaid-postgres-ca
+    - secret:
+        key: ca.crt
+        name: agentplane-staging-postgres-ca
   target:
     configMap:
       key: ca-certificates.crt
@@ -9022,6 +9025,22 @@ data:
 
     The route must be enabled in the deployment. `psql` reports proxy refusals as PostgreSQL errors;
     check the live PostgreSQL rule and credential before retrying.
+
+    ### Agentplane staging databases
+
+    If `agentplane egress rules` lists `agentplane-postgres-read`, a Pod Sandbox can check the Sampler connection with
+
+    ```sh
+    PGPASSWORD=agentplane-credential-agentplane-postgres-read \
+    psql "host=postgres-ro.agentplane-staging.svc.cluster.local hostaddr=127.0.0.1 port=15432 \
+    dbname=central_sampler user=agentplane_reader sslmode=verify-full sslrootcert=$SSL_CERT_FILE gssencmode=disable" \
+      -X -c 'SELECT current_database(), pg_is_in_recovery()'
+    ```
+
+    Choose another `dbname` from the same rule to switch services. History uses `sandbox_service` and
+    Sessions uses `session_dispatcher`. The replica can lag or be unavailable during failover.
+    PostgreSQL limits the reader to reviewed service tables. Results can include private conversations,
+    tool output and captured HTTP bodies across Identities. Prefer aggregates for storage diagnostics.
 
     ## Diagnose a refusal
 
@@ -21589,6 +21608,202 @@ spec:
   referencePolicies:
     credentials:
       plaid-postgres-read:
+        resolve: Always
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agentplane-staging-agentplane-postgres-read-reader
+  namespace: agentplane-staging
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - postgres-agentplane-reader
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-staging-agentplane-postgres-read-reader
+  namespace: agentplane-staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agentplane-staging-agentplane-postgres-read-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: external-creds-reader
+    namespace: agentplane-staging-egress-credentials
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-agentplane-staging-agentplane-postgres-read-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - agentplane-staging-egress-credentials
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: external-creds-reader
+      remoteNamespace: agentplane-staging
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: agentplane-postgres-read
+  namespace: agentplane-staging-egress-credentials
+spec:
+  data:
+    - remoteRef:
+        key: postgres-agentplane-reader
+        property: password
+      secretKey: password
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-agentplane-staging-agentplane-postgres-read-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Retain
+    name: agentplane-postgres-read
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agentplane-staging-postgres-ca-reader
+  namespace: cert-manager
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agentplane-staging-staging-postgres-ca-reader
+  namespace: agentplane-staging
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - postgres-ca
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-staging-staging-postgres-ca-reader
+  namespace: agentplane-staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agentplane-staging-staging-postgres-ca-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: agentplane-staging-postgres-ca-reader
+    namespace: cert-manager
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-agentplane-staging-staging-postgres-ca-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - cert-manager
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: agentplane-staging-postgres-ca-reader
+      remoteNamespace: agentplane-staging
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: agentplane-staging-postgres-ca
+  namespace: cert-manager
+spec:
+  data:
+    - remoteRef:
+        key: postgres-ca
+        property: ca.crt
+      secretKey: ca.crt
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-agentplane-staging-staging-postgres-ca-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Retain
+    name: agentplane-staging-postgres-ca
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: EgressCredential
+metadata:
+  name: agentplane-postgres-read
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    description: Read reviewed tables across all Agentplane databases on a staging replica. Includes private Session history and tool data across Identities. Excludes OAuth token tables. Use the placeholder as the PostgreSQL password.
+    source:
+      secretRef:
+        key: password
+        name: agentplane-postgres-read
+    targets:
+      - method: postgresPassword
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: agentplane-postgres-read
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    rules:
+      - credentialRef:
+          name: agentplane-postgres-read
+        postgres:
+          clusterInternal: true
+          databases:
+            - app
+            - actions
+            - egress
+            - mcp_edge
+            - notifications
+            - sandbox_service
+            - session_dispatcher
+            - central_sampler
+            - policy
+            - environments
+          host: postgres-ro.agentplane-staging.svc.cluster.local
+          port: 5432
+          username: agentplane_reader
+        type: postgres
+  referencePolicies:
+    credentials:
+      agentplane-postgres-read:
         resolve: Always
 ---
 apiVersion: rbac.authorization.k8s.io/v1

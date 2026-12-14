@@ -55,6 +55,14 @@ The proxy verifies TLS on
 both legs and authenticates each independently. The agent can execute everything the database
 role permits. The proxy supports PostgreSQL protocol 3.0 and rejects replication startup.
 
+In staging, an operator can bind the `agentplane-postgres-read` PolicySet to a selected Identity
+for read access across the Agentplane service databases. It has no default binding. The route
+uses the replica-only `postgres-ro` Service and the `agentplane_reader` login. The
+[table allowlist](../../cluster/cdk8s/agentplane/reader_tables.py) excludes browser sessions,
+OAuth tokens, state and verifiers, and Web Push credentials and endpoints. The grant still exposes
+private data across Identities, including user-supplied secrets in messages, tool results or
+retained HTTP bodies. See the [connection example](docs/agents/credentials.md#agentplane-staging-databases).
+
 Enable central PostgreSQL egress with a complete `postgres` settings block:
 
 ```yaml

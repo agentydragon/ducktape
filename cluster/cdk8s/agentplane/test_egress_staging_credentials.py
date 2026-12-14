@@ -8,7 +8,7 @@ import pytest_bazel
 from cdk8s import App, Chart
 
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
-from cluster.cdk8s.agentplane import gaffer_archive
+from cluster.cdk8s.agentplane import gaffer_archive, staging
 from cluster.cdk8s.agentplane.egress_credentials import STAGING_CREDENTIALS_NAMESPACE
 from cluster.cdk8s.agentplane.egress_staging_credentials import (
     AIQUOTA_READ_POLICY,
@@ -22,9 +22,7 @@ from cluster.cdk8s.testing.manifests import find_resource
 @pytest.fixture(scope="module")
 def credentials(scratch_app_factory: Callable[[], App]) -> list[dict[str, Any]]:
     chart = Chart(scratch_app_factory(), "credentials")
-    add_staging_egress_credentials(
-        chart, namespace="agentplane-staging", credentials_namespace=STAGING_CREDENTIALS_NAMESPACE
-    )
+    add_staging_egress_credentials(chart, env=staging.ENV)
     return chart.to_json()
 
 
@@ -34,6 +32,7 @@ def credentials(scratch_app_factory: Callable[[], App]) -> list[dict[str, Any]]:
         ("finance-agent-agentplane", "gitlab", "finance-agent-agentplane", "password"),
         ("finance-agent-haku", "gitlab", "finance-agent-haku", "password"),
         ("haku-gitlab", "gitlab", "haku-gitlab", "token"),
+        ("agentplane-postgres-read", "agentplane-staging", "postgres-agentplane-reader", "password"),
         ("plaid-postgres-read", "plaid-mcp", "plaid-mcp-db-readonly", "password"),
         ("postscanmail-read", "postscanmail-mcp", "postscanmail-mcp-api-key", "POSTSCANMAIL_API_KEY"),
         (
@@ -221,10 +220,6 @@ def test_quest_bearer_has_its_own_secret_and_network_access(credentials: list[di
     } in network["spec"]["egress"]
 
 
-if __name__ == "__main__":
-    pytest_bazel.main()
-
-
 def test_plaid_postgres_rule_binds_exact_read_only_endpoint(credentials: list[dict[str, Any]]) -> None:
     name = "plaid-postgres-read"
     assert find_resource(credentials, "EgressCredential", name)["spec"]["forProvider"]["targets"] == [
@@ -247,3 +242,41 @@ def test_plaid_postgres_rule_binds_exact_read_only_endpoint(credentials: list[di
     assert ca_copy["spec"]["data"] == [
         {"secretKey": "ca.crt", "remoteRef": {"key": "plaid-mcp-db-ca", "property": "ca.crt"}}
     ]
+
+
+def test_agentplane_postgres_is_replica_only(credentials: list[dict[str, Any]]) -> None:
+    name = "agentplane-postgres-read"
+    credential = find_resource(credentials, "EgressCredential", name)["spec"]["forProvider"]
+    assert credential["targets"] == [{"method": "postgresPassword"}]
+    assert credential["source"] == {"secretRef": {"name": name, "key": "password"}}
+    [rule] = find_resource(credentials, "PolicySet", name)["spec"]["forProvider"]["rules"]
+    assert rule == {
+        "type": "postgres",
+        "credentialRef": {"name": name},
+        "postgres": {
+            "host": "postgres-ro.agentplane-staging.svc.cluster.local",
+            "port": 5432,
+            "databases": [
+                "app",
+                "actions",
+                "egress",
+                "mcp_edge",
+                "notifications",
+                "sandbox_service",
+                "session_dispatcher",
+                "central_sampler",
+                "policy",
+                "environments",
+            ],
+            "username": "agentplane_reader",
+            "clusterInternal": True,
+        },
+    }
+    ca_copy = find_resource(credentials, "ExternalSecret", "agentplane-staging-postgres-ca", namespace="cert-manager")
+    assert ca_copy["spec"]["data"] == [
+        {"secretKey": "ca.crt", "remoteRef": {"key": "postgres-ca", "property": "ca.crt"}}
+    ]
+
+
+if __name__ == "__main__":
+    pytest_bazel.main()

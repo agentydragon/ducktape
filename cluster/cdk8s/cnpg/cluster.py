@@ -99,6 +99,17 @@ class PostgresRef:
             pods=Pods(namespace=self.namespace, labels=(("cnpg.io/cluster", self.name),)),
         )
 
+    @property
+    def ro(self) -> ServiceRef:
+        """CNPG's replica-only Service, which has no endpoints without a ready standby."""
+        return ServiceRef(
+            name=f"{self.name}-ro",
+            port=PORT,
+            pods=Pods(
+                namespace=self.namespace, labels=(("cnpg.io/cluster", self.name), ("cnpg.io/instanceRole", "replica"))
+            ),
+        )
+
 
 def same_owner_initdb(
     name: str, *, secret: SecretRef | None = None, locale_c_type: str | None = None, locale_collate: str | None = None
