@@ -124,7 +124,7 @@ from cluster.cdk8s.agentplane.egress_credentials import (
 )
 from cluster.cdk8s.agentplane.egress_staging_credentials import (
     PLAID_PGWEB_CREDENTIAL,
-    PLAID_POSTGRES_CA_COPY,
+    POSTGRES_CA_COPIES,
     add_staging_egress_credentials,
 )
 from cluster.cdk8s.agentplane.environment import (
@@ -154,6 +154,7 @@ from cluster.cdk8s.agentplane.model_selections import (
     model_configs,
 )
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE, kubernetes_accounts_namespace
+from cluster.cdk8s.agentplane.reader_tables import READER_TABLES
 from cluster.cdk8s.agentplane.sandbox_pod import (
     SECRET_NAME as SANDBOX_SECRET_NAME,
     TOOL_CONFIG_GRANT,
@@ -1129,11 +1130,14 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             resize_in_use_volumes=True,
             log_min_duration_statement="1s",
             http_body_monitor=True,
+            database_reader=READER_TABLES,
+            # Trial LZ4 WAL compression for staging's raw WAL; keep checkpoint settings unchanged.
+            wal_compression="lz4",
         ),
         environment_template_name=POD_TEMPLATE,
         environment_tools_image=_ENVIRONMENT_TOOLS_IMAGE,
         environment_runtime_key_files=(_BUILDBUDDY_KEY,),
-        egress_upstream_ca_secret=PLAID_POSTGRES_CA_COPY,
+        egress_upstream_ca_secrets=POSTGRES_CA_COPIES,
     )
     _allow_http_body_job_mimir_queries(chart, env)
     EnvironmentSandboxTemplate(
@@ -1401,9 +1405,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         namespace=kubernetes_accounts_namespace(env.namespace),
         proxy_namespace=env.namespace,
     )
-    add_staging_egress_credentials(
-        chart, namespace=env.namespace, credentials_namespace=env.egress.credentials_namespace
-    )
+    add_staging_egress_credentials(chart, env=env)
     return chart
 
 

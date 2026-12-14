@@ -253,6 +253,79 @@ private def parseGraph (text : String) : IO GraphState := do
   let input ← IO.ofExcept (({} : GraphInput).push file)
   IO.ofExcept (GraphState.init [] file.name input)
 
+private abbrev requestWorld (raises : Bool) : World where
+  σ := Nat
+  init := 0
+  step := fun _ _ _ n => (.unknown "unexpected primitive", n)
+  hostRef := fun
+    | .binding "ask", n => some (.identity "ask", n)
+    | _, _ => none
+  talk := fun
+    | .host "ask" (.prim .undef) [.prim (.num 1)] false, 0 =>
+      (if raises then .throw (.prim (.num 9)) else .done (.prim (.num 1)), 1)
+    | _, n => (.unknown "unexpected host call", n)
+
+/-- The provider owns the tag and its captured cell. A throwing reply
+leaves the write visible but the entry's result uninitialized. -/
+private def installedMoveTest : IO Unit := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource
+    "export let seen = 0; export function tag(strings) { seen = 1; return ask(seen); } export const result = tag`x`;")
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  match initialized : GraphState.init [] file.name input with
+  | .error why => throw (IO.userError why)
+  | .ok graph =>
+    let move : MoveOperation := ⟨file.name, "provider.mjs", [0, 1], .exact []⟩
+    match accepted : graph.apply (.move move) [] with
+    | .error why => throw (IO.userError why.reason)
+    | .ok next =>
+      let .isTrue ordered := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
+        | throw (IO.userError "the move lost ordered links")
+      let original ← IO.ofExcept graph.originalLink
+      let output ← IO.ofExcept (LinkedInput.installTemplates next.checked.program next.templates)
+      unless (next.checked.program.find templateProviderName).isNone && (output.find templateProviderName).isSome &&
+          (output.find move.target).isSome && (SyntaxMatch.programEq output next.layout.installed).isSome do
+        throw (IO.userError "missing installed template or provider")
+      -- Retargeting result looks harmless on return (both cells hold 1)
+      -- but hides its uninitialized read on a throw.
+      let wrong := { output with modules := output.modules.map fun m =>
+        if m.name != output.entry then m else
+          { m with exports := m.exports.map fun (name, localName) =>
+            (name, if name == "result" then "seen" else localName) } }
+      let .error refusal := checkMoveSchedule [] graph.installed wrong true
+        | throw (IO.userError "accepted the earlier write as the result")
+      unless refusal.reason.startsWith "entry exports do not resolve to the same live cells" do
+        throw (IO.userError refusal.reason)
+      for raises in [false, true] do
+        let w := requestWorld raises
+        have admitted : HostPromise.Worlds [] w := by simp [HostPromise.Worlds]
+        let source := original.link.forWorld w next.startupDisplay
+        match trace : traceUnits 64 0 (unitsOf source.linked) source.ready with
+        | .normal _ final =>
+          have _transfer := GraphState.apply_startupTraceRead initialized accepted ordered admitted source
+            (fuel := 64) (final := final) (ending := .ok ()) ⟨_, trace⟩
+          if raises then throw (IO.userError "lost the source throw")
+        | .stopped _ final _ (.threw value) =>
+          have _transfer := GraphState.apply_startupTraceRead initialized accepted ordered admitted source
+            (fuel := 64) (final := final) (ending := .error value) ⟨_, _, trace⟩
+          unless raises && value == .num 9 do throw (IO.userError "unexpected source throw")
+        | _ => throw (IO.userError "source did not reach an ending")
+        let some cells := exports w graph.installed | throw (IO.userError "missing source exports")
+        let some seen := cells.lookup "seen" | throw (IO.userError "missing seen")
+        let some result := cells.lookup "result" | throw (IO.userError "missing result")
+        let some moved := exports w output | throw (IO.userError "missing output exports")
+        unless seen != result && moved.lookup "seen" == some seen && moved.lookup "result" == some result do
+          throw (IO.userError "changed live cells")
+        let final ← match runProgram w next.startupDisplay 64 output with
+          | .ok () s => if raises then throw (IO.userError "missing throw") else pure s
+          | .throw (.num 9) s => if raises then pure s else throw (IO.userError "unexpected throw")
+          | _ => throw (IO.userError "wrong output ending")
+        unless (show Nat from final.world.state) == 1 && (readCell seen final matches .ok (.num 1) _) do
+          throw (IO.userError "lost the host call or earlier write")
+        if raises then
+          unless readCell result final matches .throw .. do throw (IO.userError "initialized after throw")
+        else unless readCell result final matches .ok (.num 1) _ do throw (IO.userError "lost the reply")
+
 open CoreJS.HoistedFunctionLink in
 /-- Move both hoisted functions to a provider. The entry still calls the
 same function with the same callback, even before dispatch has replied. -/
@@ -383,6 +456,18 @@ private def terminalExportTest : IO Unit := do
       throw (IO.userError refusal.reason)
   | _, _, _ => throw (IO.userError "expected a linked terminal call and entry exports")
 
+-- A diagnostic cannot supply a certificate for a different world, bound
+-- or display, even with the same original and promise profile.
+example {p ps} (link : CheckedLink p World.probe []) (base other : World)
+    (display otherDisplay : Display) :
+    Except String (PLift (StartupCompletes ps p display (ReferenceRun.select link ps base).1 referenceFuel)) := by
+  let w := (ReferenceRun.select link ps base).1
+  let cert := (ReferenceRun.of link ps base display).certificate
+  fail_if_success have : Except String (PLift (StartupCompletes ps p display other referenceFuel)) := cert
+  fail_if_success have : Except String (PLift (StartupCompletes ps p display w 0)) := cert
+  fail_if_success have : Except String (PLift (StartupCompletes ps p otherDisplay w referenceFuel)) := cert
+  exact cert
+
 /-- The two independently valid splits compute the same result but put
 different literals in the worker. Only one is the certified installation. -/
 private def graphReadbackTest : IO Unit := do
@@ -509,6 +594,7 @@ public def main : IO Unit := do
   EsmSplit.Approaches.Operations.endingReadTest true
   EsmSplit.Approaches.Operations.publicationTest
   EsmSplit.Approaches.Operations.hostApplyTest
+  EsmSplit.Approaches.Operations.installedMoveTest
   EsmSplit.Approaches.Operations.orderedGraphTest
   EsmSplit.Approaches.Operations.reachedCallTest
   EsmSplit.Approaches.Operations.terminalExportTest

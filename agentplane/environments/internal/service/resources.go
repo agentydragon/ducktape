@@ -57,6 +57,14 @@ func (s *Service) BatchGetEnvironmentResourceSummaries(ctx context.Context, requ
 		return nil, err
 	}
 	targets := request.GetTargets()
+	if uids := request.GetEnvironmentUids(); len(uids) > 0 {
+		if len(targets) > 0 || len(uids) > 100 {
+			return nil, status.Error(codes.InvalidArgument, "supply only one list of 1..100 Environment UIDs")
+		}
+		for _, uid := range uids {
+			targets = append(targets, &identitypb.EnvironmentTarget{Uid: uid})
+		}
+	}
 	if selectors := request.GetEnvironments(); len(selectors) > 0 {
 		if len(targets) > 0 || len(selectors) > 100 {
 			return nil, status.Error(codes.InvalidArgument, "supply only one list of 1..100 Environment selectors")

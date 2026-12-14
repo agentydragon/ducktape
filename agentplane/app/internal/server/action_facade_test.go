@@ -125,7 +125,7 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 	if service.created.GetName() != "created" || service.created.GetTemplate() != "pod" ||
 		service.deleted.GetNamespace() != "agentplane" || service.deleted.GetName() != "created" || service.deleted.GetUid() != "sandbox-uid" ||
 		service.recordTarget.GetNamespace() != "agentplane" || service.recordTarget.GetName() != "created" || service.recordTarget.GetUid() != "sandbox-uid" ||
-		service.identityChange.GetTarget() != nil || service.identityChange.GetEnvironment().GetUid() != "sandbox-uid" || service.identityChange.GetActingIdentity().GetUid() != "actor-uid" {
+		service.identityChange.GetTarget() != nil || service.identityChange.GetEnvironmentUid() != "sandbox-uid" || service.identityChange.GetActingIdentity().GetUid() != "actor-uid" {
 		t.Fatalf("generated facade requests: create=%+v delete=%+v record=%+v change=%+v", service.created, service.deleted, service.recordTarget, service.identityChange)
 	}
 	if len(service.authorization) != 0 {

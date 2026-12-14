@@ -184,6 +184,7 @@ flowchart LR
     guest_agent -.->|optional PostgreSQL TLS :15432| relay
     relay -->|mTLS Runtime SVID :8888| egress
     egress -.->|verified TLS and substituted database login| externalPostgres
+    egress -.->|staging reader grant, verified TLS and substituted login| apReplica[(Agentplane PostgreSQL replica)]
     agent -.->|local Rules gRPC :3130| sidecar
     sidecar -.->|service SVID TLS through CONNECT| egress
     guest_agent -.->|local Rules gRPC :3130| relay
@@ -802,6 +803,7 @@ flowchart LR
     runner -.->|optional PostgreSQL TLS :15432| sidecar
     guest -.->|optional PostgreSQL TLS :15432| relay
     egress -.->|verified TLS and substituted database login| externalPostgres
+    egress -.->|staging reader grant, verified TLS and substituted login| apReplica[(Agentplane PostgreSQL replica)]
     nonSandbox[Action boxes] -->|mTLS box SVID :8888| egress
     standing[Haku UI and Anki sidecars] -->|mTLS standing SVID :8888| egress
     app -->|EgressAdmin mTLS gRPC :8081; App SVID| egress

@@ -782,11 +782,19 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
 
 private theorem GraphState.init_installed {ps entry input state}
     (initialized : GraphState.init ps entry input = .ok state) :
-    state.Installed ∧ state.layout.moves = [] ∧ state.widths = input.widths := by
+    state.Installed ∧ state.layout.moves = [] ∧ state.widths = input.widths ∧
+      LinkedInput.installTemplates state.before state.templates = .ok state.installed := by
   simp only [GraphState.init, bind, Except.bind, pure, Except.pure] at initialized
   repeat' first | contradiction | split at initialized
   cases initialized
-  exact ⟨⟨‹LinkedInput.installTemplates _ _ = .ok _›, ‹PLift _›.down⟩, rfl, rfl⟩
+  have installed := ‹LinkedInput.installTemplates _ _ = .ok _›
+  exact ⟨⟨installed, ‹PLift _›.down⟩, rfl, rfl, installed⟩
+
+/-- The original link uses the input graph with its registered templates installed. -/
+theorem GraphState.init_installation {ps entry input state}
+    (initialized : GraphState.init ps entry input = .ok state) :
+    LinkedInput.installTemplates state.before state.templates = .ok state.installed :=
+  (init_installed initialized).2.2.2
 
 /-- Apply a rename to the part that holds its module. `facts` gives an
 original module's rename facts, so a caller renaming many bindings can scan
@@ -1021,6 +1029,132 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) (mov
 private theorem of_mapError_ok {x : Except ε α} {f : ε → δ} {v : α}
     (h : x.mapError f = .ok v) : x = .ok v := by
   cases x <;> cases h <;> rfl
+
+private theorem collectRows {α β γ : Type} {files : Array α} {initial final : β}
+    {step : α → β → Except String (ForInStep β)} (rows : β → List γ) (row : α → γ)
+    (one : ∀ x s, ∃ t, step x s = .ok (.yield t) ∧ rows t = rows s ++ [row x])
+    (done : forIn files initial step = .ok final) :
+    rows final = rows initial ++ files.toList.map row := by
+  rw [← Array.forIn_toList] at done
+  generalize files.toList = xs at *
+  induction xs generalizing initial with
+  | nil => cases done; simp
+  | cons x xs ih =>
+    obtain ⟨t, yieldStep, added⟩ := one x initial
+    simp only [List.forIn_cons, yieldStep, bind, Except.bind] at done
+    rw [ih done, added]
+    simp
+
+/-- Every file, including a selectively lowered helper, gets the flag
+computed from its discovery name. Keep the exact original module too. -/
+theorem GraphState.init_sources {ps entry input state}
+    (initialized : GraphState.init ps entry input = .ok state) :
+    state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) =
+      input.files.toList.map (fun x => (x.1.name, x.2.1, input.standIns.contains x.1.name)) := by
+  simp only [GraphState.init, bind, Except.bind, pure, Except.pure] at initialized
+  repeat' first | contradiction | split at initialized
+  cases initialized
+  rename_i loop _ _ _ _ _ _ _ _ _
+  exact collectRows (done := loop)
+    (fun s => s.2.1.toList.map (fun p => (p.file.name, p.original, p.standIn)))
+    (fun x => (x.1.name, x.2.1, input.standIns.contains x.1.name))
+    (fun x s => ⟨_, rfl, by simp⟩)
+
+/-- Full decoding appends a file and keeps the set of summarized providers. -/
+theorem GraphInput.push_sources {input next : GraphInput} {file}
+    (pushed : input.push file = .ok next) :
+    next.standIns = input.standIns ∧ ∃ original sites,
+      next.files = input.files.push (file, original, sites) := by
+  simp only [GraphInput.push, bind, Except.bind, pure, Except.pure] at pushed
+  repeat' first | contradiction | split at pushed
+  cases pushed
+  exact ⟨rfl, _, _, rfl⟩
+
+/-- The selective and whole-module paths both record the requested name. -/
+theorem GraphInput.pushStandIn_sources {input next : GraphInput} {name summary deps}
+    (pushed : input.pushStandIn name summary = .ok (next, deps)) :
+    next.standIns = input.standIns ++ [name] ∧ ∃ file original,
+      next.files = input.files.push (file, original, []) ∧ file.name = name := by
+  unfold GraphInput.pushStandIn at pushed
+  have result := of_mapError_ok pushed
+  simp only [bind, Except.bind, pure, Except.pure] at result
+  repeat' first | contradiction | split at result
+  cases result
+  refine ⟨rfl, _, _, rfl, ?_⟩
+  simp only [Option.getD]
+  split
+  · rename_i found
+    simp only [Option.bind_eq_some_iff, Option.some.injEq] at found
+    obtain ⟨_, _, _, _, _, fromAST, _, _, rfl⟩ := found
+    simp only [Except.toOption] at fromAST
+    split at fromAST <;> try contradiction
+    cases fromAST
+    rename_i decoded
+    simp only [GraphModule.fromAST, bind, Except.bind, pure, Except.pure] at decoded
+    repeat' first | contradiction | split at decoded
+    cases decoded
+    rfl
+  · rfl
+
+private theorem GraphInput.pushMany_keeps {input next : GraphInput} {files : List GraphModule}
+    (rest : files.foldlM GraphInput.push input = .ok next) :
+    next.standIns = input.standIns ∧ ∀ row ∈ input.files, row ∈ next.files := by
+  induction files generalizing input with
+  | nil => cases rest; simp
+  | cons file files ih =>
+    rw [List.foldlM_cons] at rest
+    cases step : input.push file with
+    | error why => rw [step] at rest; contradiction
+    | ok mid =>
+      rw [step] at rest
+      obtain ⟨flags, _, _, added⟩ := push_sources step
+      obtain ⟨same, kept⟩ := ih (input := mid) rest
+      refine ⟨same.trans flags, fun row mem => kept row ?_⟩
+      rw [added]
+      exact Array.mem_push.mpr (.inl mem)
+
+private theorem GraphState.init_provider {input discovered : GraphInput} {ps entry state}
+    {files : List GraphModule} {file original sites}
+    (present : (file, original, sites) ∈ input.files)
+    (rest : files.foldlM GraphInput.push input = .ok discovered)
+    (initialized : GraphState.init ps entry discovered = .ok state) :
+    (file.name, original, input.standIns.contains file.name) ∈
+      state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) := by
+  obtain ⟨same, kept⟩ := GraphInput.pushMany_keeps rest
+  rw [init_sources initialized, same]
+  exact List.mem_map.mpr ⟨(file, original, sites), by simpa using kept _ present, rfl⟩
+
+/-- A summarized provider stays marked after later full decodes, even
+when every selected declaration is concrete. -/
+theorem GraphState.init_standIn {input preview discovered : GraphInput} {name summary deps}
+    {files : List GraphModule} {ps entry state}
+    (added : input.pushStandIn name summary = .ok (preview, deps))
+    (rest : files.foldlM GraphInput.push preview = .ok discovered)
+    (initialized : GraphState.init ps entry discovered = .ok state) :
+    ∃ part ∈ state.parts, part.file.name = name ∧ part.standIn = true := by
+  obtain ⟨flags, file, original, appended, named⟩ := GraphInput.pushStandIn_sources added
+  have row := init_provider (file := file) (original := original) (sites := [])
+    (by simp [appended]) rest initialized
+  have marked : preview.standIns.contains file.name = true := by simp [named, flags]
+  rw [marked, named] at row
+  obtain ⟨part, inside, eq⟩ := List.mem_map.mp row
+  exact ⟨part, by simpa using inside, (Prod.mk.inj eq).1, (Prod.mk.inj (Prod.mk.inj eq).2).2⟩
+
+/-- A fully decoded file keeps its original module and unmarked status.
+Discovery must not have already summarized the same name. -/
+theorem GraphState.init_decoded {input full discovered : GraphInput} {file : GraphModule}
+    {files : List GraphModule} {ps entry state}
+    (fresh : input.standIns.contains file.name = false)
+    (added : input.push file = .ok full)
+    (rest : files.foldlM GraphInput.push full = .ok discovered)
+    (initialized : GraphState.init ps entry discovered = .ok state) :
+    ∃ original sites, full.files = input.files.push (file, original, sites) ∧
+      (file.name, original, false) ∈ state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) := by
+  obtain ⟨flags, original, sites, appended⟩ := GraphInput.push_sources added
+  refine ⟨original, sites, appended, ?_⟩
+  have row := init_provider (file := file) (original := original) (sites := sites)
+    (by simp [appended]) rest initialized
+  rwa [flags, fresh] at row
 
 private theorem GraphState.check_installed {state : GraphState} {parts moves layout}
     (accepted : state.check parts moves = .ok layout) :
@@ -2051,7 +2185,7 @@ theorem GraphState.applyAll_placement {ps entry input} {state next : GraphState}
     (initialized : GraphState.init ps entry input = .ok state)
     (accepted : applyAll (·.apply · existing) state ops = .ok next) :
     PlacementIntent.Realizes state.before input.widths (ops.flatMap Operation.moveOps) next.checked.program := by
-  obtain ⟨start, empty, widths⟩ := init_installed initialized
+  obtain ⟨start, empty, widths, _⟩ := init_installed initialized
   obtain ⟨_, original, install, moves, sizes⟩ := applyAll_installed accepted
   have placed := (install start).2
   rwa [moves, empty, List.nil_append, sizes, widths, original] at placed
