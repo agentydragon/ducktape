@@ -2949,6 +2949,26 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_reentry_paths",
+    testonly = True,
+    srcs = ["Operations/ReentryPaths.lean"],
+    module_system = True,
+    deps = [
+        ":operations_retained_alias",
+        ":operations_tree_prefix",
+    ],
+)
+
+lean_proof_test(
+    name = "reentry_paths_axioms_test",
+    modules = ["Operations.ReentryPaths"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ReentryPaths.Delivery.retained",
+    ],
+    deps = [":operations_reentry_paths"],
+)
+
+lean_library(
     name = "operations_tree_prefix",
     testonly = True,
     srcs = ["Operations/TreePrefix.lean"],
