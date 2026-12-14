@@ -2287,6 +2287,8 @@ lean_proof_test(
         "CoreJS.ConstantCallSwap.calleeAfterPrefix",
         "CoreJS.ConstantCallSwap.check?",
         "CoreJS.ConstantCallSwap.independent",
+        "CoreJS.ConstantCallSwap.save",
+        "CoreJS.ConstantCallSwap.savedAfterPrefix",
     ],
     deps = [":corejs_constant_call_swap"],
 )
