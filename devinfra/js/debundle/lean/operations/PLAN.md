@@ -8,7 +8,7 @@ actually write. A re-export alone earns no credit for placing an implementation.
 
 ## Progress and next steps (2026-12-13)
 
-**D1 is open.** [Devel at a3777003ec](https://github.com/agentydragon/ducktape/commit/a3777003eceddc5f38869ee1abf19f0460ef63ad)
+**D1 is open.** [Devel at adfb41caaa](https://github.com/agentydragon/ducktape/commit/adfb41caaab032e949c3978db9b31b73b7af9ad8)
 checks the program decoded from staged files after template installation.
 The proofs use the final accepted names.
 
@@ -41,15 +41,34 @@ an Acorn statement or edit its emitted imports to exercise that rule.
 
 ## Next milestone
 
-**Move an initializer across the host call.** The checked exchange swaps
-two initializers before registration. Moving one across registration can
-change both the state at the call and the remaining statements. Prove
-which differences are invisible to the host and every permitted continuation.
-Equal startup outcomes alone do not establish those premises.
+[Strict publication](Operations/Main.lean) still requires `all-outcomes` and
+normal synchronous startup in an admitted world.
 
-1. Split the writer and its mutable cell across owners. Exchange an initializer across a host call after an effectful prefix. Keep a public alias, a refused request and a rename. Replay the accepted IDs and derive the final display, installed programs and public cell identities from that log and one staged decode.
-2. Match each request and retained handle in both directions. For every permitted return, throw and reentry, follow the write through the continuation to the live export. Call the same handle again and read the live cell after its next write. Check that only the handled path reaches confirmation. Cover finite prefixes without assuming a completed startup.
-3. Change only a branch missed by one recording, then separately drop a write. Require each mutation to fail its own check. Exercise the published entry in Node, check refusals leave no output or certificate and audit the Lean axioms.
+**Across registration (#24548, #24576).** [Reentry](Operations/GraphRetainedReplyTest.lean)
+can change a public sample even when both runs return normally. For a private
+Boolean `const`, the [frame check](Operations/RegistrationFrame.lean) verifies
+both linked schedules, matching initial states and exports, and an uninitialized
+cell in its own region. Public roots and reachable state must exclude that
+region. The prefix and call must neither capture it nor allocate there.
+This proves normal equivalence only. In the [controls](Operations/RegistrationFrameTest.lean),
+the same host throw leaves `flag` initialized on just one side, refuting
+`all-outcomes`. The idempotent store `var flag = undefined` preserves its
+link-time value and passes the exact check even on a throw.
+
+**Next:** Carry the idempotent crossing through a staged split with the
+callback and writer in separate modules. Check the live write on return and
+throw. Reject a lost write or changed public cell; refuse the private frame
+if the callback captures the flag.
+
+**Exact swaps (#24577).** [Local proof search](../EsmSplit/CoreJS/ExactProjectedSwap.lean)
+now tries a literal allocation beside a scalar. Both units still need independent
+regions and uniform bounded runs. The [strict split](graph_exchange_test.mjs)
+certifies an array and scalar in either order. Advancing an array that reads
+the scalar would enter its temporal dead zone.
+
+**Next:** Move a literal across two independent scalars and check both swaps
+against the emitted graph. If either scalar supplies an element, refuse the
+move before publication, even if the other swap succeeds.
 
 **Queued work.** The [job observer](../EsmSplit/CoreJS/JobObservation.lean)
 compares queue order and the heap reachable from jobs separately from the
@@ -60,16 +79,28 @@ distinguishes two otherwise identical synchronous views. The
 an empty queue for user throws and engine-error stops. An `unknown` stop
 has no such premise.
 
-[The test-only `.then` step](Operations/GraphReadbackThenStep.lean) uses the
-same normal startup state on both sides of the decoded exchange. It checks
-the saved handler, its captured cell and the resolving functions. In the
-[regression](Operations/GraphReadbackTraceTest.lean), the handler advances
-`progress` from 1 to 2 and the derived promise fulfills with `undefined`.
-A changed resolver, handler or capture blocks the step, as does a rejection job.
+**Bounded reactions (#24575, #24587).** After normal startup the
+[test-only step](Operations/GraphReadbackThenStep.lean) checks the FIFO head,
+closure capture and resolving functions. A [throwing handler](Operations/GraphReadbackRejection.lean)
+writes and throws `43`, rejecting its derived promise. The
+[bounded continuation](Operations/GraphReadbackContinuation.lean) preserves
+intermediate states across staged decode and template installation. In the
+[executable check](Operations/GraphReadbackTraceTest.lean), `progress` goes
+3 → 34 → 345. The waiting job fulfills its promise with `undefined`. The
+rejection listener then fulfills its own promise with `43`, leaving the queue
+empty in this example.
+[Node](exchanged_export_read_test.mjs) confirms the public results on both
+entries. The CLI does not schedule jobs.
+
+**Next:** Have the throwing handler enqueue another job before it throws.
+Require the waiting job, new job and rejection listener in that order.
+Fail on a reordered queue, changed capture or wrong resolver. Neither
+`unknown` nor exhausted fuel counts as a throw or a successful step.
+
 The [discarded await](../EsmSplit/CoreJS/AwaitFulfillment.lean) has no result
 capability. [Settling its outer promise](../debug/queued_reaction/QueuedReaction/Resume.lean)
 with a Boolean leaves the next job runnable.
-Neither case establishes general settlement, host scheduling or queue draining.
+These bounded checks do not establish general settlement or host scheduling.
 
 ## Test inputs
 
@@ -105,7 +136,7 @@ passed. These tests ask different questions:
 
 ## The first theorem
 
-Prove [D1 in the design review](../plans/design_review.md#d-proof) for the CoreJS programs that Operations actually checks. Extend the exchange before registration to an initializer crossing a host call that can return or throw. The prefix may already have called the host.
+Prove [D1 in the design review](../plans/design_review.md#d-proof) for the CoreJS programs that Operations actually checks. Extend the private frame result to observable continuations across a host call that can return or throw. The prefix may already have called the host.
 
 For every admissible environment, match the interaction trace in both directions. At each request, match the operation, receiver, arguments and observable identities. For **every** permitted reply, relate the continuations, including exceptions, callbacks and reentry. Match normal completion and uncaught throws, including their observable values, effects and live public bindings. Cover finite prefixes of ongoing interactions without assuming termination.
 
