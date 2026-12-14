@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -30,11 +30,39 @@ if (process.argv[2]) mkdirSync(workspace);
 writeFileSync(path.join(workspace, "package.json"), JSON.stringify({ type: "module" }));
 const out = path.join(workspace, "split");
 const original = path.join(dist, "prod", entry);
-const result = spawnSync(process.env.OPERATIONS, ["--placement-only", original, operations, out], { encoding: "utf8" });
-assert.ifError(result.error);
-assert.equal(result.status, 0, result.stdout + result.stderr);
-const verdict = JSON.parse(result.stdout);
+function run(args, status) {
+  const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
+  assert.ifError(result.error);
+  assert.equal(result.status, status, result.stdout + result.stderr);
+  return JSON.parse(result.stdout);
+}
+
+function expectMissingObject(input, moves, destination) {
+  const verdict = run([input, moves, destination], 1);
+  assert.equal(verdict.status, "rejected");
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.reference.end, "stopped");
+  assert.equal(verdict.reference.cause, "reference-world");
+  assert.deepEqual(verdict.reference.unansweredHostRef, { kind: "binding", name: "Object" });
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(destination), false);
+  return verdict;
+}
+
+const strict = expectMissingObject(original, operations, path.join(workspace, "strict"));
+assert.equal(strict.guarantee, "all-outcomes");
+assert.equal(strict.guarantees.length, JSON.parse(readFileSync(operations, "utf8")).length);
+for (const move of strict.guarantees) {
+  assert.equal(move.level, "all-outcomes");
+  assert.equal(move.coverage, "after-stop");
+}
+console.log("Strict publication rejected: reference startup stopped on ambient Object; all moves after-stop.");
+
+// Keep the existing split for the real Wasm comparison only.
+const verdict = run(["--placement-only", original, operations, out], 0);
 assert.equal(verdict.status, "accepted");
+assert.equal(verdict.mode, "placement-only");
+assert.equal(verdict.certificateStartup, undefined);
 assert.ok(verdict.modules.length > 1);
 
 // The embedded WOFF2 bindings choose their browser branch when window exists
@@ -44,3 +72,4 @@ globalThis.document = { currentScript: null };
 const bytes = readFileSync(path.join(dist, "prod/fonts/Assistant/Assistant-Regular.woff2"));
 const font = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 assert.deepEqual(await subsets(path.join(out, entry), font), await subsets(original, font));
+console.log("Placement preview: AB and Z WOFF2 bytes match the original; no startup certificate.");
