@@ -702,7 +702,8 @@ the current lifetime direction.
 Today a hosted Session starts in an existing Environment. If its `setup_script` fails,
 keep the failure visible for later inspection, even if the harness never becomes ready.
 For example, show which Session attempted setup, the exit status and relevant output.
-This diagnostic requirement does not imply support for retrying setup in place.
+Users should be able to close or archive the failed Session and start a new one with
+corrected configuration. Do not offer an in-place retry of a failed setup script.
 
 **Setup and environment wake are explicit policy questions:** the operator suspects today's
 Session `setup_script` belongs to the Environment instead. Decide its owner, possible attachment or
