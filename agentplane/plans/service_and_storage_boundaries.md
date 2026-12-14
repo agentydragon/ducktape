@@ -432,6 +432,23 @@ is still open. Separately, decide [which cleanup belongs to each owner](#what-mu
    something. Nothing blocks on them and nothing deletes them. They keep the UID, or the name where
    [no UID is stored](#where-a-name-is-the-durable-reference).
 
+### Which records have independent utility?
+
+Operator direction, 2026-12-14:
+
+- **Inbox:** treat the inbox as part of one Session. Consider using the Session ID as
+  the inbox ID everywhere. Defer standalone or shared inboxes until several Sessions
+  actually need to receive messages jointly.
+- **Subscription:** require a delivery destination. [Subscriptions](../notification_service/docs/api.md)
+  already target a Session by ID. A stopped Session still has an inbox, even if it
+  cannot process a message immediately.
+- **Policy binding:** require a current subject. A binding has no independent use once
+  its subject is gone. A new Identity with the same name cannot inherit the binding.
+
+These dependencies leave a choice on deletion: remove dependent records with their target
+or require their removal first. Retaining evidence of earlier deliveries or grants is a
+separate question.
+
 ### Candidate rules
 
 - **Ownership: cascade, finished before the owner's delete completes.** Inside the delete

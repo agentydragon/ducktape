@@ -55,6 +55,8 @@ meanings. There is no separate Agent object that owns this sequence.
   It resumes from the same harness storage there (for example, the Codex database in its
   data directory or Claude Code's `.claude`). Replacing a Pod or restarting the harness
   can preserve that Session. Additional executor attachments are a possible later extension.
+- **Inbox.** Each Session has its own inbox. A [subscription needs a destination](service_and_storage_boundaries.md#which-records-have-independent-utility)
+  even when the receiving Session has no attached Environment.
 - **Conversation.** An [authored conversation](../x/authored_conversation/README.md) is a
   proposed thread that Sessions could read and write through message tools. Its authors
   choose what to publish independently of each model's context window. The intended
