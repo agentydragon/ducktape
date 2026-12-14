@@ -18,3 +18,24 @@ lean_proof_test(
     ],
     deps = [":replay"],
 )
+
+lean_library(
+    name = "eval",
+    srcs = ["WindowClock/Eval.lean"],
+    module_system = True,
+    deps = [
+        ":replay",
+        "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_stable_intrinsic",
+    ],
+)
+
+lean_proof_test(
+    name = "eval_axioms_test",
+    modules = ["WindowClock.Eval"],
+    required_theorems = [
+        "WindowClock.evaluate",
+        "WindowClock.profile",
+    ],
+    deps = [":eval"],
+)
