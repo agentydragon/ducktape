@@ -246,9 +246,11 @@ lean_library(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_kept_pivot",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
         "//devinfra/js/debundle/lean:corejs_move_local",
         "//devinfra/js/debundle/lean:corejs_private_frame",
         "//devinfra/js/debundle/lean:corejs_schedule",
+        "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
 
@@ -256,6 +258,7 @@ lean_proof_test(
     name = "registration_frame_axioms_test",
     modules = ["Operations.RegistrationFrame"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.RegistrationFrame.Certificate.normal",
         "EsmSplit.Approaches.Operations.RegistrationFrame.Matched.normal",
         "EsmSplit.Approaches.Operations.RegistrationFrame.cross",
     ],
