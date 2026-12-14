@@ -24,7 +24,7 @@ func newPruneHTTPBodyTestStore(t *testing.T, legacy *Store, retention string) *S
 		t.Fatal(err)
 	}
 	return NewStore(legacy.db, Options{
-		HTTPBodyRetention: &policy, HTTPBodySamplerActor: testSamplerSPIFFEID,
+		HTTPBodyRetention: &policy, SamplerServiceActor: testSamplerSPIFFEID,
 		EventPackers: repackTestPackers(t),
 	})
 }
@@ -202,14 +202,14 @@ func TestPruneLegacyHTTPBodiesSkipsMalformedAndForeignSessions(t *testing.T) {
 	}
 
 	store := newPruneHTTPBodyTestStore(t, legacy, "none")
-	store.options.HTTPBodySamplerActor = samplerActor
+	store.options.SamplerServiceActor = samplerActor
 	noPolicy := store.options
 	noPolicy.HTTPBodyRetention = nil
 	if _, err := NewStore(legacy.db, noPolicy).PruneLegacyHTTPBodies(t.Context(), sessionID, true, allowPruneHTTPBodyBatch); err == nil {
 		t.Fatal("apply accepted a missing retention setting")
 	}
 	indefinite := newPruneHTTPBodyTestStore(t, legacy, "indefinite")
-	indefinite.options.HTTPBodySamplerActor = samplerActor
+	indefinite.options.SamplerServiceActor = samplerActor
 	if result, err := indefinite.PruneLegacyHTTPBodies(t.Context(), sessionID, true, allowPruneHTTPBodyBatch); err != nil || result.Bodies != 0 || result.SkippedRetainedBodies != 1 {
 		t.Fatalf("indefinite retention = %+v, err = %v", result, err)
 	}

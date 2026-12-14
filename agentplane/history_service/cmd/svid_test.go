@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/journalproof"
 	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -308,7 +309,7 @@ func TestSharedListenerAdmitsOnlyGrantedServiceReaders(t *testing.T) {
 	}
 }
 
-func TestHTTPBodyMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *testing.T) {
+func TestJournalMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
 	policy := newPolicyFixture(t)
 	runner := newRunner(t, policy)
@@ -316,13 +317,15 @@ func TestHTTPBodyMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *test
 	service := startWithSVIDs(t, ca, policy, func(c *config) {
 		c.DatabaseURL = dsn
 		c.Ingress.SamplerServiceActor = peertls.CentralSamplerURI
+		c.Ingress.AllowSamplerProtection = true
 	})
 	connect := func(uri string) *grpc.ClientConn {
 		return ca.Connect(t, service.rpcAddress, uri, peertls.HistoryIngressURI)
 	}
 	ctx := callContext(t)
 	sampler := connect(peertls.CentralSamplerURI)
-	for _, method := range grpcmethods.Of(session_ingresspb.HTTPBodyMaintenance_ServiceDesc) {
+	methods := append(grpcmethods.Of(session_ingresspb.HTTPBodyMaintenance_ServiceDesc), grpcmethods.Of(session_ingresspb.SamplerJournalRetention_ServiceDesc)...)
+	for _, method := range methods {
 		for _, tc := range []struct {
 			name string
 			ctx  context.Context
@@ -362,6 +365,25 @@ func TestHTTPBodyMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *test
 		ExecutionIdentity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID},
 		Executor:          &identitypb.EnvironmentTarget{Namespace: executor.Namespace, Name: executor.Name, Uid: executor.UID},
 	}
+	retention := session_ingresspb.NewSamplerJournalRetentionClient(sampler)
+	binding := func(r *session_ingresspb.GetHTTPBodyHandoffRequest) *session_ingresspb.SamplerJournalBinding {
+		return &session_ingresspb.SamplerJournalBinding{
+			SessionId: r.SessionId, SourceId: r.SourceId, ExecutionIdentity: r.ExecutionIdentity, Executor: r.Executor,
+		}
+	}
+	initial, err := retention.GetProtection(ctx, binding(req))
+	if err != nil || initial.GetStoreId() == "" || initial.GetProtectedThrough() != 0 || initial.GetLastCursor() != 1 {
+		t.Fatalf("initial protection = %v, err=%v", initial, err)
+	}
+	digest, err := journalproof.DigestV1(journalEntry(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	protect := func(r *session_ingresspb.GetHTTPBodyHandoffRequest) (*session_ingresspb.ProtectPrefixResponse, error) {
+		return retention.ProtectPrefix(ctx, &session_ingresspb.ProtectPrefixRequest{
+			Binding: binding(r), StoreId: initial.StoreId, EntrySha256V1: [][]byte{digest},
+		})
+	}
 	otherWriter, missing := seed(peertls.AppURI), uuid.NewString()
 	for name, change := range map[string]func(*session_ingresspb.GetHTTPBodyHandoffRequest){
 		"missing":      func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.SessionId = missing },
@@ -375,6 +397,12 @@ func TestHTTPBodyMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *test
 	} {
 		wrong := proto.CloneOf(req)
 		change(wrong)
+		if _, err := protect(wrong); status.Code(err) != codes.PermissionDenied {
+			t.Errorf("protect %s: %v, want PermissionDenied", name, err)
+		}
+		if _, err := retention.GetProtection(ctx, binding(wrong)); status.Code(err) != codes.PermissionDenied {
+			t.Errorf("status %s: %v, want PermissionDenied", name, err)
+		}
 		if _, err := client.GetHTTPBodyHandoff(ctx, wrong); status.Code(err) != codes.PermissionDenied {
 			t.Errorf("%s: %v, want PermissionDenied", name, err)
 		}
@@ -387,5 +415,13 @@ func TestHTTPBodyMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *test
 	ack := response.GetAcknowledgement()
 	if err != nil || !ack.GetHttpBodyHandoff() || ack.GetSealed() || ack.GetCursor() != 1 {
 		t.Fatalf("retained checkpoint = %v, err=%v", ack, err)
+	}
+	for range 2 {
+		proof, err := protect(req)
+		p := proof.GetProtection()
+		if err != nil || proof.GetVerifiedThrough() != 1 || p.GetProtectedThrough() != 1 || p.GetStoreId() != initial.StoreId ||
+			!proto.Equal(p.GetBinding(), binding(req)) || p.GetWriterServiceUri() != peertls.CentralSamplerURI {
+			t.Fatalf("retained proof = %v, err=%v", proof, err)
+		}
 	}
 }

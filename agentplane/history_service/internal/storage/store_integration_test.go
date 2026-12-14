@@ -959,7 +959,7 @@ const testSamplerSPIFFEID = "spiffe://agentplane/central-sampler"
 
 func samplerHTTPBodyStore(t *testing.T, policy *HTTPBodyRetentionPolicy) (*Store, uuid.UUID, Identity) {
 	t.Helper()
-	store := NewStore(testDB(t), Options{HTTPBodyRetention: policy, HTTPBodySamplerActor: testSamplerSPIFFEID})
+	store := NewStore(testDB(t), Options{HTTPBodyRetention: policy, SamplerServiceActor: testSamplerSPIFFEID})
 	sessionID := uuid.New()
 	identity := Identity{Name: "http-body-test", UID: uuid.NewString()}
 	if _, err := store.BindServiceWriter(t.Context(), sessionID, ServiceWriter{SPIFFEID: testSamplerSPIFFEID}, Sandbox{}, &identity); err != nil {
@@ -1166,7 +1166,7 @@ func TestLegacyInlineSamplerReplayRemainsCompatibleAndDoesNotRewriteRows(t *test
 		t.Fatalf("legacy replay created an HTTP body row: %d", count)
 	}
 
-	otherStore := NewStore(testDB(t), Options{HTTPBodySamplerActor: testSamplerSPIFFEID})
+	otherStore := NewStore(testDB(t), Options{SamplerServiceActor: testSamplerSPIFFEID})
 	otherID := uuid.New()
 	otherActor := ServiceWriter{SPIFFEID: "spiffe://agentplane/another-service"}
 	if _, err := otherStore.BindServiceWriter(t.Context(), otherID, otherActor, Sandbox{}, nil); err != nil {

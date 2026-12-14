@@ -436,7 +436,7 @@ func TestLegacyHTTPPruningUsesLiveHistoryPrefix(t *testing.T) {
 func testLegacyHTTPPruning(t *testing.T, retire bool) {
 	// Old writers keep inline bodies at both ends. Leave a second read local
 	// and advance the checkpoint past the actual receiver to simulate a restore.
-	f := newSamplerExportFixtureWithOptions(t, storage.Options{HTTPBodySamplerActor: transport.CentralSamplerURI},
+	f := newSamplerExportFixtureWithOptions(t, storage.Options{SamplerServiceActor: transport.CentralSamplerURI},
 		newSamplerExportPlan(0, 0, false), newSamplerExportPlan(0, 0, false))
 	ctx := t.Context()
 	id := f.openSession(t)
@@ -531,7 +531,7 @@ func testLegacyHTTPPruning(t *testing.T, retire bool) {
 		t.Fatal(err)
 	}
 	pruner := storage.NewStore(f.historyDB, storage.Options{
-		HTTPBodySamplerActor: transport.CentralSamplerURI, HTTPBodyRetention: &storage.HTTPBodyRetentionPolicy{},
+		SamplerServiceActor: transport.CentralSamplerURI, HTTPBodyRetention: &storage.HTTPBodyRetentionPolicy{},
 		EventPackers: map[historypb.EventKind]*eventblock.Packer{historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD: packer},
 	})
 	result, err := pruner.PruneLegacyHTTPBodies(ctx, uuid.MustParse(id), true, func(context.Context, int64) error { return nil })
@@ -559,7 +559,7 @@ func TestSamplerHTTPBodyHandoff(t *testing.T) {
 	for _, policy := range []string{"none", "7d", "indefinite", ""} {
 		for _, keep := range []bool{false, true} {
 			t.Run(fmt.Sprintf("keep=%t/history=%s", keep, policy), func(t *testing.T) {
-				options := storage.Options{HTTPBodySamplerActor: transport.CentralSamplerURI}
+				options := storage.Options{SamplerServiceActor: transport.CentralSamplerURI}
 				if policy != "" {
 					retention, err := storage.ParseHTTPBodyRetention(policy)
 					if err != nil {

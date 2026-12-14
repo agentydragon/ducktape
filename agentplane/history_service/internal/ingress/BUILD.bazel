@@ -7,6 +7,7 @@ go_library(
     srcs = [
         "http_body_maintenance.go",
         "ingress.go",
+        "protection.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/history_service/internal/ingress",
     deps = [

@@ -44,6 +44,11 @@ class IngressSettings(BaseModel):
         exclude_if=lambda value: not value,
         description="Exact Central Sampler service SVID admitted to push, and to delegate Session Identity provenance.",
     )
+    allow_sampler_protection: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description="Allow the configured Sampler to protect verified original journal prefixes in History.",
+    )
     settle_deltas: bool = Field(
         default=True,
         description="Remove an item's streamed delta entries from stored history once its retained "
@@ -74,6 +79,12 @@ class IngressSettings(BaseModel):
     )
 
     _sorted_writer_namespaces = field_serializer("writer_namespaces", return_type=list[str])(sorted)
+
+    @model_validator(mode="after")
+    def protection_requires_sampler(self) -> Self:
+        if self.allow_sampler_protection and self.sampler_service_actor is None:
+            raise ValueError("allow_sampler_protection requires sampler_service_actor")
+        return self
 
     @field_validator("http_body_retention")
     @classmethod

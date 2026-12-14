@@ -47,6 +47,16 @@ def test_ingress_limits_are_required_and_positive(key: str) -> None:
         Settings.model_validate(source)
 
 
+def test_prefix_protection_requires_explicit_sampler() -> None:
+    source = _settings_source()
+    assert "allow_sampler_protection" not in Settings.model_validate(source).model_dump()["ingress"]
+    source["ingress"]["allow_sampler_protection"] = True
+    with pytest.raises(ValidationError, match="requires sampler_service_actor"):
+        Settings.model_validate(source)
+    source["ingress"]["sampler_service_actor"] = "spiffe://agentplane/central-sampler"
+    assert Settings.model_validate(source).ingress.allow_sampler_protection
+
+
 def test_policy_service_is_required() -> None:
     source = _settings_source()
     del source["policy_service"]

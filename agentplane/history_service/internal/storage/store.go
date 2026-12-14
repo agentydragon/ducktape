@@ -166,8 +166,8 @@ type Options struct {
 	// HTTPBodyRetention is nil for the default indefinite retention of digest-bearing events.
 	// Explicit policies may drop bodies or expire them while keeping hash references in the journal.
 	HTTPBodyRetention *HTTPBodyRetentionPolicy
-	// HTTPBodySamplerActor limits boundary body offload to the exact central Sampler service writer.
-	HTTPBodySamplerActor string
+	// SamplerServiceActor is the exact writer allowed to offload bodies and protect journal entries.
+	SamplerServiceActor string
 }
 
 func NewStore(db *sql.DB, options Options) *Store {
@@ -213,9 +213,10 @@ func marshal(message proto.Message) ([]byte, error) {
 }
 
 type historyRow struct {
-	sourceID   *string
-	lastCursor uint64
-	feedState  []byte
+	sourceID         *string
+	lastCursor       uint64
+	protectedThrough uint64
+	feedState        []byte
 	// writer is nil while no push has bound the Session.
 	writer            Writer
 	sandboxUID        *string
@@ -228,10 +229,10 @@ func lockRow(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (*historyRow,
 	var namespace, name, uid *string
 	var serviceURI *string
 	var identityName, identityUID, executionIdentityName, executionIdentityUID *string
-	err := tx.QueryRowContext(ctx, `SELECT source_id, last_cursor, feed_state, writer_namespace, writer_name, writer_uid, writer_service_uri, sandbox_uid,
+	err := tx.QueryRowContext(ctx, `SELECT source_id, last_cursor, protected_through, feed_state, writer_namespace, writer_name, writer_uid, writer_service_uri, sandbox_uid,
 		writer_identity_name, writer_identity_uid, execution_identity_name, execution_identity_uid
 		FROM session_history WHERE id = $1 FOR UPDATE`, sessionID).
-		Scan(&row.sourceID, &row.lastCursor, &row.feedState, &namespace, &name, &uid, &serviceURI, &row.sandboxUID,
+		Scan(&row.sourceID, &row.lastCursor, &row.protectedThrough, &row.feedState, &namespace, &name, &uid, &serviceURI, &row.sandboxUID,
 			&identityName, &identityUID, &executionIdentityName, &executionIdentityUID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, sessionID)
@@ -527,7 +528,7 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 		}
 		if len(appended) > 0 {
 			if s.options.SettleDeltas {
-				if err := settlePending(ctx, tx, sessionID, opening, appended); err != nil {
+				if err := settlePending(ctx, tx, sessionID, opening, row.protectedThrough, appended); err != nil {
 					return err
 				}
 			}
@@ -1126,13 +1127,13 @@ const settlementSpanLimit = 20_000
 // Settle against the same logical prefix as a reader would see after inserting
 // the batch. Earlier completions can leave gaps in both the stored and pending
 // parts. No new delta needs to hit disk just to be removed in this transaction.
-func settlePending(ctx context.Context, tx *sql.Tx, id uuid.UUID, opening uint64, pending []pendingEvent) error {
+func settlePending(ctx context.Context, tx *sql.Tx, id uuid.UUID, opening, protectedThrough uint64, pending []pendingEvent) error {
 	for i, event := range pending {
 		settled, err := settlementForCompletion(ctx, tx, id, event.entry, pending[:i])
 		if err != nil {
 			return err
 		}
-		if settled == nil {
+		if settled == nil || OverlapsProtection(settled, protectedThrough) {
 			continue
 		}
 		if err := RecordSettlement(ctx, tx, id, settled); err != nil {
@@ -1207,6 +1208,12 @@ func entriesBefore(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, cursor 
 		return nil, err
 	}
 	return loadEntries(ctx, tx, sessionID, references)
+}
+
+// OverlapsProtection keeps the entire item if settlement would remove any
+// protected delta or its linked native frame. Partial settlements are invalid.
+func OverlapsProtection(settled *historypb.SettledDeltas, through uint64) bool {
+	return slices.ContainsFunc(settled.GetRanges(), func(r *historypb.CursorRange) bool { return r.First <= through })
 }
 
 // RecordSettlement stores settled and deletes the entries in its ranges.
