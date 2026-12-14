@@ -360,10 +360,10 @@ private def checkGraph (program : Program) : Except String Unit := do
 /-- The planner's row for each node of `file`, inside the original lexical
 scope of `original`, whose unit IDs start at `base`. -/
 def summarizeNodes (file : GraphModule) (base : GraphUnitId) (original : CoreJS.Module) :
-    Except String (Array EsmSplit.Stmt) := do
+    Except String (Array EsmSplit.UnitSummary) := do
   let rowList ← graphUnitsToFileOrdinals base file.nodes.size original.body
   let rows := Std.HashMap.ofList rowList
-  let mut summaries : Array EsmSplit.Stmt := #[]
+  let mut summaries : Array EsmSplit.UnitSummary := #[]
   for (node, i) in file.nodes.zipIdx do
     let summary ← match rows[FileUnitOrdinal.ofNat i]? with
       | some stmt => pure (summarizeUnit [] node stmt)
@@ -382,7 +382,7 @@ structure GraphPart where
   original : CoreJS.Module
   modules : List CoreJS.Module
   /-- `summarizeNodes`, shared by every move out of this part. -/
-  summaries : Thunk (Except String (Array EsmSplit.Stmt)) :=
+  summaries : Thunk (Except String (Array EsmSplit.UnitSummary)) :=
     Thunk.mk fun _ => summarizeNodes file base original
   /-- The module uses a stand-in: it cannot be a move's source, and its output is its input bytes. -/
   standIn : Bool := false
@@ -412,7 +412,7 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.Spec)
   let rows := Std.HashMap.ofList rowList
   let summaries ← part.summaries.get
   let interface := summaries.size
-  let publicRow : EsmSplit.Stmt := {
+  let publicRow : EsmSplit.UnitSummary := {
     src := ""
     lazy := part.original.exports.map Prod.snd
     exports := part.original.exports.map fun (pub, loc) => (pub, some loc) }

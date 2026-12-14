@@ -12,8 +12,8 @@ public section
 # What each top-level statement does, found by running the bundle abstractly
 
 The checker needs, for every statement, whether it touches *the world* (the environment, or code we cannot see) and
-which names it may change (`Stmt.effect`, `Stmt.writes`). This file computes both from the code. It runs the whole
-top level once, in order, over abstract values:
+which names it may change (`UnitSummary.effect`, `UnitSummary.writes`). This file computes both from the code. It runs
+the whole top level once, in order, over abstract values:
 
 * a value is a set of codes: *some primitive*, *the world object* (`top`), or an object (an allocation site, in the
   context of the unit and the chain of calls that reached it);

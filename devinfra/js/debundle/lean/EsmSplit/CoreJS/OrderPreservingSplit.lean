@@ -34,7 +34,7 @@ def supportedUnit : Stmt → Bool
 
 /-- Planner reads and definitions for one executable row, with the public
 names attached to its declaration. -/
-def summarizeStmt (exports : List (Name × Name)) (stmt : Stmt) : EsmSplit.Stmt :=
+def summarizeStmt (exports : List (Name × Name)) (stmt : Stmt) : EsmSplit.UnitSummary :=
   let defs := stmt.bindings.map Prod.fst
   { src := "", defs, eager := stmt.free.filter fun name => !defs.contains name,
     exports := (exports.filter fun (_, binding) => defs.contains binding).map fun (name, binding) =>

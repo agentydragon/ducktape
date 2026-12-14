@@ -16,7 +16,7 @@ abstract state and ask what survives reordering.
     (`B.reads j`, in that order);
   - a statement with effects also reads and changes the world.
 * The state is the value of every name plus the world.
-* Running `j` binds the names it declares and the names it assigns (`Stmt.binds`) to its value.
+* Running `j` binds the names it declares and the names it assigns (`UnitSummary.binds`) to its value.
   A hoisted declaration is already bound; it does nothing.
 
 `exec_reorder`: any order that keeps every conflicting pair in its original order
