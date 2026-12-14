@@ -72,11 +72,9 @@ func (c *Coordinator) Cleanup(ctx context.Context, cutoff time.Time) error {
 				AND NOT EXISTS (
 					SELECT 1 FROM subscription s JOIN github_pull_request p
 						ON p.repository_id = s.github_repository_id AND p.number::text = s.github_subject_key
-					JOIN github_subject_revision r ON r.repository_id = p.repository_id
-						AND r.kind = 'pull_request' AND r.subject_key = p.number::text
 					WHERE s.github_app_id = c.app_id AND s.github_subject_kind = 'pull_request'
 						AND NOT s.cancelled AND s.expires_at > now() AND p.head_sha = c.head_sha
-						AND r.head_repository_id = c.repository_id AND r.sha = c.head_sha)
+						AND s.github_repository_id = c.repository_id AND s.github_installation_id = c.installation_id)
 				ORDER BY c.app_id, c.installation_id, c.repository_id, c.head_sha, c.event, c.entity_key LIMIT $2
 			)`, cutoff, retentionPageSize)
 		return err

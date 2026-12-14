@@ -209,11 +209,10 @@ type correlation struct {
 	checkRun object
 }
 
-// Keep the exact-key PR fields and fork identity for lifecycle and review observations.
+// Keep the exact-key PR fields for lifecycle and review observations.
 type webhookPullRequest struct {
-	number         int64
-	fields         object
-	headRepository *githubmodel.Repository
+	number int64
+	fields object
 }
 
 // A correlator reads the part of a body that its event adds to the envelope, which GitHub names in a header, not
@@ -258,14 +257,13 @@ func pullRequestEvent(body object) (correlation, error) {
 	if err != nil {
 		return correlation{}, err
 	}
-	headRepository, err := parseRepository(repository, "pull_request.head.repo")
-	if err != nil {
+	if _, err := parseRepository(repository, "pull_request.head.repo"); err != nil {
 		return correlation{}, err
 	}
 	return correlation{
 		sha:      &sha,
 		subjects: []githubmodel.Subject{githubmodel.PullRequestSubject{Number: number}},
-		pr:       &webhookPullRequest{number: number, fields: pullRequest, headRepository: headRepository},
+		pr:       &webhookPullRequest{number: number, fields: pullRequest},
 	}, nil
 }
 
@@ -468,9 +466,6 @@ func ParseDelivery(appID int64, event string, deliveryID uuid.UUID, raw []byte) 
 	if common.repository != nil && found.sha != nil {
 		revision := githubmodel.HeadRevision{Repository: *common.repository, SHA: *found.sha}
 		ingest.Revisions = append(ingest.Revisions, revision)
-		if found.pr != nil && found.pr.headRepository != nil {
-			ingest.Revisions = append(ingest.Revisions, githubmodel.HeadRevision{Repository: *found.pr.headRepository, SHA: *found.sha})
-		}
 		switch event {
 		case string(githubmodel.EventPullRequest):
 			ingest.Lifecycle, err = found.pr.lifecycle(revision.SHA, common.action)

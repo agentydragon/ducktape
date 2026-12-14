@@ -45,7 +45,6 @@ const (
 	baseInstallation   = 11
 	forkRepository     = 200
 	forkInstallation   = 22
-	otherInstallation  = 33
 	baseRepositoryName = "owner/repo"
 )
 

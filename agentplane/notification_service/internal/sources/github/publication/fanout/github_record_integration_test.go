@@ -208,14 +208,12 @@ func TestAPageReadUnderAFenceThatNoLongerHoldsIsNotRecorded(t *testing.T) {
 			postgres.Exec(t, g.db, `UPDATE github_subject SET generation = generation + 1 WHERE repository_id = $1`, g.repository)
 		},
 		"the original base grant expired despite renewal": func(_ githubFixture, _ *testing.T, step *githubStep) {
-			step.Fences[0].ValidUntil = now().Add(-time.Second)
+			step.Fence.ValidUntil = now().Add(-time.Second)
 		},
-		"the original fork grant expired despite renewal": func(g githubFixture, t *testing.T, step *githubStep) {
-			fork := g.validate(t, g.grant(t, g.installation+1, g.fork(1)))
-			fork.ValidUntil = now().Add(-time.Second)
-			step.Fences = append(step.Fences, fork)
+		"a valid grant for another installation": func(g githubFixture, t *testing.T, step *githubStep) {
+			step.Fence = g.validate(t, g.grant(t, g.installation+1, githubmodel.Repository{ID: g.repository, Name: testRepositoryName}))
 		},
-		"no grant was read": func(_ githubFixture, _ *testing.T, step *githubStep) { step.Fences = nil },
+		"no grant was read": func(_ githubFixture, _ *testing.T, step *githubStep) { step.Fence = githubstate.AccessFence{} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newGitHubFixture(t)

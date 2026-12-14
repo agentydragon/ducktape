@@ -558,36 +558,68 @@ func TestAnAccessIsRefreshedByOneWorkerAtATime(t *testing.T) {
 	}
 }
 
-func TestAForkDeliveryIsOwedOnlyUnderTheForksCurrentInstallationAccess(t *testing.T) {
+func TestCrossRepositoryPRUsesOnlyBaseAccessAndCI(t *testing.T) {
 	h := newHarness(t)
 	h.world.update(func(w *world) { w.fork = true })
-	subscription := h.follow(pullRequestSource(7), "follow")
-	if grants := postgres.Count(t, h.db, `SELECT count(*) FROM github_repository_access WHERE repository_id = $1`, forkRepository); grants != 0 {
-		t.Fatalf("authorization persisted %d fork grants before the first refresh", grants)
-	}
-	inFork := checkInFork(nextSHA, forkInstallation)
-	h.ingest("check_run", inFork)
-	// The same commit under an unrelated installation is never owed.
-	h.ingest("check_run", checkInFork(nextSHA, otherInstallation))
-	h.world.update(func(w *world) { w.head = nextSHA })
-	h.fake.Respond("/repos/fork/repo/installation", http.StatusNotFound, nil, "")
-	claim := h.claim()
-	h.reconcile(claim)
-	if entries := h.entries(subscription.SessionID); len(entries) != 0 {
-		t.Fatalf("%d entries while the App is not installed on the fork, want none", len(entries))
-	}
-
-	// A fork that was not covered is found when the subject's refresh comes due.
-	h.fake.Restore("/repos/fork/repo/installation")
-	postgres.Exec(h.t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '1 hour'`)
+	h.fake.Respond("/repos/fork/repo/installation", http.StatusForbidden, nil, "")
+	sub := h.follow(pullRequestSource(7), "pr")
+	h.ingest("check_run", checkInFork(fixture.SHA, forkInstallation))
+	h.ingest("check_run", check(fixture.SHA))
 	h.ingest("issue_comment", comment(7))
+	claim := h.claim()
 	h.reconcileAll(claim)
-	requireEqual(t, payloads(t, h.entries(subscription.SessionID)), []any{
-		asJSON(t, checkNotification(nextSHA, forkRepository, "fork/repo")),
+	requireEqual(t, payloads(t, h.entries(sub.SessionID)), []any{
+		asJSON(t, checkNotification(fixture.SHA, baseRepository, baseRepositoryName)),
 		asJSON(t, commentNotification(7)),
 	})
-	if grants := postgres.Count(h.t, h.db, `SELECT count(*) FROM github_repository_access WHERE repository_id = $1`, forkRepository); grants != 1 {
-		t.Errorf("%d grants on the fork, want 1", grants)
+	if got := h.fake.Count(checkRunsPath); got != 1 || h.fake.Count(commitStatusesPath) != 1 {
+		t.Fatalf("base check reads = %d, status reads = %d, want one each", got, h.fake.Count(commitStatusesPath))
+	}
+	if grants := postgres.Count(t, h.db, `SELECT count(*) FROM github_repository_access WHERE repository_id = $1`, forkRepository); grants != 0 {
+		t.Fatalf("PR created %d fork grants", grants)
+	}
+	for _, path := range []string{"/repos/fork/repo/installation", "/repos/fork/repo", "/repositories/200", "/app/installations/22/access_tokens"} {
+		if n := h.fake.Count(path); n != 0 {
+			t.Errorf("%s called %d times for a PR in the base repository", path, n)
+		}
+	}
+}
+
+func TestExplicitForkCommitSubscriptionGetsOnlyForkChecks(t *testing.T) {
+	h := newHarness(t)
+	h.world.update(func(w *world) { w.fork = true })
+	pr := h.follow(pullRequestSource(7), "pr")
+	fork := h.follow(githubmodel.Source{Repository: "fork/repo", Subject: githubmodel.CommitSubject{SHA: fixture.SHA}}, "fork")
+	// An old PR association must not expand access just because another subscription has a fork grant.
+	postgres.Exec(t, h.db, `INSERT INTO github_subject_revision (repository_id, kind, subject_key, head_repository_id, sha)
+		VALUES ($1, 'pull_request', '7', $2, $3)`, baseRepository, forkRepository, fixture.SHA)
+	h.ingest("check_run", checkInFork(fixture.SHA, forkInstallation))
+	h.ingest("check_run", check(fixture.SHA))
+	h.reconcileAll(h.claim())
+	entries := h.entries(pr.SessionID)
+	if len(entries) != 2 {
+		t.Fatalf("entries = %v, want a check for each repository", entries)
+	}
+	for _, entry := range entries {
+		var payload struct {
+			Repository struct {
+				ID int64 `json:"id"`
+			} `json:"repository"`
+		}
+		if err := json.Unmarshal(entry.Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		switch payload.Repository.ID {
+		case baseRepository:
+			requireEqual(t, entry.SubscriptionIDs, sortedIDs(pr.ID))
+		case forkRepository:
+			requireEqual(t, entry.SubscriptionIDs, sortedIDs(fork.ID))
+		default:
+			t.Fatalf("unexpected repository %d", payload.Repository.ID)
+		}
+	}
+	if h.fake.Count("/repos/fork/repo/commits/"+fixture.SHA+"/check-runs") != 0 || h.fake.Count("/repos/fork/repo/commits/"+fixture.SHA+"/status") != 0 {
+		t.Error("PR polled the contributor repository")
 	}
 }
 
@@ -738,43 +770,17 @@ func TestAuthorizeFailsWithTheRateLimitAndItsDelay(t *testing.T) {
 	}
 }
 
-func TestForkAccessFailuresAreNotTreatedAsUninstalled(t *testing.T) {
-	for _, failure := range []struct {
-		path   string
-		status int
-	}{
-		{"/repos/fork/repo/installation", http.StatusUnauthorized},
-		{"/repos/fork/repo/installation", http.StatusForbidden},
-		{"/app/installations/22/access_tokens", http.StatusUnauthorized},
-		{"/app/installations/22/access_tokens", http.StatusForbidden},
-		{"/app/installations/22/access_tokens", http.StatusNotFound},
-		{"/repos/fork/repo", http.StatusNotFound},
-	} {
-		t.Run(fmt.Sprintf("%s %d", failure.path, failure.status), func(t *testing.T) {
-			h := newHarness(t)
-			h.world.update(func(w *world) { w.fork = true })
-			h.fake.Respond(failure.path, failure.status, nil, "")
-			_, err := h.provider.Authorize(t.Context(), pullRequestSource(7))
-			if denied := fixture.AsError[*client.AccessError](t, err); denied.StatusCode != failure.status {
-				t.Errorf("access error = %+v, want status %d", denied, failure.status)
-			}
-			var notInstalled *client.NotInstalledError
-			if errors.As(err, &notInstalled) {
-				t.Error("an access failure was taken for an uninstalled fork")
-			}
-		})
-	}
-}
-
-func TestAnUninstalledForkIsOptionalButASuspendedOneIsAnError(t *testing.T) {
+func TestExplicitForkSubscriptionRequiresItsOwnInstallation(t *testing.T) {
 	h := newHarness(t)
-	h.world.update(func(w *world) { w.fork = true })
-	h.fake.Respond("/repos/fork/repo/installation", http.StatusNotFound, nil, "")
-	if access, err := h.provider.Authorize(t.Context(), pullRequestSource(7)); err != nil || access != baseAccess {
-		t.Fatalf("Authorize with the fork uninstalled = %+v, %v", access, err)
+	source := githubmodel.Source{Repository: "fork/repo", Subject: githubmodel.CommitSubject{SHA: fixture.SHA}}
+	if access, err := h.provider.Authorize(t.Context(), source); err != nil || access != forkAccess {
+		t.Fatalf("Authorize explicit repository = %+v, %v", access, err)
 	}
+	h.fake.Respond("/repos/fork/repo/installation", http.StatusNotFound, nil, "")
+	_, err := h.provider.Authorize(t.Context(), source)
+	fixture.AsError[*client.NotInstalledError](t, err)
 	h.fake.Respond("/repos/fork/repo/installation", http.StatusOK, nil, `{"id": 22, "suspended_at": "2026-01-01T00:00:00Z"}`)
-	_, err := h.provider.Authorize(t.Context(), pullRequestSource(7))
+	_, err = h.provider.Authorize(t.Context(), source)
 	fixture.AsError[*client.SuspendedError](t, err)
 }
 

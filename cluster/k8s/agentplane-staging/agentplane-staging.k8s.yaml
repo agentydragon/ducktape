@@ -7749,7 +7749,9 @@ data:
 
     A service without the GitHub App refuses a GitHub subscription with `PERMISSION_DENIED`, as it does a
     repository the App cannot read; no call lists enabled providers. The App's repository access and
-    webhook installation coverage determine what can arrive, including on forks. An access/installation
+    webhook installation coverage determine what can arrive. PR subscriptions follow CI in the base
+    repository, including checks on a contributor's head SHA. To follow CI run on the fork itself,
+    subscribe separately to a branch or commit in that repository. An access/installation
     or source error means monitoring is not reliable. Any authenticated workload can follow repositories
     accessible to the App, including private repositories.
 

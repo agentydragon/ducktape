@@ -168,7 +168,7 @@ func atCommit(sha string) deliveryOption {
 	}
 }
 
-// inFork also puts the delivery's commit in another repository, as a pull request's head is.
+// inFork simulates a receipt queued by a replica that also associated the PR with its fork.
 func inFork(id int64, name string) deliveryOption {
 	return func(i *githubstate.Ingest) {
 		i.Revisions = append(i.Revisions, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: id, Name: name}, SHA: *i.HeadSHA})
@@ -314,6 +314,14 @@ func (g githubFixture) addRevisions(t *testing.T, subject githubstate.SubjectKey
 	}
 }
 
+// legacyForkRevision seeds a cross-repository association written before PRs became base-only.
+func (g githubFixture) legacyForkRevision(t *testing.T, subject githubstate.SubjectKey, fork githubmodel.Repository, sha string) {
+	t.Helper()
+	postgres.Exec(t, g.db, `INSERT INTO github_repository (repository_id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`, fork.ID, fork.Name)
+	postgres.Exec(t, g.db, `INSERT INTO github_subject_revision (repository_id, kind, subject_key, head_repository_id, sha)
+		VALUES ($1, $2, $3, $4, $5)`, subject.RepositoryID, subject.Kind, subject.Key, fork.ID, sha)
+}
+
 // forkName is the name of the repository a pull request's head is in.
 const forkName = "test-fork-owner/test-repo"
 
@@ -322,7 +330,7 @@ func (g githubFixture) fork(offset int64) githubmodel.Repository {
 	return githubmodel.Repository{ID: g.repository + offset, Name: forkName}
 }
 
-// grant gives the installation access to the repository, as a pull request's fork has, and returns it.
+// grant gives the installation access to the repository and returns the key.
 func (g githubFixture) grant(t *testing.T, installation int64, repository githubmodel.Repository) githubstate.AccessKey {
 	t.Helper()
 	key := githubstate.AccessKey{AppID: g.app, InstallationID: installation, RepositoryID: repository.ID}
@@ -338,7 +346,7 @@ type githubStep struct {
 }
 
 // prepare is the first half of a reconcile, without GitHub: it refreshes the grant and the subject, reads the
-// subject's state and the fences of the grants that hold a revision of it, and matches a page of deliveries.
+// subject state and repository fence, and matches a page of deliveries.
 func (g githubFixture) prepare(t *testing.T, sub githubSubscription) githubStep {
 	t.Helper()
 	ctx := t.Context()
@@ -352,46 +360,18 @@ func (g githubFixture) prepare(t *testing.T, sub githubSubscription) githubStep 
 	if err != nil {
 		t.Fatal(err)
 	}
-	retryAt := subject.RetryAt
-	fences := []githubstate.AccessFence{base}
-	grants, err := g.state.RevisionGrants(ctx, g.app, sub.Subject)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, grant := range grants {
-		if lease, err := g.state.Acquire(ctx, grant); err != nil {
-			// A grant that cannot be refreshed now is left out, and the page is made again when it may be.
-			var deferred *githubstate.RefreshDeferredError
-			if !errors.As(err, &deferred) {
-				t.Fatal(err)
-			}
-			if retryAt == nil || deferred.Until.Before(*retryAt) {
-				retryAt = &deferred.Until
-			}
-			continue
-		} else if lease != nil {
-			if err := completeEmptyRefresh(ctx, g.state, *lease); err != nil {
-				t.Fatal(err)
-			}
-		}
-		fence, err := g.state.Fence(ctx, grant)
-		if err != nil {
-			t.Fatal(err)
-		}
-		fences = append(fences, fence)
-	}
 	filters := sub.Source.Filters()
 	matched, err := g.coordinator.Deliveries(ctx, Match{
-		SubscriptionID: sub.ID, AppID: g.app, Subject: sub.Subject,
-		Filters: filters, Observations: sub.Source.CommitObservationSelection(), Fences: fences,
+		SubscriptionID: sub.ID, Subject: sub.Subject,
+		Filters: filters, Observations: sub.Source.CommitObservationSelection(), Fence: base,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return githubStep{Recording{
 		SubscriptionID: sub.ID, Version: version, Generation: generation, Filters: filters, Matched: matched,
-		More: len(matched) == DeliveryPageSize, Fences: fences, Subject: sub.Subject,
-		SubjectGeneration: subject.Generation, RetryAt: retryAt,
+		More: len(matched) == DeliveryPageSize, Fence: base, Subject: sub.Subject,
+		SubjectGeneration: subject.Generation, RetryAt: subject.RetryAt,
 	}}
 }
 

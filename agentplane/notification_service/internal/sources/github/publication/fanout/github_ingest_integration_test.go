@@ -308,12 +308,12 @@ func TestSubjectKeepsEveryCommitItHasBeenSeenAt(t *testing.T) {
 		got = append(got, fmt.Sprintf("%d/%s", repository-g.repository, sha))
 	}
 	slices.Sort(got)
-	want := []string{"0/" + commitA, "0/" + commitB, "1/" + commitA}
+	want := []string{"0/" + commitA, "0/" + commitB}
 	if !slices.Equal(got, want) {
 		t.Errorf("revisions = %v, want %v", got, want)
 	}
-	if name := g.repositoryName(t, g.repository+1); name != "test-fork-owner/test-repo" {
-		t.Errorf("fork named %q", name)
+	if got := postgres.Count(t, g.db, "SELECT count(*) FROM github_repository WHERE repository_id = $1", g.repository+1); got != 0 {
+		t.Error("a legacy receipt registered the fork")
 	}
 }
 
@@ -655,7 +655,7 @@ func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) 
 	}
 }
 
-func TestStoredDeliveriesAreWhatPythonStores(t *testing.T) {
+func TestStoredDeliveryProjectionsMatchGolden(t *testing.T) {
 	for _, vector := range githubfixture.LoadGolden(t, goldenRlocation).Deliveries {
 		t.Run(vector.Name, func(t *testing.T) {
 			g := newGitHubFixture(t)

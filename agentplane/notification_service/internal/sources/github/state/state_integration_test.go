@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -343,7 +342,7 @@ func TestSharedFailureFieldsAreConstrained(t *testing.T) {
 	}
 }
 
-func TestStatusNamesTheGrantsAHeadInAForkAdds(t *testing.T) {
+func TestStatusUsesOnlyTheBoundAccessEvenWithLegacyForkAssociations(t *testing.T) {
 	g := newFixture(t)
 	subject := g.subject(t, 7)
 	status := g.status(t, subject)
@@ -358,7 +357,8 @@ func TestStatusNamesTheGrantsAHeadInAForkAdds(t *testing.T) {
 	fork := g.grant(t, g.installation+1, forkRepository)
 	// A grant on a repository that holds no revision of the subject is not the subject's.
 	g.grant(t, g.installation+2, g.fork(2000))
-	g.addRevisions(t, subject, githubmodel.HeadRevision{Repository: forkRepository, SHA: commitA})
+	postgres.Exec(t, g.db, `INSERT INTO github_subject_revision (repository_id, kind, subject_key, head_repository_id, sha)
+		VALUES ($1, $2, $3, $4, $5)`, subject.RepositoryID, subject.Kind, subject.Key, forkRepository.ID, commitA)
 	g.validate(t, g.access())
 	forkLease, err := g.state.Acquire(t.Context(), fork)
 	if err != nil || forkLease == nil {
@@ -366,19 +366,12 @@ func TestStatusNamesTheGrantsAHeadInAForkAdds(t *testing.T) {
 	}
 
 	status = g.status(t, subject)
-	var keys []AccessKey
-	for _, access := range status.Access {
-		keys = append(keys, access.Key)
+	if len(status.Access) != 1 || status.Access[0].Key != g.access() {
+		t.Fatalf("grants = %+v, want only the bound repository", status.Access)
 	}
-	if want := []AccessKey{g.access(), fork}; !slices.Equal(keys, want) {
-		t.Fatalf("grants = %+v, want %+v in repository order", keys, want)
-	}
-	base, forked := status.Access[0], status.Access[1]
+	base := status.Access[0]
 	if !base.CurrentlyValid || base.CheckedAt == nil || base.ValidUntil == nil || base.LastSuccessAt == nil {
 		t.Errorf("validated grant reads as %+v", base)
-	}
-	if forked.CurrentlyValid || forked.RefreshingUntil == nil {
-		t.Errorf("grant being refreshed reads as %+v, want it leased and not valid", forked)
 	}
 
 	// A subject's failure is projected with when it will be tried again, and ends with the next success.

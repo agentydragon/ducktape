@@ -496,11 +496,6 @@
       "repository_id": 555000111,
       "repository_name": "test-owner/test-repo",
       "sha": "0123456789abcdef0123456789abcdef01234567"
-     },
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
      }
     ],
     "subjects": [
@@ -658,11 +653,6 @@
      {
       "repository_id": 555000111,
       "repository_name": "test-owner/test-repo",
-      "sha": "fedcba9876543210fedcba9876543210fedcba98"
-     },
-     {
-      "repository_id": 555000222,
-      "repository_name": "test-fork-owner/test-repo",
       "sha": "fedcba9876543210fedcba9876543210fedcba98"
      }
     ],
@@ -958,11 +948,6 @@
       "repository_id": 555000111,
       "repository_name": "test-owner/test-repo",
       "sha": "0123456789abcdef0123456789abcdef01234567"
-     },
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
      }
     ],
     "subjects": [
@@ -1134,11 +1119,6 @@
      {
       "repository_id": 555000111,
       "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     },
-     {
-      "repository_id": 555000222,
-      "repository_name": "test-fork-owner/test-repo",
       "sha": "0123456789abcdef0123456789abcdef01234567"
      }
     ],

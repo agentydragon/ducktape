@@ -20,15 +20,8 @@ import (
 // subject-first matcher. Compare complete Delivery values so position order, IDs and compact facts
 // all stay the same.
 func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Delivery, error) {
-	if len(match.Filters) == 0 || len(match.Fences) == 0 {
-		return nil, errors.New("a GitHub match needs filters and fences")
-	}
 	var args githubfilters.Args
-	accessible := make([]string, len(match.Fences))
-	for i, fence := range match.Fences {
-		accessible[i] = fmt.Sprintf("(d.repository_id = %s AND d.installation_id = %s)",
-			args.Add(fence.Key.RepositoryID), args.Add(fence.Key.InstallationID))
-	}
+	access := match.Fence.Key
 	selected := make([]string, len(match.Filters))
 	for i, filter := range match.Filters {
 		selected[i] = "(d.event = " + args.Add(string(filter.Event))
@@ -86,9 +79,9 @@ func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Deli
 	rows, err := c.db.QueryContext(ctx, `
 		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.fact
 		FROM github_delivery d
-		WHERE d.app_id = `+args.Add(match.AppID)+`
+		WHERE d.app_id = `+args.Add(access.AppID)+`
 			AND d.fact <> 'null'::jsonb
-			AND (`+strings.Join(accessible, " OR ")+`)
+			AND d.repository_id = `+args.Add(access.RepositoryID)+` AND d.installation_id = `+args.Add(access.InstallationID)+`
 			AND (`+strings.Join(selected, " OR ")+`)
 			AND (`+about+`)
 			`+excludeNormalizedCommit+`
@@ -159,20 +152,17 @@ func TestSubjectFirstDeliveryPagesMatchDeliveryFirstQuery(t *testing.T) {
 	sub := g.follow(t, source, "subject-first-parity")
 	g.addRevisions(t, sub.Subject,
 		model.HeadRevision{Repository: model.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA},
-		model.HeadRevision{Repository: fork, SHA: commitB},
 	)
+	g.legacyForkRevision(t, sub.Subject, fork, commitB)
+	g.validate(t, secondBaseGrant)
+	g.validate(t, forkGrant)
 
 	match := Match{
 		SubscriptionID: sub.ID,
-		AppID:          g.app,
 		Subject:        sub.Subject,
 		Filters:        sub.Source.Filters(),
 		Observations:   sub.Source.CommitObservationSelection(),
-		Fences: []githubstate.AccessFence{
-			g.validate(t, g.access()),
-			g.validate(t, secondBaseGrant),
-			g.validate(t, forkGrant),
-		},
+		Fence:          g.validate(t, g.access()),
 	}
 
 	// A growing population of receipts unrelated to the subject exercises the query at scale without a
@@ -222,15 +212,18 @@ func TestSubjectFirstDeliveryPagesMatchDeliveryFirstQuery(t *testing.T) {
 		pageSizes = append(pageSizes, len(got))
 		all = append(all, got...)
 		for _, delivery := range got {
+			if delivery.Position == forkPosition || delivery.Position == secondGrantPosition {
+				t.Fatalf("matched receipt %d outside the bound repository or installation", delivery.Position)
+			}
 			postgres.Exec(t, g.db, `INSERT INTO github_subscription_delivery (subscription_id, delivery_position) VALUES ($1, $2)`,
 				sub.ID, delivery.Position)
 		}
 	}
-	if len(all) != DeliveryPageSize+7 {
-		t.Fatalf("matched %d deliveries, want %d", len(all), DeliveryPageSize+7)
+	if len(all) != DeliveryPageSize+5 {
+		t.Fatalf("matched %d deliveries, want %d", len(all), DeliveryPageSize+5)
 	}
-	requireEqual(t, pageSizes, []int{DeliveryPageSize, 7})
-	for _, position := range []int64{overlapPosition, forkPosition, secondGrantPosition, rawPosition, rawOpenedPosition} {
+	requireEqual(t, pageSizes, []int{DeliveryPageSize, 5})
+	for _, position := range []int64{overlapPosition, rawPosition, rawOpenedPosition} {
 		count := 0
 		for _, delivery := range all {
 			if delivery.Position == position {
@@ -260,11 +253,10 @@ func TestSubjectFirstDeliveryPagesPreserveCommitObservationSuppression(t *testin
 
 	match := Match{
 		SubscriptionID: sub.ID,
-		AppID:          g.app,
 		Subject:        sub.Subject,
 		Filters:        sub.Source.Filters(),
 		Observations:   sub.Source.CommitObservationSelection(),
-		Fences:         []githubstate.AccessFence{g.validate(t, g.access())},
+		Fence:          g.validate(t, g.access()),
 	}
 	want, err := deliveryFirstPage(t.Context(), g.coordinator, match)
 	if err != nil {

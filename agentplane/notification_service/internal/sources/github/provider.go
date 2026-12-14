@@ -102,28 +102,7 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 	if state.LastSuccessAt == nil {
 		return &githubstate.RefreshDeferredError{Until: time.Now()}
 	}
-	var retryAt *time.Time
-
-	// A commit of the subject in another repository is owed only under that repository's current grant.
-	grants, err := p.state.RevisionGrants(ctx, binding.AppID, subject)
-	if err != nil {
-		return err
-	}
-	fences := []githubstate.AccessFence{base}
-	for _, grant := range grants {
-		fence, err := p.refreshAccess(ctx, grant)
-		var deferred *githubstate.RefreshDeferredError
-		if errors.As(err, &deferred) {
-			// The page is made again once the grant may be refreshed.
-			retryAt = earlierRetryAt(retryAt, &deferred.Until)
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		fences = append(fences, fence)
-	}
-	retryAt = earlierRetryAt(retryAt, nextRepair(state.RetryAt, state.LastSuccessAt, prDelay))
+	retryAt := nextRepair(state.RetryAt, state.LastSuccessAt, prDelay)
 	if source.BranchHeadObservationsSelected() {
 		// Freshness alone is a cache bound. Schedule another source pass so a missing webhook cannot leave
 		// an active branch subscription idle forever. Shared subject leases coalesce overlapping followers.
@@ -144,7 +123,7 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 		key := githubstate.CommitRefreshKey{
 			AppID: p.appID, InstallationID: base.Key.InstallationID, Subject: subject, Event: selection.event,
 		}
-		resourceRetry, err := p.refreshCommitResource(ctx, key, fences)
+		resourceRetry, err := p.refreshCommitResource(ctx, key, base)
 		if err != nil {
 			return err
 		}
@@ -161,8 +140,8 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 
 	filters := source.Filters()
 	deliveries, err := p.fanout.Deliveries(ctx, fanout.Match{
-		SubscriptionID: due.ID, AppID: binding.AppID, Subject: subject,
-		Filters: filters, Fences: fences,
+		SubscriptionID: due.ID, Subject: subject,
+		Filters: filters, Fence: base,
 		Observations: observations,
 	})
 	if err != nil {
@@ -171,7 +150,7 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 	return p.fanout.Record(ctx, claim, fanout.Recording{
 		SubscriptionID: due.ID, Version: due.Version, Generation: due.Generation,
 		Filters: filters, Matched: deliveries, More: len(deliveries) == fanout.DeliveryPageSize,
-		Fences: fences, Subject: subject, SubjectGeneration: state.Generation, RetryAt: retryAt,
+		Fence: base, Subject: subject, SubjectGeneration: state.Generation, RetryAt: retryAt,
 	})
 }
 

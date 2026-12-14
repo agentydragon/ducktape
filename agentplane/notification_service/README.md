@@ -244,6 +244,17 @@ resource and ordinary webhook processing continue.
 See [current source-processing observations](docs/api.md#current-source-processing-observations)
 and the [agent GitHub guide](docs/agents/github.md#follow-github-activity) for review and lifecycle events.
 
+### Subscribing to a fork
+
+A PR subscription follows checks in the base repository, including checks that build a contributor's
+head SHA. To follow CI run by the contributor's repository, subscribe to that repository's branch or
+commit directly. It needs its own App coverage.
+
+- [ ] **Operator TODO** — Install the staging Notifications GitHub App (ID `5188971`) on
+      [agentydragon-agent/ducktape](https://github.com/agentydragon-agent/ducktape).
+      Select just this repository in the bot account. Verify that a direct branch or commit
+      subscription receives a check run on the fork.
+
 ### Periodic pull request repair
 
 The [provider](internal/sources/github/provider.go) schedules the earliest of subject repair,
