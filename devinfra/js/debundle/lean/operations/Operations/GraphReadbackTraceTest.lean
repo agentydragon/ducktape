@@ -6,6 +6,7 @@ import Operations.GraphReadbackThenStep
 import Operations.GraphReadbackRejection
 import Operations.GraphReadbackContinuation
 import Operations.GraphReadbackDelivery
+import Operations.GraphReadbackCompletion
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
@@ -222,11 +223,13 @@ private structure DeliveryCells where
   callback : Addr
   deliver : Addr
   delivery : Addr
+  other : Addr
+  trailing : Addr
 
 private def checkDelivery {w : World} (side : String) (cells : ThenRejection.Cells)
     (promises : ReactionPromises) (delivery : Addr) (callbackThrows : Bool)
-    (waitingListener : PromiseReaction) (added listener delivered : Job)
-    (result : Res w (RetainedDelivery.Trace w)) : IO Unit := do
+    (waitingListener trailing : PromiseReaction) (added listener delivered : Job)
+    (result : Res w (DeliveryCompletion.Result w)) : IO Unit := do
   let value := Val.num (if callbackThrows then 34 else 35)
   let settled := if callbackThrows then PromiseSlot.rejected value else .fulfilled value
   let checkState (state : State w) (progress : Float) (jobs : Array Job)
@@ -243,8 +246,8 @@ private def checkDelivery {w : World} (side : String) (cells : ThenRejection.Cel
         slot promises.observed == some observedSlot && slot delivery == some deliverySlot do
       throw (IO.userError s!"{side}: wrong promise settlement at {progress}")
   match result with
-  | .ok trace final =>
-    let [(.num 345, first), (.num 43, second), (out, last)] := trace.later
+  | .ok ⟨trace, out, live⟩ final =>
+    let [(.num 345, first), (.num 43, second)] := trace.later
       | throw (IO.userError s!"{side}: incomplete delivery trace")
     match trace.completion with
     | .ok (.num 35) => if callbackThrows then throw (IO.userError s!"{side}: lost throw")
@@ -254,12 +257,15 @@ private def checkDelivery {w : World} (side : String) (cells : ThenRejection.Cel
     let pending := PromiseSlot.pending []
     let appended := PromiseSlot.fulfilled (.num 345)
     let observed := PromiseSlot.fulfilled (.num 43)
-    checkState trace.returned 34 #[added, listener] (.pending [waitingListener]) pending pending pending
-    checkState trace.settled 34 #[added, listener, delivered] settled pending pending pending
-    checkState first 345 #[listener, delivered] settled appended pending pending
-    checkState second 3456 #[delivered] settled appended observed pending
-    for state in [last, final] do
-      checkState state (if callbackThrows then 34568 else 34567) #[] settled appended observed (.fulfilled value)
+    let observing := PromiseSlot.pending [trailing]
+    let residual := trailing.job .fulfill (.num 43)
+    let progress : Float := if callbackThrows then 34568 else 34567
+    checkState trace.returned 34 #[added, listener] (.pending [waitingListener]) pending observing pending
+    checkState trace.settled 34 #[added, listener, delivered] settled pending observing pending
+    checkState first 345 #[listener, delivered] settled appended observing pending
+    checkState second 3456 #[delivered, residual] settled appended observed pending
+    checkState final progress #[residual] settled appended observed (.fulfilled value)
+    unless live == .num progress do throw (IO.userError s!"{side}: stale delivery read")
   | .throw _ _ => throw (IO.userError s!"{side}: escaped delivery throw")
   | .unknown why _ => throw (IO.userError s!"{side}: unsupported delivery: {why}")
   | .fuel => throw (IO.userError s!"{side}: exhausted delivery fuel")
@@ -337,31 +343,37 @@ private def checkStagedRejection
       | throw (IO.userError "missing delivery promise")
     let some (.pending [reaction]) := (final.objAt waitingPromise).bind Obj.promise
       | throw (IO.userError "expected a listener on the waiting promise")
-    unless ![derived, waitingPromise, added, next].contains delivery &&
-        reaction.capability.map (·.promise) == some (.obj delivery) &&
-        (afterThrow.objAt waitingPromise).bind Obj.promise == some (.pending [reaction]) &&
-        (afterThrow.objAt delivery).bind Obj.promise == some (.pending []) &&
-        (afterThrow.objAt next).bind Obj.promise == some (.pending []) do
+    let some deliveryCap := reaction.capability | throw (IO.userError "missing delivery capability")
+    let observation : DeliveryCompletion.Observation := ⟨extra.delivery, delivery, reaction, deliveryCap⟩
+    let .ok (.obj trailing) _ := readCell extra.trailing final | throw (IO.userError "missing trailing promise")
+    let some (.pending [trailer]) := (final.objAt next).bind Obj.promise
+      | throw (IO.userError "missing independent trailing listener")
+    unless ![derived, waitingPromise, added, next, trailing].contains delivery &&
+        trailer.capability.map (·.promise) == some (.obj trailing) &&
+        DeliveryCompletion.allocated valid waitingPromise observation final do
       throw (IO.userError "unexpected promise identity or early delivery")
     let delivered := if extra.callbackThrows then reaction.job .reject (.num 34) else reaction.job .fulfill (.num 35)
     let .reaction _ _ (some (.obj finish)) _ := delivered
       | throw (IO.userError "missing delivery listener")
     let capture := fun (s : State world) (h : Addr) =>
       (h == append || h == listenerHandler || h == finish) && validThenHandler h cells.progress s h
-    let run := fun budget => RetainedDelivery.trace budget valid bound target waiting capture
-      [addedJob, listenerJob, delivered]
+    let run := fun budget => DeliveryCompletion.complete budget valid bound target waiting capture
+      [addedJob, listenerJob] observation
     let checkTrace := fun side =>
-      checkDelivery side cells promises delivery extra.callbackThrows reaction addedJob listenerJob delivered
-    have transported := RetainedDelivery.resume_staged_eq valid cells sourceRun installation progressReadback
-      (run fuel)
-    let originalTrace := RetainedDelivery.resume (run fuel) original
+      checkDelivery side cells promises delivery extra.callbackThrows reaction trailer addedJob listenerJob delivered
+    have transported := DeliveryCompletion.staged_eq valid cells sourceRun installation progressReadback (run fuel)
+    let originalTrace := DeliveryCompletion.resume (run fuel) original
     checkTrace "source" originalTrace
-    match decoded : RetainedDelivery.resume (run fuel) <$>
+    match decoded : DeliveryCompletion.resume (run fuel) <$>
         ThenRejection.staged world valid cells display fuel actual templates with
     | .error why => throw (IO.userError s!"delivery installation failed: {why}")
-    | .ok result =>
-      have _sameStates : result = originalTrace := Except.ok.inj (decoded.symm.trans transported)
-      checkTrace "installed" result
+    | .ok (.ok r reached) =>
+      have _sameStates : Res.ok r reached = originalTrace := Except.ok.inj (decoded.symm.trans transported)
+      have _completed := DeliveryCompletion.staged_success decoded
+      checkTrace "installed" (.ok r reached)
+      unless (reached.objAt trailing).bind Obj.promise == some (.pending []) do
+        throw (IO.userError "delivery consumed the independent job")
+    | .ok result => checkTrace "installed" result
 
     -- Substitute another real closure with the same live capture and digit update.
     let swapped := { afterThrow with world := { afterThrow.world with
@@ -374,9 +386,35 @@ private def checkStagedRejection
     let blocked ← refuseBody afterThrow callback
     expectUnsupportedControl "deferred function blocked: unsupported body" #[addedJob, listenerJob]
       (run fuel blocked)
-    -- The last handler can stop with an empty FIFO but a still-pending delivery.
-    let blockedLast ← refuseBody afterThrow finish
-    let stopped := run fuel blockedLast
+    let .ok completed reached := originalTrace | throw (IO.userError "missing completed trace")
+    let [_, (_, last)] := completed.trace.later | throw (IO.userError "missing listener state")
+    let finishStep := fun budget obs => DeliveryCompletion.finish budget valid capture obs
+      completed.trace.completion cells.progress
+    let residual := trailer.job .fulfill (.num 43)
+    let .ok (.obj other) _ := readCell extra.other reached | throw (IO.userError "missing decoy")
+    unless other != delivery &&
+        (reached.objAt other).bind Obj.promise == some (.fulfilled completed.value) do
+      throw (IO.userError "expected distinct promises with equal fulfillment")
+    -- Keep the job, resolver and value unchanged. Only the public name differs.
+    expectUnsupportedControl "wrong delivery settlement or identity" #[residual]
+      (finishStep fuel { observation with named := extra.other } last)
+    expectUnsupportedControl "unexpected delivery head" #[residual]
+      (finishStep fuel observation { last with jobs := #[residual] })
+    let some fulfilled := reached.objAt delivery | throw (IO.userError "missing delivery slot")
+    expectUnsupportedControl "the then reaction capability Promise is not pending" last.jobs
+      (finishStep fuel observation (replaceObject last delivery fulfilled))
+    -- Match the changed head too: the capability check must reject the resolver.
+    let badCap := { deliveryCap with resolve := waitingCap.resolve }
+    let bad := { observation with cap := badCap, listener := { reaction with capability := some badCap } }
+    let some changed := replaceJobHead last (bad.job completed.trace.completion)
+      | throw (IO.userError "missing delivery job")
+    expectUnsupportedControl "the then reaction capability has malformed resolving functions" changed.jobs
+      (finishStep fuel bad changed)
+    let .fuel := finishStep 0 observation last
+      | throw (IO.userError "listener fuel counted as delivery")
+    -- With no trailing job even an empty FIFO can leave delivery pending.
+    let blockedLast ← refuseBody last finish
+    let stopped := finishStep fuel observation { blockedLast with jobs := #[delivered] }
     expectUnsupportedControl "deferred function blocked: unsupported body" #[] stopped
     let .unknown _ state := stopped | throw (IO.userError "lost stopped delivery")
     let .ok (.num 3456) _ := readCell cells.progress state
@@ -508,7 +546,8 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false)
       "export const deliver = callback.bind(undefined, 4); " ++
       "export const waiting = Promise.resolve().then(() => deliver() + 1); " ++
       "export const delivery = waiting.then(value => { progress = progress * 10 + 7; return value; }, " ++
-      "reason => { progress = progress * 10 + 8; return reason; }); "
+      "reason => { progress = progress * 10 + 8; return reason; }); " ++
+      "export const other = Promise.resolve(" ++ (if callbackThrows then "34" else "35") ++ "); "
   let reaction := if rejectHandler then
       "export let written = 0; export let added; " ++
         "export function append(digit) { progress = progress * 10 + digit; return progress; } " ++
@@ -517,7 +556,10 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false)
         "added = Promise.resolve(5).then(append); throw written; }); " ++
         waitingSource ++
         "export const observed = derived.then(undefined, reason => { " ++
-        "progress = progress * 10 + 6; return reason; }); "
+        "progress = progress * 10 + 6; return reason; }); " ++
+        (if retained.isSome then
+          "export const trailing = observed.then(() => { const before = progress; " ++
+          "progress = progress * 10 + 9; return before; }); " else "")
     else "Promise.resolve().then(() => { progress = progress + 1; }); "
   let sourceText :=
     "const left = 40; const right = 2; let progress = 0; progress = progress + 1; " ++
@@ -665,7 +707,9 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false)
                               let callback ← publicCell "callback"
                               let deliver ← publicCell "deliver"
                               let delivery ← publicCell "delivery"
-                              pure (some (DeliveryCells.mk callbackThrows callback deliver delivery))
+                              let other ← publicCell "other"
+                              let trailing ← publicCell "trailing"
+                              pure (some (DeliveryCells.mk callbackThrows callback deliver delivery other trailing))
                           checkStagedRejection
                             (source := graph.installed) (installed := next.layout.installed)
                             (actual := staged.actual) (templates := next.templates)

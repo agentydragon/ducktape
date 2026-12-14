@@ -209,7 +209,7 @@ test("the strict CLI publishes only the normal staged graph from the readback tr
   }
 });
 
-async function checkQueuedReaction(waitingSource, checkWaiting) {
+async function checkQueuedReaction(waitingSource, checkWaiting, afterObserved = "") {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reaction-rejection-"));
   const entry = path.join(root, "entry.mjs");
   const operations = path.join(root, "operations.json");
@@ -239,6 +239,7 @@ async function checkQueuedReaction(waitingSource, checkWaiting) {
       progress = progress * 10 + 6;
       return reason;
     });
+    ${afterObserved}
     export { progress };
     export const functionName = tag.name;
     export const answer = left + right;
@@ -284,7 +285,7 @@ test("a job queued before a throw runs after the waiting job and before the reje
 });
 
 for (const completion of ["return", "throw"]) {
-  test(`the waiting handler calls a bound callback: ${completion}`, async () => {
+  test(`the bound callback delivers before an independent trailing job: ${completion}`, async () => {
     await checkQueuedReaction(
       `
       export function callback(digit) {
@@ -296,19 +297,29 @@ for (const completion of ["return", "throw"]) {
       export const delivery = waiting.then(
         value => { progress = progress * 10 + 7; return value; },
         reason => { progress = progress * 10 + 8; return reason; }
-      );`,
+      );
+      export const other = Promise.resolve(${completion === "return" ? 35 : 34});`,
       async (api) => {
-        assert.equal(new Set([api.derived, api.waiting, api.added, api.observed, api.delivery]).size, 5);
+        const promises = [api.derived, api.waiting, api.added, api.observed, api.delivery, api.other, api.trailing];
+        assert.equal(new Set(promises).size, promises.length);
+        assert.equal(await api.other, await api.delivery);
         if (completion === "return") {
           assert.equal(await api.waiting, 35);
           assert.equal(await api.delivery, 35);
-          assert.equal(api.progress, 34567);
+          assert.equal(await api.trailing, 34567);
+          assert.equal(api.progress, 345679);
         } else {
           await assert.rejects(api.waiting, (reason) => reason === 34);
           assert.equal(await api.delivery, 34);
-          assert.equal(api.progress, 34568);
+          assert.equal(await api.trailing, 34568);
+          assert.equal(api.progress, 345689);
         }
-      }
+      },
+      `export const trailing = observed.then(() => {
+        const before = progress;
+        progress = progress * 10 + 9;
+        return before;
+      });`
     );
   });
 }
