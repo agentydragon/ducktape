@@ -1320,11 +1320,33 @@ private def mayProjectClosed (u : LinkedUnit) : Bool :=
   | .decl .. => true
   | _ => false
 
+/-- Project both linked orders independently. An array of own reads can
+cross a literal array only if projection leaves a common prefix and the
+same two independent initializers, including the padding for each read. -/
+private def checkMemberArrays (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
+  let .decl .const _ (.arr xs) := a.stmt | none
+  let .decl .const _ (.arr ys) := b.stmt | none
+  guard ((xs.all Expr.isLiteral && ys.any PrefixProjection.memberRead) ||
+         (ys.all Expr.isLiteral && xs.any PrefixProjection.memberRead))
+  let ⟨left, ⟨source⟩⟩ := PrefixProjection.prepareExact {} ready (pre ++ [a, b])
+  let ⟨right, ⟨candidate⟩⟩ := PrefixProjection.prepareExact {} ready (pre ++ [b, a])
+  let start := left.take pre.length
+  let [x, y] := left.drop pre.length | none
+  let ⟨before⟩ ← sameUnits? left (start ++ [x, y])
+  let ⟨after⟩ ← sameUnits? (start ++ [y, x]) right
+  let ⟨swap⟩ ← checkIndepSwap ready start x y
+  return ⟨by
+    intro w display n
+    rw [source w display n, candidate w display n, runUnits_same n before, swap w display n,
+      runUnits_same n after]⟩
+
 private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
     (a b : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) :=
   checkLocalSwap ready pre a b <|>
     checkIndepSwap ready pre a b <|>
+    checkMemberArrays ready pre a b <|>
     ConstantCallSwap.check? ready pre a b <|>
     ((ConstantCallSwap.check? ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
     checkScalarArray ready pre a b <|>
