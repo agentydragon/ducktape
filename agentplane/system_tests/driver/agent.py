@@ -92,7 +92,7 @@ class Agent:
         is the proto's own default and creates the session the runner would create without the field.
         """
         # Keep the same placement and identity on every retry, even if the descriptor changes.
-        name, sandbox_uid, identity_name = sandbox.target.name, sandbox.target.uid, sandbox.identity_name
+        name, sandbox_uid, identity_uid = sandbox.target.name, sandbox.target.uid, sandbox.identity_uid
         if not sandbox_uid:
             raise ValueError("Sandbox UID must be nonempty")
         with tracer.start_as_current_span(
@@ -107,11 +107,10 @@ class Agent:
             async for attempt in environment_runtime_startup_retries():
                 with attempt:
                     await client.create_session_and_wait(
-                        name,
                         session_id,
                         dispatcher=dispatcher,
                         sandbox_uid=sandbox_uid,
-                        identity_name=identity_name,
+                        identity_uid=identity_uid,
                         overrides=MessageToDict(spec),
                     )
                     thread = await client.wait_for_thread_projection(session_id, timeout_s=RUNNER_ANSWERS_SECONDS)
