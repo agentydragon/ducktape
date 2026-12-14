@@ -8,7 +8,7 @@ actually write. A re-export alone earns no credit for placing an implementation.
 
 ## Progress and next steps (2026-12-14)
 
-**D1 is open.** On [devel at b23bb6850b](https://github.com/agentydragon/ducktape/commit/b23bb6850b96f953c87ecc5f6914c77405c2fd22), the CLI
+**D1 is open.** On [devel at 96d72e0f45](https://github.com/agentydragon/ducktape/commit/96d72e0f45a21a330703d4db57b4951a10574e68), the CLI
 checks the program decoded from staged files after template installation.
 The proofs use the final accepted names.
 
@@ -82,9 +82,9 @@ in either direction. It checks the linked binding and non-proxy closure
 at the start or after a prefix that isolates both. [Strict tests](all_outcomes_crossing_test.mjs)
 certify an unrelated write and refuse even a conditional replacement.
 
-**Next:** Allow a prefix to read the callee without replacing it. Prove
-identity on every path reaching the pair, including through aliases.
-Refuse a captured setter that changes the binding on just one branch.
+**Under review:** [#24681](https://github.com/agentydragon/ducktape/pull/24681) permits direct and conditional aliases when
+prefix initializers confine writes to their own regions. Keep the captured
+setter refusal: replacing the callee on one branch can expose an early read.
 
 **Queued work.** The [job observer](../EsmSplit/CoreJS/JobObservation.lean)
 compares queue order and the heap reachable from jobs separately from the
@@ -117,9 +117,9 @@ reaction has no result capability. [Settling the outer promise](../debug/queued_
 with a Boolean leaves the next job runnable. These bounded checks do not
 establish general settlement or host scheduling.
 
-**Next:** Transfer the suspended continuation across a checked exchange.
-Require the original export cell and promise after resumption. Reject an
-equal-valued substitute, a lost continuation or an exhausted budget.
+**Under review:** [#24675](https://github.com/agentydragon/ducktape/pull/24675) transfers suspension across a numeric
+constant prefix exchange on the test machine. Keep the live cell and
+promise identity checks when extending beyond that prefix.
 
 ## Test inputs
 
@@ -206,22 +206,25 @@ case, a nearby valid control and the fixing commit. Use small fresh JS for
 language and checker features. Use complete inputs for package regressions.
 
 **Publication risks.** The [P1 regression](rename_binding_test.mjs) now
-checks both directions of a startup change under accepted names. [P2](../../docs/acceptance_gaps.md#current-status)
-still needs lazy resource reservations across query, fragment and encoded
-aliases. The old `part.json` divergence (P3) disappeared with the standalone route.
+checks both directions of a startup change under accepted names.
+Under review, [#24682](https://github.com/agentydragon/ducktape/pull/24682) reserves literal relative lazy imports across
+query, fragment and encoded aliases (P2). The old `part.json` divergence
+(P3) disappeared with the standalone route.
 
-**Request integrity.** Compare declared and consumed selector files before
-placement (Q1), reject ignored child imports (Q2) and exercise deployment
-forwarding through the real Bazel consumer (I1). Preserve original request
+**Request integrity.** [#24683](https://github.com/agentydragon/ducktape/pull/24683) proposes rejecting scanned `.yml`
+files (Q1) and batch child `imports` (Q2). Still compare declared and
+consumed selector files before placement and test deployment forwarding
+through the real Bazel consumer (I1). Preserve original request
 IDs, actual checks and final imports in replayable receipts (Q4–Q9).
 
 **Retiring previews.** The [four initializer previews](initializer_effects_test.mjs)
 each require a strict refusal. The [enum and spread witnesses](Operations/HostStopCrossing.lean)
 refute `all-outcomes` even with the promised absent keys or native iteration.
 The crossing tests stop at an unanswered hook. Separate splits record the
-calls locally and certify when they preserve the order. The ordered public-field case
-still stops at the callback write. Its Node controls show a live callback
-and why sampling before and after startup can miss a temporary setter.
+calls locally and certify when they preserve the order. Under review,
+[#24674](https://github.com/agentydragon/ducktape/pull/24674) certifies an ordered public field with a fresh callback key.
+The original callback write and moving the record ahead of installation
+still require refusal.
 
 Keep Zod’s public `parse` and `safeParse` comparisons separate from the
 observations bracketing startup.
@@ -236,11 +239,9 @@ at 642 in that experiment. Keep `--placement-only` until these gates pass:
    staged text. Carry [intrinsic dispatch](Operations/LiveClosureSource.lean)
    through startup under the production semantics. Check the complete cached
    source set within explicit work bounds. Reject stale or omitted rows.
-   Keep the [verified sibling regression](https://app.buildbuddy.io/invocation/4e775c21-5ce8-498c-a82b-2951c5358f4a):
-   check the function stored in the object data property as well as its
-   sibling. Accept each input with its own output, but reject the other
-   output when only a comment differs. Verify the difference with
-   `String(read)` in Node. Audit other syntax the traversal skips.
+   Under review, [#24673](https://github.com/agentydragon/ducktape/pull/24673) addresses the [verified sibling regression](https://app.buildbuddy.io/invocation/4e775c21-5ce8-498c-a82b-2951c5358f4a)
+   and [#24668](https://github.com/agentydragon/ducktape/pull/24668) checks bounded startup replay in the probe. Extend
+   coverage to unsupported property forms and reject missing evidence.
 2. **Clock.** Justify the values and call order in the unmodified realm or
    prove the result for every permitted clock trace. A forwarding proxy
    can change the count. Reject missing or unused samples.
