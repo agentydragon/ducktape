@@ -388,14 +388,14 @@ function checkEnumCrossing(name, promises, expected) {
   }
 }
 
-test("a fresh string enum can move with the log but cannot cross it under its first-write promises", () => {
+test("ordinary enum: refute crossing the log under first-write promises and certify the ordered prefix", () => {
   checkEnumCrossing("ordinary_enum", ordinaryEnumPromises, {
     output: "before\nfirst,second,third true allowed\n",
     exports: { Kind: { first: "one", second: "two", third: "three" } },
   });
 });
 
-test("a numeric enum cannot cross the log even with a promise per converted key", () => {
+test("numeric enum: refute crossing the log with every converted key promised and certify the ordered prefix", () => {
   checkEnumCrossing(
     "numeric_enum",
     ["low", "0", "description", "high", "4.5"].map((k) => `object-prototype-own-absent:${k}`),
