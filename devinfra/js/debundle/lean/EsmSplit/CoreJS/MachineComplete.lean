@@ -101,37 +101,37 @@ theorem Approx.bind_yields {α β : Type} {m : M W α} {F : Nat → M W α} {f :
       show (F k >>= G k) s = _
       rw [M.bind_apply, hN k hk, hs]
 
-theorem run_le {i j : Nat} (h : i ≤ j) (cfg : Config) : (run i cfg : M W Ret) ⊑ run j cfg :=
+theorem run_le {i j : Nat} (h : i ≤ j) (cfg : Config) : (run false i cfg : M W Ret) ⊑ run false j cfg :=
   (mono i j h).run cfg
 
 /-- `m` is computed by the runs of `cfg` with every large enough bound. -/
 abbrev Runs {α : Type} (m : M W α) (cfg : Config) (p : Ret → M W α) : Prop :=
-  Approx m fun N => run N cfg >>= p
+  Approx m fun N => run false N cfg >>= p
 
 /-- Shift a family by one more step. -/
-theorem Approx.runs_succ {m : M W Ret} {cfg : Config} (h : Approx m fun N => run (N + 1) cfg) :
-    Approx m fun N => run N cfg :=
+theorem Approx.runs_succ {m : M W Ret} {cfg : Config} (h : Approx m fun N => run false (N + 1) cfg) :
+    Approx m fun N => run false N cfg :=
   Approx.lift (fun k => k + 1) h (fun _ => M.le_refl _) fun _ _ hij => run_le hij cfg
 
 /-- Running a configuration alone and then its outcome over frames, with a common bound. -/
 theorem Approx.runs_append {m : M W Ret} (c : Config) (k : List Frame)
-    (h : Approx m fun N => attempt (run N c) >>= fun o => run N (Outcome.over o k)) :
-    Approx m fun N => run N (c.under k) :=
+    (h : Approx m fun N => attempt (run false N c) >>= fun o => run false N (Outcome.over o k)) :
+    Approx m fun N => run false N (c.under k) :=
   Approx.lift (fun k => k + k) h (fun N => run_append N N c k) fun _ _ hij => run_le hij _
 
 /-! ## Frames -/
 
 theorem run_passes {f : Frame} (hp : f.passes = true) (v : Val) (k : List Frame) (N : Nat) :
-    (run (N + 1) (.raise v, f :: k) : M W Ret) = run N (.raise v, k) := by
+    (run false (N + 1) (.raise v, f :: k) : M W Ret) = run false N (.raise v, k) := by
   rw [run_succ_of_none rfl]
-  show (Next.over k <$> guarded (Machine.unwind (Machine.hooks N) v f)) >>= run N = _
+  show (Next.over k <$> guarded (Machine.unwind (Machine.hooks N) v f)) >>= run false N = _
   rw [unwind_of_passes _ _ hp]
   rfl
 
 /-- Controls `Pc` that the machine computes, and frames `Pf` that resume only into them. -/
 structure Closed (S : Sem W) (Pc : Control → Prop) (Pf : Frame → Prop) : Prop where
   hooks : ∃ N₀, ∀ N, N₀ ≤ N → Hooks.le S.hooks (Machine.hooks N)
-  control : ∀ c, Pc c → Approx (Control.sem S c) fun N => run N (c, [])
+  control : ∀ c, Pc c → Approx (Control.sem S c) fun N => run false N (c, [])
   resume : ∀ r f, Pf f → Yields (guarded (resume S.hooks r f)) fun next => Pc next.1 ∧ ∀ g ∈ next.2, Pf g
   unwind : ∀ v f, Pf f → f.passes = false →
     Yields (guarded (unwind S.hooks v f)) fun next => Pc next.1 ∧ ∀ g ∈ next.2, Pf g
@@ -150,14 +150,14 @@ omit hS in
 /-- What one step leaves, then the frames `k`, against running it over `k`. -/
 theorem Closed.next_over {D : Nat}
     (hnext : ∀ c fs, Pc c → (∀ g ∈ fs, Pf g) →
-      Approx (attempt (Control.sem S c) >>= Stack.semWith (Frame.sem D S) fs) fun N => run N (c, fs))
-    {k : List Frame} (hk : ∀ o, Approx (Stack.semWith (Frame.sem (D + 1) S) k o) fun N => run N (Outcome.over o k))
+      Approx (attempt (Control.sem S c) >>= Stack.semWith (Frame.sem D S) fs) fun N => run false N (c, fs))
+    {k : List Frame} (hk : ∀ o, Approx (Stack.semWith (Frame.sem (D + 1) S) k o) fun N => run false N (Outcome.over o k))
     {X : M W Next} {F : Nat → M W Next} (hm : Approx (guarded X) F)
     (hy : Yields (guarded X) fun next => Pc next.1 ∧ ∀ g ∈ next.2, Pf g) :
     Approx (attempt (guarded X >>= Next.semWith S (Frame.sem D S)) >>= Stack.semWith (Frame.sem (D + 1) S) k)
-      fun N => (Next.over k <$> F N) >>= run N := by
+      fun N => (Next.over k <$> F N) >>= run false N := by
   rw [attempt_bind_of_noThrow (guarded_noThrow _), bind_assoc]
-  have e : ∀ N, ((Next.over k <$> F N) >>= run N : M W Ret) = F N >>= fun next => run N (Config.under k next) := by
+  have e : ∀ N, ((Next.over k <$> F N) >>= run false N : M W Ret) = F N >>= fun next => run false N (Config.under k next) := by
     intro N; rw [map_eq_pure_bind, bind_assoc]; simp only [pure_bind]; rfl
   simp only [e]
   refine Approx.bind_yields hy hm fun next ⟨hc, hfs⟩ => ?_
@@ -167,7 +167,7 @@ theorem Closed.next_over {D : Nat}
   exact Approx.bind (Approx.attempt (hnext c fs hc hfs)) hk
 
 theorem Closed.stack : ∀ (D : Nat) (fs : List Frame), (∀ g ∈ fs, Pf g) → ∀ o,
-    Approx (Stack.semWith (Frame.sem D S) fs o) fun N => run N (Outcome.over o fs)
+    Approx (Stack.semWith (Frame.sem D S) fs o) fun N => run false N (Outcome.over o fs)
   | D, [], _, o => by
     refine fun s => .inr ⟨1, fun N hN => ?_⟩
     obtain ⟨N, rfl⟩ : ∃ j, N = j + 1 := ⟨N - 1, by omega⟩
@@ -187,7 +187,7 @@ theorem Closed.stack : ∀ (D : Nat) (fs : List Frame), (∀ g ∈ fs, Pf g) →
         · exact fun s => .inl rfl
     | succ D =>
       have hnext (c : Control) (fs : List Frame) (hc : Pc c) (hfs : ∀ g ∈ fs, Pf g) :
-          Approx (attempt (Control.sem S c) >>= Stack.semWith (Frame.sem D S) fs) fun N => run N (c, fs) :=
+          Approx (attempt (Control.sem S c) >>= Stack.semWith (Frame.sem D S) fs) fun N => run false N (c, fs) :=
         Approx.runs_append (c, []) fs
           (Approx.bind (Approx.attempt (hS.control c hc)) (Closed.stack D fs hfs))
       cases o with
@@ -212,14 +212,14 @@ theorem Closed.stack : ∀ (D : Nat) (fs : List Frame), (∀ g ∈ fs, Pf g) →
             (hS.unwind v f hf (by simpa using hp))
 
 theorem Closed.next (D : Nat) (c : Control) (fs : List Frame) (hc : Pc c) (hfs : ∀ g ∈ fs, Pf g) :
-    Approx (attempt (Control.sem S c) >>= Stack.semWith (Frame.sem D S) fs) fun N => run N (c, fs) :=
+    Approx (attempt (Control.sem S c) >>= Stack.semWith (Frame.sem D S) fs) fun N => run false N (c, fs) :=
   Approx.runs_append (c, []) fs (Approx.bind (Approx.attempt (hS.control c hc)) (hS.stack D fs hfs))
 
 /-- A control that one step unfolds into a meaning over `S`, against the machine's run of it. -/
 theorem Closed.unfold {c : Control} {X : M W Next} {F : Nat → M W Next} (hm : Approx (guarded X) F)
     (hy : Yields (guarded X) fun next => Pc next.1 ∧ ∀ g ∈ next.2, Pf g)
-    (hrun : ∀ N, (run (N + 1) (c, []) : M W Ret) = (Next.over [] <$> F N) >>= run N) :
-    Approx (guarded X >>= Next.semWith S (Frame.sem 4 S)) fun N => run N (c, []) := by
+    (hrun : ∀ N, (run false (N + 1) (c, []) : M W Ret) = (Next.over [] <$> F N) >>= run false N) :
+    Approx (guarded X >>= Next.semWith S (Frame.sem 4 S)) fun N => run false N (c, []) := by
   rw [← attempt_bind_pure_throw (guarded X >>= _), ← semWith_nil (Frame.sem 5 S)]
   refine Approx.runs_succ ?_
   simp only [hrun]
@@ -251,7 +251,7 @@ theorem kind_le {α : Type} {g : α → Ret} {p : Ret → M W α} {X : M W Ret} 
 /-- A part's meaning over the machine is the machine's run of it. -/
 theorem part_approx {α : Type} (n : Nat) (c : Control) (g : α → Ret) (p : Ret → M W α) (hp : ∀ a, p (g a) = pure a)
     (hc : ∀ m, ∃ Y : M W α, Control.rule (Mach m) c = g <$> Y) (hk : ∀ r, c ≠ .ret r) (hv : ∀ v, c ≠ .raise v) :
-    Approx (g <$> (run n (c, []) >>= p) : M W Ret) fun N => run N (c, []) := by
+    Approx (g <$> (run false n (c, []) >>= p) : M W Ret) fun N => run false N (c, []) := by
   refine Approx.of_eventually_le n fun N hN => M.le_trans ?_ (run_le hN _)
   cases n with
   | zero =>
@@ -365,7 +365,7 @@ theorem Yields.mono {α : Type} {m : M W α} {Q Q' : α → Prop} (h : Yields m 
 
 /-- The controls below `B` over `MachF n f` are closed under the loop frames below `B`. -/
 theorem closed_below (n f B : Nat)
-    (ih : ∀ c, Control.measure f c < B → Approx (Control.sem (MachF n f : Sem W) c) fun N => run N (c, [])) :
+    (ih : ∀ c, Control.measure f c < B → Approx (Control.sem (MachF n f : Sem W) c) fun N => run false N (c, [])) :
     Closed (MachF n f : Sem W) (fun c => Control.measure f c < B) fun g => g.loop = true ∧ Frame.measure f g < B where
   hooks := ⟨max n f, MachF_hooks n f⟩
   control := ih
@@ -375,23 +375,23 @@ theorem closed_below (n f B : Nat)
     ⟨by omega, fun g' hg' => ⟨(h2 g' hg').1, by have := (h2 g' hg').2; omega⟩⟩
 
 theorem run_enter (c : Control) (hc : ∀ r, c ≠ .ret r) (hv : ∀ v, c ≠ .raise v) (N : Nat) :
-    (run (N + 1) (c, []) : M W Ret) = (Next.over [] <$> guarded (enter (Machine.hooks N) c)) >>= run N := by
+    (run false (N + 1) (c, []) : M W Ret) = (Next.over [] <$> guarded (enter (Machine.hooks N) c)) >>= run false N := by
   cases c <;> first | exact absurd rfl (hc _) | exact absurd rfl (hv _) | (rw [run_succ_of_none rfl]; rfl)
 
 /-- **A control that is not a part** means, over the machine, what the machine's run of it computes. -/
 theorem control_approx : ∀ (b n f : Nat) (c : Control), Control.measure f c < b →
-    Approx (Control.sem (MachF n f : Sem W) c) fun N => run N (c, [])
+    Approx (Control.sem (MachF n f : Sem W) c) fun N => run false N (c, [])
   | 0, _, _, _, h => absurd h (Nat.not_lt_zero _)
   | b + 1, n, f, c, hb => by
     have unitOf (a : Unit) : Ret.unit? (W := W) ((fun _ => Ret.unit) a) = pure a := rfl
     have finished (r : M W Ret) (hr : Config.finished? (c, ([] : List Frame)) = some r) (hm : Control.sem (MachF n f) c = r) :
-        Approx (Control.sem (MachF n f : Sem W) c) fun N => run N (c, []) :=
+        Approx (Control.sem (MachF n f : Sem W) c) fun N => run false N (c, []) :=
       Approx.of_eventually_le 1 fun N hN => by
         obtain ⟨j, rfl⟩ : ∃ j, N = j + 1 := ⟨N - 1, by omega⟩
         rw [run_succ_of_finished hr, hm]; exact M.le_refl _
     have below (hc : Control.measure f c ≠ 0) (hn : ∀ env kind pattern body cursor, c ≠ .forOfNext env kind pattern body cursor)
         (hf : c.final = false) :
-        Approx (Control.sem (MachF n f : Sem W) c) fun N => run N (c, []) := by
+        Approx (Control.sem (MachF n f : Sem W) c) fun N => run false N (c, []) := by
       have hS := closed_below n f (Control.measure f c) fun c' hc' => control_approx b n f c' (by omega)
       have e : Control.sem (MachF n f : Sem W) c = Control.rule (MachF n f) c := by
         cases c <;> first | rfl | simp [Control.measure] at hc
@@ -444,9 +444,9 @@ theorem closed_all (n : Nat) : Closed (MachF n (n + 1) : Sem W) (fun _ => True) 
 theorem rule_approx {α : Type} (n : Nat) (c : Control) (hf : c.final = false) (g : α → Ret) (p : Ret → M W α)
     (hp : ∀ a, p (g a) = pure a) {Y : M W α} (hY : Control.rule (Mach n) c = g <$> Y)
     (hk : ∀ r, c ≠ .ret r) (hv : ∀ v, c ≠ .raise v) :
-    Approx Y fun N => run N (c, []) >>= p := by
+    Approx Y fun N => run false N (c, []) >>= p := by
   have hS := closed_all (W := W) n
-  have h : Approx (Control.rule (MachF n (n + 1) : Sem W) c) fun N => run N (c, []) := by
+  have h : Approx (Control.rule (MachF n (n + 1) : Sem W) c) fun N => run false N (c, []) := by
     rw [Control.rule_eq _ 0 c hf]
     exact hS.unfold (hS.guarded_approx (fun h => enter h c) fun hh => enter_le hh c)
       (fun _ _ _ _ => ⟨trivial, fun _ _ => trivial⟩) (run_enter c hk hv)
@@ -469,10 +469,10 @@ theorem step_Mach_approx (n : Nat) : (Sem.step (Mach n) : Sem W).approx fun N =>
       rule_approx n (.members env proto c ms) rfl Ret.keys Ret.keys? (fun _ => rfl) rfl (by simp) (by simp)
     fields := fun env a fs => rule_approx n (.fields env a fs) rfl _ Ret.unit? unitOf rfl (by simp) (by simp)
     call := fun callee this args => later fun N hN => by
-      show Rule.call (Mach n) callee this args ⊑ Machine.call N callee this args
+      show Rule.call (Mach n) callee this args ⊑ Machine.call false N callee this args
       rw [← call_succ_eq]; exact (mono (W := W) _ _ hN).call callee this args
     construct := fun target callee args => later fun N hN => by
-      show Rule.construct (Mach n) target callee args ⊑ Machine.construct N target callee args
+      show Rule.construct (Mach n) target callee args ⊑ Machine.construct false N target callee args
       rw [← construct_succ_eq]; exact (mono (W := W) _ _ hN).construct target callee args
     binding := fun env kind p v => rule_approx n (.bind env kind p v) rfl _ Ret.unit? unitOf rfl (by simp) (by simp)
     stmt := fun env s => rule_approx n (.stmt env s) rfl Ret.flow Ret.flow? (fun _ => rfl) rfl (by simp) (by simp)
@@ -482,7 +482,7 @@ theorem step_Mach_approx (n : Nat) : (Sem.step (Mach n) : Sem W).approx fun N =>
       rule_approx n (.loop env fresh test update body postTest) rfl Ret.flow Ret.flow? (fun _ => rfl) rfl
         (by simp) (by simp)
     converse := fun code cells told => later fun N hN => by
-      show Rule.converse (Mach n) code cells told ⊑ Machine.converse N code cells told
+      show Rule.converse (Mach n) code cells told ⊑ Machine.converse false N code cells told
       rw [← converse_succ_eq]; exact (mono (W := W) _ _ hN).converse code cells told
     fuel := ⟨n + 1, fun N hN => by show n + 1 + 1 ≤ N + 1; omega⟩ }
 
@@ -523,11 +523,11 @@ theorem complete : ∀ k, (Sem.at k : Sem W).approx fun N => Mach N
     exact Sem.approx.trans (Sem.approx.step (complete k)) step_Mach_approx
 
 theorem execStmt_complete (k : Nat) (env : Env) (s : Stmt) :
-    Approx (CoreJS.execStmt k env s : M W Flow) fun N => Machine.execStmt N env s :=
+    Approx (CoreJS.execStmt k env s : M W Flow) fun N => Machine.execStmt false N env s :=
   (complete k).stmt env s
 
 theorem runUnits_complete (k : Nat) :
-    ∀ us, Approx (CoreJS.runUnits k us : M W Unit) fun N => Machine.runUnits N us
+    ∀ us, Approx (CoreJS.runUnits k us : M W Unit) fun N => Machine.runUnits false N us
   | [] => Approx.refl _
   | (id, s, env) :: rest => by
     simp only [Machine.runUnits, CoreJS.runUnits, runUnit]
@@ -537,13 +537,13 @@ theorem runUnits_complete (k : Nat) :
 enough bound. -/
 theorem runProgram_complete (W : World) (display : Display) (k : Nat) (P : Program) :
     CoreJS.runProgram W display k P = .fuel ∨
-      ∃ N, ∀ n, N ≤ n → Machine.runProgram W display n P = CoreJS.runProgram W display k P := by
+      ∃ N, ∀ n, N ≤ n → Machine.runProgram false W display n P = CoreJS.runProgram W display k P := by
   simp only [Machine.runProgram, CoreJS.runProgram]
   exact Approx.bind (Approx.refl _) (fun us => runUnits_complete k (unitsOf us)) _
 
 /-- **The machine and the evaluator finish a program the same ways.** -/
 theorem runProgram_agree (W : World) (display : Display) (P : Program) (r : Res W Unit) (hr : r ≠ .fuel) :
-    (∃ k, CoreJS.runProgram W display k P = r) ↔ ∃ n, Machine.runProgram W display n P = r := by
+    (∃ k, CoreJS.runProgram W display k P = r) ↔ ∃ n, Machine.runProgram false W display n P = r := by
   constructor
   · rintro ⟨k, hk⟩
     rcases runProgram_complete W display k P with hf | ⟨N, hN⟩

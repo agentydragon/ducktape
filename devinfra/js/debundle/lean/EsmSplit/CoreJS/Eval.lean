@@ -355,7 +355,7 @@ def isConstructor (v : Val) : M W Bool := do
         unknown "host constructor capability"
     | some (.opaque _ _ _ constructor) =>
       pure constructor
-    | some (.awaitResume ..) | none =>
+    | some (.awaitResume ..) | some (.awaitContinuation ..) | none =>
       pure false
   | .host name =>
     if name == IntrinsicName.object || name == DOMException.identity || name == Error.identity then pure true
@@ -663,7 +663,7 @@ def dispatchCallWithDeferred {m : Type → Type} [Monad m] (sync : {α : Type} �
     | some (.opaque code part cells _) =>
       opaqueBody code cells
           (.run code part (← sync (toW callee)) (← sync (toW this)) (← sync (args.mapM toW)) false)
-    | some (.awaitResume ..) =>
+    | some (.awaitResume ..) | some (.awaitContinuation ..) =>
       sync (unknown "resuming an async function runs only as a job")
     | none =>
       sync (throwErr .type "not a function")
@@ -1213,7 +1213,7 @@ def constructTarget : Nat → Val → Val → List Val → M W Val
           baseConstructorResult (.obj this) result
       | some (.host name) =>
         hostNew (converse n) name newTarget args
-      | some (.awaitResume ..) | none =>
+      | some (.awaitResume ..) | some (.awaitContinuation ..) | none =>
         throwErr .type "not a constructor"
     | .host name => constructHost (hostNew (converse n) name newTarget args) name newTarget args
     | _ => throwErr .type "not a constructor"
