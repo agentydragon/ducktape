@@ -31,8 +31,8 @@ function invoke(args, status) {
   return verdict;
 }
 
-export function certifyMove(entry, operation, out) {
-  const verdict = invoke([entry, operation, out], 0);
+export function certifyMove(entry, operation, out, flags = []) {
+  const verdict = invoke([...flags, entry, operation, out], 0);
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
