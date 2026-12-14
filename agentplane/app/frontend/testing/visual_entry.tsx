@@ -394,6 +394,18 @@ function notificationFrames(session: string, delta: boolean): unknown[] {
         },
       ],
       subject: { repositoryId: "102", subject: { pullRequest: { number } }, lastSuccessAt: ago(60000) },
+      ...(number === 2
+        ? {
+            issueComments: {
+              errorKind: "SOURCE_FAILURE_KIND_ACCESS_DENIED",
+              error: "Conversation comments denied (HTTP 403)",
+              errorSince: ago(30000),
+              errorObservedAt: ago(10000),
+              retryAt: ago(-60000),
+            },
+            reviewComments: { lastSuccessAt: ago(60000) },
+          }
+        : {}),
     },
   });
   const subscriptions = first

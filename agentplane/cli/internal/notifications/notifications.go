@@ -549,7 +549,11 @@ func subscriptionLine(subscription *notificationspb.Subscription) (string, error
 			name   string
 			status *notificationspb.GitHubRefreshStatus
 		}{
-			{"checks", github.GetCheckRuns()}, {"statuses", github.GetCommitStatuses()}, {"reviews", github.GetReviews()},
+			{"checks", github.GetCheckRuns()},
+			{"statuses", github.GetCommitStatuses()},
+			{"reviews", github.GetReviews()},
+			{"conversation comments", github.GetIssueComments()},
+			{"inline comments", github.GetReviewComments()},
 		} {
 			if component.status != nil {
 				line = invocation.Fields(line, githubHealth(component.name, component.status))

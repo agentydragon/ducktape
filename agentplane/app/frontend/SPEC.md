@@ -4,6 +4,10 @@
 
 Links in agent-written Markdown open in a new tab or window, leaving the thread open.
 
+## Notification diagnostics
+
+Subscription details show shared GitHub refresh state by category. Pull requests include separate rows for conversation comments and inline review comments, so an error or retry in one read does not hide the state of the other.
+
 ## Service responses
 
 Action, MCP linkage, and Connection adapters use the generated protobuf readers. Unknown numeric MCP

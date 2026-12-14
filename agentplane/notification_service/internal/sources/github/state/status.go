@@ -49,6 +49,8 @@ type Status struct {
 	CheckRuns      *RefreshStatus
 	CommitStatuses *RefreshStatus
 	Reviews        *RefreshStatus
+	IssueComments  *RefreshStatus
+	ReviewComments *RefreshStatus
 }
 
 // LoadStatus returns the shared source state read within q's snapshot. The caller supplies the binding stored on
@@ -89,6 +91,14 @@ func LoadStatus(ctx context.Context, q Querier, appID, installationID int64, sub
 		}
 		review := ReviewRefreshKey{AppID: appID, InstallationID: installationID, Subject: subject}
 		if status.Reviews, err = loadResourceStatus(ctx, q, review); err != nil {
+			return Status{}, err
+		}
+		comment := CommentRefreshKey{ReviewRefreshKey: review, Event: githubmodel.EventIssueComment}
+		if status.IssueComments, err = loadResourceStatus(ctx, q, comment); err != nil {
+			return Status{}, err
+		}
+		comment.Event = githubmodel.EventPullRequestReviewComment
+		if status.ReviewComments, err = loadResourceStatus(ctx, q, comment); err != nil {
 			return Status{}, err
 		}
 	}
