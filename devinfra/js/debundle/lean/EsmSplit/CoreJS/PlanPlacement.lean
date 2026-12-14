@@ -27,7 +27,7 @@ private theorem numberedPlacements (ss : List Stmt) (owner : String) (ids : List
     simp [h, ih hrest]
 
 private theorem collectModules (ss : List Stmt) (B : EsmSplit.UnitSummaries) (P : EsmSplit.ModulePlan)
-    (mods : List EsmSplit.Module) (safe : ∀ m ∈ mods, EsmSplit.safeModulePath m.name = true)
+    (mods : List EsmSplit.PlannedModule) (safe : ∀ m ∈ mods, EsmSplit.safeModulePath m.name = true)
     (bounded : ∀ m ∈ mods, ∀ id ∈ m.stmts, id < ss.length) :
     ((mods.map (moduleOf ss B P)).filter (fun m => EsmSplit.safeModulePath m.name)).flatMap
         Module.unitPlacements =
