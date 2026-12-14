@@ -2751,6 +2751,54 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_startup_presentation",
+    testonly = True,
+    srcs = ["Operations/StartupPresentation.lean"],
+    module_system = True,
+    deps = [
+        ":operations_source_evidence_replay",
+        ":operations_source_presentation",
+    ],
+)
+
+lean_proof_test(
+    name = "startup_presentation_axioms_test",
+    modules = ["Operations.StartupPresentation"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.StartupPresentation.Checked.normal",
+        "EsmSplit.Approaches.Operations.StartupPresentation.dispatch_exact",
+        "EsmSplit.Approaches.Operations.StartupPresentation.run_stock",
+    ],
+    deps = [":operations_startup_presentation"],
+)
+
+test_runner(
+    name = "startup_presentation_runner",
+    src = "Operations/StartupPresentationTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_startup_presentation",
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+js_test(
+    name = "startup_presentation_test",
+    data = [
+        "check_move.mjs",
+        ":startup_presentation_runner",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "startup_presentation_test.mjs",
+    env = {
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+        "STARTUP_RUNNER": "$(rootpath :startup_presentation_runner)",
+    },
+)
+
+lean_library(
     name = "operations_source_presentation",
     testonly = True,
     srcs = ["Operations/SourcePresentation.lean"],
