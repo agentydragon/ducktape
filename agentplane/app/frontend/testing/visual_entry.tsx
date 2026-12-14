@@ -2743,9 +2743,9 @@ routes.unshift(
     /^\/upstream\/egress\/v1\/decisions:watch$/,
     (_match, query, signal) => {
       const identity = identities.find(
-        (item) => item.identity?.uid === query.get("filter.exactIdentity.uid")
+        (item) => item.identity?.uid === query.get("filter.identitySelector.uid")
       )?.identity;
-      if (!identity?.uid || query.get("filter.exactIdentity.uid") !== identity.uid) {
+      if (!identity?.uid || query.get("filter.identitySelector.uid") !== identity.uid) {
         return Response.json({ code: 3, message: "Expected the exact test Identity" }, { status: 400 });
       }
       return window.matchMedia("(max-width: 600px)").matches
@@ -2914,11 +2914,12 @@ routes.unshift(
           toJson(
             GetActionPolicyResponseSchema,
             actionPolicy(
-              query.has("identity.uid")
+              query.has("identitySelector.uid")
                 ? {
                     name:
-                      identities.find((item) => item.identity?.uid === query.get("identity.uid"))?.identity?.name ?? "",
-                    uid: query.get("identity.uid") ?? "",
+                      identities.find((item) => item.identity?.uid === query.get("identitySelector.uid"))?.identity
+                        ?.name ?? "",
+                    uid: query.get("identitySelector.uid") ?? "",
                   }
                 : { namespace: query.get("subject.namespace") ?? "", name: query.get("subject.name") ?? "" }
             )

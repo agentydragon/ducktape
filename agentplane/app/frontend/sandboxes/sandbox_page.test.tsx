@@ -444,7 +444,7 @@ it("watches and labels policy bindings for the selected Identity", async () => {
 
   const actionPolicy = watches.find((stream) => stream.url.pathname === ACTION_POLICY_WATCH)!;
   expect(actionPolicy.url.searchParams.get("identity.name")).toBeNull();
-  expect(actionPolicy.url.searchParams.get("identity.uid")).toBe("test-identity-uid");
+  expect(actionPolicy.url.searchParams.get("identitySelector.uid")).toBe("test-identity-uid");
   expect(policyWatch.selector).toEqual({ case: "identityUid", value: "test-identity-uid" });
   expect(policyWatch.fence).toBe(`${readySandbox.target!.uid}\0${policyIdentity.identity!.uid}`);
   expect(container.textContent).toContain("No binding names this identity.");
@@ -533,12 +533,12 @@ it("uses the Sandbox's exact Identity UID for egress, even if its name has been 
   readySandbox.identityUid = "test-identity-uid";
   await rerender();
   expect(egressWatches()).toHaveLength(1);
-  expect(egressWatches()[0]?.url.searchParams.get("filter.exactIdentity.uid")).toBe("test-identity-uid");
+  expect(egressWatches()[0]?.url.searchParams.get("filter.identitySelector.uid")).toBe("test-identity-uid");
 
   readySandbox.identityUid = replacedUid;
   await rerender();
   expect(egressWatches()[0]?.signal?.aborted).toBe(true);
-  expect(egressWatches()[1]?.url.searchParams.get("filter.exactIdentity.uid")).toBe(replacedUid);
+  expect(egressWatches()[1]?.url.searchParams.get("filter.identitySelector.uid")).toBe(replacedUid);
 });
 
 it("skips both policy watches even with a legacy execution account when no Identity is bound", async () => {
