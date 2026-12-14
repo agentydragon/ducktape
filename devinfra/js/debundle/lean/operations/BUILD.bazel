@@ -2066,6 +2066,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.DeliveryCompletion.complete_success",
         "EsmSplit.Approaches.Operations.DeliveryCompletion.finish_success",
+        "EsmSplit.Approaches.Operations.DeliveryCompletion.staged_eq",
     ],
     deps = [":operations_graph_readback_completion"],
 )
@@ -2605,6 +2606,7 @@ executable_test(
     src = "Operations/GraphReadbackTraceTest.lean",
     module_system = True,
     deps = [
+        ":operations_graph_readback_completion",
         ":operations_graph_readback_continuation",
         ":operations_graph_readback_delivery",
         ":operations_graph_readback_rejection",

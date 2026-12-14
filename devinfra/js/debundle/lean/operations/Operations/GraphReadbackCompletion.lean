@@ -146,6 +146,28 @@ theorem complete_success {fuel : Nat} {valid : State w → Addr → PromiseCapab
   obtain ⟨_, _, stepped, later⟩ := RetainedDelivery.trace_success traced
   exact ⟨observed, last, stepped, later, finish_success finished⟩
 
+/-- Start at the state actually produced by the installed first reaction.
+A stopped prefix is never used as the seed for the remaining jobs. -/
+def resume (next : M w (Result w)) : Res w (ThenRejection.Observation × State w) → Res w (Result w)
+  | .ok _ state => next state
+  | .throw value state => .throw value state
+  | .unknown why state => .unknown why state
+  | .fuel => .fuel
+  | .violated promise => .violated promise
+
+theorem staged_eq {source installed : Program} {actual : Except String Program}
+    {templates : List LinkedInput.TemplateSite} {display : Display} {fuel : Nat}
+    {module : String} {final : State w} (valid : State w → Addr → PromiseCapability → Bool)
+    (cells : ThenRejection.Cells) (sourceRun : runProgram w display fuel source = .ok () final)
+    (installation : (actual >>= (LinkedInput.installTemplates · templates)) = .ok installed)
+    (readback : StartupTraceReadback installed display fuel module "progress"
+      cells.progress final (.ok ()) (readCell cells.progress final))
+    (next : M w (Result w)) :
+    (resume next <$> ThenRejection.staged w valid cells display fuel actual templates) =
+      .ok (resume next (ThenRejection.run w valid cells display fuel source)) := by
+  rw [ThenRejection.staged_eq valid cells sourceRun installation readback]
+  rfl
+
 end EsmSplit.Approaches.Operations.DeliveryCompletion
 
 end
