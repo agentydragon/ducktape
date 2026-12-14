@@ -203,7 +203,7 @@ func (s *Store) Subscribe(ctx context.Context, owner Owner, body sourceadapter.S
 		} else {
 			var sessions int
 			if err := tx.QueryRowContext(ctx, `
-				SELECT count(DISTINCT session_id) FROM subscription WHERE owner_identity_name = $1 AND owner_identity_uid = $2`,
+				SELECT count(DISTINCT session_id) FROM subscription WHERE session_id <> ('dispatcher:' || id::text) AND owner_identity_name = $1 AND owner_identity_uid = $2`,
 				owner.Identity.Name, owner.Identity.UID).Scan(&sessions); err != nil {
 				return err
 			}
@@ -214,30 +214,8 @@ func (s *Store) Subscribe(ctx context.Context, owner Owner, body sourceadapter.S
 		if err := s.checkActiveSubscriptionQuota(ctx, tx, body.SessionID, written); err != nil {
 			return err
 		}
-		binding, err := prepared.BindTx(ctx, tx)
-		if err != nil {
-			return err
-		}
 		id := uuid.New()
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO subscription (id, session_id, idempotency_key, creation_proto, source_provider,
-				version, actions_after_sequence,
-				github_start_position, github_app_id, github_installation_id, github_repository_id, github_subject_kind,
-				github_subject_key, github_commit_after_sequence, github_pr_state_after_sequence,
-				github_mergeability_after_sequence, generation, cancelled, expires_at, next_attempt,
-				owner_identity_name, owner_identity_uid)
-			VALUES ($1, $2, $3, $4, $5, 1, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 0, false, $16, $17, $18, $19)`,
-			id, body.SessionID, body.IdempotencyKey, prepared.CreationProto, prepared.SourceProvider, binding.ActionsAfterSequence,
-			binding.GitHubStartPosition, binding.GitHubApp, binding.GitHubInstallation, binding.GitHubRepository,
-			binding.GitHubSubjectKind, binding.GitHubSubjectKey, binding.GitHubCommitAfterSequence,
-			binding.GitHubPRStateAfterSequence, binding.GitHubMergeabilityAfterSequence, expiry(written, body.LifetimeDays), written,
-			owner.Identity.Name, owner.Identity.UID); err != nil {
-			return err
-		}
-		if err := prepared.InitializeTx(ctx, tx, id); err != nil {
-			return err
-		}
-		if err := notify(ctx, tx); err != nil {
+		if err := insertWatch(ctx, tx, id, owner, body, prepared, written, expiry(written, body.LifetimeDays)); err != nil {
 			return err
 		}
 		subscription, err = getSubscription(ctx, tx, id, written)
@@ -387,4 +365,86 @@ func (s *Store) Cancel(ctx context.Context, owner Owner, id uuid.UUID) (Subscrip
 		return err
 	})
 	return cancelled, err
+}
+
+func insertWatch(ctx context.Context, tx transaction.Tx, id uuid.UUID, owner Owner, body sourceadapter.Subscribe, prepared sourceadapter.PreparedSubscription, written, expires time.Time) error {
+	binding, err := prepared.BindTx(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+			INSERT INTO subscription (id, session_id, idempotency_key, creation_proto, source_provider,
+				version, actions_after_sequence,
+				github_start_position, github_app_id, github_installation_id, github_repository_id, github_subject_kind,
+				github_subject_key, github_commit_after_sequence, github_pr_state_after_sequence,
+				github_mergeability_after_sequence, generation, cancelled, expires_at, next_attempt,
+				owner_identity_name, owner_identity_uid)
+			VALUES ($1, $2, $3, $4, $5, 1, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 0, false, $16, $17, $18, $19)`,
+		id, body.SessionID, body.IdempotencyKey, prepared.CreationProto, prepared.SourceProvider, binding.ActionsAfterSequence,
+		binding.GitHubStartPosition, binding.GitHubApp, binding.GitHubInstallation, binding.GitHubRepository,
+		binding.GitHubSubjectKind, binding.GitHubSubjectKey, binding.GitHubCommitAfterSequence,
+		binding.GitHubPRStateAfterSequence, binding.GitHubMergeabilityAfterSequence, expires, written,
+		owner.Identity.Name, owner.Identity.UID); err != nil {
+		return err
+	}
+	if err := prepared.InitializeTx(ctx, tx, id); err != nil {
+		return err
+	}
+	if err := notify(ctx, tx); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// Follow binds a Dispatcher watch to the existing source worker's checkpoint.
+// Its local scheduling key is deliberately not a routable Session ID. Only
+// Dispatcher knows the destination. Repeated scans never reset progress.
+func (s *Store) Follow(ctx context.Context, id uuid.UUID, owner Owner, source sourceadapter.Source, authorization sourceadapter.Authorization, expires time.Time) error {
+	body := sourceadapter.Subscribe{SessionID: providerKey(id), IdempotencyKey: id.String(), Source: source, LifetimeDays: 1}
+	prepared, err := sourceadapter.PrepareSubscription(body, authorization)
+	if err != nil {
+		return err
+	}
+	return s.runner.RunNamed(ctx, transaction.OperationSubscribe, func(tx transaction.Tx) error {
+		if err := prepared.LockTx(ctx, tx); err != nil {
+			return err
+		}
+		if err := lockSession(ctx, tx, body.SessionID); err != nil {
+			return err
+		}
+		var existing bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM subscription WHERE id=$1)`, id).Scan(&existing); err != nil {
+			return err
+		}
+		if existing {
+			return nil
+		}
+		return insertWatch(ctx, tx, id, owner, body, prepared, now(), expires)
+	})
+}
+
+func providerKey(id uuid.UUID) string { return "dispatcher:" + id.String() }
+
+// RefreshFollow extends a short scheduling lease for a known watch. A cancelled
+// or missing watch stops being scheduled when its lease runs out. Dispatcher
+// checks cancellation and expiry synchronously at delivery, even during a scan.
+func (s *Store) RefreshFollow(ctx context.Context, id uuid.UUID, owner Owner, expires time.Time) (bool, error) {
+	r, err := s.db.ExecContext(ctx, `UPDATE subscription SET expires_at=$2,
+        next_attempt=CASE WHEN expires_at<=now() THEN now() ELSE next_attempt END
+        WHERE id=$1 AND session_id=$3 AND owner_identity_name=$4 AND owner_identity_uid=$5 AND NOT cancelled`,
+		id, expires, providerKey(id), owner.Identity.Name, owner.Identity.UID)
+	if err != nil {
+		return false, err
+	}
+	n, err := r.RowsAffected()
+	return n == 1, err
+}
+
+// RetireLegacyWatches runs at the explicit cutover, after old writers drain.
+// Provider checkpoints use a non-Session key, so retries leave them alone.
+func (s *Store) RetireLegacyWatches(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE subscription SET cancelled=true,version=version+1
+        WHERE NOT cancelled AND session_id <> ('dispatcher:' || id::text)`)
+	return err
 }

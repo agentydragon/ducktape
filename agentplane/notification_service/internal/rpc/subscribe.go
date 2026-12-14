@@ -35,24 +35,32 @@ func (s *Notifications) subscribe(ctx context.Context, caller identityActor, bod
 		return subscriptionstore.Subscription{}, subscriptionstore.ErrNotFound
 	}
 	owner := subscriptionstore.Owner{Identity: caller.identity}
+	authorization, err := s.authorizeWatch(ctx, owner, body.Source)
+	if err != nil {
+		return subscriptionstore.Subscription{}, err
+	}
+	return s.store.Subscribe(ctx, owner, body, authorization)
+}
+
+func (s *Notifications) authorizeWatch(ctx context.Context, owner subscriptionstore.Owner, watch sourceadapter.Source) (sourceadapter.Authorization, error) {
 	var authorization sourceadapter.Authorization
-	switch source := body.Source.(type) {
+	switch source := watch.(type) {
 	case sourceadapter.ActionsSource:
 		authorization = sourceadapter.ActionsAuthorization{}
 		if _, err := s.actions.Events(ctx, owner, source.RequestID, source.AfterSequence); err != nil {
-			return subscriptionstore.Subscription{}, err
+			return nil, err
 		}
 	case sourceadapter.GitHubSource:
 		if s.github == nil {
-			return subscriptionstore.Subscription{}, errGitHubDisabled
+			return nil, errGitHubDisabled
 		}
 		authorized, err := s.github.Authorize(ctx, source.Source)
 		if err != nil {
-			return subscriptionstore.Subscription{}, err
+			return nil, err
 		}
 		authorization = sourceadapter.GitHubAuthorization{Access: authorized}
 	default:
-		return subscriptionstore.Subscription{}, errors.New("a validated source is an Action request or a GitHub subject")
+		return nil, errors.New("a validated source is an Action request or a GitHub subject")
 	}
-	return s.store.Subscribe(ctx, owner, body, authorization)
+	return authorization, nil
 }

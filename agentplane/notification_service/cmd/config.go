@@ -30,7 +30,9 @@ const (
 // AGENTPLANE_NOTIFICATIONS_CONFIG_FILE. The database URL, GitHub private key and webhook secret are narrow runtime
 // Secret inputs read explicitly from their existing environment keys after static settings are decoded.
 type config struct {
-	DatabaseURL string `mapstructure:"-"`
+	DiscoverDispatcherWatches bool   `mapstructure:"discover_dispatcher_watches"`
+	DispatcherSubscriptions   bool   `mapstructure:"dispatcher_subscriptions"`
+	DatabaseURL               string `mapstructure:"-"`
 	// Namespace is the workload credential, Identity and destination Sandbox namespace.
 	Namespace       string `mapstructure:"namespace"`
 	SourceWorkers   int    `mapstructure:"source_workers"`

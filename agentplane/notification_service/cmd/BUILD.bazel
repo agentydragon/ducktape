@@ -21,6 +21,7 @@ go_library(
         "//agentplane/net/peertls",
         "//agentplane/notification_service:storage_go_proto",
         "//agentplane/notification_service/api/notifications:notifications_go_proto",
+        "//agentplane/notification_service/internal/mailbox",
         "//agentplane/notification_service/internal/rpc",
         "//agentplane/notification_service/internal/sources",
         "//agentplane/notification_service/internal/sources/actions",

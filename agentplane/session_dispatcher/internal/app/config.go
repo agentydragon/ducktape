@@ -27,8 +27,9 @@ const (
 // The database URL is an explicit runtime input.
 // Service caller grants contain exact SPIFFE IDs.
 type config struct {
-	SubscriptionLimits *store.SubscriptionLimits `mapstructure:"subscription_limits"`
-	Namespace          string                    `mapstructure:"sandbox_namespace"`
+	SubscriptionCutoverBefore string                    `mapstructure:"subscription_cutover_before"`
+	SubscriptionLimits        *store.SubscriptionLimits `mapstructure:"subscription_limits"`
+	Namespace                 string                    `mapstructure:"sandbox_namespace"`
 	// PolicyNamespace is the namespace of the PolicyService records this Dispatcher enforces.
 	PolicyNamespace string `mapstructure:"policy_namespace"`
 	// PolicyService serves Identity reads and workload authentication.
