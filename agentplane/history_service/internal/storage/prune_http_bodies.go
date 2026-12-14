@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -77,6 +78,8 @@ type httpBodyPruneRun struct {
 	before                    func(context.Context, int64) error
 	result                    HTTPBodyPruneResult
 	firstSkipped, lastSkipped uint64
+	progress                  *maintenance.ScanProgress
+	batchScannedBytes         int64
 }
 
 // PruneLegacyHTTPBodies applies the explicit retention policy to legacy inline bodies, using the
@@ -102,10 +105,17 @@ func (s *Store) PruneLegacyHTTPBodies(ctx context.Context, sessionID uuid.UUID, 
 		err := run.session(ctx, sessionID)
 		return run.result, err
 	}
-	var openingPosition uint64
-	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(max(recorded_position),0) FROM session_history`).Scan(&openingPosition); err != nil {
-		return run.result, err
+	// Use Session metadata only. Each pass covers the same cursor range, but its
+	// throughput depends on the number and sizes of its rows or blocks.
+	var openingPosition, sessionsAtOpen, cursorUnits uint64
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(max(recorded_position),0), count(*),
+		COALESCE(sum(last_cursor) FILTER (WHERE writer_service_uri=$1),0)
+		FROM session_history`, s.options.HTTPBodySamplerActor).Scan(&openingPosition, &sessionsAtOpen, &cursorUnits)
+	if err != nil {
+		return run.result, fmt.Errorf("estimate History HTTP body scan work: %w", err)
 	}
+	run.progress = maintenance.StartScanProgress(ctx, "history-service", apply, sessionsAtOpen+cursorUnits, cursorUnits)
+	defer run.progress.Close(ctx)
 	for position := uint64(0); position < openingPosition; {
 		sessions, err := s.RecordedSessions(ctx, position, repackSessionPage)
 		if err != nil {
@@ -119,10 +129,18 @@ func (s *Store) PruneLegacyHTTPBodies(ctx context.Context, sessionID uuid.UUID, 
 				return run.result, nil
 			}
 			position = session.Position
-			if err := run.session(ctx, session.SessionID); errors.Is(err, ErrNotFound) {
+			previousScans := run.result.Sessions
+			switch err := run.session(ctx, session.SessionID); {
+			case errors.Is(err, ErrNotFound):
 				run.result.SkippedMissingSessions++
-			} else if err != nil {
+				run.progress.FinishSession(maintenance.SessionSkipped)
+			case err != nil:
+				run.progress.FinishSession(maintenance.SessionFailed)
 				return run.result, err
+			case run.result.Sessions == previousScans:
+				run.progress.FinishSession(maintenance.SessionSkipped)
+			default:
+				run.progress.FinishSession(maintenance.SessionScanned)
 			}
 		}
 	}
@@ -162,25 +180,27 @@ func (r *httpBodyPruneRun) session(ctx context.Context, sessionID uuid.UUID) err
 
 	// Scan rows before blocks so a row sealed by ingress during this pass can still be found
 	// in the block. The cursor watermark prevents chasing a continuously growing journal.
-	for after := uint64(0); after < through; {
-		next, err := r.ordinaryBatch(ctx, sessionID, after, through)
-		if err != nil {
-			return fmt.Errorf("prune History ordinary rows for %s after cursor %d: %w", sessionID, after, err)
+	for phase, pass := range []struct {
+		label string
+		batch func(context.Context, uuid.UUID, uint64, uint64) (uint64, error)
+	}{
+		{"ordinary rows", r.ordinaryBatch},
+		{"block", r.blockBatch},
+	} {
+		for after := uint64(0); after < through; {
+			r.batchScannedBytes = 0
+			previousSavings := r.result.BeforeStoredBytes - r.result.AfterStoredBytes
+			next, err := pass.batch(ctx, sessionID, after, through)
+			if err != nil {
+				return fmt.Errorf("prune History %s for %s after cursor %d: %w", pass.label, sessionID, after, err)
+			}
+			if next == 0 {
+				next = through // The index probe exhausted this pass.
+			}
+			r.progress.Advance(phase, next-after, r.batchScannedBytes,
+				r.result.BeforeStoredBytes-r.result.AfterStoredBytes-previousSavings)
+			after = next
 		}
-		if next == 0 {
-			break
-		}
-		after = next
-	}
-	for after := uint64(0); after < through; {
-		next, err := r.blockBatch(ctx, sessionID, after, through)
-		if err != nil {
-			return fmt.Errorf("prune History block for %s after cursor %d: %w", sessionID, after, err)
-		}
-		if next == 0 {
-			break
-		}
-		after = next
 	}
 	if r.all {
 		slog.InfoContext(ctx, "History inline HTTP body Session scanned", "session_id", sessionID, "through_cursor", through,
@@ -322,6 +342,7 @@ func (r *httpBodyPruneRun) ordinaryBatch(ctx context.Context, sessionID uuid.UUI
 		}
 		next = cursor
 		sourceBytes += storedBytes
+		r.batchScannedBytes += int64(len(payload))
 		if oversized {
 			r.result.SkippedOversizedRows++
 			r.noteSkip(cursor, cursor)
@@ -390,6 +411,7 @@ func (r *httpBodyPruneRun) blockBatch(ctx context.Context, sessionID uuid.UUID, 
 	if err != nil {
 		return 0, err
 	}
+	r.batchScannedBytes = int64(len(source.payload))
 	entries, frames, err := decodeBlock(source.payload)
 	if err != nil || source.cursors.Scan(cursors) != nil || source.sizes.Scan(indexedSizes) != nil ||
 		!validStoredBlockIndex(source, storedBlockFrames(entries, frames)) {

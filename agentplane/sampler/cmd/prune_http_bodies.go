@@ -97,6 +97,15 @@ func runPruneHTTPBodies(ctx context.Context, args []string) error {
 	if !*all {
 		return run(*session)
 	}
+	units, err := store.HTTPBodyPruneWorkEstimate(ctx)
+	if err != nil {
+		slog.WarnContext(ctx, "could not estimate sampler HTTP body scan work", "error", err)
+	}
+	progress := maintenance.StartScanProgress(ctx, "central-sampler", *apply, units)
+	defer progress.Close(ctx)
+	options.OnProgress = func(events uint64, scannedBytes, savedBytes int64) {
+		progress.Advance(0, events, scannedBytes, savedBytes)
+	}
 	var scanned, failures int
 	for after := ""; ; {
 		ids, err := store.ListJournalSessions(ctx, after, 100)
@@ -113,6 +122,9 @@ func runPruneHTTPBodies(ctx context.Context, args []string) error {
 			scanned++
 			if err := run(id); err != nil {
 				failures++
+				progress.FinishSession(maintenance.SessionFailed)
+			} else {
+				progress.FinishSession(maintenance.SessionScanned)
 			}
 		}
 		after = ids[len(ids)-1]

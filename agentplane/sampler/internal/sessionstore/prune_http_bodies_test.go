@@ -133,7 +133,18 @@ func TestLegacyHTTPBodyPruningKeepsUnconfirmedAndUnrelatedEvidence(t *testing.T)
 		probes++
 		return blockFirst, nil
 	}
+	var scannedEvents uint64
+	var scannedBytes, savedBytes int64
+	options.OnProgress = func(events uint64, scanned, saved int64) {
+		scannedEvents += events
+		scannedBytes += scanned
+		savedBytes += saved
+	}
 	applied, err := store.PruneLegacyHTTPBodies(t.Context(), session.ID, options)
+	if scannedEvents != applied.ScannedEvents || scannedBytes <= applied.SourceBytes ||
+		savedBytes != applied.SourceBytes-applied.ReplacementBytes {
+		t.Fatalf("scan progress events=%d scanned=%d saved=%d; result=%+v", scannedEvents, scannedBytes, savedBytes, applied)
+	}
 	if err != nil || applied.Through != blockFirst || applied.PrunedFragments != 3 || applied.PendingFragments != 1 ||
 		applied.PendingBodyBytes != int64(len(entries[4].GetEvent().GetBoundaryRecord().GetPayload())) ||
 		applied.ChangedOrdinaryRows != 2 || applied.ChangedBlocks != 1 || announced != 1 || probes != 1 {

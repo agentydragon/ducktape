@@ -5,11 +5,13 @@ go_library(
     srcs = [
         "guard.go",
         "health.go",
+        "progress.go",
     ],
     embedsrcs = ["health.sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/httpbody/maintenance",
     visibility = [
         "//agentplane/history_service/cmd:__pkg__",
+        "//agentplane/history_service/internal/storage:__pkg__",
         "//agentplane/httpbody/maintenance/ops:__pkg__",
         "//agentplane/sampler/cmd:__pkg__",
     ],
@@ -17,7 +19,10 @@ go_library(
 
 go_test(
     name = "maintenance_test",
-    srcs = ["guard_test.go"],
+    srcs = [
+        "guard_test.go",
+        "progress_test.go",
+    ],
     embed = [":maintenance"],
 )
 
