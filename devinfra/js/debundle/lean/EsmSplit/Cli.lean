@@ -27,7 +27,7 @@ def timedCheck (label : String) (p : Unit → Bool) : IO Bool := do
   return r
 
 /-- Check the layout of the plan constructed from validated statement pairs. -/
-def checkLayout (B : Bundle) (P : ModulePlan) : IO Bool := do
+def checkLayout (B : UnitSummaries) (P : ModulePlan) : IO Bool := do
   let unique ← timedCheck "UniqueDefs" fun _ => decide (UniqueDefs B)
   let closed ← timedCheck "ReadsClosed" fun _ => decide (ReadsClosed B)
   let rs :=
@@ -38,8 +38,8 @@ def checkLayout (B : Bundle) (P : ModulePlan) : IO Bool := do
       ← timedCheck "Permutes" fun _ => decide (Permutes B P)]
   return unique && closed && rs.all id
 
-/-- Why two statements conflict, as the bits of `Bundle.conflictT`: 1 both touch the world, 2 `j` binds a name `i` reads,
-4 `i` binds a name `j` reads, 8 both bind a name. A pair conflicts if and only if some bit is set. -/
+/-- Why two statements conflict, as the bits of `UnitSummaries.conflictT`: 1 both touch the world, 2 `j` binds a name
+`i` reads, 4 `i` binds a name `j` reads, 8 both bind a name. A pair conflicts if and only if some bit is set. -/
 def conflictReasons (arr : Array UnitSummary) (tab : Array EsmSplit.NameSet) (i j : Nat) : Nat :=
   let a := arr.getD i default
   let b := arr.getD j default
@@ -51,7 +51,7 @@ def conflictReasons (arr : Array UnitSummary) (tab : Array EsmSplit.NameSet) (i 
 /-- Pairs of statements that conflict and that the plan runs in the opposite order from the bundle (what `OrderOk`
 rejects): how many, five of them, and (if `all`) every one as `(runs first in the output, runs first in the bundle,
 reasons)`. -/
-def conflictInversions (B : Bundle) (P : ModulePlan) (all : Bool := false) :
+def conflictInversions (B : UnitSummaries) (P : ModulePlan) (all : Bool := false) :
     Nat × Array (Nat × Nat) × Array (Nat × Nat × Nat) :=
   Id.run do
     let arr := B.toArray
@@ -64,7 +64,7 @@ def conflictInversions (B : Bundle) (P : ModulePlan) (all : Bool := false) :
       for y in [x + 1:ord.size] do
         let a := ord[x]!
         let b := ord[y]!
-        if b < a && Bundle.conflictT arr tab b a then
+        if b < a && UnitSummaries.conflictT arr tab b a then
           count := count + 1
           if sample.size < 5 then
             sample := sample.push (a, b)

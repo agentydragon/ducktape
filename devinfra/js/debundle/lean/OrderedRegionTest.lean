@@ -15,7 +15,7 @@ private def statements : List Stmt :=
     .decl .const "read" (.func (.mk (.fixed "") .arrow false [] [.ret (.var "offset")])),
     .decl .const "result" (.call (.var "read") []), .decl .const "failure" (.get .null (.str "x"))]
 
-private def bundle : EsmSplit.Bundle :=
+private def bundle : EsmSplit.UnitSummaries :=
   [{ src := "", defs := ["base"], effect := true },
     { src := "", defs := ["offset"], eager := ["base"], effect := true },
     { src := "", defs := ["read"], eager := ["offset"], effect := true },

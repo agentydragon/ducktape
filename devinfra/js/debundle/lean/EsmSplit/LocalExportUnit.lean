@@ -50,7 +50,7 @@ theorem LocalExportUnit.footprint_matches (unit : LocalExportUnit) (src : String
 
 /-- A matched per-ordinal source unit supplies the local use and its exact
 public/local pair, including when several public names share one local. -/
-theorem LocalExportUnit.matched_local_use_and_public {unit : LocalExportUnit} {B : Bundle}
+theorem LocalExportUnit.matched_local_use_and_public {unit : LocalExportUnit} {B : UnitSummaries}
     (sourceUnit : unit.FootprintMatches (B.stmt unit.ordinal)) {publicName localName : Name}
     (pair : (publicName, localName) ∈ unit.names) :
     localName ∈ (B.stmt unit.ordinal).eager ++ (B.stmt unit.ordinal).lazy ∧
@@ -61,7 +61,7 @@ theorem LocalExportUnit.matched_local_use_and_public {unit : LocalExportUnit} {B
 
 /-- The footprint retains the ordered list, including repeated entries, and
 the source text supplied for this particular ordinal. -/
-theorem LocalExportUnit.exact_footprint {unit : LocalExportUnit} {B : Bundle} {src : String}
+theorem LocalExportUnit.exact_footprint {unit : LocalExportUnit} {B : UnitSummaries} {src : String}
     (sourceUnit : B.stmt unit.ordinal = unit.footprint src) :
     (B.stmt unit.ordinal).src = src ∧
       (B.stmt unit.ordinal).eager = unit.names.map Prod.snd ∧
@@ -72,7 +72,7 @@ theorem LocalExportUnit.exact_footprint {unit : LocalExportUnit} {B : Bundle} {s
 
 /-- Every pair contributes its local binding as a planner use and retains its
 public name in the same source unit's export metadata. -/
-theorem LocalExportUnit.local_use_and_public {unit : LocalExportUnit} {B : Bundle} {src : String}
+theorem LocalExportUnit.local_use_and_public {unit : LocalExportUnit} {B : UnitSummaries} {src : String}
     (sourceUnit : B.stmt unit.ordinal = unit.footprint src) {publicName localName : Name}
     (pair : (publicName, localName) ∈ unit.names) :
     localName ∈ (B.stmt unit.ordinal).eager ∧

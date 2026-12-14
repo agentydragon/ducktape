@@ -31,7 +31,7 @@ def dedup {α : Type} [Ord α] (l : List α) : List α :=
       ([], ∅)).1.reverse
 
 /-- The statements that declare each name, ascending. -/
-def Bundle.declIdx (B : Bundle) : Std.TreeMap Name (List Nat) :=
+def UnitSummaries.declIdx (B : UnitSummaries) : Std.TreeMap Name (List Nat) :=
   B.zipIdx.foldl (fun m (s, i) => s.defs.foldl (fun m d => m.insert d (m.getD d [] ++ [i])) m) ∅
 
 /-- The `k`-th other name for `u`. -/
@@ -92,7 +92,7 @@ def ModuleAssignment.picked (S : ModuleAssignment) (unitCount : Nat) : List (Mod
 
 /-- Attach glue based on the actual named imports, then add import-only orphan
 edges. The returned map records the consumed local names used for glue. -/
-def finishPlan (B : Bundle) (S : ModuleAssignment) (base : List Module) (rank : ModName → Nat) :
+def finishPlan (B : UnitSummaries) (S : ModuleAssignment) (base : List Module) (rank : ModName → Nat) :
     ModulePlan × Std.TreeMap ModName (List Name) :=
   -- a module exports exactly the names other modules import from it
   let imported : Std.TreeMap ModName (List Name) :=
@@ -119,7 +119,7 @@ def finishPlan (B : Bundle) (S : ModuleAssignment) (base : List Module) (rank : 
 
 /-- The actual plan and the map of names consumed by its import edges, before
 adding import-only orphan edges. The latter have no names. -/
-def mkPlanWithImports (B : Bundle) (S : ModuleAssignment) : ModulePlan × Std.TreeMap ModName (List Name) :=
+def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) : ModulePlan × Std.TreeMap ModName (List Name) :=
   let arr := B.toArray
   let decl := B.declIdx
   let picked := S.picked B.length
@@ -181,7 +181,7 @@ def mkPlanWithImports (B : Bundle) (S : ModuleAssignment) : ModulePlan × Std.Tr
 
 /-- Places statements as the spec says, derives glue from the consumed names,
 and orders imports by where their source first appeared. -/
-def mkPlan (B : Bundle) (S : ModuleAssignment) : ModulePlan :=
+def mkPlan (B : UnitSummaries) (S : ModuleAssignment) : ModulePlan :=
   (mkPlanWithImports B S).1
 
 end EsmSplit
