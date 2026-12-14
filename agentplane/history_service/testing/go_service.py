@@ -90,7 +90,12 @@ def migrate_history_database(database_url: str) -> None:
                 tls=workload_listener.TLS(cert_file=cert_file, key_file=key_file),
                 auth=[workload_listener.SPIFFEAuth(ca_file=ca_file)],
             ),
-            ingress=IngressSettings(writer_namespaces=frozenset((WRITER.namespace,))),
+            ingress=IngressSettings(
+                writer_namespaces=frozenset((WRITER.namespace,)),
+                commit_entry_limit=128,
+                commit_byte_limit=1 << 20,
+                frame_queue_limit=16,
+            ),
         )
         config = directory / "history-service.yaml"
         config.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True), sort_keys=False))
@@ -456,6 +461,9 @@ async def go_history_service(
                 sampler_service_actor=sampler_service_actor,
                 # Tests compare the archive with the runner's journal entry by entry.
                 settle_deltas=False,
+                commit_entry_limit=128,
+                commit_byte_limit=1 << 20,
+                frame_queue_limit=16,
             ),
             # The fold also runs when a commit announces itself; the interval only bounds a missed notice.
             fold_interval_s=0.05,

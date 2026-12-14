@@ -235,7 +235,7 @@ class TestActionPresentations(ActionPresentationCases):
             "open_product_stock",
             {"productId": 21, "amount": 1, "stock_entry_id": "batch-kefir"},
             [{"product_id": "21", "amount": "1", "transaction_id": "tx-open", "transaction_type": "product-opened"}],
-            "Marked 1 stock units as opened",
+            "Marked 1 stock unit as opened",
         ),
         ActionExample("grocy_sf", "transaction_undo", {"transactionId": "tx-kefir"}, "null", "Transaction undone"),
         ActionExample(

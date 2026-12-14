@@ -43,7 +43,7 @@ def lifecycle(monkeypatch: pytest.MonkeyPatch) -> list[LifecycleEvent]:
         client.opened_sandbox_uids = set()
 
         async def create(spec: environment_service_pb2.CreateEnvironmentRequest) -> identity_pb2.EnvironmentTarget:
-            assert spec.identity == spec.name
+            assert spec.acting_identity.uid == f"identity-{spec.name}"
             view = views[spec.name] = environment_service_pb2.EnvironmentDescriptor(
                 target=identity_pb2.EnvironmentTarget(namespace="test", name=spec.name, uid=str(uuid4())),
                 execution_account=identity_pb2.ServiceAccountIdentity(

@@ -19,6 +19,6 @@ func init() {
 	SchemeBuilder.Register(&StandingWorkloadRegistration{}, &StandingWorkloadRegistrationList{})
 	SchemeBuilder.Register(&EnvironmentTemplate{}, &EnvironmentTemplateList{})
 	SchemeBuilder.Register(&EgressCredential{}, &EgressCredentialList{})
-	SchemeBuilder.Register(&ManagedServiceAccount{}, &ManagedServiceAccountList{}, &ServiceAccountGrant{}, &ServiceAccountGrantList{}, &KubernetesRoleSet{}, &KubernetesRoleSetList{})
+	SchemeBuilder.Register(&ServiceAccountGrant{}, &ServiceAccountGrantList{}, &KubernetesRoleSet{}, &KubernetesRoleSetList{})
 	SchemeBuilder.Register(&Identity{}, &IdentityList{}, &PolicyBinding{}, &PolicyBindingList{}, &PolicySet{}, &PolicySetList{})
 }

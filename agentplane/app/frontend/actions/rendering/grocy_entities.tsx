@@ -5,13 +5,21 @@ import { z } from "zod";
 import { Line } from "../../ui/line";
 import { JsonBlock } from "../../ui/text_block";
 import { defineCallPreview, type PreviewProps } from "./entry";
-import { batchError, batchOutcome, displayRef, GROCY_BASE, grocyRequest, objectLink } from "./grocy_shared";
+import {
+  type GrocyRenderer,
+  apiId,
+  batchOutcome,
+  createResult,
+  displayRef,
+  GROCY_BASE,
+  grocyRequest,
+  objectLink,
+} from "./grocy_shared";
 import { type ActionPresentation, expandsForRejectedArguments } from "./presentation";
 import { defineResultPreview, type ResultPreview } from "./result_entry";
 
 const entity = z.string().regex(/^[a-z][a-z0-9_]*$/);
 const id = z.number().int();
-const apiId = z.union([id, z.string().regex(/^\d+$/).transform(Number)]);
 const record = z.record(z.string(), z.unknown());
 const target = z.strictObject({ entity, objectId: id });
 const update = target.extend({ body: record });
@@ -228,10 +236,7 @@ const entitiesReceipt = defineResultPreview(z.record(entity, z.array(record)), (
   </Stack>
 ));
 
-const created = z.array(
-  z.union([z.strictObject({ kind: z.literal("ok"), created_object_id: id.nullish() }), batchError])
-);
-function createdRows(results: z.infer<typeof created>, items?: z.infer<typeof create>["items"]) {
+function createdRows(results: z.infer<typeof createResult>, items?: z.infer<typeof create>["items"]) {
   return (
     <Stack gap={4}>
       {results.length === 0 && <Line>No creation results</Line>}
@@ -253,7 +258,7 @@ function createdRows(results: z.infer<typeof created>, items?: z.infer<typeof cr
     </Stack>
   );
 }
-const createdReceipt = defineResultPreview(created, ({ result }) => createdRows(result));
+const createdReceipt = defineResultPreview(createResult, ({ result }) => createdRows(result));
 
 function NewEntities({ args }: { args: z.infer<typeof create> }) {
   return (
@@ -318,9 +323,9 @@ function FileReview({ args }: { args: z.infer<typeof fileRead> }) {
 const fileBytes = z.string().regex(base64);
 const returnedFile = defineResultPreview(fileBytes, () => <Line>File contents returned</Line>);
 const noArguments = z.strictObject({});
-function noInput(label: string, result: ResultPreview): ActionPresentation {
+function noInput(result: ResultPreview): ActionPresentation {
   return {
-    ...grocyRequest(label, noArguments, () => null, result),
+    ...grocyRequest(noArguments, () => null, result),
     compactCardExpands: expandsForRejectedArguments(noArguments),
   };
 }
@@ -343,13 +348,11 @@ const changedTime = defineResultPreview(z.object({ changed_time: z.string().min(
 ));
 
 function acknowledged<S extends z.ZodType>(
-  label: string,
   schema: S,
   preview: (props: PreviewProps<z.infer<S>>) => ReactNode,
   message: string
 ): ActionPresentation {
   const presentation = grocyRequest(
-    label,
     schema,
     preview,
     defineResultPreview(z.null(), () => <Line>{message}</Line>)
@@ -357,28 +360,24 @@ function acknowledged<S extends z.ZodType>(
   return { ...presentation, details: { ...presentation.details, emptyResult: <Line>{message}</Line> } };
 }
 
-export const grocyEntityRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
+export const grocyEntityRenderers: readonly GrocyRenderer[] = [
   [
     "entities_create",
     {
-      ...grocyRequest("Create Grocy records", create, NewEntities, createdReceipt),
-      call: defineCallPreview(create, created, ({ args, result }) => (
+      ...grocyRequest(create, NewEntities, createdReceipt),
+      call: defineCallPreview(create, createResult, ({ args, result }) => (
         <Stack gap="sm">
           <NewEntities args={args} />
           {result && createdRows(result, result.length === args.items.length ? args.items : undefined)}
         </Stack>
       )),
-      outcome: (value) => {
-        const parsed = created.safeParse(value);
-        return parsed.success ? batchOutcome(parsed.data) : undefined;
-      },
+      outcome: batchOutcome(createResult),
     },
   ],
   [
     "entities_get",
     {
       ...grocyRequest(
-        "Fetch Grocy records by ID",
         get,
         ({ args }) => (
           <Line>
@@ -393,25 +392,16 @@ export const grocyEntityRenderers: ReadonlyMap<string, ActionPresentation> = new
         ),
         fetchedReceipt
       ),
-      outcome: (value) => {
-        const parsed = entries.safeParse(value);
-        return parsed.success ? batchOutcome(parsed.data) : undefined;
-      },
+      outcome: batchOutcome(entries),
     },
   ],
   [
     "entities_list",
-    grocyRequest(
-      "List Grocy records by type",
-      list,
-      ({ args }) => <Line>{args.entity_types.map(entityName).join(", ")}</Line>,
-      entitiesReceipt
-    ),
+    grocyRequest(list, ({ args }) => <Line>{args.entity_types.map(entityName).join(", ")}</Line>, entitiesReceipt),
   ],
   [
     "entity_delete",
     acknowledged(
-      "Delete Grocy record",
       target,
       ({ args }) => <Line>Permanently delete {namedTarget(args.entity, args.objectId)}</Line>,
       "Record deleted"
@@ -420,7 +410,6 @@ export const grocyEntityRenderers: ReadonlyMap<string, ActionPresentation> = new
   [
     "entity_update",
     acknowledged(
-      "Update Grocy record",
       update,
       ({ args }) => (
         <Stack gap={4}>
@@ -434,7 +423,7 @@ export const grocyEntityRenderers: ReadonlyMap<string, ActionPresentation> = new
   [
     "file_get",
     {
-      ...grocyRequest("Read Grocy file", fileRead, FileReview, returnedFile),
+      ...grocyRequest(fileRead, FileReview, returnedFile),
       call: defineCallPreview(fileRead, fileBytes, ({ args, result }) => (
         <Stack gap={4}>
           <FileReview args={args} />
@@ -453,7 +442,6 @@ export const grocyEntityRenderers: ReadonlyMap<string, ActionPresentation> = new
   [
     "file_upload",
     acknowledged(
-      "Upload Grocy file",
       fileWrite,
       ({ args }) => (
         <Stack gap={4}>
@@ -464,6 +452,6 @@ export const grocyEntityRenderers: ReadonlyMap<string, ActionPresentation> = new
       "File uploaded"
     ),
   ],
-  ["get_current_user", noInput("View current Grocy user", currentUser)],
-  ["get_db_changed_time", noInput("View Grocy database last change", changedTime)],
-]);
+  ["get_current_user", noInput(currentUser)],
+  ["get_db_changed_time", noInput(changedTime)],
+];

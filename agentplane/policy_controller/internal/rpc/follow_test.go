@@ -3,131 +3,61 @@ package rpc
 import (
 	"context"
 	"fmt"
-	"sync"
 	"testing"
 	"time"
 
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
-	"github.com/google/uuid"
 )
 
-// identitySource is what follow reads Identities from: the in-memory map of the Kubernetes informer's store, or the
-// database's snapshot reads. The tests change it by name and wake follow themselves.
-type identitySource interface {
-	read() (map[string]*policypb.Identity, error)
-	frames() watchFrames[*policypb.Identity, policypb.WatchIdentitiesResponse]
-	// create adds an Identity of a new UID and returns the UID; remove deletes the Identity of name.
-	create(name string) string
-	remove(name string)
-}
-
-// mapSource stands in for the informer store: serveWatch reads a map by name.
-type mapSource struct {
-	mu    sync.Mutex
-	state map[string]*policypb.Identity
-}
-
-func (s *mapSource) read() (map[string]*policypb.Identity, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make(map[string]*policypb.Identity, len(s.state))
-	for name, identity := range s.state {
-		out[name] = identity
-	}
-	return out, nil
-}
-
-func (*mapSource) frames() watchFrames[*policypb.Identity, policypb.WatchIdentitiesResponse] {
-	return identityFrames(func(*policypb.Identity) *int64 { return nil }, func() *int64 { return nil }, func(*policypb.PolicyResourceIdentity) *int64 { return nil })
-}
-
-func (s *mapSource) create(name string) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	uid := uuid.NewString()
-	s.state[name] = &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: policyNS, Name: name, Uid: uid}}
-	return uid
-}
-
-func (s *mapSource) remove(name string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.state, name)
-}
-
-// storeSource reads through the database view a WatchIdentities stream uses.
-type storeSource struct {
-	t     *testing.T
-	store *identitystore.Store
-	view  *identityView
-}
-
-func (s *storeSource) read() (map[string]*policypb.Identity, error) { return s.view.read() }
-
-func (s *storeSource) frames() watchFrames[*policypb.Identity, policypb.WatchIdentitiesResponse] {
-	return s.view.frames()
-}
-
-func (s *storeSource) create(name string) string {
-	s.t.Helper()
-	record, err := s.store.Create(s.t.Context(), name, "test", nil)
-	if err != nil {
-		s.t.Fatal(err)
-	}
-	return record.UID.String()
-}
-
-func (s *storeSource) remove(name string) {
-	s.t.Helper()
-	record, err := s.store.Get(s.t.Context(), name)
-	if err == nil {
-		_, err = s.store.Delete(s.t.Context(), name, record.UID, false)
-	}
-	if err != nil {
-		s.t.Fatal(err)
-	}
-}
-
-func forEachSource(t *testing.T, test func(t *testing.T, source identitySource)) {
-	t.Helper()
-	t.Run("kubernetes", func(t *testing.T) {
-		test(t, &mapSource{state: map[string]*policypb.Identity{}})
-	})
-	t.Run("database", func(t *testing.T) {
-		store, err := identitystore.Open(t.Context(), integrationDatabase.Clone(t), 4)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = store.Close() })
-		test(t, &storeSource{t: t, store: store, view: &identityView{ctx: t.Context(), store: store, namespace: policyNS}})
-	})
-}
-
-// followed runs follow over source and exposes the frames after the snapshot.
+// followed exposes frames from the real database view. Tests control when the next diff runs.
 type followed struct {
 	t      *testing.T
-	source identitySource
+	store  *identitystore.Store
 	wake   chan struct{}
 	frames chan *policypb.WatchIdentitiesResponse
 }
 
-// followIdentities creates names in source, starts follow over it and consumes the snapshot. It returns the frames
-// of the snapshot's chunks.
-func followIdentities(t *testing.T, source identitySource, names ...string) (*followed, [][]*policypb.Identity) {
-	t.Helper()
-	for _, name := range names {
-		source.create(name)
+func (f *followed) create(name string) string {
+	f.t.Helper()
+	record, err := f.store.Create(f.t.Context(), name, "test", nil)
+	if err != nil {
+		f.t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	f := &followed{t: t, source: source, wake: make(chan struct{}, 1), frames: make(chan *policypb.WatchIdentitiesResponse, 16)}
+	return record.UID.String()
+}
+
+func (f *followed) remove(name string) {
+	f.t.Helper()
+	record, err := f.store.Get(f.t.Context(), name)
+	if err == nil {
+		_, err = f.store.Delete(f.t.Context(), name, record.UID, false)
+	}
+	if err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func followIdentities(t *testing.T, names ...string) (*followed, [][]*policypb.Identity) {
+	t.Helper()
+	store, err := identitystore.Open(t.Context(), integrationDatabase.Clone(t), 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	f := &followed{t: t, store: store, wake: make(chan struct{}), frames: make(chan *policypb.WatchIdentitiesResponse, 16)}
+	for _, name := range names {
+		f.create(name)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	view := &identityView{ctx: ctx, store: store, namespace: policyNS}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = follow(ctx, f.wake, source.read, func(frame *policypb.WatchIdentitiesResponse) error {
+		_ = follow(ctx, f.wake, view.read, func(frame *policypb.WatchIdentitiesResponse) error {
 			f.frames <- frame
 			return nil
-		}, source.frames(), false)
+		}, view.frames())
 	}()
 	t.Cleanup(func() { cancel(); <-done })
 	var chunks [][]*policypb.Identity
@@ -151,31 +81,36 @@ func (f *followed) next() *policypb.WatchIdentitiesResponse {
 	}
 }
 
-// changed wakes one diff pass over the source's current state.
-func (f *followed) changed() { f.wake <- struct{}{} }
+// The unbuffered wake is received only once the previous diff has emitted all its frames.
+func (f *followed) changed() {
+	f.t.Helper()
+	select {
+	case f.wake <- struct{}{}:
+	case <-time.After(10 * time.Second):
+		f.t.Fatal("watch did not request another change")
+	}
+}
 
-// expectNoMoreFrames wakes a pass over unchanged state; being later than the previous pass, it must emit nothing.
 func (f *followed) expectNoMoreFrames() {
 	f.t.Helper()
-	f.wake <- struct{}{}
+	f.changed()
+	f.changed() // Wait for a full pass over the unchanged state.
 	select {
 	case frame := <-f.frames:
 		f.t.Fatalf("unexpected frame %v", frame)
-	case <-time.After(200 * time.Millisecond):
+	default:
 	}
 }
 
 func TestFollowSnapshotsInChunks(t *testing.T) {
-	forEachSource(t, func(t *testing.T, source identitySource) {
-		names := make([]string, 0, 2*snapshotChunk+1)
-		for i := range 2*snapshotChunk + 1 {
-			names = append(names, fmt.Sprintf("agent-%03d", i))
-		}
-		_, chunks := followIdentities(t, source, names...)
-		if len(chunks) != 3 || len(chunks[0]) != snapshotChunk || len(chunks[1]) != snapshotChunk || len(chunks[2]) != 1 {
-			t.Fatalf("chunk sizes = %v, want %d, %d, 1", chunkSizes(chunks), snapshotChunk, snapshotChunk)
-		}
-	})
+	names := make([]string, 0, 2*snapshotChunk+1)
+	for i := range 2*snapshotChunk + 1 {
+		names = append(names, fmt.Sprintf("agent-%03d", i))
+	}
+	_, chunks := followIdentities(t, names...)
+	if len(chunks) != 3 || len(chunks[0]) != snapshotChunk || len(chunks[1]) != snapshotChunk || len(chunks[2]) != 1 {
+		t.Fatalf("chunk sizes = %v, want %d, %d, 1", chunkSizes(chunks), snapshotChunk, snapshotChunk)
+	}
 }
 
 func chunkSizes(chunks [][]*policypb.Identity) []int {
@@ -187,45 +122,39 @@ func chunkSizes(chunks [][]*policypb.Identity) []int {
 }
 
 func TestFollowEmitsOnlyUpsertWhenNameGetsNewUID(t *testing.T) {
-	forEachSource(t, func(t *testing.T, source identitySource) {
-		f, _ := followIdentities(t, source, "fake-identity")
-		source.remove("fake-identity")
-		replacement := source.create("fake-identity")
-		f.changed()
-		if frame := f.next(); frame.GetUpsert().GetIdentity().GetUid() != replacement {
-			t.Fatalf("frame = %v, want the upsert of the new incarnation", frame)
-		}
-		f.expectNoMoreFrames()
-	})
+	f, _ := followIdentities(t, "fake-identity")
+	f.remove("fake-identity")
+	replacement := f.create("fake-identity")
+	f.changed()
+	if frame := f.next(); frame.GetUpsert().GetIdentity().GetUid() != replacement {
+		t.Fatalf("frame = %v, want the upsert of the new incarnation", frame)
+	}
+	f.expectNoMoreFrames()
 }
 
 func TestFollowEmitsRemovedOnlyForTheHeldUID(t *testing.T) {
-	forEachSource(t, func(t *testing.T, source identitySource) {
-		f, chunks := followIdentities(t, source, "fake-identity")
-		held := chunks[0][0].GetIdentity().GetUid()
-		source.remove("fake-identity")
-		f.changed()
-		if frame := f.next(); frame.GetRemoved().GetUid() != held {
-			t.Fatalf("frame = %v, want removed of the held UID %s", frame, held)
-		}
-		f.expectNoMoreFrames()
-	})
+	f, chunks := followIdentities(t, "fake-identity")
+	held := chunks[0][0].GetIdentity().GetUid()
+	f.remove("fake-identity")
+	f.changed()
+	if frame := f.next(); frame.GetRemoved().GetUid() != held {
+		t.Fatalf("frame = %v, want removed of the held UID %s", frame, held)
+	}
+	f.expectNoMoreFrames()
 }
 
 func TestFollowEmitsRemovedThenUpsertAcrossPasses(t *testing.T) {
-	forEachSource(t, func(t *testing.T, source identitySource) {
-		f, chunks := followIdentities(t, source, "fake-identity")
-		held := chunks[0][0].GetIdentity().GetUid()
-		source.remove("fake-identity")
-		f.changed()
-		if frame := f.next(); frame.GetRemoved().GetUid() != held {
-			t.Fatalf("frame = %v, want removed of the held UID", frame)
-		}
-		replacement := source.create("fake-identity")
-		f.changed()
-		if frame := f.next(); frame.GetUpsert().GetIdentity().GetUid() != replacement {
-			t.Fatalf("frame = %v, want upsert of the new incarnation", frame)
-		}
-		f.expectNoMoreFrames()
-	})
+	f, chunks := followIdentities(t, "fake-identity")
+	held := chunks[0][0].GetIdentity().GetUid()
+	f.remove("fake-identity")
+	f.changed()
+	if frame := f.next(); frame.GetRemoved().GetUid() != held {
+		t.Fatalf("frame = %v, want removed of the held UID", frame)
+	}
+	replacement := f.create("fake-identity")
+	f.changed()
+	if frame := f.next(); frame.GetUpsert().GetIdentity().GetUid() != replacement {
+		t.Fatalf("frame = %v, want upsert of the new incarnation", frame)
+	}
+	f.expectNoMoreFrames()
 }

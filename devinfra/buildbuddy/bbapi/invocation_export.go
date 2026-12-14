@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -28,12 +29,7 @@ func invocationExportCmd() *cobra.Command {
 		Use:   "export <invocation-id>",
 		Short: "Export a finished invocation as structured JSON",
 		Args:  cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
-			c, err := newClient()
-			if err != nil {
-				return err
-			}
-			defer c.close()
+		RunE: withClient(func(c *client, args []string) error {
 			raw, err := readInvocationEvents(c, args[0])
 			if err != nil {
 				return err
@@ -43,7 +39,7 @@ func invocationExportCmd() *cobra.Command {
 				return err
 			}
 			return writeInvocationExport(exported)
-		},
+		}),
 	}
 }
 
@@ -64,7 +60,8 @@ func parseInvocationExport(raw []byte) (*bbapipb.InvocationExport, error) {
 	if err != nil {
 		return nil, err
 	}
-	if events == nil {
+	// An empty list is a valid export. Lookups also tolerate null, but CI requires a list.
+	if !jsonPresent(bytes.TrimSpace(raw)) {
 		return nil, fmt.Errorf("invocation event stream is not a list")
 	}
 

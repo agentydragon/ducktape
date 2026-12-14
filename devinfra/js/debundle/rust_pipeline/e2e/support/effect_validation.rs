@@ -1,18 +1,13 @@
 //! Effect translation validation fixtures and receipt assertions.
 
-use crate::{FixtureGraphExt, node_declaring};
+use crate::{FixtureGraphExt, node_declaring, node_execution};
 use debundle_e2e_support::*;
 use graph::report::SourceUnitReport;
 use serde_json::Value;
 
 /// Serialize a graph node's execution evidence for assertions on report JSON.
 pub fn execution_report(node: &SourceUnitReport) -> Value {
-    serde_json::to_value(
-        node.synchronous_execution
-            .as_ref()
-            .expect("execution report"),
-    )
-    .expect("serialize execution report")
+    serde_json::to_value(node_execution(node)).expect("serialize execution report")
 }
 
 pub fn native_constructor_input(

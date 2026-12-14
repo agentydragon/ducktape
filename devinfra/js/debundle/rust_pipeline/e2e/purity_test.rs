@@ -959,7 +959,7 @@ fn asserted_pure_namespace_member_calls_emit_no_s_cycle() {
     // binding-level `pure_members` annotation on the importer's `ns` admits it.
     let fixture = run_fixture(
         interleaved(
-            r#"import { reactish as ns } from "./vendorlib.js";
+            r#"import { factoryApi as ns } from "./vendorlib.js";
 const A = ns.make(function () { return "a"; });
 const B = ns.make(function () { return "b"; });
 const C = ns.make(function () { return "c"; });
@@ -972,7 +972,7 @@ export { A, B, C };
         )
         .with_extra_chunks(&[(
             "static/vendorlib",
-            "const reactish = { make(f) { return { impl: f }; } };\nexport { reactish };\n",
+            "const factoryApi = { make(f) { return { impl: f }; } };\nexport { factoryApi };\n",
         )])
         .with_chunk_renames(chunk_rename_with_pure_members(
             "ns",
@@ -985,38 +985,38 @@ export { A, B, C };
     assert_interleaved_ownership(&fixture);
 }
 
-/// Zod-style schema-declaration entry: every statement is a fluent
+/// Schema-builder entry: every statement is a fluent
 /// chain whose intermediate receivers are call RESULTS
-/// (`k.object({...}).describe(...)`), plus one `const`-derived root
+/// (`schema.object({...}).describe(...)`), plus one `const`-derived root
 /// (`Base` → `.extend(...)`). No binding-keyed purity surface
 /// (`pure_exports`, `pure_members`, `imported_purities`) can admit
 /// link 2+ of these chains — there is no binding to key on.
-const FLUENT_CHAIN_ENTRY: &str = r#"import { e4 as k } from "./vendorlib.js";
-const Base = k.object({ id: 1 });
-const A = k.object({ a: 1 }).describe("a");
+const FLUENT_CHAIN_ENTRY: &str = r#"import { schemaApi as schema } from "./vendorlib.js";
+const Base = schema.object({ id: 1 });
+const A = schema.object({ a: 1 }).describe("a");
 const B = Base.extend({ b: 2 }).describe("b");
-const C = k.object({ c: 1 }).describe("c");
+const C = schema.object({ c: 1 }).describe("c");
 console.log(A.shape.a, A.d, B.shape.id, B.shape.b, B.d, C.shape.c, C.d);
 export { A, B, C };
 "#;
 
-const FLUENT_VENDORLIB: &str = "const zodish = { object(shape) { return { shape, \
-describe(d) { return { shape: this.shape, d }; }, extend(more) { return zodish.object({ ...this.shape, ...more }); \
-} }; } };\nexport { zodish as e4 };\n";
+const FLUENT_VENDORLIB: &str = "const schemaApi = { object(shape) { return { shape, \
+describe(d) { return { shape: this.shape, d }; }, extend(more) { return schemaApi.object({ ...this.shape, ...more }); \
+} }; } };\nexport { schemaApi };\n";
 
-fn fluent_e4_assertion() -> [(&'static str, ChunkExportPurity); 1] {
+fn fluent_schema_assertion() -> [(&'static str, ChunkExportPurity); 1] {
     [ChunkExportPurityBuilder::new("static/vendorlib")
-        .with_fluent_exports(&["e4"])
+        .with_fluent_exports(&["schemaApi"])
         .build()]
 }
 
 #[test]
 fn asserted_fluent_export_chains_emit_no_s_cycle() {
     // A definition-side `fluent_exports` assertion projects onto the
-    // importer's `k`; every link, including the `Base`-derived `.extend`
+    // importer's `schema`; every link, including the `Base`-derived `.extend`
     // chain, classifies pure. The unasserted baseline is in
     // `side_effecting_initializers_across_modules_still_emit_s_cycle`.
-    let purities = fluent_e4_assertion();
+    let purities = fluent_schema_assertion();
     let fixture = run_fixture(
         interleaved(FLUENT_CHAIN_ENTRY, &["A", "C"], &["B"], true)
             .with_extra_chunks(&[("static/vendorlib", FLUENT_VENDORLIB)])
@@ -1029,16 +1029,16 @@ fn asserted_fluent_export_chains_emit_no_s_cycle() {
 #[test]
 fn fluent_export_assertion_keeps_unasserted_effects() {
     let sibling_vendor = format!(
-        "{FLUENT_VENDORLIB}\nexport const sibling = {{ object(shape) {{ console.log(shape.value); return zodish.object(shape); }} }};\n",
+        "{FLUENT_VENDORLIB}\nexport const sibling = {{ object(shape) {{ console.log(shape.value); return schemaApi.object(shape); }} }};\n",
     );
-    let purities = fluent_e4_assertion();
+    let purities = fluent_schema_assertion();
     for (name, source, vendor) in [
         (
             "argument effects",
-            r#"import { e4 as k } from "./vendorlib.js";
-const A = k.object({ value: 1 }).describe((console.log("a"), "a"));
-const B = k.object({ value: 2 }).describe((console.log("b"), "b"));
-const C = k.object({ value: 3 }).describe((console.log("c"), "c"));
+            r#"import { schemaApi as schema } from "./vendorlib.js";
+const A = schema.object({ value: 1 }).describe((console.log("a"), "a"));
+const B = schema.object({ value: 2 }).describe((console.log("b"), "b"));
+const C = schema.object({ value: 3 }).describe((console.log("c"), "c"));
 console.log(A.d, B.d, C.d);
 export { A, B, C };
 "#,
@@ -1077,20 +1077,20 @@ export { A, B, C };
 }
 
 // ---------------------------------------------------------------------------
-// Local property effects — `displayName`-style annotation writes.
+// Local property effects — component label writes.
 // ---------------------------------------------------------------------------
 
-/// React annotation idiom: each component declaration is followed by
-/// a `displayName` data-property write. The writes are anonymous
+/// Each component declaration is followed by a `label` data-property write.
+/// The writes are anonymous
 /// statements (no declared bindings) whose only effect is on the
 /// component binding directly above them.
 const ANNOTATION_WRITE_ENTRY: &str = r#"function A() { return 1; }
-A.displayName = "A";
+A.label = "A";
 function B() { return 2; }
-B.displayName = "B";
+B.label = "B";
 function C() { return 3; }
-C.displayName = "C";
-console.log(JSON.stringify([[A.displayName, A()], [B.displayName, B()], [C.displayName, C()]]));
+C.label = "C";
+console.log(JSON.stringify([[A.label, A()], [B.label, B()], [C.label, C()]]));
 export { A, B, C };
 "#;
 
@@ -1100,15 +1100,15 @@ fn annotation_write_modules() -> Vec<LogicalModuleEntry> {
         logical_module_with_anon(
             "mod_a",
             &binding_members(["A", "C"]),
-            &[r#"A.displayName = "A";"#, r#"C.displayName = "C";"#],
+            &[r#"A.label = "A";"#, r#"C.label = "C";"#],
         ),
-        logical_module_with_anon("mod_b", &[Member::new("B")], &[r#"B.displayName = "B";"#]),
+        logical_module_with_anon("mod_b", &[Member::new("B")], &[r#"B.label = "B";"#]),
     ]
 }
 
 #[test]
 fn annotation_property_writes_without_policy_emit_s_cycle() {
-    // Default policy: every `X.displayName = …` is an impure
+    // Default policy: every `X.label = …` is an impure
     // `assign_or_update`, so source order cycles mod_a → mod_b → mod_a.
     expect_sequenced_cycle_rejection(
         FixtureOpts::new(ANNOTATION_WRITE_ENTRY, annotation_write_modules()),
@@ -1130,21 +1130,16 @@ fn annotation_property_writes_with_policy_co_locate_and_realize() {
         &[
             "function A()",
             "function C()",
-            "A.displayName = \"A\";",
-            "C.displayName = \"C\";",
+            "A.label = \"A\";",
+            "C.label = \"C\";",
         ],
-        &["function B()", "B.displayName ="],
+        &["function B()", "B.label ="],
     );
     assert_module_source(
         &fixture.out_root,
         "static/app/modules/mod_b.js",
-        &["function B()", "B.displayName = \"B\";"],
-        &[
-            "function A()",
-            "function C()",
-            "A.displayName =",
-            "C.displayName =",
-        ],
+        &["function B()", "B.label = \"B\";"],
+        &["function A()", "function C()", "A.label =", "C.label ="],
     );
 }
 
@@ -1157,11 +1152,7 @@ fn annotation_property_write_cannot_be_split_from_its_declarer() {
             ANNOTATION_WRITE_ENTRY,
             vec![
                 logical_module("mod_a", &binding_members(["A", "C"])),
-                logical_module_with_anon(
-                    "mod_b",
-                    &[Member::new("B")],
-                    &[r#"A.displayName = "A";"#],
-                ),
+                logical_module_with_anon("mod_b", &[Member::new("B")], &[r#"A.label = "A";"#]),
             ],
         )
         .with_local_property_effects(),

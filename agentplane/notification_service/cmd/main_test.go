@@ -12,7 +12,6 @@ import (
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -23,9 +22,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -49,17 +50,15 @@ const (
 	// callDeadline only bounds a call that stopped making progress, so a hang fails the test.
 	callDeadline = 30 * time.Second
 
-	sandboxName        = "test-sandbox"
-	otherName          = "test-other"
-	testSession        = "test-session"
-	webhookKey         = "test-webhook-secret-of-sixteen-or-more"
-	identityToken      = "test-sandbox-identity"
-	otherIdentityToken = "test-other-identity"
+	sandboxName = "test-sandbox"
+	otherName   = "test-other"
+	testSession = "test-session"
+	webhookKey  = "test-webhook-secret-of-sixteen-or-more"
 )
 
 type acceptanceWorkloadSet struct {
-	sandbox *workloadauthtesting.IdentityWorkload
-	other   *workloadauthtesting.IdentityWorkload
+	sandbox *workloadauthtesting.Workload
+	other   *workloadauthtesting.Workload
 }
 
 var acceptanceWorkloads *acceptanceWorkloadSet
@@ -96,41 +95,6 @@ type running struct {
 	wait, stop func() error
 }
 
-type notificationCallerContextKey struct{}
-
-type routedNotificationsConn struct {
-	sandbox, other, unauthenticated grpc.ClientConnInterface
-}
-
-func (c routedNotificationsConn) connection(ctx context.Context) (grpc.ClientConnInterface, context.Context) {
-	caller, _ := ctx.Value(notificationCallerContextKey{}).(string)
-	connection := c.sandbox
-	switch caller {
-	case otherName:
-		connection = c.other
-	case "unauthenticated":
-		connection = c.unauthenticated
-	}
-	if caller != "" && caller != "unauthenticated" {
-		if md, ok := metadata.FromOutgoingContext(ctx); ok {
-			md = md.Copy()
-			md.Delete("authorization")
-			ctx = metadata.NewOutgoingContext(ctx, md)
-		}
-	}
-	return connection, ctx
-}
-
-func (c routedNotificationsConn) Invoke(ctx context.Context, method string, args, reply any, opts ...grpc.CallOption) error {
-	connection, ctx := c.connection(ctx)
-	return connection.Invoke(ctx, method, args, reply, opts...)
-}
-
-func (c routedNotificationsConn) NewStream(ctx context.Context, description *grpc.StreamDesc, method string, opts ...grpc.CallOption) (grpc.ClientStream, error) {
-	connection, ctx := c.connection(ctx)
-	return connection.NewStream(ctx, description, method, opts...)
-}
-
 func testDatabase(t *testing.T) *sql.DB {
 	t.Helper()
 	db := postgres.Open(t, integrationDatabase.URL)
@@ -145,8 +109,8 @@ var testPolicy *policyservice.Fixture
 func policyForTest(t *testing.T) *policyservice.Fixture {
 	t.Helper()
 	if testPolicy == nil {
-		testPolicy, _ = workloadauthtesting.PolicyWithWorkloadReader(
-			t, kube, testNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{testNamespace},
+		testPolicy = policyservice.NewWithWorkloadReader(
+			t, testNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{testNamespace},
 		)
 		t.Cleanup(func() { testPolicy = nil })
 	}
@@ -154,9 +118,9 @@ func policyForTest(t *testing.T) *policyservice.Fixture {
 }
 
 // newIdentityWorkload creates a workload running as a new Identity of the test's PolicyService.
-func newIdentityWorkload(t *testing.T, name string) workloadauthtesting.IdentityWorkload {
+func newIdentityWorkload(t *testing.T, name string) workloadauthtesting.Workload {
 	t.Helper()
-	return workloadauthtesting.NewIdentityWorkload(t, kube, policyForTest(t), testNamespace, name)
+	return workloadauthtesting.NewWorkload(t, kube, policyForTest(t), testNamespace, name)
 }
 
 func acceptanceIdentityWorkloads(t *testing.T) *acceptanceWorkloadSet {
@@ -164,7 +128,7 @@ func acceptanceIdentityWorkloads(t *testing.T) *acceptanceWorkloadSet {
 	if acceptanceWorkloads != nil {
 		return acceptanceWorkloads
 	}
-	create := func(name string) *workloadauthtesting.IdentityWorkload {
+	create := func(name string) *workloadauthtesting.Workload {
 		result := newIdentityWorkload(t, name)
 		return &result
 	}
@@ -210,45 +174,28 @@ func restart(t *testing.T, tune func(*config)) running {
 	if tune != nil {
 		tune(&c)
 	}
-	var ca *environmentruntimetransporttesting.CA
+	var ca *peertlstesting.CA
 	var workloads *acceptanceWorkloadSet
 	if c.RPC.TLS == nil {
 		workloads = acceptanceIdentityWorkloads(t)
-		ca = environmentruntimetransporttesting.NewCA(t)
+		ca = peertlstesting.NewCA(t)
 		serving := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)
 		c.RPC.TLS = &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile}
 		c.RPC.Auth = []*listener.SPIFFEAuth{{CAFile: serving.CAFile}}
 	}
-	grpcListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	httpListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	grpcListener := listenertest.Loopback(t)
+	httpListener := listenertest.Loopback(t)
 	server := grpcserver.StartService(t, callDeadline, func(ctx context.Context) error {
 		return serve(ctx, c, grpcListener, httpListener)
 	})
 	address := grpcListener.Addr().String()
-	security, err := (&peertls.ClientTLS{CAFile: c.RPC.Auth[0].CAFile, ServerURI: peertls.NotificationsURI}).Credentials()
-	if err != nil {
-		t.Fatal(err)
-	}
-	anonymous, err := grpc.NewClient(address, grpc.WithTransportCredentials(security))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = anonymous.Close() })
+	anonymous := grpcmethods.Anonymous(t, address, c.RPC.Auth[0].CAFile, peertls.NotificationsURI)
+	calls := grpcmethods.Connections{"": anonymous}
 	healthConnection := anonymous
-	var calls grpc.ClientConnInterface = anonymous
 	if ca != nil {
 		healthConnection = ca.Connect(t, address, workloads.sandbox.URI, peertls.NotificationsURI)
-		calls = routedNotificationsConn{
-			sandbox:         healthConnection,
-			other:           ca.Connect(t, address, workloads.other.URI, peertls.NotificationsURI),
-			unauthenticated: anonymous,
-		}
+		calls[sandboxName] = healthConnection
+		calls[otherName] = ca.Connect(t, address, workloads.other.URI, peertls.NotificationsURI)
 	}
 	return running{
 		notifications: notificationspb.NewNotificationsClient(calls), health: healthpb.NewHealthClient(healthConnection),
@@ -256,20 +203,11 @@ func restart(t *testing.T, tune func(*config)) running {
 	}
 }
 
-func bearing(t *testing.T, token string) context.Context {
+func asCaller(t *testing.T, name string) context.Context {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	t.Cleanup(cancel)
-	switch token {
-	case identityToken:
-		return context.WithValue(ctx, notificationCallerContextKey{}, sandboxName)
-	case otherIdentityToken:
-		return context.WithValue(ctx, notificationCallerContextKey{}, otherName)
-	case "test-token-unknown":
-		return context.WithValue(ctx, notificationCallerContextKey{}, "unauthenticated")
-	default:
-		return metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
-	}
+	return grpcmethods.Caller(ctx, name)
 }
 
 func checkHealth(t *testing.T, client healthpb.HealthClient, service string) (healthpb.HealthCheckResponse_ServingStatus, error) {
@@ -294,12 +232,19 @@ func TestTheServiceAnswersHealthChecksAndCallsAndStopsWhenTold(t *testing.T) {
 		t.Errorf("health of an unknown service: %v", err)
 	}
 	// A call is admitted by its workload Identity and served from the database.
-	if _, err := service.notifications.ListSubscriptions(bearing(t, identityToken), &notificationspb.ListSubscriptionsRequest{}); err != nil {
+	if _, err := service.notifications.ListSubscriptions(asCaller(t, sandboxName), &notificationspb.ListSubscriptionsRequest{}); err != nil {
 		t.Errorf("list subscriptions: %v", err)
 	}
-	_, err := service.notifications.ListSubscriptions(bearing(t, "test-token-unknown"), &notificationspb.ListSubscriptionsRequest{})
-	if status.Code(err) != codes.Unauthenticated {
-		t.Errorf("list subscriptions with an unknown bearer: %v", err)
+	anonymous := asCaller(t, "")
+	for name, ctx := range map[string]context.Context{
+		"no credentials":       anonymous,
+		"unknown bearer":       metadata.AppendToOutgoingContext(anonymous, "authorization", "Bearer test-token-unknown"),
+		"workload plus bearer": metadata.AppendToOutgoingContext(asCaller(t, sandboxName), "authorization", "Bearer "+sandboxToken),
+	} {
+		_, err := service.notifications.ListSubscriptions(ctx, &notificationspb.ListSubscriptionsRequest{})
+		if status.Code(err) != codes.Unauthenticated {
+			t.Errorf("list subscriptions with %s: %v", name, err)
+		}
 	}
 	if err := service.stop(); !errors.Is(err, context.Canceled) {
 		t.Errorf("serve returned %v, want the cancellation that stopped it", err)
@@ -311,7 +256,7 @@ func TestTheServiceAnswersHealthChecksAndCallsAndStopsWhenTold(t *testing.T) {
 
 func TestAWorkerThatStopsEndsTheServiceWithoutSayingWhy(t *testing.T) {
 	service := start(t, nil)
-	_, err := service.notifications.CreateSubscription(bearing(t, identityToken), &notificationspb.CreateSubscriptionRequest{
+	_, err := service.notifications.CreateSubscription(asCaller(t, sandboxName), &notificationspb.CreateSubscriptionRequest{
 		SessionId: testSession, IdempotencyKey: "test-key",
 		Source: &notificationspb.Source{Provider: &notificationspb.Source_Actions{
 			Actions: &notificationspb.ActionsSource{RequestId: uuid.NewString()},

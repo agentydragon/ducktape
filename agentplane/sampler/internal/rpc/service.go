@@ -27,6 +27,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// Sampler holds the dependencies shared by HarnessHost and SamplerAdmin.
 type Sampler struct {
 	Store    *sessionstore.Store
 	Runtime  *residentruntime.Runtime
@@ -35,7 +36,7 @@ type Sampler struct {
 }
 
 // admitted returns the exact service SPIFFE ID used as the Session owner key.
-func (s *Sampler) admitted(ctx context.Context) (context.Context, context.CancelFunc, string, error) {
+func (s *HarnessHost) admitted(ctx context.Context) (context.Context, context.CancelFunc, string, error) {
 	return admitted(ctx, s.Settings.RPCTimeoutSeconds, s.Settings.ServiceCallers)
 }
 
@@ -124,7 +125,7 @@ func samplerError(ctx context.Context, err error) error {
 	}
 }
 
-func (s *Sampler) CreateSession(ctx context.Context, request *harnesshostpb.CreateSessionRequest) (*harnesshostpb.CreateSessionResponse, error) {
+func (s *HarnessHost) CreateSession(ctx context.Context, request *harnesshostpb.CreateSessionRequest) (*harnesshostpb.CreateSessionResponse, error) {
 	ctx, cancel, principal, err := s.admitted(ctx)
 	defer cancel()
 	if err != nil {
@@ -136,6 +137,10 @@ func (s *Sampler) CreateSession(ctx context.Context, request *harnesshostpb.Crea
 		len(spec.GetInstructions()) > 1024*1024 || len(spec.GetCwd()) > 4096 || len(request.GetSetupScript()) > 65536 ||
 		!strings.HasPrefix(spec.GetCwd(), "/") {
 		return nil, status.Error(codes.InvalidArgument, "invalid sampler request")
+	}
+	request, err = s.Store.ResolveRetryNames(ctx, request, principal)
+	if err != nil {
+		return nil, samplerError(ctx, err)
 	}
 	configuration, err := s.sessionConfiguration(request)
 	if err != nil {
@@ -162,7 +167,7 @@ func (s *Sampler) CreateSession(ctx context.Context, request *harnesshostpb.Crea
 	return &harnesshostpb.CreateSessionResponse{Attached: description.GetAttached()}, nil
 }
 
-func (s *Sampler) sessionConfiguration(request *harnesshostpb.CreateSessionRequest) (*sessionconfig.Configuration, error) {
+func (s *HarnessHost) sessionConfiguration(request *harnesshostpb.CreateSessionRequest) (*sessionconfig.Configuration, error) {
 	configuration, err := sessionstore.NewConfiguration(request, s.Settings.EnvironmentNamespace)
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "central_sampler_v1.executor_environment name and UID are required")
@@ -176,7 +181,7 @@ func (s *Sampler) sessionConfiguration(request *harnesshostpb.CreateSessionReque
 	return configuration, nil
 }
 
-func (s *Sampler) command(ctx context.Context, sessionID string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
+func (s *HarnessHost) command(ctx context.Context, sessionID string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
 	return s.commandUsing(ctx, sessionID, command, s.admitted)
 }
 
@@ -328,22 +333,22 @@ func isChatGPTResponsesRoute(model string) bool {
 	return ok && id != "" && !strings.Contains(id, "/")
 }
 
-func (s *Sampler) SubmitInput(ctx context.Context, r *harnesshostpb.SubmitInputRequest) (*harnesshostpb.SubmitInputResponse, error) {
+func (s *HarnessHost) SubmitInput(ctx context.Context, r *harnesshostpb.SubmitInputRequest) (*harnesshostpb.SubmitInputResponse, error) {
 	entry, err := s.command(ctx, r.GetSessionId(), &commandpb.Command{CommandId: r.GetCommandId(), Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: r.GetText()}}})
 	return &harnesshostpb.SubmitInputResponse{Admission: entry}, err
 }
 
-func (s *Sampler) ChangeModel(ctx context.Context, r *harnesshostpb.ChangeModelRequest) (*harnesshostpb.ChangeModelResponse, error) {
+func (s *HarnessHost) ChangeModel(ctx context.Context, r *harnesshostpb.ChangeModelRequest) (*harnesshostpb.ChangeModelResponse, error) {
 	entry, err := s.command(ctx, r.GetSessionId(), &commandpb.Command{CommandId: r.GetCommandId(), Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: r.GetModel()}}})
 	return &harnesshostpb.ChangeModelResponse{Admission: entry}, err
 }
 
-func (s *Sampler) ChangeReasoningEffort(ctx context.Context, r *harnesshostpb.ChangeReasoningEffortRequest) (*harnesshostpb.ChangeReasoningEffortResponse, error) {
+func (s *HarnessHost) ChangeReasoningEffort(ctx context.Context, r *harnesshostpb.ChangeReasoningEffortRequest) (*harnesshostpb.ChangeReasoningEffortResponse, error) {
 	entry, err := s.command(ctx, r.GetSessionId(), &commandpb.Command{CommandId: r.GetCommandId(), Operation: &commandpb.Command_ChangeReasoningEffort{ChangeReasoningEffort: &commandpb.ChangeReasoningEffort{Effort: r.GetEffort()}}})
 	return &harnesshostpb.ChangeReasoningEffortResponse{Admission: entry}, err
 }
 
-func (s *Sampler) InterruptTurn(ctx context.Context, r *harnesshostpb.InterruptTurnRequest) (*harnesshostpb.InterruptTurnResponse, error) {
+func (s *HarnessHost) InterruptTurn(ctx context.Context, r *harnesshostpb.InterruptTurnRequest) (*harnesshostpb.InterruptTurnResponse, error) {
 	entry, err := s.command(ctx, r.GetSessionId(), &commandpb.Command{CommandId: r.GetCommandId(), Operation: &commandpb.Command_InterruptTurn{InterruptTurn: &commandpb.InterruptTurn{TurnId: r.GetTurnId()}}})
 	return &harnesshostpb.InterruptTurnResponse{Admission: entry}, err
 }

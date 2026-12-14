@@ -13,8 +13,9 @@ use service SVIDs. The App reads Session activity through `WatchSessions`; Dispa
 closes admission when it archives a Session. Sessions uses
 PostgreSQL leases for delivery and `spiffe://agentplane/sessions` for outbound HarnessHost calls.
 
-Environments serves EnvironmentService, Runtime proxy, HarnessHost and Executor at
-`environments:8082`. Each replica owns its routing watches. The elected Sandbox Controller
+Environments serves EnvironmentService and, when configured, the [Runtime proxy and
+HarnessHost](#environment-control-and-native-sessions) at `environments:8082`. Executor requires
+its own caller grant. Each replica owns its routing watches. The elected Sandbox Controller
 independently watches Runtime lifecycle facts and uses the `agentplane-sandbox-controller`
 leader-election Lease. EnvironmentService answers Get, List and Watch from the `environments`
 database's Sandbox rows, woken by PostgreSQL notifications. Its mutations and the ownership checks
@@ -143,6 +144,9 @@ flowchart LR
     sampler -.->|optional Action tools: service mTLS and Session delegation, gRPC| actions
     sampler -->|Executor gRPC via environments:8082, sampler SVID mTLS| sandboxctl
     sampler -->|mTLS sampler SVID + typed Session delegation: journal push| hs
+    cleanup[Manual HTTP body cleanup Job] -->|sampler SVID mTLS for read-only handoff| hs
+    cleanup -->|monitor reads replication and archive statistics| primary[(PostgreSQL primary)]
+    cleanup -->|monitor queries disk capacity over HTTP| mimir[Mimir gateway]
     sampler -->|Responses HTTPS: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
     sampler -->|direct Anthropic Messages API| anthropic
     notif -->|Workload credential resolution: Notifications SVID mTLS| policy
@@ -230,7 +234,7 @@ flowchart LR
     click policy href "../policy_controller/internal/controller/controller.go" "Policy Controller"
     click sandboxctl href "../environments/internal/controller/controller.go" "Sandbox Controller"
     click egress href "../egress/internal/proxy/proxy.go" "Egress proxy"
-    click llm href "../llm_ingress/server.go" "LLM ingress"
+    click llm href "../llm_ingress/internal/server/server.go" "LLM ingress"
     click electric href "../../cluster/cdk8s/agentplane/electric.py" "Electric deployment"
     click index href "../x/indexing/app.py" "Git index API"
 ```
@@ -453,17 +457,18 @@ flowchart LR
     runtime -->|direct Executor calls| execution
     execution -->|loopback gRPC or Codex WebSocket| executor
     sampler -->|mTLS sampler SVID + typed Session delegation: acknowledged journal outbox| history
+    cleanup[Manual HTTP body cleanup Job] -->|sampler SVID mTLS for read-only handoff| history
+    cleanup -->|monitor reads replication and archive statistics| primary[(PostgreSQL primary)]
+    cleanup -->|monitor queries disk capacity over HTTP| mimir[Mimir gateway]
     sampler -->|Responses HTTPS: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
     sampler -->|Anthropic Messages API| anthropic
 ```
 
-The sampler's TLS listener trusts the workload bundle and admits exactly
-`spiffe://agentplane/sessions`, the owner stored by the explicit Gateway-account Session rewrite.
-Sessions presents its role certificate and verifies the sampler server SVID.
-The App measures Sampler and History journal storage every five minutes. The System page reads the last successful measurement for each store from the App cache. Only the App service SVID may call the measurement RPC.
+The [bulk cleanup Job](../httpbody/maintenance/README.md) runs only on operator request.
+Its monitor uses a separate database login. The serving processes do not query Mimir.
 
-Sampler session RPCs require the admitted Sessions service SVID. Bearer settings no longer
-grant access. Application RPCs use only the TLS listener; port 8081 serves health checks only.
+The App measures Sampler and History journal storage every five minutes. The System page reads
+the last successful measurement for each store from the App cache.
 
 The staging picker gives direct Anthropic models only to the central sampler, keeping them out of the
 subscription-backed Codex and Claude harnesses. The Anthropic key is copied by ESO from the existing
@@ -498,15 +503,22 @@ harnesses keep their current local sampling, execution and persistence paths. Se
 
 ### Sampler service admission
 
-The sampler admits only explicitly configured Sessions service SVIDs and performs no TokenReview.
-Service ownership is stored as the real SPIFFE ID, separately from ServiceAccount UID ownership.
-The explicit Gateway-account ownership rewrite preserves the retained Session IDs and History
-references before the caller switch. Sessions presents the same SPIFFE ID that was recorded for the owner.
+Dispatcher uses the same HarnessHost client for native and central delivery. For a central
+Session it connects directly to the sampler, verifies the server SVID and presents
+`spiffe://agentplane/sessions`. The sampler stores this service owner separately from legacy
+ServiceAccount UIDs. Before changing the caller for retained Sessions, follow the
+[ownership Job procedure](../sampler/README.md#service-certificate-admission).
+Rolling back to a bearer-only caller requires the reviewed reverse ownership Job.
+
+The TLS listener trusts the workload bundle. HarnessHost and SamplerAdmin have independent
+service grants. Only the App SVID can [measure journal storage](../journalstats/service.go).
+Bearer tokens grant no access and the sampler performs no TokenReview. Port 8081 serves
+health checks only.
 
 ```mermaid
 flowchart LR
-    sessions[Sessions service SVID] -->|mTLS: HarnessHost method grant| sampler[Sampler: SVID only]
-    bearer[Kubernetes bearer] -.->|denied before handler| sampler
+    sessions[Sessions service SVID] -->|mTLS: HarnessHost| sampler[Sampler]
+    app[App service SVID] -->|mTLS: JournalStatsService| sampler
     sampler -->|service SPIFFE ID ownership| db[(Sampler PostgreSQL)]
 ```
 
@@ -527,19 +539,21 @@ flowchart LR
 
 ## Environment control and native Sessions
 
-The Environments Runtime proxy, HarnessHost and Executor admit only exact component service SVIDs: configured Runtime
-readers and Sessions for HarnessHost session inventory reads, Sessions for native Session creation, commands and
-watches, Sandbox Controller for lifecycle operations, and Central Sampler for Executor methods. HarnessHost inventory
-admits the union of `session_callers` and `readers`; existing EnvironmentRuntime diagnostics retain their configured
-reader grants.
-These are independent method grants. Caller configuration activates each edge only after its image
-is pinned; the proxy's existing native Runtime mTLS identity remains separate.
+The [Runtime proxy](../environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
+runs on each Environments replica with `environment_service.runtime_proxy` enabled. Callers
+verify the Sandbox Controller server SVID. Independent method grants cover Sessions delivery,
+Controller lifecycle calls, optional Runtime readers and the central sampler's Executor.
+HarnessHost inventory admits both readers and Session callers. The
+[deployment chart](../../cluster/cdk8s/agentplane/chart.py) leaves the extra reader list empty.
+Pin the accepting image before enabling a caller. See the
+[receiver rollout](../environments/SPEC.md#optional-runtime-proxy-and-executor-receiver).
 
 ```mermaid
 flowchart LR
-    app[App service SVID] -->|EnvironmentService.GetRuntimeDiagnostics only| sandboxctl
-    services[Configured Notifications, Sessions, Controller and sampler service SVIDs]
-    services -->|service SVID only: method-scoped Runtime, HarnessHost and Executor grants| sandboxctl
+    app[App service SVID] -->|EnvironmentService.GetRuntimeDiagnostics| sandboxctl
+    dispatcher[Sessions service SVID] -->|HarnessHost creation, commands and watches| sandboxctl
+    controller[Sandbox Controller SVID] -->|lifecycle operations| sandboxctl
+    sampler[Central sampler SVID] -->|Executor when granted| sandboxctl
     subgraph environment_runtime[Environment Runtime process]
       runtime[Runtime admission and lifecycle]
       sessions[Session manager, adapters and journals]
@@ -553,7 +567,8 @@ flowchart LR
     sandboxctl -->|lifecycle + diagnostics / HarnessHost / Executor: runtime-proxy SVID; independent watches and fenced calls| runtime
     policy_api[PolicyService]
     sandboxctl -->|watch PolicySets, PolicyBindings and Identities and report EnvironmentReady: service SVID mTLS| policy_api
-    sandboxctl[Environments :8082: EnvironmentService, Runtime proxy, HarnessHost and Executor] -->|passive WatchState binds workload UID and observes facts: mTLS gRPC| runtime
+    sandboxctl[Environments :8082: EnvironmentService and Runtime proxy]
+    controller -->|direct passive WatchState binds workload UID: mTLS gRPC| runtime
     delivery -.->|durable journal push and ACK| history
 ```
 
@@ -866,19 +881,6 @@ flowchart LR
 - HTTP and streaming APIs: [Integration app](../app/) (Bazel target: `//agentplane/app/cmd:agentplane-app`), [Electric proxy](../app/internal/electricproxy/electric.go), [Action Service generated facade](../action_service/api/contracts/action_service.proto), [LLM ingress](../llm_ingress/internal/server/server.go), and [Git index](../x/indexing/app.py).
 - Controllers and egress: [Sandbox Controller](../environments/internal/controller/controller.go), [Policy Controller](../policy_controller/internal/controller/controller.go), [central egress proxy](../egress/internal/proxy/proxy.go), [Go sidecar](../egress/sidecar/cmd/main.go), and [sidecar route configuration](../egress/platform_routes.py).
 
-## Runtime proxy caller identity
-
-Runtime admits `spiffe://agentplane/runtime-proxy` for control and Executor calls.
-Sessions calls the Environments proxy with its own SVID. The Controller uses its separate
-SVID for passive observation.
-
-```mermaid
-flowchart LR
-    sessions[Sessions service SVID] -->|separate network hop and grant| proxy[Runtime proxy]
-    proxy -->|mTLS: runtime-proxy SVID| runtime[Environment Runtime]
-    controller[Sandbox Controller SVID] -->|mTLS: passive WatchState only| runtime
-```
-
 ## Policy and Egress Admin certificate admission
 
 The Policy TLS listener verifies client SVIDs against the workload CA and grants the exact App SVID
@@ -926,26 +928,3 @@ flowchart LR
     actions[Actions] -->|environments:8082; service SVID plus typed Action delegation| env[EnvironmentService]
     env -->|effective Identity resume grant and token| lifecycle[Guarded lifecycle update]
 ```
-
-## Sessions role to the Runtime proxy
-
-The Dispatcher delivery worker presents its separate `spiffe://agentplane/sessions` certificate
-when dialing `environments:8082`, independently of which proxy replica watches the
-Runtime. It verifies the receiver's `spiffe://agentplane/sandbox-controller` server certificate. The receiver grants HarnessHost creation, commands and current-state watches to that role. The Dispatcher uses the same HarnessHost client for hosted and central delivery.
-Sessions presents the same certificate to the central sampler, which records this SPIFFE ID as
-the service owner. A rollback to bearer requires the reviewed reverse ownership Job.
-
-```mermaid
-flowchart LR
-    sessions[Dispatcher / Sessions role] -->|service SVID mTLS; Runtime Session methods| proxy[Runtime proxy]
-    sessions -->|Sessions SVID mTLS; rewritten ownership| sampler[Central sampler]
-    proxy -->|existing Runtime mTLS| runtime[Environment Runtime]
-```
-
-## Environments Runtime transport receiver
-
-The `environment_service.runtime_proxy` configuration enables Runtime proxy, HarnessHost and
-Executor on each replica at `environments:8082`. Each replica maintains its own routing inventory
-and callable Runtime watches. Exact method grants separate Sessions delivery, central sampler
-Executor calls and Controller lifecycle operations. App diagnostics use EnvironmentService on
-the same listener. Dispatcher calls go to `sessions:8080`.

@@ -40,6 +40,7 @@ py_test(
         "-o",
         "faulthandler_timeout=200",
     ],
+    data = ["//agentplane/app/frontend/testing:cache_probe.js"],
     exec_properties = _BROWSER_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     shard_count = 16,
@@ -49,6 +50,7 @@ py_test(
         "//:conftest",
         "//agentplane/app/frontend/testing:history_interactions",
         "//agentplane/app/testing:history",
+        "//agentplane/app/testing:history_requests",
         "//agentplane/app/testing:http2_proxy",
         "//agentplane/app/testing:replication_source",
         "//agentplane/app/testing:thread_browser",
@@ -77,6 +79,7 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -91,6 +94,7 @@ py_test(
         ":conftest",
         "//:conftest",
         "//agentplane/app/frontend/testing:history_interactions",
+        "//agentplane/app/testing:history_requests",
         "//agentplane/app/testing:thread_browser",
         "//agentplane/app/testing:thread_view_marks",
         "//agentplane/history_service/api/history:history_service_pb2",

@@ -20,8 +20,7 @@ from agentplane.egress.platform_routes import (
     PlatformRoutes,
     TLSConnectRouteTransport,
 )
-from agentplane.egress.sidecar_config import Proxy, SpiffeProxyAuth, TLSProxyTransport
-from agentplane.egress.testing.sidecar_process import sidecar_process
+from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
 from agentplane.env.e2e.testing.history_ingress import history_ingress
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.identity.auth.listener import TLS, Listener, SPIFFEAuth
@@ -68,7 +67,7 @@ async def workload_actions(
 
     server_cert, server_key = leaf("server", ACTIONS_URI)
     client_cert, client_key = leaf("client", ACTIONS_URI)
-    workload_cert, workload_key = leaf("workload", sandbox.environment_runtime_identity_uri)
+    workload_certificate = leaf("workload", sandbox.environment_runtime_identity_uri)
 
     def client_tls(uri: str) -> ClientTLS:
         return ClientTLS(
@@ -126,14 +125,7 @@ async def workload_actions(
         assert ingress.svid is not None
         sidecar = await stack.enter_async_context(
             sidecar_process(
-                proxy=Proxy(
-                    address=ingress.svid.proxy_address,
-                    transport=TLSProxyTransport(
-                        ca_file=ca_file, auth=SpiffeProxyAuth(cert_file=workload_cert, key_file=workload_key)
-                    ),
-                    connect_handshake_timeout_seconds=10,
-                    max_connect_refusal_body_bytes=64 * 1024,
-                ),
+                proxy=sidecar_proxy(ingress.svid.proxy_address, ca_file=ca_file, certificate=workload_certificate),
                 platform_routes=PlatformRoutes(
                     listen_address=PLATFORM_ROUTES_LISTEN_ADDRESS,
                     routes={

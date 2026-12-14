@@ -72,7 +72,8 @@ async def test_console_responsive(console_view: VisualPage) -> None:
 async def test_capability_request(open_fixture: OpenFixture) -> None:
     async with open_fixture("capability-request", Viewport(width=1200, height=800)) as view:
         await view.page.wait_for_selector(".haku-shell-drawer [aria-label='Capability requests']", state="visible")
-        await expect(view.page.locator(".haku-shell-drawer button:has-text('Approve'):disabled")).to_have_count(0)
+        await expect(view.page.get_by_text("Allow screen capture for a screenshot?", exact=True)).to_be_visible()
+        await expect(view.page.locator(".haku-shell-drawer button:has-text('Approve'):not(:disabled)")).to_have_count(2)
         await _park_pointer(view)
         await view.capture()
 

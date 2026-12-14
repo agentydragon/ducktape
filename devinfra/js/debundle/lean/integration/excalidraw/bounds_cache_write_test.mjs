@@ -1,266 +1,227 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { observeModule } from "../../TestSupport/observe_module.mjs";
-import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
-import { parseModule } from "../../native_js/parse_module.mjs";
 
-const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
 const tmp = process.env.TEST_TMPDIR;
-const editor = parseModule(path.join(bundle, "chunk-PN7KOLDJ.js"));
-const units = topLevelStatements(editor);
-const [ctor, field, alias] = units.slice(1247, 1250).map(({ node }) => node);
-const [receiver, key, value] = field.expression.arguments;
-assert.equal(ctor.declarations[0].init.type, "ClassExpression");
-assert.equal(ctor.declarations[0].id.name, receiver.name);
-assert.equal(key.value, "boundsCache");
-assert.equal(value.callee.name, "WeakMap");
-assert.equal(alias.declarations[0].init.name, receiver.name);
-const helper = units.find(({ node }) => node.specifiers?.some((sp) => sp.local.name === field.expression.callee.name));
-const runtime = helper.node.source.value;
-copyFileSync(path.join(bundle, runtime), path.join(tmp, runtime));
-for (const node of parseModule(path.join(bundle, runtime)).body) {
-  if (node.type === "ImportDeclaration")
-    copyFileSync(path.join(bundle, node.source.value), path.join(tmp, node.source.value));
+function write(name, source) {
+  const file = path.join(tmp, name);
+  writeFileSync(file, source);
+  return file;
 }
-writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
 
-const declarator = (node) => {
-  const { start, end } = node.declarations[0];
-  return `${node.kind} ${editor.sourceText.slice(start, end)};`;
-};
-const entry = path.join(tmp, "entry.mjs");
-const before = `console.log("own before", Object.hasOwn(${receiver.name}, "boundsCache"));`;
-const write = editor.sourceText.slice(field.start, field.end);
-const check = `const desc = Object.getOwnPropertyDescriptor(${alias.declarations[0].id.name}, "boundsCache");
-console.log("own after", desc.value instanceof WeakMap, desc.writable, desc.enumerable, desc.configurable);`;
-const program = (middle) =>
-  [editor.sourceText.slice(helper.start, helper.end), declarator(ctor), ...middle, declarator(alias), check].join("\n");
-writeFileSync(entry, program([before, write]));
-
-function split(name, ordinals) {
-  const operations = path.join(tmp, name + ".json");
-  const out = path.join(tmp, name);
-  writeFileSync(
-    operations,
-    JSON.stringify([
-      { source: "entry.mjs", target: "cache.mjs", units: ordinals, importOrder: [path.basename(runtime)] },
-    ])
+// Operations lowers the capture, conditional writer and exported wrapper.
+// The dependency and intervening declarations keep their own world actions.
+write("dependency.mjs", "export const initialize = () => ({});");
+function writeProvider({ callee = "define", assigned = "value" } = {}) {
+  write(
+    "helper.mjs",
+    `
+    import { initialize } from "./dependency.mjs";
+    const define = Object.defineProperty;
+    const writeField = (target, key, value) => key in target
+      ? ${callee}(target, key, { value, writable: true, enumerable: true, configurable: true })
+      : target[key] = ${assigned};
+    const shim = initialize();
+    const factory = () => ({});
+    const forward = (target, key, desc) => define(target, key, desc);
+    const publicField = (target, key, value) => (writeField(target, key, value), value);
+    export { publicField as field };
+  `
   );
+}
+writeProvider();
+
+// The Lean runner, Operations and Node all load the same entry.
+const entry = path.join(tmp, "entry.mjs");
+function program(...statements) {
+  writeFileSync(entry, ['import { field } from "./helper.mjs";', ...statements].join("\n"));
+  return entry;
+}
+
+function checkField(mode) {
+  const run = spawnSync(process.env.FIELD_HELPER_TEST, [tmp, "helper.mjs", mode], { encoding: "utf8" });
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, `${mode}: ${run.stdout}${run.stderr}`);
+}
+
+function split(name, units, status) {
+  const request = write(
+    name + ".json",
+    JSON.stringify([{ source: "entry.mjs", target: "cache.mjs", units, importOrder: ["helper.mjs"] }])
+  );
+  const out = path.join(tmp, name);
   const run = spawnSync(
     process.env.OPERATIONS,
-    ["--placement-only", "--host-promise", "ecmascript", entry, operations, out],
-    {
-      encoding: "utf8",
-    }
+    ["--placement-only", "--host-promise", "ecmascript", entry, request, out],
+    { encoding: "utf8" }
   );
   assert.ifError(run.error);
-  return { run, out, verdict: JSON.parse(run.stdout) };
+  assert.equal(run.status, status, `${name}: ${run.stdout}${run.stderr}`);
+  assert.equal(existsSync(out), status === 0);
+  if (status === 0) assert.ok(existsSync(path.join(out, "cache.mjs")));
+  return { verdict: JSON.parse(run.stdout), emitted: path.join(out, "entry.mjs") };
 }
 
-const ordered = split("ordered", [1, 2, 3, 4]);
-assert.equal(ordered.run.status, 0, ordered.run.stdout + ordered.run.stderr);
-const emitted = path.join(ordered.out, "entry.mjs");
-const observed = { output: "own before false\nown after true true true true\n", exports: {} };
-assert.deepEqual(observeModule(entry), observed);
-assert.deepEqual(observeModule(emitted), observed);
+const ctor = "var Bounds = class Local { static cache() { return Local.boundsCache; } };";
+const before = 'console.log("own before", Object.hasOwn(Bounds, "boundsCache"));';
+const set = 'field(Bounds, "boundsCache", new WeakMap());';
+const alias = "var Alias = Bounds;";
+const inspect = `const desc = Object.getOwnPropertyDescriptor(Alias, "boundsCache");
+console.log("own after", desc.value instanceof WeakMap && Alias.cache() === desc.value, desc.writable, desc.enumerable, desc.configurable);`;
+const after = "own after true true true true\n";
 
-const advanced = split("advanced", [1, 3, 4]);
-assert.equal(advanced.run.status, 1, advanced.run.stdout + advanced.run.stderr);
-assert.ok(advanced.verdict.refusal.scheduleFailure, advanced.run.stdout);
-assert.equal(existsSync(advanced.out), false);
-const reordered = path.join(tmp, "reordered.mjs");
-writeFileSync(reordered, program([write, before]));
-assert.deepEqual(observeModule(reordered), { output: "own before true\nown after true true true true\n", exports: {} });
-
-// An inherited key selects the captured native defineProperty. Its descriptor
-// is an ordinary object, so ToPropertyDescriptor also reads an inherited get.
-const host = path.join(tmp, "host.mjs");
-writeFileSync(
-  host,
+// An inherited key selects the captured defineProperty. Its ordinary
+// descriptor can itself inherit a getter that throws during conversion.
+const inherited = 'Object.defineProperty(Function.prototype, "boundsCache", { configurable: true, value: 0 });';
+const present = write("inherited.mjs", inherited);
+const getter = write(
+  "getter.mjs",
   `
-Object.defineProperty(Function.prototype, "boundsCache", {configurable: true, value: 0});
-Object.defineProperty(Object.prototype, "get", {
-  __proto__: null, configurable: true,
-  get() {
-    if (Object.hasOwn(this, "value") && this.value instanceof WeakMap) {
-      delete Object.prototype.get;
-      throw new RangeError("descriptor getter");
+  ${inherited}
+  Object.defineProperty(Object.prototype, "get", {
+    __proto__: null, configurable: true,
+    get() {
+      if (Object.hasOwn(this, "value") && this.value instanceof WeakMap) {
+        delete Object.prototype.get;
+        throw new RangeError("descriptor getter");
+      }
     }
-    return undefined;
-  }
-});`
-);
-const failed = { output: "own before false\n", error: "RangeError" };
-assert.deepEqual(observeModule(entry, host), failed);
-assert.deepEqual(observeModule(emitted, host), failed);
-assert.deepEqual(observeModule(reordered, host), { output: "", error: "RangeError" });
-
-// The write can cross a retained declaration whose cell it cannot observe.
-// Check both a normal completion and the throw in the same linked layout.
-writeFileSync(entry, program(['const marker = "retained";', write]) + "\nconsole.log(marker);");
-const independent = split("independent", [1, 3, 4]);
-assert.equal(independent.run.status, 0, independent.run.stdout + independent.run.stderr);
-const independentEntry = path.join(independent.out, "entry.mjs");
-const afterMarker = { output: "own after true true true true\nretained\n", exports: {} };
-assert.deepEqual(observeModule(entry), afterMarker);
-assert.deepEqual(observeModule(independentEntry), afterMarker);
-assert.deepEqual(observeModule(entry, host), { output: "", error: "RangeError" });
-assert.deepEqual(observeModule(independentEntry, host), { output: "", error: "RangeError" });
-
-// Exercise the production stand-in and the live imported function in CoreJS.
-// The shim can stop execution between the defineProperty read and the exported arrow.
-const evaluateHelper = (mode, init) => {
-  writeFileSync(
-    path.join(tmp, "field.mjs"),
-    `import { d as field } from "${runtime}";
-var receiver = ${init};
-if (field(receiver, "boundsCache", 42) !== 42 || receiver.boundsCache !== 42) throw "wrong field or result";`
-  );
-  const run = spawnSync(process.env.FIELD_HELPER_TEST, [tmp, path.basename(runtime), mode], {
-    encoding: "utf8",
   });
-  assert.ifError(run.error);
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-};
-evaluateHelper("absent", "{}");
-evaluateHelper("present", "{__proto__: {boundsCache: 0}}");
-evaluateHelper("shim", "{}");
-const fieldFile = path.join(tmp, "field.mjs");
-function checkField(mode) {
-  const frame = spawnSync(process.env.FIELD_HELPER_TEST, [tmp, path.basename(runtime), mode], { encoding: "utf8" });
-  assert.ifError(frame.error);
-  assert.equal(frame.status, 0, frame.stdout + frame.stderr);
+`
+);
+
+program(ctor, before, set, alias, inspect);
+const ordered = split("ordered", [1, 2, 3, 4], 0);
+for (const file of [entry, ordered.emitted]) {
+  const expected = { output: "own before false\n" + after, exports: {} };
+  assert.deepEqual(observeModule(file), expected);
+  assert.deepEqual(observeModule(file, present), expected);
+  assert.deepEqual(observeModule(file, getter), { output: "own before false\n", error: "RangeError" });
 }
 
-writeFileSync(
-  fieldFile,
-  [editor.sourceText.slice(helper.start, helper.end), declarator(ctor), write, declarator(alias)].join("\n")
-);
-checkField("pinned-alias");
+const advanced = split("advanced", [1, 3, 4], 1).verdict.refusal.scheduleFailure;
+assert.equal(advanced.obligationCode, "structural_initializer_may_throw_ahead");
+assert.equal(advanced.pivotUnit, 3);
+program(ctor, set, before, alias, inspect);
+assert.deepEqual(observeModule(entry), { output: "own before true\n" + after, exports: {} });
+assert.deepEqual(observeModule(entry, getter), { output: "", error: "RangeError" });
 
-// Move only the class and its alias into the owner. The field call stays in
-// the entry module and must preserve the same descriptor and thrown effects.
-writeFileSync(entry, program([write]));
-const retainedField = split("retained-field", [1, 3]);
-assert.equal(retainedField.run.status, 0, retainedField.run.stdout + retainedField.run.stderr);
-const retainedEntry = path.join(retainedField.out, "entry.mjs");
-assert.deepEqual(observeModule(retainedEntry), observeModule(entry));
-assert.deepEqual(observeModule(retainedEntry, host), observeModule(entry, host));
+// The same write can cross an unrelated declaration.
+program(ctor, 'const marker = "retained";', set, alias, inspect, "console.log(marker);");
+const independent = split("independent", [1, 3, 4], 0);
+for (const file of [entry, independent.emitted]) {
+  assert.deepEqual(observeModule(file), { output: after + "retained\n", exports: {} });
+  assert.deepEqual(observeModule(file, getter), { output: "", error: "RangeError" });
+}
 
-// Execute a callback that mutates the class, or reassigns its outer cell.
-// Only the latter can change the value copied by an intervening alias.
-const callbackHost = path.join(tmp, "callback-host.mjs");
-writeFileSync(
-  callbackHost,
-  `const define = Object.defineProperty;
-define(Function.prototype, "boundsCache", { value: 0, configurable: true });
-Object.defineProperty = function (target, key, descriptor) {
-  if (key === "boundsCache" && descriptor.value instanceof WeakMap) target.update();
-  return define(target, key, descriptor);
-};`
-);
-for (const [mode, update] of [
-  ["alias", "Local.updated = true"],
-  ["alias-callback", "C = class Replacement {}"],
-  ["alias-tail", "Local.updated = true"],
-]) {
-  const header = `import { d as field } from "${runtime}";
-var C = class Local { static update() { ${update} } };`;
-  const value = mode === "alias-tail" ? "(C = class Replacement {}, new WeakMap())" : "new WeakMap()";
-  const set = `field(C, "boundsCache", ${value});`;
-  const alias = "var Alias = C;";
-  const inspect = 'console.log("same", Alias === C);';
-  writeFileSync(fieldFile, [header, set, alias, inspect].join("\n"));
+// Move the class and its alias, leaving the write in the entry.
+program(ctor, set, alias, inspect);
+checkField("class-alias");
+const retained = split("retained-field", [1, 3], 0);
+for (const file of [entry, retained.emitted]) {
+  assert.deepEqual(observeModule(file), { output: after, exports: {} });
+  assert.deepEqual(observeModule(file, getter), { output: "", error: "RangeError" });
+}
+
+function reenter(name, callback) {
+  return write(
+    name + ".mjs",
+    `
+    ${inherited}
+    const define = Object.defineProperty;
+    Object.defineProperty = function (target, key, descriptor) {
+      if (key === "boundsCache" && descriptor.value instanceof WeakMap) {
+        ${callback}
+      }
+      return define(target, key, descriptor);
+    };
+  `
+  );
+}
+
+// Mutating the class through its inner name preserves the outer binding.
+// Replacing that binding in the callback or the value argument breaks the alias.
+const callback = reenter("update", "target.update();");
+for (const mode of ["alias", "alias-callback", "alias-tail"]) {
+  const update = mode === "alias-callback" ? "Bounds = class Replacement {}" : "Local.updated = true";
+  const header = `var Bounds = class Local { static update() { ${update} } };`;
+  const call =
+    mode === "alias-tail" ? 'field(Bounds, "boundsCache", (Bounds = class Replacement {}, new WeakMap()));' : set;
+  const same = 'console.log("same", Alias === Bounds, "updated", Alias.updated === true);';
+  program(header, call, alias, same);
   checkField(mode);
-  writeFileSync(entry, [header, set, alias, inspect].join("\n"));
-  const candidate = split(mode, [1, 3]);
-  assert.equal(candidate.run.status, mode === "alias" ? 0 : 1, candidate.run.stdout + candidate.run.stderr);
+  const original = { output: `same true updated ${mode === "alias"}\n`, exports: {} };
+  assert.deepEqual(observeModule(entry, callback), original);
+  const candidate = split(mode, [1, 3], mode === "alias" ? 0 : 1);
   if (mode === "alias") {
-    assert.deepEqual(
-      observeModule(path.join(candidate.out, "entry.mjs"), callbackHost),
-      observeModule(entry, callbackHost)
-    );
+    assert.deepEqual(observeModule(candidate.emitted, callback), original);
   } else if (mode === "alias-callback") {
-    assert.ok(candidate.verdict.refusal.scheduleFailure, candidate.run.stdout);
+    const failure = candidate.verdict.refusal.scheduleFailure;
+    assert.equal(failure.obligationCode, "structural_moved_region_access");
+    assert.equal(failure.regionWitness.subject.binding.name, "Bounds");
+    assert.equal(failure.regionWitness.accessingUnit, 2);
   } else {
-    assert.match(candidate.verdict.reason, /assignment to imported binding C/);
+    assert.match(candidate.verdict.reason, /assignment to imported binding Bounds/);
   }
-  assert.deepEqual(observeModule(fieldFile, callbackHost), { output: "same true\n", exports: {} });
-  writeFileSync(fieldFile, [header, alias, set, inspect].join("\n"));
-  assert.deepEqual(observeModule(fieldFile, callbackHost), {
-    output: mode === "alias" ? "same true\n" : "same false\n",
+  program(header, alias, call, same);
+  assert.deepEqual(observeModule(entry, callback), {
+    output: `same ${mode === "alias"} updated ${mode !== "alias-callback"}\n`,
     exports: {},
   });
 }
-// The captured writer receives the class when the key is inherited. An early
-// call to its actual calculateBounds method first calls the coordinate helper.
-// Initializing that helper early lets the freedraw predicate read element.type.
-function boundsCallbackHost(name, element) {
-  const preload = path.join(tmp, name + ".mjs");
-  writeFileSync(
-    preload,
-    `const define = Object.defineProperty;
-define(Function.prototype, "boundsCache", { value: 0, configurable: true });
-Object.defineProperty = function (target, key, descriptor) {
-  if (key === "boundsCache" && descriptor.value instanceof WeakMap) {
-    target.calculateBounds(${element}, null);
+
+// The field writer can call read before either captured helper is ready.
+// A plain argument leaves the lookup call first; a getter in the argument
+// runs even when lookup is not callable.
+const reader = (argument) => `var Cache = class {
+  static read(record, key) {
+    let result;
+    const [item] = lookup(${argument}, key);
+    result = unwrap(item);
+    return result;
   }
-  return define(target, key, descriptor);
-};`
-  );
-  return preload;
-}
-const boundsHost = boundsCallbackHost("early-type", '{ get type() { throw new RangeError("early type read"); } }');
-const coords = declarator(units[1250].node);
-const fromPoints = declarator(units[1257].node);
-const prefix = [
-  editor.sourceText.slice(helper.start, helper.end),
-  ...[616, 617, 1247].map((i) => declarator(units[i].node)),
-];
-function observeBoundsWindow(middle, preload = boundsHost) {
-  writeFileSync(entry, [...prefix, ...middle].join("\n"));
-  return observeModule(entry, preload);
-}
-const beforeCoordinates = { output: "", error: "TypeError" };
-assert.deepEqual(observeBoundsWindow([write, coords, fromPoints]), beforeCoordinates);
-writeFileSync(fieldFile, readFileSync(entry));
-checkField("bounds-guard");
-// Arguments are evaluated even when the callee is undefined.
-const changedArgument = readFileSync(fieldFile, "utf8").replace("=Q(t,a)", "=Q(t.type,a)");
-assert.notEqual(changedArgument, readFileSync(fieldFile, "utf8"));
-writeFileSync(fieldFile, changedArgument);
-assert.deepEqual(observeModule(fieldFile, boundsHost), { output: "", error: "RangeError" });
-checkField("bounds-getter");
-const earlyCoords = split("early-coordinates", [1, 2, 3, 5, 6]);
-assert.equal(earlyCoords.run.status, 1, earlyCoords.run.stdout + earlyCoords.run.stderr);
-assert.ok(earlyCoords.verdict.refusal.scheduleFailure, earlyCoords.run.stdout);
-assert.equal(existsSync(earlyCoords.out), false);
-assert.deepEqual(observeBoundsWindow([fromPoints, write, coords]), beforeCoordinates);
-assert.deepEqual(observeBoundsWindow([coords, fromPoints, write]), { output: "", error: "RangeError" });
+};`;
+const install = 'field(Cache, "boundsCache", new WeakMap());';
+const lookup = "var lookup = (record, key) => [record[key]];";
+const unwrap = "var unwrap = item => item.value;";
+const readItem = reenter("read-item", 'target.read({ get item() { throw new RangeError("item"); } }, "item");');
+const method = reader("record");
+const uninitialized = { output: "", error: "TypeError" };
+const accessed = { output: "", error: "RangeError" };
+program(method, install, lookup, unwrap);
+checkField("lookup-guard");
+assert.deepEqual(observeModule(entry, readItem), uninitialized);
+const early = split("early-lookup", [1, 3, 4], 1).verdict.refusal.scheduleFailure;
+assert.equal(early.obligationCode, "structural_moved_region_access");
+assert.equal(early.regionWitness.cause.access.capture.binding.name, "lookup");
+assert.equal(early.regionWitness.accessingUnit, 1);
+assert.deepEqual(observeModule(program(reader("record.item"), install, lookup, unwrap), readItem), accessed);
+checkField("lookup-getter");
+assert.deepEqual(observeModule(program(method, unwrap, install, lookup), readItem), uninitialized);
+assert.deepEqual(observeModule(program(method, lookup, unwrap, install), readItem), accessed);
 
-// With both coordinate helpers already live, calculateBounds reaches the
-// point helper on a freedraw element. Its for-of can read the iterator.
-const freedrawHost = boundsCallbackHost(
-  "early-iteration",
-  '{ type: "freedraw", points: { get [Symbol.iterator]() { throw new RangeError("early iteration"); } } }'
+// Once lookup returns, only an initialized unwrap reaches the second getter.
+const readValue = reenter(
+  "read-value",
+  'target.read({ item: { get value() { throw new RangeError("value"); } } }, "item");'
 );
-const freedrawCoords = declarator(units[1258].node);
-assert.deepEqual(observeBoundsWindow([coords, freedrawCoords, write, fromPoints], freedrawHost), beforeCoordinates);
-assert.deepEqual(observeBoundsWindow([coords, freedrawCoords, fromPoints, write], freedrawHost), {
-  output: "",
-  error: "RangeError",
-});
+assert.deepEqual(observeModule(program(method, lookup, install, unwrap), readValue), uninitialized);
+assert.deepEqual(observeModule(program(method, lookup, unwrap, install), readValue), accessed);
 
-const runtimePath = path.join(tmp, runtime);
-const runtimeText = readFileSync(runtimePath, "utf8");
-// A matching writer with a different assigned value must run its own body.
-const changedValue = runtimeText.replace(":e[r]=o,", ":e[r]=0,");
-assert.notEqual(changedValue, runtimeText);
-writeFileSync(runtimePath, changedValue);
-evaluateHelper("different-value", "{}");
-const interposed = runtimeText.replace("r in e?t(e,r,", "r in e?o(e,r,");
-assert.notEqual(interposed, runtimeText);
-writeFileSync(runtimePath, interposed);
-evaluateHelper("near-miss", "{}");
+// Check selective lowering and actual execution of the helper body in CoreJS.
+function evaluateHelper(mode, init = "{}") {
+  program(
+    `var receiver = ${init};`,
+    'if (field(receiver, "boundsCache", 42) !== 42 || receiver.boundsCache !== 42) throw "wrong field or result";'
+  );
+  checkField(mode);
+}
+evaluateHelper("absent");
+evaluateHelper("present", "{__proto__: {boundsCache: 0}}");
+evaluateHelper("shim");
+writeProvider({ assigned: "0" });
+evaluateHelper("different-value");
+writeProvider({ callee: "value" });
+evaluateHelper("near-miss");

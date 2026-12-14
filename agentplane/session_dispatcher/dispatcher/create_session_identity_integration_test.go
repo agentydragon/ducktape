@@ -23,14 +23,13 @@ func createSessionIdentityFixture(t *testing.T) (*Service, *store.Store, Sandbox
 	return service, queueStore, sandbox, runsAs
 }
 
-func TestCreateSessionRequiresTheNamedIdentity(t *testing.T) {
+func TestCreateSessionRequiresIdentityUID(t *testing.T) {
 	ctx := admitted(t)
 	service, queueStore, sandbox, runsAs := createSessionIdentityFixture(t)
 	for name, identity := range map[string]*identitypb.Identity{
-		"nil":        nil,
-		"empty":      {},
-		"empty name": {Uid: runsAs.GetUid()},
-		"empty UID":  {Name: runsAs.GetName()},
+		"nil":       nil,
+		"empty":     {},
+		"empty UID": {Name: runsAs.GetName()},
 	} {
 		t.Run(name, func(t *testing.T) {
 			request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, identity)
@@ -89,5 +88,19 @@ func TestCreateSessionRetryMustNameTheSameIdentity(t *testing.T) {
 	stored, err := queueStore.GetSession(ctx, request.GetSessionId())
 	if err != nil || !proto.Equal(stored.ExecutionIdentity, runsAs) {
 		t.Fatalf("stored Session after conflicting retries = %v, %v; want it unchanged", stored, err)
+	}
+}
+
+func TestCreateSessionByUID(t *testing.T) {
+	ctx := admitted(t)
+	service, _, sandbox, _ := createSessionIdentityFixture(t)
+	service.Sandboxes = testCatalog{sandbox: sandbox}
+	request := nativeCreateRequest(uuid.NewString(), "", sandbox.UID, &identitypb.Identity{Uid: testExecutionIdentity().GetUid()})
+	opened, err := service.CreateSession(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !proto.Equal(opened.GetSession().GetIdentity(), testExecutionIdentity()) {
+		t.Fatalf("execution identity: %v", opened)
 	}
 }

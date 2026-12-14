@@ -82,6 +82,7 @@ py_test(
     ],
     deps = [
         ":runtime",
+        ":schema",
         "//:conftest",
         "//devinfra/testing:undeclared_outputs",
         "//props:conftest",

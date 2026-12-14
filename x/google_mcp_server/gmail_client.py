@@ -83,14 +83,8 @@ class GmailToolsClient:
         labels = [GmailLabel.model_validate(label) for label in response.get("labels", [])]
         return [label for label in labels if label.type == LabelType.USER]
 
-    def labels_get(self, label_id: str) -> GmailLabel:
-        return GmailLabel.model_validate(self.service.users().labels().get(userId="me", id=label_id).execute())
-
     def filters_create(self, criteria: FilterCriteria, action: FilterAction) -> GmailFilter:
-        body = {
-            "criteria": criteria.model_dump(by_alias=True, exclude_none=True),
-            "action": action.model_dump(by_alias=True, exclude_none=True),
-        }
+        body = {"criteria": criteria.to_gmail(), "action": action.to_gmail()}
         return GmailFilter.model_validate(
             self.service.users().settings().filters().create(userId="me", body=body).execute()
         )
@@ -149,11 +143,11 @@ class GmailToolsClient:
         )
 
     def labels_create(self, request: CreateLabelRequest) -> GmailLabel:
-        body = request.model_dump(by_alias=True, exclude_none=True)
+        body = request.to_gmail()
         return GmailLabel.model_validate(self.service.users().labels().create(userId="me", body=body).execute())
 
     def labels_patch(self, label_id: str, request: PatchLabelRequest) -> GmailLabel:
-        body = request.model_dump(by_alias=True, exclude_none=True)
+        body = request.to_gmail()
         return GmailLabel.model_validate(
             self.service.users().labels().patch(userId="me", id=label_id, body=body).execute()
         )

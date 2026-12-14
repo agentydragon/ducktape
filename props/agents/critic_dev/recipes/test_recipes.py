@@ -67,7 +67,7 @@ async def test_recipes_in_container(
         }
     assert len(seeded_run_ids) == 2
 
-    @CriticDevMock.mock()
+    @CriticDevMock
     def optimizer_mock(m: CriticDevMock) -> PlayGen:
         yield None  # First request
 
@@ -102,10 +102,11 @@ async def test_recipes_in_container(
     ) as stack:
         run_id = await stack.registry.run_critic_dev_optimize(
             image=stack.resolved_images["critic_dev_optimize"],
-            budget=50.0,
+            budget_usd=50.0,
             optimizer_model=stack.model,
             critic_model=stack.model,
             target_metric=TargetMetric.WHOLE_REPO,
+            wait_for_exit=True,
             timeout_seconds=120,
         )
 

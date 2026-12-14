@@ -15,6 +15,7 @@ from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, TypeAdapter
+from pydantic.alias_generators import to_camel
 
 from agentplane.native.claude.blocks import Block
 from agentplane.native.omit_none import OmitNone
@@ -92,8 +93,8 @@ class ControlResponseFrame(BaseModel):
 
 
 class CommandLifecycleFrame(BaseModel):
-    """Emitted per user frame uuid under `--replay-user-messages`; `queued` is command-queue
-    admission, not transcript admission or durable persistence."""
+    """Emitted for each user frame UUID even with replay off. `queued` means queue admission
+    and says nothing about transcript persistence."""
 
     type: Literal["command_lifecycle"]
     command_uuid: str
@@ -309,13 +310,16 @@ def parse_frame(frame: dict[str, Any]) -> ClaudeFrame:
 # Outbound frames.
 
 
+_INITIALIZE_CONFIG = ConfigDict(alias_generator=to_camel, validate_by_name=True, serialize_by_alias=True)
+
+
 class HookMatcher(BaseModel):
     """One registration entry for a hook event, matching every tool. A firing arrives as a
     `hook_callback` carrying one of these ids; without a matcher the CLI's schema wants none sent."""
 
-    model_config = ConfigDict(validate_by_name=True, serialize_by_alias=True)
+    model_config = _INITIALIZE_CONFIG
 
-    hook_callback_ids: list[str] = Field(alias="hookCallbackIds")
+    hook_callback_ids: list[str]
 
 
 class SdkMcpServerConfig(BaseModel):
@@ -323,7 +327,7 @@ class SdkMcpServerConfig(BaseModel):
     milliseconds, and a value under 1000 falls through to the CLI's own (effectively unbounded)
     default."""
 
-    model_config = ConfigDict(validate_by_name=True, serialize_by_alias=True)
+    model_config = _INITIALIZE_CONFIG
 
     timeout: int | None = None
 
@@ -338,13 +342,13 @@ class InitializeBody(OmitNone):
     exchange arriving as a correlated `mcp_message` control request.
     """
 
-    model_config = ConfigDict(validate_by_name=True, serialize_by_alias=True)
+    model_config = _INITIALIZE_CONFIG
 
     subtype: Literal["initialize"] = "initialize"
     hooks: dict[str, list[HookMatcher]] | None = None
-    append_system_prompt: str | None = Field(default=None, alias="appendSystemPrompt")
-    sdk_mcp_servers: list[str] | None = Field(default=None, alias="sdkMcpServers")
-    sdk_mcp_server_configs: dict[str, SdkMcpServerConfig] | None = Field(default=None, alias="sdkMcpServerConfigs")
+    append_system_prompt: str | None = None
+    sdk_mcp_servers: list[str] | None = None
+    sdk_mcp_server_configs: dict[str, SdkMcpServerConfig] | None = None
 
 
 class InitializeRequest(BaseModel):

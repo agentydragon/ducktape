@@ -359,7 +359,7 @@ spec:
         APP_NAME: "Forgejo: Beyond coding. We forge."
         RUN_MODE: prod
         actions:
-          ENABLED: true
+          ENABLED: false
         cache:
           ADAPTER: redis
           ENABLED: true

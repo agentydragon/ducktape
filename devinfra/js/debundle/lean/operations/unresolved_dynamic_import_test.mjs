@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -120,3 +120,129 @@ for (const [name, request, flags] of [
     assert.throws(() => readFileSync(path.join(out, "loaders/loader.mjs")), { code: "ENOENT" });
   });
 }
+
+function lazySource(request) {
+  return `export const value = 6; export function load() { return import(${JSON.stringify(request)}); }`;
+}
+
+const move = { source: "entry.mjs", target: "part.mjs", units: [0] };
+
+for (const [mode, operation] of [
+  ["single", move],
+  ["batch", { op: "batch", moves: [move] }],
+]) {
+  for (const request of [
+    "./part.mjs",
+    "./part.mjs?v",
+    "./part.mjs#v",
+    "./p%61rt.mjs",
+    "./x/%2E%2e/p%61rt.mjs?x#y",
+    ".//part.mjs",
+    "./part.mjs ",
+    "./pa\trt.mjs",
+  ]) {
+    test(`${mode} refuses creation of the resource requested by ${request}`, async () => {
+      const { entry, out, result } = run("alias", lazySource(request), [operation]);
+      const original = await import(entry);
+      await assert.rejects(original.load(), { code: "ERR_MODULE_NOT_FOUND" });
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      const verdict = JSON.parse(result.stdout);
+      assert.equal(verdict.status, "rejected");
+      assert.equal(verdict.mode, "certified-startup");
+      assert.match(verdict.reason, /requested by import/);
+      assert.equal(verdict.certificateStartup, undefined);
+      assert.equal(existsSync(out), false);
+    });
+  }
+
+  for (const request of [
+    "./part.mjs%20",
+    "./p%2561rt.mjs",
+    "./part.mjs%3Fv",
+    "./dir//../part.mjs",
+    "../unknown/part.mjs",
+  ]) {
+    test(`${mode} keeps distinct file request ${request}`, async () => {
+      const { entry, out, result } = run("distinct", lazySource(request), [operation]);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      const verdict = JSON.parse(result.stdout);
+      assert.equal(verdict.status, "accepted");
+      assert.equal(verdict.mode, "certified-startup");
+      assert.equal(verdict.guarantee, "all-outcomes");
+      assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+      assert.equal((await import(path.join(out, "part.mjs"))).value, 6);
+      for (const file of [entry, path.join(out, "entry.mjs")]) {
+        const api = await import(file);
+        assert.equal(api.value, 6);
+        await assert.rejects(api.load(), { code: "ERR_MODULE_NOT_FOUND" });
+        assert.ok(readFileSync(file, "utf8").includes(JSON.stringify(request)));
+      }
+    });
+  }
+}
+
+for (const request of ["./part.mjs%", "./part%GG.mjs", "./%ff.mjs", "./d%2fpart.mjs", "./d%5Cpart.mjs", "./p%00.mjs"]) {
+  test(`refuse unsupported local file conversion ${request} without publishing`, () => {
+    const { result, out } = run("invalid", lazySource(request), [move]);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    const verdict = JSON.parse(result.stdout);
+    assert.equal(verdict.status, "rejected");
+    assert.equal(existsSync(out), false);
+  });
+}
+
+for (const [mode, flags] of [
+  ["strict", []],
+  ["stand-in preview", ["--placement-only"]],
+]) {
+  test(`a dependency reserves its deferred file across a batch (${mode})`, () => {
+    const source = 'import "./provider.mjs"; export const answer = 42;';
+    const batch = { op: "batch", moves: [{ ...move, units: [1] }] };
+    const provider = lazySource("./p%61rt.mjs?cache");
+    const { result, out } = run("dependency", source, [batch], { flags, provider });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(JSON.parse(result.stdout).reason, /part\.mjs.*requested by import/);
+    assert.equal(existsSync(out), false);
+  });
+}
+
+test("keep-going rolls back a whole batch that would install a missing resource", async () => {
+  const source = 'export const a = 1; export const b = 2; export function load() { return import("./part.mjs#v"); }';
+  const first = { ...move, target: "first.mjs" };
+  const bad = { op: "batch", moves: [first, { ...move, units: [1] }] };
+  const retry = { ...move, target: "pair.mjs", units: [0, 1] };
+  const { result, out } = run("partial", source, [bad, retry], { flags: ["--keep-going"] });
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+  const verdict = JSON.parse(result.stdout);
+  assert.equal(verdict.status, "partial");
+  assert.deepEqual(verdict.accepted, [2]);
+  assert.deepEqual(
+    verdict.refused.map(({ operation }) => operation),
+    [1]
+  );
+  assert.match(verdict.refused[0].reason, /part\.mjs.*requested by import/);
+  for (const file of ["first.mjs", "part.mjs"]) assert.equal(existsSync(path.join(out, file)), false);
+  const api = await import(path.join(out, "entry.mjs"));
+  assert.equal(api.a + api.b, 3);
+  await assert.rejects(api.load(), { code: "ERR_MODULE_NOT_FOUND" });
+});
+
+test("query and fragment keep distinct module identities on a shared resource", async () => {
+  const source = `
+    const value = 6;
+    export { value };
+    export function load() { return import("./provider.mjs?v"); }
+    export function other() { return import("./provider.mjs#v"); }
+  `;
+  const provider = "export const token = {};";
+  const { entry, out, result } = run("distinct", source, [move], { provider });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  // Deployment serves unchanged lazy resources alongside the emitted tree.
+  writeFileSync(path.join(out, "provider.mjs"), provider);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const api = await import(file);
+    const first = await api.load();
+    assert.equal(first.token, (await api.load()).token);
+    assert.notEqual(first.token, (await api.other()).token);
+  }
+});

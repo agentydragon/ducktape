@@ -1,3 +1,5 @@
+import assert from "node:assert/strict";
+
 // Binding identities come from Lean. Track the source units that declare,
 // write or read each module cell, including uses inside nested functions.
 export function moduleBindings(units) {
@@ -29,4 +31,21 @@ export function moduleBindings(units) {
   }
   units.forEach(({ node }, unit) => visit(node, unit));
   return bindings;
+}
+
+export function publicationFor(original, exportRow, exports) {
+  // The pinned bundle has one specifier per line. Check the entire row against
+  // Lean's bindings before copying selected clauses.
+  const clauses = original.sourceText
+    .slice(exportRow.start, exportRow.end)
+    .split("\n")
+    .slice(1, -1)
+    .map((line) => line.trim().replace(/,$/, ""));
+  assert.deepEqual(
+    clauses,
+    exportRow.specifiers.map(({ local, exported }) =>
+      local.name === exported.name ? local.name : local.name + " as " + exported.name
+    )
+  );
+  return "export { " + exports.map((sp) => clauses[exportRow.specifiers.indexOf(sp)]).join(", ") + " };\n";
 }

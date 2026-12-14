@@ -17,7 +17,7 @@ import (
 func egressDiagnosticRecord(t *testing.T, name string, rules ...policyapi.Rule) identitystore.PolicyRecord {
 	t.Helper()
 	set := policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Generation: 4},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Generation: 4, UID: "set-uid"},
 		Spec:       policyapi.PolicySetSpec{Rules: rules},
 	}
 	object, err := json.Marshal(set)
@@ -25,6 +25,39 @@ func egressDiagnosticRecord(t *testing.T, name string, rules ...policyapi.Rule) 
 		t.Fatal(err)
 	}
 	return identitystore.PolicyRecord{Kind: identitystore.Set, Name: name, Revision: 4, Object: object}
+}
+
+func TestLegacyJSONProjectionsDoNotSupplyStoredReferences(t *testing.T) {
+	var stored policyapi.PolicyBinding
+	if err := json.Unmarshal([]byte(`{"spec":{"policySets":["web"],"policySetUids":{"web":"set-uid"}}}`), &stored); err != nil {
+		t.Fatal(err)
+	}
+	binding, err := bindingMessage(&stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refs := binding.GetSpec().GetPolicySetRefs(); len(refs) != 0 {
+		t.Fatalf("watch reconstructed references from legacy JSON: %v", refs)
+	}
+	project, err := egressDiagnostics([]identitystore.PolicyRecord{
+		egressDiagnosticRecord(t, "web", policyapi.Rule{Type: resources.EgressRuleType, Hosts: []string{"example.org"}}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	project(binding)
+	if resolved := binding.GetEgressDiagnostics().GetResolvedSets(); len(resolved) != 0 {
+		t.Fatalf("legacy JSON binding resolved: %v", resolved)
+	}
+	grant, err := grantRecordMessage(identitystore.PolicyRecord{
+		Kind: identitystore.Grant, Object: json.RawMessage(`{"spec":{"roleSets":["read"],"roleSetUids":{"read":"set-uid"}}}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refs := grant.GetSpec().GetRoleSetRefs(); len(refs) != 0 {
+		t.Fatalf("grant read reconstructed references from a map: %v", refs)
+	}
 }
 
 func TestEgressDiagnosticsIncludesPostgresAndRefusesMixedInvalidSets(t *testing.T) {
@@ -47,7 +80,11 @@ func TestEgressDiagnosticsIncludesPostgresAndRefusesMixedInvalidSets(t *testing.
 		t.Fatal(err)
 	}
 	binding := &policypb.PolicyBinding{Spec: &resourcepb.PolicyBindingSpec{
-		PolicySets: []string{"postgres-only", "invalid-postgres", "invalid-http"},
+		PolicySetRefs: []*resourcepb.SetReference{
+			{Name: "postgres-only", Uid: "set-uid"},
+			{Name: "invalid-postgres", Uid: "set-uid"},
+			{Name: "invalid-http", Uid: "set-uid"},
+		},
 	}}
 	project(binding)
 

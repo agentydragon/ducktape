@@ -86,7 +86,6 @@ py_test(
         "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/policy/v1:policy_service_pb2_grpc",
         "//agentplane/testing:postgres_url",
-        "//testing:postgres",
         "//testing:postgres_fixtures",
         "@pypi//grpcio",
         "@pypi//protobuf",

@@ -301,19 +301,18 @@ async def test_create_session_preserves_override_presence(
 
     async with _app(opened, requests=observed) as (client, _):
         await client.create_session(
-            "demo",
             session_id,
             sandbox_uid=sandbox_uid,
-            identity_name="demo-identity",
+            identity_uid="demo-identity-uid",
             overrides=overrides,
             setup_script=setup_script,
         )
 
+    assert observed[0].startswith(f"POST /environment-uids/{sandbox_uid}/sessions ")
     body = json.loads(observed[0].split("\r\n\r\n", 1)[1])
     assert body == {
         "session_id": str(session_id),
-        "sandbox_uid": str(sandbox_uid),
-        "identity_name": "demo-identity",
+        "identity_uid": "demo-identity-uid",
         "spec": overrides or {},
         **({"setup_script": setup_script} if setup_script is not None else {}),
     }
@@ -413,10 +412,7 @@ async def test_runtime_diagnostics_decodes_proto_json_and_preserves_optional_and
             identity_pb2.EnvironmentTarget(namespace="test-envs", name="test-sandbox", uid="sandbox-uid")
         )
 
-    assert (
-        "GET /upstream/environments/v1/environments/test-envs/test-sandbox:runtime-diagnostics?target.uid=sandbox-uid HTTP/1.1"
-        in observed[0]
-    )
+    assert "GET /upstream/environments/v1/environment-uids/sandbox-uid:runtime-diagnostics HTTP/1.1" in observed[0]
     (process,) = result.processes
     assert process.pid == 9223372036854775807
     assert process.harness == session_pb2.HARNESS_CODEX
@@ -890,7 +886,7 @@ async def test_get_environment_uses_the_exact_generated_route_and_uid_query() ->
     assert environment.target == target
     assert environment.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_RUNNING
     assert environment.observed_state.readiness.state == environment_service_pb2.READINESS_STATE_READY
-    assert "GET /upstream/environments/v1/environments/test-ns/box?target.uid=target-uid HTTP/1.1" in observed[0]
+    assert "GET /upstream/environments/v1/environment-uids/target-uid HTTP/1.1" in observed[0]
 
 
 async def test_create_sandbox_captures_the_exact_complete_ack_without_retrying() -> None:
@@ -927,7 +923,7 @@ async def test_create_session_rejects_a_different_sandbox_uid() -> None:
 
     async with _app(opened) as (client, _):
         with pytest.raises(RuntimeError, match="different Environment identity"):
-            await client.create_session("box", uuid4(), sandbox_uid="expected-uid", identity_name="box-identity")
+            await client.create_session(uuid4(), sandbox_uid="expected-uid", identity_uid="box-identity")
         assert not client.opened_sandbox_uids
 
 
@@ -960,13 +956,11 @@ async def test_sandbox_mutations_carry_the_expected_uid() -> None:
 
     paths_and_methods = [request.split("\r\n", 1)[0] for request in observed]
     assert paths_and_methods == [
-        "POST /upstream/environments/v1/environments/test-ns/box:suspend HTTP/1.1",
-        "POST /upstream/environments/v1/environments/test-ns/box:resume HTTP/1.1",
-        f"DELETE /upstream/environments/v1/environments/test-ns/box?target.uid={uid} HTTP/1.1",
+        f"POST /upstream/environments/v1/environment-uids/{uid}:suspend HTTP/1.1",
+        f"POST /upstream/environments/v1/environment-uids/{uid}:resume HTTP/1.1",
+        f"DELETE /upstream/environments/v1/environment-uids/{uid} HTTP/1.1",
     ]
-    assert [json.loads(request.split("\r\n\r\n", 1)[1]) for request in observed[:2]] == [
-        {"target": {"namespace": "test-ns", "name": "box", "uid": uid}}
-    ] * 2
+    assert [json.loads(request.split("\r\n\r\n", 1)[1]) for request in observed[:2]] == [{}, {}]
 
 
 if __name__ == "__main__":

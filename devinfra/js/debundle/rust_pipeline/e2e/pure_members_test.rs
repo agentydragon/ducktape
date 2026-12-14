@@ -3,12 +3,10 @@
 //!
 //! The annotation extends `purity: pure` from "calls of the bound
 //! Ident classify pure" to "calls of `<binding>.<prop>(...)` for
-//! each listed property classify pure". Targets the
-//! vendor-namespace shape — a star-import or renamed binding
-//! standing in for a vendor module (React, etc.), where member
-//! calls (`React.forwardRef`, `React.memo`, `React.lazy`,
-//! `React.createContext`) are author-asserted side-effect-free
-//! when their arguments classify pure.
+//! each listed property classify pure". Targets the vendor-namespace shape:
+//! a star-import or renamed binding standing in for a dependency whose
+//! member calls are author-asserted side-effect-free when their arguments
+//! classify pure.
 //!
 //! Same author-trust contract as `purity: pure`: the validator does
 //! not re-verify; soundness shifts to the spec author. See
@@ -23,7 +21,7 @@ use spec::ChunkRenames;
 const VENDOR_FILE: &[(&str, &str)] = &[(
     "static/app/vendor.js",
     "export function makePure(arg) { return arg; }\n\
-     export function forwardRef(render) { return { render }; }\n",
+     export function wrapCallback(render) { return { render }; }\n",
 )];
 
 /// Cycle-forcing fixture body parameterized by the per-case knobs.
@@ -58,7 +56,7 @@ export {{ a, b, c }};
         Self {
             source,
             pure_members: chunk_rename_with_pure_members(
-                "React",
+                "toolkit",
                 "ns",
                 Some("import_specifier"),
                 pure_members,
@@ -136,20 +134,20 @@ fn pure_members_call_with_impure_arg_does_not_admit() {
 #[test]
 fn pure_members_member_call_does_not_promote_callback_body_reads() {
     let mut pure_members = chunk_rename_with_pure_members(
-        "ReactLike",
+        "toolkit",
         "ns",
         Some("import_specifier"),
-        &["forwardRef"],
+        &["wrapCallback"],
     );
     pure_members
         .annotations
-        .get_mut("ReactLike")
+        .get_mut("toolkit")
         .unwrap()
-        .no_sync_callback_members = vec!["forwardRef".to_string()];
+        .no_sync_callback_members = vec!["wrapCallback".to_string()];
     let fixture = run_fixture_with_graphs(
         FixtureOpts::new(
             r#"import * as ns from "./vendor.js";
-const component = ns.forwardRef(() => later);
+const component = ns.wrapCallback(() => later);
 const later = "ready";
 console.log(typeof component, later);
 export { component, later };
@@ -180,7 +178,7 @@ export { component, later };
 
     assert!(
         promoted.is_empty(),
-        "`ns.forwardRef(() => later)` should not promote the callback \
+        "`ns.wrapCallback(() => later)` should not promote the callback \
          body's lazy read of `later` into an at-init eager edge; got \
          {promoted:#?}\n\nFull dependency graph: {graph:#?}",
     );

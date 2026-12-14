@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import textwrap
+from pathlib import Path
 
 import pytest
 import pytest_bazel
@@ -33,11 +34,15 @@ def test_env_loading_stdio(monkeypatch) -> None:
     assert settings.upstream.command == ["/upstream/node", "/upstream/build/index.js"]
 
 
-def test_static_bearer_client_auth_with_tool_filter(monkeypatch) -> None:
+@pytest.fixture
+def http_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MCP_FACADE_CLIENT_AUTH__STATIC_BEARER", "ro-token")
     monkeypatch.setenv("MCP_FACADE_UPSTREAM__KIND", "http")
-    monkeypatch.setenv("MCP_FACADE_UPSTREAM__URL", "http://tana-mcp.tana-mcp.svc.cluster.local:8263/mcp")
+    monkeypatch.setenv("MCP_FACADE_UPSTREAM__URL", "http://upstream.example.test:8263/mcp")
     monkeypatch.setenv("MCP_FACADE_UPSTREAM__BEARER_TOKEN", "pat")
+
+
+def test_static_bearer_client_auth_with_tool_filter(http_env: None, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MCP_FACADE_FACADE_NAME", "Tana MCP (read-only)")
     monkeypatch.setenv("MCP_FACADE_TOOLS__ALLOW", '["search_nodes","read_node"]')
     settings = FacadeSettings()
@@ -61,7 +66,9 @@ def test_rejects_both_auth_modes() -> None:
         )
 
 
-def test_yaml_config_file_provides_structured_fields(tmp_path, monkeypatch) -> None:
+def test_yaml_config_file_provides_structured_fields(
+    http_env: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     config_file = tmp_path / "config.yaml"
     config_file.write_text(
         textwrap.dedent("""
@@ -73,10 +80,6 @@ def test_yaml_config_file_provides_structured_fields(tmp_path, monkeypatch) -> N
         """)
     )
     monkeypatch.setenv("MCP_FACADE_CONFIG_FILE", str(config_file))
-    monkeypatch.setenv("MCP_FACADE_CLIENT_AUTH__STATIC_BEARER", "ro-token")
-    monkeypatch.setenv("MCP_FACADE_UPSTREAM__KIND", "http")
-    monkeypatch.setenv("MCP_FACADE_UPSTREAM__URL", "http://tana-mcp.tana-mcp.svc.cluster.local:8263/mcp")
-    monkeypatch.setenv("MCP_FACADE_UPSTREAM__BEARER_TOKEN", "pat")
     settings = FacadeSettings()
     # Structured config from YAML; secrets + upstream from env; merged into one model.
     assert settings.facade_name == "Tana MCP (read-only)"
@@ -86,15 +89,22 @@ def test_yaml_config_file_provides_structured_fields(tmp_path, monkeypatch) -> N
     assert settings.client_auth == StaticBearerClientAuth(static_bearer="ro-token")
 
 
-def test_env_overrides_yaml_config_file(tmp_path, monkeypatch) -> None:
+def test_env_overrides_yaml_config_file(http_env: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     config_file = tmp_path / "config.yaml"
     config_file.write_text("facade_name: From YAML\n")
     monkeypatch.setenv("MCP_FACADE_CONFIG_FILE", str(config_file))
     monkeypatch.setenv("MCP_FACADE_FACADE_NAME", "From env")
-    monkeypatch.setenv("MCP_FACADE_CLIENT_AUTH__STATIC_BEARER", "tok")
-    monkeypatch.setenv("MCP_FACADE_UPSTREAM__KIND", "http")
-    monkeypatch.setenv("MCP_FACADE_UPSTREAM__URL", "http://upstream.svc:8263/mcp")
     assert FacadeSettings().facade_name == "From env"
+
+
+def test_missing_tool_policy_file_blocks_startup(
+    http_env: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Even a complete environment must not start an unfiltered facade if its policy file is missing.
+    monkeypatch.setenv("MCP_FACADE_FACADE_NAME", "Read only")
+    monkeypatch.setenv("MCP_FACADE_CONFIG_FILE", str(tmp_path / "missing.yaml"))
+    with pytest.raises(FileNotFoundError):
+        FacadeSettings()
 
 
 if __name__ == "__main__":

@@ -42,6 +42,7 @@ from testing.postgres import DatabaseClones, PostgresDatabaseTemplate
 from testing.postgres_fixtures import (
     database_clones,
     database_names,
+    empty_postgres_url,
     postgres_admin_url,
     postgres_container,
     postgres_image,
@@ -56,6 +57,7 @@ __all__ = [
     "database_clones",
     "database_names",
     "dispatcher_database_url",
+    "empty_postgres_url",
     "gateway_service",
     "history_certificate_crd",
     "history_on",

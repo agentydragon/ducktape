@@ -12,7 +12,7 @@ namespace CoreJS.PrimitiveRhs
 
 /-- Internal string coercion is not a source unary operator. -/
 def sourceUnary : UnOp → Bool
-  | .toString => false
+  | .toString | .string => false
   | _ => true
 
 inductive Rhs (allows : Name → Bool) : Expr → Prop where

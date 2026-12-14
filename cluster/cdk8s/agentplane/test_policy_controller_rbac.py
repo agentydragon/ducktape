@@ -1,12 +1,12 @@
 """PolicyService authority and the controller's remaining Kubernetes permissions."""
 
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 import pytest_bazel
 
 from agentplane.crd_group import GROUP, VERSION
-from agentplane.egress.settings import Settings as EgressSettings
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
@@ -19,9 +19,9 @@ from agentplane.net.peertls.config import (
 )
 from agentplane.policy_controller.settings import Settings
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
-from cluster.cdk8s.agentplane import policy_controller
+from cluster.cdk8s.agentplane import mounted_settings, policy_controller
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
-from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource, mounted_config_yaml
+from cluster.cdk8s.testing.manifests import find_resource
 
 
 @pytest.fixture(scope="module")
@@ -40,17 +40,14 @@ def _allowed(permissions: set[Permission], group: str, resource: str, *verbs: st
 
 @pytest.fixture(scope="module")
 def settings(staging_manifests: list[dict[str, Any]]) -> Settings:
-    return Settings.model_validate(
-        config_map_yaml(staging_manifests, "policy-controller-settings", "config.yaml"), strict=False
-    )
+    return Settings.model_validate(mounted_settings.policy_controller(staging_manifests), strict=False)
 
 
-def test_service_account_writes_are_scoped_to_the_accounts_namespace(
-    settings: Settings, controller_permissions: set[Permission]
-) -> None:
+def test_service_account_access_is_read_only(settings: Settings, controller_permissions: set[Permission]) -> None:
     accounts_namespace = settings.accounts_namespace
     assert accounts_namespace != STAGING_NAMESPACE
-    assert _allowed(controller_permissions, "", "serviceaccounts", "create", "delete") == {accounts_namespace}
+    assert accounts_namespace in _allowed(controller_permissions, "", "serviceaccounts", "get")
+    assert not _allowed(controller_permissions, "", "serviceaccounts", "create", "delete", "patch", "update")
 
 
 @pytest.mark.parametrize(
@@ -90,10 +87,10 @@ def test_only_crossplane_manages_the_catalog(settings: Settings) -> None:
 def test_workload_resolution_grants_and_remaining_registration_reads(
     settings: Settings, staging_manifests: list[dict[str, Any]]
 ) -> None:
-    egress_settings = mounted_config_yaml(staging_manifests, "egress", "proxy", EgressSettings.config_file_env)
+    egress_settings = mounted_settings.egress(staging_manifests)
     assert "resolve_workloads_via_policy_service" not in egress_settings
     assert egress_settings["policy_service"]["tls"]["client_uri"] == EGRESS_PROXY_URI
-    inference_settings = config_map_yaml(staging_manifests, "llm-ingress-settings", "settings.yaml")
+    inference_settings = mounted_settings.llm_ingress(staging_manifests)
     assert "resolve_workloads_via_policy_service" not in inference_settings
     assert "kubeconfig" not in inference_settings
     assert inference_settings["policy_service"]["tls"]["client_uri"] == LLM_INGRESS_URI
@@ -110,7 +107,7 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     rbac = Rbac(staging_manifests)
     egress_permissions = rbac.identity("ServiceAccount", "egress", STAGING_NAMESPACE)
     assert _allowed(egress_permissions, "", "serviceaccounts", "get") == {STAGING_NAMESPACE}
-    history_settings = config_map_yaml(staging_manifests, "history-service-config", "config.yaml")
+    history_settings = mounted_settings.history(staging_manifests)
     assert history_settings["policy_service"]["tls"]["client_uri"] == HISTORY_SERVICE_URI
     history_permissions = rbac.identity("ServiceAccount", "history-service", STAGING_NAMESPACE)
     assert not _allowed(history_permissions, GROUP, "sandboxes", "get")
@@ -120,7 +117,7 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert not _allowed(inference_permissions, GROUP, "sandboxes", "get")
     assert not _allowed(inference_permissions, GROUP, "sandboxes", "list")
     assert not _allowed(inference_permissions, "", "serviceaccounts", "get")
-    notifications_settings = config_map_yaml(staging_manifests, "notifications-settings", "settings.yaml")
+    notifications_settings = mounted_settings.notifications(staging_manifests)
     assert notifications_settings["policy_service"]["tls"]["client_uri"] == NOTIFICATIONS_URI
     assert notifications_settings["namespace"] == STAGING_NAMESPACE
 
@@ -132,14 +129,14 @@ def test_staging_scopes_every_registration_writer(settings: Settings, staging_ma
     assert writers.actions == {STAGING_NAMESPACE}
     # Every other namespace the issuer serves holds standing declarations.
     assert writers.standing == settings.workload_namespaces - {STAGING_NAMESPACE}
-    config = config_map_yaml(staging_manifests, "environments-settings", "config.yaml")
+    config = mounted_settings.environments(staging_manifests)
     assert config["policy_service"]["tls"]["client_uri"] == SANDBOX_CONTROLLER_URI
 
 
 def test_actions_uses_the_scoped_policy_service_reader(
     settings: Settings, staging_manifests: list[dict[str, Any]]
 ) -> None:
-    actions = config_map_yaml(staging_manifests, "actions-settings", "settings.yaml")
+    actions = mounted_settings.actions(staging_manifests)
     assert "resolve_workloads_via_policy_service" not in actions
     assert actions["policy_service"]["tls"]["client_uri"] == ACTIONS_URI
     assert actions["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
@@ -160,7 +157,7 @@ def test_actions_uses_the_scoped_policy_service_reader(
 
 
 def test_history_uses_policy_service_for_staging_workloads(staging_manifests: list[dict[str, Any]]) -> None:
-    history = config_map_yaml(staging_manifests, "history-service-config", "config.yaml")
+    history = mounted_settings.history(staging_manifests)
     assert "resolve_workloads_via_policy_service" not in history
     deployment = find_resource(staging_manifests, "Deployment", "history-service")
     assert deployment["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
@@ -171,7 +168,7 @@ def test_history_uses_policy_service_for_staging_workloads(staging_manifests: li
 
 
 def test_notifications_uses_policy_service_without_direct_reads(staging_manifests: list[dict[str, Any]]) -> None:
-    settings = config_map_yaml(staging_manifests, "notifications-settings", "settings.yaml")
+    settings = mounted_settings.notifications(staging_manifests)
     assert "resolve_workloads_via_policy_service" not in settings
     assert settings["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
     deployment = find_resource(staging_manifests, "Deployment", "notifications")
@@ -187,21 +184,20 @@ def test_notifications_uses_policy_service_without_direct_reads(staging_manifest
 
 
 @pytest.mark.parametrize(
-    ("account", "filename", "section", "client_uri"),
+    ("read_settings", "section", "client_uri"),
     [
-        ("environments", "config.yaml", "environment_service", SANDBOX_CONTROLLER_URI),
-        ("sessions", "settings.yaml", None, GATEWAY_SESSIONS_URI),
+        (mounted_settings.environments, "environment_service", SANDBOX_CONTROLLER_URI),
+        (mounted_settings.sessions, None, GATEWAY_SESSIONS_URI),
     ],
 )
 def test_staged_grant_matches_the_outbound_client(
     settings: Settings,
     staging_manifests: list[dict[str, Any]],
-    account: str,
-    filename: str,
+    read_settings: Callable[[list[dict[str, Any]]], dict[str, Any]],
     section: str | None,
     client_uri: str,
 ) -> None:
-    config = config_map_yaml(staging_manifests, f"{account}-settings", filename)
+    config = read_settings(staging_manifests)
     peer = config["policy_service"]
     assert peer["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
     assert peer["tls"]["client_uri"] == client_uri

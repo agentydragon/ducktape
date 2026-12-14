@@ -10,6 +10,7 @@ from python.runfiles import Runfiles
 
 from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.monitoring.namespace import NAMESPACE
+from cluster.cdk8s.monitoring.pod_nodes import NODE_EXPORTER_JOIN
 from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
 
 NAME = "monitoring-rules"
@@ -342,21 +343,17 @@ _ROAMING_NODE = [
 # (SeaweedFS volume files, ClickHouse MergeTree parts, Postgres database files, kubelet volume stats), so
 # `disk_usage:unattributed_bytes` is everything else on the filesystem: container images, emptyDirs, logs,
 # etcd, node-local PVCs whose owner exports no size, and collector skew.
-_NODE_EXPORTER_NODE = (
-    'on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",'
-    'pod=~"prometheus-node-exporter-.+"})'
-)
 _FILESYSTEMS = 'fstype=~"ext4|xfs",device!="",device!~"/dev/drbd.*"'
 
 
 def _filesystem_bytes(metric: str) -> str:
-    return f"max by (node, device) ({metric}{{{_FILESYSTEMS}}} * {_NODE_EXPORTER_NODE})"
+    return f"max by (node, device) ({metric}{{{_FILESYSTEMS}}} * {NODE_EXPORTER_JOIN})"
 
 
 _DISK_USAGE = [
     Rule.record(
         "disk_usage:mount:info",
-        f"group by (node, device, mountpoint) (node_filesystem_size_bytes{{{_FILESYSTEMS}}} * {_NODE_EXPORTER_NODE})",
+        f"group by (node, device, mountpoint) (node_filesystem_size_bytes{{{_FILESYSTEMS}}} * {NODE_EXPORTER_JOIN})",
     ),
     Rule.record("disk_usage:filesystem_size_bytes", _filesystem_bytes("node_filesystem_size_bytes")),
     # Free counts root-reserved blocks (ext4 reserves 5% by default); avail does not. Used is size - free.
@@ -376,7 +373,7 @@ _DISK_USAGE = [
               * on (node, disk) group_left (media)
                 max by (node, disk, media) (
                   label_replace(label_replace(label_replace(label_replace(label_replace(
-                    node_disk_info * {_NODE_EXPORTER_NODE},
+                    node_disk_info * {NODE_EXPORTER_JOIN},
                     "disk", "$1", "device", "(.+)"),
                     "media", "HDD", "rotational", "1"),
                     "media", "SSD", "rotational", "0"),

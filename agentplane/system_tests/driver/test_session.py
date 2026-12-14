@@ -112,7 +112,7 @@ async def test_submit_input_does_not_replay_an_uncertain_mutation(failure_kind: 
         await session.submit_input("known-command-id", "keep this exact input")
 
     dispatcher.submit_input.assert_awaited_once_with(
-        str(session.session_id), "known-command-id", "sandbox-uid", "keep this exact input"
+        str(session.session_id), "known-command-id", "keep this exact input"
     )
     history.read_session_events.assert_not_awaited()
 
@@ -141,9 +141,7 @@ async def test_created_session_keeps_the_original_environment_identity() -> None
     spec.placement.environment_hosted.environment.uid = "replacement-uid"
     await session.submit_input("fixed-command-id", "use the created Session")
 
-    dispatcher.submit_input.assert_awaited_once_with(
-        str(session_id), "fixed-command-id", "sandbox-uid", "use the created Session"
-    )
+    dispatcher.submit_input.assert_awaited_once_with(str(session_id), "fixed-command-id", "use the created Session")
 
 
 async def test_history_retries_only_initial_read_outages_and_attachment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -269,8 +267,8 @@ async def test_failed_terminal_advances_cursor_for_a_later_explicit_input() -> N
     assert attempts == [4, 6]
     assert dispatcher.submit_input.await_count == 2
     first, second = dispatcher.submit_input.call_args_list
-    assert first.args[3] == "first input failed"
-    assert second.args[3] == "later explicit input"
+    assert first.args[2] == "first input failed"
+    assert second.args[2] == "later explicit input"
     assert first.args[1] == "failed-command-id"
     assert second.args[1] == "next-command-id"
 

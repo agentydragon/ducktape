@@ -5,8 +5,7 @@ See: https://developers.google.com/gmail/api/reference/rest/v1/users.labels
 
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict
-from pydantic.alias_generators import to_camel
+from gmail_api.model import GmailModel
 
 
 class LabelType(StrEnum):
@@ -25,10 +24,8 @@ class MessageListVisibility(StrEnum):
     HIDE = "hide"
 
 
-class GmailLabel(BaseModel):
+class GmailLabel(GmailModel):
     """Gmail label resource."""
-
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
     id: str
     name: str
@@ -42,21 +39,17 @@ class GmailLabel(BaseModel):
     color: dict | None = None
 
 
-class CreateLabelRequest(BaseModel):
+class CreateLabelRequest(GmailModel):
     """Request body for creating a label."""
-
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
     name: str
     label_list_visibility: LabelListVisibility = LabelListVisibility.LABEL_SHOW
     message_list_visibility: MessageListVisibility = MessageListVisibility.SHOW
 
 
-class PatchLabelRequest(BaseModel):
+class PatchLabelRequest(GmailModel):
     """Partial-update body for `users.labels.patch` — every field optional (only the set
     fields change)."""
-
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
     name: str | None = None
     label_list_visibility: LabelListVisibility | None = None

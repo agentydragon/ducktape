@@ -11,12 +11,15 @@ test("strings with isolated surrogates move and keep their exact code units", ()
   const out = path.join(process.env.TEST_TMPDIR, "lone-surrogate-split");
   const run = spawnSync(
     process.env.OPERATIONS,
-    ["--placement-only", path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out],
+    [path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out],
     { encoding: "utf8" }
   );
   assert.ifError(run.error);
   assert.equal(run.status, 0, run.stdout + run.stderr);
-  assert.deepEqual(JSON.parse(run.stdout).modules.toSorted(), ["entry.mjs", "high.mjs", "patterns.mjs"]);
+  const verdict = JSON.parse(run.stdout);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "high.mjs", "patterns.mjs"]);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const original = observeModule(path.join(fixture, "consumer.mjs"));
   assert.deepEqual(original, {
     output:

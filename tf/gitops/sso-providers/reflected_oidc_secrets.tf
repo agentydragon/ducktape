@@ -61,16 +61,16 @@ locals {
     }
     forgejo = {
       # The Forgejo chart expects `key` for client ID and `secret` for client secret.
-      key    = authentik_provider_oauth2.confidential["forgejo"].client_id
-      secret = authentik_provider_oauth2.confidential["forgejo"].client_secret
+      key    = authentik_provider_oauth2.providers["forgejo"].client_id
+      secret = authentik_provider_oauth2.providers["forgejo"].client_secret
     }
     grafana = {
-      GF_AUTH_GENERIC_OAUTH_CLIENT_ID     = authentik_provider_oauth2.confidential["grafana"].client_id
-      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET = authentik_provider_oauth2.confidential["grafana"].client_secret
+      GF_AUTH_GENERIC_OAUTH_CLIENT_ID     = authentik_provider_oauth2.providers["grafana"].client_id
+      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET = authentik_provider_oauth2.providers["grafana"].client_secret
     }
     langfuse = {
-      "client-id"     = authentik_provider_oauth2.confidential["langfuse"].client_id
-      "client-secret" = authentik_provider_oauth2.confidential["langfuse"].client_secret
+      "client-id"     = authentik_provider_oauth2.providers["langfuse"].client_id
+      "client-secret" = authentik_provider_oauth2.providers["langfuse"].client_secret
     }
     # Synapse consumes this Secret through HelmRelease `valuesFrom`.
     matrix = {
@@ -81,8 +81,8 @@ locals {
             - idp_id: authentik
               idp_name: "Authentik SSO"
               issuer: "https://auth.allegedly.works/application/o/${authentik_application.matrix.slug}/"
-              client_id: "${authentik_provider_oauth2.confidential["matrix"].client_id}"
-              client_secret: "${authentik_provider_oauth2.confidential["matrix"].client_secret}"
+              client_id: "${authentik_provider_oauth2.providers["matrix"].client_id}"
+              client_secret: "${authentik_provider_oauth2.providers["matrix"].client_secret}"
               discover: true
               scopes:
                 - openid
@@ -98,8 +98,8 @@ locals {
       EOT
     }
     props = {
-      "client-id"      = authentik_provider_oauth2.confidential["props"].client_id
-      "client-secret"  = authentik_provider_oauth2.confidential["props"].client_secret
+      "client-id"      = authentik_provider_oauth2.providers["props"].client_id
+      "client-secret"  = authentik_provider_oauth2.providers["props"].client_secret
       "session-secret" = random_password.props_session_secret.result
     }
   }

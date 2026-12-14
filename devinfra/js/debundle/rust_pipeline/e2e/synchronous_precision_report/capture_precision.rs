@@ -1,7 +1,9 @@
 //! Receiver, alias and capture precision keep residual obligations and publications.
 
 use super::{assert_init_order_edge, assert_reason, execution, execution_from_graph};
-use debundle_e2e_graph_support::{FixtureGraphExt, source_unit_for_binding};
+use debundle_e2e_graph_support::{
+    FixtureGraphExt, node_declaring, node_execution, source_unit_for_binding,
+};
 use debundle_e2e_support::*;
 
 #[test]
@@ -130,17 +132,9 @@ fn completed_purity_retains_residual_evaluation_obligations() {
         );
         assert_preserved_entry_output(&fixture, output);
         let graph = fixture.dependency_graph();
-        let value = graph
-            .nodes
-            .iter()
-            .find(|node| {
-                node.declared_bindings
-                    .iter()
-                    .any(|binding| binding.binding == "value")
-            })
-            .unwrap();
+        let value = node_declaring(&graph, "value");
         assert!(!value.purity.is_pure(), "{source}: {:?}", value.purity);
-        let execution = value.synchronous_execution.as_ref().unwrap();
+        let execution = node_execution(value);
         if let Some(complete) = complete {
             assert_eq!(execution.complete, complete);
         }
@@ -159,22 +153,14 @@ fn completed_purity_retains_residual_evaluation_obligations() {
         );
         assert_preserved_entry_output(&fixture, "true\n");
         let graph = fixture.dependency_graph();
-        let value = graph
-            .nodes
-            .iter()
-            .find(|node| {
-                node.declared_bindings
-                    .iter()
-                    .any(|binding| binding.binding == "value")
-            })
-            .unwrap();
+        let value = node_declaring(&graph, "value");
         assert_eq!(
             value.purity.is_pure(),
             pure,
             "{constructor}: {:?}",
             value.purity
         );
-        let execution = value.synchronous_execution.as_ref().unwrap();
+        let execution = node_execution(value);
         assert_eq!(execution.complete, complete, "{constructor}: {execution:?}");
         assert!(execution.purity_disagreement.is_none());
     }

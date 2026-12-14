@@ -49,11 +49,7 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     model: ScriptedModel,
 ) -> None:
     session = await Client(http).create_session(
-        sandbox.name,
-        uuid4(),
-        sandbox_uid=sandbox.uid,
-        identity_name=sandbox.execution_identity_name,
-        overrides=MessageToDict(spec),
+        uuid4(), sandbox_uid=sandbox.uid, identity_uid=sandbox.execution_identity_uid, overrides=MessageToDict(spec)
     )
     await accepted_session(session_dispatcher, UUID(session.session_id))
     (runner_session,) = await sandbox_control.runner(sandbox.destination).list_sessions()
@@ -74,7 +70,7 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     first = command_pb2.Command(command_id="remote-first", submit_input=command_pb2.SubmitInput(text="first"))
     receipt = await admitted(
         session_dispatcher,
-        await session_dispatcher.submit_input(str(thread), first.command_id, sandbox.uid, first.submit_input.text),
+        await session_dispatcher.submit_input(str(thread), first.command_id, first.submit_input.text),
     )
     assert receipt.admission.event.command_admitted.command == first
     # The runner receipt can arrive before the independent app archive copy.
@@ -108,7 +104,7 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     second = command_pb2.Command(command_id="remote-second", submit_input=command_pb2.SubmitInput(text="second"))
     next_receipt = await admitted(
         session_dispatcher,
-        await session_dispatcher.submit_input(str(thread), second.command_id, sandbox.uid, second.submit_input.text),
+        await session_dispatcher.submit_input(str(thread), second.command_id, second.submit_input.text),
     )
     assert next_receipt.admission.cursor > receipt.admission.cursor
     assert next_receipt.admission.origin.source_id == receipt.admission.origin.source_id
@@ -176,7 +172,7 @@ async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
     model: ScriptedModel,
 ) -> None:
     session_id = await create_and_wait(session_dispatcher, spec, sandbox.execution_identity)
-    await admitted(session_dispatcher, await session_dispatcher.submit_input(session_id, "first", sandbox.uid, "hi"))
+    await admitted(session_dispatcher, await session_dispatcher.submit_input(session_id, "first", "hi"))
     await model.reply(await model.request(), Text("hello"))
     client = sandbox_control.runner(sandbox.destination)
     async for attempt in AsyncRetrying(
@@ -207,7 +203,7 @@ async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
     assert not dormant.active_turn_id
 
     receipt = await admitted(
-        session_dispatcher, await session_dispatcher.submit_input(session_id, "wake-on-input", sandbox.uid, "again")
+        session_dispatcher, await session_dispatcher.submit_input(session_id, "wake-on-input", "again")
     )
     assert receipt.admission.event.command_admitted.command.command_id == "wake-on-input"
     await model.reply(await model.request(), Text("resumed"))

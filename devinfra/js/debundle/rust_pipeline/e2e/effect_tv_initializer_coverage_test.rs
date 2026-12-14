@@ -2,7 +2,7 @@
 //! coverage for split declarators and deferred callables.
 
 use debundle_e2e_graph_support::effect_validation::*;
-use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring, source_unit_for_binding};
+use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
 use debundle_e2e_support::*;
 
 #[test]
@@ -496,12 +496,7 @@ fn returned_callable_operation_coverage_discharges_only_its_dataflow_barrier() {
 fn operation_coverage_does_not_change_strict_callable_purity() {
     let rejected = run_rejection_fixture_with_graphs(returned_callable_commutation_fixture());
     let graph = rejected.dependency_graph();
-    let result_id = source_unit_for_binding(&graph, "result");
-    let result = graph
-        .nodes
-        .iter()
-        .find(|node| node.id == result_id)
-        .unwrap();
+    let result = node_declaring(&graph, "result");
     assert_eq!(
         serde_json::to_value(&result.purity).unwrap()["kind"],
         "not_pure"

@@ -25,6 +25,7 @@ Next work: [operations PLAN](operations/PLAN.md). Contract and acceptance: [SPEC
 | [`frontend/`](frontend/README.md)                                           | Node tools for differential tests and standalone ESTree inspection                                        |
 | [`translation/`](translation/README.md)                                     | Translation validator and its experiments                                                                 |
 | [`model/`](model/README.md)                                                 | Differential tests of CoreJS against Node                                                                 |
+| [`intrinsics/`](intrinsics/README.md)                                       | The ECMA-262 realm table, generated from the spec text and checked against Node                           |
 | [`integration/`](integration/)                                              | Excalidraw and public-library splits                                                                      |
 
 ### Modeling an ECMAScript algorithm

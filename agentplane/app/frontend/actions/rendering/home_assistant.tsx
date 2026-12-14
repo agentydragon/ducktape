@@ -2,6 +2,7 @@ import { Anchor, Badge, Group, Stack, Text } from "@mantine/core";
 import type { ReactNode } from "react";
 import { z } from "zod";
 
+import { homeAssistantTitles, type HomeAssistantAction } from "../schemas/home_assistant_titles";
 import { defineCallPreview, definePreview, type ArgumentsPreview } from "./entry";
 import type { ActionPresentation } from "./presentation";
 import { defineResultPreview, renderResultPreview, type ResultPreview } from "./result_entry";
@@ -521,88 +522,80 @@ const overview = defineResultPreview(
   )
 );
 
-function presentation(label: string, args: ArgumentsPreview, result: ResultPreview): ActionPresentation {
-  return { fallbackLabel: label, pane: { opened: args }, details: { arguments: args, result } };
+function presentation(
+  name: HomeAssistantAction,
+  args: ArgumentsPreview,
+  result: ResultPreview,
+  overrides?: Pick<ActionPresentation, "call" | "label">
+): [string, ActionPresentation] {
+  return [
+    name,
+    {
+      fallbackLabel: homeAssistantTitles[name],
+      pane: { opened: args },
+      details: { arguments: args, result },
+      ...overrides,
+    },
+  ];
 }
 
-export const homeAssistantRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
-  [
-    "ha_call_service",
-    { ...presentation("Call Home Assistant service", servicePreview, controlResult), label: serviceLabel },
-  ],
-  ["ha_call_event", presentation("Fire Home Assistant event", eventPreview, controlResult)],
-  ["ha_bulk_control", presentation("Control Home Assistant devices", bulkPreview, controlResult)],
-  ["ha_get_state", { ...presentation("Read entity state", entityRequest, entityStates), call: readEntityState }],
-  [
-    "ha_get_entity",
-    { ...presentation("Inspect Home Assistant entity", entityRequest, entityDetails), call: inspectEntity },
-  ],
-  [
+export const homeAssistantRenderers: readonly [string, ActionPresentation][] = [
+  presentation("ha_call_service", servicePreview, controlResult, { label: serviceLabel }),
+  presentation("ha_call_event", eventPreview, controlResult),
+  presentation("ha_bulk_control", bulkPreview, controlResult),
+  presentation("ha_get_state", entityRequest, entityStates, { call: readEntityState }),
+  presentation("ha_get_entity", entityRequest, entityDetails, { call: inspectEntity }),
+  presentation(
     "ha_get_device",
-    presentation(
-      "Inspect Home Assistant devices",
-      readScope([
-        ["device_id", "Device reference"],
-        ["entity_id", "Entity"],
-        ["integration", "Integration"],
-        ["area_id", "Area"],
-        ["manufacturer", "Manufacturer"],
-        ["limit", "Limit"],
-      ]),
-      deviceResult
-    ),
-  ],
-  [
+    readScope([
+      ["device_id", "Device reference"],
+      ["entity_id", "Entity"],
+      ["integration", "Integration"],
+      ["area_id", "Area"],
+      ["manufacturer", "Manufacturer"],
+      ["limit", "Limit"],
+    ]),
+    deviceResult
+  ),
+  presentation(
     "ha_search",
-    presentation(
-      "Search Home Assistant",
-      readScope([
-        ["query", "Search"],
-        ["search_types", "Kinds"],
-        ["domain_filter", "Domain"],
-        ["area_filter", "Area"],
-        ["state_filter", "State"],
-        ["limit", "Limit"],
-      ]),
-      searchResult
-    ),
-  ],
-  [
+    readScope([
+      ["query", "Search"],
+      ["search_types", "Kinds"],
+      ["domain_filter", "Domain"],
+      ["area_filter", "Area"],
+      ["state_filter", "State"],
+      ["limit", "Limit"],
+    ]),
+    searchResult
+  ),
+  presentation(
     "ha_get_overview",
-    presentation(
-      "Read Home Assistant overview",
-      readScope([
-        ["domains", "Domains"],
-        ["limit", "Limit"],
-        ["max_entities_per_domain", "Limit per domain"],
-      ]),
-      overview
-    ),
-  ],
-  [
+    readScope([
+      ["domains", "Domains"],
+      ["limit", "Limit"],
+      ["max_entities_per_domain", "Limit per domain"],
+    ]),
+    overview
+  ),
+  presentation(
     "ha_list_floors_areas",
-    presentation(
-      "List floors and areas",
-      definePreview(
-        z.strictObject({
-          fields: z.unknown().optional(),
-          area_fields: z.unknown().optional(),
-        }),
-        () => <Text size="sm">Show the Home Assistant room layout.</Text>
-      ),
-      topology
+    definePreview(
+      z.strictObject({
+        fields: z.unknown().optional(),
+        area_fields: z.unknown().optional(),
+      }),
+      () => <Text size="sm">Show the Home Assistant room layout.</Text>
     ),
-  ],
-  [
+    topology
+  ),
+  presentation(
     "ha_list_services",
-    presentation(
-      "List Home Assistant services",
-      readScope([
-        ["domain", "Domain"],
-        ["query", "Search"],
-        ["limit", "Limit"],
-      ]),
-      services
-    ),
-  ],
-]);
+    readScope([
+      ["domain", "Domain"],
+      ["query", "Search"],
+      ["limit", "Limit"],
+    ]),
+    services
+  ),
+];

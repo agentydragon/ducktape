@@ -66,8 +66,8 @@ diagnostics while suspended.
   otherwise the change fails `FAILED_PRECONDITION`. Retained Sessions do not prevent rebinding and
   keep their recorded Identity. Dispatcher rechecks the live Identity
   at admission, placement and command delivery; their next command fails `execution_identity_changed`.
-  The selected Identity is revalidated by UID during the write, but deletion and same-name recreation
-  after that read remain a cross-resource race because the Sandbox spec stores only a name.
+  On bind, the service registers a claim on the selected Identity and stores both its name
+  and UID in the Sandbox spec. A same-name replacement has a different UID.
 - Workspace and state volumes carry over a rebind: the next Identity reads whatever the previous one
   left, including privileged files. Accepted risk (operator, 2026-11-10); the app warns when an
   identity change is requested (`app/frontend/sandboxes/identity.tsx`).

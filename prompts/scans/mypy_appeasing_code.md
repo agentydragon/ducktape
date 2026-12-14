@@ -37,14 +37,14 @@ return discover_presets(...)
 
 ```python
 # BAD: Type is already known from prior check
-if isinstance(item, AssistantMessageOut):
-    msg: AssistantMessageOut = item
-    text = msg.text
-    assert isinstance(text, str)  # text is already str | None
+if isinstance(item, OutputTextPart):
+    part: OutputTextPart = item
+    text = part.text
+    assert isinstance(text, str)  # text is already str
     if text: return text
 
 # GOOD: Use type directly
-if isinstance(item, AssistantMessageOut):
+if isinstance(item, OutputTextPart):
     text = item.text
     if text: return text
 ```

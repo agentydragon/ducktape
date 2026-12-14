@@ -13,7 +13,7 @@ function move(operationList) {
   const log = path.join(root, "operations.json");
   writeFileSync(log, JSON.stringify(operationList));
   const out = path.join(root, "out");
-  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", path.join(fixture, "entry.mjs"), log, out], {
+  const run = spawnSync(process.env.OPERATIONS, [path.join(fixture, "entry.mjs"), log, out], {
     encoding: "utf8",
   });
   assert.ifError(run.error);
@@ -33,6 +33,8 @@ test("a subclass using super in private members moves after its parent", () => {
   const { out, status, verdict, log } = move(operations);
   assert.equal(status, 0, log);
   assert.deepEqual(verdict.modules.toSorted(), ["base.mjs", "child.mjs", "entry.mjs", "log.mjs"]);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
 });

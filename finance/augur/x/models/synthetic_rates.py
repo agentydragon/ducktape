@@ -5,19 +5,14 @@ that today's numbers equal today's numbers.
 
 from __future__ import annotations
 
-from datetime import date
-
 import numpy as np
 
+from finance.augur.synthetic_months import month_sequence
 from finance.evidence.loading import MonthlyLevel
 
 TRUE_REVERSION = 0.02
 TRUE_MEAN = 0.035
 TRUE_SIGMA = 0.004
-
-
-def months(count: int, start_year: int = 1900) -> list[date]:
-    return [date(start_year + index // 12, index % 12 + 1, 1) for index in range(count)]
 
 
 def ou_path(
@@ -35,4 +30,4 @@ def ou_path(
     for shock in rng.standard_normal(count):
         value = value + reversion * (mean - value) + sigma * shock
         values.append(value)
-    return [MonthlyLevel(month=month, value=v) for month, v in zip(months(count), values, strict=True)]
+    return [MonthlyLevel(month=month, value=v) for month, v in zip(month_sequence(count), values, strict=True)]

@@ -43,8 +43,8 @@ is required by the shared Alloy-to-Mimir conversion pipeline.
 
 The service owns the `actions` database. Action identity and lookup fields use SQL columns;
 immutable event actors and decision policy evidence use the canonical `Principal` and
-`PolicyEvidence` protobuf messages as binary snapshots. Arguments, execution results and errors
-remain JSONB. Serving code reads and writes only this representation, with no legacy JSON fallback.
+`PolicyEvidence` protobuf messages as binary snapshots. Arguments, execution profiles, results and
+errors use PostgreSQL `json` to preserve opaque values, including escaped NUL and lone surrogates.
 
 The service applies Goose migrations before opening listeners or starting workers. Replicas use
 the environment's rolling deployment profile, and a startup probe waits for migration and service

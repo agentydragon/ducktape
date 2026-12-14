@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -155,13 +157,24 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 	if err != nil {
 		return nil, err
 	}
+	if subject := owner.GetSubject(); subject.GetName() == "" && subject.GetUid() != "" {
+		record, err := s.mutationIdentity(ctx, "", subject.GetUid())
+		if status.Code(err) == codes.NotFound {
+			return nil, status.Error(codes.FailedPrecondition, "Identity incarnation is not live")
+		}
+		if err != nil {
+			return nil, err
+		}
+		owner = proto.CloneOf(owner)
+		owner.Subject.Name = record.Name
+	}
 	resolved, err := workloadOwner(caller, owner, request.GetExpectedRecordUid())
 	if err != nil {
 		return nil, err
 	}
 	subject := owner.GetSubject()
 	if !validRegistrationUID(subject.GetUid()) || len(validation.IsDNS1123Subdomain(subject.GetName())) != 0 {
-		return nil, status.Error(codes.InvalidArgument, "exact Identity name and UID are required")
+		return nil, status.Error(codes.InvalidArgument, "a valid Identity UID and optional valid name are required")
 	}
 	if caller == peertls.SandboxControllerURI {
 		sandbox, err := s.sandbox(ctx, resolved.Namespace, resolved.Name, owner.GetSandboxUid())
@@ -174,7 +187,7 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 			return nil, status.Error(codes.FailedPrecondition, "Sandbox does not name that Identity")
 		}
 	}
-	live, found, err := s.identities.GetIdentityUID(ctx, subject.GetName())
+	live, found, err := s.GetIdentityUID(ctx, subject.GetName())
 	if err != nil {
 		return nil, unavailable(ctx, err)
 	}

@@ -366,44 +366,15 @@ pub(super) fn intrinsic_roots_read(
         // Retain source-only aliases, but never manufacture a native root for
         // a shadowed constructor or global-object name.
         ValueExpr::Binding(id) if declared.contains(id) => inputs.binding_roots(id),
-        ValueExpr::Binding(id) if id.0.as_ref() == "Error" => {
-            BTreeSet::from([intrinsic(NativeIntrinsic::Error)])
-        }
-        ValueExpr::Binding(id) if id.0.as_ref() == "Function" => {
-            BTreeSet::from([intrinsic(NativeIntrinsic::Function)])
-        }
-        ValueExpr::Binding(id) if id.0.as_ref() == "Object" => {
-            BTreeSet::from([intrinsic(NativeIntrinsic::Object)])
-        }
-        ValueExpr::Binding(id) if id.0.as_ref() == "Array" => {
-            BTreeSet::from([intrinsic(NativeIntrinsic::Array)])
-        }
-        ValueExpr::Binding(id) if id.0.as_ref() == "Math" => {
-            BTreeSet::from([intrinsic(NativeIntrinsic::Math)])
-        }
-        ValueExpr::Binding(id) if id.0.as_ref() == "RegExp" => {
-            BTreeSet::from([intrinsic(NativeIntrinsic::RegExp)])
-        }
-        ValueExpr::Binding(id) if id.0.as_ref() == "Symbol" => {
-            BTreeSet::from([intrinsic(NativeIntrinsic::Symbol)])
-        }
-        ValueExpr::Binding(id) if id.0.as_ref() == "Promise" => {
-            BTreeSet::from([intrinsic(NativeIntrinsic::Promise)])
-        }
-        ValueExpr::Binding(id) if id.0.as_ref() == "Map" => {
-            BTreeSet::from([intrinsic(NativeIntrinsic::Map)])
-        }
-        ValueExpr::Binding(id) if id.0.as_ref() == "Set" => {
-            BTreeSet::from([intrinsic(NativeIntrinsic::Set)])
-        }
-        ValueExpr::Binding(id) if id.0.as_ref() == "WeakMap" => {
-            BTreeSet::from([intrinsic(NativeIntrinsic::WeakMap)])
-        }
-        ValueExpr::Binding(id) if id.0.as_ref() == "WeakSet" => {
-            BTreeSet::from([intrinsic(NativeIntrinsic::WeakSet)])
-        }
-        ValueExpr::Binding(id) if id.0.as_ref() == "FinalizationRegistry" => {
-            BTreeSet::from([intrinsic(NativeIntrinsic::FinalizationRegistry)])
+        // TextEncoder participates through the host-operation path rather than
+        // this receiver-root projection. Global-object aliases keep their
+        // environment check below.
+        ValueExpr::Binding(id)
+            if let Some(root) = NativeIntrinsic::for_global_binding(id.0.as_ref())
+                && root != NativeIntrinsic::GlobalObject
+                && root != NativeIntrinsic::TextEncoder =>
+        {
+            BTreeSet::from([intrinsic(root)])
         }
         ValueExpr::Binding(id) if globals.contains(id.0.as_ref()) => {
             BTreeSet::from([intrinsic(NativeIntrinsic::GlobalObject)])

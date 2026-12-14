@@ -46,9 +46,8 @@ any remaining Forgejo consumers of them elsewhere. `gaffer-private`'s Ducktape f
 ## Outstanding checks
 
 - **haku-state** — #23789 made GitLab CI the image publisher. Verify that a GitLab `main` pipeline
-  publishes images and that Flux deploys them. Verify Haku's first run end to end: clone, direct content push,
-  and a code merge request that auto-merges only after a green pipeline. Retire the Forgejo credentials Haku
-  no longer uses.
+  publishes images and that Flux deploys them. On December 12, `main` pipelines 13 and 17 failed on
+  `//ui/frontend:vitest_test` timing out while the job's HDD node was saturated with I/O.
 
 - **CPAP** — restore the gateway on `optiplex` (last seen pending for insufficient schedulable memory).
   Check the `cpap-card` endpoints, then verify a real daily sync through to GitLab and fetch with the analysis reader.

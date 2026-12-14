@@ -39,7 +39,7 @@ private theorem body_runs {s : State w} {o : Obj} {a c : Addr} (n : Nat)
     (address : env.vars.lookup param = some c)
     (cell : s.cellAt c = some { value := some (.obj a), mutable := true })
     (obj : s.objAt a = some o) (hp : o.proto = none) (noProxy : o.proxy = none) (ha : o.props.lookup (.str name) = none)
-    (ordinary : o.array = false) (noView : o.integerView = none) (ext : o.frozen = false) :
+    (ordinary : o.array = false) (noView : o.integerView = none) (ext : o.extensible = true) :
     evalExpr (n + 4) env (body param key value) s =
       (writeObj a (FreshPropertyWrite.insertField (.str name) (.str value))
         >>= fun _ => pure (Val.obj a)) s := by
@@ -107,7 +107,8 @@ private theorem call (n : Nat) (fname : DisplayName) (param : Name)
   have dispatch : callFn (W := w) (n + 7) (.obj fn) .undef [.obj a] s =
       runLocalCall (execStmts (n + 6)) f closed .undef [.obj a] s := by
     simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
-      M.bind_apply, getNonProxyObj, hf, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+      M.bind_apply, getNonProxyObj, hf, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+      Obj.proxy, ObjKind.proxy?, ObjKind.generator?]
     rfl
   rw [dispatch]
   change (enterFunction f closed .undef [.obj a] >>= fun inner =>
@@ -167,7 +168,8 @@ private theorem short (padded : Bool) (env : Env) (fname : DisplayName) (param :
   have dispatch : callFn (W := w) 6 (.obj fn) .undef [.obj a] s2 =
       runLocalCall (execStmts 5) f closed .undef [.obj a] s2 := by
     simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
-      M.bind_apply, getNonProxyObj, func, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+      M.bind_apply, getNonProxyObj, func, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+      Obj.proxy, ObjKind.proxy?, ObjKind.generator?]
     rfl
   rw [dispatch] at called
   change (enterFunction f closed .undef [.obj a] >>= fun inner =>

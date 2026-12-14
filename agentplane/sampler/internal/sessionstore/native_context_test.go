@@ -125,9 +125,81 @@ func TestToolResultsResolveTranscriptProvenanceInCompactedContext(t *testing.T) 
 	}
 }
 
+func TestInputCheckpointForHostCheckAndFirstAdvance(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	ctx := WithTurnCheckpoint(t.Context(), owner)
+	admitInput(t, store, session.ID, "turn", "start")
+
+	// Force the Session write to fail after recording the input in the conversation.
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_session ADD CONSTRAINT reject_turn CHECK (active_turn IS NULL)`)
+	if _, err := store.NextCommand(ctx, owner, session.ID); err == nil || turnCheckpoint(ctx).snapshot.Load() != nil {
+		t.Fatalf("failed input must leave the checkpoint empty, err=%v", err)
+	}
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_session DROP CONSTRAINT reject_turn`)
+	if cmd, err := store.NextCommand(ctx, owner, session.ID); err != nil || cmd == nil || cmd.ID != "turn" {
+		t.Fatalf("retry input: command=%v err=%v", cmd, err)
+	}
+
+	// A reload now fails. Both reads must use independent copies of the committed input.
+	postgres.Exec(t, store.DB(), `UPDATE sampler_content SET payload=$2 WHERE id=(
+		SELECT c.content_id FROM sampler_context c JOIN sampler_conversation v ON v.transcript_context_id=c.id
+		WHERE v.id=$1)`, owner.ConversationID, []byte("unreadable"))
+	if _, err := store.Read(WithTurnCheckpoint(t.Context(), owner), owner); err == nil {
+		t.Fatal("a fresh turn reused the previous turn's transcript")
+	}
+	host, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.appendUserCommand("local", "uncommitted"); err != nil {
+		t.Fatal(err)
+	}
+	step, err := store.ReadAdvance(ctx, owner, session.ID, false)
+	if err != nil || step.Conversation == nil {
+		t.Fatalf("first advance after input: %v", err)
+	}
+	transcript := step.Conversation.Transcript
+	last := transcript.OriginAt(transcript.RecordCount() - 1)
+	if last.Kind != protocol.RecordOriginUserInput || last.SourceID != "turn" {
+		t.Fatalf("first advance has wrong input origin: %+v", last)
+	}
+	expireLease(t, store, session)
+	if _, err := store.Read(ctx, owner); !errors.As(err, new(*LostOwnershipError)) {
+		t.Fatalf("checkpoint bypassed the lease fence: %v", err)
+	}
+}
+
+func TestInputCheckpointRespectsDisabledSourceWrites(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	store.contextSourceWrites = false
+	ctx := WithTurnCheckpoint(t.Context(), owner)
+	admitInput(t, store, session.ID, "turn", "start")
+	if cmd, err := store.NextCommand(ctx, owner, session.ID); err != nil || cmd == nil || cmd.ID != "turn" {
+		t.Fatalf("input: command=%v err=%v", cmd, err)
+	}
+	conversation, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transcript := conversation.Transcript
+	if transcript.RecordCount() == 0 || transcript.OriginAt(transcript.RecordCount()-1).Kind != protocol.RecordOriginUnknown {
+		t.Fatal("checkpoint retained an input origin that was not persisted")
+	}
+}
+
 func TestTurnCheckpointAfterSettlement(t *testing.T) {
-	store, _, owner := claimedSession(t)
-	ctx := WithTurnCheckpoint(t.Context())
+	store, session, owner := claimedSession(t)
+	admitInput(t, store, session.ID, "turn", "start")
+	if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	ctx := WithTurnCheckpoint(t.Context(), owner)
+	checkSource := func(want string) {
+		t.Helper()
+		if snapshot := turnCheckpoint(ctx).snapshot.Load(); snapshot == nil || snapshot.source != want {
+			t.Fatalf("expected a %s checkpoint, got %+v", want, snapshot)
+		}
+	}
 	sampling, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
@@ -136,6 +208,7 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 	if err := store.Finish(ctx, owner, sampling, map[string]any{}, []json.RawMessage{record}, nil); err != nil {
 		t.Fatal(err)
 	}
+	checkSource("settlement")
 	var id string
 	var original []byte
 	if err := store.DB().QueryRowContext(ctx, `SELECT b.id,b.payload FROM sampler_content b
@@ -150,7 +223,7 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 		}
 	}
 	setPayload([]byte("unreadable"))
-	if _, err := store.Read(WithTurnCheckpoint(t.Context()), owner); err == nil {
+	if _, err := store.Read(WithTurnCheckpoint(t.Context(), owner), owner); err == nil {
 		t.Fatal("a new turn should reload the damaged record")
 	}
 	conversation, err := store.Read(ctx, owner)
@@ -176,6 +249,41 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 	if after.Transcript.RecordCount() != conversation.Transcript.RecordCount()+1 {
 		t.Fatal("cell settlement must extend the transcript without mutating earlier reads")
 	}
+	// Neither drain should force the next step to decode the retained history.
+	admitInput(t, store, session.ID, "steer", "continue")
+	if drained, err := store.DrainSteeringInput(ctx, owner, session.ID); err != nil || !drained {
+		t.Fatalf("steering drain=%v err=%v", drained, err)
+	}
+	checkSource("steering")
+	step, err := store.ReadAdvance(ctx, owner, session.ID, true)
+	if err != nil || step.Conversation == nil || step.Conversation.Transcript.RecordCount() != after.Transcript.RecordCount()+1 {
+		t.Fatalf("advance after steering: %v", err)
+	}
+	if err := store.QueueNotification(ctx, owner, call.CallID, "cell", "done"); err != nil {
+		t.Fatal(err)
+	}
+	if drained, err := store.DrainNotifications(ctx, owner); err != nil || !drained {
+		t.Fatalf("notification drain=%v err=%v", drained, err)
+	}
+	checkSource("notification")
+	after, err = store.Read(ctx, owner)
+	if err != nil || after.Transcript.RecordCount() != step.Conversation.Transcript.RecordCount()+1 {
+		t.Fatalf("read after notification: %v", err)
+	}
+	// Reject a later notification in the same drain after appending a valid
+	// one to the working copy. A rollback must leave the old checkpoint usable.
+	for _, callID := range []string{call.CallID, "missing-call"} {
+		if err := store.QueueNotification(ctx, owner, callID, "cell", "uncommitted"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if drained, err := store.DrainNotifications(ctx, owner); drained || !errors.Is(err, protocol.ErrMissing) {
+		t.Fatalf("failed notification drain=%v err=%v", drained, err)
+	}
+	rolledBack, err := store.Read(ctx, owner)
+	if err != nil || rolledBack.Transcript.RecordCount() != after.Transcript.RecordCount() {
+		t.Fatalf("read after rollback: %v", err)
+	}
 	setPayload(original)
 	if err := store.AppendInput(t.Context(), owner, "intervening input"); err != nil {
 		t.Fatal(err)
@@ -183,6 +291,66 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 	fresh, err := store.Read(ctx, owner)
 	if err != nil || fresh.Transcript.RecordCount() != after.Transcript.RecordCount()+1 {
 		t.Fatalf("changed context head must invalidate the checkpoint: %v", err)
+	}
+}
+
+func TestNativeContextCloneBranches(t *testing.T) {
+	for api, modelCall := range map[protocol.APIStyle]json.RawMessage{
+		protocol.APIStyleResponses:         json.RawMessage(`{"type":"function_call","call_id":"async-call","name":"exec","arguments":"{\"code\":\"text(1)\"}"}`),
+		protocol.APIStyleAnthropicMessages: json.RawMessage(`{"id":"msg_async","role":"assistant","content":[{"type":"tool_use","id":"async-call","name":"exec","input":{"code":"text(1)"}}],"stop_reason":"tool_use"}`),
+		protocol.APIStyleChatCompletions:   json.RawMessage(`{"role":"assistant","tool_calls":[{"id":"async-call","type":"function","function":{"name":"exec","arguments":"{\"code\":\"text(1)\"}"}}]}`),
+	} {
+		t.Run(string(api), func(t *testing.T) {
+			base, err := newNativeContext(api)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := range 32 {
+				if err := base.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "user"}}, protocol.RecordOrigin{}); err != nil {
+					t.Fatal(i, err)
+				}
+			}
+			if err := base.AppendRecords([]json.RawMessage{modelCall}); err != nil {
+				t.Fatal(err)
+			}
+			call, err := base.FindCall("async-call")
+			if err != nil || call.SourceRecord != 33 {
+				t.Fatalf("call=%+v err=%v", call, err)
+			}
+			left, right := base.Clone(), base.Clone()
+			finish := func(branch protocol.Context, text string) {
+				t.Helper()
+				if err := branch.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: text}}, protocol.RecordOrigin{Kind: protocol.RecordOriginToolResult, SourceID: text}); err != nil {
+					t.Fatal(err)
+				}
+				if err := branch.CheckSettled(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			finish(left, "first")
+			finish(right, "second")
+			finish(base, "third")
+			for i, branch := range []protocol.Context{left, right, base} {
+				text := []string{"first", "second", "third"}[i]
+				records, err := branch.RecordsFrom(33)
+				if err != nil || len(records) != 1 || !bytes.Contains(records[0], []byte(text)) || branch.OriginAt(33).SourceID != text {
+					t.Fatalf("branch %s records=%s err=%v", text, records, err)
+				}
+				second := bytes.ReplaceAll(modelCall, []byte("async-call"), []byte("other-call"))
+				if err := branch.AppendRecords([]json.RawMessage{second, json.RawMessage("invalid")}); err == nil {
+					t.Fatal("accepted invalid batch")
+				}
+				if _, err := branch.FindCall("other-call"); !errors.Is(err, protocol.ErrMissing) {
+					t.Fatalf("failed append left a call behind: %v", err)
+				}
+				if err := branch.AppendRecords([]json.RawMessage{second}); err != nil {
+					t.Fatal(err)
+				}
+				if pending, err := branch.PendingCalls(); err != nil || len(pending) != 1 || pending[0].SourceRecord != 35 {
+					t.Fatalf("pending=%+v err=%v", pending, err)
+				}
+			}
+		})
 	}
 }
 

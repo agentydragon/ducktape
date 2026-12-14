@@ -412,9 +412,9 @@ def chart(app: App) -> Chart:
     add_consumer_credentials(chart, TANA)
     k8s.KubeServiceAccount(
         chart,
-        "external-creds-reader",
+        external_creds.READER_NAME,
         metadata=k8s.ObjectMeta(
-            name="external-creds-reader",
+            name=external_creds.READER_NAME,
             namespace=_NAMESPACE,
             annotations={"description": "ESO referent identity for credentials approved by external-creds."},
         ),

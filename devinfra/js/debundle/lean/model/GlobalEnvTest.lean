@@ -85,8 +85,21 @@ private def scenario : M World.probe (List String) := do
   let next ← evalExpr 10 env (.obj [])
   let completion ← attempt (write "install" next)
   let after ← read "service"
+  -- Assignment shadows an inherited property on the global object. Deleting
+  -- the shadow must expose the prototype's current value.
+  let parent ← alloc { proto := none, props := [] }
+  createData parent (.str "inherited") (.str "parent")
+  writeObj globalObject fun o => { o with proto := some parent }
+  let inherited ← read "inherited"
+  let _ ← write "inherited" (.str "own")
+  let untouched ← getProp call (.obj parent) (.str "inherited")
+  setProp call (.obj parent) (.str "inherited") (.str "changed")
+  let shadow ← read "inherited"
+  let _ ← deleteGlobal "inherited" (← resolveGlobal env global "inherited")
+  let revealed ← read "inherited"
   pure [a, b, c, d, e, f, g, h, i, present, j, toString del, k, l,
     toString (saved == original), toString (saved == fresh), toString (fresh == replacement),
+    showVal inherited, showVal untouched, showVal shadow, showVal revealed,
     (match completion with | .error v => showVal v | .ok _ => "returned"),
     toString (fresh == after), toString (after == next)]
 

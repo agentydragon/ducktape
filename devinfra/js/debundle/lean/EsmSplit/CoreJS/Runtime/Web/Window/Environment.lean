@@ -59,26 +59,27 @@ pair only for a deployment that establishes both. -/
 def WindowEnvironment.globalRead (key : String) (value : HostValue) : List (HostRef × HostValue) :=
   [(.binding key, value), (.property "window" key, value)]
 
-/-- A negative probe rules out inherited values too. An undefined read
-alone cannot distinguish an absent property from a present one. -/
-def HostPremises.allowsWindowPresence (p : HostPremises) (key : String) (present : Bool) : Bool :=
-  present || match p.refs.lookup (.property "window" key) with
-    | none | some .undef => true
-    | _ => false
+/-- A negative membership answer excludes inherited values too. Neither
+an unanswered read nor an undefined value settles membership. -/
+def World.allowsWindowPresence (w : World) (key : String) (present : Bool) : Bool :=
+  present || match w.observeRef (.property "window" key) w.init with
+    | none | some (.inl .undef, _) | some (.inr (.prim .undef), _) => true
+    | some _ => false
 
-/-- For paired numeric reads, an accepted presence answer agrees with both
-reads and the actual binding-type operation in every satisfying world. -/
+/-- An accepted membership claim for a paired numeric global must be true.
+Both reads and the evaluator's binding-type observation preserve host state. -/
 theorem HostPremises.numericWindowGlobal {p : HostPremises} {w : World} {key : String}
     {bits : UInt64} {present : Bool} (h : p.Satisfied w)
     (property : p.refs.lookup (.property "window" key) = some (.number bits))
     (binding : p.refs.lookup (.binding key) = some (.number bits))
-    (checked : p.allowsWindowPresence key present = true) :
+    (checked : w.allowsWindowPresence key present = true) :
     present = true ∧ w.StableRead (.property "window" key) (.number bits) ∧
     w.StableRead (.binding key) (.number bits) ∧
     ∀ s, w.observeBindingType key s = some (.ret (.str "number"), s) := by
+  have prop := h.2.1 _ _ property
   have read := h.2.1 _ _ binding
-  refine ⟨?_, h.2.1 _ _ property, read, ?_⟩
-  · simpa [allowsWindowPresence, property] using checked
+  refine ⟨?_, prop, read, ?_⟩
+  · simpa [World.allowsWindowPresence, World.observeRef, prop] using checked
   · intro s
     unfold World.observeBindingType
     rw [read s]

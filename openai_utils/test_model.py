@@ -11,7 +11,7 @@ from openai.types.responses import Response, ResponseFunctionToolCall, ResponseO
 from openai.types.responses.response_reasoning_item import Content, ResponseReasoningItem
 
 from openai_utils.model import (
-    AssistantMessageOut,
+    AssistantMessage,
     FunctionCallItem,
     InputTokensDetails,
     OutputTokensDetails,
@@ -137,25 +137,17 @@ def _glm_sdk_response() -> Response:
 def test_from_sdk_handles_glm_mislabeled_reasoning_with_separate_answer() -> None:
     result = ResponsesResult.from_sdk(_glm_sdk_response())
 
-    assert [type(item).__name__ for item in result.output] == [
-        "ReasoningItem",
-        "AssistantMessageOut",
-        "FunctionCallItem",
-    ]
-
-    reasoning = result.output[0]
+    reasoning, answer, call = result.output
     assert isinstance(reasoning, ReasoningItem)
     # GLM's "output_text" reasoning content becomes the distinct variant type,
     # leaving ReasoningContentItem untouched.
     assert reasoning.content == [ReasoningOutputTextItem(text="The user wants the total apples.")]
 
     # The real answer survives as a separate assistant message — not buried in reasoning.
-    answer = result.output[1]
-    assert isinstance(answer, AssistantMessageOut)
+    assert isinstance(answer, AssistantMessage)
     assert answer.content is not None
     assert answer.content[0].text == "The total is 11."
 
-    call = result.output[2]
     assert isinstance(call, FunctionCallItem)
     assert call.name == "multiply"
 
@@ -184,12 +176,15 @@ def test_from_sdk_keeps_standard_reasoning_text() -> None:
     assert reasoning.content == [ReasoningContentItem(text="standard cot")]
 
 
-async def test_response_adapter_sends_the_prepared_request() -> None:
-    captured: dict[str, Any] | None = None
+async def test_response_adapter_sends_prepared_request_and_replays_annotated_answer() -> None:
+    captured: list[dict[str, Any]] = []
+    citation = {"type": "file_citation", "file_id": "file_1", "filename": "notes", "index": 0}
+    cited = {"type": "output_text", "text": "See notes.", "annotations": [citation]}
+    empty = {"type": "output_text", "text": "", "annotations": []}
+    message = {"type": "message", "role": "assistant", "id": "msg_1"}
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        nonlocal captured
-        captured = json.loads(request.content)
+        captured.append(json.loads(request.content))
         return httpx2.Response(
             200,
             json={
@@ -197,7 +192,7 @@ async def test_response_adapter_sends_the_prepared_request() -> None:
                 "object": "response",
                 "created_at": 1,
                 "model": "configured-model",
-                "output": [],
+                "output": [{**message, "content": [cited, empty], "status": "completed"}],
             },
         )
 
@@ -210,12 +205,15 @@ async def test_response_adapter_sends_the_prepared_request() -> None:
         source = ResponsesRequest(input="hello", instructions="prepared instructions", max_output_tokens=7)
         prepared = model.prepare(source)
         source.instructions = "changed after preparation"
-        await model.sample(prepared)
+        response = await model.sample(prepared)
+        followup = ResponsesRequest(input=[*response.output])
+        await model.sample(model.prepare(followup))
 
-    assert captured is not None
-    assert captured["model"] == "configured-model"
-    assert captured["instructions"] == "prepared instructions"
-    assert captured == prepared.model_dump()
+    assert captured[0]["model"] == "configured-model"
+    assert captured[0]["instructions"] == "prepared instructions"
+    assert captured[0] == prepared.model_dump()
+    # Replay retains the ID and every part, omits output-only status and normalizes empty annotations.
+    assert captured[1]["input"] == [{**message, "content": [cited, {**empty, "annotations": None}]}]
 
 
 if __name__ == "__main__":

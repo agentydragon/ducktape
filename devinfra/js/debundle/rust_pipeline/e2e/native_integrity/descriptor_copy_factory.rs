@@ -1,7 +1,7 @@
 //! An audited descriptor-copy provider retains input methods and getters only
 //! through its returned ordinary wrapper.
 
-use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
+use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring, node_execution};
 use debundle_e2e_support::*;
 
 const PROVIDER: &str = "export function wrap(definition) { const create = definition.create; const extra = { create: (...args) => create.call(definition, ...args), call: () => create.call(definition) }; return Object.assign(Object.defineProperties({ enabled: () => true, userFacingName: () => definition.name }, Object.getOwnPropertyDescriptors(definition)), extra); }";
@@ -48,10 +48,12 @@ fn copied_getter_and_method_remain_deferred_until_returned_wrapper_use() {
         !wrapped.purity.is_pure(),
         "the provider call and its possible effects remain impure"
     );
-    assert!(wrapped.synchronous_execution.as_ref().expect("synchronous execution").inference_uses.iter().any(|usage| {
+    assert!(node_execution(wrapped).inference_uses.iter().any(|usage| {
         usage.descriptor_copy_author_refs.iter().any(|author| {
-            author.defining_module == "static/peer" && author.export == "wrap"
-                && author.spec_location == "chunk_export_purity.static/peer.descriptor_copy_factory_exports.wrap"
+            author.defining_module == "static/peer"
+                && author.export == "wrap"
+                && author.spec_location
+                    == "chunk_export_purity.static/peer.descriptor_copy_factory_exports.wrap"
         })
     }));
 }

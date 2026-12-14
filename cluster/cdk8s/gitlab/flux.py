@@ -51,13 +51,9 @@ def gitops_chart(app: App) -> Chart:
                 "gitlab-proof",
                 "haku-gitlab",
                 "haku-gitlab-runner",
-                # CLEANUP(added 2026-12-12): drop haku-state-gitlab-{agentplane,runtime} once
-                #   the gitlab Workspace apply has destroyed them (gone from its state).
-                "haku-state-gitlab-agentplane",
                 "haku-state-gitlab-claude",
                 "haku-state-gitlab-flux-read",
                 "haku-state-gitlab-flux-write",
-                "haku-state-gitlab-runtime",
                 "ledger-gitlab-claude",
                 "ledger-gitlab-haku",
                 "thrive-scrape-gitlab-writer",

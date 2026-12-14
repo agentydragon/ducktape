@@ -18,36 +18,16 @@ import (
 // HarnessHost exposes the sampler's admission, immutable creation and command fencing.
 type HarnessHost struct {
 	harnesshostpb.UnimplementedHarnessHostServer
-	Sampler *Sampler
+	Sampler
 }
 
-func (h *HarnessHost) CreateSession(ctx context.Context, r *harnesshostpb.CreateSessionRequest) (*harnesshostpb.CreateSessionResponse, error) {
-	return h.Sampler.CreateSession(ctx, r)
-}
-
-func (h *HarnessHost) SubmitInput(ctx context.Context, r *harnesshostpb.SubmitInputRequest) (*harnesshostpb.SubmitInputResponse, error) {
-	return h.Sampler.SubmitInput(ctx, r)
-}
-
-func (h *HarnessHost) ChangeModel(ctx context.Context, r *harnesshostpb.ChangeModelRequest) (*harnesshostpb.ChangeModelResponse, error) {
-	return h.Sampler.ChangeModel(ctx, r)
-}
-
-func (h *HarnessHost) ChangeReasoningEffort(ctx context.Context, r *harnesshostpb.ChangeReasoningEffortRequest) (*harnesshostpb.ChangeReasoningEffortResponse, error) {
-	return h.Sampler.ChangeReasoningEffort(ctx, r)
-}
-
-func (h *HarnessHost) InterruptTurn(ctx context.Context, r *harnesshostpb.InterruptTurnRequest) (*harnesshostpb.InterruptTurnResponse, error) {
-	return h.Sampler.InterruptTurn(ctx, r)
-}
-
-func (h *HarnessHost) ListSessions(ctx context.Context, _ *harnesshostpb.ListSessionsRequest) (*harnesshostpb.ListSessionsResponse, error) {
-	ctx, cancel, principal, err := h.Sampler.admitted(ctx)
+func (s *HarnessHost) ListSessions(ctx context.Context, _ *harnesshostpb.ListSessionsRequest) (*harnesshostpb.ListSessionsResponse, error) {
+	ctx, cancel, principal, err := s.admitted(ctx)
 	defer cancel()
 	if err != nil {
 		return nil, err
 	}
-	sessions, err := h.Sampler.Store.HostSessions(ctx, principal)
+	sessions, err := s.Store.HostSessions(ctx, principal)
 	if err != nil {
 		return nil, samplerError(ctx, err)
 	}
@@ -57,8 +37,7 @@ func (h *HarnessHost) ListSessions(ctx context.Context, _ *harnesshostpb.ListSes
 	return &harnesshostpb.ListSessionsResponse{Sessions: sessions}, nil
 }
 
-func (h *HarnessHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, stream grpc.ServerStreamingServer[harnesshostpb.WatchSessionsResponse]) error {
-	s := h.Sampler
+func (s *HarnessHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, stream grpc.ServerStreamingServer[harnesshostpb.WatchSessionsResponse]) error {
 	_, cancelAdmission, _, admissionErr := s.admitted(stream.Context())
 	cancelAdmission()
 	if admissionErr != nil {
@@ -118,7 +97,7 @@ func (h *HarnessHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, strea
 			return err
 		}
 		previous = current
-		if err := h.waitForSessionsChange(stream.Context(), changed); err != nil {
+		if err := s.waitForSessionsChange(stream.Context(), changed); err != nil {
 			return err
 		}
 	}
@@ -126,7 +105,7 @@ func (h *HarnessHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, strea
 
 // Revalidate idle streams without polling Session rows. Only a Postgres wakeup
 // permits another status read.
-func (h *HarnessHost) waitForSessionsChange(ctx context.Context, changed <-chan struct{}) error {
+func (s *HarnessHost) waitForSessionsChange(ctx context.Context, changed <-chan struct{}) error {
 	timer := time.NewTicker(30 * time.Second)
 	defer timer.Stop()
 	for {
@@ -136,7 +115,7 @@ func (h *HarnessHost) waitForSessionsChange(ctx context.Context, changed <-chan 
 		case <-changed:
 			return nil
 		case <-timer.C:
-			_, cancel, _, err := h.Sampler.admitted(ctx)
+			_, cancel, _, err := s.admitted(ctx)
 			cancel()
 			if err != nil {
 				return err

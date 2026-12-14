@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	pb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
@@ -41,5 +42,21 @@ func TestCloseFileMarksUnknownHandle(t *testing.T) {
 	}
 	if status := closeHandle(); status.GetOutcome() != pb.ExecutionStatus_OUTCOME_REJECTED || status.GetUpstreamCode() != UnknownFileCode {
 		t.Fatalf("second close = %v, want rejection with UnknownFileCode", status)
+	}
+}
+
+func TestStartRejectsDefaultExcludes(t *testing.T) {
+	core := native.New()
+	t.Cleanup(func() { _ = core.Close() })
+	session, err := core.OpenSession("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := New(core, nil).StartProcess(t.Context(), &pb.StartProcessRequest{
+		ExecutionSessionId: session.ID(), ProcessId: "p", Argv: []string{"/bin/true"}, Cwd: "file:///tmp",
+		EnvironmentPolicy: &pb.ExecutionEnvironmentPolicy{Inherit: "none", IgnoreDefaultExcludes: false},
+	})
+	if err != nil || response.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_REJECTED || !strings.Contains(response.GetStatus().GetMessage(), "ignore_default_excludes") {
+		t.Fatalf("start = %v, %v", response, err)
 	}
 }

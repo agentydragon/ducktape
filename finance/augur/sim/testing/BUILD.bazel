@@ -53,6 +53,18 @@ py_library(
 )
 
 py_library(
+    name = "housing",
+    srcs = ["housing.py"],
+    deps = [
+        "//finance/augur/model:series",
+        "//finance/augur/sim:fixed_point",
+        "//finance/augur/sim:ids",
+        "//finance/augur/sim:money",
+        "//finance/augur/sim:property",
+    ],
+)
+
+py_library(
     name = "issuer_protocol",
     srcs = ["issuer_protocol.py"],
     deps = [

@@ -1,6 +1,7 @@
 package identitystore
 
 import (
+	"database/sql"
 	"errors"
 	"reflect"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
+	"github.com/google/uuid"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -117,7 +119,13 @@ func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) 
 	if err := store.StartPostgresWorkloadRegistrations(ctx); err != nil {
 		t.Fatal(err)
 	}
-	record := fixtureRegistration(t, "standing", firstUID, "", false)
+	unpinned := fixtureRegistration(t, "unpinned", secondUID, "", false)
+	unpinned.Generation = 1
+	unpinned.Status = workloadapi.WorkloadCredentialStatus{}
+	if _, err := store.CreateWorkloadRegistration(ctx, 2, unpinned); err == nil {
+		t.Fatal("created a name-only workload registration")
+	}
+	record := fixtureRegistration(t, "standing", firstUID, subject.UID.String(), false)
 	record.Generation = 1
 	record.Status = workloadapi.WorkloadCredentialStatus{}
 	version, err := store.CreateWorkloadRegistration(ctx, 2, record)
@@ -128,7 +136,7 @@ func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) 
 		_, err := store.Delete(ctx, subject.Name, subject.UID, check)
 		var references *WorkloadRegistrationReferencesError
 		if !errors.As(err, &references) || !reflect.DeepEqual(references.Names, []string{"workloads/standing"}) {
-			t.Fatalf("Identity deletion with a name-following registration = %v", err)
+			t.Fatalf("Identity deletion with a pinned registration = %v", err)
 		}
 	}
 	if err := store.RevokeWorkloadRegistration(ctx, 2, version); err != nil {
@@ -152,6 +160,32 @@ func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) 
 	record.Spec.Subject.Identity.UID = types.UID(next.UID.String())
 	if _, err := store.CreateWorkloadRegistration(ctx, 2, record); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRevokedRegistrationHistoryMayKeepANullIdentityUID(t *testing.T) {
+	store := openMigrated(t)
+	ctx := t.Context()
+	subject, err := store.Create(ctx, "agent", "test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := uuid.New()
+	if _, err := store.db.ExecContext(ctx, `INSERT INTO workload_registration
+		(namespace, name, uid, revoked, subject_identity_name, subject_identity_uid, object)
+		VALUES ('workloads', 'revoked-history', $1, true, $2, NULL, '{}'::json)`, uid, subject.Name); err != nil {
+		t.Fatalf("insert revoked history with its prior NULL pin: %v", err)
+	}
+	if _, err := store.Delete(ctx, subject.Name, subject.UID, false); err != nil {
+		t.Fatalf("revoked history blocked Identity deletion: %v", err)
+	}
+	var retainedUID sql.NullString
+	var revoked bool
+	if err := store.db.QueryRowContext(ctx, `SELECT subject_identity_uid::text, revoked FROM workload_registration WHERE uid=$1`, uid).Scan(&retainedUID, &revoked); err != nil {
+		t.Fatal(err)
+	}
+	if retainedUID.Valid || !revoked {
+		t.Fatalf("revoked history changed: subject UID=%+v revoked=%t", retainedUID, revoked)
 	}
 }
 

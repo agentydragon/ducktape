@@ -1,10 +1,12 @@
 """Headless GNOME session mechanics shared by extension render tests."""
 
 import ast
+import json
 import re
 import shlex
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -41,15 +43,26 @@ def wait_until(check: Callable[[], bool], description: str, *, timeout: float = 
         time.sleep(0.2)
 
 
+def _control_name(xml: Path) -> str:
+    (interface,) = ET.parse(xml).findall("interface")
+    return interface.attrib["name"]
+
+
+def _control_args(name: str, address: str | None) -> str:
+    # Test controls use their interface name as the bus name and its components as the object path.
+    bus = ["--address", address] if address is not None else ["--session"]
+    return shlex.join([*bus, "--dest", name, "--object-path", "/" + name.replace(".", "/")])
+
+
 class GnomeSession:
     def __init__(
-        self, container: Container, *, screenshot_dir: Path, extension: str, destination: str, object_path: str
+        self, container: Container, *, screenshot_dir: Path, extension: str, destination: str, fake_destination: str
     ) -> None:
         self.container = container
         self.screenshot_dir = screenshot_dir
         self.extension = extension
         self.destination = destination
-        self.object_path = object_path
+        self.fake_destination = fake_destination
 
     def exec(self, command: str, *, detach: bool = False) -> ExecResult:
         return self.container.exec_run(
@@ -105,12 +118,7 @@ class GnomeSession:
                 partial(enabled, extension), timeout=10, description=f"extension {extension} never reached ENABLED"
             )
         wait_until(
-            lambda: (
-                self.exec(
-                    f"gdbus introspect --session --dest {shlex.quote(self.destination)} --object-path {shlex.quote(self.object_path)}"
-                ).exit_code
-                == 0
-            ),
+            lambda: self.control_available(self.destination),
             timeout=10,
             description=f"test D-Bus interface {self.destination} was not exported",
         )
@@ -139,12 +147,14 @@ class GnomeSession:
             for key, value in reversed(list(previous.items())):
                 self.gsettings("set", schema, key, value)
 
-    def dbus_call(self, destination: str, object_path: str, method: str, *args: str) -> bytes:
+    def control_available(self, destination: str, *, address: str | None = None) -> bool:
+        return bool(self.exec(f"gdbus introspect {_control_args(destination, address)}").exit_code == 0)
+
+    def dbus_call(self, destination: str, method: str, *args: str, address: str | None = None) -> bytes:
         # gdbus replaces non-ASCII text with '?' in the container's default C locale.
         result = self.exec(
-            f"LC_ALL=C.UTF-8 gdbus call --session --timeout 10 --dest {shlex.quote(destination)} "
-            f"--object-path {shlex.quote(object_path)} --method {shlex.quote(destination + '.' + method)} "
-            + " ".join(shlex.quote(arg) for arg in args)
+            f"LC_ALL=C.UTF-8 gdbus call {_control_args(destination, address)} --timeout 10 "
+            + shlex.join(["--method", destination + "." + method, *args])
         )
         stdout, stderr = exec_output(result)
         if result.exit_code != 0:
@@ -152,7 +162,7 @@ class GnomeSession:
         return stdout
 
     def call(self, method: str, *args: str) -> bytes:
-        return self.dbus_call(self.destination, self.object_path, method, *args)
+        return self.dbus_call(self.destination, method, *args)
 
     def reload(self, fixture_path: str) -> None:
         self.call("Reload", fixture_path)
@@ -165,25 +175,25 @@ class GnomeSession:
         self.call("OpenMenu")
         self.wait_for_paint()
         # Opening a submenu can queue another layout during the first paint.
-        previous = self._menu_geometry()
+        previous = self.geometry("GetMenuGeometry")
         deadline = time.monotonic() + 15
         while True:
             self.wait_for_paint()
-            current = self._menu_geometry()
+            current = self.geometry("GetMenuGeometry")
             if current == previous:
                 return current
             if time.monotonic() >= deadline:
                 raise TimeoutError(f"Menu geometry did not settle across paints: {previous} -> {current}")
             previous = current
 
-    def _menu_geometry(self) -> tuple[int, int, int, int]:
-        output = self.call("GetMenuGeometry")
+    def geometry(self, method: str) -> tuple[int, int, int, int]:
+        output = self.call(method)
         match = re.search(rb"\((-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(-?\d+)\)", output)
         if match is None:
-            raise RuntimeError(f"GetMenuGeometry returned unparseable output: {output!r}")
+            raise RuntimeError(f"{method} returned unparseable output: {output!r}")
         geometry = (int(match[1]), int(match[2]), int(match[3]), int(match[4]))
         if geometry[2] <= 0 or geometry[3] <= 0:
-            raise AssertionError(f"menu has non-positive dimensions after paint: {geometry}")
+            raise AssertionError(f"{method} returned non-positive dimensions after paint: {geometry}")
         return geometry
 
     def close_menu(self) -> None:
@@ -212,12 +222,9 @@ def gnome_session(
     image: str,
     *,
     extension_dir: Path,
-    extension: str,
     fixture_dir: Path,
     fake_daemon_script: Path,
     screenshot_dir: Path,
-    destination: str,
-    object_path: str,
     environment: Mapping[str, str],
     display_size: tuple[int, int] = (1920, 500),
     activate_display: bool = False,
@@ -231,14 +238,16 @@ def gnome_session(
     clock_dir = Runfiles.CreateOrRaise().root() / "ducktape/gnome/testing/hide_clock"
     for filename in ("metadata.json", "extension.js"):
         container.with_volume_mapping(str(clock_dir / filename), str(_EXTENSIONS_DIR / _HIDE_CLOCK / filename), "ro")
+    extension = json.loads((extension_dir / "metadata.json").read_text())["uuid"]
+    if not re.fullmatch(r"[A-Za-z0-9._-]+@[A-Za-z0-9.-]+", extension):
+        raise ValueError(f"Invalid GNOME extension UUID: {extension!r}")
     install_dir = _EXTENSIONS_DIR / extension
     has_schemas = (extension_dir / "schemas").is_dir()
     container.with_volume_mapping(str(extension_dir), str(install_dir), "rw" if has_schemas else "ro")
     container.with_volume_mapping(str(fixture_dir), "/fixtures", "ro")
     container.with_volume_mapping(str(fake_daemon_script), "/fake-daemon.js", "ro")
-    container.with_volume_mapping(
-        str(fake_daemon_script.parent / "dbus/fake-control.xml"), "/dbus/fake-control.xml", "ro"
-    )
+    fake_control = fake_daemon_script.parent / "dbus/fake-control.xml"
+    container.with_volume_mapping(str(fake_control), "/dbus/fake-control.xml", "ro")
     container.with_volume_mapping(str(extension_dir / "dbus.js"), "/dbus.js", "ro")
     container.with_volume_mapping(str(extension_dir / "dbus/daemon.xml"), "/dbus/daemon.xml", "ro")
     container.with_volume_mapping(
@@ -250,8 +259,8 @@ def gnome_session(
             container.get_wrapped_container(),
             screenshot_dir=screenshot_dir,
             extension=extension,
-            destination=destination,
-            object_path=object_path,
+            destination=_control_name(extension_dir / "dbus/shell-test.xml"),
+            fake_destination=_control_name(fake_control),
         )
         failure: BaseException | None = None
         try:

@@ -1,0 +1,22 @@
+members:
+  - name: __create
+    selector:
+      binding: { name: __create, kind: variable_declarator }
+  - name: __defProp
+    selector:
+      binding: { name: __defProp, kind: variable_declarator }
+  - name: __getOwnPropDesc
+    selector:
+      binding: { name: __getOwnPropDesc, kind: variable_declarator }
+  - name: __getOwnPropNames
+    selector:
+      binding: { name: __getOwnPropNames, kind: variable_declarator }
+  - name: __getProtoOf
+    selector:
+      binding: { name: __getProtoOf, kind: variable_declarator }
+  - name: __hasOwnProp
+    selector:
+      binding: { name: __hasOwnProp, kind: variable_declarator }
+  - name: __commonJS
+    selector:
+      binding: { name: __commonJS, kind: variable_declarator }

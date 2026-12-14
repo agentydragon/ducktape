@@ -22,7 +22,9 @@ class FakeGitHub(merge_census.GhCli):
         return self.rows_by_day.get(day, [])
 
 
-def _check(name: str, started: str, completed: str | None, *, status: str, conclusion: str | None):
+def _check(
+    name: str, started: str, completed: str | None, *, status: str = "COMPLETED", conclusion: str | None = "SUCCESS"
+) -> dict[str, Any]:
     return {
         "__typename": "CheckRun",
         "name": name,
@@ -75,103 +77,49 @@ def test_search_count_rejects_github_search_incomplete_results(monkeypatch: pyte
         merge_census.GhCli().search_count("owner/repo", "2026-01-01")
 
 
-def test_latest_visible_rerun_after_merge_is_unknown_and_history_limit_is_explicit():
+def test_latest_visible_rerun_keeps_history_uncertain_on_both_sides_of_merge() -> None:
+    gate = "Required gate"
+    failure = _check(gate, "2026-01-10T08:00:00Z", "2026-01-10T09:00:00Z", conclusion="FAILURE")
+    green = _check(gate, "2026-01-10T10:00:00Z", "2026-01-10T11:00:00Z")
+    rerun = _check(gate, "2026-01-10T13:00:00Z", "2026-01-10T14:00:00Z")
+    # Put the latest attempt first, then in the middle, to exercise timestamp ordering.
+    pr = {"mergedAt": "2026-01-10T12:00:00Z", "statusCheckRollup": [green, failure]}
+    before = merge_census.classify_pr(pr, [gate])
+    assert before["overall"] == "all_gates_visible_green_by_merge"
+    assert before["gates"][gate]["class"] == "visible_green_by_merge"
+
+    after = merge_census.classify_pr({**pr, "statusCheckRollup": [green, rerun, failure]}, [gate])
+    assert after["overall"] == "latest_attempt_started_after_merge"
+    assert after["gates"][gate]["at_merge"] == "unknown"
+    for result in (before, after):
+        assert "superseded historical attempts are not reconstructed" in result["gates"][gate]["history_uncertainty"]
+
+
+def test_failed_gate_takes_priority_over_pending_canceled_and_missing_gates() -> None:
     pr = {
-        "number": 15,
-        "url": "https://github.com/owner/repo/pull/15",
         "mergedAt": "2026-01-10T12:00:00Z",
-        "headRefOid": "a" * 40,
         "statusCheckRollup": [
-            _check(
-                "Required gate",
-                "2026-01-10T08:00:00Z",
-                "2026-01-10T09:00:00Z",
-                status="COMPLETED",
-                conclusion="FAILURE",
-            ),
-            _check(
-                "Required gate",
-                "2026-01-10T10:00:00Z",
-                "2026-01-10T11:00:00Z",
-                status="COMPLETED",
-                conclusion="SUCCESS",
-            ),
-            _check(
-                "Required gate",
-                "2026-01-10T13:00:00Z",
-                "2026-01-10T14:00:00Z",
-                status="COMPLETED",
-                conclusion="SUCCESS",
-            ),
-        ],
-    }
-
-    result = merge_census.classify_pr(pr, ["Required gate"])
-    assert result["overall"] == "latest_attempt_started_after_merge"
-    assert result["gates"]["Required gate"]["at_merge"] == "unknown"
-    assert (
-        "superseded historical attempts are not reconstructed"
-        in result["gates"]["Required gate"]["history_uncertainty"]
-    )
-
-
-def test_failed_pending_canceled_and_missing_gates_are_classified_as_candidates():
-    merged_at = "2026-01-10T12:00:00Z"
-    pr = {
-        "mergedAt": merged_at,
-        "statusCheckRollup": [
-            _check("failed", "2026-01-10T10:00:00Z", "2026-01-10T11:00:00Z", status="COMPLETED", conclusion="FAILURE"),
+            _check("failed", "2026-01-10T10:00:00Z", "2026-01-10T11:00:00Z", conclusion="FAILURE"),
             _check("pending", "2026-01-10T11:00:00Z", None, status="IN_PROGRESS", conclusion=None),
-            _check(
-                "canceled", "2026-01-10T10:00:00Z", "2026-01-10T11:00:00Z", status="COMPLETED", conclusion="CANCELLED"
-            ),
+            _check("canceled", "2026-01-10T10:00:00Z", "2026-01-10T11:00:00Z", conclusion="CANCELLED"),
         ],
     }
+    result = merge_census.classify_pr(pr, ["missing", "pending", "failed", "canceled"])
+    assert result["overall"] == "visible_red_by_merge"
+    assert {name: gate["class"] for name, gate in result["gates"].items()} == {
+        "failed": "visible_red_by_merge",
+        "pending": "latest_attempt_straddled_merge",
+        "canceled": "visible_cancelled_by_merge",
+        "missing": "missing_from_current_rollup",
+    }
 
-    assert merge_census.classify_gate(pr, "failed")["class"] == "visible_red_by_merge"
-    assert merge_census.classify_gate(pr, "pending")["class"] == "latest_attempt_straddled_merge"
-    assert merge_census.classify_gate(pr, "canceled")["class"] == "visible_cancelled_by_merge"
-    assert merge_census.classify_gate(pr, "missing")["class"] == "missing_from_current_rollup"
 
-
-def test_latest_visible_green_candidate_retains_historical_attempt_uncertainty():
+def test_sentinel_current_gate_attempt_is_unknown_instead_of_reusing_older_green() -> None:
     pr = {
         "mergedAt": "2026-01-10T12:00:00Z",
         "statusCheckRollup": [
-            _check(
-                "Required gate",
-                "2026-01-10T08:00:00Z",
-                "2026-01-10T09:00:00Z",
-                status="COMPLETED",
-                conclusion="FAILURE",
-            ),
-            _check(
-                "Required gate",
-                "2026-01-10T10:00:00Z",
-                "2026-01-10T11:00:00Z",
-                status="COMPLETED",
-                conclusion="SUCCESS",
-            ),
-        ],
-    }
-
-    result = merge_census.classify_gate(pr, "Required gate")
-    assert result["class"] == "visible_green_by_merge"
-    assert "superseded historical attempts are not reconstructed" in result["history_uncertainty"]
-
-
-def test_sentinel_current_gate_attempt_is_unknown_instead_of_reusing_older_green():
-    pr = {
-        "mergedAt": "2026-01-10T12:00:00Z",
-        "statusCheckRollup": [
-            _check(
-                "Required gate",
-                "2026-01-10T10:00:00Z",
-                "2026-01-10T11:00:00Z",
-                status="COMPLETED",
-                conclusion="SUCCESS",
-            ),
             _check("Required gate", "0001-01-01T00:00:00Z", None, status="IN_PROGRESS", conclusion=None),
+            _check("Required gate", "2026-01-10T10:00:00Z", "2026-01-10T11:00:00Z"),
         ],
     }
 
@@ -182,19 +130,15 @@ def test_sentinel_current_gate_attempt_is_unknown_instead_of_reusing_older_green
 
 
 @pytest.mark.parametrize(
-    ("started_at", "completed_at"),
+    ("merged_at", "started_at", "completed_at"),
     [
-        pytest.param("2026-01-10T11:00:00Z", "2026-01-10T10:00:00Z", id="end-before-start"),
-        pytest.param("2026-01-10T10:00:00Z", "0001-01-01T00:00:00Z", id="sentinel-completion"),
+        pytest.param("2026-01-10T12:00:00Z", "2026-01-10T11:00:00Z", "2026-01-10T10:00:00Z", id="end-before-start"),
+        pytest.param("2026-01-10T12:00:00Z", "2026-01-10T10:00:00Z", "0001-01-01T00:00:00Z", id="sentinel-completion"),
+        pytest.param("invalid", "2026-01-10T10:00:00Z", "2026-01-10T11:00:00Z", id="invalid-merge"),
     ],
 )
-def test_completed_gate_with_invalid_clock_is_unknown(started_at: str, completed_at: str) -> None:
-    pr = {
-        "mergedAt": "2026-01-10T12:00:00Z",
-        "statusCheckRollup": [
-            _check("Required gate", started_at, completed_at, status="COMPLETED", conclusion="SUCCESS")
-        ],
-    }
+def test_completed_gate_with_invalid_clock_is_unknown(merged_at: str, started_at: str, completed_at: str) -> None:
+    pr = {"mergedAt": merged_at, "statusCheckRollup": [_check("Required gate", started_at, completed_at)]}
 
     result = merge_census.classify_gate(pr, "Required gate")
 

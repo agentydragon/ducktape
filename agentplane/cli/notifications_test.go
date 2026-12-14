@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
@@ -102,6 +103,37 @@ func subscribeArgs(extra ...string) []string {
 	return append([]string{"notifications", "subscribe", "github", "pr", "owner/repo#7"}, extra...)
 }
 
+func subscribeGitHubSource(t *testing.T, args ...string) *notificationspb.GitHubSource {
+	t.Helper()
+	commandArgs := append([]string{"notifications", "subscribe", "github"}, args...)
+	servicer := &notificationsServer{subscription: pullRequestSubscription(1, false)}
+	code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, servicer)), commandArgs...)
+	requests := received[*notificationspb.CreateSubscriptionRequest](&servicer.unaryLog)
+	if code != 0 || len(requests) != 1 {
+		t.Fatalf("exit %d, %d creations, stdout %q, stderr %q", code, len(requests), stdout, stderr)
+	}
+	return requests[0].GetSource().GetGithub()
+}
+
+func testGitHubEvent(event notificationspb.GitHubEventName) *notificationspb.GitHubEventFilter {
+	return &notificationspb.GitHubEventFilter{Event: event}
+}
+
+func testCheckEvents() []*notificationspb.GitHubEventFilter {
+	return []*notificationspb.GitHubEventFilter{
+		testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_CHECK_RUN),
+		testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_STATUS),
+	}
+}
+
+func testBranchHeadEvents() []*notificationspb.GitHubEventFilter {
+	return []*notificationspb.GitHubEventFilter{
+		testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_PUSH),
+		testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_CREATE),
+		testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_DELETE),
+	}
+}
+
 func TestSubscribeToAPullRequest(t *testing.T) {
 	servicer := &notificationsServer{subscription: pullRequestSubscription(1, false)}
 	code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, servicer)), append(subscribeArgs(), "--json")...)
@@ -122,6 +154,154 @@ func TestSubscribeToAPullRequest(t *testing.T) {
 	}
 	if !slices.Equal(servicer.authorization(), []string{"Bearer " + testCredential}) {
 		t.Errorf("authorization = %v, want the configured placeholder as a bearer", servicer.authorization())
+	}
+}
+
+func TestPullRequestInterestFlagsComposeAndIncludeRepairableChecks(t *testing.T) {
+	source := subscribeGitHubSource(t, "pr", "owner/repo#7", "--feedback", "--conflicts", "--lifecycle", "--checks", "--event", "workflow_job:completed")
+	want := &notificationspb.GitHubSource{
+		Repository: "owner/repo",
+		Subject: &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_PullRequest{
+			PullRequest: &notificationspb.PullRequestSubject{Number: 7},
+		}},
+		Events: []*notificationspb.GitHubEventFilter{
+			testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_PULL_REQUEST),
+			testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_ISSUE_COMMENT),
+			testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_PULL_REQUEST_REVIEW),
+			testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_PULL_REQUEST_REVIEW_COMMENT),
+			testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_CHECK_RUN),
+			testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_STATUS),
+			{Event: notificationspb.GitHubEventName_GITHUB_EVENT_NAME_WORKFLOW_JOB, Actions: []string{"completed"}},
+			testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_MERGEABILITY_CHANGED),
+		},
+	}
+	if !proto.Equal(source, want) {
+		t.Errorf("source = %v, want %v", source, want)
+	}
+}
+
+func TestPullRequestEventFlagAloneStillReplacesDefaults(t *testing.T) {
+	source := subscribeGitHubSource(t, "pr", "owner/repo#7", "--event", "issue_comment:created")
+	want := &notificationspb.GitHubSource{
+		Repository: "owner/repo",
+		Subject: &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_PullRequest{
+			PullRequest: &notificationspb.PullRequestSubject{Number: 7},
+		}},
+		Events: []*notificationspb.GitHubEventFilter{{
+			Event:   notificationspb.GitHubEventName_GITHUB_EVENT_NAME_ISSUE_COMMENT,
+			Actions: []string{"created"},
+		}},
+	}
+	if !proto.Equal(source, want) {
+		t.Errorf("source = %v, want %v", source, want)
+	}
+}
+
+func TestBranchSubscribeDefaultsToExplicitRefEventsAndComposesChecks(t *testing.T) {
+	bare := subscribeGitHubSource(t, "branch", "owner/repo", "feature/x")
+	bareWant := &notificationspb.GitHubSource{
+		Repository: "owner/repo",
+		Subject: &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_Branch{
+			Branch: &notificationspb.BranchSubject{Name: "feature/x"},
+		}},
+		Events: testBranchHeadEvents(),
+	}
+	if !proto.Equal(bare, bareWant) {
+		t.Errorf("bare branch source = %v, want %v", bare, bareWant)
+	}
+	headOnly := subscribeGitHubSource(t, "branch", "owner/repo", "feature/x", "--head")
+	if !proto.Equal(headOnly, bareWant) {
+		t.Errorf("branch --head source = %v, want %v", headOnly, bareWant)
+	}
+	checksOnly := subscribeGitHubSource(t, "branch", "owner/repo", "feature/x", "--checks")
+	checksWant := proto.Clone(bareWant).(*notificationspb.GitHubSource)
+	checksWant.Events = testCheckEvents()
+	if !proto.Equal(checksOnly, checksWant) {
+		t.Errorf("branch --checks source = %v, want %v", checksOnly, checksWant)
+	}
+	combined := subscribeGitHubSource(t, "branch", "owner/repo", "feature/x", "--head", "--checks")
+	combinedWant := proto.Clone(bareWant).(*notificationspb.GitHubSource)
+	combinedWant.Events = []*notificationspb.GitHubEventFilter{
+		testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_CHECK_RUN),
+		testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_STATUS),
+		testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_PUSH),
+		testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_CREATE),
+		testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_DELETE),
+	}
+	if !proto.Equal(combined, combinedWant) {
+		t.Errorf("branch --head --checks source = %v, want %v", combined, combinedWant)
+	}
+	custom := subscribeGitHubSource(t, "branch", "owner/repo", "feature/x", "--checks", "--event", "workflow_job:completed")
+	customWant := &notificationspb.GitHubSource{
+		Repository: "owner/repo",
+		Subject: &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_Branch{
+			Branch: &notificationspb.BranchSubject{Name: "feature/x"},
+		}},
+		Events: []*notificationspb.GitHubEventFilter{
+			testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_CHECK_RUN),
+			testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_STATUS),
+			{Event: notificationspb.GitHubEventName_GITHUB_EVENT_NAME_WORKFLOW_JOB, Actions: []string{"completed"}},
+		},
+	}
+	if !proto.Equal(custom, customWant) {
+		t.Errorf("branch --checks --event source = %v, want %v", custom, customWant)
+	}
+	customOnly := subscribeGitHubSource(t, "branch", "owner/repo", "feature/x", "--event", "push")
+	customOnlyWant := proto.Clone(bareWant).(*notificationspb.GitHubSource)
+	customOnlyWant.Events = []*notificationspb.GitHubEventFilter{testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_PUSH)}
+	if !proto.Equal(customOnly, customOnlyWant) {
+		t.Errorf("branch --event source = %v, want %v", customOnly, customOnlyWant)
+	}
+}
+
+func TestCommitSubscribeRetainsDefaultsOrSelectsAllChecks(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	bare := subscribeGitHubSource(t, "commit", "owner/repo", sha)
+	if bare.GetEvents() != nil || bare.GetSubject().GetCommit().GetSha() != sha {
+		t.Errorf("bare commit source = %v, want server defaults for %s", bare, sha)
+	}
+	withChecks := subscribeGitHubSource(t, "commit", "owner/repo", sha, "--checks")
+	want := &notificationspb.GitHubSource{
+		Repository: "owner/repo",
+		Subject: &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_Commit{
+			Commit: &notificationspb.CommitSubject{Sha: sha},
+		}},
+		Events: testCheckEvents(),
+	}
+	if !proto.Equal(withChecks, want) {
+		t.Errorf("commit --checks source = %v, want %v", withChecks, want)
+	}
+	custom := subscribeGitHubSource(t, "commit", "owner/repo", sha, "--event", "workflow_run:completed")
+	customWant := &notificationspb.GitHubSource{
+		Repository: "owner/repo",
+		Subject: &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_Commit{
+			Commit: &notificationspb.CommitSubject{Sha: sha},
+		}},
+		Events: []*notificationspb.GitHubEventFilter{{
+			Event:   notificationspb.GitHubEventName_GITHUB_EVENT_NAME_WORKFLOW_RUN,
+			Actions: []string{"completed"},
+		}},
+	}
+	if !proto.Equal(custom, customWant) {
+		t.Errorf("commit --event source = %v, want %v", custom, customWant)
+	}
+	combined := subscribeGitHubSource(t, "commit", "owner/repo", sha, "--checks", "--event", "workflow_run:completed")
+	combinedWant := proto.Clone(want).(*notificationspb.GitHubSource)
+	combinedWant.Events = []*notificationspb.GitHubEventFilter{
+		testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_CHECK_RUN),
+		testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_STATUS),
+		{Event: notificationspb.GitHubEventName_GITHUB_EVENT_NAME_WORKFLOW_RUN, Actions: []string{"completed"}},
+	}
+	if !proto.Equal(combined, combinedWant) {
+		t.Errorf("commit --checks --event source = %v, want %v", combined, combinedWant)
+	}
+}
+
+func TestCommitSubscribeRejectsNonCanonicalSHAWithoutCallingService(t *testing.T) {
+	servicer := &notificationsServer{subscription: pullRequestSubscription(1, false)}
+	code, _, _ := invoke(notificationsEnv(serveNotifications(t, servicer)), "notifications", "subscribe", "github", "commit", "owner/repo", strings.Repeat("A", 40))
+	if code != 2 || len(received[*notificationspb.CreateSubscriptionRequest](&servicer.unaryLog)) != 0 {
+		t.Errorf("exit %d and requests %v, want usage exit 2 without a request", code, received[*notificationspb.CreateSubscriptionRequest](&servicer.unaryLog))
 	}
 }
 
@@ -397,5 +577,35 @@ func TestNotificationClientOmitsBearerWhenCredentialIsUnset(t *testing.T) {
 	}
 	if len(servicer.authorization()) != 0 {
 		t.Fatalf("authorization = %v; want no bearer when the gRPC credential is unset", servicer.authorization())
+	}
+}
+
+type subscriptionDispatcher struct {
+	dispatcherpb.UnimplementedSessionDispatcherServer
+	unaryLog
+}
+
+func (s *subscriptionDispatcher) ListSubscriptions(_ context.Context, r *dispatcherpb.ListSubscriptionsRequest) (*dispatcherpb.ListSubscriptionsResponse, error) {
+	if r.SessionId != "other-session" || r.AfterVersion != 57 {
+		return nil, status.Error(codes.InvalidArgument, "wrong Session or cursor")
+	}
+	return &dispatcherpb.ListSubscriptionsResponse{Subscriptions: []*dispatcherpb.MailboxSubscription{{SessionId: r.SessionId, SubscriptionId: subscriptionID, Version: 112, Source: pullRequestSubscription(1, false).Source, ExpiresAt: timestamppb.Now()}}}, nil
+}
+
+func TestDispatcherSubscriptionCursorAndNoFallback(t *testing.T) {
+	f := new(subscriptionDispatcher)
+	srv := f.newServer()
+	dispatcherpb.RegisterSessionDispatcherServer(srv, f)
+	old := &notificationsServer{subscription: pullRequestSubscription(1, false)}
+	env := notificationsEnv(serveNotifications(t, old))
+	env["AGENTPLANE_SUBSCRIPTION_BACKEND"] = "dispatcher"
+	env["AGENTPLANE_SESSIONS_URL"] = "http://" + grpcserver.Serve(t, srv)
+	env["AGENTPLANE_SESSIONS_CREDENTIAL"] = testCredential
+	code, out, stderr := invoke(env, "notifications", "subscriptions", "--session", "other-session", "--after", "57", "--limit", "1")
+	if code != 0 || !strings.Contains(out, subscriptionID) || !strings.Contains(stderr, "--after 112") {
+		t.Fatalf("list: %d %s %s", code, out, stderr)
+	}
+	if code, _, _ := invoke(env, "notifications", "cancel", subscriptionID); code == 0 {
+		t.Fatal("unimplemented Dispatcher cancellation fell back to legacy backend")
 	}
 }

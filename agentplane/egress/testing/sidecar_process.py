@@ -14,7 +14,14 @@ import yaml
 from python.runfiles import Runfiles
 
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_LISTEN_ADDRESS, PlatformRoutes
-from agentplane.egress.sidecar_config import READINESS_PATH, Proxy, Settings, WorkloadRoute
+from agentplane.egress.sidecar_config import (
+    READINESS_PATH,
+    Proxy,
+    Settings,
+    SpiffeProxyAuth,
+    TLSProxyTransport,
+    WorkloadRoute,
+)
 from agentplane.testing.go_process import HttpReadiness, go_process
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from util.net import Listener, listen_tcp
@@ -31,6 +38,17 @@ class SidecarProcess:
     postgres_listener: Listener
     readiness_listener: Listener
     platform_route_listener: Listener
+
+
+def sidecar_proxy(address: str, *, ca_file: Path, certificate: tuple[Path, Path]) -> Proxy:
+    """Configure the sidecar's mTLS hop to a test proxy with the caller's workload SVID."""
+    cert_file, key_file = certificate
+    return Proxy(
+        address=address,
+        transport=TLSProxyTransport(ca_file=ca_file, auth=SpiffeProxyAuth(cert_file=cert_file, key_file=key_file)),
+        connect_handshake_timeout_seconds=10,
+        max_connect_refusal_body_bytes=64 * 1024,
+    )
 
 
 def _fd_address(listener: Listener) -> str:

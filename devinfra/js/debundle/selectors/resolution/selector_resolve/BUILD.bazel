@@ -2,11 +2,20 @@ load("@rules_rust//rust:defs.bzl", "rust_library")
 
 package(default_visibility = ["//devinfra/js/debundle:__subpackages__"])
 
+exports_files(
+    ["globals.json"],
+    visibility = [
+        "//devinfra/js/debundle/lean/selectors:__pkg__",
+        "//devinfra/js/debundle/rust_pipeline/skills:__subpackages__",
+    ],
+)
+
 # The one selector resolve every command calls: spec entities and a parsed
 # chunk in, one outcome per entity out.
 rust_library(
     name = "selector_resolve",
     srcs = glob(["*.rs"]),
+    compile_data = ["globals.json"],
     crate_root = "lib.rs",
     edition = "2024",
     deps = [

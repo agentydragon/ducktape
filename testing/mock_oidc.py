@@ -14,59 +14,47 @@ import hashlib
 import secrets
 import time
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs, urlparse, urlunparse
 
 import jwt as pyjwt
 from authlib.oauth2.rfc7636 import create_s256_code_challenge
 from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey, RSAPublicNumbers
+from jwt.algorithms import RSAAlgorithm
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse
 from starlette.routing import Route
 
-RSAKeyPair = tuple[RSAPrivateKey, RSAPublicKey]
 
+@dataclass(frozen=True, slots=True)
+class SigningKey:
+    """One test issuer key for signing tokens and publishing the matching public JWK."""
 
-def generate_rsa_keypair() -> RSAKeyPair:
-    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    return private_key, private_key.public_key()
+    kid: str = "test-key"
+    private: rsa.RSAPrivateKey = field(
+        init=False, repr=False, default_factory=lambda: rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    )
 
+    @property
+    def public(self) -> rsa.RSAPublicKey:
+        return self.private.public_key()
 
-def build_jwks(public_key: RSAPublicKey) -> dict[str, Any]:
-    """Build a single-key JWKS document from an RSA public key."""
-    numbers: RSAPublicNumbers = public_key.public_numbers()
+    def public_jwk(self) -> dict[str, Any]:
+        key = RSAAlgorithm.to_jwk(self.public, as_dict=True)
+        # Keep the mock issuer's existing "use" field without also advertising key_ops.
+        key.pop("key_ops", None)
+        return {**key, "kid": self.kid, "alg": "RS256", "use": "sig"}
 
-    def _b64url(n: int, length: int) -> str:
-        return base64.urlsafe_b64encode(n.to_bytes(length, "big")).rstrip(b"=").decode()
-
-    e_bytes = (numbers.e.bit_length() + 7) // 8
-    n_bytes = (numbers.n.bit_length() + 7) // 8
-    return {
-        "keys": [
-            {
-                "kty": "RSA",
-                "use": "sig",
-                "alg": "RS256",
-                "kid": "test-key",
-                "n": _b64url(numbers.n, n_bytes),
-                "e": _b64url(numbers.e, e_bytes),
-            }
-        ]
-    }
-
-
-def sign_jwt(private_key: RSAPrivateKey, claims: dict[str, Any]) -> str:
-    """Sign a JWT with the mock provider's RSA key."""
-    return pyjwt.encode(claims, private_key, algorithm="RS256", headers={"kid": "test-key"})
+    def sign(self, claims: dict[str, Any]) -> str:
+        return pyjwt.encode(claims, self.private, algorithm="RS256", headers={"kid": self.kid})
 
 
 def build_mock_oidc_app(
     *,
     issuer_url: str,
-    private_key: RSAPrivateKey,
-    public_key: RSAPublicKey,
+    signing_key: SigningKey | None = None,
     subject: str = "test-user",
     extra_id_token_claims: dict[str, Any] | None = None,
     authentik_compatible: bool = False,
@@ -76,6 +64,7 @@ def build_mock_oidc_app(
 ) -> Starlette:
     """Build a minimal OIDC provider supporting discovery, JWKS, authorize, and token.
 
+    Each provider gets a fresh key unless a test supplies one to sign or verify tokens itself.
     ``subject`` is the ``sub`` both tokens carry; ``extra_id_token_claims`` are merged into the id
     token (e.g. ``{"preferred_username": "agentydragon"}``) so a browser callback can read them.
 
@@ -110,7 +99,8 @@ def build_mock_oidc_app(
     authorization_url = _absolute(authorization_path)
     token_url = _absolute(token_path)
     jwks_url = _absolute(jwks_path)
-    jwks = build_jwks(public_key)
+    key = signing_key or SigningKey()
+    jwks = {"keys": [key.public_jwk()]}
     extra_claims = extra_id_token_claims or {}
     pending_codes: dict[str, dict[str, Any]] = {}
     refresh_tokens: dict[str, dict[str, Any]] = {}
@@ -164,7 +154,7 @@ def build_mock_oidc_app(
             if authentik_compatible
             else {**base_claims, "aud": resource or canonical_issuer}
         )
-        access_token = sign_jwt(private_key, access_claims)
+        access_token = key.sign(access_claims)
         id_claims = {**base_claims, "aud": client_id, "azp": client_id, **extra_claims}
         if nonce is not None:
             id_claims["nonce"] = nonce
@@ -172,7 +162,7 @@ def build_mock_oidc_app(
         refresh_tokens[refresh_token] = {"client_id": client_id, "scope": scope, "subject": token_subject}
         return {
             "access_token": access_token,
-            "id_token": sign_jwt(private_key, id_claims),
+            "id_token": key.sign(id_claims),
             "refresh_token": refresh_token,
             "token_type": "Bearer",
             "expires_in": 3600,
@@ -192,7 +182,7 @@ def build_mock_oidc_app(
                 return JSONResponse({"error": "invalid_client"}, status_code=400)
             try:
                 assertion_claims = pyjwt.decode(
-                    assertion, public_key, algorithms=["RS256"], issuer=canonical_issuer, options={"verify_aud": False}
+                    assertion, key.public, algorithms=["RS256"], issuer=canonical_issuer, options={"verify_aud": False}
                 )
             except pyjwt.PyJWTError:
                 return JSONResponse({"error": "invalid_grant"}, status_code=400)
@@ -214,12 +204,7 @@ def build_mock_oidc_app(
             if authentik_compatible:
                 exchanged_claims["azp"] = exchanged_claims["aud"]
             return JSONResponse(
-                {
-                    "access_token": sign_jwt(private_key, exchanged_claims),
-                    "token_type": "Bearer",
-                    "expires_in": 3600,
-                    "scope": scope,
-                }
+                {"access_token": key.sign(exchanged_claims), "token_type": "Bearer", "expires_in": 3600, "scope": scope}
             )
 
         if grant_type == "refresh_token":

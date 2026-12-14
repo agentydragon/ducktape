@@ -31,7 +31,7 @@ from finance.augur.sim.bills import Biller
 from finance.augur.sim.books import AccountRef
 from finance.augur.sim.claims import ObligationType
 from finance.augur.sim.fixed_point import rate_to_ppb, round_currency_amount
-from finance.augur.sim.ids import CHECKING, AgentId, JurisdictionId, LiabilityId, PropertyId
+from finance.augur.sim.ids import AgentId, JurisdictionId, LiabilityId, PropertyId
 from finance.augur.sim.income import (
     ORDINARY_INCOME,
     InterestIncome,
@@ -62,6 +62,7 @@ from finance.augur.sim.tax_authority import MortgageInterestDeduction, SaltCap, 
 from finance.augur.sim.tax_indexation import FixedNominalLaw
 from finance.augur.sim.tax_profile import FilingStatus, TaxProfile, compile_profile
 from finance.augur.sim.testing.accounts import account, ref
+from finance.augur.sim.testing.housing import financing, purchase as housing_purchase
 from finance.augur.sim.testing.rollouts import book, cash
 from finance.augur.sim.testing.series import level_series
 from finance.augur.sim.testing.session import each, finish
@@ -127,53 +128,25 @@ class Dues:
     deductible_fraction: Decimal | int = 1
 
 
-def financing(
-    liability_id: LiabilityId,
-    *,
-    principal: Decimal | int,
-    rate: Decimal | int = Decimal("0.06"),
-    term_months: int = 360,
-) -> MortgageFinancing:
-    return MortgageFinancing(
-        liability_id=liability_id,
-        lender_agent_id=LENDER,
-        lender_account_id=CHECKING,
-        principal=USD.quanta(principal),
-        annual_interest_rate_ppb=rate_to_ppb(rate),
-        term_months=term_months,
-    )
-
-
 def purchase(
     property_id: PropertyId,
     *,
     buyer: AgentId = OWNER,
-    month: int = 0,
-    price: Decimal | int = 500_000,
     rented_fraction: Decimal | int = 0,
     land_value_fraction: Decimal | int = Decimal("0.20"),
-    closing_cost: Decimal | int = 0,
     mortgage: MortgageFinancing | None = None,
     parcel: Parcel = UNTAXED,
 ) -> ScheduledPurchase:
-    """A property bought outright, or with a loan funding the rest of the price."""
-
-    financed = 0 if mortgage is None else mortgage.principal
-    return ScheduledPurchase(
-        month=month,
-        cause_id=f"{property_id}_purchase",
-        property_id=property_id,
+    return housing_purchase(
+        f"{property_id}_purchase",
+        property_id,
         parcel=parcel,
         market=SF,
-        buyer_agent_id=buyer,
-        buyer_account_id=CHECKING,
-        seller_agent_id=SELLER,
-        seller_account_id=CHECKING,
-        purchase_price=USD.quanta(price),
-        down_payment=USD.quanta(price) - financed,
-        buyer_closing_cost=USD.quanta(closing_cost),
-        rented_fraction_ppb=rate_to_ppb(rented_fraction),
-        land_value_fraction_ppb=rate_to_ppb(land_value_fraction),
+        buyer=buyer,
+        seller=SELLER,
+        price=500_000,
+        rented_fraction=rented_fraction,
+        land_value_fraction=land_value_fraction,
         mortgage=mortgage,
     )
 
@@ -737,7 +710,7 @@ class TestRentalIncomeTaxation:
         )
 
     def _mortgage_lifecycle_breakdown(self, *, start_renting_at: int | None) -> dict[str, Any]:
-        loan = financing(LiabilityId("p1_mortgage"), principal=Decimal(500_000) * Decimal("0.80"))
+        loan = financing(LiabilityId("p1_mortgage"), LENDER, principal=Decimal(500_000) * Decimal("0.80"))
         situation = Situation(
             horizon_months=12,
             rollout_count=1,
@@ -938,8 +911,9 @@ class TestRentalIncomeTaxation:
                         rented_fraction=1,
                         mortgage=financing(
                             LiabilityId("p1_mortgage"),
+                            LENDER,
                             principal=mortgage_principal,
-                            rate=annual_interest_rate,
+                            annual_rate=annual_interest_rate,
                             term_months=mortgage_term_months,
                         ),
                     ),
@@ -1054,8 +1028,9 @@ class TestRentalIncomeTaxation:
                         parcel=flat_parcel(annual_property_tax_rate),
                         mortgage=financing(
                             LiabilityId("alice_rental_mortgage"),
+                            LENDER,
                             principal=mortgage_principal,
-                            rate=annual_interest_rate,
+                            annual_rate=annual_interest_rate,
                             term_months=mortgage_term_months,
                         ),
                     ),
@@ -1066,8 +1041,9 @@ class TestRentalIncomeTaxation:
                         parcel=flat_parcel(annual_property_tax_rate),
                         mortgage=financing(
                             LiabilityId("bob_home_mortgage"),
+                            LENDER,
                             principal=mortgage_principal,
-                            rate=annual_interest_rate,
+                            annual_rate=annual_interest_rate,
                             term_months=mortgage_term_months,
                         ),
                     ),

@@ -162,6 +162,7 @@ py_test(
     deps = [
         ":conftest",
         ":scenarios",
+        ":wire",
         "//:conftest",
         "//agentplane/native:conftest",
         "//agentplane/native/claude/testing:anthropic_sse",

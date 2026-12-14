@@ -38,6 +38,11 @@ def main : IO Unit := do
   let positions : List (List Primitive) := [[], [.undef], [.num (-Num.inf)], [.num (-1.5)],
     [.num Num.nan], [.num 0], [.num 1.9], [.num 2], [.num 3], [.num 4], [.num 9],
     [.num Num.inf], [.str "2.7"], [.bool true], [.null]]
+  for source in [text, isolated] do
+    for position in positions do
+      match NativePrimitiveCalls.primitiveCall "String.prototype.charAt" (.str source) position with
+      | some (.ret (.str value)) => printUnits (.ok value)
+      | _ => throw (IO.userError "unexpected charAt result")
   for method in ["startsWith", "endsWith", "includes", "indexOf"] do
     let fn := IntrinsicName.prototypeMethod "String.prototype" method
     for query in (["", "a", "😀", "z", "a😀z", "a😀zz", JSString.ofUnits [0xd83d],

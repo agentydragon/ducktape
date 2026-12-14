@@ -56,6 +56,73 @@ func TestJournalPagingSettings(t *testing.T) {
 	}
 }
 
+func TestHTTPBodyGCSettingsKeepAcknowledgementFallbackAndGateRescansOnRelease(t *testing.T) {
+	settings := fixtureSettings()
+	if got := settings.HTTPBodyDeleteBatchSize(); got != settings.ExportPageEntries() {
+		t.Fatalf("default HTTP body batch=%d, want existing export page size %d", got, settings.ExportPageEntries())
+	}
+	if got := settings.HTTPBodyGCInterval(); got != 0 {
+		t.Fatalf("HTTP body scan interval without release=%s, want disabled", got)
+	}
+
+	if err := json.Unmarshal([]byte(`{"http_body_gc_batch_size":64,"http_body_gc_interval_s":60}`), &settings); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.HTTPBodyDeleteBatchSize(); got != 64 {
+		t.Fatalf("configured HTTP body batch=%d, want 64", got)
+	}
+	if got := settings.HTTPBodyGCInterval(); got != 0 {
+		t.Fatalf("HTTP body scan interval without release=%s, want disabled", got)
+	}
+	settings.HistoryTarget = "history"
+	keepBodies := false
+	settings.KeepHTTPBodiesAfterExport = &keepBodies
+	if got := settings.HTTPBodyGCInterval(); got != 60*time.Second {
+		t.Fatalf("HTTP body scan interval with release=%s, want 1m", got)
+	}
+	keepBodies = true
+	if got := settings.HTTPBodyGCInterval(); got != 0 {
+		t.Fatalf("HTTP body scan interval while keeping bodies=%s, want disabled", got)
+	}
+
+	encoded, err := json.Marshal(fixtureSettings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var serialized map[string]any
+	if err := json.Unmarshal(encoded, &serialized); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := serialized["http_body_gc_batch_size"]; ok {
+		t.Fatal("unset http_body_gc_batch_size was serialized")
+	}
+	if _, ok := serialized["http_body_gc_interval_s"]; ok {
+		t.Fatal("unset http_body_gc_interval_s was serialized")
+	}
+}
+
+func TestHTTPBodyGCSettingsRejectUnboundedValues(t *testing.T) {
+	for _, raw := range []string{
+		`{"http_body_gc_batch_size":0}`,
+		`{"http_body_gc_batch_size":4097}`,
+		`{"http_body_gc_interval_s":0}`,
+		`{"http_body_gc_interval_s":86401}`,
+		`{"http_body_gc_interval_s":1.5}`,
+		`{"http_body_gc_interval_s":9223372036854775807}`,
+	} {
+		settings := fixtureSettings()
+		if err := json.Unmarshal([]byte(raw), &settings); err != nil {
+			continue
+		}
+		if err := settings.Validate(); err == nil {
+			t.Errorf("accepted %s", raw)
+		}
+	}
+}
+
 func TestEventBlockProfileDefaultsAndBounds(t *testing.T) {
 	settings := fixtureSettings()
 	profile := settings.PackingProfile()
@@ -906,6 +973,31 @@ func TestContextCompatibilityGroup(t *testing.T) {
 	}
 	if old.Compatible(next, false) {
 		t.Error("ungrouped routes must still require the same provider model")
+	}
+}
+
+func TestHTTPBodyRetention(t *testing.T) {
+	s := fixtureSettings()
+	if s.SkipHTTPBodyCapture() || s.HTTPBodyReleaseTarget() != "" {
+		t.Fatal("default must keep local HTTP bodies")
+	}
+	s.OmitHTTPBodyCapture = true
+	if err := s.Validate(); err == nil {
+		t.Fatal("accepted omission while keeping a local copy")
+	}
+	s.OmitHTTPBodyCapture = false
+	keep := false
+	s.KeepHTTPBodiesAfterExport = &keep
+	if !s.SkipHTTPBodyCapture() || s.HTTPBodyReleaseTarget() != "" {
+		t.Fatal("no export and no local copy must disable capture")
+	}
+	s.HistoryTarget = "history"
+	if s.SkipHTTPBodyCapture() || s.HTTPBodyReleaseTarget() != "history" {
+		t.Fatal("release requires capture until acknowledgement")
+	}
+	s.OmitHTTPBodyCapture = true
+	if !s.SkipHTTPBodyCapture() {
+		t.Fatal("both services opted out")
 	}
 }
 

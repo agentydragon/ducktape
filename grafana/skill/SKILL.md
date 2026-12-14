@@ -74,8 +74,8 @@ The verifier fails on any of these conditions:
 - a panel returns no frames or only empty values;
 - a query request still contains an unresolved dashboard variable or a
   frontend-expanded macro, including `$__rate_interval`, `$__all`, `$node`, or
-  `${topk}`. ClickHouse backend macros such as `$__timeFilter` are allowed in
-  requests, but the returned executed SQL must show that they were expanded;
+  `${topk}`. ClickHouse and PostgreSQL accept backend macros such as
+  `$__timeFilter`. The returned executed SQL must show that they were expanded;
 - a query result is entirely zero without an explicit
   `--allow-all-zero-panel` exception and an explanation in the handoff;
 - the browser sees datasource request failures, page errors, PromQL/LogQL parse
@@ -111,11 +111,12 @@ verification.
    live Grafana datasources. It does not repair mismatched references.
    For a dashboard owned by another generator, pass
    `--grafana-dashboard-manifest <generated-resource-file>`.
-3. Do not rely on Grafana macros unless the browser request or, for ClickHouse
+3. Do not rely on Grafana macros unless the browser request or, for SQL
    backend macros, the returned executed SQL proves that the installed datasource
-   plugin expands them. The verifier rejects ClickHouse dashboard variables until
-   it supports the plugin's interpolation and quoting rules. Fixed windows such as `[5m]` are
-   valid and predictable. An unresolved `$__rate_interval` can make Loki report
+   plugin expands them. PostgreSQL supports `${name:sqlstring}` for a single
+   current custom choice. Other SQL variable formats and ClickHouse dashboard
+   variables require plugin-specific interpolation the verifier does not implement.
+   Fixed windows such as `[5m]` are valid and predictable. An unresolved `$__rate_interval` can make Loki report
    `not a valid duration string`, make Prometheus/Mimir return an empty result,
    or make Explore/drilldown show `PromQL query has parsing errors` even when a
    manual API probe succeeds.

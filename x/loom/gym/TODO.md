@@ -1,11 +1,5 @@
 # x/loom/gym TODO
 
-- **Rename `baseline_llm.py`.** Once the bare one-shot LLM scaffold is gone, the
-  module is purely the shared answer-schema + parse library (`question_schema`,
-  `answer_instruction`, `parse_answer`, the per-question input models) — the name
-  `baseline_llm` no longer describes it. Rename to something like `answer_schema.py`
-  and update importers (`inspect_harness.py`, tests, BUILD).
-
 - **The archive-only clamp is bypassable via the shared `docker-ci` daemon.** The
   eval's integrity rests on the per-sandbox network clamp: the contestant container
   sits on an `internal` compose network whose only route out is the wayback MITM

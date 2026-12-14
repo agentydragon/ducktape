@@ -8,9 +8,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 
-	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
-
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
@@ -25,12 +24,12 @@ import (
 func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 	for _, field := range []string{"keep_recent_turns", "per_message_effort", "keep_recent_tokens", "replacement_template", "legacy_chat_policy"} {
 		t.Run(field, func(t *testing.T) {
-			store := runtimetesting.NewStore(t, integrationDatabase)
+			store := storetest.New(t, integrationDatabase)
 			api, effort := protocol.APIStyleAnthropicMessages, "high"
 			if field == "keep_recent_tokens" || field == "replacement_template" || field == "legacy_chat_policy" {
 				api, effort = protocol.APIStyleChatCompletions, ""
 			}
-			session, err := runtimetesting.OpenStoreSession(t, store, &sessionconfig.Configuration{
+			session, err := storetest.CreateSession(t, store, &sessionconfig.Configuration{
 				SessionId: uuid.NewString(),
 				Spec:      &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model", ReasoningEffort: effort},
 			},
@@ -83,7 +82,7 @@ func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 			if field == "legacy_chat_policy" {
 				request.CompactionControl.ChatUserMessagesOnly = false
 			}
-			intentID, _, err := store.BeginCompaction(t.Context(), owner, request, conversation.Context(), plan.Preparation, providerAttemptTestPolicy())
+			intentID, _, err := store.BeginCompaction(t.Context(), owner, request, conversation.Context(), plan.Preparation, *storetest.AttemptPolicy())
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -1,22 +1,17 @@
 {
   artifacts,
+  extension,
   lib,
   pkgs,
   python314Packages,
   networkMonitor,
 }:
 let
-  extensionUuid = "plaid-spend@allegedly.works";
-  extensionZip = artifacts."plaid-spend-desktop-extension";
   # The pinned nixpkgs has 0.7, while the CLI uses the 1.0 scaling API.
-  sparklineLibrary = python314Packages.buildPythonPackage {
+  sparklineLibrary = python314Packages.buildPy3Wheel {
     pname = "sparklines";
     version = "1.0.0";
-    format = "wheel";
-    src = pkgs.fetchurl {
-      url = "https://files.pythonhosted.org/packages/2d/1b/712ddc74da87118f4f0c60a2adb5d6faadc986c72fa4bcef3d45be999c58/sparklines-1.0.0-py3-none-any.whl";
-      hash = "sha256-bT0s162VWwccPwq8teBGYsZcxRqyhzQu0mAvO5VXYDM=";
-    };
+    hash = "sha256-bT0s162VWwccPwq8teBGYsZcxRqyhzQu0mAvO5VXYDM=";
     propagatedBuildInputs = [ python314Packages.termcolor ];
     pythonImportsCheck = [ "sparklines" ];
   };
@@ -33,6 +28,7 @@ python314Packages.buildPythonApplication {
     babel
     dbus-fast
     httpx
+    httpx-sse
     httpx2
     platformdirs
     pydantic
@@ -48,19 +44,8 @@ python314Packages.buildPythonApplication {
   doCheck = false;
   dontUsePytestCheck = true;
 
-  nativeBuildInputs = [
-    pkgs.makeWrapper
-    pkgs.glib
-    pkgs.unzip
-  ];
-  postInstall = ''
-    extensionDir="$out/share/gnome-shell/extensions/${extensionUuid}"
-    mkdir -p "$extensionDir"
-    unzip -o ${extensionZip} -d "$extensionDir"
-    if [ -d "$extensionDir/schemas" ]; then
-      glib-compile-schemas "$extensionDir/schemas"
-    fi
-
+  nativeBuildInputs = [ pkgs.makeWrapper ] ++ extension.nativeBuildInputs;
+  postInstall = extension.install + ''
     wrapProgram "$out/bin/plaid-spend-daemon" \
       --prefix PATH : ${
         lib.makeBinPath [
@@ -70,7 +55,7 @@ python314Packages.buildPythonApplication {
       }
   '';
 
-  passthru.extensionUuid = extensionUuid;
+  passthru.extensionUuid = extension.uuid;
 
   meta = {
     description = "CLI and GNOME clients for server-computed Plaid spend and allowance";

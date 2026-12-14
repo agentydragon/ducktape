@@ -10,6 +10,7 @@ import (
 	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/admin/egress_adminpb"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -88,6 +89,31 @@ func TestWatchCredentialsNamesTheAccountAnImpersonationCredentialActsAs(t *testi
 	want := &identitypb.ServiceAccount{Namespace: "fake-accounts", Name: "fake-diagnostics"}
 	if got := response.GetSnapshot().GetCredentials()[0].GetKubernetesServiceAccount(); !proto.Equal(got, want) {
 		t.Fatalf("account = %v, want %v", got, want)
+	}
+}
+
+func TestWatchCredentialsRefusesMissingOrUnresolvedUID(t *testing.T) {
+	for name, uid := range map[string]string{
+		"empty UID":      "",
+		"unresolved UID": policyapi.UnresolvedCredentialUID,
+	} {
+		t.Run(name, func(t *testing.T) {
+			index := policy.NewIndex()
+			index.Health.MarkSynced()
+			index.PutCredential(resources.Credential{
+				UID: uid, Name: "fake-credential", Description: "test credential",
+				Source:  resources.SecretKey{Name: "fake-secret", Key: "token"},
+				Targets: []resources.Target{resources.WholeValue{Header: "x-api-key"}},
+			})
+			client, _ := serveGRPC(t, ServiceOptions{Credentials: index, Index: index.Health})
+			stream, err := client.WatchCredentials(context.Background(), &egressadminpb.WatchCredentialsRequest{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := stream.Recv(); status.Code(err) != codes.Unavailable {
+				t.Fatalf("invalid credential UID status = %v, want Unavailable", err)
+			}
+		})
 	}
 }
 

@@ -42,9 +42,9 @@ func (e *Executor) retainedExecutorSession(ctx context.Context) string {
 		ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 	}
-	conversation, err := e.store.Read(ctx, e.owner)
-	if err != nil || conversation.ExecutorSession == nil {
+	sessionID, found, err := e.store.ExecutorSession(ctx, e.owner)
+	if err != nil || !found {
 		return ""
 	}
-	return *conversation.ExecutorSession
+	return sessionID
 }

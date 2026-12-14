@@ -35,6 +35,7 @@ def credentials(scratch_app_factory: Callable[[], App]) -> list[dict[str, Any]]:
         ("finance-agent-haku", "gitlab", "finance-agent-haku", "password"),
         ("haku-gitlab", "gitlab", "haku-gitlab", "token"),
         ("plaid-postgres-read", "plaid-mcp", "plaid-mcp-db-readonly", "password"),
+        ("postscanmail-read", "postscanmail-mcp", "postscanmail-mcp-api-key", "POSTSCANMAIL_API_KEY"),
         (
             clickhouse.AIQUOTA_HISTORY_CREDENTIALS,
             clickhouse.NAMESPACE,

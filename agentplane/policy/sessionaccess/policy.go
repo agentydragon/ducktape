@@ -35,7 +35,8 @@ func Resolve(index *reader.Index[Rule], caller reader.Identity) Scope {
 		for _, grant := range index.Grants(caller) {
 			for _, set := range grant.Sets {
 				for _, entry := range set.Rules {
-					scope[reader.Identity(entry.Rule.Target)] |= entry.Rule.Permissions
+					target := entry.Rule.Target
+					scope[reader.Identity{Name: target.Name, UID: string(target.UID)}] |= entry.Rule.Permissions
 				}
 			}
 		}

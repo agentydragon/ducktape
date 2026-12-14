@@ -2,7 +2,6 @@ package dispatcher
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,17 +10,17 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
@@ -39,7 +38,7 @@ func openWorksetWatch(t *testing.T, ctx context.Context, service *Service, sessi
 func TestDispatchWorksetTracksDeliveryAndLegacyCoverage(t *testing.T) {
 	ctx := admitted(t)
 	const sessionID, commandID = "workset-session", "workset-command"
-	queueStore := testStore(t, 5)
+	queueStore, databaseURL := testStoreWithURL(t, 5)
 	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, "workset-sandbox", sandboxUID, input(commandID, "authored payload")); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +51,7 @@ func TestDispatchWorksetTracksDeliveryAndLegacyCoverage(t *testing.T) {
 			wake_assessment,created_at,updated_at FROM dispatch WHERE command_id=$1`, commandID, legacyReason, store.UnknownState); err != nil {
 		t.Fatal(err)
 	}
-	hub := testWatchHub(t, queueStore)
+	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	service := &Service{Store: queueStore, Hub: hub, DispatcherServices: sets.New(peertls.AppURI), WatchLease: time.Minute}
 	watch := openWorksetWatch(t, ctx, service, sessionID, "")
 	first := watch.next(t)
@@ -137,11 +136,7 @@ func TestDispatchWorksetGeneratedFacadeReportsEachBound(t *testing.T) {
 		FROM dispatch CROSS JOIN generate_series(1,1066) AS rows(i) WHERE command_id='head'`, store.QueueState, store.FailedState, store.CancelledState); err != nil {
 		t.Fatal(err)
 	}
-	hub, err := wakeups.Listen(t.Context(), databaseURL, store.NotifyChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = hub.Close() })
+	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	service := &Service{Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI)}
 	rule, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
@@ -163,19 +158,8 @@ func TestDispatchWorksetGeneratedFacadeReportsEachBound(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		t.Fatalf("workset HTTP status = %d", response.StatusCode)
-	}
-	var envelope struct {
-		Result json.RawMessage `json:"result"`
-	}
-	if err := json.NewDecoder(response.Body).Decode(&envelope); err != nil {
-		t.Fatal(err)
-	}
 	frame := &dispatcherpb.WatchDispatchesResponse{}
-	if err := protojson.Unmarshal(envelope.Result, frame); err != nil {
-		t.Fatal(err)
-	}
+	wire := grpcstream.Gateway(t, response).Read(frame)
 	result := frame.GetWorkset()
 	if frame.GetResumeToken() == "" || result.GetSessionId() != sessionID || len(result.GetActive()) != 1024 ||
 		!result.GetMoreActiveAvailable() || len(result.GetRecentIssues()) != 20 || !result.GetMoreRecentIssuesAvailable() ||
@@ -189,7 +173,7 @@ func TestDispatchWorksetGeneratedFacadeReportsEachBound(t *testing.T) {
 		t.Fatalf("queue order lost: first = %q", first)
 	}
 	if issue := result.GetRecentIssues()[0]; !issue.GetReasonTruncated() || len(issue.GetReason()) != 256 ||
-		result.GetActive()[0].GetReasonTruncated() || strings.Contains(string(envelope.Result), "large payload omitted") {
+		result.GetActive()[0].GetReasonTruncated() || strings.Contains(string(wire), "large payload omitted") {
 		t.Fatal("workset delivered unbounded reason or authored payload")
 	}
 	for _, query := range []string{"", "?worksetSessionId=" + sessionID + "&filter.sessionId=" + sessionID} {

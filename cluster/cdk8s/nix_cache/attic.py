@@ -392,7 +392,7 @@ def _rotation(scope: Construct) -> None:
         ServiceAccount.from_service_account_name(scope, "notification-identity", _ROTATOR, namespace_name=NAMESPACE)
     )
     k8s.KubeServiceAccount(
-        scope, "external-creds-reader", metadata=k8s.ObjectMeta(name="external-creds-reader", namespace=NAMESPACE)
+        scope, external_creds.READER_NAME, metadata=k8s.ObjectMeta(name=external_creds.READER_NAME, namespace=NAMESPACE)
     )
     # The rotator's GitHub PAT, copied from the canonical external-creds source
     # (external_creds.py approves nix-cache as a consumer).

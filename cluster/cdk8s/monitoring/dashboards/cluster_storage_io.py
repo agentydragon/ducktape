@@ -3,25 +3,28 @@
 from grafana_foundation_sdk.models import common, dashboard, stat, text
 
 from cluster.cdk8s.monitoring.dashboards.foundation import (
-    hide_time,
+    STORAGE_TIER_LABEL,
+    STORAGE_TIER_MATCHER,
     last_value,
     loki_datasource,
     loki_query,
     mimir,
     mimir_multi_variable,
     mimir_query,
-    mimir_table_query,
     series_options,
+    storage_panel,
     storage_tier_variable,
     topk_variable,
 )
+from cluster.cdk8s.monitoring.pod_nodes import NODE_EXPORTER_POD, pod_node_join
 
-_STORAGE_TIER = 'max by (node, label_storage_allegedly_works_tier) (kube_node_labels{node=~"$node", label_storage_allegedly_works_tier=~"$storage_tier"})'
-_EXPORTER_NODES = 'max by (namespace, pod, node) (kube_pod_info{pod=~"prometheus-node-exporter-.+"})'
+_SERVICE_SCOPE = "Cluster-wide service telemetry; storage tier selection does not apply."
+_STORAGE_TIER = f'max by (node, {STORAGE_TIER_LABEL}) (kube_node_labels{{node=~"$node", {STORAGE_TIER_MATCHER}}})'
+_EXPORTER_JOIN = pod_node_join(NODE_EXPORTER_POD)
 
 
 def _physical_disk_rate(metric: str) -> str:
-    return f'sum by (node, device) (((rate(node_disk_{metric}_total{{device!~"^(loop|ram|fd|dm-|sr|drbd).*"}}[5m]) * on (namespace, pod) group_left (node) {_EXPORTER_NODES}) * on (node) group_left () {_STORAGE_TIER}))'
+    return f'sum by (node, device) (((rate(node_disk_{metric}_total{{device!~"^(loop|ram|fd|dm-|sr|drbd).*"}}[5m]) * {_EXPORTER_JOIN}) * on (node) group_left () {_STORAGE_TIER}))'
 
 
 def _top_container_writers(metric: str) -> str:
@@ -48,109 +51,77 @@ def build_dashboard() -> dashboard.Dashboard:
                     content="The **Storage tier** selector scopes node-owned panels to Kubernetes nodes labeled `storage.allegedly.works/tier`; **Both** selects `ssd` and `hdd`. The node selector narrows within that set. Nodes without a tier label, including Wyrm2 and its local OpenEBS volumes, are omitted.\n\nPhysical device panels show block-device writes and exclude DRBD logical devices. Container panels show cAdvisor filesystem writes. SeaweedFS, Loki, and Mimir metrics are grouped under **Cluster-wide service traffic**; the tier selector does not apply because those series have no storage-node ownership. These layers overlap and must not be added together as one total. Rate panels use a fixed 5-minute window so the same PromQL and LogQL remain valid in dashboard rendering and Explore."
                 ),
             ),
-            dashboard.Panel(
-                type_val="timeseries",
-                id_val=2,
-                targets=[mimir_query(_physical_disk_rate("written_bytes"), legend="{{node}} {{device}}").build()],
-                title="Physical disk write throughput",
+            storage_panel(
+                2,
+                "Physical disk write throughput",
+                _physical_disk_rate("written_bytes"),
+                legend="{{node}} {{device}}",
                 description="Block-device writes on nodes in the selected storage tier; DRBD logical devices are excluded.",
-                datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=8, w=24, y=5),
-                options=series_options(sort=common.SortOrder.DESCENDING),
-                field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="Bps")),
+                position=dashboard.GridPos(h=8, w=24, y=5),
+                field=dashboard.FieldConfig(unit="Bps"),
             ),
-            dashboard.Panel(
-                type_val="timeseries",
-                id_val=4,
-                targets=[mimir_query(_physical_disk_rate("writes_completed"), legend="{{node}} {{device}}").build()],
-                title="Physical disk write IOPS",
+            storage_panel(
+                4,
+                "Physical disk write IOPS",
+                _physical_disk_rate("writes_completed"),
+                legend="{{node}} {{device}}",
                 description="Completed block-device writes per second on nodes in the selected storage tier; DRBD logical devices are excluded.",
-                datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=8, w=24, y=13),
-                options=series_options(sort=common.SortOrder.DESCENDING),
-                field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="ops")),
+                position=dashboard.GridPos(h=8, w=24, y=13),
+                field=dashboard.FieldConfig(unit="ops"),
             ),
-            dashboard.Panel(
-                type_val="timeseries",
-                id_val=6,
-                targets=[mimir_query(_physical_disk_rate("io_time_seconds"), legend="{{node}} {{device}}").build()],
-                title="Physical disk busy fraction",
+            storage_panel(
+                6,
+                "Physical disk busy fraction",
+                _physical_disk_rate("io_time_seconds"),
+                legend="{{node}} {{device}}",
                 description="Fraction of the last five minutes each block device had I/O in flight on nodes in the selected storage tier.",
-                datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=8, w=24, y=21),
-                options=series_options(sort=common.SortOrder.DESCENDING),
-                field_config=dashboard.FieldConfigSource(
-                    defaults=dashboard.FieldConfig(unit="percentunit", min_val=0, max_val=1)
-                ),
+                position=dashboard.GridPos(h=8, w=24, y=21),
+                field=dashboard.FieldConfig(unit="percentunit", min_val=0, max_val=1),
             ),
-            dashboard.Panel(
-                type_val="table",
-                id_val=8,
-                targets=[
-                    mimir_table_query(
-                        _top_container_writers("writes_bytes"),
-                        legend="{{namespace}}/{{pod}} {{container}} {{node}} {{device}}",
-                    ).build()
-                ],
-                title="Top container writers",
+            storage_panel(
+                8,
+                "Top container writers",
+                _top_container_writers("writes_bytes"),
+                legend="{{namespace}}/{{pod}} {{container}} {{node}} {{device}}",
                 description="cAdvisor filesystem writes grouped by namespace, pod, container, node, and device on nodes in the selected storage tier. This is producer attribution, not a physical-block-device total.",
-                datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=10, w=24, y=29),
-                transformations=[hide_time()],
-                field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="Bps")),
+                position=dashboard.GridPos(h=10, w=24, y=29),
+                table_view=True,
+                field=dashboard.FieldConfig(unit="Bps"),
             ),
-            dashboard.Panel(
-                type_val="table",
-                id_val=10,
-                targets=[
-                    mimir_table_query(
-                        _top_container_writers("writes"),
-                        legend="{{namespace}}/{{pod}} {{container}} {{node}} {{device}}",
-                    ).build()
-                ],
-                title="Top container write IOPS",
+            storage_panel(
+                10,
+                "Top container write IOPS",
+                _top_container_writers("writes"),
+                legend="{{namespace}}/{{pod}} {{container}} {{node}} {{device}}",
                 description="cAdvisor filesystem write operations grouped by namespace, pod, container, node, and device on nodes in the selected storage tier.",
-                datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=10, w=24, y=39),
-                transformations=[hide_time()],
-                field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="ops")),
+                position=dashboard.GridPos(h=10, w=24, y=39),
+                table_view=True,
+                field=dashboard.FieldConfig(unit="ops"),
             ),
             dashboard.RowPanel(
                 title="Cluster-wide service traffic · tier selector does not apply",
                 grid_pos=dashboard.GridPos(h=1, w=24, y=49),
                 id_val=19,
             ),
-            dashboard.Panel(
-                type_val="table",
-                id_val=12,
-                targets=[
-                    mimir_table_query(
-                        'topk(${topk}, sum by (bucket) (rate(SeaweedFS_s3_bucket_traffic_received_bytes_total{bucket!=""}[5m])))',
-                        legend="{{bucket}}",
-                    ).build()
-                ],
-                title="Cluster-wide S3 bytes received by bucket",
-                description="Cluster-wide service telemetry; storage tier selection does not apply. Logical bytes received by SeaweedFS S3, broken down by bucket. This is ingress to SeaweedFS and is not the same as physical disk writes.",
-                datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=10, y=50),
-                transformations=[hide_time()],
-                field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="Bps")),
+            storage_panel(
+                12,
+                "Cluster-wide S3 bytes received by bucket",
+                'topk(${topk}, sum by (bucket) (rate(SeaweedFS_s3_bucket_traffic_received_bytes_total{bucket!=""}[5m])))',
+                legend="{{bucket}}",
+                description=f"{_SERVICE_SCOPE} Logical bytes received by SeaweedFS S3, broken down by bucket. This is ingress to SeaweedFS and is not the same as physical disk writes.",
+                position=dashboard.GridPos(h=10, y=50),
+                table_view=True,
+                field=dashboard.FieldConfig(unit="Bps"),
             ),
-            dashboard.Panel(
-                type_val="table",
-                id_val=13,
-                targets=[
-                    mimir_table_query(
-                        'topk(${topk}, sum by (bucket) (rate(SeaweedFS_s3_bucket_traffic_sent_bytes_total{bucket!=""}[5m])))',
-                        legend="{{bucket}}",
-                    ).build()
-                ],
-                title="Cluster-wide S3 bytes sent by bucket",
-                description="Cluster-wide service telemetry; storage tier selection does not apply. Logical bytes sent by SeaweedFS S3, broken down by bucket.",
-                datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=10, x=12, y=50),
-                transformations=[hide_time()],
-                field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="Bps")),
+            storage_panel(
+                13,
+                "Cluster-wide S3 bytes sent by bucket",
+                'topk(${topk}, sum by (bucket) (rate(SeaweedFS_s3_bucket_traffic_sent_bytes_total{bucket!=""}[5m])))',
+                legend="{{bucket}}",
+                description=f"{_SERVICE_SCOPE} Logical bytes sent by SeaweedFS S3, broken down by bucket.",
+                position=dashboard.GridPos(h=10, x=12, y=50),
+                table_view=True,
+                field=dashboard.FieldConfig(unit="Bps"),
             ),
             dashboard.Panel(
                 type_val="timeseries",
@@ -159,7 +130,7 @@ def build_dashboard() -> dashboard.Dashboard:
                     loki_query('sum by (namespace) (bytes_rate({namespace=~".+"}[5m]))').query_type("range").build()
                 ],
                 title="Cluster-wide Loki log bytes by namespace",
-                description="Cluster-wide service telemetry; storage tier selection does not apply. Logical log volume accepted by Loki, grouped by namespace.",
+                description=f"{_SERVICE_SCOPE} Logical log volume accepted by Loki, grouped by namespace.",
                 datasource=loki_datasource(),
                 grid_pos=dashboard.GridPos(h=10, y=60),
                 options=series_options(sort=common.SortOrder.DESCENDING),
@@ -174,27 +145,21 @@ def build_dashboard() -> dashboard.Dashboard:
                     .build()
                 ],
                 title="Cluster-wide Loki log bytes by pod",
-                description="Cluster-wide service telemetry; storage tier selection does not apply. Logical log volume accepted by Loki, grouped by namespace and pod.",
+                description=f"{_SERVICE_SCOPE} Logical log volume accepted by Loki, grouped by namespace and pod.",
                 datasource=loki_datasource(),
                 grid_pos=dashboard.GridPos(h=10, x=12, y=60),
                 options=series_options(sort=common.SortOrder.DESCENDING),
                 field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="Bps")),
             ),
-            dashboard.Panel(
-                type_val="table",
-                id_val=16,
-                targets=[
-                    mimir_table_query(
-                        'topk(${topk}, sum by (job, namespace, service, instance) (sum_over_time(scrape_samples_post_metric_relabeling{job!=""}[5m]) / 300))',
-                        legend="{{job}} {{namespace}}/{{service}} {{instance}}",
-                    ).build()
-                ],
-                title="Cluster-wide scraped samples/s by target",
-                description="Cluster-wide service telemetry; storage tier selection does not apply. Estimated samples/s per scrape target, derived from the per-scrape sample count over five minutes. Shows only the selected top rows; this pre-ingestion estimate does not include direct OTLP or Tempo metrics-generator writes counted by Mimir.",
-                datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=10, y=70),
-                transformations=[hide_time()],
-                field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="ops")),
+            storage_panel(
+                16,
+                "Cluster-wide scraped samples/s by target",
+                'topk(${topk}, sum by (job, namespace, service, instance) (sum_over_time(scrape_samples_post_metric_relabeling{job!=""}[5m]) / 300))',
+                legend="{{job}} {{namespace}}/{{service}} {{instance}}",
+                description=f"{_SERVICE_SCOPE} Estimated samples/s per scrape target, derived from the per-scrape sample count over five minutes. Shows only the selected top rows; this pre-ingestion estimate does not include direct OTLP or Tempo metrics-generator writes counted by Mimir.",
+                position=dashboard.GridPos(h=10, y=70),
+                table_view=True,
+                field=dashboard.FieldConfig(unit="ops"),
             ),
             dashboard.Panel(
                 type_val="stat",
@@ -205,7 +170,7 @@ def build_dashboard() -> dashboard.Dashboard:
                     ).build()
                 ],
                 title="Cluster-wide Mimir samples/s",
-                description="Cluster-wide service telemetry; storage tier selection does not apply. Samples accepted by Mimir's distributor for the anonymous tenant, including scrape and direct-write sources. Rejected and deduplicated samples are excluded, so this is not expected to equal the scrape-target estimate.",
+                description=f"{_SERVICE_SCOPE} Samples accepted by Mimir's distributor for the anonymous tenant, including scrape and direct-write sources. Rejected and deduplicated samples are excluded, so this is not expected to equal the scrape-target estimate.",
                 datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=10, w=6, x=12, y=70),
                 options=stat.Options(reduce_options=last_value()),
@@ -221,7 +186,7 @@ def build_dashboard() -> dashboard.Dashboard:
                     ).build()
                 ],
                 title="Cluster-wide scraped samples/s",
-                description="Cluster-wide service telemetry; storage tier selection does not apply. Estimated average rate from per-scrape sample counts over five minutes, across all scrape targets. Excludes direct OTLP and Tempo metrics-generator writes sent to Mimir.",
+                description=f"{_SERVICE_SCOPE} Estimated average rate from per-scrape sample counts over five minutes, across all scrape targets. Excludes direct OTLP and Tempo metrics-generator writes sent to Mimir.",
                 datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=10, w=6, x=18, y=70),
                 options=stat.Options(reduce_options=last_value()),

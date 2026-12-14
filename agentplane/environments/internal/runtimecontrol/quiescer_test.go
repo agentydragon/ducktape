@@ -213,12 +213,8 @@ func TestGatewayQuiescerUsesControllerSVIDWithoutBearer(t *testing.T) {
 		seen <- md
 		return &sessionpb.QuiesceResponse{Stage: sessionpb.QuiesceStage_QUIESCE_STAGE_QUIESCED}, nil
 	}, grpc.Creds(credentials))
-	leaf := ca.Issue(t, peertls.SandboxControllerURI)
 	quiescer.TokenFile = ""
-	quiescer.TLS = &peertls.ClientTLS{
-		CAFile: ca.RootFile, ServerURI: peertls.SessionDispatcherURI,
-		CertFile: leaf.CertFile, KeyFile: leaf.KeyFile, ClientURI: peertls.SandboxControllerURI,
-	}
+	quiescer.TLS = ca.IssueClientTLS(t, peertls.SandboxControllerURI, peertls.SessionDispatcherURI)
 	if _, err := quiescer.Quiesce(t.Context(), sandbox, nil); err != nil {
 		t.Fatal(err)
 	}

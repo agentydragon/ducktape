@@ -6,11 +6,11 @@ import EsmSplit.Plan
 
 open EsmSplit
 
--- Plan.evalOrder calls ModuleOrder.visitImports through an ordinary import.
-#guard (Plan.mk "entry" []).evalOrder == ["entry"]
+-- ModulePlan.evalOrder calls ModuleOrder.visitImports through an ordinary import.
+#guard (ModulePlan.mk "entry" []).evalOrder == ["entry"]
 
 /-- info: ["entry"] -/
 #guard_msgs in
-#eval (Plan.mk "entry" []).evalOrder
+#eval (ModulePlan.mk "entry" []).evalOrder
 
-example : (Plan.mk "entry" []).evalOrder = ["entry"] := by native_decide
+example : (ModulePlan.mk "entry" []).evalOrder = ["entry"] := by native_decide

@@ -23,6 +23,7 @@ import (
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
@@ -106,7 +107,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	// The inventory reads Sandbox records and their Identities; no Pod or ServiceAccount exists here.
 	objects := fake.NewClientBuilder().WithScheme(scheme).Build()
 	namespace := "test-delivery-" + uuid.NewString()
-	policy := policyservicetesting.New(t, objects, namespace, peertls.SessionDispatcherURI)
+	policy := policyservicetesting.New(t, namespace, peertls.SessionDispatcherURI)
 	created := policy.CreateIdentityAndWait(t, "test-execution")
 	identity := &identitypb.Identity{Name: created.Name, Uid: created.UID}
 	sandboxName := types.NamespacedName{Namespace: namespace, Name: "test-delivery"}
@@ -141,12 +142,15 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	receiver := &deliveryRuntime{opened: make(chan string, 256), commands: make(chan string, 256)}
 	harnesshostpb.RegisterHarnessHostServer(server, receiver)
 	target := grpcserver.Serve(t, server)
-	senderCertificate := ca.Issue(t, peertls.SessionsURI)
 	dsn := deliveryDatabase.Clone(t)
 	return &deliveryFixture{
 		ctx: ctx, queueStore: store.NewStore(postgres.Open(t, dsn), 256), dsn: dsn, records: records, sandbox: sandbox,
 		identity: identity, runtime: receiver,
-		catalog: &observedCatalog{Inventory: catalog}, sender: &dispatcher.HarnessHostClient{Namespace: namespace, Timeout: 5 * time.Second, TargetTemplate: target, GatewayTLS: &peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.SessionDispatcherURI, ClientURI: peertls.SessionsURI, CertFile: senderCertificate.CertFile, KeyFile: senderCertificate.KeyFile}},
+		catalog: &observedCatalog{Inventory: catalog},
+		sender: &dispatcher.HarnessHostClient{
+			Namespace: namespace, Timeout: 5 * time.Second, TargetTemplate: target,
+			GatewayTLS: ca.IssueClientTLS(t, peertls.SessionsURI, peertls.SessionDispatcherURI),
+		},
 	}
 }
 
@@ -187,7 +191,7 @@ func (f *deliveryFixture) start(t *testing.T, hub *wakeups.Hub) {
 func (f *deliveryFixture) create(t *testing.T) string {
 	t.Helper()
 	id := uuid.NewString()
-	spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: f.sandbox.Name, Uid: f.sandbox.GetUid()}, Harness: sessionpb.Harness_HARNESS_CODEX}}}}
+	spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, &sessionpb.ExactEnvironment{Name: f.sandbox.Name, Uid: f.sandbox.GetUid()})}
 	_, err := f.queueStore.CreateSessionWithAdmissionCheck(f.ctx, id, f.sandbox.Name, f.sandbox.GetUid(), placement.PlacementOf(spec), spec, nil, store.SessionExecution{Identity: f.identity}, store.ServiceCaller{SPIFFEID: peertls.AppURI}, nil)
 	if err != nil {
 		t.Fatal(err)

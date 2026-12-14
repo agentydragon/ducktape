@@ -30,6 +30,7 @@ debundle_graph_e2e_test(
     ),
     source = "module_proposals/mod.rs",
     deps = [
+        "//devinfra/js/debundle/rust_pipeline/graph",
         "@crates//:serde_json",
         "@crates//:serde_yaml",
     ],
@@ -156,7 +157,9 @@ debundle_graph_e2e_test(
     ),
     source = "native_operation_input/mod.rs",
     deps = [
+        "//devinfra/js/debundle/rust_pipeline/analysis_vocabulary",
         "//devinfra/js/debundle/rust_pipeline/artifacts:analysis_model",
+        "//devinfra/js/debundle/rust_pipeline/graph",
         "//devinfra/js/debundle/source:js_ast",
         "@crates//:serde_json",
     ],
@@ -498,6 +501,7 @@ rust_library(
     edition = "2024",
     deps = [
         ":support",
+        "//devinfra/js/debundle/rust_pipeline/analysis_vocabulary",
         "//devinfra/js/debundle/rust_pipeline/artifacts:analysis_model",
         "//devinfra/js/debundle/rust_pipeline/graph",
         "//devinfra/js/debundle/rust_pipeline/peel",
@@ -706,9 +710,6 @@ debundle_graph_e2e_test(
     name = "reentry_free_operations_test",
     data = ["@debundle_bun_1_3_10//:bun"],
     env = {"DEBUNDLE_TEST_BUN": "$(rlocationpath @debundle_bun_1_3_10//:bun)"},
-    deps = [
-        "@crates//:serde_json",
-    ],
 )
 
 debundle_graph_e2e_test(

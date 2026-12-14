@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable, Coroutine, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from os import PathLike
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Protocol
 
 from platform_sessions.provider.instance_ownership import InstanceOwnership
 from platform_sessions.provider.server import SessionProviderControlService
+from util.async_cleanup import finish_before_cancellation
 
 logger = logging.getLogger(__name__)
 
@@ -47,20 +47,6 @@ def create_provider_control_service(backend, instances: Iterable[_Instance]) -> 
             except Exception:
                 logger.exception("could not close provider import ownership after service startup failure")
         raise
-
-
-async def _finish_shielded(awaitable: Coroutine[Any, Any, None]) -> None:
-    """Propagate caller cancellation only after cleanup has finished."""
-    task: asyncio.Task[None] = asyncio.create_task(awaitable)
-    cancelled = False
-    while not task.done():
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            cancelled = True
-    task.result()
-    if cancelled:
-        raise asyncio.CancelledError
 
 
 class _TrackedOwnerLifespan:
@@ -118,12 +104,12 @@ async def provider_control_lifespan(
                 await control.start()
                 yield
             finally:
-                await _finish_shielded(drain_and_stop())
+                await finish_before_cancellation(drain_and_stop())
     except BaseException:
         if not drained:
-            await _finish_shielded(drain())
+            await finish_before_cancellation(drain())
         raise
     finally:
         # On incomplete shutdown app.state retains the service and its locks until process exit.
         if drained and control_stopped and owner.stopped:
-            await _finish_shielded(service.close())
+            await finish_before_cancellation(service.close())

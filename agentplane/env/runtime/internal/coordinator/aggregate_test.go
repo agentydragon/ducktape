@@ -216,8 +216,7 @@ func TestRuntimeCloseRetainsOwnerAfterRejectedLiveExecutionStart(t *testing.T) {
 						r.lifecycleStartMu.Unlock()
 					}
 				}()
-				closeDone := make(chan error, 1)
-				go func() { closeDone <- r.Close(closeCtx) }()
+				closeDone := closeAsync(closeCtx, r)
 				waitRuntime(t, r, func() bool {
 					r.mu.Lock()
 					defer r.mu.Unlock()
@@ -288,8 +287,7 @@ func TestRuntimeCloseJoinsInFlightAutomaticExecutionFence(t *testing.T) {
 	r.mu.Lock()
 	generation := r.desired.Generation
 	r.mu.Unlock()
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- r.Close(context.Background()) }()
+	closeDone := closeAsync(context.Background(), r)
 	waitRuntime(t, r, r.isClosing, "Close to join in-flight Execution fence")
 	r.mu.Lock()
 	sameGeneration := r.desired.Generation == generation
@@ -438,8 +436,7 @@ func TestCanceledRuntimeCloseWaiterDoesNotStopNativeCleanup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), lifecycleTestTimeout)
 	defer cancel()
 	waitCtx, stopWaiting := context.WithCancel(ctx)
-	first := make(chan error, 1)
-	go func() { first <- r.Close(waitCtx) }()
+	first := closeAsync(waitCtx, r)
 	select {
 	case <-entered:
 	case <-ctx.Done():
@@ -455,8 +452,7 @@ func TestCanceledRuntimeCloseWaiterDoesNotStopNativeCleanup(t *testing.T) {
 		t.Fatal("canceled Close waiter remained blocked")
 	}
 	requireOwnerRetained(t, config.StateDir, "Runtime released owner during native cleanup")
-	second := make(chan error, 1)
-	go func() { second <- r.Close(ctx) }()
+	second := closeAsync(ctx, r)
 	releaseCleanup()
 	select {
 	case err := <-second:
@@ -510,11 +506,9 @@ func TestCloseCannotStartEngineDuringFailedSessionConstruction(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("Session construction did not start")
 	}
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- r.Close(ctx) }()
+	closeDone := closeAsync(ctx, r)
 	waitCtx, stopWaiting := context.WithCancel(ctx)
-	canceledWaiter := make(chan error, 1)
-	go func() { canceledWaiter <- r.Close(waitCtx) }()
+	canceledWaiter := closeAsync(waitCtx, r)
 	stopWaiting()
 	select {
 	case err := <-canceledWaiter:
@@ -627,14 +621,12 @@ func TestCloseCancelsBlockedAdoptionWithoutStartingSuccessor(t *testing.T) {
 		}}, nil
 	}
 	r := newLifecycleRuntime(t, config)
-	adoptionDone := make(chan error, 1)
-	go func() { adoptionDone <- r.adoptIncarnation(context.Background(), "successor") }()
+	adoptionDone := adoptAsync(context.Background(), r, "successor")
 	waitSignal(t, entered, "old incarnation fence was not requested")
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- r.Close(context.Background()) }()
+	closeDone := closeAsync(context.Background(), r)
 	waitRuntime(t, r, r.isClosing, "Close admission gate")
 	releaseFence()
-	if err := waitClose(t, adoptionDone); status.Code(err) != codes.Canceled {
+	if err := waitResult(t, adoptionDone, "incarnation adoption"); status.Code(err) != codes.Canceled {
 		t.Fatalf("canceled adoption = %v, want context cancellation", err)
 	}
 	if err := waitClose(t, closeDone); err != nil {
@@ -680,15 +672,13 @@ func TestEngineExitDuringCanceledExecutionStartJoinsTransitionAndRetainsOwner(t 
 				return start(ctx, config, uid)
 			}
 			r := newLifecycleRuntime(t, config)
-			adoptionDone := make(chan error, 1)
-			go func() { adoptionDone <- r.adoptIncarnation(context.Background(), "successor") }()
+			adoptionDone := adoptAsync(context.Background(), r, "successor")
 			waitSignal(t, entered, "successor Execution start was not admitted")
-			closed := make(chan error, 1)
-			go func() { closed <- r.Close(context.Background()) }()
+			closed := closeAsync(context.Background(), r)
 			waitRuntime(t, r, r.isClosing, "Close to cancel accepted adoption")
 			r.lifecycleCancel()
 			waitSignal(t, r.operationCoordinator.stopped, "Runtime coordinator did not announce exit before joining workers")
-			if err := waitClose(t, adoptionDone); err == nil {
+			if err := waitResult(t, adoptionDone, "incarnation adoption"); err == nil {
 				t.Fatal("adoption succeeded after lifecycle engine exit")
 			}
 			if err := waitClose(t, closed); err == nil {
@@ -849,8 +839,7 @@ func TestBootstrapAndSetupCompleteOnCloseAndDoNotRerun(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForFile(t, bootstrapStarted)
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- r.Close(context.Background()) }()
+	closeDone := closeAsync(context.Background(), r)
 	waitRuntime(t, r, r.isClosing, "Runtime close intent")
 	select {
 	case err := <-closeDone:

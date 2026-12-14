@@ -41,7 +41,7 @@ fn fixture(annotated: bool) -> FixtureOpts<'static> {
     if !annotated {
         return opts;
     }
-    opts.with_admission_overrides(&["a1_eval"])
+    opts.with_admission_overrides(&[AdmissionCheck::A1Eval])
         .with_commuting_statements(
             "static/app",
             vec![commuting_pair(
@@ -212,7 +212,7 @@ fn lint_reports_nothing_for_consumed_annotations() {
         ],
     )
     .with_unassigned_mode(unassigned_mode_inline())
-    .with_admission_overrides(&["a1_eval"])
+    .with_admission_overrides(&[AdmissionCheck::A1Eval])
     .with_commuting_statements(
         "static/app",
         vec![commuting_pair(
@@ -241,7 +241,7 @@ fn lint_reports_the_pass_failure_beside_its_findings() {
             ],
         )
         .with_unassigned_mode(unassigned_mode_inline())
-        .with_admission_overrides(&["a1_eval"]),
+        .with_admission_overrides(&[AdmissionCheck::A1Eval]),
     );
     let report = spec_lint_json(&fixture.spec_path, &[]);
     assert!(report["pass_error"].is_string(), "{report:#}");

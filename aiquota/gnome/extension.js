@@ -6,7 +6,8 @@ import Clutter from "gi://Clutter";
 import Pango from "gi://Pango";
 import Atk from "gi://Atk";
 
-import { DBusGetter, loadInterfaceXml } from "./dbus.js";
+import { ViewDaemon } from "./dbus.js";
+import { exportShellTest } from "./shellTest.js";
 import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
@@ -36,10 +37,6 @@ let fixtureNowMs = null;
 function nowMs() {
   return fixtureNowMs ?? Date.now();
 }
-
-const BUS_NAME = "works.allegedly.AiQuota";
-const OBJECT_PATH = "/works/allegedly/AiQuota";
-const [INTERFACE_INFO] = Gio.DBusNodeInfo.new_for_xml(loadInterfaceXml("daemon.xml")).interfaces;
 
 const TINT_CLASSES = [
   "quota-cool",
@@ -75,11 +72,6 @@ function errorMessage(error) {
 function unpackString(value, fallback = null) {
   const unpacked = value?.deep_unpack();
   return typeof unpacked === "string" ? unpacked : fallback;
-}
-
-function unpackNumber(value, fallback = 0) {
-  const unpacked = value?.deep_unpack();
-  return typeof unpacked === "number" && Number.isFinite(unpacked) ? unpacked : fallback;
 }
 
 function formatDuration(seconds) {
@@ -260,10 +252,21 @@ const QuotaIndicator = GObject.registerClass(
       });
       this._displayTickId = null;
       this._destroyed = false;
-      this._proxy = null;
-      this._daemonConnectPending = false;
-      this._proxySignalIds = [];
-      this._viewGetter = new DBusGetter("GetView", 15000);
+      const disconnected = (error) => this._setStreamState("disconnected", errorMessage(error));
+      this._daemon = new ViewDaemon({
+        name: "works.allegedly.AiQuota",
+        timeoutMs: 15000,
+        onView: (rawView) => {
+          this._daemon.viewGetter.cancel();
+          this._acceptView(rawView);
+        },
+        onProperties: this._readProperties.bind(this),
+        onOwnerChanged: (proxy) => {
+          if (proxy.g_name_owner) this._setStreamState("connecting", "");
+        },
+        onConnectError: disconnected,
+        onReadError: disconnected,
+      });
       this._streamStatus = "starting";
       this._streamError = "";
       this._lastAttemptAt = 0;
@@ -291,7 +294,7 @@ const QuotaIndicator = GObject.registerClass(
       // Start empty so an unconfigured provider (for example z.ai when using
       // the remote API) is never shown as a misleading empty entry.
       this._initUI({});
-      this._connectDaemon();
+      this._daemon.connect();
     }
 
     // Set up per-provider state, build panel + popup, wire menu open handler.
@@ -326,16 +329,7 @@ const QuotaIndicator = GObject.registerClass(
     }
 
     _exportTestInterface() {
-      // Session-bus interface used only by the golden render tests
-      // (AI_QUOTA_FIXTURE gates the entire path). The test driver
-      // launches gnome-shell once per session and then swaps fixtures /
-      // toggles the menu via this surface, so renders get amortized
-      // over a single shell process.
-      //   Reload(path)         — load fixture state from JSON, re-render.
-      //   OpenMenu / CloseMenu — toggle popup, no animation.
-      //   GetMenuGeometry      — screen-space (x,y,w,h) bounding box of
-      //                          the open menu, for precise screenshot crop.
-      this._testIface = Gio.DBusExportedObject.wrapJSObject(loadInterfaceXml("shell-test.xml"), {
+      this._unexportTestInterface = exportShellTest(this.menu, {
         Reload: (path) => {
           const [ok, bytes] = GLib.file_get_contents(path);
           if (!ok) throw new Error(`fixture not readable: ${path}`);
@@ -482,98 +476,22 @@ const QuotaIndicator = GObject.registerClass(
           this._renderPopup();
         },
         SetViewForTest: (view) => this._acceptView(view),
-        ConnectDaemon: () => this._connectDaemon(),
-        FetchView: () => this._fetchView(),
+        ConnectDaemon: () => this._daemon.connect(),
+        FetchView: () => this._daemon.fetchView(),
         GetCurrentView: () => this._remoteView,
-        GetDaemonOwner: () => this._proxy?.g_name_owner ?? "",
-        WaitForPaintAsync: (_params, invocation) => {
-          const signal = global.stage.connect("after-paint", () => {
-            global.stage.disconnect(signal);
-            GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-              invocation.return_value(null);
-              return GLib.SOURCE_REMOVE;
-            });
-          });
-          global.stage.queue_redraw();
-        },
-        OpenMenu: () => this.menu.open(false),
-        CloseMenu: () => this.menu.close(false),
-        GetMenuGeometry: () => {
-          const actor = this.menu.actor;
-          const [x, y] = actor.get_transformed_position();
-          const [w, h] = actor.get_transformed_size();
-          return [Math.round(x), Math.round(y), Math.round(w), Math.round(h)];
-        },
+        GetDaemonOwner: () => this._daemon.proxy?.g_name_owner ?? "",
       });
-      this._testIface.export(Gio.DBus.session, "/works/allegedly/AiQuotaTest");
-      this._testBusOwnerId = Gio.bus_own_name(
-        Gio.BusType.SESSION,
-        "works.allegedly.AiQuotaTest",
-        Gio.BusNameOwnerFlags.NONE,
-        null,
-        null,
-        null
-      );
     }
 
-    _connectDaemon() {
-      if (this._proxy || this._daemonConnectPending || this._destroyed) return;
-      this._daemonConnectPending = true;
-      Gio.DBusProxy.new_for_bus(
-        Gio.BusType.SESSION,
-        Gio.DBusProxyFlags.NONE,
-        INTERFACE_INFO,
-        BUS_NAME,
-        OBJECT_PATH,
-        INTERFACE_INFO.name,
-        null,
-        (source, result) => {
-          if (this._destroyed) return;
-          try {
-            const proxy = Gio.DBusProxy.new_for_bus_finish(result);
-            this._daemonConnectPending = false;
-            this._proxy = proxy;
-            this._proxySignalIds.push(
-              proxy.connect("g-signal", (_proxy, sender, name, parameters) => {
-                if (name !== "ViewChanged" || (sender && sender !== proxy.g_name_owner)) return;
-                this._viewGetter.cancel();
-                const [rawView] = parameters.deep_unpack();
-                this._acceptView(rawView);
-              })
-            );
-            this._proxySignalIds.push(proxy.connect("g-properties-changed", () => this._readProperties()));
-            this._proxySignalIds.push(
-              proxy.connect("notify::g-name-owner", () => {
-                this._viewGetter.cancel();
-                if (proxy.g_name_owner) {
-                  this._setStreamState("connecting", "");
-                  this._readProperties();
-                  this._fetchView();
-                } else {
-                  this._lastAttemptAt = 0;
-                  this._nextRetryAt = 0;
-                  this._setStreamState("disconnected", "AIQuota daemon is not running");
-                }
-              })
-            );
-
-            this._readProperties();
-            if (proxy.g_name_owner) this._fetchView();
-            else this._setStreamState("disconnected", "AIQuota daemon is not running");
-          } catch (error) {
-            this._daemonConnectPending = false;
-            this._setStreamState("disconnected", errorMessage(error));
-          }
-        }
-      );
-    }
-
-    _readProperties() {
-      if (!this._proxy) return;
-      const status = unpackString(this._proxy.get_cached_property("Status"));
-      const error = unpackString(this._proxy.get_cached_property("Error"));
-      this._lastAttemptAt = unpackNumber(this._proxy.get_cached_property("LastAttemptAt"));
-      this._nextRetryAt = unpackNumber(this._proxy.get_cached_property("NextRetryAt"));
+    _readProperties(proxy, lastAttemptAt, nextRetryAt) {
+      this._lastAttemptAt = lastAttemptAt;
+      this._nextRetryAt = nextRetryAt;
+      if (!proxy.g_name_owner) {
+        this._setStreamState("disconnected", "AIQuota daemon is not running");
+        return;
+      }
+      const status = unpackString(proxy.get_cached_property("Status"));
+      const error = unpackString(proxy.get_cached_property("Error"));
       if (status !== null) this._streamStatus = status;
       if (error !== null) this._streamError = error;
       this._renderPanel();
@@ -585,15 +503,6 @@ const QuotaIndicator = GObject.registerClass(
       this._streamError = error;
       this._renderPanel();
       this._renderPopup();
-    }
-
-    _fetchView() {
-      if (this._destroyed) return;
-      this._viewGetter.read(
-        this._proxy,
-        (rawView) => this._acceptView(rawView),
-        (error) => this._setStreamState("disconnected", errorMessage(error))
-      );
     }
 
     _renderStreamStatus() {
@@ -640,17 +549,6 @@ const QuotaIndicator = GObject.registerClass(
         this._renderPopup();
       } catch (error) {
         this._setStreamState("disconnected", errorMessage(error));
-      }
-    }
-
-    _unexportTestInterface() {
-      if (this._testBusOwnerId) {
-        Gio.bus_unown_name(this._testBusOwnerId);
-        this._testBusOwnerId = 0;
-      }
-      if (this._testIface) {
-        this._testIface.unexport();
-        this._testIface = null;
       }
     }
 
@@ -1400,13 +1298,9 @@ const QuotaIndicator = GObject.registerClass(
     destroy() {
       this._destroyed = true;
       if (this._fixtureMode) fixtureNowMs = null;
-      this._viewGetter.cancel();
-      if (this._proxy) {
-        for (const signalId of this._proxySignalIds) this._proxy.disconnect(signalId);
-      }
-      this._proxySignalIds = [];
-      this._proxy = null;
-      this._unexportTestInterface();
+      this._daemon.destroy();
+      this._unexportTestInterface?.();
+      this._unexportTestInterface = null;
       this._settings.disconnect(this._settingsChangedId);
       this._stopDisplayTick();
       if (this._menuOpenId) {

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -64,6 +65,13 @@ func TestOpenMigratesAndServesConnections(t *testing.T) {
 	if err := store.db.QueryRowContext(t.Context(), `SELECT revision FROM identity_revision`).Scan(&revision); err != nil || revision != 0 {
 		t.Fatalf("initial revision = %d, error %v", revision, err)
 	}
+}
+
+func TestRetiredAccountCannotBeCreatedByAnOlderWriter(t *testing.T) {
+	store := openMigrated(t)
+	err := exec(t, store.db, `INSERT INTO policy_object (kind, name, uid, revision, object)
+		VALUES ('ManagedServiceAccount', 'temporary', $1, 1, '{}')`, firstUID)
+	constraintViolation(t, err, "23514")
 }
 
 func TestOpenAgainKeepsMigratedData(t *testing.T) {
@@ -124,7 +132,8 @@ func TestClaimsNeedAnIdentityAndAKnownOwnerKind(t *testing.T) {
 }
 
 func TestPolicySetJSONKeepsSchemaBytesAndBindingChecks(t *testing.T) {
-	db := openMigrated(t).db
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 19)
 	// Restore the v18 columns and checks so the upgrade runs with both kinds of document present.
 	postgres.Exec(t, db, `ALTER TABLE policy_object
 		DROP COLUMN binding_projection_supplied,
@@ -144,7 +153,7 @@ func TestPolicySetJSONKeepsSchemaBytesAndBindingChecks(t *testing.T) {
 		VALUES ('PolicySet', 'opaque', $1, 1, $2)`, firstUID, set)
 	const insertBinding = `INSERT INTO policy_object (kind, name, uid, revision, object)
 		VALUES ('PolicyBinding', 'binding', $1, 1, $2)`
-	postgres.Exec(t, db, insertBinding, secondUID, `{"spec":{"expiresAt":"2026-12-01T00:00:00Z"}}`)
+	postgres.Exec(t, db, insertBinding, secondUID, `{"spec":{"policySets":["missing"],"expiresAt":"2026-12-01T00:00:00Z"}}`)
 	if err := schema.Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}

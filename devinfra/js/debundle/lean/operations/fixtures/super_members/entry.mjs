@@ -41,5 +41,5 @@ class Square extends Shape {
   }
 }
 const first = Square.create(3);
-console.log(first.describe(), first.label, Square.kind, first.rescale(2));
+export const startup = [first.describe(), first.label, Square.kind, first.rescale(2)];
 export { Shape, Square, first };

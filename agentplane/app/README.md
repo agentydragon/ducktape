@@ -22,9 +22,10 @@ The separate `session_dispatcher_tls` pin remains `spiffe://agentplane/session-d
 
 The published API image runs Go. Python remains only for the settings schema consumed by cdk8s,
 test fixtures, and HTTP test clients; app integration tests start the real Go executable.
-The Go app runs its embedded Goose migrations before opening the HTTP listener. The baseline
-adopts the existing app schema without dropping operator sessions or Thread metadata. Replicas
-serialize migrations with the app's stable advisory lock while older replicas may still serve.
+The Go app runs embedded Goose migrations under its stable advisory lock before opening the
+HTTP listener. [Baseline 8](internal/migrations/app/00008_baseline.sql) creates the schema on
+an empty database. Goose skips it where version 8 is already applied, retaining operator sessions
+and Thread metadata. Later migrations must support older replicas still serving during the roll.
 
 The API image contains no browser assets. The separate [static frontend](frontend/serving/README.md)
 serves the SPA and service worker on the same public origin through Gateway path routing; API,
@@ -107,8 +108,8 @@ keep working. Browser History watches reconnect and refresh summaries when the s
 - `internal/server/`: route registration, the HTTP server and service composition.
 - `cmd/`: process signal handling, CLI selection and the `agentplane-app` executable.
 - `internal/threads/`: operator-owned Thread metadata. Generated Dispatcher HTTP routes own command submissions.
-  History owns event storage, folding and evidence; `internal/historydata/` reads it through gRPC.
-- `internal/electricproxy/`: authenticated Electric entity/chunk forwarding with current History projection-epoch checks.
+  History owns event storage, folding and evidence.
+- `internal/electricproxy/` checks the projection epoch through History’s `GetSessionSummary` before forwarding authenticated entity and chunk requests to Electric.
 - `internal/upstream/`: streaming HTTP and in-process facade forwarding to backend services.
   Native service RPCs use generated app-side HTTP gateways with request-bound credentials.
 - `internal/auth/` and `internal/federation/`: PostgreSQL browser sessions, signed OIDC login and operator token
@@ -137,21 +138,22 @@ permits a Session-addressed retry with the same command ID and payload under Dis
 Session placement and deleted-Sandbox fence. An unreadable or conflicting receipt leaves the original
 saved. Older commands with uncertain or Sandbox-addressed destinations support read-only status checks.
 
-The App stores operator acknowledgement separately from delivery. An acknowledgement identifies the
-verified OIDC issuer and subject, Session, command ID and exact positive Dispatcher receipt version
-the operator saw. The same operator sees it across browser logins and App replicas. Other operators
-maintain independent attention and history, including for the same receipt. Username changes leave
-preferences intact. Acknowledgements are idempotent and retained across App upgrades. A later revision can request
-attention again, including a changed UNKNOWN outcome. The App records the time of acknowledgement
-and keeps the referenced command and revision discoverable in newest-first pages. Dispatcher and
-History retain authority over the outcome and effects. If the original receipt expires or changes,
-its acknowledgement remains a reference without that original evidence.
+An operator can acknowledge a Dispatcher delivery receipt or a History execution failure. Each
+acknowledgement identifies the Session, command ID and either the exact positive receipt version or
+the exact positive outcome cursor. The two are independent even when their numbers match. A later
+revision can request attention again, including a changed UNKNOWN outcome.
+
+The App keys acknowledgements by verified OIDC issuer and subject. They follow the operator across
+logins, username changes, App replicas and upgrades. A repeated acknowledgement preserves the
+original timestamp. Dispatcher and History retain authority over outcomes and effects. If the
+evidence expires or changes, the acknowledgement still refers to the original revision.
 
 The operator-only `/upstream/app/v1/threads/{thread_id}/notice-acknowledgements` collection accepts
-an acknowledgement by POST and lists history by GET (default 25, maximum 100). The collection's
-`:batchGet` method checks up to 100 exact pairs at once. All three operations verify the retained
-Session before reading or writing operator preferences. During rollout, clients receiving a failure
-from an older App replica must keep the notice visible.
+an acknowledgement by POST. GET lists receipt acknowledgements newest first (default 25, maximum
+100). Use `executionFailures=true` for the separate execution history. The collection's `:batchGet`
+method checks up to 100 revisions of either kind in one request. All three operations verify the
+retained Session before reading or writing operator preferences. During rollout, clients receiving
+a failure from an older App replica must keep the notice visible.
 
 The browser follows the Dispatcher's later state of the commands it still holds as queued or delivering
 with `GET /upstream/dispatcher/v1/dispatches:watch?filter.sessionId=…&filter.commandIds=…`. The app's
@@ -197,7 +199,7 @@ Archiving closes Session admission, while the host process may remain live. The 
 for observable active turns, setup, pending commands, harness startup or unknown activity. Dispatcher
 enforces the close even if another client submits work concurrently.
 The app's protobuf-defined `AppService` serves generated HTTP routes at
-`POST /sandboxes/{name}/sessions` and `GET /upstream/app/v1/system/status`. System status
+`POST /environment-uids/{sandbox_uid}/sessions` and `GET /upstream/app/v1/system/status`. System status
 returns a `components` list using the generated component-state enum, optional error detail, and
 ProtoJSON `checkedAt` timestamp. It uses the same authenticated caller boundary and refreshes every
 15 seconds in the browser.
@@ -217,9 +219,10 @@ response codecs are generated from the proto; the nested override map intentiona
 presence rather than duplicating the `SessionSpec` scalar schema.
 The resolved preset carries the placement: native presets use `environment_hosted` with the exact
 current Sandbox identity and harness, while the central-sampler offer uses `central_sampler_v1`
-with that same fixed executor environment. Dispatcher validates the placement against the selected
-Sandbox UID; this app flow does not create optional central attachments or environment-free central
-Sessions.
+with that same fixed executor environment. Before writing Thread metadata, the app checks that
+the merged placement targets the requested Sandbox name and UID. Missing, cleared or mismatched
+targets return HTTP 422. After dispatch, a missing Session or a reply with the wrong Session ID
+or Sandbox target leaves the outcome uncertain. Reconcile using the original Session ID.
 The generated unary gateway runs the app-owned service in process after operator-cookie-or-OIDC-ID-token
 admission and cookie CSRF checks. Operator ID-token admission also supports scripts and integration
 tests; it does not make this a backend service API. The app calls the Dispatcher over gRPC.

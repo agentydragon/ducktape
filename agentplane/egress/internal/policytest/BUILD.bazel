@@ -1,0 +1,14 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "policytest",
+    testonly = True,
+    srcs = ["fixtures.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/egress/internal/policytest",
+    visibility = ["//agentplane/egress:__subpackages__"],
+    deps = [
+        "//agentplane/policy/api/v1alpha1",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/types",
+    ],
+)

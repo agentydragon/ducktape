@@ -6,31 +6,46 @@
   artifacts,
 }:
 let
-  # The Nix MCP CLI uses `fastmcp==4.2.6` and `mcp==2.3.0`.
-  # The pinned nixpkgs revision predates
-  # both mcp-sdk v2 (nixpkgs still ships mcp 1.26.0) and mcp v2's new transitive
-  # deps (mcp-types, httpx2/httpcore2 -- all three postdate the pin entirely), and
-  # py-key-value-aio is older than FastMCP's floor. Package those deltas against
-  # the stable Python package set so the whole closure shares one consistent
-  # site-packages.
+  # The FastMCP CLI and applets share one Python package set. Pin the SDK
+  # and its missing or older dependencies here independently of Bazel.
   python314 = pkgs.python314.override {
     self = python314;
     packageOverrides =
       pyfinal: pyprev:
       let
-        fastmcpPackages = pkgs.callPackage ./fastmcp.nix {
-          python314Packages = pyfinal;
-          inherit (pyfinal) griffelib py-key-value-aio uncalled-for;
-        };
+        inherit (pyfinal) callPackage;
       in
       {
+        # PyPI wheel filenames use underscores in distribution names. Keep
+        # the Nix package name and derive the py3-none-any URL from its pin.
+        buildPy3Wheel =
+          {
+            pname,
+            version,
+            hash,
+            ...
+          }@args:
+          pyfinal.buildPythonPackage (
+            removeAttrs args [ "hash" ]
+            // {
+              format = "wheel";
+              src = pkgs.fetchPypi {
+                pname = lib.replaceStrings [ "-" ] [ "_" ] pname;
+                inherit version hash;
+                format = "wheel";
+                dist = "py3";
+                python = "py3";
+              };
+            }
+          );
+
         # ExponentialTimeout uses timedelta.seconds, which can shorten timeouts
         # near UTC midnight and intermittently fails the upstream wall-clock tests.
         google-api-core = pyprev.google-api-core.overridePythonAttrs { doCheck = false; };
 
         # Use nixpkgs' maintained certificate recipe, including its Nix CA override.
         certifi =
-          (pyfinal.callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/certifi") { })
+          (callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/certifi") { })
           .overridePythonAttrs
             {
               version = "2026.11.20";
@@ -98,13 +113,13 @@ let
         # nixpkgs unstable has the newer aiofile release required by
         # py-key-value-aio 0.5.0; build both upstream recipes against our stable
         # interpreter so FastMCP's runtime closure remains consistent.
-        caio = pyfinal.callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/caio") { };
-        aiofile = pyfinal.callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/aiofile") { };
+        caio = callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/caio") { };
+        aiofile = callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/aiofile") { };
         # Reuse nixpkgs' recipe with the 0.5.0 source. Stable uv-build is 0.10.0 while
         # the package metadata requires >=0.11.4; the recipe's own postPatch already
         # drops that bound, and this build and its checks pass with 0.10.0.
         py-key-value-aio =
-          (pyfinal.callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/py-key-value-aio") {
+          (callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/py-key-value-aio") {
             inherit (pyfinal) uv-build;
           }).overridePythonAttrs
             {
@@ -125,33 +140,14 @@ let
                 pathvalidate
               ];
             };
-        uncalled-for = pkgs.callPackage ./uncalled-for.nix {
-          python314Packages = pyfinal;
-        };
-        idna = pkgs.callPackage ./idna.nix {
-          python3Packages = pyfinal;
-        };
-        httpcore2 = pkgs.callPackage ./httpcore2.nix {
-          python3Packages = pyfinal;
-        };
-        httpx2 = pkgs.callPackage ./httpx2.nix {
-          python3Packages = pyfinal;
-        };
-        openapi-pydantic = pkgs.callPackage ./openapi-pydantic.nix {
-          python3Packages = pyfinal;
-        };
-
-        mcp-types = pkgs.callPackage ./mcp-types.nix {
-          python3Packages = pyfinal;
-        };
-        mcp = pkgs.callPackage ./mcp.nix {
-          python3Packages = pyfinal;
-        };
-        authlib = pkgs.callPackage ./authlib.nix {
-          python3Packages = pyfinal;
-        };
-        inherit (fastmcpPackages) fastmcp fastmcp-slim;
-        inherit (pkgs.callPackage ./opentelemetry.nix { python314Packages = pyfinal; })
+        uncalled-for = callPackage ./uncalled-for.nix { };
+        idna = callPackage ./idna.nix { };
+        inherit (callPackage ./httpx2.nix { }) httpx2 httpcore2;
+        openapi-pydantic = callPackage ./openapi-pydantic.nix { };
+        inherit (callPackage ./mcp.nix { }) mcp mcp-types;
+        authlib = callPackage ./authlib.nix { };
+        inherit (callPackage ./fastmcp.nix { }) fastmcp fastmcp-slim;
+        inherit (callPackage ./opentelemetry.nix { })
           opentelemetry-api
           opentelemetry-sdk
           opentelemetry-semantic-conventions
@@ -177,57 +173,69 @@ let
       propagatedBuildInputs ? [ ],
       nativeBuildInputs ? [ ],
       buildInputs ? [ ],
-      mainProgram ? null,
+      mainProgram ? pname,
       entrypointChecks ? [ ],
+      runtimeInputs ? [ ],
     }:
-    python314Packages.buildPythonApplication {
-      inherit pname;
-      version = "latest";
-      format = "wheel";
-      src = artifacts.${pname};
-      inherit propagatedBuildInputs buildInputs;
-      nativeBuildInputs = nativeBuildInputs ++ [ pkgs.cacert ];
-      # pygit2 (and anything else that calls OpenSSL at module import) needs
-      # a CA bundle visible during the imports-check phase, otherwise libgit2
-      # fails with "failed to load certificates" inside the sealed build env.
-      # stdenv pins SSL_CERT_FILE to /no-cert-file.crt when unset, AND nixpkgs'
-      # python314Packages.httpx ships a postHook that runs `unset SSL_CERT_FILE`
-      # after every build phase — so neither `env.SSL_CERT_FILE` nor cacert's
-      # own setup-hook survive long enough. Override the stock phase with one
-      # that sets the env var inside the same shell invocation.
-      dontUsePythonImportsCheck = true;
-      preDistPhases = [ "ducktapePythonImportsCheck" ];
-      ducktapePythonImportsCheck = ''
-        export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
-        echo "Check imports (SSL_CERT_FILE pinned): ${builtins.concatStringsSep " " importsCheck}"
-        export PYTHONPATH="$out/lib/${python314.libPrefix}/site-packages:$PYTHONPATH"
-        (cd "$out" && ${python314.interpreter} -c \
-          'import sys, importlib; [importlib.import_module(m) for m in sys.argv[1:]]' \
-          ${builtins.concatStringsSep " " importsCheck})
-      '';
-      doCheck = false;
-      dontUsePytestCheck = true;
-      doInstallCheck = entrypointChecks != [ ];
-      installCheckPhase = ''
-        runHook preInstallCheck
-        (
+    python314Packages.buildPythonApplication (
+      {
+        inherit pname;
+        version = "latest";
+        format = "wheel";
+        src = artifacts.${pname};
+        inherit propagatedBuildInputs buildInputs;
+        nativeBuildInputs = nativeBuildInputs ++ [ pkgs.cacert ];
+        # pygit2 (and anything else that calls OpenSSL at module import) needs
+        # a CA bundle visible during the imports-check phase, otherwise libgit2
+        # fails with "failed to load certificates" inside the sealed build env.
+        # stdenv pins SSL_CERT_FILE to /no-cert-file.crt when unset, AND nixpkgs'
+        # python314Packages.httpx ships a postHook that runs `unset SSL_CERT_FILE`
+        # after every build phase — so neither `env.SSL_CERT_FILE` nor cacert's
+        # own setup-hook survive long enough. Override the stock phase with one
+        # that sets the env var inside the same shell invocation.
+        dontUsePythonImportsCheck = true;
+        preDistPhases = [ "ducktapePythonImportsCheck" ];
+        ducktapePythonImportsCheck = ''
           export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
-          cd "$(mktemp -d)"
-          unset PYTHONPATH
-          ${lib.concatMapStringsSep "\n" (command: ''"$out/bin/${command}" --help'') entrypointChecks}
-        )
-        runHook postInstallCheck
-      '';
-      meta = {
-        inherit description;
-        homepage = "https://github.com/agentydragon/ducktape";
-        license = lib.licenses.agpl3Only;
+          echo "Check imports (SSL_CERT_FILE pinned): ${builtins.concatStringsSep " " importsCheck}"
+          export PYTHONPATH="$out/lib/${python314.libPrefix}/site-packages:$PYTHONPATH"
+          (cd "$out" && ${python314.interpreter} -c \
+            'import sys, importlib; [importlib.import_module(m) for m in sys.argv[1:]]' \
+            ${builtins.concatStringsSep " " importsCheck})
+        '';
+        # The Python builder sets doInstallCheck from doCheck.
+        doCheck = entrypointChecks != [ ];
+        dontUsePytestCheck = true;
+        installCheckPhase = ''
+          runHook preInstallCheck
+          (
+            export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
+            cd "$(mktemp -d)"
+            unset PYTHONPATH
+            ${lib.concatMapStringsSep "\n" (command: ''"$out/bin/${command}" --help'') entrypointChecks}
+          )
+          runHook postInstallCheck
+        '';
+        meta = {
+          inherit description;
+          homepage = "https://github.com/agentydragon/ducktape";
+          license = lib.licenses.agpl3Only;
+        }
+        // lib.optionalAttrs (mainProgram != null) { inherit mainProgram; };
       }
-      // lib.optionalAttrs (mainProgram != null) { inherit mainProgram; };
-    };
+      // lib.optionalAttrs (runtimeInputs != [ ]) {
+        makeWrapperArgs = [
+          "--prefix"
+          "PATH"
+          ":"
+          (lib.makeBinPath runtimeInputs)
+        ];
+      }
+    );
 
   ducktape-util = mkWheel {
     pname = "ducktape-util";
+    mainProgram = null;
     description = "Shared utility library (devinfra.bazel, util.otel, etc.)";
     importsCheck = [ "util.otel" ];
     propagatedBuildInputs = with python314Packages; [
@@ -239,6 +247,7 @@ let
   };
   ducktape-network-monitor = mkWheel {
     pname = "ducktape-network-monitor";
+    mainProgram = null;
     description = "Shared NetworkManager D-Bus monitor";
     importsCheck = [ "util.network_monitor" ];
     propagatedBuildInputs = with python314Packages; [ dbus-fast ];
@@ -266,6 +275,7 @@ let
 
   ducktape-claude-api = mkWheel {
     pname = "ducktape-claude-api";
+    mainProgram = null;
     description = "Shared Claude Code API models and hook types";
     importsCheck = [
       "devinfra.claude.claude_api.credentials"
@@ -279,17 +289,48 @@ let
     propagatedBuildInputs = with python314Packages; [ pydantic ];
   };
 
+  # Home Manager needs the UUID at evaluation time. The pinned ZIP may
+  # lag the checkout, so check its identity before installing it.
+  gnomeExtension =
+    metadata: zip:
+    let
+      inherit (lib.importJSON metadata) uuid;
+    in
+    {
+      inherit uuid;
+      nativeBuildInputs = [
+        pkgs.glib
+        pkgs.unzip
+      ];
+      install = ''
+        uuid=${lib.escapeShellArg uuid}
+        extensionDir="$out/share/gnome-shell/extensions/$uuid"
+        mkdir -p "$extensionDir"
+        unzip -o ${zip} -d "$extensionDir"
+        actual="$(${pkgs.jq}/bin/jq -er .uuid "$extensionDir/metadata.json")"
+        if [ "$actual" != "$uuid" ]; then
+          echo "Pinned extension ${zip} declares $actual, expected $uuid" >&2
+          exit 1
+        fi
+        if [ -d "$extensionDir/schemas" ]; then
+          glib-compile-schemas "$extensionDir/schemas"
+        fi
+      '';
+    };
+
   # aiquota and the Python statusline share this overridden Python package set
   # (not stock pkgs.python3Packages). Nix's duplicate-package check fails if
   # their dependencies resolve to different derivations of the same version;
   # see idna.nix for an example of how packageOverrides can cause that ripple.
   aiquota = pkgs.callPackage ./gnome-shell-aiquota.nix {
+    extension = gnomeExtension ../../aiquota/gnome/metadata.json artifacts.aiquota-extension;
     inherit artifacts lib python314Packages;
     claudeApi = ducktape-claude-api;
     networkMonitor = ducktape-network-monitor;
   };
 
   plaid-spend-desktop = pkgs.callPackage ./plaid-spend-desktop.nix {
+    extension = gnomeExtension ../../finance/plaid/spend/gnome/metadata.json artifacts.plaid-spend-desktop-extension;
     inherit artifacts lib python314Packages;
     networkMonitor = ducktape-network-monitor;
   };
@@ -297,12 +338,12 @@ let
   mkBinaryArtifact =
     {
       pname,
-      src,
       description,
       extraBinaries ? { },
     }:
     pkgs.stdenvNoCC.mkDerivation {
-      inherit pname src;
+      inherit pname;
+      src = artifacts.${pname};
       version = "latest";
       nativeBuildInputs = [ pkgs.autoPatchelfHook ];
       buildInputs = [ pkgs.stdenv.cc.cc.lib ];
@@ -324,7 +365,6 @@ let
 
   debundle = mkBinaryArtifact {
     pname = "debundle";
-    src = artifacts.debundle;
     extraBinaries = lib.optionalAttrs (artifacts ? debundle-run) { inherit (artifacts) debundle-run; };
     description = "JavaScript debundling CLI";
   };
@@ -334,7 +374,6 @@ let
   # reqwest links aw-server-rust's rustls backend, so no libssl to autopatch.
   aw-importer = mkBinaryArtifact {
     pname = "aw-importer";
-    src = artifacts.aw-importer;
     description = "ActivityWatch instance-to-instance importer (Rust)";
   };
 
@@ -351,7 +390,6 @@ rec {
   bbr = mkWheel {
     pname = "bbr";
     description = "bb remote wrapper with session metadata and invocation tracking";
-    mainProgram = "bbr";
     # Check the public entry point, including when the released pin still has
     # the previous Python module layout.
     importsCheck = [ ];
@@ -362,7 +400,6 @@ rec {
   cpap-gateway-health = mkWheel {
     pname = "cpap-gateway-health";
     description = "Self-healing check for the CPAP gateway's USB WiFi adapter";
-    mainProgram = "cpap-gateway-health";
     importsCheck = [ "cpap.gateway.health" ];
     # SYNC: requires in //cpap/gateway:health_wheel. `modprobe` comes from the guest's
     # service PATH (cpap/gateway/nixos.nix).
@@ -372,51 +409,35 @@ rec {
     ];
   };
 
-  pr-visuals =
-    (mkWheel {
-      pname = "pr-visuals";
-      description = "Announce and publish CI visual reviews";
-      mainProgram = "pr-visuals-publish";
-      importsCheck = [
-        "devinfra.pr_visuals.check_run"
-        "devinfra.pr_visuals.publisher"
-      ];
-      # SYNC: requires in //devinfra/pr_visuals:wheel.
-      propagatedBuildInputs = with python314Packages; [
-        boto3
-        botocore
-        jinja2
-        more-itertools
-        pillow
-        pydantic
-        pygithub
-      ];
-    }).overrideAttrs
-      (old: {
-        # The publisher invokes bbapi; make it available even outside a devshell.
-        makeWrapperArgs = (old.makeWrapperArgs or [ ]) ++ [
-          "--prefix"
-          "PATH"
-          ":"
-          (lib.makeBinPath [ bbapi ])
-        ];
-        doInstallCheck = true;
-        installCheckPhase = ''
-          runHook preInstallCheck
-          (
-            cd "$(mktemp -d)"
-            unset PYTHONPATH
-            "$out/bin/pr-visuals-announce" --help
-            "$out/bin/pr-visuals-publish" --help
-          )
-          runHook postInstallCheck
-        '';
-      });
+  pr-visuals = mkWheel {
+    pname = "pr-visuals";
+    description = "Announce and publish CI visual reviews";
+    mainProgram = "pr-visuals-publish";
+    importsCheck = [
+      "devinfra.pr_visuals.check_run"
+      "devinfra.pr_visuals.publisher"
+    ];
+    entrypointChecks = [
+      "pr-visuals-announce"
+      "pr-visuals-publish"
+    ];
+    # The publisher invokes bbapi even outside a devshell.
+    runtimeInputs = [ bbapi ];
+    # SYNC: requires in //devinfra/pr_visuals:wheel.
+    propagatedBuildInputs = with python314Packages; [
+      boto3
+      botocore
+      jinja2
+      more-itertools
+      pillow
+      pydantic
+      pygithub
+    ];
+  };
 
   claude-statusline = mkWheel {
     pname = "claude-statusline";
     description = "Python Claude Code statusline";
-    mainProgram = "claude-statusline";
     importsCheck = [ "devinfra.claude.statusline.statusline" ];
     # SYNC: This list must match `requires` in //devinfra/claude/statusline:claude_statusline_wheel.
     # The wheel declares pip-level deps; this provides Nix-level equivalents.
@@ -457,7 +478,6 @@ rec {
   gterm-theme = mkWheel {
     pname = "gterm-theme";
     description = "GNOME Terminal theme follower";
-    mainProgram = "gterm-theme";
     importsCheck = [ "gnome.gterm_theme.main" ];
     nativeBuildInputs = with pkgs; [
       gobject-introspection
@@ -521,13 +541,11 @@ rec {
   # devinfra/gazelle_python.yaml and the BUILD directives from the tree.
   gazelle = mkBinaryArtifact {
     pname = "gazelle";
-    src = artifacts.gazelle;
     description = "Gazelle BUILD generator with ducktape's Python plugin";
   };
 
   bbapi = mkBinaryArtifact {
     pname = "bbapi";
-    src = artifacts.bbapi;
     description = "BuildBuddy API CLI";
   };
 
@@ -558,7 +576,6 @@ rec {
   workspace-gc-python = mkWheel {
     pname = "workspace-gc";
     description = "Reclaim stale Git worktrees, branches, and Bazel output bases";
-    mainProgram = "workspace-gc";
     importsCheck = [ "devinfra.gc.workspace_gc" ];
     entrypointChecks = [ "workspace-gc" ];
     # SYNC: requires in //devinfra/gc:workspace_gc_wheel.
@@ -576,7 +593,6 @@ rec {
   let
     native = mkBinaryArtifact {
       pname = "workspace-gc-native";
-      src = artifacts.workspace-gc-native;
       description = "Reclaim stale Git worktrees, branches, Bazel output bases, and repository cache entries";
     };
   in
@@ -599,7 +615,6 @@ rec {
   difftree = mkWheel {
     pname = "difftree";
     description = "Summarize unified diffs as file trees";
-    mainProgram = "difftree";
     importsCheck = [ "difftree.cli" ];
     entrypointChecks = [ "difftree" ];
     # SYNC: requires in //difftree:difftree_wheel.
@@ -615,7 +630,6 @@ rec {
   gmail-archiver = mkWheel {
     pname = "gmail-archiver";
     description = "Gmail archive, label, filter, and planning tools";
-    mainProgram = "gmail-archiver";
     importsCheck = [ "gmail_archiver.main" ];
     entrypointChecks = [ "gmail-archiver" ];
     # SYNC: Requires-Dist in the currently pinned Gmail wheel.
@@ -636,46 +650,28 @@ rec {
   };
 }
 // lib.optionalAttrs (artifacts ? vm-interact) {
-  vm-interact =
-    (mkWheel {
-      pname = "vm-interact";
-      description = "Interact with Proxmox VMs over SSH";
-      mainProgram = "vm-interact";
-      importsCheck = [ "cluster.skills.proxmox_vm.vm_interact" ];
-      entrypointChecks = [ "vm-interact" ];
-      # SYNC: requires in //cluster/skills/proxmox_vm:vm_interact_wheel.
-      propagatedBuildInputs = with python314Packages; [
-        pillow
-        platformdirs
-        typer
-      ];
-    }).overrideAttrs
-      (old: {
-        makeWrapperArgs = (old.makeWrapperArgs or [ ]) ++ [
-          "--prefix"
-          "PATH"
-          ":"
-          (lib.makeBinPath [ pkgs.openssh ])
-        ];
-      });
+  vm-interact = mkWheel {
+    pname = "vm-interact";
+    description = "Interact with Proxmox VMs over SSH";
+    importsCheck = [ "cluster.skills.proxmox_vm.vm_interact" ];
+    entrypointChecks = [ "vm-interact" ];
+    runtimeInputs = [ pkgs.openssh ];
+    # SYNC: requires in //cluster/skills/proxmox_vm:vm_interact_wheel.
+    propagatedBuildInputs = with python314Packages; [
+      pillow
+      platformdirs
+      typer
+    ];
+  };
 }
 // lib.optionalAttrs (artifacts ? ws) {
-  ws =
-    (mkWheel {
-      pname = "ws";
-      description = "Disposable agent workspaces on the cluster";
-      mainProgram = "ws";
-      importsCheck = [ "devinfra.ws.cli" ];
-      entrypointChecks = [ "ws" ];
-      # SYNC: Requires-Dist in the currently pinned ws wheel.
-      propagatedBuildInputs = with python314Packages; [ typer ];
-    }).overrideAttrs
-      (old: {
-        makeWrapperArgs = (old.makeWrapperArgs or [ ]) ++ [
-          "--prefix"
-          "PATH"
-          ":"
-          (lib.makeBinPath [ pkgs.kubectl ])
-        ];
-      });
+  ws = mkWheel {
+    pname = "ws";
+    description = "Disposable agent workspaces on the cluster";
+    importsCheck = [ "devinfra.ws.cli" ];
+    entrypointChecks = [ "ws" ];
+    runtimeInputs = [ pkgs.kubectl ];
+    # SYNC: Requires-Dist in the currently pinned ws wheel.
+    propagatedBuildInputs = with python314Packages; [ typer ];
+  };
 }

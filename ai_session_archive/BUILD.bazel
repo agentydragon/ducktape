@@ -1,6 +1,5 @@
 # gazelle:resolve py ai_session_archive.ingest_test_image //ai_session_archive:ingest_test_image
 
-load("@aspect_rules_py//py:defs.bzl", aspect_py_binary = "py_binary")
 load("//devinfra/oci:defs.bzl", "oci_layout_py")
 load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
@@ -186,17 +185,12 @@ py_binary(
     deps = [":cli"],
 )
 
-aspect_py_binary(
-    name = "ingest_image_bin",
-    data = ["//third_party/restic"],
-    main = "cli.py",
-    deps = [":cli"],
-)
-
 py_oci_image(
     name = "ingest_image",
     binary_name = "ingest_image_bin",
+    data = ["//third_party/restic"],
     layer_name = "ingest_image_layers",
+    module = "cli",
     visibility = ["//visibility:public"],
 )
 
@@ -244,17 +238,14 @@ py_test(
     srcs = ["test_ingest.py"],
     deps = [
         ":database",
-        ":ingest",
         ":models",
         ":record_interpretation",
         ":record_json",
         ":restic",
         ":snapshot_inventory",
-        ":source_paths",
         "//:conftest",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//sqlalchemy",
     ],
 )
 
@@ -363,12 +354,12 @@ py_test(
     name = "test_codex_parent_links",
     size = "medium",
     srcs = ["test_codex_parent_links.py"],
+    data = ["//third_party/restic"],
     exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
         ":database",
         ":models",
-        ":restic",
         ":source_paths",
         ":testing",
         "//:conftest",
@@ -445,16 +436,11 @@ py_binary(
     deps = [":web_main"],
 )
 
-aspect_py_binary(
-    name = "web_image_bin",
-    main = "web_main.py",
-    deps = [":web_main"],
-)
-
 py_oci_image(
     name = "web_image",
     binary_name = "web_image_bin",
     layer_name = "web_image_layers",
+    module = "web_main",
     visibility = ["//visibility:public"],
 )
 
@@ -464,7 +450,7 @@ py_library(
     srcs = ["web_testing.py"],
     deps = [
         ":web_settings",
-        "@pypi//itsdangerous",
+        "//testing:oidc_session",
     ],
 )
 

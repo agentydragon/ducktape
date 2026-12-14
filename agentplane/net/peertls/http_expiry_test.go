@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 )
 
 func TestProxyTLSConnectionExpiresAndReloadsTheSameRuntimeIdentity(t *testing.T) {
@@ -22,10 +23,7 @@ func TestProxyTLSConnectionExpiresAndReloadsTheSameRuntimeIdentity(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	defer listener.Close()
 	serials := make(chan string, 2)
 	go func() {
@@ -195,10 +193,7 @@ func isTimeout(err error) bool {
 
 func startTLSServer(t *testing.T, config *tls.Config) (net.Listener, <-chan tls.ConnectionState) {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	states := make(chan tls.ConnectionState, 1)
 	go func() {
 		raw, err := listener.Accept()

@@ -1,4 +1,5 @@
-import { base, child } from "./entry.mjs";
+import { base, child, greeting } from "./entry.mjs";
+console.log(greeting);
 console.log(child.deferred()(), child.rename("own"), base.name, Object.hasOwn(child, "name"));
 // `super` follows the home object's current prototype, not the receiver's.
 const borrowed = { greet: child.greet, name: "borrowed" };

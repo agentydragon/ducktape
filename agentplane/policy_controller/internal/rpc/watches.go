@@ -2,7 +2,6 @@ package rpc
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"slices"
@@ -17,11 +16,11 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
+	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -108,7 +107,7 @@ func (s *Service) WatchIdentities(_ *policypb.WatchIdentitiesRequest, stream grp
 	if err := s.requireReader(stream.Context()); err != nil {
 		return err
 	}
-	return s.identities.watch(stream)
+	return s.watchIdentities(stream)
 }
 
 func (s *Service) WatchPolicySets(_ *policypb.WatchPolicySetsRequest, stream grpc.ServerStreamingServer[policypb.WatchPolicySetsResponse]) error {
@@ -150,8 +149,8 @@ type policyResource interface {
 	GetIdentity() *policypb.PolicyResourceIdentity
 }
 
-// serveWatch streams the policy namespace's objects of one kind that keep admits, from informer's store: a snapshot,
-// then upserts and removals as they change. invalid names the Internal error for an object that does not convert.
+// servePolicyWatch streams a filtered snapshot, then upserts and removals as the catalog changes.
+// invalid names the Internal error for an object that does not convert.
 func servePolicyWatch[T any, O interface {
 	*T
 	policyObject
@@ -216,7 +215,7 @@ func servePolicyWatch[T any, O interface {
 		revision, cached = current, out
 		return out, nil
 	}
-	return follow(ctx, wake, read, func(frame *F) error { return send(ctx, stream, frame) }, frames, true)
+	return follow(ctx, wake, read, func(frame *F) error { return send(ctx, stream, frame) }, frames)
 }
 
 // ListPolicySetNames returns one sorted snapshot of the PolicySets visible to the caller.
@@ -243,12 +242,12 @@ func (s *Service) ListPolicySetNames(ctx context.Context, _ *policypb.ListPolicy
 }
 
 func bindingMessage(obj *policyapi.PolicyBinding) (*policypb.PolicyBinding, error) {
-	spec := &resourcepb.PolicyBindingSpec{}
-	state := &resourcepb.Status{}
-	if err := convert(obj.Spec, spec); err != nil {
+	spec, err := resourceproto.Encode(obj.Spec, &resourcepb.PolicyBindingSpec{})
+	if err != nil {
 		return nil, err
 	}
-	if err := convert(obj.Status, state); err != nil {
+	state, err := resourceproto.Encode(obj.Status, &resourcepb.Status{})
+	if err != nil {
 		return nil, err
 	}
 	result := &policypb.PolicyBinding{Identity: identity(obj.ObjectMeta), Generation: obj.Generation, Labels: obj.Labels, Spec: spec, Status: state, ResourceVersion: obj.ResourceVersion}
@@ -279,8 +278,8 @@ func bindingMessageWithIdentityUID(obj *policyapi.PolicyBinding, identityUID str
 }
 
 func policySetMessage(obj *policyapi.PolicySet) (*policypb.PolicySet, error) {
-	spec := &resourcepb.PolicySetSpec{}
-	if err := convert(obj.Spec, spec); err != nil {
+	spec, err := resourceproto.Encode(obj.Spec, &resourcepb.PolicySetSpec{})
+	if err != nil {
 		return nil, err
 	}
 	return &policypb.PolicySet{Identity: identity(obj.ObjectMeta), Generation: obj.Generation, Spec: spec, ResourceVersion: obj.ResourceVersion}, nil
@@ -288,14 +287,6 @@ func policySetMessage(obj *policyapi.PolicySet) (*policypb.PolicySet, error) {
 
 func identity(obj metav1.ObjectMeta) *policypb.PolicyResourceIdentity {
 	return &policypb.PolicyResourceIdentity{Namespace: obj.Namespace, Name: obj.Name, Uid: string(obj.UID)}
-}
-
-func convert(value any, message proto.Message) error {
-	data, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	return protojson.Unmarshal(data, message)
 }
 
 func unavailable(ctx context.Context, err error) error {
@@ -319,7 +310,11 @@ func send[T any](ctx context.Context, stream grpc.ServerStreamingServer[T], fram
 	return nil
 }
 
-func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, read func() (map[string]T, error), emit func(*F) error, frames watchFrames[T, F], verifyOnTick bool) error {
+func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, read func() (map[string]T, error), emit func(*F) error, frames watchFrames[T, F]) error {
+	// Start the timer before the snapshot. Even if a notification is lost while sending it,
+	// the next tick revalidates the caller and checks the database revision.
+	ticker := time.NewTicker(recheckInterval)
+	defer ticker.Stop()
 	current, err := read()
 	if err != nil {
 		return err
@@ -343,8 +338,6 @@ func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, 
 	if err := emit(frames.complete()); err != nil {
 		return err
 	}
-	ticker := time.NewTicker(recheckInterval)
-	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -352,9 +345,6 @@ func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, 
 		case <-ticker.C:
 			if err := auth.RevalidateStream(ctx); err != nil {
 				return err
-			}
-			if !verifyOnTick {
-				continue
 			}
 		case <-wake:
 		}

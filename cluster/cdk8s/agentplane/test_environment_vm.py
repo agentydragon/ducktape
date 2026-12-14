@@ -11,8 +11,9 @@ import pytest_bazel
 from python.runfiles import Runfiles
 
 from agentplane.env.config import CodexReadiness, Configuration, SystemdEnvironment
+from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT
 from cluster.cdk8s import piraeus_storage
-from cluster.cdk8s.agentplane import environment_guest, environment_vm, launcher_relay, staging
+from cluster.cdk8s.agentplane import environment_guest, environment_vm, guest_contract, launcher_relay, staging
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.testing.manifests import find_resource
 
@@ -32,17 +33,8 @@ def guest_config(staging_manifests: list[dict[str, Any]]) -> dict[str, Any]:
 
 @pytest.fixture(scope="module")
 def runtime(guest_config: dict[str, Any]) -> dict[str, Any]:
-    return cast(dict[str, Any], json.loads(guest_config["data"]["environment-runtime.json"]))
-
-
-@pytest.fixture(scope="module")
-def vm_guest_contract(runfiles: Runfiles) -> dict[str, Any]:
-    return cast(
-        dict[str, Any],
-        json.loads(
-            (runfiles.root() / "ducktape/agentplane/env/images/vm_guest_contract.json").read_text(encoding="utf-8")
-        ),
-    )
+    runtime_config = guest_contract.KUBEVIRT["files"]["runtime_config"]
+    return cast(dict[str, Any], json.loads(guest_config["data"][runtime_config]))
 
 
 @pytest.fixture(scope="module")
@@ -87,16 +79,17 @@ def test_runtime_overrides_reach_the_vm_guest() -> None:
     data = environment_guest.guest_config_data(
         replace(staging.ENV, vm_console_autologin=True),
         gateway=launcher_relay.GUEST_GATEWAY,
-        block_devices=("/dev/vdb",),
+        guest_contract=guest_contract.KUBEVIRT,
         session_reconcile_concurrency=2048,
         codex_readiness=readiness,
         codex_config_values=PRODUCTION_CONFIG,
     )
-    config = Configuration.model_validate_json(data["environment-runtime.json"])
+    config = Configuration.model_validate_json(data[guest_contract.KUBEVIRT["files"]["runtime_config"]])
     assert isinstance(config.environment, SystemdEnvironment)
     assert config.environment.console_autologin is True
     assert config.session_reconcile_concurrency == 2048
     assert config.codex_readiness == readiness
+    assert config.environment.block_devices == [guest_contract.KUBEVIRT["disks"]["workspace"]["device"]]
 
 
 def test_vm_size_and_environment_runtime_configuration_share_resource_policy(
@@ -114,12 +107,15 @@ def test_vm_size_and_environment_runtime_configuration_share_resource_policy(
 def test_vm_workspace_is_a_controller_attached_block_filesystem(vm_spec: dict[str, Any]) -> None:
     vm = vm_spec["vm"]
     disks = vm["template"]["spec"]["domain"]["devices"]["disks"]
+    workspace = guest_contract.KUBEVIRT["disks"]["workspace"]
     assert any(
-        disk["name"] == "workspace" and disk["disk"]["bus"] == "virtio" and disk["serial"] == "workspace"
+        disk["name"] == workspace["volume_name"]
+        and disk["disk"]["bus"] == "virtio"
+        and disk["serial"] == workspace["serial"]
         for disk in disks
     )
     volumes = vm["template"]["spec"]["volumes"]
-    assert "workspace" not in {volume["name"] for volume in volumes}
+    assert workspace["volume_name"] not in {volume["name"] for volume in volumes}
     assert "dataVolumeTemplates" not in vm
 
 
@@ -156,70 +152,65 @@ def test_vm_template_renders_mtls_server_listener(vm_spec: dict[str, Any], runti
 
 
 def test_vm_template_matches_the_guest_disk_and_runtime_file_contract(
-    vm_guest_contract: dict[str, Any],
-    runtime_service_unit: dict[str, str],
-    guest_config: dict[str, Any],
-    runtime: dict[str, Any],
-    vm_spec: dict[str, Any],
+    runtime_service_unit: dict[str, str], guest_config: dict[str, Any], runtime: dict[str, Any], vm_spec: dict[str, Any]
 ) -> None:
+    contract = guest_contract.KUBEVIRT
     config_map = guest_config["data"]
     vm = vm_spec["vm"]
     domain = vm["template"]["spec"]["domain"]
 
     disk_names_by_serial = {disk["serial"]: disk["name"] for disk in domain["devices"]["disks"] if "serial" in disk}
     for disk_name in ("runtime", "config", "egress_trust", "workspace"):
-        disk = vm_guest_contract["disks"][disk_name]
+        disk = contract["disks"][disk_name]
         assert disk_names_by_serial[disk["serial"]] == disk["volume_name"]
     volumes_by_name = {volume["name"]: volume for volume in vm["template"]["spec"]["volumes"]}
     assert (
-        volumes_by_name[vm_guest_contract["disks"]["config"]["volume_name"]]["configMap"]["name"]
+        volumes_by_name[contract["disks"]["config"]["volume_name"]]["configMap"]["name"]
         == guest_config["metadata"]["name"]
     )
 
-    assert runtime["state_dir"] == vm_guest_contract["state"]["mount"]
+    assert runtime["state_dir"] == contract["state"]["mount"]
+    assert runtime["workspace_root"] == WORKSPACE_ROOT
+    assert contract["disks"]["workspace"]["mount"] == WORKSPACE_ROOT
     assert runtime["control"]["security"]["tls"]["cert_file"] == (
-        f"{vm_guest_contract['environment_runtime_tls']['runtime_path']}/tls.crt"
+        f"{contract['environment_runtime_tls']['runtime_path']}/tls.crt"
     )
     assert runtime["control"]["security"]["tls"]["key_file"] == (
-        f"{vm_guest_contract['environment_runtime_tls']['runtime_path']}/tls.key"
+        f"{contract['environment_runtime_tls']['runtime_path']}/tls.key"
     )
     assert runtime["control"]["security"]["tls"]["ca_file"] == (
-        f"{vm_guest_contract['environment_runtime_trust']['mount']}/{vm_guest_contract['environment_runtime_trust']['key']}"
+        f"{contract['environment_runtime_trust']['mount']}/{contract['environment_runtime_trust']['key']}"
     )
-    workload_trust = vm_guest_contract["environment_runtime_workload_trust"]
+    workload_trust = contract["environment_runtime_workload_trust"]
     assert runtime["control"]["security"]["tls"]["client_ca_file"] == (
         f"{workload_trust['mount']}/{workload_trust['key']}"
     )
-    assert runtime["harness_environment"]["values"]["PATH"].endswith(
-        f"{vm_guest_contract['disks']['runtime']['mount']}/bin"
-    )
-    assert runtime["environment"]["block_devices"] == [vm_guest_contract["disks"]["workspace"]["device"]]
-    assert vm_guest_contract["files"]["runtime_config"] in config_map
-    assert vm_guest_contract["files"]["runtime_environment"] in config_map
+    assert runtime["harness_environment"]["values"]["PATH"].endswith(f"{contract['disks']['runtime']['mount']}/bin")
+    assert runtime["environment"]["block_devices"] == [contract["disks"]["workspace"]["device"]]
+    assert contract["files"]["runtime_config"] in config_map
+    assert contract["files"]["runtime_environment"] in config_map
     assert "kubeconfig" not in config_map
     assert "KUBECONFIG" not in runtime["harness_environment"]["values"]
 
-    config_mount = vm_guest_contract["disks"]["config"]["mount"]
-    launch_mount = vm_guest_contract["disks"]["launch"]["mount"]
-    runtime_mount = vm_guest_contract["disks"]["runtime"]["mount"]
-    assert (
-        runtime_service_unit["EnvironmentFile"] == f"{config_mount}/{vm_guest_contract['files']['runtime_environment']}"
-    )
+    config_mount = contract["disks"]["config"]["mount"]
+    launch_mount = contract["disks"]["launch"]["mount"]
+    runtime_mount = contract["disks"]["runtime"]["mount"]
+    assert runtime_service_unit["EnvironmentFile"] == f"{config_mount}/{contract['files']['runtime_environment']}"
     assert runtime_service_unit["ExecStart"] == (
         f"{runtime_mount}/bin/agentplane-environment-runtime"
-        f" --config {config_mount}/{vm_guest_contract['files']['runtime_config']}"
-        f" --launch-file {launch_mount}/{vm_guest_contract['files']['launch']}"
+        f" --config {config_mount}/{contract['files']['runtime_config']}"
+        f" --launch-file {launch_mount}/{contract['files']['launch']}"
     )
     assert set(runtime_service_unit["RequiresMountsFor"].split()) == {
-        vm_guest_contract["state"]["mount"],
-        vm_guest_contract["disks"]["workspace"]["mount"],
+        contract["state"]["mount"],
+        contract["disks"]["workspace"]["mount"],
         runtime_mount,
         config_mount,
         launch_mount,
-        vm_guest_contract["disks"]["egress_trust"]["mount"],
-        vm_guest_contract["environment_runtime_tls"]["private_mount"],
-        vm_guest_contract["environment_runtime_trust"]["mount"],
-        vm_guest_contract["environment_runtime_workload_trust"]["mount"],
+        contract["disks"]["egress_trust"]["mount"],
+        contract["environment_runtime_tls"]["private_mount"],
+        contract["environment_runtime_trust"]["mount"],
+        contract["environment_runtime_workload_trust"]["mount"],
     }
 
 

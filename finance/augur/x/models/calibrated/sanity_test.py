@@ -28,6 +28,7 @@ from finance.augur.model.exogenous import (
 )
 from finance.augur.model.path_models.scenarios import HistoricalSeries, historical_log_returns
 from finance.augur.model.series import SP500_KEY, SP500_SYMBOL, InflationKey, LevelSeriesKey
+from finance.augur.synthetic_months import month_labels
 from finance.augur.x.models.structural_macro import (
     EquityProcess,
     StructuralMacroFittedDefaults,
@@ -115,12 +116,8 @@ def _assert_central_path_plausible(model: Sampler) -> None:
 def _check_vecm(artifact: VecmProviderConfig) -> None:
     model = artifact.realize_model()
     levels = np.exp(model.train_log_levels)
-    months = []
-    for offset in range(len(levels)):
-        year, zero_based_month = divmod(2000 * 12 + offset, 12)
-        months.append(f"{year:04d}-{zero_based_month + 1:02d}")
     _assert_residual_scale(
-        model, HistoricalSeries(series_names=model.factor_names, levels=levels, months=tuple(months))
+        model, HistoricalSeries(series_names=model.factor_names, levels=levels, months=month_labels(len(levels)))
     )
     _assert_central_path_plausible(model)
 

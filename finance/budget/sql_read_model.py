@@ -24,14 +24,10 @@ from finance.budget.schema import (
     MatchRule,
     MerchantRegexCondition,
     MerchantSubstringCondition,
-    MerchantSubstringRule,
     NameRegexCondition,
     NameSubstringCondition,
-    NameSubstringRule,
     NotCondition,
     PfcCondition,
-    PfcRule,
-    Rule,
     TransferDirection,
 )
 from finance.budget.wire import (
@@ -42,38 +38,11 @@ from finance.budget.wire import (
     LumpyView,
     TransactionView,
 )
-from finance.calendar_months import offset_calendar_month
+from finance.calendar_months import month_starts
 from finance.plaid.db.models import AccountRow, LinkRow, TransactionRow
 
 # Mean Gregorian month in days; converts a window's per-day average into `window_monthly_avg`.
 DAYS_PER_MONTH = Decimal("365.2425") / 12
-
-
-def _month_start(d: date) -> date:
-    return date(d.year, d.month, 1)
-
-
-def _enumerate_months(start: date, end: date) -> tuple[date, ...]:
-    months: list[date] = []
-    cursor = _month_start(start)
-    last = _month_start(end)
-    while cursor <= last:
-        months.append(cursor)
-        cursor = offset_calendar_month(cursor, 1)
-    return tuple(months)
-
-
-def _rule_condition(rule: Rule) -> Condition:
-    """The flat rule kinds are shorthands for single-leaf conditions; MatchRule carries its own."""
-    if isinstance(rule, MerchantSubstringRule):
-        return MerchantSubstringCondition(pattern=rule.pattern)
-    if isinstance(rule, NameSubstringRule):
-        return NameSubstringCondition(pattern=rule.pattern)
-    if isinstance(rule, PfcRule):
-        return PfcCondition(primary=rule.primary, detailed=rule.detailed)
-    if isinstance(rule, MatchRule):
-        return rule.condition
-    raise TypeError(f"unknown rule type: {type(rule).__name__}")
 
 
 def _condition_expression(cond: Condition, base_tx: CTE) -> ColumnElement[bool]:
@@ -129,7 +98,7 @@ def _rules_case(config: BudgetConfig, base_tx: CTE) -> ColumnElement[str]:
     arms = [
         (
             and_(
-                _condition_expression(_rule_condition(rule), base_tx),
+                _condition_expression(rule.condition if isinstance(rule, MatchRule) else rule, base_tx),
                 _direction_gate(base_tx, buckets_by_id[rule.bucket_id].direction),
             ),
             rule.bucket_id,
@@ -272,7 +241,7 @@ async def read_budget_snapshot(
             for row in lumpy_rows
         )
 
-    months = _enumerate_months(window_start, window_end)
+    months = tuple(month_starts(window_start, window_end))
     amounts_by_bucket_month = {(row.bucket_id, row.month): row.amount for row in monthly}
     counts_by_bucket: dict[str, int] = {}
     for row in monthly:

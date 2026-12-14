@@ -4,10 +4,8 @@ import re
 from datetime import datetime
 
 from gmail_archiver.date_patterns import DAYS_OF_WEEK, MONTHS
-from gmail_archiver.inbox import GmailInbox
 from gmail_archiver.models import Email
-from gmail_archiver.plan import Plan
-from gmail_archiver.planners.age_archive import plan_age_archive
+from gmail_archiver.planners.age_archive import AgeArchivePlanner
 
 # Subject patterns:
 #   - "USPS® Expected Delivery by Thursday, December 18, 2025 arriving by 9:00pm"
@@ -25,19 +23,11 @@ def parse_delivery_date(email: Email) -> datetime | None:
         return None
 
 
-class UspsPlanner:
-    """Archives USPS Informed Delivery emails older than 7 days."""
-
-    name = "USPS Informed Delivery"
-    DAYS_THRESHOLD = 7
-
-    def plan(self, inbox: GmailInbox) -> Plan:
-        return plan_age_archive(
-            inbox,
-            planner=self,
-            query="label:batch/usps-informed-delivery label:INBOX",
-            days_threshold=self.DAYS_THRESHOLD,
-            date_of=parse_delivery_date,
-            missing_date_reason="Could not parse delivery date",
-            archive_item_plural="deliveries",
-        )
+INFORMED_DELIVERY = AgeArchivePlanner(
+    name="USPS Informed Delivery",
+    label="batch/usps-informed-delivery",
+    days_threshold=7,
+    date_of=parse_delivery_date,
+    missing_date_reason="Could not parse delivery date",
+    archive_item_plural="deliveries",
+)

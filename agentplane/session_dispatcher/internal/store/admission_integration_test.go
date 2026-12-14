@@ -471,3 +471,50 @@ func TestArchiveRacingReopenLeavesSessionClosed(t *testing.T) {
 		t.Fatalf("race left Session %+v, %v", session, err)
 	}
 }
+
+func TestAdmissionRetriesPreserveTheCloseTimeAndWatchVersion(t *testing.T) {
+	const id = "session-admission-retries"
+	ctx, caller := t.Context(), testStoreCaller()
+	store := closedSessionFixture(t, id)
+	closed, err := store.CloseSession(ctx, id, caller)
+	if err != nil || closed.ClosedAt == nil {
+		t.Fatalf("close: %+v, %v", closed, err)
+	}
+	archived, err := store.ArchiveSession(ctx, id, caller)
+	if err != nil || archived.ClosedAt == nil || !archived.ClosedAt.Equal(*closed.ClosedAt) {
+		t.Fatalf("archiving changed the original close time: %+v, %v", archived, err)
+	}
+	unarchived, err := store.UnarchiveSession(ctx, id, caller)
+	if err != nil || unarchived.ClosedAt == nil || !unarchived.ClosedAt.Equal(*closed.ClosedAt) {
+		t.Fatalf("unarchiving changed the original close time: %+v, %v", unarchived, err)
+	}
+	if again, err := store.UnarchiveSession(ctx, id, caller); err != nil || again.Version != unarchived.Version {
+		t.Fatalf("unarchive retry: %+v, %v", again, err)
+	}
+	open, err := store.ReopenSession(ctx, id, caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := store.ReopenSession(ctx, id, caller); err != nil || again.Version != open.Version {
+		t.Fatalf("reopen retry: %+v, %v", again, err)
+	}
+}
+
+func TestReopenChecksDeletionEvenForOpenAndArchivedSessions(t *testing.T) {
+	for _, archived := range []bool{false, true} {
+		const id = "session-reopen-tombstone"
+		ctx, caller := t.Context(), testStoreCaller()
+		store := closedSessionFixture(t, id)
+		if archived {
+			if _, err := store.ArchiveSession(ctx, id, caller); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := store.EndSandbox(ctx, sandboxUID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.ReopenSession(ctx, id, caller); !errors.Is(err, ErrSandboxDeleted) {
+			t.Fatalf("reopen after deletion (archived=%v): %v", archived, err)
+		}
+	}
+}

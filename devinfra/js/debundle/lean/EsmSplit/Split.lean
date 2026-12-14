@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.Fast
+public import EsmSplit.Planner
 
 @[expose] public section
 
@@ -31,13 +31,8 @@ def dedup {α : Type} [Ord α] (l : List α) : List α :=
       ([], ∅)).1.reverse
 
 /-- The statements that declare each name, ascending. -/
-def Bundle.declIdx (B : Bundle) : Std.TreeMap Name (List Nat) :=
+def UnitSummaries.declIdx (B : UnitSummaries) : Std.TreeMap Name (List Nat) :=
   B.zipIdx.foldl (fun m (s, i) => s.defs.foldl (fun m d => m.insert d (m.getD d [] ++ [i])) m) ∅
-
-/-- The statements a selector picks. -/
-def Selector.picks (decl : Std.TreeMap Name (List Nat)) (n : Nat) : Selector → List Nat
-  | .name u => decl.getD u []
-  | .stmt k => if k < n then [k] else []
 
 /-- The `k`-th other name for `u`. -/
 def aliasName (u : Name) (k : Nat) : Name :=
@@ -90,23 +85,15 @@ def nest (seq : List ModName) (need : Std.TreeMap Nat Nat) :
       ([], ∅)
   (kids, pending.reverse.map fun (e : Nat × Nat × ModName) => e.2.2)
 
-/-- Module that holds statement `i` (first claimant). -/
-def Spec.moduleOf (S : Spec) (B : Bundle) (i : Nat) : Option ModName :=
-  (S.modules.find? fun (_, sels) => sels.any (·.claims B i)).map (·.1)
-
-def Spec.pickedWithIndex (S : Spec) (decl : Std.TreeMap Name (List Nat)) (unitCount : Nat) :
-    List (ModName × List Nat) :=
-  S.modules.map fun (m, sels) =>
-    (m, ((sels.flatMap (·.picks decl unitCount)).foldl (·.insert ·) (∅ : Std.TreeSet Nat)).toList)
-
-/-- For each entry of the spec, the statements its selectors pick, ascending. -/
-def Spec.picked (S : Spec) (B : Bundle) : List (ModName × List Nat) :=
-  S.pickedWithIndex B.declIdx B.length
+/-- For each entry of the spec, its statements that exist in a bundle of `unitCount`, ascending. -/
+def ModuleAssignment.picked (S : ModuleAssignment) (unitCount : Nat) : List (ModName × List Nat) :=
+  S.modules.map fun (m, ids) =>
+    (m, ((ids.filter (· < unitCount)).foldl (·.insert ·) (∅ : Std.TreeSet Nat)).toList)
 
 /-- Attach glue based on the actual named imports, then add import-only orphan
 edges. The returned map records the consumed local names used for glue. -/
-def finishPlan (B : Bundle) (S : Spec) (base : List Module) (rank : ModName → Nat) :
-    Plan × Std.TreeMap ModName (List Name) :=
+def finishPlan (B : UnitSummaries) (S : ModuleAssignment) (base : List PlannedModule) (rank : ModName → Nat) :
+    ModulePlan × Std.TreeMap ModName (List Name) :=
   -- a module exports exactly the names other modules import from it
   let imported : Std.TreeMap ModName (List Name) :=
     base.foldl
@@ -116,7 +103,7 @@ def finishPlan (B : Bundle) (S : Spec) (base : List Module) (rank : ModName → 
   let withExports :=
     base.map fun md =>
       { md with exports := glueExports (md.published B) (dedup (imported.getD md.name []).reverse) }
-  let p1 : Plan := { entry := S.entry, mods := withExports }
+  let p1 : ModulePlan := { entry := S.entry, mods := withExports }
   -- a module nobody imports still has to run: the entry imports it for its effects
   let evalOrder := p1.evalOrder
   let orphans := withExports.filter fun md => !evalOrder.contains md.name
@@ -132,10 +119,10 @@ def finishPlan (B : Bundle) (S : Spec) (base : List Module) (rank : ModName → 
 
 /-- The actual plan and the map of names consumed by its import edges, before
 adding import-only orphan edges. The latter have no names. -/
-def mkPlanWithImports (B : Bundle) (S : Spec) : Plan × Std.TreeMap ModName (List Name) :=
+def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) : ModulePlan × Std.TreeMap ModName (List Name) :=
   let arr := B.toArray
   let decl := B.declIdx
-  let picked := S.pickedWithIndex decl B.length
+  let picked := S.picked B.length
   -- a module name means its first entry in the spec
   let stmtsOf : Std.TreeMap ModName (List Nat) := picked.foldr (fun e acc => acc.insert e.1 e.2) ∅
   -- the module that first claims each statement
@@ -187,14 +174,14 @@ def mkPlanWithImports (B : Bundle) (S : Spec) : Plan × Std.TreeMap ModName (Lis
       if ordered && m == S.entry then
         leading m (S.order.filter fun o => o != m && stmtsOf.contains o)
       else named m
-  let base : List Module :=
+  let base : List PlannedModule :=
     S.modules.map fun (m, _) =>
       { name := m, stmts := stmtsOf.getD m [], imports := imports m, exports := [] }
   finishPlan B S base rank
 
 /-- Places statements as the spec says, derives glue from the consumed names,
 and orders imports by where their source first appeared. -/
-def mkPlan (B : Bundle) (S : Spec) : Plan :=
+def mkPlan (B : UnitSummaries) (S : ModuleAssignment) : ModulePlan :=
   (mkPlanWithImports B S).1
 
 end EsmSplit

@@ -4,10 +4,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 
-const harness = `
+export const harness = `
 function Test262Error() {}
 function assert(condition, message) {
-  if (condition) return;
+  if (condition === true) return;
   throw message;
 }
 assert.sameValue = function(left, right, message) {
@@ -15,10 +15,11 @@ assert.sameValue = function(left, right, message) {
   throw message;
 };
 assert.throws = function(expected, thunk) {
+  if (typeof thunk !== "function") throw "expected a function";
   try {
     thunk();
   } catch (error) {
-    if (error instanceof expected) return;
+    if (error !== null && typeof error === "object" && error.constructor === expected) return;
     throw error;
   }
   throw "expected an exception";
@@ -59,12 +60,12 @@ export function assertCoreJSResult(file, result) {
   }
 }
 
-function runJsonTool(file, phase, executable, args, { nonzeroMeansUnsupported = false } = {}) {
+export function runJsonTool(file, phase, executable, args, { parser = false } = {}) {
   let stdout;
   try {
     stdout = execFileSync(executable, args, { encoding: "utf8" });
   } catch (error) {
-    if (nonzeroMeansUnsupported && error.status !== null && error.status !== undefined) {
+    if (parser && error.status === 1 && error.stderr?.startsWith("native-js: source rejected: ")) {
       throw comparisonError(
         file,
         "unsupported",
@@ -115,7 +116,7 @@ export function runTest262Conformance(expectedFiles) {
       throw harnessError(file, "write parser input", error);
     }
     const program = runJsonTool(file, "Lean parser", process.env.TEST262_NATIVE_JS, ["parse", input], {
-      nonzeroMeansUnsupported: true,
+      parser: true,
     });
     const ast = path.join(tmpdir, `${path.basename(input)}.jsonl`);
     try {
@@ -123,7 +124,7 @@ export function runTest262Conformance(expectedFiles) {
     } catch (error) {
       throw harnessError(file, "write parsed AST", error);
     }
-    const result = runJsonTool(file, "CoreJS runner", process.env.TEST262_COREJS, ["--ast", ast]);
+    const result = runJsonTool(file, "CoreJS runner", process.env.TEST262_COREJS, ["--ast-ecmascript", ast]);
     assertCoreJSResult(file, result);
   }
 }

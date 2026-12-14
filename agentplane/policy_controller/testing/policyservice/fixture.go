@@ -22,7 +22,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // waitTimeout bounds a wait for a view to observe a write; a view that has not caught up by then is wedged.
@@ -41,7 +40,6 @@ type Fixture struct {
 	// records holds the policy records of this fixture, in the database at databaseURL.
 	records     *identitystore.Store
 	databaseURL string
-	objects     client.WithWatch
 	// environments answers the Sandbox checks.
 	environments *environments
 
@@ -74,25 +72,25 @@ func (f *Fixture) ReadEnvironmentsFrom(reader environmentpb.EnvironmentServiceCl
 	f.environments.reader = reader
 }
 
-// New serves PolicyService from PostgreSQL, using objects for live Kubernetes APIs.
+// New serves PolicyService from a fresh database on the PostgreSQL server started by RunTests.
 // Use CreateIdentityAndWait and the policy helpers for policy records.
-func New(t *testing.T, objects client.WithWatch, namespace, clientURI string) *Fixture {
+func New(t *testing.T, namespace, clientURI string) *Fixture {
 	t.Helper()
-	fixture, _ := newServedFixture(t, objects, namespace, clientURI, workloadResolution{})
-	return fixture
+	return startFixture(t, cloneDatabase(t), namespace, []string{clientURI}, nil, peertesting.NewCA(t), workloadResolution{})
 }
 
 // NewWithWorkloadReader also admits workloadReaderURI to the real credential lookup RPC,
-// for the listed credential namespaces. That role alone does not allow Identity or policy writes.
-func NewWithWorkloadReader(t *testing.T, objects client.WithWatch, namespace, clientURI, workloadReaderURI string, workloadNamespaces []string) (*Fixture, identitycache.Peer) {
+// for the listed credential namespaces. Use PeerFor(workloadReaderURI) for that caller.
+// That role alone does not allow Identity or policy writes.
+func NewWithWorkloadReader(t *testing.T, namespace, clientURI, workloadReaderURI string, workloadNamespaces []string) *Fixture {
 	t.Helper()
-	return newServedFixture(t, objects, namespace, clientURI, workloadResolution{reader: workloadReaderURI, namespaces: workloadNamespaces})
+	return NewAPIOnlyWithWorkloadReader(t, cloneDatabase(t), namespace, []string{clientURI}, nil, peertesting.NewCA(t), workloadReaderURI, workloadNamespaces)
 }
 
 // NewWithActionBoxes serves the Action Service (peertls.ActionsURI) as NewWithWorkloadReader does, and lets it
 // register its boxes in boxNamespaces, as the Policy Controller's `workload_writer_namespaces.actions` does. With no
 // workloadNamespaces it resolves no workloads.
-func NewWithActionBoxes(t *testing.T, objects client.WithWatch, namespace string, workloadNamespaces, boxNamespaces []string) *Fixture {
+func NewWithActionBoxes(t *testing.T, namespace string, workloadNamespaces, boxNamespaces []string) *Fixture {
 	t.Helper()
 	if len(boxNamespaces) == 0 {
 		t.Fatal("PolicyService Action box writer requires box namespaces")
@@ -101,35 +99,7 @@ func NewWithActionBoxes(t *testing.T, objects client.WithWatch, namespace string
 	if len(workloadNamespaces) != 0 {
 		lookup.reader = peertls.ActionsURI
 	}
-	fixture, _ := newServedFixture(t, objects, namespace, peertls.ActionsURI, lookup)
-	return fixture
-}
-
-func newServedFixture(t *testing.T, objects client.WithWatch, namespace, clientURI string, lookup workloadResolution) (*Fixture, identitycache.Peer) {
-	t.Helper()
-	records, databaseURL := openRecords(t)
-	sandboxes := &environments{}
-	peer, managerPeer, lookupPeer := serve(t, namespace, records, sandboxes, nil, clientURI, lookup)
-	connection, err := peer.Dial()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = connection.Close() })
-	f := &Fixture{
-		t: t, namespace: namespace, peer: peer,
-		peers:  map[string]identitycache.Peer{clientURI: peer, peertls.CrossplaneProviderAgentplaneURI: managerPeer},
-		policy: policypb.NewPolicyServiceClient(connection), records: records, databaseURL: databaseURL, objects: objects,
-		environments: sandboxes,
-	}
-	{
-		manager, err := managerPeer.Dial()
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = manager.Close() })
-		f.manager = policypb.NewPolicyServiceClient(manager)
-	}
-	return f, lookupPeer
+	return startFixture(t, cloneDatabase(t), namespace, []string{peertls.ActionsURI}, nil, peertesting.NewCA(t), lookup)
 }
 
 // NewAPIOnly serves the production PolicyService from PostgreSQL with no Kubernetes client. The named service callers
@@ -140,7 +110,7 @@ func NewAPIOnly(
 	claimOwners map[string]string, ca *peertesting.CA,
 ) *Fixture {
 	t.Helper()
-	return newAPIOnly(t, databaseURL, namespace, serviceURIs, claimOwners, ca, workloadResolution{})
+	return startFixture(t, databaseURL, namespace, serviceURIs, claimOwners, ca, workloadResolution{})
 }
 
 // NewAPIOnlyWithWorkloadReader serves the production PolicyService without a Kubernetes API client and grants one
@@ -153,58 +123,43 @@ func NewAPIOnlyWithWorkloadReader(
 	if workloadReaderURI == "" || len(workloadNamespaces) == 0 {
 		t.Fatal("API-only PolicyService workload reader requires a service caller and namespaces")
 	}
-	return newAPIOnly(t, databaseURL, namespace, serviceURIs, claimOwners, ca,
+	return startFixture(t, databaseURL, namespace, serviceURIs, claimOwners, ca,
 		workloadResolution{reader: workloadReaderURI, namespaces: slices.Clone(workloadNamespaces)})
 }
 
-func newAPIOnly(
+func startFixture(
 	t *testing.T, databaseURL, namespace string, serviceURIs []string,
 	claimOwners map[string]string, ca *peertesting.CA, lookup workloadResolution,
 ) *Fixture {
 	t.Helper()
 	if databaseURL == "" || namespace == "" || len(serviceURIs) == 0 || ca == nil {
-		t.Fatal("API-only PolicyService fixture requires a database, namespace, service callers, and CA")
+		t.Fatal("PolicyService fixture requires a database, namespace, service callers, and CA")
 	}
-	serviceURIs = slices.Clone(serviceURIs)
 	sortedServiceURIs := slices.Clone(serviceURIs)
 	slices.Sort(sortedServiceURIs)
 	if len(slices.Compact(sortedServiceURIs)) != len(serviceURIs) {
-		t.Fatal("API-only PolicyService fixture service callers must be unique")
+		t.Fatal("PolicyService fixture service callers must be unique")
 	}
-	records, err := identitystore.Open(t.Context(), databaseURL, 8)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = records.Close() })
-	if err := records.Listen(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	startRegistrations(t, records)
-	readers := slices.Clone(serviceURIs)
-	if !slices.Contains(readers, peertls.CrossplaneProviderAgentplaneURI) {
-		readers = append(readers, peertls.CrossplaneProviderAgentplaneURI)
-	}
-	managers := []string{peertls.CrossplaneProviderAgentplaneURI}
+	records := openRecords(t, databaseURL)
 	owners := make(map[string]policyrpc.ClaimOwnerKind, len(claimOwners))
 	for uri, kind := range claimOwners {
 		owners[uri] = policyrpc.ClaimOwnerKind(kind)
 	}
 	sandboxes := &environments{}
-	peers := serveConfigured(t, namespace, records, sandboxes, readers, serviceURIs, managers, owners, ca, lookup)
+	peers := serve(t, namespace, records, sandboxes, serviceURIs, owners, ca, lookup)
+	dial := func(uri string) policypb.PolicyServiceClient {
+		t.Helper()
+		connection, err := peers[uri].Dial()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = connection.Close() })
+		return policypb.NewPolicyServiceClient(connection)
+	}
 	primary := serviceURIs[0]
-	connection, err := peers[primary].Dial()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = connection.Close() })
-	managerConnection, err := peers[peertls.CrossplaneProviderAgentplaneURI].Dial()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = managerConnection.Close() })
 	return &Fixture{
 		t: t, namespace: namespace, peer: peers[primary], peers: peers,
-		policy: policypb.NewPolicyServiceClient(connection), manager: policypb.NewPolicyServiceClient(managerConnection),
+		policy: dial(primary), manager: dial(peertls.CrossplaneProviderAgentplaneURI),
 		records: records, databaseURL: databaseURL, environments: sandboxes,
 	}
 }
@@ -216,8 +171,7 @@ func (f *Fixture) Namespace() string { return f.namespace }
 // Fixture tracks, so its write helpers do not wait for it.
 func (f *Fixture) Peer() identitycache.Peer { return f.peer }
 
-// PeerFor is PolicyService as one exact service caller reaches it. It is available on fixtures that configure more
-// than one service caller.
+// PeerFor connects as a specific configured caller, including the workload reader.
 func (f *Fixture) PeerFor(serviceURI string) identitycache.Peer {
 	f.t.Helper()
 	peer, ok := f.peers[serviceURI]
@@ -232,9 +186,6 @@ func (f *Fixture) Policy() policypb.PolicyServiceClient { return f.policy }
 
 // Manager is the fixture's authenticated policy manager.
 func (f *Fixture) Manager() policypb.PolicyServiceClient { return f.manager }
-
-// Client is the Kubernetes client for live resources and policy objects.
-func (f *Fixture) Client() client.WithWatch { return f.objects }
 
 // View starts an Identity view of PolicyService, current on return, and tracks it: every write helper waits for it.
 func (f *Fixture) View() *identitycache.Cache {
@@ -378,8 +329,7 @@ func (f *Fixture) deleteOutOfBand(t *testing.T, identity auth.Identity) {
 	}
 	defer db.Close()
 	hidden, err := db.QueryContext(t.Context(), `UPDATE workload_registration SET revoked = true
-		WHERE NOT revoked AND subject_identity_name = $1
-		AND (subject_identity_uid IS NULL OR subject_identity_uid = $2) RETURNING uid`, identity.Name, uid)
+		WHERE NOT revoked AND subject_identity_name = $1 AND subject_identity_uid = $2 RETURNING uid`, identity.Name, uid)
 	if err != nil {
 		t.Fatalf("hide the registrations naming Identity %+v: %v", identity, err)
 	}

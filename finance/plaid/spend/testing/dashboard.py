@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from finance.plaid.spend.allowance import (
@@ -18,15 +17,12 @@ from finance.plaid.spend.allowance import (
 )
 from finance.plaid.spend.configuration import CardConfig, SpendConfiguration, configuration_view
 from finance.plaid.spend.models import (
-    AlertState,
-    CardView,
     CompleteSpending,
     ProvisionalCardPeriod,
     RecentSpending,
     SpendConfigurationView,
     SpendView,
     StatementCycle,
-    StatementReason,
 )
 from finance.plaid.spend.reconciliation_views import allowance_view
 from finance.plaid.spend.rules import (
@@ -43,6 +39,7 @@ from finance.plaid.spend.rules import (
     Rule,
     RuleScope,
 )
+from finance.plaid.spend.statement_views import StatementDecisions, card_view
 from finance.plaid.spend.testing import ledger
 
 RULES = [
@@ -190,7 +187,7 @@ class Scenario:
     configuration: SpendConfiguration
     transactions: list[Transaction]
     decisions: list[TransactionDecision]
-    statement_decisions: dict[tuple[str, str], tuple[StatementReason, int]]
+    statement_decisions: StatementDecisions
     view: SpendView
 
 
@@ -218,49 +215,31 @@ def scenario(
             decisions=decisions,
         )
     )
+    statement_decisions: StatementDecisions = {}
     configured_cards = {card.account_id: card for card in configuration.cards}
     cards = [
-        CardView(
-            account_id=ledger.CARD,
-            label=configured_cards[ledger.CARD].label,
-            account_name="Example card",
-            institution_name="Sample Bank",
-            mask="0000",
+        card_view(
+            configured_cards[account_id],
+            account_name=ledger.ACCOUNT_LABELS[account_id],
+            institution_name=institution,
+            mask=mask,
             currency="USD",
-            statement_period=StatementCycle(start=date(2026, 10, 1), through=ledger.NOW.date()),
-            spend_minor_units=22000,
-            posted_minor_units=20500,
-            pending_minor_units=1500,
-            limit_minor_units=configured_cards[ledger.CARD].limit_minor_units,
-            alert_threshold_percent=configured_cards[ledger.CARD].alert_threshold_percent,
-            spend_percent=Decimal(22),
-            alert_state=AlertState.NORMAL,
             last_synced_at=ledger.LAST_SYNCED,
-        ),
-        CardView(
-            account_id=ledger.NEW_CARD,
-            label=configured_cards[ledger.NEW_CARD].label,
-            account_name="New example card",
-            institution_name="Sample Credit Union",
-            mask="1111",
-            currency="USD",
-            statement_period=ProvisionalCardPeriod(start=date(2026, 10, 10), through=ledger.NOW.date()),
-            spend_minor_units=3900,
-            posted_minor_units=3900,
-            pending_minor_units=0,
-            limit_minor_units=configured_cards[ledger.NEW_CARD].limit_minor_units,
-            alert_threshold_percent=configured_cards[ledger.NEW_CARD].alert_threshold_percent,
-            spend_percent=None,
-            alert_state=AlertState.UNAVAILABLE,
-            last_synced_at=ledger.LAST_SYNCED,
-        ),
+            period=period,
+            transactions=[tx for tx in transactions if tx.account_id == account_id],
+            time_zone=configuration.time_zone,
+            decisions=statement_decisions,
+        )
+        for account_id, institution, mask, period in (
+            (ledger.CARD, "Sample Bank", "0000", StatementCycle(start=date(2026, 10, 1), through=ledger.NOW.date())),
+            (
+                ledger.NEW_CARD,
+                "Sample Credit Union",
+                "1111",
+                ProvisionalCardPeriod(start=date(2026, 10, 10), through=ledger.NOW.date()),
+            ),
+        )
     ]
-    # These synthetic card transactions all count toward their statement totals.
-    statement_decisions = {
-        (transaction.account_id, transaction.transaction_id): (StatementReason.COUNTED, int(transaction.amount * 100))
-        for transaction in transactions
-        if transaction.account_id in {ledger.CARD, ledger.NEW_CARD}
-    }
     return Scenario(
         configuration=configuration,
         transactions=transactions,
