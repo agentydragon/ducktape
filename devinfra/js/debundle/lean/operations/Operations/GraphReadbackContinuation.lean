@@ -49,6 +49,38 @@ def step (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bool)
     unknown "the reaction did not fulfill its own capability with the returned value"
   pure value
 
+/-- The resolver is the one returned by the checked dequeue. Its call
+starts in the handler's actual return state and produces the recorded state. -/
+theorem step_resolver {fuel : Nat} {valid : State w → Addr → PromiseCapability → Bool}
+    {capture : State w → Addr → Bool} {kind : ReactionType} {capability : Option PromiseCapability}
+    {callback : Option Val} {argument value : Val} {before after : State w}
+    (ok : step fuel valid capture (.reaction kind capability callback argument) before = .ok value after) :
+    ∃ promise cap handler arg ready returned,
+      takeReactionHead kind valid capture before = .ok (promise, cap, handler, arg) ready ∧
+      callFn fuel (.obj handler) .undef [arg] ready = .ok value returned ∧
+      callFn fuel cap.resolve .undef [value] returned = .ok .undef after := by
+  by_cases head : before.jobs[0]? = some (.reaction kind capability callback argument)
+  · cases taken : takeReactionHead kind valid capture before with
+    | ok record ready =>
+      obtain ⟨promise, cap, handler, arg⟩ := record
+      simp [step, M.bind_apply, getState, head, taken, pure] at ok
+      cases resolved : resolveReturn fuel cap handler arg ready with
+      | ok result settled =>
+        cases read : getNonProxyObj promise settled with
+        | ok obj last =>
+          obtain ⟨_, _, rfl⟩ := getNonProxyObj_ok read
+          by_cases slot : obj.promise = some (.fulfilled result)
+          · simp [resolved, read, slot] at ok
+            obtain ⟨rfl, rfl⟩ := ok
+            obtain ⟨returned, invoked, finished⟩ := resolveReturn_success resolved
+            exact ⟨promise, cap, handler, arg, ready, returned, rfl, invoked, finished⟩
+          · simp [resolved, read, slot] at ok
+            cases ok
+        | _ => simp [resolved, read] at ok
+      | _ => simp [resolved] at ok
+    | _ => simp [step, M.bind_apply, getState, head, taken, pure] at ok
+  · simp [step, M.bind_apply, getState, head, unknown] at ok
+
 /-- A finite list of expected heads bounds the continuation. Record the
 full post-state after each step without assuming the queue ends there. -/
 def steps (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bool)
