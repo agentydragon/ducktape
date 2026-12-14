@@ -2317,6 +2317,44 @@ lean_proof_test(
     deps = [":operations_graph_retained_reply_readback"],
 )
 
+lean_library(
+    name = "operations_graph_exchange_retained_reply",
+    srcs = ["Operations/GraphExchangeRetainedReply.lean"],
+    module_system = True,
+    deps = [":operations_graph_retained_reply"],
+)
+
+lean_proof_test(
+    name = "operations_graph_exchange_retained_reply_axioms_test",
+    modules = ["Operations.GraphExchangeRetainedReply"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.matchedReaches_retainedReplies",
+    ],
+    deps = [":operations_graph_exchange_retained_reply"],
+)
+
+executable_test(
+    name = "operations_graph_exchange_retained_reply_test",
+    src = "Operations/GraphExchangeRetainedReplyTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph_exchange_retained_reply",
+        ":operations_graph_realization",
+        ":operations_graph_trace",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
+        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 executable_test(
     name = "operations_graph_retained_reply_test",
     src = "Operations/GraphRetainedReplyTest.lean",
