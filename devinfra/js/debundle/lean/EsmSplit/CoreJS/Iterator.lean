@@ -12,10 +12,6 @@ namespace CoreJS
 
 variable {W : World}
 
-inductive IteratorCursor where
-  | array (source : Addr) (index : Nat)
-  | object (receiver : Addr) (next : Val)
-
 def requireIteratorObject (message : String) : Val → M W Addr
   | .obj a => pure a
   | .host _ | .error .. => unknown "iterator protocol needs a modeled object"

@@ -22,29 +22,10 @@ namespace CoreJS
 
 variable {W : World}
 
-/-- How a statement ends, when it does not throw. -/
-inductive Flow where
-  | normal
-  | ret (v : Val)
-  | brk
-  | cont
-  | breakTo (label : Name)
-  | continueTo (label : Name)
-
 /-- The value of a completed ordinary function body. -/
 def Flow.functionResult : Flow → M W Val
   | .ret v => pure v
   | _ => pure .undef
-
-/-- What an assignment writes to. -/
-inductive Ref where
-  | name (x : Name)
-  /-- A name that an `import` binds. -/
-  | frozen (x : Name)
-  | prop (base key : Val)
-  /-- A super reference: the home object, its prototype when the reference was made (`none` for
-  null), the receiver and the raw key. -/
-  | superProp (home : Addr) (parent : Option Addr) (receiver key : Val)
 
 def getRef (call : Call W) (env : Env) : Ref → M W Val
   | .name x | .frozen x => readVar env x
