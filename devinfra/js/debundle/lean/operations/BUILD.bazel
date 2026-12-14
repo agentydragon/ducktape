@@ -2772,6 +2772,17 @@ lean_proof_test(
     deps = [":operations_source_presentation"],
 )
 
+executable_test(
+    name = "source_presentation_test",
+    src = "Operations/SourcePresentationTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_source_presentation",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
 lean_library(
     name = "operations_input_slices",
     testonly = True,
