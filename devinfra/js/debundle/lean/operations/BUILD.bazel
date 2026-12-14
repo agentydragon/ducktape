@@ -2863,6 +2863,7 @@ executable_test(
         ":operations_prefix_outcomes",
         ":operations_protocol_branching",
         ":operations_reply_effects",
+        ":operations_reply_tree",
         ":operations_retained_alias",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
