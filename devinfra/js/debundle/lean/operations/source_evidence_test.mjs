@@ -34,3 +34,24 @@ for (const tag of ["before", "change"]) {
 }
 assert.notEqual(sourceOf((await load("before.mjs")).read), sourceOf((await load("change.mjs")).read));
 for (const name of ["crossed", "reverse"]) assert.equal(existsSync(path.join(root, name)), false);
+
+for (const tag of ["access", "get", "set", "inner"]) {
+  const original = await load(tag + ".mjs");
+  const moved = await load(tag + "/entry.mjs");
+  assert.equal(moved.api, (await load(tag + "/sub/factory.mjs")).api);
+  const mark = (site) => (tag === site ? "R" : "L");
+  for (const { api } of [original, moved]) {
+    const { get, set } = Object.getOwnPropertyDescriptor(api, "value");
+    assert.equal(sourceOf(get), `get value /* ${mark("get")} */ () { return 4; }`);
+    assert.equal(sourceOf(set), `set value(v) { /* ${mark("set")} */ this.saved = v; }`);
+    assert.equal(api.value, 4);
+    api.value = 6;
+    assert.equal(api.saved, 6);
+    const inner = api.make().inner;
+    assert.equal(inner(), 8);
+    assert.equal(sourceOf(inner), `['inner'] /* ${mark("inner")} */ () { return 8; }`);
+  }
+  if (tag !== "access") {
+    for (const suffix of ["-cross", "-reverse"]) assert.equal(existsSync(path.join(root, tag + suffix)), false);
+  }
+}
