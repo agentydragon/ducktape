@@ -465,8 +465,7 @@ private theorem reachFrame_parameterBindings {r R cells A} (root : A (.obj array
     ReachFrame G r R cells A (fun ps => ∀ p ∈ ps, ∀ node ∈ p.2.nodes, A node)
       (parameterBindings f args : M W (List (Name × Binding))) := by
   cases f <;> try exact reachFrame_pure r R cells A _ (fixedParameterBindings_safe _ args ha)
-  case withRest name kind self fixed rest
-    body =>
+  case withRest name kind self fixed rest body site =>
     unfold parameterBindings
     apply (allocate _ (literalArray_nodes root _ (fun v hv => ha v (List.mem_of_mem_drop hv)))).bind
     intro packed hp

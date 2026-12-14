@@ -1,8 +1,11 @@
 module
 
 import Operations.GraphRealization
+import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.ExactProjectedSwap
 import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.SyntaxMatch
+import EsmSplit.ESTree.Map
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 import NativeJs.Input
@@ -70,11 +73,86 @@ private def scalarPair (root : System.FilePath) (name source : String) (units : 
       | .ok (steps, _) =>
         unless steps == 2 do throw (IO.userError s!"expected two array exchanges, got {steps}")
 
+open CoreJS
+
+/-- Inspect real allocations. Both expressions have identical anonymous syntax
+after lowering; only their lexical sites can distinguish them. -/
+private def checkClosures (program : Program) (parts : Nat × Nat := (2, 3)) : IO Unit := do
+  let .ok () state := runProgram World.probe [] 100 program |
+    throw (IO.userError "expected the factory to run")
+  let functions := state.heap.toList.flatMap fun region =>
+    region.toList.filterMap fun obj => do
+      let some (.closure f _ _) := obj.code | none
+      guard f.sourceSite.isSome
+      return f
+  let [factory, left, right] := functions |
+    throw (IO.userError "missing allocated callable sites")
+  unless factory.sourceSite == some (1, 1) && left.sourceSite == some (1, parts.1) &&
+      right.sourceSite == some (1, parts.2) do
+    throw (IO.userError s!"wrong closure sites: {functions.map Func.sourceSite}")
+  let .mk name kind self params body _ := left | throw (IO.userError "expected ordinary function")
+  let moved := Func.mk name kind self params body right.sourceSite
+  unless (SyntaxMatch.funcEq left right).isNone && (SyntaxMatch.funcEq moved right).isSome do
+    throw (IO.userError "expected only the lexical part to distinguish the two expressions")
+
+/-- Swap just the two anonymous ranges in the reparsed file. The stale
+tree still lowers and runs; exact physical readback must reject it. -/
+private def staleSites (input : GraphInput) (initial final : GraphState) (tree : Readback) : IO Unit := do
+  let some file := tree.files.get? pair | throw (IO.userError "missing moved file")
+  let collect : ESTree.Map.Hooks (StateM (List (Option ESTree.Span))) := {
+    function := fun f => do
+      if f.id.isNone then modify (f.span :: ·)
+      return f
+    taggedQuasi := pure }
+  let [some b, some a] := ((file.body.mapM fun top =>
+    ESTree.Map.moduleItem collect top.item).run []).2 | throw (IO.userError "expected two anonymous functions")
+  let swap : ESTree.Map.Hooks Id := {
+    function := fun f => { f with span := if f.span == some a then some b else if f.span == some b then some a else f.span }
+    taggedQuasi := pure }
+  let altered := { file with body := file.body.map fun top =>
+    { top with item := ESTree.Map.moduleItem swap top.item } }
+  let stale := { tree with files := tree.files.insert pair altered }
+  checkClosures (← IO.ofExcept (decode input final stale)) (3, 2)
+  if (check input initial final stale).isOk then
+    throw (IO.userError "accepted stale lexical parts on equal-body closures")
+
+private def callableSites (root : System.FilePath) : IO Unit := do
+  let input ← IO.ofExcept (add {} entry
+    "export {}; function factory(){return [function(){/*a*/return 1}, function(){/*b*/return 1}]} export const result = factory();")
+  let initial ← IO.ofExcept (GraphState.init [] entry input)
+  let final ← IO.ofExcept ((initial.apply (.move ⟨entry, pair, [1], .exact []⟩) []).mapError (·.reason))
+  let ⟨tree, _⟩ ← IO.ofExcept (← stage root "sites" input initial final final)
+  let decoded ← IO.ofExcept (decode input final tree)
+  checkClosures initial.checked.program
+  checkClosures decoded
+  staleSites input initial final tree
+  -- The moved declaration is now the first unit in pair.mjs. Only change
+  -- its CoreJS site; everything else, including its body, stays identical.
+  let some owner := decoded.find pair | throw (IO.userError "factory did not move")
+  let [(id, .funDecl (.mk n k self ps body _))] := owner.body |
+    throw (IO.userError "expected a concrete declaration in pair.mjs")
+  for wrong in [none, some (0, 1), some (1, 2)] do
+    let altered := { owner with body := [(id, .funDecl (.mk n k self ps body wrong))] }
+    let modules := decoded.modules.map fun m => if m.name == pair then altered else m
+    if (ConstructedOutput.checkDecodedOutput (.ok { decoded with modules }) final.checked.program).isOk then
+      throw (IO.userError "accepted an absent or tampered declaration site")
+  -- Compact trees without spans use traversal ordinals for deferred code.
+  -- These must never become ordinary callable source sites.
+  let some file := tree.files.get? pair | throw (IO.userError "missing moved file")
+  let strip : ESTree.Map.Hooks Id := { span := fun _ => none, function := pure, taggedQuasi := pure }
+  let compact := { file with body := file.body.map fun top =>
+    { top with item := ESTree.Map.moduleItem strip top.item } }
+  let missing := { tree with files := tree.files.insert pair compact }
+  let _ ← IO.ofExcept (decode input final missing)
+  if (check input initial final missing).isOk then
+    throw (IO.userError "range-free fallback matched a lexical source site")
+
 private def test (root : System.FilePath) : IO Unit := do
   let scalars := "const scale = 3; const offset = 5;"
   let array := "const values = [2, 4];"
   scalarPair root "array-first" (scalars ++ array) [2]
   scalarPair root "array-last" (array ++ scalars) [1, 2]
+  callableSites root
   let input ← IO.ofExcept inputGraph
   match start : GraphState.init [] entry input with
   | .error why => throw (IO.userError why)

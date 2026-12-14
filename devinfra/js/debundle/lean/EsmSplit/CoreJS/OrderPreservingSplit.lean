@@ -25,7 +25,7 @@ def initializedValue : Expr → Bool
   | _ => true
 
 def supportedUnit : Stmt → Bool
-  | .funDecl (.mk _ .normal false [] [.ret value]) => simpleValue value
+  | .funDecl (.mk _ .normal false [] [.ret value] _) => simpleValue value
   | .decl .const _ (.call (.var _) []) => true
   | .decl .const _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
   | .decl .let_ _ value =>

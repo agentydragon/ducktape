@@ -192,11 +192,13 @@ separate namespace. Both identities survive printing and reparsing. -/
 private def siteHooks (unit : Nat) (parts : Std.HashMap Nat Nat) (scripts : Std.HashSet (Nat × Nat)) :
     ESTree.Map.Hooks (StateM Numbering) where
   function f := do
-    unless f.opaqueCaptures.isSome do return f
+    unless f.opaqueCaptures.isSome do return { f with site := none }
     let fallback := (← get).callable
     modify fun s => { s with callable := fallback + 1 }
-    let part := ((f.span.map (·.start)).bind (parts[·]?)).getD fallback
-    return { f with site := some { unit, part, scripted := scripts.contains (unit, part) } }
+    let ordinal := f.span.bind fun span => parts[span.start]?
+    let part := ordinal.getD fallback
+    let ranged := ordinal.isSome && f.span.any fun span => span.start < span.stop
+    return { f with site := some { unit, part, scripted := scripts.contains (unit, part), ranged } }
   taggedQuasi q := do
     let t : TemplateSite := ⟨unit, (← get).templates.size, q.quasis⟩
     modify fun s => { s with templates := s.templates.push t }

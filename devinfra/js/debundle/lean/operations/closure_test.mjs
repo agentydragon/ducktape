@@ -48,6 +48,33 @@ test("move a const arrow and call it after module evaluation", () => {
   compareClosures("arrow_closure", '["mul",30]\n');
 });
 
+test("a moved factory keeps distinct source text on closures with equal lowered bodies", async () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "factory-sites-"));
+  const entry = path.join(root, "entry.mjs");
+  const recipe = path.join(root, "move.json");
+  const out = path.join(root, "out");
+  const sources = ["function(){/*left*/return 1}", "function(){/*right*/return 1}"];
+  writeFileSync(
+    entry,
+    `export {}; function factory(){return [${sources.join(", ")}]} export const result = factory();`
+  );
+  writeFileSync(recipe, JSON.stringify([{ source: "entry.mjs", target: "pair.mjs", units: [1] }]));
+  const verdict = certify(entry, recipe, out);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "pair.mjs"]);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const { result } = await import(pathToFileURL(file));
+    assert.notEqual(result[0], result[1]);
+    assert.deepEqual(
+      result.map((fn) => fn()),
+      [1, 1]
+    );
+    assert.deepEqual(
+      result.map((fn) => Function.prototype.toString.call(fn)),
+      sources
+    );
+  }
+});
+
 test("a moved loader exposes partial exports during reentry and retries after a throw", async () => {
   const root = path.join(import.meta.dirname, "fixtures", "reentrant_loader");
   const source = path.join(root, "entry.mjs");

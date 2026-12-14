@@ -40,10 +40,12 @@ def failGuard (param : Name) : CoreJS.Stmt :=
     (.throw (.var param)) (.block [])
 
 /-- The parameterized shape reads the actual argument on every call. -/
-def writerFor (key : DisplayKey) (target : Name) (old : Bool) (mode : Exit) : Option Name → Bool → Func
-  | none, _ => writer key target (!old) mode
-  | some param, guarded => .mk (.binding key) .normal false [param]
-      ((if guarded then [failGuard param] else []) ++ .expr (.assign (.var target) (.var param)) :: mode.tail)
+def writerFor (key : DisplayKey) (target : Name) (old : Bool) (mode : Exit) (param : Option Name)
+    (guarded : Bool) (site : Option (Nat × Nat) := none) : Func :=
+  match param with
+  | none => writer key target (!old) mode site
+  | some param => .mk (.binding key) .normal false [param]
+      ((if guarded then [failGuard param] else []) ++ .expr (.assign (.var target) (.var param)) :: mode.tail) site
 
 structure Checked (state : GraphState) (valueName callback : Name) (mode : Exit) (cut : Option Nat)
     (param : Option Name := none) where
@@ -76,11 +78,12 @@ structure Checked (state : GraphState) (valueName callback : Name) (mode : Exit)
   distinct : key.spelling ≠ scalar.spelling
   closed : Env
   guarded : Bool
-  code : object.code = some (.closure (writerFor key scalar.spelling old mode param guarded) closed [])
+  site : Option (Nat × Nat)
+  code : object.code = some (.closure (writerFor key scalar.spelling old mode param guarded site) closed [])
   pending : mode.Pending closed ready.cellAt
   capture : closed.vars.lookup scalar.spelling = some cell
-  args : (freeStmts (writerFor key scalar.spelling old mode param guarded).body).contains "arguments" = false
-  nt : (freeStmts (writerFor key scalar.spelling old mode param guarded).body).contains newTargetName = false
+  args : (freeStmts (writerFor key scalar.spelling old mode param guarded site).body).contains "arguments" = false
+  nt : (freeStmts (writerFor key scalar.spelling old mode param guarded site).body).contains newTargetName = false
 
 def verify (p : Prop) [Decidable p] (why : String) : Except String (PLift p) :=
   if h : p then .ok ⟨h⟩ else .error why
@@ -131,7 +134,7 @@ def check (state : GraphState) (valueName callback : Name) (mode := Exit.normal)
     | throw "missing binding name"
   let ⟨distinct⟩ ← verify (key.spelling ≠ scalar.spelling) "callback name changed"
   let ⟨some (.closure f closed []), closure⟩ := inspectValue object.code | throw "expected a closure"
-  let expected := writerFor key scalar.spelling old mode param guarded
+  let expected := writerFor key scalar.spelling old mode param guarded f.sourceSite
   let some ⟨same⟩ := SyntaxMatch.funcEq f expected | throw "unexpected callback body"
   let code := closure.trans (congrArg (fun g => some (Code.closure g closed [])) same)
   let ⟨capture⟩ ← verify (closed.vars.lookup scalar.spelling = some cell) "wrong captured cell"
@@ -141,7 +144,7 @@ def check (state : GraphState) (valueName callback : Name) (mode := Exit.normal)
   return {
     ordered, scalar, printed, table, changed, link, names, resolved, cell, fnCell, exported, callable,
     owner, ready, startup, fresh, old, live, fn, mutable, saved, object, present, plain, key, field, distinct, closed,
-    guarded, code, capture, pending, args, nt }
+    guarded, site := f.sourceSite, code, capture, pending, args, nt }
 
 variable {cut : Option Nat} {mode : Exit} {state : GraphState} {valueName callback : Name}
 
