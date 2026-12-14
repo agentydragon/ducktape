@@ -96,8 +96,51 @@ test("an effectful apply length conversion is distinct from exhaustion", async (
     try { target.apply(null, { length, get 0() { throw 17; } }); }
     catch (e) { return e; }
   `,
-    23,
-    { cause: "reference-world", reason: /unsupported apply length conversion/ }
+    23
+  );
+});
+
+test("apply converts length with the number hint before reading any index", async () => {
+  await checkMove(
+    `
+    let trace = "";
+    const receiver = {};
+    function inner(a) { trace += "i"; return a; }
+    const length = {
+      [Symbol.toPrimitive](hint) {
+        if (this !== length || hint !== "number") throw 1;
+        trace += "c";
+        return inner.apply(null, { length: { valueOf() { return 1; } }, 0: 1.5 });
+      },
+      valueOf() { throw 2; }
+    };
+    const list = {
+      get length() { trace += "l"; return length; },
+      get 0() { trace += "0"; return 7; },
+      get 1() { throw 3; }
+    };
+    function target(a) { if (this !== receiver || a !== 7) throw 4; trace += "t"; }
+    target.apply(receiver, list);
+    return trace;
+  `,
+    "lci0t"
+  );
+});
+
+test("apply length does not fall back after an invalid exotic hook", async () => {
+  await checkMove(
+    `
+    let count = 0;
+    function target() { count += 100; }
+    function probe(length) {
+      try { target.apply(null, { length, get 0() { count += 100; } }); }
+      catch (e) { count++; }
+    }
+    probe({ [Symbol.toPrimitive]: 1, valueOf() { count += 100; } });
+    probe({ [Symbol.toPrimitive]() { return {}; }, valueOf() { count += 100; } });
+    return count;
+  `,
+    2
   );
 });
 

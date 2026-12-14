@@ -103,11 +103,47 @@ compare(
   ["a b", "7 undefined", "undefined undefined"]
 );
 
-const refused = model(`function f() {}
-  const list = { length: { valueOf() { throw 17; } }, get 0() { console.log("read item"); } };
-  f.apply(null, list);`);
-assert.deepEqual(refused.out, []);
-assert.match(refused.unknown, /unsupported apply length conversion/);
+compare(
+  `"use strict";
+  const marker = {};
+  function f() { console.log("unexpected target"); }
+  const length = { valueOf() { throw marker; } };
+  try { f.apply(null, { length, get 0() { console.log("unexpected index"); } }); }
+  catch (e) { console.log(e === marker); }`,
+  ["true"]
+);
+
+compare(
+  `"use strict";
+  const receiver = {};
+  function target(a) { console.log("target", this === receiver, a); }
+  const length = {
+    get valueOf() {
+      console.log("method", this === length);
+      return function() { console.log("convert", this === length); return "1.9"; };
+    },
+    toString() { throw 9; }
+  };
+  const list = {
+    get length() { console.log("length"); return length; },
+    get 0() { console.log("index"); return 7; },
+    get 1() { throw 10; }
+  };
+  target.apply(receiver, list);`,
+  ["length", "method true", "convert true", "index", "target true 7"]
+);
+
+compare(
+  `function target(a) { console.log(a); }
+  const length = {
+    valueOf() { console.log("valueOf"); return {}; },
+    get toString() { console.log("fallback"); return function() { return this === length ? 1 : 0; }; }
+  };
+  target.apply(null, { length, 0: "ok" });
+  try { target.apply(null, { length: { valueOf: 0, toString() { return {}; } } }); }
+  catch (e) { console.log("invalid", typeof e); }`,
+  ["valueOf", "fallback", "ok", "invalid object"]
+);
 
 function abrupt(length) {
   return `function f() { console.log("called"); }
