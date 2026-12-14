@@ -2797,6 +2797,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.LiveClosureSource.dispatch_frame",
         "EsmSplit.Approaches.Operations.LiveClosureSource.dispatch_le",
         "EsmSplit.Approaches.Operations.LiveClosureSource.dispatch_lookup",
+        "EsmSplit.Approaches.Operations.LiveClosureSource.read_frame",
         "EsmSplit.Approaches.Operations.LiveClosureSource.replay_installed",
         "EsmSplit.Approaches.Operations.LiveClosureSource.run_stock",
     ],
@@ -2836,6 +2837,25 @@ executable_test(
         "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
+)
+
+lean_library(
+    name = "operations_recursive_source",
+    testonly = True,
+    srcs = ["Operations/RecursiveSource.lean"],
+    module_system = True,
+    deps = [":operations_live_closure_source"],
+)
+
+lean_proof_test(
+    name = "recursive_source_axioms_test",
+    modules = ["Operations.RecursiveSource"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.RecursiveSource.call_stock",
+        "EsmSplit.Approaches.Operations.RecursiveSource.intrinsic",
+        "EsmSplit.Approaches.Operations.RecursiveSource.run_stock",
+    ],
+    deps = [":operations_recursive_source"],
 )
 
 lean_library(
