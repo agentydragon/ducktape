@@ -542,7 +542,7 @@ test("a Window expando is a global property that globalThis, window and self sha
       JSON.stringify({ version: 1, profile: "window", ...extra, startup: { expandos, ...extra.startup } })
     );
   write();
-  // Zod's shape: create the shared config once, then read it back through the global.
+  // Create the shared config once, then read it back through the global.
   const writes = `
     if (globalThis._config !== undefined) throw 1;
     var _a;

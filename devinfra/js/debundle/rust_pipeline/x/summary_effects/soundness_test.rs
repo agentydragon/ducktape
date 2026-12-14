@@ -828,20 +828,20 @@ fn tier0_derivation_classifies_callee_families() {
                  var requireThing = commonJS((exports) => { exports.value = 1; });",
             ),
             (
-                "memo-style component wrapper",
+                "tagged object wrapper",
                 Pure,
-                "const tag = Symbol.for('memo');\n\
-                 function memo(type, compare) {\n\
-                   return { $$typeof: tag, type, compare: compare === void 0 ? null : compare };\n\
+                "const marker = Symbol.for('fixture.wrapper');\n\
+                 function wrapValue(value, compare) {\n\
+                   return { kind: marker, value, compare: compare === void 0 ? null : compare };\n\
                  }\n\
-                 const Component = memo((props) => props.children);",
+                 const result = wrapValue((item) => item.value);",
             ),
             (
-                "forwardRef-style component wrapper",
+                "callback wrapper",
                 Pure,
-                "const tag = Symbol.for('forward_ref');\n\
-                 const forwardRef = (render) => ({ $$typeof: tag, render });\n\
-                 const Component = forwardRef((props, ref) => null);",
+                "const marker = Symbol.for('fixture.callback');\n\
+                 const wrapCallback = (render) => ({ kind: marker, render });\n\
+                 const result = wrapCallback((item, context) => null);",
             ),
             (
                 "lazy-thunk wrapper that registers a reset hook",

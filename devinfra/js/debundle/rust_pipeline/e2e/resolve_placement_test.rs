@@ -100,10 +100,10 @@ fn tree_placement_needs_no_output_root_for_single_or_batch() {
 }
 
 #[test]
-fn subset_projects_omitted_generated_targets_but_keeps_original_chunk_requests() {
-    const ENCODE: &str = "packages/excalidraw/data/encode";
-    const JSON: &str = "packages/excalidraw/data/json";
-    const EMPTY: &str = "packages/excalidraw/data/empty";
+fn ownership_subset_projects_omitted_generated_targets_but_keeps_original_chunk_requests() {
+    const ENCODE: &str = "content/encode";
+    const JSON: &str = "content/json";
+    const EMPTY: &str = "content/empty";
     let fixture = write_tree_fixture(&TreeFixture {
         chunks: &[
             (
@@ -125,9 +125,9 @@ imports:
   - module: retained
   - module: omitted
   - chunk: editor
-  - { chunk: editor, module: packages/excalidraw/data/encode }
-  - { chunk: editor, module: packages/excalidraw/data/json }
-  - { chunk: editor, module: packages/excalidraw/data/empty }
+  - { chunk: editor, module: content/encode }
+  - { chunk: editor, module: content/json }
+  - { chunk: editor, module: content/empty }
 "#,
             ),
             (
@@ -139,15 +139,15 @@ imports:
                 "members:\n  - selector: { binding: { name: omitted } }\n",
             ),
             (
-                "editor/packages/excalidraw/data/encode.yaml",
+                "editor/content/encode.yaml",
                 "members:\n  - selector: { binding: { name: encode } }\n",
             ),
             (
-                "editor/packages/excalidraw/data/json.yaml",
+                "editor/content/json.yaml",
                 "members:\n  - selector: { binding: { name: json } }\n",
             ),
             (
-                "editor/packages/excalidraw/data/empty.yaml",
+                "editor/content/empty.yaml",
                 "members:\n  - selector: { binding: { name: empty } }\n",
             ),
         ],
@@ -159,7 +159,7 @@ imports:
         .open(&config)
         .unwrap()
         .write_all(
-            b"chunk_imports:\n  main:\n    - chunk: editor\n    - { chunk: editor, module: packages/excalidraw/data/encode }\n    - { chunk: editor, module: packages/excalidraw/data/json }\n    - { chunk: editor, module: packages/excalidraw/data/empty }\n",
+            b"chunk_imports:\n  main:\n    - chunk: editor\n    - { chunk: editor, module: content/encode }\n    - { chunk: editor, module: content/json }\n    - { chunk: editor, module: content/empty }\n",
         )
         .unwrap();
 

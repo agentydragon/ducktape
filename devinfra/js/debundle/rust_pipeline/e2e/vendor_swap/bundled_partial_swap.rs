@@ -284,26 +284,24 @@ fn bundled_partial_swap_rewrites_materialized_named_alias_references() {
 
 #[test]
 fn bundled_partial_swap_rewrites_non_exported_local_helper_in_vendor_chunk() {
-    // Zod's public surface can be swapped while a residual app schema in the
-    // same vendor chunk still calls an internal zod helper that Vite did not
-    // export. The `local` override is the spec-level escape hatch for that
-    // case: rewrite every residual call to the generated facade and then let
-    // the strip pass remove the original helper.
+    // Replacing a package export can leave a local helper in the same vendor
+    // chunk. The `local` override maps residual calls to the generated facade;
+    // a shadowed parameter must continue to call its own function.
     const VENDOR_PATH: &str = "static/vendor.js";
-    const PACKAGE_NAME: &str = "zod";
-    const PACKAGE_VERSION: &str = "4.1.12";
+    const PACKAGE_NAME: &str = "schema-kit";
+    const PACKAGE_VERSION: &str = "1.0.0";
 
     let (ws, bundle_path) = setup_bundled_partial_swap(
-        "zod.esbuilt.js",
-        "const Zod = { instanceof: Ctor => `package:${Ctor.name}` };\n\
-         export { Zod };\n",
+        "schema-kit.esbuilt.js",
+        "const SchemaKit = { describeType: Ctor => `package:${Ctor.name}` };\n\
+         export { SchemaKit };\n",
         &[
             (
                 VENDOR_PATH,
-                "function nY(Ctor) { return `vendor:${Ctor.name}`; }\n\
-                 const shorthand = { nY };\n\
-                 const schema = shorthand.nY(URL);\n\
-                 const shadowed = ((nY) => ({ nY }).nY(URL))(Ctor => `shadow:${Ctor.name}`);\n\
+                "function describeType(Ctor) { return `vendor:${Ctor.name}`; }\n\
+                 const shorthand = { describeType };\n\
+                 const schema = shorthand.describeType(URL);\n\
+                 const shadowed = ((describeType) => ({ describeType }).describeType(URL))(Ctor => `shadow:${Ctor.name}`);\n\
                  export const keep = `${schema}|${shadowed}`;\n",
             ),
             (
@@ -318,11 +316,11 @@ fn bundled_partial_swap_rewrites_non_exported_local_helper_in_vendor_chunk() {
         PACKAGE_NAME,
         PACKAGE_VERSION,
         "index.js",
-        "const inst = Ctor => `package:${Ctor.name}`;\nexport { inst as instanceof };\n",
+        "const describe = Ctor => `package:${Ctor.name}`;\nexport { describe as describeType };\n",
     );
 
     let spec = ws.transform_spec(
-        json!({VENDOR_PATH: bundled_vendor("local helper bundled partial swap fixture", &bundle_path, &[(PACKAGE_NAME, bundled_package(PACKAGE_VERSION, "index.js", "Zod", Some("Zod")))], &[("zodInstanceof", swap_symbol(PACKAGE_NAME, PartialSwapKind::Named, Some("instanceof"), Some("nY")))])}),
+        json!({VENDOR_PATH: bundled_vendor("local helper bundled partial swap fixture", &bundle_path, &[(PACKAGE_NAME, bundled_package(PACKAGE_VERSION, "index.js", "SchemaKit", Some("SchemaKit")))], &[("schemaDescribeType", swap_symbol(PACKAGE_NAME, PartialSwapKind::Named, Some("describeType"), Some("describeType")))])}),
     );
     assert_success(&ws.run_spec(&spec, &[(PACKAGE_NAME, &package_root)]));
     assert_probe_output(
