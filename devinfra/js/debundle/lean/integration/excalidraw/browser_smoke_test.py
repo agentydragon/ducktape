@@ -176,7 +176,7 @@ async def test_split_script(playwright_driver: Playwright, tmp_path: Path, case:
                 await check_split_scripts(responses, targets)
 
 
-async def test_original_editor_replacement_routes(tmp_path: Path) -> None:
+async def test_split_script_replacement_routes(tmp_path: Path) -> None:
     module = "split/helper.mjs"
     source = tmp_path / "original" / "chunk-HASH.js"
     source.parent.mkdir()
@@ -327,15 +327,17 @@ async def test_bare_import(playwright_driver: Playwright, bare_import_routes: li
                         assert event == [True, "TypeError"]
 
 
-async def test_native_metadata_preset(playwright_driver: Playwright, editor_app: Starlette, tmp_path: Path) -> None:
+async def test_native_metadata_preset(playwright_driver: Playwright, tmp_path: Path) -> None:
+    index = tmp_path / "index.html"
+    index.write_text("<!doctype html>")
     source = tmp_path / "record.mjs"
     source.write_text(
         "var read = () => import.meta.env.MODE; var meta = () => import.meta; "
         "var render = () => 42; export { read, meta, render };"
     )
-    editor_app.router.routes.insert(0, serve_file(source.name, source))
+    app = Starlette(routes=[serve_file("", index), serve_file(source.name, source)])
     async with (
-        serve_app_in_loop(editor_app) as origin,
+        serve_app_in_loop(app) as origin,
         deterministic_browser_context(
             playwright_driver, viewport={"width": 800, "height": 600}, frozen_now_ms=None
         ) as context,
