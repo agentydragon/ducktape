@@ -9,6 +9,7 @@ js_binary(
     name = "lean",
     data = [":extract"],
     entry_point = "lean.mjs",
+    visibility = ["//devinfra/js/debundle/lean:__pkg__"],
 )
 
 js_test(
