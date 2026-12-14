@@ -66,6 +66,33 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
 
 ## Decision
 
+### PostgreSQL
+
+- PostgreSQL egress is enabled only when the central proxy has a complete `postgres` settings
+  block and the Sandbox relay has a PostgreSQL listener. The listener carries a reserved CONNECT
+  over the relay's workload SVID; it never dials that CONNECT authority.
+- Client TLS must name the upstream host with SNI. The proxy authenticates the client using the
+  declared credential's placeholder, and independently authenticates upstream using the Secret
+  password. It accepts PostgreSQL protocol 3.0 and preserves the requested database, user and
+  ordinary startup parameters; replication startup is refused. The client verifies the interception certificate and the proxy verifies the
+  upstream certificate against its configured roots.
+- A `postgres` rule grants one exact hostname, upstream port and login role, and a set of database
+  names. The credential must be Secret-backed and declare `postgresPassword`. HTTP rules cannot
+  grant PostgreSQL. If matching rules disagree about the port, credential or private-address
+  permission, admission fails. The proxy resolves and pins the authorized destination and records
+  its redacted admission before dialing. SQL operations are governed by the upstream role; the
+  proxy does not inspect queries or log their contents.
+- Each session owns one upstream connection. Revoking its Identity or matching grant, or changing
+  the substituted credential, closes the session under the existing live-policy watch semantics.
+  Separate cancellation connections use identity-bound random handles, never the upstream key.
+  An encrypted database notification routes cancellation to the owning replica, which checks
+  the live grant again and sends the actual key only over verified TLS to the pinned upstream.
+  Cancellation is best-effort during a notification listener outage or while replicas use
+  different interception CA keys. A cancel notification expires after its original budget,
+  including time queued on the receiving replica. No cancellation key or credential is persisted
+  in history. Drain gives PostgreSQL sessions a separate grace period before closing them, even
+  if a query is still active.
+
 - Exact configured first-party TLS authorities use opaque CONNECT after hop authentication.
   Each destination terminates TLS, resolves the workload SVID and applies its own authorization.
   Central cannot read these calls or assert their caller. Other destinations retain normal rules
@@ -98,6 +125,10 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   A rule names a credential; the credential names the targets. Its source is exactly one of
   `secretRef`, preserving the central-held Secret behavior, or `kubernetesServiceAccount`, naming
   an account the proxy acts as on its own API server.
+  Each credential reference carries an EgressCredential UID pin. The proxy substitutes only when
+  that nonempty, nonzero UID matches the live definition. Missing pins and the zero UUID fail
+  closed, even when the name resolves; `agentplane egress rules` omits presentation details for
+  an unresolved pin.
 - **A Kubernetes account is acted as by impersonation.** A `kubernetesServiceAccount` credential
   names a namespace and a ServiceAccount on the API server the proxy's own credential reaches. A
   named API server is the intended extension for remote clusters, not modelled for lack of a use
@@ -204,8 +235,7 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   calls require TLS on that same port. Probes and independently authorized operator methods use
   the same TLS gRPC server. Operator callers verify the proxy service SVID and retain their bearer
   audience/account policy; a Sandbox SVID never authorizes an operator method. Plaintext is refused.
-- `agentplane egress guide` and `agentplane egress guide credentials` print the bundled Markdown
-  workflow guides without requiring a service connection. Effective access comes from the live
+- `agentplane guide /egress/index.md` and `agentplane guide /egress/credentials.md` read Markdown workflow guides from the shared guide service. Effective access comes from the live
   authenticated rules response.
 - The admitted host is resolved by the proxy, never by the sandbox. A host with any address that
   is not globally reachable unicast — loopback, private, link-local, carrier-grade NAT, multicast,
@@ -265,9 +295,10 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   raw exceptions, and Kubernetes object payloads are not recorded. An unauthenticated attempt has
   no claimed identity; a recorded Pod UID is a snapshot, not a reference to a live object.
 - Recent history is shared PostgreSQL state, not a per-replica ring. Replacing a proxy does not
-  remove committed history. `ListDecisions` selects one subject -- a ServiceAccount or an Identity by
-  name (`at` is decision time) -- or the requests that never authenticated. A lookup spans every
-  workload that has run as that account, or every incarnation of that Identity name.
+  remove committed history. `ListDecisions` and `WatchDecisions` accept a ServiceAccount,
+  unauthenticated requests, or `exact_identity` with the authenticated name and UID. Exact queries
+  exclude decisions without a recorded UID; legacy attribution stays unknown and is never inferred
+  from a same-named Identity. `at` is decision time.
 - `WatchDecisions` sends a complete snapshot on subscribing, then added decisions and removed event
   IDs as the bounded window changes. Records are immutable and ordered by decision time and event ID;
   removals include expiry and capacity eviction. A quiet, healthy history feed sends heartbeats; a lost feed or failed history read ends the stream
@@ -303,9 +334,9 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
 - Retention defaults to seven days and is a visibility bound: queries exclude expired records, and
   bounded indexed cleanup deletes them eventually. Database outages delay physical cleanup, not
   the visible time window.
-- Schema changes are Goose-managed in the serving binary and run before it opens listeners. The
-  embedded migrations preserve existing history when taking over the verified Alembic baseline;
-  Goose serializes concurrent startup migrations. A startup probe gates readiness, while old
+- Schema changes are Goose-managed in the serving binary and run before it opens listeners. Goose
+  serializes concurrent migrations. The [history baseline](README.md#decision-history) preserves
+  earlier decisions without inventing Identity UIDs. A startup probe gates readiness, while old
   replicas may continue enforcing, so every migration must support writer overlap.
 
 ## Replica scope

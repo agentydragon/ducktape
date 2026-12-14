@@ -3,8 +3,11 @@
 Status: **existing-environment delegation implemented; natural-agent usability is an operator
 follow-up; fresh provisioning deferred.** The workflow capstone is tracked under
 [`THREAD_CREATE_AUTHORIZATION`](task_dag.md#thread_create_authorization--caller-privilege-delegation-capstone).
-The implemented surface is the [`session_delegation` Action group](../action_service/session_delegation/README.md)
-(`environments__{list,get,resume}` and seven `sessions__*` tools), the [Session CLI](../docs/agent_cli.md)
+[Session access](../policy/sessionaccess/README.md) implies read and control for the execution
+Identity. Other Identities need explicit grants; control includes read. Creation always needs
+an explicit grant, even for self, plus `bind_session` for placement. A receipt grants no control.
+See the [`environments`, `sessions` and `history` Actions](../action_service/session_delegation/README.md),
+the [Session CLI](../docs/agent_cli.md)
 and the maintained [Session delegation guide](../action_service/docs/agents/session_delegation.md),
 over [Dispatcher authorization](../session_dispatcher/dispatcher/SPEC.md), [retained History
 access](../history_service/README.md) and the [delegated authorization contract](../docs/delegated_authorization.md),

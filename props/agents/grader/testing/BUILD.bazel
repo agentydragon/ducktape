@@ -12,6 +12,8 @@ py_library(
         "//openai_utils/testing:responses",
         "//props/agents/grader:drift_handler",
         "//props/agents/grader:tools",
-        "@pypi//more_itertools",
+        "//props/core:ids",
+        "//props/db:database",
+        "@pypi//sqlalchemy",
     ],
 )

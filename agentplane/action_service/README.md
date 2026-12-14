@@ -4,7 +4,7 @@ This package is the standalone canonical coordinator for ActionRequests. It owns
 schema and ActionRequest lifecycle; the Agentplane integration app, Haku Console, BFFs, and
 external harnesses remain clients rather than state owners.
 
-Agent entry point: `agentplane actions guide` ([source](docs/agents/llms.txt)), with lifecycle,
+Agent entry point: `agentplane guide /actions/index.md` ([source](docs/agents/index.md)), with lifecycle,
 recovery and Kubernetes/grant workflows. The Action, operator decision, and linkage APIs are
 defined by their [protobuf contracts](api/contracts/README.md); the Web Push schema remains in
 [web_push_service.proto](api/web_push/web_push_service.proto). The integration app exposes its own generated
@@ -96,9 +96,9 @@ ServiceAccount requests keep their recorded `caller_uid`; never reconstruct it f
 ServiceAccount lookup. Caller-delegating executors refuse requests whose required stored incarnation
 proof is absent.
 
-The `session_delegation` executor is the first caller-delegating Action surface. Its approved
+The Environment, Session Dispatcher and History executors share caller delegation. Their approved
 schemas, direct MCP name mapping, typed result shapes and unknown-outcome behavior are documented
-in [`session_delegation/README.md`](session_delegation/README.md); the shared backend trust contract
+in [Service Actions](session_delegation/README.md). The shared backend trust contract
 is [delegated authorization](../docs/delegated_authorization.md).
 
 Ownership reads, PolicySet matching, and request idempotency continue using caller namespace and name.
@@ -115,6 +115,68 @@ unrestricted reasoning. Providers run before the request is persisted and a deci
 with the insert, so no human decision or cancellation can race it and no reader sees the request
 as pending (<../docs/action_policies.md> § Evaluate once). Mandatory authorization bounds for future configurable policies are distinct
 from these optional votes.
+
+## Execution profiles
+
+An execution profile is a service-configured authority context referenced by stable ID. Set a
+nonempty `allowed_profiles` list on an Action that accepts profiles; omit it to preserve the Action's
+existing executor behavior when it is unprofiled. A one-profile Action selects that profile implicitly. An
+Action with multiple profiles requires the caller to send `execution_profile_id` in the request
+envelope, outside its arguments. The Action Service rejects unknown or disallowed IDs and never
+falls back to another profile. It stores the resolved profile snapshot with the request so a pending
+approval and its eventual execution retain the selected context.
+
+`ListExecutionProfiles` and `GetExecutionProfile` expose each profile's ID, mode and description.
+`GetAction` lists the IDs accepted for that Action. In `caller_identity` mode the backend checks the
+authenticated caller. In `action_service` mode Actions uses its workload SVID.
+
+For either mode, the caller's bound auto-approval rule must match the **resolved profile ID**, the
+Action and its arguments. A null or omitted `policy.executionProfileId` matches only unprofiled requests.
+A request without a matching rule waits for the operator, or is refused when submitted as
+`decided_only`. Use `agentplane actions policy` or MCP `get_action_policy` to inspect the caller's
+effective rules.
+
+For example, an executor-generated Action can receive a profile allowlist without duplicating its
+schema or description:
+
+```yaml
+execution_profiles:
+  caller_identity:
+    mode: caller_identity
+    description: >-
+      Use the Identity that submitted this Action request. The owning backend checks the caller's current permissions.
+  action_service:
+    mode: action_service
+    description: >-
+      Use the Actions workload SVID after verifying the target Environment UID.
+action_groups:
+  sessions:
+    actions:
+      change_model:
+        allowed_profiles: [caller_identity, action_service]
+```
+
+Example PolicySet rules for an unprofiled read and a caller-profile model change:
+
+```yaml
+rules:
+  - type: action_auto_approve
+    policy:
+      type: exact_actions
+      executionProfileId: null
+      actions:
+        history: [read_turns]
+  - type: action_auto_approve
+    policy:
+      type: exact_actions
+      executionProfileId: caller_identity
+      actions:
+        sessions: [change_model]
+```
+
+Install the selector-aware PolicySet CRD and roll PolicyService, the Crossplane provider and Actions
+before publishing rules with a named selector. Older readers can ignore the field and broaden a
+grant. Withdraw those rules before rolling back to a version that ignores the selector.
 
 ## Cancellation
 
@@ -211,17 +273,19 @@ settings. See the edge's [Go OAuth configuration](../mcp_edge/cmd/config.go), th
 [authorization server](../mcp_edge/internal/authserver/authserver.go), and the
 [ConnectionService contract](../mcp_edge/api/connection/connection_service.proto).
 
-| Tool                         | Use                                                                                                                                                            |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_actions`               | Compact `{group, name, available}` entries; optional group filter, `limit` (default 30, max 100), keyset `after`/`next_after`.                                 |
-| `get_action_group`           | One group's availability, MCP connection state and per-tool schema warnings.                                                                                   |
-| `get_action_policy`          | The effective policy of a `target`: `"self"` (default) or a named Sandbox or ServiceAccount; its bindings, the sets that resolved, and the auto-approval list. |
-| `get_action`                 | One definition by group/name, including schema-validation status. `include_fields` selects `input_schema` and `description`; omitted/empty excludes both.      |
-| `request_action`             | The request envelope under `request`, validated as on HTTP; a used key is refused. Answers like `get_action_result`, or `respond_with: receipt`.               |
-| `get_action_request`         | One own-caller receipt by exactly one of `request_id` or `idempotency_key`; the key lookup recovers a submission whose response was lost.                      |
-| `get_action_result`          | The outcome as the tool that ran answered, named and waited on like `get_action_request`; see below.                                                           |
-| `cancel_action_request`      | Own-caller pre-claim cancellation by request ID, without a version; returns canonical outcome and receipt.                                                     |
-| `list_action_request_events` | One own-caller event page; `after_sequence`, `limit`, optional `next_after_sequence`.                                                                          |
+| Tool                         | Use                                                                                                                                                                   |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_actions`               | Compact `{group, name, available, allowed_profiles}` entries; optional group filter, `limit` (default 30, max 100), keyset `after`/`next_after`.                      |
+| `get_action_group`           | One group's availability, MCP connection state and per-tool schema warnings.                                                                                          |
+| `get_action_policy`          | The effective policy of a `target`: `"self"` (default) or an Identity by UID; its bindings, the sets that resolved, and the auto-approval list.                       |
+| `get_action`                 | One definition by group/name, including accepted profile IDs and schema-validation status. `include_fields` selects `input_schema` and `description`.                 |
+| `list_execution_profiles`    | Configured profile IDs and non-secret descriptions.                                                                                                                   |
+| `get_execution_profile`      | One configured profile's ID, mode and description.                                                                                                                    |
+| `request_action`             | The request envelope under `request`, including optional `execution_profile_id`; a used key is refused. Answers like `get_action_result`, or `respond_with: receipt`. |
+| `get_action_request`         | One own-caller receipt by exactly one of `request_id` or `idempotency_key`; the key lookup recovers a submission whose response was lost.                             |
+| `get_action_result`          | The outcome as the tool that ran answered, named and waited on like `get_action_request`; see below.                                                                  |
+| `cancel_action_request`      | Own-caller pre-claim cancellation by request ID, without a version; returns canonical outcome and receipt.                                                            |
+| `list_action_request_events` | One own-caller event page; `after_sequence`, `limit`, optional `next_after_sequence`.                                                                                 |
 
 Every tool that returns a wide model takes `include_fields` as a **pure allowlist over every
 top-level field of that model** (top-level only, never a dotted path into a nested one), defaulting
@@ -231,10 +295,11 @@ neither `input_schema` nor `description`; `get_action_policy` defaults to `subje
 `bindings`, widened by naming `auto_approve_if`; and
 `get_action_request`/`cancel_action_request`, and `request_action` under `respond_with: receipt`,
 default to `id`/`state`/`version`/
-`created_at`/`updated_at` on the receipt -- `state` alone already distinguishes
+`created_at`/`updated_at`/`execution_profile` on the receipt -- `state` alone already distinguishes
 pending/allowed/denied/dispatching/running/succeeded/failed/cancelled without naming `execution` --
 widened by naming `input` (the submitted `idempotency_key`/`action`/`arguments`/`title`/
-`description`, echoed back as one unit), `caller`, `caller_uid`, `decision`, or `execution`.
+`description`/`execution_profile_id`, echoed back as one unit), `caller`, `caller_uid`, `decision`,
+`execution`, or `execution_profile`.
 Naming only the wide fields you want **replaces** the default rather
 than adding to it, so keeping the compact fields alongside a widened one means naming both.
 `cancel_action_request`'s nested `request` is gated the same way, under its own `include_fields`.
@@ -247,11 +312,10 @@ claim, without a version parameter. It returns the canonical outcome (`cancelled
 executor. The cancelled receipt stays readable by request ID or submission key. It is independent
 of cancelling or disconnecting a wait.
 
-`get_action_result` presents an outcome as an MCP tool result (see the
-[implementation](../mcp_edge/internal/mcpserver/results.go)): an MCP group's stored `CallToolResult` is
-relayed with all content blocks, and a Sandbox group's
-stored JSON object is returned as structured content with the same JSON in one text block. A request
-still waiting on its decision or execution says so as an ordinary result; a denied, cancelled, failed
+`get_action_result` uses the [Action result formatter](actionresult/results.go) shared with the sampler.
+It relays an MCP group's stored `CallToolResult` with all content blocks. For other supported executors,
+it returns the stored JSON object as structured content and repeats that JSON in one text block.
+A request still waiting on its decision or execution says so as an ordinary result. A denied, cancelled, failed
 or unknown one is an error result carrying the decision's note or reason, or the executor's error.
 `request_action` answers the same way once its wait ends unless asked for its receipt, so an Action a
 policy approves comes back as its tool's own answer from the one call. A receipt's `execution` has
@@ -283,6 +347,12 @@ group descriptions, or hidden schemas through nested payloads.
 
 ### Direct tools
 
+For a direct tool with multiple allowed profiles, set `direct_tool_profile_id` on its Action
+definition to one of those IDs and include the Action in the group's `direct_tools`. The tool
+description names the profile, and the flat tool arguments stay the Action's own arguments.
+A direct call submits that exact ID with `decided_only`. The generic `request_action` tool can
+submit any allowed profile and wait for an operator when needed.
+
 A group's `direct_tools` names Actions an external Connection also gets as MCP tools of their own
 ([implementation](../mcp_edge/internal/mcpserver/direct.go)), named `<group>__<action>` with the Action's
 schema, description, title and annotations (mirrored from an MCP backend's `tools/list`, declared by
@@ -294,7 +364,7 @@ A call is submitted as decided-only with a server-minted idempotency key and the
 `Direct tool call`. If no policy approves it, nothing is persisted; the MCP error gives the policy
 reasons and points at `request_action`. A decided call waits up to the MCP edge's
 `direct_wait_seconds` setting, capped by `max_wait_seconds`, and answers through the same MCP result
-formatter (see the [implementation](../mcp_edge/internal/mcpserver/results.go)) as `get_action_result`, so an
+formatter as `get_action_result`, so an
 unfinished one names its request to keep waiting on. A configured name the caller's
 policy does not cover still resolves, so it is refused with a reason rather than unknown. Listing
 is per request with no `tools/list_changed`: a client holding an older list only meets refusals,
@@ -340,14 +410,13 @@ attempt from being replayed.
 
 `cmd/main.go` builds a supervised `mcpexec.Executor` for each `catalog.MCPBinding`, a
 `sandbox.Executor` for each `catalog.PodBinding`, an `orchestrationv1.Executor` for each
-`catalog.OrchestrationBinding` and a `sessiondelegation.Executor` for each
-`catalog.SessionDelegationBinding`. The MCP executor discovers upstream tools through
+`catalog.OrchestrationBinding` and the owning service executor for each
+`catalog.ServiceBinding`. The MCP executor discovers upstream tools through
 its Go SDK session; Sandbox Actions come from the configured template roster and are offered after
 startup validation ([sandbox Actions](sandbox/README.md)). The orchestration Actions launch Session
 Sandboxes and drive their Sessions through the Session Dispatcher, a stopgap that acts with this
 service's own authority on each request's Decision ([orchestration Actions](orchestration_v1/README.md)).
-The session delegation Actions forward each request's Identity incarnation to the Environment Service,
-Session Dispatcher and History Service ([session delegation Actions](session_delegation/README.md)).
+[Service Actions](session_delegation/README.md) use the selected execution profile for every backend call.
 Echo is only an explicitly injected test executor, never a production default.
 
 An empty catalog starts with no offered actions. An explicitly configured missing/non-file YAML
@@ -400,19 +469,26 @@ binding maxima; execution uses stable hard ceilings and clips requests to curren
 inventory. Preserve that distinction when changing the builder: a previously admitted request must
 survive a settings change. Other input constraints agree across advertisement and typed decoding.
 
-### Execution schema-check diagnostics
+### MCP discovery and execution
 
-A failed execution-time `tools/list` fails as `EXECUTION_ERROR_KIND_MCP_UNAVAILABLE` and adds the
-elapsed schema-check time and connection age (since client initialization) to the execution error's
-`McpUnavailable` diagnostics and a warning log; only the log names the error's Go type. SDK-wrapped errors remain opaque; use
-the HTTP client's existing status log for correlation rather than traversing arbitrary error graphs. No exception text, headers, URLs, response bodies
-or raw MCP session IDs are copied into these diagnostics.
+The supervisor publishes one complete, compiled catalog per group and replica. Execution checks the
+arguments against that snapshot without a separate `tools/list`. Before `tools/call`, it renews the
+lease and checks that the session and schema are still current. A notification invalidates the
+snapshot immediately, including a discovery already in flight. The supervisor lists again before
+dispatch resumes. A late notification from a retired session has no effect.
 
-This is observability, not a retry or network-policy change. For an operator-authorized reproduction,
-compare read-only `tools/list` immediately after connection, after an idle interval on that connection,
-and on a fresh connection after failure. Correlate with backend/proxy evidence; do not automatically
-retry `tools/call` or report recovery merely because catalog refresh succeeds. Deployment and live
-reproduction require separate authorization; unit/HTTP-peer tests do not establish the live cause.
+Every group also polls, including servers that send no notifications. With the default timings,
+the supervisor starts a refresh 15 seconds before the five-minute snapshot expires. A slow refresh
+can leave a gap in availability. A silent change can go undetected until the next refresh, so the
+backend must still enforce its own schema and permissions. The SDK's list cache cannot extend this
+window. Operator previews perform their own read-only discovery.
+
+Discovery never grants authority. Dispatch still checks grants under the claim locks. OAuth
+requests check the live linkage and reject a changed bearer until a new session discovers its
+tools. If availability changes after the claim, execution can fail with
+`EXECUTION_ERROR_KIND_MCP_UNAVAILABLE` before sending the call. Check the group's last discovery
+and lifecycle diagnostics for the cause. No request timings are attached to a local refusal.
+A transport failure during the call leaves the outcome unknown. Never replay the call automatically.
 
 Operators follow linkage through the app's generated HTTP/JSON facade at
 `GET /v1/operator/mcp-servers:watch`: newline-delimited ProtoJSON frames contain bounded snapshot
@@ -448,7 +524,7 @@ is accepted.
 Identities and maintains the effective Action-rule index. The generated policy view and admission use
 the same missing, refused and resolved-set information; the Action Service does not write PolicyBinding
 status. The Go
-[`policies.Provider`](internal/admission/policies/provider.go) evaluates valid `action_auto_approve` rules at admission;
+[`policies.Provider`](internal/admission/policies/provider.go) evaluates `action_auto_approve` rules at admission;
 a matching allow records `PolicyEvidence`, including the matched rule and any resolved GitHub
 repository. A set has no deny form: no match leaves the request for a human. The Go
 [`rpc.SubmitActionRequest`](internal/rpc/submit.go) validates arguments and decides before persistence.
@@ -456,6 +532,10 @@ repository. A set has no deny form: no match leaves the request for a human. The
 The Go admission implementation lives under `internal/admission`; the Python `policies/`
 authoring package and its `resources` target remain at their existing path for cdk8s and
 system-test consumers.
+
+Use `GetActionPolicy` or `WatchActionPolicy` with `identity.name` and `identity.uid` to inspect an exact
+Identity incarnation. Both methods also accept `subject.namespace` and `subject.name` for a
+ServiceAccount. See the [policy read and watch contract](SPEC.md#action-policies).
 
 The Go integration app obtains PolicySet names from the Policy Controller's
 `ListPolicySetNames` gRPC API through [`AppService.GetSandboxForm`](../app/internal/httpapi/appconfigapi.go).
@@ -516,7 +596,7 @@ Connection delegation methods. The live effective Identity's PolicyBindings rema
 grants. An actor's own bindings or reader role never become the effective caller's grants.
 
 The optional `session_delegation_service` setting names only the Central Sampler SVID. It admits
-Session-provenance calls to `ListActionGroups`, `SubmitActionRequest`, `ListActionRequests`,
+Session-provenance calls to `ListActionGroups`, `ListExecutionProfiles`, `GetExecutionProfile`, `SubmitActionRequest`, `ListActionRequests`,
 `GetActionRequest`, and `WatchActionRequest`; all other methods remain refused. The sampler receives
 no direct service-reader or bearer role, and its effective Identity still needs its own live Action
 PolicyBinding. This receiver setting defaults to disabled. Release and pin the receiver image before
@@ -578,9 +658,16 @@ The operator-only `/v1/operator/mcp-servers:watch` follows committed linkage/tok
 every replica, and sends an `upsert` when a linked token expires without a write. The watch starts
 with bounded `snapshot` chunks and `snapshot_complete`, then sends `upsert` frames as rows change.
 The service rechecks authorization before every frame and ends at bearer expiry or with
-`reconnect_required`. `/v1/operator/action-groups:watch` follows the local MCP supervisor's
-catalog/health transitions; health is replica-local, not an invented cluster aggregate. The app
-follows these facade watches independently and joins their latest snapshots by group key/server ID
+`reconnect_required`.
+
+`WatchActionGroups` includes every executor kind by default. The MCP tab selects
+`/v1/action-groups:watch?executorKinds=EXECUTOR_KIND_MCP` for replica-local health.
+An optional field mask selects fields relative to each group. The key always survives.
+Only changes to the authorized projection trigger upserts. `WatchExecutionProfiles`
+sends a complete snapshot on connect and renews on drain. Profile configuration is static
+per replica. Its optional mask always retains the profile ID.
+The app
+follows the MCP linkage and group watches independently and joins their latest snapshots by group key/server ID
 rather than coupling their change rates.
 
 The optional `web_push` configuration enables browser subscription storage and background delivery:

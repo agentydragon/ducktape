@@ -2,11 +2,11 @@
 //! slots intact against census writes it overrides, which the program graph
 //! lists, and is refuted by a write on a named family's exact object.
 
-use debundle_e2e_graph_support::{FixtureGraphExt, source_unit_for_binding};
+use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
 use debundle_e2e_support::*;
 
-/// zod's shape: a descriptor installed on an instance's prototype under a
-/// caller-supplied key, so the receiver may be any native object.
+/// A descriptor installed on an instance's prototype under a caller-supplied
+/// key, so the receiver may be any native object.
 const INSTALL: &str = "function install(instance, name, value) { Object.defineProperty(Object.getPrototypeOf(instance), name, { value }); }";
 
 fn source(extra: &str) -> String {
@@ -48,8 +48,7 @@ fn named_families_stay_intact_and_overrides_are_listed() {
         assert_preserved_entry_output(&fixture, "0 42\n");
         assert_all_emitted_js_checks(&fixture);
         let graph = fixture.dependency_graph();
-        let node_id = source_unit_for_binding(&graph, "collection");
-        let node = graph.nodes.iter().find(|node| node.id == node_id).unwrap();
+        let node = node_declaring(&graph, "collection");
         let report = serde_json::to_value(node).unwrap();
         assert_eq!(
             report["synchronous_execution"]["native_integrity_uses"][0]["program_premises"],
@@ -89,8 +88,7 @@ fn mapped_from_entries_proof_records_the_premise() {
     ));
     assert_preserved_entry_output(&fixture, "0 42\n");
     let graph = fixture.dependency_graph();
-    let node_id = source_unit_for_binding(&graph, "registry");
-    let node = graph.nodes.iter().find(|node| node.id == node_id).unwrap();
+    let node = node_declaring(&graph, "registry");
     let report = serde_json::to_value(node).unwrap();
     assert!(
         report["synchronous_execution"]["native_integrity_uses"]

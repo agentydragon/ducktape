@@ -1,18 +1,12 @@
 load("//agentplane/app/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 
 package(default_visibility = ["//agentplane/app:__subpackages__"])
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = glob(
-        [
-            "*.ts",
-            "*.tsx",
-        ],
-        allow_empty = True,
-    ),
     visibility = ["//agentplane/app/frontend:__pkg__"],
 )
 
@@ -69,6 +63,7 @@ ts_library(
     srcs = ["accounts.ts"],
     tsconfig = TSCONFIG,
     deps = [
+        "//agentplane/app/frontend/policy:metadata",
         "//agentplane/egress/api/rules:egress_rules_pb",
         "//agentplane/policy/v1:policy_service_pb",
     ],
@@ -194,6 +189,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
+        "//agentplane/app/frontend/actions:policy",
         "//agentplane/app/frontend/egress:credential_watch",
         "//agentplane/app/frontend/policy:effective_sets",
         "//agentplane/app/frontend/policy:metadata",

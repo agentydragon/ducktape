@@ -70,10 +70,7 @@ class Property(ApiModel):
 class ProductInputDefaults(ApiModel):
     """Server-driven overrides for the product input panel's starting values.
 
-    Each field is optional: `None` means "use the frontend's hard-coded base default".
-    Deployments (e.g. `gaffer-private`) drop a `product_input_defaults` block into their
-    augur YAML to bias the UI toward sensible starting values for their real portfolio
-    without touching frontend code. `extra="forbid"` on `ApiModel` catches typos.
+    The frontend uses its own default for any field left unset in `product_input_defaults`.
     """
 
     horizon_months: PositiveInt | None = None

@@ -18,6 +18,7 @@ import (
 
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/client"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
@@ -44,7 +45,6 @@ const (
 	baseInstallation   = 11
 	forkRepository     = 200
 	forkInstallation   = 22
-	otherInstallation  = 33
 	baseRepositoryName = "owner/repo"
 )
 
@@ -101,7 +101,7 @@ func (w *world) serve(rw http.ResponseWriter, r *http.Request, path string) bool
 		reply(http.StatusOK, fmt.Sprintf(`{"id": %d, "full_name": %q}`, baseRepository, baseRepositoryName))
 	case path == "/repos/fork/repo" || path == "/repositories/200":
 		reply(http.StatusOK, fmt.Sprintf(`{"id": %d, "full_name": "fork/repo"}`, forkRepository))
-	case strings.HasSuffix(path, "/reviews"):
+	case strings.HasSuffix(path, "/reviews"), strings.HasSuffix(path, "/comments"):
 		reply(http.StatusOK, `[]`)
 	case strings.Contains(path, "/pulls/"):
 		repository := fmt.Sprintf(`{"id": %d, "full_name": %q}`, baseRepository, baseRepositoryName)
@@ -151,6 +151,7 @@ type harness struct {
 	t        *testing.T
 	db       *sql.DB
 	fake     *fixture.FakeGitHub
+	settings settings.Settings
 	world    *world
 	store    *subscriptionstore.Store
 	mailbox  *mailboxtesting.Fake
@@ -163,7 +164,8 @@ func newHarness(t *testing.T) *harness {
 	db := postgres.Open(t, database.URL)
 	h := &harness{t: t, db: db, mailbox: &mailboxtesting.Fake{}, fake: fixture.NewFake(t), world: &world{t: t, head: fixture.SHA, base: fixture.BaseSHA}}
 	h.fake.Handler = h.world.serve
-	postgres.Exec(h.t, h.db, `TRUNCATE subscription, github_installation, github_repository, github_delivery CASCADE`)
+	h.settings = h.fake.Serve()
+	postgres.Exec(h.t, h.db, `TRUNCATE subscription, github_installation, github_repository, github_delivery, github_pr_api_budget CASCADE`)
 	h.restart()
 	return h
 }
@@ -173,10 +175,17 @@ func (h *harness) restart() {
 	h.t.Helper()
 	runner := transaction.New(h.db)
 	h.store = subscriptionstore.New(h.db, runner, subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64})
-	settings := settings.DefaultSettings()
-	settings.AppID = fixture.AppID
-	sharedState := githubstate.New(h.db, runner, time.Duration(settings.FreshnessSeconds)*time.Second, publication.Adapter{})
-	h.provider = NewProvider(newTestClient(h.t, h.fake), fanout.New(h.db, runner, h.store, h.mailbox), sharedState, settings)
+	api, err := client.New(h.settings)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	publisher := publication.Adapter{Mode: h.settings.WakeMode}
+	sharedState := githubstate.New(h.db, runner, time.Duration(h.settings.FreshnessSeconds)*time.Second, publisher)
+	coordinator := fanout.New(h.db, runner, h.store, h.mailbox, publisher)
+	h.provider, err = NewProvider(api, coordinator, sharedState, h.settings)
+	if err != nil {
+		h.t.Fatal(err)
+	}
 }
 
 func (h *harness) text(query string, args ...any) string {
@@ -221,7 +230,7 @@ func (h *harness) deliver(event string, payload map[string]any) error {
 	if err != nil {
 		return err
 	}
-	_, err = h.provider.fanout.Ingest(h.t.Context(), ingest)
+	_, err = h.provider.fanout.Receive(h.t.Context(), ingest, false)
 	return err
 }
 
@@ -305,10 +314,8 @@ func (h *harness) reconcileAll(claim subscriptionstore.Claim) {
 	h.t.Fatal("subscriptions are still due after 10 reads")
 }
 
-// page is what was appended to the Session's mailbox, as a page with a cursor for each.
-func (h *harness) page(sessionID string) fixture.Page {
-	h.t.Helper()
-	return fixture.Page{Entries: fixture.MailboxEntries(h.mailbox, sessionID)}
+func (h *harness) entries(sessionID string) []fixture.Entry {
+	return fixture.MailboxEntries(h.mailbox, sessionID)
 }
 
 func (h *harness) subscription(id uuid.UUID) subscriptionstore.Subscription {

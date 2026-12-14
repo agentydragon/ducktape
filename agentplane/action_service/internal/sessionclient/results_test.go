@@ -12,7 +12,6 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -20,6 +19,7 @@ import (
 )
 
 const (
+	testSessionID   = "58cae82c-453d-4de7-ae5b-17a8f7596077"
 	secondSessionID = "ca5db09e-2b26-4518-a587-adab5a2c3f60"
 	firstInputID    = "c40dd833-326f-4be1-b42a-4bb74c76c49a"
 	secondInputID   = "input/from-direct-dispatcher-client"
@@ -27,28 +27,10 @@ const (
 
 var resultSessionID = uuid.MustParse(testSessionID)
 
-type resultDispatcherStub struct {
-	dispatcherpb.SessionDispatcherClient
-	opening    *dispatcherpb.GetSessionResponse
-	openingErr error
-	calls      int
-}
-
-func (s *resultDispatcherStub) GetSession(_ context.Context, _ *dispatcherpb.GetSessionRequest, _ ...grpc.CallOption) (*dispatcherpb.GetSessionResponse, error) {
-	s.calls++
-	return s.opening, s.openingErr
-}
-
 type resultHistoryStub struct {
 	historypb.HistoryServiceClient
-	summary    *historypb.SessionSummary
-	summaryErr error
-	read       func(*historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error)
-	readCalls  []*historypb.ReadSessionEventsRequest
-}
-
-func (s *resultHistoryStub) GetSessionSummary(_ context.Context, _ *historypb.GetSessionSummaryRequest, _ ...grpc.CallOption) (*historypb.SessionSummary, error) {
-	return s.summary, s.summaryErr
+	read      func(*historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error)
+	readCalls []*historypb.ReadSessionEventsRequest
 }
 
 func (s *resultHistoryStub) ReadSessionEvents(_ context.Context, request *historypb.ReadSessionEventsRequest, _ ...grpc.CallOption) (*historypb.ReadSessionEventsResponse, error) {
@@ -58,85 +40,6 @@ func (s *resultHistoryStub) ReadSessionEvents(_ context.Context, request *histor
 		return nil, status.Error(codes.Unavailable, "History unavailable")
 	}
 	return s.read(request)
-}
-
-func TestGetSessionComposesProtoJSONWithoutLosingEnumOrUint64Shapes(t *testing.T) {
-	dispatcher := &resultDispatcherStub{opening: &dispatcherpb.GetSessionResponse{Session: &dispatcherpb.Session{
-		SessionId: testSessionID, Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_ACCEPTED},
-	}}}
-	history := &resultHistoryStub{summary: &historypb.SessionSummary{
-		SessionId: testSessionID, CommittedCursor: math.MaxUint64,
-		FeedStatus: historypb.FeedStatus_FEED_STATUS_ACTIVE,
-	}}
-
-	got, err := GetSession(context.Background(), dispatcher, history, resultSessionID)
-	if err != nil {
-		t.Fatalf("GetSession() error = %v", err)
-	}
-	if dispatcher.calls != 1 || got.Session.Kind != SourceObserved || got.History.Kind != SourceObserved {
-		t.Fatalf("snapshot/source calls = %#v, dispatcher calls %d", got, dispatcher.calls)
-	}
-	if got.SessionID.String() != testSessionID || got.Session.Source != SourceDispatcher || got.History.Source != SourceHistory {
-		t.Fatalf("snapshot identities = %#v", got)
-	}
-	if got.Session.Value.GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_ACCEPTED ||
-		got.History.Value.GetFeedStatus() != historypb.FeedStatus_FEED_STATUS_ACTIVE || got.History.Value.GetCommittedCursor() != math.MaxUint64 {
-		t.Fatalf("typed Session and History values = %v / %v", got.Session.Value, got.History.Value)
-	}
-	encoded, err := json.Marshal(got)
-	if err != nil {
-		t.Fatalf("marshal Session snapshot: %v", err)
-	}
-	var output struct {
-		SessionID string `json:"session_id"`
-		Session   struct {
-			Value map[string]json.RawMessage `json:"value"`
-		} `json:"session"`
-		History struct {
-			Value map[string]json.RawMessage `json:"value"`
-		} `json:"history"`
-	}
-	if err := json.Unmarshal(encoded, &output); err != nil {
-		t.Fatal(err)
-	}
-	if output.SessionID != testSessionID || string(output.Session.Value["status"]) != `{"materialization":"SESSION_MATERIALIZATION_ACCEPTED"}` {
-		t.Fatalf("Session ProtoJSON status = %s in %s", output.Session.Value["status"], encoded)
-	}
-	if string(output.History.Value["feedStatus"]) != `"FEED_STATUS_ACTIVE"` || string(output.History.Value["committedCursor"]) != `"18446744073709551615"` {
-		t.Fatalf("summary ProtoJSON fields = %#v", output.History.Value)
-	}
-}
-
-func TestGetSessionPreservesMissingAndUnavailableSourcesIndependently(t *testing.T) {
-	dispatcher := &resultDispatcherStub{openingErr: status.Error(codes.Unavailable, "secret backend detail")}
-	history := &resultHistoryStub{summaryErr: status.Error(codes.NotFound, "missing")}
-	got, err := GetSession(context.Background(), dispatcher, history, resultSessionID)
-	if err != nil {
-		t.Fatalf("GetSession() error = %v", err)
-	}
-	if got.Session.Kind != SourceUnavailable || got.Session.Error == nil || got.Session.Error.Code != codes.Unavailable.String() ||
-		strings.Contains(got.Session.Error.Message, "secret") {
-		t.Fatalf("Dispatcher failure was not sanitized: %#v", got.Session)
-	}
-	if got.History.Kind != SourceNotObserved || got.History.Error != nil {
-		t.Fatalf("missing History was not distinct from an unavailable source: %#v", got.History)
-	}
-	encoded, err := json.Marshal(got)
-	if err != nil {
-		t.Fatalf("marshal partial snapshot: %v", err)
-	}
-	if strings.Contains(string(encoded), `"value"`) {
-		t.Fatalf("absent source values were serialized: %s", encoded)
-	}
-}
-
-func TestSourcePartReportsProtoJSONErrorsAtTheMarshalBoundary(t *testing.T) {
-	part := SourcePart[*dispatcherpb.Session]{
-		Kind: SourceObserved, Source: SourceDispatcher, Value: &dispatcherpb.Session{SessionId: "\xff"},
-	}
-	if _, err := json.Marshal(part); err == nil {
-		t.Fatal("marshaled a protobuf with invalid UTF-8")
-	}
 }
 
 func TestReadTurnsPagesAtCompletedTurnsAndPinsTheInitialHistoryTail(t *testing.T) {
@@ -154,11 +57,15 @@ func TestReadTurnsPagesAtCompletedTurnsAndPinsTheInitialHistoryTail(t *testing.T
 		turnEntry(5, completedTurn("provider:turn-1", eventpb.TurnStatus_TURN_STATUS_COMPLETED, "")),
 	}
 	turn2 := []*eventlogpb.EventEntry{
-		turnEntry(6, &eventpb.Event{Observation: &eventpb.Event_TurnStarted{TurnStarted: &eventpb.TurnStarted{TurnId: "provider:turn-2"}}}),
-		turnEntry(7, &eventpb.Event{Observation: &eventpb.Event_HarnessUserMessageConfirmed{HarnessUserMessageConfirmed: &eventpb.HarnessUserMessageConfirmed{
+		// A child can finish while the parent is idle, right after a page boundary.
+		turnEntry(6, &eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{
+			ItemId: "child-finished", Kind: eventpb.ItemKind_ITEM_KIND_TOOL_CALL, ToolName: "subAgentActivity",
+		}}}),
+		turnEntry(8, &eventpb.Event{Observation: &eventpb.Event_TurnStarted{TurnStarted: &eventpb.TurnStarted{TurnId: "provider:turn-2"}}}),
+		turnEntry(9, &eventpb.Event{Observation: &eventpb.Event_HarnessUserMessageConfirmed{HarnessUserMessageConfirmed: &eventpb.HarnessUserMessageConfirmed{
 			TurnId: "provider:turn-2", Text: "second task", OriginCommandIds: []string{secondInputID},
 		}}}),
-		turnEntry(9, &eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{
+		turnEntry(10, &eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{
 			ItemId: "call/not-a-uuid", Kind: eventpb.ItemKind_ITEM_KIND_TOOL_CALL, ToolName: "shell",
 		}}}),
 		turnEntry(11, completedTurn("provider:turn-2", eventpb.TurnStatus_TURN_STATUS_FAILED, "shell exited 1")),
@@ -207,7 +114,7 @@ func TestReadTurnsPagesAtCompletedTurnsAndPinsTheInitialHistoryTail(t *testing.T
 	if err != nil {
 		t.Fatalf("ReadTurns(second page) error = %v", err)
 	}
-	if len(second.Turns) != 1 || second.Turns[0].TurnID != "provider:turn-2" || second.ThroughCursor != "11" || second.NextCursor == "" {
+	if second.Error != nil || len(second.Turns) != 1 || second.Turns[0].TurnID != "provider:turn-2" || second.ThroughCursor != "11" || second.NextCursor == "" {
 		t.Fatalf("second page = %#v", second)
 	}
 	gotSecond := second.Turns[0]
@@ -295,6 +202,39 @@ func TestReadTurnsPreservesToolOnlyUnfinishedTurn(t *testing.T) {
 	if page.Error != nil || len(page.Turns) != 1 || page.Turns[0].TurnID != "turn:tool-only" || page.Turns[0].Status != nil ||
 		len(page.Turns[0].ToolCalls) != 1 || page.Turns[0].ToolCalls[0].ItemID != "tool-opaque" || page.ThroughCursor != "3" {
 		t.Fatalf("tool-only unfinished turn was lost or finalized: %#v", page)
+	}
+}
+
+func TestReadTurnsSplitsOversizedPagesWithoutLosingTurnBoundaries(t *testing.T) {
+	entries := []*eventlogpb.EventEntry{
+		turnEntry(1, &eventpb.Event{Observation: &eventpb.Event_TurnStarted{TurnStarted: &eventpb.TurnStarted{TurnId: "first"}}}),
+		turnEntry(2, completedTurn("first", eventpb.TurnStatus_TURN_STATUS_COMPLETED, "")),
+		turnEntry(3, completedTurn("second", eventpb.TurnStatus_TURN_STATUS_COMPLETED, "")),
+	}
+	history := &resultHistoryStub{read: func(request *historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
+		if request.GetLimit() > 1 {
+			return nil, status.Error(codes.ResourceExhausted, "grpc: received message larger than max (5000000 vs. 4194304)")
+		}
+		after := request.GetAfterCursor()
+		return &historypb.ReadSessionEventsResponse{LastCursor: 3, Entries: entries[after : after+1]}, nil
+	}}
+	page, err := ReadTurns(context.Background(), history, ReadTurnsRequest{SessionID: resultSessionID, Count: 10})
+	if err != nil || page.Error != nil || page.ThroughCursor != "3" || len(page.Turns) != 2 ||
+		page.Turns[0].TurnID != "first" || page.Turns[0].Status == nil || page.Turns[1].TurnID != "second" {
+		t.Fatalf("read across oversized pages = %+v, %v", page, err)
+	}
+}
+
+func TestReadTurnsDoesNotRetryQuotaErrors(t *testing.T) {
+	history := &resultHistoryStub{read: func(request *historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
+		if request.GetLimit() == 1 {
+			return &historypb.ReadSessionEventsResponse{LastCursor: 3}, nil
+		}
+		return nil, status.Error(codes.ResourceExhausted, "quota exhausted")
+	}}
+	page, err := ReadTurns(context.Background(), history, ReadTurnsRequest{SessionID: resultSessionID, Count: 10})
+	if err != nil || page.Error == nil || page.Error.Code != codes.ResourceExhausted.String() || len(history.readCalls) != 2 {
+		t.Fatalf("read with quota error = %+v, %v; calls = %d", page, err, len(history.readCalls))
 	}
 }
 

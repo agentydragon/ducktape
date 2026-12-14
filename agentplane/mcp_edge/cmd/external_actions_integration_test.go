@@ -35,6 +35,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
@@ -68,10 +69,7 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 	ca := transporttesting.NewCA(t)
 	upstream, upstreamExchanges := newOIDCUpstream(t)
 
-	policyDB := integrationDatabase.Clone(t)
-	policy := policyservice.NewAPIOnly(t, policyDB, externalPolicyNamespace,
-		[]string{peertls.ActionsURI, peertls.MCPEdgeURI},
-		map[string]string{peertls.MCPEdgeURI: "connection"}, ca)
+	policy := externalPolicy(t, ca)
 	identity := policy.CreateIdentityAndWait(t, "external-mcp-caller-"+uuid.NewString())
 	policy.SeedDatabasePolicySet(t, "remote-echo", policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
 		Type: "action_auto_approve",
@@ -82,48 +80,20 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 	policy.GrantIdentityPolicy(t, identity, "remote-echo")
 
 	remote, remoteCalls := echoMCPServer(t)
-	actionDB := integrationDatabase.Clone(t)
-	actionAddress := freeTCPAddress(t)
-	actions := startActionsBinary(t, ca, policy.PeerFor(peertls.ActionsURI), actionDB, actionAddress, remote.URL)
-	actionReaders := dialSVID(t, actionAddress, ca, peertls.NotificationsURI, peertls.ActionsURI)
-	defer actionReaders.Close()
-	reader := actionpb.NewActionServiceClient(actionReaders)
-	waitActionGroupAvailable(t, actions, reader, "remote", "echo")
-
-	edgeDB := integrationDatabase.Clone(t)
-	if err := migrate.Run(t.Context(), edgeDB, edgemigrations.Up); err != nil {
-		t.Fatal(err)
-	}
-	edgeURL, rpcAddress, stopEdge := startEdge(t, ca, policy.PeerFor(peertls.MCPEdgeURI), edgeDB, actionAddress, upstream)
-	defer stopEdge()
-	appConn := dialSVID(t, rpcAddress, ca, peertls.AppURI, peertls.MCPEdgeURI)
-	defer appConn.Close()
-	connectionClient := connection_servicepb.NewConnectionServiceClient(appConn)
-	operatorToken, err := upstream.token(operatorSubject, operatorAudience, operatorAudience)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	clientHandler, err := mcpauth.NewAuthorizationCodeHandler(&mcpauth.AuthorizationCodeHandlerConfig{
-		DynamicClientRegistrationConfig: &mcpauth.DynamicClientRegistrationConfig{Metadata: &oauthex.ClientRegistrationMetadata{
-			RedirectURIs: []string{"http://127.0.0.1:49152/test-callback"},
-			ClientName:   "external MCP test client", TokenEndpointAuthMethod: "none",
-		}},
-		RedirectURL:              "http://127.0.0.1:49152/test-callback",
-		AuthorizationCodeFetcher: authorizationFetcher(t, connectionClient, operatorToken, identity, upstream.server.Client()),
-		RequestRefreshToken:      true,
+	actions := startActionsBinary(t, ca, policy, "remote", "echo", func(settings map[string]any, _ peertls.Config) {
+		settings["action_groups"] = map[string]any{
+			"remote": map[string]any{
+				"title": "Remote MCP", "description": "A local remote tool fixture", "direct_tools": []string{"echo"},
+				"executor": map[string]any{
+					"kind": "mcp", "description": "A local remote MCP server",
+					"config": map[string]any{"transport": "streamable-http", "url": remote.URL, "auth": "none"},
+				},
+			},
+		}
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := mcp.NewClient(&mcp.Implementation{Name: "external-test-client", Version: "v1"}, nil)
+	session, connectionClient, operatorToken := connectExternal(t, ca, policy, actions.address, upstream, identity)
 	ctx, cancel := context.WithTimeout(t.Context(), callTimeout)
 	defer cancel()
-	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: edgeURL + "/mcp", OAuthHandler: clientHandler}, nil)
-	if err != nil {
-		t.Fatalf("external MCP client connection: %v; Actions logs: %s", err, actions.outputText())
-	}
-	defer session.Close()
 
 	listed, err := session.ListTools(ctx, &mcp.ListToolsParams{})
 	if err != nil {
@@ -131,6 +101,10 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 	}
 	if !toolListed(listed.Tools, "remote__echo") {
 		t.Fatalf("tools/list omitted permitted remote__echo: %v", toolNames(listed.Tools))
+	}
+	guide := callToolJSON(t, session, "get_guide", map[string]any{"path": "/egress/credentials.md"})
+	if guide["markdown"] != "# Credentials" {
+		t.Fatalf("unexpected guide: %v", guide)
 	}
 	page := callToolJSON(t, session, "list_actions", map[string]any{"group": "remote", "limit": 20})
 	if !actionListed(page, "remote", "echo") {
@@ -191,7 +165,7 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 	if connectionID == "" || grantID == "" {
 		t.Fatalf("no active Connection grant bound to %+v: %v", identity, connectionList.GetConnections())
 	}
-	stored, err := reader.GetActionRequest(ctx, &actionpb.GetActionRequestRequest{RequestId: requestID})
+	stored, err := actions.reader.GetActionRequest(ctx, &actionpb.GetActionRequestRequest{RequestId: requestID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,6 +178,52 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 		storedRequest.GetState() != actionpb.ActionState_ACTION_STATE_SUCCEEDED {
 		t.Fatalf("stored Action receipt lost the authenticated Connection delegation: %v", storedRequest)
 	}
+}
+
+func externalPolicy(t *testing.T, ca *transporttesting.CA) *policyservice.Fixture {
+	t.Helper()
+	return policyservice.NewAPIOnly(t, integrationDatabase.Clone(t), externalPolicyNamespace,
+		[]string{peertls.ActionsURI, peertls.MCPEdgeURI}, map[string]string{peertls.MCPEdgeURI: "connection"}, ca)
+}
+
+func connectExternal(t *testing.T, ca *transporttesting.CA, policy *policyservice.Fixture, actionAddress string,
+	upstream *oidcUpstream, identity auth.Identity,
+) (*mcp.ClientSession, connection_servicepb.ConnectionServiceClient, string) {
+	t.Helper()
+	edgeDB := integrationDatabase.Clone(t)
+	if err := migrate.Run(t.Context(), edgeDB, edgemigrations.Up); err != nil {
+		t.Fatal(err)
+	}
+	edgeURL, rpcAddress := startEdge(t, ca, policy.PeerFor(peertls.MCPEdgeURI), edgeDB, actionAddress, upstream)
+	appConn := dialSVID(t, rpcAddress, ca, peertls.AppURI, peertls.MCPEdgeURI)
+	connectionClient := connection_servicepb.NewConnectionServiceClient(appConn)
+	operatorToken, err := upstream.token(operatorSubject, operatorAudience, operatorAudience)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	clientHandler, err := mcpauth.NewAuthorizationCodeHandler(&mcpauth.AuthorizationCodeHandlerConfig{
+		DynamicClientRegistrationConfig: &mcpauth.DynamicClientRegistrationConfig{Metadata: &oauthex.ClientRegistrationMetadata{
+			RedirectURIs: []string{"http://127.0.0.1:49152/test-callback"},
+			ClientName:   "external MCP test client", TokenEndpointAuthMethod: "none",
+		}},
+		RedirectURL:              "http://127.0.0.1:49152/test-callback",
+		AuthorizationCodeFetcher: authorizationFetcher(t, connectionClient, operatorToken, identity, upstream.server.Client()),
+		RequestRefreshToken:      true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := mcp.NewClient(&mcp.Implementation{Name: "external-test-client", Version: "v1"}, nil)
+	ctx, cancel := context.WithTimeout(t.Context(), callTimeout)
+	defer cancel()
+	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: edgeURL + "/mcp", OAuthHandler: clientHandler}, nil)
+	if err != nil {
+		t.Fatalf("external MCP client connection: %v", err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+
+	return session, connectionClient, operatorToken
 }
 
 type oidcUpstream struct {
@@ -340,8 +360,10 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 }
 
 type runningActions struct {
-	done   chan error
-	output *lockedBuffer
+	reader  actionpb.ActionServiceClient
+	address string
+	done    chan error
+	output  *lockedBuffer
 }
 
 func (p *runningActions) outputText() string { return p.output.String() }
@@ -364,41 +386,35 @@ func (b *lockedBuffer) String() string {
 }
 
 func startActionsBinary(
-	t *testing.T, ca *transporttesting.CA, policyPeer identitycache.Peer, databaseURL, address, remoteURL string,
+	t *testing.T, ca *transporttesting.CA, policy *policyservice.Fixture, group, action string,
+	configure func(map[string]any, peertls.Config),
 ) *runningActions {
 	t.Helper()
 	binary, err := runfiles.Rlocation(actionsBinaryRlocation)
 	if err != nil {
 		t.Fatal(err)
 	}
+	bound := listenertest.Loopback(t)
+	defer bound.Close()
+	file, err := bound.File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
 	serving := ca.Issue(t, peertls.ActionsURI)
-	settings, err := yaml.Marshal(map[string]any{
+	settingsMap := map[string]any{
 		"service_readers":               []string{peertls.MCPEdgeURI, peertls.NotificationsURI},
 		"connection_delegation_service": peertls.MCPEdgeURI,
 		"policy_namespace":              externalPolicyNamespace,
 		"rpc": map[string]any{
-			"listen_address": address,
+			"listen_address": "fd:3",
 			"tls":            map[string]any{"cert_file": serving.CertFile, "key_file": serving.KeyFile},
 			"auth":           []map[string]string{{"mode": "spiffe", "ca_file": ca.RootFile}},
 		},
-		"policy_service": map[string]any{
-			"target": policyPeer.Target,
-			"tls": map[string]string{
-				"ca_file": policyPeer.TLS.CAFile, "server_uri": policyPeer.TLS.ServerURI,
-				"cert_file": policyPeer.TLS.CertFile, "key_file": policyPeer.TLS.KeyFile,
-				"client_uri": policyPeer.TLS.ClientURI,
-			},
-		},
-		"action_groups": map[string]any{
-			"remote": map[string]any{
-				"title": "Remote MCP", "description": "A local remote tool fixture", "direct_tools": []string{"echo"},
-				"executor": map[string]any{
-					"kind": "mcp", "description": "A local remote MCP server",
-					"config": map[string]any{"transport": "streamable-http", "url": remoteURL, "auth": "none"},
-				},
-			},
-		},
-	})
+		"policy_service": policy.PeerFor(peertls.ActionsURI),
+	}
+	configure(settingsMap, serving)
+	settings, err := yaml.Marshal(settingsMap)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,11 +424,12 @@ func startActionsBinary(
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	command := exec.CommandContext(ctx, binary)
+	command.ExtraFiles = []*os.File{file} // The first entry becomes fd 3 in the child.
 	command.Env = withoutEnvironment(os.Environ(), "KUBECONFIG", "AGENTPLANE_ACTIONS_CONFIG_FILE", "AGENTPLANE_ACTIONS_DATABASE_URL")
 	command.Env = append(
 		command.Env,
 		"AGENTPLANE_ACTIONS_CONFIG_FILE="+configPath,
-		"AGENTPLANE_ACTIONS_DATABASE_URL="+databaseURL,
+		"AGENTPLANE_ACTIONS_DATABASE_URL="+integrationDatabase.Clone(t),
 	)
 	output := &lockedBuffer{}
 	command.Stdout, command.Stderr = output, output
@@ -420,7 +437,7 @@ func startActionsBinary(
 		cancel()
 		t.Fatalf("start Actions binary: %v", err)
 	}
-	process := &runningActions{done: make(chan error, 1), output: output}
+	process := &runningActions{address: bound.Addr().String(), done: make(chan error, 1), output: output}
 	go func() {
 		process.done <- command.Wait()
 		close(process.done)
@@ -432,6 +449,13 @@ func startActionsBinary(
 		case <-time.After(10 * time.Second):
 			_ = command.Process.Kill()
 			<-process.done
+		}
+	})
+	process.reader = actionpb.NewActionServiceClient(dialSVID(t, process.address, ca, peertls.NotificationsURI, peertls.ActionsURI))
+	waitActionGroupAvailable(t, process, group, action)
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Log(process.outputText())
 		}
 	})
 	return process
@@ -450,7 +474,7 @@ func withoutEnvironment(environment []string, keys ...string) []string {
 }
 
 func waitActionGroupAvailable(
-	t *testing.T, process *runningActions, reader actionpb.ActionServiceClient, groupName, actionName string,
+	t *testing.T, process *runningActions, groupName, actionName string,
 ) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), callTimeout)
@@ -458,7 +482,7 @@ func waitActionGroupAvailable(
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		listed, err := reader.ListActionGroups(ctx, &actionpb.ListActionGroupsRequest{})
+		listed, err := process.reader.ListActionGroups(ctx, &actionpb.ListActionGroupsRequest{})
 		if err == nil {
 			for _, group := range listed.GetActionGroups() {
 				if group.GetKey() != groupName || !group.GetAvailable() {
@@ -481,26 +505,15 @@ func waitActionGroupAvailable(
 	}
 }
 
-func freeTCPAddress(t *testing.T) string {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+func actionPeer(leaf peertls.Config, address, serverURI string) map[string]any {
+	return map[string]any{
+		"target": address, "request_timeout_s": 5, "tls": *transporttesting.ClientTLS(leaf, peertls.ActionsURI, serverURI),
 	}
-	address := listener.Addr().String()
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return address
 }
 
 func dialSVID(t *testing.T, address string, ca *transporttesting.CA, clientURI, serverURI string) *grpc.ClientConn {
 	t.Helper()
-	client := ca.Issue(t, clientURI)
-	peer := identitycache.Peer{Target: address, TLS: peertls.ClientTLS{
-		CAFile: ca.RootFile, ServerURI: serverURI,
-		CertFile: client.CertFile, KeyFile: client.KeyFile, ClientURI: clientURI,
-	}}
+	peer := identitycache.Peer{Target: address, TLS: *ca.IssueClientTLS(t, clientURI, serverURI)}
 	connection, err := peer.Dial()
 	if err != nil {
 		t.Fatal(err)
@@ -512,17 +525,10 @@ func dialSVID(t *testing.T, address string, ca *transporttesting.CA, clientURI, 
 func startEdge(
 	t *testing.T, ca *transporttesting.CA, policyPeer identitycache.Peer, databaseURL, actionAddress string,
 	upstream *oidcUpstream,
-) (string, string, func()) {
+) (string, string) {
 	t.Helper()
-	grpcListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	httpListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		_ = grpcListener.Close()
-		t.Fatal(err)
-	}
+	grpcListener := listenertest.Loopback(t)
+	httpListener := listenertest.Loopback(t)
 	serving := ca.Issue(t, peertls.MCPEdgeURI)
 	upstreamSecret := filepath.Join(t.TempDir(), "upstream-secret")
 	if err := os.WriteFile(upstreamSecret, []byte(upstreamClientSecret), 0o600); err != nil {
@@ -537,16 +543,19 @@ func startEdge(
 		t.Fatal(err)
 	}
 	edgeURL := "http://" + httpListener.Addr().String()
+	pages := http.NewServeMux()
+	pages.HandleFunc("GET /egress/credentials.md", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("# Credentials"))
+	})
+	docs := httptest.NewServer(pages)
+	t.Cleanup(docs.Close)
 	c := config{
-		ActionsTLS: &peertls.ClientTLS{
-			CAFile: ca.RootFile, ServerURI: peertls.ActionsURI,
-			CertFile: serving.CertFile, KeyFile: serving.KeyFile, ClientURI: peertls.MCPEdgeURI,
-		},
+		ActionsTLS: transporttesting.ClientTLS(serving, peertls.MCPEdgeURI, peertls.ActionsURI),
 		RPCTLS: &peertls.ServerTLSListener{
 			Listen: grpcListener.Addr().String(), CertFile: serving.CertFile, KeyFile: serving.KeyFile,
 			ClientCAFile: ca.RootFile,
 		},
-		DatabaseURL: databaseURL, ActionsTarget: actionAddress, PolicyService: policyPeer,
+		DatabaseURL: databaseURL, ActionsTarget: actionAddress, DocsURL: docs.URL, DocsTimeoutSeconds: 10, PolicyService: policyPeer,
 		Host: host, HTTPPort: port,
 		OperatorOIDC: operator.Settings{
 			Issuer: upstream.server.URL, Audience: operatorAudience, JWKSURI: upstream.server.URL + "/jwks",
@@ -571,7 +580,7 @@ func startEdge(
 		done <- serve(ctx, c, grpcListener, httpListener)
 		close(done)
 	}()
-	stop := func() {
+	t.Cleanup(func() {
 		cancel()
 		select {
 		case <-done:
@@ -580,10 +589,9 @@ func startEdge(
 		}
 		_ = grpcListener.Close()
 		_ = httpListener.Close()
-	}
-	t.Cleanup(stop)
+	})
 	awaitHTTPReady(t, edgeURL+"/readyz", done)
-	return edgeURL, grpcListener.Addr().String(), stop
+	return edgeURL, grpcListener.Addr().String()
 }
 
 func awaitHTTPReady(t *testing.T, readyURL string, done <-chan error) {
@@ -729,6 +737,29 @@ func actionListed(page map[string]any, group, name string) bool {
 	return false
 }
 
+// Both inventory scenarios grant one rule. The profile test also needs its specific authority.
+func waitForAutoApproval(t *testing.T, ctx context.Context, session *mcp.ClientSession, profile string) {
+	t.Helper()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		view := callToolJSON(t, session, "get_action_policy", map[string]any{"include_fields": []string{"synced", "auto_approve_if"}})
+		rules, _ := view["auto_approve_if"].([]any)
+		if view["synced"] == true && len(rules) == 1 {
+			entry, _ := rules[0].(map[string]any)
+			rule, _ := entry["policy"].(map[string]any)
+			if profile == "" || rule["execution_profile_id"] == profile {
+				return
+			}
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("auto-approval policy (profile %q) was not ready: %v", profile, view)
+		case <-ticker.C:
+		}
+	}
+}
+
 func callToolJSON(t *testing.T, session *mcp.ClientSession, name string, arguments map[string]any) map[string]any {
 	t.Helper()
 	result := callToolResult(t, session, name, arguments)
@@ -755,7 +786,12 @@ func callToolResult(t *testing.T, session *mcp.ClientSession, name string, argum
 		t.Fatalf("MCP tool %s: %v", name, err)
 	}
 	if result.IsError {
-		t.Fatalf("MCP tool %s returned an error: %v", name, result.Content)
+		for _, item := range result.Content {
+			if message, ok := item.(*mcp.TextContent); ok {
+				t.Log(message.Text)
+			}
+		}
+		t.Fatalf("MCP tool %s returned an error", name)
 	}
 	return result
 }

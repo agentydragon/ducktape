@@ -39,7 +39,7 @@ type delivery struct {
 func newDelivery(t *testing.T) *delivery {
 	t.Helper()
 	dsn := integrationDatabase.Clone(t)
-	db := open(t, dsn)
+	db := postgres.Open(t, dsn)
 	settings, applicationServerKey := testSettings(t)
 	identity, err := NewIdentity(settings)
 	if err != nil {
@@ -51,16 +51,10 @@ func newDelivery(t *testing.T) *delivery {
 	}
 }
 
-func open(t *testing.T, dsn string) *sql.DB {
-	t.Helper()
-	db := postgres.Open(t, dsn)
-	return db
-}
-
 // notifier is a replica's Notifier: one of its own database handle.
 func (d *delivery) notifier(t *testing.T, timing Timing) *Notifier {
 	t.Helper()
-	db := open(t, d.url)
+	db := postgres.Open(t, d.url)
 	notifier, err := NewNotifier(db, store.New(db), d.identity, "https://app.test/", d.pushes.transport(), timing)
 	if err != nil {
 		t.Fatal(err)

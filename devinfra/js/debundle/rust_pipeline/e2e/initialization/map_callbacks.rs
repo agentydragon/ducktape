@@ -150,7 +150,7 @@ export { makeRegistry, registry, later };
 "#,
             &binding_members(["makeRegistry", "registry"]),
         )
-        .with_admission_overrides(&["a1_eval"]),
+        .with_admission_overrides(&[AdmissionCheck::A1Eval]),
         &["values/collection", "values/later"],
         &[],
     );

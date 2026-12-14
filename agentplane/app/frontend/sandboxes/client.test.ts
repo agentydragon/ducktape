@@ -20,7 +20,6 @@ afterEach(() => vi.unstubAllGlobals());
 
 it("launches through the operator APIs with the exact picked PolicySets and Identity", async () => {
   const request = create(CreateEnvironmentRequestSchema, {
-    identity: "launched",
     name: "launched",
     template: "test-template",
     preset: "test-preset",
@@ -35,13 +34,13 @@ it("launches through the operator APIs with the exact picked PolicySets and Iden
     .mockResolvedValueOnce(Response.json({ namespace: "team", name: "launched", uid: "sandbox-uid" }));
   vi.stubGlobal("fetch", fetchMock);
 
-  await expect(launchEnvironment(request, ["test-basic", "test-packages"])).resolves.toEqual(
+  await expect(launchEnvironment(request, request.name, ["test-basic", "test-packages"])).resolves.toEqual(
     create(EnvironmentTargetSchema, { namespace: "team", name: "launched", uid: "sandbox-uid" })
   );
 
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
     "/upstream/policy/v1/identities",
-    "/upstream/policy/v1/identities/launched/policy-bindings",
+    "/upstream/policy/v1/identity-uids/identity-uid/policy-bindings",
     "/upstream/environments/v1/environments",
   ]);
   expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({
@@ -49,7 +48,6 @@ it("launches through the operator APIs with the exact picked PolicySets and Iden
     description: "Agent of Sandbox launched, launched from the app.",
   });
   expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({
-    identityUid: "identity-uid",
     policySets: ["test-basic", "test-packages"],
   });
   expect(JSON.parse(fetchMock.mock.calls[2]![1].body)).toEqual({
@@ -57,13 +55,12 @@ it("launches through the operator APIs with the exact picked PolicySets and Iden
     template: "test-template",
     preset: "test-preset",
     inboxTags: ["test-group"],
-    identity: "launched",
+    actingIdentity: { uid: "identity-uid" },
   });
 });
 
 it("leaves the Identity when the Environment create outcome is uncertain", async () => {
   const request = create(CreateEnvironmentRequestSchema, {
-    identity: "uncertain",
     name: "uncertain",
     template: "test-template",
   });
@@ -76,17 +73,16 @@ it("leaves the Identity when the Environment create outcome is uncertain", async
     .mockResolvedValueOnce(Response.json({ code: 4, message: "unknown result" }, { status: 504 }));
   vi.stubGlobal("fetch", fetchMock);
 
-  await expect(launchEnvironment(request, ["test-basic"])).rejects.toMatchObject({ code: 4 });
+  await expect(launchEnvironment(request, request.name, ["test-basic"])).rejects.toMatchObject({ code: 4 });
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
     "/upstream/policy/v1/identities",
-    "/upstream/policy/v1/identities/uncertain/policy-bindings",
+    "/upstream/policy/v1/identity-uids/identity-uid/policy-bindings",
     "/upstream/environments/v1/environments",
   ]);
 });
 
 it.each([408, 429])("keeps the Identity after an Environment create response with status %i", async (status) => {
   const request = create(CreateEnvironmentRequestSchema, {
-    identity: `uncertain-${status}`,
     name: `uncertain-${status}`,
     template: "test-template",
   });
@@ -101,17 +97,16 @@ it.each([408, 429])("keeps the Identity after an Environment create response wit
     .mockResolvedValueOnce(Response.json({ code: 4, message: "unknown result" }, { status }));
   vi.stubGlobal("fetch", fetchMock);
 
-  await expect(launchEnvironment(request, ["test-basic"])).rejects.toMatchObject({ code: 4 });
+  await expect(launchEnvironment(request, request.name, ["test-basic"])).rejects.toMatchObject({ code: 4 });
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
     "/upstream/policy/v1/identities",
-    `/upstream/policy/v1/identities/${request.name}/policy-bindings`,
+    `/upstream/policy/v1/identity-uids/identity-uid/policy-bindings`,
     "/upstream/environments/v1/environments",
   ]);
 });
 
 it("deletes the Identity after a definite Environment create refusal", async () => {
   const request = create(CreateEnvironmentRequestSchema, {
-    identity: "rejected",
     name: "rejected",
     template: "test-template",
   });
@@ -125,12 +120,12 @@ it("deletes the Identity after a definite Environment create refusal", async () 
     .mockResolvedValueOnce(Response.json({}));
   vi.stubGlobal("fetch", fetchMock);
 
-  await expect(launchEnvironment(request, ["test-basic"])).rejects.toMatchObject({ code: 3 });
+  await expect(launchEnvironment(request, request.name, ["test-basic"])).rejects.toMatchObject({ code: 3 });
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
     "/upstream/policy/v1/identities",
-    "/upstream/policy/v1/identities/rejected/policy-bindings",
+    "/upstream/policy/v1/identity-uids/identity-uid/policy-bindings",
     "/upstream/environments/v1/environments",
-    "/upstream/policy/v1/identities/policies/rejected?uid=identity-uid",
+    "/upstream/policy/v1/identity-uids/identity-uid",
   ]);
   expect(fetchMock.mock.calls[3]![1].method).toBe("DELETE");
 });
@@ -154,16 +149,13 @@ it("sends the generated exact target through the EnvironmentService facade", asy
   await setEnvironmentIdleSuspend(target, 90);
   await deleteEnvironment(target);
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-    "/upstream/environments/v1/environments/team/box:suspend",
-    "/upstream/environments/v1/environments/team/box:resume",
-    "/upstream/environments/v1/environments/team/box:idle-suspend",
-    "/upstream/environments/v1/environments/team/box?target.uid=opaque-uid",
+    "/upstream/environments/v1/environment-uids/opaque-uid:suspend",
+    "/upstream/environments/v1/environment-uids/opaque-uid:resume",
+    "/upstream/environments/v1/environment-uids/opaque-uid:idle-suspend",
+    "/upstream/environments/v1/environment-uids/opaque-uid",
   ]);
-  expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({
-    target: { namespace: "team", name: "box", uid: "opaque-uid" },
-  });
+  expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({});
   expect(JSON.parse(fetchMock.mock.calls[2]![1].body)).toEqual({
-    target: { namespace: "team", name: "box", uid: "opaque-uid" },
     idleSuspendAfter: "90s",
   });
 });
@@ -177,21 +169,18 @@ it("reads the current credential and patches an exact stopped Environment identi
     .mockResolvedValueOnce(Response.json({}));
   vi.stubGlobal("fetch", fetchMock);
   await expect(getEnvironmentIdentityRecord(exact)).resolves.toBe("prior");
-  await setEnvironmentIdentity(exact, "next");
+  await setEnvironmentIdentity(exact, { name: "next", uid: "next-uid" });
   await setEnvironmentIdentity(exact, null);
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-    "/upstream/environments/v1/environments/team/box:identity-record?target.uid=opaque-uid",
-    "/upstream/environments/v1/environments/team/box:identity",
-    "/upstream/environments/v1/environments/team/box:identity",
+    "/upstream/environments/v1/environment-uids/opaque-uid:identity-record",
+    "/upstream/environments/v1/environment-uids/opaque-uid:identity",
+    "/upstream/environments/v1/environment-uids/opaque-uid:identity",
   ]);
   expect(fetchMock.mock.calls[1]![1].method).toBe("PATCH");
   expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({
-    target: { namespace: "team", name: "box", uid: "opaque-uid" },
-    identityName: "next",
+    actingIdentity: { uid: "next-uid" },
   });
-  expect(JSON.parse(fetchMock.mock.calls[2]![1].body)).toEqual({
-    target: { namespace: "team", name: "box", uid: "opaque-uid" },
-  });
+  expect(JSON.parse(fetchMock.mock.calls[2]![1].body)).toEqual({});
 });
 
 it("reads exact-target Runtime diagnostics and preserves lifecycle cursors", async () => {
@@ -225,7 +214,7 @@ it("reads exact-target Runtime diagnostics and preserves lifecycle cursors", asy
 
   expect(fetchMock).toHaveBeenCalledTimes(1);
   const [url, init] = fetchMock.mock.calls[0]!;
-  expect(url).toBe("/upstream/environments/v1/environments/team/test:runtime-diagnostics?target.uid=sandbox-uid");
+  expect(url).toBe("/upstream/environments/v1/environment-uids/sandbox-uid:runtime-diagnostics");
   expect(new Headers(init.headers).get("Accept")).toBe("application/json");
   expect(status.environmentRuntimeBootId).toBe("fixture-boot");
   expect(status.lifecycle?.desiredMode).toBe(EnvironmentRuntimeLifecycleMode.QUIESCING);

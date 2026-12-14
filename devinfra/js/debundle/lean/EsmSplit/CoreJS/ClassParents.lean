@@ -38,9 +38,11 @@ theorem getProp_ownData {s : State W} {a : Addr} {o : Obj} {key : String} {v : V
     have hCount := State.objectCount_pos_of_objAt hObj
     cases hFuel : s.objectCount with
     | zero => simp [hFuel] at hCount
-    | succ n => simp only [findProp, propertyAt, hObj, hp]
+    | succ n => simp [findProp, propertyAt, hObj, hp, hostConstructorLookup, hostConstructorLookupStep,
+        hFuel, findOnPrototype]
   change getFrom call a (.obj a) key s = _
-  simp only [getFrom, getFromWith, inspectProxyLookup, noProxy, getOrdinaryFromWith, M.bind_apply, hLookup]
+  rw [getFrom_of_noProxy call _ noProxy]
+  simp only [getOrdinaryFromWith, M.bind_apply, hLookup]
   rfl
 
 /-- An own data `prototype` is found at the first lookup step. Heritage evaluation returns its address without
@@ -51,7 +53,7 @@ theorem classParents_ownPrototype {s : State W} {a p : Addr} {o : Obj} {f : Func
     (hProto : o.props.lookup (PropertyKey.str "prototype") = some (.data (.obj p) w e c)) :
     classParents call (.obj a) s = .ok (a, some p) s := by
   have hConstructor : isConstructor (.obj a) s = .ok true s := by
-    simp only [isConstructor, M.bind_apply, getObj, hObj, ordinary, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hCode, hKind] <;> rfl
+    simp only [isConstructor, M.bind_apply, getNonProxyObj, hObj, ordinary, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hCode, hKind] <;> rfl
   have hGet := getProp_ownData call hObj ordinary hProto
   simp only [classParents, classParentsNonNull, M.bind_apply, hConstructor, Bool.not_true,
     Bool.false_eq_true, ↓reduceIte, hGet]

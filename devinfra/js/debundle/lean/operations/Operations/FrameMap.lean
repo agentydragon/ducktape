@@ -1,8 +1,12 @@
-import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.ModuleFiles
-import NativeJs.ConstructorSites
-import Hash.Sha256.Fast
-import Hash.Sha256.Hex
+module
+
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.ModuleFiles
+public import NativeJs.ConstructorSites
+public import Hash.Sha256.Fast
+public import Hash.Sha256.Hex
+
+public section
 
 namespace EsmSplit.Approaches.Operations.FrameMap
 open Lean (Json)

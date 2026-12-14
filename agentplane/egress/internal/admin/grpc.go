@@ -274,15 +274,20 @@ func subjectOf(filter *egressadminpb.DecisionFilter) (decision.Subject, error) {
 			return nil, status.Error(codes.InvalidArgument, "subject needs a namespace and a name")
 		}
 		return decision.ServiceAccount{Namespace: scope.Subject.GetNamespace(), Name: scope.Subject.GetName()}, nil
-	case *egressadminpb.DecisionFilter_Identity:
-		if scope.Identity.GetName() == "" {
-			return nil, status.Error(codes.InvalidArgument, "identity needs a name")
+	case *egressadminpb.DecisionFilter_IdentitySelector:
+		if scope.IdentitySelector.GetUid() == "" {
+			return nil, status.Error(codes.InvalidArgument, "exact identity needs a UID")
 		}
-		return decision.Identity{Name: scope.Identity.GetName()}, nil
+		return decision.Identity{UID: scope.IdentitySelector.GetUid()}, nil
+	case *egressadminpb.DecisionFilter_ExactIdentity:
+		if scope.ExactIdentity.GetUid() == "" {
+			return nil, status.Error(codes.InvalidArgument, "exact identity needs a UID")
+		}
+		return decision.Identity{Name: scope.ExactIdentity.GetName(), UID: scope.ExactIdentity.GetUid()}, nil
 	case *egressadminpb.DecisionFilter_Unauthenticated:
 		return nil, nil
 	default:
-		return nil, status.Error(codes.InvalidArgument, "filter must select a subject, an identity or the unauthenticated")
+		return nil, status.Error(codes.InvalidArgument, "filter must select a subject, an exact identity or the unauthenticated")
 	}
 }
 
@@ -293,6 +298,9 @@ func decisionsOf(records []decision.Record) []*egressadminpb.Decision {
 			EventId: record.EventID.String(), At: timestamppb.New(record.At), Method: record.Method, Host: record.Host, Port: int32(record.Port),
 			Outcome: outcomeOf(record.Outcome), Binding: record.Binding, Policy: record.Policy,
 			Substituted: record.Substituted, Address: record.Address,
+		}
+		if identity, ok := record.Subject.(decision.Identity); ok {
+			decisions[i].IdentityUid = identity.UID
 		}
 		if record.Impersonated != nil {
 			decisions[i].Impersonated = &identitypb.ServiceAccount{

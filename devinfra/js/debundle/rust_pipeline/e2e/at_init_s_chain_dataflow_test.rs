@@ -343,7 +343,7 @@ export { tagA, tagB };
             ],
         )
         .with_dataflow_aware_s_chain()
-        .with_admission_overrides(&["a1_eval"]),
+        .with_admission_overrides(&[AdmissionCheck::A1Eval]),
     );
     assert_split_behavior(
         &fixture,

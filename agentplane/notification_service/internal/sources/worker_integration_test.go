@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/testlog"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
@@ -262,4 +263,23 @@ func TestShuttingDownWhileReadingASourceGivesTheSubscriptionBackWithoutShowingTh
 	}
 	requireWithin(t, "next work", next, time.Time{}, time.Now().Add(5*time.Second))
 	requireEqual(t, h.subscription(t, subscription.ID).Failure, (*model.SourceFailure)(nil))
+}
+
+func TestCancellationDuringProviderReadDoesNotAnnounceARetry(t *testing.T) {
+	h := newHarness(t)
+	sub := h.subscribe(t)
+	h.actions.on(func(ctx context.Context, _ subscriptionstore.Claim, _ subscriptionstore.DueSubscription) error {
+		if _, err := h.store.Cancel(ctx, testOwner, sub.ID); err != nil {
+			t.Fatal(err)
+		}
+		return &sources.ProviderError{Kind: model.FailureUnavailable, Message: "source unavailable"}
+	})
+	logs := testlog.Capture(t)
+	if worked, err := h.worker.ProcessOne(t.Context()); err != nil || !worked {
+		t.Fatalf("source step = %v, %v", worked, err)
+	}
+	h.requireNoSourceDue(t)
+	if retries := logs.Records(t, "msg", "notification source retry"); len(retries) != 0 {
+		t.Fatalf("cancelled subscription announced a retry: %v", retries)
+	}
 }

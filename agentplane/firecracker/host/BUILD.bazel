@@ -9,6 +9,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/firecracker/host",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
+        "//agentplane/configfile",
         "//agentplane/env/firecracker:management_go_proto",
         "//agentplane/firecracker/vsock",
         "//agentplane/firecracker/workloadidentity",
@@ -30,6 +31,7 @@ go_test(
         "//agentplane/env/firecracker:management_go_proto",
         "//agentplane/net/peertls/testing",
         "//agentplane/testing/eventually",
+        "//agentplane/testing/grpcserver",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",

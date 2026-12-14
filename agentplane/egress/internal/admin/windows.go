@@ -155,10 +155,15 @@ func (w *decisionWindows) follow(ctx context.Context, state *subjectWindow) {
 			if err != nil {
 				return err
 			}
+			if id, ok := state.subject.(decision.Identity); ok && id.UID != "" {
+				records = slices.DeleteFunc(records, func(r decision.Record) bool { return !matchesIdentity(id, r.Subject) })
+			}
 			if err := validateWindowRecords(state.subject, records); err != nil {
 				return err
 			}
-			w.apply(state, records, false)
+			if len(records) > 0 {
+				w.apply(state, records, false)
+			}
 		case history.Heartbeat:
 			if err := w.verifyReadable(ctx); err != nil {
 				return err
@@ -289,8 +294,16 @@ func boundedWindow(previous, added []decision.Record, window history.Window) []d
 	return current
 }
 
+func matchesIdentity(filter decision.Identity, subject decision.Subject) bool {
+	id, ok := subject.(decision.Identity)
+	return ok && filter.UID != "" && filter.UID == id.UID && (filter.Name == "" || filter.Name == id.Name)
+}
+
 func validateWindowRecords(subject decision.Subject, records []decision.Record) error {
 	for _, record := range records {
+		if id, ok := subject.(decision.Identity); ok && matchesIdentity(id, record.Subject) {
+			continue
+		}
 		if record.Subject != subject {
 			return fmt.Errorf("decision feed returned an event for a different subject")
 		}

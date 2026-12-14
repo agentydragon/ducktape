@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
 
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
@@ -27,7 +28,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubefault"
-	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -202,8 +202,10 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	if err := objects.Update(ctx, account); err != nil {
 		t.Fatal(err)
 	}
-	policy := policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "watch-identity")
+	sandbox.Spec.Identity.UID = identity.UID
+	recordstoretesting.Record(t, db, sandbox)
 	identities := policy.View()
 	observed := &observedIdentities{inner: identities}
 	if setup.afterLookup != nil {
@@ -225,7 +227,7 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	}
 	service.collectionAuthInterval = setup.authInterval
 	revalidation := &switchableIdentities{inner: identities}
-	methods, err := WithServiceCallers(Methods(nil), []string{peertls.CentralSamplerURI}, nil, nil, nil, nil)
+	methods, err := Callers{Readers: []string{peertls.CentralSamplerURI}}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +409,8 @@ func TestWatchEnvironmentEndsWhenTargetOrIdentityBindingIsNoLongerAccessible(t *
 	for _, change := range []string{"replace target", "delete target", "replace Identity", "delete Identity", "remove Identity binding"} {
 		t.Run(change, func(t *testing.T) {
 			f := newWatchFixture(t)
-			stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{Target: f.target})
+			target := &identitypb.EnvironmentTarget{Name: f.target.GetName(), Uid: f.target.GetUid()}
+			stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{Target: target})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -741,7 +744,7 @@ func TestCollectionWatchRevalidatesIdleDelegatedIdentity(t *testing.T) {
 	}
 	other := sandboxObject("")
 	other.Namespace, other.Name = f.target.Namespace, "created"
-	other.Spec.Identity = &sandboxapi.IdentityRef{Name: f.identityName}
+	other.Spec.Identity = &sandboxapi.IdentityRef{Name: f.identityName, UID: f.identityUID}
 	f.record(t, other)
 	frame, err := stream.Recv()
 	if err != nil || frame.GetUpsert().GetTarget().GetUid() != string(other.UID) {

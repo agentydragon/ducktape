@@ -21,7 +21,7 @@ from agentplane.net.peertls.config import (
 )
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import central_sampler, database, egress, policy_controller, workload_tls
+from cluster.cdk8s.agentplane import actions, central_sampler, database, egress, policy_controller, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import yaml_config
@@ -31,7 +31,6 @@ from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = "history-service"
-_LABELS = {"app.kubernetes.io/name": NAME}
 _IMAGE = "git.allegedly.works/ducktape-ci/agentplane-history-service"
 # Exact network destination for opaque workload TLS through the central proxy.
 EGRESS_POLICY = "runner-ingress"
@@ -54,9 +53,7 @@ _DEFAULT_MEMORY_LIMIT = Size.mebibytes(512)
 
 
 def service(namespace: str) -> ServiceRef:
-    return ServiceRef(
-        name=NAME, port=Port(name="grpc", number=8080), pods=Pods(namespace=namespace, labels=tuple(_LABELS.items()))
-    )
+    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="grpc", number=8080))
 
 
 class HistoryService(Construct):
@@ -84,7 +81,13 @@ class HistoryService(Construct):
             writer_namespaces=frozenset((env.namespace,)),
             sampler_service_actor=CENTRAL_SAMPLER_URI,
             settle_deltas=env.settle_deltas,
+            commit_entry_limit=env.history_commit_entry_limit,
+            commit_byte_limit=env.history_commit_byte_limit,
+            frame_queue_limit=env.history_frame_queue_limit,
             event_block_writes=env.history_event_block_writes,
+            http_body_retention=env.history_http_body_retention,
+            http_body_gc_batch_size=env.history_http_body_gc_batch_size,
+            http_body_gc_interval_s=env.history_http_body_gc_interval_s,
         )
         service_delegation = (
             ServiceDelegation(actors=(ServiceDelegator(spiffe_id=ACTIONS_URI),), methods=_HISTORY_READ_METHODS)
@@ -119,8 +122,15 @@ class HistoryService(Construct):
             self, env, container=workload.container, name=NAME, uri=HISTORY_SERVICE_URI
         )
         settings = Settings(
-            reader_service_callers=frozenset((ACTIONS_URI, APP_URI)),
+            reader_service_callers=frozenset({APP_URI})
+            | (
+                {ACTIONS_URI}
+                if env.actions.orchestration_v1 is not None
+                or "session_service_history" in actions.service_profile_peers(env)
+                else set()
+            ),
             service_delegation=service_delegation,
+            policy_namespace=env.namespace,
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=HISTORY_SERVICE_URI),
@@ -156,10 +166,6 @@ class HistoryService(Construct):
                     else []
                 ),
             ],
-            egress=[
-                cilium.dns_egress(),
-                database.egress(env.namespace),
-                policy_controller.tls_service(env.namespace).egress(),
-            ],
+            egress=[cilium.dns_egress(), database.egress(env), policy_controller.tls_service(env.namespace).egress()],
         )
         egress.add_runner_egress_network_policy(self, policy=EGRESS_POLICY, endpoint=endpoint)

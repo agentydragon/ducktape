@@ -10,14 +10,13 @@ import (
 	"maps"
 	"slices"
 	"sync"
-	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
-	"github.com/sethvargo/go-retry"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -60,31 +59,13 @@ func New(environments environmentpb.EnvironmentServiceClient, namespace string, 
 
 // Run follows WatchEnvironments, reconnecting with backoff, until ctx ends.
 func (i *Inventory) Run(ctx context.Context) error {
-	backoff := retry.WithFullJitter(retry.WithCappedDuration(5*time.Second, retry.NewExponential(100*time.Millisecond)))
-	var failures uint64
-	for {
-		synced, err := i.follow(ctx)
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
+	return streaming.FollowSnapshots(ctx, i.follow, func(err error) {
 		slog.WarnContext(ctx, "Environment watch ended; reconnecting", "error", err)
-		if synced {
-			failures = 0
-		}
-		wait, _ := backoff(failures)
-		failures++
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(wait):
-		}
-	}
+	})
 }
 
 // follow runs one stream and reports whether it completed a snapshot before ending.
 func (i *Inventory) follow(ctx context.Context) (bool, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	stream, err := i.environments.WatchEnvironments(ctx, &emptypb.Empty{})
 	if err != nil {
 		return false, err
@@ -288,7 +269,7 @@ func (i *Inventory) GetEnvironment(ctx context.Context, sandbox dispatcher.Sandb
 	if err := i.check(target); err != nil {
 		return nil, false, err
 	}
-	environment, err := i.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: target})
+	environment, err := i.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: sandbox.UID}})
 	if status.Code(err) == codes.NotFound {
 		return nil, false, nil
 	}
@@ -307,7 +288,7 @@ func (i *Inventory) SandboxExists(ctx context.Context, sandbox dispatcher.Sandbo
 	return found, err
 }
 
-// GetExecutionIdentity returns the live Identity the exact Sandbox names. A Sandbox being deleted has none.
+// GetExecutionIdentity returns the exact Identity bound to the Sandbox, if still live.
 func (i *Inventory) GetExecutionIdentity(ctx context.Context, sandbox dispatcher.SandboxSnapshot) (*identitypb.Identity, bool, error) {
 	environment, found, err := i.GetEnvironment(ctx, sandbox)
 	if err != nil || !found || environment.GetObservedState().GetDeletionRequestedAt() != nil {
@@ -315,6 +296,9 @@ func (i *Inventory) GetExecutionIdentity(ctx context.Context, sandbox dispatcher
 	}
 	if environment.IdentityName == nil {
 		return nil, true, nil
+	}
+	if environment.GetIdentityUid() == "" {
+		return nil, false, nil
 	}
 	// The binding names an Identity in the Sandbox's namespace, while identities serves the configured policy
 	// namespace. Assumption: the two are the same namespace, as staging renders them; name and UID still match exactly.
@@ -328,6 +312,9 @@ func (i *Inventory) GetExecutionIdentity(ctx context.Context, sandbox dispatcher
 	}
 	if uid == "" {
 		return nil, false, fmt.Errorf("Identity %q has no UID", name)
+	}
+	if uid != environment.GetIdentityUid() {
+		return nil, false, nil
 	}
 	return &identitypb.Identity{Name: name, Uid: uid}, true, nil
 }
@@ -363,13 +350,13 @@ func sandboxSnapshot(environment *environmentpb.EnvironmentDescriptor) dispatche
 		Deleting:       state.GetDeletionRequestedAt() != nil,
 		WakeOnSend:     environment.GetConfiguration().GetWakeOnSend(),
 		WakeGeneration: environment.GetActions().GetWakeGeneration(),
-		ManualStop:     state.GetSuspendedBy() == string(sandboxapi.SuspendedByRequested),
+		ManualStop:     state.GetSuspendedBy() == string(observedstate.SuspendedByRequested),
 		Incarnation:    state.GetRuntimeIncarnationUid(),
 		ReadyDetail:    fmt.Sprintf("Readiness=%s/%s: %s", readiness.GetState(), readiness.GetReason(), readiness.GetDetail()),
 	}
 	if readiness.GetState() != environmentpb.ReadinessState_READINESS_STATE_READY {
 		view.Blocker = "sandbox_not_ready"
-		if state.GetOperatingMode() == environmentpb.OperatingMode_OPERATING_MODE_SUSPENDED && state.GetStopStage() == string(sandboxapi.StopStageStopped) {
+		if state.GetOperatingMode() == environmentpb.OperatingMode_OPERATING_MODE_SUSPENDED && state.GetStopStage() == string(observedstate.StopStageStopped) {
 			view.Blocker = "sandbox_suspended"
 		}
 	}

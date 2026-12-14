@@ -9,12 +9,11 @@ import pydantic_core
 from pydantic import BaseModel, TypeAdapter
 
 from openai_utils.model import (
-    AssistantMessageOut,
+    AssistantMessage,
     FunctionCallItem,
     FunctionCallOutputItem,
     InputTokensDetails,
     Model,
-    OutputText,
     OutputTokensDetails,
     ReasoningItem,
     ResponseOutItem,
@@ -25,26 +24,23 @@ from openai_utils.model import (
 
 
 def _make_response(*items: ResponseOutItem) -> ResponsesResult:
-    out_tokens = sum(max(1, len(it.text)) for it in items if isinstance(it, AssistantMessageOut))
+    out_tokens = int(any(isinstance(item, AssistantMessage) for item in items))
     return ResponsesResult(
         id="resp_generic",
         usage=ResponseUsage(
             input_tokens=0,
             input_tokens_details=InputTokensDetails(cached_tokens=0, cache_write_tokens=0),
-            output_tokens=(1 if out_tokens else 0),
+            output_tokens=out_tokens,
             output_tokens_details=OutputTokensDetails(reasoning_tokens=0),
-            total_tokens=(1 if out_tokens else 0),
+            total_tokens=out_tokens,
         ),
         output=list(items),
     )
 
 
-def extract_call_output[T](req: ResponsesRequest, call: FunctionCallItem, output_type: type[T]) -> T:
-    """Extract typed output for a specific function call from the request.
-
-    Finds the FunctionCallOutputItem matching call.call_id in the request's input,
-    parses its output as output_type.
-    """
+def raw_tool_roundtrip(call: FunctionCallItem) -> Generator[FunctionCallItem, ResponsesRequest, str]:
+    """Yield a tool call and return its one matching output, before JSON decoding."""
+    req = yield call
     matches = [item for item in req.input if isinstance(item, FunctionCallOutputItem) and item.call_id == call.call_id]
 
     if len(matches) == 0:
@@ -52,13 +48,13 @@ def extract_call_output[T](req: ResponsesRequest, call: FunctionCallItem, output
     if len(matches) > 1:
         raise ValueError(f"Multiple outputs found for call_id={call.call_id}: expected exactly 1, got {len(matches)}")
 
-    return TypeAdapter(output_type).validate_json(matches[0].output)
+    return matches[0].output
 
 
 def tool_roundtrip[T](call: FunctionCallItem, output_type: type[T]) -> Generator[FunctionCallItem, ResponsesRequest, T]:
     """Yield tool call, receive response, return typed output."""
-    req = yield call
-    return extract_call_output(req, call, output_type)
+    output = yield from raw_tool_roundtrip(call)
+    return TypeAdapter(output_type).validate_json(output)
 
 
 PlayGen = Generator[ResponseOutItem | list[ResponseOutItem] | None, ResponsesRequest]
@@ -70,7 +66,7 @@ class DecoratorMock(Model):
     The first yield primes the generator. Each later yield supplies the next response.
 
     Example:
-        @DecoratorMock.mock()
+        @DecoratorMock
         def my_mock(m: DecoratorMock):
             req = yield None
             yield m.assistant_text("Done")
@@ -84,12 +80,6 @@ class DecoratorMock(Model):
         self._gen = play_fn(self)
         next(self._gen)
 
-    @classmethod
-    def mock(cls) -> Callable[[Callable[[Self], PlayGen]], Self]:
-        """Decorate a generator that receives an instance of this mock class."""
-
-        return cls
-
     def tool_call(
         self, name: str, arguments: dict[str, Any] | BaseModel, call_id: str | None = None
     ) -> FunctionCallItem:
@@ -101,8 +91,8 @@ class DecoratorMock(Model):
             call_id=call_id, name=name, arguments=pydantic_core.to_json(args_dict, fallback=str).decode("utf-8")
         )
 
-    def assistant_text(self, text: str) -> AssistantMessageOut:
-        return AssistantMessageOut(content=[OutputText(text=text)])
+    def assistant_text(self, text: str) -> AssistantMessage:
+        return AssistantMessage.text(text)
 
     def make_item_reasoning(self, id: str | None = None) -> ReasoningItem:
         if not id:

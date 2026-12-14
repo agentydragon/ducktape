@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
@@ -64,10 +65,7 @@ func TestRunRetriesTheFirstConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	defer listener.Close()
 	// More drops than database/sql's own three attempts at a bad connection, so only Run's retry gets through.
 	front := &flakyFront{listener: listener, upstream: target.Host, drop: 4}

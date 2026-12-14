@@ -1,7 +1,7 @@
 module
 
-public import EditorInit.Deployment
 public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.Runtime.Web.Window.Environment
 
 public section
 
@@ -12,29 +12,20 @@ open CoreJS
 
 namespace EditorInit
 
+/-- The Chromium fixture checks these observations before importing the entry. -/
+def editorWindow : WindowEnvironment :=
+  { topWindow := some "window", devicePixelRatioBits := some 0x3ff0000000000000, outsideEvent := true }
+
 def promises : List HostPromise :=
-  [HostPromise.ecmascript, .importMetaAbsent "env", HostPromise.windowStartup]
+  [HostPromise.ecmascript, .importMetaAbsent "env", HostPromise.windowStartup,
+    HostPromise.typeofRequireUndefined, HostPromise.typeofUndefined "DO_NOT_EXPORT_CRC",
+    HostPromise.typeofUndefined "Buffer"]
 
 def startupFacts := HostPromise.premisesFor promises
 
-def embeddingRead (deployment : Deployment) : HostRef → Option HostValue
-  | .property "window" "EXCALIDRAW_EXPORT_SOURCE" | .property "window" "event" => some .undef
-  | .binding "top" | .property "window" "top" => some (.identity "window")
-  | .binding "devicePixelRatio" | .property "window" "devicePixelRatio" => some (.number 0x3ff0000000000000)
-  | .property "navigator" "clipboard" => do
-    guard (← deployment.clipboard).available
-    return .identity "clipboard"
-  | .property "root" "nodeType" => some (.number 0x3ff0000000000000)
-  | .property "root" "ownerDocument" => some (.identity "document")
-  | .property "root" key => do
-    guard (["addEventListener", "removeEventListener"].contains key)
-    return .identity s!"EventTarget.prototype.{key}"
-  | .binding name | .property "window" name =>
-    (NativeErrorKind.all.find? (·.name == name)).map fun k => .identity k.identity
-  | _ => none
-
-def pageRead (deployment : Deployment) (ref : HostRef) : Option HostValue :=
-  (startupFacts.refs.lookup ref).orElse fun _ => embeddingRead deployment ref
+/-- Apply the selected Window observations and the editor's host promises to the underlying world. -/
+@[expose] def startupWorld (window : WindowEnvironment) (base : World) : World :=
+  startupFacts.specialize (window.specialize base)
 
 end EditorInit
 

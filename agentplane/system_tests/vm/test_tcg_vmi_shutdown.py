@@ -26,6 +26,7 @@ from tenacity import Retrying, retry_if_exception_type, stop_after_delay, wait_f
 
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.k3s import baseline
+from agentplane.system_tests.k3s.image_manifest import ImageManifest
 from agentplane.system_tests.vm import (
     block_storage,
     boot_interrupts,
@@ -97,11 +98,6 @@ def _cycle_count() -> int:
     if count not in range(1, 4):
         raise ValueError(f"{_CYCLES_ENV} must be an integer from 1 to 3, got {value!r}")
     return count
-
-
-def _layout_paths(runfiles: Runfiles, images: dict[str, str]) -> dict[str, Path]:
-    root = runfiles.root()
-    return {reference: root / path for reference, path in images.items()}
 
 
 def _create(k3s: baseline.K3s, resource: dict[str, Any]) -> dict[str, Any]:
@@ -1805,7 +1801,7 @@ def _run_cycle(
             (output / "virtiofs-shutdown-policy.yaml").write_text(json.dumps(policy, indent=2, sort_keys=True) + "\n")
             k3s.kubectl(
                 "wait",
-                "--for=condition=Ready",
+                infrastructure.KYVERNO_POLICY_READY,
                 f"{_POLICY_RESOURCE}/{namespace_name + _POLICY_SUFFIX}",
                 f"--timeout={infrastructure.READY_SECONDS}s",
             )
@@ -2124,11 +2120,9 @@ def test_ci_guest_shutdown_via_standalone_kubevirt_vmi() -> None:
     runfiles = Runfiles.CreateOrRaise()
     runfiles_root = runfiles.root()
     binary = runfiles_root / os.environ["K3S_BINARY_RLOCATION"]
-    image_manifest = json.loads((runfiles_root / os.environ["K3S_IMAGE_MANIFEST_RLOCATION"]).read_text())
-    vm_images = _layout_paths(runfiles, image_manifest["vm"])
-    guest_images = _layout_paths(runfiles, image_manifest["guest"])
-    all_images = vm_images | guest_images
-    (output / "input-images.json").write_text(json.dumps(image_manifest, indent=2, sort_keys=True))
+    images = ImageManifest(runfiles_root)
+    all_images = images.layouts("vm") | images.layouts("guest")
+    (output / "input-images.json").write_text(json.dumps(images.groups, indent=2, sort_keys=True))
     cycle_count = _cycle_count()
     skip_virtiofs_policy = strict_env_flag(_SKIP_VIRTIOFS_POLICY_ENV)
     debug_kernel_args = strict_env_flag(_DEBUG_KERNEL_ARGS_ENV)
@@ -2197,7 +2191,7 @@ def test_ci_guest_shutdown_via_standalone_kubevirt_vmi() -> None:
         for cycle in range(1, cycle_count + 1):
             _run_cycle(
                 k3s,
-                image_manifest["guest"],
+                images.groups["guest"],
                 output / "cycles" / f"{cycle:03d}",
                 skip_virtiofs_policy=skip_virtiofs_policy,
                 debug_kernel_args=debug_kernel_args,

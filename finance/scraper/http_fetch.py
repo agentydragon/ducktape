@@ -10,13 +10,20 @@ neither, so they stay on certifi.
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import os
 import ssl
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
+from pathlib import Path
 
 import certifi
 import httpx
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
+
+from finance.evidence.sources import EvidenceSource
+
+logger = logging.getLogger(__name__)
 
 HttpGet = Callable[[str, str], Awaitable[bytes]]  # (url, user_agent) -> body
 
@@ -56,3 +63,29 @@ async def http_get(url: str, user_agent: str) -> bytes:
         resp = await client.get(url, headers={"User-Agent": user_agent})
         resp.raise_for_status()
         return resp.content
+
+
+async def write_sources(
+    workdir: Path, sources: Iterable[EvidenceSource], *, get: HttpGet = http_get, allow_partial: bool = False
+) -> set[EvidenceSource]:
+    """Fetch raw evidence concurrently, preserving each source's filename and binary contents.
+
+    Studies require the whole record. A failed GET raises before writing any file.
+    The mirror opts into partial refreshes, keeping the last copy of failed sources
+    and using the returned set to track their age.
+    """
+    sources = list(sources)
+    bodies = await asyncio.gather(
+        *(get(s.upstream_url, s.user_agent) for s in sources), return_exceptions=allow_partial
+    )
+    failed: set[EvidenceSource] = set()
+    for source, body in zip(sources, bodies, strict=True):
+        if isinstance(body, BaseException):
+            if not isinstance(body, FETCH_ERRORS):
+                raise body  # an unexpected error is a bug, not a recoverable upstream outage
+            logger.warning("failed to fetch %s", source.provenance_label, exc_info=body)
+            failed.add(source)
+            continue
+        (workdir / source.output_filename).write_bytes(body)
+        logger.info("fetched %s -> %s (%d bytes)", source.provenance_label, source.output_filename, len(body))
+    return failed

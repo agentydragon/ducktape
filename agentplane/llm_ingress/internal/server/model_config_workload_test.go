@@ -18,6 +18,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -27,11 +29,11 @@ import (
 )
 
 func TestWorkloadModelConfigGRPCUsesVerifiedTLSHTTPPeer(t *testing.T) {
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-model-config-grpc").Workload
+	workload := workloadauthtesting.NewWorkload(t, api, policyservice.ForTest(t, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-model-config-grpc")
 	ca := transporttesting.NewCA(t)
 	serverCredentials := ca.Issue(t, peertls.LLMIngressURI)
 	clientCredentials := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)
-	resolver := workload.SVIDResolver(t, []string{testNamespace}, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI).View())
+	resolver := workload.SVIDResolver(t, []string{testNamespace}, policyservice.ForTest(t, testPolicyNamespace, peertls.SessionsURI).View())
 	service := &countedModelConfigService{delegate: &modelConfigService{
 		models: map[string]modelConfig{"configured": {Model: "configured", TotalContextBudgetTokens: 8192}},
 	}}
@@ -54,8 +56,8 @@ func TestWorkloadModelConfigGRPCUsesVerifiedTLSHTTPPeer(t *testing.T) {
 }
 
 func TestWorkloadModelConfigReadinessWaitsForIdentitySnapshot(t *testing.T) {
-	policy := policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI)
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, testNamespace, "llm-model-config-delayed-snapshot").Workload
+	policy := policyservice.ForTest(t, testPolicyNamespace, peertls.SessionsURI)
+	workload := workloadauthtesting.NewWorkload(t, api, policy, testNamespace, "llm-model-config-delayed-snapshot")
 	releaseSnapshot := make(chan struct{})
 	watchStarted := make(chan struct{}, 1)
 	delayedPolicy := &delayedIdentitySnapshotPolicy{
@@ -83,7 +85,7 @@ func TestWorkloadModelConfigReadinessWaitsForIdentitySnapshot(t *testing.T) {
 		t.Fatal("Identity watch did not start")
 	}
 
-	resolver := policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI).SVIDResolver(t, []string{testNamespace}, identities)
+	resolver := policyservice.ForTest(t, testPolicyNamespace, peertls.SessionsURI).SVIDResolver(t, []string{testNamespace}, identities)
 	service := &countedModelConfigService{delegate: &modelConfigService{
 		models: map[string]modelConfig{"configured": {Model: "configured", TotalContextBudgetTokens: 8192}},
 	}}
@@ -266,12 +268,12 @@ func TestWorkloadModelConfigGRPCRejectsUntrustedExpiredAndUnacceptedLeavesBefore
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			workload := workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, test.workloadName).Workload
+			workload := workloadauthtesting.NewWorkload(t, api, policyservice.ForTest(t, testPolicyNamespace, peertls.SessionsURI), testNamespace, test.workloadName)
 			ca := transporttesting.NewCA(t)
 			serverCredentials := ca.Issue(t, peertls.LLMIngressURI)
 			trustedClientCredentials := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)
 			invalidClientCredentials := test.prepare(t, ca, workload)
-			resolver := workload.SVIDResolver(t, []string{testNamespace}, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI).View())
+			resolver := workload.SVIDResolver(t, []string{testNamespace}, policyservice.ForTest(t, testPolicyNamespace, peertls.SessionsURI).View())
 			service := &countedModelConfigService{delegate: &modelConfigService{models: map[string]modelConfig{
 				"configured": {Model: "configured", TotalContextBudgetTokens: 8192},
 			}}}
@@ -326,10 +328,7 @@ func serveWorkloadModelConfigHTTP2(
 		t.Fatal(err)
 	}
 	tlsConfig.NextProtos = []string{"h2"}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	httpServer := &http.Server{
 		Handler:   rpcHandler(grpcServer, http.NotFoundHandler()),
 		TLSConfig: tlsConfig,
@@ -367,10 +366,5 @@ func newWorkloadModelConfigGRPCClient(
 		return &clientCertificate, nil
 	}
 	tlsConfig.NextProtos = []string{"h2"}
-	client, err := grpc.NewClient(address, grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = client.Close() })
-	return client
+	return grpcserver.NewClient(t, address, grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
 }

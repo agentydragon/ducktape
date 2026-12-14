@@ -1,7 +1,5 @@
-load("@aspect_rules_py//py:defs.bzl", "py_image_layer", aspect_py_binary = "py_binary")
-load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
 load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
-load("//devinfra/oci:py_image.bzl", "py_image_entrypoint", "py_image_env")
+load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 py_library(
@@ -100,18 +98,23 @@ py_library(
 py_test(
     name = "test_desktop",
     srcs = ["test_desktop.py"],
+    data = ["//aiquota/gnome:aiquota_zip"],
+    env = {"GNOME_EXTENSION_ZIP": "$(rlocationpath //aiquota/gnome:aiquota_zip)"},
     deps = [
         ":cache",
         ":config",
         ":desktop_lib",
         ":models",
         "//:conftest",
+        "//gnome/testing:view_daemon",
+        "//util:net",
         "@pypi//dbus_fast",
         "@pypi//httpx",
         "@pypi//httpx_sse",
         "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -185,12 +188,6 @@ py_binary(
     deps = [":server_main"],
 )
 
-aspect_py_binary(
-    name = "server_bin",
-    main = "server_main.py",
-    deps = [":server_main"],
-)
-
 # Prints the OpenAPI schema artifact consumed by the frontend's file-input converter.
 py_binary(
     name = "export_schema_bin",
@@ -207,28 +204,13 @@ genrule(
     visibility = ["//aiquota/frontend:__pkg__"],
 )
 
-py_image_layer(
-    name = "server_layers",
-    binary = ":server_bin",
-    group = "1000",
-    owner = "1000",
-)
-
-oci_image(
+py_oci_image(
     name = "api_image",
-    base = "@debian_trixie_slim_linux_amd64",
-    entrypoint = py_image_entrypoint("server_bin"),
-    env = py_image_env(binary_name = "server_bin"),
-    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
-    tars = [":server_layers"],
-    user = "1000:1000",
-    visibility = ["//visibility:public"],
-)
-
-oci_load(
-    name = "api_load",
-    image = ":api_image",
-    repo_tags = ["aiquota-api:latest"],
+    binary_name = "server_bin",
+    layer_name = "server_layers",
+    load_visibility = ["//visibility:public"],
+    local_repo = "aiquota-api",
+    module = "server_main",
     visibility = ["//visibility:public"],
 )
 
@@ -271,13 +253,9 @@ py_test(
     srcs = ["test_cache.py"],
     deps = [
         ":cache",
-        ":config",
         ":models",
         "//:conftest",
         "//aiquota/providers:base",
-        "//aiquota/providers:cli_proxy_lib",
-        "//aiquota/providers:client",
-        "//aiquota/providers:codex_lib",
         "//aiquota/render:view_model_lib",
         "@pypi//httpx",
         "@pypi//pytest",
@@ -292,6 +270,7 @@ py_test(
         ":remote",
         "//:conftest",
         "//aiquota/render:view_model_lib",
+        "//util:net",
         "@pypi//httpx",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -321,6 +300,7 @@ py_test(
         ":settings",
         "//:conftest",
         "//aiquota/providers:claude_lib",
+        "//aiquota/providers:codex_lib",
         "//aiquota/render:view_model_lib",
         "//testing:asgi",
         "@pypi//httpx",

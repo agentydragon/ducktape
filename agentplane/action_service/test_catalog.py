@@ -8,8 +8,7 @@ import yaml
 from pydantic import TypeAdapter, ValidationError
 from python.runfiles import Runfiles
 
-from agentplane.action_service.catalog import ActionGroup, Key, McpExecutorBinding
-from agentplane.action_service.session_delegation.binding import SessionDelegationExecutorBinding
+from agentplane.action_service.catalog import EXECUTOR_BINDING_BY_GROUP, ActionGroup, Key, McpExecutorBinding
 
 
 def _configured_groups() -> dict[str, ActionGroup]:
@@ -43,17 +42,20 @@ def test_group_and_action_keys_must_be_stable_identifiers(bad_yaml: str) -> None
         TypeAdapter(dict[Key, ActionGroup]).validate_python(yaml.safe_load(bad_yaml))
 
 
-def test_session_delegation_executor_binding_is_accepted() -> None:
+@pytest.mark.parametrize(
+    ("key", "kind"), [("sessions", "session_dispatcher"), ("environments", "environments"), ("history", "history")]
+)
+def test_service_executor_binding_is_accepted(key: str, kind: str) -> None:
     group = ActionGroup.model_validate(
         {
             "title": "Sessions",
             "description": "Same-principal Session operations.",
-            "executor": {"kind": "session_delegation", "description": "Forwards the verified caller."},
+            "executor": {"kind": kind, "description": "Forwards the verified caller."},
         }
     )
 
-    assert isinstance(group.executor, SessionDelegationExecutorBinding)
-    assert group.executor.kind == "session_delegation"
+    assert isinstance(group.executor, EXECUTOR_BINDING_BY_GROUP[key])
+    assert group.executor.kind == kind
 
 
 if __name__ == "__main__":

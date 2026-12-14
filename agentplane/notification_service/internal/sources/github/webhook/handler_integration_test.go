@@ -2,6 +2,7 @@ package webhook
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -12,23 +13,26 @@ import (
 	"fmt"
 	"hash"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
 
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/testlog"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
@@ -66,7 +70,7 @@ func newHandlerWithRetention(db *sql.DB, retention settings.Retention, configure
 		configure(&settings)
 	}
 	runner := transaction.New(db)
-	return New(settings, retention, fanout.New(db, runner, subscriptionstore.New(db, runner, subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}), &mailboxtesting.Fake{}))
+	return New(settings, retention, fanout.New(db, runner, subscriptionstore.New(db, runner, subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}), &mailboxtesting.Fake{}, publication.Adapter{}))
 }
 
 // serve is the URL of the route served over HTTP, as the facade serves it.
@@ -134,42 +138,48 @@ type answer struct {
 	body   []byte
 }
 
-func (a answer) decode(t *testing.T, into any) {
-	t.Helper()
-	if err := json.Unmarshal(a.body, into); err != nil {
-		t.Fatalf("answer %d is not the expected JSON: %v: %s", a.status, err, a.body)
-	}
-}
+const (
+	acceptedBody  = `{"accepted":true,"duplicate":false}`
+	duplicateBody = `{"accepted":true,"duplicate":true}`
+)
 
-func (a answer) expect(t *testing.T, status int, want any) {
+func (a answer) expect(t *testing.T, status int, want string) {
 	t.Helper()
 	if a.status != status {
 		t.Fatalf("status %d, want %d: %s", a.status, status, a.body)
 	}
-	got := reflect.New(reflect.TypeOf(want))
-	a.decode(t, got.Interface())
-	if !reflect.DeepEqual(got.Elem().Interface(), want) {
-		t.Fatalf("answer %s, want %+v", a.body, want)
+	if contentType := a.header.Get("Content-Type"); contentType != "application/json" {
+		t.Errorf("Content-Type %q", contentType)
 	}
+	jsonassert.RequireEqual(t, a.body, []byte(want))
 }
 
-func read(t *testing.T, response *http.Response) answer {
+func (a answer) expectRefusal(t *testing.T, status int, detail string) {
 	t.Helper()
-	defer response.Body.Close()
-	body, err := io.ReadAll(response.Body)
+	body, err := json.Marshal(map[string]string{"detail": detail})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return answer{status: response.StatusCode, header: response.Header, body: body}
+	a.expect(t, status, string(body))
+}
+
+func send(request *http.Request) (answer, error) {
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return answer{}, err
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	return answer{status: response.StatusCode, header: response.Header, body: body}, err
 }
 
 func (d delivery) post(t *testing.T, url string) answer {
 	t.Helper()
-	response, err := http.DefaultClient.Do(d.request(t, url, bytes.NewReader(d.body)))
+	result, err := send(d.request(t, url, bytes.NewReader(d.body)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return read(t, response)
+	return result
 }
 
 // stored is how many deliveries of this ID the database holds.
@@ -193,20 +203,6 @@ func (r route) storedPayload(t *testing.T, id string) []byte {
 	return payload
 }
 
-func sameJSON(t *testing.T, got, want []byte) {
-	t.Helper()
-	var gotValue, wantValue any
-	if err := json.Unmarshal(got, &gotValue); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(want, &wantValue); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(gotValue, wantValue) {
-		t.Fatalf("stored payload %s, want %s", got, want)
-	}
-}
-
 func issueComment(number int, comment string) []byte {
 	return fmt.Appendf(nil,
 		`{"action":"created","installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},"issue":{"number":%d},"comment":{"body":%q}}`,
@@ -223,64 +219,14 @@ func issueCommentOfSize(t *testing.T, size int) []byte {
 	return issueComment(7, strings.Repeat("x", size-len(empty)))
 }
 
-// logBuffer collects log lines; the handler logs from the server's goroutines.
-type logBuffer struct {
-	mu   sync.Mutex
-	data bytes.Buffer
-}
-
-func (b *logBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.data.Write(p)
-}
-
-func (b *logBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.data.String()
-}
-
-// rejections are the records of refused deliveries.
-func (b *logBuffer) rejections(t *testing.T) []map[string]any {
-	t.Helper()
-	var records []map[string]any
-	for _, line := range strings.Split(strings.TrimSpace(b.String()), "\n") {
-		if line == "" {
-			continue
-		}
-		var record map[string]any
-		if err := json.Unmarshal([]byte(line), &record); err != nil {
-			t.Fatalf("log line is not JSON: %v: %s", err, line)
-		}
-		if record["msg"] == "GitHub webhook rejected" {
-			records = append(records, record)
-		}
-	}
-	return records
-}
-
-func captureLogs(t *testing.T) *logBuffer {
-	t.Helper()
-	logs := &logBuffer{}
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-	return logs
-}
-
 func TestAcceptedDeliveryIsStoredOnceAndRedeliveredAsDuplicate(t *testing.T) {
 	r := newRoute(t, nil)
 	d := signedDelivery("issue_comment", issueComment(7, "hello"))
 
-	first := d.post(t, r.URL)
-	first.expect(t, http.StatusAccepted, receipt{Accepted: true})
-	if contentType := first.header.Get("Content-Type"); contentType != "application/json" {
-		t.Errorf("Content-Type %q", contentType)
-	}
-	sameJSON(t, r.storedPayload(t, d.id), d.body)
+	d.post(t, r.URL).expect(t, http.StatusAccepted, acceptedBody)
+	jsonassert.SameValue(t, r.storedPayload(t, d.id), d.body)
 
-	d.post(t, r.URL).expect(t, http.StatusAccepted, receipt{Accepted: true, Duplicate: true})
+	d.post(t, r.URL).expect(t, http.StatusAccepted, duplicateBody)
 	if count := r.stored(t, d.id); count != 1 {
 		t.Errorf("%d deliveries stored", count)
 	}
@@ -289,7 +235,7 @@ func TestAcceptedDeliveryIsStoredOnceAndRedeliveredAsDuplicate(t *testing.T) {
 func TestZeroPayloadRetentionStoresOnlyTheFactAndStillDeduplicates(t *testing.T) {
 	r := newRouteWithRetention(t, settings.Retention{Hours: new(7), PayloadHours: new(0)}, nil)
 	d := signedDelivery("issue_comment", issueComment(7, "comment content"))
-	d.post(t, r.URL).expect(t, http.StatusAccepted, receipt{Accepted: true})
+	d.post(t, r.URL).expect(t, http.StatusAccepted, acceptedBody)
 
 	var bodyIsNull bool
 	var fact []byte
@@ -309,7 +255,7 @@ func TestZeroPayloadRetentionStoresOnlyTheFactAndStillDeduplicates(t *testing.T)
 	if comment["body"] != "comment content" {
 		t.Fatalf("stored fact = %s, want comment content", fact)
 	}
-	d.post(t, r.URL).expect(t, http.StatusAccepted, receipt{Accepted: true, Duplicate: true})
+	d.post(t, r.URL).expect(t, http.StatusAccepted, duplicateBody)
 	if count := r.stored(t, d.id); count != 1 {
 		t.Fatalf("%d receipts stored after redelivery, want one", count)
 	}
@@ -319,7 +265,7 @@ func TestInstallationEventWithoutRepositoryIsAccepted(t *testing.T) {
 	r := newRoute(t, nil)
 	d := signedDelivery("installation", []byte(`{"action":"created","installation":{"id":12}}`))
 
-	d.post(t, r.URL).expect(t, http.StatusAccepted, receipt{Accepted: true})
+	d.post(t, r.URL).expect(t, http.StatusAccepted, acceptedBody)
 	if count := r.stored(t, d.id); count != 1 {
 		t.Errorf("%d deliveries stored", count)
 	}
@@ -328,12 +274,12 @@ func TestInstallationEventWithoutRepositoryIsAccepted(t *testing.T) {
 func TestRedeliveryWithOtherContentIsAConflict(t *testing.T) {
 	r := newRoute(t, nil)
 	first := signedDelivery("issue_comment", issueComment(7, "first"))
-	first.post(t, r.URL).expect(t, http.StatusAccepted, receipt{Accepted: true})
+	first.post(t, r.URL).expect(t, http.StatusAccepted, acceptedBody)
 
 	changed := signedDelivery("issue_comment", issueComment(7, "changed"))
 	changed.id = first.id
-	changed.post(t, r.URL).expect(t, http.StatusConflict, refusal{Detail: githubstate.ErrDeliveryReused.Error()})
-	sameJSON(t, r.storedPayload(t, first.id), first.body)
+	changed.post(t, r.URL).expectRefusal(t, http.StatusConflict, githubstate.ErrDeliveryReused.Error())
+	jsonassert.SameValue(t, r.storedPayload(t, first.id), first.body)
 }
 
 func TestPingIsAcceptedUnparsedAndStoresNothing(t *testing.T) {
@@ -341,13 +287,13 @@ func TestPingIsAcceptedUnparsedAndStoresNothing(t *testing.T) {
 	// GitHub's ping carries a JSON body, but the route accepts what is signed without reading it.
 	d := signedDelivery("ping", []byte("not JSON"))
 
-	d.post(t, r.URL).expect(t, http.StatusAccepted, receipt{Accepted: true})
+	d.post(t, r.URL).expect(t, http.StatusAccepted, acceptedBody)
 	if count := r.stored(t, d.id); count != 0 {
 		t.Errorf("%d deliveries stored", count)
 	}
 
 	d.signature = "sha256=" + strings.Repeat("0", 64)
-	d.post(t, r.URL).expect(t, http.StatusUnauthorized, refusal{Detail: "invalid GitHub signature"})
+	d.post(t, r.URL).expectRefusal(t, http.StatusUnauthorized, "invalid GitHub signature")
 }
 
 // The example of GitHub's "Validating webhook deliveries" documentation, which the other tests' own signing cannot
@@ -391,7 +337,7 @@ func TestSignatureMustBeTheBodysExactHMAC(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			d := signedDelivery("issue_comment", issueComment(7, "signed"))
 			d.signature = signature
-			d.post(t, r.URL).expect(t, http.StatusUnauthorized, refusal{Detail: "invalid GitHub signature"})
+			d.post(t, r.URL).expectRefusal(t, http.StatusUnauthorized, "invalid GitHub signature")
 			if count := r.stored(t, d.id); count != 0 {
 				t.Errorf("%d deliveries stored", count)
 			}
@@ -462,19 +408,22 @@ func TestRefusedDeliveriesAreLoggedBoundedAndRedacted(t *testing.T) {
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			logs := captureLogs(t)
+			logs := testlog.Capture(t)
 			d := signedDelivery(c.event, c.body)
 			if c.corrupt != nil {
 				c.corrupt(&d)
 			}
 			signed := d.signature
-			d.post(t, r.URL).expect(t, c.status, refusal{Detail: c.detail})
+			d.post(t, r.URL).expectRefusal(t, c.status, c.detail)
 
-			records := logs.rejections(t)
+			records := logs.Records(t, "msg", "GitHub webhook rejected")
 			if len(records) != 1 {
 				t.Fatalf("%d rejection records, want 1: %s", len(records), logs)
 			}
 			record := records[0]
+			if record["status"] != float64(c.status) {
+				t.Errorf("logged status %v, want %d", record["status"], c.status)
+			}
 			if record["reason"] != c.reason {
 				t.Errorf("reason %v, want %s", record["reason"], c.reason)
 			}
@@ -506,14 +455,22 @@ func TestRefusedDeliveriesAreLoggedBoundedAndRedacted(t *testing.T) {
 }
 
 func TestBodyLimitIsInclusiveAndCheckedBeforeTheSignature(t *testing.T) {
+	logs := testlog.Capture(t)
 	r := newRoute(t, nil)
 
 	atLimit := signedDelivery("issue_comment", issueCommentOfSize(t, bodyLimit))
-	atLimit.post(t, r.URL).expect(t, http.StatusAccepted, receipt{Accepted: true})
+	atLimit.post(t, r.URL).expect(t, http.StatusAccepted, acceptedBody)
 
 	over := signedDelivery("issue_comment", issueCommentOfSize(t, bodyLimit+1))
 	over.signature = sign([]byte("a body that was not sent"))
-	over.post(t, r.URL).expect(t, http.StatusRequestEntityTooLarge, refusal{Detail: "GitHub payload exceeds configured limit"})
+	over.post(t, r.URL).expectRefusal(t, http.StatusRequestEntityTooLarge, "GitHub payload exceeds configured limit")
+	records := logs.Records(t, "msg", "GitHub webhook rejected")
+	if len(records) != 1 || records[0]["reason"] != "body_too_large" || records[0]["status"] != float64(http.StatusRequestEntityTooLarge) || records[0]["delivery_id"] != over.id {
+		t.Fatalf("oversized webhook log: %v", records)
+	}
+	if strings.Contains(logs.String(), over.signature) || strings.Contains(logs.String(), string(over.body)) {
+		t.Fatal("sensitive request data in rejection log")
+	}
 	if count := r.stored(t, over.id); count != 0 {
 		t.Errorf("%d deliveries stored", count)
 	}
@@ -545,16 +502,70 @@ func (d delivery) postStreamed(t *testing.T, url string) (*io.PipeWriter, <-chan
 	answers := make(chan outcome, 1)
 	request := d.request(t, url, reader)
 	go func() {
-		response, err := http.DefaultClient.Do(request)
-		if err != nil {
-			answers <- outcome{err: err}
-			return
-		}
-		defer response.Body.Close()
-		body, err := io.ReadAll(response.Body)
-		answers <- outcome{answer: answer{status: response.StatusCode, header: response.Header, body: body}, err: err}
+		a, err := send(request)
+		answers <- outcome{answer: a, err: err}
 	}()
 	return writer, answers
+}
+
+func TestAdmissionReclaimsQueueCapacity(t *testing.T) {
+	for _, outcome := range []string{"admitted", "cancelled", "wait timeout", "overall timeout"} {
+		t.Run(outcome, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := testSettings()
+				s.WebhookConcurrency, s.WebhookQueueSize = 1, 1
+				h := New(s, settings.DefaultRetention(), nil)
+				h.slots <- struct{}{}
+				ctx, cancel := context.WithTimeout(t.Context(), h.bound)
+				defer cancel()
+				if outcome == "overall timeout" {
+					var stop context.CancelFunc
+					ctx, stop = context.WithTimeout(ctx, h.queueWait/2)
+					defer stop()
+				}
+				result := make(chan string, 1)
+				go func() { result <- h.admit(ctx) }()
+				synctest.Wait()
+				if len(h.waiting) != 1 || h.admit(t.Context()) != "ingress_busy" {
+					t.Fatal("expected one waiter and immediate overflow")
+				}
+				want := "admission_timeout"
+				switch outcome {
+				case "admitted":
+					<-h.slots
+					want = ""
+				case "cancelled":
+					cancel()
+					want = "admission_cancelled"
+				}
+				if got := <-result; got != want || len(h.waiting) != 0 || len(h.slots) != 1 {
+					t.Fatalf("reason=%q, waiting=%d, active=%d", got, len(h.waiting), len(h.slots))
+				}
+			})
+		})
+	}
+}
+
+func TestQueueTimeoutDoesNotReadBody(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := testSettings()
+		s.WebhookConcurrency, s.WebhookQueueSize = 1, 1
+		h := New(s, settings.DefaultRetention(), nil)
+		h.slots <- struct{}{}
+		r := httptest.NewRequest(http.MethodPost, "/v1/webhooks/github", strings.NewReader("body"))
+		started := make(chan struct{})
+		r.Body = &signalingBody{ReadCloser: r.Body, once: &sync.Once{}, started: started}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") != "5" {
+			t.Fatalf("queue timeout: %d %v", w.Code, w.Header())
+		}
+		select {
+		case <-started:
+			t.Fatal("queued request read body")
+		default:
+		}
+	})
 }
 
 func TestSaturatedReplicaRefusesInsteadOfQueueingAndFreesTheSlotAfterwards(t *testing.T) {
@@ -575,7 +586,7 @@ func TestSaturatedReplicaRefusesInsteadOfQueueingAndFreesTheSlotAfterwards(t *te
 	// The holder is inside the handler, reading its body, so the one slot is taken.
 	waiting := signedDelivery("issue_comment", issueComment(8, "refused"))
 	busy := waiting.post(t, url)
-	busy.expect(t, http.StatusServiceUnavailable, refusal{Detail: "GitHub ingress busy"})
+	busy.expectRefusal(t, http.StatusServiceUnavailable, "GitHub ingress busy")
 	if retry := busy.header.Get("Retry-After"); retry != "5" {
 		t.Errorf("Retry-After %q", retry)
 	}
@@ -591,9 +602,9 @@ func TestSaturatedReplicaRefusesInsteadOfQueueingAndFreesTheSlotAfterwards(t *te
 	if finished.err != nil {
 		t.Fatal(finished.err)
 	}
-	finished.answer.expect(t, http.StatusAccepted, receipt{Accepted: true})
+	finished.answer.expect(t, http.StatusAccepted, acceptedBody)
 
-	waiting.post(t, url).expect(t, http.StatusAccepted, receipt{Accepted: true})
+	waiting.post(t, url).expect(t, http.StatusAccepted, acceptedBody)
 }
 
 func TestBodyThatNeverFinishesIsCutOffAtTheBound(t *testing.T) {
@@ -607,7 +618,7 @@ func TestBodyThatNeverFinishesIsCutOffAtTheBound(t *testing.T) {
 	if result.err != nil {
 		t.Fatal(result.err)
 	}
-	result.answer.expect(t, http.StatusServiceUnavailable, refusal{Detail: backendDown})
+	result.answer.expectRefusal(t, http.StatusServiceUnavailable, backendDown)
 	if count := r.stored(t, d.id); count != 0 {
 		t.Errorf("%d deliveries stored", count)
 	}
@@ -628,37 +639,60 @@ func TestCommitThatStallsIsCutOffAtTheBoundAndStoresNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	d.post(t, r.URL).expect(t, http.StatusServiceUnavailable, refusal{Detail: backendDown})
+	d.post(t, r.URL).expectRefusal(t, http.StatusServiceUnavailable, backendDown)
 	if err := blocker.Rollback(); err != nil {
 		t.Fatal(err)
 	}
 	if count := r.stored(t, d.id); count != 0 {
 		t.Errorf("%d deliveries stored by the cut-off attempt", count)
 	}
-	d.post(t, r.URL).expect(t, http.StatusAccepted, receipt{Accepted: true})
+	d.post(t, r.URL).expect(t, http.StatusAccepted, acceptedBody)
 }
 
 func TestUnreachableDatabaseIsUnavailable(t *testing.T) {
-	// Nothing listens on port 1.
-	db := openDatabase(t, "postgres://postgres:postgres@127.0.0.1:1/postgres?sslmode=disable")
+	db := openDatabase(t, "postgres://postgres:postgres@"+listenertest.RefusingAddress(t)+"/postgres?sslmode=disable")
 	url := serve(t, newHandler(db, nil))
 
 	signedDelivery("issue_comment", issueComment(7, "nowhere")).post(t, url).
-		expect(t, http.StatusServiceUnavailable, refusal{Detail: backendDown})
+		expectRefusal(t, http.StatusServiceUnavailable, backendDown)
 }
 
-func TestNewDeliveryWakesWorkersAndRedeliveryDoesNot(t *testing.T) {
+func TestNoFollowersDoNotNeedWorkerWakeups(t *testing.T) {
 	r := newRoute(t, nil)
 	observe := testwakeups.Observe(t, r.db, integrationDatabase.URL, wakeup.WorkChannel)
-	wakes := func(d delivery, want receipt) bool {
+	wakes := func(d delivery, want string) bool {
 		t.Helper()
 		return observe(func() { d.post(t, r.URL).expect(t, http.StatusAccepted, want) })[wakeup.WorkChannel]
 	}
 	d := signedDelivery("issue_comment", issueComment(7, "wakes"))
-	if !wakes(d, receipt{Accepted: true}) {
-		t.Error("a new delivery did not wake the workers")
+	if wakes(d, acceptedBody) {
+		t.Error("a delivery without followers woke workers")
 	}
-	if wakes(d, receipt{Accepted: true, Duplicate: true}) {
+	if wakes(d, duplicateBody) {
 		t.Error("a redelivery woke the workers")
+	}
+}
+
+func TestReceiptDoesNotWaitForReconciliation(t *testing.T) {
+	db := openDatabase(t, integrationDatabase.Clone(t))
+	handler := newHandlerWithRetention(db, settings.Retention{Hours: new(7), PayloadHours: new(0)}, func(s *settings.Settings) { s.AsyncReceipts = true })
+	url := serve(t, handler)
+	d := signedDelivery("issue_comment", issueComment(7, "pending"))
+	err := transaction.New(db).Run(t.Context(), func(tx transaction.Tx) error {
+		if err := githubstate.Lock(t.Context(), tx); err != nil {
+			return err
+		}
+		d.post(t, url).expect(t, http.StatusAccepted, acceptedBody)
+		d.post(t, url).expect(t, http.StatusAccepted, duplicateBody)
+		changed := signedDelivery("issue_comment", issueComment(7, "changed"))
+		changed.id = d.id
+		changed.post(t, url).expectRefusal(t, http.StatusConflict, githubstate.ErrDeliveryReused.Error())
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM github_delivery_work w JOIN github_delivery d ON d.position=w.delivery_position WHERE payload IS NULL AND delivery_id=$1`, d.id) != 1 {
+		t.Fatal("missing pending receipt without raw payload")
 	}
 }

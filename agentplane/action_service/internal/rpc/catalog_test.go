@@ -11,10 +11,12 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -63,6 +65,7 @@ func testReadAction(t *testing.T) *action_servicepb.Action {
 		InputSchemaValidation: &action_servicepb.InputSchemaValidation{Status: action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_ENFORCED},
 		Title:                 proto.String("Test read"),
 		Annotations:           &action_servicepb.ToolAnnotations{ReadOnlyHint: proto.Bool(true), OpenWorldHint: proto.Bool(false)},
+		ProfileMode:           action_servicepb.ActionProfileMode_ACTION_PROFILE_MODE_UNPROFILED,
 	}
 }
 
@@ -75,8 +78,16 @@ func testCatalogViews(t *testing.T, health *action_servicepb.McpHealth) []*actio
 			ExecutorKind: action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP, ExecutorDescription: "test MCP executor",
 			Available: true,
 			Actions: []*action_servicepb.Action{
-				{Group: "test-mcp", Name: "test-delete", Description: "test delete description", InputSchema: &structpb.Struct{}, InputSchemaValidation: &action_servicepb.InputSchemaValidation{Status: action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_ENFORCED}},
-				{Group: "test-mcp", Name: "test-list", Description: "test list description", InputSchema: &structpb.Struct{}, InputSchemaValidation: &action_servicepb.InputSchemaValidation{Status: action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_ENFORCED}},
+				{
+					Group: "test-mcp", Name: "test-delete", Description: "test delete description", InputSchema: &structpb.Struct{},
+					InputSchemaValidation: &action_servicepb.InputSchemaValidation{Status: action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_ENFORCED},
+					ProfileMode:           action_servicepb.ActionProfileMode_ACTION_PROFILE_MODE_UNPROFILED,
+				},
+				{
+					Group: "test-mcp", Name: "test-list", Description: "test list description", InputSchema: &structpb.Struct{},
+					InputSchemaValidation: &action_servicepb.InputSchemaValidation{Status: action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_ENFORCED},
+					ProfileMode:           action_servicepb.ActionProfileMode_ACTION_PROFILE_MODE_UNPROFILED,
+				},
 				testReadAction(t),
 			},
 			// The group does not offer test-undiscovered.
@@ -182,33 +193,13 @@ func TestTheHTTPFacadeServesTheCatalogReads(t *testing.T) {
 
 type groupStream = grpc.ServerStreamingClient[action_servicepb.WatchActionGroupsResponse]
 
-func (s *served) watchGroups(t *testing.T, ctx context.Context) groupStream {
+func (s *served) watchMCPGroups(t *testing.T, ctx context.Context) groupStream {
 	t.Helper()
-	stream, err := s.client.WatchActionGroups(ctx, &action_servicepb.WatchActionGroupsRequest{})
+	stream, err := s.client.WatchActionGroups(ctx, &action_servicepb.WatchActionGroupsRequest{ExecutorKinds: []action_servicepb.ExecutorKind{action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return stream
-}
-
-// groupSnapshot reads the frames up to snapshot_complete and returns the chunks they carried.
-func groupSnapshot(t *testing.T, stream groupStream) [][]*action_servicepb.ActionGroup {
-	t.Helper()
-	var chunks [][]*action_servicepb.ActionGroup
-	for {
-		frame, err := stream.Recv()
-		if err != nil {
-			t.Fatal(err)
-		}
-		switch frame := frame.GetFrame().(type) {
-		case *action_servicepb.WatchActionGroupsResponse_Snapshot:
-			chunks = append(chunks, frame.Snapshot.GetActionGroups())
-		case *action_servicepb.WatchActionGroupsResponse_SnapshotComplete:
-			return chunks
-		default:
-			t.Fatalf("a %T frame before snapshot_complete", frame)
-		}
-	}
 }
 
 // wantGroupUpsert reads the next frame, which must be an upsert of the group as want shows it.
@@ -226,12 +217,12 @@ func wantGroupUpsert(t *testing.T, what string, stream groupStream, want *action
 func TestAGroupWatchSendsTheMCPGroupsThenEachChangeItsPrincipalSees(t *testing.T) {
 	groups := newCatalog(t, testCatalog)
 	s := serveWith(t, groups)
-	workload := s.watchGroups(t, as(t, callerCertificate))
-	operator := s.watchGroups(t, as(t, s.operatorToken))
+	workload := s.watchMCPGroups(t, as(t, callerCertificate))
+	operator := s.watchMCPGroups(t, as(t, s.operatorToken))
 	// The MCP groups as ListActionGroups shows them; the sandbox group is not streamed.
 	mcpGroups := testCatalogViews(t, nil)[:2]
 	for name, stream := range map[string]groupStream{"the workload's": workload, "the operator's": operator} {
-		if chunks := groupSnapshot(t, stream); len(chunks) != 1 || !equalGroups(chunks[0], mcpGroups) {
+		if chunks := grpcstream.Snapshot(t, stream); len(chunks) != 1 || !equalGroups(chunks[0].GetActionGroups(), mcpGroups) {
 			t.Errorf("%s snapshot: %v", name, chunks)
 		}
 	}
@@ -260,9 +251,9 @@ func TestAGroupWatchOfACatalogThatDoesNotChangeHoldsUntilTheClientsDeadline(t *t
 	s := serveWith(t, newCatalog(t, testCatalog))
 	ctx, cancel := context.WithTimeout(as(t, callerCertificate), holdDeadline)
 	defer cancel()
-	stream := s.watchGroups(t, ctx)
-	groupSnapshot(t, stream)
-	wantEnd(t, "a watch with nothing more to send", stream, codes.DeadlineExceeded)
+	stream := s.watchMCPGroups(t, ctx)
+	grpcstream.Snapshot(t, stream)
+	grpcstream.WantEnd(t, "a watch with nothing more to send", stream, codes.DeadlineExceeded)
 }
 
 func TestAGroupWatchSendsItsSnapshotInKeyOrderAndBoundedChunks(t *testing.T) {
@@ -286,20 +277,20 @@ func TestAGroupWatchSendsItsSnapshotInKeyOrderAndBoundedChunks(t *testing.T) {
 	}
 
 	s := serveWith(t, newCatalog(t, string(full)))
-	chunks := groupSnapshot(t, s.watchGroups(t, as(t, s.operatorToken)))
+	chunks := grpcstream.Snapshot(t, s.watchMCPGroups(t, as(t, s.operatorToken)))
 	var got []string
 	for _, chunk := range chunks {
-		for _, group := range chunk {
+		for _, group := range chunk.GetActionGroups() {
 			got = append(got, group.GetKey())
 		}
 	}
-	if len(chunks) != 2 || len(chunks[0]) != snapshotChunk || !slices.Equal(got, keys) {
+	if len(chunks) != 2 || len(chunks[0].GetActionGroups()) != snapshotChunk || !slices.Equal(got, keys) {
 		t.Errorf("%d chunks of %v, want %d MCP groups in key order in 2", len(chunks), got, len(keys))
 	}
 
 	// A catalog without MCP groups completes its snapshot alone.
 	s = serveWith(t, newCatalog(t, string(empty)))
-	if chunks := groupSnapshot(t, s.watchGroups(t, as(t, s.operatorToken))); len(chunks) != 0 {
+	if chunks := grpcstream.Snapshot(t, s.watchMCPGroups(t, as(t, s.operatorToken))); len(chunks) != 0 {
 		t.Errorf("the snapshot of no MCP group: %v", chunks)
 	}
 }
@@ -307,18 +298,73 @@ func TestAGroupWatchSendsItsSnapshotInKeyOrderAndBoundedChunks(t *testing.T) {
 func TestAGroupWatchRenewsOnDrainAndEndsOnceItsCredentialIsRevoked(t *testing.T) {
 	groups := newCatalog(t, testCatalog)
 	s := serveWith(t, groups)
-	refused := s.watchGroups(t, as(t, otherCertificate))
-	groupSnapshot(t, refused)
+	refused := s.watchMCPGroups(t, as(t, otherCertificate))
+	grpcstream.Snapshot(t, refused)
 	s.revokeCertificate(t, otherCertificate)
 	// A change is not sent once the bearer is refused.
 	groups.Update("test-mcp", func(group *catalog.Group) { group.Available = false })
-	wantEnd(t, "a revoked credential's watch", refused, codes.Unauthenticated)
+	grpcstream.WantEnd(t, "a revoked credential's watch", refused, codes.Unauthenticated)
 
-	renewed := s.watchGroups(t, as(t, callerCertificate))
-	groupSnapshot(t, renewed)
+	renewed := s.watchMCPGroups(t, as(t, callerCertificate))
+	grpcstream.Snapshot(t, renewed)
 	s.gate.Drain()
 	if frame, err := renewed.Recv(); err != nil || frame.GetReconnectRequired() == nil {
 		t.Errorf("frame %v, %v; want reconnect_required", frame, err)
 	}
-	wantEnd(t, "the watch after reconnect_required", renewed, codes.OK)
+	grpcstream.WantEnd(t, "the watch after reconnect_required", renewed, codes.OK)
+}
+
+func TestGroupWatchDefaultsToAllKindsAndComparesSelectedFields(t *testing.T) {
+	groups := newCatalog(t, testCatalog)
+	s := serveWith(t, groups)
+	stream, err := s.client.WatchActionGroups(as(t, callerCertificate), &action_servicepb.WatchActionGroupsRequest{
+		FieldMask: &fieldmaskpb.FieldMask{Paths: []string{"available"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunks := grpcstream.Snapshot(t, stream)
+	want := []*action_servicepb.ActionGroup{{Key: "test-mcp", Available: true}, {Key: "test-offline"}, {Key: "test-sandbox", Available: true}}
+	if len(chunks) != 1 || !equalGroups(chunks[0].GetActionGroups(), want) {
+		t.Fatalf("projected groups = %v", chunks)
+	}
+	groups.Update("test-mcp", func(group *catalog.Group) { group.Health = offlineHealth("ignored") })
+	groups.Update("test-sandbox", func(group *catalog.Group) { group.Available = false })
+	wantGroupUpsert(t, "built-in withdrawal", stream, &action_servicepb.ActionGroup{Key: "test-sandbox"})
+}
+
+func TestGroupWatchRejectsInvalidSelectors(t *testing.T) {
+	s := serveWith(t, newCatalog(t, testCatalog))
+	for _, request := range []*action_servicepb.WatchActionGroupsRequest{
+		{ExecutorKinds: []action_servicepb.ExecutorKind{0}},
+		{ExecutorKinds: []action_servicepb.ExecutorKind{999}},
+		{FieldMask: &fieldmaskpb.FieldMask{}},
+		{FieldMask: &fieldmaskpb.FieldMask{Paths: []string{"actions.name"}}},
+		{FieldMask: &fieldmaskpb.FieldMask{Paths: []string{"unknown"}}},
+	} {
+		stream, err := s.client.WatchActionGroups(as(t, callerCertificate), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		grpcstream.WantEnd(t, "invalid selector", stream, codes.InvalidArgument)
+	}
+}
+
+func TestMCPPageGroupFilterThroughHTTPFacade(t *testing.T) {
+	s := serveWith(t, newCatalog(t, testCatalog))
+	call, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+		s.facadeURL(callerCertificate)+"/v1/action-groups:watch?executorKinds=EXECUTOR_KIND_MCP", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.DefaultClient.Do(call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	frame := &action_servicepb.WatchActionGroupsResponse{}
+	grpcstream.Gateway(t, response).Read(frame)
+	if !equalGroups(frame.GetSnapshot().GetActionGroups(), testCatalogViews(t, nil)[:2]) {
+		t.Fatalf("MCP page received %v", frame)
+	}
 }

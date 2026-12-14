@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -9,6 +10,7 @@ from dataclasses import dataclass, field
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import Mock
 from urllib.parse import parse_qs
 from uuid import uuid4
 
@@ -16,9 +18,10 @@ import pytest
 import pytest_bazel
 from playwright.sync_api import BrowserContext, Page, expect, sync_playwright
 
-from attendant.host import Session
+from attendant.host import Host, Session
 from attendant.runtime import Operation, Reply, SessionError, Tab
 from testing.browser.launcher import CONTAINER_BASE_BROWSER_ARGS, chromium_executable
+from testing.threaded_http import serve_http_in_thread
 
 _LOGIN_FORM = b"""<!doctype html><title>Fixture sign-in</title><link rel="icon" href="data:,">
 <form method="post">
@@ -96,15 +99,10 @@ def _serve_site() -> Iterator[_FixtureSite]:
         def log_message(self, format: str, *args: object) -> None:
             pass
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
-        site = _FixtureSite(f"http://127.0.0.1:{server.server_port}")
-        worker = threading.Thread(target=server.serve_forever)
-        worker.start()
-        try:
-            yield site
-        finally:
-            server.shutdown()
-            worker.join()
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    site = _FixtureSite(f"http://127.0.0.1:{server.server_port}")
+    with serve_http_in_thread(server):
+        yield site
 
 
 @dataclass(frozen=True)
@@ -148,6 +146,44 @@ def _expect_issue(session: Session, provider: _FixtureProvider, op: Operation, c
     with pytest.raises(SessionError) as caught:
         session.request(provider.name, op)
     assert caught.value.code == code
+
+
+@pytest.mark.parametrize("fails", [False, True])
+async def test_cancelled_status_keeps_the_browser_busy_until_the_callback_returns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fails: bool
+) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+
+    class BlockingProvider(_FixtureProvider):
+        def check_session(self, tab: Tab, page: Page | None) -> None:
+            entered.set()
+            assert release.wait(timeout=5)
+            if fails:
+                raise RuntimeError("provider stopped")
+
+    provider = BlockingProvider("https://fixture.example.test")
+    host = Host(tmp_path, [provider], "test-owner-token-long-enough-for-a-browser")
+    context = Mock(spec=BrowserContext, pages=[])
+    host.session = Session(context, [provider])
+    monkeypatch.setattr(host.browser, "run_sync", lambda callback, **kwargs: callback(context))
+
+    status = asyncio.create_task(host.status(provider.name))
+    try:
+        assert await asyncio.to_thread(entered.wait, 2)
+        for _ in range(3):
+            status.cancel()
+            await asyncio.sleep(0)  # Deliver each cancellation while the callback owns its tab.
+        with pytest.raises(SessionError, match="busy"):
+            await host.request(provider.name, Operation("GET", "/unlisted"))
+    finally:
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await status
+
+    # Once the callback returns the provider can evaluate and deny the same request.
+    with pytest.raises(SessionError, match="denied"):
+        await host.request(provider.name, Operation("GET", "/unlisted"))
 
 
 def test_browser_sign_in_expiry_restart_and_account_switch(tmp_path: Path) -> None:

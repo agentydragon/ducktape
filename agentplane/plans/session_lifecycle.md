@@ -1,6 +1,8 @@
 # Session lifecycle: stopped and restartable Sessions
 
-> Undecided design, nothing released to build. Status and dependencies live in the
+> Closing a Session is reversible. The [subscription policy](#2-what-does-stop-do-to-subscriptions)
+> is decided and awaits implementation.
+> Other lifecycle decisions remain open. Status and dependencies live in the
 > [task DAG](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes)
 > (`SESSION_AND_INBOX_LIFETIME`). Implemented behavior is in the
 > [Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-admission-state).
@@ -26,10 +28,10 @@ A Session has no single lifecycle field. Six independent facts describe it:
 | -------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Materialization      | `WAITING`, `IN_PROGRESS`, `ACCEPTED`, `FAILED`, `UNKNOWN`                                                           | Dispatcher, `session.state_value`             | The placement owner admits or rejects the opening. Sandbox deletion turns `WAITING` into `FAILED` and `IN_PROGRESS` into `UNKNOWN`.                                                                         |
 | Required environment | `AVAILABLE`, `DELETED`                                                                                              | Dispatcher, `session.environment_deleted_at`  | `EndSandbox`, after the delivery reconcile confirms the exact Sandbox UID is gone. Permanent.                                                                                                               |
-| Admission            | `OPEN`, `CLOSED`                                                                                                    | Dispatcher, `session.closed_at`               | `CloseSession` and `ReopenSession`, served to the App's service identity only.                                                                                                                              |
+| Admission            | `OPEN`, `CLOSED`                                                                                                    | Dispatcher, `session.closed_at`               | [Dispatcher admission rules](../session_dispatcher/dispatcher/SPEC.md#session-admission-state).                                                                                                             |
 | Activity             | Observed HarnessHost Session; Unknown (`NOT_YET_OBSERVED`, `STREAM_LOST`); EnvironmentDown (`SUSPENDED`, `DELETED`) | Dispatcher, observed from HarnessHost watches | Observation, not intent. Central Sessions never read EnvironmentDown.                                                                                                                                       |
 | Identity claim       | held or released                                                                                                    | PolicyService claim keyed by Session ID       | Registered by `CreateSession`; released after `EndSandbox`. The claim sync treats a Session as open while `environment_deleted_at IS NULL` ([`claims.go`](../session_dispatcher/internal/store/claims.go)). |
-| Archived             | true or false                                                                                                       | App database, Thread metadata                 | App archive and unarchive. Archive is refused while a turn, a pending command or setup runs, or while activity is Unknown.                                                                                  |
+| Archived             | true or false                                                                                                       | Dispatcher Session archive state              | `ArchiveSession` closes admission; `UnarchiveSession` does not reopen.                                                                                                                                      |
 
 Outside the Session row: the Sandbox (`operatingMode` Running or Suspended, `stopStage`, deletion),
 the Runtime's per-incarnation seal (suspending a Sandbox seals its Sessions' journals; the next
@@ -57,7 +59,7 @@ stateDiagram-v2
 ```
 
 The thread's ⋮ menu offers "Close Session (stops the current turn)" and "Reopen Session"
-([`conversation.tsx`](../app/frontend/sessions/conversation.tsx)). Archive is orthogonal to all four.
+([`conversation.tsx`](../app/frontend/sessions/conversation.tsx)). An archived Session is always closed.
 
 ### What each state does
 
@@ -90,6 +92,10 @@ Three findings:
 ## Proposed model
 
 ### One stored state; restartability derived
+
+For hosted Sessions, the table assumes today's Environment owns the harness store.
+If those lifetimes diverge, check whether the original harness state is still available.
+Releasing compute need not destroy it, and retaining workspace files alone cannot replace it.
 
 Make today's admission the user-facing lifecycle: **Open** and **Stopped** (today's `CLOSED`). Do not
 store "stopped and cannot continue" as its own state. Derive it from facts the Session already has
@@ -127,7 +133,7 @@ stateDiagram-v2
 
 `EndSandbox` also sets `closed_at` in the same transaction, for hosted and central V1 Sessions. This
 removes the incoherent state for good. It holds whichever answer `SANDBOX_DELETE_OPEN_SESSIONS`
-gets (block, confirm or cascade, below): after any of them no Session stays open on a deleted
+gets (block, explicit cascade or default cascade): no Session stays open on a deleted
 Sandbox, and `EndSandbox` is the backstop for deletions that bypass EnvironmentService.
 
 This removes the notice-scan band-aid in [`MAILBOX_NOTICE_DELETED_ENVIRONMENT`](task_dag.md#mailbox_notice_deleted_environment--remove-the-notice-scan-band-aid-at-the-root-fix): the scan already
@@ -140,7 +146,7 @@ stops its Sessions.
 It changes one selected policy. [The lifetime decision](session_environment_model.md#decision-session-and-inbox-lifetimes-after-environment-deletion)
 keeps subscriptions active and collects entries after the environment is deleted. A stopped Session
 refuses appends, so collection stops. The operator asked on 2026-11-21 to revisit stranded
-notifications when the environment is permanently gone; question 2 settles what replaces it.
+notifications when the environment is permanently gone. Decision 2 applies if deletion closes admission.
 
 ### Stop and Restart
 
@@ -149,7 +155,7 @@ notifications when the environment is permanently gone; question 2 settles what 
 1. Close admission and hold the queue (implemented).
 2. Interrupt the turn the activity shows (implemented).
 3. Release the Identity claim (decision 4; not implemented).
-4. Handle subscriptions (question 2).
+4. Cancel active subscriptions and retain the list for Restart (decision 2).
 
 Stop does not suspend the Sandbox: other Sessions can share it, and idle suspend works as today.
 
@@ -160,13 +166,20 @@ Stop does not suspend the Sandbox: other Sessions can share it, and idle suspend
    incarnation refuses the restart.
 3. Reopen admission: held commands and notices resume in order (implemented). A suspended host wakes
    only through the existing wake policy when the first held command or notice is delivered.
+4. Tell the agent which subscriptions Stop cancelled (decision 2).
 
 Naming: the UI says Stop and Restart; renaming `CloseSession`/`ReopenSession` and `ADMISSION_CLOSED`
 to match is a detail for the build PR.
 
-## Open questions
+## Decisions and open questions
 
-Asked one at a time. Each has a suggested default.
+**Close versus delete (decided 2026-12-14).** Closing stops further sampling and preserves
+the Session's full context and execution log. Reopening lets the same Session continue
+its rollout. Losing a required Sandbox can independently prevent restart.
+
+[Deleting a Session](service_and_storage_boundaries.md#delete-one-session-by-id) removes
+that context and log and prevents reopening. Any Thread the Session participated in keeps
+its authored messages. Another participant can pick up the work from the Thread.
 
 ### 1. Is "cannot continue" derived or stored?
 
@@ -177,45 +190,48 @@ Asked one at a time. Each has a suggested default.
 
 ### 2. What does Stop do to subscriptions?
 
-The operator's candidate, 2026-12-05 00:52 UTC: "enqueue a message to the effect of "hey you are
-being stopped, this removes your active subscriptions, which are those: ... - if/when you get
-restarted make sure you reconnect and reread their state and resub to them if you care about them"".
+**Decided by the operator, 2026-12-12.** Closing a Session cancels its active subscriptions.
+Archive does the same when it closes admission. Preserve existing inbox entries, including unread
+ones, and leave the underlying Actions running. Suspending a Sandbox leaves subscriptions alone.
 
-- **A, suggested: the operator's candidate.** Stop cancels the Session's active subscriptions and
-  leaves one mailbox entry listing them, read after a restart. Nothing accumulates for a Session that
-  stays stopped.
-- **B.** Keep subscriptions and collect entries while stopped. Needs a stopped mailbox to accept
-  appends, and a Session stopped for good collects forever.
-- **C.** Pause subscriptions and resume them on restart. Notification Service would need a paused
-  state and a catch-up read per source.
+If close cancelled any subscriptions, queue one message for the agent to process on reopen.
+List each source, target and any event filters. The message could read
 
-Shape suggested for A, keeping today's dependency direction (Notification Service calls the
-Dispatcher, not the reverse, and stays optional):
+> This Session was closed and has now reopened. Closing it cancelled your subscriptions to
+> GitHub PR `owner/repo#123` and pushes to `owner/repo`’s `devel` branch. Check their current state
+> for changes you missed. Create new subscriptions for anything you still want to follow.
 
-- Notification Service watches Sessions (`WatchSessions`) and, on Stopped, cancels that Session's
-  active subscriptions with a recorded reason (`session_stopped`). Today `CancelSubscription` serves
-  only the owning Identity, so this is a new service-side path.
-- It then appends one lifecycle entry listing them. A stopped mailbox refuses appends today, so the
-  Dispatcher admits exactly this entry kind from the Notification Service SVID while stopped.
-- `CreateSubscription` refuses a stopped Session (it already reads `GetSession`). Acceptance: no
-  active subscription remains once the cancel settles, including one created concurrently with Stop.
-- A managed agent's reconciler recreates its required subscriptions after Restart (question 4).
+Reopening leaves these subscriptions cancelled. The agent uses the existing
+[GitHub](../notification_service/docs/agents/github.md) or [Action](../notification_service/docs/agents/subscriptions.md)
+subscription commands with fresh idempotency keys. Reusing an old key returns the cancelled record.
+GitHub may omit events from the gap. No separate `resubscribe` command is needed.
+
+**Preferred implementation.** With [Dispatcher owning subscriptions](service_and_storage_boundaries.md#who-matches-observations-and-who-delivers-them),
+close admission, cancel active subscriptions and record any cancellation summary in the
+mailbox in one transaction. No provider needs to be online. Keep ordinary mailbox appends
+blocked while closed. On reopen, the usual inbox notice can start a turn automatically.
+
+- Key cancellation and the summary by Session and close generation. Reject creation and renewal
+  while closed. Check that a provider delivering against an old subscription ID after
+  reopen cannot reach the new subscription.
+- Verify that retries and service restarts neither duplicate the message nor cancel new
+  subscriptions. Closing an already closed Session and unarchiving it produce no extra notice.
+- Plan a separate catch-up pass for Sessions already closed at rollout. Recheck that each is
+  still closed before cancelling its subscriptions and retaining its summary.
+
+Reconciliation of future managed agents' declared subscriptions remains open in question 4.
 
 ### 3. How does archive relate to Stopped?
 
 `SESSION_ARCHIVE_CONTRACT` is deferred; recorded here, not asked now. The operator, 2026-12-05:
 "Right now we have an archived state, TBD how that should relate to stopped sessions, if".
 
-- **Orthogonal** (today). Archive hides a Thread; Stop releases bindings.
-- **Archive implies Stop.** Matches the operator's earlier proposed behavior for archive, "prevent a
-  Session from continuing while archived and release its bindings, including its claim on the
-  Identity" ([`SESSION_ARCHIVE_CONTRACT`](task_dag.md#session_archive_contract--what-archiving-a-session-means)),
-  which is what Stop now does. Unarchive would not restart. The App can do this by calling Stop before
-  it archives, with archive state staying in the App. The three archived Sessions that blocked
-  Identity cleanup on 2026-11-23 would then not have blocked it.
-- **One state.** Archive becomes the backend Stopped state. Loses "stopped but still visible".
+- **Archive implies Stop (implemented).** `ArchiveSession` marks the Session archived and closes
+  admission atomically; `UnarchiveSession` does not reopen it. Archive remains a visible mark on a
+  closed Session. The [subscription policy](#2-what-does-stop-do-to-subscriptions) applies on close.
 
-Suggested default when it is taken up: archive implies Stop.
+The remaining archive design questions are tracked in
+[`SESSION_ARCHIVE_CONTRACT`](task_dag.md#session_archive_contract--what-archiving-a-session-means).
 
 ### 4. Stop and start versus Crossplane reconciliation
 
@@ -243,8 +259,9 @@ cancelled required subscriptions (option B there).
 
 The operator: "it would be good to make it either impossible or hard to delete a sandbox while it
 has open sessions", then "Or maybe deleting it should cascade? Idk. Tbd. It might be a similar question
-to identities." Options are recorded on [`SANDBOX_DELETE_OPEN_SESSIONS`](task_dag.md#sandbox_delete_open_sessions--what-deleting-a-sandbox-does-to-its-open-sessions): block, confirm,
-cascade. That node decides it together with Identity deletion in `RECORD_COLOCATION_DESIGN`.
+to identities." [`SANDBOX_DELETE_OPEN_SESSIONS`](task_dag.md#sandbox_delete_open_sessions--what-deleting-a-sandbox-does-to-its-open-sessions)
+compares blocking deletion, explicit cascade and default cascade alongside Identity deletion
+in `RECORD_COLOCATION_DESIGN`. The frontend decides whether to prompt.
 
 Two facts bear on it. The App offers Delete only for a suspended Sandbox
 ([`lifecycle.tsx`](../app/frontend/sandboxes/lifecycle.tsx)), and suspension seals every Session at
@@ -274,5 +291,5 @@ agent CLI for an agent's own child Sessions is a later question.
 1. Stop releases the Identity claim and Restart re-registers it; fix the SPEC's claims section.
    Follows from decision 4 if Stopped is today's `CLOSED`.
 2. `EndSandbox` closes admission; a separate data PR closes Sessions already open on a deleted Sandbox.
-3. Subscriptions on Stop (question 2).
+3. [Cancel subscriptions on close and notify on reopen](task_dag.md#session_close_subscriptions--cancel-subscriptions-on-close).
 4. Restart refuses a Session that cannot continue; the UI shows Stop, Restart and the derived reason.

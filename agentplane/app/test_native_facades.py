@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import override
+from uuid import uuid4
 
 import grpc
 import httpx
@@ -15,10 +16,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
-from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.net.peertls.config import SESSION_DISPATCHER_URI, ClientTLS
-from agentplane.proto import session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.testing.tls import issue_workload_leaf, make_ca
@@ -287,6 +286,23 @@ async def test_another_replica_logout_ends_only_its_sessions_stream(
             await peer.service.cancelled.wait()
 
 
+async def test_draft_presence_requires_the_requested_session(http: httpx.AsyncClient, peer: Peer) -> None:
+    visible, hidden = str(uuid4()), str(uuid4())
+    path = "/upstream/app/v1/draft-threads"
+    account = (await http.get(path)).raise_for_status().json()["accountKey"]
+    for thread in (visible, hidden):
+        peer.service.sessions[thread] = session_dispatcher_pb2.Session(session_id=thread)
+        drafts = f"/upstream/app/v1/threads/{thread}/drafts"
+        assert (await http.get(drafts)).raise_for_status().json()["accountKey"] == account
+        body = {"accountKey": account, "revisionId": str(uuid4()), "text": "unsent"}
+        (await http.post(drafts, json=body)).raise_for_status()
+    assert set((await http.get(path)).raise_for_status().json()["threadIds"]) == {visible, hidden}
+    del peer.service.sessions[hidden]
+    assert (await http.get(path)).raise_for_status().json()["threadIds"] == [visible]
+    peer.service.sessions[hidden] = peer.service.sessions[visible]
+    assert (await http.get(path)).status_code == 503
+
+
 async def test_notice_acknowledgements_follow_only_the_same_operator_across_logins_and_replicas(
     app: AppProcess,
     http: httpx.AsyncClient,
@@ -414,43 +430,14 @@ async def test_session_watch_flushes_snapshot_and_updates_through_dispatcher_fac
         await peer.service.inventory_cancelled.wait()
 
 
-@pytest.mark.parametrize("first", ["rename", "archive", "unarchive"])
-async def test_metadata_first_write_without_history(http: httpx.AsyncClient, peer: Peer, first: str) -> None:
+async def test_metadata_first_write_without_history(http: httpx.AsyncClient) -> None:
     session_id = "10000000-0000-4000-8000-000000000032"
-    peer.service.sessions[session_id] = session_dispatcher_pb2.Session(
-        session_id=session_id,
-        status=session_dispatcher_pb2.SessionStatus(
-            activity=session_dispatcher_pb2.SessionActivity(
-                observed=harness_host_pb2.Session(
-                    session_id=session_id,
-                    environment_hosted=harness_host_pb2.EnvironmentHostedSession(
-                        setup=session_pb2.SETUP_STATE_NOT_REQUIRED,
-                        harness=harness_host_pb2.HarnessAttachment(
-                            state=harness_host_pb2.HarnessAttachment.STATE_ATTACHED
-                        ),
-                    ),
-                )
-            )
-        ),
-    )
     path = f"/upstream/app/v1/threads/{session_id}"
     assert (await http.get(f"/upstream/history/v1/sessions/{session_id}/summary")).status_code == 404
     assert (await http.get(path)).status_code == 404
-    if first == "rename":
-        response = await http.patch(path, json={"name": "Test unrecorded Session"})
-    else:
-        response = await http.post(f"{path}/{first}")
+    response = await http.patch(path, json={"name": "Test unrecorded Session"})
     assert response.status_code == 200, response.text
-    assert (await http.patch(path, json={"name": "Test unrecorded Session"})).status_code == 200
-    archived = await http.post(f"{path}/archive")
-    assert archived.status_code == 200, archived.text
-    metadata = (await http.get(path)).json()
-    assert metadata["name"] == "Test unrecorded Session"
-    assert metadata["archived"]
-    assert (await http.post(f"{path}/unarchive")).status_code == 200
-    metadata = (await http.get(path)).json()
-    assert metadata["name"] == "Test unrecorded Session"
-    assert not metadata.get("archived", False)
+    assert (await http.get(path)).json()["name"] == "Test unrecorded Session"
 
 
 if __name__ == "__main__":

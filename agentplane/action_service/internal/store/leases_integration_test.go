@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -47,7 +48,7 @@ func TestMarkRunningCrossesTheNoReplayBoundary(t *testing.T) {
 	if payload.RequestID != allowed.ID || payload.Action != body.Action || accountOf(payload.Caller) != caller.Account {
 		t.Errorf("payload %+v", payload)
 	}
-	sameJSON(t, payload.Arguments, body.Arguments)
+	jsonassert.SameValue(t, payload.Arguments, body.Arguments)
 	got := f.get(t, allowed.ID)
 	if got.State != action_servicepb.ActionState_ACTION_STATE_RUNNING || got.Version != allowed.Version+2 || got.Execution.State != ExecutionRunning ||
 		got.Execution.StartedAt == nil || !got.Execution.StartedAt.Equal(got.UpdatedAt) {
@@ -126,11 +127,11 @@ func TestFinishRecordsTheTerminalStatePythonMapsItTo(t *testing.T) {
 				execution.CompletedAt == nil || !execution.CompletedAt.Equal(got.UpdatedAt) || execution.ReconciledAt != nil {
 				t.Errorf("request %+v, execution %+v", got, execution)
 			}
-			sameJSON(t, execution.Result, result)
+			jsonassert.SameValue(t, execution.Result, result)
 			if !proto.Equal(execution.Error, failure) {
 				t.Errorf("error = %v, want %v", execution.Error, failure)
 			}
-			sameJSON(t, f.storedError(t, allowed.ID), []byte(`{"kind": "invalid_arguments", "message": "test message"}`))
+			jsonassert.SameValue(t, f.storedError(t, allowed.ID), []byte(`{"kind": "invalid_arguments", "message": "test message"}`))
 			if states := eventStates(f.events(t, allowed.ID)); states[len(states)-1] != got.State {
 				t.Errorf("events %v", states)
 			}
@@ -233,7 +234,7 @@ func TestALateCompletionReconcilesTheUnknownExecution(t *testing.T) {
 		!execution.CompletedAt.Equal(*unknown.Execution.CompletedAt) {
 		t.Errorf("request %+v, execution %+v", got, execution)
 	}
-	sameJSON(t, execution.Result, result)
+	jsonassert.SameValue(t, execution.Result, result)
 	want := []action_servicepb.ActionState{action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING, action_servicepb.ActionState_ACTION_STATE_ALLOWED, action_servicepb.ActionState_ACTION_STATE_DISPATCHING, action_servicepb.ActionState_ACTION_STATE_RUNNING, action_servicepb.ActionState_ACTION_STATE_EXECUTION_UNKNOWN, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED}
 	if states := eventStates(f.events(t, allowed.ID)); !slices.Equal(states, want) {
 		t.Errorf("events %v, want %v", states, want)
@@ -280,7 +281,7 @@ func TestTheSweepEndsALapsedLeaseAsUnknownAndNeverReplaysIt(t *testing.T) {
 			}
 			for _, vector := range loadGolden(t).UnknownOutcomes {
 				if vector.Reason == storedErrorKinds[test.reason] {
-					sameJSON(t, f.storedError(t, allowed.ID), vector.Error)
+					jsonassert.SameValue(t, f.storedError(t, allowed.ID), vector.Error)
 				}
 			}
 			if len(f.pendingDispatches(t)) != 0 || len(f.expire(t)) != 0 {
@@ -386,6 +387,44 @@ func TestASweepAndACompletionDoNotDeadlock(t *testing.T) {
 			got := f.get(t, allowed.ID)
 			if !slices.Equal(result.ids, wantSwept) || got.State != action_servicepb.ActionState_ACTION_STATE_SUCCEEDED || (got.Execution.ReconciledAt != nil) == finishFirst {
 				t.Errorf("sweep expired %v, request %s, reconciled %v", result.ids, got.State, got.Execution.ReconciledAt)
+			}
+		})
+	}
+}
+
+func TestActionPayloadRoundTripsWithoutReclaimingExecution(t *testing.T) {
+	f := newFixture(t)
+	for _, test := range []struct {
+		name string
+		wire string
+	}{
+		{"nul", `{ "output" : "before\u0000after", "count":9007199254740993 }`},
+		{"surrogate", `{ "output" : "before\ud800after", "count":9007199254740993 }`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			body := input(test.name)
+			body.Arguments = json.RawMessage(test.wire)
+			request := f.decide(t, f.submitInput(t, caller, body, Admission{RequestID: uuid.New()}), VerdictAllow)
+			claim := f.claim(t, request.ID)
+			if got := f.markRunning(t, request.ID); string(got.Arguments) != test.wire {
+				t.Fatalf("dispatch arguments = %q, want %q", got.Arguments, test.wire)
+			}
+			failure := &action_servicepb.ExecutionError{
+				Kind:    action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS,
+				Message: "before\x00after",
+			}
+			if err := f.FinishExecution(t.Context(), request.ID, claim.Lease, ExecutionOutcome{
+				State: ExecutionFailed, Result: body.Arguments, Error: failure,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			got := f.get(t, request.ID)
+			if string(got.Arguments) != test.wire || string(got.Execution.Result) != test.wire || !proto.Equal(got.Execution.Error, failure) {
+				t.Fatalf("arguments = %q, result = %q, error = %v", got.Arguments, got.Execution.Result, got.Execution.Error)
+			}
+			again, err := f.ClaimExecution(t.Context(), request.ID, testExecutor, leaseWindow, anywhere)
+			if err != nil || again != nil {
+				t.Fatalf("finished execution was claimed again: %v, %v", again, err)
 			}
 		})
 	}

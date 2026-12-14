@@ -12,17 +12,18 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
-	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
 func TestWorkloadReaderRollReconnectsTheSameEgressClient(t *testing.T) {
 	namespaces := []string{runner.Namespace}
-	policyFixture, peer := workloadauthtesting.PolicyWithWorkloadReader(t, kube, policyNamespace, peertls.SessionsURI, peertls.EgressProxyURI, namespaces)
+	policyFixture := policyservicetesting.NewWithWorkloadReader(t, policyNamespace, peertls.SessionsURI, peertls.EgressProxyURI, namespaces)
+	peer := policyFixture.PeerFor(peertls.EgressProxyURI)
 	l := newLabWithPolicy(t, policyFixture, 120*time.Second, 30*time.Second, nil)
 	upstream, _ := l.upstream(t, fixtureHost, true, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("x-api-key") != "real-secret" {
@@ -82,7 +83,7 @@ func TestWorkloadReaderRollReconnectsTheSameEgressClient(t *testing.T) {
 	probe(http.StatusNoContent)
 	decisions := l.records.all()
 	last := decisions[len(decisions)-1]
-	if last.Subject != (decision.Identity{Name: l.workload.Identity.Name}) || valueOf(last.SourcePodUID) != l.workload.Principal.PodUID {
+	if last.Subject != (decision.Identity{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}) || valueOf(last.SourcePodUID) != l.workload.Principal.PodUID {
 		t.Fatalf("PolicyService admission lost workload provenance: %+v", last)
 	}
 

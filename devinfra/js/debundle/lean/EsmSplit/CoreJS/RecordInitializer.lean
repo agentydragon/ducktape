@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.AllocatingInitializer
-import EsmSplit.CoreJS.ReadyCompletion
+module
+
+public import EsmSplit.CoreJS.AllocatingInitializer
+public import EsmSplit.CoreJS.ReadyCompletion
+
+@[expose] public section
 
 /-! Object literals with distinct, fixed data keys compose checked allocating
 initializers. Each value evaluation preserves the partially built record. -/
@@ -7,7 +11,7 @@ initializers. Each value evaluation preserves the partially built record. -/
 namespace CoreJS
 namespace RecordInitializer
 
-private inductive Fields (promises : List HostPromise) : List PropDef → List String → Prop where
+inductive Fields (promises : List HostPromise) : List PropDef → List String → Prop where
   | nil : Fields promises [] []
   | cons {text name value props names} : text.toString? = some name →
       AllocatingInitializer promises value → Fields promises props names →
@@ -33,7 +37,7 @@ private theorem evalCons {w : World} {text : JSString} {name : String}
     dsimp only
   rw [← bind_assoc (evalExpr (fuel + 1) env (.str text)) toKey, readKey decoded, pure_bind]
 
-private theorem Fields.frames {w : World} {promises : List HostPromise} {props names}
+theorem Fields.frames {w : World} {promises : List HostPromise} {props names}
     (fields : Fields promises props names) (hw : HostPromise.Worlds promises w)
     {r : Nat} (env : Env) (a : Addr) (owned : a.region = r) (fuel : Nat) :
     Local r (fun _ => False) (evalProps (W := w) fuel env a props) := by
@@ -50,7 +54,7 @@ private theorem Fields.frames {w : World} {promises : List HostPromise} {props n
       exact (value.frames w hw r _ env).bind' fun v =>
         (local_defineOwn owned _ (dataDesc v)).bind' fun _ => ih _
 
-private theorem Fields.completes {promises : List HostPromise} {props names}
+theorem Fields.completes {promises : List HostPromise} {props names}
     (fields : Fields promises props names) (unique : names.Nodup) :
     ∃ bound, ∀ w, HostPromise.Worlds promises w → ∀ env a fuel, bound ≤ fuel →
       ∀ (base s : State w), Sized s →
@@ -84,7 +88,7 @@ private theorem Fields.completes {promises : List HostPromise} {props names}
     refine ⟨t, ?_, sizedT, extendsT⟩
     simp only [evalCons decoded, M.bind_apply, evalValue, wrote, run]
 
-private def fields? {promises : List HostPromise}
+def fields? {promises : List HostPromise}
     (checkValue : ∀ e, Option (PLift (AllocatingInitializer promises e))) :
     (props : List PropDef) → Option ((names : List String) ×' Fields promises props names)
   | [] => some ⟨[], .nil⟩

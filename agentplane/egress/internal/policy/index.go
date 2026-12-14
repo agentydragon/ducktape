@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 )
@@ -50,14 +51,25 @@ type Index struct {
 // NewIndex returns an empty Index that is unavailable until its informers sync, and while any of its
 // kinds fails to list or watch.
 func NewIndex() *Index {
+	ruleTypes := resources.EgressRuleTypes()
 	return &Index{
-		Rules:             reader.NewIndex(resources.EgressRuleType, resources.ParseRule, resources.GitSmartHTTPRuleType, resources.GitHubAPIRuleType),
+		Rules:             reader.NewIndex(ruleTypes[0], resources.ParseRule, ruleTypes[1:]...),
 		Health:            watchhealth.New(),
 		credentials:       map[string]resources.Credential{},
 		credentialChanged: make(chan struct{}),
 		secretsChanged:    make(chan struct{}),
 		secrets:           map[string]resources.Secret{},
 	}
+}
+
+// credentialFor requires the caller to hold mu. A reference without a resolved UID never follows
+// the current credential with the same name.
+func (i *Index) credentialFor(ref *policyapi.CredentialRef) (resources.Credential, bool) {
+	if ref == nil || ref.Name == "" || ref.UID == "" || ref.UID == policyapi.UnresolvedCredentialUID {
+		return resources.Credential{}, false
+	}
+	credential, found := i.credentials[ref.Name]
+	return credential, found && credential.UID != "" && credential.UID != policyapi.UnresolvedCredentialUID && ref.UID == credential.UID
 }
 
 func (i *Index) PutCredential(credential resources.Credential) {

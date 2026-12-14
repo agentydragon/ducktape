@@ -9,6 +9,7 @@ import pytest
 import pytest_bazel
 from more_itertools import one
 
+from agentplane.action_service.catalog import ExecutionProfile
 from agentplane.action_service.settings import Settings as ActionSettings
 from agentplane.app.settings import Settings as AppSettings
 from agentplane.environments.settings import Settings
@@ -31,6 +32,7 @@ from cluster.cdk8s.agentplane import (
     egress,
     environment_sandbox,
     environment_service,
+    mounted_settings,
     notifications,
     policy_controller,
     runner_gateway,
@@ -38,14 +40,13 @@ from cluster.cdk8s.agentplane import (
     staging,
     workload_tls,
 )
-from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
+from cluster.cdk8s.agentplane.environment import ServiceActionGroupProps
+from cluster.cdk8s.testing.manifests import find_resource
 
 
 @pytest.fixture(scope="module")
 def controller_settings(staging_manifests: list[dict[str, Any]]) -> Settings:
-    return Settings.model_validate(
-        config_map_yaml(staging_manifests, f"{sandbox_controller.NAME}-settings", "config.yaml")
-    )
+    return Settings.model_validate(mounted_settings.environments(staging_manifests))
 
 
 def _environments_grpc_target(staging_manifests: list[dict[str, Any]]) -> str:
@@ -175,7 +176,8 @@ def test_environment_receiver_owns_authority_and_uses_controller_certificate(
     assert set(receiver.service_readers) == {ACTIONS_URI, APP_URI, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI}
     assert set(receiver.service_managers) == {APP_URI}
     assert set(receiver.service_launchers) == {ACTIONS_URI}
-    assert set(receiver.service_operators) == {APP_URI}
+    # The direct operator role admits only ResumeEnvironment; service managers own other lifecycle writes.
+    assert set(receiver.service_operators) == {APP_URI, ACTIONS_URI}
     assert receiver.service_delegation is not None
     assert [actor.spiffe_id for actor in receiver.service_delegation.actors] == [ACTIONS_URI]
     assert set(receiver.service_delegation.methods) == {
@@ -199,7 +201,7 @@ def test_environment_receiver_owns_authority_and_uses_controller_certificate(
 def test_actions_environment_peer_matches_receiver_and_separates_dispatcher(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
-    settings = ActionSettings.model_validate(config_map_yaml(staging_manifests, "actions-settings", "settings.yaml"))
+    settings = ActionSettings.model_validate(mounted_settings.actions(staging_manifests))
     peer = settings.environment_service
     assert peer is not None
     assert peer.target == _environments_grpc_target(staging_manifests)
@@ -233,7 +235,11 @@ def test_actions_service_launcher_and_reader_require_its_existing_namespaced_lau
     launcher: ServiceAccountRef | None, allowed: bool
 ) -> None:
     authority = sandbox_controller.environment_service_authority(
-        replace(staging.ENV, namespace="receiver-test"),
+        replace(
+            staging.ENV,
+            namespace="receiver-test",
+            actions=replace(staging.ENV.actions, environments=None, sessions=None, history=None),
+        ),
         launchers=() if launcher is None else (launcher,),
         operator_service_callers=frozenset(),
         wake_service_callers=frozenset(),
@@ -246,10 +252,55 @@ def test_actions_service_launcher_and_reader_require_its_existing_namespaced_lau
     assert ACTIONS_URI not in authority.service_operators
 
 
+@pytest.mark.parametrize(("action", "needs_reader"), [("create", True), ("change_model", False)])
+def test_session_profile_environment_authority(action: str, needs_reader: bool) -> None:
+    env = staging.ENV
+    configured = replace(
+        env.actions,
+        execution_profiles={"operator": ExecutionProfile(mode="action_service", description="Use service authority")},
+        environments=None,
+        sessions=ServiceActionGroupProps(action_profiles={action: frozenset({"operator"})}),
+        history=None,
+    )
+    authority = sandbox_controller.environment_service_authority(
+        replace(env, actions=configured),
+        launchers=(),
+        operator_service_callers=frozenset(),
+        wake_service_callers=frozenset(),
+        delegate_to_actions=False,
+    )
+    assert (ACTIONS_URI in authority.service_readers) == needs_reader
+    assert ACTIONS_URI not in authority.service_launchers
+    assert ACTIONS_URI not in authority.service_managers
+    assert ACTIONS_URI not in authority.service_operators
+
+
+def test_orchestration_direct_access_does_not_need_environment_delegation() -> None:
+    assert staging.ENV.actions.orchestration_v1 is not None
+    orchestration = replace(staging.ENV.actions.orchestration_v1, action_profiles={}, direct_tool_profiles={})
+    env = replace(
+        staging.ENV,
+        actions=replace(
+            staging.ENV.actions, orchestration_v1=orchestration, environments=None, sessions=None, history=None
+        ),
+    )
+    authority = sandbox_controller.environment_service_authority(
+        env,
+        launchers=actions.orchestration_callers(env),
+        operator_service_callers=frozenset(),
+        wake_service_callers=frozenset(),
+        delegate_to_actions=False,
+    )
+    assert ACTIONS_URI in authority.service_readers
+    assert ACTIONS_URI in authority.service_launchers
+    assert authority.service_delegation is None
+    assert sandbox_controller.environment_service_delegation_actor(env) is None
+
+
 def test_app_environment_peer_matches_receiver_and_mounted_service_identity(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
-    settings = AppSettings.model_validate(config_map_yaml(staging_manifests, "app-config", "config.yaml"))
+    settings = AppSettings.model_validate(mounted_settings.app(staging_manifests))
     peer = settings.environment_service
     assert peer.target == _environments_grpc_target(staging_manifests)
     certificate = find_resource(staging_manifests, "Certificate", f"{sandbox_controller.NAME}-client-workload")
@@ -329,7 +380,11 @@ def test_environment_receiver_network_reachability_matches_enabled_callers(
     ]
     if staging.ENV.central_sampler is not None:
         callers.append(central_sampler.pods(staging.ENV.namespace))
-    if staging.ENV.actions.orchestration_v1 is not None or staging.ENV.actions.session_delegation is not None:
+    if (
+        staging.ENV.actions.orchestration_v1 is not None
+        or staging.ENV.actions.environments is not None
+        or staging.ENV.actions.sessions is not None
+    ):
         callers.append(actions.service(staging.ENV.namespace).pods)
     policies = [doc["spec"] for doc in staging_manifests if doc["kind"] == "CiliumNetworkPolicy"]
     # Cilium unions the separate platform-route and workload policies. Check both ends

@@ -45,6 +45,9 @@ func providerFailureReason(reason string) string {
 
 func budgetExhaustedReason(frontier *sessionstore.ProviderAttempt) string {
 	reason := fmt.Sprintf("provider attempt limit reached after %d attempts (maximum: %d)", frontier.Number, frontier.Budget)
+	if frontier.FailureClass == sessionstore.ProviderAttemptTransient && frontier.RetrySuppressed != sessionstore.ProviderRetrySuppressionHostLoss {
+		reason = fmt.Sprintf("provider retry window expired after %d attempts", frontier.Number)
+	}
 	if frontier.FailureReason == "" {
 		return reason
 	}
@@ -73,11 +76,14 @@ func (r *Driver) providerFailure(ctx context.Context, owner sessionstore.Owner, 
 	var phase *protocol.ProviderPhaseTimeoutError
 	if errors.As(cause, &transient) {
 		failure.Class, failure.RetryAfter = sessionstore.ProviderAttemptTransient, r.settings.ProviderRetryBackoff(attempt.Number, transient.RetryAfter)
-		if transient.ExtendedRetry {
-			failure.CapacityRetryWindow = r.settings.ProviderCapacityRetryWindow()
-		}
 	} else if errors.As(cause, &phase) {
 		failure.Class, failure.RetryAfter = sessionstore.ProviderAttemptTransient, r.settings.ProviderRetryBackoff(attempt.Number, 0)
+	}
+	if failure.Class == sessionstore.ProviderAttemptTransient {
+		window := r.settings.ProviderRetryWindow()
+		failure.RetryWindow = window
+		slog.Info("transient provider failure", "session_id", session.ID, "attempt", attempt.Number,
+			"retry_delay", failure.RetryAfter, "retry_window", window)
 	}
 	if err := r.store.AbandonProviderAttempt(ctx, owner, intentID, failure); err != nil {
 		return &deferredProviderError{cause: err}
@@ -111,23 +117,27 @@ func (r *Driver) failProviderFrontier(ctx context.Context, owner sessionstore.Ow
 }
 
 // This runs only between joined provider calls, never alongside an upstream request.
-func (r *Driver) providerFrontier(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session) (*sessionstore.ProviderAttempt, error) {
-	current, err := r.store.CurrentProviderAttempt(ctx, owner, session.ID)
-	if err != nil {
-		return nil, &deferredProviderError{cause: err}
-	}
-	if current != nil {
-		if err := r.store.AbandonProviderAttempt(ctx, owner, current.IntentID, sessionstore.ProviderAttemptFailure{
+func (r *Driver) providerFrontier(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session,
+	state *sessionstore.ProviderAdvanceState,
+) (*sessionstore.ProviderAttempt, error) {
+	if state.Current != nil {
+		window := r.settings.ProviderRetryWindow()
+		if err := r.store.AbandonProviderAttempt(ctx, owner, state.Current.IntentID, sessionstore.ProviderAttemptFailure{
 			Class: sessionstore.ProviderAttemptTransient, Reason: "provider attempt ended without a committed result",
-			RetryAfter: r.settings.ProviderRetryBackoff(current.Number, 0),
+			RetryAfter: r.settings.ProviderRetryBackoff(state.Current.Number, 0), RetryWindow: window,
 		}); err != nil {
 			return nil, &deferredProviderError{cause: err}
 		}
+		refreshed, err := r.store.ProviderAdvanceState(ctx, owner, session.ID)
+		if err != nil {
+			return nil, &deferredProviderError{cause: err}
+		}
+		state.Current = refreshed.Current
+		state.Frontier = refreshed.Frontier
+		state.LiveCellsPresent = refreshed.LiveCellsPresent
+		state.LiveCellGenerationMismatch = refreshed.LiveCellGenerationMismatch
 	}
-	frontier, err := r.store.ProviderRecoveryFrontier(ctx, owner, session.ID)
-	if err != nil {
-		return nil, &deferredProviderError{cause: err}
-	}
+	frontier := state.Frontier
 	if frontier == nil {
 		return nil, nil
 	}
@@ -250,10 +260,6 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 	if err != nil {
 		return nil, r.providerFailure(ctx, owner, session, intentID, err)
 	}
-	metadata, err := r.store.ProviderMetadata(ctx, owner)
-	if err != nil {
-		return nil, &deferredProviderError{cause: err}
-	}
 	model := r.settings.Models[session.Model]
 	client, err := r.providerClients.Client(model.Connection)
 	if err != nil {
@@ -262,9 +268,16 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 	client = providerio.WithProviderResponseHeaderTimeout(client, r.settings.ProviderResponseHeaderTimeout(model))
 	providerCtx, hooks, stop := providerio.WithProviderIdleTimeout(ctx, r.settings.ProviderIdleTimeout())
 	defer stop()
+	hooks.OmitHTTPBodyCapture = r.settings.SkipHTTPBodyCapture()
+	if n := r.settings.ProviderBatchEvents; n != nil {
+		hooks.BatchEvents = *n
+	}
+	if n := r.settings.ProviderReadBufferBytes; n != nil {
+		hooks.ReadBufferBytes = *n
+	}
 	evidence := providerio.IdleClockPausedSink(&sessionstore.ResponseEvidence{Store: r.store, Owner: owner, IntentID: intentID, ProgressLease: r.settings.ProviderProgressLease()}, hooks)
 	result, err := adapter.Sample(providerCtx, client, connection, wire, evidence,
-		providerAttribution{SessionID: metadata.SessionID, Identity: identity}, compact, hooks)
+		providerAttribution{SessionID: session.ID, Identity: identity}, compact, hooks)
 	if err != nil {
 		return nil, r.providerFailure(ctx, owner, session, intentID, err)
 	}

@@ -15,14 +15,14 @@ import (
 	"testing"
 	"time"
 
-	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
-
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
+	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -73,8 +73,8 @@ func waitProviderAttemptStatus(t *testing.T, store *sessionstore.Store, kind ses
 	var id string
 	eventually.Within(t, 10*time.Second, func() (bool, string) {
 		var status string
-		err := store.DB().QueryRowContext(t.Context(), `SELECT id,COALESCE(result->>'status','') FROM sampler_intent
-			WHERE provider_command_id=$1 AND provider_attempt_no=$2 AND request->>'kind'=$3`, commandID, attemptNo, string(kind)).Scan(&id, &status)
+		err := store.DB().QueryRowContext(t.Context(), `SELECT id,COALESCE(provider_result_status,'') FROM sampler_intent
+			WHERE provider_command_id=$1 AND provider_attempt_no=$2 AND effect_kind=$3`, commandID, attemptNo, string(kind)).Scan(&id, &status)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			t.Fatal(err)
 		}
@@ -83,9 +83,9 @@ func waitProviderAttemptStatus(t *testing.T, store *sessionstore.Store, kind ses
 	return id
 }
 
-func waitProviderCommandOutcome(t *testing.T, store *sessionstore.Store, sessionID, commandID string, want samplerpb.CommandOutcome) *samplerpb.GetCommandResponse {
+func waitProviderCommandOutcome(t *testing.T, store *sessionstore.Store, sessionID, commandID string, want samplerpb.CommandOutcome) *sampleradminpb.GetCommandResponse {
 	t.Helper()
-	var command *samplerpb.GetCommandResponse
+	var command *sampleradminpb.GetCommandResponse
 	eventually.Within(t, 10*time.Second, func() (bool, string) {
 		var err error
 		if command, err = store.GetCommand(t.Context(), sessionID, commandID); err != nil {
@@ -159,11 +159,11 @@ func waitProviderTaskReleased(t *testing.T, runtime *Runtime, sessionID string) 
 }
 
 func TestRuntimeSamplingRetriesFrozenBodyAfter429AndPartialStream(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	session := runtimetesting.OpenSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
 	const commandID = "sampling-retry-after-partial-stream"
 	const input = "original sampling input must appear once"
-	runtimetesting.AdmitInput(t, store, session.ID, commandID, input)
+	storetest.AdmitInput(t, store, session.ID, commandID, input)
 
 	requests := make(chan []byte, 3)
 	var count atomic.Int32
@@ -186,6 +186,10 @@ func TestRuntimeSamplingRetriesFrozenBodyAfter429AndPartialStream(t *testing.T) 
 			}
 			if err := writeSamplingEvent(w, map[string]any{"type": responses.EventOutputItemDone, "item": partialCall}); err != nil {
 				t.Errorf("write partial provider item: %v", err)
+				return
+			}
+			if err := writeSamplingEvent(w, map[string]any{"type": "error", "code": "request_timeout", "message": "stream disconnected before completion"}); err != nil {
+				t.Errorf("write timeout event: %v", err)
 				return
 			}
 			w.(http.Flusher).Flush()
@@ -221,10 +225,10 @@ func TestRuntimeSamplingRetriesFrozenBodyAfter429AndPartialStream(t *testing.T) 
 	waitProviderCommandOutcome(t, store, session.ID, commandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
 
 	var attempts, abandoned, committed, configuredBudget int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*),count(*) FILTER (WHERE result->>'status'='abandoned'),
-		count(*) FILTER (WHERE result IS NOT NULL AND NOT (result ? 'status')),
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*),count(*) FILTER (WHERE provider_result_status='abandoned'),
+		count(*) FILTER (WHERE result_json IS NOT NULL AND NOT provider_has_result_status),
 		count(*) FILTER (WHERE provider_attempt_budget=$2) FROM sampler_intent
-		WHERE provider_command_id=$1 AND request->>'kind'='sampling'`, commandID, attemptBudget).Scan(&attempts, &abandoned, &committed, &configuredBudget); err != nil {
+		WHERE provider_command_id=$1 AND effect_kind='sampling'`, commandID, attemptBudget).Scan(&attempts, &abandoned, &committed, &configuredBudget); err != nil {
 		t.Fatal(err)
 	}
 	if attempts != 3 || abandoned != 2 || committed != 1 || configuredBudget != 3 || count.Load() != 3 {
@@ -265,11 +269,11 @@ func TestRuntimeTerminalSamplingFailureLeavesNextInputUsable(t *testing.T) {
 		{name: "exhausted", status: http.StatusServiceUnavailable, attempts: 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store := runtimetesting.NewStore(t, integrationDatabase)
-			session := runtimetesting.OpenSessionForStore(t, store, "")
+			store := storetest.New(t, integrationDatabase)
+			session := storetest.OpenSession(t, store)
 			const failedCommandID = "permanent-sampling-failure"
 			const failedInput = "input whose provider route is rejected"
-			runtimetesting.AdmitInput(t, store, session.ID, failedCommandID, failedInput)
+			storetest.AdmitInput(t, store, session.ID, failedCommandID, failedInput)
 
 			requests := make(chan []byte, tc.attempts+1)
 			var count atomic.Int32
@@ -296,13 +300,18 @@ func TestRuntimeTerminalSamplingFailureLeavesNextInputUsable(t *testing.T) {
 				_ = receiveProviderRequest(t, requests)
 				intentID := waitProviderAttemptStatus(t, store, sessionstore.IntentSampling, failedCommandID, attempt, string(sessionstore.IntentResultAbandoned))
 				if attempt < tc.attempts {
+					if attempt == tc.attempts-1 {
+						if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET provider_capacity_retry_until=clock_timestamp()-interval '1 second' WHERE provider_command_id=$1 AND provider_attempt_no=1`, failedCommandID); err != nil {
+							t.Fatal(err)
+						}
+					}
 					setProviderRetryDueNow(t, store, intentID)
 					runtime.Wake(session.ID)
 				}
 			}
 			failed := waitProviderCommandOutcome(t, store, session.ID, failedCommandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED)
 			var lastAttemptReason string
-			if err := store.DB().QueryRowContext(t.Context(), `SELECT result->>'failure_reason' FROM sampler_intent
+			if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json->>'failure_reason' FROM sampler_intent
 				WHERE provider_command_id=$1 AND provider_attempt_no=$2`, failedCommandID, tc.attempts).Scan(&lastAttemptReason); err != nil {
 				t.Fatal(err)
 			}
@@ -316,7 +325,7 @@ func TestRuntimeTerminalSamplingFailureLeavesNextInputUsable(t *testing.T) {
 
 			const nextCommandID = "input-after-permanent-sampling-failure"
 			const nextInput = "next accepted input remains usable"
-			runtimetesting.AdmitInput(t, store, session.ID, nextCommandID, nextInput)
+			storetest.AdmitInput(t, store, session.ID, nextCommandID, nextInput)
 			runtime.Wake(session.ID)
 			nextBody := receiveProviderRequest(t, requests)
 			if !strings.Contains(string(nextBody), nextInput) {
@@ -343,11 +352,11 @@ func TestRuntimeTerminalSamplingFailureLeavesNextInputUsable(t *testing.T) {
 }
 
 func TestRuntimeProviderBackoffReleasesPermitAndIgnoresRepeatedWake(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	waitingSession := runtimetesting.OpenSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	waitingSession := storetest.OpenSession(t, store)
 	const waitingCommandID = "provider-waiting-command"
 	const waitingInput = "provider attempt waiting for backoff"
-	runtimetesting.AdmitInput(t, store, waitingSession.ID, waitingCommandID, waitingInput)
+	storetest.AdmitInput(t, store, waitingSession.ID, waitingCommandID, waitingInput)
 
 	var requestCount atomic.Int32
 	firstRequest := make(chan []byte, 1)
@@ -405,9 +414,9 @@ func TestRuntimeProviderBackoffReleasesPermitAndIgnoresRepeatedWake(t *testing.T
 		t.Fatalf("repeated work wakes reserved provider backoff capacity: idle=%v permits=%d", waitingStillIdle, len(runtime.executing))
 	}
 
-	readySession := runtimetesting.OpenSessionForStore(t, store, "")
+	readySession := storetest.OpenSession(t, store)
 	const readyCommandID = "ready-session-command"
-	runtimetesting.AdmitInput(t, store, readySession.ID, readyCommandID, "separate ready Session input")
+	storetest.AdmitInput(t, store, readySession.ID, readyCommandID, "separate ready Session input")
 	runtime.Wake(readySession.ID)
 	var readyBody []byte
 	select {
@@ -447,9 +456,9 @@ func TestRuntimeProviderBackoffReleasesPermitAndIgnoresRepeatedWake(t *testing.T
 }
 
 func TestInterruptWakesInFlightProviderRequest(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	session := runtimetesting.OpenSessionForStore(t, store, "")
-	runtimetesting.AdmitInput(t, store, session.ID, "turn", "begin sampling")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
+	storetest.AdmitInput(t, store, session.ID, "turn", "begin sampling")
 	requested := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := io.Copy(io.Discard, r.Body); err != nil {
@@ -480,7 +489,7 @@ func TestInterruptWakesInFlightProviderRequest(t *testing.T) {
 	}
 	eventually.Within(t, 10*time.Second, func() (bool, string) {
 		var cancelled bool
-		err := store.DB().QueryRowContext(t.Context(), `SELECT COALESCE((result->>'provider_cancelled')::boolean, false)
+		err := store.DB().QueryRowContext(t.Context(), `SELECT COALESCE((result_json->>'provider_cancelled')::boolean, false)
 			FROM sampler_interrupt WHERE id=$1`, id).Scan(&cancelled)
 		if err != nil {
 			t.Fatal(err)
@@ -490,10 +499,10 @@ func TestInterruptWakesInFlightProviderRequest(t *testing.T) {
 }
 
 func TestRuntimeInterruptDuringProviderBackoffPreventsRetry(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	session := runtimetesting.OpenSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
 	const commandID = "interrupted-provider-turn"
-	runtimetesting.AdmitInput(t, store, session.ID, commandID, "provider request canceled by user")
+	storetest.AdmitInput(t, store, session.ID, commandID, "provider request canceled by user")
 	var requestCount atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := io.Copy(io.Discard, r.Body); err != nil {
@@ -527,7 +536,7 @@ func TestRuntimeInterruptDuringProviderBackoffPreventsRetry(t *testing.T) {
 	}
 	var retryDue sql.NullTime
 	var suppressed string
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT provider_retry_not_before,result->>'provider_retry_suppressed' FROM sampler_intent WHERE id=$1`, intentID).Scan(&retryDue, &suppressed); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT provider_retry_not_before,provider_retry_suppression FROM sampler_intent WHERE id=$1`, intentID).Scan(&retryDue, &suppressed); err != nil {
 		t.Fatal(err)
 	}
 	if retryDue.Valid || suppressed != string(sessionstore.ProviderRetrySuppressionInterrupted) {
@@ -541,11 +550,11 @@ func TestRuntimeInterruptDuringProviderBackoffPreventsRetry(t *testing.T) {
 }
 
 func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	session := runtimetesting.OpenSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
 	const commandID = "sampling-after-owner-loss"
 	const input = "continue after provider owner loss"
-	runtimetesting.AdmitInput(t, store, session.ID, commandID, input)
+	storetest.AdmitInput(t, store, session.ID, commandID, input)
 	manager, _ := newFakeCodeModeManager(t)
 	priorHostID := "00000000-0000-4000-8000-000000000001"
 	if manager.InstanceID() == priorHostID {
@@ -642,8 +651,8 @@ func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T
 		max(id::text) FILTER (WHERE provider_attempt_no=2),max(previous_provider_intent_id::text) FILTER (WHERE provider_attempt_no=2),
 		max(provider_step_id::text) FILTER (WHERE provider_attempt_no=2),max(provider_attempt_no) FILTER (WHERE provider_attempt_no=2),
 		max(provider_attempt_budget) FILTER (WHERE provider_attempt_no=2),
-		max(result->>'provider_retry_suppressed') FILTER (WHERE provider_attempt_no=1)
-		FROM sampler_intent WHERE provider_command_id=$1 AND request->>'kind'='sampling'`, commandID).Scan(&attempts, &secondID, &previousID, &stepID, &number, &budget, &firstSuppression); err != nil {
+		max(provider_retry_suppression) FILTER (WHERE provider_attempt_no=1)
+		FROM sampler_intent WHERE provider_command_id=$1 AND effect_kind='sampling'`, commandID).Scan(&attempts, &secondID, &previousID, &stepID, &number, &budget, &firstSuppression); err != nil {
 		t.Fatal(err)
 	}
 	if attempts != 2 || previousID != intentID || stepID != intentID || number != 2 || budget != 3 || firstSuppression != string(sessionstore.ProviderRetrySuppressionHostLoss) || secondID == "" {
@@ -671,10 +680,10 @@ func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T
 }
 
 func TestRuntimeDrainDeadlineDuringProviderAttemptDoesNotSpendBudget(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	session := runtimetesting.OpenSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
 	const commandID = "sampling-across-drain"
-	runtimetesting.AdmitInput(t, store, session.ID, commandID, "continue across a sampler rollout")
+	storetest.AdmitInput(t, store, session.ID, commandID, "continue across a sampler rollout")
 	firstRequest := make(chan struct{})
 	var count atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -708,7 +717,7 @@ func TestRuntimeDrainDeadlineDuringProviderAttemptDoesNotSpendBudget(t *testing.
 	stopDraining()
 	var class string
 	var budget int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COALESCE(result->>'failure_class',''),provider_attempt_budget FROM sampler_intent
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT COALESCE(provider_failure_class,''),provider_attempt_budget FROM sampler_intent
 		WHERE provider_command_id=$1 AND provider_attempt_no=1`, commandID).Scan(&class, &budget); err != nil {
 		t.Fatal(err)
 	}

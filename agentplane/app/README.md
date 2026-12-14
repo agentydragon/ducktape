@@ -8,9 +8,9 @@ the Session Dispatcher, and reads live Runtime diagnostics through
 boundary and uses its App SVID on the backend connection. Diagnostic evidence includes exact
 Environment, incarnation and boot identity; unavailable evidence never means idle. Running marks follow the Dispatcher's `WatchSessions` through the plain
 `/upstream/dispatcher/` proxy. Unknown observations and disconnected watches never imply idle;
-EnvironmentDown is shown only when the Dispatcher confirms it. The archive mutation handler reads
-Dispatcher `GetSession` before writing App metadata and refuses active turns, pending commands,
-running setup, harness startup or unknown activity, including when History has no summary. It reads archived Session conversation history from the
+EnvironmentDown is shown only when the Dispatcher confirms it. The browser sends archive mutations
+to Dispatcher, which closes admission atomically and leaves the Session closed after unarchive.
+The UI disables archive while it observes unfinished work or unknown activity. It reads archived Session conversation history from the
 History Service, Session membership and materialization from the Dispatcher, and synchronizes
 selected rows and content to the browser through authenticated Electric endpoints. It also presents
 Actions, operator decisions and Connection consent. The staging instance lives in
@@ -22,9 +22,10 @@ The separate `session_dispatcher_tls` pin remains `spiffe://agentplane/session-d
 
 The published API image runs Go. Python remains only for the settings schema consumed by cdk8s,
 test fixtures, and HTTP test clients; app integration tests start the real Go executable.
-The Go app runs its embedded Goose migrations before opening the HTTP listener. The baseline
-adopts the existing app schema without dropping operator sessions or Thread metadata. Replicas
-serialize migrations with the app's stable advisory lock while older replicas may still serve.
+The Go app runs embedded Goose migrations under its stable advisory lock before opening the
+HTTP listener. [Baseline 8](internal/migrations/app/00008_baseline.sql) creates the schema on
+an empty database. Goose skips it where version 8 is already applied, retaining operator sessions
+and Thread metadata. Later migrations must support older replicas still serving during the roll.
 
 The API image contains no browser assets. The separate [static frontend](frontend/serving/README.md)
 serves the SPA and service worker on the same public origin through Gateway path routing; API,
@@ -79,8 +80,8 @@ scope, while browser-session authorization stays at the App boundary. These read
 app Thread row. The app's Thread metadata and Electric routes have their own checks. History watches and
 Electric live shapes end when the app drains and, for a browser session, when it logs out.
 Notifications depends on that backend and Actions, not this app. The app's own state is browser
-sessions and its `thread` table: each Thread, keyed by its Session's ID, with the name and archive
-state an operator sets; like any state the app holds, these are candidates to move into a dedicated
+sessions and its `thread` table: each Thread, keyed by its Session's ID, with the name an operator
+sets; like any state the app holds, these are candidates to move into a dedicated
 service ([principles](../docs/principles.md#composable-services-not-a-platform-you-sign-up-for-whole)).
 
 The current bridge's session-scoped runner attachment is implementation state, not
@@ -107,8 +108,8 @@ keep working. Browser History watches reconnect and refresh summaries when the s
 - `internal/server/`: route registration, the HTTP server and service composition.
 - `cmd/`: process signal handling, CLI selection and the `agentplane-app` executable.
 - `internal/threads/`: operator-owned Thread metadata. Generated Dispatcher HTTP routes own command submissions.
-  History owns event storage, folding and evidence; `internal/historydata/` reads it through gRPC.
-- `internal/electricproxy/`: authenticated Electric entity/chunk forwarding with current History projection-epoch checks.
+  History owns event storage, folding and evidence.
+- `internal/electricproxy/` checks the projection epoch through History’s `GetSessionSummary` before forwarding authenticated entity and chunk requests to Electric.
 - `internal/upstream/`: streaming HTTP and in-process facade forwarding to backend services.
   Native service RPCs use generated app-side HTTP gateways with request-bound credentials.
 - `internal/auth/` and `internal/federation/`: PostgreSQL browser sessions, signed OIDC login and operator token
@@ -137,21 +138,22 @@ permits a Session-addressed retry with the same command ID and payload under Dis
 Session placement and deleted-Sandbox fence. An unreadable or conflicting receipt leaves the original
 saved. Older commands with uncertain or Sandbox-addressed destinations support read-only status checks.
 
-The App stores operator acknowledgement separately from delivery. An acknowledgement identifies the
-verified OIDC issuer and subject, Session, command ID and exact positive Dispatcher receipt version
-the operator saw. The same operator sees it across browser logins and App replicas. Other operators
-maintain independent attention and history, including for the same receipt. Username changes leave
-preferences intact. Acknowledgements are idempotent and retained across App upgrades. A later revision can request
-attention again, including a changed UNKNOWN outcome. The App records the time of acknowledgement
-and keeps the referenced command and revision discoverable in newest-first pages. Dispatcher and
-History retain authority over the outcome and effects. If the original receipt expires or changes,
-its acknowledgement remains a reference without that original evidence.
+An operator can acknowledge a Dispatcher delivery receipt or a History execution failure. Each
+acknowledgement identifies the Session, command ID and either the exact positive receipt version or
+the exact positive outcome cursor. The two are independent even when their numbers match. A later
+revision can request attention again, including a changed UNKNOWN outcome.
+
+The App keys acknowledgements by verified OIDC issuer and subject. They follow the operator across
+logins, username changes, App replicas and upgrades. A repeated acknowledgement preserves the
+original timestamp. Dispatcher and History retain authority over outcomes and effects. If the
+evidence expires or changes, the acknowledgement still refers to the original revision.
 
 The operator-only `/upstream/app/v1/threads/{thread_id}/notice-acknowledgements` collection accepts
-an acknowledgement by POST and lists history by GET (default 25, maximum 100). The collection's
-`:batchGet` method checks up to 100 exact pairs at once. All three operations verify the retained
-Session before reading or writing operator preferences. During rollout, clients receiving a failure
-from an older App replica must keep the notice visible.
+an acknowledgement by POST. GET lists receipt acknowledgements newest first (default 25, maximum
+100). Use `executionFailures=true` for the separate execution history. The collection's `:batchGet`
+method checks up to 100 revisions of either kind in one request. All three operations verify the
+retained Session before reading or writing operator preferences. During rollout, clients receiving
+a failure from an older App replica must keep the notice visible.
 
 The browser follows the Dispatcher's later state of the commands it still holds as queued or delivering
 with `GET /upstream/dispatcher/v1/dispatches:watch?filter.sessionId=…&filter.commandIds=…`. The app's
@@ -193,11 +195,11 @@ unmet. It reads
 through the generated EnvironmentService facade for current runner process and Session diagnostics; it does not
 wake a suspended Sandbox. A missing or unavailable runner is
 shown as unavailable, while suspended Sandboxes show that diagnostics are unavailable until resumed.
-Idle Sessions can be archived while their harness process remains live. The UI disables archive for
-observable active turns, setup, or a pending local launch; the server checks whether Session work is
-unfinished before accepting the archive request.
+Archiving closes Session admission, while the host process may remain live. The UI disables archive
+for observable active turns, setup, pending commands, harness startup or unknown activity. Dispatcher
+enforces the close even if another client submits work concurrently.
 The app's protobuf-defined `AppService` serves generated HTTP routes at
-`POST /sandboxes/{name}/sessions` and `GET /upstream/app/v1/system/status`. System status
+`POST /environment-uids/{sandbox_uid}/sessions` and `GET /upstream/app/v1/system/status`. System status
 returns a `components` list using the generated component-state enum, optional error detail, and
 ProtoJSON `checkedAt` timestamp. It uses the same authenticated caller boundary and refreshes every
 15 seconds in the browser.
@@ -217,9 +219,10 @@ response codecs are generated from the proto; the nested override map intentiona
 presence rather than duplicating the `SessionSpec` scalar schema.
 The resolved preset carries the placement: native presets use `environment_hosted` with the exact
 current Sandbox identity and harness, while the central-sampler offer uses `central_sampler_v1`
-with that same fixed executor environment. Dispatcher validates the placement against the selected
-Sandbox UID; this app flow does not create optional central attachments or environment-free central
-Sessions.
+with that same fixed executor environment. Before writing Thread metadata, the app checks that
+the merged placement targets the requested Sandbox name and UID. Missing, cleared or mismatched
+targets return HTTP 422. After dispatch, a missing Session or a reply with the wrong Session ID
+or Sandbox target leaves the outcome uncertain. Reconcile using the original Session ID.
 The generated unary gateway runs the app-owned service in process after operator-cookie-or-OIDC-ID-token
 admission and cookie CSRF checks. Operator ID-token admission also supports scripts and integration
 tests; it does not make this a backend service API. The app calls the Dispatcher over gRPC.
@@ -265,7 +268,7 @@ The app copies no runner events and folds none. Each runner pushes its Sessions'
 History Service's ingress, and the History Service folds them under per-Session leases
 ([History Service](../history_service/README.md)); the app reads both through the History Service.
 
-App metadata rows are created on first title or archive write, independently of History recording.
+App metadata rows are created on first title write, independently of History recording.
 Opening a Thread does not restart its harness.
 A composer may submit
 input to an eligible dormant Session; the Dispatcher wakes and admits the Session as needed. A
@@ -331,6 +334,45 @@ availability gates are listed in [the acceptance record](../debug/conversation_a
 Staging runs two app replicas on separate nodes with `RollingUpdate` (`maxUnavailable: 0`,
 `maxSurge: 1`) and a PodDisruptionBudget of one available; testing stays at one replica.
 
+### Composer draft retention
+
+The composer uses the revision UUID as the Dispatcher command ID. On Send, the browser keeps the
+draft until a live receipt matches the Session, command and original text. It checks saved drafts
+when the Thread opens, including after the browser relinquishes its outbox copy. Missing receipts
+and lookup failures leave the draft available. A closed browser can defer retirement until reopen.
+
+[Migration 9](internal/migrations/app/00009_draft_replay.sql) compacts a UUIDv8 revision when a
+successor replaces it, the operator discards it, or the browser confirms submission. The database
+retains exact ranges of retired counters and fork decisions per operator, Thread and random composer
+writer. Holes allow out-of-order edits. A fresh composer always starts a new writer, even when
+restoring another tab's queued edits. Retired ranges keep retries idempotent across reloads.
+
+The browser persists every change with its own ID, including while offline. During sync it sends
+one request for each contiguous parent-to-child run from one writer, with only the final text.
+PostgreSQL stores that tip and records the skipped IDs directly as a retired range. A tab pinned
+to any skipped ID can still fork. If the first edit forks, only its ID records that decision.
+
+[The writer lock](internal/migrations/app/00010_draft_writer_lock.sql) serializes inserts from
+the same composer across replicas. An overlap with an earlier write or a lost response makes the
+browser retry the original revisions individually. Older replicas reject a sequence because it
+omits the single revision ID, triggering the same fallback. The browser keeps pending operations
+until acknowledgement. This reduces requests and database writes during normal sync. Offline
+storage still grows with each input until sync succeeds.
+
+[Migration 11](internal/migrations/app/00011_legacy_draft_replay.sql) packs existing retired
+UUIDv4 revisions by Thread, issuer and subject. It keeps each ID and its original fork decision.
+A random ID alone cannot distinguish a replay from a first offline save. Only rows with a
+`NULL` body move. Later UUIDv4 retirements stay in `thread_draft_revision`. Vacuum can reuse
+the deleted space without immediately shrinking the files.
+
+Deploy migration 9 and its UUIDv8 composer first to limit new UUIDv4 writes. Migration 11
+briefly blocks draft writes while installing the replay guard and moving rows atomically.
+During the roll, older App replicas can list and retire new revisions. They may reject a
+replay or an edit based on a compacted revision. The browser keeps it queued and retries.
+Keep the migrations, replay guards and a migration-11-aware App binary on rollback. If needed,
+roll back the frontend first. Verify a saved draft survives reload and editing a pinned stale
+draft leaves both branches available.
+
 ### Inventory snapshots
 
 The shared Sandbox inventory uses the generated EnvironmentService watch through
@@ -338,7 +380,7 @@ The shared Sandbox inventory uses the generated EnvironmentService watch through
 when complete; subsequent upserts and UID-fenced removals update individual Sandboxes. The
 Action Service watch separately streams the execution account's effective Action policy.
 The Sandbox page filters the Dispatcher Session inventory by the exact Environment UID, then joins
-App titles/archived state and History summaries. Harness and turn fields remain last-observed
+App titles and History summaries; archive state comes from Dispatcher. Harness and turn fields remain last-observed
 History values. Sessions without History appear with their materialization state; removing a runner
 Pod does not remove a Session. Archived Threads stay hidden unless the operator chooses **Show archived**.
 The archived count uses the same Dispatcher membership and Sandbox UID filter.
@@ -390,9 +432,8 @@ proxy also reaches the Service and forwards caller-supplied headers, so anyone w
 on it could grant themselves egress. The outpost would also stall every SSE stream for 15 seconds,
 since its response writer implements no `Flush()`.
 
-Session titles and archived flags are created in the App metadata table on first write, even before
-History records the Session. Writes preserve the other metadata fields. Archiving recorded Sessions
-retains the existing live-runtime busy check; an absent History summary does not block metadata writes.
+Session titles are created in the App metadata table on first write, even before History records the
+Session. Dispatcher owns the archive flag and enforces archived Sessions being closed.
 
 ## Sidebar inventory updates
 
@@ -409,14 +450,14 @@ clears the token and rebuilds the inventory from a new snapshot; reloading the p
 empty. Disconnection keeps the previous view with stale health. Tokens advance after applying frames.
 
 Dispatcher records alone determine list membership, newest-first order and Environment grouping.
-The browser joins paged App metadata for titles and archived state and History summaries
-for visible rows. History-only metadata cannot add a Session to the list. Search, archive counts
+The browser joins paged App metadata for titles and History summaries for visible rows; archive
+state comes from Dispatcher. History-only metadata cannot add a Session to the list. Search, archive counts
 and pagination apply to Dispatcher members; the open Session stays pinned outside the visible page.
 A missing History summary yields a row showing Dispatcher materialization, with no invented
 running/idle state. App metadata watch frames reload metadata; summary frames and inventory
 upserts reselect the window. There is no list polling loop. History content continues through
-its existing Electric shapes. The App metadata list and watch expose only App-held titles and
-archived state, keyed by Session ID; metadata creation time orders metadata pages. They do not read
+its existing Electric shapes. The App metadata list and watch expose only App-held titles, keyed by
+Session ID; metadata creation time orders metadata pages. They do not read
 History, filter by Environment, synthesize membership, or relay History notifications. Browsers get
 summary updates directly from `/upstream/history/v1/session-summaries:watch`.
 
@@ -618,7 +659,7 @@ Each service has its own gRPC health probe.
 The MCP servers tab lists the Action Service's OAuth-linked MCP server groups and links or
 disconnects each one. It follows independent gRPC `WatchMcpServers` and `WatchActionGroups` streams
 through the app's NDJSON BFF routes at `/upstream/actions/v1/operator/mcp-servers:watch` and
-`/upstream/actions/v1/action-groups:watch`. Both replay a bounded snapshot before upserts; the tab
+`/upstream/actions/v1/action-groups:watch?executorKinds=EXECUTOR_KIND_MCP`. Both replay a bounded snapshot before upserts; the tab
 joins their latest states by group key/server ID without coupling their change rates. Link and
 disconnect use the app's `POST /upstream/actions/v1/operator/mcp-servers/{id}/linkage/start` and
 `.../linkage/disconnect` routes, which call the Operator Action Service with the request-bound

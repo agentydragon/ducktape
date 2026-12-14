@@ -5,9 +5,16 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
+	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -18,7 +25,6 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
@@ -55,7 +61,7 @@ type EnvironmentReader interface {
 func stopRequested(environment *environmentpb.EnvironmentDescriptor) bool {
 	state := environment.GetObservedState()
 	return state.GetDeletionRequestedAt() != nil || !environment.GetConfiguration().GetRunning() ||
-		state.GetSuspendedBy() == string(sandboxapi.SuspendedByRequested)
+		state.GetSuspendedBy() == string(observedstate.SuspendedByRequested)
 }
 
 type SandboxSnapshot struct {
@@ -81,6 +87,7 @@ type Service struct {
 	DispatcherServices sets.Set[string]
 	Sandboxes          SandboxReader
 	EnvironmentRules   *reader.Index[access.Rule]
+	SessionRules       *reader.Index[sessionaccess.Rule]
 	PolicyReady        func() error
 	Hub                *wakeups.Hub
 	WatchLease         time.Duration
@@ -94,6 +101,8 @@ type Service struct {
 	// Claims claims the Identity of every open Session at PolicyService; nil when `identity_claims` is disabled,
 	// in which case no claim call is made.
 	Claims *SessionClaims
+	// SubscriptionLimits is nil until providers can serve Dispatcher-owned watches.
+	SubscriptionLimits *store.SubscriptionLimits
 }
 
 func NewService(db *sql.DB, queueCap int) *Service {
@@ -118,6 +127,12 @@ const maxFilterCommands = 1000
 // serve an IdentityAdmission as an IdentityCaller, so the rule may admit Identity callers.
 func Methods(rule auth.Rule) auth.Methods {
 	return auth.Methods{
+		dispatcherpb.SessionDispatcher_CreateSubscription_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcher_GetSubscription_FullMethodName:       rule,
+		dispatcherpb.SessionDispatcher_ListSubscriptions_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcher_RenewSubscription_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcher_CancelSubscription_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcher_WatchSubscriptions_FullMethodName:    rule,
 		dispatcherpb.SessionDispatcher_SubmitInput_FullMethodName:           rule,
 		dispatcherpb.SessionDispatcher_ChangeModel_FullMethodName:           rule,
 		dispatcherpb.SessionDispatcher_ChangeReasoningEffort_FullMethodName: rule,
@@ -141,6 +156,43 @@ func Methods(rule auth.Rule) auth.Methods {
 		dispatcherpb.SessionDispatcher_AppendMailboxEvent_FullMethodName:    rule,
 		dispatcherpb.SessionDispatcher_AppendMailboxMessage_FullMethodName:  rule,
 	}
+}
+
+func identityKey(id *identitypb.Identity) reader.Identity {
+	return reader.Identity{Name: id.GetName(), UID: id.GetUid()}
+}
+
+// sessionCaller augments the row filter for this operation only. The caller
+// on the receipt stays the authenticated Identity. Mailboxes have their own rules.
+func (s *Service) sessionCaller(ctx context.Context, permission sessionaccess.Permission) (store.Caller, error) {
+	caller, err := s.caller(ctx)
+	c, ok := caller.(store.IdentityCaller)
+	if err != nil || !ok || s.SessionRules == nil || s.PolicyReady == nil || s.PolicyReady() != nil {
+		return caller, err
+	}
+	self := identityKey(c.Identity)
+	scope := sessionaccess.Resolve(s.SessionRules, self)
+	for target := range scope {
+		if target != self && scope.Allows(target, permission) {
+			c.AdditionalOwners = append(c.AdditionalOwners, &identitypb.Identity{Name: target.Name, Uid: target.UID})
+		}
+	}
+	// Resume token digests must be stable across map iteration orders.
+	slices.SortFunc(c.AdditionalOwners, func(a, b *identitypb.Identity) int {
+		if n := strings.Compare(a.Name, b.Name); n != 0 {
+			return n
+		}
+		return strings.Compare(a.Uid, b.Uid)
+	})
+	return c, nil
+}
+
+func (s *Service) readCaller(ctx context.Context) (store.Caller, error) {
+	return s.sessionCaller(ctx, sessionaccess.Read)
+}
+
+func (s *Service) controlCaller(ctx context.Context) (store.Caller, error) {
+	return s.sessionCaller(ctx, sessionaccess.Control)
 }
 
 func (s *Service) caller(ctx context.Context) (store.Caller, error) {
@@ -213,12 +265,14 @@ func (s *Service) authorizeIdentityPlacement(
 		return nil, status.Error(codes.Unavailable, "sandbox execution identity unavailable")
 	}
 	if !identityFound || identity == nil || identity.GetName() == "" || identity.GetUid() == "" ||
-		environment.IdentityName == nil || environment.GetIdentityName() != identity.GetName() {
+		environment.GetIdentityName() != identity.GetName() || environment.GetIdentityUid() != identity.GetUid() {
 		return nil, status.Error(codes.NotFound, "sandbox not found")
 	}
-	policyCaller := reader.Identity{Name: caller.Identity.GetName(), UID: types.UID(caller.Identity.GetUid())}
-	bound := access.Environment{Name: target.GetName(), UID: types.UID(target.GetUid()), Identity: environment.IdentityName}
-	if access.Evaluate(s.EnvironmentRules, policyCaller, "bind_session", bound) == access.Denied {
+	policyCaller := identityKey(caller.Identity)
+	executionIdentity := identityKey(identity)
+	bound := access.Environment{Name: target.GetName(), UID: types.UID(target.GetUid()), Identity: &executionIdentity}
+	if access.Evaluate(s.EnvironmentRules, policyCaller, "bind_session", bound) == access.Denied ||
+		!sessionaccess.Resolve(s.SessionRules, policyCaller).Allows(executionIdentity, sessionaccess.Create) {
 		if store.SameIdentity(identity, caller.Identity) {
 			return nil, status.Error(codes.PermissionDenied, "caller may not bind a Session to this sandbox")
 		}
@@ -262,10 +316,10 @@ func (s *Service) requireLiveExecution(ctx context.Context, session *store.Sessi
 	}
 }
 
-// requireLiveIdentity proves an Identity caller owns the Session and its Sandbox still names that
+// requireLiveIdentity proves an Identity caller controls the Session and its Sandbox still names that
 // exact Identity incarnation.
 func (s *Service) requireLiveIdentity(ctx context.Context, session *store.Session, sandbox SandboxSnapshot, caller store.IdentityCaller) error {
-	if !store.SameIdentity(session.ExecutionIdentity, caller.Identity) {
+	if !store.SameIdentity(session.ExecutionIdentity, caller.Identity) && !slices.ContainsFunc(caller.AdditionalOwners, func(owner *identitypb.Identity) bool { return store.SameIdentity(owner, session.ExecutionIdentity) }) {
 		return status.Error(codes.PermissionDenied, "caller does not own the Session")
 	}
 	identity, found, err := s.executionIdentity(ctx, sandbox)
@@ -284,12 +338,16 @@ func apiError(err error) error {
 		return nil
 	case errors.Is(err, store.ErrCommandConflict):
 		return status.Error(codes.AlreadyExists, "command_id was used for other work")
+	case errors.Is(err, store.ErrThreadIDInUse):
+		return status.Error(codes.AlreadyExists, err.Error())
 	case errors.Is(err, store.ErrSessionConflict):
 		return status.Error(codes.AlreadyExists, "session_id was opened with another request")
 	case errors.Is(err, store.ErrSandboxDeleted):
 		return status.Error(codes.FailedPrecondition, "sandbox was deleted")
 	case errors.Is(err, store.ErrSessionUnconfirmed):
 		return status.Error(codes.FailedPrecondition, "Session is not confirmed")
+	case errors.Is(err, store.ErrSessionArchived):
+		return status.Error(codes.FailedPrecondition, "Session is archived")
 	case errors.Is(err, store.ErrSessionClosed):
 		return status.Error(codes.FailedPrecondition, "Session admission is closed")
 	case errors.Is(err, store.ErrQueueFull):
@@ -340,15 +398,11 @@ func (s *Service) sandbox(ctx context.Context, name string) (SandboxSnapshot, er
 	return current, nil
 }
 
-// commandTarget resolves the Session's placement and applies an optional incarnation-scoped
-// authorization precondition before checking the live Sandbox and execution account.
-func (s *Service) commandTarget(ctx context.Context, sessionID, expectedSandboxUID string, caller store.Caller) (*store.Session, SandboxSnapshot, error) {
+// commandTarget verifies the Session's recorded placement and live execution Identity.
+func (s *Service) commandTarget(ctx context.Context, sessionID string, caller store.Caller) (*store.Session, SandboxSnapshot, error) {
 	session, err := s.Store.GetSessionForCaller(ctx, sessionID, caller)
 	if err != nil {
 		return nil, SandboxSnapshot{}, apiError(err)
-	}
-	if expectedSandboxUID != "" && expectedSandboxUID != session.SandboxUID {
-		return nil, SandboxSnapshot{}, status.Error(codes.PermissionDenied, "Session target does not match")
 	}
 	current, err := s.sandbox(ctx, session.SandboxName)
 	if err != nil {
@@ -360,20 +414,20 @@ func (s *Service) commandTarget(ctx context.Context, sessionID, expectedSandboxU
 	return session, current, nil
 }
 
-func (s *Service) enqueue(ctx context.Context, commandID, sessionID, expectedSandboxUID string, command *commandpb.Command) (dispatch *dispatcherpb.Dispatch, resultErr error) {
+func (s *Service) enqueue(ctx context.Context, commandID, sessionID string, command *commandpb.Command) (dispatch *dispatcherpb.Dispatch, resultErr error) {
 	ctx, span := observability.Start(
 		ctx, "Dispatcher Enqueue",
 		trace.WithAttributes(attribute.String("session.id", sessionID)),
 	)
 	defer func() { observability.End(span, resultErr) }()
-	caller, err := s.caller(ctx)
+	caller, err := s.controlCaller(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if err := required(commandID, sessionID); err != nil {
 		return nil, err
 	}
-	session, _, err := s.commandTarget(ctx, sessionID, expectedSandboxUID, caller)
+	session, _, err := s.commandTarget(ctx, sessionID, caller)
 	if err != nil {
 		return nil, err
 	}
@@ -385,7 +439,7 @@ func (s *Service) enqueue(ctx context.Context, commandID, sessionID, expectedSan
 }
 
 func (s *Service) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {
-	row, err := s.enqueue(ctx, request.GetCommandId(), request.GetSessionId(), request.GetExpectedSandboxUid(),
+	row, err := s.enqueue(ctx, request.GetCommandId(), request.GetSessionId(),
 		&commandpb.Command{CommandId: request.GetCommandId(), Operation: &commandpb.Command_SubmitInput{
 			SubmitInput: &commandpb.SubmitInput{Text: request.GetText()},
 		}})
@@ -399,7 +453,7 @@ func (s *Service) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitI
 }
 
 func (s *Service) ChangeModel(ctx context.Context, request *dispatcherpb.ChangeModelRequest) (*dispatcherpb.ChangeModelResponse, error) {
-	row, err := s.enqueue(ctx, request.GetCommandId(), request.GetSessionId(), request.GetExpectedSandboxUid(),
+	row, err := s.enqueue(ctx, request.GetCommandId(), request.GetSessionId(),
 		&commandpb.Command{CommandId: request.GetCommandId(), Operation: &commandpb.Command_ChangeModel{
 			ChangeModel: &commandpb.ChangeModel{Model: request.GetModel()},
 		}})
@@ -410,7 +464,7 @@ func (s *Service) ChangeModel(ctx context.Context, request *dispatcherpb.ChangeM
 }
 
 func (s *Service) ChangeReasoningEffort(ctx context.Context, request *dispatcherpb.ChangeReasoningEffortRequest) (*dispatcherpb.ChangeReasoningEffortResponse, error) {
-	row, err := s.enqueue(ctx, request.GetCommandId(), request.GetSessionId(), request.GetExpectedSandboxUid(),
+	row, err := s.enqueue(ctx, request.GetCommandId(), request.GetSessionId(),
 		&commandpb.Command{CommandId: request.GetCommandId(), Operation: &commandpb.Command_ChangeReasoningEffort{
 			ChangeReasoningEffort: &commandpb.ChangeReasoningEffort{Effort: request.GetEffort()},
 		}})
@@ -421,6 +475,7 @@ func (s *Service) ChangeReasoningEffort(ctx context.Context, request *dispatcher
 }
 
 func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.CreateSessionRequest) (response *dispatcherpb.CreateSessionResponse, resultErr error) {
+	request = proto.CloneOf(request)
 	target := sessionplacement.Target(request.GetSpec().GetPlacement())
 	ctx, span := observability.Start(
 		ctx, "Dispatcher CreateSession",
@@ -437,8 +492,8 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		return nil, err
 	}
 	named := request.GetIdentity()
-	if named.GetName() == "" || named.GetUid() == "" {
-		return nil, status.Error(codes.InvalidArgument, "identity (name and uid) is required")
+	if named.GetUid() == "" {
+		return nil, status.Error(codes.InvalidArgument, "identity UID is required")
 	}
 	caller, err := s.caller(ctx)
 	if err != nil {
@@ -450,6 +505,12 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	if err == nil {
 		if err := row.AuthorizeCreateRetry(caller); err != nil {
 			return nil, apiError(err)
+		}
+		if target != nil && target.Name == "" {
+			target.Name = row.SandboxName
+		}
+		if named.Name == "" {
+			named.Name = row.ExecutionIdentity.GetName()
 		}
 		sessionPlacement, err := placement.PlacementFromRequest(request)
 		if err != nil {
@@ -466,6 +527,25 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	}
 	if !errors.Is(err, store.ErrNotFound) {
 		return nil, apiError(err)
+	}
+	if target.GetName() == "" && target.GetUid() != "" {
+		catalog, ok := s.Sandboxes.(SandboxCatalog)
+		if !ok {
+			return nil, status.Error(codes.Unavailable, "sandbox catalog unavailable")
+		}
+		items, err := catalog.ListSandboxes(ctx)
+		if err != nil {
+			return nil, status.Error(codes.Unavailable, "sandbox inventory unavailable")
+		}
+		for _, item := range items {
+			if item.UID == target.Uid {
+				target.Name = item.Name
+				break
+			}
+		}
+		if target.Name == "" {
+			return nil, status.Error(codes.NotFound, "sandbox not found")
+		}
 	}
 	sessionPlacement, err := placement.PlacementFromRequest(request)
 	if err != nil {
@@ -508,6 +588,9 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		}
 		execution.Identity = identity
 	}
+	if named.Name == "" {
+		named.Name = execution.Identity.GetName()
+	}
 	if !store.SameIdentity(named, execution.Identity) {
 		return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Sandbox runs as")
 	}
@@ -540,6 +623,9 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		row, err = commit(ctx)
 	}
 	if err != nil {
+		if errors.Is(err, store.ErrThreadIDInUse) && !isAppCaller(caller) {
+			return nil, status.Error(codes.NotFound, "session not found")
+		}
 		if isIdentityCaller && errors.Is(err, store.ErrSandboxDeleted) {
 			return nil, status.Error(codes.NotFound, "sandbox not found")
 		}
@@ -569,7 +655,7 @@ func (s *Service) GetSession(ctx context.Context, request *dispatcherpb.GetSessi
 	if err := required(request.GetSessionId()); err != nil {
 		return nil, err
 	}
-	caller, err := s.caller(ctx)
+	caller, err := s.readCaller(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -584,28 +670,35 @@ func (s *Service) GetSession(ctx context.Context, request *dispatcherpb.GetSessi
 	return &dispatcherpb.GetSessionResponse{Session: session}, nil
 }
 
-func (s *Service) ListSessions(ctx context.Context, request *dispatcherpb.ListSessionsRequest) (*dispatcherpb.ListSessionsResponse, error) {
-	caller, err := s.caller(ctx)
-	if err != nil {
-		return nil, err
-	}
-	limit := request.GetLimit()
+func sessionListPage(limit uint32, token string) (uint32, string, error) {
 	if limit == 0 {
 		limit = 50
 	}
 	if limit > 100 {
-		return nil, status.Error(codes.InvalidArgument, "limit must be between 1 and 100")
+		return 0, "", status.Error(codes.InvalidArgument, "limit must be between 1 and 100")
 	}
 	var after string
-	if token := request.GetPageToken(); token != "" {
+	if token != "" {
 		if len(token) > 128 {
-			return nil, status.Error(codes.InvalidArgument, "invalid session page token")
+			return 0, "", status.Error(codes.InvalidArgument, "invalid session page token")
 		}
 		decoded, err := base64.RawURLEncoding.DecodeString(token)
 		if err != nil || canonicalSessionID(string(decoded)) != nil {
-			return nil, status.Error(codes.InvalidArgument, "invalid session page token")
+			return 0, "", status.Error(codes.InvalidArgument, "invalid session page token")
 		}
 		after = string(decoded)
+	}
+	return limit, after, nil
+}
+
+func (s *Service) ListSessions(ctx context.Context, request *dispatcherpb.ListSessionsRequest) (*dispatcherpb.ListSessionsResponse, error) {
+	caller, err := s.readCaller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	limit, after, err := sessionListPage(request.GetLimit(), request.GetPageToken())
+	if err != nil {
+		return nil, err
 	}
 	rows, err := s.Store.ListSessionsForCaller(ctx, after, int(limit)+1, caller)
 	if err != nil {
@@ -630,7 +723,7 @@ func (s *Service) GetDispatch(ctx context.Context, request *dispatcherpb.GetDisp
 	if err := required(request.GetCommandId()); err != nil {
 		return nil, err
 	}
-	caller, err := s.caller(ctx)
+	caller, err := s.readCaller(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -649,7 +742,7 @@ func (s *Service) CancelDispatch(ctx context.Context, request *dispatcherpb.Canc
 	if err := required(request.GetCommandId()); err != nil {
 		return nil, err
 	}
-	caller, err := s.caller(ctx)
+	caller, err := s.controlCaller(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -682,7 +775,7 @@ func (s *Service) CancelDispatch(ctx context.Context, request *dispatcherpb.Canc
 }
 
 func (s *Service) ListDispatches(ctx context.Context, request *dispatcherpb.ListDispatchesRequest) (*dispatcherpb.ListDispatchesResponse, error) {
-	caller, err := s.caller(ctx)
+	caller, err := s.readCaller(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -701,7 +794,7 @@ func (s *Service) InterruptTurn(ctx context.Context, request *dispatcherpb.Inter
 	if err := required(request.GetTurnId()); err != nil {
 		return nil, err
 	}
-	row, err := s.enqueue(ctx, request.GetCommandId(), request.GetSessionId(), request.GetExpectedSandboxUid(),
+	row, err := s.enqueue(ctx, request.GetCommandId(), request.GetSessionId(),
 		&commandpb.Command{CommandId: request.GetCommandId(), Operation: &commandpb.Command_InterruptTurn{
 			InterruptTurn: &commandpb.InterruptTurn{TurnId: request.GetTurnId()},
 		}})

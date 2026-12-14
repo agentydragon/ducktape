@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resourcemetrics"
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -39,20 +40,13 @@ func checkResourceCaller(ctx context.Context) error {
 	return nil
 }
 
-func completeResourceTarget(target *identitypb.EnvironmentTarget) bool {
-	return target.GetNamespace() != "" && target.GetName() != "" && target.GetUid() != ""
-}
-
 func (s *Service) GetEnvironmentResources(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentResources, error) {
 	if err := checkResourceCaller(ctx); err != nil {
 		return nil, err
 	}
-	target := request.GetTarget()
-	if !completeResourceTarget(target) {
-		return nil, status.Error(codes.InvalidArgument, "complete target handle is required")
-	}
-	if target.Namespace != s.namespace {
-		return nil, status.Error(codes.NotFound, "environment not found")
+	target, err := s.requestTarget(ctx, request)
+	if err != nil {
+		return nil, err
 	}
 	series := s.currentResourceMetrics(ctx)
 	return s.environmentResources(ctx, target, series)
@@ -63,12 +57,20 @@ func (s *Service) BatchGetEnvironmentResourceSummaries(ctx context.Context, requ
 		return nil, err
 	}
 	targets := request.GetTargets()
+	if selectors := request.GetEnvironments(); len(selectors) > 0 {
+		if len(targets) > 0 || len(selectors) > 100 {
+			return nil, status.Error(codes.InvalidArgument, "supply only one list of 1..100 Environment selectors")
+		}
+		for _, selector := range selectors {
+			targets = append(targets, &identitypb.EnvironmentTarget{Uid: selector.GetUid()})
+		}
+	}
 	if len(targets) == 0 || len(targets) > 100 {
 		return nil, status.Error(codes.InvalidArgument, "1..100 targets are required")
 	}
 	for _, target := range targets {
-		if !completeResourceTarget(target) {
-			return nil, status.Error(codes.InvalidArgument, "complete target handles are required")
+		if target.GetUid() == "" {
+			return nil, status.Error(codes.InvalidArgument, "target UIDs are required")
 		}
 	}
 	series := s.currentResourceMetrics(ctx)
@@ -78,12 +80,21 @@ func (s *Service) BatchGetEnvironmentResourceSummaries(ctx context.Context, requ
 			return nil, status.FromContextError(ctx.Err()).Err()
 		}
 		summary := &environmentpb.EnvironmentResourceSummary{Target: target, Status: resourceTargetNotFound}
-		if target.Namespace == s.namespace {
+		resolved, err := s.exactTarget(ctx, target)
+		if err != nil && status.Code(err) != codes.NotFound {
+			return nil, err
+		}
+		if err == nil {
+			target = resolved
+			summary.Target = resolved
 			details, err := s.environmentResources(ctx, target, series)
 			switch status.Code(err) {
 			case codes.OK:
 				summary.Status = details.Status
 				for _, reading := range details.Readings {
+					if reading.SampledAt != nil {
+						summary.SampledResourceIds = append(summary.SampledResourceIds, reading.Id)
+					}
 					if reading.Warning != nil {
 						summary.Warnings = append(summary.Warnings, reading.Warning)
 					}
@@ -136,10 +147,10 @@ func (s *Service) environmentResources(ctx context.Context, target *identitypb.E
 		}
 	}
 	if volumes := observed.Volumes; volumes != nil {
-		if v := volumes.State; v != nil && v.Layout.Type != sandboxapi.BlockFilesystem {
+		if v := volumes.State; v != nil && v.Layout.Type != templatespec.BlockFilesystem {
 			result.Readings = append(result.Readings, s.backingReading(ctx, target.Namespace, "State", v.Name, v.UID, series))
 		}
-		if v := volumes.Workspace; v != nil && v.Layout.Type != sandboxapi.BlockFilesystem {
+		if v := volumes.Workspace; v != nil && v.Layout.Type != templatespec.BlockFilesystem {
 			result.Readings = append(result.Readings, s.backingReading(ctx, target.Namespace, "Workspace", v.Name, v.UID, series))
 		}
 	}

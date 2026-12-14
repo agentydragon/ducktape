@@ -1,5 +1,11 @@
 # Nix Configuration TODOs
 
+## GitLab authentication
+
+- [ ] Consider HTTPS with an OAuth credential helper for interactive GitLab use
+      through Authentik. Check browser login, token refresh and keyring storage
+      on desktops, and how headless clients would authenticate before retiring SSH.
+
 ## ActivityWatch desktop capture
 
 - [ ] Consider reserved local storage for each device's ActivityWatch database,
@@ -109,3 +115,12 @@ Unverified: a session cache key appeared to use `CONFIG` without the config path
 might reuse another shell's config. Read in a local Oh-My-Posh checkout, not the pinned package; never reproduced.
 Clearing `~/.cache/oh-my-posh` was suggested, but nothing shows it helps and nothing in the repo does it. Reproduce with
 `USE_OHMYPOSH=1` (opt-in; Powerlevel10k is the default in `nix/home/shell/zsh-init.zsh`) before choosing a fix.
+
+## Consider restoring Codex Guardian extra policy
+
+Codex 0.177.1 ignores the user-level `auto_review.extra_policy` setting. The
+previous policy is commented out in `nix/home/codex/default.nix`. Consider
+restoring it through managed `guardian_extra_policy` in
+`/etc/codex/requirements.toml`, after deciding which hosts should receive the
+host-wide policy and checking for an existing requirements owner. Verify that
+Guardian receives the policy and handles representative approval requests.

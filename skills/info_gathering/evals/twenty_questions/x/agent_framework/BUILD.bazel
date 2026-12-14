@@ -4,4 +4,3 @@
 #   AttributeError on every MCP-backed connection), which blocked the #5786 mcp-sdk/fastmcp
 #   migration. Restore these targets (and drop the `# gazelle:exclude agent_framework` in
 #   ../BUILD.bazel) once agent_framework_core ships a compatible release, then re-run gazelle.
-#   Source files in this directory are otherwise untouched.

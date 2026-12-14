@@ -17,7 +17,7 @@ func tick(t *testing.T, s *Singleton, work func(context.Context) error) bool {
 
 // Two replicas contending for one lease never run the job at the same time; the lease passes on release.
 func TestSingletonRunsOnOneContenderAtATime(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	first := store.Singleton("job", time.Hour)
 	second := store.Singleton("job", time.Hour)
 
@@ -50,7 +50,7 @@ func TestSingletonRunsOnOneContenderAtATime(t *testing.T) {
 
 // A separately named job has its own lease.
 func TestSingletonLeasesAreIndependentByName(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	if !tick(t, store.Singleton("one", time.Hour), func(context.Context) error { return nil }) ||
 		!tick(t, store.Singleton("two", time.Hour), func(context.Context) error { return nil }) {
 		t.Fatal("a job was refused another job's lease")

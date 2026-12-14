@@ -315,6 +315,24 @@ func TestSelectedSummariesWithAFieldSetSendNothingForChangesOutsideIt(t *testing
 	}
 }
 
+func TestSelectedSummariesFieldUpdates(t *testing.T) {
+	server := newServer(t, time.Hour)
+	id, _ := server.record(t)
+	request := selectedWatch(&fieldmaskpb.FieldMask{Paths: []string{"committed_cursor", "sandbox"}}, id.String())
+	request.Selected.FieldUpdates = true
+	watch := server.watch(t, request)
+	if watch.receive().GetSnapshot() == nil {
+		t.Fatal("missing snapshot")
+	}
+	appendFollowEntries(t, server, id, testEntry(1))
+	server.notifySummaries(t)
+	update := watch.receive().GetSummaryUpdate()
+	if update == nil || len(update.GetChangedFields()) != 1 || update.GetChangedFields()[0] != "committed_cursor" ||
+		update.GetSummary().GetSessionId() != id.String() || update.GetSummary().GetCommittedCursor() == 0 || update.GetSummary().GetSandbox() != nil {
+		t.Fatalf("unexpected update: %v", update)
+	}
+}
+
 func TestSelectedSummariesRefuseAFieldSetOfUnknownPaths(t *testing.T) {
 	server := newServer(t, time.Hour)
 	stream := server.watch(t, selectedWatch(&fieldmaskpb.FieldMask{Paths: []string{"no_such_field"}}, uuid.NewString()))

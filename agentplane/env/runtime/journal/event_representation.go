@@ -27,7 +27,7 @@ func splitEvent(entry *eventlogpb.EventEntry) (int64, []byte, []byte, error) {
 	if details == nil {
 		details = []byte{}
 	}
-	envelope := proto.Clone(entry).(*eventlogpb.EventEntry)
+	envelope := proto.CloneOf(entry)
 	envelope.GetEvent().ProtoReflect().Clear(field)
 	metadata, err := proto.Marshal(envelope)
 	if err != nil {

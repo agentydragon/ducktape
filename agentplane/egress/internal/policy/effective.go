@@ -14,7 +14,7 @@ type EffectivePolicy struct {
 // EffectiveRule is a rule of an EffectivePolicy and the credential it presents.
 type EffectiveRule struct {
 	Rule resources.Rule
-	// Credential is nil when the rule names none, or names one the index does not hold: nothing to
+	// Credential is nil when the rule names none, or references an unavailable credential: nothing to
 	// present, so nothing to substitute, which is also what Evaluate does with it.
 	Credential *resources.Credential
 }
@@ -33,7 +33,7 @@ func (i *Index) ListEffectivePolicies(caller reader.Subject) []EffectivePolicy {
 			for _, numbered := range set.Rules {
 				effective := EffectiveRule{Rule: numbered.Rule}
 				if ref := numbered.Rule.CredentialRef; ref != nil {
-					if credential, ok := i.credentials[*ref]; ok {
+					if credential, ok := i.credentialFor(ref); ok {
 						effective.Credential = &credential
 					}
 				}

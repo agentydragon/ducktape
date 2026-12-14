@@ -1,6 +1,7 @@
 package contentdb
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -106,7 +107,7 @@ func TestContentAndContextShareHashesAndFollowCallerRollback(t *testing.T) {
 	}
 }
 
-func TestGetContentVerifiesStoredHash(t *testing.T) {
+func TestContentReadsVerifyStoredHash(t *testing.T) {
 	db := openTestDB(t)
 	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {
@@ -125,12 +126,16 @@ func TestGetContentVerifiesStoredHash(t *testing.T) {
 		t.Fatal(err)
 	}
 	reader := New(t.Context(), tx, providerrequest.ContentReferences)
+	if err := reader.Prefetch([]content.ContentID{id}); err == nil || !strings.Contains(err.Error(), "content hash mismatch") {
+		t.Fatalf("Prefetch() error = %v, want content hash mismatch", err)
+	}
+	// A failed prefetch must not leave an unverified row in the cache.
 	if _, err := reader.GetContent(id); err == nil || !strings.Contains(err.Error(), "content hash mismatch") {
 		t.Fatalf("GetContent() error = %v, want content hash mismatch", err)
 	}
 }
 
-func TestPrefetchHandlesMoreThanOneBoundedBatch(t *testing.T) {
+func TestContentAndContextAcrossBatches(t *testing.T) {
 	db := openTestDB(t)
 	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {
@@ -138,7 +143,7 @@ func TestPrefetchHandlesMoreThanOneBoundedBatch(t *testing.T) {
 	}
 	defer tx.Rollback()
 	store := New(t.Context(), tx, providerrequest.ContentReferences)
-	ids := make([]content.ContentID, 257)
+	ids := make([]content.ContentID, batchSize+2)
 	for index := range ids {
 		id, err := store.PutContent(content.ContentText, json.RawMessage(fmt.Sprintf(`"value-%03d"`, index)))
 		if err != nil {
@@ -152,5 +157,117 @@ func TestPrefetchHandlesMoreThanOneBoundedBatch(t *testing.T) {
 	reader := New(t.Context(), tx, providerrequest.ContentReferences)
 	if err := reader.Prefetch(ids); err != nil {
 		t.Fatalf("Prefetch(%d roots): %v", len(ids), err)
+	}
+
+	const api = protocol.APIStyleResponses
+	prefix, err := store.StoreContext(api, ids[:1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	appended, err := store.AppendContextIDs(api, prefix, 1, ids[1:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	complete, err := store.StoreContext(api, ids)
+	if err != nil || complete != appended {
+		t.Fatalf("full context root = %q, %v, want appended root %q", complete, err, appended)
+	}
+	// A second branch shares the first item and diverges across two batches.
+	branch := append([]content.ContentID{ids[0]}, ids...)
+	other, err := store.StoreContext(api, branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []struct {
+		root string
+		want []content.ContentID
+	}{{appended, ids}, {other, branch}} {
+		got, err := reader.LoadContext(check.root)
+		if err != nil || !reflect.DeepEqual(got, check.want) {
+			t.Fatalf("LoadContext(%s) = %d records, %v, want %d in original order", check.root, len(got), err, len(check.want))
+		}
+	}
+}
+
+func TestVerifiedWorkingSetOwnsPayloadsAndRetainsOnlyCurrentRows(t *testing.T) {
+	ctx := t.Context()
+	db := openTestDB(t)
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	writer := New(ctx, tx, providerrequest.ContentReferences)
+	selected, err := writer.PutContent(content.ContentText, json.RawMessage(`"kept"`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	discarded, err := writer.PutContent(content.ContentText, json.RawMessage(`"old"`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	added, err := writer.PutContent(content.ContentText, json.RawMessage(`"new"`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if set, _ := writer.TakeWorkingSet(); set != nil {
+		t.Fatal("write transaction was allowed to share uncommitted content")
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	read, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer read.Rollback()
+
+	reader := NewCachedReader(ctx, read, providerrequest.ContentReferences, nil)
+	if err := reader.Prefetch([]content.ContentID{selected, discarded, selected}); err != nil {
+		t.Fatal(err)
+	}
+	row, err := reader.GetContent(selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row.Payload[1] = 'x'
+	first, reads := reader.TakeWorkingSet()
+	if first == nil || reads != (WorkingSetReads{Fetched: 2}) {
+		t.Fatalf("cold render counts: %+v, retained=%t", reads, first != nil)
+	}
+
+	reader = NewCachedReader(ctx, read, providerrequest.ContentReferences, first)
+	row, err = reader.GetContent(selected)
+	if err != nil || string(row.Payload) != `"kept"` {
+		t.Fatalf("mutation before publication changed a verified payload: %q, %v", row.Payload, err)
+	}
+	row.Payload[1] = 'y'
+	if err := reader.Prefetch([]content.ContentID{selected, added, added}); err != nil {
+		t.Fatal(err)
+	}
+	latest, reads := reader.TakeWorkingSet()
+	if reads != (WorkingSetReads{Reused: 1, Fetched: 1, HadPrevious: true}) {
+		t.Fatalf("extended render counts: %+v", reads)
+	}
+	if latest == nil || len(latest.rows) != 2 || string(latest.rows[selected].Payload) != `"kept"` || string(first.rows[selected].Payload) != `"kept"` || latest.rows[discarded].ID != "" {
+		t.Fatal("a later render retained unused content or changed a shared payload")
+	}
+}
+
+func TestVerifiedWorkingSetEntryLimit(t *testing.T) {
+	reader := NewCachedReader(t.Context(), nil, providerrequest.ContentReferences, nil)
+	for i := range maxWorkingSetEntries + 1 {
+		row, err := content.CanonicalContent(content.ContentText, json.RawMessage(fmt.Sprintf("%d", i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader.cache[row.ID] = row
+	}
+	set, reads := reader.TakeWorkingSet()
+	if set != nil || reads != (WorkingSetReads{Fetched: maxWorkingSetEntries + 1}) {
+		t.Fatalf("oversized render counts: %+v, retained=%t", reads, set != nil)
 	}
 }

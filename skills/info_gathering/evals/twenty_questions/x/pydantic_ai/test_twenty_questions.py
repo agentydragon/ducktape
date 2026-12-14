@@ -6,19 +6,27 @@ The simulator model produces output tool calls (SimAnswer/SimCorrectAnswer).
 All real game logic, state management, and tool execution runs unmodified.
 """
 
+import sys
 from collections.abc import Iterator
+from functools import partial
+from pathlib import Path
 
+import pytest
 import pytest_bazel
 from pydantic_ai import models
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from skills.info_gathering.evals.twenty_questions.result_types import Correct, Player, Timeout
+from devinfra.oci.oci import load_oci_image
+from skills.info_gathering.evals.twenty_questions.result_types import Correct, LogEntry, Player, RunSummary, Timeout
 from skills.info_gathering.evals.twenty_questions.x.pydantic_ai.twenty_questions import (
     guesser_agent,
+    main,
     run_game_loop,
     sim_agent,
 )
+from skills.info_gathering.evals.twenty_questions.x.shared import cli
+from third_party.containers import python_3_14_slim
 
 models.ALLOW_MODEL_REQUESTS = False
 
@@ -69,7 +77,7 @@ async def test_correct_on_turn_2():
     sim_fm = _sim_model([("SimAnswer", {"response": "yes"}), ("SimCorrectAnswer", {})])
 
     with guesser_agent.override(model=guesser_fm), sim_agent.override(model=sim_fm):
-        result, turns, _log_entries, _invalid_count = await run_game_loop(
+        record = await run_game_loop(
             model_id="test",
             guesser_instructions="You are a helpful assistant.",
             sim_instructions="The secret is: New Mexico",
@@ -77,9 +85,10 @@ async def test_correct_on_turn_2():
             turn_limit=10,
         )
 
+    result = record.finish()
     assert isinstance(result, Correct)
     assert result.turns == 2
-    assert turns == 2
+    assert record.turn == 2
 
 
 async def test_timeout():
@@ -96,7 +105,7 @@ async def test_timeout():
     )
 
     with guesser_agent.override(model=guesser_fm), sim_agent.override(model=sim_fm):
-        result, turns, _log_entries, _invalid_count = await run_game_loop(
+        record = await run_game_loop(
             model_id="test",
             guesser_instructions="You are a helpful assistant.",
             sim_instructions="The secret is: wrench",
@@ -104,27 +113,10 @@ async def test_timeout():
             turn_limit=3,
         )
 
+    result = record.finish()
     assert isinstance(result, Timeout)
     assert result.limit == 3
-    assert turns == 3
-
-
-async def test_correct_on_turn_1():
-    """Agent guesses correctly immediately on turn 1."""
-    guesser_fm = _guesser_model([("guess_answer", {"answer": "sourdough starter"})])
-    sim_fm = _sim_model([("SimCorrectAnswer", {})])
-
-    with guesser_agent.override(model=guesser_fm), sim_agent.override(model=sim_fm):
-        result, _turns, _log_entries, _invalid_count = await run_game_loop(
-            model_id="test",
-            guesser_instructions="You are a helpful assistant.",
-            sim_instructions="The secret is: sourdough starter",
-            opening="Play 20 Questions.",
-            turn_limit=10,
-        )
-
-    assert isinstance(result, Correct)
-    assert result.turns == 1
+    assert record.turn == 3
 
 
 async def test_log_entries_contain_tool_calls():
@@ -133,7 +125,7 @@ async def test_log_entries_contain_tool_calls():
     sim_fm = _sim_model([("SimCorrectAnswer", {})])
 
     with guesser_agent.override(model=guesser_fm), sim_agent.override(model=sim_fm):
-        result, _turns, log_entries, _invalid_count = await run_game_loop(
+        record = await run_game_loop(
             model_id="test",
             guesser_instructions="You are a helpful assistant.",
             sim_instructions="The secret is: rose",
@@ -141,12 +133,46 @@ async def test_log_entries_contain_tool_calls():
             turn_limit=10,
         )
 
+    result = record.finish()
     assert isinstance(result, Correct)
-    guesser_entries = [e for e in log_entries if e.player == Player.GUESSER]
-    sim_entries = [e for e in log_entries if e.player == Player.SIMULATOR]
+    guesser_entries = [e for e in record.log_entries if e.player == Player.GUESSER]
+    sim_entries = [e for e in record.log_entries if e.player == Player.SIMULATOR]
     assert len(guesser_entries) >= 1
     assert len(sim_entries) >= 1
     assert sim_entries[0].tool_calls[0]["name"] == "correct_answer"
+
+
+def test_comparison_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Play a scripted game with the skill mounted in a real scratch container."""
+    image = load_oci_image(python_3_14_slim.LAYOUT_RLOCATION)
+    monkeypatch.setattr(cli, "scratch_exec_server", partial(cli.scratch_exec_server, image=image))
+    monkeypatch.setattr(sys, "argv", ["20q", "--variant", "states", "--model", "test", "--output-dir", str(tmp_path)])
+
+    def guesser(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        assert any(t.name == "exec" for t in info.function_tools)
+        last = messages[-1].parts[-1]
+        if isinstance(last, UserPromptPart):
+            cmd = ["sh", "-c", "test -s /skill/SKILL.md && test ! -w /skill/SKILL.md && echo skill-mounted"]
+            return ModelResponse(parts=[ToolCallPart(tool_name="exec", args={"cmd": cmd, "timeout_ms": 5000})])
+        assert isinstance(last, ToolReturnPart)
+        if last.tool_name == "exec":
+            assert "skill-mounted" in str(last.content)
+            return ModelResponse(parts=[ToolCallPart(tool_name="guess_answer", args={"answer": "New Mexico"})])
+        return ModelResponse(parts=[TextPart(content="done")])
+
+    simulator = _sim_model([("SimCorrectAnswer", {})])
+    with guesser_agent.override(model=FunctionModel(guesser)), sim_agent.override(model=simulator):
+        main()
+
+    (summary,) = tmp_path.glob("20q_states_*_summary.json")
+    result = RunSummary.model_validate_json(summary.read_text())
+    assert (result.framework, result.api, result.model) == ("pydantic_ai", "openai", "test")
+    assert result.result == Correct(turns=1)
+    (calls,) = tmp_path.glob("20q_states_*_calls.jsonl")
+    assert [LogEntry.model_validate_json(line).tool_calls[0]["name"] for line in calls.read_text().splitlines()] == [
+        "guess_answer",
+        "correct_answer",
+    ]
 
 
 if __name__ == "__main__":

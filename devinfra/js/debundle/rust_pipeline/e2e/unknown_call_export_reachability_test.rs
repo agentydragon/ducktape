@@ -1,24 +1,9 @@
 //! Export bindings become externally reachable according to their ESM initialization timing.
 
 use analysis_model::DepKind;
-use analysis_vocabulary::report_schema::{
-    BindingEffectAuthorityReport, SynchronousExecutionReport,
-};
-use debundle_e2e_graph_support::{FixtureGraphExt, source_unit_for_binding};
+use analysis_vocabulary::report_schema::BindingEffectAuthorityReport;
+use debundle_e2e_graph_support::{FixtureGraphExt, execution_for, source_unit_for_binding};
 use debundle_e2e_support::*;
-
-fn binding_execution(fixture: &Fixture, binding: &str) -> SynchronousExecutionReport {
-    let graph = fixture.dependency_graph();
-    let source_unit = source_unit_for_binding(&graph, binding);
-    graph
-        .nodes
-        .iter()
-        .find(|node| node.id == source_unit)
-        .expect("binding source unit")
-        .synchronous_execution
-        .clone()
-        .expect("binding execution report")
-}
 
 fn has_constraining_callback_edge(
     fixture: &Fixture,
@@ -75,7 +60,7 @@ fn assert_split_rejected(opts: FixtureOpts<'_>) {
 fn assert_split_rejected_with_peer(
     source: &'static str,
     peer: &'static str,
-    admission_overrides: &'static [&'static str],
+    admission_overrides: &[AdmissionCheck],
     import_order: &[&str],
 ) {
     let peer_chunks = [("static/peer", peer)];
@@ -132,8 +117,9 @@ console.log(later);
 "#,
     ));
     assert_preserved_entry_output(&fixture, "1\n");
-    let initializer = binding_execution(&fixture, "dynamic");
-    let sequel = binding_execution(&fixture, "later");
+    let graph = fixture.dependency_graph();
+    let initializer = execution_for(&graph, "dynamic");
+    let sequel = execution_for(&graph, "later");
     assert!(!initializer.complete, "{initializer:#?}");
     assert!(sequel.complete, "{sequel:#?}");
 }
@@ -151,7 +137,8 @@ fn throw_only_initializer_does_not_supply_a_normal_stored_value() {
             FixtureOpts::new(&source, vec![]).with_import_order(&["residual"]),
         );
         assert_preserved_entry_error(&fixture, "TypeError");
-        let sequel = binding_execution(&fixture, "later");
+        let graph = fixture.dependency_graph();
+        let sequel = execution_for(&graph, "later");
         assert!(
             !matches!(
                 sequel.binding_effect_authority.as_ref(),
@@ -269,7 +256,7 @@ console.log(later);
 evaluate();
 export {};
 "#,
-        &["a1_eval"],
+        &[AdmissionCheck::A1Eval],
         &["residual", "values/dynamic", "values/later"],
     );
 }

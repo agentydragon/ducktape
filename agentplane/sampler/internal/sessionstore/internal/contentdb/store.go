@@ -1,6 +1,7 @@
 package contentdb
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -8,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
@@ -15,27 +17,42 @@ import (
 	"github.com/lib/pq"
 )
 
-// ContentReferences resolves the children of a stored content row.
+// Bound database work even for long, image-heavy contexts.
+const batchSize = 256
+
+// ContentReferences resolves the children of a stored content row. The payload
+// is borrowed and must remain immutable.
 type ContentReferences func(content.ContentKind, json.RawMessage) ([]content.ContentID, error)
 
 // Store provides transaction-scoped access to content and immutable context chains.
 // The caller owns tx and decides whether the work commits or rolls back.
 type Store struct {
+	Reader
+	pending map[content.ContentID]content.StoredContent
+}
+
+// Reader resolves content and validates context chains within one transaction.
+type Reader struct {
 	ctx        context.Context
 	tx         *sql.Tx
 	references ContentReferences
 	cache      map[content.ContentID]content.StoredContent
-	pending    map[content.ContentID]content.StoredContent
+	previous   *WorkingSet
+	reusedRows int
+	retain     bool
 }
 
 var _ content.ReadWriter = (*Store)(nil)
 
 func New(ctx context.Context, tx *sql.Tx, references ContentReferences) *Store {
 	return &Store{
-		ctx: ctx, tx: tx, references: references,
-		cache:   map[content.ContentID]content.StoredContent{},
+		Reader:  newReader(ctx, tx, references),
 		pending: map[content.ContentID]content.StoredContent{},
 	}
+}
+
+func newReader(ctx context.Context, tx *sql.Tx, references ContentReferences) Reader {
+	return Reader{ctx: ctx, tx: tx, references: references, cache: map[content.ContentID]content.StoredContent{}}
 }
 
 func (s *Store) PutContent(kind content.ContentKind, payload json.RawMessage) (content.ContentID, error) {
@@ -48,62 +65,57 @@ func (s *Store) PutContent(kind content.ContentKind, payload json.RawMessage) (c
 	return stored.ID, nil
 }
 
-func (s *Store) GetContent(id content.ContentID) (content.StoredContent, error) {
-	if stored, ok := s.cache[id]; ok {
+func (s *Reader) GetContent(id content.ContentID) (content.StoredContent, error) {
+	stored, err := s.getContent(id)
+	if s.retain {
+		stored.Payload = bytes.Clone(stored.Payload)
+	}
+	return stored, err
+}
+
+func (s *Reader) getContent(id content.ContentID) (content.StoredContent, error) {
+	if stored, ok := s.lookupContent(id); ok {
 		return stored, nil
 	}
 	stored := content.StoredContent{ID: id}
 	if err := s.tx.QueryRowContext(s.ctx, `SELECT kind,payload FROM sampler_content WHERE id=$1`, id).Scan(&stored.Kind, &stored.Payload); err != nil {
 		return stored, err
 	}
-	if err := content.VerifyContent(stored); err != nil {
+	if err := s.cacheVerified(stored); err != nil {
 		return stored, err
 	}
-	s.cache[id] = stored
 	return stored, nil
+}
+
+func (s *Reader) cacheVerified(stored content.StoredContent) error {
+	if err := content.VerifyContent(stored); err != nil {
+		return err
+	}
+	s.cache[stored.ID] = stored
+	return nil
 }
 
 // Prefetch resolves each breadth in batches so reading a long context does not
 // make a database roundtrip per block.
-func (s *Store) Prefetch(ids []content.ContentID) error {
+func (s *Reader) Prefetch(ids []content.ContentID) error {
 	seen := map[content.ContentID]bool{}
 	for len(ids) > 0 {
 		level := make([]content.ContentID, 0, len(ids))
-		missing := []string{}
+		var missing []content.ContentID
 		for _, id := range ids {
 			if id == "" || seen[id] {
 				continue
 			}
 			seen[id] = true
 			level = append(level, id)
-			if _, ok := s.cache[id]; !ok {
-				missing = append(missing, string(id))
+			if _, ok := s.lookupContent(id); !ok {
+				missing = append(missing, id)
 			}
 		}
-		for len(missing) > 0 {
-			n := min(len(missing), 256)
-			rows, err := s.tx.QueryContext(s.ctx, `SELECT id,kind,payload FROM sampler_content WHERE id=ANY($1::text[])`, pq.Array(missing[:n]))
-			if err != nil {
+		for batch := range slices.Chunk(missing, batchSize) {
+			if err := s.fetchBatch(batch); err != nil {
 				return err
 			}
-			for rows.Next() {
-				var stored content.StoredContent
-				if err := rows.Scan(&stored.ID, &stored.Kind, &stored.Payload); err != nil {
-					rows.Close()
-					return err
-				}
-				if err := content.VerifyContent(stored); err != nil {
-					rows.Close()
-					return err
-				}
-				s.cache[stored.ID] = stored
-			}
-			err = rows.Err()
-			rows.Close()
-			if err != nil {
-				return err
-			}
-			missing = missing[n:]
 		}
 		ids = nil
 		for _, id := range level {
@@ -121,42 +133,52 @@ func (s *Store) Prefetch(ids []content.ContentID) error {
 	return nil
 }
 
-func (s *Store) Save() error {
-	ids := make([]content.ContentID, 0, len(s.pending))
-	for id := range s.pending {
-		ids = append(ids, id)
+func (s *Reader) fetchBatch(ids []content.ContentID) error {
+	rows, err := s.tx.QueryContext(s.ctx, `SELECT id,kind,payload FROM sampler_content WHERE id=ANY($1::text[])`, pq.Array(ids))
+	if err != nil {
+		return err
 	}
-	slices.Sort(ids)
-	// Bound parameters and transaction memory even for a large image-heavy context.
-	for len(ids) > 0 {
-		n := min(len(ids), 256)
-		batch := ids[:n]
-		ids = ids[n:]
-		candidates := make([]string, 0, n)
-		for _, id := range batch {
-			candidates = append(candidates, string(id))
+	defer rows.Close()
+	for rows.Next() {
+		var stored content.StoredContent
+		if err := rows.Scan(&stored.ID, &stored.Kind, &stored.Payload); err != nil {
+			return err
 		}
-		rows, err := s.tx.QueryContext(s.ctx, `SELECT id FROM sampler_content WHERE id=ANY($1::text[])`, pq.Array(candidates))
+		if err := s.cacheVerified(stored); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+// Look up IDs first to avoid resending large payloads already stored.
+func (s *Store) existingContent(ids []content.ContentID) (map[content.ContentID]bool, error) {
+	rows, err := s.tx.QueryContext(s.ctx, `SELECT id FROM sampler_content WHERE id=ANY($1::text[])`, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	known := map[content.ContentID]bool{}
+	for rows.Next() {
+		var id content.ContentID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		known[id] = true
+	}
+	return known, rows.Err()
+}
+
+func (s *Store) Save() error {
+	ids := slices.Sorted(maps.Keys(s.pending))
+	for batch := range slices.Chunk(ids, batchSize) {
+		known, err := s.existingContent(batch)
 		if err != nil {
 			return err
 		}
-		known := map[content.ContentID]bool{}
-		for rows.Next() {
-			var id content.ContentID
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return err
-			}
-			known[id] = true
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return err
-		}
-		keys := make([]string, 0, n)
-		kinds := make([]string, 0, n)
-		payloads := make([][]byte, 0, n)
+		keys := make([]string, 0, len(batch))
+		kinds := make([]string, 0, len(batch))
+		payloads := make([][]byte, 0, len(batch))
 		for _, id := range batch {
 			if known[id] {
 				continue
@@ -191,11 +213,30 @@ func contextItemID(item contextItem) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func nullableContextID(id string) any {
-	if id == "" {
-		return nil
+// chain[0] is the existing root. Each following ID hashes its predecessor
+// and the next content reference, so adjacent slices supply parents and keys.
+func contextChain(api protocol.APIStyle, root string, contents []content.ContentID) []string {
+	chain := make([]string, len(contents)+1)
+	chain[0] = root
+	for i, id := range contents {
+		chain[i+1] = contextItemID(contextItem{API: api, Parent: chain[i], Content: id})
 	}
-	return id
+	return chain
+}
+
+func (s *Store) insertContext(api protocol.APIStyle, prefixCount int, chain []string, suffix []content.ContentID) (string, error) {
+	for batch := range slices.Chunk(suffix, batchSize) {
+		n := len(batch)
+		if _, err := s.tx.ExecContext(s.ctx, `INSERT INTO sampler_context(id,api,parent_id,content_id,item_count)
+			SELECT id,$1,NULLIF(parent,''),content,$2::bigint+ordinal
+			FROM unnest($3::text[],$4::text[],$5::text[]) WITH ORDINALITY AS batch(id,parent,content,ordinal)
+			ON CONFLICT(id) DO NOTHING`, api, prefixCount, pq.Array(chain[1:n+1]), pq.Array(chain[:n]), pq.Array(batch)); err != nil {
+			return "", err
+		}
+		chain = chain[n:]
+		prefixCount += n
+	}
+	return chain[0], nil
 }
 
 func (s *Store) StoreContext(api protocol.APIStyle, contents []content.ContentID) (string, error) {
@@ -205,69 +246,28 @@ func (s *Store) StoreContext(api protocol.APIStyle, contents []content.ContentID
 	if err := s.Save(); err != nil {
 		return "", err
 	}
-	items := make([]contextItem, len(contents))
-	ids := make([]string, len(contents))
-	parent := ""
-	for i, contentID := range contents {
-		items[i] = contextItem{api, parent, contentID}
-		ids[i] = contextItemID(items[i])
-		parent = ids[i]
-	}
-	if parent == "" {
+	if len(contents) == 0 {
 		return "", nil
 	}
-	// Most writes leave the context unchanged. A single lookup avoids rewriting its prefix.
+	chain := contextChain(api, "", contents)
+	root := chain[len(contents)]
+	// Most writes leave the context unchanged. Check only the root in that case.
 	var exists bool
-	if err := s.tx.QueryRowContext(s.ctx, `SELECT EXISTS(SELECT 1 FROM sampler_context WHERE id=$1)`, parent).Scan(&exists); err != nil {
+	if err := s.tx.QueryRowContext(s.ctx, `SELECT EXISTS(SELECT 1 FROM sampler_context WHERE id=$1)`, root).Scan(&exists); err != nil {
 		return "", err
 	}
 	if exists {
-		return parent, nil
+		return root, nil
 	}
-	known := map[string]bool{}
-	rows, err := s.tx.QueryContext(s.ctx, `SELECT id FROM sampler_context WHERE id=ANY($1::text[])`, pq.Array(ids))
-	if err != nil {
+	// Each immutable row references its parent, so the last match implies
+	// every earlier row exists. Only the remaining suffix needs inserting.
+	var prefix int
+	if err := s.tx.QueryRowContext(s.ctx, `SELECT COALESCE(MAX(ordinal), 0)
+		FROM unnest($1::text[]) WITH ORDINALITY AS candidate(id,ordinal)
+		JOIN sampler_context USING (id)`, pq.Array(chain[1:])).Scan(&prefix); err != nil {
 		return "", err
 	}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return "", err
-		}
-		known[id] = true
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return "", err
-	}
-	keys := []string{}
-	parents := []string{}
-	contentIDs := []string{}
-	counts := []int64{}
-	for i, item := range items {
-		if known[ids[i]] {
-			continue
-		}
-		keys = append(keys, ids[i])
-		parents = append(parents, item.Parent)
-		contentIDs = append(contentIDs, string(item.Content))
-		counts = append(counts, int64(i+1))
-	}
-	for len(keys) > 0 {
-		n := min(len(keys), 256)
-		if _, err := s.tx.ExecContext(s.ctx, `INSERT INTO sampler_context(id,api,parent_id,content_id,item_count)
-            SELECT id,$1,NULLIF(parent,''),content,cnt FROM unnest($2::text[],$3::text[],$4::text[],$5::bigint[]) AS t(id,parent,content,cnt)
-            ON CONFLICT(id) DO NOTHING`, api, pq.Array(keys[:n]), pq.Array(parents[:n]), pq.Array(contentIDs[:n]), pq.Array(counts[:n])); err != nil {
-			return "", err
-		}
-		keys = keys[n:]
-		parents = parents[n:]
-		contentIDs = contentIDs[n:]
-		counts = counts[n:]
-	}
-	return parent, nil
+	return s.insertContext(api, prefix, chain[prefix:], contents[prefix:])
 }
 
 // AppendContextIDs stores only newly appended records, sharing the immutable prefix.
@@ -281,20 +281,10 @@ func (s *Store) AppendContextIDs(api protocol.APIStyle, root string, prefixCount
 	if err := s.Save(); err != nil {
 		return "", err
 	}
-	parent := root
-	for index, contentID := range suffix {
-		item := contextItem{API: api, Parent: parent, Content: contentID}
-		id := contextItemID(item)
-		if _, err := s.tx.ExecContext(s.ctx, `INSERT INTO sampler_context(id,api,parent_id,content_id,item_count)
-			VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO NOTHING`, id, api, nullableContextID(parent), contentID, prefixCount+index+1); err != nil {
-			return "", err
-		}
-		parent = id
-	}
-	return parent, nil
+	return s.insertContext(api, prefixCount, contextChain(api, root, suffix), suffix)
 }
 
-func (s *Store) LoadContext(id string) ([]content.ContentID, error) {
+func (s *Reader) LoadContext(id string) ([]content.ContentID, error) {
 	if id == "" {
 		return nil, nil
 	}
@@ -330,7 +320,7 @@ func (s *Store) LoadContext(id string) ([]content.ContentID, error) {
 	return ids, nil
 }
 
-func (s *Store) ContextExtends(current, base string) (bool, error) {
+func (s *Reader) ContextExtends(current, base string) (bool, error) {
 	if current == base {
 		return true, nil
 	}
@@ -345,7 +335,7 @@ func (s *Store) ContextExtends(current, base string) (bool, error) {
 	return found, err
 }
 
-func (s *Store) ContextItemCount(id string) (int, error) {
+func (s *Reader) ContextItemCount(id string) (int, error) {
 	var count int
 	err := s.tx.QueryRowContext(s.ctx, `SELECT item_count FROM sampler_context WHERE id=$1`, id).Scan(&count)
 	return count, err

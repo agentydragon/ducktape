@@ -10,14 +10,14 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-const sessionWatchHeartbeat = 15 * time.Second
+const sessionWatchRevalidationInterval = 15 * time.Second
 
 // sessionOwner admits the configured app reader to the namespace, returned as a nil owner, and other
 // callers only when the Session authority recorded their exact Identity for that Session.
@@ -63,8 +63,8 @@ func nextSessionChange(subscriptions []subscriptionstore.Subscription, observed 
 }
 
 // followSession subscribes before reading. A dropped listener fails the stream so a client reconnects
-// and receives a fresh snapshot. A quiet stream revalidates its credential and sends bounded heartbeats.
-func followSession[T any](ctx context.Context, s *Notifications, sessionID string, caller *subscriptionstore.Owner, stream grpc.ServerStreamingServer[T], read func(context.Context) (*T, time.Time, error), heartbeat *T) error {
+// and receives a fresh snapshot. A quiet stream revalidates its credential and Session ownership.
+func followSession[T any](ctx context.Context, s *Notifications, sessionID string, caller *subscriptionstore.Owner, stream grpc.ServerStreamingServer[T], read func(context.Context) (*T, time.Time, error)) error {
 	if s.wakeups == nil {
 		return status.Error(codes.Unavailable, "notification change feed unavailable")
 	}
@@ -76,7 +76,7 @@ func followSession[T any](ctx context.Context, s *Notifications, sessionID strin
 	if !s.wakeups.Connected() {
 		return status.Error(codes.Unavailable, "notification change feed unavailable")
 	}
-	ticker := time.NewTicker(sessionWatchHeartbeat)
+	ticker := time.NewTicker(sessionWatchRevalidationInterval)
 	defer ticker.Stop()
 	needRead := true
 	var due time.Time
@@ -138,12 +138,6 @@ func followSession[T any](ctx context.Context, s *Notifications, sessionID strin
 				}
 				return err
 			}
-			if err := sendWithin(ctx, stream, s.timeout, heartbeat); err != nil {
-				if timer != nil {
-					timer.Stop()
-				}
-				return err
-			}
 		}
 		if timer != nil {
 			timer.Stop()
@@ -163,6 +157,41 @@ func subscriptionInfoView(sub subscriptionstore.Subscription, owner bool) (*pb.S
 	return view, nil
 }
 
+func (s *Notifications) snapshot(ctx context.Context, session string, caller *subscriptionstore.Owner) (*pb.SubscriptionSnapshot, time.Time, error) {
+	snapshot := new(pb.SubscriptionSnapshot)
+	if s.reader != nil {
+		req := &dispatcherpb.ListSubscriptionsRequest{SessionId: session}
+		now := time.Now()
+		for {
+			page, err := s.reader.ListSubscriptions(ctx, req)
+			if err != nil {
+				return nil, time.Time{}, err
+			}
+			for _, sub := range page.GetSubscriptions() {
+				req.AfterVersion = sub.Version
+				snapshot.Subscriptions = append(snapshot.Subscriptions, &pb.Subscription{Id: sub.SubscriptionId, SessionId: session, Source: sub.Source, Cancelled: sub.Cancelled, ExpiresAt: sub.ExpiresAt, Expired: !sub.ExpiresAt.AsTime().After(now)})
+			}
+			if len(page.GetSubscriptions()) < 128 {
+				break
+			}
+		}
+		// The provider database does not signal Dispatcher state changes.
+		return snapshot, now.Add(sessionWatchRevalidationInterval), nil
+	}
+	current, observed, err := s.store.SessionSubscriptions(ctx, session, caller)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	for _, sub := range current {
+		view, err := subscriptionInfoView(sub, caller != nil)
+		if err != nil {
+			return nil, time.Time{}, err
+		}
+		snapshot.Subscriptions = append(snapshot.Subscriptions, view)
+	}
+	return snapshot, nextSessionChange(current, observed), nil
+}
+
 func (s *Notifications) WatchSubscriptions(request *pb.WatchSubscriptionsRequest, stream grpc.ServerStreamingServer[pb.WatchSubscriptionsResponse]) error {
 	ctx := stream.Context()
 	caller, err := s.sessionOwner(ctx, request.GetSessionId())
@@ -171,21 +200,13 @@ func (s *Notifications) WatchSubscriptions(request *pb.WatchSubscriptionsRequest
 	}
 	var previous *pb.SubscriptionSnapshot
 	read := func(ctx context.Context) (*pb.WatchSubscriptionsResponse, time.Time, error) {
-		current, observed, err := s.store.SessionSubscriptions(ctx, request.GetSessionId(), caller)
+		snapshot, next, err := s.snapshot(ctx, request.GetSessionId(), caller)
 		if err != nil {
 			return nil, time.Time{}, err
 		}
-		snapshot := &pb.SubscriptionSnapshot{}
-		for _, sub := range current {
-			view, err := subscriptionInfoView(sub, caller != nil)
-			if err != nil {
-				return nil, time.Time{}, err
-			}
-			snapshot.Subscriptions = append(snapshot.Subscriptions, view)
-		}
 		if previous == nil {
 			previous = snapshot
-			return &pb.WatchSubscriptionsResponse{Frame: &pb.WatchSubscriptionsResponse_Snapshot{Snapshot: snapshot}}, nextSessionChange(current, observed), nil
+			return &pb.WatchSubscriptionsResponse{Frame: &pb.WatchSubscriptionsResponse_Snapshot{Snapshot: snapshot}}, next, nil
 		}
 		delta := &pb.SubscriptionDelta{}
 		old := make(map[string]*pb.Subscription, len(previous.Subscriptions))
@@ -204,9 +225,9 @@ func (s *Notifications) WatchSubscriptions(request *pb.WatchSubscriptionsRequest
 		slices.Sort(delta.RemovedIds)
 		previous = snapshot
 		if len(delta.Upserted) == 0 && len(delta.RemovedIds) == 0 {
-			return nil, nextSessionChange(current, observed), nil
+			return nil, next, nil
 		}
-		return &pb.WatchSubscriptionsResponse{Frame: &pb.WatchSubscriptionsResponse_Delta{Delta: delta}}, nextSessionChange(current, observed), nil
+		return &pb.WatchSubscriptionsResponse{Frame: &pb.WatchSubscriptionsResponse_Delta{Delta: delta}}, next, nil
 	}
-	return followSession(ctx, s, request.GetSessionId(), caller, stream, read, &pb.WatchSubscriptionsResponse{Frame: &pb.WatchSubscriptionsResponse_Heartbeat{Heartbeat: &emptypb.Empty{}}})
+	return followSession(ctx, s, request.GetSessionId(), caller, stream, read)
 }

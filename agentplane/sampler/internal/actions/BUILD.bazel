@@ -4,12 +4,15 @@ package(default_visibility = ["//agentplane/sampler:__subpackages__"])
 
 go_library(
     name = "actions",
-    srcs = ["client.go"],
+    srcs = [
+        "catalog.go",
+        "client.go",
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/actions",
     deps = [
         "//agentplane/action_service/actionstate",
         "//agentplane/action_service/api/contracts:action_service_go_proto",
-        "//agentplane/grpc/rpcerrors",
+        "//agentplane/grpc/rpcdeadline",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/observability",
@@ -22,6 +25,7 @@ go_library(
         "@org_golang_google_grpc//metadata",
         "@org_golang_google_grpc//status",
         "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/fieldmaskpb",
     ],
 )
 
@@ -36,12 +40,14 @@ go_test(
         "//agentplane/net/peertls/testing",
         "//agentplane/proto:delegation_go_proto",
         "//agentplane/proto:identity_go_proto",
+        "//agentplane/testing/eventually",
         "//agentplane/testing/grpcserver",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//metadata",
         "@org_golang_google_grpc//status",
         "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/emptypb",
         "@org_golang_google_protobuf//types/known/structpb",
     ],
 )

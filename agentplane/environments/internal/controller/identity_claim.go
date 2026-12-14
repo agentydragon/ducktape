@@ -88,14 +88,19 @@ func (r *Reconciler) listBindings(ctx context.Context) ([]sandboxclaims.Binding,
 	var bindings []sandboxclaims.Binding
 	for i := range sandboxes.Items {
 		sandbox := &sandboxes.Items[i]
-		if sandbox.Spec.Identity == nil {
+		ref := sandbox.Spec.Identity
+		if ref == nil {
 			continue
 		}
-		identity, found, err := snapshot.Lookup(sandbox.Spec.Identity.Name)
+		uid := ref.UID
+		if uid == "" {
+			continue
+		}
+		identity, found, err := snapshot.Lookup(ref.Name)
 		if err != nil {
 			return nil, err
 		}
-		if found {
+		if found && identity.UID == uid {
 			bindings = append(bindings, sandboxclaims.Binding{Sandbox: client.ObjectKeyFromObject(sandbox), Key: sandboxclaims.Key(sandbox), Identity: identity})
 		}
 	}

@@ -15,7 +15,8 @@ type RecordObservation struct {
 
 type PolicySetSpec struct {
 	xpv2.ManagedResourceSpec `json:",inline"`
-	ForProvider              policyapi.PolicySetSpec `json:"forProvider"`
+	ForProvider              policyapi.PolicySetSpec     `json:"forProvider"`
+	ReferencePolicies        *PolicySetReferencePolicies `json:"referencePolicies,omitempty"`
 }
 
 type PolicySetStatus struct {

@@ -56,15 +56,7 @@ def Res.Keeps {α : Type} (base : State W) : Res W α → Prop
 theorem keeps_bind {α β : Type} {m : M W α} {f : α → M W β} {base s : State W}
     (hm : (m s).Keeps base) (hf : ∀ a s', m s = .ok a s' → Extends base s' → (f a s').Keeps base) :
     ((m >>= f) s).Keeps base := by
-  show
-    (match m s with
-          | .ok a s' => f a s'
-          | .throw v s' => .throw v s'
-          | .unknown why s' => .unknown why s'
-          | .fuel => .fuel
-          | .violated promise => .violated promise :
-          Res W β).Keeps
-      base
+  rw [M.bind_apply]
   cases h : m s with
   | ok a s' =>
     rw [h] at hm; exact hf a s' h hm
@@ -160,9 +152,9 @@ theorem inert_bind {α β : Type} {m : M W α} {f : α → M W β} (hm : Inert m
   | fuel => trivial
   | violated _ => trivial
 
-theorem inert_getObj (a : Addr) : Inert (getObj a : M W Obj) := by
+theorem inert_getNonProxyObj (a : Addr) : Inert (getNonProxyObj a : M W Obj) := by
   intro s
-  unfold getObj
+  unfold getNonProxyObj
   cases s.objAt a with
   | none => rfl
   | some o => cases h : o.proxy <;> simp [h, unknown]
@@ -170,7 +162,8 @@ theorem inert_getObj (a : Addr) : Inert (getObj a : M W Obj) := by
 theorem inert_lookupProp (a : Addr) (key : PropertyKey) : Inert (lookupProp a key : M W (Option Property)) := by
   intro s
   unfold lookupProp
-  cases proxyLookup s a key <;> rfl
+  cases proxyLookup s a key <;> cases hostConstructorLookup s a key <;>
+    cases findProp s s.objectCount a key <;> rfl
 
 theorem inert_readVar (env : Env) (x : Name) : Inert (readVar env x : M W Val) := by
   unfold readVar
@@ -407,14 +400,16 @@ theorem makeClassMethod_keeps (env : Env) (home : Addr) (key : PropertyKey) (aff
     (makeClassMethod env home key affix f s).Keeps base := by
   cases key with
   | str => exact makeFunc_keeps _ f hb _
-  | wellKnownSymbol => exact makeFunc_keeps _ f hb _
-  | symbol | registeredSymbol => exact (inert_unknown _).keeps hb
+  | symbol id =>
+    cases id with
+    | wellKnown => exact makeFunc_keeps _ f hb _
+    | registered | fresh => exact (inert_unknown _).keeps hb
 
 /-- A property defined on an object that `base` does not have. -/
 theorem defineOwn_keeps (a : Addr) (k : PropertyKey) (d : Desc) {base s : State W}
     (hb : Extends base s) (ha : base.objAt a = none) : (defineOwn a k d s).Keeps base := by
   unfold defineOwn
-  refine keeps_bind ((inert_getObj a).keeps hb) fun o s1 _ hb1 => ?_
+  refine keeps_bind ((inert_getNonProxyObj a).keeps hb) fun o s1 _ hb1 => ?_
   split
   · exact (inert_throwErr _ _).keeps hb1
   split
@@ -783,15 +778,7 @@ theorem Inert.keepsBut {α : Type} {m : M W α} (h : Inert m) (c : Option Addr) 
 theorem keepsBut_bind_inert {α β : Type} {m : M W α} {f : α → M W β} {c : Option Addr}
     {base s : State W} (hm : (m s).KeepsBut c base) (hf : ∀ a, Inert (f a)) :
     ((m >>= f) s).KeepsBut c base := by
-  show
-    (match m s with
-          | .ok a s' => f a s'
-          | .throw v s' => .throw v s'
-          | .unknown why s' => .unknown why s'
-          | .fuel => .fuel
-          | .violated promise => .violated promise :
-          Res W β).KeepsBut
-      c base
+  rw [M.bind_apply]
   cases h : m s with
   | ok a s' =>
     rw [h] at hm
@@ -812,15 +799,7 @@ theorem keepsBut_bind_inert {α β : Type} {m : M W α} {f : α → M W β} {c :
 theorem keeps_bind_but {α β : Type} {m : M W α} {f : α → M W β} {c : Option Addr} {base s : State W}
     (hm : (m s).Keeps base) (hf : ∀ a s', Extends base s' → (f a s').KeepsBut c base) :
     ((m >>= f) s).KeepsBut c base := by
-  show
-    (match m s with
-          | .ok a s' => f a s'
-          | .throw v s' => .throw v s'
-          | .unknown why s' => .unknown why s'
-          | .fuel => .fuel
-          | .violated promise => .violated promise :
-          Res W β).KeepsBut
-      c base
+  rw [M.bind_apply]
   cases h : m s with
   | ok a s' =>
     rw [h] at hm; exact hf a s' hm

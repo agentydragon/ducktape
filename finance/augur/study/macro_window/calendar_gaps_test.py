@@ -8,12 +8,12 @@ import numpy as np
 import pytest_bazel
 
 from finance.augur.study.macro_window.holdout import Arm, score_arms
+from finance.augur.synthetic_months import month_sequence
 from finance.augur.x.models.macro_var import MacroStatePath, MacroVarFit
-from finance.augur.x.models.synthetic_rates import months
 
 
 def test_holdout_horizon_targets_the_calendar_month_and_omits_an_absent_target() -> None:
-    all_months = months(255)
+    all_months = month_sequence(255)
     missing_target = all_months[251]
     kept_months = tuple(month for month in all_months if month != missing_target)
     states = np.random.default_rng(8).normal(0.0, 0.01, (len(kept_months), 3))

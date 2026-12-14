@@ -54,8 +54,6 @@ func (a *codexAdapter) RecoverInputs(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	limit := int64(100)
-	params := protocol.ThreadItemsListParams{ThreadID: threadID, Limit: &limit}
 	type candidate struct {
 		item   json.RawMessage
 		turn   string
@@ -63,16 +61,8 @@ func (a *codexAdapter) RecoverInputs(ctx context.Context) error {
 	}
 	candidates := map[string]candidate{}
 	duplicates := map[string]bool{}
-	cursors := map[string]bool{}
-	for {
-		requestID := a.nextID()
-		frame, source, err := a.requestEvidence(ctx, jsonrpc.Request[any]{ID: requestID, Method: "thread/items/list", Params: params})
-		if err != nil {
-			return err
-		}
-		if err := codexResponseError(frame); err != nil {
-			return err
-		}
+	// Keep raw input items for confirmInputItem, the same decoder used for live notifications.
+	err = a.walkHistoryPages(ctx, threadID, nil, func(raw json.RawMessage, source uint64) (*string, error) {
 		var page struct {
 			Data []struct {
 				TurnID string          `json:"turnId"`
@@ -80,11 +70,11 @@ func (a *codexAdapter) RecoverInputs(ctx context.Context) error {
 			} `json:"data"`
 			NextCursor *string `json:"nextCursor"`
 		}
-		if err := json.Unmarshal(frame.Result, &page); err != nil {
-			return err
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return nil, err
 		}
 		if page.Data == nil {
-			return fmt.Errorf("missing Codex input history page data")
+			return nil, fmt.Errorf("missing Codex input history page data")
 		}
 		for _, entry := range page.Data {
 			var item struct {
@@ -93,10 +83,10 @@ func (a *codexAdapter) RecoverInputs(ctx context.Context) error {
 				ClientID *string `json:"clientId"`
 			}
 			if err := json.Unmarshal(entry.Item, &item); err != nil || entry.TurnID == "" || item.ID == "" {
-				return fmt.Errorf("invalid Codex input history item")
+				return nil, fmt.Errorf("invalid Codex input history item")
 			}
 			if item.Type == "contextCompaction" {
-				return fmt.Errorf("Codex input history contains a compaction barrier")
+				return nil, fmt.Errorf("Codex input history contains a compaction barrier")
 			}
 			if item.Type == "userMessage" && item.ClientID != nil && ids[*item.ClientID] {
 				if _, exists := candidates[*item.ClientID]; exists {
@@ -105,15 +95,12 @@ func (a *codexAdapter) RecoverInputs(ctx context.Context) error {
 				candidates[*item.ClientID] = candidate{item: entry.Item, turn: entry.TurnID, source: source}
 			}
 		}
-		if page.NextCursor == nil {
-			break
-		}
-		if *page.NextCursor == "" || cursors[*page.NextCursor] {
-			return fmt.Errorf("invalid or repeated Codex input history cursor")
-		}
-		cursors[*page.NextCursor] = true
-		params.Cursor = &protocol.ThreadItemsListCursor{String: page.NextCursor}
+		return page.NextCursor, nil
+	})
+	if err != nil {
+		return err
 	}
+	// A later page can invalidate an earlier match. Publish only after the complete scan.
 	for id, item := range candidates {
 		if duplicates[id] {
 			continue
@@ -252,47 +239,58 @@ func (a *codexAdapter) readHistory(ctx context.Context, turns []string) *codexHi
 }
 
 func (a *codexAdapter) readTurnHistory(ctx context.Context, turnID string, items map[string]protocol.ThreadItemEntry) error {
-	limit := int64(100) // The pinned server's maximum: bound each response without needless round trips.
 	a.mu.Lock()
 	threadID := a.threadID
 	a.mu.Unlock()
-	params := protocol.ThreadItemsListParams{ThreadID: threadID, TurnID: &turnID, Limit: &limit}
+	return a.walkHistoryPages(ctx, threadID, &turnID, func(raw json.RawMessage, _ uint64) (*string, error) {
+		var page protocol.ThreadItemsListResponse
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return nil, err
+		}
+		if page.Data == nil {
+			return nil, fmt.Errorf("missing Codex history page data")
+		}
+		for _, entry := range page.Data {
+			if entry.TurnID != turnID || entry.Item.ID == "" {
+				return nil, fmt.Errorf("invalid Codex history item scope or identity")
+			}
+			if entry.Item.Type == protocol.ContextCompaction {
+				return nil, fmt.Errorf("Codex compacted the recovery window; display history does not establish model continuation")
+			}
+			if _, exists := items[entry.Item.ID]; exists {
+				return nil, fmt.Errorf("duplicate Codex history item %q", entry.Item.ID)
+			}
+			items[entry.Item.ID] = entry
+		}
+		return page.NextCursor, nil
+	})
+}
+
+// walkHistoryPages follows opaque cursors on one thread or one turn. The reader handles
+// its own item schema and returns the next cursor. A nil cursor ends a complete scan.
+func (a *codexAdapter) walkHistoryPages(
+	ctx context.Context, threadID string, turnID *string,
+	read func(json.RawMessage, uint64) (*string, error),
+) error {
+	limit := int64(100) // The pinned server's maximum.
+	params := protocol.ThreadItemsListParams{ThreadID: threadID, TurnID: turnID, Limit: &limit}
 	cursors := make(map[string]bool)
 	for {
-		requestID := a.nextID()
-		frame, err := a.request(ctx, jsonrpc.Request[any]{ID: requestID, Method: "thread/items/list", Params: params})
+		frame, source, err := a.requestEvidence(ctx, jsonrpc.Request[any]{ID: a.nextID(), Method: "thread/items/list", Params: params})
 		if err != nil {
 			return err
 		}
 		if err := codexResponseError(frame); err != nil {
 			return err
 		}
-		var page protocol.ThreadItemsListResponse
-		if err := json.Unmarshal(frame.Result, &page); err != nil {
+		next, err := read(frame.Result, source)
+		if err != nil || next == nil {
 			return err
 		}
-		if page.Data == nil {
-			return fmt.Errorf("missing Codex history page data")
-		}
-		for _, entry := range page.Data {
-			if entry.TurnID != turnID || entry.Item.ID == "" {
-				return fmt.Errorf("invalid Codex history item scope or identity")
-			}
-			if entry.Item.Type == protocol.ContextCompaction {
-				return fmt.Errorf("Codex compacted the recovery window; display history does not establish model continuation")
-			}
-			if _, exists := items[entry.Item.ID]; exists {
-				return fmt.Errorf("duplicate Codex history item %q", entry.Item.ID)
-			}
-			items[entry.Item.ID] = entry
-		}
-		if page.NextCursor == nil {
-			return nil
-		}
-		if *page.NextCursor == "" || cursors[*page.NextCursor] {
+		if *next == "" || cursors[*next] {
 			return fmt.Errorf("invalid or repeated Codex history cursor")
 		}
-		cursors[*page.NextCursor] = true
-		params.Cursor = &protocol.ThreadItemsListCursor{String: page.NextCursor}
+		cursors[*next] = true
+		params.Cursor = &protocol.ThreadItemsListCursor{String: next}
 	}
 }

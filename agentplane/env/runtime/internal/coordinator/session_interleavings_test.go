@@ -94,7 +94,7 @@ func runLifecycleBarrierTrace(t *testing.T, operation string, trace []string) {
 	}
 
 	released := map[string]bool{}
-	var completed chan error
+	var completed <-chan error
 	for _, event := range trace {
 		switch event {
 		case "admission":
@@ -110,8 +110,7 @@ func runLifecycleBarrierTrace(t *testing.T, operation string, trace []string) {
 		case "setup":
 			finishSetup()
 		case "close":
-			completed = make(chan error, 1)
-			go func() { completed <- r.Close(context.Background()) }()
+			completed = closeAsync(context.Background(), r)
 			if !released["admission"] || !released["setup"] {
 				waitLifecycle(t, r, func() bool {
 					return environmentDesired(r).Mode == lifecycle.Closing
@@ -209,8 +208,7 @@ func TestForwardedInterruptCannotAdmitAfterQuiescedBoundary(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), lifecycleTestTimeout)
 	defer cancel()
 	entered, release := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	releaseCall := func() { once.Do(func() { close(release) }) }
+	releaseCall := sync.OnceFunc(func() { close(release) })
 	t.Cleanup(releaseCall)
 	server := grpc.NewServer(grpc.UnaryInterceptor(func(ctx context.Context, request any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
 		if interrupt, ok := request.(*harnesshostpb.InterruptTurnRequest); ok && interrupt.GetCommandId() == "delayed-interrupt" {
@@ -225,11 +223,7 @@ func TestForwardedInterruptCannotAdmitAfterQuiescedBoundary(t *testing.T) {
 	}))
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, r.control)
 	harnesshostpb.RegisterHarnessHostServer(server, &harnessHost{runtime: r})
-	conn, err := grpc.NewClient(grpcserver.Serve(t, server), grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
+	conn := grpcserver.NewClient(t, grpcserver.Serve(t, server), grpc.WithTransportCredentials(insecure.NewCredentials()))
 	incoming, _ := metadata.FromIncomingContext(sessionCallContext(r, ctx))
 	callCtx := metadata.NewOutgoingContext(ctx, incoming.Copy())
 	hostClient := harnesshostpb.NewHarnessHostClient(conn)

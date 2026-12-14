@@ -81,7 +81,7 @@ structure Literal where
   regex : Option RegExp := none
   bigint : Option String := none
   /-- Kept only for the specifier of an `import()`, which a move can rewrite inside a callable printed
-  verbatim (`frontend/print.mjs`). -/
+  verbatim (`OutputCheck.Original.renderSlice`). -/
   span : Option Span := none
   deriving Repr, BEq, Hashable, Inhabited
 
@@ -167,6 +167,8 @@ structure CallableSite where
   unit : Nat
   part : Nat
   scripted : Bool
+  /-- The ordinal came from unique source ranges, not traversal fallback. -/
+  ranged : Bool := false
   deriving BEq, Hashable
 
 /-- An identifier or a string literal naming an import, an export or an import attribute. -/

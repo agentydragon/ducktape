@@ -140,6 +140,7 @@ export function finishSessionCreate(
 }
 
 function normalizedPath(pathname: string): string {
+  if (/^\/environment-uids\/[^/]+\/sessions$/.test(pathname)) return "/environment-uids/{sandbox_uid}/sessions";
   const sandbox = pathname.match(/^\/sandboxes\/[^/]+(.*)$/);
   if (sandbox) {
     const suffix = sandbox[1];

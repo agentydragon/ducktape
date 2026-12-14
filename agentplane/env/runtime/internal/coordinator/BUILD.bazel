@@ -56,7 +56,6 @@ go_library(
         "//agentplane/env/runtime/journal",
         "//agentplane/env/runtime/session",
         "//agentplane/env/runtime/supervision",
-        "//agentplane/grpc/rpcerrors",
         "//agentplane/grpc/streaming",
         "//agentplane/harness_host",
         "//agentplane/harness_host:harness_host_go_proto",

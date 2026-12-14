@@ -289,6 +289,34 @@ class Settings(BaseModel):
     code_mode_host: Path
     executor_codex: str
     logs: Path
+    keep_http_bodies_after_export: bool | None = Field(
+        default=None,
+        strict=True,
+        exclude_if=lambda value: value is None,
+        description="Keep raw provider bodies locally. False releases them on History handoff or skips capture without export.",
+    )
+    http_body_gc_batch_size: int | None = Field(
+        default=None,
+        strict=True,
+        ge=1,
+        le=4096,
+        exclude_if=lambda value: value is None,
+        description="Maximum sampler HTTP body rows deleted per transaction. Defaults to history_export_page_entries.",
+    )
+    http_body_gc_interval_s: int | None = Field(
+        default=None,
+        strict=True,
+        ge=1,
+        le=86400,
+        exclude_if=lambda value: value is None,
+        description="Periodically rescan pending History exports for a missed notification while body release is enabled.",
+    )
+    omit_http_body_capture: bool = Field(
+        default=False,
+        strict=True,
+        exclude_if=lambda value: not value,
+        description="Skip raw capture when both the sampler and History explicitly discard bodies.",
+    )
     history_target: str | None = None
     history_token_file: Path | None = None
     gateway_target: str | None = None
@@ -322,6 +350,8 @@ class Settings(BaseModel):
         le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
         description="Provider silence allowed between semantic events after response headers; time spent writing evidence is excluded.",
     )
+    provider_batch_events: int | None = Field(default=None, ge=1, le=4096, exclude_if=lambda v: v is None)
+    provider_read_buffer_bytes: int | None = Field(default=None, ge=16, le=1 << 20, exclude_if=lambda v: v is None)
     provider_progress_lease_coalescing_seconds: int | None = Field(
         default=None,
         gt=0,
@@ -344,13 +374,19 @@ class Settings(BaseModel):
         default=None,
         ge=0,
         le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
-        description="Retry Responses capacity and server errors for this many seconds after the first such failure (default 600, zero disables the extension).",
+        description="Legacy retry window setting for rolling upgrades; used for all transient errors when provider_retry_window_seconds is absent.",
+    )
+    provider_retry_window_seconds: int | None = Field(
+        default=None,
+        ge=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        description="Retry transient provider failures for this many seconds after the first failure; zero disables retries.",
     )
     provider_attempt_budget: int | None = Field(
         default=None,
         ge=1,
         le=16,
-        description="Ordinary attempts per provider step, including the first. Defaults to 3.",
+        description="Attempt budget for host-loss recovery, including the first. Defaults to 3; transient errors use the retry window.",
     )
     turn_timeout_seconds: int | None = Field(
         default=None,
@@ -546,6 +582,8 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def paired_service_credentials(self) -> Self:
+        if self.omit_http_body_capture and self.keep_http_bodies_after_export is not False:
+            raise ValueError("omit_http_body_capture requires keep_http_bodies_after_export=false")
         for target, token, tls in (
             (self.history_target, self.history_token_file, self.history_tls),
             (self.gateway_target, self.gateway_token_file, self.gateway_tls),

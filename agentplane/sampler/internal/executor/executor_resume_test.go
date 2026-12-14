@@ -16,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	execfake "github.com/agentydragon/ducktape/agentplane/testing/executor"
 	"github.com/google/uuid"
@@ -187,7 +188,7 @@ func TestExecCommandExpectedIncarnationRejectsBeforeWorkspaceSetup(t *testing.T)
 	var opened *executorpb.OpenSessionRequest
 	starts := 0
 	client.OnOpenSession = func(ctx context.Context, r *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
-		opened = proto.Clone(r).(*executorpb.OpenSessionRequest)
+		opened = proto.CloneOf(r)
 		return nil, changedIncarnationStatus(t, "sandbox-uid", "current-incarnation").Err()
 	}
 	client.OnStartProcess = func(context.Context, *executorpb.StartProcessRequest) (*executorpb.StartProcessResponse, error) {
@@ -382,7 +383,7 @@ func TestExecCommandExpectedIncarnationReadFenceAbandonsWithoutReplay(t *testing
 		t.Fatalf("fenced read lost durable output evidence: %+v", process)
 	}
 	var intentResultWire []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result FROM sampler_intent WHERE conversation_id=$1 AND result->>'current_incarnation_uid'='current-incarnation'`, owner.ConversationID).Scan(&intentResultWire); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE conversation_id=$1 AND result_json->>'current_incarnation_uid'='current-incarnation'`, owner.ConversationID).Scan(&intentResultWire); err != nil {
 		t.Fatal(err)
 	}
 	var intentResult map[string]any
@@ -559,7 +560,7 @@ func TestExecCommandExpectedIncarnationCrashBeforeRebindKeepsOldBinding(t *testi
 		t.Fatalf("failed rebind changed the durable executor session: %+v", conversation.ExecutorSession)
 	}
 	var requestWire, resultWire []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT request,result FROM sampler_intent WHERE conversation_id=$1 AND request->>'incarnation_rebind_from'='original' ORDER BY id DESC LIMIT 1`, owner.ConversationID).Scan(&requestWire, &resultWire); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json,result_json FROM sampler_intent WHERE conversation_id=$1 AND request_json->>'incarnation_rebind_from'='original' ORDER BY id DESC LIMIT 1`, owner.ConversationID).Scan(&requestWire, &resultWire); err != nil {
 		t.Fatal(err)
 	}
 	var initRequest struct {
@@ -674,9 +675,9 @@ func TestExecCommandExpectedIncarnationDoesNotRevealUIDOnAuthorizationFailure(t 
 
 func resumedExecutorStore(t *testing.T, api protocol.APIStyle) (*sessionstore.Store, sessionstore.Owner, *sessionconfig.Configuration) {
 	t.Helper()
-	store := newTestStore(t)
+	store := storetest.New(t, integrationDatabase)
 	request := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"}, Executor: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Namespace: "agents", Name: "sandbox", Uid: "sandbox-uid"}, Owner: &identitypb.ServiceAccount{Namespace: "agents", Name: "sandbox"}}, ExpectedIncarnationUid: "original"}
-	session, err := openStoreSession(t, store, request, "fixture-account", api)
+	session, err := storetest.CreateSession(t, store, request, "fixture-account", api)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,9 +16,14 @@ const native = Array.from(
     const objectArray = [same];
     const early = ["match"];
     Object.defineProperty(early, "1", {get() {throw new Error("read too far");}});
+    const generic = {length: "2.9", 1: "last"};
+    const includes = Array.prototype.includes;
     [
       [NaN].includes(NaN), inherited, inheritedUndefined, missing,
       objectArray.includes(same), objectArray.includes(other), early.includes("match"),
+      includes.call(generic, "last", -1, 42), includes.call(generic), includes.call(generic, "last", 2),
+      includes.call({}, undefined, {valueOf() {throw new Error("converted offset");}}),
+      includes.call("abc", "b", 1),
     ];
   `)
 ).map(String);

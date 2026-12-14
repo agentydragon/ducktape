@@ -5,6 +5,13 @@ load("//devinfra/python:defs.bzl", "py_library", "py_test")
 package(default_testonly = True)
 
 py_library(
+    name = "view_daemon",
+    srcs = ["view_daemon.py"],
+    visibility = ["//visibility:public"],
+    deps = ["@pypi//dbus_fast"],
+)
+
+py_library(
     name = "fixtures",
     srcs = ["fixtures.py"],
     visibility = ["//visibility:public"],
@@ -19,7 +26,11 @@ py_library(
 py_library(
     name = "session",
     srcs = ["session.py"],
-    data = [":fake_daemon_js"],
+    data = [
+        "hide_clock/extension.js",
+        "hide_clock/metadata.json",
+        ":fake_daemon_js",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         "//devinfra/testing:output_writer",

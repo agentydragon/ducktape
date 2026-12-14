@@ -133,14 +133,12 @@ class Client:
         self, target: identity_pb2.EnvironmentTarget
     ) -> environment_service_pb2.EnvironmentDescriptor:
         """Read one authorized Sandbox target, fenced by its UID."""
-        response = await self._json("GET", self._environment_path(target), params={"target.uid": target.uid})
+        response = await self._json("GET", self._environment_path(target))
         return ParseDict(response, environment_service_pb2.EnvironmentDescriptor())
 
     async def runtime_diagnostics(self, target: identity_pb2.EnvironmentTarget) -> session_pb2.EnvironmentRuntimeStatus:
         response = ParseDict(
-            await self._json(
-                "GET", f"{self._environment_path(target)}:runtime-diagnostics", params={"target.uid": target.uid}
-            ),
+            await self._json("GET", f"{self._environment_path(target)}:runtime-diagnostics"),
             environment_service_pb2.GetRuntimeDiagnosticsResponse(),
         )
         if (
@@ -182,14 +180,12 @@ class Client:
             await asyncio.sleep(RECONNECT_PAUSE_SECONDS)
 
     async def suspend_sandbox(self, target: identity_pb2.EnvironmentTarget) -> None:
-        request = environment_service_pb2.EnvironmentMutationRequest(target=target)
-        await self._json("POST", f"{self._environment_path(target)}:suspend", json=MessageToDict(request))
+        await self._json("POST", f"{self._environment_path(target)}:suspend", json={})
 
     async def resume_sandbox(
         self, target: identity_pb2.EnvironmentTarget
     ) -> environment_service_pb2.ResumeEnvironmentResponse:
-        request = environment_service_pb2.ResumeEnvironmentRequest(target=target)
-        data = await self._json("POST", f"{self._environment_path(target)}:resume", json=MessageToDict(request))
+        data = await self._json("POST", f"{self._environment_path(target)}:resume", json={})
         response = ParseDict(data, environment_service_pb2.ResumeEnvironmentResponse())
         if response.target != target or response.outcome not in (
             environment_service_pb2.RESUME_OUTCOME_REQUESTED,
@@ -199,24 +195,21 @@ class Client:
         return response
 
     async def delete_sandbox(self, target: identity_pb2.EnvironmentTarget) -> None:
-        await self._json("DELETE", self._environment_path(target), params={"target.uid": target.uid})
+        await self._json("DELETE", self._environment_path(target))
 
     @staticmethod
     def _environment_path(target: identity_pb2.EnvironmentTarget) -> str:
         if not target.namespace or not target.name or not target.uid:
             raise ValueError("complete EnvironmentService target handle is required")
-        return (
-            f"/upstream/environments/v1/environments/{quote(target.namespace, safe='')}/{quote(target.name, safe='')}"
-        )
+        return f"/upstream/environments/v1/environment-uids/{quote(target.uid, safe='')}"
 
     async def create_session_and_wait(
         self,
-        name: str,
         session_id: UUID,
         *,
         dispatcher: SessionDispatcherClient,
         sandbox_uid: str,
-        identity_name: str,
+        identity_uid: str,
         overrides: dict[str, object] | None = None,
         setup_script: str | None = None,
     ) -> None:
@@ -225,10 +218,9 @@ class Client:
         Retrying with the same Session ID and overrides answers the same Session.
         """
         session = await self.create_session(
-            name,
             session_id,
             sandbox_uid=sandbox_uid,
-            identity_name=identity_name,
+            identity_uid=identity_uid,
             overrides=overrides,
             setup_script=setup_script,
         )
@@ -236,22 +228,25 @@ class Client:
 
     async def create_session(
         self,
-        name: str,
         session_id: UUID,
         *,
         sandbox_uid: str,
-        identity_name: str,
+        identity_uid: str,
         overrides: dict[str, object] | None = None,
         setup_script: str | None = None,
     ) -> session_dispatcher_pb2.Session:
         """Create once and return its first durable materialization state."""
+        if not sandbox_uid or not identity_uid:
+            raise ValueError("Sandbox and Identity UIDs are required")
         body = app_service_pb2.CreateSessionRequest(
-            session_id=str(session_id), sandbox_uid=sandbox_uid, identity_name=identity_name, spec=overrides or {}
+            session_id=str(session_id), identity_uid=identity_uid, spec=overrides or {}
         )
         if setup_script is not None:
             body.setup_script.string_value = setup_script
         answered = await self._json(
-            "POST", f"/sandboxes/{name}/sessions", json=MessageToDict(body, preserving_proto_field_name=True)
+            "POST",
+            f"/environment-uids/{quote(sandbox_uid, safe='')}/sessions",
+            json=MessageToDict(body, preserving_proto_field_name=True),
         )
         session = ParseDict(answered, session_dispatcher_pb2.Session())
         match session.placement.WhichOneof("kind"):
@@ -261,7 +256,7 @@ class Client:
                 target = session.placement.central_sampler_v1.executor_environment
             case _:
                 raise RuntimeError("Session omitted its exact Environment placement")
-        if target.name != name or not sandbox_uid or target.uid != sandbox_uid:
+        if not target.name or target.uid != sandbox_uid:
             raise RuntimeError("Session creation acknowledged a different Environment identity")
         self.opened_sandbox_uids.add(target.uid)
         return session
@@ -380,7 +375,7 @@ class Client:
                 raise
             metadata = {"threadId": thread_id}
         metadata["createdAt"] = session.created_at.ToJsonString()
-        return thread_view_from_proto_json(metadata, summary)
+        return thread_view_from_proto_json(metadata, summary, archived=session.status.archived)
 
     async def read_session_events(
         self, thread_id: UUID, *, after_cursor: int = 0, limit: int = 128

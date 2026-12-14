@@ -47,3 +47,11 @@ source_matches:
       var pointOnPolyline = (point, polyline, tolerance = 1e-4) =>
         polyline.some((line) => pointOnLineSegment(point, line, tolerance));
     bindings: [pointOnPolyline]
+
+# Evaluate geometry before the collision predicates that use it.
+imports:
+  - module: packages/utils/geometry/shape
+  - module: packages/excalidraw/element/heading
+  - module: packages/math/point
+  - module: packages/math/segment
+  - module: packages/math/polygon

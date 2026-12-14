@@ -26,3 +26,11 @@ source_matches:
         isValidFractionalIndex,
         generateIndices,
       ]
+
+# Keep the index initializers pending until the random seed and new-element helpers run.
+imports:
+  - module: packages/excalidraw/element/newelement
+  - module: packages/excalidraw/shapes
+  - module: vendor/fractional-indexing/src/index
+  - module: packages/excalidraw/element/mutateelement
+  - chunk: editor

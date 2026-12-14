@@ -1,8 +1,4 @@
-"""Integration test: the FastAPI JSON API (config read, CSP framing, cache policy).
-
-The console is now the trusted shell — config + the capability tier (tested in
-test_capabilities.py). There is no git-write path left to exercise here.
-"""
+"""Haku Console API, response headers and local browser routes."""
 
 from __future__ import annotations
 
@@ -16,15 +12,6 @@ from haku.console import app
 
 def test_healthz(client) -> None:
     assert client.get("/healthz").json() == {"status": "ok"}
-
-
-def test_metrics_not_swallowed_by_spa_fallback(make_client, tmp_path: Path) -> None:
-    """The dev SPA fallback claims every unmatched path; /metrics must outrank it."""
-    static_dir = tmp_path / "dist"
-    static_dir.mkdir()
-    (static_dir / "index.html").write_bytes(b"<!doctype html><title>shell</title>")
-    with make_client(static_dir=static_dir) as c:
-        assert "process_start_time_seconds" in c.get("/metrics").text
 
 
 def test_config_launch_routine_none_when_unconfigured(client) -> None:
@@ -67,46 +54,60 @@ def test_deployment_metadata_comes_from_runtime_image_tags(make_operator_client,
         }
 
 
-def test_cache_policy_splits_hashed_assets_app_shell_and_api(make_operator_client, tmp_path: Path) -> None:
-    static_dir = tmp_path / "web"
-    assets_dir = static_dir / "assets"
-    assets_dir.mkdir(parents=True)
-    (static_dir / "index.html").write_text("<!doctype html><div id='root'></div>", encoding="utf-8")
-    (assets_dir / "main-abcdef123456.js").write_text("console.log('haku')", encoding="utf-8")
+@pytest.fixture
+def static_dir(tmp_path: Path) -> Path:
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<!doctype html><div id='root'></div>")
+    return dist
+
+
+def test_only_successful_asset_responses_are_immutable(make_operator_client, static_dir: Path) -> None:
+    assets = static_dir / "assets"
+    assets.mkdir()
+    bundle = assets / "main-abcdef123456.js"
+    bundle.write_text("console.log('haku')")
+    path = f"/_console/assets/{bundle.name}"
 
     with make_operator_client(static_dir=static_dir) as c:
-        assert c.get("/_console/assets/main-abcdef123456.js").headers["cache-control"] == (
-            "public, max-age=31536000, immutable"
-        )
-        missing_asset = c.get("/_console/assets/missing.js")
-        assert missing_asset.status_code == 404
-        assert missing_asset.headers["cache-control"] == "no-store"
-        shell = c.get("/")
-        assert shell.headers["cache-control"] == "no-store"
-        assert "etag" not in shell.headers
-        assert "last-modified" not in shell.headers
-        conditional = c.get(
-            "/", headers={"If-None-Match": '"old-shell"', "If-Modified-Since": "Wed, 21 Oct 2099 07:28:00 GMT"}
-        )
-        assert conditional.status_code == 200
-        assert conditional.headers["cache-control"] == "no-store"
+        asset = c.get(path)
+        partial = c.get(path, headers={"Range": "bytes=0-6"})
+        unchanged = c.get(path, headers={"If-None-Match": asset.headers["etag"]})
+        assert asset.status_code == 200
+        assert partial.status_code == 206
+        assert unchanged.status_code == 304
+        for response in (asset, partial, unchanged):
+            assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
         assert c.get("/api/config").headers["cache-control"] == "no-store"
         assert c.get("/healthz").headers["cache-control"] == "no-store"
 
 
-def test_spa_route_deep_link_serves_index(make_client, tmp_path: Path) -> None:
-    # Console pages and mirrored Haku UI routes have no file on disk; the dev fallback must
-    # serve the SPA shell for both, matching production's nginx try_files.
-    static_dir = tmp_path / "web"
-    static_dir.mkdir()
-    (static_dir / "index.html").write_text("<!doctype html><div id='root'></div>", encoding="utf-8")
-
+@pytest.mark.parametrize("has_assets_dir", [False, True])
+def test_missing_assets_never_fall_through_to_the_shell(make_client, static_dir: Path, has_assets_dir: bool) -> None:
+    if has_assets_dir:
+        (static_dir / "assets").mkdir()
     with make_client(static_dir=static_dir) as c:
-        for path in ("/_console/settings", "/garden/a.md"):
-            resp = c.get(path)
-            assert resp.status_code == 200
-            assert "id='root'" in resp.text
-            assert resp.headers["cache-control"] == "no-store"
+        missing = c.get("/_console/assets/main-abcdef123456.js")
+        assert missing.status_code == 404
+        assert missing.headers["cache-control"] == "no-store"
+
+
+def test_metrics_not_swallowed_by_spa_fallback(make_client, static_dir: Path) -> None:
+    with make_client(static_dir=static_dir) as c:
+        assert "process_start_time_seconds" in c.get("/metrics").text
+
+
+def test_local_shell_serves_console_and_mirrored_routes_without_validators(make_client, static_dir: Path) -> None:
+    body = (static_dir / "index.html").read_bytes()
+    stale = {"If-None-Match": '"old-shell"', "If-Modified-Since": "Wed, 21 Oct 2099 07:28:00 GMT"}
+    with make_client(static_dir=static_dir) as c:
+        for path in ("/", "/_console/settings", "/garden/a.md"):
+            for shell in (c.get(path), c.get(path, headers=stale)):
+                assert shell.status_code == 200
+                assert shell.content == body
+                assert shell.headers["cache-control"] == "no-store"
+                assert "etag" not in shell.headers
+                assert "last-modified" not in shell.headers
 
 
 def test_image_command_dispatches_migration_without_starting_the_api(monkeypatch: pytest.MonkeyPatch) -> None:

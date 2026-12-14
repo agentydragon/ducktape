@@ -11,6 +11,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
@@ -27,6 +29,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -80,10 +83,6 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 	if err := validateCreate(request); err != nil {
 		return nil, err
 	}
-	intent, err := encodeCreateIntent(request, a.actor)
-	if err != nil {
-		return nil, &InvalidSandboxError{Reason: "create request cannot be recorded"}
-	}
 	if existing, err := a.retry(ctx, request); err != nil {
 		return nil, err
 	} else if existing != nil {
@@ -94,8 +93,15 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 	if err != nil {
 		return nil, err
 	}
+	if expected := request.GetIdentityUid(); expected != identity.UID {
+		return nil, &InvalidSandboxError{Reason: fmt.Sprintf("Identity %s no longer has the requested UID", identity.Name)}
+	}
+	intent, err := encodeCreateIntent(request, a.actor, identity.UID)
+	if err != nil {
+		return nil, &InvalidSandboxError{Reason: "create request cannot be recorded"}
+	}
 
-	resource := sandboxForCreate(request, a.namespace, intent)
+	resource := sandboxForCreate(request, a.namespace, intent, identity)
 	if err := a.records.Create(ctx, resource); err != nil {
 		existing, retryErr := a.retry(ctx, request)
 		if retryErr != nil {
@@ -187,6 +193,9 @@ func (a *Access) ResolveIdentity(ctx context.Context, name string) (*identitypb.
 // identity. The claim on the new Identity is registered before the write and released if it fails; the claim on the
 // former Identity is released once the write has committed.
 func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *identitypb.Identity) error {
+	if expected != nil && (expected.GetName() == "" || expected.GetUid() == "") {
+		return &InvalidSandboxError{Reason: "the exact Identity name and UID are required"}
+	}
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		resource, err := a.incarnation(ctx, name, uid)
 		if err != nil {
@@ -216,10 +225,10 @@ func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *id
 			if err := a.records.WriteSpec(ctx, resource, func(spec *sandboxapi.SandboxSpec) { spec.Identity = nil }); err != nil {
 				return err
 			}
-			a.releaseFormer(ctx, former)
+			a.releaseFormer(ctx, former, "")
 			return nil
 		}
-		if resource.Spec.Identity != nil && resource.Spec.Identity.Name == expected.GetName() {
+		if resource.Spec.Identity.Matches(expected.GetName(), expected.GetUid()) {
 			return nil
 		}
 		if !stopped(resource) {
@@ -230,14 +239,14 @@ func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *id
 		if err := a.claims.Register(ctx, auth.Identity{Name: expected.GetName(), UID: expected.GetUid()}, key); err != nil {
 			return claimError(expected.GetName(), err)
 		}
-		bound := &sandboxapi.IdentityRef{Name: expected.GetName()}
+		bound := &sandboxapi.IdentityRef{Name: expected.GetName(), UID: expected.GetUid()}
 		if err := a.records.WriteSpec(ctx, resource, func(spec *sandboxapi.SandboxSpec) { spec.Identity = bound }); err != nil {
 			if releaseErr := a.claims.Release(ctx, expected.GetUid(), key); releaseErr != nil {
 				slog.WarnContext(ctx, "release the claim of a rejected Identity change; the next sync repairs it", "sandbox", name, "error", releaseErr)
 			}
 			return err
 		}
-		a.releaseFormer(ctx, former)
+		a.releaseFormer(ctx, former, bound.UID)
 		return nil
 	})
 }
@@ -245,14 +254,18 @@ func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *id
 // releaseFormer releases the claim on the Identity the Sandbox named before a committed change. The change stays
 // committed when this fails: the next sync (or the controller's next reconcile) drops the stray claim, which only
 // delays an Identity delete.
-func (a *Access) releaseFormer(ctx context.Context, before *sandboxapi.Sandbox) {
-	if before.Spec.Identity == nil {
+func (a *Access) releaseFormer(ctx context.Context, before *sandboxapi.Sandbox, newUID string) {
+	ref := before.Spec.Identity
+	if ref == nil {
 		return
 	}
-	uid, found, err := a.identities.GetIdentityUID(ctx, before.Spec.Identity.Name)
-	if err == nil && found {
-		err = a.claims.Release(ctx, uid, sandboxclaims.Key(before))
+	uid := ref.UID
+	if uid == "" || uid == newUID {
+		// An unpinned historical reference carries no usable Identity. The controller's claim sync
+		// removes any claim it left behind; this authoring path never recovers one by name.
+		return
 	}
+	err := a.claims.Release(ctx, uid, sandboxclaims.Key(before))
 	if err != nil {
 		slog.WarnContext(ctx, "release the claim on the former Identity; the next sync repairs it", "sandbox", before.Name, "error", err)
 	}
@@ -269,7 +282,7 @@ func claimError(identity string, err error) error {
 // stopped is whether nothing runs as the Sandbox, as the controller last reported: it never reported, or the
 // workload stopped.
 func stopped(resource *sandboxapi.Sandbox) bool {
-	return resource.Status.OperatingMode == "" || resource.Status.StopStage == sandboxapi.StopStageStopped
+	return resource.Status.OperatingMode == "" || resource.Status.StopStage == observedstate.StopStageStopped
 }
 
 // deleteUnclaimed deletes a Sandbox just created whose Identity claim failed, as the controller may have changed it
@@ -343,7 +356,7 @@ func (a *Access) requireIdentity(ctx context.Context, name string) (auth.Identit
 	if err != nil {
 		return auth.Identity{}, fmt.Errorf("read Identity: %w", err)
 	}
-	if !found {
+	if !found || uid == "" {
 		return auth.Identity{}, &InvalidSandboxError{Reason: fmt.Sprintf("Identity %s does not exist or is being deleted", name)}
 	}
 	return auth.Identity{Name: name, UID: uid}, nil
@@ -393,6 +406,7 @@ func sandboxForCreate(
 	request *environmentpb.CreateEnvironmentRequest,
 	namespace string,
 	intent string,
+	identity auth.Identity,
 ) *sandboxapi.Sandbox {
 	annotations := map[string]string{sandboxapi.CreateIntentAnnotation: intent}
 	labels := map[string]string{}
@@ -401,12 +415,12 @@ func sandboxForCreate(
 	}
 	inboxTags := uniqueSorted(request.GetInboxTags())
 	resource := &sandboxapi.Sandbox{
-		TypeMeta: metav1.TypeMeta{APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind},
+		TypeMeta: metav1.TypeMeta{APIVersion: sandboxapi.GroupVersion.String(), Kind: reference.SandboxKind},
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: namespace, Name: request.GetName(), Annotations: annotations,
 		},
 		Spec: sandboxapi.SandboxSpec{
-			Template: request.GetTemplate(), Running: true, Identity: &sandboxapi.IdentityRef{Name: request.GetIdentity()},
+			Template: request.GetTemplate(), Running: true, Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID},
 			WakeOnSend: request.GetWakeOnSend(), InboxTags: inboxTags, Bootstrap: request.GetBootstrap(),
 		},
 	}
@@ -424,11 +438,11 @@ func validateCreate(request *environmentpb.CreateEnvironmentRequest) error {
 		return &InvalidSandboxError{Reason: "valid name and template are required"}
 	}
 	name := request.GetName()
-	if !sandboxapi.IsValidSandboxName(name) || request.GetTemplate() == "" {
+	if !reference.IsValidSandboxName(name) || len(validation.IsDNS1123Subdomain(request.GetTemplate())) != 0 {
 		return &InvalidSandboxError{Reason: "valid name and template are required"}
 	}
-	if request.GetIdentity() == "" {
-		return &InvalidSandboxError{Reason: "the Identity the Environment acts as is required"}
+	if request.GetIdentity() == "" || request.GetIdentityUid() == "" {
+		return &InvalidSandboxError{Reason: "the exact Identity name and UID the Environment acts as are required"}
 	}
 	if request.Preset != nil && !validLabelValue(request.GetPreset()) {
 		return &InvalidSandboxError{Reason: "preset must be a valid label value"}
@@ -477,9 +491,10 @@ func isAlphaNumeric(value byte) bool {
 // createIntent is the receipt a create records on its Sandbox: the caller and the request it made.
 // The encoding needs only to be decodable; retries are matched by sameIntent, never by its bytes.
 type createIntent struct {
-	Actor   *intentActor    `json:"actor,omitempty"`
-	Caller  *intentCaller   `json:"caller,omitempty"`
-	Request json.RawMessage `json:"request"`
+	Actor       *intentActor    `json:"actor,omitempty"`
+	Caller      *intentCaller   `json:"caller,omitempty"`
+	Request     json.RawMessage `json:"request"`
+	IdentityUID string          `json:"identity_uid,omitempty"`
 }
 
 type intentActor struct {
@@ -492,13 +507,13 @@ type intentCaller struct {
 	Name      string `json:"name"`
 }
 
-func encodeCreateIntent(request *environmentpb.CreateEnvironmentRequest, actor Actor) (string, error) {
+func encodeCreateIntent(request *environmentpb.CreateEnvironmentRequest, actor Actor, identityUID string) (string, error) {
 	// Proto field names, as receipts have always spelled them and readers of the annotation expect.
-	requestJSON, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(request)
+	requestJSON, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(withoutIdentityUID(request))
 	if err != nil {
 		return "", err
 	}
-	intent := createIntent{Request: requestJSON}
+	intent := createIntent{Request: requestJSON, IdentityUID: identityUID}
 	intent.Actor = &intentActor{Kind: "service", ServiceSPIFFEID: actor.ServiceSPIFFEID}
 	encoded, err := json.Marshal(intent)
 	if err != nil {
@@ -517,11 +532,25 @@ func sameIntent(recorded string, request *environmentpb.CreateEnvironmentRequest
 	if intent.Caller != nil || intent.Actor == nil || intent.Actor.Kind != "service" || intent.Actor.ServiceSPIFFEID != actor.ServiceSPIFFEID {
 		return false
 	}
+	if request.GetIdentityUid() == "" || intent.IdentityUID != request.GetIdentityUid() {
+		return false
+	}
 	var recordedRequest environmentpb.CreateEnvironmentRequest
 	if err := protojson.Unmarshal(intent.Request, &recordedRequest); err != nil {
 		return false
 	}
-	return proto.Equal(&recordedRequest, request)
+	return proto.Equal(&recordedRequest, withoutIdentityUID(request))
+}
+
+// The confirmed UID lives beside the request so an older replica can still read the request
+// proto in a receipt written by a newer replica.
+func withoutIdentityUID(request *environmentpb.CreateEnvironmentRequest) *environmentpb.CreateEnvironmentRequest {
+	if request.GetIdentityUid() == "" {
+		return request
+	}
+	legacy := proto.CloneOf(request)
+	legacy.IdentityUid = ""
+	return legacy
 }
 
 func uniqueSorted(values []string) []string {

@@ -26,6 +26,7 @@ from cluster.cdk8s.agentplane.kubernetes_account_ref import KubernetesAccountRef
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
+from cluster.cdk8s.providers.agentplane.policy_set import follow_git_credentials
 from cluster.cdk8s.providers.agentplane.service_account_grant import ServiceAccountGrant
 
 
@@ -114,5 +115,8 @@ class KubernetesAccount(Construct):
             self,
             "use",
             metadata=ApiObjectMetadata(name=account.credential_name, namespace=policy_namespace),
-            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[egress.kubernetes_account_rule(account)])),
+            spec=PolicySetSpec(
+                for_provider=PolicySetSpecForProvider(rules=[egress.kubernetes_account_rule(account)]),
+                reference_policies=follow_git_credentials(self.credential.name),
+            ),
         )

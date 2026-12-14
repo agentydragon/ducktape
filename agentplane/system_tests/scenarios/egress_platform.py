@@ -40,12 +40,15 @@ async def decision_for(
         "system_test.egress.proxy_decision", record_exception=False, set_status_on_exception=False
     ):
         assert sandbox.identity_name
+        assert sandbox.identity_uid
         async with egress_decisions.watch_client(cluster, svid_secret=reader_svid_secret) as stub:
             async for attempt in AsyncRetrying(
                 stop=stop_after_delay(DECISION_SECONDS), wait=wait_fixed(1), reraise=True
             ):
                 with attempt:
-                    decisions = await egress_decisions.snapshot_identity(stub, sandbox.identity_name)
+                    decisions = await egress_decisions.snapshot_exact_identity(
+                        stub, sandbox.identity_name, sandbox.identity_uid
+                    )
                     for decision in reversed(decisions):
                         if decision.host == host and (after is None or decision.at.ToDatetime(tzinfo=UTC) > after):
                             return decision
@@ -78,18 +81,9 @@ async def wait_for_kubernetes_probe(
 
 
 @asynccontextmanager
-async def create_kubernetes_probe(
-    cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor
-) -> AsyncIterator[tuple[str, str, str, str, str]]:
-    """Create a private ConfigMap and grant its exact get permission through the Sandbox Identity."""
-    assert view.identity_name
-    suffix = secrets.token_hex(4)
-    name = f"{view.target.name}-kubernetes-probe"
-    policy_set = f"k8s-probe-{suffix}"
+async def standing_account(cluster: Cluster, account: str, policy_set: str) -> AsyncIterator[PolicyObjects]:
+    """Provision the same independent account, credential and use set as the staging chart."""
     account_namespace = kubernetes_accounts_namespace(cluster.namespace)
-    account = f"probe-{suffix}"
-    value = secrets.token_urlsafe(32)
-    named_metadata = {"namespace": cluster.namespace, "name": name}
     await cluster.kubectl(
         "create",
         "-n",
@@ -99,40 +93,11 @@ async def create_kubernetes_probe(
         body={"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": account}},
     )
     try:
-        await cluster.kubectl(
-            "create",
-            "-f",
-            "-",
-            body={"apiVersion": "v1", "kind": "ConfigMap", "metadata": named_metadata, "data": {"value": value}},
-        )
-        await cluster.kubectl(
-            "create",
-            "-f",
-            "-",
-            body={
-                "apiVersion": "rbac.authorization.k8s.io/v1",
-                "kind": "Role",
-                "metadata": named_metadata,
-                "rules": [{"apiGroups": [""], "resources": ["configmaps"], "resourceNames": [name], "verbs": ["get"]}],
-            },
-        )
-        await cluster.kubectl(
-            "create",
-            "-f",
-            "-",
-            body={
-                "apiVersion": "rbac.authorization.k8s.io/v1",
-                "kind": "RoleBinding",
-                "metadata": named_metadata,
-                "subjects": [{"kind": "ServiceAccount", "name": account, "namespace": account_namespace}],
-                "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": name},
-            },
-        )
         async with PolicyObjects(cluster=cluster) as policies:
             await policies.create_egress_credential(
                 policy_set,
                 {
-                    "description": f"Read ConfigMap {cluster.namespace}/{name} as {account_namespace}/{account}.",
+                    "description": f"Impersonate {account_namespace}/{account}.",
                     "source": {"kubernetesServiceAccount": {"namespace": account_namespace, "name": account}},
                     "targets": [{"header": "Authorization", "method": "schemeToken", "scheme": "Bearer"}],
                 },
@@ -148,12 +113,62 @@ async def create_kubernetes_probe(
                     }
                 ],
             )
+            yield policies
+    finally:
+        await cluster.kubectl(
+            "delete", "serviceaccount", account, "-n", account_namespace, "--ignore-not-found", "--wait=true"
+        )
+
+
+@asynccontextmanager
+async def create_kubernetes_probe(
+    cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor
+) -> AsyncIterator[tuple[str, str, str, str, str]]:
+    """Create a private ConfigMap and grant its exact get permission through the Sandbox Identity."""
+    assert view.identity_name
+    suffix = secrets.token_hex(4)
+    name = f"{view.target.name}-kubernetes-probe"
+    policy_set = f"k8s-probe-{suffix}"
+    account_namespace = kubernetes_accounts_namespace(cluster.namespace)
+    account = f"probe-{suffix}"
+    value = secrets.token_urlsafe(32)
+    named_metadata = {"namespace": cluster.namespace, "name": name}
+    async with standing_account(cluster, account, policy_set) as policies:
+        try:
+            await cluster.kubectl(
+                "create",
+                "-f",
+                "-",
+                body={"apiVersion": "v1", "kind": "ConfigMap", "metadata": named_metadata, "data": {"value": value}},
+            )
+            await cluster.kubectl(
+                "create",
+                "-f",
+                "-",
+                body={
+                    "apiVersion": "rbac.authorization.k8s.io/v1",
+                    "kind": "Role",
+                    "metadata": named_metadata,
+                    "rules": [
+                        {"apiGroups": [""], "resources": ["configmaps"], "resourceNames": [name], "verbs": ["get"]}
+                    ],
+                },
+            )
+            await cluster.kubectl(
+                "create",
+                "-f",
+                "-",
+                body={
+                    "apiVersion": "rbac.authorization.k8s.io/v1",
+                    "kind": "RoleBinding",
+                    "metadata": named_metadata,
+                    "subjects": [{"kind": "ServiceAccount", "name": account, "namespace": account_namespace}],
+                    "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": name},
+                },
+            )
             await policies.create_binding(
                 f"{policy_set}-use", sandbox=view, policy_sets=[f"{policy_set}-missing", policy_set]
             )
             yield name, cluster.namespace, value, account, policy_set
-    finally:
-        await cluster.kubectl("delete", "rolebinding,role,configmap", name, "--ignore-not-found", "--wait=true")
-        await cluster.kubectl(
-            "delete", "serviceaccount", account, "-n", account_namespace, "--ignore-not-found", "--wait=true"
-        )
+        finally:
+            await cluster.kubectl("delete", "rolebinding,role,configmap", name, "--ignore-not-found", "--wait=true")

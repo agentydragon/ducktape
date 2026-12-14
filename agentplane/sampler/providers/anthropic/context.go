@@ -15,6 +15,8 @@ import (
 // JSON so provider-owned fields, content block boundaries, signatures, and usage survive replay.
 type Context struct {
 	messages      []protocol.ContextRecord
+	tail          protocol.RecordTail[protocol.ContextRecord]
+	tools         toolIndex
 	PendingEffort *string `json:"pending_effort,omitempty"`
 }
 
@@ -23,7 +25,9 @@ func (*Context) API() protocol.APIStyle { return protocol.APIStyleAnthropicMessa
 func (c *Context) RecordCount() int { return len(c.messages) }
 
 func (c *Context) Clone() protocol.Context {
-	return &Context{messages: slices.Clone(c.messages), PendingEffort: cloneString(c.PendingEffort)}
+	clone := *c
+	clone.PendingEffort = cloneString(c.PendingEffort)
+	return &clone
 }
 
 func (c *Context) Records() ([]json.RawMessage, error) { return c.RecordsFrom(0) }
@@ -37,9 +41,6 @@ func (c *Context) RecordsFrom(start int) ([]json.RawMessage, error) {
 	}
 	result := make([]json.RawMessage, len(c.messages)-start)
 	for i, record := range c.messages[start:] {
-		if err := validateAnthropicMessage(record.Native); err != nil {
-			return nil, fmt.Errorf("Anthropic record %d: %w", i+1, err)
-		}
 		result[i] = slices.Clone(record.Native)
 	}
 	return result, nil
@@ -52,24 +53,26 @@ func (c *Context) WireMessages() ([]json.RawMessage, error) {
 }
 
 func (c *Context) ProjectRecords(start int) ([]json.RawMessage, error) {
-	records, err := c.RecordsFrom(start)
-	if err != nil {
-		return nil, err
-	}
 	if _, err := c.PendingCalls(); err != nil {
 		return nil, err
 	}
-	wire := make([]json.RawMessage, 0, len(records))
-	for index, record := range records {
-		fields := messageFields(record)
+	if c == nil {
+		return nil, errors.New("nil Anthropic context")
+	}
+	if start < 0 || start > len(c.messages) {
+		return nil, protocol.ErrInvalid
+	}
+	result := make([]json.RawMessage, len(c.messages)-start)
+	for i, record := range c.messages[start:] {
+		fields := messageFields(record.Native)
 		message := wireMessage{Role: fields["role"], Content: fields["content"], OutputConfig: fields["output_config"]}
 		encoded, err := json.Marshal(message)
 		if err != nil {
-			return nil, fmt.Errorf("encode Anthropic wire record %d: %w", index+1, err)
+			return nil, fmt.Errorf("encode Anthropic wire record %d: %w", i+1, err)
 		}
-		wire = append(wire, encoded)
+		result[i] = encoded
 	}
-	return wire, nil
+	return result, nil
 }
 
 func (c *Context) OriginAt(i int) protocol.RecordOrigin {
@@ -87,45 +90,36 @@ func (c *Context) AppendContextRecords(records []protocol.ContextRecord) error {
 	if c == nil {
 		return errors.New("nil Anthropic context")
 	}
+	tools := c.tools
 	for i, record := range records {
-		if err := validateAnthropicMessage(record.Native); err != nil {
+		if err := tools.validate(messageFields(record.Native), len(c.messages)+i+1); err != nil {
 			return fmt.Errorf("Anthropic record %d: %w", i+1, err)
 		}
 	}
 	for _, record := range records {
 		record.Native = slices.Clone(record.Native)
-		c.messages = append(c.messages, record)
+		c.messages = c.tail.Append(c.messages, record)
 	}
+	c.tools = tools
 	return nil
 }
 
 func (c *Context) AppendUser(parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
-	if c == nil {
-		return errors.New("nil Anthropic context")
-	}
-	blocks, err := anthropicParts(parts)
-	if err != nil {
-		return err
-	}
-	record, err := json.Marshal(inputMessage{Role: RoleUser, Content: blocks})
-	if err != nil {
-		return err
-	}
-	if err := c.AppendContextRecords([]protocol.ContextRecord{{Native: record, Origin: origin}}); err != nil {
+	if err := c.appendUserMessage(parts, origin); err != nil {
 		return err
 	}
 	if c.PendingEffort != nil {
-		if err := c.appendEffortControl(*c.PendingEffort); err != nil {
-			return err
-		}
-		c.PendingEffort = nil
+		return c.ChangeEffort(*c.PendingEffort)
 	}
 	return nil
 }
 
-// AppendNotice adds server-generated context as a native user message without activating a
-// deferred effort restoration. Recovery notices are not new user input.
+// Recovery notices use the user role but leave deferred effort for the next authored input.
 func (c *Context) AppendNotice(parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
+	return c.appendUserMessage(parts, origin)
+}
+
+func (c *Context) appendUserMessage(parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
 	if c == nil {
 		return errors.New("nil Anthropic context")
 	}
@@ -133,7 +127,11 @@ func (c *Context) AppendNotice(parts []protocol.ContentPart, origin protocol.Rec
 	if err != nil {
 		return err
 	}
-	record, err := json.Marshal(inputMessage{Role: RoleUser, Content: blocks})
+	return c.appendInput(inputMessage{Role: RoleUser, Content: blocks}, origin)
+}
+
+func (c *Context) appendInput(message inputMessage, origin protocol.RecordOrigin) error {
+	record, err := json.Marshal(message)
 	if err != nil {
 		return err
 	}
@@ -150,26 +148,22 @@ func (c *Context) AppendToolResult(call protocol.ToolInvocation, parts []protoco
 	if c == nil {
 		return errors.New("nil Anthropic context")
 	}
-	calls, err := c.toolCalls()
+	found, err := c.FindCall(call.CallID)
 	if err != nil {
 		return err
 	}
-	found, err := findToolCall(calls, call.CallID)
-	if err != nil {
-		return err
-	}
-	if found.SourceRecord != call.SourceRecord || found.Name != call.Name || found.Input != call.Input || found.Encoding != call.Encoding {
+	if found != call {
 		return fmt.Errorf("tool invocation provenance changed for %q", call.CallID)
 	}
 	blocks, err := anthropicParts(parts)
 	if err != nil {
 		return err
 	}
-	answered, err := c.answeredCalls(calls)
-	if err != nil {
+	if err := c.tools.checkResults(); err != nil {
 		return err
 	}
-	if answered[call.CallID] {
+	_, answeredAt, _ := c.tools.calls.Lookup(call.CallID)
+	if answeredAt != 0 {
 		encoded, err := json.Marshal(blocks)
 		if err != nil {
 			return err
@@ -177,11 +171,7 @@ func (c *Context) AppendToolResult(call protocol.ToolInvocation, parts []protoco
 		text := "Asynchronous output from exec call " + call.CallID + ":\n" + string(encoded)
 		return c.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: text}}, origin)
 	}
-	record, err := json.Marshal(inputMessage{Role: RoleUser, Content: []inputBlock{newToolResultBlock(call.CallID, blocks)}})
-	if err != nil {
-		return err
-	}
-	return c.AppendContextRecords([]protocol.ContextRecord{{Native: record, Origin: origin}})
+	return c.appendInput(inputMessage{Role: RoleUser, Content: []inputBlock{newToolResultBlock(call.CallID, blocks)}}, origin)
 }
 
 func (c *Context) ChangeEffort(effort string) error {
@@ -191,23 +181,13 @@ func (c *Context) ChangeEffort(effort string) error {
 	if strings.TrimSpace(effort) == "" {
 		return errors.New("Anthropic effort must be non-empty")
 	}
-	if err := c.appendEffortControl(effort); err != nil {
+	control := inputMessage{Role: RoleSystem, Content: []inputBlock{}, OutputConfig: &OutputConfig{Effort: effort}}
+	if err := c.appendInput(control, protocol.RecordOrigin{}); err != nil {
 		return err
 	}
 	// An explicit effort change supersedes any compaction restoration not yet activated.
 	c.PendingEffort = nil
 	return nil
-}
-
-func (c *Context) appendEffortControl(effort string) error {
-	if strings.TrimSpace(effort) == "" {
-		return errors.New("Anthropic effort must be non-empty")
-	}
-	record, err := json.Marshal(inputMessage{Role: RoleSystem, Content: []inputBlock{}, OutputConfig: &OutputConfig{Effort: effort}})
-	if err != nil {
-		return err
-	}
-	return c.AppendRecords([]json.RawMessage{record})
 }
 
 func anthropicContentBlocks(raw json.RawMessage) ([]json.RawMessage, error) {
@@ -229,114 +209,61 @@ func (c *Context) FindCall(callID string) (protocol.ToolInvocation, error) {
 	if c == nil {
 		return protocol.ToolInvocation{}, errors.New("nil Anthropic context")
 	}
-	calls, err := c.toolCalls()
-	if err != nil {
-		return protocol.ToolInvocation{}, err
+	if c.tools.callError != nil {
+		return protocol.ToolInvocation{}, c.tools.callError
 	}
-	return findToolCall(calls, callID)
-}
-
-func findToolCall(calls []protocol.ToolInvocation, callID string) (protocol.ToolInvocation, error) {
-	for _, call := range calls {
-		if call.CallID == callID {
-			return call, nil
-		}
-	}
-	return protocol.ToolInvocation{}, protocol.ErrMissing
+	return c.tools.calls.Find(callID)
 }
 
 func (c *Context) PendingCalls() ([]protocol.ToolInvocation, error) {
 	if c == nil {
 		return nil, errors.New("nil Anthropic context")
 	}
-	calls, err := c.toolCalls()
-	if err != nil {
+	if c.tools.callError != nil {
+		return nil, c.tools.callError
+	}
+	if err := c.tools.checkResults(); err != nil {
 		return nil, err
 	}
-	answered, err := c.answeredCalls(calls)
-	if err != nil {
-		return nil, err
-	}
-	pending := make([]protocol.ToolInvocation, 0, len(calls))
-	for _, call := range calls {
-		if !answered[call.CallID] {
-			pending = append(pending, call)
-		}
-	}
-	return pending, nil
+	return c.tools.calls.Pending(), nil
 }
 
-func (c *Context) visitToolBlocks(role Role, kind BlockType, visit func(int, map[string]json.RawMessage) error) error {
-	for index, record := range c.messages {
-		fields := messageFields(record.Native)
-		if len(fields) == 0 {
-			return fmt.Errorf("decode Anthropic record %d", index+1)
+// Native append checks message shape. Cross-record checks are deferred until
+// inspection, including results whose tool_use arrives in a later record.
+type toolIndex struct {
+	calls     protocol.CallIndex
+	callError error
+	unmatched []unmatchedResult
+	tail      protocol.RecordTail[unmatchedResult]
+}
+
+type unmatchedResult struct {
+	id     string
+	record int
+}
+
+func (index *toolIndex) add(call protocol.ToolInvocation) {
+	if !index.calls.Add(call) {
+		if index.callError == nil {
+			index.callError = fmt.Errorf("duplicate Anthropic tool call ID %q", call.CallID)
 		}
-		if roleOf(fields) != role {
-			continue
+		return
+	}
+	for i, result := range index.unmatched {
+		if result.id == call.CallID {
+			index.calls.Answer(call.CallID, result.record)
+			index.unmatched = slices.Delete(slices.Clone(index.unmatched), i, i+1)
+			index.tail = protocol.RecordTail[unmatchedResult]{}
+			break
 		}
-		content, err := anthropicContentBlocks(fields["content"])
-		if err != nil {
-			return fmt.Errorf("decode Anthropic record %d content: %w", index+1, err)
-		}
-		for _, raw := range content {
-			var block map[string]json.RawMessage
-			if err := json.Unmarshal(raw, &block); err != nil {
-				return fmt.Errorf("decode Anthropic content block: %w", err)
-			}
-			if blockTypeOf(block) == kind {
-				if err := visit(index+1, block); err != nil {
-					return err
-				}
-			}
-		}
+	}
+}
+
+func (index toolIndex) checkResults() error {
+	if len(index.unmatched) > 0 {
+		return fmt.Errorf("invalid or duplicate Anthropic tool_result at record %d", index.unmatched[0].record)
 	}
 	return nil
-}
-
-func (c *Context) toolCalls() ([]protocol.ToolInvocation, error) {
-	calls := []protocol.ToolInvocation{}
-	seen := map[string]bool{}
-	err := c.visitToolBlocks(RoleAssistant, BlockToolUse, func(record int, block map[string]json.RawMessage) error {
-		callID, name := rawString(block, "id"), rawString(block, "name")
-		input := bytes.TrimSpace(block["input"])
-		var object map[string]json.RawMessage
-		if callID == "" || name == "" || len(input) == 0 || json.Unmarshal(input, &object) != nil || object == nil {
-			return errors.New("invalid Anthropic tool_use block")
-		}
-		if seen[callID] {
-			return fmt.Errorf("duplicate Anthropic tool call ID %q", callID)
-		}
-		seen[callID] = true
-		calls = append(calls, protocol.ToolInvocation{
-			Encoding: protocol.ExecEncodingJSON, CallID: callID, Name: name, Input: string(input), SourceRecord: record,
-		})
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return calls, nil
-}
-
-func (c *Context) answeredCalls(calls []protocol.ToolInvocation) (map[string]bool, error) {
-	known := map[string]bool{}
-	for _, call := range calls {
-		known[call.CallID] = true
-	}
-	answered := map[string]bool{}
-	err := c.visitToolBlocks(RoleUser, BlockToolResult, func(record int, block map[string]json.RawMessage) error {
-		var callID string
-		if err := json.Unmarshal(block["tool_use_id"], &callID); err != nil || callID == "" || !known[callID] || answered[callID] {
-			return fmt.Errorf("invalid or duplicate Anthropic tool_result at record %d", record)
-		}
-		answered[callID] = true
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return answered, nil
 }
 
 func (c *Context) CheckSettled() error {
@@ -421,18 +348,16 @@ func (c *Context) UnmarshalJSON(data []byte) error {
 		}
 		pending = &effort
 	}
-	for i, record := range messages {
-		if err := validateAnthropicMessage(record); err != nil {
-			return fmt.Errorf("Anthropic record %d: %w", i+1, err)
-		}
+	decoded := Context{PendingEffort: pending}
+	if err := decoded.AppendRecords(messages); err != nil {
+		return err
 	}
-	*c = Context{messages: protocol.ContextRecords(messages, protocol.RecordOrigin{}), PendingEffort: pending}
+	*c = decoded
 	return nil
 }
 
-func validateAnthropicMessage(raw json.RawMessage) error {
-	var fields map[string]json.RawMessage
-	if len(raw) == 0 || json.Unmarshal(raw, &fields) != nil || fields == nil {
+func (tools *toolIndex) validate(fields map[string]json.RawMessage, record int) error {
+	if fields == nil {
 		return errors.New("message must be an object")
 	}
 	var role Role
@@ -471,9 +396,14 @@ func validateAnthropicMessage(raw json.RawMessage) error {
 				if err := json.Unmarshal(block["input"], &input); err != nil || input == nil {
 					return fmt.Errorf("content block %d tool_use input must be an object", index+1)
 				}
+				tools.add(protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, CallID: rawString(block, "id"), Name: rawString(block, "name"), Input: string(bytes.TrimSpace(block["input"])), SourceRecord: record})
 			case BlockToolResult:
 				if role != RoleUser || rawString(block, "tool_use_id") == "" || len(block["content"]) == 0 {
 					return fmt.Errorf("content block %d has invalid tool_result", index+1)
+				}
+				id := rawString(block, "tool_use_id")
+				if !tools.calls.Answer(id, record) {
+					tools.unmatched = tools.tail.Append(tools.unmatched, unmatchedResult{id, record})
 				}
 			case BlockThinking:
 				if role != RoleAssistant || rawString(block, "signature") == "" {

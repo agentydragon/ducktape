@@ -8,7 +8,7 @@ import type { Identity } from "../../../proto/identity_pb";
 
 /** Observe the policy resources naming the currently live, bound Identity. */
 export function CallerGrants({ identity }: { identity: Identity }): JSX.Element {
-  const policy = usePolicyResources({ case: "identity", value: identity.name }, identity.uid);
+  const policy = usePolicyResources({ case: "identityUid", value: identity.uid }, identity.uid);
   return (
     <Stack component="section" aria-label={`Grants for ${identity.name}`} gap="sm" py="sm">
       <Title order={5}>Grants for {identity.name}</Title>
@@ -27,12 +27,7 @@ export function CallerGrants({ identity }: { identity: Identity }): JSX.Element 
             <Title order={6}>Bindings</Title>
             <HelpTooltip topic="Bindings" description={BINDING_GRANT_HELP} />
           </Group>
-          <BindingsTable
-            bindings={policy.resources.bindings}
-            policySets={policy.resources.sets}
-            onRevoke={null}
-            subjectKind="identity"
-          />
+          <BindingsTable bindings={policy.resources.bindings} policySets={policy.resources.sets} onRevoke={null} />
         </>
       )}
     </Stack>

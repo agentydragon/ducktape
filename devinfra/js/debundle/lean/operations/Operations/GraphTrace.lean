@@ -1,7 +1,14 @@
-import Operations.Graph
-import EsmSplit.CoreJS.Run
-import EsmSplit.CoreJS.ThrowEquivalent
-import EsmSplit.Lower
+module
+
+public import Operations.Graph
+public import Operations.Reference
+public import Operations.UnitTrace
+import EsmSplit.CoreJS.SyntaxMatch
+public import EsmSplit.CoreJS.ThrowEquivalent
+public import EsmSplit.Lower
+
+public section
+
 
 /-! A pure trace of a linked Operations graph, with each completed or failing
 unit resolved back to its source node. Editor-specific worlds and reporting
@@ -15,28 +22,60 @@ open CoreJS CoreJS.LinkedBehavior
 def linkedUnitsOf {p w display} (link : CheckedLink p w display) : List LinkedUnit :=
   unitsOf link.linked
 
-inductive GraphTraceStop where
-  | unknown (reason : String)
-  | threw (value : Val)
-  | fuel
-  | violated (promise : String)
+/-- A synchronous ending in the program's own unit schedule. Stops and
+fuel exhaustion cannot witness either ending. -/
+@[expose]
+def StartupTrace {p w display} (link : CheckedLink p w display) (fuel : Nat)
+    (final : State w) (ending : Except Val Unit) : Prop :=
+  let trace := traceUnits fuel 0 (unitsOf link.linked) link.ready
+  match ending with
+  | .ok () => ∃ n, trace = .normal n final
+  | .error value => ∃ n u, trace = .stopped n final u (.threw value)
 
-inductive GraphTrace (w : World) where
-  | normal (completed : Nat) (state : State w)
-  | stopped (completed : Nat) (state : State w) (unit : LinkedUnit) (ending : GraphTraceStop)
+/-- An all-outcomes proof transfers the exact completed or throwing linked
+trace at the same bound and with the same final state. Other stops, including
+fuel exhaustion, are not startup traces. -/
+theorem StartupTrace.transfer {ps before after w display fuel final ending}
+    (runs : Strength.Holds .allOutcomes (HostPromise.Worlds ps) before after)
+    (admitted : HostPromise.Worlds ps w) (source : CheckedLink before w display)
+    (trace : StartupTrace source fuel final ending) :
+    ∃ target : CheckedLink after w display, StartupTrace target fuel final ending := by
+  cases ending with
+  | ok result =>
+    cases result
+    obtain ⟨_, done⟩ := trace
+    let matched := certifiedStartup runs admitted (traceProgram_normal source done)
+    obtain ⟨target, complete⟩ := matched.trace
+    exact ⟨target, (unitsOf target.linked).length, complete⟩
+  | error value =>
+    obtain ⟨_, _, failed⟩ := trace
+    obtain ⟨_, target, stopped⟩ := certifiedThrow runs admitted source failed
+    exact ⟨target, stopped⟩
 
-/-- Count only units which actually return. On failure, retain the unit and
-the diagnostic state, including host calls made by the failing unit. -/
-def traceUnits (fuel : Nat) (count : Nat) (units : List LinkedUnit) (s : State w) : GraphTrace w :=
-  match units with
-  | [] => .normal count s
-  | unit :: rest =>
-    match runUnit fuel unit.env unit.id unit.stmt s with
-    | .ok _ t => traceUnits fuel (count + 1) rest t
-    | .unknown reason t => .stopped count t unit (.unknown reason.message)
-    | .throw value t => .stopped count t unit (.threw value)
-    | .fuel => .stopped count s unit .fuel
-    | .violated promise => .stopped count s unit (.violated promise)
+/-- One source trace determines both the candidate ending and every
+subsequent live entry read, including a read that throws. -/
+theorem Checked.startupTraceRead {ps before after allow w display fuel final ending}
+    (checked : Checked ps before after allow) (exactRun : checked.proof.strength = .allOutcomes)
+    (admitted : HostPromise.Worlds ps w) (source : CheckedLink before w display)
+    (trace : StartupTrace source fuel final ending) :
+    (∃ target : CheckedLink after w display, StartupTrace target fuel final ending) ∧
+      ∀ cells, LinkedBehavior.exports w before = some cells → ∀ name addr, (name, addr) ∈ cells →
+        StartupRead after display fuel name addr ending (readCell addr final) := by
+  have runs : Strength.Holds .allOutcomes (HostPromise.Worlds ps) before after := exactRun ▸ checked.proof.holds
+  refine ⟨StartupTrace.transfer runs admitted source trace, ?_⟩
+  cases ending with
+  | ok =>
+    obtain ⟨_, done⟩ := trace
+    have normal := traceProgram_normal source done
+    intro cells resolved name addr member
+    exact (checked.startupRead exactRun admitted display fuel name addr (.ok ()) _).mp
+      ⟨⟨cells, resolved, member⟩, final, normal, rfl⟩
+  | error value =>
+    obtain ⟨_, _, failed⟩ := trace
+    obtain ⟨thrown, _, _⟩ := certifiedThrow runs admitted source failed
+    intro cells resolved name addr member
+    exact (checked.startupRead exactRun admitted display fuel name addr (.error value) _).mp
+      ⟨⟨cells, resolved, member⟩, final, (runs w admitted display fuel).trans thrown, rfl⟩
 
 /-- A checked replay may use a specialized step at the current site, but it
 must produce the evaluator's exact result, including its complete state.
@@ -55,37 +94,10 @@ def replayUnits {α : Type} (fuel : Nat)
     | .ok _ t =>
       let ⟨out, receipts, ⟨done⟩⟩ ← replayUnits fuel step (count + 1) rest t sites
       return ⟨out, receipts, ⟨by simpa only [us, traceUnits, eq, result] using done⟩⟩
-    | .unknown why t => return ⟨.stopped count t u (.unknown why.message), sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
+    | .unknown why t => return ⟨.stopped count t u (.unknown why), sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
     | .throw v t => return ⟨.stopped count t u (.threw v), sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
     | .fuel => return ⟨.stopped count s u .fuel, sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
     | .violated why => return ⟨.stopped count s u (.violated why), sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
-
-/-- A normal trace counts the complete schedule and has the exact final state
-of the evaluator used in the placement theorem. -/
-theorem traceUnits_normal {fuel start units s count final}
-    (h : traceUnits (w := w) fuel start units s = .normal count final) :
-    count = start + units.length ∧ runUnits fuel units s = .ok () final := by
-  induction units generalizing start s with
-  | nil =>
-    simp only [traceUnits, GraphTrace.normal.injEq] at h
-    obtain ⟨rfl, rfl⟩ := h
-    exact ⟨rfl, rfl⟩
-  | cons unit rest ih =>
-    rcases unit with ⟨id, stmt, env⟩
-    cases step : runUnit fuel env id stmt s with
-    | ok flow t =>
-      simp only [traceUnits, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, step] at h
-      obtain ⟨hc, hr⟩ := ih h
-      exact ⟨by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hc,
-        by simpa [runUnits, M.bind_apply, step] using hr⟩
-    | throw _ _ | unknown _ _ | fuel | violated _ =>
-      simp [traceUnits, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, step] at h
-
-theorem traceProgram_normal {p w display fuel count final} (link : CheckedLink p w display)
-    (h : traceUnits fuel 0 (unitsOf link.linked) link.ready = .normal count final) :
-    runProgram w display fuel p = .ok () final := by
-  rw [run_after_link fuel link]
-  exact (traceUnits_normal h).2
 
 /-- A completed baseline trace supplies the termination premise for the Operations
 certificate, including at up-to-stop strength. Its certified candidate reaches the
@@ -104,6 +116,68 @@ theorem certified_normal_of_trace {worlds : World → Prop} {strength : Strength
   intro n why s stopped
   have hu : Ends w display candidate (.unknown why s) := ⟨n, stopped, by intro h; cases h⟩
   cases hc.unique hu
+
+/-- Use the same declaration keys as the source lowering, including its
+least-ordinal rule for repeated declarations. Imported aliases have no
+declaration key of their own. Only final, accepted renames are printed. -/
+def Renames.startupDisplay (renames : Renames) (nodes : Array ESTree.TopLevel) (base : Nat) : Display :=
+  if renames.isEmpty then [] else
+    let keys := LinkedInput.declaringUnits nodes base none
+    renames.filterMap fun (name, _) =>
+      keys[name]?.map fun unit => (⟨unit, name⟩, renames.display name)
+
+/-- A graph part keeps the original declaration IDs across moves. -/
+def GraphState.startupDisplay (state : GraphState) : Display :=
+  state.parts.toList.flatMap fun part =>
+    part.renames.startupDisplay part.file.nodes part.base.toNat
+
+/-- A normal run of the original and its transfer to the certified candidate,
+in the same admitted world, at the same bound and with the same final state. -/
+@[expose]
+def MatchedStartup (ps : List HostPromise) (before after : Program) (display : Display) : Prop :=
+  ∃ w n s, HostPromise.Worlds ps w ∧ StartupMatch before after w display n s
+
+/-- Use the witness from the reference run; no second execution is needed. -/
+theorem StartupCompletes.transfer {ps before after display} {strength : Strength}
+    (completed : StartupCompletes ps before display)
+    (holds : strength.Holds (HostPromise.Worlds ps) before after)
+    (exactRun : strength = .allOutcomes) : MatchedStartup ps before after display := by
+  obtain ⟨w, n, final, admitted, normal⟩ := completed
+  rw [exactRun] at holds
+  exact ⟨w, n, final, admitted, certifiedStartup holds admitted normal⟩
+
+/-- The file graph has no model-only template provider. Recreate it with the
+checked registry and compare the result to the actual target of the proof. -/
+def GraphState.checkInstallation (state : GraphState) (actual : Except String Program) :
+    Except String (PLift ((actual >>= (LinkedInput.installTemplates · state.templates)) = .ok state.layout.installed)) := do
+  match installed : actual >>= (LinkedInput.installTemplates · state.templates) with
+  | .error why => throw why
+  | .ok candidate =>
+    let some ⟨same⟩ := SyntaxMatch.programEq candidate state.layout.installed |
+      throw "reread graph with templates differs from the certified installation"
+    return ⟨installed.trans (congrArg Except.ok same)⟩
+
+/-- The independently decoded files realize the checked graph. In certified
+mode its reinstallation also carries the original startup witness. -/
+structure GraphState.Readback (state : GraphState) (placementOnly : Bool)
+    (actual : Except String Program) : Prop where
+  decoded : actual = .ok state.checked.program
+  installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok state.layout.installed
+  startup : placementOnly = false → ∀ candidate,
+    (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok candidate →
+      MatchedStartup state.promises state.installed candidate state.startupDisplay
+
+/-- Transfer the witness through the installation equality, including for
+exact exchanges that don't preserve executable order. -/
+theorem GraphState.readback (state : GraphState) {placementOnly : Bool} {actual : Except String Program}
+    (read : actual = .ok state.checked.program)
+    (installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok state.layout.installed)
+    (matched : placementOnly = false → MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay) :
+    state.Readback placementOnly actual := by
+  refine ⟨read, installed, ?_⟩
+  intro certified candidate output
+  rw [Except.ok.inj (output.symm.trans installed)]
+  exact matched certified
 
 /-- Source identity and declarations for one linked unit. `node` is the exact
 source node, while `module` and `ordinal` provide its stable human-readable
@@ -177,3 +251,5 @@ def GraphState.reportTrace (state : GraphState) (units : List LinkedUnit) (trace
   return { completed := completed.toArray, failed }
 
 end EsmSplit.Approaches.Operations
+
+end

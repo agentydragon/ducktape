@@ -13,6 +13,9 @@ import (
 	"time"
 
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -25,8 +28,8 @@ import (
 	environmentruntimestatepb "github.com/agentydragon/ducktape/agentplane/proto/environmentruntimestatepb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
-	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -167,11 +170,7 @@ func testAnyReplicaObservesAndCallsOneRuntime(t *testing.T, uri string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	directConn, err := grpc.NewClient(destinationA.target, grpc.WithTransportCredentials(credentials), grpc.WithNoProxy())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = directConn.Close() })
+	directConn := grpcserver.NewClient(t, destinationA.target, grpc.WithTransportCredentials(credentials), grpc.WithNoProxy())
 	directClient := environmentruntimepb.NewEnvironmentRuntimeClient(directConn)
 	staleWatch, err := directClient.WatchState(t.Context(), &environmentruntimepb.WatchStateRequest{
 		SandboxUid: string(f.sandbox.UID), IncarnationUid: "replaced-incarnation",
@@ -256,11 +255,7 @@ func startProductionRuntime(t *testing.T, f *sandboxFixture, g *Server) (runtime
 	if err != nil {
 		t.Fatal(err)
 	}
-	controllerConn, err := grpc.NewClient(destination.target, grpc.WithTransportCredentials(controllerCredentials), grpc.WithNoProxy())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = controllerConn.Close() })
+	controllerConn := grpcserver.NewClient(t, destination.target, grpc.WithTransportCredentials(controllerCredentials), grpc.WithNoProxy())
 	controllerCtx, stopController := context.WithCancel(t.Context())
 	t.Cleanup(stopController)
 	controllerWatch, err := environmentruntimepb.NewEnvironmentRuntimeClient(controllerConn).WatchState(controllerCtx, &environmentruntimepb.WatchStateRequest{
@@ -323,7 +318,7 @@ func testRuntimeObserver(t *testing.T, mode peertls.SecurityMode) {
 		t.Fatal("Runtime call did not reach server")
 	}
 	publicConn := serveServer(t, g, g.RegisterExecutor)
-	execCtx, stopExec := context.WithTimeout(context.WithValue(t.Context(), serviceConnectionKey{}, peertls.CentralSamplerURI), 5*time.Second)
+	execCtx, stopExec := context.WithTimeout(grpcmethods.Caller(t.Context(), peertls.CentralSamplerURI), 5*time.Second)
 	defer stopExec()
 	exec, err := executorpb.NewExecutorClient(publicConn).OpenSession(execCtx, &executorpb.OpenSessionRequest{
 		Scope: &executorpb.ExecutionScope{
@@ -365,7 +360,7 @@ func testRuntimeObserver(t *testing.T, mode peertls.SecurityMode) {
 	}
 	quiescing := f.sandbox.DeepCopy()
 	quiescing.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-	quiescing.Status.StopStage = sandboxapi.StopStageQuiescing
+	quiescing.Status.StopStage = observedstate.StopStageQuiescing
 	if err := f.rows.WriteStatus(t.Context(), quiescing); err != nil {
 		t.Fatal(err)
 	}
@@ -416,7 +411,7 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 			t.Fatalf("stale Server holder carried a rebind detail: %v", detail)
 		}
 	}
-	unbound := proto.Clone(scope).(*executorpb.ExecutionScope)
+	unbound := proto.CloneOf(scope)
 	unbound.ExpectedIncarnationUid = ""
 	if _, _, _, err := server.executionConnection(t.Context(), unbound, true); status.Code(err) != codes.Unavailable {
 		t.Fatalf("unbound open used stale Runtime holder: %v", err)
@@ -541,7 +536,7 @@ func TestExecutionConnectionReportsVerifiedEnvironmentFailures(t *testing.T) {
 			mutate: func(f *sandboxFixture) error {
 				sandbox := f.sandbox.DeepCopy()
 				sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-				sandbox.Status.StopStage = sandboxapi.StopStageQuiescing
+				sandbox.Status.StopStage = observedstate.StopStageQuiescing
 				return f.rows.WriteStatus(t.Context(), sandbox)
 			},
 		},
@@ -752,7 +747,7 @@ func TestRuntimeObserverKeepsUnchangedDestinationOnSandboxUpdate(t *testing.T) {
 	// A status update causes another read of the same identity into a new protobuf value.
 	updated := f.sandbox.DeepCopy()
 	updated.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-	updated.Status.StopStage = sandboxapi.StopStageQuiescing
+	updated.Status.StopStage = observedstate.StopStageQuiescing
 	if err := f.rows.WriteStatus(t.Context(), updated); err != nil {
 		t.Fatal(err)
 	}
@@ -833,10 +828,10 @@ func TestRuntimeDiscoveryEnqueuesTheSandboxAnEventConcerns(t *testing.T) {
 	g := &Server{observerQueue: workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[string]())}
 	defer g.observerQueue.ShutDown()
 	handler := g.RuntimeDiscoveryHandler()
-	labelled := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-runner-pod", Labels: map[string]string{sandboxapi.SandboxLabel: "test-pod-box"}}}
+	labelled := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-runner-pod", Labels: map[string]string{reference.SandboxLabel: "test-pod-box"}}}
 	handler.OnUpdate(labelled, labelled)
 	handler.OnAdd(&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-unlabelled-pod"}}, false)
-	handler.OnDelete(toolscache.DeletedFinalStateUnknown{Obj: &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-deleted-pod", Labels: map[string]string{sandboxapi.SandboxLabel: "test-deleted-box"}}}})
+	handler.OnDelete(toolscache.DeletedFinalStateUnknown{Obj: &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-deleted-pod", Labels: map[string]string{reference.SandboxLabel: "test-deleted-box"}}}})
 	queued := make(map[string]struct{})
 	for g.observerQueue.Len() > 0 {
 		name, _ := g.observerQueue.Get()

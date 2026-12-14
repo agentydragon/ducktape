@@ -10,20 +10,20 @@ open EsmSplit
 private def exportUnit : LocalExportUnit :=
   ⟨2, [("data0", "reader0")]⟩
 
-private def bundle : Bundle :=
+private def bundle : UnitSummaries :=
   [{ src := "", defs := ["data0"], effect := true },
     { src := "", defs := ["reader0"], eager := ["data0"], effect := true }, exportUnit.footprint ""]
 
-private def request : Spec :=
+private def request : ModuleAssignment :=
   { entry := "entry.mjs"
-    modules := [("provider.mjs", [.stmt 0]), ("consumer.mjs", [.stmt 1]), ("entry.mjs", [.stmt 2])]
+    modules := [("provider.mjs", [0]), ("consumer.mjs", [1]), ("entry.mjs", [2])]
     order := ["provider.mjs", "consumer.mjs"]
     sequential := true }
 
 private def sharedLocal : LocalExportUnit :=
   ⟨0, [("first", "x"), ("second", "x")]⟩
 
-private def deduplicated : Stmt :=
+private def deduplicated : UnitSummary :=
   { src := "", eager := ["x"], exports := [("first", some "x"), ("second", some "x")] }
 
 private theorem sharedLocalMatches : sharedLocal.FootprintMatches deduplicated := by
@@ -31,6 +31,12 @@ private theorem sharedLocalMatches : sharedLocal.FootprintMatches deduplicated :
   intro pair member
   simp only [sharedLocal, List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl <;> simp [deduplicated]
+
+example : ¬ sharedLocal.FootprintMatches { deduplicated with exports := [("second", some "x")] } := by
+  decide
+
+example : ¬ sharedLocal.FootprintMatches { deduplicated with eager := [] } := by
+  decide
 
 def main : IO Unit := do
   have _sourceFacts :=

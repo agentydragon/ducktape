@@ -6,21 +6,24 @@ import { Line } from "../../ui/line";
 import type { GrocyReferenceSummary } from "../../../../action_service/api/contracts/operator_action_service_pb";
 import { defineCallPreview, defineReceiptPreview, useCompactPane } from "./entry";
 import {
+  type GrocyRenderer,
   batchError,
   batchOutcome,
+  createResult,
   displayRef,
   grocyRequest,
+  listArguments,
   objectLink,
   reference,
+  stockAmount,
   useGrocyRequestReferences,
   useGrocyReferences,
 } from "./grocy_shared";
-import { type ActionPresentation, type CardDecisionProps, expandsForRejectedArguments } from "./presentation";
+import { type CardDecisionProps, expandsForRejectedArguments } from "./presentation";
 import { defineResultPreview, type ResultPreview } from "./result_entry";
 
 const id = z.number().int();
 const text = z.string().nullish();
-const listArguments = z.strictObject({ detail: z.enum(["brief", "full"]).optional() });
 const selectList = z.strictObject({ shopping_list: reference });
 const getList = z.object({
   name: z.string(),
@@ -202,8 +205,7 @@ function ShoppingAdd({ args }: { args: AddItems }): JSX.Element {
                 </>
               ) : (
                 <>
-                  {amount} stock {amount === 1 ? "unit" : "units"} of{" "}
-                  <strong>{displayRef(item.product, "products")}</strong> for {list}
+                  {stockAmount(amount)} of <strong>{displayRef(item.product, "products")}</strong> for {list}
                 </>
               )}
             </Line>
@@ -278,11 +280,6 @@ function itemBatchReceipt(verb: string): ResultPreview {
   return defineResultPreview(itemOutcomes, ({ result }) => itemReceipt(verb, result));
 }
 
-function itemBatchOutcome(value: unknown) {
-  const parsed = itemOutcomes.safeParse(value);
-  return parsed.success ? batchOutcome(parsed.data) : undefined;
-}
-
 const editedItem = defineResultPreview(itemOutcome, ({ result }) => itemReceipt("updated", [result]));
 const editShoppingItemCall = defineReceiptPreview(editItem, itemOutcome, ({ args, result }) => {
   const matching = result.kind === "ok" && result.item_id === args.item_id ? result : undefined;
@@ -339,9 +336,7 @@ const shoppingLists = defineResultPreview(
   )
 );
 const createLists = z.strictObject({ items: z.array(z.strictObject({ name: z.string(), description: text })) });
-const createdList = z.strictObject({ kind: z.literal("ok"), created_object_id: id.nullish() });
-const createdLists = z.array(z.union([createdList, batchError]));
-function createdReceipt(rows: z.infer<typeof createdLists>, names?: readonly string[]) {
+function createdReceipt(rows: z.infer<typeof createResult>, names?: readonly string[]) {
   return (
     <Stack gap={4}>
       {rows.length === 0 && <Line>No shopping list results</Line>}
@@ -383,11 +378,10 @@ const canReviewNewListCompactly = (args: unknown): boolean => {
   return parsed.success && parsed.data.items.length === 1 && !!parsed.data.items[0]?.name.trim();
 };
 
-export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
+export const grocyShoppingRenderers: readonly GrocyRenderer[] = [
   [
     "shopping_list_get",
     grocyRequest(
-      "View Grocy shopping list",
       selectList,
       ({ args }) => <Line>{displayRef(args.shopping_list, "shopping_lists")}</Line>,
       listItems,
@@ -397,7 +391,6 @@ export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = n
   [
     "shopping_list_clear",
     grocyRequest(
-      "Empty Grocy shopping list",
       selectList,
       ({ args }) => (
         <Line>Remove every item from {displayRef(args.shopping_list, "shopping_lists")} and keep the list.</Line>
@@ -411,16 +404,15 @@ export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = n
   [
     "shopping_list_items_add",
     {
-      ...grocyRequest("Add Grocy shopping items", addItems, ShoppingAdd, itemBatchReceipt("added"), ShoppingAdd),
+      ...grocyRequest(addItems, ShoppingAdd, itemBatchReceipt("added"), ShoppingAdd),
       liveCardDecision: { component: ShoppingAddDecision, collapsed: true },
-      outcome: itemBatchOutcome,
+      outcome: batchOutcome(itemOutcomes),
     },
   ],
   [
     "shopping_list_items_remove",
     {
       ...grocyRequest(
-        "Remove Grocy shopping items",
         removeItems,
         ({ args }) => (
           <Stack gap={4}>
@@ -443,25 +435,22 @@ export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = n
         )
       ),
       call: removeShoppingItemsCall,
-      outcome: itemBatchOutcome,
+      outcome: batchOutcome(itemOutcomes),
     },
   ],
   [
     "shopping_list_item_edit",
     {
-      ...grocyRequest("Edit Grocy shopping item", editItem, ShoppingEdit, editedItem, ShoppingEditSummary),
+      ...grocyRequest(editItem, ShoppingEdit, editedItem, ShoppingEditSummary),
       liveCardDecision: { component: ShoppingEditDecision, collapsed: true },
       call: editShoppingItemCall,
-      outcome: (value) => {
-        const parsed = itemOutcome.safeParse(value);
-        return parsed.success ? batchOutcome([parsed.data]) : undefined;
-      },
+      outcome: batchOutcome(itemOutcome),
     },
   ],
   [
     "shopping_lists_list",
     {
-      ...grocyRequest("List Grocy shopping lists", listArguments, () => null, shoppingLists),
+      ...grocyRequest(listArguments, () => null, shoppingLists),
       compactCardExpands: expandsForRejectedArguments(listArguments),
     },
   ],
@@ -469,10 +458,9 @@ export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = n
     "shopping_lists_create",
     {
       ...grocyRequest(
-        "Create Grocy shopping lists",
         createLists,
         NewLists,
-        defineResultPreview(createdLists, ({ result }) => createdReceipt(result)),
+        defineResultPreview(createResult, ({ result }) => createdReceipt(result)),
         ({ args }) =>
           canReviewNewListCompactly(args) ? (
             <NewLists args={args} />
@@ -487,7 +475,7 @@ export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = n
       ),
       offersCardDecisionButtons: canReviewNewListCompactly,
       compactCardExpands: (args) => !canReviewNewListCompactly(args),
-      call: defineCallPreview(createLists, createdLists, ({ args, result }) => (
+      call: defineCallPreview(createLists, createResult, ({ args, result }) => (
         <Stack gap="sm">
           <NewLists args={args} />
           {result &&
@@ -497,10 +485,7 @@ export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = n
             )}
         </Stack>
       )),
-      outcome: (value) => {
-        const parsed = createdLists.safeParse(value);
-        return parsed.success ? batchOutcome(parsed.data) : undefined;
-      },
+      outcome: batchOutcome(createResult),
     },
   ],
-]);
+];

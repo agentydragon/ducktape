@@ -1,6 +1,11 @@
-import EsmSplit.CoreJS.FreshEnum
-import EsmSplit.CoreJS.GuardedPropertyWrite
-import EsmSplit.CoreJS.ReadyCompletion
+module
+
+public import EsmSplit.CoreJS.FreshEnum
+public import EsmSplit.CoreJS.GuardedPropertyWrite
+public import EsmSplit.CoreJS.PropertyReadFootprint
+public import EsmSplit.CoreJS.ReadyCompletion
+
+public section
 
 namespace CoreJS.OrdinaryEnum
 
@@ -12,33 +17,33 @@ inductive Body where
   | numeric (key : String) (value : Float)
   | seq (left right : Body)
 
-def Body.expr (param : Name) : Body → Expr
+@[expose] def Body.expr (param : Name) : Body → Expr
   | .receiver => .var param
   | .field key value => .assign (.member (.var param) (.str (.text key))) (.str value)
   | .numeric key value => .assign (.member (.var param)
       (.assign (.member (.var param) (.str (.text key))) (.num value))) (.str (.text key))
   | .seq left right => .seq (left.expr param) (right.expr param)
 
-def Body.keys : Body → List String
+@[expose] def Body.keys : Body → List String
   | .receiver => []
   | .field key _ => [key]
   | .numeric key value => [key, Num.toString value]
   | .seq left right => left.keys ++ right.keys
 
-def Body.depth : Body → Nat
+@[expose] def Body.depth : Body → Nat
   | .receiver => 1
   | .field .. => 3
   | .numeric .. => 5
   | .seq left right => max left.depth right.depth + 1
 
-def Body.result (a : Addr) : Body → Val
+@[expose] def Body.result (a : Addr) : Body → Val
   | .receiver => .obj a
   | .field _ value => .str value
   | .numeric key _ => .str (.text key)
   | .seq _ right => right.result a
 
 /-- The exact writes in source order, including CoreJS's enumeration revision. -/
-def Body.update (a : Addr) : Body → State w → State w
+@[expose] def Body.update (a : Addr) : Body → State w → State w
   | .receiver, s => s
   | .field key value, s => s.withOwnData a key (.str value)
   | .numeric key value, s => (s.withOwnData a key (.num value)).withOwnData a (Num.toString value) (.str key)
@@ -50,7 +55,7 @@ structure OpenKeys (s : State w) (a c : Addr) (keys : List String) : Prop where
   cell : s.cellAt c = some ⟨some (.obj a), true⟩
   region : a.region ≠ 0
   receiver : ∃ o, s.objAt a = some o ∧ o.proto = some objectProto ∧
-    o.frozen = false ∧ o.array = false ∧ o.integerView = none ∧ o.proxy = none ∧ ∀ key ∈ keys, o.props.lookup (.str key) = none
+    o.extensible = true ∧ o.array = false ∧ o.integerView = none ∧ o.proxy = none ∧ ∀ key ∈ keys, o.props.lookup (.str key) = none
   prototype : ∃ p, s.objAt objectProto = some p ∧ p.proto = none ∧ p.integerView = none ∧ p.proxy = none ∧
     ∀ key ∈ keys, p.props.lookup (.str key) = none
 
@@ -60,15 +65,19 @@ private theorem write {s : State w} {a c : Addr} {key : String} {rest : List Str
       OpenKeys (s.withOwnData a key v) a c rest := by
   obtain ⟨cell, region, ⟨o, obj, parent, frozen, array, noView, ordinary, own⟩, ⟨p, proto, root, rootView, rootOrdinary, inherited⟩⟩ := h
   have absent : hasProp (.str key) (.obj a) s = .ok (.bool false) s := by
-    simp only [hasProp, M.bind_apply, show toKey (.str key) s = .ok (.str key) s from rfl, lookupProp]
-    match count : s.objectCount with
-    | 0 => simp [proxyLookup, findOnPrototype, count, findProp, pure]
-    | 1 => simp [proxyLookup, proxyLookupStep, findOnPrototype, count, findProp, propertyAt,
-        obj, own _ List.mem_cons_self, noView, ordinary, parent, pure]
-    | n + 2 => simp [proxyLookup, proxyLookupStep, findOnPrototype, count, findProp, propertyAt,
-        obj, own _ List.mem_cons_self, noView, ordinary, parent, proto, inherited _ List.mem_cons_self,
-        rootView, rootOrdinary, root, pure]
-  refine ⟨setProp_after_absent obj array noView frozen (World.sealedBy_of_region region) absent call v
+    have footprint : AbsentProperty s a objectProto key :=
+      ⟨⟨o, obj, parent, noView, ordinary, own _ List.mem_cons_self⟩,
+        ⟨p, proto, root, rootView, rootOrdinary, inherited _ List.mem_cons_self⟩⟩
+    exact (footprint.observe (by decide) call).2
+  have ordinaryMiss : missingIntegerIndexOwner s a (.str key) = none := by
+    unfold missingIntegerIndexOwner
+    split
+    · cases s.objectCount with
+      | zero => rfl
+      | succ n =>
+        cases n <;> simp [findOnPrototype, obj, noView, parent, proto, rootView, root]
+    · rfl
+  refine ⟨setProp_after_absent obj array noView frozen (World.sealedBy_of_region region) absent ordinaryMiss call v
     (State.rootWriteViolation_of_region region _), ?_⟩
   let insert := fun o : Obj => { o with props := setOwn o.props (.str key) (.data v true true true) }
   have modified : modifyObj a (Obj.withWrite insert) s = .ok () (s.withOwnData a key v) := rfl
@@ -200,7 +209,7 @@ def body? (param : Name) : (e : Expr) → Option ((b : Body) ×' e = b.expr para
     return ⟨.seq l r, by rw [le, re]; rfl⟩
   | _ => none
 
-def Body.returnsReceiver : Body → Bool
+@[expose] def Body.returnsReceiver : Body → Bool
   | .receiver => true
   | .field .. | .numeric .. => false
   | .seq _ right => right.returnsReceiver
@@ -212,7 +221,7 @@ theorem Body.result_of_receiver (b : Body) (h : b.returnsReceiver = true) (a : A
   | field | numeric => cases h
   | seq _ _ _ ih => exact ih h
 
-def factory (display : DisplayName) (param : Name) (b : Body) : Func :=
+@[expose] def factory (display : DisplayName) (param : Name) (b : Body) : Func :=
   .mk display .arrow false [param] [.ret (b.expr param)]
 
 private def closure (env : Env) (f : Func) : Obj :=
@@ -272,7 +281,8 @@ theorem evalFactory (env : Env) (display : DisplayName) (self param : Name) (b :
       have dispatch : callFn (n + 4) (.obj fn) .undef [.obj a] s2 =
           runLocalCall (execStmts (n + 3)) f closed .undef [.obj a] s2 := by
         simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
-          M.bind_apply, getObj, fnAt, Option.bind_some, closure, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+          M.bind_apply, getNonProxyObj, fnAt, Option.bind_some, closure, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+          Obj.proxy, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?]
         rfl
       rw [dispatch]
       change ((enterFunction f closed .undef [.obj a] >>= fun inner =>

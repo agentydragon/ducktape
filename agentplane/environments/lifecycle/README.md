@@ -1,41 +1,17 @@
 # Environment lifecycle manager
 
-Explicit resume and `WakeEnvironment` belong to [`environments/internal/resume`](../internal/resume/manager.go).
-The automatic-wake budget contract belongs to
-[`session_dispatcher/dispatcher/wake`](../../session_dispatcher/dispatcher/wake/manager.go), which
-requires a shared budget and exposes `RequestWake`. `ApplyReservedWake` serves `WakeEnvironment`: its
-caller reserved the attempt first, so it accepts no budget and writes only at the expected generation.
+For who may resume a Sandbox, see the [authority contract](SPEC.md#authority).
+For stale tokens, conflicts, uncertain writes or a wake accepted before the Sandbox is ready,
+see [concurrency and outcomes](SPEC.md#concurrency-and-outcomes).
 
-Both use `lifecycle.Policy` for read-only eligibility and the shared guarded-write loop, preserving
-one implementation of authorization, optimistic conflict retry and uncertain patch outcomes. The
-shared package neither handles RPC requests nor owns a budget. Environments rereads the exact Sandbox
-record and checks its current execution binding before updating it. Explicit Identity grants
-come from the consumer's typed policy reader and require healthy, synchronized watches.
+Trace a request through these packages.
 
-Ordinary ServiceAccount self-resume is retired. Explicit resume accepts an Identity with a current
-`environment` grant for `resume`, or an exact service SPIFFE ID in `service_operators`.
-Delegated requests are authorized as their effective Identity; the actor does not inherit authority.
-Identity grants never override a requested stop and fail closed when policy is unavailable.
-Identity automatic wake uses the existing `spec.resumePolicy.allowOwnServiceAccount` opt-in only
-when the Sandbox currently acts as that exact live Identity. Same-name ServiceAccounts no longer
-inherit the Identity path. `spec.wakeOnSend` gates automatic requests. `wake_service_callers` is an
-automatic-only broker grant. A ServiceAccount caller holds no wake or resume grant. Dispatcher maps rows with Action
-proof to their service actor's broker grant, while retaining the effective Identity on the row;
-Environments keeps an independent service-caller list for its own assessments.
-
-Resume tokens bind the Sandbox namespace, name, UID and observed wake generation. They are
-preconditions, not capabilities. Writes use resource-version optimistic locking and recheck policy,
-readiness and live Identity incarnations after conflicts. A stale generation returns state changed.
-An error after a patch may have reached the API server is reported as an unknown outcome and is never
-retried by the service. `ApplyReservedWake` reports a generation other than the expected one as
-`NOT_EVALUATED` with `TARGET_CHANGED` and writes nothing. Automatic `RequestWake` reserves a bounded attempt from the shared
-`WakeBudget`, keyed by caller principal (ServiceAccount namespace/name/UID, Identity
-namespace/name/UID, or exact service SPIFFE ID), Sandbox UID and next generation. Explicit
-`ResumeEnvironment` does not reserve wake budget.
-
-`REQUESTED` reports that desired state was accepted. The Sandbox Controller owns stopping, startup,
-readiness and execution-incarnation transitions; lifecycle acceptance does not imply readiness.
-
-It has no gRPC registration or separate process.
-
-See [SPEC.md](SPEC.md) for the RPC and authority contract.
+- The [Dispatcher](../../session_dispatcher/dispatcher/wake/manager.go) reserves budget before
+  requesting automatic wake. [Its tests](../../session_dispatcher/dispatcher/wake/manager_test.go)
+  cover requester keys, reservation order and RPC failures.
+- [Environments](../internal/resume/manager.go) handles both RPCs. Explicit resume bypasses
+  the budget. Automatic wake carries the generation the Dispatcher expects to advance.
+- This package supplies [resume tokens](types.go) and [policy](policy.go) inside Environments.
+  Both paths use the same guarded write loop. Check the
+  [service tests](../internal/service/lifecycle_test.go) for live Identity checks, authorization
+  after conflicts, concurrent wake requests and lost write replies.

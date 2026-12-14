@@ -34,7 +34,7 @@ from cluster.cdk8s.gateway import cluster_gateway_parent_ref, https_route
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.gateway_api.http_route import RouteFilter, RouteMatch
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 
 OUTPUT_DIR = f"{GENERATED_ROOT}/website"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/website-image-pins"
@@ -52,12 +52,7 @@ _SHORT_LINKS = {
     "/furry-rationalists-telegram": ("furryrationalists.proofgrid.tech", "/"),
     "/effective-anthropomorphism-discord": ("discord.com", "/invite/Mcdsh757Ht"),
 }
-_SERVICE = ServiceRef(
-    name=_NAME,
-    port=Port(name="http", number=80),
-    pods=Pods(namespace=_NAMESPACE, labels=(("app.kubernetes.io/name", _NAME),)),
-    target_port=8080,
-)
+_SERVICE = ServiceRef.for_app(namespace=_NAMESPACE, name=_NAME, port=Port(name="http", number=80), target_port=8080)
 
 # The PINS_DIR Component sets the real tag.
 _IMAGE = "git.allegedly.works/ducktape-ci/website:unset"

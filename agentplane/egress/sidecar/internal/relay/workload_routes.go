@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/duplex"
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 )
@@ -21,8 +22,9 @@ import (
 // credential-holding sidecar originates the destination TLS connection; the
 // central proxy sees an authenticated CONNECT and opaque service TLS bytes.
 type workloadRouteConfig struct {
-	Upstream  string `yaml:"upstream"`
-	ServerURI string `yaml:"server_uri"`
+	Upstream   string `yaml:"upstream"`
+	ServerURI  string `yaml:"server_uri"`
+	ServerOnly bool   `yaml:"server_only"`
 }
 
 type workloadRoute struct {
@@ -41,6 +43,11 @@ func (s *sidecar) prepareWorkloadRoutes() error {
 		security, err := s.proxyHop.transport.svid.ClientTLSConfig(config.ServerURI)
 		if err != nil {
 			return fmt.Errorf("workload route %q: %w", authority, err)
+		}
+		if config.ServerOnly {
+			// Public service: still verify its SVID, but do not present a client certificate.
+			security.GetClientCertificate = nil
+			security.Certificates = nil
 		}
 		security.NextProtos = []string{"h2", "http/1.1"}
 		route := &workloadRoute{config: config, security: security}
@@ -134,9 +141,9 @@ func (s *sidecar) exchangeWorkloadConnectRoute(w http.ResponseWriter, route *wor
 		return
 	}
 	// When upstream finishes, close the workload connection to release its other pump.
-	if err := pipeDuplex(client, buffered.Reader, upstream, upstream, func(conn net.Conn) {
-		_ = conn.Close()
-	}); err != nil {
+	if err := duplex.Copy(s.workloadContext, duplex.Endpoint{
+		Conn: client, Reader: buffered.Reader, CloseAfterWrite: true,
+	}, duplex.Endpoint{Conn: upstream}); err != nil {
 		slog.Warn("workload CONNECT route ended with connection error", "upstream", route.config.Upstream, "error", err)
 	}
 }

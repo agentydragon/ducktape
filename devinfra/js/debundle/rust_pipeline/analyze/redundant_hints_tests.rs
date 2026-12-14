@@ -160,7 +160,7 @@ fn hint_load_bearing_on_impure_body_reports_only_transitively_redundant_hints() 
 
 #[test]
 fn hint_on_opaque_key_accessor_is_load_bearing() {
-    // The gaffer env_config shape: `let X = {…}` with whole-
+    // An environment configuration shape: `let X = {…}` with whole-
     // object replacement writes keeps X PlainData, but the
     // accessor `getEnv = (n) => envConfig[n]` coerces an opaque
     // key via ToPropertyKey (user `toString` on an object key),
@@ -169,10 +169,10 @@ fn hint_on_opaque_key_accessor_is_load_bearing() {
     // redundant. A static-prop accessor IS inferred pure and its
     // hint flagged.
     let src = r#"
-    let envConfig = { REACT_APP_ENV: "production" };
+    let envConfig = { APP_MODE: "production" };
     const applyOverrides = (n) => { envConfig = { ...envConfig, ...n }; };
     const getEnv = (n) => envConfig[n];
-    const getAppEnv = () => envConfig.REACT_APP_ENV;
+    const getAppEnv = () => envConfig.APP_MODE;
 "#;
     let got = redundant_hints(src, &["getEnv", "getAppEnv"]);
     assert_eq!(
@@ -233,11 +233,11 @@ fn redundant_pure_member_on_whitelisted_static_call_is_reported() {
 
 #[test]
 fn load_bearing_pure_member_on_user_binding_is_not_reported() {
-    // `pure_members: [forwardRef]` on a user-named binding `b`
-    // is the load-bearing case — without it, `b.forwardRef(...)`
+    // `pure_members: [wrapCallback]` on a user-named binding `b`
+    // is the load-bearing case — without it, `b.wrapCallback(...)`
     // stays Unknown (no builtin row reaches a user
     // binding). MUST NOT be flagged.
-    let got = pure_member_hints(&[("b", &["forwardRef"])]);
+    let got = pure_member_hints(&[("b", &["wrapCallback"])]);
     assert!(
         got.is_empty(),
         "load-bearing pure_members entry on user binding must not be flagged; got {got:?}",

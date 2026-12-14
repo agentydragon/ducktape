@@ -1,17 +1,14 @@
 """Per-entry stock list and edit batch tools."""
 
-from __future__ import annotations
-
 from typing import Annotated, Any
 
 from fastmcp import FastMCP
 from fastmcp.dependencies import Depends
-from pydantic import Field
 
-from grocy_mcp.batch_context import BatchContext, MutationMayHaveAppliedError, format_exc
+from grocy_mcp.batch_context import BatchContext, MutationMayHaveAppliedError, format_exc, ordered_batch
 from grocy_mcp.client import GrocyClient, resolve_entity_id
 from grocy_mcp.grocy_types import EntityType
-from grocy_mcp.mcp_types import MAX_BATCH_SIZE, EditStockEntryItem, StockEntryEditOk, StockEntryError, StockEntryOk
+from grocy_mcp.mcp_types import EditStockEntryItem, StockEntryEditOk, StockEntryError, StockEntryOk
 from grocy_mcp.stock_entries import StockEntryCatalog, entry_is_open
 
 
@@ -31,19 +28,16 @@ def register_stock_entry_tools(mcp: FastMCP, ctx: BatchContext) -> None:
         async def _fetch(entry_id: int) -> StockEntryOk:
             return StockEntryOk(entry=catalog.describe(await _read_stock_entry(client, entry_id)))
 
-        return await ctx.ordered_batch(
-            entry_ids,
-            "entry_ids",
-            _fetch,
-            lambda entry_id, exc: StockEntryError(entry_id=entry_id, error=format_exc(exc)),
+        return await ordered_batch(
+            entry_ids, _fetch, lambda entry_id, exc: StockEntryError(entry_id=entry_id, error=format_exc(exc))
         )
 
     @mcp.tool()
     async def stock_entries_list(
         products: Annotated[
-            list[int | str] | None, Field(description="Products (name or ID) — returns every entry for each.")
+            list[int | str] | None, ctx.batch_field("Products (name or ID) — returns every entry for each.")
         ] = None,
-        entry_ids: Annotated[list[int] | None, Field(description="Specific stock-entry IDs to fetch.")] = None,
+        entry_ids: Annotated[list[int] | None, ctx.batch_field("Specific stock-entry IDs to fetch.")] = None,
         client: GrocyClient = client_dependency,
     ) -> list[StockEntryOk | StockEntryError]:
         """Fetch individual stock entries — the line items that make up a product's stock.
@@ -62,10 +56,6 @@ def register_stock_entry_tools(mcp: FastMCP, ctx: BatchContext) -> None:
 
         if not products and not entry_ids:
             return []
-        if products is not None:
-            ctx.check_batch_size(products, "products")
-        elif entry_ids is not None:
-            ctx.check_batch_size(entry_ids, "entry_ids")
         catalog = await StockEntryCatalog.load(client)
 
         if products is not None:
@@ -115,7 +105,7 @@ def register_stock_entry_tools(mcp: FastMCP, ctx: BatchContext) -> None:
 
     @mcp.tool()
     async def stock_entry_edit(
-        items: Annotated[list[EditStockEntryItem], Field(description=f"Entry edits. Max {MAX_BATCH_SIZE} per call.")],
+        items: Annotated[list[EditStockEntryItem], ctx.batch_field("Entry edits.")],
         client: GrocyClient = client_dependency,
     ) -> list[StockEntryEditOk | StockEntryError]:
         """Partial update of one or more stock entries.
@@ -153,8 +143,8 @@ def register_stock_entry_tools(mcp: FastMCP, ctx: BatchContext) -> None:
 
             return await ctx.retry_mutation(_put, describe=f"edit stock entry {item.entry_id}")
 
-        results: list[StockEntryEditOk | StockEntryError] = await ctx.ordered_batch(
-            items, "items", _edit_one, lambda item, exc: StockEntryError(entry_id=item.entry_id, error=format_exc(exc))
+        results: list[StockEntryEditOk | StockEntryError] = await ordered_batch(
+            items, _edit_one, lambda item, exc: StockEntryError(entry_id=item.entry_id, error=format_exc(exc))
         )
         saved = [result for result in results if isinstance(result, StockEntryEditOk)]
         if saved:

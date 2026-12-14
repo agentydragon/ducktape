@@ -61,7 +61,10 @@ async def environments_forwards_runtime_reads_and_refuses_stale_incarnations(
                 server_name=f"environments.{cluster.namespace}.svc.cluster.local",
             ) as watch_channel:
                 watch = environment_service_pb2_grpc.EnvironmentServiceStub(watch_channel).WatchEnvironment(
-                    environment_service_pb2.WatchEnvironmentRequest(target=target), timeout=15
+                    environment_service_pb2.WatchEnvironmentRequest(
+                        environment=environment_service_pb2.EnvironmentSelector(uid=target.uid)
+                    ),
+                    timeout=15,
                 )
                 observation = await watch.read()
                 assert isinstance(observation, environment_service_pb2.WatchEnvironmentResponse)

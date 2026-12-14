@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import inspect
 import logging
 import shutil
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from pathlib import Path
 
 import pygit2
@@ -17,8 +16,7 @@ from x.wt.server.git_manager import GitManager
 from x.wt.server.github_client import GitHubInterface
 from x.wt.shared.configuration import Configuration
 from x.wt.shared.error_handling import ErrorContext, validate_worktree_name
-
-# PR types are referenced by protocol layer; not needed here directly
+from x.wt.shared.protocol import HookOutputEvent, HookRunResult, HookStream
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +61,7 @@ class WorktreeService:
     def _require_post_creation_script_valid(self, config: Configuration) -> None:
         if config.post_creation_script:
             script = config.post_creation_script
-            if not script.exists() or not script.is_file():
+            if not script.is_file():
                 raise FileNotFoundError(f"Post-creation script {script} is not a file")
 
     def create_worktree(
@@ -141,25 +139,12 @@ class WorktreeService:
 
     @staticmethod
     async def run_post_creation_script(
-        script_path: str,
-        worktree_path: Path,
-        sink: (Callable[[str, str], Awaitable[None]] | Callable[[str, str], None] | None) = None,
-        deadline: float = 60.0,
-    ) -> dict:
-        def _resolve_script() -> Path:
-            return Path(script_path).expanduser().resolve()
-
-        script = await asyncio.to_thread(_resolve_script)
-        script_exists = await asyncio.to_thread(script.exists)
-        script_is_file = await asyncio.to_thread(script.is_file) if script_exists else False
-        if not script_exists or not script_is_file:
-            return {
-                "ran": False,
-                "exit_code": None,
-                "stdout": None,
-                "stderr": None,
-                "error": "not_found" if not script_exists else "not_file",
-            }
+        script: Path, worktree_path: Path, sink: Callable[[HookOutputEvent], None] | None = None, deadline: float = 60.0
+    ) -> HookRunResult:
+        # The script may have disappeared during checkout or hydration.
+        if not await asyncio.to_thread(script.is_file):
+            exists = await asyncio.to_thread(script.exists)
+            return HookRunResult(ran=False, error="not_file" if exists else "not_found")
 
         proc = await asyncio.create_subprocess_exec(
             script,
@@ -172,81 +157,39 @@ class WorktreeService:
             stderr=asyncio.subprocess.PIPE,
         )
 
-        if sink is None:
-            try:
-                stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=deadline)
-                return {
-                    "ran": True,
-                    "exit_code": proc.returncode,
-                    "stdout": stdout.decode(errors="replace") if stdout else None,
-                    "stderr": stderr.decode(errors="replace") if stderr else None,
-                    "error": None,
-                }
-            except TimeoutError:
-                with contextlib.suppress(Exception):
-                    proc.kill()
-                    await proc.wait()
-                return {
-                    "ran": True,
-                    "exit_code": None,
-                    "stdout": None,
-                    "stderr": None,
-                    "error": "timeout",
-                    "timeout_secs": float(deadline),
-                }
+        assert proc.stdout is not None
+        assert proc.stderr is not None
 
-        stdout_buf: list[str] = []
-        stderr_buf: list[str] = []
-
-        async def _forward(stream, name):  # Streams stdout/stderr; expensive O(stream size)
-            chunk_size_bytes = 4096
-            while True:
-                data = await stream.read(chunk_size_bytes)
-                if not data:
-                    break
-                text = data.decode(errors="replace")
-                if name == "stdout":
-                    stdout_buf.append(text)
-                else:
-                    stderr_buf.append(text)
+        async def read_output(reader: asyncio.StreamReader, stream: HookStream) -> str | None:
+            if sink is None:
+                return (await reader.read()).decode(errors="replace") or None
+            preview = ""
+            while chunk := await reader.read(4096):
+                text = chunk.decode(errors="replace")
+                preview = (preview + text)[-8192:]
                 try:
-                    result = sink(name, text)
-                    if inspect.isawaitable(result):
-                        await result
+                    sink(HookOutputEvent(stream=stream, output=text))
                 except Exception:
                     logger.debug("hook sink failed", exc_info=True)
+            return preview or None
 
-        t1 = asyncio.create_task(_forward(proc.stdout, "stdout")) if proc.stdout else None
-        t2 = asyncio.create_task(_forward(proc.stderr, "stderr")) if proc.stderr else None
-        try:
-            await asyncio.wait_for(proc.wait(), timeout=deadline)
-        except TimeoutError:
-            with contextlib.suppress(Exception):
-                proc.kill()
+        async with asyncio.TaskGroup() as readers:
+            stdout = readers.create_task(read_output(proc.stdout, HookStream.STDOUT))
+            stderr = readers.create_task(read_output(proc.stderr, HookStream.STDERR))
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=deadline)
+            except TimeoutError:
+                with contextlib.suppress(ProcessLookupError):
+                    proc.kill()
                 await proc.wait()
-            return {
-                "ran": True,
-                "exit_code": None,
-                "stdout": None,
-                "stderr": None,
-                "error": "timeout",
-                "timeout_secs": float(deadline),
-            }
-        if t1:
-            await t1
-        if t2:
-            await t2
-        # Include truncated previews to aid diagnostics while avoiding duplication in client
-        preview_max = 8192
-        out_text = "".join(stdout_buf)
-        err_text = "".join(stderr_buf)
-        out_preview = out_text[-preview_max:] if len(out_text) > preview_max else out_text
-        err_preview = err_text[-preview_max:] if len(err_text) > preview_max else err_text
-        return {
-            "ran": True,
-            "exit_code": proc.returncode,
-            "stdout": out_preview or None,
-            "stderr": err_preview or None,
-            "error": None,
-            "streamed": True,
-        }
+                stdout.cancel()
+                stderr.cancel()
+                return HookRunResult(ran=True, error="timeout", timeout_secs=deadline)
+
+        return HookRunResult(
+            ran=True,
+            exit_code=proc.returncode,
+            stdout=stdout.result(),
+            stderr=stderr.result(),
+            streamed=True if sink is not None else None,
+        )

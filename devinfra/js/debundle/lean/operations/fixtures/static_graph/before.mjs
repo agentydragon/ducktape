@@ -1,1 +1,3 @@
-console.log("before provider");
+import { record } from "./state.mjs";
+
+record("before provider");

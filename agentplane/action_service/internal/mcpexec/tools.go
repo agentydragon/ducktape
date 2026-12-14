@@ -154,10 +154,7 @@ func (t tool) checkArguments(ctx context.Context, arguments json.RawMessage) err
 	if _, ok := value.(map[string]any); !ok {
 		return catalog.ErrInvalidArguments
 	}
-	if t.definition.Arguments == nil {
-		return nil
-	}
-	return t.definition.Arguments.Validate(ctx, value)
+	return t.definition.CheckArguments(ctx, value)
 }
 
 func (t tool) matches(ctx context.Context, arguments json.RawMessage) bool {

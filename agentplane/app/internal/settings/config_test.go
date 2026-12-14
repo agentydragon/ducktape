@@ -2,6 +2,7 @@ package settings
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -189,6 +190,23 @@ func TestAppSVIDSettingsRequireExactCallerIdentityAndPeer(t *testing.T) {
 		want   string
 	}{
 		{
+			name: "History requires an App caller",
+			change: func(config *Config) {
+				config.HistoryServiceTLS = appSVIDTLS(peertls.HistoryIngressURI)
+				config.HistoryServiceTLS.ClientURI = peertls.NotificationsURI
+				config.HistoryServiceTokenFile = ""
+			},
+			want: "history_service caller authentication",
+		},
+		{
+			name: "History requires the ingress peer",
+			change: func(config *Config) {
+				config.HistoryServiceTLS = appSVIDTLS(peertls.SessionDispatcherURI)
+				config.HistoryServiceTokenFile = ""
+			},
+			want: "history_service_tls.server_uri",
+		},
+		{
 			name: "wrong client identity",
 			change: func(config *Config) {
 				config.SessionDispatcherTLS.ClientURI = peertls.NotificationsURI
@@ -345,7 +363,7 @@ func TestLoadConfigUsesOnlyStatedCallerTokens(t *testing.T) {
 	}
 }
 
-func TestLoadConfigRequiresOneStrictYAMLFile(t *testing.T) {
+func TestLoadConfigRequiresOneYAMLFile(t *testing.T) {
 	t.Run("path required", func(t *testing.T) {
 		t.Setenv("AGENTPLANE_CONFIG_FILE", "")
 		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "AGENTPLANE_CONFIG_FILE is required") {
@@ -398,10 +416,10 @@ func TestLoadConfigRequiresOneStrictYAMLFile(t *testing.T) {
 	}{
 		{name: "zero header timeout", yaml: validSettingsYAML + "http_read_header_timeout_s: 0\n", want: "http_read_header_timeout_s"},
 		{name: "excessive status timeout", yaml: validSettingsYAML + "system_status_timeout_s: 61\n", want: "system_status_timeout_s"},
-		{name: "unknown key", yaml: validSettingsYAML + "unknown_setting: true\n", want: "unknown_setting"},
 		{name: "retired subjects", yaml: validSettingsYAML + "token_subjects: []\n", want: "token_subjects"},
 		{name: "retired audience", yaml: validSettingsYAML + "token_audience: agentplane\n", want: "token_audience"},
 		{name: "database secret in file", yaml: validSettingsYAML + "database_url: postgresql://app@postgres/agentplane\n", want: "database_url"},
+		{name: "duplicate key", yaml: validSettingsYAML + "sandbox_presets: {}\n", want: "could not decode app settings file"},
 		{name: "second document", yaml: validSettingsYAML + "---\nmodels: {}\n", want: "exactly one YAML document"},
 		{name: "malformed YAML", yaml: validSettingsYAML + "thread_presets: [\n", want: "could not decode app settings file"},
 	} {
@@ -450,17 +468,25 @@ func TestLoadConfigReadsOIDCStaticSettingsFromFileAndSecretInputs(t *testing.T) 
 	}
 }
 
-func TestLoadConfigRetainsCaseSensitivePresetNames(t *testing.T) {
-	writeConfig(t, validSettingsYAML)
+func TestLoadConfigMatchesSectionNamesWithoutFoldingPresetNames(t *testing.T) {
+	contents := strings.Replace(validSettingsYAML, "sandbox_presets:", `Sandbox_Presets:
+  <<: {Zulu: {thread_preset: DefaultThread}, Beta: {thread_preset: DefaultThread}}`, 1)
+	contents = strings.Replace(contents, "    title: Default", `    title: Default
+    CWD: ""
+    instructions: keep me
+    setup_script: echo hello`, 1)
+	writeConfig(t, contents)
 	c, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := c.SandboxPresets["Work Space"]; !ok {
-		t.Fatalf("sandbox preset name lost case or spacing: %#v", c.SandboxPresets)
+	// Explicit presets retain file order. Merged presets follow in alphabetical order.
+	want := []string{"Work Space", "Alpha", "Beta", "Zulu"}
+	if names := c.SandboxPresetNames(); !slices.Equal(names, want) {
+		t.Fatalf("preset order = %v, want %v", names, want)
 	}
-	if _, ok := c.SandboxPresets["work space"]; ok {
-		t.Fatalf("sandbox preset name was case-folded: %#v", c.SandboxPresets)
+	if preset := c.ThreadPresets["DefaultThread"]; preset.CWD != "" || preset.Instructions != "keep me" || preset.SetupScript != "echo hello" {
+		t.Fatalf("explicit Thread preset settings changed: %+v", preset)
 	}
 }
 
@@ -557,5 +583,45 @@ func TestFrontendLinksRejectUnsafeEndpoints(t *testing.T) {
 				t.Fatalf("accepted unsafe frontend endpoint: %s", endpoint)
 			}
 		})
+	}
+}
+
+func TestLoadAcceptsPreviousLangfuseSettingsDuringIdentityFilterRollout(t *testing.T) {
+	writeConfig(t, validSettingsYAML+`frontend_config:
+  langfuse_search:
+    base_url: https://langfuse.example.test/
+    project_id: fixture-project
+    session_metadata_key: session
+    sandbox_namespace_metadata_key: namespace
+    sandbox_service_account_metadata_key: account
+`)
+	config, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := config.FrontendConfig.LangfuseSearch; got == nil ||
+		got.SandboxIdentityMetadataKey != "" || got.SandboxIdentityUIDMetadataKey != "" {
+		t.Fatalf("previous Langfuse settings = %#v, want Session settings with no Sandbox Identity filter", got)
+	}
+}
+
+func TestLangfuseIdentityMetadataKeysMustBeConfiguredTogether(t *testing.T) {
+	config := FrontendConfig{LangfuseSearch: &LangfuseSearchSettings{
+		BaseURL: "https://langfuse.example.test/", ProjectID: "fixture-project", SessionMetadataKey: "session",
+		SandboxIdentityMetadataKey: "identity",
+	}}
+	if err := config.validate(); err == nil {
+		t.Fatal("accepted only one Sandbox Identity metadata key")
+	}
+	config.LangfuseSearch.SandboxIdentityUIDMetadataKey = "identity_uid"
+	if err := config.validate(); err != nil {
+		t.Fatalf("complete Sandbox Identity metadata keys rejected: %v", err)
+	}
+}
+
+func TestSettingsIgnoreAdditions(t *testing.T) {
+	writeConfig(t, validSettingsYAML+"future_setting: {mode: future}\n")
+	if _, err := Load(); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -10,8 +10,10 @@ files beside the generated output.
 
 from __future__ import annotations
 
+import json
+
 from cdk8s import ApiObjectMetadata, App, Chart
-from cdk8s_plus_34 import k8s
+from cdk8s_plus_34 import ConfigMap, k8s
 from constructs import Construct
 from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetCreationPolicy,
@@ -20,11 +22,12 @@ from external_secrets_crds.io.external_secrets import (
 )
 from python.runfiles import Runfiles
 
-from cluster.cdk8s import cilium, namespaces, node_scheduling, piraeus_storage
+from cluster.cdk8s import namespaces, node_scheduling, piraeus_storage
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME
 from cluster.cdk8s.gateway import https_route
+from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import Entity, IngressRule, NetworkPolicy
@@ -38,11 +41,7 @@ NAME = "cli-proxy-api"
 NAMESPACE = "cli-proxy-api"
 _IMAGE = "git.allegedly.works/ducktape-ci/cli-proxy-api:unset"
 PORT = 8317
-SERVICE = ServiceRef(
-    name=NAME,
-    port=Port(name="http", number=PORT),
-    pods=Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", NAME),)),
-)
+SERVICE = ServiceRef.for_app(namespace=NAMESPACE, name=NAME, port=Port(name="http", number=PORT))
 _CONFIG_SECRET = "cli-proxy-api-config"
 _DATA_CLAIM = "cli-proxy-api-state"
 _INIT_RESOURCES = container_resources(cpu="10m", memory="16Mi", memory_limit="64Mi")
@@ -51,7 +50,19 @@ _ADMIN_OIDC = SecretRef(namespace=NAMESPACE, name="cli-proxy-api-admin-oidc")
 MANAGEMENT_PASSWORD = SecretRef(namespace=NAMESPACE, name="cli-proxy-api-management").key("management-password")
 KEY_FILES = ("client-key.sops.yaml", "management-key.sops.yaml")
 
-_CONFIG = (Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/cli_proxy_api/config.yaml").read_text()
+_FILES = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/cli_proxy_api"
+_CONFIG = (_FILES / "config.yaml").read_text()
+
+
+def _models() -> str:
+    # Temporary addition from router-for-me/models#113, until upstream includes it.
+    catalog = json.loads((_FILES / "upstream-models.json").read_text())
+    astra = json.loads((_FILES / "astra-6.3.json").read_text())
+    for plan in ("codex-team", "codex-plus", "codex-pro"):
+        if any(model["id"] == astra["id"] for model in catalog[plan]):
+            raise ValueError(f"{astra['id']} already exists in upstream {plan}; remove the overlay")
+        catalog[plan].insert(0, astra)
+    return json.dumps(catalog, separators=(",", ":"))
 
 
 def _namespace(scope: Construct) -> None:
@@ -94,7 +105,7 @@ def _config(scope: Construct) -> None:
     )
 
 
-def _deployment(scope: Construct) -> None:
+def _deployment(scope: Construct, models: ConfigMap) -> None:
     tcp_probe = k8s.TcpSocketAction(port=k8s.IntOrString.from_number(SERVICE.pod_port))
     k8s.KubeDeployment(
         scope,
@@ -148,12 +159,14 @@ def _deployment(scope: Construct) -> None:
                             ),
                             volume_mounts=[
                                 k8s.VolumeMount(name="config", mount_path="/config", read_only=True),
+                                k8s.VolumeMount(name="models", mount_path="/models", read_only=True),
                                 k8s.VolumeMount(name="data", mount_path="/data"),
                             ],
                         )
                     ],
                     volumes=[
                         k8s.Volume(name="config", secret=k8s.SecretVolumeSource(secret_name=_CONFIG_SECRET)),
+                        k8s.Volume(name="models", config_map=k8s.ConfigMapVolumeSource(name=models.name)),
                         k8s.Volume(
                             name="data",
                             persistent_volume_claim=k8s.PersistentVolumeClaimVolumeSource(claim_name=_DATA_CLAIM),
@@ -212,10 +225,10 @@ def _network_policy(scope: Construct) -> None:
             IngressRule.from_gateway(SERVICE.pod_port),
             # LiteLLM's codex-*/chatgpt-* upstreams (litellm/config.py) call the
             # in-cluster Service by cluster DNS, not through the Gateway.
-            IngressRule.from_endpoints(cilium.endpoint_labels("litellm", "litellm"), ports=[SERVICE.pod_port]),
+            litellm.SERVICE.pods.admit(SERVICE.pod_port),
             # aiquota retrieves Claude and Codex subscription usage through the authenticated
             # CLIProxyAPI management endpoint.
-            IngressRule.from_endpoints(cilium.endpoint_labels(NAMESPACE, "aiquota"), ports=[SERVICE.pod_port]),
+            Pods.for_app(namespace=NAMESPACE, name="aiquota").admit(SERVICE.pod_port),
             # Kubelet readiness/liveness tcpSocket probes originate from the node host.
             IngressRule.from_entities(Entity.HOST, ports=[SERVICE.pod_port]),
         ],
@@ -227,7 +240,10 @@ def chart(app: App) -> Chart:
     _namespace(chart)
     _data_claim(chart)
     _config(chart)
-    _deployment(chart)
+    models = ConfigMap(
+        chart, "models", metadata=ApiObjectMetadata(name="models", namespace=NAMESPACE), data={"models.json": _models()}
+    )
+    _deployment(chart, models)
     _service(chart)
     _routes(chart)
     _network_policy(chart)

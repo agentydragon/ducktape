@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -186,7 +185,6 @@ func TestSettingsAreRefusedWithoutEchoingRuntimeSecretValues(t *testing.T) {
 		requiredFile + "mailbox_notice_quiet_seconds: -1\n",
 		requiredFile + "mailbox_notice_max_wait_seconds: 0\n",
 		requiredFile + "unacknowledged_mailbox_messages_per_sender: 0\n",
-		requiredFile + "unknown_setting: 1\n",
 		requiredFile + "dispatcher_database_url: postgres://file.invalid/dispatcher\n",
 		requiredFile + "delegation: {actor: agentplane/actions, identity_callers: true, caller_namespaces: [agentplane], methods: [x]}\n",
 		"dispatcher_callers: [not-an-account]\ngateway_callers: [agentplane/a]\n",
@@ -337,41 +335,34 @@ func TestRuntimeProxyPeerAcceptsEachCutoverReceiver(t *testing.T) {
 }
 
 func TestPolicyServiceIsRequiredAndMustBeACompleteMutualTLSCallerAsSessions(t *testing.T) {
-	policyService := requiredFile[strings.Index(requiredFile, "policy_service:"):]
-	base := strings.Replace(requiredFile, policyService, "", 1)
-	block := func(target, clientURI, serverURI string) string {
-		return fmt.Sprintf(`policy_service:
-  target: %q
-  tls:
-    ca_file: /test/workload-ca
-    server_uri: %s
-    cert_file: /test/sessions-client-cert
-    key_file: /test/sessions-client-key
-    client_uri: %s
-`, target, serverURI, clientURI)
+	base, _, _ := strings.Cut(requiredFile, "policy_service:")
+	configtest.CheckPolicyService(t, peertls.SessionsURI, peertls.SessionDispatcherURI, func(t *testing.T, block string) (string, error) {
+		path := configtest.WriteSettings(t, base+block)
+		c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
+		if c.PolicyService == nil {
+			return "", err
+		}
+		return c.PolicyService.Target, err
+	})
+}
+
+func TestSettingsIgnoreAdditions(t *testing.T) {
+	path := configtest.WriteSettings(t, requiredFile+"future_setting: {mode: future}\n")
+	if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path)); err != nil {
+		t.Fatal(err)
 	}
-	sessions, policy := peertls.SessionsURI, peertls.PolicyControllerURI
-	for _, tc := range []struct {
-		name     string
-		settings string
-		valid    bool
-	}{
-		{"complete", block("policy-controller.test:8443", sessions, policy), true},
-		{"missing", "", false},
-		{"no target", block("", sessions, policy), false},
-		{"another caller identity", block("policy-controller.test:8443", peertls.SessionDispatcherURI, policy), false},
-		{"another server", block("policy-controller.test:8443", sessions, peertls.ActionsURI), false},
-		{"no client SVID", "policy_service:\n  target: policy-controller.test:8443\n  tls:\n    ca_file: /test/workload-ca\n    server_uri: " + policy + "\n", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := configtest.WriteSettings(t, base+tc.settings)
-			c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
-			if tc.valid && (err != nil || c.PolicyService == nil || c.PolicyService.Target != "policy-controller.test:8443") {
-				t.Fatalf("loadConfig = %+v, %v", c.PolicyService, err)
-			}
-			if !tc.valid && err == nil {
-				t.Fatal("loadConfig accepted a missing or incomplete policy_service")
-			}
-		})
+}
+
+func TestSubscriptionLimits(t *testing.T) {
+	for _, yaml := range []string{"{}", "{active_per_session: 2}", "{sessions_per_identity: 2, active_per_session: -1}"} {
+		path := configtest.WriteSettings(t, requiredFile+"subscription_limits: "+yaml+"\n")
+		if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path)); err == nil {
+			t.Fatalf("accepted invalid limits %s", yaml)
+		}
+	}
+	path := configtest.WriteSettings(t, requiredFile+"subscription_limits: {active_per_session: 3, sessions_per_identity: 4}\n")
+	c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
+	if err != nil || c.SubscriptionLimits == nil || c.SubscriptionLimits.PerSession != 3 || c.SubscriptionLimits.SessionsPerIdentity != 4 {
+		t.Fatalf("subscription limits were not loaded: %v", err)
 	}
 }

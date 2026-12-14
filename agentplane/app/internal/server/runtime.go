@@ -25,8 +25,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth/session"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/electricproxy"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/federation"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/historyclient"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/historydata"
 	apphttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
 	sessionhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/sessions"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
@@ -37,7 +35,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/status"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
-	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -45,7 +43,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	dbmigrate "github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
-	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
@@ -81,18 +78,15 @@ func Run(ctx context.Context, config settings.Config) error {
 		return fmt.Errorf("load Kubernetes config: %w", err)
 	}
 	baseClient := &http.Client{Timeout: 10 * time.Second, Transport: observability.HTTPTransport(http.DefaultTransport)}
-	historyReaderClient, err := historyclient.New(historyclient.Config{
-		TLS: config.HistoryServiceTLS, Target: config.HistoryServiceTarget, TokenFile: config.HistoryServiceTokenFile,
-		Timeout: time.Duration(config.HistoryServiceRequestTimeoutSeconds * float64(time.Second)),
-	})
+	historyConn, err := bearer.Dial(
+		config.HistoryServiceTarget, config.HistoryServiceTokenFile,
+		time.Duration(config.HistoryServiceRequestTimeoutSeconds*float64(time.Second)), config.HistoryServiceTLS,
+	)
 	if err != nil {
 		return fmt.Errorf("configure History Service reader: %w", err)
 	}
-	defer historyReaderClient.Close()
-	history, err := historydata.New(historyReaderClient)
-	if err != nil {
-		return err
-	}
+	defer historyConn.Close()
+	historyStats := statspb.NewJournalStatsServiceClient(historyConn)
 	threadStore := threads.NewStore(db)
 	dispatcher, err := sessionclient.NewSessionDispatcherClient(sessionclient.SessionDispatcherConfig{
 		TLS: config.SessionDispatcherTLS, Target: config.SessionDispatcherTarget, TokenFile: config.SessionDispatcherTokenFile,
@@ -109,10 +103,6 @@ func Run(ctx context.Context, config settings.Config) error {
 	}
 	defer environmentConn.Close()
 	environments := environmentpb.NewEnvironmentServiceClient(environmentConn)
-	sessionClient, err := sessionclient.New(dispatcher)
-	if err != nil {
-		return fmt.Errorf("configure Session client: %w", err)
-	}
 	policyConnection, err := bearer.Dial(
 		config.PolicyServiceTarget, config.PolicyServiceTokenFile, 10*time.Second, config.PolicyServiceTLS,
 	)
@@ -160,8 +150,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	if err != nil {
 		return err
 	}
-	actionConnection, err := grpc.NewClient(actionTarget,
-		observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(), grpc.WithTransportCredentials(actionCredentials), grpc.WithDisableRetry())
+	actionConnection, err := grpc.NewClient(actionTarget, observability.GRPCClientOptions(actionCredentials, grpc.WithDisableRetry())...)
 	if err != nil {
 		return fmt.Errorf("configure Action Service linkage gRPC client: %w", err)
 	}
@@ -193,21 +182,21 @@ func Run(ctx context.Context, config settings.Config) error {
 	server := newHTTPServer(appAuth)
 	sessionHandlers := sessionhttp.NewHandler(sessionhttp.Dependencies{
 		SandboxNamespace: config.SandboxNamespace, SandboxPresets: config.SandboxPresets,
-		ThreadPresets: config.ThreadPresets, Environments: environments, Identities: policySetNames, SessionOpener: sessionClient,
+		ThreadPresets: config.ThreadPresets, Environments: environments, Identities: policySetNames, Dispatcher: dispatcher,
 		ThreadOpener: threadStore,
 	})
 	threadMetadata := threadhttp.NewHandler(threadhttp.Dependencies{
 		Store: threadStore, Dispatcher: dispatcher,
-		Updates: wakeupHub, UpdatesConnected: wakeupHub.Connected, DrainDone: server.DrainDone(),
+		Updates: wakeupHub, DrainDone: server.DrainDone(),
 	})
 	appConfigHandler := apphttp.NewAppConfigHandler(config, policySetNames)
-	statusHandler := apphttp.NewSystemStatusHandler(serviceStatus, journalcache.Start(facadeContext, samplerStats, historyReaderClient.JournalStats()))
+	statusHandler := apphttp.NewSystemStatusHandler(serviceStatus, journalcache.Start(facadeContext, samplerStats, historyStats))
 	streams := streamhttp.Dependencies{
 		Auth: appAuth, SandboxNamespace: config.SandboxNamespace, Sandboxes: environments,
 		Federator: federator, Console: consoleConnector, Logger: logger,
 	}
 	if config.ElectricURL != "" {
-		electric, electricErr := electricproxy.NewElectricProxy(baseClient, config.ElectricURL, threadEpochStore{history: history})
+		electric, electricErr := electricproxy.NewElectricProxy(baseClient, config.ElectricURL, historypb.NewHistoryServiceClient(historyConn))
 		if electricErr != nil {
 			return fmt.Errorf("configure Electric thread sync: %w", electricErr)
 		}
@@ -226,18 +215,6 @@ func Run(ctx context.Context, config settings.Config) error {
 	return serve(ctx, config, server, appAuth)
 }
 
-type threadEpochStore struct {
-	history *historydata.Store
-}
-
-func (s threadEpochStore) CurrentEpoch(ctx context.Context, rawID string) (string, bool, error) {
-	id, err := uuid.Parse(rawID)
-	if err != nil {
-		return "", false, err
-	}
-	return s.history.CurrentEpoch(ctx, id)
-}
-
 func newSystemStatus(config settings.Config, httpClient *http.Client, samplerHealth healthpb.HealthClient) (*status.Checker, []*grpc.ClientConn, error) {
 	probes := make([]status.Probe, 0, 7)
 	connections := make([]*grpc.ClientConn, 0, 5)
@@ -251,8 +228,7 @@ func newSystemStatus(config settings.Config, httpClient *http.Client, samplerHea
 		if err != nil {
 			return err
 		}
-		connection, err := grpc.NewClient(target,
-			observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(), grpc.WithTransportCredentials(credentials))
+		connection, err := grpc.NewClient(target, observability.GRPCClientOptions(credentials)...)
 		if err != nil {
 			return fmt.Errorf("configure %s health client: %w", name, err)
 		}

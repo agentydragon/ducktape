@@ -1,9 +1,16 @@
 """Pytest fixtures for agent runtime tests."""
 
-from __future__ import annotations
+from collections.abc import AsyncIterator
 
-from openai_utils.testing.fixtures import *  # noqa: F403
+import pytest
+from fastmcp.client import Client
 
-# Import fixtures from testing modules
-# - skills.info_gathering.evals.agent_runtime.testing.mcp.*: MCP-dependent testing utilities
-from skills.info_gathering.evals.agent_runtime.testing.mcp.fixtures import *  # noqa: F403
+from openai_utils.testing.fixtures import live_openai_model, mock_or_live
+from skills.info_gathering.evals.agent_runtime.mcp_provider import MCPToolProvider
+from skills.info_gathering.evals.agent_runtime.testing.mcp.echo_server import make_echo_server
+
+
+@pytest.fixture
+async def mcp_tool_provider_echo() -> AsyncIterator[MCPToolProvider]:
+    async with Client(make_echo_server()) as client:
+        yield MCPToolProvider(client)

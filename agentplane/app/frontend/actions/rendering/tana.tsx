@@ -984,4 +984,4 @@ const tanaRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   ],
 ]);
 
-export const tanaPresentationGroup: readonly [string, typeof tanaRenderers] = ["tana", tanaRenderers];
+export const tanaPresentationGroup: readonly [string, typeof tanaRenderers] = ["contract:tana", tanaRenderers];

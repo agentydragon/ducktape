@@ -24,7 +24,7 @@ from agentplane.system_tests.driver.tracing import tracer
 # Allow the Action Service to reconnect and publish a complete effective-policy snapshot.
 POLICY_SYNC_SECONDS = 120.0
 
-type PolicyKind = Literal["set", "binding", "credential", "account"]
+type PolicyKind = Literal["set", "binding", "credential"]
 
 
 class PolicyObjectNotReadyError(Exception):
@@ -33,6 +33,16 @@ class PolicyObjectNotReadyError(Exception):
 
 class PolicyBindingPresentError(Exception):
     """The binding, or the Action Service's view of it, is still there."""
+
+
+def policy_sync_attempts(pending: type[PolicyObjectNotReadyError] | type[PolicyBindingPresentError]) -> AsyncRetrying:
+    """Retry only the condition the caller is waiting for. Surface RPC failures immediately."""
+    return AsyncRetrying(
+        stop=stop_after_delay(POLICY_SYNC_SECONDS),
+        wait=wait_fixed(1),
+        retry=retry_if_exception_type(pending),
+        reraise=True,
+    )
 
 
 @dataclass
@@ -66,10 +76,7 @@ class PolicyObjects:
         async with policy_manager_client(self.cluster) as manager:
             self.created.append(owned)
             created: (
-                policy_service_pb2.PolicySet
-                | policy_service_pb2.PolicyBinding
-                | policy_service_pb2.EgressCredential
-                | policy_service_pb2.ManagedServiceAccount
+                policy_service_pb2.PolicySet | policy_service_pb2.PolicyBinding | policy_service_pb2.EgressCredential
             )
             match kind:
                 case "set":
@@ -78,8 +85,6 @@ class PolicyObjects:
                     created = await manager.create_policy_binding(name, spec, idempotency_key=owned.key)
                 case "credential":
                     created = await manager.create_egress_credential(name, spec, idempotency_key=owned.key)
-                case "account":
-                    created = await manager.create_managed_service_account(name, spec, idempotency_key=owned.key)
             owned.uid = created.identity.uid
         return name
 
@@ -88,9 +93,6 @@ class PolicyObjects:
 
     async def create_egress_credential(self, name: str, spec: dict[str, Any]) -> str:
         return await self._create("credential", name, spec)
-
-    async def create_managed_service_account(self, name: str) -> str:
-        return await self._create("account", name, {})
 
     async def create_policy_set(self, name: str, auto_approve: list[dict[str, Any]]) -> str:
         return await self.create_set(name, [{"type": ACTION_RULE_TYPE, "policy": policy} for policy in auto_approve])
@@ -102,7 +104,9 @@ class PolicyObjects:
 
     async def create_identity_binding(self, name: str, *, identity_name: str, policy_sets: list[str]) -> str:
         subject = {"identity": {"name": identity_name}}
-        return await self._create("binding", name, {"subject": subject, "policySets": policy_sets})
+        return await self._create(
+            "binding", name, {"subject": subject, "policySetRefs": [{"name": policy} for policy in policy_sets]}
+        )
 
     async def revoke_binding(self, name: str) -> None:
         uid = next(
@@ -127,8 +131,14 @@ class PolicyObjects:
 
     async def ensure_basic_binding(self, sandbox: environment_service_pb2.EnvironmentDescriptor) -> list[str]:
         async with policy_client(self.cluster) as client:
-            bindings = await client.bindings_for_identity(sandbox.identity_name)
-        names = [binding.identity.name for binding in bindings if "basic-identity" in binding.spec.policy_sets]
+            if not sandbox.identity_uid:
+                raise ValueError("Sandbox Identity UID is required to watch its PolicyBindings")
+            bindings = await client.bindings_for_identity(sandbox.identity_uid)
+        names = [
+            binding.identity.name
+            for binding in bindings
+            if any(ref.name == "basic-identity" for ref in binding.spec.policy_set_refs)
+        ]
         if not names:
             names = [
                 await self.create_binding(
@@ -158,12 +168,7 @@ class PolicyObjects:
             await manager.update_policy_binding(
                 name, binding.identity.uid, {**MessageToDict(binding.spec), "expiresAt": past}
             )
-            async for attempt in AsyncRetrying(
-                stop=stop_after_delay(POLICY_SYNC_SECONDS),
-                wait=wait_fixed(1),
-                retry=retry_if_exception_type(PolicyBindingPresentError),
-                reraise=True,
-            ):
+            async for attempt in policy_sync_attempts(PolicyBindingPresentError):
                 with attempt:
                     if await manager.get_policy_binding(name) is not None:
                         raise PolicyBindingPresentError(f"PolicyBinding/{name}")
@@ -172,12 +177,7 @@ class PolicyObjects:
         """Wait until the named condition is True for the binding's current generation."""
         with tracer.start_as_current_span("system_test.policy_ready"):
             async with policy_manager_client(self.cluster) as manager:
-                async for attempt in AsyncRetrying(
-                    stop=stop_after_delay(POLICY_SYNC_SECONDS),
-                    wait=wait_fixed(1),
-                    retry=retry_if_exception_type(PolicyObjectNotReadyError),
-                    reraise=True,
-                ):
+                async for attempt in policy_sync_attempts(PolicyObjectNotReadyError):
                     with attempt:
                         obj = await manager.get_policy_binding(name)
                         if obj is None:
@@ -199,12 +199,7 @@ class PolicyObjects:
     ) -> None:
         """Wait until the Action Service's current view resolves each expected binding and PolicySet."""
         with tracer.start_as_current_span("system_test.effective_action_policy"):
-            async for attempt in AsyncRetrying(
-                stop=stop_after_delay(POLICY_SYNC_SECONDS),
-                wait=wait_fixed(1),
-                retry=retry_if_exception_type(PolicyObjectNotReadyError),
-                reraise=True,
-            ):
+            async for attempt in policy_sync_attempts(PolicyObjectNotReadyError):
                 with attempt:
                     policy = await read_policy()
                     if not policy.synced:
@@ -237,7 +232,6 @@ class PolicyObjects:
                             policy_service_pb2.PolicySet
                             | policy_service_pb2.PolicyBinding
                             | policy_service_pb2.EgressCredential
-                            | policy_service_pb2.ManagedServiceAccount
                             | None
                         )
                         match owned.kind:
@@ -247,10 +241,6 @@ class PolicyObjects:
                                 record = await manager.get_policy_binding(owned.name, create_idempotency_key=owned.key)
                             case "credential":
                                 record = await manager.get_egress_credential(
-                                    owned.name, create_idempotency_key=owned.key
-                                )
-                            case "account":
-                                record = await manager.get_managed_service_account(
                                     owned.name, create_idempotency_key=owned.key
                                 )
                         if record is None:
@@ -263,8 +253,6 @@ class PolicyObjects:
                             await manager.delete_policy_binding(owned.name, record_uid=uid)
                         case "credential":
                             await manager.delete_egress_credential(owned.name, record_uid=uid)
-                        case "account":
-                            await manager.delete_managed_service_account(owned.name, record_uid=uid)
                 except BaseException as error:
                     failures.append(error)
         if failures:

@@ -3,6 +3,7 @@ package settings
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -51,6 +52,73 @@ func TestJournalPagingSettings(t *testing.T) {
 		}
 		if err := s.Validate(); err == nil {
 			t.Errorf("accepted %s", overrides)
+		}
+	}
+}
+
+func TestHTTPBodyGCSettingsKeepAcknowledgementFallbackAndGateRescansOnRelease(t *testing.T) {
+	settings := fixtureSettings()
+	if got := settings.HTTPBodyDeleteBatchSize(); got != settings.ExportPageEntries() {
+		t.Fatalf("default HTTP body batch=%d, want existing export page size %d", got, settings.ExportPageEntries())
+	}
+	if got := settings.HTTPBodyGCInterval(); got != 0 {
+		t.Fatalf("HTTP body scan interval without release=%s, want disabled", got)
+	}
+
+	if err := json.Unmarshal([]byte(`{"http_body_gc_batch_size":64,"http_body_gc_interval_s":60}`), &settings); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.HTTPBodyDeleteBatchSize(); got != 64 {
+		t.Fatalf("configured HTTP body batch=%d, want 64", got)
+	}
+	if got := settings.HTTPBodyGCInterval(); got != 0 {
+		t.Fatalf("HTTP body scan interval without release=%s, want disabled", got)
+	}
+	settings.HistoryTarget = "history"
+	keepBodies := false
+	settings.KeepHTTPBodiesAfterExport = &keepBodies
+	if got := settings.HTTPBodyGCInterval(); got != 60*time.Second {
+		t.Fatalf("HTTP body scan interval with release=%s, want 1m", got)
+	}
+	keepBodies = true
+	if got := settings.HTTPBodyGCInterval(); got != 0 {
+		t.Fatalf("HTTP body scan interval while keeping bodies=%s, want disabled", got)
+	}
+
+	encoded, err := json.Marshal(fixtureSettings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var serialized map[string]any
+	if err := json.Unmarshal(encoded, &serialized); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := serialized["http_body_gc_batch_size"]; ok {
+		t.Fatal("unset http_body_gc_batch_size was serialized")
+	}
+	if _, ok := serialized["http_body_gc_interval_s"]; ok {
+		t.Fatal("unset http_body_gc_interval_s was serialized")
+	}
+}
+
+func TestHTTPBodyGCSettingsRejectUnboundedValues(t *testing.T) {
+	for _, raw := range []string{
+		`{"http_body_gc_batch_size":0}`,
+		`{"http_body_gc_batch_size":4097}`,
+		`{"http_body_gc_interval_s":0}`,
+		`{"http_body_gc_interval_s":86401}`,
+		`{"http_body_gc_interval_s":1.5}`,
+		`{"http_body_gc_interval_s":9223372036854775807}`,
+	} {
+		settings := fixtureSettings()
+		if err := json.Unmarshal([]byte(raw), &settings); err != nil {
+			continue
+		}
+		if err := settings.Validate(); err == nil {
+			t.Errorf("accepted %s", raw)
 		}
 	}
 }
@@ -327,7 +395,7 @@ func TestSettingsRejectProviderPhaseLeaseOverflow(t *testing.T) {
 func TestProviderTimingDefaultsAndConfiguredValues(t *testing.T) {
 	settings := fixtureSettings()
 	if settings.ProviderProgressLeaseCoalescing() != 30*time.Second ||
-		settings.ProviderCapacityRetryWindow() != 10*time.Minute || settings.ProviderRetryInitialBackoff() != time.Second ||
+		settings.ProviderRetryWindow() != 10*time.Minute || settings.ProviderRetryInitialBackoff() != time.Second ||
 		settings.ProviderRetryMaxBackoff() != 30*time.Second || settings.ProviderAttemptLimit() != 3 {
 		t.Fatal("provider timing defaults changed")
 	}
@@ -345,9 +413,16 @@ func TestProviderTimingDefaultsAndConfiguredValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	if configured.ProviderProgressLeaseCoalescing() != 19*time.Second ||
-		configured.ProviderCapacityRetryWindow() != 90*time.Second || configured.ProviderRetryInitialBackoff() != 2*time.Second ||
+		configured.ProviderRetryWindow() != 90*time.Second || configured.ProviderRetryInitialBackoff() != 2*time.Second ||
 		configured.ProviderRetryMaxBackoff() != 7*time.Second || configured.ProviderAttemptLimit() != 5 {
 		t.Fatal("configured provider timing did not round-trip")
+	}
+	if configured.ProviderRetryWindow() != 90*time.Second {
+		t.Fatal("legacy retry window was not used as a rollout fallback")
+	}
+	configured.ProviderRetryWindowSeconds = new(75)
+	if configured.ProviderRetryWindow() != 75*time.Second {
+		t.Fatal("unified retry window did not override legacy setting")
 	}
 	for _, tc := range []struct {
 		attempt int
@@ -378,6 +453,7 @@ func TestProviderTimingValidationAndOverflow(t *testing.T) {
 		{"provider_retry_max_backoff_seconds", func(s *Settings) { s.ProviderRetryMaxBackoffSeconds = new(maxSeconds + 1) }},
 		{"provider_retry_initial_backoff_seconds", func(s *Settings) { s.ProviderRetryInitialBackoffSeconds = new(31) }},
 		{"provider_capacity_retry_window_seconds", func(s *Settings) { s.ProviderCapacityRetryWindowSeconds = new(-1) }},
+		{"provider_retry_window_seconds", func(s *Settings) { s.ProviderRetryWindowSeconds = new(-1) }},
 		{"provider_attempt_budget", func(s *Settings) { s.ProviderAttemptBudget = new(0) }},
 		{"provider_attempt_budget", func(s *Settings) { s.ProviderAttemptBudget = new(MaxProviderAttemptBudget + 1) }},
 	} {
@@ -900,6 +976,31 @@ func TestContextCompatibilityGroup(t *testing.T) {
 	}
 }
 
+func TestHTTPBodyRetention(t *testing.T) {
+	s := fixtureSettings()
+	if s.SkipHTTPBodyCapture() || s.HTTPBodyReleaseTarget() != "" {
+		t.Fatal("default must keep local HTTP bodies")
+	}
+	s.OmitHTTPBodyCapture = true
+	if err := s.Validate(); err == nil {
+		t.Fatal("accepted omission while keeping a local copy")
+	}
+	s.OmitHTTPBodyCapture = false
+	keep := false
+	s.KeepHTTPBodiesAfterExport = &keep
+	if !s.SkipHTTPBodyCapture() || s.HTTPBodyReleaseTarget() != "" {
+		t.Fatal("no export and no local copy must disable capture")
+	}
+	s.HistoryTarget = "history"
+	if s.SkipHTTPBodyCapture() || s.HTTPBodyReleaseTarget() != "history" {
+		t.Fatal("release requires capture until acknowledgement")
+	}
+	s.OmitHTTPBodyCapture = true
+	if !s.SkipHTTPBodyCapture() {
+		t.Fatal("both services opted out")
+	}
+}
+
 func TestSettingsRejectPartialAndUnknownConfiguration(t *testing.T) {
 	for name, edit := range map[string]func(*Settings){
 		"history token missing": func(s *Settings) { s.HistoryTarget = "history.invalid:8080" },
@@ -987,11 +1088,21 @@ func TestSettingsRejectPartialAndUnknownConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	invalid := strings.TrimSuffix(string(encoded), "}") + `,"unknown":true}`
-	if _, err := DecodeSettings(strings.NewReader(invalid)); err == nil {
-		t.Fatal("accepted unknown setting")
+	// A YAML mapping can carry the same settings as the JSON fixture, plus an
+	// additive field unknown to this reader.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		t.Fatal(err)
 	}
-	invalid = strings.Replace(string(encoded), `"test-credential"`, `{"secret":"test-credential"}`, 1)
+	var yamlDoc strings.Builder
+	for key, value := range fields {
+		fmt.Fprintf(&yamlDoc, "%s: %s\n", key, value)
+	}
+	yamlDoc.WriteString("future_setting: {mode: newer}\n")
+	if _, err := DecodeSettings(strings.NewReader(yamlDoc.String())); err != nil {
+		t.Fatalf("could not decode additive YAML settings: %v", err)
+	}
+	invalid := strings.Replace(string(encoded), `"test-credential"`, `{"secret":"test-credential"}`, 1)
 	if _, err := DecodeSettings(strings.NewReader(invalid)); err == nil {
 		t.Fatal("accepted invalid credential type")
 	}
@@ -1274,5 +1385,27 @@ func TestProviderClientsReuseConnectionsAcrossRequests(t *testing.T) {
 	}
 	if _, err := clients.Client("unconfigured"); err == nil {
 		t.Fatal("returned a client for an unconfigured connection")
+	}
+}
+
+func TestProviderBatchSettings(t *testing.T) {
+	for _, tc := range []struct {
+		config string
+		valid  bool
+	}{
+		{`{"provider_batch_events":1,"provider_read_buffer_bytes":16}`, true},
+		{`{"provider_batch_events":4096,"provider_read_buffer_bytes":1048576}`, true},
+		{`{"provider_batch_events":0}`, false},
+		{`{"provider_batch_events":4097}`, false},
+		{`{"provider_read_buffer_bytes":15}`, false},
+		{`{"provider_read_buffer_bytes":1048577}`, false},
+	} {
+		s := fixtureSettings()
+		if err := json.Unmarshal([]byte(tc.config), &s); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Validate(); (err == nil) != tc.valid {
+			t.Fatalf("%s: %v", tc.config, err)
+		}
 	}
 }

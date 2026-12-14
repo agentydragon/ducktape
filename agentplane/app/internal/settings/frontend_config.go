@@ -18,11 +18,11 @@ type TraceSearchSettings struct {
 }
 
 type LangfuseSearchSettings struct {
-	BaseURL                          string `mapstructure:"base_url"`
-	ProjectID                        string `mapstructure:"project_id"`
-	SessionMetadataKey               string `mapstructure:"session_metadata_key"`
-	SandboxNamespaceMetadataKey      string `mapstructure:"sandbox_namespace_metadata_key"`
-	SandboxServiceAccountMetadataKey string `mapstructure:"sandbox_service_account_metadata_key"`
+	BaseURL                       string `mapstructure:"base_url"`
+	ProjectID                     string `mapstructure:"project_id"`
+	SessionMetadataKey            string `mapstructure:"session_metadata_key"`
+	SandboxIdentityMetadataKey    string `mapstructure:"sandbox_identity_metadata_key"`
+	SandboxIdentityUIDMetadataKey string `mapstructure:"sandbox_identity_uid_metadata_key"`
 }
 
 func (c FrontendConfig) validate() error {
@@ -40,8 +40,15 @@ func (c FrontendConfig) validate() error {
 		}
 		required["frontend_config.langfuse_search.project_id"] = langfuse.ProjectID
 		required["frontend_config.langfuse_search.session_metadata_key"] = langfuse.SessionMetadataKey
-		required["frontend_config.langfuse_search.sandbox_namespace_metadata_key"] = langfuse.SandboxNamespaceMetadataKey
-		required["frontend_config.langfuse_search.sandbox_service_account_metadata_key"] = langfuse.SandboxServiceAccountMetadataKey
+		hasIdentityKey := langfuse.SandboxIdentityMetadataKey != ""
+		hasIdentityUIDKey := langfuse.SandboxIdentityUIDMetadataKey != ""
+		if hasIdentityKey != hasIdentityUIDKey {
+			return fmt.Errorf("frontend_config.langfuse_search requires both Sandbox Identity metadata keys")
+		}
+		if hasIdentityKey {
+			required["frontend_config.langfuse_search.sandbox_identity_metadata_key"] = langfuse.SandboxIdentityMetadataKey
+			required["frontend_config.langfuse_search.sandbox_identity_uid_metadata_key"] = langfuse.SandboxIdentityUIDMetadataKey
+		}
 	}
 	for name, value := range required {
 		if value == "" {

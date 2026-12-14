@@ -12,8 +12,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 )
 
 const (
@@ -26,7 +27,9 @@ const (
 // The database URL is an explicit runtime input.
 // Service caller grants contain exact SPIFFE IDs.
 type config struct {
-	Namespace string `mapstructure:"sandbox_namespace"`
+	SubscriptionCutoverBefore string                    `mapstructure:"subscription_cutover_before"`
+	SubscriptionLimits        *store.SubscriptionLimits `mapstructure:"subscription_limits"`
+	Namespace                 string                    `mapstructure:"sandbox_namespace"`
 	// PolicyNamespace is the namespace of the PolicyService records this Dispatcher enforces.
 	PolicyNamespace string `mapstructure:"policy_namespace"`
 	// PolicyService serves Identity reads and workload authentication.
@@ -62,9 +65,9 @@ type config struct {
 
 func defaultConfig() config {
 	return config{
-		RunnerControlTargetTemplate: sandboxapi.RuntimeProxyTargetTemplate(),
+		RunnerControlTargetTemplate: environmentruntimeclient.TargetTemplate(),
 		// Omitted, the Environments Service in the Sandbox namespace, which also serves the Runtime proxy.
-		EnvironmentServiceTarget: sandboxapi.RuntimeProxyTargetTemplate(),
+		EnvironmentServiceTarget: environmentruntimeclient.TargetTemplate(),
 		QueueCap:                 1000, WatchLeaseSeconds: 300, RunnerTimeoutSeconds: 10,
 		MailboxMessageBodyBytes: 32 * 1024, MailboxMessagesPerSender: 128,
 		MailboxNoticeQuietSeconds: 2, MailboxNoticeMaxWaitSeconds: 10,
@@ -77,7 +80,7 @@ func loadConfig() (config, error) {
 		return config{}, fmt.Errorf("%s is required", settingPrefix+"CONFIG_FILE")
 	}
 	c := defaultConfig()
-	if _, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{}); err != nil {
+	if _, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{IgnoreUnknownFields: true, ForbiddenPaths: []string{"resolve_workloads_via_policy_service", "dispatcher_database_url", "delegation"}}); err != nil {
 		return config{}, configfile.RedactMapstructureError("Runner Gateway", err)
 	}
 	c.DispatcherDatabaseURL = os.Getenv(dispatcherDatabaseURLEnv)
@@ -163,6 +166,9 @@ func (c *config) validate() error {
 		if positive.value < 1 {
 			return fmt.Errorf("%s must be positive", positive.name)
 		}
+	}
+	if l := c.SubscriptionLimits; l != nil && (l.PerSession < 1 || l.SessionsPerIdentity < 1) {
+		return errors.New("subscription_limits requires positive active_per_session and sessions_per_identity")
 	}
 	if c.MailboxNoticeQuietSeconds < 0 || c.MailboxNoticeQuietSeconds > 3600 {
 		return errors.New("mailbox_notice_quiet_seconds must be 0 to 3600")

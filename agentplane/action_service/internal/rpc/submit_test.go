@@ -12,12 +12,14 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
+	"gopkg.in/yaml.v3"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 )
 
@@ -54,10 +56,10 @@ func exactActions(group string, names ...string) policyapi.Rule {
 func (s *served) bind(t *testing.T, rules ...policyapi.Rule) {
 	t.Helper()
 	s.namespace.identities.SeedDatabasePolicySet(t, "test-set", policyapi.PolicySetSpec{Rules: rules})
-	subject := reader.Identity{Name: s.caller.Identity.Name, UID: types.UID(s.caller.Identity.UID)}
+	subject := reader.Identity(s.caller.Identity)
 	s.removeCallerBinding(t)
 	s.namespace.identities.SeedDatabasePolicyBinding(t, testPolicyBinder, policyapi.PolicyBindingSpec{
-		Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: subject.Name}}, PolicySets: []string{"test-set"},
+		Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: subject.Name}}, PolicySetRefs: policyapi.RequestedSets([]string{"test-set"}),
 	})
 	if err := wait.PollUntilContextTimeout(t.Context(), 20*time.Millisecond, callDeadline, true, func(context.Context) (bool, error) {
 		bindings := s.index.ResolveBindings(subject)
@@ -98,6 +100,94 @@ func TestASubmissionNoPolicyDecidesWaitsForAnOperator(t *testing.T) {
 	read, err := s.client.GetActionRequest(as(t, callerCertificate), &action_servicepb.GetActionRequestRequest{RequestId: got.GetId()})
 	if err != nil || !proto.Equal(read.GetActionRequest(), got) {
 		t.Errorf("the stored request reads %v, %v; want the receipt", read, err)
+	}
+}
+
+func TestPolicyMatchesTheResolvedProfileAndArguments(t *testing.T) {
+	var groups catalog.Settings
+	if err := yaml.Unmarshal([]byte(`
+sessions:
+  title: Session controls
+  description: Queued Session changes
+  executor: {kind: session_dispatcher, description: Session Dispatcher}
+  actions:
+    change: {description: Choose an authority, allowed_profiles: [caller, service]}
+    single: {description: Use the configured authority, allowed_profiles: [caller]}
+`), &groups); err != nil {
+		t.Fatal(err)
+	}
+	const serviceDescription = "Use service\x00authority."
+	configured, err := catalog.New(groups, catalog.ExecutionProfiles{
+		"caller":  {Mode: "caller_identity", Description: "Use the submitting Identity."},
+		"service": {Mode: "action_service", Description: serviceDescription},
+	}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := serveWith(t, configured)
+	callerRule := exactActions("sessions", "change", "single")
+	callerRule.Policy.ExecutionProfileID = new("caller")
+	serviceRule := policyapi.Rule{Type: policyapi.ActionAutoApproveRuleType, Policy: &policyapi.ActionPolicy{
+		Type: "argument_schema", Actions: map[string]policyapi.ActionNames{"sessions": {"change"}},
+		ExecutionProfileID: new("service"),
+		Schema:             &runtime.RawExtension{Raw: []byte(`{"properties":{"target":{"const":"reviewed"}},"required":["target"]}`)},
+	}}
+	s.bind(t, exactActions("sessions", "change"), callerRule, serviceRule)
+
+	effective, err := s.client.GetActionPolicy(as(t, callerCertificate), &action_servicepb.GetActionPolicyRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := effective.GetActionPolicy().GetAutoApproveIf()
+	if len(rules) != 3 || rules[0].GetPolicy().ExecutionProfileId != nil || rules[1].GetPolicy().GetExecutionProfileId() != "caller" || rules[2].GetPolicy().GetExecutionProfileId() != "service" {
+		t.Fatalf("effective rules lost their profile selectors: %v", rules)
+	}
+	request := envelope(t, "profile", "sessions", "change", map[string]any{})
+	_, err = s.submitAs(t, callerCertificate, request)
+	wantCode(t, "ambiguous profile", err, codes.InvalidArgument)
+	request.ExecutionProfileId = new("other")
+	_, err = s.submitAs(t, callerCertificate, request)
+	wantCode(t, "disallowed profile", err, codes.InvalidArgument)
+	request.ExecutionProfileId = new("service")
+	request.DecidedOnly = true
+	_, err = s.submitAs(t, callerCertificate, request)
+	wantCode(t, "service profile with unmatched arguments", err, codes.PermissionDenied)
+	request.DecidedOnly = false
+	got, err := s.submitAs(t, callerCertificate, request)
+	profile := got.GetExecutionProfile()
+	if err != nil || got.GetState() != pending ||
+		profile.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE ||
+		profile.GetDescription() != serviceDescription {
+		t.Fatalf("service profile submission = %v, %v", got, err)
+	}
+	discovered, err := s.client.GetExecutionProfile(as(t, callerCertificate), &action_servicepb.GetExecutionProfileRequest{ProfileId: "service"})
+	if err != nil || !proto.Equal(discovered.GetExecutionProfile(), profile) {
+		t.Fatalf("discovered profile = %v, %v, want %v", discovered, err, profile)
+	}
+	read, err := s.client.GetActionRequest(as(t, callerCertificate), &action_servicepb.GetActionRequestRequest{RequestId: got.GetId()})
+	if err != nil || !proto.Equal(read.GetActionRequest().GetExecutionProfile(), profile) {
+		t.Fatalf("stored profile = %v, %v", read, err)
+	}
+	service, err := s.submitAs(t, callerCertificate, &action_servicepb.SubmitActionRequestRequest{
+		IdempotencyKey: "reviewed-service", Action: request.Action, Title: request.Title, ExecutionProfileId: new("service"),
+		Arguments: structOf(t, map[string]any{"target": "reviewed"}), DecidedOnly: true,
+	})
+	if err != nil || service.GetState() != allowed || service.GetExecutionProfile().GetId() != "service" {
+		t.Fatalf("service profile with matching rule = %v, %v", service, err)
+	}
+	request.IdempotencyKey = "caller-profile"
+	request.ExecutionProfileId = new("caller")
+	got, err = s.submitAs(t, callerCertificate, request)
+	if err != nil || got.GetState() != allowed || got.GetExecutionProfile().GetId() != "caller" {
+		t.Fatalf("caller profile submission = %v, %v", got, err)
+	}
+	stale := envelope(t, "stale-unprofiled-tool", "sessions", "single", map[string]any{})
+	stale.RequireUnprofiled = true
+	_, err = s.submitAs(t, callerCertificate, stale)
+	wantCode(t, "a direct tool discovered before its Action acquired a profile", err, codes.InvalidArgument)
+	implicit, err := s.submitAs(t, callerCertificate, envelope(t, "sole-profile", "sessions", "single", map[string]any{}))
+	if err != nil || implicit.GetState() != allowed || implicit.GetExecutionProfile().GetId() != "caller" {
+		t.Fatalf("single profile submission = %v, %v", implicit, err)
 	}
 }
 
@@ -349,7 +439,7 @@ func TestASubmittedRequestIsWatchedUntilItFinishesOrTheClientsDeadline(t *testin
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	pendingWatch, err := s.client.WatchActionRequest(context.WithValue(ctx, certificateConnectionKey{}, callerCertificate),
+	pendingWatch, err := s.client.WatchActionRequest(grpcmethods.Caller(ctx, callerCertificate),
 		&action_servicepb.WatchActionRequestRequest{RequestId: waiting.GetId(), Until: action_servicepb.WatchUntil_WATCH_UNTIL_DECISION})
 	if err != nil {
 		t.Fatal(err)
@@ -357,7 +447,7 @@ func TestASubmittedRequestIsWatchedUntilItFinishesOrTheClientsDeadline(t *testin
 	if frame, err := pendingWatch.Recv(); err != nil || frame.GetActionRequest().GetState() != pending {
 		t.Errorf("first frame %v, %v; want the pending receipt", frame, err)
 	}
-	wantEnd(t, "a watch past the client's deadline", pendingWatch, codes.DeadlineExceeded)
+	grpcstream.WantEnd(t, "a watch past the client's deadline", pendingWatch, codes.DeadlineExceeded)
 }
 
 func TestTheHTTPFacadeSubmits(t *testing.T) {

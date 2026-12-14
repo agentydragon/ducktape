@@ -1,0 +1,12 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "servicecmd",
+    srcs = ["command.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/servicecmd",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "//agentplane/observability",
+        "//agentplane/postgres/migrate",
+    ],
+)

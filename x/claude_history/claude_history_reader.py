@@ -14,6 +14,7 @@ from anthropic.types.text_block import TextBlock
 from anthropic.types.thinking_block import ThinkingBlock
 from anthropic.types.tool_use_block import ToolUseBlock
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
 
 
 class UserMessage(BaseModel):
@@ -28,24 +29,28 @@ class UserMessage(BaseModel):
 class SummaryEntry(BaseModel):
     """Summary metadata for a session"""
 
+    model_config = ConfigDict(alias_generator=to_camel)
+
     type: Literal["summary"] = "summary"
     summary: str
-    leaf_uuid: str = Field(alias="leafUuid")
+    leaf_uuid: str
 
 
 class MessageEntry(BaseModel):
     """Entry in the JSONL file - Claude Code wrapper around Anthropic Message"""
 
-    parent_uuid: str | None = Field(None, alias="parentUuid")
-    is_sidechain: bool = Field(False, alias="isSidechain")
-    user_type: str | None = Field(None, alias="userType")
+    model_config = ConfigDict(alias_generator=to_camel)
+
+    parent_uuid: str | None = None
+    is_sidechain: bool = False
+    user_type: str | None = None
     cwd: str | None = None
-    git_branch: str | None = Field(None, alias="gitBranch")
-    session_id: str | None = Field(None, alias="sessionId")
+    git_branch: str | None = None
+    session_id: str | None = None
     version: str | None = None
     type: Literal["user", "assistant"]
     message: UserMessage | Message | None = None  # User or Assistant message
-    request_id: str | None = Field(None, alias="requestId")
+    request_id: str | None = None
     uuid: str
     timestamp: str
 

@@ -12,11 +12,11 @@ rendering, scroll anchoring, sending commands — is shared.
 
 Electric sits behind one module on each side:
 
-- **Backend:** `agentplane/app/internal/electricproxy/electric.go` holds `ElectricProxy` and the
-  `/threads/{thread_id}/sync/*` handler. The app composes it in `internal/server/runtime.go`
-  when `electric_url` is set and mounts it in `internal/server/routes.go`. Its
-  `ThreadEpochStore.CurrentEpoch` adapter checks the current History projection epoch for **P7**. The browser reads projection scope from History's generated
-  HTTP facade and follows `WatchSessionSummaries` while the first fold is absent or an epoch retires.
+- The **backend** mounts `ElectricProxy` at `/threads/{thread_id}/sync/*` when `electric_url` is set.
+  The [proxy](../../app/internal/electricproxy/electric.go) calls History’s `GetSessionSummary`
+  to check the current projection epoch for **P7**. The browser reads projection scope from
+  History's generated HTTP facade and follows `WatchSessionSummaries` while the first fold is
+  absent or an epoch retires.
 - **Frontend:** `thread_sync.ts` defines the `ThreadSync` interface, and `page.tsx`
   reads only that, from a context `shell/app.tsx` fills. `electric/sync.tsx` implements it as
   `threadSync`, on the raw `@electric-sql/client`.

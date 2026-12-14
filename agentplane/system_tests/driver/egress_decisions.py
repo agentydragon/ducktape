@@ -4,8 +4,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from agentplane.egress.api.admin import egress_admin_pb2 as pb, egress_admin_pb2_grpc as rpc
-from agentplane.egress.api.rules import egress_rules_pb2
 from agentplane.grpc.calls import dial
+from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import forward
 from agentplane.system_tests.driver.tls import service_svid_credentials
@@ -30,8 +30,11 @@ async def watch_client(cluster: Cluster, *, svid_secret: str) -> AsyncIterator[r
         yield stub
 
 
-async def snapshot_identity(stub: rpc.EgressAdminAsyncStub, identity_name: str) -> list[pb.Decision]:
-    return await _snapshot(stub, pb.DecisionFilter(identity=egress_rules_pb2.IdentitySubject(name=identity_name)))
+async def snapshot_exact_identity(
+    stub: rpc.EgressAdminAsyncStub, identity_name: str, identity_uid: str
+) -> list[pb.Decision]:
+    identity = identity_pb2.Identity(name=identity_name, uid=identity_uid)
+    return await _snapshot(stub, pb.DecisionFilter(exact_identity=identity))
 
 
 async def _snapshot(stub: rpc.EgressAdminAsyncStub, decision_filter: pb.DecisionFilter) -> list[pb.Decision]:

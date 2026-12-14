@@ -1,6 +1,4 @@
-load("@aspect_rules_py//py:defs.bzl", "py_image_layer", aspect_py_binary = "py_binary")
-load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
-load("//devinfra/oci:py_image.bzl", "py_image_entrypoint", "py_image_env")
+load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 py_library(
@@ -21,36 +19,12 @@ py_library(
     ],
 )
 
-aspect_py_binary(
-    name = "server_bin",
-    main = "server.py",
-    deps = [":server"],
-)
-
-py_image_layer(
-    name = "server_layers",
-    binary = ":server_bin",
-    group = "1000",
-    owner = "1000",
-)
-
-oci_image(
+py_oci_image(
     name = "image",
-    base = "@debian_trixie_slim_linux_amd64",
-    entrypoint = py_image_entrypoint("server_bin"),
-    env = py_image_env(binary_name = "server_bin"),
-    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
-    tars = [
-        ":server_layers",
-    ],
-    user = "1000:1000",
+    layer_name = "server_layers",
+    local_repo = "mcp-oauth-facade",
+    module = "server",
     visibility = ["//visibility:public"],
-)
-
-oci_load(
-    name = "load",
-    image = ":image",
-    repo_tags = ["mcp-oauth-facade:latest"],
 )
 
 py_library(
@@ -60,9 +34,9 @@ py_library(
         ":tool_filter",
         "//mcp_infra:persistence",
         "//mcp_infra/authentik_auth:config",
+        "//util:yaml_file_settings",
         "@pypi//pydantic",
         "@pypi//pydantic_settings",
-        "@pypi//pyyaml",
     ],
 )
 
@@ -81,8 +55,6 @@ py_test(
     deps = [
         ":tool_filter",
         "//:conftest",
-        "@pypi//fastmcp_slim",
-        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
@@ -126,10 +98,9 @@ py_test(
     srcs = ["test_proxy.py"],
     deps = [
         ":config",
-        ":proxy",
+        ":server",
         ":tool_filter",
         "//:conftest",
-        "//mcp_infra/authentik_auth:config",
         "//mcp_infra/testing:remote_server",
         "@pypi//fastmcp_slim",
         "@pypi//pydantic",

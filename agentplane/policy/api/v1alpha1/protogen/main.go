@@ -16,11 +16,20 @@ import (
 )
 
 var types = []string{
-	"RoleRef", "Rule", "SandboxTargets", "SandboxTarget", "EnvironmentSelector", "BoundIdentitySelector", "CredentialRef", "ActionPolicy", "PolicySetSpec", "MissingRole", "Status", "IdentityRef", "Subject", "PolicyBindingSpec",
+	"RoleRef", "Rule", "SandboxTargets", "SandboxTarget", "EnvironmentSelector", "BoundIdentitySelector", "CredentialRef", "ActionPolicy", "PolicySetSpec", "MissingRole", "Status", "IdentityRef", "Subject", "SetReference", "PolicyBindingSpec",
 	"KubernetesRule", "KubernetesRoleSetSpec", "ServiceAccountTarget",
-	"GitSmartHTTPRule", "GitPushRule", "GitHubAPIRule", "GitHubPullRequestRule", "GitHubPRCreate", "GitHubPRAuthor", "GitHubStackRule", "GitHubStackMemberSelector",
-	"ServiceAccountGrantSpec", "ServiceAccountGrantStatus", "ManagedServiceAccountSpec", "CreatedServiceAccount",
-	"ManagedServiceAccountStatus",
+	"GitSmartHTTPRule", "GitPushRule", "GitHubAPIRule", "GitHubPullRequestRule", "GitHubPRCreate", "GitHubPRAuthor", "GitHubStackRule", "GitHubStackMemberSelector", "PostgresRule", "SessionIdentity",
+	"ServiceAccountGrantSpec", "ServiceAccountGrantStatus",
+}
+
+// These fields belonged to Crossplane declarations, not PolicyService resources. Keep their
+// protobuf numbers and JSON names reserved after moving the declaration inputs to the provider API.
+var reservedFields = map[string][]struct {
+	number int
+	name   string
+}{
+	"PolicyBindingSpec":       {{number: 2, name: "policy_sets"}, {number: 4, name: "policy_set_uids"}},
+	"ServiceAccountGrantSpec": {{number: 2, name: "role_sets"}, {number: 4, name: "role_set_uids"}},
 }
 
 func main() {
@@ -85,16 +94,33 @@ message IdentitySpec {
 			}
 			tag := reflect.StructTag(raw)
 			jsonName := strings.Split(tag.Get("json"), ",")[0]
-			number, err := strconv.Atoi(tag.Get("proto"))
+			numberTag, option, _ := strings.Cut(tag.Get("proto"), ",")
+			number, err := strconv.Atoi(numberTag)
 			if err != nil || number <= 0 || seen[number] {
 				panic("invalid proto tag: " + name + "." + field.Names[0].Name)
 			}
 			seen[number] = true
+			// A Crossplane authoring field can outlive its service representation.
+			switch option {
+			case "reserved":
+				fmt.Printf("  reserved %d;\n  reserved %q;\n", number, snake(jsonName))
+				continue
+			case "":
+			default:
+				panic("invalid proto option: " + option)
+			}
 			typ, err := protoType(field.Type)
 			if err != nil {
 				panic(fmt.Sprintf("%s.%s: %v", name, field.Names[0].Name, err))
 			}
 			fmt.Printf("  %s %s = %d [json_name = %q];\n", typ, snake(jsonName), number, jsonName)
+		}
+		for _, field := range reservedFields[name] {
+			if seen[field.number] {
+				panic("duplicate reserved proto tag: " + name)
+			}
+			seen[field.number] = true
+			fmt.Printf("  reserved %d;\n  reserved %q;\n", field.number, field.name)
 		}
 		fmt.Print("}\n\n")
 	}
@@ -103,6 +129,9 @@ message IdentitySpec {
 func protoType(expr ast.Expr) (string, error) {
 	switch x := expr.(type) {
 	case *ast.StarExpr:
+		if scalar, ok := x.X.(*ast.Ident); ok && (scalar.Name == "string" || scalar.Name == "bool") {
+			return "optional " + scalar.Name, nil
+		}
 		return protoType(x.X)
 	case *ast.ArrayType:
 		t, err := protoType(x.Elt)
@@ -115,6 +144,9 @@ func protoType(expr ast.Expr) (string, error) {
 		if !ok || key.Name != "string" {
 			return "", fmt.Errorf("map key must be string")
 		}
+		if v, ok := x.Value.(*ast.Ident); ok && v.Name == "string" {
+			return "map<string, string>", nil
+		}
 		if v, ok := x.Value.(*ast.Ident); ok && v.Name == "ActionNames" {
 			return "map<string, google.protobuf.ListValue>", nil
 		}
@@ -125,6 +157,8 @@ func protoType(expr ast.Expr) (string, error) {
 			return "string", nil
 		case "bool":
 			return "bool", nil
+		case "int32":
+			return "int32", nil
 		default:
 			for _, name := range types {
 				if x.Name == name {

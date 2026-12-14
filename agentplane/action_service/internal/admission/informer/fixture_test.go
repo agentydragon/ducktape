@@ -10,9 +10,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -39,17 +37,12 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	prefix := fmt.Sprintf("test-%d", fixtures.Add(1))
-	scheme := runtime.NewScheme()
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	objects := fake.NewClientBuilder().WithScheme(scheme).Build()
 	f := &fixture{
 		t:      t,
 		policy: prefix + "-policy", callers: prefix + "-callers", elsewhere: prefix + "-elsewhere",
 	}
-	f.identities = policyservicetesting.New(t, objects, f.policy, peertls.SessionsURI)
-	f.otherPolicies = policyservicetesting.New(t, objects, f.elsewhere, peertls.SessionsURI)
+	f.identities = policyservicetesting.New(t, f.policy, peertls.SessionsURI)
+	f.otherPolicies = policyservicetesting.New(t, f.elsewhere, peertls.SessionsURI)
 	return f
 }
 
@@ -97,7 +90,7 @@ func (f *fixture) policySet(name string, rules ...policyapi.Rule) *policyapi.Pol
 func (f *fixture) policyBinding(namespace, name string, subject reader.ServiceAccount, sets ...string) *policyapi.PolicyBinding {
 	return &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
-		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySets: sets},
+		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: policyapi.RequestedSets(sets)},
 	}
 }
 

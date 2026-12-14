@@ -61,6 +61,12 @@ require (
 	go.uber.org/zap v1.28.0
 )
 
+// The sampler shares immutable tool-call indexes between native context snapshots.
+require (
+	github.com/hashicorp/go-immutable-radix/v2 v2.1.0
+	github.com/hashicorp/golang-lru/v2 v2.0.7 // indirect
+)
+
 // Direct dependency for the central sampler's view_image decoding and resizing
 require golang.org/x/image v0.48.0
 
@@ -68,6 +74,13 @@ require golang.org/x/image v0.48.0
 require (
 	github.com/moby/moby/client v0.6.3
 	github.com/testcontainers/testcontainers-go v0.45.0
+)
+
+// Direct dependencies for the Agentplane PostgreSQL egress wire core.
+require (
+	github.com/jackc/pgx/v5 v5.7.5
+	github.com/xdg-go/scram v1.4.0
+	github.com/xdg-go/stringprep v1.0.4 // indirect
 )
 
 // Direct dependencies for Agentplane service configuration
@@ -140,6 +153,10 @@ require (
 	github.com/coreos/go-iptables v0.8.0
 	github.com/vishvananda/netlink v1.3.1
 )
+
+// Direct dependencies for agentplane/action_service/internal/shellpreview, which redraws an
+// Action's recorded shell command for the operator.
+require mvdan.cc/sh/v3 v3.14.1
 
 // Indirect dependencies (merged from genkit and worthy go.mods)
 require (

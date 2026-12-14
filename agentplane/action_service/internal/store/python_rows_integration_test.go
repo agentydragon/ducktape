@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -72,8 +73,8 @@ func TestRequestsPythonStoredAreReadAndWrittenBack(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			sameJSON(t, stored, vector.Stored.Action)
-			sameJSON(t, read.Arguments, vector.Stored.Arguments)
+			jsonassert.SameValue(t, stored, vector.Stored.Action)
+			jsonassert.SameValue(t, read.Arguments, vector.Stored.Arguments)
 			if read.Title != vector.Stored.Title || !reflect.DeepEqual(read.Description, vector.Stored.Description) {
 				t.Errorf("read title and description %q, %v; Python stored %q, %v", read.Title, read.Description,
 					vector.Stored.Title, vector.Stored.Description)
@@ -88,7 +89,7 @@ func TestRequestsPythonStoredAreReadAndWrittenBack(t *testing.T) {
 			if group != sent.Action.Group || name != sent.Action.Name {
 				t.Errorf("typed action identity = %q/%q, want %q/%q", group, name, sent.Action.Group, sent.Action.Name)
 			}
-			sameJSON(t, f.document(t, `SELECT arguments FROM action_request WHERE id = $1`, written.ID), vector.Stored.Arguments)
+			jsonassert.SameValue(t, f.document(t, `SELECT arguments FROM action_request WHERE id = $1`, written.ID), vector.Stored.Arguments)
 			if postgres.Count(t, f.db, `SELECT count(*) FROM action_request WHERE id = $1 AND title = $2 AND description IS NOT DISTINCT FROM $3`,
 				written.ID, vector.Stored.Title, vector.Stored.Description) != 1 {
 				t.Errorf("the title and description were not stored as Python stored them")

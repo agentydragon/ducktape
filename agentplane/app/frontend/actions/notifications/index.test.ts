@@ -102,6 +102,7 @@ describe("action notification formatting", () => {
       formatActionNotification(
         actionRequest({
           action: { group, name },
+          presentationContract: group === "google_calendar" ? `${group}.${name}` : "",
           arguments: { name: "private-resource-name" },
           title: "",
           description: "Check the reviewed request.",
@@ -110,17 +111,36 @@ describe("action notification formatting", () => {
     ).toEqual({ title, text: "Check the reviewed request." });
   });
 
+  it("keeps automation targets and configuration out of the push notification", () => {
+    expect(
+      formatActionNotification(
+        actionRequest({
+          action: { group: "home_assistant", name: "ha_config_set_automation" },
+          arguments: { identifier: "automation.study", config: { alias: "Private schedule" } },
+          title: "",
+          description: "Check the schedule.",
+        })
+      )
+    ).toEqual({ title: "Review automation configuration change", text: "Check the schedule." });
+  });
+
   it.each([
     ["environments", "list", "List environments"],
     ["environments", "get", "Inspect environment review-box"],
     ["environments", "resume", "Resume environment review-box"],
     ["sessions", "create", "Create Session"],
-    ["sessions", "get", "Inspect Session"],
+    ["sessions", "get_session", "Read Dispatcher Session"],
+    ["sessions", "list_sessions", "List Sessions"],
+    ["sessions", "get_dispatch", "Read input delivery"],
     ["sessions", "submit_input", "Submit Session input"],
-    ["sessions", "observe_input", "Observe Session input"],
     ["sessions", "cancel_input", "Cancel Session input"],
     ["sessions", "interrupt_turn", "Interrupt Session turn"],
-    ["sessions", "read_turns", "Read Session turns"],
+    ["sessions", "change_model", "Change Session model"],
+    ["sessions", "change_reasoning_effort", "Change Session reasoning effort"],
+    ["history", "get_session_summary", "Read Session summary"],
+    ["history", "read_session_events", "Read Session events"],
+    ["history", "read_turns", "Read Session turns"],
+    ["history", "wait_for_turn", "Wait for a Session turn"],
   ])("formats %s / %s", (group, name, title) => {
     expect(
       formatActionNotification(
@@ -227,6 +247,7 @@ describe("action notification formatting", () => {
   it("uses Tana's human-facing Action description in the notification title", () => {
     const request = actionRequest({
       action: { group: "tana", name: "get_or_create_calendar_node" },
+      presentationContract: "tana.get_or_create_calendar_node",
       arguments: { workspaceId: "workspace-1", granularity: "week" },
       title: "Prepare this week's planning page",
       description: "Create the planning page if it does not exist.",
@@ -241,6 +262,7 @@ describe("action notification formatting", () => {
   it("uses Tana operation titles without adding resolved node or argument data to push", () => {
     const request = actionRequest({
       action: { group: "tana", name: "set_field_content" },
+      presentationContract: "tana.set_field_content",
       arguments: { nodeId: "private-id", attributeId: "private-field", content: "private value" },
       title: "Update the planning page",
       description: "Review the requested update.",
@@ -261,7 +283,8 @@ describe("action notification formatting", () => {
 
     for (const [name, actionTitle] of cases) {
       const request = actionRequest({
-        action: { group: "grocy_sf", name },
+        action: { group: "renamed-mount", name },
+        presentationContract: `grocy.${name}`,
         arguments: {},
         title: "Check the pantry service",
         description: "Read-only Grocy request.",
@@ -276,7 +299,8 @@ describe("action notification formatting", () => {
 
   it("adds Gmail's draft description through the shared notification title combiner", () => {
     const request = actionRequest({
-      action: { group: "gmail", name: "drafts_create" },
+      action: { group: "mail-alias", name: "drafts_create" },
+      presentationContract: "gmail.drafts_create",
       arguments: { to: ["reader@example.com"], subject: "Release notes", body: "Ready to review." },
       title: "Prepare the release email",
       description: "Check the recipients and body before approving.",
@@ -290,7 +314,8 @@ describe("action notification formatting", () => {
 
   it("uses Gmail's thread-search description without duplicating a matching caller title", () => {
     const request = actionRequest({
-      action: { group: "gmail", name: "threads_list" },
+      action: { group: "mail-alias", name: "threads_list" },
+      presentationContract: "gmail.threads_list",
       arguments: { q: "from:alerts@example.com" },
       title: "Gmail: Search threads",
       description: null,
@@ -320,7 +345,8 @@ describe("action notification formatting", () => {
     ["threads_get", "Read Gmail thread"],
   ])("formats the Gmail notification for %s using caller-approved copy", (name, title) => {
     const request = actionRequest({
-      action: { group: "gmail", name },
+      action: { group: "renamed-mount", name },
+      presentationContract: `gmail.${name}`,
       arguments: { to: ["test-address@example.com"], subject: "Private example subject" },
       title: "Review Gmail access",
       description: null,
@@ -407,6 +433,7 @@ describe("action notification formatting", () => {
   it("names a GitHub push's target and lists its commit message and first files by UTF-8 size", () => {
     const request = actionRequest({
       action: { group: "github", name: "push_files" },
+      presentationContract: "github.push_files",
       arguments: {
         owner: "test-owner",
         repo: "test-repo",
@@ -439,6 +466,7 @@ describe("action notification formatting", () => {
   it("names what a GitHub pull request update changes and shows the new text", () => {
     const request = actionRequest({
       action: { group: "github", name: "update_pull_request" },
+      presentationContract: "github.update_pull_request",
       arguments: {
         owner: "test-owner",
         repo: "test-repo",
@@ -460,6 +488,7 @@ describe("action notification formatting", () => {
   it("uses the caller's description when a pull request update carries no new text", () => {
     const request = actionRequest({
       action: { group: "github", name: "update_pull_request" },
+      presentationContract: "github.update_pull_request",
       arguments: { owner: "test-owner", repo: "test-repo", pullNumber: 7, draft: false },
       title: "Ready the test PR",
       description: "CI is green.",
@@ -474,6 +503,7 @@ describe("action notification formatting", () => {
   it("names a GitHub branch with its source and repository", () => {
     const request = actionRequest({
       action: { group: "github", name: "create_branch" },
+      presentationContract: "github.create_branch",
       arguments: { owner: "test-owner", repo: "test-repo", branch: "test-branch", from_branch: "test-base" },
       title: "Create the test branch",
       description: "Branch for the test change.",
@@ -488,6 +518,7 @@ describe("action notification formatting", () => {
   it("names a GitHub pull request's base and title, then its head, settings and description", () => {
     const request = actionRequest({
       action: { group: "github", name: "create_pull_request" },
+      presentationContract: "github.create_pull_request",
       arguments: {
         owner: "test-owner",
         repo: "test-repo",
@@ -513,6 +544,7 @@ describe("action notification formatting", () => {
     (name) => {
       const request = actionRequest({
         action: { group: "github", name },
+        presentationContract: `github.${name}`,
         arguments: { owner: "test-owner", repo: "test-repo", unshown: true },
         title: "Review the GitHub change",
         description: "Caller description.",

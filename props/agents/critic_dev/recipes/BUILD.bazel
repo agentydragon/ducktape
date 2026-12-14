@@ -115,7 +115,6 @@ py_test(
         "//props:conftest",
         "//props/agents/critic_dev/testing:mocks",
         "//props/agents/critic_dev/testing:orchestration_fixtures",
-        "//props/agents/grader:tools",
         "//props/agents/grader/testing:mocks",
         "//props/agents/testing:e2e_pytest_plugins",
         "//props/core:ids",

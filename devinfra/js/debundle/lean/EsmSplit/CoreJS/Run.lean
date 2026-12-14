@@ -1,26 +1,32 @@
-import EsmSplit.CoreJS.Decode
-import EsmSplit.CoreJS.Eval
-import EsmSplit.CoreJS.Fragment
-import EsmSplit.CoreJS.FromESTree
-import EsmSplit.ESTreeUnits
+module
+
+public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.FromESTree
+public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
+public import EsmSplit.ESTreeUnits
+
+public section
 
 /-!
 # CoreJS: the `corejs` executable
 
-`corejs programs.jsonl [--fuel N]` runs each line, a program as `to_core.mjs` writes it, and prints one line for it:
+`corejs --ast dumps.jsonl` runs annotated ESTree dumps and prints one line for each:
 `{"out": […], "end": "normal" | "throw" | "unknown" | "fuel" | "malformed", "detail": …, "region": …, "order": […],
 "world": …, "left": …, "hostLeft": …, "state": …}`. `out` has one entry for each `console.log`. `detail` describes a thrown value as
 `differential.mjs` describes Node's, or says which unknown code the run reached; `region` is 1 + the identity of the
 statement it ended in; `order` is the order in which the modules run; `state` is a hash of every object and binding
-of the final state, with its address.
-
-`corejs --ast dumps.jsonl` runs the same interpreter on annotated ESTree dumps. Each line is an entry module,
+of the final state, with its address. Each line is an entry module,
 optionally with `"entry"`, its filename (default `main`), and `"providers"`: its relative dependencies by
 resolved filename, which may import the entry back. The entry point in
 `CoreJSMain.lean` lowers them through `LinkedInput.program`, the lowering that certification uses.
 An unsupported AST produces a `malformed` result with its reason.
 
-**The world of a run** is a recording. A program may come with `"world": [call, …]`, the calls of host functions that
+`corejs --ast-ecmascript dumps.jsonl` uses a fresh standalone realm. Its integer typed-array
+bindings live in the heap. Other ambient reads use the ECMAScript world. No recording is
+accepted. Unsupported operations stop with `unknown`.
+
+**The default world of a run** is a recording. A program may come with `"world": [call, …]`, the calls of host functions that
 a run of the program in Node made, in order, each with how it ended. The model runs in the world that answers exactly
 those calls: the next call of the model has to be the next one of the recording, the same function with the same
 receiver and arguments, and ends as it did there. `world` in the output says where the model's calls left the
@@ -33,8 +39,11 @@ what `typeof` gives for host values. `"hostInObjects"` classifies identities who
 `"symbolConstructor": true` supplies the stable, effect-free observation of the ambient `Symbol` intrinsic, and
 `"forRegistry"`/`"keyForRegistry": true` that of its unreplaced `for`/`keyFor` method.
 
+The runner applies the standard ECMAScript host premises before replaying recorded observations and calls. This maps
+known built-in references to their modeled identities; other host reads and calls still use the recording.
+
 `corejs --host-names` prints the members the model gives the host's prototypes, and the host functions it asks the
-world about. `corejs --footprints` checks footprints against a program (`checkFootprints`).
+world about.
 -/
 
 open Lean (Json)
@@ -89,6 +98,7 @@ def Request.fill (regs : Array WVal) (r : Request) : Request :=
   | .delete o k => .delete (v o) (v k)
   | .has k o => .has (v k) (v o)
   | .keys o => .keys (v o)
+  | .stringKeys o => .stringKeys (v o)
   | .numericArray o => .numericArray (v o)
   | .setEntry receiver index => .setEntry (v receiver) index
   | .call f this args => .call (v f) (v this) (args.map v)
@@ -157,6 +167,7 @@ def Replay.told (told : Told) (st : Replay) : Request × Replay :=
 def samePrimitive : Primitive → Primitive → Bool
   | .undef, .undef | .null, .null => true
   | .bool a, .bool b => a == b
+  | .bigint a, .bigint b => a == b
   | .num a, .num b => (a.isNaN && b.isNaN) || a.toBits == b.toBits
   | .str a, .str b => a == b
   | _, _ => false
@@ -170,6 +181,7 @@ def showPrimitive : Primitive → String
   | .undef => "undefined"
   | .null => "null"
   | .bool b => toString b
+  | .bigint n => toString n ++ "n"
   | .num n => Num.toString n
   | .str s => s.quote
 
@@ -205,8 +217,8 @@ def replay (calls : List Recorded) (scripts : Scripts := [])
 
 namespace Decode
 
-/-- A primitive: `["u"]`, `["n"]`, `["b", true]`, `["d", bits]`, `["s", text]` with well-formed
-Unicode text, or `["s16", units]` with the UTF-16 code units of any string. -/
+/-- A primitive: `["u"]`, `["n"]`, `["b", true]`, `["d", bits]`, `["bi", decimal]` for a BigInt, `["s", text]`
+with well-formed Unicode text, or `["s16", units]` with the UTF-16 code units of any string. -/
 def primitive (j : Json) : Except String Primitive := do
   match (← j.getArr?).toList with
   | [.str "u"] =>
@@ -221,6 +233,10 @@ def primitive (j : Json) : Except String Primitive := do
       pure (.num (Float.ofBits bits.toUInt64))
     | none =>
       throw s!"not the bits of a number: {hex}"
+  | [.str "bi", .str decimal] =>
+    match decimal.toInt? with
+    | some n => pure (.bigint n)
+    | none => throw s!"not a BigInt in decimal: {decimal}"
   | [.str "s", .str s] =>
     pure (.str s)
   | [.str "s16", .arr units] =>
@@ -239,14 +255,24 @@ def errorKind : String → Except String ErrorKind
   | "SyntaxError" => pure .syntax
   | "RangeError" => pure .range
   | "URIError" => pure .uri
+  | "EvalError" => pure .eval
   | name => throw s!"an error the model has no kind for: {name}"
+
+/-- A replay can supply its own host identity named, for example, "Object.assign".
+Only prototype methods and cataloged namespace members use intrinsic handles here.
+Scripted host values retain the names used by hostScripts and hostTypes. -/
+private def recordedMemberHandle (owner key : String) : String :=
+  if owner.endsWith ".prototype" || owner == "Reflect" ||
+      ((hostNamespaces.lookup owner).getD []).contains key then
+    (IntrinsicIdentity.member owner key).handle
+  else owner ++ "." ++ key
 
 /-- A call records a return, throw, engine error, or an unrepresentable host result. -/
 def recorded (j : Json) : Except String Recorded := do
   let name ← j.getObjValAs? String "fn"
   let fn := match name.splitOn "." with
-    | [owner, key] => if ((hostNamespaces.lookup owner).getD []).contains key then
-        (IntrinsicIdentity.staticMethod owner key).handle else name
+    | [owner, "prototype", key] => recordedMemberHandle (owner ++ ".prototype") key
+    | [owner, key] => recordedMemberHandle owner key
     | _ => name
   let this ← j.getObjVal? "this" >>= primitive
   let args ← (← j.getObjVal? "args" >>= Json.getArr?).toList.mapM primitive
@@ -283,6 +309,7 @@ def primName : String → Except String Prim
   | "defineProperties" => pure .defineProperties
   | "defineProperty" => pure .defineProperty
   | "getOwnPropertyDescriptor" => pure .getOwnPropertyDescriptor
+  | "hasOwnProperty" => pure .hasOwnProperty
   | "create" => pure .create
   | "getPrototypeOf" => pure .getPrototypeOf
   | "setPrototypeOf" => pure .setPrototypeOf
@@ -423,10 +450,12 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
       (← all.getArr?).toList.mapM fun m => do
         match (← m.getArr?).toList with
         | [.str receiver, .str key] =>
-          if ((hostNamespaces.lookup receiver).getD []).contains key then
-            let owner := if receiver == "Math" then IntrinsicName.math else receiver
-            pure (HostRef.property owner key, (IntrinsicIdentity.staticMethod receiver key).handle)
-          else pure (HostRef.property receiver key, s!"{receiver}.{key}")
+          let owner :=
+            if receiver == "Math" && ((hostNamespaces.lookup receiver).getD []).contains key then
+              IntrinsicName.math
+            else if receiver == "Reflect" then IntrinsicName.reflect
+            else receiver
+          pure (HostRef.property owner key, recordedMemberHandle receiver key)
         | _ => throw s!"not a host member: {m.compress}"
     | .error _ => pure []
   -- `"hostBindings": [name, …]`: a global binding that reads as the host value `name`.
@@ -438,7 +467,7 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
     | .error _ => pure []
   return symbolRefs ++
       (if symbolConstructor then [(.binding "Symbol", IntrinsicName.symbol)] else []) ++
-      registry.map (fun key => (.property IntrinsicName.symbol key, IntrinsicName.ofPath s!"Symbol.{key}")) ++ members ++ bindings
+      registry.map (fun key => (.property IntrinsicName.symbol key, (IntrinsicIdentity.member "Symbol" key).handle)) ++ members ++ bindings
 
 end Decode
 
@@ -448,17 +477,19 @@ def describe {W : World} (s : State W) : Val → String
   | .undef => "undefined"
   | .null => "null"
   | .bool b => if b then "boolean:true" else "boolean:false"
+  | .bigint n => "bigint:" ++ toString n
   | .num n => "number:" ++ Num.toString n
   | .str x => "string:" ++ toString x
-  | .wellKnownSymbol sym => s!"symbol:Symbol({sym.description})"
-  | .symbol _ => "symbol"
-  | .registeredSymbol key => s!"symbol:Symbol({key})"
+  | .symbol (.wellKnown sym) => s!"symbol:Symbol({sym.description})"
+  | .symbol (.fresh _) => "symbol"
+  | .symbol (.registered key) => s!"symbol:Symbol({key})"
   | .obj a => if isCallable s (.obj a) then "function" else "object"
   | .error .type _ => "TypeError"
   | .error .reference _ => "ReferenceError"
   | .error .syntax _ => "SyntaxError"
   | .error .range _ => "RangeError"
   | .error .uri _ => "URIError"
+  | .error .eval _ => "EvalError"
   | .host _ => "host"
 
 private def showSymbol (a : Addr) : String :=
@@ -469,20 +500,21 @@ def showVal : Val → String
   | .undef => "undefined"
   | .null => "null"
   | .bool b => toString b
+  | .bigint n => s!"bigint:{n}"
   | .num n => s!"#{n.toBits}"
   | .str x => x.quote
-  | .wellKnownSymbol sym => sym.description
-  | .symbol a => showSymbol a
-  | .registeredSymbol key => s!"Symbol.for({key.quote})"
+  | .symbol (.wellKnown sym) => sym.description
+  | .symbol (.fresh a) => showSymbol a
+  | .symbol (.registered key) => s!"Symbol.for({key.quote})"
   | .obj a => s!"@{a.region}.{a.index}"
   | .error kind msg => s!"error {reprStr kind} {msg}"
   | .host name => s!"host {name}"
 
 private def showKey : PropertyKey → String
   | .str k => (Json.str k).compress
-  | .wellKnownSymbol sym => sym.description
-  | .symbol a => showSymbol a
-  | .registeredSymbol key => s!"Symbol.for({key.quote})"
+  | .symbol (.wellKnown sym) => sym.description
+  | .symbol (.fresh a) => showSymbol a
+  | .symbol (.registered key) => s!"Symbol.for({key.quote})"
 
 def showAddr (a : Addr) : String :=
   s!"@{a.region}.{a.index}"
@@ -509,12 +541,16 @@ def showCode : Code → String
     s!"closure {f.name} {f.params} {env.vars.map fun (x, a) => (x, showAddr a)} {showVal env.this} {fields.map fun (k, _) => showKey k}"
   | .host name => s!"host {name}"
   | .opaque code part cells ctor => s!"opaque {code} {part} {cells.map (·.map showAddr)} {ctor}"
+  | .awaitResume rest env _ promise rejected =>
+    s!"await resume {rest.length} {env.vars.map fun (x, a) => (x, showAddr a)} {showAddr promise} {rejected}"
+  | .awaitContinuation frames promise rejected =>
+    s!"await continuation {frames.length} {showAddr promise} {rejected}"
 
 def showObj (o : Obj) : String :=
   let promise :=
     match o.promise with
     | none => ""
-    | some .pending => " promise: pending"
+    | some (.pending reactions) => s!" promise: pending {reactions.length} reactions"
     | some (.fulfilled value) => s!" promise: fulfilled {showVal value}"
     | some (.rejected reason) => s!" promise: rejected {showVal reason}"
   s!"{o.proto.map showAddr} {o.props.map fun (k, p) => (showKey k, showProperty p)} {o.code.map showCode} {o.array} {repr o.integerView} {repr o.regexp}{promise}"
@@ -530,88 +566,70 @@ def showState {W : World} (s : State W) : String :=
 
 /-- `s`: the state the run ended in. Its region says where: 0 outside every statement, `i + 1` in the statement
 with identity `i`. `state` is a hash of `showState`. -/
-def report {calls : List Recorded} {scripts : Scripts} {refs : List (HostRef × String)}
-    {hostScripts : List (String × Script)} {hostTypes : List (String × String)}
-    {hostInObjects : List String} {hostIn : List ((String × String) × Bool)}
-    (order : List String)
-    (s : State (replay calls scripts refs hostScripts hostTypes hostInObjects hostIn))
-    (ending detail : String) :
-    String :=
+def report {W : World} (order : List String) (s : State W) (world : Replay)
+    (ending detail : String) : String :=
   (Json.mkObj
       [("out", Json.arr (s.out.map Json.str)), ("end", ending), ("detail", detail),
         ("region", s.region), ("order", Json.arr (order.toArray.map Json.str)),
-        ("world", s.world.state.problem.getD ""), ("left", s.world.state.left.length),
-        ("hostLeft", s.world.state.hostScripts.length),
+        ("world", world.problem.getD ""), ("left", world.left.length),
+        ("hostLeft", world.hostScripts.length),
         ("handed", s.world.handed.size), ("state", toString (hash (showState s)))]).compress
 
-def runLine (fuel : Nat) (line : String)
-    (decode : Json → Scripts → Except String Program := fun j _ => Decode.program j) : String :=
+/-- Which evaluator runs a program: `Eval.lean`'s, or the frame-stack machine (`Machine.lean`), which agrees with it,
+or the machine that suspends at `await` and then runs the queued jobs. -/
+inductive Evaluator where
+  | bigStep
+  | machine
+  | suspending
+
+def Evaluator.runProgram : Evaluator → (W : World) → Display → Nat → Program → Res W Unit
+  | .bigStep => CoreJS.runProgram
+  | .machine => Machine.runProgram false
+  | .suspending => Machine.runProgram true
+
+private def runAndReport (evaluator : Evaluator) (fuel : Nat) (program : Program) (W : World)
+    (status : W.σ → Replay) : String :=
+  let order := program.evalOrder
+  let finish (s : State W) := report order s (status s.world.state)
+  match evaluator.runProgram W [] fuel program with
+  | .ok () s => finish s "normal" ""
+  | .throw v s => finish s "throw" (describe s v)
+  | .unknown why s => finish s "unknown" why.message
+  | .fuel => finish (initialState W 0 []) "fuel" ""
+  | .violated promise => finish (initialState W 0 []) "violated" promise
+
+def runLine (fuel : Nat) (line : String) (decode : Json → Scripts → Except String Program)
+    (runtime : Option World := none) (evaluator : Evaluator := .bigStep) : String :=
+  let malformed (msg : String) :=
+    let state := initialState (replay [] []) 0 []
+    report [] state state.world.state "malformed" msg
   match
     Json.parse line >>= fun j => do
       let scripts ← Decode.scripts j
       pure
         (← decode j scripts, ← Decode.world j, scripts, ← Decode.hostRefs j, ← Decode.hostScripts j,
           ← Decode.hostTypes j, ← Decode.hostInObjects j, ← Decode.hostIn j) with
-  | .error msg => report [] (initialState (replay [] []) 0 []) "malformed" msg
+  | .error msg => malformed msg
   | .ok (program, calls, scripts, refs, hostScripts, hostTypes, hostInObjects, hostIn) =>
-    let order := program.evalOrder
-    let recorded := replay calls scripts refs hostScripts hostTypes hostInObjects hostIn
-    match runProgram recorded [] fuel program with
-    | .ok () s => report order s "normal" ""
-    | .throw v s => report order s "throw" (describe s v)
-    | .unknown why s => report order s "unknown" why.message
-    | .fuel => report order (initialState recorded 0 []) "fuel" ""
-    | .violated promise => report order (initialState recorded 0 []) "violated" promise
+    match runtime with
+    | some W =>
+      if calls.isEmpty && scripts.isEmpty && refs.isEmpty && hostScripts.isEmpty &&
+          hostTypes.isEmpty && hostInObjects.isEmpty && hostIn.isEmpty then
+        runAndReport evaluator fuel program (HostPremises.ecmascript.specialize W) (fun _ => { left := [] })
+      else malformed "a standalone runtime cannot use a recording"
+    | none =>
+      let recorded := HostPremises.ecmascript.specialize
+        (replay calls scripts refs hostScripts hostTypes hostInObjects hostIn)
+      runAndReport evaluator fuel program recorded (id (α := Replay))
 
 def strings (names : List String) : Json :=
   Json.arr (names.toArray.map Json.str)
-
-/-- **`FootprintsOfSyntax`, checked** (`Split.lean`): for the statement with identity `i`, the footprint on line `i`
-names as `defs` what the statement declares (`Stmt.bindings`), and every name the statement mentions
-(`Stmt.free`) is among its `defs`, `eager` or `lazy`. A line without a statement (an `export { … }`, which the model
-keeps as the module's exports) has to declare nothing. One line of JSON: the counts, and the first few failures. -/
-def checkFootprints (program : Program) (lines : List String) : Except String String := do
-  let body := program.modules.flatMap (·.body)
-  let names (j : Json) (k : String) : Except String (List String) := do
-    (← j.getObjVal? k >>= Json.getArr?).toList.mapM Json.getStr?
-  let mut checked := 0
-  let mut opaques : Nat := 0
-  let mut problems : Array String := #[]
-  let mut failed := 0
-  for (line, i) in lines.zipIdx do
-    let fp ← Json.parse line
-    let defs ← names fp "defs"
-    let known := defs ++ (← names fp "eager") ++ (← names fp "lazy")
-    let found : Option String :=
-      match body.lookup i with
-      | none =>
-        if defs.isEmpty then none else some s!"declares {defs} and has no statement in the model"
-      | some s =>
-        let declared := s.bindings.map (·.1)
-        if !(defs.all declared.contains && declared.all defs.contains) then
-          some s!"the footprint declares {defs}, the statement {declared}"
-        else
-          match s.free.filter (!known.contains ·) with
-          | [] => none
-          | missing => some s!"mentions {missing.eraseDups}, which the footprint does not list"
-    checked := checked + 1
-    if let some (.opaque ..) := body.lookup i then
-      opaques := opaques + 1
-    if let some why := found then
-      failed := failed + 1
-      if problems.size < 20 then
-        problems := problems.push s!"{i}: {why}"
-  if body.any (·.1 ≥ lines.length) then
-    throw "a statement has no footprint"
-  pure
-      (Json.mkObj
-          [("checked", checked), ("opaque", opaques), ("failed", failed),
-            ("problems", Json.arr (problems.map Json.str))]).compress
 
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["--host-names"] =>
     let ownStringNames (o : Obj) := strings (o.props.filterMap fun (k, _) => k.string?)
+    let paths := qualifiedMembers fun owner key => s!"{owner}.{key}"
     IO.println
         (Json.mkObj
             [("prototypes",
@@ -633,29 +651,12 @@ def main (args : List String) : IO UInt32 := do
                     ("String.prototype", strings stringProtoNames),
                     ("Number.prototype", strings numberProtoNames),
                     ("Boolean.prototype", strings booleanProtoNames)]),
-              ("methods", strings (qualified worldMethodNames)),
-              ("functions", strings (hostFunctions ++ qualified hostNamespaces)),
-              ("globals", strings (hostFunctions ++ hostNamespaces.map (·.1)).eraseDups)]).compress
-    pure 0
-  | ["--footprints", programFile, footprintsFile] =>
-    let lines := ((← IO.FS.readFile footprintsFile).splitOn "\n").filter (· != "")
-    match
-      Json.parse (← IO.FS.readFile programFile) >>= Decode.program >>=
-        (checkFootprints · lines) with
-    | .ok report =>
-      IO.println report;
-      pure 0
-    | .error msg =>
-      IO.eprintln msg;
-      pure 1
-  | [file] | [file, "--fuel", _] =>
-    let fuel := (args[2]?.bind String.toNat?).getD 100000
-    for line in (← IO.FS.lines file) do
-      IO.println (runLine fuel line)
+              ("methods", strings (paths worldMethodNames)),
+              ("functions", strings (hostFunctions ++ paths hostNamespaces))]).compress
     pure 0
   | _ =>
     IO.eprintln
-        "usage: corejs programs.jsonl [--fuel N] | corejs --ast dumps.jsonl | corejs --host-names | corejs --footprints program.json footprints.jsonl"
+        "usage: corejs [--machine] (--ast | --ast-ecmascript) dumps.jsonl | corejs --host-names"
     pure 2
 
 end CoreJS

@@ -15,7 +15,10 @@ closed under composition. A moved unit preserves throws when it completes
 normally wherever it runs and the units it crosses ignore its region.
 
 A run that ends `unknown` stops where the model has no semantics: nothing
-after that point is modeled. `Preserves` says nothing about such runs.
+after that point is modeled. An uncaught engine error (`Val.error`) ends the
+same way: its message is model text, while engines print operand-specific
+messages, so two such throws are never claimed equal. `Preserves` says nothing
+about such runs.
 `StopEquivalent` relates them demonically: both programs stop with the same
 output, world state and handed heap, so they agree on every effect up to the
 stop and nothing is claimed after it. `Strength` records which of these a
@@ -43,20 +46,27 @@ noncomputable def View (s : State W) (v : Val) (node : HeapNode) : Option (Obj �
   if Exposed s v node then content s node else none
 
 /-- A run of `units` ends with the uncaught `v`, after the output `out`, in
-`world`, with the reachable heap `view`. -/
+`world`, with no pending job and the reachable heap `view`. A job holds heap the
+view does not root, so a throw with pending jobs is not observed. -/
 def ThrowsAt (n : Nat) (units : List LinkedUnit) (s : State W) (v : Val) (out : Array String)
     (world : Host W) (view : HeapNode → Option (Obj ⊕ Binding)) : Prop :=
-  ∃ t, runUnits n units s = .throw v t ∧ t.out = out ∧ t.world = world ∧ View t v = view
+  ∃ t, runUnits n units s = .throw v t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t v = view
+
+/-- An error the engine raised rather than a value the program threw. -/
+def _root_.CoreJS.Val.engineError : Val → Bool
+  | .error .. => true
+  | _ => false
 
 /-- The program ends with the uncaught `v`, after the output `out`, in `world`,
-with the reachable heap `view`, under presentation `display`. -/
+with no pending job and the reachable heap `view`, under presentation `display`. An uncaught
+engine error is a stop (`StopsWith`), not a throw. -/
 def ThrowsWith (w : World) (display : Display) (P : Program) (v : Val) (out : Array String) (world : Host w)
     (view : HeapNode → Option (Obj ⊕ Binding)) : Prop :=
-  ∃ n t, runProgram w display n P = .throw v t ∧ t.out = out ∧ t.world = world ∧ View t v = view
+  v.engineError = false ∧
+    ∃ n t, runProgram w display n P = .throw v t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t v = view
 
-/-- Both programs can end with the same uncaught exceptions, as the host sees them. An engine error's message is
-model text that names a binding by its identity, not by the presentation's display name, so it is not JavaScript's
-message; no program can read it (inspecting it ends `unknown`). -/
+/-- Both programs can end with the same uncaught exceptions, as the host sees them. A throw with
+pending jobs is not observed (`ThrowsWith`). -/
 def ThrowEquivalent (worlds : World → Prop) (source candidate : Program) : Prop :=
   ∀ w, worlds w → ∀ display v out (world : Host w) view,
     ThrowsWith w display source v out world view ↔ ThrowsWith w display candidate v out world view
@@ -67,13 +77,38 @@ relation (nor `StopEquivalent`) constrains it. -/
 def Preserves (worlds : World → Prop) (source candidate : Program) : Prop :=
   NormalEquivalent worlds source candidate ∧ ThrowEquivalent worlds source candidate
 
-/-- The program stops (`unknown`) after the output `out`, in `world`, with the
-handed heap `view`, under presentation `display`. The model text of the
-reason is not an observation. -/
+/-- The result stops after the output `out`, in `world`, with the handed heap
+`view`: the model stops (`unknown`), or an engine error goes uncaught with no pending job. Neither
+the model text of the reason nor the error's kind and message is an
+observation. -/
+def _root_.CoreJS.Res.StopsWith (r : Res W Unit) (out : Array String) (world : Host W)
+    (view : HeapNode → Option (Obj ⊕ Binding)) : Prop :=
+  (∃ why t, r = .unknown why t ∧ t.out = out ∧ t.world = world ∧ View t .undef = view) ∨
+    ∃ kind msg t, r = .throw (.error kind msg) t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧
+      View t (.error kind msg) = view
+
+/-- The program stops (`Res.StopsWith`) after the output `out`, in `world`, with
+the handed heap `view`, under presentation `display`. -/
 def StopsWith (w : World) (display : Display) (P : Program) (out : Array String) (world : Host w)
     (view : HeapNode → Option (Obj ⊕ Binding)) : Prop :=
-  ∃ n why t, runProgram w display n P = .unknown why t ∧ t.out = out ∧ t.world = world ∧
-    View t .undef = view
+  ∃ n, (runProgram w display n P).StopsWith out world view
+
+/-- A stop is a model stop or an uncaught engine error, each at some fuel. -/
+theorem stopsWith_iff {w : World} {display : Display} {P : Program} {out : Array String} {world : Host w}
+    {view : HeapNode → Option (Obj ⊕ Binding)} :
+    StopsWith w display P out world view ↔
+      (∃ n why t, runProgram w display n P = .unknown why t ∧ t.out = out ∧ t.world = world ∧
+          View t .undef = view) ∨
+        ∃ kind msg n t, runProgram w display n P = .throw (.error kind msg) t ∧ t.out = out ∧
+          t.world = world ∧ t.jobs = #[] ∧ View t (.error kind msg) = view := by
+  simp only [StopsWith, Res.StopsWith]
+  constructor
+  · rintro ⟨n, ⟨why, t, h⟩ | ⟨kind, msg, t, h⟩⟩
+    · exact .inl ⟨n, why, t, h⟩
+    · exact .inr ⟨kind, msg, n, t, h⟩
+  · rintro (⟨n, why, t, h⟩ | ⟨kind, msg, n, t, h⟩)
+    · exact ⟨n, .inl ⟨why, t, h⟩⟩
+    · exact ⟨n, .inr ⟨kind, msg, t, h⟩⟩
 
 /-- Both programs can stop with the same effects: the same output, world
 state and heap reachable from the handed objects. Behavior after a stop is
@@ -95,17 +130,13 @@ theorem Preserves.symm {worlds : World → Prop} {a b : Program} (ab : Preserves
   ⟨fun w hw d final => (ab.1 w hw d final).symm,
     fun w hw d v out world view => (ab.2 w hw d v out world view).symm⟩
 
-/-- Equal runs at every bound preserve every outcome. -/
+/-- Equal runs at every bound preserve normal completions and uncaught throws. -/
 theorem preserves_of_runs {worlds : World → Prop} {a b : Program}
-    (runs : ∀ w, worlds w → ∀ display n, runProgram w display n a = runProgram w display n b) :
+    (runs : ScheduleEquivalent .allOutcomes worlds a b) :
     Preserves worlds a b := by
-  refine ⟨normalEquivalent_of_bounded fun w hw display n final => by rw [runs w hw display n], ?_⟩
+  refine ⟨ScheduleEquivalent.of_allOutcomes .normalCompletion runs, ?_⟩
   intro w hw display v out world view
-  constructor
-  · rintro ⟨n, t, run, rest⟩
-    exact ⟨n, t, (runs w hw display n).symm.trans run, rest⟩
-  · rintro ⟨n, t, run, rest⟩
-    exact ⟨n, t, (runs w hw display n).trans run, rest⟩
+  simp only [ThrowsWith, runs w hw display]
 
 theorem StopEquivalent.refl (worlds : World → Prop) (P : Program) : StopEquivalent worlds P P :=
   fun _ _ _ _ _ _ => Iff.rfl
@@ -124,42 +155,39 @@ theorem StopEquivalent.mono {worlds worlds' : World → Prop} {a b : Program}
 
 /-- Equal runs at every bound stop with the same effects. -/
 theorem stopEquivalent_of_runs {worlds : World → Prop} {a b : Program}
-    (runs : ∀ w, worlds w → ∀ display n, runProgram w display n a = runProgram w display n b) :
+    (runs : ScheduleEquivalent .allOutcomes worlds a b) :
     StopEquivalent worlds a b := by
   intro w hw display out world view
-  constructor
-  · rintro ⟨n, why, t, run, rest⟩
-    exact ⟨n, why, t, (runs w hw display n).symm.trans run, rest⟩
-  · rintro ⟨n, why, t, run, rest⟩
-    exact ⟨n, why, t, (runs w hw display n).trans run, rest⟩
+  simp only [StopsWith, runs w hw display]
 
-/-- What a check established, strongest first. -/
+/-- What a check established, strongest first. `label` is the verdict's
+`guarantee` string, and each constructor is named after it. -/
 inductive Strength where
   /-- Equal runs at every bound, in every outcome and state. -/
-  | runs
+  | allOutcomes
   /-- `Preserves` and `StopEquivalent`: equal endings, and equal effects up to a stop. -/
-  | stops
+  | upToStop
   /-- `Preserves` only: nothing is said about runs that stop. -/
   | endings
   deriving DecidableEq, Repr
 
 def Strength.label : Strength → String
-  | .runs => "all-outcomes"
-  | .stops => "up-to-stop"
+  | .allOutcomes => "all-outcomes"
+  | .upToStop => "up-to-stop"
   | .endings => "endings"
 
 /-- The weaker of two strengths. -/
 def Strength.meet : Strength → Strength → Strength
   | .endings, _ | _, .endings => .endings
-  | .stops, _ | _, .stops => .stops
-  | .runs, .runs => .runs
+  | .upToStop, _ | _, .upToStop => .upToStop
+  | .allOutcomes, .allOutcomes => .allOutcomes
 
 theorem Strength.meet_comm (s t : Strength) : s.meet t = t.meet s := by
   cases s <;> cases t <;> rfl
 
 def Strength.Holds : Strength → (World → Prop) → Program → Program → Prop
-  | .runs, worlds, a, b => ∀ w, worlds w → ∀ display n, runProgram w display n a = runProgram w display n b
-  | .stops, worlds, a, b => Preserves worlds a b ∧ StopEquivalent worlds a b
+  | .allOutcomes, worlds, a, b => ScheduleEquivalent .allOutcomes worlds a b
+  | .upToStop, worlds, a, b => Preserves worlds a b ∧ StopEquivalent worlds a b
   | .endings, worlds, a, b => Preserves worlds a b
 
 theorem Strength.Holds.preserves {s : Strength} {worlds : World → Prop} {a b : Program}
@@ -196,8 +224,8 @@ theorem Strength.Holds.symm {s : Strength} {worlds : World → Prop} {a b : Prog
 theorem Strength.Holds.trans_same {s : Strength} {worlds : World → Prop} {a b c : Program}
     (ab : s.Holds worlds a b) (bc : s.Holds worlds b c) : s.Holds worlds a c := by
   cases s with
-  | runs => exact fun w hw d n => (ab w hw d n).trans (bc w hw d n)
-  | stops => exact ⟨ab.1.trans bc.1, ab.2.trans bc.2⟩
+  | allOutcomes => exact fun w hw d n => (ab w hw d n).trans (bc w hw d n)
+  | upToStop => exact ⟨ab.1.trans bc.1, ab.2.trans bc.2⟩
   | endings => exact ab.trans bc
 
 theorem Strength.Holds.trans {s t : Strength} {worlds : World → Prop} {a b c : Program}
@@ -234,7 +262,7 @@ theorem throwsAt_append {n : Nat} {a b : List LinkedUnit} {s : State W} {v : Val
   unfold ThrowsAt
   rw [runUnits_append]
   let observes : Res W Unit → Prop := fun result =>
-    ∃ t, result = .throw v t ∧ t.out = out ∧ t.world = world ∧ View t v = view
+    ∃ t, result = .throw v t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t v = view
   have ok_false : ∀ t, ¬ observes (.ok () t) := by
     intro t
     simp [observes]
@@ -371,18 +399,18 @@ theorem runUnits_pivot_throw (n r : Nat) (pre crossed suffix : List LinkedUnit) 
     simp only [List.singleton_append, ThrowsAt, runUnits_cons_apply, hp]
     rw [runUnits_put keep (fun u hu t ht => replace u hu t ht H C) crossed (fun _ h => h) t0 p0]
     constructor
-    · rintro ⟨t, hrun, hout, hworld, hview⟩
+    · rintro ⟨t, hrun, hout, hworld, hjobs, hview⟩
       cases h : runUnits n crossed t0 with
       | throw v' t' =>
         rw [h] at hrun
         simp only [Res.put, Res.throw.injEq] at hrun
         obtain ⟨rfl, rfl⟩ := hrun
-        exact ⟨t', rfl, hout, hworld, (hidden t0 p0 _ t' h H C).symm.trans hview⟩
+        exact ⟨t', rfl, hout, hworld, hjobs, (hidden t0 p0 _ t' h H C).symm.trans hview⟩
       | ok _ _ | unknown _ _ => rw [h] at hrun; simp [Res.put] at hrun
       | fuel => rw [h] at hrun; simp [Res.put] at hrun
       | violated _ => rw [h] at hrun; simp [Res.put] at hrun
-    · rintro ⟨t, hrun, hout, hworld, hview⟩
-      exact ⟨t.put r H C, by rw [hrun]; rfl, hout, hworld, (hidden t0 p0 v t hrun H C).trans hview⟩
+    · rintro ⟨t, hrun, hout, hworld, hjobs, hview⟩
+      exact ⟨t.put r H C, by rw [hrun]; rfl, hout, hworld, hjobs, (hidden t0 p0 v t hrun H C).trans hview⟩
   exact source.trans candidate.symm
 
 /-- A run of `units` stops after the output `out`, in `world`, with the handed

@@ -4,28 +4,33 @@ import { z } from "zod";
 
 import { ShellCommandView } from "../../ui/shell_command_view";
 import { TextBlock } from "../../ui/text_block";
-import { definePreview, type ArgumentsPreview } from "./entry";
+import { definePreview } from "./entry";
 import { type ActionPresentation, expandsForRejectedArguments } from "./presentation";
 import { defineResultPreview, type ResultPreview } from "./result_entry";
 import {
   compactNativeRead,
+  dispatch,
+  materialization,
+  name,
+  presentation,
+  sessionRecord,
+  sessionSpec,
+} from "./session_action_presentation";
+import {
   DispatchDetails,
   SessionLink,
-  TurnDetails,
+  SessionRecord,
+  SessionSetup,
+  TurnList,
   sentence,
   sessionTurn,
-} from "./session_delegation";
+} from "./session_widgets";
 
-const name = z.string().min(1);
 const sandbox = z.strictObject({ name, uid: name });
 const sandboxArgs = z.strictObject({ sandbox });
 const sessionArgs = sandboxArgs.extend({ session_id: name });
 const commandArgs = sessionArgs.extend({ command_id: name });
 const empty = z.strictObject({});
-
-function details(label: string, args: ArgumentsPreview, result: ResultPreview): ActionPresentation {
-  return { fallbackLabel: label, pane: { opened: args }, details: { arguments: args, nativeResult: result } };
-}
 
 function onlyResult(label: string, result: ResultPreview): ActionPresentation {
   return {
@@ -153,55 +158,21 @@ const presets = defineResultPreview(
 
 const createSession = definePreview(
   sessionArgs.extend({
-    spec: z.strictObject({
-      harness: name,
-      model: name,
-      cwd: name,
-      reasoning_effort: name.optional(),
-      instructions: z.string().optional(),
-    }),
+    spec: sessionSpec.extend({ instructions: z.string().optional() }),
     setup_script: z.string().nullish(),
   }),
   ({ args }) => (
     <Stack gap="xs">
       <Text size="sm">Sandbox {args.sandbox.name}</Text>
-      <Text size="sm">
-        {sentence(args.spec.harness.replace(/^HARNESS_/, ""))} · {args.spec.model}
-        {args.spec.reasoning_effort && ` · ${args.spec.reasoning_effort} effort`}
-      </Text>
-      <Text size="sm">Working directory {args.spec.cwd}</Text>
-      {args.setup_script && (
-        <ShellCommandView command={args.setup_script} notes={["Runs before the Session starts"]} surface="framed" />
-      )}
-      {args.spec.instructions && (
-        <TextBlock heading="Standing instructions" text={args.spec.instructions} format="prose" />
-      )}
-      <Text size="sm" c="dimmed">
-        Creates a Session without starting a turn.
-      </Text>
+      <SessionSetup spec={args.spec} setupScript={args.setup_script} instructions={args.spec.instructions} />
     </Stack>
   )
 );
-const materialization = z.object({ materialization: name.optional(), reason: z.string().optional() });
-const created = defineResultPreview(
-  z.object({ session_id: name, status: materialization.optional() }),
-  ({ result }) => (
-    <Stack gap={4}>
-      <Text size="sm">
-        Session created
-        {result.status?.materialization &&
-          ` · ${sentence(result.status.materialization.replace(/^SESSION_MATERIALIZATION_/, ""))}`}
-      </Text>
-      {result.status?.reason && <Text size="sm">{result.status.reason}</Text>}
-      <SessionLink id={result.session_id} />
-    </Stack>
-  )
-);
+const created = defineResultPreview(sessionRecord, ({ result }) => (
+  <SessionRecord session={result} label="Session created" />
+));
 
-const dispatch = defineResultPreview(
-  z.object({ session_id: name, state: z.string().optional(), reason: z.string().optional() }),
-  ({ result }) => <DispatchDetails value={result} />
-);
+const dispatchResult = defineResultPreview(dispatch, ({ result }) => <DispatchDetails value={result} />);
 const listing = z.object({
   session_id: name,
   feed_status: name.optional(),
@@ -267,11 +238,7 @@ const sessions = defineResultPreview(z.object({ sessions: z.array(listing).nulla
 ));
 const turns = defineResultPreview(z.object({ turns: z.array(sessionTurn).nullable() }), ({ result }) => (
   <Stack gap="sm">
-    {result.turns?.length ? (
-      result.turns.map((value) => <TurnDetails key={value.turn_id} item={value} />)
-    ) : (
-      <Text size="sm">No turns returned.</Text>
-    )}
+    <TurnList turns={result.turns} />
   </Stack>
 ));
 const wait = defineResultPreview(
@@ -295,7 +262,7 @@ const orchestrationRenderers: ReadonlyMap<string, ActionPresentation> = new Map(
     },
   ],
   ["list_launch_presets", onlyResult("List launch presets", presets)],
-  ["create_session", details("Create Session in Sandbox", createSession, created)],
+  ["create_session", presentation("Create Session in Sandbox", createSession, created)],
   [
     "get_session",
     compactNativeRead("Inspect Sandbox Session", definePreview(sessionArgs, SandboxReadScope), sessionView),
@@ -303,7 +270,7 @@ const orchestrationRenderers: ReadonlyMap<string, ActionPresentation> = new Map(
   ["list_sessions", compactNativeRead("List Sandbox Sessions", definePreview(sandboxArgs, SandboxReadScope), sessions)],
   [
     "change_model",
-    details(
+    presentation(
       "Change Session model",
       definePreview(commandArgs.extend({ model: name }), ({ args }) => (
         <Stack gap={4}>
@@ -311,12 +278,12 @@ const orchestrationRenderers: ReadonlyMap<string, ActionPresentation> = new Map(
           <Text size="sm">Use {args.model} for future turns</Text>
         </Stack>
       )),
-      dispatch
+      dispatchResult
     ),
   ],
   [
     "change_reasoning_effort",
-    details(
+    presentation(
       "Change Session reasoning effort",
       definePreview(commandArgs.extend({ effort: name }), ({ args }) => (
         <Stack gap={4}>
@@ -324,12 +291,12 @@ const orchestrationRenderers: ReadonlyMap<string, ActionPresentation> = new Map(
           <Text size="sm">Set reasoning effort to {args.effort} for future turns</Text>
         </Stack>
       )),
-      dispatch
+      dispatchResult
     ),
   ],
   [
     "submit_input",
-    details(
+    presentation(
       "Submit input to Sandbox Session",
       definePreview(commandArgs.extend({ text: name }), ({ args }) => (
         <Stack gap="xs">
@@ -337,12 +304,12 @@ const orchestrationRenderers: ReadonlyMap<string, ActionPresentation> = new Map(
           <TextBlock heading="Message" text={args.text} format="prose" />
         </Stack>
       )),
-      dispatch
+      dispatchResult
     ),
   ],
   [
     "interrupt_turn",
-    details(
+    presentation(
       "Interrupt Sandbox Session turn",
       definePreview(commandArgs.extend({ turn_id: name }), ({ args }) => (
         <Stack gap={4}>
@@ -350,7 +317,7 @@ const orchestrationRenderers: ReadonlyMap<string, ActionPresentation> = new Map(
           <Text size="sm">Observed turn {args.turn_id}</Text>
         </Stack>
       )),
-      dispatch
+      dispatchResult
     ),
   ],
   [
@@ -368,7 +335,7 @@ const orchestrationRenderers: ReadonlyMap<string, ActionPresentation> = new Map(
   ],
   [
     "wait_for_turn",
-    details(
+    presentation(
       "Wait for Sandbox Session turn",
       definePreview(sessionArgs.extend({ resume_token: name, wait_seconds: z.number() }), ({ args }) => (
         <Stack gap={4}>

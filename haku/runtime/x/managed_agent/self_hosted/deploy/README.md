@@ -18,8 +18,10 @@ plan:
    outputs are not part of that target set.
 2. Create a fresh Anthropic vault with the required MCP credentials and supply its ID
    as `HAKU_MANAGED_AGENT_VAULT_ID`; the old shared vault and its credentials were
-   deleted. Confirm the environment key, Forgejo clone credentials, and image-pull
-   credentials are also valid.
+   deleted. Confirm the environment key, clone credentials, and image-pull
+   credentials are also valid. `deployment.yaml` still clones haku-state from Forgejo
+   with one `.netrc` host. Point `HAKU_STATE_REPO_URL` at GitLab with
+   `haku-gitlab` (`username`/`token`) and give the entrypoint a second `.netrc` entry.
 3. Restore the Flux Kustomization, artifact registration, and source sparse-checkout
    path. Verify the decryption key, dependencies, and selected image before allowing
    reconciliation.

@@ -19,9 +19,8 @@ const maxOpenConnections = 8
 
 type Config struct {
 	Context context.Context
-	// Admit authorizes the scope and fences lifecycle changes while accepting a call.
-	// opening distinguishes a new local executor session from work on an open session.
-	Admit func(ctx context.Context, scope *executorpb.ExecutionScope, opening bool, accept func(context.Context) error) error
+	// Admit checks the immutable execution scope before session or call reservation.
+	Admit func(context.Context, *executorpb.ExecutionScope) error
 	// Acquire requests the controller-owned executor and waits for its ready local endpoint.
 	Acquire func(context.Context) (string, error)
 }
@@ -32,9 +31,6 @@ type Adapter struct {
 	cancel   context.CancelFunc
 	mu       sync.Mutex
 	sessions map[string]*connection
-	slots    map[uint64]context.CancelFunc
-	slotDone map[uint64]chan struct{}
-	nextSlot uint64
 	opening  int
 	workers  sync.WaitGroup
 	closed   bool
@@ -45,14 +41,14 @@ func New(config Config) (*Adapter, error) {
 		return nil, errors.New("execution context, admission and acquisition are required")
 	}
 	ctx, cancel := context.WithCancel(config.Context)
-	return &Adapter{config: config, ctx: ctx, cancel: cancel, sessions: map[string]*connection{}, slots: map[uint64]context.CancelFunc{}, slotDone: map[uint64]chan struct{}{}}, nil
+	return &Adapter{config: config, ctx: ctx, cancel: cancel, sessions: map[string]*connection{}}, nil
 }
 
-func validateScope(scope *executorpb.ExecutionScope) error {
+func (a *Adapter) authorize(ctx context.Context, scope *executorpb.ExecutionScope) error {
 	if scope == nil || scope.Destination == nil || scope.ExpectedIncarnationUid == "" || scope.SessionId == "" {
 		return status.Error(codes.InvalidArgument, "execution destination, incarnation and Session are required")
 	}
-	return nil
+	return a.config.Admit(ctx, scope)
 }
 
 func (a *Adapter) Close() error {
@@ -66,11 +62,29 @@ func (a *Adapter) Close() error {
 	return nil
 }
 
-func (a *Adapter) authorize(ctx context.Context, scope *executorpb.ExecutionScope, opening bool, f func(context.Context) error) error {
-	if err := validateScope(scope); err != nil {
-		return err
+func (a *Adapter) reserveCall(scope *executorpb.ExecutionScope, sid string) (*connection, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed || a.ctx.Err() != nil {
+		return nil, status.Error(codes.Unavailable, "execution adapter is stopping")
 	}
-	return a.config.Admit(ctx, scope, opening, f)
+	c := a.sessions[sid]
+	if c == nil {
+		return nil, status.Error(codes.FailedPrecondition, "execution session connection is closed")
+	}
+	if err := c.ctx.Err(); err != nil {
+		return nil, status.Error(codes.FailedPrecondition, "execution session connection is closing")
+	}
+	if !proto.Equal(c.scope, scope) {
+		return nil, status.Error(codes.PermissionDenied, "execution session belongs to a different scope")
+	}
+	select {
+	case c.calls <- struct{}{}:
+	default:
+		return nil, status.Error(codes.ResourceExhausted, "execution session has too many outstanding calls")
+	}
+	a.workers.Add(1)
+	return c, nil
 }
 
 // Once accepted, the native call belongs to the open session. A canceled unary RPC
@@ -79,45 +93,26 @@ func (a *Adapter) execute(ctx context.Context, scope *executorpb.ExecutionScope,
 	if requestID == "" || len(requestID) > 256 {
 		return nil, nil, invalid("request ID is required and limited to 256 bytes")
 	}
+	if err := a.authorize(ctx, scope); err != nil {
+		return nil, nil, err
+	}
+	c, err := a.reserveCall(scope, sid)
+	if err != nil {
+		return nil, nil, err
+	}
 	type result struct {
 		status *executorpb.ExecutionStatus
 		frames []*executorpb.ExecutionNativeFrame
 	}
 	done := make(chan result, 1)
-	err := a.authorize(ctx, scope, false, func(context.Context) error {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if a.closed || a.ctx.Err() != nil {
-			return status.Error(codes.Unavailable, "execution adapter is stopping")
-		}
-		c := a.sessions[sid]
-		if c == nil {
-			return status.Error(codes.FailedPrecondition, "execution session connection is closed")
-		}
-		if err := c.ctx.Err(); err != nil {
-			return status.Error(codes.FailedPrecondition, "execution session connection is closing")
-		}
-		if !proto.Equal(c.scope, scope) {
-			return status.Error(codes.PermissionDenied, "execution session belongs to a different scope")
-		}
-		select {
-		case c.calls <- struct{}{}:
-		default:
-			return status.Error(codes.ResourceExhausted, "execution session has too many outstanding calls")
-		}
-		a.workers.Add(1)
-		go func() {
-			defer a.workers.Done()
-			defer func() { <-c.calls }()
-			frames := []*executorpb.ExecutionNativeFrame{}
-			outcome := executionOutcome(work(c, &frames))
-			done <- result{status: outcome, frames: frames}
-		}()
-		return nil
-	})
-	if err != nil {
-		return nil, nil, err
-	}
+	go func() {
+		defer a.workers.Done()
+		defer func() { <-c.calls }()
+		frames := []*executorpb.ExecutionNativeFrame{}
+		outcome := executionOutcome(work(c, &frames))
+		done <- result{status: outcome, frames: frames}
+	}()
+
 	select {
 	case result := <-done:
 		return result.status, result.frames, nil

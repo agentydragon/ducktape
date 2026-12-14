@@ -26,19 +26,14 @@ import { followWatch } from "../transport/watch_stream";
 /** The two independently owned resource collections shown together by the policy UI. */
 export type PolicyResources = { bindings: PolicyBinding[]; sets: PolicySet[] };
 
-/** Which bindings to watch: the generated request's selector, never its unset case. */
-export type BindingSelector = Exclude<WatchPolicyBindingsRequest["selector"], { case: undefined }>;
+/** Which bindings to watch: the generated request's selector, only Identity or catalog queries. */
+export type BindingSelector = Exclude<WatchPolicyBindingsRequest["selector"], { case: undefined | "subject" }>;
 
 /** The binding watch's query parameters, as gRPC-Gateway reads the request's selector. */
 function selectorQuery(selector: BindingSelector): URLSearchParams {
   switch (selector.case) {
-    case "subject":
-      return new URLSearchParams({
-        "subject.namespace": selector.value.namespace,
-        "subject.name": selector.value.name,
-      });
-    case "identity":
-      return new URLSearchParams({ identity: selector.value });
+    case "identityUid":
+      return new URLSearchParams({ identityUid: selector.value });
     case "everyIdentity":
       return new URLSearchParams({ everyIdentity: "true" });
     case "everyBinding":

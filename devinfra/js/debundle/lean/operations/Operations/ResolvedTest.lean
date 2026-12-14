@@ -1,4 +1,8 @@
+module
+
+meta import Operations.Resolved
 import Operations.Resolved
+
 
 open EsmSplit.Approaches.Operations.Resolved
 

@@ -19,7 +19,7 @@ from finance.augur.sim.bills import Biller
 from finance.augur.sim.books import AccountRef
 from finance.augur.sim.external_series import ExternalSeriesContext, compile_series
 from finance.augur.sim.fixed_point import currency_amount_to_quanta, quantity_scale_for_asset, quantity_to_quanta
-from finance.augur.sim.ids import AccountId, AgentId, AssetId, LotId
+from finance.augur.sim.ids import CHECKING, AgentId, AssetId, LotId
 from finance.augur.sim.income import ORDINARY_INCOME
 from finance.augur.sim.market_path import IndexedAmount, MarketPath, Series
 from finance.augur.sim.money import USD
@@ -69,18 +69,16 @@ def compose(case: Situation, rollout_id: int) -> World:
     )
     for name, balance in ((RETIREE, Decimal(10_000)), (COUNTERPARTY, Decimal(0))):
         world.declare_account(
-            account=AccountRef(agent_id=name, account_id=AccountId("checking")),
+            account=AccountRef(agent_id=name, account_id=CHECKING),
             opening_balance=int(currency_amount_to_quanta(balance, quantum=QUANTUM)),
         )
     for asset in (GROWTH, STEADY):
         scale = quantity_scale_for_asset(asset)
-        world.declare_pool(
-            agent_id=RETIREE, account_id=AccountId("checking"), asset_id=AssetId(asset.symbol), quantity_scale=scale
-        )
+        world.declare_pool(agent_id=RETIREE, account_id=CHECKING, asset_id=AssetId(asset.symbol), quantity_scale=scale)
         world.hold_lot(
             lot_id=LotId(f"test-opening-{asset.symbol}"),
             agent_id=RETIREE,
-            account_id=AccountId("checking"),
+            account_id=CHECKING,
             asset_id=AssetId(asset.symbol),
             purchase_month=-24,
             quantity_scale=scale,
@@ -93,8 +91,8 @@ def compose(case: Situation, rollout_id: int) -> World:
                 schedule=Once(month=month),
                 obligation_id="test-consumption",
                 obligation_type="cash_spend",
-                from_account=AccountRef(agent_id=RETIREE, account_id=AccountId("checking")),
-                to_account=AccountRef(agent_id=COUNTERPARTY, account_id=AccountId("checking")),
+                from_account=AccountRef(agent_id=RETIREE, account_id=CHECKING),
+                to_account=AccountRef(agent_id=COUNTERPARTY, account_id=CHECKING),
                 amount_due=IndexedAmount(
                     base_amount=int(currency_amount_to_quanta(Decimal(6_000), quantum=QUANTUM)),
                     series_id=InflationKey().wire_id,

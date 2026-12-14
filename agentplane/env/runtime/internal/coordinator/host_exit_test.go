@@ -33,8 +33,7 @@ func TestInitialSessionWaitObservesRecoveryFailureAcrossSubscription(t *testing.
 			r := initialSessionWaitRuntime(t)
 			r.sessionWorkerErr = failure
 			subscribed := make(chan struct{})
-			var observed sync.Once
-			r.deps.afterInitialWaitSnapshot = func() { observed.Do(func() { close(subscribed) }) }
+			r.deps.afterInitialWaitSnapshot = sync.OnceFunc(func() { close(subscribed) })
 			if beforeSubscribe {
 				close(r.sessionWorkerDone)
 			}
@@ -79,8 +78,7 @@ func TestInitialSessionWaitRequiresRecoveryEvenWithNativeDrainComplete(t *testin
 				r.sessionWorkerErr = recoveryErr
 			}
 			subscribed := make(chan struct{})
-			var observed sync.Once
-			r.deps.afterInitialWaitSnapshot = func() { observed.Do(func() { close(subscribed) }) }
+			r.deps.afterInitialWaitSnapshot = sync.OnceFunc(func() { close(subscribed) })
 			result := make(chan error, 1)
 			go func() { result <- r.waitForInitialSessions(ctx) }()
 			select {
@@ -121,8 +119,7 @@ func TestInitialSessionWaitWakesOnRuntimeFailureOrClose(t *testing.T) {
 			failure := errors.New("injected Runtime failure")
 			r := initialSessionWaitRuntime(t)
 			subscribed := make(chan struct{})
-			var observed sync.Once
-			r.deps.afterInitialWaitSnapshot = func() { observed.Do(func() { close(subscribed) }) }
+			r.deps.afterInitialWaitSnapshot = sync.OnceFunc(func() { close(subscribed) })
 			result := make(chan error, 1)
 			go func() { result <- r.waitForInitialSessions(ctx) }()
 			select {

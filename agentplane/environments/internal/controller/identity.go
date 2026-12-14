@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -31,7 +32,7 @@ func (r *Reconciler) identityGate(ctx context.Context, sandbox *sandboxapi.Sandb
 		blocked = claimGate
 	}
 	if blocked != nil && w.pod == nil && w.vm == nil && w.vmi == nil {
-		blocked.stage = sandboxapi.StopStageStopped
+		blocked.stage = observedstate.StopStageStopped
 	}
 	return blocked, nil
 }
@@ -41,16 +42,17 @@ func (r *Reconciler) identityGate(ctx context.Context, sandbox *sandboxapi.Sandb
 // the newest state. A Snapshot that is not current answers UnknownIdentity rather than an error, so lifecycle work
 // that needs no Identity proceeds.
 func (r *Reconciler) readIdentity(sandbox *sandboxapi.Sandbox) (runtimecredentials.IdentityLookup, error) {
-	if sandbox.Spec.Identity == nil {
+	ref := sandbox.Spec.Identity
+	if ref == nil || ref.UID == "" {
 		return runtimecredentials.MissingIdentity{}, nil
 	}
-	identity, found, err := r.Identities.Snapshot().Lookup(sandbox.Spec.Identity.Name)
+	identity, found, err := r.Identities.Snapshot().Lookup(ref.Name)
 	switch {
 	case errors.Is(err, identitycache.ErrStale):
 		return runtimecredentials.UnknownIdentity{}, nil
 	case err != nil:
 		return nil, err
-	case !found:
+	case !found || !ref.Matches(identity.Name, identity.UID):
 		return runtimecredentials.MissingIdentity{}, nil
 	}
 	return runtimecredentials.LiveIdentity{Identity: requester.Identity{Name: identity.Name, UID: types.UID(identity.UID)}}, nil

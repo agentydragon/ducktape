@@ -581,9 +581,7 @@ impl GraphFixture {
     }
 
     pub fn dependency_graph(&self) -> DependencyGraphReport {
-        let report = read_gzip_json(&self.graph);
-        assert_no_purity_disagreements(&report);
-        report
+        read_dependency_graph(&self.graph)
     }
 
     pub fn program_graph(&self) -> ProgramGraphReport {

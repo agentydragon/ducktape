@@ -14,13 +14,16 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
+	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -68,7 +71,7 @@ func testTemplate(image string) *recordstore.Template {
 	return &recordstore.Template{
 		Name: templateName,
 		UID:  uuid.MustParse("00000000-0000-4000-8000-000000000001"),
-		Spec: sandboxapi.SandboxTemplateSpec{
+		Spec: templatespec.SandboxTemplateSpec{
 			Pod: &corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app.kubernetes.io/name": "test-runner"}},
 				Spec: corev1.PodSpec{Containers: []corev1.Container{{
@@ -77,7 +80,7 @@ func testTemplate(image string) *recordstore.Template {
 					VolumeMounts: []corev1.VolumeMount{{Name: "state", MountPath: "/state"}},
 				}}},
 			},
-			StateVolume: sandboxapi.StateVolume{Name: "state", Layout: sandboxapi.VolumeLayout{Type: sandboxapi.DirectoryTree}, Claim: corev1.PersistentVolumeClaimSpec{
+			StateVolume: templatespec.StateVolume{Name: "state", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, Claim: corev1.PersistentVolumeClaimSpec{
 				AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
 				Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{
 					corev1.ResourceStorage: resource.MustParse("1Gi"),
@@ -106,11 +109,6 @@ func newReconciler(t *testing.T, running bool, template *recordstore.Template, o
 	rows, db := recordstoretesting.Listening(t)
 	recordDatabases[rows] = db
 	t.Cleanup(func() { delete(recordDatabases, rows) })
-	// A Sandbox acts as an Identity; the fixture's names a live one, created through PolicyService below.
-	recordstoretesting.Record(t, db, &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: sandboxName, UID: sandboxUID, Generation: 1, ResourceVersion: "1"},
-		Spec:       sandboxapi.SandboxSpec{Template: templateName, Running: running, Identity: &sandboxapi.IdentityRef{Name: defaultTestIdentity}},
-	})
 	// A tracker without managed fields: the fake client's default one cannot convert KubeVirt's
 	// uint64 fields.
 	tracker := clienttesting.NewObjectTracker(scheme, serializer.NewCodecFactory(scheme).UniversalDecoder())
@@ -136,8 +134,17 @@ func newReconciler(t *testing.T, running bool, template *recordstore.Template, o
 			}
 			return fakeCertManagerCreate(ctx, c, obj, opts...)
 		}}).Build()
-	policy := policyservicetesting.New(t, c, namespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
+	// The fixture Sandbox stores the exact Identity created through PolicyService.
+	sandbox := &sandboxapi.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: sandboxName, UID: sandboxUID, Generation: 1, ResourceVersion: "1"},
+		Spec:       sandboxapi.SandboxSpec{Template: templateName, Running: running, Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID}},
+	}
+	if template != nil {
+		sandbox.Spec.TemplateUID = template.UID.String()
+	}
+	recordstoretesting.Record(t, db, sandbox)
 	r := &Reconciler{
 		Claims: sandboxclaims.Disabled(),
 		Client: c, Objects: c, KubeVirt: true, Quiescer: &fakeQuiescer{},
@@ -206,6 +213,19 @@ func changeSpec(t *testing.T, r *Reconciler, change func(*sandboxapi.SandboxSpec
 	if err := r.Rows.WriteSpec(context.Background(), sandbox); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// recordLegacySpec bypasses current writer validation to model a historical row that predates exact Identity pins.
+func recordLegacySpec(t *testing.T, r *Reconciler, change func(*sandboxapi.SandboxSpec)) {
+	t.Helper()
+	sandbox := getSandbox(t, r)
+	change(&sandbox.Spec)
+	recordLegacySandbox(t, r, sandbox)
+}
+
+func recordLegacySandbox(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox) {
+	t.Helper()
+	recordstoretesting.Record(t, recordDatabases[r.Rows], sandbox)
 }
 
 func setRunning(t *testing.T, r *Reconciler, running bool) {
@@ -508,7 +528,7 @@ func TestRunningSandboxGetsStateVolumeAndPod(t *testing.T) {
 	if len(pvc.OwnerReferences) != 0 {
 		t.Errorf("state PVC owner references = %v, want none", pvc.OwnerReferences)
 	}
-	if pvc.Labels[sandboxapi.SandboxLabel] != sandboxName || pvc.Labels[sandboxapi.SandboxUIDLabel] != sandboxUID {
+	if pvc.Labels[reference.SandboxLabel] != sandboxName || pvc.Labels[reference.SandboxUIDLabel] != sandboxUID {
 		t.Errorf("state PVC labels = %v", pvc.Labels)
 	}
 	if got := pvc.Spec.Resources.Requests[corev1.ResourceStorage]; got.String() != "1Gi" {
@@ -523,7 +543,7 @@ func TestRunningSandboxGetsStateVolumeAndPod(t *testing.T) {
 	if len(pod.OwnerReferences) != 0 {
 		t.Errorf("Pod owner references = %v, want none", pod.OwnerReferences)
 	}
-	if pod.Labels[sandboxapi.SandboxLabel] != sandboxName || pod.Labels[sandboxapi.SandboxUIDLabel] != sandboxUID ||
+	if pod.Labels[reference.SandboxLabel] != sandboxName || pod.Labels[reference.SandboxUIDLabel] != sandboxUID ||
 		pod.Labels["app.kubernetes.io/name"] != "test-runner" {
 		t.Errorf("Pod labels = %v", pod.Labels)
 	}
@@ -615,7 +635,7 @@ func TestStoppedSandboxKeepsStateVolumeWithoutPod(t *testing.T) {
 	if getPod(t, c) != nil {
 		t.Fatal("a stopped Sandbox has a Pod")
 	}
-	if stage := getSandbox(t, r).Status.StopStage; stage != sandboxapi.StopStageStopped {
+	if stage := getSandbox(t, r).Status.StopStage; stage != observedstate.StopStageStopped {
 		t.Errorf("stopStage = %q, want Stopped", stage)
 	}
 }
@@ -633,7 +653,7 @@ func TestStopDeletesPodAndKeepsStateVolume(t *testing.T) {
 		t.Fatal("stopping deleted the state PVC")
 	}
 	reconcileOnce(t, r)
-	if stage := getSandbox(t, r).Status.StopStage; stage != sandboxapi.StopStageStopped {
+	if stage := getSandbox(t, r).Status.StopStage; stage != observedstate.StopStageStopped {
 		t.Errorf("stopStage = %q, want Stopped", stage)
 	}
 	if incarnation := getSandbox(t, r).Status.Incarnation; incarnation != nil {
@@ -654,6 +674,31 @@ func TestStartResolvesTheTemplateAsItIsThen(t *testing.T) {
 	pod := getPod(t, c)
 	if pod == nil || pod.Spec.Containers[0].Image != "test-image:v2" {
 		t.Fatalf("restarted Pod = %v, want the updated template's image", pod)
+	}
+}
+
+func TestResumeDoesNotUseASameNameTemplateSuccessor(t *testing.T) {
+	initial := testTemplate("test-image:v1")
+	r, c := newReconciler(t, true, initial)
+	reconcileOnce(t, r)
+	setRunning(t, r, false)
+	quiesceSessions(t, r)
+	reconcileOnce(t, r)
+
+	successor := testTemplate("test-image:v2")
+	successor.UID = uuid.New()
+	r.Templates.(testTemplates)[successor.Name] = *successor
+	setRunning(t, r, true)
+	reconcileOnce(t, r)
+
+	if pod := getPod(t, c); pod != nil {
+		t.Fatalf("resumed from the same-name successor: %v", pod)
+	}
+	if reason := runningReason(t, r); reason != "TemplateNotFound" {
+		t.Fatalf("Running reason = %s, want TemplateNotFound", reason)
+	}
+	if got := getSandbox(t, r).Spec.TemplateUID; got != initial.UID.String() {
+		t.Fatalf("stored template UID = %s, want %s", got, initial.UID)
 	}
 }
 
@@ -915,7 +960,7 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	connect(t, r, string(getPod(t, c).UID))
-	if record := policyOf(t, r).Workload(t, namespace, sandboxName); record.Labels[sandboxapi.SandboxUIDLabel] != sandboxUID {
+	if record := policyOf(t, r).Workload(t, namespace, sandboxName); record.Labels[reference.SandboxUIDLabel] != sandboxUID {
 		t.Fatalf("the running Sandbox's registration = %v, want one held by its UID label", record)
 	}
 	r.Quiescer.(*fakeQuiescer).err = errors.New("Environment Runtime unreachable")
@@ -927,7 +972,7 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 	if incarnation := getSandbox(t, r).Status.Incarnation; incarnation == nil || incarnation.Name != sandboxName || incarnation.UID != "uid-pod" {
 		t.Fatalf("deletion dropped the live Environment Runtime route before it sealed: incarnation=%v", incarnation)
 	}
-	if stage := getSandbox(t, r).Status.StopStage; stage != sandboxapi.StopStageQuiescing {
+	if stage := getSandbox(t, r).Status.StopStage; stage != observedstate.StopStageQuiescing {
 		t.Errorf("stopStage = %q, want Quiescing", stage)
 	}
 
@@ -939,14 +984,14 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 	if getPVC(t, c) == nil {
 		t.Fatal("the state PVC went in the same step as the Pod, while the Pod could still be writing")
 	}
-	if stage := getSandbox(t, r).Status.StopStage; stage != sandboxapi.StopStageDeleting {
+	if stage := getSandbox(t, r).Status.StopStage; stage != observedstate.StopStageDeleting {
 		t.Errorf("stopStage = %q while the sealed Sandbox's workload goes, want Deleting", stage)
 	}
 	reconcileOnce(t, r)
 	if getPVC(t, c) != nil || getOrNil[corev1.ConfigMap](t, c, launchKey) != nil {
 		t.Fatal("the state PVC or the launch ConfigMap outlived the Pod")
 	}
-	if stage := getSandbox(t, r).Status.StopStage; stage != sandboxapi.StopStageDeleting {
+	if stage := getSandbox(t, r).Status.StopStage; stage != observedstate.StopStageDeleting {
 		t.Errorf("stopStage = %q before the Sandbox saw its volumes go, want Deleting", stage)
 	}
 	reconcileOnce(t, r)
@@ -959,14 +1004,47 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 }
 
 // Without the Sandbox CR its children carry no owner reference, so teardown finds them by the UID label alone.
+func TestTeardownPreservesReplacementsOfPinnedClaims(t *testing.T) {
+	r, c := newReconciler(t, true, workspaceTemplate("pod", templatespec.DirectoryTree))
+	reconcileOnce(t, r)
+	setRunning(t, r, false)
+	reconcileOnce(t, r)
+	reconcileOnce(t, r)
+
+	// Recreate both claims with their original names, labels and annotations.
+	claims := []*corev1.PersistentVolumeClaim{getPVC(t, c), getWorkspacePVC(t, c)}
+	for _, pvc := range claims {
+		if err := c.Delete(t.Context(), pvc); err != nil {
+			t.Fatal(err)
+		}
+		pvc.ResourceVersion = ""
+		pvc.UID += "-replacement"
+		if err := c.Create(t.Context(), pvc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deleteSandbox(t, r)
+	reconcileOnce(t, r)
+	reconcileOnce(t, r)
+	if _, err := r.Rows.Get(t.Context(), sandboxKey); !apierrors.IsNotFound(err) {
+		t.Fatalf("replacements blocked Sandbox deletion: %v", err)
+	}
+	for _, pvc := range claims {
+		got := getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKeyFromObject(pvc))
+		if got == nil || got.UID != pvc.UID || !got.DeletionTimestamp.IsZero() {
+			t.Errorf("teardown did not preserve replacement %s", pvc.Name)
+		}
+	}
+}
+
 func TestTeardownWaitsForEveryChildCarryingTheUIDLabel(t *testing.T) {
 	unowned := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
 		Namespace: namespace, Name: "test-unowned-claim", UID: "uid-test-unowned-claim", Finalizers: []string{"test.example/hold"},
-		Labels: map[string]string{sandboxapi.SandboxLabel: sandboxName, sandboxapi.SandboxUIDLabel: sandboxUID},
+		Labels: map[string]string{reference.SandboxLabel: sandboxName, reference.SandboxUIDLabel: sandboxUID},
 	}}
 	foreign := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
 		Namespace: namespace, Name: "test-foreign-claim", UID: "uid-test-foreign-claim",
-		Labels: map[string]string{sandboxapi.SandboxLabel: sandboxName},
+		Labels: map[string]string{reference.SandboxLabel: sandboxName},
 	}}
 	r, c := newReconciler(t, false, testTemplate("test-image:v1"), unowned, foreign)
 	reconcileOnce(t, r)
@@ -976,7 +1054,7 @@ func TestTeardownWaitsForEveryChildCarryingTheUIDLabel(t *testing.T) {
 	if held := getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKeyFromObject(unowned)); held == nil || held.DeletionTimestamp.IsZero() {
 		t.Fatalf("PVC with the Sandbox's UID label and no owner reference = %v, want it being deleted", held)
 	}
-	if stage := getSandbox(t, r).Status.StopStage; stage != sandboxapi.StopStageDeleting {
+	if stage := getSandbox(t, r).Status.StopStage; stage != observedstate.StopStageDeleting {
 		t.Errorf("stopStage = %q while a labelled PVC remains, want Deleting", stage)
 	}
 	held := getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKeyFromObject(unowned))
@@ -1063,7 +1141,7 @@ func TestSuspensionWaitsForRuntimeToQuiesce(t *testing.T) {
 	if err != nil || result.RequeueAfter == 0 {
 		t.Fatalf("a failed seal is asked again: %v, %v", result, err)
 	}
-	if getPod(t, c) == nil || getSandbox(t, r).Status.StopStage != sandboxapi.StopStageQuiescing {
+	if getPod(t, c) == nil || getSandbox(t, r).Status.StopStage != observedstate.StopStageQuiescing {
 		t.Fatal("the Pod stopped before its Environment Runtime sealed")
 	}
 
@@ -1118,7 +1196,7 @@ func TestSuspensionWaitsForARunningBootstrapAndThenQuiesces(t *testing.T) {
 			quiescer := r.Quiescer.(*fakeQuiescer)
 			quiescer.before = func() {
 				persisted := getSandbox(t, r)
-				if persisted.Status.OperatingMode != sandboxapi.OperatingModeSuspended || persisted.Status.StopStage != sandboxapi.StopStageQuiescing {
+				if persisted.Status.OperatingMode != sandboxapi.OperatingModeSuspended || persisted.Status.StopStage != observedstate.StopStageQuiescing {
 					t.Fatalf("Quiesce saw status %s/%s, want Suspended/Quiescing", persisted.Status.OperatingMode, persisted.Status.StopStage)
 				}
 				if attempt := persisted.Status.QuiesceAttempt; attempt == nil || attempt.RunnerPodUID != "uid-pod" {
@@ -1127,7 +1205,7 @@ func TestSuspensionWaitsForARunningBootstrapAndThenQuiesces(t *testing.T) {
 			}
 			publishBootstrap(t, r, tc.state)
 			reconcileOnce(t, r)
-			if getSandbox(t, r).Status.StopStage != sandboxapi.StopStageQuiescing {
+			if getSandbox(t, r).Status.StopStage != observedstate.StopStageQuiescing {
 				t.Errorf("stopStage = %q once the bootstrap %s, want Quiescing", getSandbox(t, r).Status.StopStage, tc.name)
 			}
 		})
@@ -1148,7 +1226,7 @@ func TestSuspensionWaitsForARunningSetup(t *testing.T) {
 		facts.SetupsRunning = false
 	})
 	reconcileOnce(t, r)
-	if getSandbox(t, r).Status.StopStage != sandboxapi.StopStageQuiescing {
+	if getSandbox(t, r).Status.StopStage != observedstate.StopStageQuiescing {
 		t.Errorf("stopStage = %q once the setup ended, want Quiescing", getSandbox(t, r).Status.StopStage)
 	}
 }
@@ -1187,7 +1265,7 @@ func TestStaleQuiescedRuntimeSnapshotDoesNotCompleteSeal(t *testing.T) {
 		t.Fatalf("stale Quiesced state made %d Quiesce calls, want one fresh attempt", calls)
 	}
 	sandbox := getSandbox(t, r)
-	if sandbox.Status.QuiescedIncarnation != nil || getPod(t, c) == nil || sandbox.Status.StopStage != sandboxapi.StopStageQuiescing ||
+	if sandbox.Status.QuiescedIncarnation != nil || getPod(t, c) == nil || sandbox.Status.StopStage != observedstate.StopStageQuiescing ||
 		meta.IsStatusConditionTrue(sandbox.Status.Conditions, sandboxapi.ConditionQuiesced) {
 		t.Fatalf("stale Quiesced snapshot completed the seal: sealed=%v, stopStage=%q, ConditionQuiesced=%v, Pod present=%v",
 			sandbox.Status.QuiescedIncarnation, sandbox.Status.StopStage,
@@ -1318,7 +1396,7 @@ func TestFailedQuiesceWaitsAcrossNoStageEventsAndControllerRestart(t *testing.T)
 func TestFailedQuiesceAttemptStatusWriteDoesNotCallRuntime(t *testing.T) {
 	r, c := runningWithRuntime(t)
 	setRunning(t, r, false)
-	refuseRecordWrites(t, r, `NEW.object->'status' ? 'quiesceAttempt'`)
+	refuseRecordWrites(t, r, `NEW.object->'status'->'quiesceAttempt' IS NOT NULL`)
 	if _, err := r.Reconcile(context.Background(), request); !recordstoretesting.Refused(err) {
 		t.Fatalf("attempt status write error = %v, want the refusal", err)
 	}
@@ -1469,7 +1547,7 @@ func TestAnIdleSuspendedSandboxStopsUntilItsWakeGenerationIsBumped(t *testing.T)
 		t.Fatalf("operating mode = %s, want Running", got)
 	}
 	suspended := getSandbox(t, r)
-	idle, generation := sandboxapi.SuspendedByIdle, suspended.Spec.WakeGeneration
+	idle, generation := observedstate.SuspendedByIdle, suspended.Spec.WakeGeneration
 	suspended.Status.SuspendedBy, suspended.Status.SuspendedAtWakeGeneration = &idle, &generation
 	if err := r.Rows.WriteStatus(context.Background(), suspended); err != nil {
 		t.Fatal(err)
@@ -1500,7 +1578,7 @@ func TestAStoppedSandboxIsSuspended(t *testing.T) {
 	r, _ := newReconciler(t, false, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	suspended := getSandbox(t, r)
-	if suspended.Status.OperatingMode != sandboxapi.OperatingModeSuspended || suspended.Status.SuspendedBy == nil || *suspended.Status.SuspendedBy != sandboxapi.SuspendedByRequested {
+	if suspended.Status.OperatingMode != sandboxapi.OperatingModeSuspended || suspended.Status.SuspendedBy == nil || *suspended.Status.SuspendedBy != observedstate.SuspendedByRequested {
 		t.Errorf("operating mode = %s, suspendedBy = %v, want Suspended by Requested", suspended.Status.OperatingMode, suspended.Status.SuspendedBy)
 	}
 }

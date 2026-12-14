@@ -32,6 +32,9 @@ type Condition struct {
 // parses. The sets that do parse grant either way.
 func judge[R any](c Condition, resolution Resolution[R]) metav1.Condition {
 	if len(resolution.Missing) == 0 && len(resolution.Refused) == 0 {
+		if len(resolution.Sets) == 0 {
+			return metav1.Condition{Type: c.Type, Status: metav1.ConditionFalse, Reason: policyapi.PolicySetUnavailable, Message: "missing PolicySet references"}
+		}
 		return metav1.Condition{
 			Type: c.Type, Status: metav1.ConditionTrue, Reason: c.Reason,
 			Message: fmt.Sprintf("%s: %d", c.Rules, resolution.Rules()),
@@ -77,7 +80,7 @@ func (r *rules[R]) apply(ctx context.Context, name string) error {
 	}
 	r.index.mu.RLock()
 	binding, found := r.index.bindings[name]
-	resolved := r.index.catalog.Resolve(binding.Spec.PolicySets)
+	resolved := r.index.catalog.ResolvePinned(binding.Spec.PolicySetRefs)
 	r.index.mu.RUnlock()
 	if !found {
 		return nil

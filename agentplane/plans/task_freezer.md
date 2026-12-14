@@ -61,7 +61,7 @@ is cheap. Boxes and Sandboxes converge on the
 [acting-as rules](../docs/adr_environment_rules.md): acting in the workload is
 implied for its bound Identity, so box access keyed on the box's acting Identity is correct;
 lifecycle (create, dispose, rebind) needs an explicit grant. A box's acting Identity is its
-requester today, so this changes no behaviour. The unused-box cleanup trigger is tracked by
+requester today, so this changes no behaviour. Complete this unification before implementing
 [`ACTION_BOX_IDLE_REAPER`](task_dag.md#action_box_idle_reaper--delete-action-boxes-nobody-uses).
 
 ## Workload credentials
@@ -343,7 +343,12 @@ or access policy. Multiagent authority decisions can use the evidence without re
 
 ### `CONTROL_STATE` — dynamic runtime control acceptance
 
-On a selected model/effort capability gap. [Runtime control contract](../docs/runtime_control.md); admission is not native effect.
+[Model and effort commands](../env/runtime/docs/session_protocol.md#commands-and-effects) already
+exist. If a caller needs to predict whether a setting can be applied promptly or must wait,
+consider an advisory capability snapshot. The answer can race the next command. Before adding
+it, show for each harness which native exchange establishes application, how to audit the
+active turn's effective model, what must survive reconnect and how a crash after admission
+can recover to effect, failure or no-op.
 
 ## Sampler reliability follow-ups
 
@@ -470,6 +475,20 @@ Hosted Agent/Thread capstone only if that product is selected; lifecycle, surfac
 
 Promote on operator selection, not because a prerequisite happens to have landed.
 
+### `SESSION_SETUP_FAILURE_CAUSE` — show why a Session's setup failed
+
+**Deferred at the operator's request.** Starting a new Session is usually easy. Revisit if
+repeated setup failures make that workaround costly or prevent work from starting.
+
+On 2026-11-17, five Codex Sessions on one Sandbox failed during `git clone`. Runtime journals
+showed exit 128 and `ENOSPC`, while the launcher only reported that setup failed or was interrupted.
+Five-minute PVC samples peaked near 94% byte usage and 92% inode usage. The evidence could not
+distinguish which ran out.
+
+If revisited, surface the exit status or interruption error and a bounded tail of setup output
+in `get_session`, the App and command refusals. Whether to warn or refuse launches near capacity
+is a separate decision.
+
 ### `THREAD_TITLE_GENERATION` — revisit automatic Thread titles
 
 Operator-requested deferral, 2026-10-26. Automatic Thread title generation was removed from the app.
@@ -585,6 +604,23 @@ background work ([child evidence](../native/docs/child_sessions.md),
 [background work](../docs/background_work.md)), which the current busy signal does not track.
 
 ## Frontend
+
+### `SESSION_SUMMARY_WATCH_503` — summary watch failures at page load
+
+**Revisit only if the failure recurs on the current implementation.** During one
+[staging investigation on November 26, 2026](https://github.com/agentydragon/ducktape/pull/20511),
+the unfiltered `session-summaries:watch` returned HTTP 503 on three page loads. No retry
+was visible within about eight seconds. A manual request later streamed normally.
+The cause was never established, and the watch implementation has since changed.
+
+### `CENTRAL_SAMPLER_COMPACTION_TIMELINE` — show compaction in the agent’s context history
+
+**Deferred at the operator’s request.** Revisit when History separates the
+[user-facing conversation](task_dag.md#agent_authored_conversations_design--conversations-agents-act-on-through-tools)
+from the sequence of changes to the agent’s context. Compaction belongs in the latter view.
+Show when it started, how it ended and, when available, the actual readable summary passed to
+the model. Keep it distinct from model-issued tool calls. Check success and failure both live
+and after reloading History.
 
 ### `FRONTEND_QUERY_CACHE` — a query cache for ad-hoc fetches
 

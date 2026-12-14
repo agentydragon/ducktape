@@ -47,7 +47,7 @@ func OpenLog(ctx context.Context, store state.State) (*Log, error) {
 			if sequence != log.lastSequence {
 				return nil, fmt.Errorf("bootstrap event sequence continues after terminal event %d", sequence)
 			}
-			log.terminal = proto.Clone(event).(*sessionpb.InitializationEvent)
+			log.terminal = proto.CloneOf(event)
 		}
 	}
 	return log, nil
@@ -77,7 +77,7 @@ func (l *Log) terminalEvent(ctx context.Context) (*sessionpb.InitializationEvent
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return proto.Clone(l.terminal).(*sessionpb.InitializationEvent), nil
+	return proto.CloneOf(l.terminal), nil
 }
 
 func (l *Log) AppendOutput(ctx context.Context, attempt uint32, stream sessionpb.InitializationStream, data []byte) error {
@@ -99,7 +99,7 @@ func (l *Log) AppendResult(ctx context.Context, attempt uint32, exitCode int32) 
 	result := &sessionpb.InitializeResult{Executed: true, ExitCode: exitCode}
 	event := &sessionpb.InitializationEvent{
 		Attempt:     attempt,
-		Observation: &sessionpb.InitializationEvent_Result{Result: proto.Clone(result).(*sessionpb.InitializeResult)},
+		Observation: &sessionpb.InitializationEvent_Result{Result: proto.CloneOf(result)},
 	}
 	if err := l.append(ctx, attempt, event); err != nil {
 		return nil, err
@@ -148,7 +148,7 @@ func (l *Log) append(ctx context.Context, attempt uint32, event *sessionpb.Initi
 func (l *Log) recordAppend(event *sessionpb.InitializationEvent) {
 	l.lastSequence = event.GetSequence()
 	if isTerminalEvent(event) {
-		l.terminal = proto.Clone(event).(*sessionpb.InitializationEvent)
+		l.terminal = proto.CloneOf(event)
 	}
 }
 

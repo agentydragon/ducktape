@@ -13,9 +13,13 @@ const identity = create(IdentitySchema, { identity: { namespace: "policies", nam
 function binding(name: string, subject: string, ownerUid: string | null, legacyOwnerReference = false) {
   return create(PolicyBindingSchema, {
     identity: { namespace: "policies", name, uid: `uid-${name}` },
+    subjectIdentityUid: subject === "fake-agent" ? (ownerUid ?? "current") : "",
     labels: ownerUid && !legacyOwnerReference ? { [IDENTITY_UID_LABEL]: ownerUid } : {},
     ownerReferences: ownerUid && legacyOwnerReference ? [{ kind: "Identity", name: subject, uid: ownerUid }] : [],
-    spec: { subject: { identity: { name: subject } }, policySets: ["base"] },
+    spec: {
+      subject: { identity: { name: subject, ...(subject === "fake-agent" ? { uid: ownerUid ?? "current" } : {}) } },
+      policySetRefs: [{ name: "base", uid: "base-uid" }],
+    },
   });
 }
 
@@ -30,38 +34,65 @@ it("splits the bindings naming an identity into its own and those referencing it
     binding("other-agent", "other-agent", null),
     create(PolicyBindingSchema, {
       identity: { namespace: "policies", name: "account", uid: "uid-account" },
-      spec: { subject: { namespace: "policies", name: "fake-agent" }, policySets: ["base"] },
+      spec: {
+        subject: { namespace: "policies", name: "fake-agent" },
+        policySetRefs: [{ name: "base", uid: "base-uid" }],
+      },
     }),
   ]);
   expect(split.own.map((item) => item.identity?.name)).toEqual(["launch"]);
-  expect(split.referencing.map((item) => item.identity?.name)).toEqual([
-    "standing-grant",
-    "stale-owner",
-    "legacy-owner-reference",
-  ]);
+  expect(split.referencing.map((item) => item.identity?.name)).toEqual(["standing-grant", "legacy-owner-reference"]);
+});
+
+it("does not match bindings without a resolved subject UID to an incomplete Identity", () => {
+  const incomplete = create(IdentitySchema, { identity: { namespace: "policies", name: "fake-agent", uid: "" } });
+  const unresolved = create(PolicyBindingSchema, {
+    identity: { namespace: "policies", name: "unresolved", uid: "uid-unresolved" },
+    spec: { subject: { identity: { name: "fake-agent" } }, policySetRefs: [{ name: "base", uid: "base-uid" }] },
+  });
+  expect(identityBindings(incomplete, [unresolved])).toEqual({ own: [], referencing: [] });
 });
 
 it("blocks cleanup for other Sandboxes, retained Sessions and unowned bindings", () => {
   const deleting = create(EnvironmentTargetSchema, { namespace: "tools", name: "one", uid: "one-uid" });
-  const sandbox = (name: string, uid: string, identityName: string) =>
+  const sandbox = (name: string, uid: string, identityName: string, identityUid?: string) =>
     create(EnvironmentDescriptorSchema, {
       target: { namespace: "tools", name, uid },
       identityName,
+      identityUid,
     });
   const sessions = [
     create(SessionSchema, { sessionId: "same-sandbox-session", identity: { name: "fake-agent", uid: "current" } }),
+    create(SessionSchema, { sessionId: "earlier-incarnation", identity: { name: "fake-agent", uid: "previous" } }),
     create(SessionSchema, { sessionId: "other-agent-session", identity: { name: "other-agent", uid: "other" } }),
+    create(SessionSchema, { sessionId: "unverified-incarnation", identity: { name: "fake-agent" } }),
   ];
   expect(
     remainingIdentityReferences(
       identity,
       [binding("external", "fake-agent", null)],
-      [sandbox("one", "one-uid", "fake-agent"), sandbox("two", "two-uid", "fake-agent")],
+      [
+        sandbox("one", "one-uid", "fake-agent", "current"),
+        sandbox("two", "two-uid", "fake-agent", "current"),
+        sandbox("earlier-sandbox", "earlier-sandbox-uid", "fake-agent", "previous"),
+        sandbox("unverified-sandbox", "unverified-sandbox-uid", "fake-agent"),
+      ],
       sessions,
       deleting
     )
-  ).toEqual(["PolicyBinding external", "Sandbox tools/two", "Session same-sandbox-session"]);
+  ).toEqual([
+    "PolicyBinding external",
+    "Sandbox tools/two",
+    "Sandbox tools/unverified-sandbox (unknown Identity UID)",
+    "Session same-sandbox-session",
+    "Session unverified-incarnation (unknown Identity UID)",
+  ]);
   expect(remainingIdentityReferences(identity, [], [sandbox("one", "one-uid", "fake-agent")], [], deleting)).toEqual(
     []
   );
+});
+
+it("blocks cleanup when the Identity to delete has no UID", () => {
+  const incomplete = create(IdentitySchema, { identity: { namespace: "policies", name: "fake-agent" } });
+  expect(remainingIdentityReferences(incomplete, [], [], [], null)).toEqual(["an incomplete Identity reference"]);
 });

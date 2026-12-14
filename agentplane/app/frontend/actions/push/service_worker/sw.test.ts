@@ -2,26 +2,23 @@ import { readFileSync } from "node:fs";
 import { TextDecoder, TextEncoder } from "node:util";
 import { URLSearchParams } from "node:url";
 import { runInNewContext } from "node:vm";
-import { fromJson } from "@bufbuild/protobuf";
+import { create, fromJson, type JsonObject } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 
 import {
+  ActionState,
+  ExecutionProfileSchema,
+  ExecutionProfileMode,
   Verdict as ProtoVerdict,
   type ActionRequest,
 } from "../../../../../action_service/api/contracts/action_service_pb";
 import { DecideActionRequestRequestSchema } from "../../../../../action_service/api/contracts/operator_action_service_pb";
-import { actionRequest, decideActionRequestProtoJson, listActionRequestsProtoJson } from "../../testing/proto_fixtures";
-
-type PushMessage =
-  | {
-      kind: "show";
-      action_id: string;
-      action_group: string;
-      action_name: string;
-      version: string;
-      url: string;
-    }
-  | { kind: "retract"; action_id: string };
+import {
+  actionRequest,
+  decideActionRequestProtoJson,
+  getActionRequestProtoJson,
+  listActionRequestsProtoJson,
+} from "../../testing/proto_fixtures";
 
 type Notice = {
   title: string;
@@ -48,21 +45,29 @@ type TestWorker = {
   setPending(actions: ActionRequest[] | null): void;
 };
 
-function loadWorker(options: { previews?: boolean; lookup?: () => Promise<Response> } = {}): TestWorker {
+function transferRequest(): ActionRequest {
+  return actionRequest({
+    action: { group: "finance", name: "transfer" },
+    title: "Transfer $400 to vendor",
+    description: "Invoice 2026-04-18.",
+    arguments: { recipient: "vendor", amount: 400, account: "checking" },
+  });
+}
+
+function loadWorker(
+  options: {
+    pending?: ActionRequest[];
+    previews?: boolean;
+    lookup?: () => Promise<Response>;
+  } = {}
+): TestWorker {
   const { lookup } = options;
   const listeners: TestWorker["listeners"] = new Map();
   const requests: TestWorker["requests"] = [];
   const windows: TestWorker["windows"] = [];
   const notices: TestWorker["notices"] = [];
   const closed: string[] = [];
-  let pending: ActionRequest[] | null = [
-    actionRequest({
-      action: { group: "finance", name: "transfer" },
-      title: "Transfer $400 to vendor",
-      description: "Invoice 2026-04-18.",
-      arguments: { recipient: "vendor", amount: 400, account: "checking" },
-    }),
-  ];
+  let pending: ActionRequest[] | null = options.pending ?? [transferRequest()];
 
   const self = {
     addEventListener: (
@@ -92,12 +97,19 @@ function loadWorker(options: { previews?: boolean; lookup?: () => Promise<Respon
     fetch: async (url: string, options?: RequestInit) => {
       requests.push({ url, options });
       if (url.endsWith("-summaries")) return lookup ? lookup() : Response.json({}, { status: 503 });
-      const actionRequest = pending?.[0];
+      if (url.includes("/action-requests/") && options?.method !== "POST") {
+        const requestId = url.split("/").at(-1);
+        const action = pending?.find((request) => request.id === requestId);
+        return action === undefined
+          ? Response.json({}, { status: 404 })
+          : Response.json(getActionRequestProtoJson(action));
+      }
+      const action = pending?.[0];
       const body =
         options?.method === "POST"
-          ? actionRequest === undefined
+          ? action === undefined
             ? {}
-            : decideActionRequestProtoJson(actionRequest)
+            : decideActionRequestProtoJson(action)
           : listActionRequestsProtoJson(pending ?? []);
       return Response.json(body, { status: options?.method === "POST" || pending !== null ? 200 : 403 });
     },
@@ -121,20 +133,38 @@ async function dispatch(worker: TestWorker, kind: string, event: TestEvent): Pro
   await work;
 }
 
-const showMessage: PushMessage = {
+// A delayed push for a different request. Only the fresh list can supply the ID and version for a click.
+const stalePush = {
   kind: "show",
-  action_id: "request",
+  action_id: "00000000-0000-4000-8000-000000000099",
   action_group: "finance",
   action_name: "transfer",
-  version: "1",
-  url: "/#/actions",
+  version: 42,
+  url: "https://app.test/#/actions/00000000-0000-4000-8000-000000000099",
 };
+const retract = { kind: "retract", action_id: stalePush.action_id };
 
-async function show(worker: TestWorker, message = showMessage): Promise<Notice> {
+async function show(worker: TestWorker, message: typeof stalePush | typeof retract = stalePush): Promise<Notice> {
+  const index = worker.notices.length;
   await dispatch(worker, "push", { data: { json: () => message } });
-  const notice = worker.notices.at(-1);
-  if (!notice) throw new Error("service worker did not show a notification");
-  return notice;
+  expect(worker.notices).toHaveLength(index + 1);
+  return worker.notices[index];
+}
+
+// Notifications saved by previous worker versions can outlive an update.
+function oldDecision(request: ActionRequest, version = request.version.toString()) {
+  return {
+    kind: "show",
+    action_id: request.id,
+    action_group: request.action?.group,
+    action_name: request.action?.name,
+    version,
+    url: `/#/actions/${request.id}`,
+  };
+}
+
+function click(worker: TestWorker, data: unknown, action: string): Promise<void> {
+  return dispatch(worker, "notificationclick", { action, notification: { data, close: () => {} } });
 }
 
 describe("service worker notifications", () => {
@@ -154,18 +184,17 @@ describe("service worker notifications", () => {
 
   it("keeps Gmail subjects out of notifications until the browser opts in", async () => {
     const pending = actionRequest({
-      action: { group: "gmail", name: "threads_modify_labels" },
+      action: { group: "mail-alias", name: "threads_modify_labels" },
+      presentationContract: "gmail.threads_modify_labels",
       title: "Mark deployment review as read",
       arguments: { thread_ids: ["thread-1", "thread-2"], add: ["Reviewed"] },
     });
     const lookup = async () => Response.json({ threads: [{ threadId: "thread-1", subject: "Deployment review" }] });
-    const disabled = loadWorker({ lookup });
-    disabled.setPending([pending]);
+    const disabled = loadWorker({ pending: [pending], lookup });
     expect((await show(disabled)).body).toBe("2 threads");
     expect(disabled.requests).toHaveLength(1);
 
-    const enabled = loadWorker({ previews: true, lookup });
-    enabled.setPending([pending]);
+    const enabled = loadWorker({ pending: [pending], previews: true, lookup });
     expect((await show(enabled)).body).toBe("Deployment review · +1 thread");
     expect(enabled.requests[1]?.url).toContain(`/operator/action-requests/${pending.id}/gmail-thread-summaries`);
   });
@@ -173,6 +202,7 @@ describe("service worker notifications", () => {
   it("shows Tana names when available and falls back if the lookup fails", async () => {
     const pending = actionRequest({
       action: { group: "tana", name: "move_node" },
+      presentationContract: "tana.move_node",
       title: "Organize draft",
       description: "Move the draft into the project.",
       arguments: { nodeId: "draft", targetNodeId: "project" },
@@ -184,13 +214,11 @@ describe("service worker notifications", () => {
           { nodeId: "project", name: "Website project" },
         ],
       });
-    const enabled = loadWorker({ previews: true, lookup });
-    enabled.setPending([pending]);
+    const enabled = loadWorker({ pending: [pending], previews: true, lookup });
     expect((await show(enabled)).body).toBe("Draft notes → Website project");
     expect(enabled.requests[1]?.url).toContain(`/operator/action-requests/${pending.id}/tana-node-summaries`);
 
-    const unavailable = loadWorker({ previews: true });
-    unavailable.setPending([pending]);
+    const unavailable = loadWorker({ pending: [pending], previews: true });
     expect((await show(unavailable)).body).toBe("Move the draft into the project.");
   });
 
@@ -205,19 +233,23 @@ describe("service worker notifications", () => {
         releaseLookup = resolve;
         lookupStarted();
       });
-    const worker = loadWorker({ previews: true, lookup });
-    worker.setPending([
-      actionRequest({
-        action: { group: "gmail", name: "threads_modify_labels" },
-        title: "Relabel archived thread",
-        arguments: { thread_ids: ["stale"] },
-      }),
-    ]);
-    const firstPush = dispatch(worker, "push", { data: { json: () => showMessage } });
+    const worker = loadWorker({
+      previews: true,
+      lookup,
+      pending: [
+        actionRequest({
+          action: { group: "mail-alias", name: "threads_modify_labels" },
+          presentationContract: "gmail.threads_modify_labels",
+          title: "Relabel archived thread",
+          arguments: { thread_ids: ["stale"] },
+        }),
+      ],
+    });
+    const firstPush = dispatch(worker, "push", { data: { json: () => stalePush } });
     await waiting;
 
     worker.setPending([]);
-    await show(worker, { kind: "retract", action_id: "request" });
+    await show(worker, retract);
     releaseLookup(Response.json({ threads: [{ threadId: "stale", subject: "Old subject" }] }));
     await firstPush;
     expect(worker.notices).toHaveLength(1);
@@ -225,21 +257,18 @@ describe("service worker notifications", () => {
   });
 
   it("renders SSH exec with its target, command, and timeout", async () => {
-    const worker = loadWorker();
-    worker.setPending([
-      actionRequest({
-        action: { group: "ssh", name: "exec" },
-        title: "Check disk space",
-        description: "Run the disk usage check on the build host.",
-        arguments: { user: "deploy", host: "build-01", command: "df -h", timeout_seconds: 30 },
-      }),
-    ]);
-
-    const notice = await show(worker, {
-      ...showMessage,
-      action_group: "ssh",
-      action_name: "exec",
+    const worker = loadWorker({
+      pending: [
+        actionRequest({
+          action: { group: "ssh", name: "exec" },
+          title: "Check disk space",
+          description: "Run the disk usage check on the build host.",
+          arguments: { user: "deploy", host: "build-01", command: "df -h", timeout_seconds: 30 },
+        }),
+      ],
     });
+
+    const notice = await show(worker);
 
     expect({ title: notice.title, body: notice.body }).toMatchInlineSnapshot(`
       {
@@ -249,47 +278,210 @@ describe("service worker notifications", () => {
     `);
   });
 
-  it("only decides on explicit buttons and removes stale decision buttons", async () => {
+  it("opens the Actions list without deciding when the notification body is clicked", async () => {
     const worker = loadWorker();
-    const notification = { data: showMessage, close: () => {} };
-
-    await dispatch(worker, "notificationclick", { action: "", notification });
-    expect(worker.requests).toHaveLength(0);
+    const notice = await show(worker);
+    await click(worker, notice.data, "");
+    expect(worker.requests).toHaveLength(1);
     expect(worker.windows).toEqual(["/#/actions"]);
-
-    await dispatch(worker, "notificationclick", { action: "approve", notification });
-    const approved = fromJson(DecideActionRequestRequestSchema, JSON.parse(String(worker.requests[0]?.options?.body)));
-    expect(approved.verdict).toBe(ProtoVerdict.ALLOW);
-    expect(approved.expectedVersion).toBe(1n);
-    expect(worker.requests[0]?.url).toBe("/upstream/actions/v1/operator/action-requests/request/decision");
-    expect(approved.idempotencyKey).toEqual(expect.any(String));
-    expect(approved.decisionNote).toBeUndefined();
-    expect(worker.requests[0]?.options?.credentials).toBeUndefined();
-
-    await dispatch(worker, "notificationclick", { action: "deny", notification });
-    const denied = fromJson(DecideActionRequestRequestSchema, JSON.parse(String(worker.requests[1]?.options?.body)));
-    expect(denied.verdict).toBe(ProtoVerdict.DENY);
-    expect(denied.expectedVersion).toBe(1n);
-    expect(worker.requests[1]?.url).toBe("/upstream/actions/v1/operator/action-requests/request/decision");
-    expect(denied.idempotencyKey).toEqual(expect.any(String));
-    expect(worker.windows).toEqual(["/#/actions"]);
-
-    const retracted = await show(worker, { kind: "retract", action_id: "request" });
-    expect(retracted.silent).toBe(true);
   });
 
-  it("opens Actions when a notification version cannot be parsed", async () => {
+  it.each([
+    ["approve", ProtoVerdict.ALLOW],
+    ["deny", ProtoVerdict.DENY],
+  ] as const)("rechecks the request and posts the %s decision", async (button, verdict) => {
+    const pending = transferRequest();
+    pending.version = 9007199254740993n;
+    const worker = loadWorker({ pending: [pending] });
+    const notice = await show(worker);
+    await click(worker, notice.data, button);
+
+    expect(worker.requests).toHaveLength(3);
+    const [, read, write] = worker.requests;
+    expect(read.url).toBe(`/upstream/actions/v1/action-requests/${pending.id}`);
+    expect(read.options?.cache).toBe("no-store");
+    expect(write.url).toBe(`/upstream/actions/v1/operator/action-requests/${pending.id}/decision`);
+    expect(write.options?.method).toBe("POST");
+    expect(write.options?.credentials).toBeUndefined();
+    const decision = fromJson(DecideActionRequestRequestSchema, JSON.parse(String(write.options?.body)));
+    expect(decision.verdict).toBe(verdict);
+    expect(decision.expectedVersion).toBe(pending.version);
+    expect(decision.idempotencyKey).toEqual(expect.any(String));
+    expect(decision.decisionNote).toBeUndefined();
+    expect(worker.windows).toEqual([]);
+  });
+
+  it.each(["invalid", "2"])("opens request details without deciding on saved version %s", async (version) => {
+    const pending = transferRequest();
+    const worker = loadWorker({ pending: [pending] });
+    await click(worker, oldDecision(pending, version), "approve");
+    expect(worker.requests).toHaveLength(1);
+    expect(worker.requests[0]?.url).toBe(`/upstream/actions/v1/action-requests/${pending.id}`);
+    expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
+  });
+
+  it("opens details if the Action is no longer pending at the same version", async () => {
+    const pending = transferRequest();
+    const worker = loadWorker({ pending: [pending] });
+    const notice = await show(worker);
+    pending.state = ActionState.CANCELLED;
+    await click(worker, notice.data, "deny");
+    expect(worker.requests.some((request) => request.options?.method === "POST")).toBe(false);
+    expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
+  });
+
+  it("silently refreshes a remaining Action after another is retracted", async () => {
     const worker = loadWorker();
-    const notification = { data: { ...showMessage, version: "invalid" }, close: () => {} };
+    const retracted = await show(worker, retract);
+    expect(retracted.silent).toBe(true);
+    expect(retracted.actions).toHaveLength(2);
+  });
 
-    await dispatch(worker, "notificationclick", { action: "approve", notification });
+  const pageToken = "opaque-token";
+  const target = { namespace: "test", name: "box", uid: "uid-1" };
+  it.each<{
+    group: string;
+    name: string;
+    profile: string;
+    input: JsonObject;
+    change: JsonObject;
+    scope: string;
+  }>([
+    {
+      group: "environments",
+      name: "get",
+      profile: "inventory",
+      input: { target },
+      change: { target: { ...target, other: true } },
+      scope: "test/box · UID uid-1",
+    },
+    {
+      group: "environments",
+      name: "list",
+      profile: "inventory",
+      input: { limit: 25, page_token: pageToken },
+      change: { limit: 101 },
+      scope: "Up to 25 environments · next page",
+    },
+    {
+      group: "history",
+      name: "read_session_events",
+      profile: "action_service",
+      input: { session_id: "session-1", limit: 30, after_cursor: "9007199254740993" },
+      change: { all_sessions: true },
+      scope: "Session session-1 · up to 30 events after 9007199254740993",
+    },
+    {
+      group: "sessions",
+      name: "list_sessions",
+      profile: "action_service",
+      input: { limit: 0, page_token: pageToken },
+      change: { all_sessions: true },
+      scope: "sessions/list_sessions · Sessions · up to 50 · next page",
+    },
+  ])("rechecks the full scope of $group/$name on approval", async ({ group, name, profile, input, change, scope }) => {
+    const pending = actionRequest({ action: { group, name }, title: "Check progress", arguments: input });
+    pending.executionProfile = create(ExecutionProfileSchema, {
+      id: profile,
+      mode: ExecutionProfileMode.ACTION_SERVICE,
+    });
+    const worker = loadWorker({ pending: [pending] });
+    const notice = await show(worker);
+    expect(notice.body).toContain(scope);
+    expect(notice.body).toContain(`${profile} · Agentplane Action Service workload`);
+    expect(notice.body).not.toContain(pageToken);
+    expect(notice.actions).toHaveLength(2);
 
-    expect(worker.requests).toHaveLength(0);
-    expect(worker.windows).toEqual(["/#/actions"]);
+    const decisions = () => worker.requests.filter((request) => request.options?.method === "POST");
+    await click(worker, notice.data, "approve");
+    expect(decisions()).toHaveLength(1);
+    expect(worker.windows).toEqual([]);
+
+    pending.arguments = { ...input, ...change };
+    expect((await show(worker)).actions).toBeUndefined();
+    await click(worker, notice.data, "approve");
+    expect(decisions()).toHaveLength(1);
+    expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
+  });
+
+  it("requires full review for a resume even without a profile", async () => {
+    const pending = actionRequest({
+      action: { group: "environments", name: "resume" },
+      title: "Resume",
+      description: "Wake the environment",
+      arguments: { target, resume_token: "wake" },
+    });
+    const worker = loadWorker({ pending: [pending] });
+    expect((await show(worker)).actions).toBeUndefined();
+  });
+
+  function profiledModelChange(): ActionRequest {
+    const pending = actionRequest({
+      action: { group: "sessions", name: "change_model" },
+      title: "Use the operator model",
+      description: "Set the Session model for the next turns.",
+      arguments: { session_id: "session-1", model: "model-1" },
+    });
+    pending.executionProfile = create(ExecutionProfileSchema, {
+      id: "action_service",
+      description: "Use the Action Service workload authority.",
+      mode: ExecutionProfileMode.ACTION_SERVICE,
+    });
+    return pending;
+  }
+
+  it("shows profile approvals without push decision buttons and opens that request for full review", async () => {
+    const pending = profiledModelChange();
+    const worker = loadWorker({ pending: [pending] });
+
+    const notice = await show(worker);
+    expect(notice.actions).toBeUndefined();
+    expect(notice.body).toContain("Execution profile: action_service");
+    expect(notice.body).toContain("review the selected principal before deciding");
+    await click(worker, notice.data, "");
+
+    expect(worker.requests).toHaveLength(1);
+    expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
+  });
+
+  it.each([
+    ["change_model", { model: "model-1" }],
+    ["change_reasoning_effort", { effort: "high" }],
+  ])("keeps unprofiled sessions/%s writes on the full review path", async (name, change) => {
+    const pending = actionRequest({
+      action: { group: "sessions", name },
+      title: "Change a Session setting",
+      description: "Apply a setting to future turns.",
+      arguments: {
+        target: { name: "review-box", namespace: "agentplane", uid: "sandbox-uid" },
+        session_id: "81000000-0000-4000-8000-000000000001",
+        command_id: "81000000-0000-4000-8000-000000000002",
+        ...change,
+      },
+    });
+    const worker = loadWorker({ pending: [pending] });
+
+    const notice = await show(worker);
+    expect(notice.actions).toBeUndefined();
+    expect(notice.body).toBe("Open Agentplane to review the full request");
+    expect(notice.data).toEqual({ kind: "review", url: `/#/actions/${pending.id}` });
+
+    await click(worker, notice.data, "approve");
+    expect(worker.requests.filter((request) => request.options?.method === "POST")).toHaveLength(0);
+    expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
+  });
+
+  it("routes an old profile notification to full review instead of posting its stale decision", async () => {
+    const pending = profiledModelChange();
+    const worker = loadWorker({ pending: [pending] });
+    await click(worker, oldDecision(pending), "approve");
+
+    expect(worker.requests).toHaveLength(1);
+    expect(worker.requests[0]?.url).toBe(`/upstream/actions/v1/action-requests/${pending.id}`);
+    expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
   });
 
   it("keeps one notification for any number of waiting Actions", async () => {
-    const worker = loadWorker();
     const first = actionRequest({
       action: { group: "finance", name: "transfer" },
       title: "First",
@@ -297,7 +489,7 @@ describe("service worker notifications", () => {
       arguments: {},
     });
     const second = { ...first, id: "00000000-0000-4000-8000-000000000002", title: "Second" };
-    worker.setPending([first, second]);
+    const worker = loadWorker({ pending: [first, second] });
 
     const notice = await show(worker);
     await show(worker);
@@ -315,9 +507,10 @@ describe("service worker notifications", () => {
   });
 
   it("clears the notification once nothing waits, and degrades without session authority", async () => {
-    const worker = loadWorker();
-    worker.setPending([]);
-    await show(worker, { kind: "retract", action_id: "request" });
+    const worker = loadWorker({ pending: [] });
+    const retracted = await show(worker, retract);
+    expect(retracted.silent).toBe(true);
+    expect(retracted.actions).toBeUndefined();
     expect(worker.closed).toEqual(["agentplane-pending"]);
 
     worker.setPending(null);

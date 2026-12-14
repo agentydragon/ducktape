@@ -2,11 +2,12 @@ package rpc
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
-	"reflect"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/agentydragon/ducktape/agentplane/testing/yamltest"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 )
@@ -18,7 +19,9 @@ var executorKindNames = map[action_servicepb.ExecutorKind]string{
 	action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP:                "mcp",
 	action_servicepb.ExecutorKind_EXECUTOR_KIND_POD:                "pod",
 	action_servicepb.ExecutorKind_EXECUTOR_KIND_ORCHESTRATION_V1:   "orchestration_v1",
-	action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DELEGATION: "session_delegation",
+	action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS:       "environments",
+	action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER: "session_dispatcher",
+	action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY:            "history",
 }
 
 // The explicit view expectations cover settings accepted by both catalog construction and the API projection.
@@ -31,7 +34,7 @@ func TestCatalogViewsMatchTheirContractFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var golden struct {
+	type fixture struct {
 		ActionGroups []struct {
 			Name     string           `json:"name"`
 			Input    json.RawMessage  `json:"input"`
@@ -39,9 +42,7 @@ func TestCatalogViewsMatchTheirContractFixtures(t *testing.T) {
 			Views    []map[string]any `json:"views"`
 		} `json:"action_groups"`
 	}
-	if err := json.Unmarshal(document, &golden); err != nil {
-		t.Fatal(err)
-	}
+	golden := jsonassert.Decode[fixture](t, document)
 	var compared int
 	for _, vector := range golden.ActionGroups {
 		if vector.Views == nil {
@@ -75,9 +76,7 @@ func TestCatalogViewsMatchTheirContractFixtures(t *testing.T) {
 				view["health"] = view["health"] != nil
 				want[view["key"].(string)] = view
 			}
-			if got, want := normalized(t, got), normalized(t, want); !reflect.DeepEqual(got, want) {
-				t.Errorf("reads  %v\nwant %v", got, want)
-			}
+			jsonassert.SameMarshaledValue(t, "catalog views", got, want)
 		})
 	}
 	if compared == 0 {
@@ -101,16 +100,26 @@ func viewContract(view *action_servicepb.ActionGroup) map[string]any {
 	}
 }
 
-// normalized is value as JSON decodes it, so that both sides hold the same Go types.
-func normalized(t *testing.T, value any) any {
-	t.Helper()
-	document, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
+func TestServiceDiscoveryFollowsConfiguredKind(t *testing.T) {
+	for key, want := range map[string]action_servicepb.ExecutorKind{
+		"environments": action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS,
+		"sessions":     action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER,
+		"history":      action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY,
+	} {
+		groups, err := parseCatalog(fmt.Sprintf(`%s:
+  title: Service
+  description: Service actions
+  executor: {kind: %s, description: RPC}
+`, key, executorKindNames[want]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		views, err := groupViews(groups, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(views) != 1 || views[0].GetExecutorKind() != want {
+			t.Errorf("%s: got %v, want %v", key, views, want)
+		}
 	}
-	var decoded any
-	if err := json.Unmarshal(document, &decoded); err != nil {
-		t.Fatal(err)
-	}
-	return decoded
 }

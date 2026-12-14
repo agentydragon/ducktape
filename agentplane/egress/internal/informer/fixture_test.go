@@ -74,7 +74,7 @@ func newFixture(t *testing.T) *fixture {
 	for _, namespace := range []string{f.rules, f.credentials, f.elsewhere} {
 		f.Create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}})
 	}
-	f.policy = policyservice.NewFromConfig(t, apiConfig, f.rules, peertls.EgressProxyURI)
+	f.policy = policyservice.New(t, f.rules, peertls.EgressProxyURI)
 	return f
 }
 
@@ -102,20 +102,6 @@ func (f *fixture) startThrough(base *rest.Config) {
 func (f *fixture) eventually(what string, condition func() bool) {
 	f.t.Helper()
 	eventually.Eventually(f.t, what, condition)
-}
-
-func (f *fixture) policySet(name string, rules ...policyapi.Rule) *policyapi.PolicySet {
-	return &policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: f.rules, Name: name},
-		Spec:       policyapi.PolicySetSpec{Rules: rules},
-	}
-}
-
-func (f *fixture) policyBinding(name string, sets ...string) *policyapi.PolicyBinding {
-	return &policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: f.rules, Name: name},
-		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySets: sets},
-	}
 }
 
 func (f *fixture) secret(namespace, name, value string) *corev1.Secret {

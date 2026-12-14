@@ -18,7 +18,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/google/uuid"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 const proxyAuthorization = "Proxy-Authorization"
@@ -117,7 +116,8 @@ func (p *Proxy) decide(
 			verdict = p.options.Policy.Evaluate(caller, request)
 		}
 		next, ok := verdict.(policy.Allowed)
-		return ok && admitted.Credential == next.Credential && p.options.Upstream.AllowsPin(pin, next.ClusterInternal) &&
+		return ok && admitted.Credential == next.Credential && admitted.CredentialUID == next.CredentialUID &&
+			p.options.Upstream.AllowsPin(pin, next.ClusterInternal) &&
 			reflect.DeepEqual(admitted.ProtocolRule, next.ProtocolRule) &&
 			reflect.DeepEqual(admitted.GitHubGraphQL, next.GitHubGraphQL) &&
 			reflect.DeepEqual(admitted.Rewrites, next.Rewrites) &&
@@ -164,12 +164,12 @@ func (p *Proxy) authenticate(ctx context.Context, client *connection, supplied b
 // policySubject is whose bindings decide: an Identity's only while the live Identity of its name
 // still has the UID its credential named.
 func policySubject(subject auth.IdentityPrincipal) reader.Identity {
-	return reader.Identity{Name: subject.Identity.Name, UID: types.UID(subject.Identity.UID)}
+	return reader.Identity(subject.Identity)
 }
 
-// decisionSubject is the caller as history records it: by name, without an Identity's UID.
+// decisionSubject is the caller as history records it: the authenticated name and UID.
 func decisionSubject(subject auth.IdentityPrincipal) decision.Subject {
-	return decision.Identity{Name: subject.Identity.Name}
+	return decision.Identity(subject.Identity)
 }
 
 // podUID is the Pod the caller's credential was accepted for; empty for a standing workload, which
@@ -177,50 +177,67 @@ func decisionSubject(subject auth.IdentityPrincipal) decision.Subject {
 func podUID(subject auth.IdentityPrincipal) string { return subject.PodUID }
 
 func (p *Proxy) recordDenial(req *http.Request, client *connection, host string, port int, reason decision.Reason, caller *authenticated) {
-	p.options.RecordDenial(decisionRecord(p.producer, req, client, host, port, outcome{
-		decision: policy.Denied{Reason: reason}, caller: caller,
-	}))
+	p.recordDenialAt(httpPhase(req.Method), req.Method, client, host, port, reason, caller)
+}
+
+func (p *Proxy) recordDenialAt(phase decision.Phase, method string, client *connection, host string, port int, reason decision.Reason, caller *authenticated) {
+	record := newDecisionRecord(p.producer, phase, method, client, host, port, caller)
+	record.Outcome, record.Reason = decision.Deny, &reason
+	p.options.RecordDenial(record)
 }
 
 func (p *Proxy) commitAdmission(req *http.Request, client *connection, host string, port int, result outcome) bool {
-	if err := p.options.CommitAdmission(req.Context(), decisionRecord(p.producer, req, client, host, port, result)); err != nil {
+	return p.commitRecord(req.Context(), client, decisionRecord(p.producer, req, client, host, port, result))
+}
+
+func (p *Proxy) commitRecord(ctx context.Context, client *connection, record decision.Record) bool {
+	if err := p.options.CommitAdmission(ctx, record); err != nil {
 		// An error may mean we lost the commit acknowledgement. Do not forward or rewrite the
 		// admission into a denial: the admission record may already be durable.
 		return false
 	}
-	if req.Context().Err() != nil {
+	if ctx.Err() != nil {
 		return false
 	}
 	// The caller can expire or be revoked during the commit wait, even on an existing
 	// client connection. Re-resolve it, then check policy after that last potential await.
-	if _, err := p.authenticate(req.Context(), client, false); err != nil {
+	if _, err := p.authenticate(ctx, client, false); err != nil {
 		// The redacted admission already exists. Refuse without a second admission.
 		return false
 	}
 	return true
 }
 
-func decisionRecord(producer uuid.UUID, req *http.Request, client *connection, host string, port int, result outcome) decision.Record {
+func httpPhase(method string) decision.Phase {
+	if method == http.MethodConnect {
+		return decision.Connect
+	}
+	return decision.HTTPRequest
+}
+
+func newDecisionRecord(producer uuid.UUID, phase decision.Phase, method string, client *connection, host string, port int, caller *authenticated) decision.Record {
 	record := decision.Record{
 		EventID:      uuid.New(),
 		At:           time.Now(),
 		ProducerID:   producer,
 		ConnectionID: client.id,
-		Phase:        decision.HTTPRequest,
-		Method:       truncate(req.Method, 32),
+		Phase:        phase,
+		Method:       truncate(method, 32),
 		Host:         truncate(strings.ToLower(host), 253),
 		Port:         port,
 	}
-	if req.Method == http.MethodConnect {
-		record.Phase = decision.Connect
-	}
-	if result.caller != nil {
-		record.Subject = decisionSubject(result.caller.subject)
+	if caller != nil {
+		record.Subject = decisionSubject(caller.subject)
 		// A standing workload's credential proves no Pod.
-		if pod := podUID(result.caller.subject); pod != "" {
+		if pod := podUID(caller.subject); pod != "" {
 			record.SourcePodUID = &pod
 		}
 	}
+	return record
+}
+
+func decisionRecord(producer uuid.UUID, req *http.Request, client *connection, host string, port int, result outcome) decision.Record {
+	record := newDecisionRecord(producer, httpPhase(req.Method), req.Method, client, host, port, result.caller)
 	switch d := result.decision.(type) {
 	case policy.Allowed:
 		address := result.pin.Address.String()

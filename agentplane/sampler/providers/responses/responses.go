@@ -56,32 +56,18 @@ type Item struct {
 	Raw              json.RawMessage        `json:"-"`
 }
 
+type itemJSON Item
+
 func (item *Item) UnmarshalJSON(data []byte) error {
 	if len(data) == 0 || data[0] != '{' {
 		return errors.New("Responses item must be an object")
 	}
-	var wire struct {
-		Type             ItemType               `json:"type"`
-		ID               string                 `json:"id"`
-		Role             string                 `json:"role"`
-		CallID           string                 `json:"call_id"`
-		Name             string                 `json:"name"`
-		Input            string                 `json:"input"`
-		Arguments        string                 `json:"arguments"`
-		Content          json.RawMessage        `json:"content"`
-		Summary          json.RawMessage        `json:"summary"`
-		Output           []protocol.ContentPart `json:"output"`
-		EncryptedContent string                 `json:"encrypted_content"`
-		Tools            []AdditionalTool       `json:"tools"`
-	}
+	var wire itemJSON
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return err
 	}
-	*item = Item{
-		Type: wire.Type, ID: wire.ID, Role: wire.Role, CallID: wire.CallID, Name: wire.Name,
-		Input: wire.Input, Arguments: wire.Arguments, Content: slices.Clone(wire.Content), Summary: slices.Clone(wire.Summary),
-		Output: wire.Output, EncryptedContent: wire.EncryptedContent, Tools: wire.Tools, Raw: slices.Clone(data),
-	}
+	*item = Item(wire)
+	item.Raw = slices.Clone(data)
 	return nil
 }
 
@@ -89,8 +75,7 @@ func (item Item) MarshalJSON() ([]byte, error) {
 	if len(item.Raw) != 0 {
 		return slices.Clone(item.Raw), nil
 	}
-	type wire Item
-	return json.Marshal(wire(item))
+	return json.Marshal(itemJSON(item))
 }
 
 // ToolCall returns a model tool call. Input holds a custom call's raw input or a function
@@ -225,15 +210,14 @@ type Event struct {
 	Raw         json.RawMessage `json:"-"`
 }
 
+type eventJSON Event
+
 func (event *Event) UnmarshalJSON(data []byte) error {
 	if len(data) == 0 || data[0] != '{' {
 		return errors.New("Responses event must be an object")
 	}
 	var wire struct {
-		Type     EventType       `json:"type"`
-		ItemID   string          `json:"item_id"`
-		Delta    *string         `json:"delta"`
-		Item     *Item           `json:"item"`
+		eventJSON
 		Response json.RawMessage `json:"response"`
 	}
 	if err := json.Unmarshal(data, &wire); err != nil {
@@ -249,10 +233,10 @@ func (event *Event) UnmarshalJSON(data []byte) error {
 			return err
 		}
 	}
-	*event = Event{
-		Type: wire.Type, ItemID: wire.ItemID, Delta: wire.Delta, Item: wire.Item,
-		Response: response, ResponseRaw: slices.Clone(wire.Response), Raw: slices.Clone(data),
-	}
+	*event = Event(wire.eventJSON)
+	event.Response = response
+	event.ResponseRaw = wire.Response
+	event.Raw = slices.Clone(data)
 	return nil
 }
 
@@ -260,8 +244,7 @@ func (event Event) MarshalJSON() ([]byte, error) {
 	if len(event.Raw) != 0 {
 		return slices.Clone(event.Raw), nil
 	}
-	type wire Event
-	return json.Marshal(wire(event))
+	return json.Marshal(eventJSON(event))
 }
 
 type Terminal struct {
@@ -270,18 +253,18 @@ type Terminal struct {
 	Raw    json.RawMessage `json:"-"`
 }
 
+type terminalJSON Terminal
+
 func (terminal *Terminal) UnmarshalJSON(data []byte) error {
 	if len(data) == 0 || data[0] != '{' {
 		return errors.New("Responses terminal response must be an object")
 	}
-	var wire struct {
-		Status json.RawMessage `json:"status"`
-		Usage  json.RawMessage `json:"usage"`
-	}
+	var wire terminalJSON
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return err
 	}
-	*terminal = Terminal{Status: slices.Clone(wire.Status), Usage: slices.Clone(wire.Usage), Raw: slices.Clone(data)}
+	*terminal = Terminal(wire)
+	terminal.Raw = slices.Clone(data)
 	return nil
 }
 
@@ -300,8 +283,7 @@ func (terminal Terminal) MarshalJSON() ([]byte, error) {
 	if len(terminal.Raw) != 0 {
 		return slices.Clone(terminal.Raw), nil
 	}
-	type wire Terminal
-	return json.Marshal(wire(terminal))
+	return json.Marshal(terminalJSON(terminal))
 }
 
 func (terminal Terminal) TotalTokens() *int {

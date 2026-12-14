@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.AllocatingInitializer
-import EsmSplit.CoreJS.Fuel
-import EsmSplit.CoreJS.FreshPropertyWrite
-import EsmSplit.CoreJS.LinkedCells
+module
+
+public import EsmSplit.CoreJS.AllocatingInitializer
+public import EsmSplit.CoreJS.Fuel
+public import EsmSplit.CoreJS.FreshPropertyWrite
+public import EsmSplit.CoreJS.LinkedCells
+
+public section
 
 namespace CoreJS.FreshEnum
 
@@ -35,7 +39,7 @@ private theorem body_runs {s : State w} {o : Obj} {a c : Addr} (n : Nat)
     (address : env.vars.lookup param = some c)
     (cell : s.cellAt c = some { value := some (.obj a), mutable := true })
     (obj : s.objAt a = some o) (hp : o.proto = none) (noProxy : o.proxy = none) (ha : o.props.lookup (.str name) = none)
-    (ordinary : o.array = false) (noView : o.integerView = none) (ext : o.frozen = false) :
+    (ordinary : o.array = false) (noView : o.integerView = none) (ext : o.extensible = true) :
     evalExpr (n + 4) env (body param key value) s =
       (writeObj a (FreshPropertyWrite.insertField (.str name) (.str value))
         >>= fun _ => pure (Val.obj a)) s := by
@@ -43,8 +47,28 @@ private theorem body_runs {s : State w} {o : Obj} {a c : Addr} (n : Nat)
     simp [readVar, address, M.bind_apply, getState, cell]; rfl
   have put := FreshPropertyWrite.setFrom_nullProto (callFn (n + 2)) (.str name) (.str value)
     obj hp noProxy ha ordinary noView ext
+  have directProxy : inspectProxy (.obj a) s = .ok none s := by
+    simp [inspectProxy, State.proxyOf, obj, noProxy]
+  have noProxyLookup : proxyLookup s a (.str name) = none := by
+    cases count : s.objectCount with
+    | zero => simp [proxyLookup, count, findOnPrototype]
+    | succ n =>
+      simp [proxyLookup, count, findOnPrototype, proxyLookupStep, propertyAt, obj, hp, ha, noProxy, noView]
+  have inspectLookup : inspectProxyLookup a (.str name) s = .ok none s := by
+    simp [inspectProxyLookup, noProxyLookup]
+  have get : getNonProxyObj a s = .ok o s := by
+    simp [getNonProxyObj, obj, noProxy]
+  have dispatch :
+      setFromWith (callFn (n + 2)) a (.obj a) (.str name) (.str value) s =
+        setFrom (callFn (n + 2)) a (.obj a) (.str name) (.str value) s := by
+    change setFromWithFuel proxySetDispatchLimit (callFn (n + 2)) a (.obj a) (.str name) (.str value) s = _
+    rw [setFromWithFuel.eq_1]
+    rw [setFromWithOutcomeFuel.eq_1]
+    simp only [M.bind_apply, inspectLookup, directProxy, setFrom]
   simp only [body, evalExpr, evalTarget, pure_bind, bind_assoc, M.bind_apply, read, putRef,
-    setProp, toKey_literal decodes, getObj, obj, noProxy, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, noView, put]
+    setProp, toKey_literal decodes, directProxy, get, noView]
+  rw [dispatch]
+  simp only [put]
   cases set : writeObj a (FreshPropertyWrite.insertField (.str name) (.str value)) s with
   | ok u t =>
     obtain ⟨_, h⟩ := writeObj_ok set
@@ -83,7 +107,8 @@ private theorem call (n : Nat) (fname : DisplayName) (param : Name)
   have dispatch : callFn (W := w) (n + 7) (.obj fn) .undef [.obj a] s =
       runLocalCall (execStmts (n + 6)) f closed .undef [.obj a] s := by
     simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
-      M.bind_apply, getObj, hf, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+      M.bind_apply, getNonProxyObj, hf, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+      Obj.proxy, ObjKind.proxy?, ObjKind.generator?]
     rfl
   rw [dispatch]
   change (enterFunction f closed .undef [.obj a] >>= fun inner =>
@@ -143,7 +168,8 @@ private theorem short (padded : Bool) (env : Env) (fname : DisplayName) (param :
   have dispatch : callFn (W := w) 6 (.obj fn) .undef [.obj a] s2 =
       runLocalCall (execStmts 5) f closed .undef [.obj a] s2 := by
     simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
-      M.bind_apply, getObj, func, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+      M.bind_apply, getNonProxyObj, func, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+      Obj.proxy, ObjKind.proxy?, ObjKind.generator?]
     rfl
   rw [dispatch] at called
   change (enterFunction f closed .undef [.obj a] >>= fun inner =>

@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
@@ -28,6 +31,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
@@ -38,13 +42,15 @@ import (
 func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-delegated-identity-policies"
-	policy := policyservicetesting.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
-	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "delegated-identity-owner")
-	other := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "delegated-identity-other")
+	policy := policyservicetesting.New(t, policyNamespace, peertls.SessionDispatcherURI)
+	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "delegated-identity-owner")
+	other := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "delegated-identity-other")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	otherIdentity := &identitypb.Identity{Name: other.Identity.Name, Uid: string(other.Identity.UID)}
 	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
 	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
+	sessionRules := sessionaccess.NewIndex()
+	sessionRules.PutIdentity(other.Identity)
 	rules := access.NewIndex()
 	rules.PutIdentity(owner.Identity)
 	rules.PutIdentity(other.Identity)
@@ -64,8 +70,8 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	queueStore := testStore(t, 10)
-	hub := testWatchHub(t, queueStore)
+	queueStore, databaseURL := testStoreWithURL(t, 10)
+	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	ca := transporttesting.NewCA(t)
 	serverTLS, err := ca.Issue(t, peertls.SessionDispatcherURI).WorkloadServerTLSConfigWithServices(peertls.SessionDispatcherURI, true)
 	if err != nil {
@@ -74,15 +80,11 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	dispatcherpb.RegisterSessionDispatcherServer(server, &Service{
 		Store: queueStore, DispatcherServices: sets.New(actor), Sandboxes: inventory,
-		EnvironmentRules: rules, PolicyReady: func() error { return policyError },
+		SessionRules: sessionRules, EnvironmentRules: rules, PolicyReady: func() error { return policyError },
 		Hub: hub, WatchLease: 10 * time.Second, CentralTarget: &CentralTarget{Target: "sampler.example:8080"},
 	})
 	serverAddr := grpcserver.Serve(t, server)
-	leaf := ca.Issue(t, actor)
-	clientTLS := &peertls.ClientTLS{
-		CAFile: leaf.CAFile, ServerURI: peertls.SessionDispatcherURI,
-		CertFile: leaf.CertFile, KeyFile: leaf.KeyFile, ClientURI: actor,
-	}
+	clientTLS := ca.IssueClientTLS(t, actor, peertls.SessionDispatcherURI)
 	connection, err := workloadgrpc.DialDelegated(serverAddr, "", 10*time.Second, clientTLS, workloadgrpc.ClientInterceptors{})
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +123,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	const command = "delegated-identity-input"
 	wantCommand := input(command, "owned")
 	if got, err := client.SubmitInput(actingFor(ownerIdentity), &dispatcherpb.SubmitInputRequest{
-		CommandId: command, SessionId: owned, ExpectedSandboxUid: ownerSandbox.UID, Text: "owned",
+		CommandId: command, SessionId: owned, Text: "owned",
 	}); err != nil || got.GetDispatch().GetCommandId() != command || got.GetDispatch().GetCommand() != nil {
 		t.Fatalf("delegated Identity SubmitInput: %v, %v", got, err)
 	}
@@ -167,7 +169,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 			t.Fatalf("delegated Identity read a Session it does not own: %v", err)
 		}
 		if _, err := client.SubmitInput(actingFor(ownerIdentity), &dispatcherpb.SubmitInputRequest{
-			CommandId: uuid.NewString(), SessionId: foreign, ExpectedSandboxUid: ownerSandbox.UID, Text: "foreign",
+			CommandId: uuid.NewString(), SessionId: foreign, Text: "foreign",
 		}); status.Code(err) != codes.NotFound || status.Convert(err).Message() != "target Session or Sandbox may not exist, or you may lack permission to submit input; to reply to a Session inbox, use agentplane notifications send" {
 			t.Fatalf("delegated input to another Identity's Session should be refused with an inbox hint: %v", err)
 		}
@@ -175,27 +177,82 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	if _, err := client.CancelDispatch(actingFor(otherIdentity), &dispatcherpb.CancelDispatchRequest{CommandId: command}); status.Code(err) != codes.NotFound {
 		t.Fatalf("acting for another Identity cancelled the Session's command: %v", err)
 	}
-	if _, err := client.CreateSession(actingFor(ownerIdentity), &dispatcherpb.CreateSessionRequest{
-		SessionId: uuid.NewString(), Identity: ownerIdentity, Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-			Environment: &sessionpb.ExactEnvironment{Name: ownerSandbox.Name, Uid: ownerSandbox.UID}, Harness: sessionpb.Harness_HARNESS_CODEX,
-		}}}},
-	}); status.Code(err) != codes.PermissionDenied {
+	if _, err := client.CreateSession(actingFor(ownerIdentity), nativeCreateRequest(uuid.NewString(), ownerSandbox.Name, ownerSandbox.UID, ownerIdentity)); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("delegated Identity CreateSession on its own Sandbox: %v, want PermissionDenied", err)
 	}
+
+	sessionPolicySetUID := uuid.NewString()
+	grant := func(op string) {
+		sessionRules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "sessions", UID: types.UID(sessionPolicySetUID)}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: sessionaccess.RuleType, Operations: []string{op}, TargetIdentity: &policyapi.SessionIdentity{Name: owner.Identity.Name, UID: types.UID(owner.Identity.UID)}}}}})
+	}
+	bind := func() {
+		sessionRules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "sessions"}, Spec: policyapi.PolicyBindingSpec{
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: otherIdentity.GetName(), UID: otherIdentity.GetUid()}},
+			PolicySetRefs: []policyapi.SetReference{{Name: "sessions", UID: sessionPolicySetUID}},
+		}})
+	}
+	bind()
+	grant("read")
+	if len(list(otherIdentity)) != 1 {
+		t.Fatal("read grant did not expose the dispatch")
+	}
+	req := &dispatcherpb.SubmitInputRequest{SessionId: owned, CommandId: uuid.NewString(), Text: "shared"}
+	if _, err := client.SubmitInput(actingFor(otherIdentity), req); status.Code(err) != codes.NotFound {
+		t.Fatalf("read-only input: %v", err)
+	}
+	grant("control")
+	if _, err := client.SubmitInput(actingFor(otherIdentity), req); err != nil {
+		t.Fatal(err)
+	}
+	shared, err := queueStore.GetDispatch(t.Context(), req.CommandId)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, ok := shared.Attribution.(*store.ServiceAttribution); !ok || !proto.Equal(a.Identity, otherIdentity) {
+		t.Fatalf("shared attribution: %#v", shared.Attribution)
+	}
+	lease, err := queueStore.AcquireSessionLease(t.Context(), owned)
+	if err != nil || lease == nil {
+		t.Fatalf("lease: %v", err)
+	}
+	worker := &DeliveryWorker{Store: queueStore, SessionRules: sessionRules, PolicyReady: func() error { return nil }}
+	session, err := queueStore.GetSession(t.Context(), owned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if allowed, err := worker.checkControl(t.Context(), shared, *lease, session); err != nil || !allowed {
+		t.Fatalf("control: %v, %v", allowed, err)
+	}
+	sessionRules.DeleteBinding("sessions")
+	if len(list(otherIdentity)) != 0 {
+		t.Fatal("revoked reader still sees dispatch")
+	}
+	if allowed, err := worker.checkControl(t.Context(), shared, *lease, session); err != nil || allowed {
+		t.Fatalf("revoked control: %v, %v", allowed, err)
+	}
+	shared, err = queueStore.GetDispatch(t.Context(), req.CommandId)
+	if err != nil || shared.State != store.FailedState {
+		t.Fatalf("revoked dispatch: %v, %v", shared, err)
+	}
 	// A different Identity can create on this Sandbox only under a grant naming its bound Identity.
+	bindSessionPolicySetUID := uuid.NewString()
 	rules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: "delegated-bind-session"},
+		ObjectMeta: metav1.ObjectMeta{Name: "delegated-bind-session", UID: types.UID(bindSessionPolicySetUID)},
 		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: "environment", Operations: []string{"bind_session"}, Environments: []policyapi.EnvironmentSelector{{
-			BoundIdentity: &policyapi.BoundIdentitySelector{Name: ownerIdentity.GetName()},
+			BoundIdentity: &policyapi.BoundIdentitySelector{Name: ownerIdentity.GetName(), UID: ownerIdentity.GetUid()},
 		}}}}},
 	})
 	rules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "delegated-bind-session"}, Spec: policyapi.PolicyBindingSpec{
-		Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: otherIdentity.GetName()}}, PolicySets: []string{"delegated-bind-session"},
+		Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: otherIdentity.GetName(), UID: otherIdentity.GetUid()}},
+		PolicySetRefs: []policyapi.SetReference{{Name: "delegated-bind-session", UID: bindSessionPolicySetUID}},
 	}})
 	createdID := uuid.NewString()
-	createAsOther := &dispatcherpb.CreateSessionRequest{SessionId: createdID, Identity: ownerIdentity, Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-		Environment: &sessionpb.ExactEnvironment{Name: ownerSandbox.Name, Uid: ownerSandbox.UID}, Harness: sessionpb.Harness_HARNESS_CODEX,
-	}}}}}
+	createAsOther := nativeCreateRequest(createdID, ownerSandbox.Name, ownerSandbox.UID, ownerIdentity)
+	bind()
+	if _, err := client.CreateSession(actingFor(otherIdentity), createAsOther); status.Code(err) != codes.NotFound {
+		t.Fatalf("placement plus control without create: %v", err)
+	}
+	grant("create")
 	created, err := client.CreateSession(actingFor(otherIdentity), createAsOther)
 	if err != nil || created.GetSession().GetIdentity().GetName() != ownerIdentity.GetName() {
 		t.Fatalf("delegated named bind_session create = %v, %v", created, err)
@@ -212,13 +269,13 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	if _, err := client.CreateSession(actingFor(ownerIdentity), createAsOther); status.Code(err) != codes.NotFound {
 		t.Fatalf("non-creator recovered another Identity's CreateSession receipt: %v", err)
 	}
-	altered := proto.Clone(createAsOther).(*dispatcherpb.CreateSessionRequest)
+	altered := proto.CloneOf(createAsOther)
 	changedSetup := "different setup"
 	altered.SetupScript = &changedSetup
 	if _, err := client.CreateSession(actingFor(otherIdentity), altered); status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("creator altered the retained CreateSession request: %v", err)
 	}
-	renamed := proto.Clone(createAsOther).(*dispatcherpb.CreateSessionRequest)
+	renamed := proto.CloneOf(createAsOther)
 	renamed.Identity = &identitypb.Identity{Name: ownerIdentity.GetName(), Uid: uuid.NewString()}
 	if _, err := client.CreateSession(actingFor(otherIdentity), renamed); status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("creator retried the CreateSession receipt naming another Identity: %v", err)
@@ -228,9 +285,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 	central := &dispatcherpb.CreateSessionRequest{
 		SessionId: uuid.NewString(), Identity: ownerIdentity,
-		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{
-			CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: ownerSandbox.Name, Uid: ownerSandbox.UID}},
-		}}},
+		Spec: sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, ownerSandbox.Name, ownerSandbox.UID),
 	}
 	centralCreated, err := client.CreateSession(actingFor(otherIdentity), central)
 	if err != nil || !proto.Equal(centralCreated.GetSession().GetIdentity(), ownerIdentity) {
@@ -243,7 +298,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatalf("central Session creator gained execution ownership: %v", err)
 	}
 	rules.DeleteBinding("delegated-bind-session")
-	ungranted := proto.Clone(central).(*dispatcherpb.CreateSessionRequest)
+	ungranted := proto.CloneOf(central)
 	ungranted.SessionId = uuid.NewString()
 	if _, err := client.CreateSession(actingFor(otherIdentity), ungranted); status.Code(err) != codes.NotFound {
 		t.Fatalf("cross-Identity central create without grant = %v, want NotFound", err)
@@ -263,7 +318,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 
 	// A same-named successor is another Identity: the recorded incarnation's delegation is refused.
-	successor := policy.ReplaceIdentityAndWait(t, auth.Identity{Name: owner.Identity.Name, UID: string(owner.Identity.UID)})
+	successor := policy.ReplaceIdentityAndWait(t, owner.Identity)
 	if _, err := client.GetSession(actingFor(ownerIdentity), &dispatcherpb.GetSessionRequest{SessionId: owned}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("delegation naming a replaced Identity incarnation: %v, want PermissionDenied", err)
 	}

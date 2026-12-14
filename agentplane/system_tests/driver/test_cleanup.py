@@ -47,6 +47,26 @@ async def test_finish_cleanup_drains_repeated_cancellation_and_reports_both_outc
     assert result.failure is (failure if fails else None)
 
 
+async def test_cancellation_pending_on_entry_still_waits_for_cleanup() -> None:
+    released = asyncio.Event()
+
+    async def cleanup() -> None:
+        await asyncio.sleep(0)
+        released.set()
+
+    async def caller() -> CleanupResult:
+        task = asyncio.current_task()
+        assert task is not None
+        task.cancel("stop")
+        return await finish_cleanup(cleanup())
+
+    result = await asyncio.create_task(caller())
+    assert released.is_set()
+    assert result.failure is None
+    assert isinstance(result.cancellation, asyncio.CancelledError)
+    assert result.cancellation.args == ("stop",)
+
+
 async def test_previous_caller_cancellation_is_not_confused_with_child_cancellation() -> None:
     async def child() -> None:
         raise asyncio.CancelledError("cleanup stopped")

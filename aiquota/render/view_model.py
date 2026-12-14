@@ -26,6 +26,7 @@ from aiquota.render.format import (
     display_used_percent,
     format_duration,
     format_exact_usd,
+    format_exhaustion_duration,
     format_minor_currency,
     format_pace,
     format_pace_forecast,
@@ -50,6 +51,7 @@ class WindowView(QuotaWindow):
     reset: str
     pace: str | None
     forecast: str | None
+    exhaustion_duration: str | None = None
     tint: Tint
     elapsed: float
     exhausted: bool
@@ -381,6 +383,7 @@ def _window_view(
         reset="awaiting update" if reset_pending else format_duration(window.reset_seconds),
         pace=format_pace(pace),
         forecast=None if reset_pending or stale else "exhausted" if exhausted else format_pace_forecast(pace),
+        exhaustion_duration=format_exhaustion_duration(pace),
         tint="stale"
         if stale or reset_pending
         else "hot"

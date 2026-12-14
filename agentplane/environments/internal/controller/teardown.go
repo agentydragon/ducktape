@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -23,7 +25,8 @@ type labelled struct {
 // teardown deletes what the Sandbox's workload left: its Pod and VM, and every Pod, VM, PVC and ConfigMap carrying
 // its UID label, found by that label rather than by owner reference, so it works without the Sandbox CR. PVCs and
 // the launch ConfigMap go only once no such Pod or VM is left, nor its VM's VMI, so no guest still writes to the
-// state PVC. It returns what is still being deleted, or nil once nothing is left.
+// state PVC. A replacement for a pinned claim is foreign even if it copied the label.
+// It returns what is still being deleted, or nil once nothing is left.
 func (r *Reconciler) teardown(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload) (*unready, error) {
 	var blocked *unready
 	if w.pod != nil {
@@ -66,11 +69,14 @@ func (r *Reconciler) teardown(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 func (r *Reconciler) deleteLabelled(ctx context.Context, sandbox *sandboxapi.Sandbox, kinds []labelled) (*unready, error) {
 	var blocked *unready
 	for _, kind := range kinds {
-		if err := r.List(ctx, kind.list, client.InNamespace(sandbox.Namespace), client.MatchingLabels{sandboxapi.SandboxUIDLabel: string(sandbox.UID)}); err != nil {
+		if err := r.List(ctx, kind.list, client.InNamespace(sandbox.Namespace), client.MatchingLabels{reference.SandboxUIDLabel: string(sandbox.UID)}); err != nil {
 			return nil, err
 		}
 		if err := meta.EachListItem(kind.list, func(item runtime.Object) error {
 			child := item.(client.Object)
+			if pvc, ok := child.(*corev1.PersistentVolumeClaim); ok && replacedClaim(sandbox.Status.Volumes, pvc) {
+				return nil
+			}
 			if blocked == nil {
 				blocked = deleting(kind.kind, child.GetName())
 			}
@@ -85,6 +91,19 @@ func (r *Reconciler) deleteLabelled(ctx context.Context, sandbox *sandboxapi.San
 	return blocked, nil
 }
 
+// The UID precondition on Delete only protects against replacement after the list.
+// Check the durable binding too, in case the original was already gone.
+func replacedClaim(volumes *sandboxapi.SandboxVolumes, pvc *corev1.PersistentVolumeClaim) bool {
+	if volumes == nil {
+		return false
+	}
+	if state := volumes.State; state != nil && state.Name == pvc.Name {
+		return state.UID != string(pvc.UID)
+	}
+	workspace := volumes.Workspace
+	return workspace != nil && workspace.Name == pvc.Name && workspace.UID != string(pvc.UID)
+}
+
 func deleting(kind, name string) *unready {
-	return &unready{reason: "Deleting", stage: sandboxapi.StopStageDeleting, message: fmt.Sprintf("%s %s is being deleted", kind, name)}
+	return &unready{reason: "Deleting", stage: observedstate.StopStageDeleting, message: fmt.Sprintf("%s %s is being deleted", kind, name)}
 }

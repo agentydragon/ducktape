@@ -9,8 +9,10 @@ import {
 } from "../../../../mcp_edge/api/connection/connection_service_pb";
 import { IdentitySchema } from "../../../../proto/identity_pb";
 
+export const PERSONAL_IDENTITY_UID = "30000000-0000-4000-8000-000000000001";
+
 export function sampleConnection(): Connection {
-  const personal = create(IdentitySchema, { name: "personal", uid: "30000000-0000-4000-8000-000000000001" });
+  const personal = create(IdentitySchema, { name: "personal", uid: PERSONAL_IDENTITY_UID });
   return create(ConnectionSchema, {
     id: "10000000-0000-4000-8000-000000000001",
     displayName: "Claude desktop",

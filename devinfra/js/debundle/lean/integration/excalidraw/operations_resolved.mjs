@@ -25,6 +25,8 @@ const specTemplate = specFiles.find((file) => file.endsWith("/spec/config_templa
 assert(specTemplate, "missing authored config template");
 const modulesRoot = path.join(path.dirname(specTemplate), "modules");
 const publication = process.argv[2] === "--check-publication";
+const deployment = specFiles.find((file) => file.endsWith("/spec/deployment.json"));
+if (publication) assert(deployment, "missing Window deployment");
 const resolvedOptions = [];
 const leading = [];
 for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
@@ -35,7 +37,7 @@ for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
 }
 const output = path.join(process.env.TEST_TMPDIR, "split");
 const args = [
-  ...(publication ? ["--renames=on"] : ["--placement-only", "--keep-going"]),
+  ...(publication ? ["--renames=on", "--deployment", deployment] : ["--placement-only", "--keep-going"]),
   ...leading,
   "--spec-config",
   specConfig,
@@ -56,6 +58,8 @@ assert.ifError(result.error);
 assert.equal(result.signal, null, result.stderr);
 const verdict = JSON.parse(result.stdout);
 if (publication) {
+  assert.equal(verdict.reference.world, "deployment");
+  assert.deepEqual(verdict.deployment, JSON.parse(readFileSync(deployment, "utf8")));
   writeFileSync(path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "publication-verdict.json"), result.stdout);
   if (result.status === 0) {
     assert.equal(verdict.status, "accepted");

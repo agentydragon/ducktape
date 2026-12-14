@@ -38,10 +38,9 @@ const (
 	SubjectUIDAnn      = "policy.agentplane.allegedly.works/subject-uid"
 	GrantAnnotation    = "policy.agentplane.allegedly.works/service-account-grant"
 	GrantUIDAnn        = "policy.agentplane.allegedly.works/service-account-grant-uid"
-	// On a ServiceAccount the controller created: the ManagedServiceAccount it was created for, and
-	// that account's UID, which is the ownership proof.
-	ManagedAccountAnnotation = "policy.agentplane.allegedly.works/managed-service-account"
-	ManagedAccountUIDLabel   = "policy.agentplane.allegedly.works/managed-service-account-uid"
+
+	IntentSourceAnn = "policy.agentplane.allegedly.works/intent-source"
+	intentSource    = "postgres"
 
 	nativeBindingIndex = "metadata.annotations[" + BindingAnnotation + "]"
 )
@@ -58,8 +57,7 @@ var (
 )
 
 // Reconciler converges one PolicyBinding or ServiceAccountGrant at a time: its native
-// RoleBindings and ClusterRoleBindings, and its KubernetesReady condition. It also keeps each
-// ManagedServiceAccount's ServiceAccount.
+// RoleBindings and ClusterRoleBindings, and its KubernetesReady condition.
 //
 // +kubebuilder:object:generate=false
 type Reconciler struct {
@@ -69,8 +67,7 @@ type Reconciler struct {
 	APIReader         client.Reader
 	PolicyNamespace   string
 	SubjectNamespaces []string
-	// Where ManagedServiceAccounts' ServiceAccounts are created. Grants may name accounts here as
-	// well as in SubjectNamespaces.
+	// Grants may also name standing ServiceAccounts here.
 	AccountsNamespace   string
 	Policies            *identitystore.Store
 	PolicySweepInterval time.Duration
@@ -95,56 +92,29 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (resu
 		return ctrl.Result{}, err
 	}
 	var e expansion
-	if conflictingExpiry(&binding, binding.Spec.ExpiresAt) {
-		e = conflictingExpiryExpansion()
-	} else {
-		// Expiry is deletion for every rule type.
-		var requeue time.Duration
-		var expired bool
-		// Assigns the named err, which the deferred requeue reads.
-		if requeue, expired, err = expireBinding(ctx, r.Policies, &binding, time.Now()); err != nil {
-			return ctrl.Result{}, err
-		} else if expired {
-			// Not live: revoke in this pass rather than the NotFound reconcile the deletion triggers.
-			return ctrl.Result{}, r.converge(ctx, bindingOwner, binding.Name, nil)
+	// Expiry is deletion for every rule type.
+	var requeue time.Duration
+	var expired bool
+	// Assigns the named err, which the deferred requeue reads.
+	if requeue, expired, err = expireBinding(ctx, r.Policies, &binding, time.Now()); err != nil {
+		return ctrl.Result{}, err
+	} else if expired {
+		// Not live: revoke in this pass rather than the NotFound reconcile the deletion triggers.
+		return ctrl.Result{}, r.converge(ctx, bindingOwner, binding.Name, nil)
+	}
+	defer func() {
+		if err == nil {
+			result.RequeueAfter = requeue
 		}
-		defer func() {
-			if err == nil {
-				result.RequeueAfter = requeue
-			}
-		}()
-		if e, err = r.expand(ctx, &binding); err != nil {
-			return ctrl.Result{}, err
-		}
+	}()
+	if e, err = r.expand(ctx, &binding); err != nil {
+		return ctrl.Result{}, err
 	}
 	if err := r.converge(ctx, bindingOwner, binding.Name, e.desired); err != nil {
 		e.reason, e.message = "ApplyFailed", err.Error()
 		return ctrl.Result{}, errors.Join(err, r.applyStatus(ctx, &binding, e))
 	}
 	return ctrl.Result{}, r.applyStatus(ctx, &binding, e)
-}
-
-// ConflictingExpiry is the reason a binding's or grant's condition gives when it sets expiresAt while a
-// ManagedServiceAccount owns it: the account's clock is the only clock, so it grants nothing and is
-// not expired until one of the two goes.
-const ConflictingExpiry = "ConflictingExpiry"
-
-// conflictingExpiry reports whether obj sets expiresAt while a ManagedServiceAccount owns it. CEL
-// cannot see ownerReferences, so admission cannot reject this.
-func conflictingExpiry(obj metav1.Object, expiresAt *metav1.Time) bool {
-	if expiresAt == nil {
-		return false
-	}
-	for _, ref := range obj.GetOwnerReferences() {
-		if ref.Kind == "ManagedServiceAccount" && strings.HasPrefix(ref.APIVersion, policyapi.SchemeGroupVersion.Group+"/") {
-			return true
-		}
-	}
-	return false
-}
-
-func conflictingExpiryExpansion() expansion {
-	return expansion{reason: ConflictingExpiry, message: "expiresAt is set while a ManagedServiceAccount owns this object; the account's expiry is the only one, so remove expiresAt"}
 }
 
 // expansion is what a binding or grant grants and what its status reports.
@@ -170,13 +140,25 @@ func (r *Reconciler) expand(ctx context.Context, binding *policyapi.PolicyBindin
 	}
 	var natives []native
 	missing := unavailableSets{reason: policyapi.PolicySetUnavailable, kind: "PolicySets"}
-	for _, setName := range spec.PolicySets {
+	if len(spec.PolicySetRefs) == 0 {
+		return expansion{reason: policyapi.PolicySetUnavailable, message: "missing PolicySet references"}, nil
+	}
+	for _, ref := range spec.PolicySetRefs {
+		setName := ref.Name
 		var set policyapi.PolicySet
-		if err := r.readSet(ctx, types.NamespacedName{Namespace: r.PolicyNamespace, Name: setName}, &set); err != nil {
+		record, err := r.Policies.ReferencedSet(ctx, identitystore.Set, ref.UID)
+		if err == nil {
+			err = record.Decode(&set)
+		}
+		if err != nil {
 			if !policyNotFound(err) {
 				return expansion{}, err
 			}
 			// The binding's other sets still grant.
+			missing.names = append(missing.names, setName)
+			continue
+		}
+		if set.Name != ref.Name || !policyapi.MatchesUID(ref.UID, string(set.UID)) {
 			missing.names = append(missing.names, setName)
 			continue
 		}
@@ -209,20 +191,7 @@ func (r *Reconciler) subject(ctx context.Context, namespace, name string, allowe
 		return nil, expansion{reason: "SubjectMissing", message: "ServiceAccount is being deleted"}, nil
 	}
 	if namespace == r.AccountsNamespace && account.Annotations[IntentSourceAnn] == intentSource {
-		record, err := r.Policies.Policy(ctx, identitystore.Account, name)
-		if err != nil && !errors.Is(err, identitystore.ErrPolicyNotFound) {
-			return nil, expansion{}, err
-		}
-		var requested policyapi.ManagedServiceAccount
-		if err == nil {
-			if err := record.Decode(&requested); err != nil {
-				return nil, expansion{}, err
-			}
-		}
-		if err != nil || !r.ownsAccount(&account, &requested) || requested.DeletionTimestamp != nil ||
-			!policyapi.Live(requested.Spec.ExpiresAt, time.Now()) {
-			return nil, expansion{reason: "SubjectMissing", message: "managed ServiceAccount is not active"}, nil
-		}
+		return nil, expansion{reason: "SubjectMissing", message: "retired controller-provisioned ServiceAccount"}, nil
 	}
 	return &account, expansion{}, nil
 }

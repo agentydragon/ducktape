@@ -5,7 +5,6 @@ syntax = "proto3";
 package agentplane.notification_service;
 
 import "google/api/annotations.proto";
-import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
 // Callers are workloads. Every call acts for the caller's ServiceAccount, which its workloads share, and only on
@@ -59,7 +58,7 @@ service Notifications {
   }
 
   // Follow the Session's subscription status, including cancelled and expired subscriptions. The first frame
-  // is a snapshot and subsequent frames are deltas or heartbeats.
+  // is a snapshot and subsequent frames are deltas.
   rpc WatchSubscriptions(WatchSubscriptionsRequest) returns (stream WatchSubscriptionsResponse) {
     option (google.api.http) = {get: "/v1/sessions/{session_id}/subscriptions:watch"};
   }
@@ -131,10 +130,11 @@ message SubscriptionDelta {
   repeated string removed_ids = 2;
 }
 message WatchSubscriptionsResponse {
+  reserved 3;
+  reserved "heartbeat";
   oneof frame {
     SubscriptionSnapshot snapshot = 1;
     SubscriptionDelta delta = 2;
-    google.protobuf.Empty heartbeat = 3;
   }
 }
 
@@ -160,7 +160,8 @@ message ActionsSource {
 // subscription was created are not delivered. A subscriber joining an already-conflicted pull request may receive
 // a snapshot of a cached current observation made before creation; this is not replay of transition history.
 message GitHubSource {
-  // `owner/name`, at most 200 characters.
+  // `owner/name`, at most 200 characters. All events and repairs stay in this repository.
+  // For a PR this is the base repository, even when the head comes from another repository.
   string repository = 1;
   GitHubSubject subject = 2;
   // Which events and actions to deliver, at most 32 filters. Empty selects the subject's defaults: an issue's
@@ -293,7 +294,7 @@ enum SourceFailureKind {
 // belongs here once, not copied into each subscription. A cancelled subscription can still show observations
 // kept for another subscriber.
 message GitHubStatus {
-  // The App, installation and repository grants that cover the subscription.
+  // The access observation for the subscription's bound App, installation and repository.
   repeated GitHubAccessStatus access = 1;
   GitHubSubjectStatus subject = 2;
   // Independent current check-run and commit-status refresh states for this subject and installation.
@@ -301,6 +302,9 @@ message GitHubStatus {
   GitHubRefreshStatus commit_statuses = 4;
   // Current review refresh state for this pull request and installation.
   GitHubRefreshStatus reviews = 5;
+  // Conversation comments and inline review comments have separate API reads and backoff.
+  GitHubRefreshStatus issue_comments = 6;
+  GitHubRefreshStatus review_comments = 7;
 }
 
 // The refresh state of one category of current GitHub observations.

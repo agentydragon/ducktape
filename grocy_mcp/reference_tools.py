@@ -1,7 +1,5 @@
 """List and create tools for reference data: products, locations, units, groups and shopping lists."""
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from typing import Annotated, Any
 
@@ -10,12 +8,11 @@ from fastmcp import FastMCP
 from fastmcp.dependencies import Depends
 from pydantic import Field
 
-from grocy_mcp.batch_context import BatchContext, format_exc
+from grocy_mcp.batch_context import BatchContext, format_exc, ordered_batch
 from grocy_mcp.client import GrocyClient
 from grocy_mcp.grocy_types import EntityType
 from grocy_mcp.mcp_types import (
     DETAIL_DESC,
-    MAX_BATCH_SIZE,
     BriefListItem,
     BriefQuantityUnit,
     CreateError,
@@ -124,13 +121,11 @@ def register_reference_tools(mcp: FastMCP, ctx: BatchContext) -> None:
         async def _create(item: T) -> CreateOk:
             return await ctx.create_object(client, entity_path, to_body(item), describe=f"create at {entity_path}")
 
-        return await ctx.ordered_batch(items, "items", _create, lambda _item, exc: CreateError(error=format_exc(exc)))
+        return await ordered_batch(items, _create, lambda _item, exc: CreateError(error=format_exc(exc)))
 
     @mcp.tool()
     async def locations_create(
-        items: Annotated[
-            list[CreateLocationItem], Field(description=f"Locations to create. Max {MAX_BATCH_SIZE} per call.")
-        ],
+        items: Annotated[list[CreateLocationItem], ctx.batch_field("Locations to create.")],
         client: GrocyClient = client_dependency,
     ) -> list[CreateOk | CreateError]:
         """Create one or more storage locations.
@@ -150,9 +145,7 @@ def register_reference_tools(mcp: FastMCP, ctx: BatchContext) -> None:
 
     @mcp.tool()
     async def quantity_units_create(
-        items: Annotated[
-            list[CreateQuantityUnitItem], Field(description=f"Units to create. Max {MAX_BATCH_SIZE} per call.")
-        ],
+        items: Annotated[list[CreateQuantityUnitItem], ctx.batch_field("Units to create.")],
         client: GrocyClient = client_dependency,
     ) -> list[CreateOk | CreateError]:
         """Create one or more quantity units.
@@ -170,9 +163,7 @@ def register_reference_tools(mcp: FastMCP, ctx: BatchContext) -> None:
 
     @mcp.tool()
     async def product_groups_create(
-        items: Annotated[
-            list[CreateProductGroupItem], Field(description=f"Groups to create. Max {MAX_BATCH_SIZE} per call.")
-        ],
+        items: Annotated[list[CreateProductGroupItem], ctx.batch_field("Groups to create.")],
         client: GrocyClient = client_dependency,
     ) -> list[CreateOk | CreateError]:
         """Create one or more product groups (categories).
@@ -188,9 +179,7 @@ def register_reference_tools(mcp: FastMCP, ctx: BatchContext) -> None:
 
     @mcp.tool()
     async def shopping_lists_create(
-        items: Annotated[
-            list[CreateShoppingListItem], Field(description=f"Lists to create. Max {MAX_BATCH_SIZE} per call.")
-        ],
+        items: Annotated[list[CreateShoppingListItem], ctx.batch_field("Lists to create.")],
         client: GrocyClient = client_dependency,
     ) -> list[CreateOk | CreateError]:
         """Create one or more shopping lists (metadata).

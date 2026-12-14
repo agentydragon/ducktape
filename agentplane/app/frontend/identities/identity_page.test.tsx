@@ -46,7 +46,7 @@ it("revokes an Identity-owned grant using its exact Identity and binding UIDs", 
   if (!revoke) throw new Error("no revoke button");
   await act(async () => revoke.click());
   expect(fetchMock).toHaveBeenCalledWith(
-    "/upstream/policy/v1/identities/shared/policy-bindings/own-launch?identityUid=uid-shared&bindingUid=uid-own-launch",
+    "/upstream/policy/v1/identity-uids/uid-shared/policy-bindings/uid-own-launch",
     expect.objectContaining({ method: "DELETE" })
   );
 });
@@ -61,8 +61,12 @@ function identity(name: string, labels: Record<string, string> = {}): Identity {
 function binding(name: string, subject: string, ownerUid: string | null) {
   return create(PolicyBindingSchema, {
     identity: { namespace: "fake-policies", name, uid: `uid-${name}` },
+    subjectIdentityUid: ownerUid ?? `uid-${subject}`,
     labels: ownerUid ? { [IDENTITY_UID_LABEL]: ownerUid } : {},
-    spec: { subject: { identity: { name: subject } }, policySets: ["base"] },
+    spec: {
+      subject: { identity: { name: subject, uid: ownerUid ?? `uid-${subject}` } },
+      policySetRefs: [{ name: "base", uid: "base-uid" }],
+    },
   });
 }
 const onDeleted = vi.fn();
@@ -98,7 +102,7 @@ function referencing(): string[] {
 it("watches the bindings naming the identity, fenced by its UID", async () => {
   await render(identity("unreferenced-identity"));
   expect(mocks.resources).toHaveBeenCalledWith(
-    { case: "identity", value: "unreferenced-identity" },
+    { case: "identityUid", value: "uid-unreferenced-identity" },
     "uid-unreferenced-identity"
   );
 });

@@ -3,9 +3,11 @@ import type { JSX, ReactNode } from "react";
 import { z } from "zod";
 
 import { TextBlock } from "../../ui/text_block";
+import { gmailTitles } from "../schemas/gmail_titles";
 import { modifyThreadLabelsArguments } from "../schemas/integration_previews";
 import { defineCallPreview, definePreview, type CallPreviewProps, type PreviewProps, useCompactPane } from "./entry";
 import {
+  type GmailRenderer,
   draftHref,
   EmailField,
   GmailLink,
@@ -20,7 +22,7 @@ import { draftResult, mailReadRenderers, DraftTarget, messageHeader } from "./gm
 import { labelRenderers } from "./gmail/labels";
 import { filterRenderers } from "./gmail/filters";
 import { useIntegrationPreviewNames } from "./integration_previews";
-import { type ActionPresentation, type CardDecisionProps, expandsForDetails } from "./presentation";
+import { type ActionPresentation, type CardDecisionProps, expandsForDetails, withTitles } from "./presentation";
 import { defineResultPreview, type ResultPreviewProps } from "./result_entry";
 
 const draftArguments = z.strictObject({
@@ -194,7 +196,6 @@ function ThreadResults({ result, context }: ResultPreviewProps<z.infer<typeof se
 }
 
 const searchPresentation: ActionPresentation = {
-  fallbackLabel: "Gmail: Search threads",
   pane: { collapsed: searchPreview, opened: searchPreview },
   details: { arguments: searchPreview, result: defineResultPreview(searchResult, ThreadResults) },
   compactCardExpands: expandsForDetails(searchArguments, (args) => !!args.labelIds?.length || args.maxResults != null),
@@ -345,12 +346,10 @@ const draftDeletePreview = definePreview(draftDeleteArguments, ({ args, requestI
   </Text>
 ));
 
-const gmailRenderers: ReadonlyMap<string, ActionPresentation> = new Map<string, ActionPresentation>([
-  ["drafts_create", draftPresentation],
+const titledRenderers: GmailRenderer[] = [
   [
     "drafts_update",
     {
-      fallbackLabel: "Replace Gmail draft",
       call: defineCallPreview(draftUpdateArguments, draftResult, DraftUpdateCall),
       pane: {
         collapsed: definePreview(draftUpdateArguments, (props) => (
@@ -369,7 +368,6 @@ const gmailRenderers: ReadonlyMap<string, ActionPresentation> = new Map<string, 
   [
     "drafts_delete",
     {
-      fallbackLabel: "Delete Gmail draft",
       pane: {
         collapsed: draftDeletePreview,
         opened: draftDeletePreview,
@@ -381,7 +379,12 @@ const gmailRenderers: ReadonlyMap<string, ActionPresentation> = new Map<string, 
   ...labelRenderers,
   ...filterRenderers,
   ["threads_list", searchPresentation],
+];
+
+const gmailRenderers: ReadonlyMap<string, ActionPresentation> = new Map<string, ActionPresentation>([
+  ["drafts_create", draftPresentation],
+  ...withTitles(gmailTitles, titledRenderers),
   ["threads_modify_labels", relabelPresentation],
 ]);
 
-export const gmailPresentationGroup: readonly [string, typeof gmailRenderers] = ["gmail", gmailRenderers];
+export const gmailPresentationGroup: readonly [string, typeof gmailRenderers] = ["contract:gmail", gmailRenderers];

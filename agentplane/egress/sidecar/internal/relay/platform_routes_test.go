@@ -3,9 +3,11 @@ package relay
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -13,6 +15,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -31,39 +35,39 @@ func TestBindPlatformRoutesWithoutRoutesDoesNotOpenListener(t *testing.T) {
 	}
 }
 
-func TestPlatformRouteRecoversAfterSilentUpstreamBlackhole(t *testing.T) {
-	original := startRouteTestBackend(t, "original")
-	replacement := startRouteTestBackend(t, "replacement")
-	proxy := startRouteTestProxy(t, original)
-	routes, err := (&sidecar{}).bindPlatformRoutesWithKeepalive(
-		platformRoutesConfig{
-			ListenAddress: "127.0.0.1:0",
-			Routes: map[string]platformRouteConfig{
-				"control": {ServicePrefixes: []string{"/route.test.Service/"}, Upstream: proxy.listener.Addr().String(), Transport: plaintextRouteTransportConfig{}},
-			},
-		},
-		keepalive.ClientParameters{Time: 10 * time.Second, Timeout: time.Second},
-	)
+func startPlatformClient(t *testing.T, routes map[string]platformRouteConfig, params keepalive.ClientParameters) *grpc.ClientConn {
+	t.Helper()
+	bound, err := (&sidecar{}).bindPlatformRoutesWithKeepalive(platformRoutesConfig{ListenAddress: "127.0.0.1:0", Routes: routes}, params)
 	if err != nil {
 		t.Fatal(err)
 	}
-	serveDone := make(chan error, 1)
-	go func() { serveDone <- routes.server.Serve(routes.listen) }()
+	done := make(chan error, 1)
+	go func() { done <- bound.server.Serve(bound.listen) }()
 	t.Cleanup(func() {
-		closePlatformRoutes(routes)
-		<-serveDone
+		closePlatformRoutes(bound)
+		if err := <-done; err != nil {
+			t.Errorf("platform route server stopped with error: %v", err)
+		}
 	})
+	return grpcserver.NewClient(t, bound.listen.Addr().String(),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithDefaultCallOptions(grpc.ForceCodec(rawCodec{})),
+	)
+}
 
-	client, err := grpc.NewClient(routes.listen.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = client.Close() })
+func TestPlatformRouteRecoversAfterSilentUpstreamBlackhole(t *testing.T) {
+	original := startRouteBackend(t, "original")
+	replacement := startRouteBackend(t, "replacement")
+	proxy := startRouteTestProxy(t, original.address)
+	client := startPlatformClient(t, map[string]platformRouteConfig{
+		"control": {ServicePrefixes: []string{"/route.test.Service/"}, Upstream: proxy.listener.Addr().String(), Transport: plaintextRouteTransportConfig{}},
+	}, keepalive.ClientParameters{Time: 10 * time.Second, Timeout: time.Second})
 
-	first, cancelFirst := newRouteTestStream(t, client)
-	t.Cleanup(cancelFirst)
-	if got := sendRouteTestMessage(t, first, "before-blackhole"); got != "original:before-blackhole" {
-		t.Fatalf("initial response = %q", got)
+	firstCtx, cancelFirst := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancelFirst()
+	first, got, err := exchange(firstCtx, client, "before-blackhole")
+	if err != nil || got != "original:before-blackhole" {
+		t.Fatalf("initial response = %q, %v", got, err)
 	}
 	oldStreamDone := make(chan error, 1)
 	go func() {
@@ -71,7 +75,7 @@ func TestPlatformRouteRecoversAfterSilentUpstreamBlackhole(t *testing.T) {
 		oldStreamDone <- first.RecvMsg(&response)
 	}()
 
-	proxy.blackholeAndSwitch(replacement)
+	proxy.blackholeAndSwitch(replacement.address)
 	select {
 	case err := <-oldStreamDone:
 		if err == nil {
@@ -80,66 +84,24 @@ func TestPlatformRouteRecoversAfterSilentUpstreamBlackhole(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Fatal("sidecar did not discard the silent upstream transport")
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		remaining := time.Until(deadline)
-		if remaining <= 0 {
-			t.Fatal("RPC through the recovered route did not succeed before its deadline")
-		}
-		stream, cancel, err := newRouteTestStreamE(client, remaining)
+	// Only a new call may use the replacement. Never resend the in-flight message.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	eventually.Within(t, 10*time.Second, func() (bool, string) {
+		attempt, stop := context.WithCancel(ctx)
+		defer stop()
+		_, got, err := exchange(attempt, client, "after-blackhole")
 		if err != nil {
-			if time.Now().After(deadline) {
-				t.Fatalf("open RPC through the recovered route: %v", err)
-			}
-			time.Sleep(100 * time.Millisecond)
-			continue
+			return false, fmt.Sprintf("RPC through the recovered route failed: %v", err)
 		}
-		response, err := sendRouteTestMessageE(stream, "after-blackhole")
-		cancel()
-		if err == nil {
-			if response != "replacement:after-blackhole" {
-				t.Fatalf("replacement response = %q", response)
-			}
-			eventually.Within(t, time.Second, func() (bool, string) {
-				got := proxy.count.Load()
-				return got >= 2, fmt.Sprintf("upstream connections = %d, want at least 2", got)
-			})
-			break
+		if got != "replacement:after-blackhole" {
+			t.Fatalf("replacement response = %q", got)
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("RPC through the recovered route failed: %v", err)
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-}
-
-func startRouteTestBackend(t *testing.T, name string) string {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := grpc.NewServer(
-		grpc.ForceServerCodec(rawCodec{}),
-		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 5 * time.Second}),
-		grpc.UnknownServiceHandler(func(_ any, stream grpc.ServerStream) error {
-			for {
-				var request []byte
-				if err := stream.RecvMsg(&request); err != nil {
-					return err
-				}
-				if err := stream.SendMsg([]byte(name + ":" + string(request))); err != nil {
-					return err
-				}
-			}
-		}),
-	)
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(func() {
-		server.Stop()
-		_ = listener.Close()
+		return true, ""
 	})
-	return listener.Addr().String()
+	if got := proxy.count.Load(); got < 2 {
+		t.Fatalf("upstream connections = %d, want at least 2", got)
+	}
 }
 
 type routeTestProxy struct {
@@ -160,10 +122,7 @@ type routeTestTunnel struct {
 
 func startRouteTestProxy(t *testing.T, backend string) *routeTestProxy {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	proxy := &routeTestProxy{listener: listener, backend: backend, done: make(chan struct{})}
 	go proxy.accept()
 	t.Cleanup(proxy.close)
@@ -237,264 +196,174 @@ func (p *routeTestProxy) close() {
 	p.writers.Wait()
 }
 
-func newRouteTestStream(t *testing.T, client *grpc.ClientConn) (grpc.ClientStream, context.CancelFunc) {
-	t.Helper()
-	stream, cancel, err := newRouteTestStreamE(client, 30*time.Second)
+func exchange(ctx context.Context, client *grpc.ClientConn, message string) (grpc.ClientStream, string, error) {
+	stream, err := client.NewStream(ctx, &grpc.StreamDesc{ClientStreams: true, ServerStreams: true}, "/route.test.Service/Exchange")
 	if err != nil {
-		t.Fatal(err)
+		return nil, "", err
 	}
-	return stream, cancel
-}
-
-func newRouteTestStreamE(client *grpc.ClientConn, timeout time.Duration) (grpc.ClientStream, context.CancelFunc, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	stream, err := client.NewStream(
-		ctx,
-		&grpc.StreamDesc{ClientStreams: true, ServerStreams: true},
-		"/route.test.Service/Exchange",
-		grpc.ForceCodec(rawCodec{}),
-	)
-	if err != nil {
-		cancel()
-		return nil, nil, err
-	}
-	return stream, cancel, nil
-}
-
-func sendRouteTestMessage(t *testing.T, stream grpc.ClientStream, message string) string {
-	t.Helper()
-	response, err := sendRouteTestMessageE(stream, message)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return response
-}
-
-func sendRouteTestMessageE(stream grpc.ClientStream, message string) (string, error) {
 	if err := stream.SendMsg([]byte(message)); err != nil {
-		return "", err
+		return nil, "", err
 	}
 	var response []byte
-	if err := stream.RecvMsg(&response); err != nil {
-		return "", err
-	}
-	return string(response), nil
+	err = stream.RecvMsg(&response)
+	return stream, string(response), err
 }
 
 func TestPlatformRoutesDispatchAndIsolateRoutes(t *testing.T) {
-	alpha := startSharedPlatformTestBackend(t, "alpha")
-	beta := startSharedPlatformTestBackend(t, "beta")
-	telemetry := startSharedPlatformTestBackend(t, "telemetry")
-	deadListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	deadAddress := deadListener.Addr().String()
-	if err := deadListener.Close(); err != nil {
-		t.Fatal(err)
-	}
+	alpha := startRouteBackend(t, "alpha")
+	beta := startRouteBackend(t, "beta")
+	telemetry := startRouteBackend(t, "telemetry")
 
-	alphaToken := writeSharedPlatformTestToken(t, "alpha-token")
-	betaToken := writeSharedPlatformTestToken(t, "beta-token")
-	shared, err := (&sidecar{}).bindPlatformRoutesWithKeepalive(platformRoutesConfig{ListenAddress: "127.0.0.1:0", Routes: map[string]platformRouteConfig{
+	alphaToken := writeRouteToken(t, "alpha-token")
+	betaToken := writeRouteToken(t, "beta-token")
+	client := startPlatformClient(t, map[string]platformRouteConfig{
 		"alpha":       {ServicePrefixes: []string{"/route.alpha.Service/"}, Upstream: alpha.address, Transport: plaintextRouteTransportConfig{TokenFile: alphaToken}},
 		"beta":        {ServicePrefixes: []string{"/route.beta.Service/"}, Upstream: beta.address, Transport: plaintextRouteTransportConfig{TokenFile: betaToken}},
 		"telemetry":   {ServicePrefixes: []string{"/route.telemetry.Service/"}, Upstream: telemetry.address, Transport: plaintextRouteTransportConfig{}},
-		"unavailable": {ServicePrefixes: []string{"/route.unavailable.Service/"}, Upstream: deadAddress, Transport: plaintextRouteTransportConfig{}},
-	}}, keepalive.ClientParameters{})
+		"unavailable": {ServicePrefixes: []string{"/route.unavailable.Service/"}, Upstream: listenertest.RefusingAddress(t), Transport: plaintextRouteTransportConfig{}},
+	}, keepalive.ClientParameters{})
+
+	alpha.checkUnary(t, client, "alpha-request", "Bearer alpha-token")
+	beta.checkUnary(t, client, "beta-request", "Bearer beta-token")
+	telemetry.checkUnary(t, client, "event")
+
+	streamCtx, cancelStream := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancelStream()
+	streamCtx = routeMetadata(streamCtx, "stream")
+	stream, err := client.NewStream(streamCtx, &grpc.StreamDesc{ClientStreams: true, ServerStreams: true}, "/route.alpha.Service/Exchange")
 	if err != nil {
-		t.Fatal(err)
-	}
-	serveDone := make(chan error, 1)
-	go func() { serveDone <- shared.server.Serve(shared.listen) }()
-	t.Cleanup(func() {
-		closePlatformRoutes(shared)
-		if err := <-serveDone; err != nil {
-			t.Errorf("shared route server stopped with error: %v", err)
-		}
-	})
-
-	client, err := grpc.NewClient(shared.listen.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = client.Close() })
-
-	for _, test := range []struct {
-		service string
-		want    string
-	}{
-		{service: "alpha", want: "alpha:alpha-request"},
-		{service: "beta", want: "beta:beta-request"},
-	} {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer caller-token", "x-test-route", test.service)
-		got, err := invokeSharedPlatformTestUnary(ctx, client, "/route."+test.service+".Service/Unary", test.service+"-request")
-		cancel()
-		if err != nil {
-			t.Fatalf("%s unary call: %v", test.service, err)
-		}
-		if got != test.want {
-			t.Fatalf("%s unary response = %q, want %q", test.service, got, test.want)
-		}
-		observed := receiveSharedPlatformTestObservation(t, map[string]*sharedPlatformTestBackend{
-			"alpha": alpha, "beta": beta,
-		}[test.service])
-		wantToken := "Bearer " + test.service + "-token"
-		if len(observed.authorization) != 1 || observed.authorization[0] != wantToken {
-			t.Fatalf("%s upstream authorization = %v, want only %q", test.service, observed.authorization, wantToken)
-		}
-		if len(observed.routeMarker) != 1 || observed.routeMarker[0] != test.service {
-			t.Fatalf("%s forwarded route marker = %v", test.service, observed.routeMarker)
-		}
-	}
-
-	telemetryCtx, cancelTelemetry := context.WithTimeout(context.Background(), 3*time.Second)
-	telemetryCtx = metadata.AppendToOutgoingContext(telemetryCtx, "authorization", "Bearer caller-token")
-	if got, err := invokeSharedPlatformTestUnary(telemetryCtx, client, "/route.telemetry.Service/Unary", "event"); err != nil || got != "telemetry:event" {
-		cancelTelemetry()
-		t.Fatalf("telemetry unary = %q, %v", got, err)
-	}
-	cancelTelemetry()
-	if observed := receiveSharedPlatformTestObservation(t, telemetry); len(observed.authorization) != 0 {
-		t.Fatalf("unauthenticated telemetry forwarded authorization %v", observed.authorization)
-	}
-
-	streamCtx, cancelStream := context.WithTimeout(context.Background(), 3*time.Second)
-	streamCtx = metadata.AppendToOutgoingContext(streamCtx, "authorization", "Bearer caller-token")
-	stream, err := client.NewStream(streamCtx, &grpc.StreamDesc{ClientStreams: true, ServerStreams: true}, "/route.alpha.Service/Exchange", grpc.ForceCodec(rawCodec{}))
-	if err != nil {
-		cancelStream()
 		t.Fatal(err)
 	}
 	for _, message := range []string{"first", "second"} {
 		if err := stream.SendMsg([]byte(message)); err != nil {
-			cancelStream()
 			t.Fatalf("send bidi message %q: %v", message, err)
 		}
 	}
 	if err := stream.CloseSend(); err != nil {
-		cancelStream()
 		t.Fatalf("half-close bidi stream: %v", err)
 	}
 	for _, want := range []string{"alpha:first", "alpha:second"} {
 		var response []byte
 		if err := stream.RecvMsg(&response); err != nil || string(response) != want {
-			cancelStream()
 			t.Fatalf("bidi response = %q, %v; want %q", response, err, want)
 		}
 	}
 	var finalResponse []byte
-	if err := stream.RecvMsg(&finalResponse); err == nil {
-		cancelStream()
-		t.Fatalf("bidi stream had unexpected final response %q", finalResponse)
+	if err := stream.RecvMsg(&finalResponse); err != io.EOF {
+		t.Fatalf("bidi completion = %q, %v; want clean EOF", finalResponse, err)
 	}
-	cancelStream()
-	_ = receiveSharedPlatformTestObservation(t, alpha)
+	alpha.checkCall(t, "/route.alpha.Service/Exchange", "stream", "Bearer alpha-token")
 
-	blockCtx, cancelBlock := context.WithCancel(context.Background())
-	blockStream, err := client.NewStream(blockCtx, &grpc.StreamDesc{ClientStreams: true, ServerStreams: true}, "/route.alpha.Service/Block", grpc.ForceCodec(rawCodec{}))
+	blockCtx, cancelBlock := context.WithCancel(t.Context())
+	defer cancelBlock()
+	blockCtx = routeMetadata(blockCtx, "blocking")
+	blockStream, err := client.NewStream(blockCtx, &grpc.StreamDesc{ClientStreams: true, ServerStreams: true}, "/route.alpha.Service/Block")
 	if err != nil {
-		cancelBlock()
 		t.Fatal(err)
 	}
 	if err := blockStream.SendMsg([]byte("wait")); err != nil {
-		cancelBlock()
 		t.Fatalf("start cancellable call: %v", err)
 	}
-	_ = receiveSharedPlatformTestObservation(t, alpha)
-	waitSharedPlatformTestSignal(t, alpha.blockStarted, "blocking backend handler did not start")
+	alpha.checkCall(t, "/route.alpha.Service/Block", "blocking", "Bearer alpha-token")
+	waitRouteSignal(t, alpha.blockStarted, "blocking backend handler did not start")
 	cancelBlock()
-	waitSharedPlatformTestSignal(t, alpha.cancelObserved, "backend did not observe frontend cancellation")
+	waitRouteSignal(t, alpha.cancelObserved, "backend did not observe frontend cancellation")
 
-	unknownCtx, cancelUnknown := context.WithTimeout(context.Background(), 3*time.Second)
-	_, unknownErr := invokeSharedPlatformTestUnary(unknownCtx, client, "/route.unknown.Service/Unary", "ignored")
-	cancelUnknown()
-	if status.Code(unknownErr) != codes.Unimplemented {
-		t.Fatalf("unknown service status = %v, want Unimplemented", unknownErr)
+	if _, err := invokeRouteUnary(t, client, "unknown", "ignored"); status.Code(err) != codes.Unimplemented {
+		t.Fatalf("unknown service status = %v, want Unimplemented", err)
 	}
-
-	failedCtx, cancelFailed := context.WithTimeout(context.Background(), 3*time.Second)
-	_, failedErr := invokeSharedPlatformTestUnary(failedCtx, client, "/route.unavailable.Service/Unary", "ignored")
-	cancelFailed()
-	if status.Code(failedErr) != codes.Unavailable {
-		t.Fatalf("unavailable route status = %v, want Unavailable", failedErr)
+	if _, err := invokeRouteUnary(t, client, "unavailable", "ignored"); status.Code(err) != codes.Unavailable {
+		t.Fatalf("unavailable route status = %v, want Unavailable", err)
 	}
-	healthyCtx, cancelHealthy := context.WithTimeout(context.Background(), 3*time.Second)
-	got, healthyErr := invokeSharedPlatformTestUnary(healthyCtx, client, "/route.alpha.Service/Unary", "after-failure")
-	cancelHealthy()
-	if healthyErr != nil || got != "alpha:after-failure" {
-		t.Fatalf("healthy route after isolated failure = %q, %v", got, healthyErr)
-	}
+	alpha.checkUnary(t, client, "after-failure", "Bearer alpha-token")
 }
 
-type sharedPlatformTestBackend struct {
+func TestPlatformRouteReadsTokenForEachCall(t *testing.T) {
+	backend := startRouteBackend(t, "alpha")
+	path := writeRouteToken(t, "initial")
+	client := startPlatformClient(t, map[string]platformRouteConfig{
+		"alpha": {ServicePrefixes: []string{"/route.alpha.Service/"}, Upstream: backend.address, Transport: plaintextRouteTransportConfig{TokenFile: path}},
+	}, keepalive.ClientParameters{})
+
+	backend.checkUnary(t, client, "first", "Bearer initial")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := invokeRouteUnary(t, client, "alpha", "missing"); status.Code(err) != codes.Unavailable {
+		t.Fatalf("missing token status = %v, want Unavailable", err)
+	}
+	if err := os.WriteFile(path, []byte("rotated\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The next call observed upstream must be this one, never the refused call.
+	backend.checkUnary(t, client, "restored", "Bearer rotated")
+}
+
+type routeBackend struct {
+	name           string
 	address        string
-	observations   chan sharedPlatformTestObservation
+	observations   chan routeCall
 	blockStarted   chan struct{}
 	cancelObserved chan struct{}
 }
 
-type sharedPlatformTestObservation struct {
-	method        string
-	authorization []string
-	routeMarker   []string
+type routeCall struct {
+	method  string
+	headers metadata.MD
 }
 
-func startSharedPlatformTestBackend(t *testing.T, name string) *sharedPlatformTestBackend {
+func startRouteBackend(t *testing.T, name string) *routeBackend {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	backend := &sharedPlatformTestBackend{
-		address:        listener.Addr().String(),
-		observations:   make(chan sharedPlatformTestObservation, 16),
+	backend := &routeBackend{
+		name:           name,
+		observations:   make(chan routeCall, 16),
 		blockStarted:   make(chan struct{}),
 		cancelObserved: make(chan struct{}),
 	}
-	server := grpc.NewServer(grpc.ForceServerCodec(rawCodec{}), grpc.UnknownServiceHandler(func(_ any, stream grpc.ServerStream) error {
-		method, _ := grpc.MethodFromServerStream(stream)
-		incoming, _ := metadata.FromIncomingContext(stream.Context())
-		backend.observations <- sharedPlatformTestObservation{
-			method:        method,
-			authorization: append([]string(nil), incoming.Get("authorization")...),
-			routeMarker:   append([]string(nil), incoming.Get("x-test-route")...),
-		}
-		if strings.HasSuffix(method, "/Block") {
-			if err := stream.SendHeader(metadata.MD{}); err != nil {
-				return err
-			}
-			close(backend.blockStarted)
-			<-stream.Context().Done()
-			close(backend.cancelObserved)
-			return status.FromContextError(stream.Context().Err()).Err()
-		}
-		for {
-			var request []byte
-			if err := stream.RecvMsg(&request); err != nil {
-				if err == context.Canceled || err == context.DeadlineExceeded {
-					return status.FromContextError(err).Err()
-				}
-				return nil
-			}
-			if err := stream.SendMsg([]byte(name + ":" + string(request))); err != nil {
-				return err
-			}
-			if strings.HasSuffix(method, "/Unary") {
-				return nil
-			}
-		}
-	}))
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(func() {
-		server.Stop()
-		_ = listener.Close()
-	})
+	server := grpc.NewServer(
+		grpc.ForceServerCodec(rawCodec{}),
+		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 5 * time.Second}),
+		grpc.UnknownServiceHandler(backend.handle),
+	)
+	backend.address = grpcserver.Serve(t, server)
 	return backend
 }
 
-func writeSharedPlatformTestToken(t *testing.T, contents string) string {
+func (backend *routeBackend) handle(_ any, stream grpc.ServerStream) error {
+	method, _ := grpc.MethodFromServerStream(stream)
+	incoming, _ := metadata.FromIncomingContext(stream.Context())
+	select {
+	case backend.observations <- routeCall{method: method, headers: incoming}:
+	case <-stream.Context().Done():
+		return stream.Context().Err()
+	}
+	if strings.HasSuffix(method, "/Block") {
+		if err := stream.SendHeader(metadata.MD{}); err != nil {
+			return err
+		}
+		close(backend.blockStarted)
+		<-stream.Context().Done()
+		close(backend.cancelObserved)
+		return status.FromContextError(stream.Context().Err()).Err()
+	}
+	for {
+		var request []byte
+		if err := stream.RecvMsg(&request); err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		}
+		if err := stream.SendMsg([]byte(backend.name + ":" + string(request))); err != nil {
+			return err
+		}
+		if strings.HasSuffix(method, "/Unary") {
+			return nil
+		}
+	}
+}
+
+func writeRouteToken(t *testing.T, contents string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
@@ -503,24 +372,57 @@ func writeSharedPlatformTestToken(t *testing.T, contents string) string {
 	return path
 }
 
-func invokeSharedPlatformTestUnary(ctx context.Context, client *grpc.ClientConn, method, request string) (string, error) {
+func routeMetadata(ctx context.Context, marker string) context.Context {
+	return metadata.AppendToOutgoingContext(ctx,
+		"authorization", "Bearer caller-token",
+		"proxy-authorization", "Bearer caller-proxy-token",
+		"x-agentplane-workload-token", "caller-workload-token",
+		"x-test-route", marker,
+	)
+}
+
+func invokeRouteUnary(t *testing.T, client *grpc.ClientConn, service, request string) (string, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
 	var response []byte
-	err := client.Invoke(ctx, method, []byte(request), &response, grpc.ForceCodec(rawCodec{}))
+	err := client.Invoke(routeMetadata(ctx, request), "/route."+service+".Service/Unary", []byte(request), &response)
 	return string(response), err
 }
 
-func receiveSharedPlatformTestObservation(t *testing.T, backend *sharedPlatformTestBackend) sharedPlatformTestObservation {
+func (backend *routeBackend) checkUnary(t *testing.T, client *grpc.ClientConn, request string, authorization ...string) {
+	t.Helper()
+	got, err := invokeRouteUnary(t, client, backend.name, request)
+	want := backend.name + ":" + request
+	if err != nil || got != want {
+		t.Fatalf("%s unary response = %q, %v; want %q", backend.name, got, err, want)
+	}
+	backend.checkCall(t, "/route."+backend.name+".Service/Unary", request, authorization...)
+}
+
+func (backend *routeBackend) checkCall(t *testing.T, method, marker string, authorization ...string) {
 	t.Helper()
 	select {
-	case observed := <-backend.observations:
-		return observed
+	case call := <-backend.observations:
+		if call.method != method {
+			t.Fatalf("upstream method = %q, want %q", call.method, method)
+		}
+		for key, want := range map[string][]string{
+			"authorization":               authorization,
+			"proxy-authorization":         nil,
+			"x-agentplane-workload-token": nil,
+			"x-test-route":                {marker},
+		} {
+			if got := call.headers.Get(key); !slices.Equal(got, want) {
+				t.Errorf("%s %s = %q, want %q", method, key, got, want)
+			}
+		}
 	case <-time.After(3 * time.Second):
-		t.Fatal("backend did not receive the expected RPC")
-		return sharedPlatformTestObservation{}
+		t.Fatalf("backend did not receive %s", method)
 	}
 }
 
-func waitSharedPlatformTestSignal(t *testing.T, signal <-chan struct{}, failure string) {
+func waitRouteSignal(t *testing.T, signal <-chan struct{}, failure string) {
 	t.Helper()
 	select {
 	case <-signal:

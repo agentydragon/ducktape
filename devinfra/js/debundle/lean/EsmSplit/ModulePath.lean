@@ -6,13 +6,22 @@ public import Std
 
 namespace EsmSplit
 
+/-- Split a URL path using lists so concrete renderings reduce in the kernel. -/
+def pathSegments (path : String) : List String :=
+  let parts :=
+    path.toList.foldr
+      (fun c (acc : List (List Char)) =>
+        if c == '/' then [] :: acc else (c :: acc.headD []) :: acc.drop 1)
+      [[]]
+  parts.map String.ofList
+
 /-- Output module names are URL paths inside the output tree. Restrict their spelling so the same names are
 interpreted as the same relative paths by the filesystem and by the module loader. -/
 def safeModulePath (path : String) : Bool :=
   Id.run do
-    if path.isEmpty || path.startsWith "/" || path.toList.any (· == '\\') then
+    if path.isEmpty || path.toList.head? == some '/' || path.toList.any (· == '\\') then
       return false
-    for segment in path.splitOn "/" do
+    for segment in pathSegments path do
       if segment.isEmpty || segment == "." || segment == ".." then
         return false
       for c in segment.toList do
@@ -54,15 +63,6 @@ def commonPrefixLength (left right : List String) : Nat :=
         break
       n := n + 1
     return n
-
-/-- Split the validated URL path using lists so concrete renderings reduce in the kernel. -/
-def pathSegments (path : String) : List String :=
-  let parts :=
-    path.toList.foldr
-      (fun c (acc : List (List Char)) =>
-        if c == '/' then [] :: acc else (c :: acc.headD []) :: acc.drop 1)
-      [[]]
-  parts.map String.ofList
 
 /-- A URL-relative specifier from one generated module file to another. -/
 def relativeUrlSpecifier (fromFile targetFile : String) : String :=

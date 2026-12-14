@@ -12,11 +12,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-func newDatabaseFixture(t *testing.T) *backendFixture {
-	t.Helper()
-	return newBackendFixture(t, integrationDatabase.Clone(t))
-}
-
 func (f *backendFixture) claim(t *testing.T, kind ClaimOwnerKind, identity *policypb.Identity, key string) {
 	t.Helper()
 	_, err := f.owners[kind].RegisterIdentityClaim(testContext(t), &policypb.RegisterIdentityClaimRequest{
@@ -52,21 +47,20 @@ func (f *backendFixture) exists(t *testing.T, name string) bool {
 
 // A standing binding blocks deletion independently of claims.
 func TestStandingBindingRefusesIdentityDeletion(t *testing.T) {
-	withDatabase(t, func(t *testing.T, f *backendFixture) {
-		identity := f.create(t, "referenced")
-		binding := &policyapi.PolicyBinding{
-			ObjectMeta: metav1.ObjectMeta{Namespace: policyNS, Name: "unowned-grant"},
-			Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "referenced"}}, PolicySets: []string{"base"}},
+	f := newDatabaseFixture(t)
+	identity := f.create(t, "referenced")
+	binding := &policyapi.PolicyBinding{
+		ObjectMeta: metav1.ObjectMeta{Namespace: policyNS, Name: "unowned-grant"},
+		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "referenced"}}, PolicySetRefs: policyapi.RequestedSets([]string{"base"})},
+	}
+	seedPolicy(t, f.store, binding)
+	for _, validateOnly := range []bool{true, false} {
+		err := f.tryDelete(t, identity, validateOnly)
+		wantCode(t, "delete of an Identity an unowned binding names", err, codes.FailedPrecondition)
+		if got := refusalViolations(err); !slices.Equal(got, []string{"PolicyBinding/unowned-grant"}) {
+			t.Fatalf("violations = %v", got)
 		}
-		seedPolicy(t, f.store, binding)
-		for _, validateOnly := range []bool{true, false} {
-			err := f.tryDelete(t, identity, validateOnly)
-			wantCode(t, "delete of an Identity an unowned binding names", err, codes.FailedPrecondition)
-			if got := refusalViolations(err); !slices.Equal(got, []string{"PolicyBinding/unowned-grant"}) {
-				t.Fatalf("violations = %v", got)
-			}
-		}
-	})
+	}
 }
 
 func TestClaimsRefuseDeleteAndWithdrawUntilReleased(t *testing.T) {
@@ -118,6 +112,26 @@ func TestRegisterRefusesStaleIncarnationsAndRepeatsAreIdempotent(t *testing.T) {
 	f.deleteIdentity(t, identity)
 	wantCode(t, "register on a tombstoned UID", register("agent", uid), codes.NotFound)
 	f.release(t, ClaimOwnerSandbox, identity, "k")
+}
+
+func TestGetClaimedIdentityRequiresTheMatchingOwnerAndLiveIncarnation(t *testing.T) {
+	f := newDatabaseFixture(t)
+	identity := f.create(t, "agent")
+	const key = "ns/box/uid"
+	f.claim(t, ClaimOwnerSandbox, identity, key)
+	request := &policypb.GetClaimedIdentityRequest{IdentityName: "agent", ClaimKey: key}
+	got, err := f.owners[ClaimOwnerSandbox].GetClaimedIdentity(testContext(t), request)
+	if err != nil || got.GetUid() != identity.GetIdentity().GetUid() {
+		t.Fatalf("claimed Identity = %v, %v", got, err)
+	}
+	_, err = f.owners[ClaimOwnerSession].GetClaimedIdentity(testContext(t), request)
+	wantCode(t, "claim of a different kind", err, codes.NotFound)
+	f.release(t, ClaimOwnerSandbox, identity, key)
+	f.deleteIdentity(t, identity)
+	successor := f.create(t, "agent")
+	f.claim(t, ClaimOwnerSandbox, successor, "ns/replacement/uid")
+	_, err = f.owners[ClaimOwnerSandbox].GetClaimedIdentity(testContext(t), request)
+	wantCode(t, "same-name successor claimed by another Environment", err, codes.NotFound)
 }
 
 func TestOwnersTouchOnlyTheirOwnKindOfClaims(t *testing.T) {

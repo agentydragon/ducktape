@@ -12,7 +12,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import grpc
 import pytest
@@ -28,19 +28,28 @@ from playwright.async_api import (
     TimeoutError as PlaywrightTimeoutError,
     expect,
 )
+from python.runfiles import Runfiles
 from sqlalchemy import func, select, update
 
-from agentplane.app.frontend.testing.history_interactions import frames, holding_still, read_at, tool_call_in, wheel
+from agentplane.app.frontend.testing.history_interactions import (
+    frames,
+    holding_still,
+    read_at,
+    scroll_into_tool_output,
+    tool_call_in,
+    wheel,
+)
 from agentplane.app.testing import thread_view_marks
-from agentplane.app.testing.browser_certificate import BrowserCertificate
 from agentplane.app.testing.history import SessionHistory
-from agentplane.app.testing.http2_proxy import Ingress, http2_proxy
-from agentplane.app.testing.replication_process import GatewayAccess, SandboxesAccess, app_process
+from agentplane.app.testing.history_requests import older_page_bound
+from agentplane.app.testing.http2_proxy import Ingress
 from agentplane.app.testing.replication_source import SANDBOX, SESSION, ReplicationSource
 from agentplane.app.testing.thread_browser import (
+    BrowserApp,
     ThreadBrowser,
     append_items,
     capture_reading_anchor,
+    create_browser_session,
     expect_projected_cursor,
     expect_reading_anchor,
     message_composer,
@@ -58,11 +67,10 @@ from agentplane.history_service.fold.models import (
     ThreadPayloadChunk,
     ThreadPayloadManifest,
 )
-from agentplane.history_service.testing.electric_service import ElectricService
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_json
-from agentplane.proto import command_pb2, event_log_pb2, event_pb2, identity_pb2
+from agentplane.proto import command_pb2, event_log_pb2, event_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
@@ -110,47 +118,26 @@ async def review_thread_browser(
 
 async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
     review_view: VisualPage,
-    db_url: str,
+    browser_app: BrowserApp,
     store: ThreadHTTP,
     event_logs: SessionHistory,
     history: History,
     thread_source: ReplicationSource,
-    electric: ElectricService,
-    certificate: BrowserCertificate,
     sandbox: SandboxCluster,
-    gateway_access: GatewayAccess,
     session_dispatcher: SessionDispatcherClient,
 ) -> None:
     page = review_view.page
     thread_id = await event_logs.seed(SANDBOX, SESSION)
-    thread_source.attached.spec.placement.environment_hosted.environment.uid = sandbox.uid
-    await session_dispatcher.unary(
-        session_dispatcher.stub.CreateSession,
-        session_dispatcher_pb2.CreateSessionRequest(
-            session_id=str(thread_id),
-            spec=thread_source.attached.spec,
-            identity=identity_pb2.Identity(name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid),
-        ),
-    )
+    await create_browser_session(session_dispatcher, thread_id, thread_source, sandbox)
     await sandbox.remove_sandbox()
     await history.set_attached(thread_id, thread_source.attached)
     await history.record(thread_id, thread_source.entries)
     await store.rename(thread_id, "Test archived thread")
-    async with (
-        app_process(
-            db_url,
-            history=event_logs.history.service,
-            sandboxes=SandboxesAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
-            gateway=gateway_access,
-            browser_login=True,
-            certificate=certificate,
-            electric_url=electric.url,
-        ) as app,
-        http2_proxy(app.url, certificate) as ingress,
-    ):
+    async with browser_app as (app, ingress):
         await app.login(page)
         url = f"{ingress.url}/#/threads/{thread_id}"
         await page.goto(url)
+        await expect_projected_cursor(page, thread_source.entries[-1].cursor)
         await expect(page.get_by_role("textbox", name="Thread name", exact=True)).to_have_value("Test archived thread")
         await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
         async with asyncio.timeout(15):
@@ -202,9 +189,8 @@ async def _seed_navigation_threads(
     threads: list[UUID] = []
     sources: list[ReplicationSource] = []
     for number in range(2):
-        source = ReplicationSource()
+        source = ReplicationSource(sandbox_uid=sandbox.uid)
         source.attached.session_id = f"test-navigation-session-{number}"
-        source.attached.spec.placement.environment_hosted.environment.uid = sandbox.uid
         source.append(event_pb2.Event(harness_started=event_pb2.HarnessStarted(pid=123)))
         source.append(event_pb2.Event(turn_started=event_pb2.TurnStarted(turn_id="test-navigation-turn")))
         for index in range(130):
@@ -220,16 +206,7 @@ async def _seed_navigation_threads(
                 )
             )
         thread = await event_logs.seed(SANDBOX, source.attached.session_id)
-        await session_dispatcher.unary(
-            session_dispatcher.stub.CreateSession,
-            session_dispatcher_pb2.CreateSessionRequest(
-                session_id=str(thread),
-                spec=source.attached.spec,
-                identity=identity_pb2.Identity(
-                    name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid
-                ),
-            ),
-        )
+        await create_browser_session(session_dispatcher, thread, source, sandbox)
         await history.set_attached(thread, source.attached)
         # The fold numbers the view state's row after the rows of the first page it folds, which holds whatever the
         # ingress had committed of a push by then. Folding the opening alone first keeps the row below every message.
@@ -247,30 +224,16 @@ type Navigation = tuple[list[UUID], list[ReplicationSource], Ingress]
 @pytest.fixture
 async def navigation(
     page: Page,
-    db_url: str,
+    browser_app: BrowserApp,
     store: ThreadHTTP,
     event_logs: SessionHistory,
     history: History,
-    electric: ElectricService,
-    certificate: BrowserCertificate,
     sandbox: SandboxCluster,
-    gateway_access: GatewayAccess,
     session_dispatcher: SessionDispatcherClient,
 ) -> AsyncIterator[Navigation]:
     """The seeded navigation threads and their sources, with `page` logged in to the app's ingress."""
     threads, sources = await _seed_navigation_threads(event_logs, history, store, session_dispatcher, sandbox)
-    async with (
-        app_process(
-            db_url,
-            history=event_logs.history.service,
-            sandboxes=SandboxesAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
-            gateway=gateway_access,
-            browser_login=True,
-            certificate=certificate,
-            electric_url=electric.url,
-        ) as app,
-        http2_proxy(app.url, certificate) as ingress,
-    ):
+    async with browser_app as (app, ingress):
         await app.login(page)
         yield threads, sources, ingress
 
@@ -283,9 +246,7 @@ async def test_switching_threads_starts_at_each_threads_tail(page: Page, navigat
     # The eager initial load holds message 40 (well up from the tail) but not the thread's start;
     # scrolling all the way up lands at the top of what's already loaded -- mounting message 40 --
     # and, being within a screen of that top, triggers the fetch for the page before it.
-    async with page.expect_request(
-        lambda request: request.method == "POST" and "entity_index < $1" in (request.post_data or "")
-    ):
+    async with page.expect_request(lambda request: older_page_bound(request) is not None):
         await page.mouse.wheel(0, -10_000)
     await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_visible()
     for number in (1, 0):
@@ -314,16 +275,6 @@ async def test_returning_to_a_thread_lays_its_rows_out_at_the_heights_they_had(
     assert max(abs(error) for error in remembered) <= 2, remembered
 
 
-def _older_page_bound(request: Request) -> int | None:
-    """The `entity_index` a read of the page before the oldest row held is bounded by; None for any other request."""
-    if request.method != "POST" or not urlsplit(request.url).path.endswith("/sync/entities"):
-        return None
-    body = request.post_data or ""
-    if "entity_index < $1" not in body:
-        return None
-    return int(json.loads(body)["params"]["1"])
-
-
 def _entity_handles(requests: list[Request]) -> set[str]:
     return {
         handle
@@ -333,85 +284,46 @@ def _entity_handles(requests: list[Request]) -> set[str]:
     }
 
 
-def _bodies_read(requests: list[Request]) -> int:
-    """How many bodies the requests' reads of payload chunks named."""
-    return sum(
-        len(json.loads(request.post_data or "{}")["params"]) // 2
-        for request in requests
-        if request.method == "POST" and "/sync/chunks/" in request.url
+def _body_owners_read(requests: list[Request]) -> list[str]:
+    """Read the owner bindings from chunk subsets, preserving duplicate reads."""
+    owners: list[str] = []
+    for request in requests:
+        if request.method == "POST" and "/sync/chunks/" in request.url:
+            subset = json.loads(request.post_data or "{}")
+            bindings = re.findall(r"owner_id\s*=\s*\$(\d+)", subset["where"])
+            assert bindings, subset
+            owners.extend(subset["params"][key] for key in bindings)
+    return owners
+
+
+async def install_cache_probe(page: Page) -> None:
+    await page.add_init_script(
+        path=Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/frontend/testing/cache_probe.js"
     )
 
 
-@pytest.mark.parametrize("missing", ["oldest", "interior", "legacy"])
+async def _reload_from_checkpoint(page: Page, thread: str) -> None:
+    checkpoint = await page.wait_for_function("thread => window.cacheProbe.checkpoint(thread)", arg=thread)
+    position = await checkpoint.json_value()
+    async with page.expect_request(f"**/threads/{thread}/sync/entities?*") as log:
+        await page.reload(wait_until="domcontentloaded")
+    request = await log.value
+    assert request.method == "GET"
+    query = parse_qs(urlsplit(request.url).query)
+    assert query["handle"] == [position["handle"]]
+    assert query["offset"] == [position["offset"]]
+
+
+@pytest.mark.parametrize("missing", ["interior", "legacy"])
 async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Navigation, missing: str) -> None:
+    await install_cache_probe(page)
     threads, _, ingress = navigation
     thread = str(threads[0])
     await page.goto(f"{ingress.url}/#/threads/{thread}")
     tail = page.get_by_text("Thread 0 message 129", exact=True)
     await tail.wait_for(state="visible")
-    await page.wait_for_function(
-        """async (thread) => {
-      const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
-      const db = await new Promise(resolve => {
-        const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
-      });
-      const entries = await new Promise(resolve => {
-        const r = db.transaction("entries").objectStore("entries").getAll();
-        r.onsuccess = () => resolve(r.result);
-      });
-      db.close();
-      return entries.some(e => e.id.includes(thread) && e.id.endsWith("window") && e.value.rows.length > 1);
-    }""",
-        arg=thread,
-    )
-    # Keep the boundary in the interior case, so the old boundary-only check cannot catch it.
-    await page.evaluate(
-        """async ({thread, missing}) => {
-      const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
-      const db = await new Promise(resolve => {
-        const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
-      });
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction("entries", "readwrite");
-        const store = tx.objectStore("entries");
-        const request = store.openCursor();
-        request.onsuccess = () => {
-          const cursor = request.result;
-          if (!cursor) return;
-          if (cursor.key.includes(thread) && cursor.key.endsWith("window")) {
-            const entry = cursor.value;
-            if (missing === "oldest") {
-              entry.value.rows = entry.value.rows.filter(([, row]) => row.viewState);
-            } else if (missing === "legacy") {
-              // A legacy page with a contiguous missing suffix looks valid if its upper
-              // boundary is inferred from the rows that remain.
-              const highest = BigInt(entry.value.highest);
-              entry.value.rows = entry.value.rows.filter(([, row]) => BigInt(row.entityIndex ?? "0") < highest);
-              delete entry.value.highest;
-            } else {
-              const lowest = BigInt(entry.value.lowest);
-              const newest = entry.value.rows.reduce((max, [, row]) => {
-                const index = BigInt(row.entityIndex ?? "0");
-                return index > max ? index : max;
-              }, 0n);
-              const hole = entry.value.rows.findIndex(([, row]) => {
-                const index = BigInt(row.entityIndex ?? "0");
-                return row.item && index > lowest && index < newest;
-              });
-              if (hole < 0) throw new Error("No interior item in saved window");
-              entry.value.rows.splice(hole, 1);
-            }
-            cursor.update(entry);
-          }
-          cursor.continue();
-        };
-        tx.oncomplete = resolve;
-        tx.onabort = () => reject(tx.error);
-      });
-      db.close();
-    }""",
-        {"thread": thread, "missing": missing},
-    )
+    await page.wait_for_function("thread => window.cacheProbe.ready(thread)", arg=thread)
+    await page.evaluate("args => window.cacheProbe.corrupt(args)", {"thread": thread, "missing": missing})
     requests: list[Request] = []
 
     def record(request: Request) -> None:
@@ -428,23 +340,8 @@ async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Na
     )
     if missing == "legacy":
         # The fresh checkpoint must replace the old entry despite the compare-and-swap guard.
-        await page.wait_for_function(
-            """async (thread) => {
-          const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
-          const db = await new Promise(resolve => {
-            const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
-          });
-          const entries = await new Promise(resolve => {
-            const r = db.transaction("entries").objectStore("entries").getAll();
-            r.onsuccess = () => resolve(r.result);
-          });
-          db.close();
-          return entries.some(e => e.id.includes(thread) && e.id.endsWith("window") && e.value.highest !== undefined);
-        }""",
-            arg=thread,
-        )
         requests.clear()
-        await page.reload(wait_until="domcontentloaded")
+        await _reload_from_checkpoint(page, thread)
         await tail.wait_for(state="visible")
         assert not any(
             request.method == "POST"
@@ -454,53 +351,34 @@ async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Na
         )
 
 
-async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(
-    review_view: VisualPage, navigation: Navigation
-) -> None:
-    page = review_view.page
+async def _open_cached_thread(page: Page, navigation: Navigation) -> None:
+    await install_cache_probe(page)
     threads, _, ingress = navigation
-    thread = threads[0]
-    await page.goto(f"{ingress.url}/#/threads/{thread}")
-    tail = page.get_by_text("Thread 0 message 129", exact=True)
-    await tail.wait_for(state="visible")
-    # Wait for the first checkpoint and the 90 complete bodies. Opening a second document below
-    # discards all in-memory thread windows.
-    await page.wait_for_function("""async () => {
-      if (!(await navigator.storageBuckets.keys()).includes("agentplane-history")) return false;
-      const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
-      if (!(await indexedDB.databases()).some(db => db.name === "agentplane-history-v1")) return false;
-      const db = await new Promise(resolve => {
-        const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
-      });
-      const ids = await new Promise(resolve => {
-        const r = db.transaction("entries").objectStore("entries").getAllKeys();
-        r.onsuccess = () => resolve(r.result);
-      });
-      db.close();
-      return ids.length >= 91 && ids.some(id => id.endsWith("window"));
-    }""")
+    await page.goto(f"{ingress.url}/#/threads/{threads[0]}")
+    await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
+    # One checkpoint and the 90 complete bodies in the initial window.
+    await page.wait_for_function("() => window.cacheProbe.populated(91)")
+
+
+async def test_storage_settings_show_cached_thread_usage(review_view: VisualPage, navigation: Navigation) -> None:
+    page = review_view.page
+    await _open_cached_thread(page, navigation)
     await page.get_by_role("button", name="Settings", exact=True).click()
     await page.get_by_role("tab", name="Storage", exact=True).click()
     storage = page.get_by_role("tabpanel", name="Storage", exact=True)
     await expect(storage.get_by_text("1 thread window · 90 message bodies", exact=True)).to_be_visible()
     await review_view.capture(name="settings-thread-cache", target=page.get_by_role("dialog"))
-    await page.keyboard.press("Escape")
+
+
+async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(page: Page, navigation: Navigation) -> None:
+    await _open_cached_thread(page, navigation)
+    threads, _, _ = navigation
+    thread = threads[0]
+    tail = page.get_by_text("Thread 0 message 129", exact=True)
     # Drop one complete revision while leaving its row in the saved window.
-    await page.evaluate("""async () => {
-      const {indexedDB} = await navigator.storageBuckets.open("agentplane-history");
-      const db = await new Promise(resolve => {
-        const r = indexedDB.open("agentplane-history-v1"); r.onsuccess = () => resolve(r.result);
-      });
-      const tx = db.transaction(["entries", "usage"], "readwrite");
-      const req = tx.objectStore("entries").getAllKeys();
-      req.onsuccess = () => {
-        const id = req.result.find(key => key.includes('"test-navigation-item-128"'));
-        tx.objectStore("entries").delete(id);
-        tx.objectStore("usage").delete(id);
-      };
-      await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = reject; });
-      db.close();
-    }""")
+    await page.evaluate(
+        "args => window.cacheProbe.dropBody(args)", {"thread": str(thread), "item": "test-navigation-item-128"}
+    )
     requests: list[Request] = []
 
     def record(request: Request) -> None:
@@ -515,18 +393,20 @@ async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(
 
     await route_once(page, f"**/threads/{thread}/sync/entities?*", hold_log)
     try:
-        async with page.expect_request(f"**/threads/{thread}/sync/entities?*") as log:
-            await page.reload(wait_until="domcontentloaded")
-        query = parse_qs(urlsplit((await log.value).url).query)
-        assert query["handle"]
-        assert query["offset"][0] not in {"now", "-1"}
+        await _reload_from_checkpoint(page, str(thread))
         await expect(tail).to_be_visible()
         await expect(page.get_by_text("Thread 0 message 128", exact=True)).to_be_visible()
         assert not any(request.method == "POST" and "/sync/entities?" in request.url for request in requests)
-        assert _bodies_read(requests) == 1
+        assert _body_owners_read(requests) == ["test-navigation-item-128"]
     finally:
         release.set()
 
+
+async def test_cross_tab_logout_clears_history_but_preserves_drafts(page: Page, navigation: Navigation) -> None:
+    await _open_cached_thread(page, navigation)
+    _, _, ingress = navigation
+    await page.reload(wait_until="domcontentloaded")
+    await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
     # Sign out from another tab while the restored window still has an open database.
     logout = await page.context.new_page()
     await logout.goto(f"{ingress.url}/auth/me")
@@ -569,27 +449,28 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
     await page.goto(f"{ingress.url}/#/threads/{threads[0]}")
     await expect_projected_cursor(page, sources[0].entries[-1].cursor)
     await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
-    # Before the reader scrolls: the window reads the bodies of every row it holds (its 90 rows are messages),
-    # not only those the view mounted.
-    async with asyncio.timeout(30):
-        while _bodies_read(of(threads[0])) < 60:
-            await chunks_read.wait()
-            chunks_read.clear()
+
+    async def expect_preloaded(indices: range) -> None:
+        expected = {f"test-navigation-item-{index}" for index in indices}
+        async with asyncio.timeout(30):
+            while True:
+                chunks_read.clear()
+                actual = set(_body_owners_read(of(threads[0])))
+                if len(actual) >= len(expected):
+                    assert actual == expected
+                    return
+                await chunks_read.wait()
+
+    # Include bodies outside the short viewport.
+    await expect_preloaded(range(40, 130))
     await page.set_viewport_size(DESKTOP.size)
     await region.hover()
-    async with page.expect_request(lambda request: _older_page_bound(request) is not None):
+    async with page.expect_request(lambda request: older_page_bound(request) is not None):
         await page.mouse.wheel(0, -10_000)
     await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_visible()
-    # The older page's rows are read ahead like the first window's: leave once the reader holds every body
-    # of the window, the first window's 90 and the page's 30.
-    while True:
-        chunks_read.clear()
-        if _bodies_read(of(threads[0])) >= 120:
-            break
-        async with asyncio.timeout(30):
-            await chunks_read.wait()
+    await expect_preloaded(range(10, 130))
     first_visit = of(threads[0])
-    held_down_to = min(bound for request in first_visit if (bound := _older_page_bound(request)) is not None)
+    held_down_to = min(bound for request in first_visit if (bound := older_page_bound(request)) is not None)
     (handle,) = _entity_handles(first_visit)
 
     await open_thread(1)
@@ -638,13 +519,13 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
     query = parse_qs(urlsplit(read.url).query)
     assert (query["handle"], query["offset"][0] not in {"now", "-1"}) == ([handle], True)
     # Nor is a body already held: the one read is the message that arrived.
-    assert _bodies_read(returned) <= 1
+    assert _body_owners_read(returned) in ([], ["test-navigation-item-away"])
 
     # The pages loaded before the reader left are still held: the next one is the page before them.
     await region.hover()
-    async with page.expect_request(lambda request: _older_page_bound(request) is not None) as older:
+    async with page.expect_request(lambda request: older_page_bound(request) is not None) as older:
         await page.mouse.wheel(0, -10_000)
-    next_page = _older_page_bound(await older.value)
+    next_page = older_page_bound(await older.value)
     assert next_page is not None
     assert next_page < held_down_to
 
@@ -761,23 +642,19 @@ async def test_projection_epoch_replacement_retires_old_requests_and_preserves_d
 
 async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily(
     review_view: VisualPage,
-    certificate: BrowserCertificate,
-    db_url: str,
+    browser_app: BrowserApp,
     store: ThreadHTTP,
     event_logs: SessionHistory,
     history: History,
     history_service: GoHistoryService,
-    electric: ElectricService,
     sandbox: SandboxCluster,
     gateway_service: DispatcherProcess,
     sandbox_control: SandboxControlClient,
     session_dispatcher: SessionDispatcherClient,
-    gateway_access: GatewayAccess,
     tmp_path: Path,
 ) -> None:
     page = review_view.page
-    source = ReplicationSource()
-    source.attached.spec.placement.environment_hosted.environment.uid = sandbox.uid
+    source = ReplicationSource(sandbox_uid=sandbox.uid)
     source.attached.active_turn_id = "test-projected-turn"
     source.append(event_pb2.Event(harness_started=event_pb2.HarnessStarted(pid=123)))
     source.append(event_pb2.Event(turn_started=event_pb2.TurnStarted(turn_id="test-projected-turn")))
@@ -816,21 +693,21 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
     )
     source.append(event_pb2.Event(tool_arguments_delta=event_pb2.ToolArgumentsDelta(item_id="tool", partial_json="{")))
     requests: list[str] = []
-    body_reads: list[str] = []
+    body_reads: list[Request] = []
     closed_disclosures_read = asyncio.Event()
 
     def observe(request: Request) -> None:
         requests.append(request.url)
         if request.method == "POST" and "/sync/chunks/" in request.url:
-            body_reads.append(request.post_data or "")
-            if all(any(f'"{owner}"' in read for read in body_reads) for owner in ("reasoning", "tool")):
+            body_reads.append(request)
+            if {"reasoning", "tool"}.issubset(_body_owners_read(body_reads)):
                 closed_disclosures_read.set()
 
-    successful_body_reads: list[str] = []
+    successful_body_reads: list[Request] = []
 
     def record_body_response(response: Response) -> None:
         if response.ok and response.request.method == "POST" and "/sync/chunks/" in response.url:
-            successful_body_reads.append(response.request.post_data or "")
+            successful_body_reads.append(response.request)
 
     page.on("response", record_body_response)
     page.on("request", observe)
@@ -839,28 +716,10 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
     async with (
         scripted_runner(source, sandbox, gateway_service, sandbox_control, tmp_path),
         source.ingesting(history),
-        app_process(
-            db_url,
-            history_service,
-            sandboxes=SandboxesAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
-            gateway=gateway_access,
-            browser_login=True,
-            certificate=certificate,
-            electric_url=electric.url,
-        ) as app,
-        http2_proxy(app.url, certificate) as ingress,
+        browser_app as (app, ingress),
         asyncio.timeout(60),
     ):
-        await session_dispatcher.unary(
-            session_dispatcher.stub.CreateSession,
-            session_dispatcher_pb2.CreateSessionRequest(
-                session_id=str(thread),
-                spec=source.attached.spec,
-                identity=identity_pb2.Identity(
-                    name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid
-                ),
-            ),
-        )
+        await create_browser_session(session_dispatcher, thread, source, sandbox)
         await accepted_session(session_dispatcher, thread)
         await app.login(page)
         opened = await source.opened.get()
@@ -966,7 +825,9 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
         reconnect_reads = successful_body_reads[reads_before_disconnect:]
         assert len(reconnect_reads) <= 1
         if reconnect_reads:
-            owner, generation = json.loads(reconnect_reads[0])["params"].values()
+            body = reconnect_reads[0].post_data_json
+            assert isinstance(body, dict)
+            owner, generation = body["params"].values()
             assert owner == "first"
             assert int(generation) > 0
         # Once following this payload, subsequent deltas arrive without further subset requests.
@@ -1101,11 +962,11 @@ async def test_browser_replays_streams_and_reloads_one_exact_thread(thread_brows
     source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text=" and live suffix")))
     complete_text = "Test retained prefix and live suffix"
     await expect(page.get_by_text(complete_text, exact=True)).to_be_visible()
-    body_reads: list[str] = []
+    body_reads: list[Request] = []
 
     def observe(request: Request) -> None:
         if request.method == "POST" and "/sync/chunks/" in request.url:
-            body_reads.append(request.post_data or "")
+            body_reads.append(request)
 
     page.on("request", observe)
     source.append(
@@ -1120,9 +981,10 @@ async def test_browser_replays_streams_and_reloads_one_exact_thread(thread_brows
     )
     source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-later", text="Test later item")))
     await expect(page.get_by_text("Test later item", exact=True)).to_be_visible()
-    assert any('"test-browser-later"' in read for read in body_reads)
-    # Completed with the text that streamed, the body the reader holds is not read again.
-    assert not any('"test-browser-item"' in read for read in body_reads)
+    owners = _body_owners_read(body_reads)
+    assert "test-browser-later" in owners
+    # Completing with the streamed text must not fetch the same body again.
+    assert "test-browser-item" not in owners
     source.attached.active_turn_id = ""
     source.append(
         event_pb2.Event(
@@ -1156,6 +1018,28 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_brows
     async with page.expect_response(saved):
         await composer.fill("Original draft from the first tab")
 
+    # Leaving the composer makes its selected draft count. A fresh document gets the same
+    # badge from the signed-in operator's summary, without opening the draft body.
+    original_url = page.url
+    sidebar = page.locator("nav.agentplane-sidebar")
+    pencil = sidebar.get_by_role("img", name="Unsent draft", exact=True)
+    await expect(pencil).to_have_count(0)
+    await page.goto(original_url.split("#")[0] + "#/")
+    await expect(pencil).to_be_visible()
+    # An online return to this Thread can restore this tab's selected revision even
+    # when the server cannot answer. Sync still runs when the network recovers.
+    await page.route(path, lambda route: route.abort())
+    await page.goto(original_url)
+    await expect(composer).to_have_value("Original draft from the first tab")
+    await expect(pencil).to_have_count(0)
+    await page.unroute(path)
+    await page.goto(original_url.split("#")[0] + "#/")
+    await page.reload()
+    await expect(pencil).to_be_visible()
+    await page.goto(original_url)
+    await expect(composer).to_have_value("Original draft from the first tab")
+    await expect(pencil).to_have_count(0)
+
     second = await page.context.new_page()
     try:
         await second.goto(page.url)
@@ -1173,6 +1057,7 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_brows
 
         await page.route(path, lambda route: route.abort())
         await second.route(path, lambda route: route.abort())
+        await second_composer.fill("Independent")
         await second_composer.fill("Independent edit in the second tab")
         await expect(second_drafts).to_have_accessible_name(re.compile("Draft sync unavailable"))
         await drafts.click()
@@ -1180,8 +1065,12 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_brows
         await expect(composer).to_have_value("Online edit in the first tab")
         await page.keyboard.press("Escape")
         await second.unroute(path)
-        async with second.expect_response(saved):
+        async with second.expect_response(saved) as synced:
             await second.evaluate("window.dispatchEvent(new Event('online'))")
+        body = (await synced.value).request.post_data_json
+        assert isinstance(body, dict)
+        assert "sequence" in body
+        assert body["text"] == "Independent edit in the second tab"
         await expect(second.get_by_text("Saved as a separate draft", exact=True)).to_be_visible()
         await expect(second_drafts).to_have_accessible_name("Drafts (1)")
         await expect(composer).to_have_value("Online edit in the first tab")
@@ -1242,6 +1131,98 @@ async def test_sidebar_receives_rename_and_archive_from_another_app_replica(thre
     await expect(page.get_by_role("switch", name="Show archived threads", exact=True)).not_to_be_checked()
     await expect(page).to_have_url(f"{thread_browser.ingress.url}/#/threads/{thread.id}")
     await page.screenshot(path=undeclared_outputs_dir() / "sidebar-replica-updates.png")
+
+
+async def test_archive_closes_session_and_historical_threads_keep_archive_state(
+    thread_browser: ThreadBrowser, session_dispatcher: SessionDispatcherClient
+) -> None:
+    page, source = thread_browser.page, thread_browser.source
+    await thread_browser.start_replay()
+    thread_id = source.session_id
+    source.attached.active_turn_id = ""
+    completed = source.append(
+        event_pb2.Event(
+            turn_completed=event_pb2.TurnCompleted(turn_id="test-browser-turn", status=event_pb2.TURN_STATUS_COMPLETED)
+        )
+    )
+    await expect_projected_cursor(page, completed.cursor)
+
+    sidebar = page.locator("nav.agentplane-sidebar")
+    archive = sidebar.get_by_role("button", name="Archive Browser thread", exact=True)
+    await expect(archive).to_be_enabled()
+    await archive.click()
+    await expect(
+        page.get_by_text(
+            "Thread archived. Showing retained thread history; sending and runtime controls are unavailable.",
+            exact=True,
+        )
+    ).to_be_visible()
+    response = await thread_browser.store.http.get(f"/upstream/dispatcher/v1/sessions/{thread_id}")
+    response.raise_for_status()
+    session = response.json()["session"]
+    assert session["status"]["archived"] is True
+    assert session["status"]["admission"] == "ADMISSION_CLOSED"
+
+    rejected = await thread_browser.store.http.post(
+        f"/upstream/dispatcher/v1/sessions/{thread_id}:submitInput",
+        json={"commandId": str(uuid4()), "text": "Test archived input"},
+    )
+    assert rejected.status_code == 400, rejected.text
+    reopen_while_archived = await thread_browser.store.http.post(
+        f"/upstream/dispatcher/v1/sessions/{thread_id}:reopen", json={}
+    )
+    assert reopen_while_archived.status_code == 400, reopen_while_archived.text
+
+    async with page.expect_response(
+        lambda response: response.request.method == "POST" and response.url.endswith(f"/sessions/{thread_id}:unarchive")
+    ) as unarchive_response:
+        await sidebar.get_by_role("button", name="Unarchive Browser thread", exact=True).click()
+    assert (await unarchive_response.value).status == 200
+    session_response = await thread_browser.store.http.get(f"/upstream/dispatcher/v1/sessions/{thread_id}")
+    session_response.raise_for_status()
+    session = session_response.json()["session"]
+    assert session["status"]["archived"] is False
+    assert session["status"]["admission"] == "ADMISSION_CLOSED"
+    reopened = await thread_browser.store.http.post(f"/upstream/dispatcher/v1/sessions/{thread_id}:reopen", json={})
+    assert reopened.status_code == 200, reopened.text
+    session = reopened.json()["session"]
+    assert session["status"]["archived"] is False
+    assert session["status"]["admission"] == "ADMISSION_OPEN"
+
+    historical_id = await thread_browser.event_logs.seed(SANDBOX, str(uuid4()))
+    await thread_browser.history.record(historical_id, source.entries, attached=source.attached)
+    await thread_browser.store.rename(historical_id, "Test historical thread")
+    archive_historical = await thread_browser.store.http.post(
+        f"/upstream/dispatcher/v1/historicalThreads/{historical_id}:archive", json={}
+    )
+    assert archive_historical.status_code == 200, archive_historical.text
+    assert archive_historical.json()["thread"] == {"sessionId": str(historical_id), "archived": True}
+
+    sessions = await session_dispatcher.unary(
+        session_dispatcher.stub.ListSessions, session_dispatcher_pb2.ListSessionsRequest(limit=100)
+    )
+    assert str(historical_id) not in {row.session_id for row in sessions.sessions}
+    await expect(sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True)).to_be_hidden()
+    await page.goto(f"{thread_browser.ingress.url}/#/threads/{historical_id}")
+    await expect(page.get_by_text("Historical Thread · read only", exact=True)).to_be_visible()
+    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
+    await expect(sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True)).to_be_visible()
+    async with page.expect_response(
+        lambda response: (
+            response.request.method == "POST" and response.url.endswith(f"/historicalThreads/{historical_id}:unarchive")
+        )
+    ) as historical_unarchive_response:
+        await sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True).click()
+    historical_unarchive = await historical_unarchive_response.value
+    assert historical_unarchive.status == 200
+    assert (await historical_unarchive.json())["thread"]["archived"] is False
+
+    historical_threads = await session_dispatcher.unary(
+        session_dispatcher.stub.ListHistoricalThreads, session_dispatcher_pb2.ListHistoricalThreadsRequest(limit=100)
+    )
+    historical = next(row for row in historical_threads.threads if row.session_id == str(historical_id))
+    assert historical.archived is False
+    assert await thread_browser.event_logs.events(historical_id, limit=100) == source.entries
 
 
 @pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=["desktop", "phone"])
@@ -1801,13 +1782,7 @@ async def test_opening_a_call_while_output_streams_in_keeps_it_collapsible(threa
             await expect(show_all).to_be_visible()
         await three_delivered.wait()
         await read_at(page, show_all, 0.3)
-        await show_all.click()
-        collapse = call.locator(".agentplane-output-disclosure .ui-disclosure-summary")
-        output_line = call.locator('.ui-clamped-block[data-label="Output"] .cm-line').filter(has_text="output line 45")
-        await wheel(page, 500)
-        await expect(output_line).to_be_visible()
-        await read_at(page, output_line, 0.5)
-        await expect(collapse).to_be_in_viewport()
+        collapse, _ = await scroll_into_tool_output(page, call, show_all)
         await collapse.click()
         await expect(collapse).to_have_attribute("aria-expanded", "false")
     assert len(delivered) >= 3, "the tail's output was not arriving while the call was opened"
@@ -2168,9 +2143,9 @@ async def test_reload_redelivers_an_unsaved_command_with_its_original_identity(t
         await route.abort()
 
     await route_once(page, "**/upstream/dispatcher/v1/sessions/*:submitInput", lose_request)
-    composer = message_composer(page)
-    await composer.fill("Test input retained across an unsent request")
-    await composer.press("Enter")
+    await message_composer(page).fill("Test input retained across an unsent request")
+    # History can render before the thread accepts commands. Clicking waits for Send to be enabled.
+    await page.get_by_role("button", name="Send", exact=True).click()
     async with asyncio.timeout(15):
         original = await intercepted.get()
     assert original.post_data is not None
@@ -2607,14 +2582,21 @@ async def test_thread_says_it_is_reconnecting_while_electric_retries_a_dropped_c
     indicator = page.get_by_role("img", name=re.compile(r"\bThread: reconnecting since "))
     await expect(indicator).to_have_count(0)
 
+    marks = page.locator(".agentplane-thread-status-mark")
+    await expect(marks).to_have_count(2)
+    last = await marks.first.get_attribute("aria-label")
+    assert last
+
     await page.context.set_offline(True)
     await thread_browser.ingress.drop_connections()
     await expect(indicator).to_be_visible(timeout=15_000)
-    await expect(page.get_by_role("img", name=re.compile(r"^Session activity unknown"))).to_have_count(2)
+    last_seen = page.get_by_role("img", name=f"Last seen: {last} · waiting for current Session activity", exact=True)
+    await expect(last_seen).to_have_count(2)
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
 
     await page.context.set_offline(False)
     await expect(indicator).to_have_count(0, timeout=35_000)
+    await expect(last_seen).to_have_count(0)
     source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text=" and reconnected")))
     await expect(page.get_by_text("Test retained prefix and reconnected", exact=True)).to_be_visible()
 

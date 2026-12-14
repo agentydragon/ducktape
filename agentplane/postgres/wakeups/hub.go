@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,11 +20,113 @@ import (
 
 // Hub follows NOTIFY channels on one LISTEN connection and fans each out to its subscribers.
 type Hub struct {
-	listener   *pq.Listener
-	connected  atomic.Bool
-	generation atomic.Uint64
-	mu         sync.Mutex
-	channels   map[string]*channelSubscribers
+	listener       *pq.Listener
+	listenerDialer *listenerDialer
+	connected      atomic.Bool
+	generation     atomic.Uint64
+	mu             sync.Mutex
+	channels       map[string]*channelSubscribers
+}
+
+// listenerDialer owns sockets opened by lib/pq so Hub.Close can interrupt both a blocked
+// connection handshake and an established connection before waiting on lib/pq's listener lock.
+type listenerDialer struct {
+	mu          sync.Mutex
+	closed      bool
+	nextDialID  uint64
+	dials       map[uint64]context.CancelFunc
+	connections map[*listenerConn]struct{}
+}
+
+type listenerConn struct {
+	net.Conn
+	owner *listenerDialer
+	once  sync.Once
+}
+
+func newListenerDialer() *listenerDialer {
+	return &listenerDialer{
+		dials: make(map[uint64]context.CancelFunc), connections: make(map[*listenerConn]struct{}),
+	}
+}
+
+func (d *listenerDialer) Dial(network, address string) (net.Conn, error) {
+	return d.DialContext(context.Background(), network, address)
+}
+
+func (d *listenerDialer) DialTimeout(network, address string, timeout time.Duration) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return d.DialContext(ctx, network, address)
+}
+
+func (d *listenerDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	dialCtx, cancel := context.WithCancel(ctx)
+	d.mu.Lock()
+	if d.closed {
+		d.mu.Unlock()
+		cancel()
+		return nil, net.ErrClosed
+	}
+	d.nextDialID++
+	dialID := d.nextDialID
+	d.dials[dialID] = cancel
+	d.mu.Unlock()
+
+	connection, err := (&net.Dialer{}).DialContext(dialCtx, network, address)
+	d.mu.Lock()
+	delete(d.dials, dialID)
+	if err != nil {
+		d.mu.Unlock()
+		cancel()
+		return nil, err
+	}
+	if d.closed || dialCtx.Err() != nil {
+		d.mu.Unlock()
+		cancel()
+		_ = connection.Close()
+		return nil, net.ErrClosed
+	}
+	tracked := &listenerConn{Conn: connection, owner: d}
+	d.connections[tracked] = struct{}{}
+	d.mu.Unlock()
+	cancel()
+	return tracked, nil
+}
+
+func (c *listenerConn) Close() error {
+	var err error
+	c.once.Do(func() {
+		err = c.Conn.Close()
+		c.owner.mu.Lock()
+		delete(c.owner.connections, c)
+		c.owner.mu.Unlock()
+	})
+	return err
+}
+
+func (d *listenerDialer) Close() {
+	d.mu.Lock()
+	if d.closed {
+		d.mu.Unlock()
+		return
+	}
+	d.closed = true
+	cancels := make([]context.CancelFunc, 0, len(d.dials))
+	for _, cancel := range d.dials {
+		cancels = append(cancels, cancel)
+	}
+	connections := make([]*listenerConn, 0, len(d.connections))
+	for connection := range d.connections {
+		connections = append(connections, connection)
+	}
+	d.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+	for _, connection := range connections {
+		_ = connection.Close()
+	}
 }
 
 type channelSubscribers struct {
@@ -66,8 +169,16 @@ func (h *Hub) channel(name string) (*channelSubscribers, error) {
 // ends first. It reconnects by itself after that; Close ends it.
 func Listen(ctx context.Context, dsn string, channels ...string) (*Hub, error) {
 	hub := newHub(channels...)
-	hub.listener = pq.NewListener(postgres.DriverURL(dsn), time.Second, 30*time.Second, func(event pq.ListenerEventType, err error) {
+	hub.listenerDialer = newListenerDialer()
+	connected := make(chan struct{}, 1)
+	hub.listener = pq.NewDialListener(hub.listenerDialer, postgres.DriverURL(dsn), time.Second, 30*time.Second, func(event pq.ListenerEventType, err error) {
 		hub.observeConnectionEvent(event)
+		if hub.Connected() {
+			select {
+			case connected <- struct{}{}:
+			default:
+			}
+		}
 		if err != nil {
 			// The error text can carry the connection string; the type and SQLSTATE name the failure.
 			slog.Warn("PostgreSQL listener event failed", "event", event, "error_type", fmt.Sprintf("%T", err), "sqlstate", sqlState(err))
@@ -86,15 +197,24 @@ func Listen(ctx context.Context, dsn string, channels ...string) (*Hub, error) {
 	select {
 	case err := <-listening:
 		if err != nil {
-			hub.listener.Close()
+			_ = hub.Close()
 			return nil, err
 		}
 	case <-ctx.Done():
-		// Closing the listener ends the Listen call still waiting for a connection.
-		hub.listener.Close()
+		// Close sockets before lib/pq takes its lock, which may be held while it sets up a connection.
+		_ = hub.Close()
 		return nil, ctx.Err()
 	}
 	go hub.fanOut()
+	// lib/pq may let Listen finish before emitting the connection event.
+	for !hub.Connected() {
+		select {
+		case <-connected:
+		case <-ctx.Done():
+			_ = hub.Close()
+			return nil, ctx.Err()
+		}
+	}
 	return hub, nil
 }
 
@@ -199,7 +319,12 @@ func (h *Hub) Subscribe(channels ...string) (<-chan struct{}, func(), error) {
 }
 
 // Close ends the LISTEN connection.
-func (h *Hub) Close() error { return h.listener.Close() }
+func (h *Hub) Close() error {
+	if h.listenerDialer != nil {
+		h.listenerDialer.Close()
+	}
+	return h.listener.Close()
+}
 
 // Ping is a round trip on the LISTEN connection. It fails while the connection is down or being re-established,
 // during which notifications are lost: a service that cannot show stale answers is not ready until it succeeds.

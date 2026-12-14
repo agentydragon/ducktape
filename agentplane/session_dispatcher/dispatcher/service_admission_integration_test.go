@@ -15,6 +15,7 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -66,7 +67,7 @@ func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 	rules := access.NewIndex()
 	rules.PutIdentity(auth.Identity{Name: owner.Name, UID: owner.Uid})
 	connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(server, &Service{Store: queueStore, Sandboxes: inventory, DispatcherServices: sets.New(peertls.AppURI), EnvironmentRules: rules, PolicyReady: func() error { return nil }})
+		dispatcherpb.RegisterSessionDispatcherServer(server, &Service{Store: queueStore, Sandboxes: inventory, DispatcherServices: sets.New(peertls.AppURI), SessionRules: createRules(owner), EnvironmentRules: rules, PolicyReady: func() error { return nil }})
 	}, peertls.AppURI, peertls.ActionsURI, peertls.SessionDispatcherURI)
 	client := func(serviceID string) dispatcherpb.SessionDispatcherClient {
 		t.Helper()
@@ -142,15 +143,15 @@ func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 // ServiceAccount columns. They read as unattributed rather than failing every read that meets them.
 func TestUnattributedRowsStayReadable(t *testing.T) {
 	ctx := admitted(t)
-	queueStore := testStore(t, 3)
+	queueStore, databaseURL := testStoreWithURL(t, 3)
 	const sessionID, commandID, sandboxName = "test-legacy-session", "test-legacy-command", "test-legacy-sandbox"
 	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, sandboxName, sandboxUID, input(commandID, "test legacy input")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := queueStore.DB.ExecContext(ctx, `UPDATE session SET service_attribution=NULL WHERE session_id=$1`, sessionID); err != nil {
+	if _, err := queueStore.DB.ExecContext(ctx, `UPDATE session SET service_spiffe_id=NULL WHERE session_id=$1`, sessionID); err != nil {
 		t.Fatal("seed unattributed Session:", err)
 	}
-	if _, err := queueStore.DB.ExecContext(ctx, `UPDATE dispatch SET service_attribution=NULL WHERE command_id=$1`, commandID); err != nil {
+	if _, err := queueStore.DB.ExecContext(ctx, `UPDATE dispatch SET service_spiffe_id=NULL WHERE command_id=$1`, commandID); err != nil {
 		t.Fatal("seed unattributed Dispatch:", err)
 	}
 	if row, err := queueStore.GetSession(ctx, sessionID); err != nil || row.Attribution != nil {
@@ -176,7 +177,7 @@ func TestUnattributedRowsStayReadable(t *testing.T) {
 	if got, err := service.ListSessionDispatches(ctx, &dispatcherpb.ListSessionDispatchesRequest{SessionId: sessionID}); err != nil || len(got.GetDispatches()) != 1 || got.GetDispatches()[0].GetCommandId() != commandID {
 		t.Fatalf("ListSessionDispatches: %v, %v", got, err)
 	}
-	watch := startVersionWatch(t, ctx, queueStore, testWatchHub(t, queueStore), testSessionDispatchFilter(sessionID), "")
+	watch := startVersionWatch(t, ctx, queueStore, testwakeups.NewHub(t, databaseURL, store.NotifyChannel), testSessionDispatchFilter(sessionID), "")
 	if got := watch.next(t).GetDispatch(); got.GetCommandId() != commandID {
 		t.Fatalf("WatchDispatches snapshot = %v, want %s", got, commandID)
 	}

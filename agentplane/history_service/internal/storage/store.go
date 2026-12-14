@@ -77,12 +77,12 @@ func (i Identity) valid() bool { return i.Name != "" && i.UID != "" }
 // UID may be absent, and a central Session may have no Sandbox attribution.
 type Sandbox struct{ Namespace, Name, UID string }
 
-// ReadScope limits retained reads to one immutable execution Identity, or
+// ReadScope limits retained reads to exact execution Identities, or
 // explicitly to all Sessions for an existing Pod-bound backend reader. The zero value denies every
 // Session.
 type ReadScope struct {
-	identity *Identity
-	all      bool
+	identities []Identity
+	all        bool
 }
 
 // OwnedByIdentity returns a scope for the Sessions recorded as executing as exactly one Identity
@@ -91,8 +91,17 @@ func OwnedByIdentity(identity Identity) ReadScope {
 	if !identity.valid() {
 		return ReadScope{}
 	}
-	copy := identity
-	return ReadScope{identity: &copy}
+	return ReadScope{identities: []Identity{identity}}
+}
+
+// OwnedByIdentities matches exact pairs, never the cross product of names and UIDs.
+func OwnedByIdentities(owners []Identity) ReadScope {
+	for _, owner := range owners {
+		if !owner.valid() {
+			return ReadScope{}
+		}
+	}
+	return ReadScope{identities: owners}
 }
 
 // AllSessions returns the explicit unfiltered scope used only by configured Pod-bound backend readers.
@@ -104,12 +113,19 @@ func (scope ReadScope) Predicate(alias string, firstArgument int) (string, []any
 	if scope.all {
 		return "TRUE", nil
 	}
-	if firstArgument >= 1 && scope.identity != nil && scope.identity.valid() {
-		return fmt.Sprintf("%s.execution_identity_name = $%d AND %s.execution_identity_uid = $%d",
-				alias, firstArgument, alias, firstArgument+1),
-			[]any{scope.identity.Name, scope.identity.UID}
+	if firstArgument < 1 || len(scope.identities) == 0 {
+		return "FALSE", nil
 	}
-	return "FALSE", nil
+	if len(scope.identities) == 1 {
+		owner := scope.identities[0]
+		return fmt.Sprintf("%s.execution_identity_name = $%d AND %s.execution_identity_uid = $%d", alias, firstArgument, alias, firstArgument+1), []any{owner.Name, owner.UID}
+	}
+	names, uids := make([]string, 0, len(scope.identities)), make([]string, 0, len(scope.identities))
+	for _, owner := range scope.identities {
+		names = append(names, owner.Name)
+		uids = append(uids, owner.UID)
+	}
+	return fmt.Sprintf("(%s.execution_identity_name, %s.execution_identity_uid::text) IN (SELECT * FROM unnest($%d::text[], $%d::text[]))", alias, alias, firstArgument, firstArgument+1), []any{pq.Array(names), pq.Array(uids)}
 }
 
 type Checkpoint struct {
@@ -121,20 +137,6 @@ type Checkpoint struct {
 type RecordedSession struct {
 	SessionID uuid.UUID
 	Position  uint64
-}
-
-type Observation struct {
-	Cursor uint64
-	Kind   historypb.EventKind
-}
-
-type CursorRange struct{ First, Last uint64 }
-
-type ObservationPage struct {
-	LastCursor   uint64
-	Observations []Observation
-	// Settled holds the settled and removed cursor ranges intersecting the page's window.
-	Settled []CursorRange
 }
 
 type SequenceRead struct {
@@ -161,6 +163,11 @@ type Options struct {
 	RepackBatchBudget  time.Duration
 	RepackLockWait     time.Duration
 	SettleDeltas       bool
+	// HTTPBodyRetention is nil for the default indefinite retention of digest-bearing events.
+	// Explicit policies may drop bodies or expire them while keeping hash references in the journal.
+	HTTPBodyRetention *HTTPBodyRetentionPolicy
+	// HTTPBodySamplerActor limits boundary body offload to the exact central Sampler service writer.
+	HTTPBodySamplerActor string
 }
 
 func NewStore(db *sql.DB, options Options) *Store {
@@ -189,10 +196,6 @@ func (s *Store) sessionPredicate(alias string, firstArgument int) (string, []any
 	}
 	return s.readScope.Predicate(alias, firstArgument)
 }
-
-// snapshot is one read-only snapshot: settlement deletes entries and adds their range in one commit,
-// so a page read across that commit could pair entries with the range that removed them.
-var snapshot = sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
 
 // notify keys the wakeup by Session, so a follower wakes only for its own Session's commits.
 func notify(ctx context.Context, tx *sql.Tx, channel string, sessionID uuid.UUID) error {
@@ -457,6 +460,13 @@ func (s *Store) RecordedSessions(ctx context.Context, afterPosition uint64, limi
 	return opened, rows.Err()
 }
 
+// pendingEvent is one validated cursor in the uncommitted suffix. Settlement
+// can clear a slot without changing the cursor offsets of later entries.
+type pendingEvent struct {
+	entry   *eventlogpb.EventEntry
+	payload []byte
+}
+
 // Append replays exact duplicates or extends the prefix, serializing concurrent writers by Session ID,
 // and returns the Session's last cursor. Validation, settlement of the items the batch completes, and
 // the new checkpoint commit together; on any error the entire batch rolls back. An empty batch is a checkpoint read, not an inferred writer high-water mark.
@@ -467,8 +477,11 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 		if err != nil {
 			return err
 		}
-		var appended []*eventlogpb.EventEntry
-		for _, entry := range entries {
+		opening := row.lastCursor
+		allowHTTPBodyEquivalence := s.isSamplerWriter(row.writer)
+		var appended []pendingEvent
+		var replay []replayEvent
+		for i, entry := range entries {
 			cursor, sourceID := entry.GetCursor(), entry.GetOrigin().GetSourceId()
 			if cursor == 0 || sourceID == "" || entry.GetOrigin().GetSequence() != cursor {
 				return conflict("invalid journal origin at %d", cursor)
@@ -476,8 +489,25 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 			if row.sourceID != nil && *row.sourceID != sourceID {
 				return conflict("source changed at %d", cursor)
 			}
+			storedEntry, httpBody, err := s.prepareHTTPBody(row.writer, entry)
+			if err != nil {
+				return err
+			}
+			if cursor <= opening {
+				if len(replay) == 0 {
+					replay, err = readReplayPage(ctx, tx, sessionID, entries[i:], opening)
+					if err != nil {
+						return err
+					}
+				}
+				if err := checkReplay(replay[0], storedEntry, allowHTTPBodyEquivalence); err != nil {
+					return err
+				}
+				replay = replay[1:]
+				continue
+			}
 			if cursor <= row.lastCursor {
-				if err := checkReplay(ctx, tx, sessionID, entry); err != nil {
+				if err := compareReplay(appended[cursor-opening-1].entry, storedEntry, allowHTTPBodyEquivalence); err != nil {
 					return err
 				}
 				continue
@@ -485,44 +515,24 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 			if cursor != row.lastCursor+1 {
 				return conflict("expected %d, received %d", row.lastCursor+1, cursor)
 			}
-			payload, err := marshal(entry)
+			payload, err := marshal(storedEntry)
 			if err != nil {
 				return err
 			}
-			kind := observationNumber(entry)
-			compactable := s.options.EventPackers != nil &&
-				s.options.EventPackers[historypb.EventKind(kind)] != nil && len(payload) <= eventblock.MaxBytes-4
-			if _, err := tx.ExecContext(ctx, "INSERT INTO session_event (session_id, cursor, payload, kind, compactable) VALUES ($1, $2, $3, $4, $5)",
-				sessionID, cursor, payload, kind, compactable); err != nil {
+			if err := s.storeHTTPBody(ctx, tx, sessionID, storedEntry, httpBody); err != nil {
 				return err
 			}
-			row.sourceID, row.lastCursor, appended = &sourceID, cursor, append(appended, entry)
-		}
-		if s.options.SettleDeltas {
-			for _, entry := range appended {
-				settled, err := SettlementForCompletion(ctx, tx, sessionID, entry)
-				if err != nil {
-					return err
-				}
-				if settled != nil {
-					if err := RecordSettlement(ctx, tx, sessionID, settled); err != nil {
-						return err
-					}
-				}
-			}
+			row.sourceID, row.lastCursor = &sourceID, cursor
+			appended = append(appended, pendingEvent{entry: storedEntry, payload: payload})
 		}
 		if len(appended) > 0 {
-			if s.options.EventPackers != nil {
-				seen := map[historypb.EventKind]bool{}
-				for _, e := range appended {
-					kind := historypb.EventKind(observationNumber(e))
-					if p := s.options.EventPackers[kind]; p != nil && !seen[kind] {
-						seen[kind] = true
-						if err := sealVersionedTail(ctx, tx, sessionID, kind, p); err != nil {
-							return err
-						}
-					}
+			if s.options.SettleDeltas {
+				if err := settlePending(ctx, tx, sessionID, opening, appended); err != nil {
+					return err
 				}
+			}
+			if err := s.writeEvents(ctx, tx, sessionID, appended); err != nil {
+				return err
 			}
 			if _, err := tx.ExecContext(ctx, "UPDATE session_history SET source_id = $2, last_cursor = $3 WHERE id = $1",
 				sessionID, *row.sourceID, row.lastCursor); err != nil {
@@ -538,38 +548,91 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 	return lastCursor, err
 }
 
-// checkReplay accepts an entry at or below the stored prefix when it equals what is stored, or when its
-// cursor was settled or removed and its exact payload is no longer stored to compare.
-func checkReplay(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, entry *eventlogpb.EventEntry) error {
-	stored, err := ReadEntry(ctx, tx, sessionID, entry.GetCursor())
-	if errors.Is(err, sql.ErrNoRows) {
-		unstored, err := isUnstored(ctx, tx, sessionID, entry.GetCursor())
-		if err != nil {
-			return err
+type replayEvent struct {
+	entry    *eventlogpb.EventEntry
+	unstored bool
+}
+
+// readReplayPage covers a run of consecutive requested cursors in the committed
+// prefix. A jump or repeated cursor starts a new page, so replay never expands
+// a sparse request into a payload read for the intervening cursors.
+func readReplayPage(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, requested []*eventlogpb.EventEntry, opening uint64) ([]replayEvent, error) {
+	first := requested[0].GetCursor()
+	last, sourceID := first, requested[0].GetOrigin().GetSourceId()
+	for _, entry := range requested[1:min(len(requested), eventblock.MaxEntries)] {
+		cursor, origin := entry.GetCursor(), entry.GetOrigin()
+		if cursor != last+1 || cursor > opening || origin.GetSourceId() != sourceID || origin.GetSequence() != cursor {
+			break
 		}
-		if unstored {
-			return nil
-		}
-		return conflict("conflicting entry at %d", entry.GetCursor())
+		last = cursor
 	}
+	references, err := eventReferences(ctx, tx, sessionID, first-1, last, nil, int(last-first+1), false)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if !proto.Equal(stored, entry) {
+	// Limit retained payloads using the storage index. Even a small incoming
+	// mismatch can name a large stored event. Always allow the first entry.
+	var size int
+	for i, reference := range references {
+		if i > 0 && size+reference.size > eventblock.MaxBytes {
+			last = reference.cursor - 1
+			references = references[:i]
+			break
+		}
+		size += reference.size
+	}
+	retained, err := loadEntries(ctx, tx, sessionID, references)
+	if err != nil {
+		return nil, err
+	}
+	page := make([]replayEvent, last-first+1)
+	for _, entry := range retained {
+		page[entry.GetCursor()-first].entry = entry
+	}
+	var missing []int64
+	for i, event := range page {
+		if event.entry == nil {
+			missing = append(missing, int64(first)+int64(i))
+		}
+	}
+	if len(missing) == 0 {
+		return page, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT missing.cursor FROM unnest($2::bigint[]) AS missing(cursor)
+		WHERE EXISTS (
+			SELECT 1 FROM session_event_settled_range
+			WHERE session_id = $1 AND first_cursor <= missing.cursor AND last_cursor >= missing.cursor
+		) OR EXISTS (
+			SELECT 1 FROM session_event_removed_range
+			WHERE session_id = $1 AND first_cursor <= missing.cursor AND last_cursor >= missing.cursor
+		)`, sessionID, pq.Array(missing))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cursor uint64
+		if err := rows.Scan(&cursor); err != nil {
+			return nil, err
+		}
+		page[cursor-first].unstored = true
+	}
+	return page, rows.Err()
+}
+
+// checkReplay accepts equality or a cursor whose exact payload was settled or removed.
+func checkReplay(stored replayEvent, entry *eventlogpb.EventEntry, allowHTTPBodyEquivalence bool) error {
+	if stored.unstored {
+		return nil
+	}
+	return compareReplay(stored.entry, entry, allowHTTPBodyEquivalence)
+}
+
+func compareReplay(stored, entry *eventlogpb.EventEntry, allowHTTPBodyEquivalence bool) error {
+	if !proto.Equal(stored, entry) && (!allowHTTPBodyEquivalence || !sameHTTPBodyReplay(stored, entry)) {
 		return conflict("conflicting entry at %d", entry.GetCursor())
 	}
 	return nil
-}
-
-// isUnstored reports whether a settlement or a cleanup deleted the entry at cursor.
-func isUnstored(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, cursor uint64) (bool, error) {
-	var unstored bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS (
-			SELECT 1 FROM session_event_settled_range WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor >= $2
-		) OR EXISTS (
-			SELECT 1 FROM session_event_removed_range WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor >= $2
-		)`, sessionID, cursor).Scan(&unstored)
-	return unstored, err
 }
 
 // ReopenSealed drops the seal of an earlier incarnation so incarnationUID can continue the journal.
@@ -621,7 +684,7 @@ func (s *Store) RecordFeedState(ctx context.Context, sessionID uuid.UUID, feed *
 		if err != nil {
 			return err
 		}
-		next := proto.Clone(feed).(*historypb.SessionFeedState)
+		next := proto.CloneOf(feed)
 		if next.GetAttached() == nil || next.GetAttached().GetSessionId() != sessionID.String() {
 			return conflict("feed snapshot does not match the bound Session")
 		}
@@ -673,13 +736,13 @@ func mergeFeedState(next, prior *historypb.SessionFeedState) error {
 		if next.GetSealed() != nil && !proto.Equal(next.GetSealed(), prior.GetSealed()) {
 			return conflict("conflicting seals")
 		}
-		next.Sealed = proto.Clone(prior.GetSealed()).(*sessionpb.Sealed)
+		next.Sealed = proto.CloneOf(prior.GetSealed())
 	}
 	switch priorCursor := prior.GetAttached().GetLastCursor(); {
 	case next.GetAttached().GetLastCursor() < priorCursor:
-		next.Attached = proto.Clone(prior.GetAttached()).(*sessionpb.Attached)
+		next.Attached = proto.CloneOf(prior.GetAttached())
 	case next.GetAttached().GetLastCursor() == priorCursor && !proto.Equal(next.GetAttached(), prior.GetAttached()):
-		sameExceptHarness := proto.Clone(prior.GetAttached()).(*sessionpb.Attached)
+		sameExceptHarness := proto.CloneOf(prior.GetAttached())
 		sameExceptHarness.HarnessState = next.GetAttached().GetHarnessState()
 		// A later incarnation announces again at the cursor the earlier one ended at.
 		sameExceptHarness.IncarnationUid = next.GetAttached().IncarnationUid
@@ -696,7 +759,7 @@ func mergeFeedState(next, prior *historypb.SessionFeedState) error {
 			nextState == sessionpb.HarnessState_HARNESS_STATE_STOPPED:
 			// Stops have journal entries. A stopped snapshot at the same cursor after Resume belongs to
 			// the previous run.
-			next.Attached = proto.Clone(prior.GetAttached()).(*sessionpb.Attached)
+			next.Attached = proto.CloneOf(prior.GetAttached())
 		default:
 			return conflict("conflicting attachment snapshots at one cursor")
 		}
@@ -706,11 +769,22 @@ func mergeFeedState(next, prior *historypb.SessionFeedState) error {
 
 // ReadPage reads the prefix watermark and lifecycle from the same history-row snapshot.
 func (s *Store) ReadPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int) (*historypb.ReadSessionEventsResponse, error) {
+	return s.readPage(ctx, sessionID, afterCursor, limit, true)
+}
+
+// ReadFoldPage leaves detached diagnostics out of the Thread projection. The fold
+// ignores boundary records and can progress even if a debug copy is corrupt.
+func (s *Store) ReadFoldPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int) (*historypb.ReadSessionEventsResponse, error) {
+	return s.readPage(ctx, sessionID, afterCursor, limit, false)
+}
+
+func (s *Store) readPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int, includeHTTPBodies bool) (*historypb.ReadSessionEventsResponse, error) {
 	if limit < 1 || limit > 1000 {
 		return nil, invalid("history page")
 	}
+	// Settlement replaces entries with their range in one commit. A page must never see both.
 	var page *historypb.ReadSessionEventsResponse
-	err := postgres.Transaction(ctx, s.db, snapshot, func(tx *sql.Tx) error {
+	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		var lastCursor uint64
 		var feedState []byte
 		predicate, scopeArgs := s.sessionPredicate("h", 2)
@@ -735,6 +809,11 @@ func (s *Store) ReadPage(ctx context.Context, sessionID uuid.UUID, afterCursor u
 		if page.Entries, err = loadEntries(ctx, tx, sessionID, references); err != nil {
 			return err
 		}
+		if includeHTTPBodies {
+			if err := s.rehydrateHTTPBodies(ctx, tx, sessionID, page.Entries); err != nil {
+				return err
+			}
+		}
 		if len(page.Entries) > 0 {
 			through = page.Entries[len(page.Entries)-1].Cursor
 		}
@@ -746,14 +825,11 @@ func (s *Store) ReadPage(ctx context.Context, sessionID uuid.UUID, afterCursor u
 		if len(page.Entries) == limit {
 			removalWindowEnd = through
 		}
-		removed, err := readRanges(ctx, tx, `SELECT first_cursor, last_cursor FROM session_event_removed_range
+		page.Removed, err = readRanges(ctx, tx, `SELECT first_cursor, last_cursor FROM session_event_removed_range
 			WHERE session_id = $1 AND first_cursor <= $3 AND last_cursor > $2 ORDER BY first_cursor`,
 			sessionID, afterCursor, removalWindowEnd)
 		if err != nil {
 			return err
-		}
-		for _, cursorRange := range removed {
-			page.Removed = append(page.Removed, &historypb.CursorRange{First: cursorRange.First, Last: cursorRange.Last})
 		}
 		if feedState != nil {
 			page.FeedState = &historypb.SessionFeedState{}
@@ -762,6 +838,19 @@ func (s *Store) ReadPage(ctx context.Context, sessionID uuid.UUID, afterCursor u
 		return nil
 	})
 	return page, err
+}
+
+// visibleLastCursor scopes the read and fixes its upper bound in the same snapshot.
+// An inaccessible Session is indistinguishable from an absent one.
+func (s *Store) visibleLastCursor(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (uint64, error) {
+	var last uint64
+	predicate, scopeArgs := s.sessionPredicate("h", 2)
+	args := append([]any{sessionID}, scopeArgs...)
+	err := tx.QueryRowContext(ctx, "SELECT h.last_cursor FROM session_history h WHERE h.id = $1 AND "+predicate, args...).Scan(&last)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("%w: %s", ErrNotFound, sessionID)
+	}
+	return last, err
 }
 
 // ReadSequences reads the next retained entry at each sequence from one retained-history snapshot,
@@ -776,16 +865,11 @@ func (s *Store) ReadSequences(ctx context.Context, sessionID uuid.UUID, sequence
 		}
 	}
 	var page SequenceReadPage
-	err := postgres.Transaction(ctx, s.db, snapshot, func(tx *sql.Tx) error {
-		predicate, scopeArgs := s.sessionPredicate("h", 2)
-		args := append([]any{sessionID}, scopeArgs...)
-		if err := tx.QueryRowContext(ctx, "SELECT h.last_cursor FROM session_history h WHERE h.id = $1 AND "+predicate, args...).Scan(&page.LastCursor); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return fmt.Errorf("%w: %s", ErrNotFound, sessionID)
-			}
+	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
+		var err error
+		if page.LastCursor, err = s.visibleLastCursor(ctx, tx, sessionID); err != nil {
 			return err
 		}
-
 		page.Reads = make([]SequenceRead, len(sequences))
 		var retained []int64
 		var retainedIndexes []int
@@ -801,7 +885,7 @@ func (s *Store) ReadSequences(ctx context.Context, sessionID uuid.UUID, sequence
 		}
 		for start := 0; start < len(retained); start += batchSize {
 			end := min(start+batchSize, len(retained))
-			if err := readSequenceChunk(ctx, tx, sessionID, page.LastCursor, retained[start:end], retainedIndexes[start:end], page.Reads); err != nil {
+			if err := s.readSequenceChunk(ctx, tx, sessionID, page.LastCursor, retained[start:end], retainedIndexes[start:end], page.Reads); err != nil {
 				return err
 			}
 		}
@@ -810,7 +894,7 @@ func (s *Store) ReadSequences(ctx context.Context, sessionID uuid.UUID, sequence
 	return page, err
 }
 
-func readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, lastCursor uint64, sequences []int64, readIndexes []int, reads []SequenceRead) error {
+func (s *Store) readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, lastCursor uint64, sequences []int64, readIndexes []int, reads []SequenceRead) error {
 	rows, err := tx.QueryContext(ctx, `SELECT requested.sequence, candidate.cursor, candidate.kind, candidate.size,
 			EXISTS (SELECT FROM session_event_settled_range r
 				WHERE r.session_id=$1 AND r.first_cursor<=requested.sequence AND r.last_cursor>=requested.sequence)
@@ -907,6 +991,9 @@ func readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, las
 	if err != nil {
 		return err
 	}
+	if err := s.rehydrateHTTPBodies(ctx, tx, sessionID, entries); err != nil {
+		return err
+	}
 	for index, entry := range entries {
 		reads[readIndexes[indexes[index]]].NextEntry = entry
 	}
@@ -943,15 +1030,15 @@ func readSettlements(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after
 	return settlements, rows.Err()
 }
 
-func readRanges(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]CursorRange, error) {
+func readRanges(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]*historypb.CursorRange, error) {
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var ranges []CursorRange
+	var ranges []*historypb.CursorRange
 	for rows.Next() {
-		var cursorRange CursorRange
+		cursorRange := &historypb.CursorRange{}
 		if err := rows.Scan(&cursorRange.First, &cursorRange.Last); err != nil {
 			return nil, err
 		}
@@ -962,74 +1049,64 @@ func readRanges(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]C
 
 // ReadObservations seeks a bounded metadata window in the retained prefix, including deleted Sandboxes.
 // Neither bound selects the tail; observations ascend by cursor.
-func (s *Store) ReadObservations(ctx context.Context, sessionID uuid.UUID, before, after *uint64, limit int) (ObservationPage, error) {
+func (s *Store) ReadObservations(ctx context.Context, sessionID uuid.UUID, before, after *uint64, limit int) (*historypb.ReadSessionObservationsResponse, error) {
 	if limit < 1 || limit > 200 || (before != nil && after != nil) ||
 		(before != nil && *before > math.MaxInt64) || (after != nil && *after > math.MaxInt64) {
-		return ObservationPage{}, invalid("observation page")
+		return nil, invalid("observation page")
 	}
-	var page ObservationPage
-	err := postgres.Transaction(ctx, s.db, snapshot, func(tx *sql.Tx) error {
-		predicate, scopeArgs := s.sessionPredicate("h", 2)
-		scopeArguments := append([]any{sessionID}, scopeArgs...)
-		err := tx.QueryRowContext(ctx, "SELECT h.last_cursor FROM session_history h WHERE h.id = $1 AND "+predicate, scopeArguments...).Scan(&page.LastCursor)
-		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("%w: %s", ErrNotFound, sessionID)
-		}
-		if err != nil {
+	page := &historypb.ReadSessionObservationsResponse{}
+	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
+		var err error
+		if page.LastCursor, err = s.visibleLastCursor(ctx, tx, sessionID); err != nil {
 			return err
 		}
+		// Both queries use the same (lowCursor, highCursor] window.
 		lowCursor, highCursor := uint64(0), page.LastCursor
 		if after != nil {
 			lowCursor = *after
 		}
 		if before != nil {
 			if *before == 0 {
-				highCursor = 0
-			} else {
-				highCursor = min(highCursor, *before-1)
+				return nil
 			}
+			highCursor = min(highCursor, *before-1)
+		}
+		if lowCursor >= highCursor {
+			return nil
 		}
 		references, err := eventReferences(ctx, tx, sessionID, lowCursor, highCursor, nil, limit, after == nil)
 		if err != nil {
 			return err
 		}
 		for _, reference := range references {
-			page.Observations = append(page.Observations, Observation{Cursor: reference.cursor, Kind: reference.kind})
+			page.Observations = append(page.Observations, &historypb.SessionObservation{Cursor: reference.cursor, Kind: reference.kind})
 		}
 		if after == nil {
 			slices.Reverse(page.Observations)
 		}
-		// The window runs from the requested bound to the far end of what was returned, or for a short
-		// page forward to the end of the prefix, where the last cursors may be removed ones. Signed
-		// because a window below the first cursor is empty rather than wrapped.
-		observations, last := page.Observations, int64(page.LastCursor)
-		var low, high int64
-		if after != nil {
-			low, high = int64(*after)+1, last
-			if len(observations) == limit {
-				high = int64(observations[limit-1].Cursor)
-			}
-		} else {
-			high = last
-			if before != nil {
-				high = min(last, int64(*before)-1)
-			}
-			low = high + 1
-			if len(observations) > 0 {
-				low = int64(observations[0].Cursor)
+		// Only a full page stops at the last observation reached in the
+		// requested direction. A short page also covers any leading or trailing
+		// gaps, even when every entry in the window was removed.
+		if len(page.Observations) == limit {
+			if after == nil {
+				lowCursor = page.Observations[0].Cursor - 1
+			} else {
+				highCursor = page.Observations[limit-1].Cursor
 			}
 		}
-		ranges, err := readRanges(ctx, tx, `SELECT first_cursor, last_cursor FROM (
+		page.Settled, err = readRanges(ctx, tx, `SELECT first_cursor, last_cursor FROM (
 				SELECT first_cursor, last_cursor FROM session_event_settled_range
-					WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor >= $3
+					WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor > $3
 				UNION ALL
 				SELECT first_cursor, last_cursor FROM session_event_removed_range
-					WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor >= $3) ranges
-			ORDER BY first_cursor, last_cursor`, sessionID, high, low)
-		page.Settled = ranges
+					WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor > $3) ranges
+			ORDER BY first_cursor, last_cursor`, sessionID, highCursor, lowCursor)
 		return err
 	})
-	return page, err
+	if err != nil {
+		return nil, err
+	}
+	return page, nil
 }
 
 // observationNumber stores the Event.observation field number for FollowSession's indexed reads.
@@ -1046,9 +1123,38 @@ func observationNumber(entry *eventlogpb.EventEntry) int32 {
 // than read in one transaction.
 const settlementSpanLimit = 20_000
 
+// Settle against the same logical prefix as a reader would see after inserting
+// the batch. Earlier completions can leave gaps in both the stored and pending
+// parts. No new delta needs to hit disk just to be removed in this transaction.
+func settlePending(ctx context.Context, tx *sql.Tx, id uuid.UUID, opening uint64, pending []pendingEvent) error {
+	for i, event := range pending {
+		settled, err := settlementForCompletion(ctx, tx, id, event.entry, pending[:i])
+		if err != nil {
+			return err
+		}
+		if settled == nil {
+			continue
+		}
+		if err := RecordSettlement(ctx, tx, id, settled); err != nil {
+			return err
+		}
+		for _, r := range settled.Ranges {
+			if r.Last > opening {
+				first := max(r.First, opening+1)
+				clear(pending[first-opening-1 : r.Last-opening])
+			}
+		}
+	}
+	return nil
+}
+
 // SettlementForCompletion checks the stored span ending at completion without changing history.
 // Callers applying its result must serialize with the Session's append path in the same transaction.
 func SettlementForCompletion(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, completion *eventlogpb.EventEntry) (*historypb.SettledDeltas, error) {
+	return settlementForCompletion(ctx, tx, sessionID, completion, nil)
+}
+
+func settlementForCompletion(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, completion *eventlogpb.EventEntry, pending []pendingEvent) (*historypb.SettledDeltas, error) {
 	item := completionTarget(completion)
 	if item == nil {
 		return nil, nil
@@ -1057,49 +1163,50 @@ func SettlementForCompletion(ctx context.Context, tx *sql.Tx, sessionID uuid.UUI
 	var floor uint64
 	started := false
 	for upper := completion.GetCursor(); !started || upper > floor; {
-		batch, err := entriesBefore(ctx, tx, sessionID, upper, 256)
-		if err != nil {
-			return nil, err
+		// Fill exactly the same reverse pages as the stored-only scan so the
+		// settlement limit does not depend on append batch boundaries.
+		const pageSize = 256
+		var batch []*eventlogpb.EventEntry
+		for len(pending) > 0 && len(batch) < pageSize {
+			last := len(pending) - 1
+			if entry := pending[last].entry; entry != nil {
+				batch = append(batch, entry)
+			}
+			pending = pending[:last]
+		}
+		if len(batch) < pageSize {
+			earlier, err := entriesBefore(ctx, tx, sessionID, upper, pageSize-len(batch))
+			if err != nil {
+				return nil, err
+			}
+			batch = append(batch, earlier...)
 		}
 		if len(batch) == 0 || len(span)+len(batch) > settlementSpanLimit {
 			return nil, nil
 		}
 		for _, stored := range batch {
-			if started && stored.cursor < floor {
+			if started && stored.Cursor < floor {
 				break
 			}
-			span = append(span, stored.entry)
-			if id, isStart := startedItem(stored.entry); !started && isStart && id == item.itemID {
+			span = append(span, stored)
+			if id, isStart := startedItem(stored); !started && isStart && id == item.itemID {
 				// The item's native start frame precedes its derived ItemStarted.
-				floor, started = slices.Min(append([]uint64{stored.cursor}, stored.entry.GetEvent().GetSourceSequences()...)), true
+				floor, started = slices.Min(append([]uint64{stored.Cursor}, stored.GetEvent().GetSourceSequences()...)), true
 			}
 		}
-		upper = batch[len(batch)-1].cursor
+		upper = batch[len(batch)-1].Cursor
 	}
 	slices.Reverse(span)
 	return settle(span), nil
 }
 
-type storedEntry struct {
-	cursor uint64
-	entry  *eventlogpb.EventEntry
-}
-
 // entriesBefore returns up to limit stored entries below cursor, nearest first.
-func entriesBefore(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, cursor uint64, limit int) ([]storedEntry, error) {
+func entriesBefore(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, cursor uint64, limit int) ([]*eventlogpb.EventEntry, error) {
 	references, err := eventReferences(ctx, tx, sessionID, 0, cursor-1, nil, limit, true)
 	if err != nil {
 		return nil, err
 	}
-	entries, err := loadEntries(ctx, tx, sessionID, references)
-	if err != nil {
-		return nil, err
-	}
-	batch := make([]storedEntry, len(entries))
-	for index, entry := range entries {
-		batch[index] = storedEntry{cursor: entry.Cursor, entry: entry}
-	}
-	return batch, nil
+	return loadEntries(ctx, tx, sessionID, references)
 }
 
 // RecordSettlement stores settled and deletes the entries in its ranges.

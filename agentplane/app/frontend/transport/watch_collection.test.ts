@@ -72,6 +72,7 @@ it("applies strict delta windows only after a complete snapshot", () => {
   expect(watched.apply({ case: "delta", value: { added: [item("test-b", "uid-b", 1)], removed: ["test-a"] } })).toBe(
     true
   );
+  expect(watched.apply({ case: "delta", value: { upserted: [item("test-b", "uid-b", 2)], removed: [] } })).toBe(true);
   expect(watched.apply({ case: "heartbeat" })).toBe(false);
-  expect(watched.snapshotValues()).toEqual([item("test-b", "uid-b", 1)]);
+  expect(watched.snapshotValues()).toEqual([item("test-b", "uid-b", 2)]);
 });

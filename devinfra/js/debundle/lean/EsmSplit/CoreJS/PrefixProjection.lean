@@ -1,17 +1,22 @@
-import EsmSplit.CoreJS.ClassOrigin
-import EsmSplit.CoreJS.ClassParents
-import EsmSplit.CoreJS.DenseArraySpread
-import EsmSplit.CoreJS.EvaluatorFrame
-import EsmSplit.CoreJS.FactoryFrame
-import EsmSplit.CoreJS.HostPromise
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.LinkedCells
-import EsmSplit.CoreJS.LinkedPivotReads
-import EsmSplit.CoreJS.Move
-import EsmSplit.CoreJS.PropertyReadFootprint
-import EsmSplit.CoreJS.RecordOrigin
-import EsmSplit.CoreJS.SetConstructorFrame
-import EsmSplit.CoreJS.StringInitializer
+module
+
+public import EsmSplit.CoreJS.ClassOrigin
+public import EsmSplit.CoreJS.ClassParents
+public import EsmSplit.CoreJS.DenseArraySpread
+public import EsmSplit.CoreJS.EvaluatorFrame
+public import EsmSplit.CoreJS.FactoryFrame
+public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.LinkedCells
+public import EsmSplit.CoreJS.LinkedPivotReads
+public import EsmSplit.CoreJS.Move
+public import EsmSplit.CoreJS.PropertyReadFootprint
+public import EsmSplit.CoreJS.ReadyCompletion
+public import EsmSplit.CoreJS.RecordOrigin
+public import EsmSplit.CoreJS.SetConstructorFrame
+public import EsmSplit.CoreJS.StringInitializer
+
+public section
 
 /-! After a schedule check fails, prove selected own reads against the two
 actual linked prefixes. The replacements exist only in the scheduling proof.
@@ -94,7 +99,7 @@ private theorem Shape.transport {s t : State w} {shape : Shape} (h : shape.Holds
 private structure Facts where
   live : Addr → Bool
   immutable : Addr → Bool
-  entries : List (Addr × Shape) := []
+  entries : Std.HashMap Addr Shape := {}
   nativeIteration : Bool := false
   absentKeys : List String := []
   unreplacedSet : Bool := false
@@ -112,7 +117,7 @@ private theorem RootFacts.transport {s t : State w} (h : RootFacts keys s)
 
 private structure Holds (p : Facts) (s : State w) : Prop where
   live : ∀ c, p.live c = true → (s.cellAt c).isSome
-  entry : ∀ c sh, (c, sh) ∈ p.entries → ∃ v m, s.cellAt c = some ⟨some v, m⟩ ∧ sh.Holds s v
+  entry : ∀ c sh, p.entries[c]? = some sh → ∃ v m, s.cellAt c = some ⟨some v, m⟩ ∧ sh.Holds s v
   roots : RootFacts p.absentKeys s
   setBinding : p.unreplacedSet = true → (HostPromise.unreplacedCollection .set).Satisfied w
   native : p.nativeIteration = true → NativeArrayIteration s ∧ HostPromise.nativeArrayIteration.Satisfied w
@@ -125,8 +130,8 @@ private theorem Holds.region {s : State w} (h : Holds p s) (r : Nat) :
   exact ⟨v, m, cell, sh.transport value (fun _ _ h => h)⟩
 
 private theorem Holds.read {s : State w} (h : Holds p s) (lk : env.vars.lookup x = some c)
-    (fact : p.entries.lookup c = some sh) : ∃ v, readVar env x s = .ok v s ∧ sh.Holds s v := by
-  obtain ⟨v, m, bound, hs⟩ := h.entry c sh (lookup_mem fact)
+    (fact : p.entries[c]? = some sh) : ∃ v, readVar env x s = .ok v s ∧ sh.Holds s v := by
+  obtain ⟨v, m, bound, hs⟩ := h.entry c sh fact
   exact
     ⟨v, by
       simp only [readVar, lk, M.bind_apply, getState, bound]; rfl, hs⟩
@@ -145,12 +150,15 @@ private theorem Holds.extend {s t : State w} (h : Holds p s) (ext : Extends s t)
 private theorem Holds.afterGlobalRead {s t : State w} (h : Holds p s)
     (read : readObservedRef (.binding name) s = .ok v t) : Holds p t := by
   cases observed : w.hostRef (.binding name) s.world.state with
-  | none => simp [readObservedRef, M.bind_apply, readHostRef, World.observeRef, observed] at read
+  | none => simp [readObservedRef, M.bind_apply, readHostRef, worldAnswer, World.observeRef, observed] at read
   | some pair =>
     obtain ⟨value, state⟩ := pair
-    simp only [readObservedRef, M.bind_apply, readHostRef, World.observeRef, observed] at read
-    obtain ⟨_, rfl⟩ := Res.ok.inj read
-    exact ⟨h.live, h.entry, h.roots, h.setBinding, h.native⟩
+    simp only [readObservedRef, M.bind_apply, readHostRef, worldAnswer, World.observeRef, observed, pure] at read
+    cases functionToString : (value.val == .host IntrinsicName.functionPrototypeToString) <;>
+      simp only [functionToString, Bool.false_eq_true, ↓reduceIte] at read
+    all_goals (
+      obtain ⟨_, rfl⟩ := Res.ok.inj read
+      exact ⟨h.live, h.entry, h.roots, h.setBinding, h.native⟩)
 
 private theorem read_own {s : State w} (receiver : evalExpr (n + 1) env e s = .ok (.obj a) s)
     (atObj : s.objAt a = some o) (ordinary : o.proxy = none)
@@ -164,7 +172,7 @@ private theorem read_own {s : State w} (receiver : evalExpr (n + 1) env e s = .o
 /-- The receiver and prototype both lack this key in this prefix. A read
 and its padded undefined stand-in use the same fuel at every depth. -/
 private theorem read_absent_padded {s : State w} (h : Holds p s) (lk : env.vars.lookup x = some c)
-    (fact : p.entries.lookup c = some (.fields fs missing)) (own : key ∈ missing)
+    (fact : p.entries[c]? = some (.fields fs missing)) (own : key ∈ missing)
     (root : key ∈ p.absentKeys) (n : Nat) :
     evalExpr n env (.get (.var x) (.str (.text key))) s = evalExpr n env (.seq .undef .undef) s := by
   obtain ⟨_, read, a, o, rfl, atObj, proto, noView, ordinary, absent, _⟩ := h.read lk fact
@@ -175,7 +183,7 @@ private theorem read_absent_padded {s : State w} (h : Holds p s) (lk : env.vars.
     have base : evalExpr (n + 1) env (.var x) s = .ok (.obj a) s := read
     have name : evalExpr (n + 1) env (.str (.text key)) s = .ok (.str key) s := rfl
     rw [evalExpr]
-    simp only [M.bind_apply, base, name, (miss.observe (callFn (n + 1))).1]
+    simp only [M.bind_apply, base, name, (miss.observe (by decide) (callFn (n + 1))).1]
     rfl
 
 private theorem evalExpr_doublePadded {e : Expr} (lit : e.literalValue? = some v) :
@@ -241,10 +249,10 @@ private def key? (p : Facts) (env : Env) : (e : Expr) → Option (Key p env e)
   | .str (.text k) => some ⟨k, fun _ _ _ => rfl⟩
   | .var x => do
     let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
-    let ⟨.text (.text k), ⟨fact⟩⟩ ← found? (p.entries.lookup c) | none
+    let ⟨.text (.text k), ⟨fact⟩⟩ ← found? (p.entries[c]?) | none
     return ⟨k, by
         intro w n s h
-        obtain ⟨v, mutable, cell, equals⟩ := h.entry c _ (lookup_mem fact)
+        obtain ⟨v, mutable, cell, equals⟩ := h.entry c _ fact
         change v = .str k at equals
         subst v
         simp only [evalExpr, readVar, lk, M.bind_apply, getState, cell]; rfl⟩
@@ -302,14 +310,14 @@ private theorem evalMembership {key : String} {s : State w} (read : readVar env 
 private def membership? (p : Facts) (env : Env) (key : String) (x : Name) :
     Option (Membership p env key x) := do
   let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
-  let ⟨.fields fs missing, ⟨fact⟩⟩ ← found? (p.entries.lookup c) | none
+  let ⟨.fields fs missing, ⟨fact⟩⟩ ← found? (p.entries[c]?) | none
   if absent : key ∈ missing ∧ key ∈ p.absentKeys then
     return ⟨false, by
       intro w n s h
       obtain ⟨_, read, a, o, rfl, obj, proto, noView, ordinary, own, _⟩ := h.read lk fact
       have miss : AbsentProperty s a objectProto key :=
         ⟨⟨o, obj, proto, noView, ordinary, own key absent.1⟩, (h.roots key absent.2).1⟩
-      exact evalMembership read (miss.observe (callFn (n + 1))).2 n⟩
+      exact evalMembership read (miss.observe (by decide) (callFn (n + 1))).2 n⟩
   let ⟨literal, ⟨field⟩⟩ ← found? (fs.lookup key)
   let ⟨v, ⟨lit⟩⟩ ← found? literal.literalValue?
   return ⟨true, by
@@ -322,7 +330,8 @@ private def membership? (p : Facts) (env : Env) (key : String) (x : Name) :
       have enough := State.objectCount_pos_of_objAt obj
       cases count : s.objectCount with
       | zero => simp [count] at enough
-      | succ n => simp [findProp, proxyLookup, findOnPrototype, proxyLookupStep, count, ordinary, propertyAt, obj, own, pure]
+      | succ n => simp [findProp, proxyLookup, findOnPrototype, proxyLookupStep, hostConstructorLookup,
+          hostConstructorLookupStep, count, ordinary, propertyAt, obj, own, pure]
     exact evalMembership read present n⟩
 
 /-- A receiver needs one evaluator step for its variable and one for each
@@ -373,7 +382,7 @@ private def RecordRead.field? (r : RecordRead p env e) (k : String) :
 private def recordRead? (p : Facts) (env : Env) : (e : Expr) → Option (RecordRead p env e)
   | .var x => do
     let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
-    let ⟨.fields fs _, ⟨fact⟩⟩ ← found? (p.entries.lookup c) | none
+    let ⟨.fields fs _, ⟨fact⟩⟩ ← found? (p.entries[c]?) | none
     return ⟨fs, 0, by
       intro w s hs
       obtain ⟨_, read, a, o, rfl, atObj, _, _, ordinary, _, fields⟩ := hs.read lk fact
@@ -425,7 +434,7 @@ private def absentLeaf? (p : Facts) (env : Env) : (base : Expr) → (k : String)
     Option (Leaf p env (.get base (.str (.text k))))
   | .var x, key => do
     let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
-    let ⟨.fields _ missing, ⟨fact⟩⟩ ← found? (p.entries.lookup c) | none
+    let ⟨.fields _ missing, ⟨fact⟩⟩ ← found? (p.entries[c]?) | none
     if absent : key ∈ missing ∧ key ∈ p.absentKeys then
       return ⟨.seq .undef .undef, .undef, rfl, rfl, fun n s => by
         match n with
@@ -484,7 +493,10 @@ private def cooked? (p : Facts) (env : Env) : (raw : List PropDef) → Option (C
     let key ← leaf? p env k
     let ⟨.str (.text text), ⟨keyValue⟩⟩ ← found? (some key.value) | none
     let value ← leaf? p env v
-    let tail ← cooked? p env raw
+    -- An unchanged allocation-only suffix needs no string projection.
+    -- Keep its actual key conversions (including arithmetic) and fuel cost.
+    let tail ← cooked? p env raw <|>
+      if h : allocOnlyProps raw = true then some ⟨raw, h, fun _ _ _ _ _ _ _ => rfl⟩ else none
     if keyAlloc : key.literal.propertyKey = true then
       return ⟨.init key.literal value.literal :: tail.fields, by
           simp only [allocOnlyProps, keyAlloc, value.allocs, tail.allocs, Bool.true_and], by
@@ -643,7 +655,7 @@ private def numeric? (p : Facts) (env : Env) : (e : Expr) → Option (Numeric p 
   | .num x => some (numberLeaf p env _ x (fun _ _ _ => rfl))
   | .var x => do
     let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
-    let ⟨.number value, ⟨fact⟩⟩ ← found? (p.entries.lookup c) | none
+    let ⟨.number value, ⟨fact⟩⟩ ← found? (p.entries[c]?) | none
     return numberLeaf p env _ value
         (by
           intro w n s hs
@@ -680,7 +692,8 @@ private def numeric? (p : Facts) (env : Env) : (e : Expr) → Option (Numeric p 
             rw [ha, pure_bind]
             rcases b.evaluates (w := w) n with hf | hy
             · rw [hf]; exact Or.inl rfl
-            rw [hy, pure_bind, binop_numericResult hb w.hostObject]; exact Or.inr rfl⟩
+            rw [hy, pure_bind, applyBinary, if_neg (by exact Bool.false_ne_true), binop_numericResult hb w.hostObject]
+            exact Or.inr rfl⟩
     | _ =>
       none
   | _ => none
@@ -753,7 +766,7 @@ private def stringArgument? (p : Facts) (env : Env) : (e : Expr) → Option (Str
   | .str text => some ⟨[text], 1, fun n _ _ => by cases n <;> rfl⟩
   | .spreadArg (.var x) => do
     let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
-    let ⟨.denseStrings values, ⟨fact⟩⟩ ← found? (p.entries.lookup c) | none
+    let ⟨.denseStrings values, ⟨fact⟩⟩ ← found? (p.entries[c]?) | none
     let snapshot ← denseStringSnapshot? (arrayObject (values.map Val.str))
     if native : p.nativeIteration then
       return ⟨snapshot.texts, snapshot.texts.length + 1, by
@@ -892,7 +905,7 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
               cases h; rfl⟩⟩
   | .var x =>
     let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
-    let ⟨sh, ⟨fact⟩⟩ ← found? (p.entries.lookup c)
+    let ⟨sh, ⟨fact⟩⟩ ← found? (p.entries[c]?)
     return ⟨e, some sh, fun _ _ _ => rfl, by
         intro w n s t v hs run
         rw [he] at run
@@ -910,7 +923,6 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
     let r ← record? p env e ps he
     let basic := keep p env (.obj r.props) r.allocs
     if let some ⟨fs, ⟨eq⟩⟩ := staticRecord? r.props then
-      -- A record without known fields gets no fact, so it evicts none (`updated`).
       let known := fs.filter (knownField ·.2)
       let missing := p.absentKeys.filter fun key => decide (key ∉ fs.map Prod.fst)
       if fresh : (fs.map Prod.fst).Nodup ∧ (!known.isEmpty || !missing.isEmpty) then
@@ -978,10 +990,17 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
 private def expr? (p : Facts) (env : Env) (e : Expr) :=
   infer? p env e <|> if h : e.allocOnly = true then some (keep p env e h) else none
 
-/-- Evicting an older fact can only refuse a read. -/
-private def updated (limit : Nat) (p : Facts) (c : Addr) (info : Option Shape) : Facts :=
-  { p with
-    entries := ((info.map (c, ·)).toList ++ p.entries.filter (fun entry => entry.1 != c)).take limit }
+/-- One fact per linked cell. A new declaration replaces or invalidates
+the fact for its own cell without evicting unrelated bindings. -/
+private def updated (p : Facts) (c : Addr) (info : Option Shape) : Facts :=
+  { p with entries := match info with
+      | some sh => p.entries.insert c sh
+      | none => p.entries.erase c }
+
+private theorem updated_lookup (p : Facts) (c d : Addr) (info : Option Shape) :
+    (updated p c info).entries[d]? = if d = c then info else p.entries[d]? := by
+  cases info <;> simp only [updated, Std.HashMap.getElem?_insert, Std.HashMap.getElem?_erase,
+    beq_iff_eq] <;> grind
 
 private def assignDecl (env : Env) (kind : DeclKind) (x : Name) (value : Val) : M w Unit :=
   match kind with
@@ -1024,7 +1043,7 @@ private structure Step (p : Facts) (u : LinkedUnit) (minimum : Nat := 0) where
     execStmt n u.env u.stmt s = .ok f t → Holds after t
 
 private def forgetEntries (p : Facts) (u : LinkedUnit) : Step p u :=
-  ⟨u.stmt, { p with entries := [] }, fun _ _ _ _ => rfl, by
+  ⟨u.stmt, { p with entries := {} }, fun _ _ _ _ => rfl, by
     intro w n s t f active hs run
     have keeps := execStmt_preservesLiveAndSealed n u.env u.stmt s
     rw [run] at keeps
@@ -1047,11 +1066,11 @@ private def forgetEntries (p : Facts) (u : LinkedUnit) : Step p u :=
     · show w.sealedBy arrayIteratorProto ≠ none
       simp [seals.2]⟩
 
-private def declStep (limit : Nat) (p : Facts) (id : Nat) (env : Env) (kind : DeclKind) (x : Name) (e : Expr)
+private def declStep (p : Facts) (id : Nat) (env : Env) (kind : DeclKind) (x : Name) (e : Expr)
     (c : Addr) (lk : env.vars.lookup x = some c) (ex : ExprStep p env e) :
     Step p ⟨id, .decl kind x e, env⟩ :=
   let info := if kind == .var || p.live c then ex.shape else none
-  ⟨.decl kind x ex.replacement, updated limit p c info, by
+  ⟨.decl kind x ex.replacement, updated p c info, by
     intro w n s h _
     cases n with
     | zero => rfl
@@ -1078,18 +1097,14 @@ private def declStep (limit : Nat) (p : Facts) (id : Nat) (env : Env) (kind : De
         · subst d; simp [State.cellAt_assign_self, ext.cells _ _ hb]
         · simp [State.cellAt_assign_other _ _ _ _ eq, ext.cells _ _ hb]
       · intro d sh mem
-        have hm := List.mem_of_mem_take (show (d, sh) ∈ List.take limit _ from mem)
-        rcases List.mem_append.mp hm with newFact | oldFact
-        · cases hk : kind == .var || p.live c with
-          | false => simp [info, hk] at newFact
+        rw [updated_lookup] at mem
+        split at mem
+        · rename_i same
+          subst c
+          cases hk : kind == .var || p.live d with
+          | false => simp [info, hk] at mem
           | true =>
-            cases shapeEq : ex.shape with
-            | none => simp [info, hk, shapeEq] at newFact
-            | some
-              shape =>
-              simp only [info, hk, ite_true, shapeEq, Option.map_some, Option.toList_some,
-                List.mem_singleton, Prod.mk.injEq] at newFact
-              obtain ⟨rfl, rfl⟩ := newFact
+              have shapeEq : ex.shape = some sh := by simpa [info, hk] using mem
               have present : (mid.cellAt d).isSome := by
                 change (kind == .var || p.live d) = true at hk
                 simp only [Bool.or_eq_true] at hk
@@ -1101,11 +1116,11 @@ private def declStep (limit : Nat) (p : Facts) (id : Nat) (env : Env) (kind : De
               exact
                 ⟨v, b.mutable, by simp [State.cellAt_assign_self, hb],
                   sh.transport (described sh shapeEq) (fun _ _ h => h)⟩
-        · obtain ⟨old, different⟩ := List.mem_filter.mp oldFact
-          obtain ⟨val, m, binding, witness⟩ := hs.entry _ _ old
+        · rename_i different
+          obtain ⟨val, m, binding, witness⟩ := hs.entry _ _ mem
           exact
             ⟨val, m, by
-              simpa only [State.cellAt_assign_other _ _ _ _ (bne_iff_ne.mp different)] using
+              simpa only [State.cellAt_assign_other _ _ _ _ different] using
                 ext.cells _ _ binding,
               sh.transport witness (fun a o ho => ext.objs a o ho)⟩
       · exact hs.roots.transport (ext.objs _)
@@ -1113,7 +1128,7 @@ private def declStep (limit : Nat) (p : Facts) (id : Nat) (env : Env) (kind : De
       · intro flag
         exact ⟨(hs.native flag).1.extend ext.objs, (hs.native flag).2⟩⟩
 
-private def step (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat) : (u : LinkedUnit) → Step p u
+private def step (p : Facts) (recordPivots : Std.HashSet Nat) : (u : LinkedUnit) → Step p u
   | ⟨id, .decl kind x e, env⟩ =>
     match h : env.vars.lookup x, expr? p env e with
     | some c, some ex =>
@@ -1125,7 +1140,7 @@ private def step (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat) : (u
           { ex with
             replacement := e, same := fun _ _ _ => rfl }
         else ex
-      declStep limit p id env kind x e c h use
+      declStep p id env kind x e c h use
     | _, _ => forgetEntries p _
   | ⟨_, .expr e, env⟩ =>
     match expr? p env e with
@@ -1178,7 +1193,7 @@ private def declAbove {id : Nat} {p : Facts} {env : Env} {kind : DeclKind} {x : 
       simp only [execDecl, M.bind_apply, same n s hs (by omega)], original.post⟩
 
 /-- Both initializer rules use unpadded literals in the sufficient-fuel pass. -/
-private def initializerAbove? (limit : Nat) (p : Facts) :
+private def initializerAbove? (p : Facts) :
     (u : LinkedUnit) → Option ((n : Nat) ×' Step p u n)
   | ⟨id, .decl kind x (.arr es), env⟩ => do
     guard (p.nativeIteration && variableSpread (.arr es))
@@ -1186,7 +1201,7 @@ private def initializerAbove? (limit : Nat) (p : Facts) :
     let a ← stringArguments? p env es
     let ⟨flat, values, _⟩ := literalStringArgs p env a.values
     let source := denseArrayStep p env a (.arr es) fun _ _ _ => rfl
-    let step := declStep limit p id env kind x _ c lk source
+    let step := declStep p id env kind x _ c lk source
     return ⟨_, declAbove step (.arr (a.values.map Expr.str)) (max a.depth flat.depth + 1) (by
       intro w n s hs enough
       have left : a.depth + 1 ≤ n := by omega
@@ -1196,7 +1211,7 @@ private def initializerAbove? (limit : Nat) (p : Facts) :
     guard (e matches .binary .add .. | .unary .toString _)
     let a ← linkedString? p env e
     let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
-    let step := declStep limit p id env kind x _ c lk a.original
+    let step := declStep p id env kind x _ c lk a.original
     return ⟨_, declAbove step (.str a.text) (max a.depth 1) (by
       intro w n s hs enough
       have left : a.depth ≤ n := by omega
@@ -1205,13 +1220,13 @@ private def initializerAbove? (limit : Nat) (p : Facts) :
       | succ n => simp only [a.run _ s hs, left, ↓reduceIte]; rfl)⟩
   | _ => none
 
-private def projectionStep (bounded : Bool) (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat)
+private def projectionStep (bounded : Bool) (p : Facts) (recordPivots : Std.HashSet Nat)
     (u : LinkedUnit) : (bound : Nat) ×' Step p u (if bounded then bound else 0) :=
   if enabled : bounded then
-    match initializerAbove? limit p u with
+    match initializerAbove? p u with
     | some ⟨bound, checked⟩ => ⟨bound, by simpa [enabled] using checked⟩
-    | none => ⟨0, by simpa using step limit p recordPivots u⟩
-  else ⟨0, by simpa using step limit p recordPivots u⟩
+    | none => ⟨0, by simpa using step p recordPivots u⟩
+  else ⟨0, by simpa using step p recordPivots u⟩
 
 /-- A one-hop record fact only depends on its binding and its record object.
 The region equality is what allows both to survive the same isolated step. -/
@@ -1255,7 +1270,7 @@ private theorem localRecord_created {id : Nat} {env : Env} {s t : State w} {c : 
 private def ClassBindingsAt (bases : List Addr) (s : State w) : Prop :=
   ∀ c ∈ bases, ClassBinding c s
 
-private def FactoryAt (factory : Option FactoryBinding) (s : State w) : Prop :=
+def FactoryAt (factory : Option FactoryBinding) (s : State w) : Prop :=
   match factory with
   | none => True
   | some f => f.Holds s
@@ -1409,7 +1424,7 @@ private def keepClasses (allowed : Nat → Bool) (u : LinkedBehavior.PreparedUni
         · exact keep n s t f access (fun a h => before a (List.mem_cons_of_mem _ h)) run a mem⟩⟩
 
 /-- A recent constructor can be a parent even when an earlier one is still live. -/
-private def updateClasses (limit : Nat) (p : Facts) (allowed : Nat → Bool) (bases : List Addr)
+private def updateClasses (p : Facts) (allowed : Nat → Bool) (bases : List Addr)
     (u : LinkedBehavior.PreparedUnit) :
     (after : List Addr) × PLift (∀ {w} n (s t : State w) f,
       Access [] (fun node => allowed node.addr.region = true) s →
@@ -1417,14 +1432,14 @@ private def updateClasses (limit : Nat) (p : Facts) (allowed : Nat → Bool) (ba
       runUnit n u.unit.env u.unit.id u.unit.stmt s = .ok f t → ClassBindingsAt after t) :=
   let ⟨old, ⟨keep⟩⟩ := keepClasses allowed u bases
   let ⟨fresh, ⟨origin⟩⟩ := rememberClass p allowed u.unit
-  ⟨(fresh ++ old).take limit, ⟨by
+  ⟨fresh ++ old, ⟨by
     intro w n s t f access before known run a member
-    rcases List.mem_append.mp (List.mem_of_mem_take member) with mem | mem
+    rcases List.mem_append.mp member with mem | mem
     · exact origin n s t f known run a mem
     · exact keep n s t f access before run a mem⟩⟩
 
 open LinkedBehavior in
-private def watchStep (limit : Nat) (p : Facts) (allowed : Nat → Bool) (factory : Option FactoryBinding)
+private def watchStep (p : Facts) (allowed : Nat → Bool) (factory : Option FactoryBinding)
     (watch : Watch) (u : PreparedUnit) : WatchStep p allowed factory watch u.unit := Id.run do
   match hwatch : watch with
   | .off => return .off
@@ -1457,7 +1472,7 @@ private def watchStep (limit : Nat) (p : Facts) (allowed : Nat → Bool) (factor
     return .off
   | .record c fs primitives bases =>
     if let (some ⟨keep⟩, some ⟨keepFactory⟩) := (watchRows? allowed c.region u, keepFactory? allowed factory u) then
-      let ⟨remembered, ⟨origin⟩⟩ := updateClasses limit p allowed bases u
+      let ⟨remembered, ⟨origin⟩⟩ := updateClasses p allowed bases u
       return ⟨.record c fs primitives remembered, by
         intro w n s t f h known run
         rw [hwatch] at h
@@ -1471,7 +1486,7 @@ private def watchStep (limit : Nat) (p : Facts) (allowed : Nat → Bool) (factor
         let prepared := PreparedUnit.ofUnit reduced
         if let (some ⟨keep⟩, some ⟨keepFactory⟩) :=
             (watchRows? allowed c.region prepared, keepFactory? allowed factory prepared) then
-          let ⟨remembered, ⟨origin⟩⟩ := updateClasses limit p allowed bases prepared
+          let ⟨remembered, ⟨origin⟩⟩ := updateClasses p allowed bases prepared
           return ⟨.record c fs primitives remembered, by
             intro w n s t f h facts run
             rw [hwatch] at h
@@ -1541,27 +1556,30 @@ private def watchStep (limit : Nat) (p : Facts) (allowed : Nat → Bool) (factor
     | _ => pure ()
     return .off
 
-/-- Preserve the watched fact after a clear or eviction. It occupies one
-slot of the same bounded table. -/
-private def restoreWatch (limit : Nat) (allowed : Nat → Bool) (factory : Option FactoryBinding)
+/-- Restore a watched record after a clear only when its frame proof still applies. -/
+private def restoreWatch (allowed : Nat → Bool) (factory : Option FactoryBinding)
     (watch : Watch) (before after : Facts) :
     (next : Facts) × PLift (∀ {w} (s : State w), watch.Holds allowed factory s → Holds after s → Holds next s) :=
   match watch with
   | .record c fs primitives _ =>
-    if 0 < limit && (after.entries.lookup c).isNone &&
-        ((before.entries.lookup c).any fun | .fields .. => true | _ => false) then
-      ⟨{ after with entries := (c, .fields fs []) :: after.entries.take (limit - 1) }, ⟨by
+    if (after.entries[c]?).isNone &&
+        ((before.entries[c]?).any fun | .fields .. => true | _ => false) then
+      ⟨{ after with entries := after.entries.insert c (.fields fs []) }, ⟨by
         intro w s protected_ hs
         refine ⟨hs.live, ?_, hs.roots, hs.setBinding, hs.native⟩
         intro d sh mem
-        rcases List.mem_cons.mp mem with found | found
-        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj found
+        rw [Std.HashMap.getElem?_insert] at mem
+        split at mem
+        · rename_i eq
+          have := beq_iff_eq.mp eq
+          subst d
+          cases mem
           obtain ⟨a, o, m, cell, _, obj, proto, noView, ordinary, own⟩ := protected_.2.1
           refine ⟨.obj a, m, cell, a, o, rfl, obj, proto, noView, ordinary, by simp, ?_⟩
           intro k e found
           obtain ⟨v, lit⟩ := Option.isSome_iff_exists.mp (primitives _ (lookup_mem found))
           exact ⟨v, own _ _ _ found lit, RecordOrigin.ValueOrigin.ofLiteral s ⟨[], .undef, none⟩ lit⟩
-        · exact hs.entry d sh (List.mem_of_mem_take found)⟩⟩
+        · exact hs.entry d sh mem⟩⟩
     else ⟨after, ⟨fun _ _ h => h⟩⟩
   | _ => ⟨after, ⟨fun _ _ h => h⟩⟩
 
@@ -1655,7 +1673,7 @@ private def initialWatch (receiver : Option (RecordReceiver ready)) :
 
 open LinkedBehavior in
 private def normalize (allowed : Nat → Bool) (factory : Option FactoryBinding) (watch : Watch)
-    (bounded : Bool) (limit : Nat) (recordPivots keepOriginal : Std.HashSet Nat) (p : Facts)
+    (bounded : Bool) (recordPivots keepOriginal : Std.HashSet Nat) (p : Facts)
     (units : List LinkedUnit) :
     (result : List LinkedUnit) × (bound : Nat) ×
       PLift (∀ {w} n (s : State w), watch.Holds allowed factory s → Holds p s → (if bounded then bound else 0) ≤ n →
@@ -1663,15 +1681,15 @@ private def normalize (allowed : Nat → Bool) (factory : Option FactoryBinding)
   match units with
   | [] => ⟨[], 0, ⟨fun _ _ _ _ _ => rfl⟩⟩
   | u :: rest =>
-    let ⟨firstBound, inferred⟩ := projectionStep bounded limit p recordPivots u
+    let ⟨firstBound, inferred⟩ := projectionStep bounded p recordPivots u
     -- Facts describe the original step, even when its replacement is disabled.
     let a := if keepOriginal.contains u.id then
       { inferred with stmt := u.stmt, same := fun _ _ _ _ => rfl }
       else inferred
     let watched : LinkedUnit := (u.id, inferred.stmt, u.env)
-    let region := watchStep limit p allowed factory watch (PreparedUnit.ofUnit watched)
-    let ⟨next, ⟨restore⟩⟩ := restoreWatch limit allowed factory region.after p a.after
-    let ⟨tail, tailBound, ⟨ih⟩⟩ := normalize allowed factory region.after bounded limit recordPivots keepOriginal next rest
+    let region := watchStep p allowed factory watch (PreparedUnit.ofUnit watched)
+    let ⟨next, ⟨restore⟩⟩ := restoreWatch allowed factory region.after p a.after
+    let ⟨tail, tailBound, ⟨ih⟩⟩ := normalize allowed factory region.after bounded recordPivots keepOriginal next rest
     ⟨(u.id, a.stmt, u.env) :: tail, max firstBound tailBound,
       ⟨by
         intro w n s guarded hs enough
@@ -1692,8 +1710,137 @@ private def normalize (allowed : Nat → Bool) (factory : Option FactoryBinding)
         | _ => rfl⟩⟩
 
 
-/-- Default for bounded, opportunistic projection in certificate checking. -/
-def defaultFactLimit : Nat := 32
+/-- Exact budgets of the *original* units. Projection can make a spread either
+cheaper or more expensive. Only use it later, to compare completed states. -/
+private def ExprDepth (p : Facts) (env : Env) (e : Expr) (depth : Nat) : Prop :=
+  ∀ {w} n (s : State w), Holds p s → Sized s →
+    if depth ≤ n then ∃ v t, evalExpr n env e s = .ok v t ∧ Sized t ∧ Extends s t
+    else evalExpr n env e s = .fuel
+
+private def denseExprDepth? (p : Facts) (env : Env) :
+    (e : Expr) → Option ((d : Nat) × PLift (ExprDepth p env e d))
+  | .arr es => do
+    let a ← stringArguments? p env es
+    return ⟨a.depth + 1, ⟨by
+      intro w n s hs sized
+      rw [evalStringArray a s hs n]
+      split
+      · obtain ⟨addr, t, allocated, ht, _⟩ := total_alloc (arrayObject (a.values.map Val.str)) s sized
+        refine ⟨.obj addr, t, ?_, ht, (alloc_ok allocated).2⟩
+        change (alloc _ >>= fun x => pure (Val.obj x)) s = _
+        rw [M.bind_apply, allocated]
+        rfl
+      · rfl⟩⟩
+  | .str _ | .num _ => some ⟨1, ⟨by
+      intro w n s _ hs
+      cases n with
+      | zero => rfl
+      | succ n => exact ⟨_, s, rfl, hs, Extends.refl s⟩⟩⟩
+  | _ => none
+
+private def UnitDepth (p : Facts) (u : LinkedUnit) (depth : Nat) : Prop :=
+  ∀ {w} n (s : State w), Holds p s → Sized s →
+    if depth ≤ n then ∃ f t, execStmt n u.env u.stmt s = .ok f t
+    else execStmt n u.env u.stmt s = .fuel
+
+private def denseUnitDepth? (p : Facts) :
+    (u : LinkedUnit) → Option ((d : Nat) × PLift (UnitDepth p u d))
+  | (_, .decl .const x e, env) => do
+    let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
+    let ⟨d, ⟨eval⟩⟩ ← denseExprDepth? p env e
+    return ⟨d + 1, ⟨by
+      intro w n s hs sized
+      cases n with
+      | zero => rfl
+      | succ n =>
+        have h := eval n s hs sized
+        simp only [Nat.add_le_add_iff_right, LinkedUnit.env, LinkedUnit.stmt]
+        split at h
+        · rename_i enough
+          simp only [enough, ↓reduceIte]
+          obtain ⟨v, t, run, ht, keep⟩ := h
+          obtain ⟨f, u, done, _⟩ := decl_finish (kind := .const) (x := x) run ht keep ⟨c, lk, nofun⟩
+          exact ⟨f, u, done⟩
+        · rename_i short
+          simp only [short, ↓reduceIte, execDecl, M.bind_apply, h]⟩⟩
+  | (_, .expr e, env) => do
+    let ⟨d, ⟨eval⟩⟩ ← denseExprDepth? p env e
+    return ⟨d + 1, ⟨by
+      intro w n s hs sized
+      cases n with
+      | zero => rfl
+      | succ n =>
+        have h := eval n s hs sized
+        simp only [Nat.add_le_add_iff_right, LinkedUnit.env, LinkedUnit.stmt]
+        split at h
+        · rename_i enough
+          obtain ⟨v, t, run, _⟩ := h
+          simp only [enough, ↓reduceIte]
+          exact ⟨.normal, t, by simp only [execStmt, M.bind_apply, run]; rfl⟩
+        · rename_i short
+          simp only [short, ↓reduceIte, execStmt, M.bind_apply, h]⟩⟩
+  | _ => none
+
+private def Depth (p : Facts) (ready : State World.probe) (us : List LinkedUnit) (d : Nat) : Prop :=
+  ∀ {w} n (s : State w), Holds p s → s.heap.size = ready.heap.size → s.cells.size = ready.cells.size →
+    if d ≤ n then ∃ t, runUnits n us s = .ok () t else runUnits n us s = .fuel
+
+private def depth? (ready : State World.probe) (p : Facts) :
+    (us : List LinkedUnit) → Option ((d : Nat) × PLift (Depth p ready us d))
+  | [] => some ⟨0, ⟨by
+      intro w n s _ _ _
+      simp only [Nat.zero_le, ↓reduceIte]; exact ⟨s, rfl⟩⟩⟩
+  | u :: us => do
+    let ⟨d, ⟨first⟩⟩ ← denseUnitDepth? p u
+    let a := step p {} u
+    let ⟨k, ⟨tail⟩⟩ ← depth? ready a.after us
+    if rows : u.id + 1 < ready.heap.size ∧ u.id + 1 < ready.cells.size then
+      return ⟨max d k, ⟨by
+        intro w n s hs hh hc
+        let active := {s with region := u.id + 1}
+        have sz : Sized active := by
+          exact ⟨by simp [active, hh, rows.1], by simp [active, hc, rows.2], Nat.succ_ne_zero _⟩
+        have run := first n active (hs.region _) sz
+        obtain ⟨id, st, env⟩ := u
+        simp only [Nat.max_le]
+        split at run
+        · rename_i enough
+          obtain ⟨f, t, ran⟩ := run
+          have post := (a.post n _ _ f rfl (hs.region _) ran).region 0
+          have one : runUnit n env id st s = .ok f {t with region := 0} := runUnit_of ran
+          have single : runUnits n [(id, st, env)] s = .ok () {t with region := 0} := by
+            simp only [runUnits, M.bind_apply, one]; rfl
+          obtain ⟨heap, cells⟩ := runUnits_preservesRegionCounts single
+          simp only [enough, true_and, runUnits, M.bind_apply, one]
+          exact tail n _ post (heap.trans hh) (cells.trans hc)
+        · rename_i short
+          simp only [short, false_and, ↓reduceIte, runUnits, runUnit, inRegion, M.bind_apply, modifyState,
+            LinkedUnit.env, LinkedUnit.stmt, active, LinkedUnit.id] at run ⊢
+          rw [run]⟩⟩
+    else none
+
+open LinkedBehavior in
+/-- Check a closed schedule containing a native spread declaration and certify
+its exact completion threshold in every admitted world. -/
+def denseDepth? (promises : List HostPromise) (ready : State World.probe) (us : List LinkedUnit) :
+    Option ((d : Nat) × PLift (∀ w, HostPromise.Worlds promises w → ∀ display n,
+      if d ≤ n then ∃ t, runUnits n us (linkState w display ready) = .ok () t
+      else runUnits n us (linkState w display ready) = .fuel)) := do
+  guard (promises.contains .nativeArrayIteration && us.any fun u => match u.stmt with
+    | .decl .const _ e => variableSpread e
+    | _ => false)
+  let ⟨native⟩ ← nativeArrayIteration? ready
+  if offered : HostPromise.nativeArrayIteration ∈ promises then
+    let p : Facts := { live := fun c => (ready.cellAt c).isSome, immutable := fun _ => false,
+                       nativeIteration := true }
+    let ⟨d, ⟨proof⟩⟩ ← depth? ready p us
+    return ⟨d, ⟨by
+      intro w hw display n
+      exact proof n _ ⟨fun _ h => h, by simp [p], by simp [RootFacts, p], by simp [p],
+        fun _ => by
+          obtain ⟨⟨obj, source, ordinary, method⟩, ⟨iter, proto, noProxy, next⟩⟩ := native
+          exact ⟨⟨⟨obj, source, ordinary, method⟩, ⟨iter, proto, noProxy, next⟩⟩, hw _ offered⟩⟩ rfl rfl⟩⟩
+  else none
 
 private def absentKeys (promises : List HostPromise) (s : State World.probe) : List String :=
   promises.filterMap fun
@@ -1726,16 +1873,21 @@ cell domains and checks the initial iterator descriptors when the host seals
 them. Every result, including abrupt completion, is preserved above the returned
 bound. Exact mode selects replacements that agree at every fuel. -/
 def prepareAtOrAbove (bounded : Bool) (promises : List HostPromise) (recordPivots : Std.HashSet Nat) (ready : State World.probe)
-    (units : List LinkedUnit) (limit := defaultFactLimit) (keepOriginal : Std.HashSet Nat := {})
+    (units : List LinkedUnit) (keepOriginal : Std.HashSet Nat := {})
     (receiver : Option (RecordReceiver ready) := none) :
     (result : List LinkedUnit) × (bound : Nat) × PLift (∀ w, HostPromise.Worlds promises w → ∀ display n, (if bounded then bound else 0) ≤ n →
       runUnits n units (LinkedBehavior.linkState w display ready) =
         runUnits n result (LinkedBehavior.linkState w display ready)) :=
   let native := if HostPromise.nativeArrayIteration ∈ promises then nativeArrayIteration? ready else none
-  let p : Facts := ⟨fun c => (ready.cellAt c).isSome, fun c => (ready.cellAt c).any (!·.mutable), [], native.isSome, absentKeys promises ready,
-    HostPromise.closure promises |>.contains (HostPromise.unreplacedCollection .set)⟩
+  let p : Facts := {
+    live := fun c => (ready.cellAt c).isSome
+    immutable := fun c => (ready.cellAt c).any (!·.mutable)
+    nativeIteration := native.isSome
+    absentKeys := absentKeys promises ready
+    unreplacedSet := HostPromise.closure promises |>.contains (HostPromise.unreplacedCollection .set)
+  }
   let ⟨allowed, factory, watch, ⟨initial⟩⟩ := initialWatch receiver
-  let ⟨result, bound, ⟨proof⟩⟩ := normalize allowed factory watch bounded limit recordPivots keepOriginal p units
+  let ⟨result, bound, ⟨proof⟩⟩ := normalize allowed factory watch bounded recordPivots keepOriginal p units
   ⟨result, bound, ⟨fun w hw display n enough => proof n _ (initial w display) ⟨fun _ h => h, by simp [p], linkedRootFacts hw,
     fun enabled => HostPromise.closure_worlds hw _ (List.contains_iff_mem.mp enabled), fun enabled => by
     have offered : HostPromise.nativeArrayIteration ∈ promises := by
@@ -1747,11 +1899,11 @@ def prepareAtOrAbove (bounded : Bool) (promises : List HostPromise) (recordPivot
     exact ⟨⟨⟨obj, source, objOrdinary, method⟩, ⟨iterator, prototype, iterOrdinary, next⟩⟩, hw _ offered⟩⟩ enough⟩⟩
 
 def prepareExact (recordPivots : Std.HashSet Nat) (ready : State World.probe)
-    (units : List LinkedUnit) (limit := defaultFactLimit) :
+    (units : List LinkedUnit) :
     (result : List LinkedUnit) × PLift (∀ w display n,
       runUnits n units (LinkedBehavior.linkState w display ready) =
         runUnits n result (LinkedBehavior.linkState w display ready)) :=
-  let ⟨result, _, ⟨proof⟩⟩ := prepareAtOrAbove false [] recordPivots ready units limit
+  let ⟨result, _, ⟨proof⟩⟩ := prepareAtOrAbove false [] recordPivots ready units
   ⟨result, ⟨fun w display n => proof w (by simp [HostPromise.Worlds]) display n (Nat.zero_le n)⟩⟩
 
 def prepare (recordPivots : Std.HashSet Nat) (ready : State World.probe)
@@ -1761,5 +1913,68 @@ def prepare (recordPivots : Std.HashSet Nat) (ready : State World.probe)
         runUnits n result (LinkedBehavior.linkState w display ready) = .ok () final) :=
   let ⟨result, ⟨proof⟩⟩ := prepareExact recordPivots ready units
   ⟨result, ⟨fun w display n _ => by rw [proof w display n]⟩⟩
+
+/-- A dense array can read immutable numeric cells established by the prefix.
+Keep each argument slot and its fuel cost. Exclude both exchanging regions:
+neither declaration may be the supplier, including through an import alias. -/
+private def scalarArgs? (p : Facts) (env : Env) (r q : Nat) :
+    (es : List Expr) → Option (CookedArgs p env es)
+  | [] => some ⟨[], rfl, fun _ _ _ => rfl⟩
+  | .var x :: es => do
+    let c ← env.vars.lookup x
+    guard (c.region != r && c.region != q && p.immutable c)
+    let num ← numeric? p env (.var x)
+    if allocs : num.closed.allocOnly = true then
+      let tail ← scalarArgs? p env r q es
+      return tail.cons rfl allocs num.same
+    else none
+  | e :: es => do
+    guard e.isLiteral
+    if allocs : e.allocOnly = true then
+      let tail ← scalarArgs? p env r q es
+      return tail.cons (Expr.argument_of_allocOnly allocs) allocs (fun _ _ _ => rfl)
+    else none
+
+/-- Only the successful branch of the unchanged prefix needs a fact set.
+Use the existing cell transfer, including its invalidations. -/
+private def afterPrefix (p : Facts) : (pre : List LinkedUnit) →
+    (q : Facts) × PLift (∀ {w} n (s t : State w), Holds p s → runUnits n pre s = .ok () t → Holds q t)
+  | [] => ⟨p, ⟨by intro w n s t hs run; cases run; exact hs⟩⟩
+  | (id, st, env) :: rest =>
+    let first := step p {} (id, st, env)
+    let ⟨q, ⟨ih⟩⟩ := afterPrefix first.after rest
+    ⟨q, ⟨by
+      intro w n s t hs run
+      obtain ⟨f, mid, done, later⟩ := bind_ok run
+      obtain ⟨active, exec, rfl⟩ := runUnit_ok done
+      exact ih n _ t ((first.post n _ _ f rfl (hs.region _) exec).region 0) later⟩⟩
+
+open LinkedBehavior in
+/-- Substitute an array only at the end of this specific linked prefix.
+Abrupt prefixes agree without needing any initialization premise. -/
+def scalarArrayAfter? (ready : State World.probe) (pre : List LinkedUnit) (other : Nat) :
+    (u : LinkedUnit) → Option ((v : LinkedUnit) × PLift (∀ w display n,
+      runUnits n (pre ++ [u]) (linkState w display ready) =
+        runUnits n (pre ++ [v]) (linkState w display ready)))
+  | (id, .decl .const name (.arr es), env) => do
+    let p : Facts := { live := fun c => (ready.cellAt c).isSome,
+                       immutable := fun c => (ready.cellAt c).any (!·.mutable) }
+    let ⟨q, ⟨post⟩⟩ := afterPrefix p pre
+    let args ← scalarArgs? q env (id + 1) (other + 1) es
+    return ⟨(id, .decl .const name (.arr args.elems), env), ⟨by
+      intro w display n
+      have initial : Holds p (linkState w display ready) :=
+        ⟨fun _ h => h, by simp [p], by simp [RootFacts, p], by simp [p], by simp [p]⟩
+      simp only [runUnits_append, M.bind_apply]
+      cases run : runUnits n pre (linkState w display ready) with
+      | ok _ s =>
+        have hs := post n _ s initial run
+        cases n with
+        | zero => rfl
+        | succ n =>
+          simp only [runUnits, runUnit, inRegion, M.bind_apply, modifyState, execDecl,
+            args.array (hs.region (id + 1)) n]
+      | _ => rfl⟩⟩
+  | _ => none
 
 end CoreJS.PrefixProjection

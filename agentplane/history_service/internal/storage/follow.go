@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -56,8 +55,8 @@ func (s *Store) ResolveFollowStart(ctx context.Context, sessionID uuid.UUID, req
 		return 0, invalid("missing follow start")
 	}
 	var after uint64
-	err := postgres.Transaction(ctx, s.db, snapshot, func(tx *sql.Tx) error {
-		last, err := s.followLastCursor(ctx, tx, sessionID)
+	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
+		last, err := s.visibleLastCursor(ctx, tx, sessionID)
 		if err != nil {
 			return err
 		}
@@ -90,25 +89,14 @@ func (s *Store) ResolveFollowStart(ctx context.Context, sessionID uuid.UUID, req
 	return after, err
 }
 
-func (s *Store) followLastCursor(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (uint64, error) {
-	var last uint64
-	predicate, scopeArgs := s.sessionPredicate("h", 2)
-	args := append([]any{sessionID}, scopeArgs...)
-	err := tx.QueryRowContext(ctx, "SELECT h.last_cursor FROM session_history h WHERE h.id = $1 AND "+predicate, args...).Scan(&last)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, fmt.Errorf("%w: %s", ErrNotFound, sessionID)
-	}
-	return last, err
-}
-
 // ReadFollowEntries reads a bounded page and its settlements from one snapshot. Size accounting
 // reserves room for the response envelope and each repeated entry's wire header; an oversized
 // entry is returned alone. No database transaction is held while the caller sends the page.
 func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, after uint64, kinds []historypb.EventKind, includeSettlements bool) (FollowPage, error) {
 	var page FollowPage
-	err := postgres.Transaction(ctx, s.db, snapshot, func(tx *sql.Tx) error {
+	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		var err error
-		if page.LastCursor, err = s.followLastCursor(ctx, tx, sessionID); err != nil {
+		if page.LastCursor, err = s.visibleLastCursor(ctx, tx, sessionID); err != nil {
 			return err
 		}
 		if after > page.LastCursor {
@@ -123,15 +111,32 @@ func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, afte
 		if err != nil {
 			return err
 		}
+		var boundaryCursors []int64
+		for _, reference := range references {
+			if reference.kind == historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD {
+				boundaryCursors = append(boundaryCursors, int64(reference.cursor))
+			}
+		}
+		bodySizes, err := s.activeHTTPBodySizes(ctx, tx, sessionID, boundaryCursors)
+		if err != nil {
+			return err
+		}
 		count, size := 0, 32
 		for _, reference := range references {
-			if count == FollowEntriesLimit || (count > 0 && size+reference.size+6 > FollowBytesLimit) {
+			indexedSize := reference.size
+			if payloadBytes, ok := bodySizes[reference.cursor]; ok {
+				indexedSize += bodySize(payloadBytes)
+			}
+			if count == FollowEntriesLimit || (count > 0 && size+indexedSize+6 > FollowBytesLimit) {
 				break
 			}
 			count++
-			size += reference.size + 6
+			size += indexedSize + 6
 		}
 		if page.Entries, err = loadEntries(ctx, tx, sessionID, references[:count]); err != nil {
+			return err
+		}
+		if err := s.rehydrateHTTPBodies(ctx, tx, sessionID, page.Entries); err != nil {
 			return err
 		}
 		page.ThroughCursor = page.LastCursor

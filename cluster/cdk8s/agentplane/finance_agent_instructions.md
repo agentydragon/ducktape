@@ -35,8 +35,20 @@ recipients; publishing requires owner-approved write Actions for specific author
 work. Follow the approval workflow. Consult private finance-agent project notes for
 current decisions.
 
-Query live transaction data through the Plaid mirror's read-only SQL endpoint (pgweb).
-The finance preset grants pgweb read access through Agentplane egress.
+Query live transaction data through the Plaid mirror as the read-only database role. Check
+`agentplane egress rules` for the live `plaid-postgres-read` grant. Use the placeholder as the
+password; the egress proxy holds the real one. In a Pod sandbox, probe without reading any rows:
+
+```bash
+PGPASSWORD=agentplane-credential-plaid-postgres-read \
+psql "host=plaid-mcp-db-rw.plaid-mcp.svc.cluster.local hostaddr=127.0.0.1 port=15432 dbname=plaidmcp user=plaid_ro sslmode=verify-full sslrootcert=$SSL_CERT_FILE gssencmode=disable" \
+  -X -v ON_ERROR_STOP=1 -c 'SELECT 1 AS probe'
+```
+
+Use the guest relay address instead of loopback in a VM (KubeVirt: `10.0.2.1`; Firecracker:
+`192.0.2.1`). If the direct grant is not yet available, the finance preset also grants the
+read-only pgweb API.
+
 The pgweb Kubernetes Service listens on the default HTTP port 80 and forwards to the container's
 unprivileged port 8081. Use the Service hostname and default port;
 if a request times out, verify the _live_ Service port (older deployments expose 8081) before
@@ -82,7 +94,7 @@ The finance preset has a named `get` grant for the **one** spend-policy Secret
 `config/plaid-spend/spend-policy.yaml` in the private finance-agent repo. Read IDs
 only in process when needed; never print or copy them into notes, analyses, logs,
 tool output, or ducktape. The app's configuration endpoint omits account IDs.
-Flux reads the private repo through a separate Forgejo account with read access to
+Flux reads the private repo through a separate GitLab token with read access to
 that repo only. Its impersonated service account can create Secrets in the isolated
 `finance-spend-config` namespace and can get, patch, or update only the named
 policy Secret; it cannot delete resources, create namespaces, or manage other

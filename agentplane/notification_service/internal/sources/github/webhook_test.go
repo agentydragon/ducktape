@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/facts"
@@ -18,19 +19,7 @@ import (
 
 var notificationGoldenRlocation string
 
-func TestJSONAssertionValueSemantics(t *testing.T) {
-	compare := func(got, want string, equal bool) {
-		t.Helper()
-		if actual := jsonassert.Equal(t, []byte(got), []byte(want)); actual != equal {
-			t.Errorf("Equal(%s, %s) = %t, want %t", got, want, actual, equal)
-		}
-	}
-	compare(`{"a": 9007199254740993, "duplicate": 1, "duplicate": 2}`, `{"duplicate":2,"a":9007199254740993}`, true)
-	compare(`{"id":9007199254740993}`, `{"id":9007199254740992}`, false)
-	compare(`{"number":1}`, `{"number":1.0}`, false)
-}
-
-func TestDeliveriesPythonAcceptsAreStoredAsPythonStoresThem(t *testing.T) {
+func TestAcceptedDeliveryProjectionsMatchGolden(t *testing.T) {
 	vectors := fixture.LoadGolden(t, notificationGoldenRlocation)
 	if len(vectors.Deliveries) == 0 {
 		t.Fatal("no vectors")
@@ -47,7 +36,7 @@ func TestDeliveriesPythonAcceptsAreStoredAsPythonStoresThem(t *testing.T) {
 			}
 			want := githubstate.Ingest{
 				AppID: vector.Ingest.AppID, DeliveryID: vector.DeliveryID, InstallationID: vector.Ingest.InstallationID,
-				Event: vector.Event, Digest: digest, Action: vector.Ingest.Action, HeadSHA: vector.Ingest.HeadSHA,
+				Event: vector.Event, Digest: digest, Action: vector.Ingest.Action, Projection: githubstate.Projection{HeadSHA: vector.Ingest.HeadSHA},
 			}
 			want.Fact, err = facts.Project(vector.Event, []byte(vector.Raw))
 			if err != nil {
@@ -59,11 +48,6 @@ func TestDeliveriesPythonAcceptsAreStoredAsPythonStoresThem(t *testing.T) {
 			for _, subject := range vector.Ingest.Subjects {
 				want.Subjects = append(want.Subjects, githubstate.SubjectKey{
 					RepositoryID: subject.RepositoryID, Kind: subject.Kind, Key: subject.SubjectKey,
-				})
-			}
-			for _, revision := range vector.Ingest.Revisions {
-				want.Revisions = append(want.Revisions, githubmodel.HeadRevision{
-					Repository: githubmodel.Repository{ID: revision.RepositoryID, Name: revision.RepositoryName}, SHA: revision.SHA,
 				})
 			}
 
@@ -99,6 +83,33 @@ func TestDeliveriesPythonRefusesAreRefusedForTheSameReason(t *testing.T) {
 			}
 			if _, err := ParseDelivery(fixture.AppID, vector.Event, vector.DeliveryID, []byte(vector.Raw)); !errors.Is(err, want) {
 				t.Errorf("error = %v, want %v", err, want)
+			}
+		})
+	}
+}
+
+func TestCIWebhookUsesOnlyItsOwnSubjectFields(t *testing.T) {
+	pr := githubstate.SubjectKey{RepositoryID: 100, Kind: "pull_request", Key: "7"}
+	branch := githubstate.SubjectKey{RepositoryID: 100, Kind: "branch", Key: "main"}
+	for _, tc := range []struct {
+		event  string
+		fields string
+		want   []githubstate.SubjectKey
+	}{
+		{"check_run", `"head_branch":42,"pull_requests":[{"number":7}]`, []githubstate.SubjectKey{pr}},
+		{"check_suite", `"head_branch":"main","pull_requests":[{"number":7}]`, []githubstate.SubjectKey{pr}},
+		{"workflow_job", `"head_branch":"main","pull_requests":null`, []githubstate.SubjectKey{branch}},
+		{"workflow_run", `"head_branch":"main","pull_requests":[{"number":7}]`, []githubstate.SubjectKey{pr, branch}},
+	} {
+		t.Run(tc.event, func(t *testing.T) {
+			raw := `{"installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},"` + tc.event +
+				`":{"head_sha":"` + fixture.SHA + `",` + tc.fields + `}}`
+			got, err := ParseDelivery(fixture.AppID, tc.event, uuid.New(), []byte(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got.Subjects, tc.want) {
+				t.Errorf("subjects = %+v, want %+v", got.Subjects, tc.want)
 			}
 		})
 	}
@@ -144,6 +155,11 @@ func TestMinimalCIWebhooksRemainRawWithoutClaimingCoverage(t *testing.T) {
 		raw   []byte
 	}{
 		{
+			name:  "check run with differently cased ID",
+			event: string(githubmodel.EventCheckRun),
+			raw:   []byte(`{"action":"created","installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},"check_run":{"ID":42,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"build","status":"queued"}}`),
+		},
+		{
 			name:  "check run",
 			event: string(githubmodel.EventCheckRun),
 			raw:   []byte(`{"action":"created","installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},"check_run":{"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}`),
@@ -175,10 +191,26 @@ func TestMalformedCompleteCIWebhookFactsAreRejected(t *testing.T) {
 		raw   string
 	}{
 		{
+			name:  "null pull request in workflow",
+			event: string(githubmodel.EventWorkflowRun),
+			raw:   `{"installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},"workflow_run":{"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","pull_requests":[null]}}`,
+		},
+		{
+			name:  "non-object branch in status",
+			event: string(githubmodel.EventStatus),
+			raw:   `{"installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","branches":["main"]}`,
+		},
+		{
 			name:  "check run has invalid status",
 			event: string(githubmodel.EventCheckRun),
 			raw: `{"action":"completed","installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},` +
 				`"check_run":{"id":42,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"build","status":"unknown"}}`,
+		},
+		{
+			name:  "check name exceeds storage bound",
+			event: string(githubmodel.EventCheckRun),
+			raw: `{"action":"created","installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},` +
+				`"check_run":{"id":42,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"` + strings.Repeat("x", 513) + `","status":"queued"}}`,
 		},
 		{
 			name:  "status has invalid state",

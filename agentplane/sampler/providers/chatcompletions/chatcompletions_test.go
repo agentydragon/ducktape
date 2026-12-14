@@ -5,24 +5,128 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 )
 
 type observationSink struct {
+	batches  []int
 	events   []*eventpb.Event
 	progress []bool
+	head     bool
+	wire     []byte
+	payloads []protocol.ProviderEvidence
 }
 
-func (s *observationSink) Record(_ context.Context, _ protocol.ProviderEvidence, semanticProgress bool, events ...*eventpb.Event) error {
-	s.events = append(s.events, events...)
-	s.progress = append(s.progress, semanticProgress)
+func (s *observationSink) RecordBatch(_ context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
+	records = next.AppendTo(records)
+	s.batches = append(s.batches, len(records))
+	for _, r := range records {
+		s.events = append(s.events, r.Observations...)
+		s.progress = append(s.progress, r.SemanticProgress)
+		s.payloads = append(s.payloads, r.Payload)
+		switch payload := r.Payload.(type) {
+		case protocol.HTTPResponseHead:
+			s.head = true
+		case protocol.WireBytes:
+			s.wire = append(s.wire, payload.Bytes...)
+		}
+	}
 	return nil
+}
+
+func TestProviderCanOmitRawHTTPBodyCapture(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("content-type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"id\":\"chat_fixture\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"parsed\"},\"finish_reason\":\"stop\"}]}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	sink := &observationSink{}
+	result, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), sink, nil, false,
+		protocol.ProviderHooks{OmitHTTPBodyCapture: true})
+	if err != nil || result == nil {
+		t.Fatalf("result=%+v error=%v", result, err)
+	}
+	if !sink.head || len(sink.wire) != 0 {
+		t.Fatalf("head=%t raw wire=%q", sink.head, sink.wire)
+	}
+	if len(sink.events) == 0 || !slices.ContainsFunc(sink.events, func(event *eventpb.Event) bool { return event.GetTextDelta().GetText() == "parsed" }) {
+		t.Fatalf("parsed observations were lost with raw capture omitted: %v", sink.events)
+	}
+	for _, payload := range sink.payloads {
+		if _, ok := payload.(protocol.WireBytes); ok {
+			t.Fatal("raw provider bytes were persisted despite OmitHTTPBodyCapture")
+		}
+	}
+}
+
+func TestProviderHTTPErrorEvidenceDoesNotDuplicateBody(t *testing.T) {
+	const body = "malformed private provider diagnostic"
+	for _, omitCapture := range []bool{false, true} {
+		t.Run(map[bool]string{false: "capture", true: "omit_capture"}[omitCapture], func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("x-request-id", "req_chat_fixture")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, body)
+			}))
+			defer server.Close()
+
+			sink := &observationSink{}
+			_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), sink, nil, false,
+				protocol.ProviderHooks{OmitHTTPBodyCapture: omitCapture})
+			var known *protocol.KnownFailureError
+			if !errors.As(err, &known) {
+				t.Fatalf("HTTP 400 error=%v, want known provider failure", err)
+			}
+			encoded, err := json.Marshal(known.Evidence)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, expected := range []string{`"category":"provider_http_error"`, `"http_status":400`, `"provider_request_id":"req_chat_fixture"`} {
+				if !strings.Contains(string(encoded), expected) {
+					t.Fatalf("provider error evidence %s missing %s", encoded, expected)
+				}
+			}
+			if strings.Contains(string(encoded), body) || strings.Contains(string(encoded), `"body"`) {
+				t.Fatalf("provider error evidence duplicated raw response body: %s", encoded)
+			}
+			wantWire := body
+			if omitCapture {
+				wantWire = ""
+			}
+			if string(sink.wire) != wantWire || !sink.head {
+				t.Fatalf("raw wire=%q head=%t, want wire=%q and a durable response head", sink.wire, sink.head, wantWire)
+			}
+		})
+	}
+}
+
+func TestProviderRetryAfterSurvivesHTTPBodyCaptureOptOut(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "5")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = io.WriteString(w, "private rate limit details")
+	}))
+	defer server.Close()
+
+	_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), &observationSink{}, nil, false,
+		protocol.ProviderHooks{OmitHTTPBodyCapture: true})
+	var transient *protocol.ProviderTransientError
+	if !errors.As(err, &transient) || transient.RetryAfter != 5*time.Second {
+		t.Fatalf("HTTP 429 error=%v, want transient with Retry-After 5s", err)
+	}
 }
 
 const compactionTestPrompt = "Write a handoff."
@@ -35,7 +139,8 @@ func TestStreamingReasoningObservations(t *testing.T) {
 	frames := []string{
 		`{"id":"chat","choices":[{"delta":{"role":"assistant"}}]}`,
 		`{"id":"chat","choices":[{"delta":{"reasoning_content":"First "}}]}`,
-		`{"id":"chat","choices":[{"delta":{"reasoning_content":"thought","content":"Answer"}}]}`,
+		`{"id":"chat","choices":[{"delta":{"reasoning_content":"thought","content":"An"}}]}`,
+		`{"choices":[{"delta":{"content":"swer"}}]}`,
 		`{"id":"chat","choices":[{"delta":{},"finish_reason":"stop"}]}`,
 		`{"id":"chat","choices":[],"usage":{"total_tokens":251}}`,
 		`[DONE]`,
@@ -44,7 +149,7 @@ func TestStreamingReasoningObservations(t *testing.T) {
 		sink := &observationSink{}
 		callbacks := 0
 		hooks := protocol.ProviderHooks{Progress: func() error {
-			if len(sink.progress) == 0 || !sink.progress[len(sink.progress)-1] {
+			if !slices.Equal(sink.batches, []int{len(frames)}) {
 				t.Fatal("idle callback ran before evidence with semantic progress was recorded")
 			}
 			callbacks++
@@ -57,7 +162,7 @@ func TestStreamingReasoningObservations(t *testing.T) {
 		if !strings.Contains(string(result.Record), `"reasoning_content":"First thought"`) {
 			t.Fatalf("reasoning missing from conversation record: %s", result.Record)
 		}
-		if want := []bool{false, true, true, true, false, false}; !slices.Equal(sink.progress, want) || callbacks != 3 {
+		if want := []bool{false, true, true, true, true, false, false}; !slices.Equal(sink.progress, want) || callbacks != 4 {
 			t.Fatalf("semantic progress by frame=%v, want %v, idle callbacks=%d", sink.progress, want, callbacks)
 		}
 		if compact {
@@ -66,42 +171,47 @@ func TestStreamingReasoningObservations(t *testing.T) {
 			}
 			continue
 		}
-		if len(sink.events) != 7 {
+		if len(sink.events) != 8 {
 			t.Fatalf("unexpected observations: %v", sink.events)
 		}
-		if start := sink.events[0].GetItemStarted(); start.GetItemId() != "chat#reasoning" || start.GetKind() != eventpb.ItemKind_ITEM_KIND_REASONING {
-			t.Fatalf("reasoning start: %v", start)
-		}
-		for i, want := range []string{"First ", "thought"} {
-			delta := sink.events[i+1].GetTextDelta()
-			if delta.GetItemId() != "chat#reasoning" || delta.GetText() != want {
-				t.Fatalf("reasoning delta: %v", delta)
+		for i, want := range []struct {
+			id    string
+			kind  eventpb.ItemKind
+			parts []string
+		}{
+			{"chat#reasoning", eventpb.ItemKind_ITEM_KIND_REASONING, []string{"First ", "thought"}},
+			{"chat", eventpb.ItemKind_ITEM_KIND_ASSISTANT_TEXT, []string{"An", "swer"}},
+		} {
+			events := sink.events[3*i : 3*i+3]
+			if start := events[0].GetItemStarted(); start.GetItemId() != want.id || start.GetKind() != want.kind {
+				t.Fatalf("start for %s: %v", want.id, start)
 			}
-		}
-		if start := sink.events[3].GetItemStarted(); start.GetItemId() != "chat" || start.GetKind() != eventpb.ItemKind_ITEM_KIND_ASSISTANT_TEXT {
-			t.Fatalf("answer start: %v", start)
-		}
-		if completed := sink.events[5].GetItemCompleted(); completed.GetItemId() != "chat#reasoning" || completed.GetText() != "First thought" {
-			t.Fatalf("reasoning completion: %v", completed)
-		}
-		if completed := sink.events[6].GetItemCompleted(); completed.GetItemId() != "chat" || completed.GetText() != "Answer" {
-			t.Fatalf("answer completion: %v", completed)
+			for j, part := range want.parts {
+				delta := events[j+1].GetTextDelta()
+				if delta.GetItemId() != want.id || delta.GetText() != part {
+					t.Fatalf("delta for %s: %v", want.id, delta)
+				}
+			}
+			if completed := sink.events[6+i].GetItemCompleted(); completed.GetItemId() != want.id || completed.GetText() != strings.Join(want.parts, "") {
+				t.Fatalf("completion for %s: %v", want.id, completed)
+			}
 		}
 	}
 }
 
 func sse(frames ...string) *strings.Reader {
-	return strings.NewReader("data: " + strings.Join(frames, "\n\ndata: ") + "\n\n")
+	return strings.NewReader(wiretest.SSEEventStream(frames...))
 }
 
 func TestStreamingToolCallsAndReplay(t *testing.T) {
+	sink := &observationSink{}
 	result, err := readStream(t.Context(), sse(
-		`{"id":"chat","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"checking","tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"exec","arguments":"{\"code\":"}}]}}]}`,
-		`{"id":"chat","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"b","type":"function","function":{"name":"exec","arguments":"{}"}},{"index":0,"function":{"arguments":"\"return 3\"}"}}]}}]}`,
+		`{"id":"chat","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"checking","tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"ex","arguments":"{\"code\":"}}]}}]}`,
+		`{"id":"chat","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"b","type":"function","function":{"name":"exec","arguments":"{}"}},{"index":0,"function":{"name":"ec","arguments":"\"return 3\"}"}}]}}]}`,
 		`{"id":"chat","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
 		`{"id":"chat","choices":[],"usage":{"total_tokens":251}}`,
 		`[DONE]`,
-	), nil, false, protocol.ProviderHooks{})
+	), sink, false, protocol.ProviderHooks{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,8 +223,22 @@ func TestStreamingToolCallsAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls, err := c.PendingCalls()
-	if err != nil || len(calls) != 2 || calls[0].CallID != "a" || calls[0].Input != `{"code":"return 3"}` || calls[1].CallID != "b" {
+	if err != nil || len(calls) != 2 || calls[0].CallID != "a" || calls[0].Name != "exec" || calls[0].Input != `{"code":"return 3"}` || calls[1].CallID != "b" || calls[1].Input != `{}` {
 		t.Fatalf("unexpected pending calls: %+v, %v", calls, err)
+	}
+	var arguments []*eventpb.ToolArguments
+	for _, event := range sink.events {
+		if args := event.GetToolArguments(); args != nil {
+			arguments = append(arguments, args)
+		}
+	}
+	if len(arguments) != len(calls) {
+		t.Fatalf("tool arguments=%v, want one per call", arguments)
+	}
+	for i, call := range calls {
+		if arguments[i].GetItemId() != call.CallID || arguments[i].GetArgumentsJson() != call.Input {
+			t.Fatalf("displayed arguments %v disagree with replayed call %+v", arguments[i], call)
+		}
 	}
 	if err := c.AppendToolResult(calls[0], []protocol.ContentPart{{Type: "input_text", Text: "3"}}, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
@@ -156,6 +280,9 @@ func TestStreamCompletion(t *testing.T) {
 		fails     bool
 	}{
 		{name: "clean stop", frames: []string{stop, "[DONE]"}},
+		{name: "changing response identity", frames: []string{reasoning, strings.Replace(stop, `"id":"chat"`, `"id":"other"`, 1), "[DONE]"}, fails: true},
+		{name: "changing call identity", frames: []string{tool, strings.Replace(tool, `"id":"a"`, `"id":"b"`, 1), callFinish, "[DONE]"}, fails: true},
+		{name: "skipped tool index", frames: []string{strings.Replace(tool, `"index":0`, `"index":1`, 1), callFinish, "[DONE]"}, fails: true},
 		{name: "truncated after tool delta", frames: []string{tool}, transient: true, fails: true},
 		{name: "truncated after finish reason", frames: []string{tool, callFinish}, transient: true, fails: true},
 		{name: "tool calls finish without tool deltas", frames: []string{reasoning, callFinish, "[DONE]"}, transient: true, fails: true},

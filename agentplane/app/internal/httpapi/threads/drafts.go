@@ -13,22 +13,49 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type DraftStore interface {
-	ListDrafts(context.Context, threadstore.NoticeScope) ([]threadstore.Draft, error)
-	WriteDraft(context.Context, threadstore.NoticeScope, uuid.UUID, uuid.UUID, string) (bool, error)
+	DraftThreads(context.Context, threadstore.Operator) ([]string, error)
+	ListDrafts(context.Context, threadstore.OperatorScope) ([]threadstore.Draft, error)
+	WriteDraft(context.Context, threadstore.OperatorScope, uuid.UUID, uuid.UUID, string) (bool, error)
+	WriteDraftSequence(context.Context, threadstore.OperatorScope, uuid.UUID, uuid.UUID, uuid.UUID, string) (bool, error)
 }
 
-func draftAccountKey(scope threadstore.NoticeScope) string {
-	data, _ := json.Marshal([2]string{scope.Issuer, scope.Subject})
+func draftAccountKey(operator threadstore.Operator) string {
+	data, _ := json.Marshal([2]string{operator.Issuer, operator.Subject})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
+func (h *Handler) ListDraftThreads(ctx context.Context, _ *emptypb.Empty) (*apppb.DraftThreads, error) {
+	operator, err := verifiedOperator(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := h.store.DraftThreads(ctx, operator)
+	if err != nil {
+		return nil, status.Error(codes.Unavailable, "Could not list draft presence")
+	}
+	result := &apppb.DraftThreads{AccountKey: draftAccountKey(operator)}
+	for _, id := range ids {
+		if _, err := h.requireSession(ctx, id); err != nil {
+			switch status.Code(err) {
+			case codes.PermissionDenied, codes.NotFound:
+				continue
+			default:
+				return nil, err
+			}
+		}
+		result.ThreadIds = append(result.ThreadIds, id)
+	}
+	return result, nil
+}
+
 func (h *Handler) ListThreadDrafts(ctx context.Context, request *apppb.ThreadMetadataTarget) (*apppb.ThreadDrafts, error) {
-	scope, err := h.noticeScope(ctx, request.GetThreadId())
+	scope, err := h.operatorScope(ctx, request.GetThreadId())
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +63,7 @@ func (h *Handler) ListThreadDrafts(ctx context.Context, request *apppb.ThreadMet
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "Could not list drafts")
 	}
-	response := &apppb.ThreadDrafts{AccountKey: draftAccountKey(scope)}
+	response := &apppb.ThreadDrafts{AccountKey: draftAccountKey(scope.Operator)}
 	for _, d := range drafts {
 		response.Drafts = append(response.Drafts, &apppb.ThreadDraft{
 			RevisionId: d.RevisionID.String(), Text: d.Text, UpdatedAt: timestamppb.New(d.UpdatedAt),
@@ -46,11 +73,11 @@ func (h *Handler) ListThreadDrafts(ctx context.Context, request *apppb.ThreadMet
 }
 
 func (h *Handler) WriteThreadDraft(ctx context.Context, request *apppb.WriteThreadDraftRequest) (*apppb.WriteThreadDraftResponse, error) {
-	scope, err := h.noticeScope(ctx, request.GetThreadId())
+	scope, err := h.operatorScope(ctx, request.GetThreadId())
 	if err != nil {
 		return nil, err
 	}
-	if request.GetAccountKey() != draftAccountKey(scope) {
+	if request.GetAccountKey() != draftAccountKey(scope.Operator) {
 		return nil, status.Error(codes.PermissionDenied, "Draft belongs to a different operator")
 	}
 	base := uuid.Nil
@@ -60,13 +87,31 @@ func (h *Handler) WriteThreadDraft(ctx context.Context, request *apppb.WriteThre
 			return nil, status.Error(codes.InvalidArgument, "Invalid base draft revision")
 		}
 	}
-	revision, err := uuid.Parse(request.GetRevisionId())
 	body := request.GetText()
-	if err != nil || revision == uuid.Nil || revision == base || (body == "" && base == uuid.Nil) ||
-		len(body) > 262144 || strings.ContainsRune(body, 0) {
+	if len(body) > 262144 || strings.ContainsRune(body, 0) {
 		return nil, status.Error(codes.InvalidArgument, "Invalid draft revision or text")
 	}
-	separated, err := h.store.WriteDraft(ctx, scope, base, revision, body)
+	var separated bool
+	if sequence := request.GetSequence(); sequence != nil {
+		first, firstErr := uuid.Parse(sequence.GetFirstRevisionId())
+		last, lastErr := uuid.Parse(sequence.GetLastRevisionId())
+		if firstErr != nil || lastErr != nil || request.GetRevisionId() != "" {
+			return nil, status.Error(codes.InvalidArgument, "Invalid draft revision sequence")
+		}
+		separated, err = h.store.WriteDraftSequence(ctx, scope, base, first, last, body)
+	} else {
+		revision, parseErr := uuid.Parse(request.GetRevisionId())
+		if parseErr != nil || revision == uuid.Nil || revision == base || (body == "" && base == uuid.Nil) {
+			return nil, status.Error(codes.InvalidArgument, "Invalid draft revision or text")
+		}
+		separated, err = h.store.WriteDraft(ctx, scope, base, revision, body)
+	}
+	if errors.Is(err, threadstore.ErrDraftSequenceInvalid) {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	if errors.Is(err, threadstore.ErrDraftSequenceOverlap) {
+		return nil, status.Error(codes.Aborted, "Retry the original draft revisions individually")
+	}
 	if errors.Is(err, threadstore.ErrDraftBaseUnknown) {
 		return nil, status.Error(codes.FailedPrecondition, "Base draft revision has not been saved")
 	}

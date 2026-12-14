@@ -42,8 +42,8 @@ func (intent lostIntent) describe() string {
 
 // lostIntents lists the unresolved intents, oldest first, with what each dispatched.
 func lostIntents(ctx context.Context, tx *sql.Tx, conversationID string) ([]lostIntent, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id::text,generation,request,request->'tool_name'->>'name',request->>'method' FROM sampler_intent
-		WHERE conversation_id=$1 AND result IS NULL ORDER BY id FOR UPDATE`, conversationID)
+	rows, err := tx.QueryContext(ctx, `SELECT id::text,generation,request_json FROM sampler_intent
+		WHERE conversation_id=$1 AND result_json IS NULL ORDER BY id FOR UPDATE`, conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -52,23 +52,14 @@ func lostIntents(ctx context.Context, tx *sql.Tx, conversationID string) ([]lost
 	for rows.Next() {
 		var intent lostIntent
 		var requestWire []byte
-		var toolName, method sql.NullString
-		if err := rows.Scan(&intent.ID, &intent.Generation, &requestWire, &toolName, &method); err != nil {
+		if err := rows.Scan(&intent.ID, &intent.Generation, &requestWire); err != nil {
 			return nil, err
 		}
 		request, err := decodeIntentPayload(requestWire)
 		if err != nil {
 			return nil, err
 		}
-		intent.Kind = request.Kind
-		switch {
-		case toolName.Valid:
-			intent.Operation = toolName.String
-		case method.Valid:
-			intent.Operation = method.String
-		default:
-			intent.Operation = request.callID()
-		}
+		intent.Kind, intent.Operation = request.Kind, request.operation()
 		intents = append(intents, intent)
 	}
 	return intents, rows.Err()
@@ -84,6 +75,33 @@ func lostCellCallMessage(nested []lostIntent) string {
 		message += " Calls it dispatched whose outcome is unknown: " + strings.Join(names, ", ") + "."
 	}
 	return message + " Nothing was replayed; remote effects may have occurred. Prior store()/load() values and live-cell handles are unavailable; recreate required state in a new exec cell."
+}
+
+// Recovery has no completed cell boundary to cite. Pair the same failure with
+// the call in model context and in the Session journal, in the recovery transaction.
+func (s *Store) failRecoveredCall(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session, call protocol.ToolInvocation, message string) error {
+	output := []protocol.ContentPart{{Type: "input_text", Text: message}}
+	if err := conversation.appendToolResult(call, output, protocol.RecordOrigin{}); err != nil {
+		return err
+	}
+	return s.appendToolCompletion(ctx, tx, session, call.CallID, output, false, nil)
+}
+
+// codeHostState reads recovery prerequisites with the conversation locked.
+func codeHostState(ctx context.Context, tx *sql.Tx, owner Owner) (sql.NullString, bool, error) {
+	// An older generation is fenced out, so its unresolved intents and live cells can never
+	// settle on their own; a same-generation host failure likewise orphans them. A provider
+	// attempt an older generation abandoned at its drain deadline waits for this takeover.
+	var previous sql.NullString
+	var staleWork bool
+	err := tx.QueryRowContext(ctx, `SELECT code_host_instance::text,
+			EXISTS(SELECT 1 FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL AND generation<$2)
+			OR EXISTS(SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live' AND generation<$2)
+			OR EXISTS(SELECT 1 FROM sampler_intent i JOIN sampler_session s ON s.conversation_id=i.conversation_id
+				WHERE i.conversation_id=$1 AND i.generation<$2 AND i.provider_command_id=s.active_command
+					AND i.provider_failure_class='draining' AND NOT i.provider_has_retry_suppression)
+			FROM sampler_conversation WHERE id=$1`, owner.ConversationID, owner.Generation).Scan(&previous, &staleWork)
+	return previous, staleWork, err
 }
 
 // ReconcileCodeHostLoss runs before any next model step. When the recorded JavaScript host is
@@ -102,26 +120,15 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 	}
 	changed := false
 	err := s.transaction(ctx, "sampler.reconcile_code_host_loss", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
+		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
-		var previous sql.NullString
-		if err := tx.QueryRowContext(ctx, `SELECT code_host_instance::text FROM sampler_conversation WHERE id=$1`, conversation.ID).Scan(&previous); err != nil {
+		previous, staleWork, err := codeHostState(ctx, tx, owner)
+		if err != nil {
 			return err
 		}
 		hostLost := previous.Valid && previous.String != instanceID
-		// An older generation is fenced out, so its unresolved intents and live cells can never
-		// settle on their own; a same-generation host failure likewise orphans them. A provider
-		// attempt an older generation abandoned at its drain deadline waits for this takeover.
-		var staleWork bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_intent WHERE conversation_id=$1 AND result IS NULL AND generation<$2)
-			OR EXISTS(SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live' AND generation<$2)
-			OR EXISTS(SELECT 1 FROM sampler_intent i JOIN sampler_session s ON s.conversation_id=i.conversation_id
-				WHERE i.conversation_id=$1 AND i.generation<$2 AND i.provider_command_id=s.active_command
-					AND i.result->>'failure_class'='draining' AND NOT i.result ? 'provider_retry_suppressed')`, conversation.ID, owner.Generation).Scan(&staleWork); err != nil {
-			return err
-		}
 		if !hostLost && !staleWork {
 			return nil
 		}
@@ -135,14 +142,19 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 		if !hostLost && session.Blocked {
 			return nil
 		}
+		// The usual no-op probe only needs owner fencing and the stale-work checks.
+		// Materialize the retained contexts only when recovery will modify them.
+		if err := loadConversationItems(ctx, tx, conversation); err != nil {
+			return err
+		}
 		// A real host reset changes the model-visible execution context. Preserve attempt
 		// ancestry and failure evidence, but suppress a retry of its frozen request.
 		if (hostLost || staleWork) && session.ActiveCommand != nil {
 			if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent
 				SET provider_retry_not_before=NULL,
-					result=jsonb_set(result,'{provider_retry_suppressed}',to_jsonb('host_loss'::text),TRUE)
+					provider_retry_suppression='host_loss',provider_has_retry_suppression=TRUE
 				WHERE conversation_id=$1 AND provider_command_id=$2
-					AND (provider_retry_not_before IS NOT NULL OR result->>'failure_class'='draining')`, conversation.ID, *session.ActiveCommand); err != nil {
+					AND (provider_retry_not_before IS NOT NULL OR provider_failure_class='draining')`, conversation.ID, *session.ActiveCommand); err != nil {
 				return err
 			}
 		}
@@ -243,17 +255,7 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 			if lostCellCalls[call.CallID] {
 				text = lostCellCallMessage(nested)
 			}
-			output := []protocol.ContentPart{{Type: "input_text", Text: text}}
-			if err := conversation.appendToolResult(call, output, protocol.RecordOrigin{}); err != nil {
-				return err
-			}
-			encoded, err := json.Marshal(output)
-			if err != nil {
-				return err
-			}
-			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_ItemCompleted{ItemCompleted: &eventpb.ItemCompleted{
-				ItemId: call.CallID, Outcome: &eventpb.ItemCompleted_Tool{Tool: &eventpb.ToolResult{Output: protocol.DisplayText(string(encoded)), Succeeded: false}},
-			}}}); err != nil {
+			if err := s.failRecoveredCall(ctx, tx, conversation, session, call, text); err != nil {
 				return err
 			}
 			changed = true
@@ -335,16 +337,8 @@ func (s *Store) abandonIntent(ctx context.Context, tx *sql.Tx, conversation *Con
 	if err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE sampler_intent SET result=$2 WHERE id=$1 AND result IS NULL`, intentID, wire)
-	if err != nil {
+	if err := settleEffectResult(ctx, tx, intentID, kind, wire); err != nil {
 		return err
-	}
-	updated, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if updated != 1 {
-		return protocol.ErrPrecondition
 	}
 	sources, err := s.recordEvidenceWithSources(ctx, tx, conversation, session, intentID, kind.progressKind(), eventpb.ExecutionProgress_PHASE_ABANDONED, abandoned)
 	if err != nil {
@@ -404,8 +398,8 @@ func (s *Store) RecoverSession(ctx context.Context, id, ownerKey string, expecte
 			id   string
 			kind IntentKind
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT id::text,request FROM sampler_intent
-			WHERE conversation_id=$1 AND result IS NULL ORDER BY id FOR UPDATE`, conversation.ID)
+		rows, err := tx.QueryContext(ctx, `SELECT id::text,request_json FROM sampler_intent
+			WHERE conversation_id=$1 AND result_json IS NULL ORDER BY id FOR UPDATE`, conversation.ID)
 		if err != nil {
 			return err
 		}
@@ -515,17 +509,7 @@ func (s *Store) RecoverSession(ctx context.Context, id, ownerKey string, expecte
 			if call.CallID == rejectedCallID {
 				message = "Tool call rejected before dispatch: " + rejectionReason + ". No runtime or executor operation was dispatched for this call."
 			}
-			output := []protocol.ContentPart{{Type: "input_text", Text: message}}
-			if err := conversation.appendToolResult(call, output, protocol.RecordOrigin{}); err != nil {
-				return err
-			}
-			encoded, err := json.Marshal(output)
-			if err != nil {
-				return err
-			}
-			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_ItemCompleted{ItemCompleted: &eventpb.ItemCompleted{
-				ItemId: call.CallID, Outcome: &eventpb.ItemCompleted_Tool{Tool: &eventpb.ToolResult{Output: protocol.DisplayText(string(encoded)), Succeeded: false}},
-			}}}); err != nil {
+			if err := s.failRecoveredCall(ctx, tx, conversation, session, call, message); err != nil {
 				return err
 			}
 		}
@@ -756,7 +740,7 @@ func (s *Store) retireExecutorSession(ctx context.Context, tx *sql.Tx, conversat
 		if !frozen && session.ActiveCommand != nil {
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_intent i
 				WHERE i.conversation_id=$1 AND i.provider_command_id=$2 AND i.provider_retry_not_before IS NOT NULL
-				AND i.request->>'kind'='compaction'
+				AND i.effect_kind='compaction'
 				AND NOT EXISTS(SELECT 1 FROM sampler_intent n WHERE n.previous_provider_intent_id=i.id))`,
 				conversation.ID, *session.ActiveCommand).Scan(&frozen); err != nil {
 				return err
@@ -781,8 +765,8 @@ func (s *Store) checkRecovery(ctx context.Context, tx *sql.Tx, owner Owner) erro
 	// abandons their fenced intent before creating a budgeted successor; native effects
 	// must still be reconciled before any command can continue.
 	err := tx.QueryRowContext(ctx, `SELECT id::text FROM sampler_intent
-		WHERE conversation_id=$1 AND generation<>$2 AND result IS NULL
-		AND COALESCE(request->>'kind','') NOT IN ('sampling','compaction') LIMIT 1`, owner.ConversationID, owner.Generation).Scan(&id)
+		WHERE conversation_id=$1 AND generation<>$2 AND result_json IS NULL
+		AND effect_kind NOT IN ('sampling','compaction') LIMIT 1`, owner.ConversationID, owner.Generation).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -794,7 +778,7 @@ func (s *Store) checkRecovery(ctx context.Context, tx *sql.Tx, owner Owner) erro
 
 func (s *Store) CheckRecovery(ctx context.Context, owner Owner) error {
 	return s.transaction(ctx, "sampler.check_recovery", func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := lockOwner(ctx, tx, owner); err != nil {
+		if _, err := lockOwnerHeader(ctx, tx, owner); err != nil {
 			return err
 		}
 		return s.checkRecovery(ctx, tx, owner)

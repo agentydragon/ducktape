@@ -13,7 +13,7 @@ function move(operationList) {
   const log = path.join(root, "operations.json");
   writeFileSync(log, JSON.stringify(operationList));
   const out = path.join(root, "out");
-  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", path.join(fixture, "entry.mjs"), log, out], {
+  const run = spawnSync(process.env.OPERATIONS, [path.join(fixture, "entry.mjs"), log, out], {
     encoding: "utf8",
   });
   assert.ifError(run.error);
@@ -38,6 +38,7 @@ test("the fixture observes private fields, methods, accessors, statics and brand
 test("classes with private names move one at a time in source order", () => {
   const { out, status, verdict, log } = move(operations);
   assert.equal(status, 0, log);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(verdict.modules.toSorted(), [
     "base.mjs",
     "branded.mjs",

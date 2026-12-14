@@ -1,5 +1,7 @@
 # Provider context replay
 
+The [2026-12-08 GPT-6 Luna probe](../../../../docs/codex_subscription_openai_api_transfer.md) found exact stateless history and opaque compaction recall in both directions between the paid OpenAI API and the Codex subscription route. Its controlled prompt-cache reads did not cross those surfaces. This is live route evidence, not a change to a sampler model group.
+
 ## Claude Messages
 
 The staging sampler's native Messages group contains the direct Anthropic API routes for Haiku 5.5, Sonnet 5.5, Opus 5.5, and Fable 5.2. All four use the same organization connection, adaptive thinking, strict prefix binding and signed on-demand compaction. Anthropic documents that a model switch can replay the original messages. The receiving model may ignore thinking signed by another model for that turn. A model that supports on-demand compaction can consume another such model’s signed summary. [Preserved thinking](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking) · [Compaction and model changes](https://platform.claude.com/docs/en/build-with-claude/compaction-thinking-blocks)
@@ -39,3 +41,7 @@ kubectl -n litellm exec -i deploy/litellm -- python - gemini-3.8-flash-high clau
 - `gemini-3.8-flash-high` and `claude-opus-4-6-thinking` returned HTTP 400, “unknown provider for model”, on both replay and fresh input.
 - The upstream CLIProxyAPI registry advertised `gemini-3.8-flash-tiered` under `antigravity`. On its Messages endpoint, Flash Lite → that exact ID returned HTTP 200 and recalled the passphrase. Staging has no Responses route for that ID. Reproduce with `kubectl -n litellm exec -i deploy/litellm -- python - proxy gemini-3.5-flash-lite gemini-3.8-flash-tiered < messages_probe.py`.
 - The same registry labels both `claude-sonnet-4-6` and `claude-opus-4-6` as `anthropic`. Success through the staging Sonnet route establishes replay through the bridge. The billing account used for inference was not verified.
+
+## GPT-6 Luna synthetic tool replay
+
+[Replay a tool call and its result](luna_responses.py) after replacing the earlier prefix with an encrypted summary. The [December 12 run and instructions](luna_responses_2026_12_12.md) cover exact recall and the separate check for encrypted reasoning in the retained turn.

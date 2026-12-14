@@ -8,6 +8,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/envpolicy"
 	pb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
 	"google.golang.org/grpc/codes"
@@ -104,11 +105,7 @@ func (s *Server) StartProcess(ctx context.Context, r *pb.StartProcessRequest) (*
 	if err != nil {
 		return &pb.StartProcessResponse{Status: rejected(err)}, nil
 	}
-	var policy *native.EnvPolicy
-	if p := r.GetEnvironmentPolicy(); p != nil {
-		policy = &native.EnvPolicy{Inherit: p.Inherit, IgnoreDefaultExcludes: p.IgnoreDefaultExcludes, Exclude: p.Exclude, Set: p.Set, IncludeOnly: p.IncludeOnly}
-	}
-	env, err := native.BuildEnvironment(policy, r.Environment)
+	env, err := envpolicy.FromProto(r.EnvironmentPolicy).Build(r.Environment)
 	if err != nil {
 		return &pb.StartProcessResponse{Status: rejected(err)}, nil
 	}

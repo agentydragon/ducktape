@@ -9,11 +9,12 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -39,11 +40,7 @@ func TestSummaryDispatchJSONRemainsReadableByOlderClients(t *testing.T) {
 // Exercise the generated JSON stream over native gRPC admission, not a handwritten route.
 func TestSessionWatchGeneratedJSONFacade(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
-	hub, err := wakeups.Listen(t.Context(), databaseURL, store.SessionNotifyChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { hub.Close() })
+	hub := testwakeups.NewHub(t, databaseURL, store.SessionNotifyChannel)
 	if _, err := createSession(queueStore, admitted(t), "test-facade-unrecorded-session", "test-facade-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -68,22 +65,11 @@ func TestSessionWatchGeneratedJSONFacade(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		t.Fatalf("HTTP status = %d", response.StatusCode)
-	}
-	decoder := json.NewDecoder(response.Body)
+	stream := grpcstream.Gateway(t, response)
 	read := func() *dispatcherpb.WatchSessionsResponse {
 		t.Helper()
-		var envelope struct {
-			Result json.RawMessage `json:"result"`
-		}
-		if err := decoder.Decode(&envelope); err != nil {
-			t.Fatal(err)
-		}
 		frame := &dispatcherpb.WatchSessionsResponse{}
-		if err := protojson.Unmarshal(envelope.Result, frame); err != nil {
-			t.Fatal(err)
-		}
+		stream.Read(frame)
 		if frame.GetResumeToken() == "" {
 			t.Fatal("missing stream checkpoint")
 		}

@@ -112,6 +112,37 @@ def test_admin_service_callers_are_separate_and_omitted_when_empty() -> None:
         Settings.model_validate({**settings_data(), "admin_service_callers": ["not-a-service"]})
 
 
+def test_http_body_capture_requires_explicit_opt_out() -> None:
+    fields = {"keep_http_bodies_after_export": False, "omit_http_body_capture": True}
+    assert Settings(**settings_data()).model_dump(include=set(fields)) == {}
+    assert Settings.model_validate({**settings_data(), **fields}).model_dump(include=set(fields)) == fields
+    with pytest.raises(ValidationError, match="keep_http_bodies_after_export"):
+        Settings.model_validate({**settings_data(), "omit_http_body_capture": True})
+    with pytest.raises(ValidationError):
+        Settings.model_validate({**settings_data(), "keep_http_bodies_after_export": "false"})
+
+
+def test_http_body_gc_controls_are_optional_and_bounded() -> None:
+    defaults = Settings(**settings_data()).model_dump(mode="json", exclude_none=True)
+    assert "http_body_gc_batch_size" not in defaults
+    assert "http_body_gc_interval_s" not in defaults
+
+    controls = {"http_body_gc_batch_size": 64, "http_body_gc_interval_s": 60}
+    configured = Settings.model_validate({**settings_data(), **controls})
+    assert configured.model_dump(include=set(controls)) == controls
+    for invalid in (
+        {"http_body_gc_batch_size": 0},
+        {"http_body_gc_batch_size": 4097},
+        {"http_body_gc_batch_size": 1.5},
+        {"http_body_gc_interval_s": 0},
+        {"http_body_gc_interval_s": 86401},
+        {"http_body_gc_interval_s": 1.5},
+        {"http_body_gc_interval_s": float("nan")},
+    ):
+        with pytest.raises(ValidationError):
+            Settings.model_validate({**settings_data(), **invalid})
+
+
 def test_journal_paging_only_emitted_when_configured() -> None:
     paging = {"history_export_page_entries": 64, "history_export_pages_per_turn": 4, "follow_events_page_entries": 32}
     assert Settings(**settings_data()).model_dump(include=set(paging)) == {}
@@ -172,6 +203,8 @@ def test_provider_phase_budgets_are_optional_and_independent() -> None:
 
 def test_provider_attempt_policy_overrides() -> None:
     policy = {
+        "provider_batch_events": 32,
+        "provider_read_buffer_bytes": 8192,
         "provider_progress_lease_coalescing_seconds": 7,
         "provider_retry_initial_backoff_seconds": 2,
         "provider_retry_max_backoff_seconds": 40,
@@ -180,6 +213,10 @@ def test_provider_attempt_policy_overrides() -> None:
     }
     assert Settings.model_validate({**settings_data(), **policy}).model_dump(include=set(policy)) == policy
     for invalid in (
+        {"provider_batch_events": 0},
+        {"provider_batch_events": 4097},
+        {"provider_read_buffer_bytes": 15},
+        {"provider_read_buffer_bytes": (1 << 20) + 1},
         {"provider_progress_lease_coalescing_seconds": 0},
         {"provider_progress_lease_coalescing_seconds": MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS},
         {"provider_retry_initial_backoff_seconds": 31},

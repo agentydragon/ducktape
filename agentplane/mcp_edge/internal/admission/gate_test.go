@@ -107,11 +107,7 @@ func serve(t *testing.T, gate *Gate) *served {
 	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	healthpb.RegisterHealthServer(server, healthServer)
 	serverAddr := grpcserver.Serve(t, server)
-	client, err := grpc.NewClient(serverAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = client.Close() })
+	client := grpcserver.NewClient(t, serverAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	return &served{
 		gate: gate, connection: connectionServer, unknown: unknownServer,
 		connections: pb.NewConnectionServiceClient(client), health: healthpb.NewHealthClient(client),
@@ -374,12 +370,7 @@ func TestOperatorServiceSVIDAddsATLSCheckWithoutReplacingOIDC(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		client, err := grpc.NewClient(serverAddr, grpc.WithNoProxy(), grpc.WithTransportCredentials(credentials.NewTLS(clientTLS)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = client.Close() })
-		return client
+		return grpcserver.NewClient(t, serverAddr, grpc.WithNoProxy(), grpc.WithTransportCredentials(credentials.NewTLS(clientTLS)))
 	}
 	for _, tc := range []struct {
 		id   string

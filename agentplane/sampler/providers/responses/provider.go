@@ -1,7 +1,6 @@
 package responses
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -18,8 +17,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
-
-const maxProviderErrorBytes = 1024 * 1024
 
 const codexReasoningSummary = "auto"
 
@@ -183,34 +180,15 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 	for name, value := range attribution {
 		request.Header.Set(name, value)
 	}
-	response, err := client.Do(request)
+	response, err := providerio.Do(client, request, "x-request-id", evidence, hooks)
 	if err != nil {
-		return nil, providerio.ProviderTransportError(ctx, err)
+		return nil, err
 	}
 	defer response.Body.Close()
-	reader := protocol.CaptureReader{Reader: response.Body, Context: ctx, Evidence: evidence}
-	providerRequestID := response.Header.Get("x-request-id")
-	if evidence != nil {
-		if err := protocol.RecordProviderEvidence(ctx, evidence, protocol.HTTPResponseHead{
-			HTTPStatus: response.StatusCode, ProviderRequestID: providerRequestID, ContentType: response.Header.Get("content-type"),
-		}, false); err != nil {
-			return nil, err
-		}
-		if hooks.ResponseHeadRecorded != nil {
-			hooks.ResponseHeadRecorded()
-		}
-	}
 	if response.StatusCode >= http.StatusBadRequest {
-		body, readErr := io.ReadAll(io.LimitReader(reader, protocol.MaxProviderStreamBytes))
-		if readErr != nil {
-			return nil, providerio.ProviderTransportError(ctx, readErr)
-		}
-		if len(body) > maxProviderErrorBytes {
-			body = append(body[:maxProviderErrorBytes], []byte("[truncated]")...)
-		}
-		return nil, providerio.ProviderStatusError(response, "provider", map[string]any{"http_status": response.StatusCode, "body": string(body)})
+		return nil, providerio.ProviderStatusError(ctx, response, "provider", "x-request-id", protocol.MaxProviderStreamBytes)
 	}
-	result, err := readStream(ctx, io.LimitReader(reader, protocol.MaxProviderStreamBytes), evidence, hooks)
+	result, err := readStream(ctx, response.Body, evidence, hooks)
 	if err != nil {
 		return nil, providerio.ProviderContextError(ctx, err)
 	}
@@ -219,16 +197,10 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 
 func readStream(ctx context.Context, reader io.Reader, evidence protocol.EvidenceSink, hooks protocol.ProviderHooks) (*Response, error) {
 	result := &Response{}
-	lineReader := bufio.NewReader(reader)
-	var dataLines []string
 	seenItemTransitions := map[string]struct{}{}
 	var projector observationProjector
-	dispatch := func() error {
-		if len(dataLines) == 0 {
-			return nil
-		}
-		event, err := decodeProviderEvent(strings.Join(dataLines, "\n"))
-		dataLines = nil
+	dispatch := func(data string, batch *providerio.Batch) error {
+		event, err := decodeProviderEvent(data)
 		if err != nil {
 			return err
 		}
@@ -284,54 +256,36 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 			// rewrite reasoning and add items only in terminal output.
 			result.Terminal = event.Response
 			semanticProgress = true
-			eventErr = errProviderComplete
+			eventErr = providerio.ErrComplete
 		case EventFailed, EventIncomplete, EventError:
 			eventErr = responseFailureError(event, map[string]any{"terminal": event, "events": result.Events})
 		}
 		if evidence != nil {
-			if err := protocol.RecordProviderEvidence(ctx, evidence, payload, semanticProgress, observations...); err != nil {
-				return err
+			var terminal json.RawMessage
+			if event.Type == EventCompleted {
+				terminal = event.ResponseRaw
 			}
-			if semanticProgress && hooks.Progress != nil {
-				if err := hooks.Progress(); err != nil {
-					return err
-				}
-			}
+			batch.Add(protocol.EvidenceRecord{Payload: payload, SemanticProgress: semanticProgress, Observations: observations}, terminal)
 		}
 		return eventErr
 	}
-	for {
-		line, err := lineReader.ReadString('\n')
-		if len(line) > 0 {
-			line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
-			if strings.HasPrefix(line, "data:") {
-				dataLines = append(dataLines, strings.TrimLeft(line[5:], " \t"))
-			} else if line == "" {
-				if dispatchErr := dispatch(); dispatchErr != nil {
-					if errors.Is(dispatchErr, errProviderComplete) {
-						return result, nil
-					}
-					return nil, dispatchErr
-				}
-			}
-		}
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			return nil, providerio.ProviderTransportError(ctx, err)
-		}
+	err := providerio.ReadSSE(ctx, reader, evidence, hooks, protocol.APIStyleResponses, dispatch)
+	if err == io.EOF {
+		return nil, &protocol.ProviderTransientError{Cause: errors.New("provider stream ended without response.completed")}
 	}
-	return nil, &protocol.ProviderTransientError{Cause: errors.New("provider stream ended without response.completed")}
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func responseFailureError(event Event, evidence map[string]any) error {
 	code := responseFailureCode(event)
 	message := responseFailureMessage(event)
-	if code == "server_error" || code == "server_is_overloaded" || code == "model_at_capacity" ||
+	if code == "request_timeout" || code == "server_error" || code == "server_is_overloaded" || code == "model_at_capacity" ||
 		message == "Our servers are currently overloaded. Please try again later." ||
 		message == "Selected model is at capacity. Please try a different model." {
-		return &protocol.ProviderTransientError{Cause: errors.New(message), ExtendedRetry: true}
+		return &protocol.ProviderTransientError{Cause: errors.New(message)}
 	}
 	return &protocol.KnownFailureError{Message: message, Evidence: evidence}
 }
@@ -405,8 +359,6 @@ func providerItemIdentity(item Item) string {
 	}
 	return string(item.Type) + "\x00" + item.ID + "\x00" + item.CallID
 }
-
-var errProviderComplete = errors.New("provider response complete")
 
 func decodeProviderEvent(data string) (Event, error) {
 	var event Event

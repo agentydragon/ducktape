@@ -257,17 +257,17 @@ theorem applyDesc_ok {cur : Option Property}
 /-- Defining a property whose definition succeeds on an existing ordinary
 object completes, and changes only that object. -/
 theorem defineOwn_total {a : Addr} {k : PropertyKey} {d : Desc} {s : State W} {o : Obj}
-    (ho : s.objAt a = some o) (frozen : o.frozen = false) (array : o.array = false) (noView : o.integerView = none) (ordinary : o.proxy = none)
+    (ho : s.objAt a = some o) (frozen : o.extensible = true) (array : o.array = false) (noView : o.integerView = none) (ordinary : o.proxy = none)
     (hr : a.region ≠ 0) (hs : Sized s) {p : Property} (hp : applyDesc (o.props.lookup k) d = .ok (some p)) :
     ∃ t, defineOwn a k d s = .ok () t ∧ Sized t ∧ t.cells = s.cells ∧
       (∀ b, b ≠ a → t.objAt b = s.objAt b) ∧ t.objAt a = some (o.withWrite fun o => { o with props := setOwn o.props k p }) := by
   have index : ownIndexWrite o k = some none := by simp [ownIndexWrite, array, noView]
-  have getObj_eq : (getObj a : M W Obj) s = .ok o s := by simp [getObj, ho, ordinary]
+  have getNonProxyObj_eq : (getNonProxyObj a : M W Obj) s = .ok o s := by simp [getNonProxyObj, ho, ordinary]
   obtain ⟨_, t, hm, ht, _⟩ := total_modifyObj (W := W) a
     (Obj.withWrite fun o' => { o' with props := defineOwnProps none o' k p }) s hs
   have run : (defineOwn a k d : M W Unit) s =
       modifyObj a (Obj.withWrite fun o' => { o' with props := defineOwnProps none o' k p }) s := by
-    simp [defineOwn, M.bind_apply, getObj_eq, frozen, array, index, hp, lift, pure, writeObj_of_region hr] <;> rfl
+    simp [defineOwn, M.bind_apply, getNonProxyObj_eq, frozen, array, index, hp, lift, pure, writeObj_of_region hr] <;> rfl
   refine ⟨t, run.trans hm, ht, by cases hm; rfl, fun b hb => by cases hm; exact objAt_modify s a _ b hb, ?_⟩
   rw [modifyObj_self ho hm]
   rfl
@@ -448,13 +448,13 @@ end
 
 /-- An ordinary extensible object without properties named `names`. -/
 def Fresh (s : State W) (a : Addr) (names : List String) : Prop :=
-  ∃ o, s.objAt a = some o ∧ o.frozen = false ∧ o.array = false ∧ o.integerView = none ∧ o.proxy = none ∧ a.region ≠ 0 ∧
+  ∃ o, s.objAt a = some o ∧ o.extensible = true ∧ o.array = false ∧ o.integerView = none ∧ o.proxy = none ∧ a.region ≠ 0 ∧
     ∀ x ∈ names, o.props.lookup (.str x) = none
 
 /-- An ordinary extensible object whose properties are plain, and configurable
 unless named in `K`. -/
 def PlainOpen (s : State W) (a : Addr) (K : List String) : Prop :=
-  ∃ o, s.objAt a = some o ∧ o.frozen = false ∧ o.array = false ∧ o.integerView = none ∧ o.proxy = none ∧ a.region ≠ 0 ∧
+  ∃ o, s.objAt a = some o ∧ o.extensible = true ∧ o.array = false ∧ o.integerView = none ∧ o.proxy = none ∧ a.region ≠ 0 ∧
     ∀ q ∈ o.props, (q.2.configurable = true ∨ ∃ k ∈ K, q.1 = .str k) ∧ q.2.plain = true
 
 theorem Fresh.of_eq {s t : State W} {a : Addr} {names : List String} (h : Fresh s a names)
@@ -552,7 +552,7 @@ private theorem total_classFunction {proto c : Addr} {F : List String} (env : En
 
 theorem total_makeClassMethod {proto c : Addr} {F : List String} (env : Env) (home : Addr)
     (k : PropertyKey) (affix : String) (f : Func)
-    (h : (∃ name, k = .str name) ∨ ∃ sym, k = .wellKnownSymbol sym) :
+    (h : (∃ name, k = .str name) ∨ ∃ sym, k = .symbol (.wellKnown sym)) :
     TotalR (ClassInv proto c F) (fun v => ∃ a, v = .obj a)
       (makeClassMethod env home k affix f : M W Val) := by
   rcases h with ⟨name, rfl⟩ | ⟨sym, rfl⟩

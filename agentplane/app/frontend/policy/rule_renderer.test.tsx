@@ -7,7 +7,7 @@ import { expect, it } from "vitest";
 
 import { CredentialSchema, type Credential } from "../../../egress/api/rules/egress_rules_pb";
 import { RuleSchema, type Rule } from "../../../policy/api/v1alpha1/policy_types_pb";
-import { PolicyRulePreview, PolicyRuleRenderer } from "./rule_renderer";
+import { PolicyRulePreview, PolicyRuleRenderer, policyRuleTitle } from "./rule_renderer";
 
 async function mountRules(
   rules: Rule[],
@@ -72,6 +72,14 @@ it("renders every supported rule family with its configured scope and restrictio
     fromJson(RuleSchema, {
       type: "action_auto_approve",
       policy: {
+        type: "exact_actions",
+        executionProfileId: "action_service",
+        actions: { test_group: ["profiled_write"] },
+      },
+    }),
+    fromJson(RuleSchema, {
+      type: "action_auto_approve",
+      policy: {
         type: "argument_schema",
         actions: { test_group: ["write_value"] },
         schema: { type: "object", required: ["value"], properties: { value: { const: "test-value" } } },
@@ -109,7 +117,11 @@ it("renders every supported rule family with its configured scope and restrictio
     fromJson(RuleSchema, {
       type: "environment",
       operations: ["resume", "bind_session"],
-      environments: [{ sandbox: { name: "test-sandbox" } }, { boundIdentity: { self: true } }],
+      environments: [
+        { sandbox: { name: "test-sandbox" } },
+        { boundIdentity: { self: true } },
+        { boundIdentity: { name: "worker", uid: "10000000-0000-4000-8000-000000000001" } },
+      ],
     }),
     fromJson(RuleSchema, {
       type: "kubernetes_role_binding",
@@ -144,12 +156,14 @@ it("renders every supported rule family with its configured scope and restrictio
   try {
     for (const label of [
       "Exact group and Action names; arguments do not narrow this rule.",
+      "Execution profile · action_service",
       "Argument JSON Schema",
       "test-owner/test-repo",
       "unauthenticated GitHub lookup",
       "light.test_room: turn_on, turn_off",
       "inbox tag test-group",
       "bound Identity of the binding subject",
+      "bound Identity worker (UID 10000000-0000-4000-8000-000000000001)",
       "test-reader",
       "test-cluster-reader",
       "refs/heads/test-*",
@@ -159,11 +173,23 @@ it("renders every supported rule family with its configured scope and restrictio
     ]) {
       expect(container.textContent).toContain(label);
     }
-    expect(container.querySelectorAll('[data-policy-rule="action_auto_approve"]')).toHaveLength(5);
-    expect(container.querySelectorAll("button")).toHaveLength(11);
+    expect(container.querySelectorAll('[data-policy-rule="action_auto_approve"]')).toHaveLength(6);
+    expect(container.querySelectorAll("button")).toHaveLength(12);
   } finally {
     await unmount(container, root);
   }
+});
+
+it("includes the selected execution profile in the policy rule list title", () => {
+  const rule = fromJson(RuleSchema, {
+    type: "action_auto_approve",
+    policy: {
+      type: "exact_actions",
+      executionProfileId: "action_service",
+      actions: { test_group: ["profiled_write"] },
+    },
+  });
+  expect(policyRuleTitle(rule)).toContain("action_service");
 });
 
 it("shows unsupported rule schemas as an explicit JSON fallback", async () => {
@@ -266,6 +292,14 @@ it("keeps compact previews presentational and preserves the caller's egress diag
             },
           })}
         />
+        <PolicyRulePreview
+          rule={fromJson(RuleSchema, {
+            type: "postgres",
+            credentialRef: { name: "db-reader" },
+            postgres: { host: "db.test.example", port: 5432, username: "reader", databases: ["app"] },
+          })}
+          egressResolution="resolves for egress"
+        />
       </MantineProvider>
     );
   });
@@ -275,6 +309,7 @@ it("keeps compact previews presentational and preserves the caller's egress diag
     expect(container.textContent).toContain("Scope shortened; expand the PolicySet for all configured fields.");
     expect(container.textContent).toContain("resolution unavailable for this version");
     expect(container.textContent).toContain("API https://api.github.com");
+    expect(container.textContent).toContain("resolves for egress");
     const preview = container.querySelector('[data-policy-rule-preview="egress"]');
     const summary = preview?.children[0];
     expect(summary?.children[0]?.textContent).toBe("Egress");
@@ -308,6 +343,96 @@ it("preserves credential metadata and safe target labels for egress rules", asyn
   try {
     expect(container.textContent).toContain("test-api-token: Test-only API credential metadata.");
     expect(container.textContent).toContain("scheme token · Authorization · Bearer");
+  } finally {
+    await unmount(container, root);
+  }
+});
+
+it("renders PostgreSQL fields without duplicating backend validation", async () => {
+  const privatePlaceholder = "do-not-render-postgres-placeholder";
+  const credential = fromJson(CredentialSchema, {
+    name: "test-postgres-login",
+    description: "Login for the test application database.",
+    placeholder: privatePlaceholder,
+    targets: [{ method: "METHOD_POSTGRES_PASSWORD" }],
+  });
+  const { container, root } = await mountRules(
+    [
+      fromJson(RuleSchema, {
+        type: "postgres",
+        credentialRef: { name: "test-postgres-login" },
+        postgres: {
+          host: "db.internal.test.example",
+          port: 5432,
+          username: "app_reader",
+          databases: ["app", "metrics"],
+          clusterInternal: true,
+        },
+      }),
+      fromJson(RuleSchema, {
+        type: "postgres",
+        credentialRef: { name: "test-postgres-login" },
+        postgres: {
+          host: "db.internal.test.example",
+          port: 5432,
+          username: " ",
+          databases: ["\t"],
+        },
+      }),
+      fromJson(RuleSchema, {
+        type: "postgres",
+        credentialRef: { name: "test-postgres-login" },
+      }),
+      fromJson(RuleSchema, {
+        type: "postgres",
+        credentialRef: { name: "test-postgres-login" },
+        postgres: { host: "db.internal.test.example", port: 5432, databases: ["app"] },
+      }),
+      fromJson(RuleSchema, {
+        type: "postgres",
+        postgres: {
+          host: "db.internal.test.example",
+          port: 5432,
+          username: "app_reader",
+          databases: ["app"],
+        },
+      }),
+      fromJson(RuleSchema, {
+        type: "postgres",
+        credentialRef: { name: "test-postgres-login" },
+        postgres: { host: "db.internal.test.example", port: 0, username: "x".repeat(64), databases: [] },
+      }),
+    ],
+    new Map([["test-postgres-login", credential]])
+  );
+  try {
+    const postgresRules = container.querySelectorAll('[data-policy-rule="postgres"]');
+    const postgresRule = postgresRules[0];
+    expect(postgresRule?.textContent).toContain("PostgreSQL host");
+    expect(postgresRule?.textContent).toContain("db.internal.test.example");
+    expect(postgresRule?.textContent).toContain("5432");
+    expect(postgresRule?.textContent).toContain("Login role");
+    expect(postgresRule?.textContent).toContain("app_reader");
+    expect(postgresRule?.textContent).toContain("app, metrics");
+    expect(postgresRule?.textContent).toContain("Private-address refusal is lifted for this host");
+    expect(postgresRule?.textContent).toContain("test-postgres-login: Login for the test application database.");
+    expect(postgresRule?.textContent).toContain("postgres password");
+    expect(container.textContent).not.toContain(privatePlaceholder);
+
+    expect(postgresRules[1]?.querySelector(".ui-code-block")).toBeNull();
+    expect(postgresRules[1]?.textContent).toContain('" "');
+    expect(postgresRules[1]?.textContent).toContain('"\\t"');
+    expect(postgresRules[1]?.textContent).toContain("Private-address refusal remains in force.");
+
+    expect(postgresRules[3]?.textContent).toContain('""');
+    expect(postgresRules[4]?.textContent).toContain("Credential reference");
+    expect(postgresRules[4]?.textContent).toContain("none");
+    expect(postgresRules[5]?.textContent).toContain("x".repeat(64));
+    expect(postgresRules[5]?.textContent).toContain("Port");
+    expect(postgresRules[5]?.textContent).toContain("0");
+    const fallbacks = container.querySelectorAll('[data-policy-rule="postgres"] .ui-code-block');
+    expect(fallbacks).toHaveLength(1);
+    expect(container.textContent).toContain("Unsupported rule type or schema. JSON configuration fallback:");
   } finally {
     await unmount(container, root);
   }

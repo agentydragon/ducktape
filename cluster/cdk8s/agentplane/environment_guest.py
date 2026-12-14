@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.env import config as configuration
@@ -19,29 +19,22 @@ from agentplane.env.config import (
     SystemdEnvironment,
 )
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI, MTLS, TLS
-from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT
 from agentplane.session_instructions.platform_instructions import SessionRuntime
 from cluster.cdk8s.agentplane import history_service, llm_ingress, platform_routes, sandbox_pod, telemetry
 from cluster.cdk8s.agentplane.codex_config import codex_config
 from cluster.cdk8s.agentplane.environment import Environment
+from cluster.cdk8s.agentplane.guest_contract import GuestContract
 from cluster.cdk8s.agentplane.platform_instructions import agent_cli_environment, platform_instructions, service_urls
-from cluster.cdk8s.cert_manager import cluster_ca
 
 _ENVIRONMENT_RUNTIME_PORT = 9090
-_ENVIRONMENT_RUNTIME_TLS_PATH = "/run/agentplane/environment-runtime-tls"
-_ENVIRONMENT_RUNTIME_TRUST_PATH = "/run/agentplane/environment-runtime-trust"
-# agentplane/env/images/vm_guest_contract.json `environment_runtime_workload_trust`: the workload CA
-# alone, which the Sandbox Controller attaches and which verifies the Gateway's client SVID.
-_ENVIRONMENT_RUNTIME_WORKLOAD_TRUST_PATH = "/run/agentplane/environment-runtime-workload-trust"
-_ENVIRONMENT_RUNTIME_ENV_FILE = "environment-runtime.env"
 
 
 def guest_config_data(
     env: Environment,
     *,
     gateway: str,
+    guest_contract: GuestContract,
     workload_api_socket: str | None = None,
-    block_devices: Sequence[str],
     session_reconcile_concurrency: int | None = None,
     codex_readiness: CodexReadiness | None = None,
     codex_config_values: Mapping[str, CodexConfigValue],
@@ -50,6 +43,11 @@ def guest_config_data(
     if resources is None:
         raise ValueError("VM Sandboxes require vm_resources")
     namespace = env.namespace
+    disks = guest_contract["disks"]
+    state = guest_contract["state"] if "state" in guest_contract else disks["state"]
+    runtime_tls = guest_contract["environment_runtime_tls"]
+    runtime_trust = guest_contract["environment_runtime_trust"]
+    files = guest_contract["files"]
 
     def guest_address(port: int) -> str:
         return f"{gateway}:{port}"
@@ -66,19 +64,22 @@ def guest_config_data(
         version=3,
         session_reconcile_concurrency=session_reconcile_concurrency,
         codex_readiness=codex_readiness,
-        state_dir="/state",
-        workspace_root=WORKSPACE_ROOT,
-        initialization_cwd=WORKSPACE_ROOT,
+        state_dir=state["mount"],
+        workspace_root=disks["workspace"]["mount"],
+        initialization_cwd=disks["workspace"]["mount"],
         control=EnvironmentRuntimeControl(
             listen_address=f"0.0.0.0:{_ENVIRONMENT_RUNTIME_PORT}",
             security=MTLS(
                 tls=TLS(workload_api_socket=workload_api_socket)
                 if workload_api_socket
                 else TLS(
-                    cert_file=f"{_ENVIRONMENT_RUNTIME_TLS_PATH}/tls.crt",
-                    key_file=f"{_ENVIRONMENT_RUNTIME_TLS_PATH}/tls.key",
-                    ca_file=f"{_ENVIRONMENT_RUNTIME_TRUST_PATH}/{cluster_ca.BUNDLE_KEY}",
-                    client_ca_file=f"{_ENVIRONMENT_RUNTIME_WORKLOAD_TRUST_PATH}/{cluster_ca.BUNDLE_KEY}",
+                    cert_file=f"{runtime_tls['runtime_path']}/tls.crt",
+                    key_file=f"{runtime_tls['runtime_path']}/tls.key",
+                    ca_file=f"{runtime_trust['mount']}/{runtime_trust['key']}",
+                    client_ca_file=(
+                        f"{guest_contract['environment_runtime_workload_trust']['mount']}/"
+                        f"{guest_contract['environment_runtime_workload_trust']['key']}"
+                    ),
                 )
             ),
         ),
@@ -98,10 +99,10 @@ def guest_config_data(
                 **network,
                 **env.sandbox_workload_env,
                 **agent_cli_environment(service_urls(env, egress_host=gateway)),
-                "HOME": "/state/home",
+                "HOME": f"{state['mount']}/home",
                 "USER": "agent",
                 "LOGNAME": "agent",
-                "PATH": "/run/current-system/sw/bin:/run/agentplane/environment/bin",
+                "PATH": f"/run/current-system/sw/bin:{disks['runtime']['mount']}/bin",
                 "TZDIR": "/usr/share/zoneinfo",
                 "JAVA_TOOL_OPTIONS": f"-Djavax.net.ssl.trustStore={JAVA_TRUST_STORE} -Djavax.net.ssl.trustStoreType=PKCS12",
             }
@@ -114,13 +115,13 @@ def guest_config_data(
             console_autologin=env.vm_console_autologin,
             agent_uid=107,
             agent_gid=107,
-            block_devices=block_devices,
+            block_devices=(disks["workspace"]["device"],),
             executor=env.vm_executor,
         ),
     )
     return {
-        "environment-runtime.json": config.model_dump_json(exclude_none=True),
-        _ENVIRONMENT_RUNTIME_ENV_FILE: "".join(
+        files["runtime_config"]: config.model_dump_json(exclude_none=True),
+        files["runtime_environment"]: "".join(
             f'{name}="{value}"\n'
             for name, value in sorted(
                 telemetry.service_environment(

@@ -6,7 +6,8 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasGenerator, BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
 
 from agentplane.env.runtime.harness import Harness
 
@@ -39,19 +40,20 @@ class ThreadView(BaseModel):
 
 
 class ThreadMetadata(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", alias_generator=AliasGenerator(validation_alias=to_camel))
 
-    thread_id: UUID = Field(validation_alias="threadId")
-    created_at: datetime = Field(validation_alias="createdAt")
+    thread_id: UUID
+    created_at: datetime
     name: str | None = None
-    archived: bool = False
 
     @property
     def id(self) -> UUID:
         return self.thread_id
 
 
-def thread_view_from_proto_json(metadata: dict[str, object], summary: dict[str, object]) -> ThreadView:
+def thread_view_from_proto_json(
+    metadata: dict[str, object], summary: dict[str, object], *, archived: bool = False
+) -> ThreadView:
     """Compose the generated App Thread metadata and History summary for test clients."""
     attached = summary.get("attached")
     attachment = attached if isinstance(attached, dict) else {}
@@ -83,7 +85,7 @@ def thread_view_from_proto_json(metadata: dict[str, object], summary: dict[str, 
             "cwd": spec.get("cwd"),
             "created_at": metadata["createdAt"],
             "name": metadata.get("name"),
-            "archived": metadata.get("archived", False),
+            "archived": archived,
             "last_cursor": int(str(summary.get("foldedThrough", "0"))),
             "last_event_at": summary.get("lastEventAt"),
             "last_model_activity_at": summary.get("lastModelActivityAt"),

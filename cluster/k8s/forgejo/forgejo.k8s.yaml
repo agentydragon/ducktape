@@ -359,7 +359,7 @@ spec:
         APP_NAME: "Forgejo: Beyond coding. We forge."
         RUN_MODE: prod
         actions:
-          ENABLED: true
+          ENABLED: false
         cache:
           ADAPTER: redis
           ENABLED: true
@@ -401,6 +401,8 @@ spec:
           SSH_DOMAIN: git.allegedly.works
           SSH_PORT: 2222
           START_SSH_SERVER: true
+        service:
+          DISABLE_REGISTRATION: true
         session:
           PROVIDER: db
         storage:

@@ -3,11 +3,11 @@ package settings
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/url"
 	"os"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -16,7 +16,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
-	"gopkg.in/yaml.v3"
 )
 
 // Config is the app's complete deployment-authored settings file plus explicit runtime Secret inputs.
@@ -123,25 +122,17 @@ type OperatorOIDCConfig struct {
 // SandboxPresetNames lists the Sandbox presets in settings-file order, then any others by name.
 func (c Config) SandboxPresetNames() []string {
 	names := make([]string, 0, len(c.SandboxPresets))
-	seen := make(map[string]struct{}, len(c.SandboxPresets))
-	for _, name := range c.sandboxPresetOrder {
-		if _, exists := c.SandboxPresets[name]; !exists {
-			continue
-		}
-		if _, ok := seen[name]; ok {
-			continue
-		}
-		seen[name] = struct{}{}
-		names = append(names, name)
-	}
-	remaining := make([]string, 0, len(c.SandboxPresets)-len(names))
+	remaining := make(map[string]struct{}, len(c.SandboxPresets))
 	for name := range c.SandboxPresets {
-		if _, ok := seen[name]; !ok {
-			remaining = append(remaining, name)
+		remaining[name] = struct{}{}
+	}
+	for _, name := range c.sandboxPresetOrder {
+		if _, ok := remaining[name]; ok {
+			names = append(names, name)
+			delete(remaining, name)
 		}
 	}
-	sort.Strings(remaining)
-	return append(names, remaining...)
+	return append(names, slices.Sorted(maps.Keys(remaining))...)
 }
 
 func defaultConfig() Config {
@@ -167,7 +158,6 @@ func defaultConfig() Config {
 // Load reads the required deployment settings and explicit runtime Secret inputs.
 func Load() (Config, error) {
 	c := defaultConfig()
-	var sandboxPresetOrder []string
 	path := os.Getenv("AGENTPLANE_CONFIG_FILE")
 	if path == "" {
 		return Config{}, errors.New("AGENTPLANE_CONFIG_FILE is required")
@@ -177,7 +167,10 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("could not read app settings file: %w", err)
 	}
 	// Keep Viper's weak scalar conversions for compatibility with existing settings files.
-	rawSettings, err := configfile.DecodeMapstructureYAML(contents, &c, configfile.MapstructureOptions{WeaklyTypedInput: true})
+	document, err := configfile.DecodeMapstructureYAML(contents, &c, configfile.MapstructureOptions{
+		IgnoreUnknownFields: true, WeaklyTypedInput: true,
+		ForbiddenPaths: []string{"token_subjects", "token_audience", "database_url"},
+	})
 	if err != nil {
 		switch {
 		case errors.Is(err, configfile.ErrInvalidYAML):
@@ -188,16 +181,15 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("invalid app settings: %w", err)
 		}
 	}
-	sandboxPresetOrder = yamlMappingKeys(contents, "sandbox_presets")
 	c.DatabaseURL = os.Getenv("AGENTPLANE_DATABASE_URL")
 	if c.LogLevels == nil {
 		c.LogLevels = map[string]string{}
 	}
-	models, _ := rawSection(rawSettings, "models")
-	if !rawHasKey(models, "models") {
+	models, _ := rawField(document.Fields, "models")
+	if _, ok := rawField(models, "models"); !ok {
 		return Config{}, errors.New("models.models is required")
 	}
-	if !rawHasKey(models, "harnesses") {
+	if _, ok := rawField(models, "harnesses"); !ok {
 		return Config{}, errors.New("models.harnesses is required")
 	}
 	c.Models.NormalizeHarnessNames()
@@ -205,40 +197,16 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("invalid OIDC settings: %w", err)
 	}
-	c.applyDefaults(rawSettings)
+	c.applyDefaults(document.Fields)
 	if err := c.validate(); err != nil {
 		return Config{}, err
 	}
-	c.sandboxPresetOrder = sandboxPresetOrder
+	c.sandboxPresetOrder = document.SectionKeys("sandbox_presets")
 	return c, nil
 }
 
-func yamlMappingKeys(contents []byte, section string) []string {
-	var document yaml.Node
-	if err := yaml.Unmarshal(contents, &document); err != nil || len(document.Content) == 0 {
-		return nil
-	}
-	root := document.Content[0]
-	if section != "" {
-		for index := 0; index+1 < len(root.Content); index += 2 {
-			if root.Content[index].Value == section {
-				root = root.Content[index+1]
-				break
-			}
-		}
-	}
-	if root.Kind != yaml.MappingNode {
-		return nil
-	}
-	keys := make([]string, 0, len(root.Content)/2)
-	for index := 0; index+1 < len(root.Content); index += 2 {
-		keys = append(keys, root.Content[index].Value)
-	}
-	return keys
-}
-
-func rawSection(raw map[string]any, key string) (any, bool) {
-	for name, value := range raw {
+func rawField(raw any, key string) (any, bool) {
+	for name, value := range rawMap(raw) {
 		if strings.EqualFold(name, key) {
 			return value, true
 		}
@@ -261,34 +229,20 @@ func rawMap(value any) map[string]any {
 	return result
 }
 
-func rawHasKey(value any, key string) bool {
-	for name := range rawMap(value) {
-		if strings.EqualFold(name, key) {
-			return true
-		}
-	}
-	return false
-}
-
 func (c *Config) applyDefaults(raw map[string]any) {
 	if langfuse := c.FrontendConfig.LangfuseSearch; langfuse != nil {
-		frontend, _ := rawSection(raw, "frontend_config")
-		settings, _ := rawSection(rawMap(frontend), "langfuse_search")
-		if !rawHasKey(settings, "session_metadata_key") {
+		frontend, _ := rawField(raw, "frontend_config")
+		settings, _ := rawField(frontend, "langfuse_search")
+		if _, ok := rawField(settings, "session_metadata_key"); !ok {
 			langfuse.SessionMetadataKey = "attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id"
 		}
 	}
-	threadPresets, _ := rawSection(raw, "thread_presets")
+	section, _ := rawField(raw, "thread_presets")
+	threadPresets := rawMap(section)
 	for name, preset := range c.ThreadPresets {
-		fields := rawMap(threadPresets)[name]
-		if !rawHasKey(fields, "cwd") {
+		fields := threadPresets[name]
+		if _, ok := rawField(fields, "cwd"); !ok {
 			preset.CWD = "/state/workspaces/{session_id}"
-		}
-		if !rawHasKey(fields, "instructions") {
-			preset.Instructions = ""
-		}
-		if !rawHasKey(fields, "setup_script") {
-			preset.SetupScript = ""
 		}
 		c.ThreadPresets[name] = preset
 	}

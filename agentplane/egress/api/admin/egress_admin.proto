@@ -32,12 +32,16 @@ message Unauthenticated {}
 // Whose decisions to read. Absent is invalid, so a caller never reads the unauthenticated refusals
 // by leaving a field out.
 message DecisionFilter {
+  reserved 3;
+  reserved "identity";
+
   oneof scope {
     // A ServiceAccount subject.
     agentplane.proto.ServiceAccount subject = 1;
     Unauthenticated unauthenticated = 2;
-    // An Identity; its decisions span every incarnation of the name.
-    IdentitySubject identity = 3;
+    // Exact Identity UID; a supplied name must also match. Legacy decisions without a recorded UID are not included.
+    agentplane.proto.Identity exact_identity = 4;
+    agentplane.proto.IdentitySelector identity_selector = 5;
   }
 }
 
@@ -91,6 +95,8 @@ message Decision {
   // The ServiceAccount the proxy acted as on the API server by impersonation, when it did. The API
   // server's audit log names the proxy as the original user.
   agentplane.proto.ServiceAccount impersonated = 13;
+  // Empty for legacy decisions and non-Identity subjects.
+  string identity_uid = 15;
 }
 
 message ListDecisionsRequest {

@@ -119,19 +119,21 @@ from agentplane.system_tests.driver.native_auth import (
 )
 from agentplane.system_tests.k3s.namespaces import CREDENTIALS_NAMESPACE, NAMESPACE
 from agentplane.system_tests.vm import block_storage, configuration as vm_configuration, guest_root
-from cluster.cdk8s import agent_access_profiles as access, public_web_pki
+from cluster.cdk8s import public_web_pki
 from cluster.cdk8s.agentplane import (
     actions,
     app as app_component,
     app_settings,
     central_sampler_workload,
     command_sandbox,
+    docs,
     egress,
     environment_firecracker,
     environment_guest,
     environment_sandbox,
     environment_service,
     environment_vm,
+    guest_contract,
     history_service,
     launcher_relay,
     llm_ingress,
@@ -346,6 +348,8 @@ def app_props(
                     project_id="fixture-project",
                     sandbox_namespace_metadata_key="fixture_namespace",
                     sandbox_service_account_metadata_key="fixture_service_account",
+                    sandbox_identity_metadata_key="fixture_identity",
+                    sandbox_identity_uid_metadata_key="fixture_identity_uid",
                 ),
             ),
         ),
@@ -356,6 +360,9 @@ def central_sampler_props(
     models: Sequence[Route], *, executor_reconnect_timeout_seconds: int | None = None
 ) -> CentralSamplerProps:
     return CentralSamplerProps(
+        keep_http_bodies_after_export=False,
+        http_body_gc_batch_size=64,
+        http_body_gc_interval_s=60,
         admin_service_callers=(GATEWAY_SESSIONS_URI,),
         actions=ActionsConfig(
             target=ACTIONS_SERVICE.authority,
@@ -448,11 +455,18 @@ def environment(
         # debounce deadlines. Keep batching enabled without a minute-long wait per notice.
         runtime_catalog=runtime_catalog(routes),
         settle_deltas=True,
+        history_commit_entry_limit=128,
+        history_commit_byte_limit=1 << 20,
+        history_frame_queue_limit=16,
         central_sampler=central_sampler,
+        history_http_body_retention="7d" if central_sampler is not None else None,
+        history_http_body_gc_batch_size=1000 if central_sampler is not None else None,
+        history_http_body_gc_interval_s=60 if central_sampler is not None else None,
         llm_ingress=LlmIngressProps(
             litellm_key_secret_name=_LITELLM_KEY_SECRET, models=model_configs(routes), codex_routes=routes.codex
         ),
         egress=EgressProps(
+            basic_action_rules=(egress.unprofiled_session_rule(),),
             ca_secret_name=_EGRESS_CA,
             credentials_namespace=CREDENTIALS_NAMESPACE,
             replicas=_ONE_REPLICA,
@@ -669,6 +683,7 @@ def add_backend_services(
         if include_history_and_notifications
         else [llm_ingress.service(env.namespace)]
     )
+    docs.Docs(chart, "docs", env, image="git.allegedly.works/ducktape-ci/agentplane-docs-base:unset", placement=None)
     egress.Egress(
         chart,
         "egress",
@@ -687,6 +702,7 @@ def add_backend_services(
             runner_gateway.sessions_service(env.namespace),
             environment_service.environments_service(env.namespace),
             actions.service(NAMESPACE),
+            docs.tls_service(env.namespace),
         ],
     )
     notifications_caller = (
@@ -695,18 +711,16 @@ def add_backend_services(
         else {}
     )
     orchestration_caller = actions.orchestration_callers(env)
-    environment_service_delegation_actor = (
-        ServiceAccountRef(namespace=NAMESPACE, name=actions.NAME) if env.actions.orchestration_v1 is not None else None
-    )
+    actions_actor = ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
     gateway_callers = platform_callers | notifications_caller
     runner_gateway_workload.add_service(chart, env)
     runner_gateway_workload.RunnerGateway(
         chart,
         "sessions",
         env,
-        dispatcher_callers=gateway_callers | orchestration_caller,
+        dispatcher_callers=gateway_callers | orchestration_caller | actions.session_dispatcher_callers(env),
         orchestration_callers=orchestration_caller,
-        delegation_actor=environment_service_delegation_actor,
+        delegation_actor=actions_actor if actions.session_dispatcher_delegation_enabled(env) else None,
         database_url=Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace),
         sessions_image="git.allegedly.works/ducktape-ci/agentplane-sessions:unset",
         registry_secret_name=None,
@@ -721,8 +735,11 @@ def add_backend_services(
             "history-service",
             env,
             database_url=Database.HISTORY.url(chart, namespace=env.namespace),
-            callers=platform_callers | notifications_caller | orchestration_caller,
-            delegation_actor=environment_service_delegation_actor,
+            callers=platform_callers
+            | notifications_caller
+            | orchestration_caller
+            | actions.history_service_callers(env),
+            delegation_actor=actions_actor if actions.history_service_delegation_enabled(env) else None,
             placement=None,
             registry_secret_name=None,
             container_env=database_env,
@@ -739,7 +756,7 @@ def add_backend_services(
             launchers=orchestration_caller,
             operator_service_callers=sandbox_controller.OPERATOR_SERVICE_CALLERS,
             wake_service_callers=sandbox_controller.WAKE_SERVICE_CALLERS,
-            delegate_to_actions=environment_service_delegation_actor is not None,
+            delegate_to_actions=actions.environment_service_delegation_enabled(env),
         ),
         runtime_proxy_readers=(RUNTIME_PROXY_TEST_READER_URI,),
         database_url=Database.ENVIRONMENTS.url(chart, namespace=env.namespace),
@@ -759,9 +776,7 @@ def add_backend_services(
         history=history_service.service(NAMESPACE),
         dispatcher=runner_gateway.sessions_service(NAMESPACE),
         environment_service_endpoint=(
-            environment_service.environments_service(NAMESPACE)
-            if environment_service_delegation_actor is not None
-            else None
+            environment_service.environments_service(NAMESPACE) if actions.environment_service_required(env) else None
         ),
         placement=None,
         registry_secret_name=None,
@@ -968,7 +983,7 @@ def add_vm_templates(
     config_data = environment_guest.guest_config_data(
         env,
         gateway=launcher_relay.GUEST_GATEWAY,
-        block_devices=("/dev/disk/by-id/virtio-workspace",),
+        guest_contract=guest_contract.KUBEVIRT,
         codex_readiness=_VM_CODEX_READINESS,
         codex_config_values=_CODEX_CONFIG,
     )
@@ -1063,13 +1078,6 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         secret_name="policy-manager-test-workload-tls",
         uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     )
-    tool_config_grant = sandbox_pod.tool_config_grant(NAMESPACE)
-    PolicySet(
-        chart,
-        f"policy-set-{sandbox_pod.TOOL_CONFIG_GRANT}",
-        metadata=ApiObjectMetadata(name=sandbox_pod.TOOL_CONFIG_GRANT, namespace=NAMESPACE),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=access.rules_for_grants([tool_config_grant]))),
-    )
     controller = policy_controller.PolicyController(
         chart,
         "policy-controller",
@@ -1103,7 +1111,7 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         "policy-controller-rbac",
         env,
         account=controller.account,
-        assignable_grants=[tool_config_grant],
+        assignable_grants=[],
         accounts_namespace=kubernetes_accounts_namespace(NAMESPACE),
         workload_namespaces={NAMESPACE},
     )

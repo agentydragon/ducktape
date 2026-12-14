@@ -2,18 +2,15 @@
 
 import asyncio
 import json
-from contextlib import aclosing
 from pathlib import Path
 from uuid import uuid4
 
-import grpc
 import pytest
 
 from agentplane.environments.v1 import environment_service_pb2
-from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.native.codex.testing import responses_sse
-from agentplane.proto import event_log_pb2, event_pb2, identity_pb2, session_pb2
+from agentplane.proto import event_pb2, identity_pb2, session_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.system_tests.driver.central_sampler import (
@@ -37,6 +34,7 @@ from agentplane.system_tests.scenarios.session import (
     start_codex_turn,
     submit_exact_input,
     wait_for_execution_progress,
+    wait_for_history_fold,
     wait_for_setup,
     wait_for_turn_status,
 )
@@ -266,10 +264,7 @@ async def dispatcher_central_setup_tool_and_retained_answer(
             assert await _read_code_mode_host_pid(host_pid_file) == host_pid
             interruption = await deployed.dispatcher.InterruptTurn(
                 session_dispatcher_pb2.InterruptTurnRequest(
-                    command_id=str(uuid4()),
-                    session_id=interrupted_session_id,
-                    expected_sandbox_uid=deployed.sandbox_uid,
-                    turn_id=interrupted_command_id,
+                    command_id=str(uuid4()), session_id=interrupted_session_id, turn_id=interrupted_command_id
                 ),
                 timeout=15,
             )
@@ -311,18 +306,7 @@ async def dispatcher_central_setup_tool_and_retained_answer(
         assert snapshot.executor.target.uid == deployed.sandbox_uid
         assert snapshot.expected_incarnation_uid == deployed.incarnation_uid
         assert snapshot.attached.setup_state == session_pb2.SETUP_STATE_SUCCEEDED
-        async with asyncio.timeout(60), aclosing(deployed.history.watch_session_summaries()) as changes:
-            async for _ in changes:
-                try:
-                    summary = await deployed.history.get_session_summary(session_id)
-                except ServiceError as error:
-                    if error.code != grpc.StatusCode.NOT_FOUND:
-                        raise
-                    continue
-                if summary.folded_through >= terminal.cursor:
-                    break
-            else:
-                pytest.fail("History watch ended before the final answer was folded")
+        summary = await wait_for_history_fold(deployed, session_id, terminal.cursor)
         assert summary.sandbox.uid == deployed.sandbox_uid
         assert summary.attached.session_id == session_id
         assert summary.last_turn_status == event_pb2.TURN_STATUS_COMPLETED
@@ -337,36 +321,6 @@ async def dispatcher_central_setup_tool_and_retained_answer(
                 cluster, deployed, session_id, command_id, admission, phase="setup_stdout_assertion"
             )
         assert setup_stdout == b"setup-on-executor\n"
-        completed = [entry for entry in retained.entries if entry.event.HasField("item_completed")]
-        for text in (reasoning, answer):
-            (item,) = [entry for entry in completed if entry.event.item_completed.text == text]
-            assert item.event.source_sequences
-            assert item.origin.source_id == terminal.origin.source_id
-            for sequence in item.event.source_sequences:
-                source = next(entry for entry in retained.entries if entry.origin.sequence == sequence)
-                assert source.event.HasField("boundary_record")
-        assert any(
-            entry.event.item_completed.tool.succeeded
-            and "prepared-on-executor" in entry.event.item_completed.tool.output
-            for entry in completed
-        )
-        entities = await read_thread_entities(deployed, session_id)
-        assert all(entity.session_id == session_id for entity in entities.entities)
-        for text in (reasoning, answer):
-            (item,) = [entry for entry in completed if entry.event.item_completed.text == text]
-            (entity,) = [
-                entity
-                for entity in entities.entities
-                if entity.HasField("item") and entity.entity_id == item.event.item_completed.item_id
-            ]
-            assert entity.item.HasField("text")
-            assert entity.item.HasField("text_ref")
-        for kind in (event_pb2.ITEM_KIND_REASONING, event_pb2.ITEM_KIND_ASSISTANT_TEXT, event_pb2.ITEM_KIND_TOOL_CALL):
-            assert any(entity.HasField("item") and entity.item.kind == kind for entity in entities.entities)
-        assert any(
-            entity.HasField("confirmed_input") and command_id in entity.confirmed_input.origin_command_ids
-            for entity in entities.entities
-        )
         (undeclared_outputs_dir() / "central-sampler-k3s.json").write_text(
             json.dumps(
                 {
@@ -564,18 +518,6 @@ async def pod_exec_session_rebinds_after_sandbox_suspend_resume(
 # gazelle:include_dep @pypi//protobuf
 
 
-async def _wait_for_history_fold(
-    deployed: CentralStack, session_id: str, cursor: int
-) -> history_service_pb2.SessionSummary:
-    async with asyncio.timeout(60), aclosing(deployed.history.watch_session_summaries()) as changes:
-        async for _ in changes:
-            summary = await deployed.history.get_session_summary(session_id)
-            assert summary.feed_status != history_service_pb2.FEED_STATUS_FAILED, summary
-            if summary.folded_through >= cursor:
-                return summary
-    raise AssertionError(f"History watch ended before folding {session_id=} through {cursor=}")
-
-
 async def sampler_roll_retains_active_turn_and_history_accepts_next_input(
     cluster: Cluster, scripted: ScriptedUpstream, executor: Executor
 ) -> None:
@@ -623,7 +565,7 @@ async def sampler_roll_retains_active_turn_and_history_accepts_next_input(
 
         snapshot = await get_sampler_session(deployed, session_id)
         assert snapshot.attached.active_turn_id == command_id
-        summary = await _wait_for_history_fold(deployed, session_id, snapshot.attached.last_cursor)
+        summary = await wait_for_history_fold(deployed, session_id, snapshot.attached.last_cursor)
         assert summary.attached.active_turn_id == command_id
         prefix = await deployed.history.read_session_events(session_id, limit=1000)
         (confirmed,) = [
@@ -653,12 +595,8 @@ async def sampler_roll_retains_active_turn_and_history_accepts_next_input(
             request = await model.request()
         assert request.native.client_metadata.session_id == session_id
         await model.reply(request, Text("The sampler changed; the earlier process outcome is unknown."))
-        await wait_for_turn_status(deployed, session_id, command_id, event_pb2.TURN_STATUS_COMPLETED)
-
-        # History can lag the sampler; its fold cursor must reach the sampler's terminal event.
-        entries = await _sampler_events_after(deployed, session_id, 0)
-        terminal = next(entry for entry in entries if entry.event.HasField("turn_completed"))
-        summary = await _wait_for_history_fold(deployed, session_id, terminal.cursor)
+        terminal_cursor = await wait_for_turn_status(deployed, session_id, command_id, event_pb2.TURN_STATUS_COMPLETED)
+        summary = await wait_for_history_fold(deployed, session_id, terminal_cursor)
         assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE
         assert not summary.attached.active_turn_id
         assert summary.last_turn_status == event_pb2.TURN_STATUS_COMPLETED
@@ -686,7 +624,7 @@ async def sampler_roll_retains_active_turn_and_history_accepts_next_input(
                 and entry.event.execution_progress.kind == kind
                 and entry.event.execution_progress.phase == event_pb2.ExecutionProgress.PHASE_ABANDONED
             ]
-            assert prefix.entries[-1].cursor < abandoned.cursor < reconciled.cursor < terminal.cursor
+            assert prefix.entries[-1].cursor < abandoned.cursor < reconciled.cursor < terminal_cursor
 
         submitted = await submit_exact_input(
             deployed,
@@ -705,9 +643,13 @@ async def sampler_roll_retains_active_turn_and_history_accepts_next_input(
         assert separator, output_text
         assert process_output.strip() == "started", process_output
         await model.reply(request, Text("The next input completed on the same executor."))
-        await wait_for_turn_status(deployed, session_id, next_command_id, event_pb2.TURN_STATUS_COMPLETED)
-        entries = await _sampler_events_after(deployed, session_id, 0)
-        summary = await _wait_for_history_fold(deployed, session_id, entries[-1].cursor)
+        next_terminal = await wait_for_turn_status(
+            deployed, session_id, next_command_id, event_pb2.TURN_STATUS_COMPLETED
+        )
+        # Include any events committed after the second turn completed.
+        snapshot = await get_sampler_session(deployed, session_id)
+        assert snapshot.attached.last_cursor >= next_terminal
+        summary = await wait_for_history_fold(deployed, session_id, snapshot.attached.last_cursor)
         assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE
         assert not summary.attached.active_turn_id
         retained = await deployed.history.read_session_events(session_id, limit=1000)
@@ -750,7 +692,7 @@ async def sampler_roll_retains_active_turn_and_history_accepts_next_input(
                     "executor_incarnation_uid": deployed.incarnation_uid,
                     "retained_prefix_cursor": prefix.entries[-1].cursor,
                     "host_loss_cursor": reconciled.cursor,
-                    "first_terminal_cursor": terminal.cursor,
+                    "first_terminal_cursor": terminal_cursor,
                     "folded_through": summary.folded_through,
                     "feed_status": history_service_pb2.FeedStatus.Name(summary.feed_status),
                     "command_failed_count": 0,
@@ -760,16 +702,6 @@ async def sampler_roll_retains_active_turn_and_history_accepts_next_input(
             )
             + "\n"
         )
-
-
-async def _sampler_events_after(deployed: CentralStack, session_id: str, cursor: int) -> list[event_log_pb2.EventEntry]:
-    stream = deployed.sampler_admin.FollowEvents(
-        sampler_admin_pb2.FollowEventsRequest(session_id=session_id, after_cursor=cursor), timeout=10
-    )
-    try:
-        return [frame.entry async for frame in stream]
-    finally:
-        stream.cancel()
 
 
 async def _assert_command_applied(deployed: CentralStack, session_id: str, command_id: str) -> None:

@@ -21,16 +21,3 @@ A [historical deployment replay](../../joint.md) exercised the selection in Chro
 [Moving all twelve](https://app.buildbuddy.io/invocation/e573fccf-e7fa-4d7b-a48f-e4bfaa2008ca) would expose `triangleIncludesPoint` (540) and `getCenterForBounds` (1272) as extra entry exports through `headingForPointFromElement` (1235). [Removing only 1235](https://app.buildbuddy.io/invocation/6b2dd8da-d838-4d03-8af5-2de04afa1ffb) reaches a different refusal: `headingForPointIsHorizontal` (1232) has access to the moved region of `headingIsHorizontal` (1234). The nine-member placement leaves all three in the entry. These refusals describe the tested placements.
 
 The production replay needs the pinned JS, the named selection, the full Rust selector context, and the host and deployment contracts. Its [recorded run](https://app.buildbuddy.io/invocation/8864858f-980e-4b5a-bcb1-54e7c882a941) completed before either development-map target was present in the checkout.
-
-## Optional development-map diagnostic
-
-In the lockfile-pinned `@excalidraw/excalidraw@0.18.1` tarball, all 65 development JS files have sibling maps; none of the 65 production JS files do. To inventory a development chunk:
-
-```sh
-p=//devinfra/js/debundle/lean/integration/excalidraw
-bb run "$p:mapped_bindings" -- "$PWD/package/dist/dev/chunk-4FTI6OG3.js" | jq 'select(.source == "../../element/heading.ts")'
-```
-
-The tool asks the map for the location of each simple top-level declaration identifier, retaining exact generated-position hits. It prints the development binding and the one-based source line and column. [The real-map check](https://app.buildbuddy.io/invocation/3674b793-ddf8-405e-b264-46e6927c29b0) found **1,193 bindings in 100 sources**, including twelve in heading.ts. The map's heading source content and the upstream tag file both have SHA-256 `eca58a7ecc9f4fbfe14561ce4887c2593c13e1842738bbbf2dabcafc19f679ce`.
-
-Development line numbers do not transfer to production. For example, development emits separate variable declarations and `if` branches for the diamond angle; production joins the declarations and uses nested ternaries. The TS export `headingIsVertical` has no standalone declaration in the mapped development group.

@@ -1,0 +1,12 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "observedstate",
+    srcs = ["suspension.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/environments/observedstate",
+    visibility = [
+        "//agentplane/environments:__subpackages__",
+        "//agentplane/sandboxes/api:__pkg__",
+        "//agentplane/session_dispatcher:__subpackages__",
+    ],
+)

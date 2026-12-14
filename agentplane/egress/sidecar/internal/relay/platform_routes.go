@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"google.golang.org/grpc"
@@ -99,11 +98,9 @@ func (s *sidecar) bindPlatformRoutesWithKeepalive(
 			}))
 		}
 
-		clientOptions := []grpc.DialOption{
-			observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(),
-			grpc.WithTransportCredentials(transportCredentials),
+		clientOptions := observability.GRPCClientOptions(transportCredentials,
 			grpc.WithKeepaliveParams(keepaliveParameters),
-		}
+		)
 		clientOptions = append(clientOptions, dialOptions...)
 		conn, err := grpc.NewClient(clientTarget, clientOptions...)
 		if err != nil {

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcdeadline"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"google.golang.org/grpc"
@@ -24,8 +24,9 @@ const (
 )
 
 // Dial opens a connection using a service SVID or the token in tokenPath; unary calls end after timeout. It
-// never retries: a mutation whose outcome is unknown needs its caller's reconciliation, not a repeat. It does
-// not connect until the first call, and options come after, so they may override these.
+// disables retries because the caller must reconcile a mutation whose outcome is unknown. The connection
+// opens on the first call. Extra options can override the transport. Caller interceptors compose with
+// the timeout and credentials through gRPC's interceptor chains.
 func Dial(target, tokenPath string, timeout time.Duration, transport *peertls.ClientTLS, options ...grpc.DialOption) (*grpc.ClientConn, error) {
 	if target == "" || timeout <= 0 {
 		return nil, errors.New("target and a positive timeout are required")
@@ -37,13 +38,11 @@ func Dial(target, tokenPath string, timeout time.Duration, transport *peertls.Cl
 	if err != nil {
 		return nil, err
 	}
-	return grpc.NewClient(target, append([]grpc.DialOption{
-		grpc.WithTransportCredentials(credentials),
-		observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(),
-		grpc.WithUnaryInterceptor(withBearerTokenAndTimeout(tokenPath, timeout)),
-		grpc.WithStreamInterceptor(withBearerToken(tokenPath)),
+	return grpc.NewClient(target, append(observability.GRPCClientOptions(credentials,
+		grpc.WithChainUnaryInterceptor(rpcdeadline.UnaryTimeout(timeout), unaryToken(tokenPath)),
+		grpc.WithChainStreamInterceptor(streamToken(tokenPath)),
 		grpc.WithDisableRetry(),
-	}, options...)...)
+	), options...)...)
 }
 
 // IsTokenFileError reports whether a call failed before sending because the projected bearer could not be read.
@@ -85,19 +84,17 @@ func withToken(ctx context.Context, path string) (context.Context, error) {
 	return metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token), nil
 }
 
-func withBearerTokenAndTimeout(tokenPath string, timeout time.Duration) grpc.UnaryClientInterceptor {
+func unaryToken(tokenPath string) grpc.UnaryClientInterceptor {
 	return func(ctx context.Context, method string, request, reply any, connection *grpc.ClientConn, invoker grpc.UnaryInvoker, options ...grpc.CallOption) error {
-		ctx, cancel := context.WithTimeout(ctx, timeout)
-		defer cancel()
-		var err error
-		if ctx, err = withToken(ctx, tokenPath); err != nil {
+		ctx, err := withToken(ctx, tokenPath)
+		if err != nil {
 			return err
 		}
 		return invoker(ctx, method, request, reply, connection, options...)
 	}
 }
 
-func withBearerToken(tokenPath string) grpc.StreamClientInterceptor {
+func streamToken(tokenPath string) grpc.StreamClientInterceptor {
 	return func(ctx context.Context, description *grpc.StreamDesc, connection *grpc.ClientConn, method string, streamer grpc.Streamer, options ...grpc.CallOption) (grpc.ClientStream, error) {
 		ctx, err := withToken(ctx, tokenPath)
 		if err != nil {

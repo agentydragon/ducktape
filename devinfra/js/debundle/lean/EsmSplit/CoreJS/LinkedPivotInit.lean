@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.LinkedPivotReads
-import EsmSplit.CoreJS.QuietAhead
-import EsmSplit.CoreJS.ReadyCompletion
+module
+
+public import EsmSplit.CoreJS.LinkedPivotReads
+public import EsmSplit.CoreJS.QuietAhead
+public import EsmSplit.CoreJS.ReadyCompletion
+
+@[expose] public section
 
 /-! A reading pivot cannot throw at its new position. Each binding it reads
 exists in the linked state, and its declaring unit runs earlier. The other
@@ -374,24 +378,20 @@ def varPivot {w : World} (ready : State w) (u : LinkedUnit) : Bool :=
   | .decl .var x e =>
     e.ready && e.allocOnly &&
       (u.env.vars.lookup x).any (fun a =>
-        a.region == u.id + 1 && (ready.cellAt a).any (fun b => b.value.isSome && b.mutable)) &&
+        a.region == u.id + 1 && writableAt ready a) &&
       e.readsNow.all fun z => (u.env.vars.lookup z).any ownInit
   | .opaque _ decls _ _ (.closures _) =>
     decls.all fun (x, kind) =>
       kind != .var ||
         (u.env.vars.lookup x).any (fun a =>
-          a.region == u.id + 1 && (ready.cellAt a).any (fun b => b.value.isSome && b.mutable))
+          a.region == u.id + 1 && writableAt ready a)
   | _ => false
 
 private theorem writable_of_ready {w : World} {ready t : State w} {a : Addr} {r : Nat}
     (same : ∀ c, c.region = r → t.cellAt c = ready.cellAt c) (hr : a.region = r)
-    (cell : ∃ b, ready.cellAt a = some b ∧ b.value.isSome = true ∧ b.mutable = true) :
-    Writable t a := by
-  obtain ⟨⟨value, mutable⟩, hb, isInit, isMutable⟩ := cell
-  obtain ⟨old, hold⟩ := Option.isSome_iff_exists.mp isInit
-  simp only at hold isMutable
-  subst hold isMutable
-  exact ⟨old, (same a hr).trans hb⟩
+    (cell : writableAt ready a = true) : Writable t a := by
+  obtain ⟨old, found⟩ := writable_of_writableAt cell
+  exact ⟨old, (same a hr).trans found⟩
 
 /-- A checked `var` pivot does not throw from a state that keeps the linked
 bindings of its region: its binding and the bindings it reads. -/

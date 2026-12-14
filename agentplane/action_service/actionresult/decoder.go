@@ -1,0 +1,61 @@
+package actionresult
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/reflect/protoreflect"
+
+	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+)
+
+// Decoder reads Action Service fields for MCP results and receipts.
+// Check Err before returning a view. The first invalid field fails the call.
+type Decoder struct {
+	err error
+}
+
+func (d *Decoder) Err() error { return d.err }
+
+func (d *Decoder) Fail(format string, args ...any) {
+	if d.err == nil {
+		d.err = fmt.Errorf(format, args...)
+	}
+}
+
+// Enum renders a protobuf name without its prefix, in lower case.
+func (d *Decoder) Enum(value protoreflect.Enum, prefix string) string {
+	name, ok := strings.CutPrefix(fmt.Sprint(value), prefix)
+	if value.Number() == 0 || !ok {
+		d.Fail("core answered %s%v, outside the contract", prefix, value)
+		return ""
+	}
+	return strings.ToLower(name)
+}
+
+func (d *Decoder) UUID(text string) uuid.UUID {
+	id, err := uuid.Parse(text)
+	if err != nil {
+		d.Fail("core answered id %q: %w", text, err)
+	}
+	return id
+}
+
+// ExecutionError preserves the stored ProtoJSON shape. A missing error marshals as null.
+func (d *Decoder) ExecutionError(from *pb.ExecutionError) json.RawMessage {
+	if from == nil {
+		return nil
+	}
+	encoded, err := protojson.Marshal(from)
+	if err != nil {
+		d.Fail("core answered an execution error that does not marshal: %w", err)
+	}
+	return encoded
+}
+
+func (d *Decoder) State(state pb.ActionState) string {
+	return d.Enum(state, "ACTION_STATE_")
+}

@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 // ErrInconsistentFold means the stored fold rows disagree with each other or with the history, so the
@@ -70,7 +71,7 @@ func insertEntity(ctx context.Context, tx *sql.Tx, entity *historypb.ThreadEntit
 	var stored uint64
 	err = tx.QueryRowContext(ctx, `INSERT INTO thread_entity (thread_id, projection_epoch, entity_kind, entity_id,
             cursor, revision_cursor, pending, state, entity_index)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         ON CONFLICT (thread_id, projection_epoch, entity_kind, entity_id) DO UPDATE SET
             cursor = EXCLUDED.cursor, revision_cursor = EXCLUDED.revision_cursor, pending = EXCLUDED.pending, state = EXCLUDED.state
         RETURNING entity_index`, entity.SessionId, entity.ProjectionEpoch, kind, entity.EntityId, entity.Cursor,
@@ -303,14 +304,16 @@ func SetOperational(
 	if err := threadfold.ValidateOperational(operational); err != nil {
 		return false, err
 	}
+	if proto.Equal(view.Operational, operational) {
+		return false, nil
+	}
 	view.Operational = operational
 	state, err := protojson.Marshal(view)
 	if err != nil {
 		return false, err
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE thread_entity SET state = $4::jsonb
-		WHERE thread_id = $1 AND projection_epoch = $2 AND entity_kind = $3 AND entity_id = 'current'
-			AND state IS DISTINCT FROM $4::jsonb`, threadID, projectionEpoch, threadfold.KindViewState, string(state))
+	result, err := tx.ExecContext(ctx, `UPDATE thread_entity SET state = $4
+		WHERE thread_id = $1 AND projection_epoch = $2 AND entity_kind = $3 AND entity_id = 'current'`, threadID, projectionEpoch, threadfold.KindViewState, string(state))
 	if err != nil {
 		return false, err
 	}

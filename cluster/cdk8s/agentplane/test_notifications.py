@@ -8,8 +8,8 @@ from more_itertools import one
 from python.runfiles import Runfiles
 
 from agentplane.net.peertls.config import APP_URI
-from cluster.cdk8s.agentplane import actions as action_service, notifications, runner_gateway, staging
-from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
+from cluster.cdk8s.agentplane import actions as action_service, mounted_settings, notifications, runner_gateway, staging
+from cluster.cdk8s.testing.manifests import find_resource
 
 
 def test_public_notification_routes_are_webhook_only(staging_manifests: list[dict[str, Any]]) -> None:
@@ -69,8 +69,17 @@ def test_notifications_do_not_mount_service_account_tokens(staging_manifests: li
     assert account["automountServiceAccountToken"] is False
 
 
+def test_notifications_export_metrics_through_otlp(staging_manifests: list[dict[str, Any]]) -> None:
+    deployment = find_resource(staging_manifests, "Deployment", notifications.NAME)
+    server = one(c for c in deployment["spec"]["template"]["spec"]["containers"] if c["name"] == notifications.NAME)
+    environment = {item["name"]: item.get("value") for item in server["env"]}
+    assert environment["OTEL_METRICS_EXPORTER"] == "otlp"
+    assert environment["OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE"] == "cumulative"
+    assert environment["OTEL_EXPORTER_OTLP_ENDPOINT"]
+
+
 def test_notifications_use_the_configured_backend_targets(staging_manifests: list[dict[str, Any]]) -> None:
-    settings = config_map_yaml(staging_manifests, f"{notifications.NAME}-settings", "settings.yaml")
+    settings = mounted_settings.notifications(staging_manifests)
     assert settings["operator_reader_services"] == [APP_URI]
     assert [auth["mode"] for auth in settings["rpc"]["auth"]] == ["spiffe"]
     actions = action_service.service(staging.ENV.namespace)

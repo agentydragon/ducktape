@@ -38,11 +38,11 @@ from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.net.peertls.config import APP_URI, POLICY_CONTROLLER_URI, SANDBOX_CONTROLLER_URI, ClientTLS
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.testing.go_process import GoProcess, HttpReadiness, go_process
+from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.asgi import serve_app_in_loop
-from testing.mock_oidc import build_mock_oidc_app, generate_rsa_keypair, sign_jwt
-from util.db_url import render_postgresql_url
+from testing.mock_oidc import SigningKey, build_mock_oidc_app
 from util.net import Listener, listen_tcp
 
 # gazelle:include_dep @pypi//protobuf
@@ -280,9 +280,7 @@ async def spawn_go_app(
         TemporaryDirectory(prefix="go-app-") as directory,
     ):
         configured = fixture_config() | {"environment_service": _unused_environment_service(Path(directory))} | config
-        database_url = render_postgresql_url(
-            str(configured.pop("database_url")), "postgresql", query={"sslmode": "disable"}
-        )
+        database_url = go_postgres_url(str(configured.pop("database_url")))
         url = f"http://{endpoint.host}:{endpoint.port}"
         listener_fd = endpoint.socket.fileno()
         configured["listen_address"] = f"fd:{listener_fd}"
@@ -335,12 +333,11 @@ async def oidc_provider(
         listener.bind(("127.0.0.1", 0))
         issuer_path = "/application/o/agentplane/" if provider_options.authentik_compatible else ""
         url = f"https://127.0.0.1:{listener.getsockname()[1]}{issuer_path}"
-        private, public = await asyncio.to_thread(generate_rsa_keypair)
+        signing_key = await asyncio.to_thread(SigningKey)
         subject = "test-operator"
         app = build_mock_oidc_app(
             issuer_url=url,
-            private_key=private,
-            public_key=public,
+            signing_key=signing_key,
             subject=subject,
             extra_id_token_claims={"preferred_username": subject},
             authentik_compatible=provider_options.authentik_compatible,
@@ -411,8 +408,7 @@ async def oidc_provider(
         app.routes.insert(0, Route(token_path, token, methods=["POST"]))
         ca = certificate.directory / "certificate.pem"
         now = int(time.time())
-        operator_id_token = sign_jwt(
-            private,
+        operator_id_token = signing_key.sign(
             {
                 "iss": url,
                 "aud": client_id,
@@ -421,7 +417,7 @@ async def oidc_provider(
                 "preferred_username": subject,
                 "iat": now,
                 "exp": now + 3600,
-            },
+            }
         )
         server = ReadyServer(
             uvicorn.Config(

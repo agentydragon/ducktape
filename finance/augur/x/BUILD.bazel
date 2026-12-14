@@ -15,8 +15,8 @@ py_library(
         "//finance/augur/model:exogenous",
         "//finance/augur/model:historical_windows",
         "//finance/augur/model:series",
-        "//finance/augur/study/trinity:evidence_snapshot",
         "//finance/augur/x/models:structural_macro",
+        "//finance/scraper:http_fetch",
         "@pypi//numpy",
     ],
 )
@@ -25,4 +25,15 @@ py_binary(
     name = "replay_vs_fitted_bin",
     main_module = "finance.augur.x.replay_vs_fitted",
     deps = [":replay_vs_fitted"],
+)
+
+py_library(
+    name = "payments",
+    srcs = ["payments.py"],
+    deps = [
+        "//finance/augur/sim:actions",
+        "//finance/augur/sim:books",
+        "//finance/augur/sim:ids",
+        "//finance/augur/sim:observations",
+    ],
 )

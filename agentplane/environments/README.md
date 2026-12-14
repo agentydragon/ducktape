@@ -57,10 +57,10 @@ everything else the controller does is unaffected.
 
 A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) controller:
 
-- [`sandboxes/api`](../sandboxes/api/types.go) contains the shared CRD types and scheme. Bazel
-  generates the controller-gen deep-copy methods; build `//agentplane/sandboxes/api:deepcopy` to
-  check them directly. The pinned upstream `controller-gen` binary and Go SDK run with declared
-  Bazel inputs, so no generated Go file is committed.
+- [`sandboxes/api`](../sandboxes/api/types.go) contains the Sandbox record and scheme, with Bazel
+  visibility limited to Environments. Crossplane compiles the [template schema](templatespec/types.go)
+  against its own Kubernetes dependencies. Bazel runs the pinned `controller-gen` and Go SDK to
+  generate deep-copy methods from declared inputs.
 - [`controller.go`](internal/controller/controller.go): one reconcile per `Sandbox`. Its VM, VMI, ConfigMap,
   Pods and state PVC (by the Sandbox label) map back to it; a template's record store notice
   ([`templates.go`](internal/controller/templates.go)) retries the Sandboxes naming it, and an Identity change
@@ -127,6 +127,18 @@ a deleted Sandbox's row once its teardown ends; it is woken by row notices and r
 the LISTEN connection returns. Rows have no admission, so EnvironmentService checks what the CRD did: an
 Identity changes only while nothing runs.
 
+### Acting Identity UIDs
+
+An Environment binds an exact Identity name and UID. Authoring may resolve an explicitly selected name
+to its live UID when writing a new binding; requests that include a UID must still match that live
+Identity. Reads, controller reconciliation and claim sync never recover a missing or stale pin from the
+current name, an Identity claim or a `WorkloadCredential`.
+
+A missing or stale pin blocks new starts. The controller keeps an already-running incarnation and its
+issued subject, while claim sync removes claims that no longer correspond to an exact live pin. To
+resume under a live Identity, stop the Environment and explicitly rebind it. Keep UID checks in rollback
+images as well.
+
 EnvironmentService answers Get, List and Watch from the rows: a watch re-reads a Sandbox when its row's notice arrives, and every row it shows or
 the table holds when the LISTEN connection drops or returns. The Runtime proxy reads Sandboxes from
 the rows too, with no Sandbox informer: it reconciles a Sandbox's Runtime observer when its row's
@@ -136,10 +148,23 @@ KubeVirt objects stay informer reads. A replica is not ready while that connecti
 The record store also holds the templates Sandboxes name, as `environment_template` rows written through
 EnvironmentService's template RPCs by the services in `environment_service.template_writers`
 ([service README](internal/service/README.md)): in staging the Crossplane provider, in the system tests the
-fixture's stand-in for it. Each write NOTIFYs `environment_template_changes` with the template's name. The
-controller reads a Sandbox's template from its row at each start, retries the Sandboxes naming a template when its
-notice arrives, and those naming any template when the LISTEN connection drops or returns. `ListEnvironmentTemplates`
-lists the rows.
+fixture's stand-in for it. A new Sandbox resolves its template name once in the same transaction that writes its
+row, and stores that UID in `sandbox_record.template_uid`. If the name is absent, the row stays unresolved. Once
+created, the template name and UID are immutable together: retries and spec, status, or deletion writes do not
+resolve the name again. An unresolved reference stays unresolved if a template later takes the name.
+
+At each start the controller reads the live spec by the recorded UID. In-place template edits take effect at the
+next start. A deleted template makes the next start report `TemplateNotFound`, even if its name is reused. An
+existing workload keeps its rendered spec. The controller uses the display name to route
+`environment_template_changes` notifications and retries those names after a LISTEN gap.
+`ListEnvironmentTemplates` lists the live template names.
+
+Migration 8 backfills existing name-only records once; it cannot establish their historical template UID. Records
+whose name is absent during that backfill remain unresolved. Migration 8 also installed a temporary insert trigger
+for older replicas during the UID rollout. Migration 10 removes that trigger after Environments writers use the
+UID-aware create path. Current creates write the exact UID directly, and no later migration or template change
+binds unresolved records. The controller reports `TemplateNotFound` for unresolved records and for pins whose UID
+has been deleted.
 
 ## Design notes
 

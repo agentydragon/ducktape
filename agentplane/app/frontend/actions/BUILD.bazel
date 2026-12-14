@@ -2,23 +2,15 @@ load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//agentplane/app/frontend:visual_tests.bzl", "agentplane_visual_test")
 load("//agentplane/app/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 load(":visual_groups.bzl", "visual_group_tests")
 # gazelle:exclude test_visual_*.py
 
 package(default_visibility = ["//agentplane/app:__subpackages__"])
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = glob(
-        [
-            "*.ts",
-            "*.tsx",
-            "**/*.ts",
-            "**/*.tsx",
-        ],
-        allow_empty = True,
-    ),
     visibility = ["//agentplane/app/frontend:__pkg__"],
 )
 
@@ -45,11 +37,24 @@ ts_library(
         "schemas/github/delete_file.ts",
         "schemas/github/push_files.ts",
         "schemas/github/search_pull_requests.ts",
+        "schemas/github/titles.ts",
         "schemas/github/update_pull_request.ts",
         "schemas/github/update_pull_request_branch.ts",
     ],
     tsconfig = TSCONFIG,
     deps = ["//:node_modules/zod"],
+)
+
+ts_library(
+    name = "gmail_titles",
+    srcs = ["schemas/gmail_titles.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
+    name = "grocy_titles",
+    srcs = ["schemas/grocy_titles.ts"],
+    tsconfig = TSCONFIG,
 )
 
 ts_library(
@@ -60,6 +65,20 @@ ts_library(
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/action_service/api/contracts:action_service_pb",
     ],
+)
+
+ts_library(
+    name = "environment_read_schemas",
+    srcs = ["schemas/environment_reads.ts"],
+    tsconfig = TSCONFIG,
+    deps = ["//:node_modules/zod"],
+)
+
+ts_library(
+    name = "session_read_schemas",
+    srcs = ["schemas/session_reads.ts"],
+    tsconfig = TSCONFIG,
+    deps = ["//:node_modules/zod"],
 )
 
 ts_library(
@@ -335,6 +354,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/transport:watch_stream",
         "//agentplane/app/frontend/transport:watch_value",
         "//util/frontend:code_block",
@@ -357,6 +377,12 @@ agentplane_vitest_test(
 )
 
 ts_library(
+    name = "home_assistant_titles",
+    srcs = ["schemas/home_assistant_titles.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
     name = "integration_preview_schemas",
     srcs = ["schemas/integration_previews.ts"],
     tsconfig = TSCONFIG,
@@ -373,10 +399,14 @@ ts_library(
     name = "notifications",
     srcs = [
         "notifications/command.ts",
+        "notifications/common.ts",
+        "notifications/decision.ts",
+        "notifications/environments.ts",
         "notifications/github/create_branch.ts",
         "notifications/github/create_pull_request.ts",
         "notifications/github/push_files.ts",
         "notifications/github/update_pull_request.ts",
+        "notifications/history.ts",
         "notifications/index.ts",
         "notifications/integration_previews.ts",
         "notifications/kubernetes_admin/events_list.ts",
@@ -390,16 +420,22 @@ ts_library(
         "notifications/kubernetes_admin/resources_get.ts",
         "notifications/kubernetes_admin/resources_list.ts",
         "notifications/sandbox/exec.ts",
+        "notifications/sessions.ts",
         "notifications/ssh/exec.ts",
         "notifications/types.ts",
     ],
     tsconfig = TSCONFIG,
     deps = [
+        ":environment_read_schemas",
         ":github_action_schemas",
+        ":gmail_titles",
+        ":grocy_titles",
+        ":home_assistant_titles",
         ":integration_preview_schemas",
         ":kubernetes_action_schemas",
         ":presentation",
         ":sandbox_action_schemas",
+        ":session_read_schemas",
         ":ssh_action_schemas",
         ":tana_action_titles",
         "//:node_modules/zod",
@@ -429,4 +465,12 @@ agentplane_visual_test(
     bundle = "//agentplane/app/frontend/actions/testing:operation_bundle",
     index = "//agentplane/app/frontend/actions/testing:operation_index",
     title = "Agentplane: shared Action presentation",
+)
+
+agentplane_visual_test(
+    name = "visual_action_cards",
+    src = "test_visual_action_cards.py",
+    bundle = "//agentplane/app/frontend/actions/testing:card_bundle",
+    index = "//agentplane/app/frontend/actions/testing:card_index",
+    title = "Agentplane: Action approvals and receipts",
 )

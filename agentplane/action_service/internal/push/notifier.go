@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
@@ -117,20 +118,8 @@ func (n *Notifier) Run(ctx context.Context, changes <-chan struct{}) {
 
 // reconcile runs one pass over every subscription.
 func (n *Notifier) reconcile(ctx context.Context) error {
-	rows, err := n.db.QueryContext(ctx, `SELECT endpoint FROM action_push_subscription ORDER BY endpoint`)
+	endpoints, err := postgres.QueryColumn[string](ctx, n.db, `SELECT endpoint FROM action_push_subscription ORDER BY endpoint`)
 	if err != nil {
-		return err
-	}
-	var endpoints []string
-	for rows.Next() {
-		var endpoint string
-		if err := rows.Scan(&endpoint); err != nil {
-			rows.Close()
-			return err
-		}
-		endpoints = append(endpoints, endpoint)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return err
 	}
 	for _, endpoint := range endpoints {
@@ -326,9 +315,9 @@ func (n *Notifier) send(ctx context.Context, subscription *webpush.Subscription,
 // record writes what the browser was told into its ledger, unless the subscription was removed or registered with
 // other keys since it was read: the next pass tells the browser it now names.
 func record(ctx context.Context, conn *sql.Conn, subscription webpush.Subscription, ledger map[uuid.UUID]string) error {
-	ids, kinds := make(pq.StringArray, 0, len(ledger)), make(pq.StringArray, 0, len(ledger))
+	ids, kinds := make([]uuid.UUID, 0, len(ledger)), make(pq.StringArray, 0, len(ledger))
 	for id, kind := range ledger {
-		ids, kinds = append(ids, id.String()), append(kinds, kind)
+		ids, kinds = append(ids, id), append(kinds, kind)
 	}
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
@@ -348,7 +337,7 @@ func record(ctx context.Context, conn *sql.Conn, subscription webpush.Subscripti
 		INSERT INTO action_push_delivery (request_id, endpoint, kind)
 		SELECT request_id, $1, kind FROM unnest($2::uuid[], $3::text[]) AS told (request_id, kind)
 		ON CONFLICT (request_id, endpoint) DO UPDATE SET kind = EXCLUDED.kind`,
-		subscription.Endpoint, ids, kinds); err != nil {
+		subscription.Endpoint, pq.Array(ids), kinds); err != nil {
 		return err
 	}
 	return tx.Commit()

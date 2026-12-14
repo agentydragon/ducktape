@@ -12,15 +12,16 @@ from python.runfiles import Runfiles
 
 from agentplane.system_tests.firecracker.runtime import KvmDevicePluginSetup
 from agentplane.system_tests.k3s.baseline import K3s
+from agentplane.system_tests.k3s.image_manifest import ImageManifest
 
 
 def test_device_allocation_releases_after_pod_deletion(tmp_path: Path, runfiles: Runfiles, k3s_binary: Path) -> None:
     node = K3s(tmp_path, k3s_binary)
-    images = json.loads((runfiles.root() / os.environ["KVM_PLUGIN_MANIFEST_RLOCATION"]).read_text())["fixture"]
+    images = ImageManifest(runfiles.root()).layouts("fixture")
     with contextlib.ExitStack() as cleanup:
         process = node.start(layers_in_memory=True)
         cleanup.callback(node.stop, process)
-        node.import_images({image: runfiles.root() / location for image, location in images.items()})
+        node.import_images(images)
         runtime = KvmDevicePluginSetup()
         # This tests Kubernetes device registration/allocation/release, not KVM ioctls.
         # The production Firecracker acceptance retains /dev/kvm and its unchanged guest.

@@ -48,7 +48,6 @@ async def test_session_list_and_compact_import_progress(visual: VisualHarness) -
         await expect(options).to_be_visible()
         await expect(page.locator('select[aria-label="Captured version"]')).to_have_count(0)
         await view.check(context="machine list and latest capture are visible with compact conversation controls")
-        await view.capture(target=page.locator("#root"))
         await options.click()
         await expect(page.get_by_role("menu")).to_have_css("opacity", "1")
         await expect(page.locator('[role="menuitemradio"][data-version-id="codex-version-2"]')).to_have_attribute(
@@ -124,22 +123,6 @@ async def test_compact_import_progress_on_mobile(visual: VisualHarness) -> None:
         assert refresh_bounds["y"] + refresh_bounds["height"] <= sidebar_bounds["y"] + sidebar_bounds["height"]
 
 
-async def test_inferred_subagent_parent_link(visual: VisualHarness) -> None:
-    async with visual.open(viewport=Viewport(width=1440, height=1000), color_scheme="light") as view:
-        page = view.page
-        await page.get_by_role("checkbox", name="Subagents", exact=True).click()
-        await expect(page.get_by_role("checkbox", name="Subagents", exact=True)).to_be_checked()
-        await page.get_by_role("link", name="Inspect a local transcript").click()
-        related_toggle = page.get_by_role("button", name=re.compile(r"^Related sessions \("))
-        await related_toggle.click()
-        related = page.get_by_role("region", name="Related sessions")
-        await expect(related).to_contain_text("Parent inferred from Claude subagent path")
-        await expect(related).to_contain_text("Inferred Claude parent · session 12ab")
-        await expect(page.get_by_role("button", name="Conversation options", exact=True)).to_be_visible()
-        await view.check(context="child transcript and inferred parent link are visible")
-        await view.capture(target=page.locator("body"))
-
-
 @pytest.mark.parametrize(
     "viewport", [Viewport(width=1440, height=1000), Viewport(width=390, height=844)], ids=["desktop", "mobile"]
 )
@@ -159,8 +142,10 @@ async def test_related_sessions_menu_stays_with_title(visual: VisualHarness, vie
 
         related = page.get_by_role("region", name="Related sessions")
         dropdown = page.locator(".session-browser-related-dropdown")
+        await expect(related).to_contain_text("Parent inferred from Claude subagent path")
         await expect(related).to_contain_text("Inferred Claude parent · session 12ab")
         await expect(related).to_contain_text("Inspect module 01")
+        await expect(page.get_by_role("button", name="Conversation options", exact=True)).to_be_visible()
         dropdown_bounds = await dropdown.bounding_box()
         assert dropdown_bounds is not None
         assert dropdown_bounds["x"] >= 0

@@ -8,6 +8,7 @@ import (
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/threadfold"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
@@ -24,7 +25,7 @@ func (r *Reader) ReadEntityEvidence(ctx context.Context, request *historypb.Read
 		return nil, err
 	}
 	var response *historypb.ReadEntityEvidenceResponse
-	err = snapshot(ctx, r.DB, func(tx *sql.Tx) error {
+	err = postgres.ReadTransaction(ctx, r.DB, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		if err := r.requireSession(ctx, tx, sessionID); err != nil {
 			return err
 		}
@@ -76,7 +77,7 @@ func (r *Reader) ReadNativeFrames(ctx context.Context, request *historypb.ReadNa
 	}
 	var sequences []uint64
 	var sourceID string
-	err = snapshot(ctx, r.DB, func(tx *sql.Tx) error {
+	err = postgres.ReadTransaction(ctx, r.DB, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		if err := r.requireSession(ctx, tx, sessionID); err != nil {
 			return err
 		}
@@ -94,24 +95,13 @@ func (r *Reader) ReadNativeFrames(ctx context.Context, request *historypb.ReadNa
 		} else if err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT source_sequence FROM thread_native_link
+		sequences, err = postgres.QueryColumn[uint64](ctx, tx, `SELECT source_sequence FROM thread_native_link
 			WHERE thread_id = $1 AND projection_epoch = $2 AND entity_cursor = $3 AND observation_cursor = $4
 				AND source_sequence > $5
 			ORDER BY source_sequence LIMIT $6`,
 			sessionID, request.GetProjectionEpoch(), entityCursor, request.GetObservationCursor(), request.GetAfterSequence(),
 			request.GetLimit()+1)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var sequence uint64
-			if err := rows.Scan(&sequence); err != nil {
-				return err
-			}
-			sequences = append(sequences, sequence)
-		}
-		return rows.Err()
+		return err
 	})
 	if err != nil {
 		return nil, err

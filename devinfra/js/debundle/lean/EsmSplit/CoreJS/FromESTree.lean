@@ -1,11 +1,18 @@
-import Std.Data.HashMap
-import EsmSplit.CoreJS.ESTreeName
-import EsmSplit.CoreJS.Fragment
-import EsmSplit.CoreJS.HostProfile
-import EsmSplit.CoreJS.ModuleInput
-import EsmSplit.CoreJS.Number
-import EsmSplit.CoreJS.StructuralRefusal
-import EsmSplit.ESTree.Node
+module
+
+public import Std.Data.HashMap
+public import EsmSplit.CoreJS.Syntax
+public import EsmSplit.ESTree.Syntax
+public import EsmSplit.CoreJS.ESTreeName
+public import EsmSplit.CoreJS.Fragment
+public import EsmSplit.CoreJS.HostProfile
+public import EsmSplit.CoreJS.ModuleInput
+public import EsmSplit.CoreJS.Number
+public import EsmSplit.CoreJS.OpaqueContext
+public import EsmSplit.CoreJS.StructuralRefusal
+public import EsmSplit.ESTree.Node
+
+public section
 
 /-! Lower a module from the annotated ESTree used by the split checker.
 Statement identities are the source ordinals Lean derives from the module body. -/
@@ -13,19 +20,7 @@ Statement identities are the source ordinals Lean derives from the module body. 
 namespace CoreJS.FromESTree
 
 open ESTree (Node)
-
-private inductive ContextFailure where
-  | importExpression
-  | metaProperty
-  | other (reason : String)
-  deriving Repr
-
-private def ContextFailure.reason : ContextFailure → String
-  | .importExpression => "ImportExpression"
-  | .metaProperty => "MetaProperty"
-  | .other reason => reason
-
-private instance : ToString ContextFailure := ⟨ContextFailure.reason⟩
+open CoreJS.OpaqueContext
 
 /-- Existing unclassified throw sites stay concise inside linked lowering.
 Only the explicit `LoweringError.caused` branches attach actionable causes. -/
@@ -59,14 +54,6 @@ private def stmtType (s : ESTree.Stmt) : String :=
 private def patternType (p : ESTree.Pattern) : String :=
   (Node.ofPattern p).type
 
-private def isFunctionNode : Node → Bool
-  | .expr (.function_ _) | .expr (.arrow _) | .stmt (.declaration (.function_ _)) => true
-  | _ => false
-
-private def isClassNode : Node → Bool
-  | .expr (.class_ _) | .stmt (.declaration (.class_ _)) => true
-  | _ => false
-
 /-- Whether `p` holds of a node or of any node below it, in field-name order. -/
 private partial def anyNode (p : Node → Bool) (n : Node) : Bool :=
   p n || n.children.any (anyNode p)
@@ -98,6 +85,9 @@ private def literal (key : String) : Except String Expr := do
       return .str (← illFormedString (key.drop 4).toString)
     if key.startsWith "s:" then
       return .str (key.drop 2).toString
+    if key.startsWith "bi:" then
+      let some n := ((key.drop 3).toString.toNat?) | throw s!"invalid BigInt literal {key}"
+      return .prim (.bigint n) []
     if key.startsWith "n:" then
       let s := (key.drop 2).toString
       let n := Num.ofString s
@@ -123,10 +113,19 @@ private def reference (imports : List Name) (inFunction : Bool) (id : ESTree.Ide
       throw s!"unlinked imported name {x}"
     return .var x
   | some .global =>
+    -- [Object Environment Records](https://tc39.es/ecma262/#sec-object-environment-records).
+    -- These own properties exist at startup. No global object alias or unqualified
+    -- delete is available to remove them. GetValue and PutValue still run at the
+    -- point of use, and an identifier call keeps its undefined receiver.
+    if let some kind := profile.writableIntegerView? x then
+      return .get (.prim .integerViewGlobals []) (.str kind.name)
     if profile.readsBinding x then
       return .prim (.globalRef x) []
     if profile.recordedHostValue x then
-      return .host (if x == "Math" then IntrinsicName.math else x)
+      return .host
+        (if x == "Math" then IntrinsicName.math
+         else if x == "Reflect" then IntrinsicName.reflect
+         else x)
     -- A successful typeof guard does not establish what a direct lookup would do.
     if profile.opaqueBinding x then
       return .prim (.opaqueAmbientRef x) []
@@ -328,7 +327,7 @@ private def staticPropertyName : ESTree.PropertyKey → Except String Name
     ESTreeName.stringLiteral l
   | .privateName _ | .computed _ => throw "expected an identifier"
 
-private def isAnonymousDefinition : Option ESTree.Expr → Bool
+def isAnonymousDefinition : Option ESTree.Expr → Bool
   | some (.arrow _) => true
   | some (.function_ f) => f.id.isNone
   | some (.class_ c) => c.id.isNone
@@ -452,6 +451,7 @@ private def compoundOperator? : ESTree.AssignmentOperator → Option BinOp
   | .binary .shl => some .shl
   | .binary .shr => some .shr
   | .binary .ushr => some .ushr
+  | .binary .exp => some .exp
   | _ => none
 
 /-- Private names below a node, in field-name order. -/
@@ -484,6 +484,8 @@ private structure Lowering where
   /-- `this` is the derived constructor's receiver cell: inside an arrow written before the superclass call.
   Directly in the statements before it, `beforeSuper` says so. -/
   derivedThis : Bool := false
+  /-- Directly in an async function body, where an `await` expression lowers to `Prim.awaitValue`. -/
+  awaits : Bool := false
 
 /-- The name a function or class gets from binding `id`, spelled `x`: binding-derived for a module-scope binding. -/
 private def Lowering.bindingName (cx : Lowering) (id : ESTree.Identifier) (x : Name) : DisplayName :=
@@ -495,27 +497,15 @@ private def Lowering.bindingName (cx : Lowering) (id : ESTree.Identifier) (x : N
 
 /-- The context of an ordinary function's parameters and body, once its `new.target` is prepared. -/
 private def Lowering.ordinaryFunction (cx : Lowering) (newTarget : Bool) : Lowering :=
-  { cx with newTarget, beforeSuper := false, derivedThis := false }
+  { cx with newTarget, beforeSuper := false, derivedThis := false, awaits := false }
 
 /-- An arrow keeps its surroundings' `new.target`, and sees the derived receiver before a superclass call. -/
 private def Lowering.arrow (cx : Lowering) : Lowering :=
-  { cx with derivedThis := cx.derivedThis || cx.beforeSuper }
+  { cx with derivedThis := cx.derivedThis || cx.beforeSuper, awaits := false }
 
 /-- A class body has its own `new.target` for keys, fields and static blocks. -/
 private def Lowering.classBody (cx : Lowering) : Lowering :=
-  { cx with newTarget := false, beforeSuper := false, derivedThis := false }
-
-private def isNewTarget : ESTree.Expr → Bool
-  | .metaProperty meta_ property => meta_.name == "new" && property.name == "target"
-  | _ => false
-
-private def isImportMeta : ESTree.Expr → Bool
-  | .metaProperty meta_ property => meta_.name == "import" && property.name == "meta"
-  | _ => false
-
-private def isDirectEval : ESTree.Expr → Bool
-  | .call (.identifier callee) .. => (ESTreeName.identifier callee).toOption == some "eval"
-  | _ => false
+  { cx with newTarget := false, beforeSuper := false, derivedThis := false, awaits := false }
 
 /-- A member access through an instance private name of an enclosing class. -/
 private def privateMember? (privates : List String) : ESTree.Expr → Option String
@@ -552,13 +542,13 @@ private def linkedMember (privates : List String) (lower : ESTree.Expr → Excep
 private structure LinkedExprScope where
   inFunction : Bool
   allowClassLocals : Bool
-  deferFieldGlobals : Bool := false
 
 private def linkedIdentifierTarget (cx : Lowering) (scope : LinkedExprScope) (id : ESTree.Identifier) :
     Except LoweringError Target := do
-  let .var name ←
-    reference cx.imports (scope.inFunction || scope.allowClassLocals) id
-        cx.profile | throw "expected a binding in linked assignment"
+  let ref ← reference cx.imports (scope.inFunction || scope.allowClassLocals) id cx.profile
+  if let .get (.prim .integerViewGlobals []) key := ref then
+    return .member (.prim .integerViewGlobals []) key
+  let .var name := ref | throw "expected a binding in linked assignment"
   -- Glue imports keep the original module reference annotation. Local references shadow imports.
   if id.binding != some .nested && cx.imports.contains name then
     return .frozen name
@@ -653,158 +643,20 @@ private def conditionalSuper? (stmt : ESTree.Stmt) :
   let .if_ test consequent (some alternate) := stmt | none
   return (test, ← terminalSuper? consequent, ← terminalSuper? alternate)
 
-/-- Check what a derived constructor runs before its superclass call: the prefix, superclass arguments and
-their arrows, where `this` reads the constructor's receiver cell. That cell stays in its dead zone until the
-superclass call returns: reading it throws a `ReferenceError`, as the unbound `this` does. Ordinary functions,
-including object methods, bind their own receiver. Without `readsReceiver` (parameter defaults, which run
-before the cell exists) `this` is refused. A prefix `return` is refused outside arrows. `new.target` is the
-constructor's own. -/
-private partial def checkBeforeSuper (allowFunctions readsReceiver : Bool) (underArrow : Bool) (n : Node) :
-    Except String Unit := do
-  match n with
-  | .expr .this_ =>
-    if readsReceiver then return
-  | .expr (.function_ _) =>
-    if allowFunctions then return
-  | .expr e =>
-    if isNewTarget e then return
-  | _ => pure ()
-  let kind := n.type
-  if
-      ["ThisExpression", "Super", "MetaProperty", "FunctionDeclaration", "ClassExpression",
-              "ClassDeclaration"].contains
-          kind ||
-        (["ArrowFunctionExpression", "FunctionExpression"].contains kind && !allowFunctions) ||
-        (kind == "ReturnStatement" && !underArrow) then
-    throw s!"unsupported {kind} before super"
-  if let .expr e := n then
-    if isDirectEval e then
-      throw "unsupported direct eval before super"
-  let capturesReceiver := underArrow || n matches .expr (.arrow _)
-  for child in n.children do
-    checkBeforeSuper allowFunctions readsReceiver capturesReceiver child
-
-private structure ContextQuery where
-  checkPrivateNames : Bool
-  wholeUnit : Bool
-  moduleLocationChecked : Bool
-  retainedSuperMembers : Bool
-  /-- The instance private names of the enclosing classes: not context the code needs. -/
-  privates : List String
-  /-- See `Lowering.location`: the location reads that lower concretely there. -/
-  location : Option ModuleInput.Location := none
-  /-- See `Lowering.absent`. -/
-  absent : List String := []
-  /-- The caller lowers every function that owns a `new.target` concretely, binding the `new.target` it was invoked
-  with. The world protocol does not carry one into deferred bodies. -/
-  loweredNewTarget : Bool := false
-
-/-- Where a node stands, for the `super` that `ContextQuery` admits. -/
-private inductive SuperSite where
-  | other
-  | memberObject
-  | callee
-
-/-- Whether the nearest function boundary above is the body of a derived class's constructor. -/
-private inductive CtorState where
-  | none
-  | derivedClassBody
-  | constructorFunction
-  | constructorBody
-  deriving BEq
-
-/-- The first node below that needs the source module or the method's context. `newTarget` and `derived` say
-whether `new.target` and `this` here read the enclosing function's cells (see `Lowering`). `owned`: the nearest
-function or class above, within the walked syntax, is a non-arrow function, whose `new.target` this is. Class
-fields, static blocks and computed keys have no such function. -/
-private partial def opaqueContext? (q : ContextQuery) (newTarget derived owned : Bool) (ctor : CtorState)
-    (site : SuperSite) (n : Node) : Option ContextFailure := Id.run do
-  if let .expr e := n then
-    if (ModuleInput.absentImportMetaKey? q.absent e).isSome then return none
-  if let (some _, .expr e) := (q.location, n) then
-    if (ModuleInput.literalImportSpecifier e).isSome || ModuleInput.isImportMetaUrl e then
-      return none
-  match n with
-  | .expr .this_ =>
-    if derived then return some (.other "CoreJSDerivedReceiver")
-  | .expr .super =>
-    let retained := q.retainedSuperMembers && site matches .memberObject
-    let enclosed := q.wholeUnit && site matches .callee && ctor == .constructorBody
-    unless retained || enclosed do return some (.other "Super")
-  | .expr (.importCall ..) =>
-    unless q.moduleLocationChecked do return some .importExpression
-  | .expr e@(.metaProperty ..) =>
-    if newTarget && isNewTarget e then return some (.other "CoreJSNewTarget")
-    unless (q.moduleLocationChecked && isImportMeta e) || (q.loweredNewTarget && isNewTarget e && owned) do
-      return some .metaProperty
-  | .privateName name =>
-    if q.checkPrivateNames && !q.privates.contains name then return some (.other "PrivateIdentifier")
-  | .expr e =>
-    if isDirectEval e then return some (.other "direct eval")
-  | _ => pure ()
-  let children := n.children
-  let childCtor (child : Node) (index : Nat) : CtorState :=
-    match n, ctor with
-    | .expr (.class_ c), _ | .stmt (.declaration (.class_ c)), _ =>
-      if c.superClass.isSome && child matches .classBody _ then .derivedClassBody else .none
-    | .classBody _, .derivedClassBody => .derivedClassBody
-    | .classMember (.method m), .derivedClassBody =>
-      if m.kind == .constructor && !m.static && !(m.key matches .computed _) && child matches .expr (.function_ _) then
-        .constructorFunction
-      else .none
-    -- The body comes first among a function's children.
-    | .expr (.function_ _), .constructorFunction => if index == 0 then .constructorBody else .none
-    | _, .constructorBody => if isFunctionNode n || isClassNode n then .none else .constructorBody
-    | _, _ => .none
-  let owned' :=
-    if isClassNode n then false
-    else if isFunctionNode n && !(n matches .expr (.arrow _)) then true
-    else owned
-  let mut index := 0
-  for child in children do
-    let (newTarget', derived') :=
-      if child matches .expr (.arrow _) then (newTarget, derived)
-      else if isFunctionNode child || isClassNode child then (false, false)
-      else (newTarget, derived)
-    let site' : SuperSite :=
-      match n with
-      | .expr (.member _) => if index == 0 then .memberObject else .other
-      | .expr (.call .super ..) => if index + 1 == children.size then .callee else .other
-      | _ => .other
-    if let some kind := opaqueContext? q newTarget' derived' owned' (childCtor child index) site' child then
-      return some kind
-    index := index + 1
-  return none
-
-/-- Detached bodies require their source module and method context. When the entire statement is
-retained, a direct super call within the body of its own derived constructor retains its class.
-`superMembers` admits `super.x` and `super[k]` for a caller whose lowering gives each method
-its home object. Direct eval can refer to cells absent from the static capture list in either case. -/
-private def needsContext (n : Node) (privates : List String) (location : Option ModuleInput.Location) (absent : List String)
-    (newTarget derived : Bool)
-    (checkPrivateNames wholeUnit moduleLocationChecked superMembers loweredNewTarget : Bool) : Bool :=
-  let query (wholeUnit moduleLocationChecked : Bool) : ContextQuery :=
-    { checkPrivateNames, wholeUnit, moduleLocationChecked, retainedSuperMembers := superMembers, privates,
-      loweredNewTarget, location, absent }
-  (opaqueContext? (query false false) newTarget derived false .none .other n).isSome &&
-    (!wholeUnit ||
-      (opaqueContext? (query true moduleLocationChecked) newTarget derived false .none .other n).isSome)
-
-/-- `newTarget` admits `new.target` for a caller that lowers every function owning one concretely.
-`location` admits the location reads that lower concretely at that module path (`Lowering.location`). -/
-def needsOpaqueContext (n : Node)
-    (checkPrivateNames wholeUnit moduleLocationChecked superMembers newTarget : Bool := false)
-    (location : Option ModuleInput.Location := none) (absent : List String := []) : Bool :=
-  needsContext n [] location absent false false checkPrivateNames wholeUnit moduleLocationChecked superMembers newTarget
+private def ordinarySourceSite (f : ESTree.Function) (kind : FuncKind) : Option (Nat × Nat) := do
+  guard (kind == .normal)
+  let site ← f.site
+  guard site.ranged
+  return (site.unit, site.part)
 
 /-- LinkedInput numbers each callable by its original unit and lexical site and checks emitted syntax.
 The scope resolver supplies references to cells outside the retained callable. `newTarget` and `derived` say
-what `new.target` and `this` read in the function, as in `opaqueContext?`. -/
+what `new.target` and `this` read in the function, as in `deferredBody?`. -/
 private def deferredFunction (privates : List String) (location : Option ModuleInput.Location) (absent : List String)
     (newTarget derived : Bool)
     (f : ESTree.Function)
     (kind : FuncKind) (name : DisplayName) (self : Bool) (arity : Nat) (reason : String)
-    (checkPrivateNames := true) (scripted := false) : Except LoweringError Func := do
+    (checkPrivateNames := true) (scripted := false) (suspends := false) : Except LoweringError Func := do
   -- Linked lowering retains the entire parsed method and its lexical arrows. The
   -- closure keeps its home object, and invocation with a refusal always stops replay.
   let refusal (why : String) :=
@@ -819,10 +671,7 @@ private def deferredFunction (privates : List String) (location : Option ModuleI
       s!"cannot retain {label} definition{location}: {why}"
     else reason
   let node := Node.expr (.function_ f)
-  let query : ContextQuery :=
-    { checkPrivateNames, wholeUnit := false, moduleLocationChecked := false, retainedSuperMembers := true,
-      privates, location, absent }
-  if let some context := opaqueContext? query newTarget derived false .none .other node then
+  if let some context := deferredBody? node privates location absent newTarget derived checkPrivateNames then
     let refusalReason := refusal s!"syntax requires lexical or module context ({context})"
     match context with
     | .importExpression => .error (.caused .unsupportedLinkedExpressionImport refusalReason)
@@ -832,7 +681,7 @@ private def deferredFunction (privates : List String) (location : Option ModuleI
   let some site := f.site | throw (refusal "missing source unit")
   let privateCells := ((privateNamesIn node).filter privates.contains).eraseDups.map privateTable
   return .opaque name kind self arity site.unit site.part (captures.toList ++ privateCells)
-      (if scripted then none else some reason)
+      (if scripted then .world else if suspends then .suspended else .refused reason)
 
 /-- Each closure reads the selected arm's actual cells. Creating it does not
 evaluate its argument. A spread still attempts iteration at the original argument position. -/
@@ -952,16 +801,19 @@ private partial def attachLabelContinue (label : Name) : Stmt → Except String 
   | .labelScope inner body => .labelScope inner <$> attachLabelContinue label body
   | _ => throw "labeled loop lowering requires a supported loop"
 
-/-- Conservatively exclude suspension syntax, including in nested functions.
-No call that reaches this body can require suspending its evaluation. -/
-private def hasAsyncSuspension (n : Node) : Bool :=
-  anyNode (fun
-    | .expr (.await _) | .stmt (.forOf true ..) => true
-    | _ => false) n
-
-private def functionBodyNode : ESTree.FunctionBody → Node
-  | .block stmts => .stmt (.block stmts)
-  | .expression e => .ofExpr e
+/-- An `await` statement at the top level of an async function body, with its target and operand:
+`await e;` (`inl none`), `x = await e;` (`inl x`), or a single-declarator `var`, `let` or `const x = await e;`. -/
+private def awaitStatement? :
+    ESTree.Stmt → Option ((Option ESTree.Identifier ⊕ (ESTree.VariableKind × ESTree.Identifier)) × ESTree.Expr)
+  | .expression (.await operand) _ => some (.inl none, operand)
+  | .expression (.assign .assign (.identifier x) (.await operand)) _ => some (.inl (some x), operand)
+  | .declaration (.variable d) =>
+    match d.kind, d.declarations.toList with
+    | .var, [⟨_, .identifier x, some (.await operand)⟩]
+    | .let_, [⟨_, .identifier x, some (.await operand)⟩]
+    | .const, [⟨_, .identifier x, some (.await operand)⟩] => some (.inr (d.kind, x), operand)
+    | _, _ => none
+  | _ => none
 
 /-- Named defaults initialize lexical parameter cells in order from the raw argument slots.
 Ordinary functions then enter a body block; derived constructors run their prefix before super. -/
@@ -986,12 +838,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
       return .str (← liftStringError (ESTreeName.stringLiteral l))
     liftStringError (literal key)
   | .identifier id =>
-    match reference imports (scope.inFunction || scope.allowClassLocals) id profile with
-    | .ok e => return e
-    | .error why =>
-      if scope.deferFieldGlobals && id.binding == some .global then
-        return .prim (.opaqueAmbientRef (← liftStringError (ESTreeName.identifier id))) []
-      .error why
+    reference imports (scope.inFunction || scope.allowClassLocals) id profile
   | .this_ =>
     return if cx.derivedThis || cx.beforeSuper then .var derivedReceiverName else .this
   | .member m =>
@@ -1046,6 +893,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
     let targetName :=
       match target, left with
       | .var name, .identifier id | .frozen name, .identifier id => cx.bindingName id name
+      | .member (.prim .integerViewGlobals []) _, .identifier id => .fixed id.name
       | _, _ => .fixed ""
     let named := linkedExprScoped cx scope targetName
     match op with
@@ -1111,6 +959,10 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
       return .call (← lower callee) args
   | .template t =>
     linkedTemplate (linkedExprScoped cx scope (.fixed "")) t
+  | .await operand =>
+    if cx.awaits then
+      return .prim .awaitValue [← linkedExprScoped cx scope (.fixed "") operand]
+    throw "await outside an async function body"
   | .unary operator argument =>
     let lower := linkedExprScoped cx scope (.fixed "")
     if operator == .delete then
@@ -1144,7 +996,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
       if let .identifier id := argument then
         if id.binding == some .global then
           let name ← liftStringError (ESTreeName.identifier id)
-          if profile.observesAmbient name || (profile.bindingType name).isSome then
+          if profile.observesGlobalTypeof name then
             return .prim (.globalTypeof name) []
     return .unary op (← lower argument)
   | .binary op leftExpr rightExpr =>
@@ -1195,7 +1047,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
     | .ne =>
       return .binary .ne left right
     | .exp =>
-      throw s!"unsupported linked binary operator {op.toString}"
+      return .binary .exp left right
   | .privateIn name right =>
     -- `#x in o`: a brand check against the table of the enclosing class that declares `#x`.
     if cx.privates.contains name then
@@ -1260,7 +1112,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
       if let .identifier string := callee then
         if string.binding == some .global && (ESTreeName.identifier string).toOption == some "String" then
           if let [.expr arg] := args then
-            return .unary .toString (← lower arg)
+            return .unary .string (← lower arg)
     if let .member { object := .identifier owner, property, .. } := callee then
       if !(property matches .computed _) && owner.binding == some .global then
         if let some p := profile.recordedPrim (← liftStringError (ESTreeName.identifier owner))
@@ -1317,16 +1169,16 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
     | _ => throw reason
 private partial def linkedExpr (cx : Lowering) (inFunction : Bool) (nameHint : DisplayName) (e : ESTree.Expr) :
     Except LoweringError Expr :=
-  linkedExprScoped cx ⟨inFunction, false, false⟩ nameHint e
+  linkedExprScoped cx ⟨inFunction, false⟩ nameHint e
 private partial def linkedFunction (cx : Lowering) (kind : FuncKind) (name : DisplayName) (self : Bool)
     (f : ESTree.Function) (declaration := false) : Except LoweringError Func := do
   match ← linkedFunctionParts cx kind name self f declaration with
   | .complete fn =>
     return fn
   | .objectBindings slots initializers body =>
-    return .mk name kind self slots (initializers ++ body)
+    return .mk name kind self slots (initializers ++ body) (ordinarySourceSite f kind)
   | .defaults slots arity initializers body =>
-    return .withDefaults name kind self slots arity (initializers ++ [.block body])
+    return .withDefaults name kind self slots arity (initializers ++ [.block body]) (ordinarySourceSite f kind)
 /-- `declaration`: `f` is a function declaration. `prepared`: its `new.target` reads its cell already, as in a
 derived constructor split around its superclass call. -/
 private partial def linkedFunctionParts (cx : Lowering) (kind : FuncKind) (name : DisplayName) (self : Bool)
@@ -1356,26 +1208,27 @@ private partial def linkedFunctionParts (cx : Lowering) (kind : FuncKind) (name 
             deferredFunction cx.privates cx.location cx.absent (inner prepared).newTarget (inner prepared).derivedThis f .asyncGenerator name self arity
                 "async generator invocation requires asynchronous suspension semantics")
     return .complete
-        (← deferredFunction cx.privates cx.location cx.absent (inner prepared).newTarget (inner prepared).derivedThis f .generator name self arity "generator invocation requires suspension semantics")
+        (← deferredFunction cx.privates cx.location cx.absent (inner prepared).newTarget (inner prepared).derivedThis f .generator name self arity "generator parameter binding runs code"
+            (suspends := tags.all (· == "Identifier")))
   if async then
     let asyncKind := if arrow then FuncKind.asyncArrow else FuncKind.asyncFn
     if (arrow || (kind == .normal && declaration)) && tags.all (· == "Identifier") && !needsContext prepared then
-      if !hasAsyncSuspension (functionBodyNode f.body) then
-        let params ← parameters.toList.mapM fun param => do
-          let id ← liftStringError (patternIdentifier param)
-          liftStringError (localBinding id)
-        if params.Nodup then
-          let lowered :=
-            match f.body with
-            | .block stmts => linkedBlockBody (inner prepared) .function stmts (allowFunctions := true)
-            | .expression e =>
-              if arrow then (linkedExpr (inner prepared) true (.fixed "") e).map fun result => [.ret result]
-              else .error (.unclassified "expected an async function body block")
-          if let .ok stmts := lowered then
-            let functions := (funDecls stmts).map Func.name
-            if functions.Nodup &&
-                !functions.any (fun x => params.contains x || (varNamesOf stmts).contains x) then
-              return .complete (.mk name asyncKind self params stmts)
+      let params ← parameters.toList.mapM fun param => do
+        let id ← liftStringError (patternIdentifier param)
+        liftStringError (localBinding id)
+      if params.Nodup then
+        let body := { inner prepared with awaits := true }
+        let lowered :=
+          match f.body with
+          | .block stmts => linkedBlockBody body .function stmts (allowFunctions := true) (awaits := true)
+          | .expression e =>
+            if arrow then (linkedExpr body true (.fixed "") e).map fun result => [.ret result]
+            else .error (.unclassified "expected an async function body block")
+        if let .ok stmts := lowered then
+          let functions := (funDecls stmts).map Func.name
+          if functions.Nodup &&
+              !functions.any (fun x => params.contains x || (varNamesOf stmts).contains x) then
+            return .complete (.mk name asyncKind self params stmts)
     return .complete (← deferredFunction cx.privates cx.location cx.absent (inner prepared).newTarget (inner prepared).derivedThis f asyncKind name self arity "async invocation requires Promise semantics")
   -- An ordinary function reads its own `new.target` from here on.
   let cxf := inner true
@@ -1511,15 +1364,16 @@ private partial def linkedFunctionParts (cx : Lowering) (kind : FuncKind) (name 
     -- The evaluator hoists body vars at entry. Only admit that hoisting when
     -- it cannot shadow a reference in a default or merge a body's var with the parameter cell.
     let reads := freeStmts initializers.toList
-    if bodyVars.any reads.contains then
+    if bodyVars.any (fun x => bound.contains x || reads.contains x) then
       throw "body var overlaps default parameters or their references"
     return .defaults slots.toList arity initializers.toList stmts
   -- Static keys and identifier targets have no parameter expressions. The reads
   -- run before the body, using the same mutable cells as any body var redeclarations.
   if let some restName := rest then
-    return .complete (.withRest name kind self slots.toList restName (initializers.toList ++ stmts))
+    return .complete (.withRest name kind self slots.toList restName (initializers.toList ++ stmts)
+      (ordinarySourceSite f kind))
   if initializers.isEmpty then
-    return .complete (.mk name kind self slots.toList stmts)
+    return .complete (.mk name kind self slots.toList stmts (ordinarySourceSite f kind))
   return .objectBindings slots.toList initializers.toList stmts
 /-- `cx` is the constructor's context with `beforeSuper` set. -/
 private partial def linkedBeforeSuper (cx : Lowering) (statements : List ESTree.Stmt) :
@@ -1621,8 +1475,10 @@ private partial def linkedDerivedConstructor (cx : Lowering) (name : DisplayName
     return (initializers ++ before, args, .mk name .classCtor false slots body)
   | .complete body =>
     -- An opaque body may depend on the derived constructor's home object or new.target.
-    if let some (_, _, _, why) := body.opaqueBody then
-      throw (why.getD "unsupported derived constructor body")
+    if let some (_, _, _, invocation) := body.opaqueBody then
+      throw (match invocation with
+        | .refused why => why
+        | _ => "unsupported derived constructor body")
     checkFunctionOverlap body.body
     return (before, args, body)
   | .defaults slots arity initializers body =>
@@ -1638,7 +1494,7 @@ private partial def linkedDerivedConstructor (cx : Lowering) (name : DisplayName
     return (initializers ++ before, args, .withDefaults name .classCtor false slots arity body)
   /-- Class elements with default or explicit derived constructors. -/
   private partial def linkedClassScoped (cx : Lowering) (scope : LinkedExprScope) (hint : DisplayName)
-      (c : ESTree.Class) (deferInstanceGlobals := false) : Except LoweringError Expr := do
+      (c : ESTree.Class) : Except LoweringError Expr := do
     let name ←
       liftStringError do
         match c.id with
@@ -1755,8 +1611,7 @@ private partial def linkedDerivedConstructor (cx : Lowering) (name : DisplayName
           match value with
           | none => pure .undef
           | some v =>
-            linkedExprScoped cxm
-              { classScope with deferFieldGlobals := deferInstanceGlobals && !static } (.fixed key) v
+            linkedExprScoped cxm classScope (.fixed key) v
         members := members.push (.field static keyExpr init)
       | some kind, some (.function_ fn) =>
         match kind with
@@ -1907,11 +1762,27 @@ private partial def linkedBlockDeclarations (cx : Lowering) (scope : LinkedScope
     stmts := stmts.push stmt
   return stmts
 /-- Keep every declarator in its enclosing statement list. Linking or function
-instantiation hoists its vars, and block instantiation creates its lexical bindings. -/
+instantiation hoists its vars, and block instantiation creates its lexical bindings.
+With `awaits`, the list is an async function body: an `await` statement (`awaitStatement?`) becomes a
+`const` that holds the operand's value and a `Prim.await` marker. Any other `await` lowers to `Prim.awaitValue`
+(`Lowering.awaits`). -/
 private partial def linkedBlockBody (cx : Lowering) (scope : LinkedScope) (stmts : Array ESTree.Stmt)
-    (allowFunctions := false) : Except LoweringError (List Stmt) := do
+    (allowFunctions := false) (awaits := false) : Except LoweringError (List Stmt) := do
   let mut result := #[]
   for stmt in stmts do
+    if awaits then
+      if let some (target, operand) := awaitStatement? stmt then
+        let target ←
+          match target with
+          | .inl none => pure AwaitTarget.discard
+          | .inl (some id) => AwaitTarget.assign <$> liftStringError (localBinding id)
+          | .inr (kind, id) => do
+            pure (AwaitTarget.declare (← liftStringError (parseDeclKind kind)) (← liftStringError (localBinding id)))
+        let value := s!":await:{result.size}"
+        result := result ++
+          #[.decl .const value (← linkedExpr cx true (.fixed "") operand),
+            .expr (.prim (.await target) [.var value])]
+        continue
     match stmt with
     | .declaration (.variable d) =>
       result := result ++ (← linkedBlockDeclarations cx scope d result.size)
@@ -1925,15 +1796,52 @@ private partial def linkedBlockBody (cx : Lowering) (scope : LinkedScope) (stmts
     | _ =>
       result := result.push (← linkedStatement cx scope stmt)
   return result.toList
+/-- Evaluate the discriminant before entering the CaseBlock. As in the lexical
+for-in head, declarations after the final break supply uninitialized cells to
+enterBlock. Only a reached declaration initializes its cell: an ite executes
+its arm in the same environment, so tests and fallthrough see the same cells.
+Once matched, skip all remaining tests but keep executing consequents. -/
+private partial def linkedLexicalSwitch (cx : Lowering) (scope : LinkedScope) (discriminant : Expr)
+    (cases : Array ESTree.SwitchCase) : Except LoweringError Stmt := do
+  let saved := ":switch:discriminant"
+  let matched := ":switch:matched"
+  let mut body : Array Stmt := #[.decl .let_ matched (.bool false)]
+  let mut cells : Array Stmt := #[]
+  for (clause, i) in cases.toList.zipIdx do
+    let select ← match clause.test with
+      | some test => do
+        let test ← linkedExpr cx true (.fixed "") test
+        pure (Expr.logical .or (.var matched) (.binary .strictEq (.var saved) test))
+      | none => do
+        unless i + 1 == cases.size do
+          throw "unsupported nontrailing switch default"
+        pure (.bool true)
+    body := body.push (.expr (.assign (.var matched) select))
+    for statement in clause.consequent do
+      match statement with
+      | .declaration (.variable d) =>
+        if d.kind != .var then
+          for init in ← linkedBlockDeclarations cx scope d do
+            let .decl kind name _ := init | throw "unsupported switch binding pattern"
+            cells := cells.push (.decl kind name .undef)
+            body := body.push (.ite (.var matched) init (.block []))
+          continue
+      | .declaration (.class_ _) | .declaration (.function_ _) =>
+        throw "unsupported switch lexical declaration"
+      | _ => pure ()
+      body := body.push (.ite (.var matched) (← linkedStatement cx scope statement) (.block []))
+  return .block [.decl .const saved discriminant, .breakScope (.block (body.push .brk ++ cells).toList)]
 /-- Select a case against the saved discriminant. A selected branch contains
 the following consequents up to an unconditional exit, not their tests.
-The existing statement-list evaluator advances only on normal completion.
-Direct case lexical declarations still need the shared switch scope, so this
-fragment accepts only vars and ordinary statements (including nested blocks). -/
+Direct lexical declarations need a shared environment across branches. -/
 private partial def linkedSwitch (cx : Lowering) (scope : LinkedScope) (discriminant : ESTree.Expr)
     (cases : Array ESTree.SwitchCase) : Except LoweringError Stmt := do
   let lower := linkedExpr cx true (.fixed "")
   let discriminant ← lower discriminant
+  if cases.any (fun c => c.consequent.any fun
+      | .declaration (.variable d) => d.kind != .var
+      | _ => false) then
+    return ← linkedLexicalSwitch cx scope discriminant cases
   let saved := ":switch:discriminant"
   let mut dispatch := Stmt.block []
   let mut following : Option (List Stmt) := none
@@ -1981,7 +1889,7 @@ private partial def linkedStatement (cx : Lowering) (scope : LinkedScope) (s : E
     | .declaration (.class_ c) =>
       let some id := c.id | throw "expected an identifier"
       let name ← liftStringError (localBinding id)
-      let classScope : LinkedExprScope := ⟨scope == .function, false, false⟩
+      let classScope : LinkedExprScope := ⟨scope == .function, false⟩
       return .decl .let_ name (← linkedClassScoped cx classScope (.fixed name) c)
     | .empty =>
       return .block []
@@ -2032,7 +1940,7 @@ private partial def linkedStatement (cx : Lowering) (scope : LinkedScope) (s : E
               .breakScope (.block [.expr (.assign (.var source) value), .brk, .decl .let_ name .undef])]
           pure (head, .decl kind name key)
         | .pattern (.identifier id) =>
-          let target ← linkedIdentifierTarget cx ⟨true, false, false⟩ id
+          let target ← linkedIdentifierTarget cx ⟨true, false⟩ id
           pure ([.decl .const source value], .expr (.assign target key))
         | .pattern _ => throw "unsupported for-in assignment target"
       let body ← linkedStatement cx blockScope body
@@ -2066,7 +1974,7 @@ private partial def linkedStatement (cx : Lowering) (scope : LinkedScope) (s : E
       let body ← linkedStatement cx blockScope body
       match left with
       | .pattern p =>
-        let target ← linkedTarget cx ⟨true, false, false⟩ (lower (.fixed "")) p
+        let target ← linkedTarget cx ⟨true, false⟩ (lower (.fixed "")) p
         let slot := ":for-of"
         return .forOf .const (.name slot) source (.block [.expr (.assign target (.var slot)), body])
       | .variable declaration =>
@@ -2120,95 +2028,6 @@ private partial def linkedStatement (cx : Lowering) (scope : LinkedScope) (s : E
     throw s!"unsupported statement {stmtType other}"
 end
 
-/-- Pieces of an ordinary async declaration at a single discarded primitive
-await. The combined function body is used for one scope instantiation. -/
-structure PrimitiveAwaitParts where
-  scope : Func
-  before : List Stmt
-  operand : Expr
-  after : List Stmt
-
-private def discardedAwait? : ESTree.Stmt → Option ESTree.Expr
-  | .expression (.await argument) _ => some argument
-  | _ => none
-
-/-- The context of a model-only cut: the empty host profile, no imports. -/
-private def cutLowering : Lowering :=
-  { profile := .empty, imports := [], declaring := {} }
-
-/-- A model-only cut, for a top-level expression statement within the async
-body. The ordinary linked lowerer still retains the original deferred closure. -/
-def primitiveAwaitParts (s : ESTree.Stmt) : Except String PrimitiveAwaitParts := do
-  let .declaration (.function_ f) := s | throw "await cut requires an ordinary async declaration"
-  unless f.async && !f.generator && !needsOpaqueContext (.stmt s) (checkPrivateNames := true) do
-    throw "await cut requires an ordinary async declaration"
-  let some id := f.id | throw "expected an identifier"
-  let name ← moduleBinding id
-  let params ← f.params.toList.mapM (patternIdentifier · >>= localBinding)
-  unless params.Nodup do
-    throw "duplicate async parameter"
-  let .block stmts := f.body | throw "expected an async body block"
-  let stmts := stmts.toList
-  let lead := stmts.takeWhile fun s => (discardedAwait? s).isNone
-  let cut :: tail := stmts.drop lead.length | throw "expected a discarded await"
-  let some operand := discardedAwait? cut | throw "expected a discarded await"
-  if (lead.map Node.stmt ++ Node.ofExpr operand :: tail.map Node.stmt).any hasAsyncSuspension then
-    throw "only one discarded await is supported"
-  let lower (ss : List ESTree.Stmt) :=
-    (linkedBlockBody cutLowering .function ss.toArray (allowFunctions := true)).mapError LoweringError.reason
-  let before ← lower lead
-  let after ← lower tail
-  let operand ← (linkedExpr cutLowering true (.fixed "") operand).mapError LoweringError.reason
-  let combined := before ++ .expr operand :: after
-  let functions := (funDecls combined).map Func.name
-  unless
-    functions.Nodup &&
-      !functions.any (fun x => params.contains x || (varNamesOf combined).contains x) do
-    throw "async function declaration overlaps another binding"
-  return ⟨.mk (.fixed name) .asyncFn false params combined, before, operand, after⟩
-
-/-- The return-await form stores the fulfilled primitive in this internal
-lexical slot. No source identifier can refer to it. -/
-def methodAwaitResult : Name := ":await:method-result"
-
-private def methodAwait? : ESTree.Stmt → Option (ESTree.Expr × Bool)
-  | .expression (.await argument) _ => some (argument, false)
-  | .return_ (some (.await argument)) => some (argument, true)
-  | _ => none
-
-/-- Lower one await cut of a normal method supplied by the public method
-decoder. Use the empty host profile, including for the await operand. -/
-def primitiveMethodAwaitParts (name : Name) (f : ESTree.Function) :
-    Except String (PrimitiveAwaitParts × Option Name) := do
-  unless f.async && !f.generator && !needsOpaqueContext (.expr (.function_ f)) (checkPrivateNames := true) do
-    throw "await cut requires a normal async method"
-  let params ← f.params.toList.mapM (patternIdentifier · >>= localBinding)
-  unless params.Nodup do throw "duplicate async method parameter"
-  let .block stmts := f.body | throw "expected an async method body block"
-  let stmts := stmts.toList
-  let lead := stmts.takeWhile fun stmt => (methodAwait? stmt).isNone
-  let cut :: tail := stmts.drop lead.length | throw "expected a method await"
-  let some (operand, returns) := methodAwait? cut | throw "expected a method await"
-  if (lead.map Node.stmt ++ Node.ofExpr operand :: tail.map Node.stmt).any hasAsyncSuspension ||
-      (returns && !tail.isEmpty) then
-    throw "expected one discarded await or a final return-await"
-  let lower (ss : List ESTree.Stmt) :=
-    (linkedBlockBody cutLowering .function ss.toArray (allowFunctions := true)).mapError LoweringError.reason
-  let before ← lower lead
-  let expr ← (linkedExpr cutLowering true (.fixed "") operand).mapError
-    fun error => "async method await operand: " ++ error.reason
-  let after ← lower tail
-  let (cutStmt, resume, result) :=
-    if returns then
-      (.decl .const methodAwaitResult expr, [.ret (.var methodAwaitResult)], some methodAwaitResult)
-    else (.expr expr, after, none)
-  let combined := before ++ cutStmt :: resume
-  let functions := (funDecls combined).map Func.name
-  unless functions.Nodup &&
-      !functions.any (fun x => params.contains x || (varNamesOf combined).contains x) do
-    throw "async method body declarations overlap another binding"
-  return (⟨.mk (.fixed name) .asyncFn false params combined, before, expr, resume⟩, result)
-
 /-- Lower one module declaration and list its declared names in binding order.
 Function declarations initialize their cells at link time. `location` is as for `Lowering.location`. -/
 def linkedDeclaration (imports : List Name) (declaring : Std.HashMap Name Nat) (d : ESTree.Declaration)
@@ -2224,35 +2043,10 @@ def linkedDeclaration (imports : List Name) (declaring : Std.HashMap Name Nat) (
   | .class_ c =>
     let some id := c.id | throw "expected an identifier"
     let name ← liftStringError (moduleBinding id)
-    return ([name], .decl .let_ name (← linkedClassScoped cx ⟨false, false, false⟩ (cx.bindingName id name) c))
+    return ([name], .decl .let_ name (← linkedClassScoped cx ⟨false, false⟩ (cx.bindingName id name) c))
   | .variable v =>
     let #[d] := v.declarations | throw "expected a single declarator"
     linkedDeclarator (linkedExpr cx false) moduleBinding cx.bindingName v.kind d
-
-/-- Construction-only lowering of a named base class. Keys are names, and
-every member is an instance member. Ambient references in field bodies retain
-their ordinary lookup position, but refuse if evaluation reaches them. This
-entry is separate from the strict linked decoder. -/
-def linkedDeferredInstanceClass (imports : List Name) (declaring : Std.HashMap Name Nat) (s : ESTree.Stmt) :
-    Except String Stmt := do
-  let .declaration (.class_ c) := s | throw "expected a class declaration"
-  if c.superClass.isSome then throw "class heritage is eager"
-  let some id := c.id | throw "expected an identifier"
-  let name ← moduleBinding id
-  for member in c.body do
-    let (key, static) ←
-      match member with
-      | .staticBlock _ => throw "class block is eager"
-      | .method m => pure (m.key, m.static)
-      | .property p => pure (p.key, p.static)
-    if static then throw "static class member is outside the deferred fragment"
-    if key matches .computed _ then throw "computed class key is eager"
-    unless key matches .identifier _ do
-      throw "expected a public identifier class key"
-  let cx : Lowering := { profile := .empty, imports, declaring }
-  return .decl .let_ name
-    (← (linkedClassScoped cx ⟨false, false, false⟩ (cx.bindingName id name) c true).mapError
-      LoweringError.reason)
 
 /-- `export default …`: the binding the module exports as `default`, and its declaration. A named
 function or class keeps its binding. Otherwise the binding is `default`, a reserved word that no
@@ -2274,7 +2068,7 @@ def linkedDefaultExport (imports : List Name) (declaring : Std.HashMap Name Nat)
       let ([name], s) ← linkedDeclaration imports declaring (.class_ c) profile location absent
         | throw "expected one default binding"
       return (name, s)
-    return ("default", .decl .let_ "default" (← linkedClassScoped cx ⟨false, false, false⟩ (.fixed "default") c))
+    return ("default", .decl .let_ "default" (← linkedClassScoped cx ⟨false, false⟩ (.fixed "default") c))
   | .expression e =>
     return ("default", .decl .const "default" (← linkedExpr cx false (.fixed "default") e))
 

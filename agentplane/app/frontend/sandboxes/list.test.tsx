@@ -13,21 +13,24 @@ import {
   type NewSandboxDefaults,
 } from "../../app_service_pb";
 import { Harness } from "../../../proto/session_pb";
+import { nextWarnings } from "./resources";
 import { SandboxList } from "./list";
 import { SandboxesLiveProvider } from "./live";
 import { deletable, SuspendResume } from "./lifecycle";
 import { sandboxSummary } from "./sandbox_status";
 import { clone, create, toJson } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
-import { testSandbox } from "../testing/sandbox";
+import { readySandbox, testSandbox } from "../testing/sandbox";
 import {
+  EnvironmentResourceSummarySchema,
+  ResourceStatus,
   SandboxPhase,
   EnvironmentDescriptorSchema,
   OperatingMode,
   type EnvironmentDescriptor,
 } from "../../../environments/v1/environment_service_pb";
 
-import { serveEventStreams } from "../testing/watch";
+import { latestOn, serveEventStreams } from "../testing/watch";
 
 const liveSandboxData: { snapshot: { environments: EnvironmentDescriptor[] } | null } = {
   snapshot: { environments: [] },
@@ -53,7 +56,7 @@ CREATED_INVENTORY.observedState!.phase = SandboxPhase.CREATING;
 const UNSET_DEFAULTS: NewSandboxDefaults = create(NewSandboxDefaultsSchema);
 
 async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, identityNames: string[] = []) {
-  serveEventStreams(
+  const watches = serveEventStreams(
     (stream) => {
       if (stream.url.pathname === "/upstream/policy/v1/identities:watch") {
         stream.send({ snapshot: { identities: identityNames.map((name) => ({ identity: { name, uid: name } })) } });
@@ -96,7 +99,7 @@ async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, i
     </MemoryRouter>
   );
   await choose(container, "Launch preset", "Test preset");
-  return { container, onOpen };
+  return { container, onOpen, watches };
 }
 
 function input(container: HTMLElement, label: string): HTMLInputElement {
@@ -159,6 +162,7 @@ it("pre-fills the preset's policy sets and inbox tags, hides picked sets, and se
       bootstrap: "mkdir -p /state/workspaces",
       wakeOnSend: false,
     }),
+    "picked",
     ["test-basic", "test-packages"]
   );
   expect(onOpen).toHaveBeenCalledExactlyOnceWith(CREATED.name);
@@ -179,7 +183,7 @@ it("allows an operator to remove the preset's policy set and sends an explicit e
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
   if (!button) throw new Error("Missing New sandbox button");
   await act(async () => button.click());
-  expect(post).toHaveBeenCalledWith(expect.anything(), []);
+  expect(post).toHaveBeenCalledWith(expect.anything(), expect.any(String), []);
 });
 
 it("lets an operator replace the preset template before creating the sandbox", async () => {
@@ -191,7 +195,11 @@ it("lets an operator replace the preset template before creating the sandbox", a
   if (!button) throw new Error("Missing New sandbox button");
   await act(async () => button.click());
 
-  expect(post).toHaveBeenCalledWith(expect.objectContaining({ template: "other-template" }), expect.anything());
+  expect(post).toHaveBeenCalledWith(
+    expect.objectContaining({ template: "other-template" }),
+    expect.any(String),
+    expect.anything()
+  );
 });
 
 it("keeps the creation form and reports rejection without navigating", async () => {
@@ -232,7 +240,11 @@ it("creates under the preset-derived placeholder when the name is left empty", a
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
   if (!button) throw new Error("Missing New sandbox button");
   await act(async () => button.click());
-  expect(post).toHaveBeenCalledWith(expect.objectContaining({ name: "test-preset-1" }), expect.anything());
+  expect(post).toHaveBeenCalledWith(
+    expect.objectContaining({ name: "test-preset-1" }),
+    expect.any(String),
+    expect.anything()
+  );
 });
 
 it("skips retained identities and occupied Sandbox names when launching with preset grants", async () => {
@@ -244,7 +256,7 @@ it("skips retained identities and occupied Sandbox names when launching with pre
   const launch = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED as never);
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
   await act(async () => button.click());
-  expect(launch).toHaveBeenCalledWith(expect.objectContaining({ name: "test-preset-3", identity: "test-preset-3" }), [
+  expect(launch).toHaveBeenCalledWith(expect.objectContaining({ name: "test-preset-3" }), "test-preset-3", [
     "test-basic",
   ]);
 });
@@ -259,7 +271,32 @@ it("allows explicitly choosing a retained identity with its current grants", asy
   const create = vi.spyOn(sandboxClient, "createEnvironment").mockResolvedValue(CREATED as never);
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
   await act(async () => button.click());
-  expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: "test-preset-1", identity: "test-preset-1" }));
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      name: "test-preset-1",
+      actingIdentity: expect.objectContaining({ uid: "test-preset-1" }),
+    })
+  );
+});
+
+it("requires choosing an existing Identity again after its name is reused", async () => {
+  const { container, watches } = await render(UNSET_DEFAULTS, ["retained"]);
+  const identityInput = input(container, "Identity name");
+  await type(identityInput, "retained");
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
+  expect(button.disabled).toBe(false);
+  const identityWatch = latestOn(watches, "/upstream/policy/v1/identities:watch");
+  await act(async () => identityWatch.send({ upsert: { identity: { name: "retained", uid: "replacement-uid" } } }));
+  expect(button.disabled).toBe(true);
+  expect(container.textContent).toContain("Choose the current Identity again.");
+
+  const create = vi.spyOn(sandboxClient, "createEnvironment").mockResolvedValue(CREATED as never);
+  await choose(container, "Identity name", "retained");
+  expect(button.disabled).toBe(false);
+  await act(async () => button.click());
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ actingIdentity: expect.objectContaining({ uid: "replacement-uid" }) })
+  );
 });
 
 it("waits for the Sandbox inventory before launching with a suggested name", async () => {
@@ -283,7 +320,11 @@ it("lets an operator opt a new Sandbox into wake on message", async () => {
   if (!button) throw new Error("Missing New sandbox button");
   await act(async () => button.click());
 
-  expect(post).toHaveBeenCalledWith(expect.objectContaining({ wakeOnSend: true }), expect.anything());
+  expect(post).toHaveBeenCalledWith(
+    expect.objectContaining({ wakeOnSend: true }),
+    expect.any(String),
+    expect.anything()
+  );
 });
 
 it("starts a new Sandbox with the app's wake and idle suspension defaults whatever the preset", async () => {
@@ -303,6 +344,7 @@ it("starts a new Sandbox with the app's wake and idle suspension defaults whatev
 
   expect(post).toHaveBeenCalledWith(
     expect.objectContaining({ wakeOnSend: true, idleSuspendAfter: expect.objectContaining({ seconds: 900n }) }),
+    expect.any(String),
     expect.anything()
   );
 });
@@ -362,6 +404,7 @@ it("sends the idle suspension time typed in minutes as seconds", async () => {
 
   expect(post).toHaveBeenCalledWith(
     expect.objectContaining({ idleSuspendAfter: expect.objectContaining({ seconds: 5400n }) }),
+    expect.any(String),
     expect.anything()
   );
 });
@@ -419,4 +462,66 @@ it("puts back the stored idle suspension time and reports a refused edit", async
 
   expect(idleInput(container).value).toBe("30");
   expect(container.textContent).toContain("Test edit refused");
+});
+
+it("requires a sample of the pressured resource before declaring recovery", () => {
+  const pressure = nextWarnings(
+    [],
+    create(EnvironmentResourceSummarySchema, { status: ResourceStatus.AVAILABLE, warnings: [{ resourceId: "disk" }] })
+  );
+  const offline = nextWarnings(pressure, undefined);
+  expect(offline).toEqual([{ warning: pressure[0].warning, stale: true }]);
+  const partial = nextWarnings(
+    offline,
+    create(EnvironmentResourceSummarySchema, { status: ResourceStatus.AVAILABLE, sampledResourceIds: ["memory"] })
+  );
+  expect(partial).toEqual(offline);
+  expect(
+    nextWarnings(
+      partial,
+      create(EnvironmentResourceSummarySchema, { status: ResourceStatus.AVAILABLE, sampledResourceIds: ["disk"] })
+    )
+  ).toEqual([]);
+});
+
+it("retains Sandbox rows but fences their controls until the replacement inventory completes", async () => {
+  liveSandboxData.snapshot = null;
+  const { container, watches } = await render();
+  const inventory = () => latestOn(watches, "/upstream/environments/v1/environments:watch");
+  const button = () => container.querySelector<HTMLButtonElement>('button[aria-label="Suspend"]');
+  const snapshot = (name: string, uid: string) => ({
+    snapshot: { environments: [toJson(EnvironmentDescriptorSchema, readySandbox(name, uid))] },
+  });
+  await act(async () => {
+    inventory().send(snapshot("original", "u1"));
+    inventory().send({ snapshotComplete: {} });
+  });
+  expect(button()?.disabled).toBe(false);
+  vi.useFakeTimers();
+  try {
+    await act(async () => inventory().drop());
+    expect(button()?.disabled).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    await act(async () => inventory().send(snapshot("replacement", "u2")));
+    expect(container.textContent).toContain("original");
+    expect(container.textContent).not.toContain("replacement");
+    expect(button()?.disabled).toBe(true);
+    await act(async () => inventory().send({ removed: { namespace: "agentplane-test", name: "original", uid: "u1" } }));
+    expect(container.textContent).toContain("original");
+    expect(button()?.disabled).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    await act(async () => {
+      inventory().send(snapshot("replacement", "u2"));
+      inventory().send({ snapshotComplete: {} });
+    });
+    expect(container.textContent).toContain("replacement");
+    expect(container.textContent).not.toContain("original");
+    expect(button()?.disabled).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
 });

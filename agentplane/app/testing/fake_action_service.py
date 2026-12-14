@@ -51,11 +51,8 @@ class FakeActionService(action_service_pb2_grpc.ActionServiceServicer):
         self, request: action_service_pb2.GetActionPolicyRequest, context: grpc.aio.ServicerContext
     ) -> AsyncIterator[action_service_pb2.GetActionPolicyResponse]:
         self._record("WatchActionPolicy", request, context)
-        initial = action_service_pb2.GetActionPolicyResponse()
-        initial.CopyFrom(self.policy)
-        initial.action_policy.subject.CopyFrom(request.subject)
         try:
-            yield initial
+            yield self.policy
             while True:
                 yield await self.policy_watch_frames.get()
         except asyncio.CancelledError:

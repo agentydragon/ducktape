@@ -25,7 +25,6 @@ POD_SPEC_PATHS: dict[tuple[str, str], str] = {
     ("extensions.agents.x-k8s.io", "SandboxTemplate"): "/spec/podTemplate/spec",
     ("agentplane.m.allegedly.works", "EnvironmentTemplate"): "/spec/forProvider/pod/spec",
     ("", "PodTemplate"): "/template/spec",
-    ("keda.sh", "ScaledJob"): "/spec/jobTargetRef/template/spec",
 }
 _RUNTIME_DEFAULT = k8s.SeccompProfile(type="RuntimeDefault")
 _DROP_ALL = k8s.Capabilities(drop=["ALL"])

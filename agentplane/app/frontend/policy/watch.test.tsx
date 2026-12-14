@@ -1,13 +1,12 @@
 // @vitest-environment happy-dom
 import { MantineProvider } from "@mantine/core";
-import { create, type JsonValue } from "@bufbuild/protobuf";
+import type { JsonValue } from "@bufbuild/protobuf";
 import { act, type JSX } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { useIdentities, usePolicyResources, type BindingSelector } from "./watch";
 import type { WatchHandlers } from "../transport/watch_stream";
-import { ServiceAccountSchema } from "../../../proto/identity_pb";
 
 const watches = vi.hoisted(() => new Map<string, WatchHandlers>());
 vi.mock("../transport/watch_stream", () => ({
@@ -24,12 +23,7 @@ afterEach(async () => {
   watches.clear();
 });
 function Host({ subject, fence }: { subject: string; fence: string }) {
-  return (
-    <Selected
-      selector={{ case: "subject", value: create(ServiceAccountSchema, { namespace: "agents", name: subject }) }}
-      fence={fence}
-    />
-  );
+  return <Selected selector={{ case: "identityUid", value: subject }} fence={fence} />;
 }
 function Selected({ selector, fence }: { selector: BindingSelector; fence: string }) {
   const result = usePolicyResources(selector, fence);
@@ -80,7 +74,7 @@ it("waits for both snapshots, fences removals, and clears stale data on reconnec
     )
   );
   expect([...watches.keys()].sort()).toEqual([
-    "/upstream/policy/v1/policy-bindings:watch?subject.namespace=agents&subject.name=alice&includeEgressDiagnostics=true",
+    "/upstream/policy/v1/policy-bindings:watch?identityUid=alice&includeEgressDiagnostics=true",
     "/upstream/policy/v1/policy-sets:watch",
   ]);
   await act(async () => {
@@ -116,8 +110,8 @@ it("waits for both snapshots, fences removals, and clears stale data on reconnec
 
 it.each<[BindingSelector, string]>([
   [
-    { case: "identity", value: "fake-agent" },
-    "/upstream/policy/v1/policy-bindings:watch?identity=fake-agent&includeEgressDiagnostics=true",
+    { case: "identityUid", value: "00000000-0000-4000-8000-000000000001" },
+    "/upstream/policy/v1/policy-bindings:watch?identityUid=00000000-0000-4000-8000-000000000001&includeEgressDiagnostics=true",
   ],
   [
     { case: "everyIdentity", value: true },

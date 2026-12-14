@@ -1,5 +1,7 @@
 # Does Codex prompt cache cross ChatGPT accounts?
 
+For the separate paid OpenAI API ↔ Codex subscription boundary, including context and compaction replay, see [GPT-6 Luna across the paid API and Codex subscription](codex_subscription_openai_api_transfer.md).
+
 Yes. Every prefix whose same-account control hit was later read back by the other account. Ten
 passages written under one ChatGPT subscription account were read back by a second account across
 five runs on `gpt-6-luna`, eight of them written by the `promax` account and two by the `pro`

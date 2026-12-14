@@ -4,34 +4,31 @@ Label models and helpers live in `gmail_api.labels`.
 See: https://developers.google.com/gmail/api/reference/rest
 """
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
 from gmail_api.filters import FilterCriteria as ApiFilterCriteria
 from gmail_api.messages import MessagePartHeader
+from gmail_api.model import GmailModel
 
 
-class GmailMessageMinimal(BaseModel):
-    """Gmail message from API response (format=minimal or format=raw).
+class GmailMessageMinimal(GmailModel):
+    """Metadata used by the archiver from messages fetched with format=raw.
 
-    This is the minimal metadata returned by format=minimal (no headers).
-    For headers, use GmailMessageWithHeaders instead.
+    Gmail's Message resource also supplies threadId and snippet. The archiver
+    ignores both. See gmail_api.messages.Message for the full REST model.
+
+    For metadata-only messages with headers, use GmailMessageWithHeaders.
     """
 
     id: str
-    thread_id: str | None = Field(default=None, alias="threadId")
-    label_ids: list[str] = Field(default_factory=list, alias="labelIds")
-    internal_date: str = Field(alias="internalDate")  # milliseconds since epoch as string
-    snippet: str | None = None
-
-    model_config = {"populate_by_name": True}
+    label_ids: list[str] = Field(default_factory=list)
+    internal_date: str  # milliseconds since epoch as string
 
 
-class GmailMessagePayload(BaseModel):
+class GmailMessagePayload(GmailModel):
     """Payload section of Gmail message (format=metadata)."""
 
     headers: list[MessagePartHeader] = Field(default_factory=list)
-
-    model_config = {"populate_by_name": True}
 
 
 class GmailMessageWithHeaders(GmailMessageMinimal):
@@ -40,11 +37,7 @@ class GmailMessageWithHeaders(GmailMessageMinimal):
     Use this when you need Subject, From, Date, etc. headers but not the body.
     """
 
-    internal_date: str = Field(alias="internalDate")  # milliseconds since epoch as string
-    snippet: str | None = None
     payload: GmailMessagePayload = Field(default_factory=GmailMessagePayload)
-
-    model_config = {"populate_by_name": True}
 
     def get_header(self, name: str) -> str | None:
         """Get a header value by name (case-sensitive)."""
@@ -72,17 +65,15 @@ class FilterCriteria(ApiFilterCriteria):
     model_config = ConfigDict(extra="forbid")
 
 
-class FilterAction(BaseModel):
+class FilterAction(GmailModel):
     """Gmail filter actions to perform on matching messages."""
 
-    add_label_ids: list[str] = Field(default_factory=list, alias="addLabelIds")
-    remove_label_ids: list[str] = Field(default_factory=list, alias="removeLabelIds")
+    add_label_ids: list[str] = Field(default_factory=list)
+    remove_label_ids: list[str] = Field(default_factory=list)
     forward: str | None = None
 
-    model_config = {"populate_by_name": True}
 
-
-class GmailFilter(BaseModel):
+class GmailFilter(GmailModel):
     """Gmail filter resource."""
 
     id: str | None = None
@@ -90,7 +81,7 @@ class GmailFilter(BaseModel):
     action: FilterAction = Field(default_factory=FilterAction)
 
 
-class CreateFilterRequest(BaseModel):
+class CreateFilterRequest(GmailModel):
     """Request body for creating a filter."""
 
     criteria: FilterCriteria

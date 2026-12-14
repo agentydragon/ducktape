@@ -24,7 +24,7 @@ func TestSharedFailuresAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testin
 		t.Fatal(err)
 	}
 
-	listed, err := g.ListSubscriptions(t.Context(), g.incarnation(), nil)
+	listed, err := g.ListSubscriptions(t.Context(), g.owner, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,9 +48,27 @@ func TestSharedFailuresAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testin
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_repository_access WHERE app_id = $1`, g.app); got != 1 {
 		t.Errorf("%d access rows, want the one both share", got)
 	}
-	if page := g.read(t, g.sessionID, 0); len(page.Entries) != 0 {
-		t.Errorf("page %+v, want an untouched mailbox", page)
+	if entries := g.entries(t, g.sessionID); len(entries) != 0 {
+		t.Errorf("entries %+v, want an untouched mailbox", entries)
 	}
+}
+
+func TestSubscriptionWritesReturnCurrentGitHubStatus(t *testing.T) {
+	g := newGitHubFixture(t)
+	source := g.source(githubmodel.PullRequestSubject{Number: 7})
+	sub := g.follow(t, source, "follow")
+	g.validate(t, g.access())
+	want := g.get(t, sub.ID).SourceStatus
+	renewed := g.renew(t, sub.ID, 1, 30)
+	requireEqual(t, renewed.SourceStatus, want)
+	replay, err := g.Subscribe(t.Context(), g.owner, g.creation(source, "follow"), sourceadapter.GitHubAuthorization{Access: g.access()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireEqual(t, replay, renewed)
+	cancelled := g.cancel(t, sub.ID)
+	requireEqual(t, cancelled.SourceStatus, want)
+	requireEqual(t, g.cancel(t, sub.ID), cancelled)
 }
 
 func TestRepositoryRenamePreservesSubscriptionSource(t *testing.T) {
@@ -90,8 +108,8 @@ func TestSharedRefreshDoesNotChangeSubscriptionOrMailbox(t *testing.T) {
 			if subscription := g.get(t, sub.ID); subscription.Failure != nil || subscription.LastSuccessAt != nil || subscription.RetryAt != nil {
 				t.Errorf("subscription %+v took on the shared grant's state", subscription)
 			}
-			if page := g.read(t, g.sessionID, 0); len(page.Entries) != 0 {
-				t.Errorf("page %+v, want an untouched mailbox", page)
+			if entries := g.entries(t, g.sessionID); len(entries) != 0 {
+				t.Errorf("entries %+v, want an untouched mailbox", entries)
 			}
 		})
 	}

@@ -18,7 +18,8 @@ type followStream = grpc.ServerStreamingServer[historypb.FollowSessionResponse]
 
 func (s *Service) FollowSession(request *historypb.FollowSessionRequest, stream followStream) error {
 	ctx := stream.Context()
-	reader, err := s.scopedReader(ctx)
+	reader, current, err := s.scopedReader(ctx)
+	stream = scopedStream[historypb.FollowSessionResponse]{stream, current}
 	if err != nil {
 		return failure(ctx, err)
 	}

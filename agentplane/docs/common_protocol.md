@@ -14,8 +14,8 @@ separate facts; the app does not own a server-side command queue.
 ## What the runner seam owns
 
 - Session lifecycle requests and idempotent command delivery over the
-  [runner gRPC API](runner_control.md) the Gateway dials, plus replayable sequenced Events
-  pushed to its ingress.
+  [runner gRPC API](runner_control.md) through the Environments proxy. The runner pushes
+  replayable sequenced Events to History.
 - Durable command-journal admission represented by `CommandAdmitted`, before causal effect/outcome
   Events afterwards. It does not call an unsupported native operation successful.
 - Native harness frames delivered verbatim as Native Events, with derived Events citing

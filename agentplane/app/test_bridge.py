@@ -1,11 +1,11 @@
 """The real Go app's Runner Gateway path under faults a deployment cannot be made to produce: a
 harness killed or a runner restarted mid-turn, an app replica exiting, and History's archive held
-back. The fault-free flows a browser sees are scenarios in
-`agentplane/system_tests/scenarios/thread_history.py`."""
+back. Also exercises independent History readers and turns archived without a reader."""
 
 from __future__ import annotations
 
 import asyncio
+import itertools
 import logging
 import shlex
 from collections.abc import AsyncIterator, Callable
@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
+import grpc
 import httpx
 import pytest
 import pytest_bazel
@@ -27,13 +28,14 @@ from agentplane.app.testing.replication_process import AppProcess, GatewayAccess
 from agentplane.env.e2e.testing.claude_transcript import wait_for_claude_transcript
 from agentplane.env.e2e.testing.failure_journal import FailureEvidence
 from agentplane.env.e2e.testing.process import RunningRunner, kill_harness
+from agentplane.grpc.calls import ServiceError
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.fold.models import ThreadCheckpoint, ThreadEntity, ThreadPayloadChunk
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.history_service.testing.protojson import thread_entity_from_record
-from agentplane.proto import event_log_pb2, event_pb2, session_pb2
+from agentplane.proto import command_pb2, event_log_pb2, event_pb2, session_pb2
 from agentplane.sandboxes.testing.kubernetes import SANDBOX, SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
@@ -45,10 +47,8 @@ from agentplane.testing.scripted_model import ScriptedModel, ShellCall, Text
 # gazelle:include_dep //agentplane/app/testing:pytest_logfile
 
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
-# gazelle:include_dep //agentplane/app/testing:runtime_fixtures
-pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.app.testing.runtime_fixtures")
-
-SESSIONS = f"/sandboxes/{SANDBOX}/sessions"
+# gazelle:include_dep //agentplane/testing:runtime_fixtures
+pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.testing.runtime_fixtures")
 
 
 @pytest.fixture
@@ -87,27 +87,12 @@ async def failed_bridge_state(
     evidence.write_json("bridge-state.json", state)
 
 
-async def _create(
-    http: httpx.AsyncClient, spec: session_pb2.SessionSpec, session_id: UUID, sandbox_uid: str, identity_name: str
-) -> str:
-    """Create a Session through the app, then wait for History to project its Thread."""
-    exact_spec = session_pb2.SessionSpec()
-    exact_spec.CopyFrom(spec)
-    if exact_spec.placement.WhichOneof("kind") != "environment_hosted":
-        raise ValueError("App bridge recovery tests require an environment-hosted Session")
-    exact_spec.placement.environment_hosted.environment.name = SANDBOX
-    exact_spec.placement.environment_hosted.environment.uid = sandbox_uid
-    opened = await http.post(
-        SESSIONS,
-        json={
-            "session_id": str(session_id),
-            "sandbox_uid": sandbox_uid,
-            "identity_name": identity_name,
-            "spec": MessageToDict(exact_spec),
-        },
+async def _create(http: httpx.AsyncClient, spec: session_pb2.SessionSpec, sandbox: SandboxCluster) -> UUID:
+    """Create a Session through the app, then wait for App metadata and History projection."""
+    session = await Client(http).create_session(
+        uuid4(), sandbox_uid=sandbox.uid, identity_uid=sandbox.execution_identity_uid, overrides=MessageToDict(spec)
     )
-    assert opened.status_code == 201, opened.text
-    thread_id = str(opened.json()["sessionId"])
+    thread_id = UUID(session.session_id)
     async for attempt in AsyncRetrying(
         stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
     ):
@@ -268,14 +253,13 @@ async def _open_thread_with_seed(
     http: httpx.AsyncClient,
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
-    sandbox_uid: str,
-    identity_name: str,
+    sandbox: SandboxCluster,
     *,
     seed_prompt: str,
     seed_answer: str,
 ) -> str:
-    thread_id = await _create(http, spec, uuid4(), sandbox_uid, identity_name)
-    await _submit_input(http, thread_id, sandbox_uid, command_id="seed-input", text=seed_prompt)
+    thread_id = str(await _create(http, spec, sandbox))
+    await _submit_input(http, thread_id, sandbox.uid, command_id="seed-input", text=seed_prompt)
     request = await _next_model_request(model)
     assert request.user_texts[-1] == seed_prompt
     await model.reply(request, Text(seed_answer))
@@ -290,7 +274,12 @@ async def _open_thread_with_seed(
     return thread_id
 
 
-@pytest.mark.parametrize("stop_mode", ["interrupt", "shutdown", "kill"])
+# Interrupt keeps the runner alive, shutdown restarts it, and kill loses the harness
+# without a clean turn completion. Exercise each at all three persistence boundaries.
+recovery_modes = pytest.mark.parametrize("stop_mode", ["interrupt", "shutdown", "kill"])
+
+
+@recovery_modes
 async def test_stream_recovery_reports_the_content_the_model_receives(
     http: httpx.AsyncClient,
     sandbox: SandboxCluster,
@@ -304,17 +293,10 @@ async def test_stream_recovery_reports_the_content_the_model_receives(
 ) -> None:
     seed_prompt, seed_answer = "Remember the seed prompt", "SEED_ANSWER_FOR_STREAM_RECOVERY"
     partial = "PARTIAL_STREAM_MUST_STAY_UNFINISHED"
-    sandbox_uid = sandbox_runner.destination.target.uid
     thread_id = await _open_thread_with_seed(
-        http,
-        model,
-        spec,
-        sandbox_uid,
-        sandbox.execution_identity_name,
-        seed_prompt=seed_prompt,
-        seed_answer=seed_answer,
+        http, model, spec, sandbox, seed_prompt=seed_prompt, seed_answer=seed_answer
     )
-    await _submit_input(http, thread_id, sandbox_uid, command_id="streaming-input", text="Start a long answer")
+    await _submit_input(http, thread_id, sandbox.uid, command_id="streaming-input", text="Start a long answer")
     request = await _next_model_request(model)
     await model.hold_after_first_delta(request, Text(partial))
     items, chunks = await _wait_for_folded_items(
@@ -326,7 +308,7 @@ async def test_stream_recovery_reports_the_content_the_model_receives(
     assert items[item_id].item.WhichOneof("completion") is None
     turn_id, before = await _interrupt_and_recover(http, runner, sandbox_runner, thread_id, stop_mode)
     await _submit_input(
-        http, thread_id, sandbox_uid, command_id="stream-recovery-input", text="Continue after recovery"
+        http, thread_id, sandbox.uid, command_id="stream-recovery-input", text="Continue after recovery"
     )
     request = await _next_model_request(model)
     recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
@@ -447,7 +429,7 @@ async def _wait_for_conversation_reconciliation(
     )
 
 
-@pytest.mark.parametrize("stop_mode", ["interrupt", "shutdown", "kill"])
+@recovery_modes
 async def test_tool_recovery_reports_context_without_repeating_side_effects(
     http: httpx.AsyncClient,
     sandbox: SandboxCluster,
@@ -480,17 +462,10 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
             event_pb2.RECOVERY_DISPOSITION_REVISED,
         }
     )
-    sandbox_uid = sandbox_runner.destination.target.uid
     thread_id = await _open_thread_with_seed(
-        http,
-        model,
-        spec,
-        sandbox_uid,
-        sandbox.execution_identity_name,
-        seed_prompt=seed_prompt,
-        seed_answer=seed_answer,
+        http, model, spec, sandbox, seed_prompt=seed_prompt, seed_answer=seed_answer
     )
-    await _submit_input(http, thread_id, sandbox_uid, command_id="tool-input", text="Run the blocking side effect once")
+    await _submit_input(http, thread_id, sandbox.uid, command_id="tool-input", text="Run the blocking side effect once")
     request = await _next_model_request(model)
     await model.reply(request, ShellCall("inflight-tool", command))
     async for attempt in AsyncRetrying(
@@ -517,7 +492,7 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
 
     item_id = incomplete_tools[0].entity_id
     turn_id, before = await _interrupt_and_recover(http, runner, sandbox_runner, thread_id, stop_mode)
-    await _submit_input(http, thread_id, sandbox_uid, command_id="tool-recovery-input", text=recovery_prompt)
+    await _submit_input(http, thread_id, sandbox.uid, command_id="tool-recovery-input", text=recovery_prompt)
     request = await _next_model_request(model)
     recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
     items, chunks = await _wait_for_folded_items(
@@ -540,7 +515,6 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
     # interrupted command. Preserve the observed output without presenting it as retained.
     if not codex and recovered_output and recovered.item.recovery != event_pb2.RECOVERY_DISPOSITION_ABSENT:
         assert any(output.contains(recovered_output) for output in request.tool_outputs)
-    assert marker.read_text().splitlines() == [token]
     await model.reply(request, Text("TOOL_RECOVERY_DONE"))
     await _stored_events(
         http,
@@ -553,7 +527,7 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
     assert marker.read_text().splitlines() == [token]
 
 
-@pytest.mark.parametrize("stop_mode", ["interrupt", "shutdown", "kill"])
+@recovery_modes
 async def test_resume_after_tool_completion_preserves_the_result_and_does_not_repeat_it(
     http: httpx.AsyncClient,
     sandbox: SandboxCluster,
@@ -575,17 +549,10 @@ async def test_resume_after_tool_completion_preserves_the_result_and_does_not_re
         f"printf '%s\\n' {shlex.quote(token)} >> {shlex.quote(str(marker))}; printf '%s' {shlex.quote(tool_output)}"
     )
     partial = "PARTIAL_AFTER_COMPLETED_TOOL"
-    sandbox_uid = sandbox_runner.destination.target.uid
     thread_id = await _open_thread_with_seed(
-        http,
-        model,
-        spec,
-        sandbox_uid,
-        sandbox.execution_identity_name,
-        seed_prompt=seed_prompt,
-        seed_answer=seed_answer,
+        http, model, spec, sandbox, seed_prompt=seed_prompt, seed_answer=seed_answer
     )
-    await _submit_input(http, thread_id, sandbox_uid, command_id="completed-tool-input", text="Run one completed tool")
+    await _submit_input(http, thread_id, sandbox.uid, command_id="completed-tool-input", text="Run one completed tool")
     request = await _next_model_request(model)
     await model.reply(request, ShellCall("completed-tool", command))
     continuation = await _next_model_request(model)
@@ -627,7 +594,7 @@ async def test_resume_after_tool_completion_preserves_the_result_and_does_not_re
     ]
     assert len(completed_tools) == 1
     assert completed_tools[0].item.tool.succeeded
-    await _submit_input(http, thread_id, sandbox_uid, command_id="completed-tool-recovery-input", text=recovery_prompt)
+    await _submit_input(http, thread_id, sandbox.uid, command_id="completed-tool-recovery-input", text=recovery_prompt)
     request = await _next_model_request(model)
     recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
     async with request._exchange as exchange:
@@ -681,7 +648,7 @@ async def test_replica_commands_and_history_reads_survive_owner_replica_exit(
             base_url=survivor.url, cookies=survivor.cookies, headers={"Origin": survivor.url}, timeout=60
         ) as survivor_http,
     ):
-        thread = UUID(await _create(http, spec, uuid4(), sandbox.uid, sandbox.execution_identity_name))
+        thread = await _create(http, spec, sandbox)
         await accepted_session(session_dispatcher, thread)
         async for attempt in AsyncRetrying(
             stop=stop_after_delay(10), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
@@ -741,7 +708,7 @@ async def test_open_and_inputs_reach_the_runner_while_history_lags(
 ) -> None:
     """The Dispatcher creates the Session and delivers its inputs, before and after a harness kill, while
     History's ingress is held back."""
-    thread_id = UUID(await _create(http, spec, uuid4(), sandbox.uid, sandbox.execution_identity_name))
+    thread_id = await _create(http, spec, sandbox)
     await accepted_session(session_dispatcher, thread_id)
     await history.service.settled(thread_id, lambda _summary: True)
     opened_cursor = runner.journal_cursor(str(thread_id))
@@ -828,6 +795,282 @@ async def test_open_and_inputs_reach_the_runner_while_history_lags(
             assert len(completed_turn_ids) == 2
             assert len(set(completed_turn_ids)) == 2
             assert {confirmation.turn_id for confirmation in confirmations} == set(completed_turn_ids)
+
+
+# History settlement can remove streamed entries after their paired completion is archived.
+_SETTLEABLE = frozenset({"native", "text_delta", "tool_arguments_delta", "tool_output_delta"})
+
+
+async def _history_until(
+    reader: SessionEventReader,
+    predicate: Callable[[event_log_pb2.EventEntry, list[event_log_pb2.EventEntry]], bool],
+    *,
+    after_cursor: int = 0,
+) -> list[event_log_pb2.EventEntry]:
+    async with asyncio.timeout(45):
+        while True:
+            entries = [entry for entry in reader.entries if entry.cursor > after_cursor]
+            for index, entry in enumerate(entries):
+                prefix = entries[: index + 1]
+                if predicate(entry, prefix):
+                    return prefix
+            await reader.wait_for_next_page()
+            await reader.read_page()
+
+
+def _input(label: str, text: str) -> command_pb2.Command:
+    return command_pb2.Command(command_id=f"{label}-{uuid4()}", submit_input=command_pb2.SubmitInput(text=text))
+
+
+async def _submit_history_input(
+    dispatcher: SessionDispatcherClient, thread_id: UUID, sandbox: SandboxCluster, command: command_pb2.Command
+) -> None:
+    answer = await dispatcher.submit_input(str(thread_id), command.command_id, command.submit_input.text)
+    assert (answer.command_id, answer.operation) == (command.command_id, command_pb2.OPERATION_SUBMIT_INPUT)
+
+
+async def _turn_status(client: Client, thread_id: UUID, status: str) -> None:
+    async for attempt in AsyncRetrying(
+        stop=stop_after_delay(45), wait=wait_fixed(0.2), retry=retry_if_exception_type(AssertionError), reraise=True
+    ):
+        with attempt:
+            assert (await client.thread(thread_id)).last_turn_status == status
+
+
+def _ordered(entries: list[event_log_pb2.EventEntry]) -> None:
+    cursors = [entry.cursor for entry in entries]
+    assert cursors == sorted(set(cursors)), cursors
+
+
+def _same_log(one: list[event_log_pb2.EventEntry], other: list[event_log_pb2.EventEntry]) -> None:
+    """Independent reads agree on shared retained entries after settlement corrections."""
+    held = {entry.cursor: entry.SerializeToString(deterministic=True) for entry in other}
+    assert [entry.SerializeToString(deterministic=True) for entry in one if entry.cursor in held] == [
+        held[entry.cursor] for entry in one if entry.cursor in held
+    ]
+    assert _retained(one) == _retained(other)
+
+
+def _settleable(entry: event_log_pb2.EventEntry) -> bool:
+    return entry.event.WhichOneof("observation") in _SETTLEABLE
+
+
+def _retained(entries: list[event_log_pb2.EventEntry]) -> list[bytes]:
+    return [entry.SerializeToString(deterministic=True) for entry in entries if not _settleable(entry)]
+
+
+def _texts(entries: list[event_log_pb2.EventEntry]) -> list[str]:
+    return [
+        entry.event.item_completed.text
+        for entry in entries
+        if entry.event.WhichOneof("observation") == "item_completed"
+        and entry.event.item_completed.WhichOneof("outcome") == "text"
+    ]
+
+
+@pytest.mark.usefixtures("runner")
+async def test_every_history_reader_observes_the_same_log_and_resume_uses_the_observed_cursor(
+    http: httpx.AsyncClient,
+    session_dispatcher: SessionDispatcherClient,
+    sandbox: SandboxCluster,
+    spec: session_pb2.SessionSpec,
+    model: ScriptedModel,
+) -> None:
+    """Independent readers resume at observed cursors; command IDs remain idempotent."""
+    client = Client(http)
+    thread_id = await _create(http, spec, sandbox)
+    first_reader = SessionEventReader(client, thread_id)
+    second_reader = SessionEventReader(client, thread_id)
+
+    command = _input("test-history-first", "Reply with exactly: HISTORY_FIRST")
+    await _submit_history_input(session_dispatcher, thread_id, sandbox, command)
+    with pytest.raises(ServiceError) as reused:
+        await session_dispatcher.submit_input(str(thread_id), command.command_id, "Something else")
+    assert reused.value.code == grpc.StatusCode.ALREADY_EXISTS
+    await _submit_history_input(session_dispatcher, thread_id, sandbox, command)
+    request = await model.request()
+    assert request.user_texts[-1] == command.submit_input.text
+    await model.reply(request, Text("HISTORY_FIRST"))
+
+    first = await _history_until(
+        first_reader,
+        lambda _entry, prefix: _turn_completed_for_command(
+            prefix, command.command_id, status=event_pb2.TURN_STATUS_COMPLETED
+        ),
+    )
+    _ordered(first)
+    terminal = first[-1]
+    assert terminal.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
+    assert _texts(first) == ["HISTORY_FIRST"]
+    assert [
+        entry.event.command_admitted.command.command_id
+        for entry in first
+        if entry.event.WhichOneof("observation") == "command_admitted"
+    ] == [command.command_id]
+    assert all(entry.origin.source_id for entry in first)
+    assert any(entry.event.WhichOneof("observation") == "native" for entry in first)
+
+    replayed = await _history_until(
+        second_reader,
+        lambda _entry, prefix: _turn_completed_for_command(
+            prefix, command.command_id, status=event_pb2.TURN_STATUS_COMPLETED
+        ),
+    )
+    _same_log(first, replayed)
+
+    next_command = _input("test-history-second", "Reply with exactly: HISTORY_SECOND")
+    await _submit_history_input(session_dispatcher, thread_id, sandbox, next_command)
+    request = await model.request()
+    assert request.user_texts[-1] == next_command.submit_input.text
+    await model.reply(request, Text("HISTORY_SECOND"))
+    on_first, on_second = await asyncio.gather(
+        _history_until(
+            first_reader,
+            lambda _entry, prefix: _turn_completed_for_command(
+                prefix, next_command.command_id, status=event_pb2.TURN_STATUS_COMPLETED
+            ),
+            after_cursor=terminal.cursor,
+        ),
+        _history_until(
+            second_reader,
+            lambda _entry, prefix: _turn_completed_for_command(
+                prefix, next_command.command_id, status=event_pb2.TURN_STATUS_COMPLETED
+            ),
+            after_cursor=terminal.cursor,
+        ),
+    )
+    _ordered(on_first)
+    _same_log(on_first, on_second)
+    assert on_first[0].cursor > terminal.cursor
+    assert _texts(on_first) == ["HISTORY_SECOND"]
+
+    # The page which contained the first completion may also have covered later entries. A fresh
+    # reader resumes from that exact terminal entry, not from the page's broader coverage cursor.
+    resumed_reader = SessionEventReader(client, thread_id, after_cursor=terminal.cursor)
+    resumed = await _history_until(
+        resumed_reader,
+        lambda _entry, prefix: _turn_completed_for_command(
+            prefix, next_command.command_id, status=event_pb2.TURN_STATUS_COMPLETED
+        ),
+    )
+    _same_log(on_first, resumed)
+
+    archived = await _history_until(
+        SessionEventReader(client, thread_id),
+        lambda _entry, prefix: _turn_completed_for_command(
+            prefix, next_command.command_id, status=event_pb2.TURN_STATUS_COMPLETED
+        ),
+    )
+    stable_pair = next(
+        (one, other) for one, other in itertools.pairwise(archived) if not (_settleable(one) or _settleable(other))
+    )
+    cut, following = stable_pair
+    reconnect = SessionEventReader(client, thread_id, after_cursor=cut.cursor)
+    following_rows = await _history_until(reconnect, lambda entry, _prefix: entry.cursor == following.cursor)
+    assert following_rows == [following]
+
+
+@pytest.mark.usefixtures("runner")
+async def test_unwatched_turns_are_archived_and_a_failed_turn_leaves_the_next_input_its_own_turn(
+    http: httpx.AsyncClient,
+    session_dispatcher: SessionDispatcherClient,
+    sandbox: SandboxCluster,
+    spec: session_pb2.SessionSpec,
+    model: ScriptedModel,
+) -> None:
+    """No history reader is open while either turn runs; the runner archives both outcomes."""
+    client = Client(http)
+    thread_id = await _create(http, spec, sandbox)
+
+    failing = _input("test-failing-input", "Reply with exactly: MODEL_HTTP_ERROR")
+    await _submit_history_input(session_dispatcher, thread_id, sandbox, failing)
+    for _ in range(3):
+        request = await model.request()
+        assert request.user_texts[-1] == failing.submit_input.text
+        await model.http_error(request)
+    await _turn_status(client, thread_id, "TURN_STATUS_FAILED")
+
+    failed = await _history_until(
+        SessionEventReader(client, thread_id),
+        lambda _entry, prefix: _turn_completed_for_command(
+            prefix, failing.command_id, status=event_pb2.TURN_STATUS_FAILED
+        ),
+    )
+    _ordered(failed)
+    failed_terminal = failed[-1]
+    assert failed_terminal.event.turn_completed.status == event_pb2.TURN_STATUS_FAILED
+    assert [
+        entry.event.command_admitted.command.command_id
+        for entry in failed
+        if entry.event.WhichOneof("observation") == "command_admitted"
+    ] == [failing.command_id]
+    assert any(entry.event.WhichOneof("observation") == "native" for entry in failed)
+
+    reloaded = await _history_until(
+        SessionEventReader(client, thread_id),
+        lambda _entry, prefix: _turn_completed_for_command(
+            prefix, failing.command_id, status=event_pb2.TURN_STATUS_FAILED
+        ),
+    )
+    _same_log(failed, reloaded)
+
+    follow_up = _input("test-follow-up-input", "Reply with exactly: AFTER_HTTP_ERROR_OK")
+    await _submit_history_input(session_dispatcher, thread_id, sandbox, follow_up)
+    request = await model.request()
+    assert request.user_texts[-1] == follow_up.submit_input.text
+    await model.reply(request, Text("AFTER_HTTP_ERROR_OK"))
+    await _turn_status(client, thread_id, "TURN_STATUS_COMPLETED")
+
+    resumed = await _history_until(
+        SessionEventReader(client, thread_id, after_cursor=failed_terminal.cursor),
+        lambda _entry, prefix: _turn_completed_for_command(
+            prefix, follow_up.command_id, status=event_pb2.TURN_STATUS_COMPLETED
+        ),
+    )
+    assert resumed[-1].event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
+    assert resumed[-1].event.turn_completed.turn_id != failed_terminal.event.turn_completed.turn_id
+    assert [
+        entry.event.command_admitted.command.command_id
+        for entry in resumed
+        if entry.event.WhichOneof("observation") == "command_admitted"
+    ] == [follow_up.command_id]
+    assert _texts(resumed) == ["AFTER_HTTP_ERROR_OK"]
+
+
+@pytest.mark.usefixtures("runner")
+async def test_standing_instructions_reach_only_the_session_that_set_them(
+    http: httpx.AsyncClient,
+    session_dispatcher: SessionDispatcherClient,
+    sandbox: SandboxCluster,
+    spec: session_pb2.SessionSpec,
+    model: ScriptedModel,
+) -> None:
+    instruction = "The standing instruction for this session is to end each reply with CHECKSUM_MARKER."
+    instructed_spec = session_pb2.SessionSpec()
+    instructed_spec.CopyFrom(spec)
+    instructed_spec.instructions = instruction
+    instructed = await _create(http, instructed_spec, sandbox)
+    control = await _create(http, spec, sandbox)
+    client = Client(http)
+
+    async def check(thread_id: UUID, *, has_instruction: bool) -> None:
+        command = _input(str(uuid4()), "In one sentence, explain what a checksum is.")
+        await _submit_history_input(session_dispatcher, thread_id, sandbox, command)
+        request = await model.request()
+        assert command.submit_input.text in request.user_texts
+        assert (instruction in request.system_text) == has_instruction
+        answer = "A checksum detects corrupted data." + (" CHECKSUM_MARKER" if has_instruction else "")
+        await model.reply(request, Text(answer))
+        rows = await _history_until(
+            SessionEventReader(client, thread_id),
+            lambda _entry, prefix: _turn_completed_for_command(
+                prefix, command.command_id, status=event_pb2.TURN_STATUS_COMPLETED
+            ),
+        )
+        assert _texts(rows) == [answer]
+
+    await check(instructed, has_instruction=True)
+    await check(control, has_instruction=False)
 
 
 if __name__ == "__main__":

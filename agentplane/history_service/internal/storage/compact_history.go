@@ -65,6 +65,56 @@ type deferredRepackSession struct {
 	err    error
 }
 
+// repackQuerier is the query surface both repack readers need; a connection pool and an open
+// transaction satisfy it.
+type repackQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+// readRepackRows fills every frame in want from its ordinary row after checking that row against the
+// length and kind recorded for it, so the repack writer and the repack preview agree on what makes a
+// valid candidate. A frame left empty means its row vanished or changed shape: the candidate is stale.
+func readRepackRows(ctx context.Context, q repackQuerier, sessionID uuid.UUID, kind historypb.EventKind, want map[uint64]*repackRawFrame) error {
+	cursors := make([]int64, 0, len(want))
+	for _, frame := range want {
+		cursors = append(cursors, int64(frame.meta.cursor))
+	}
+	slices.Sort(cursors)
+	rows, err := q.QueryContext(ctx, `SELECT cursor,kind,payload FROM session_event
+		WHERE session_id=$1 AND cursor=ANY($2) ORDER BY cursor`, sessionID, pq.Array(cursors))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cursor uint64
+		var rowKind historypb.EventKind
+		var payload []byte
+		if err := rows.Scan(&cursor, &rowKind, &payload); err != nil {
+			return err
+		}
+		frame, ok := want[cursor]
+		if !ok || rowKind != kind || len(payload) != frame.meta.size {
+			return errStaleRepackCandidate
+		}
+		entry, err := unmarshalRawEntry(payload)
+		if err != nil || entry.GetCursor() != cursor || historypb.EventKind(observationNumber(entry)) != rowKind {
+			return fmt.Errorf("ordinary History row %d disagrees with its index", cursor)
+		}
+		frame.payload = bytes.Clone(payload)
+		frame.meta.indexSize = proto.Size(entry)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, frame := range want {
+		if frame.payload == nil {
+			return errStaleRepackCandidate
+		}
+	}
+	return nil
+}
+
 type repackRawMeta struct {
 	cursor      uint64
 	size        int
@@ -423,6 +473,14 @@ func (s *Store) retryRepackBatch(ctx context.Context, sessionID uuid.UUID, opera
 }
 
 func (s *Store) runRepackBatchTransaction(ctx context.Context, sessionID uuid.UUID, operation string, work func(context.Context, *sql.Tx) error) error {
+	return s.runLockedHistoryBatch(ctx, sessionID, "repack_"+operation, func(fields ...any) {
+		slog.InfoContext(ctx, "History repack batch transaction", append(fields, "operation", operation)...)
+	}, func(ctx context.Context, tx *sql.Tx, _ *historyRow) error {
+		return work(ctx, tx)
+	})
+}
+
+func (s *Store) runLockedHistoryBatch(ctx context.Context, sessionID uuid.UUID, operation string, report func(...any), work func(context.Context, *sql.Tx, *historyRow) error) error {
 	if err := postgres.ValidateMaintenanceLockDuration(s.options.RepackLockWait); err != nil {
 		return err
 	}
@@ -435,13 +493,14 @@ func (s *Store) runRepackBatchTransaction(ctx context.Context, sessionID uuid.UU
 	defer cancel()
 	var lockWait, lockHold time.Duration
 	var lockAcquiredAt time.Time
-	err := postgres.NamedTransaction(batchCtx, s.db, sql.TxOptions{}, "history.repack_"+operation, func(tx *sql.Tx) error {
+	err := postgres.NamedTransaction(batchCtx, s.db, sql.TxOptions{}, "history."+operation, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(batchCtx, `SELECT set_config('lock_timeout',$1,true),set_config('transaction_timeout',$2,true)`,
 			fmt.Sprintf("%dms", s.options.RepackLockWait.Milliseconds()), budget.String()); err != nil {
 			return err
 		}
 		waitStarted := time.Now()
-		if _, err := lockRow(batchCtx, tx, sessionID); err != nil {
+		row, err := lockRow(batchCtx, tx, sessionID)
+		if err != nil {
 			lockWait = time.Since(waitStarted)
 			var pgErr *pq.Error
 			if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
@@ -451,7 +510,7 @@ func (s *Store) runRepackBatchTransaction(ctx context.Context, sessionID uuid.UU
 		}
 		lockWait = time.Since(waitStarted)
 		lockAcquiredAt = time.Now()
-		return work(batchCtx, tx)
+		return work(batchCtx, tx, row)
 	})
 	if !lockAcquiredAt.IsZero() {
 		lockHold = time.Since(lockAcquiredAt)
@@ -470,8 +529,8 @@ func (s *Store) runRepackBatchTransaction(ctx context.Context, sessionID uuid.UU
 	case err != nil:
 		outcome = "rolled_back"
 	}
-	slog.InfoContext(ctx, "History repack batch transaction",
-		"session_id", sessionID, "operation", operation,
+	report(
+		"session_id", sessionID,
 		"lock_wait", lockWait, "lock_wait_budget", s.options.RepackLockWait,
 		"lock_hold", lockHold, "context_budget", contextBudget, "budget", budget, "outcome", outcome)
 	return err
@@ -623,42 +682,14 @@ func (s *Store) loadRepackRawFrames(ctx context.Context, checkpoint repackSessio
 		// Oversized frames stay ordinary; their bytes need not be copied into process memory.
 		return []repackRawFrame{{meta: metas[0]}}, nil
 	}
-	cursors := make([]int64, len(metas))
-	byCursor := make(map[uint64]repackRawMeta, len(metas))
+	frames := make([]repackRawFrame, len(metas))
+	want := make(map[uint64]*repackRawFrame, len(metas))
 	for i, meta := range metas {
-		cursors[i] = int64(meta.cursor)
-		byCursor[meta.cursor] = meta
+		frames[i] = repackRawFrame{meta: meta}
+		want[meta.cursor] = &frames[i]
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT cursor,kind,payload FROM session_event
-		WHERE session_id=$1 AND cursor=ANY($2) ORDER BY cursor`, checkpoint.SessionID, pq.Array(cursors))
-	if err != nil {
+	if err := readRepackRows(ctx, s.db, checkpoint.SessionID, checkpoint.Kind, want); err != nil {
 		return nil, err
-	}
-	defer rows.Close()
-	var frames []repackRawFrame
-	for rows.Next() {
-		var cursor uint64
-		var kind historypb.EventKind
-		var payload []byte
-		if err := rows.Scan(&cursor, &kind, &payload); err != nil {
-			return nil, err
-		}
-		meta, ok := byCursor[cursor]
-		if !ok || len(payload) != meta.size || kind != checkpoint.Kind {
-			return nil, errStaleRepackCandidate
-		}
-		entry, err := unmarshalRawEntry(payload)
-		if err != nil || entry.GetCursor() != cursor || historypb.EventKind(observationNumber(entry)) != kind {
-			return nil, fmt.Errorf("ordinary History row %d disagrees with its index", cursor)
-		}
-		meta.indexSize = proto.Size(entry)
-		frames = append(frames, repackRawFrame{meta: meta, payload: bytes.Clone(payload)})
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if len(frames) != len(metas) {
-		return nil, errStaleRepackCandidate
 	}
 	return frames, nil
 }

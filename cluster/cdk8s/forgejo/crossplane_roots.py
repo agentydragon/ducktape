@@ -42,13 +42,7 @@ def haku_state_chart(app: App) -> Chart:
                 "haku-state-forgejo-secrets",
                 "forgejo",
                 ("forgejo-admin-password",),
-                (
-                    "haku-forgejo-git",
-                    "forgejo-token-mint-haku",
-                    "haku-forgejo-registry-pull",
-                    "haku-ci-runner-token",
-                    "forgejo-webhook-token",
-                ),
+                ("haku-forgejo-git", "haku-forgejo-registry-pull", "forgejo-webhook-token"),
             ),
         ),
     )
@@ -59,9 +53,7 @@ def budget_ledger_chart(app: App) -> Chart:
         app,
         module_name="budget-ledger",
         identity_name=BUDGET_LEDGER_IDENTITY,
-        secret_accesses=(
-            ("budget-ledger-forgejo-secrets", "forgejo", ("forgejo-admin-password",), ("budget-ledger-git-creds",)),
-        ),
+        secret_accesses=(("budget-ledger-forgejo-secrets", "forgejo", ("forgejo-admin-password",), ()),),
     )
 
 
@@ -70,14 +62,7 @@ def cpap_data_chart(app: App) -> Chart:
         app,
         module_name="cpap-data",
         identity_name=CPAP_DATA_IDENTITY,
-        secret_accesses=(
-            (
-                "cpap-data-forgejo-secrets",
-                "forgejo",
-                ("forgejo-admin-password",),
-                ("cpap-data-git-write", "cpap-data-git-read"),
-            ),
-        ),
+        secret_accesses=(("cpap-data-forgejo-secrets", "forgejo", ("forgejo-admin-password",), ()),),
     )
 
 
@@ -86,14 +71,7 @@ def finance_agent_chart(app: App) -> Chart:
         app,
         module_name="finance-agent",
         identity_name=FINANCE_AGENT_IDENTITY,
-        secret_accesses=(
-            (
-                "finance-agent-forgejo-secrets",
-                "forgejo",
-                ("forgejo-admin-password",),
-                ("finance-agent-git-creds", "finance-agent-flux-read-credentials", "finance-agent-flux-webhook-token"),
-            ),
-        ),
+        secret_accesses=(("finance-agent-forgejo-secrets", "forgejo", ("forgejo-admin-password",), ()),),
     )
 
 

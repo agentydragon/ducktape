@@ -29,9 +29,16 @@ func TestEveryRPCAdmitsOnlyConfiguredServiceSVIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	notificationsOnly, err := auth.Services([]string{peertls.NotificationsURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	providers := ProviderMethods(notificationsOnly)
 	methods := Methods(rule)
-	maps.Copy(methods, AdmissionMethods(appOnly))
-	serve := func(methods auth.Methods) grpc.ClientConnInterface {
+	maps.Copy(methods, providers)
+	admission := AdmissionMethods(appOnly, appOnly)
+	maps.Copy(methods, admission)
+	serve := func(methods auth.Methods) *grpcmethods.TLSServer {
 		t.Helper()
 		return grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, methods, registerStandIn,
 			peertls.AppURI, peertls.NotificationsURI, peertls.ActionsURI)
@@ -46,9 +53,12 @@ func TestEveryRPCAdmitsOnlyConfiguredServiceSVIDs(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			bearer := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer retired-token")
-			// Closing and reopening admission belongs to the app alone.
+			appWant := codes.Unimplemented
+			if _, restricted := providers[method.Name]; restricted {
+				appWant = codes.PermissionDenied
+			}
 			notificationsWant := codes.Unimplemented
-			if _, admission := AdmissionMethods(appOnly)[method.Name]; admission {
+			if _, restricted := admission[method.Name]; restricted {
 				notificationsWant = codes.PermissionDenied
 			}
 			// The stand-in answers Unimplemented only after admission succeeds.
@@ -58,7 +68,7 @@ func TestEveryRPCAdmitsOnlyConfiguredServiceSVIDs(t *testing.T) {
 				conn grpc.ClientConnInterface
 				want codes.Code
 			}{
-				{"app", ctx, app, codes.Unimplemented},
+				{"app", ctx, app, appWant},
 				{"notifications", ctx, notifications, notificationsWant},
 				{"unlisted service", ctx, stranger, codes.PermissionDenied},
 				{"no certificate", ctx, anonymous, codes.Unauthenticated},

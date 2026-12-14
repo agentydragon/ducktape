@@ -134,6 +134,12 @@ source_matches:
         DECLARATORS_AFTER;
     bindings: [omitGroupsContainingFrameLikes, getTargetFrame, shouldApplyFrameClip, getFrameLikeTitle]
 
+  - match: |
+      var getElementsOverlappingFrame = (elements, frame) =>
+        elementsOverlappingBBox({elements, bounds: frame, type: "overlap"})
+          .filter(element => !element.frameId || element.frameId === frame.id);
+    bindings: [getElementsOverlappingFrame]
+
 imports:
   - module: packages/excalidraw/clipboard
   - module: packages/excalidraw/element/textelement
@@ -143,6 +149,7 @@ imports:
   - module: packages/excalidraw/element/bounds
   - module: packages/excalidraw/groups
   - module: packages/utils/bbox
+  - module: packages/utils/withinbounds/overlap
   - module: packages/excalidraw/scene/selection
   - module: packages/excalidraw/element/mutateelement
   - chunk: editor

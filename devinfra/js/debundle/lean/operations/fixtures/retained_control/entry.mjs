@@ -1,23 +1,28 @@
-// This ESLint directive does not affect split_proof's lexical scope analysis.
-/* global enabled, register, raise, report, runCallback */
 const tag = 7;
-if (enabled) {
+export const trace = [];
+let registered;
+function register(callback) {
+  registered = callback;
+  trace.push("register");
+}
+if (tag) {
   register(() => tag);
 }
 {
   let tag = 1;
   tag++;
-  report("block", tag);
+  trace.push("block", tag);
 }
 try {
-  raise();
+  trace.push("raise");
+  throw 4;
 } catch (tag) {
   // Exercise assignment to the catch-local shadow of the extracted tag.
   // eslint-disable-next-line no-ex-assign
   tag++;
-  report("catch", tag);
+  trace.push("catch", tag);
 } finally {
-  report("finally", tag);
-  runCallback();
+  trace.push("finally", tag);
+  trace.push("callback", registered());
 }
 export const result = tag;

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"sync"
@@ -16,6 +15,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
@@ -37,8 +40,8 @@ import (
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
-	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -115,11 +118,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	}
 
 	scheme := testscheme.New(t)
-	objects, err := client.NewWithWatch(kube.Config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	policyFixture := policyservice.New(t, objects, servingTestNamespace, peertls.SandboxControllerURI)
+	policyFixture := policyservice.New(t, servingTestNamespace, peertls.SandboxControllerURI)
 	identityName := "delegated-owner"
 	created := policyFixture.CreateIdentityAndWait(t, identityName)
 	policyIdentity := created
@@ -134,8 +133,8 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	policyBinding := &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: "delegated-resume"},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identityName}},
-			PolicySets: []string{policySet.Name},
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identityName}},
+			PolicySetRefs: policyapi.RequestedSets([]string{policySet.Name}),
 		},
 	}
 	policyFixture.SeedPolicies(t, policyBinding)
@@ -145,17 +144,17 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: sandboxName},
 		Spec: sandboxapi.SandboxSpec{
 			Template: "test-template", Running: true, WakeGeneration: initialGeneration,
-			Identity: &sandboxapi.IdentityRef{Name: identityName},
+			Identity: &sandboxapi.IdentityRef{Name: identityName, UID: created.UID},
 		},
 	}
 	if err := stores[0].Create(t.Context(), sandbox); err != nil {
 		t.Fatal(err)
 	}
-	idle := sandboxapi.SuspendedByIdle
+	idle := observedstate.SuspendedByIdle
 	suspendedAt := initialGeneration
 	sandbox.Status = sandboxapi.SandboxStatus{
 		OperatingMode:             sandboxapi.OperatingModeSuspended,
-		StopStage:                 sandboxapi.StopStageStopped,
+		StopStage:                 observedstate.StopStageStopped,
 		SuspendedBy:               &idle,
 		SuspendedAtWakeGeneration: &suspendedAt,
 	}
@@ -260,11 +259,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bearerConnection, err := grpc.NewClient(first.server.Address(), grpc.WithNoProxy(), grpc.WithTransportCredentials(security))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = bearerConnection.Close() })
+	bearerConnection := grpcserver.NewClient(t, first.server.Address(), grpc.WithNoProxy(), grpc.WithTransportCredentials(security))
 	bearerClient := environmentpb.NewEnvironmentServiceClient(bearerConnection)
 	bearerCtx := metadata.AppendToOutgoingContext(t.Context(), "authorization", "Bearer "+bearerToken)
 	if _, err := bearerClient.ListEnvironments(bearerCtx, &environmentpb.ListEnvironmentsRequest{Limit: 10}); status.Code(err) != codes.Unauthenticated {
@@ -408,15 +403,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start leader inventory watch: %v", err)
 	}
-	for {
-		frame, err := watch.Recv()
-		if err != nil {
-			t.Fatalf("read leader inventory snapshot: %v", err)
-		}
-		if frame.GetSnapshotComplete() != nil {
-			break
-		}
-	}
+	grpcstream.Snapshot(t, watch)
 	stopReplica(leader)
 	if leader.server.proxy.health.Available() {
 		t.Fatal("stopped leader retained a ready Runtime proxy inventory")
@@ -524,16 +511,21 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	}
 
 	scheme := testscheme.New(t)
-	objects, err := client.NewWithWatch(kube.Config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	policyFixture, _ := policyservice.NewWithWorkloadReader(
-		t, objects, servingTestNamespace, peertls.SandboxControllerURI, peertls.SandboxControllerURI, []string{servingTestNamespace},
+	policyFixture := policyservice.NewWithWorkloadReader(
+		t, servingTestNamespace, peertls.SandboxControllerURI, peertls.SandboxControllerURI, []string{servingTestNamespace},
 	)
-	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policyFixture, servingTestNamespace, "identity-readiness")
+	workload := workloadauthtesting.NewWorkload(t, kube, policyFixture, servingTestNamespace, "identity-readiness")
 	rows, db := recordstoretesting.Listening(t)
-	recordstoretesting.Record(t, db, workload.Sandbox)
+	recordstoretesting.Record(t, db, &sandboxapi.Sandbox{
+		ObjectMeta: workload.Sandbox,
+		Spec: sandboxapi.SandboxSpec{
+			Template: "test-template", Running: true, Identity: &sandboxapi.IdentityRef{Name: workload.Identity.Name, UID: workload.Identity.UID},
+		},
+		Status: sandboxapi.SandboxStatus{
+			RunnerCredential: &sandboxapi.RunnerCredential{Kind: sandboxapi.RunnerCredentialKindPod, PodUID: workload.Principal.PodUID},
+			Incarnation:      &sandboxapi.Incarnation{Name: workload.Principal.PodName, UID: workload.Principal.PodUID},
+		},
+	})
 
 	delayedPolicy := &delayedIdentitySnapshotPolicy{
 		PolicyServiceClient: policyFixture.Policy(),
@@ -577,10 +569,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	probeListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	probeListener := listenertest.Loopback(t)
 	probeAddress := probeListener.Addr().String()
 	if err := probeListener.Close(); err != nil {
 		t.Fatal(err)
@@ -832,11 +821,7 @@ func delegatedEnvironmentClient(
 	identity auth.Identity,
 ) (environmentpb.EnvironmentServiceClient, *grpc.ClientConn) {
 	t.Helper()
-	actorCertificate := ca.Issue(t, peertls.ActionsURI)
-	transport := &peertls.ClientTLS{
-		CAFile: ca.RootFile, ServerURI: peertls.SandboxControllerURI,
-		CertFile: actorCertificate.CertFile, KeyFile: actorCertificate.KeyFile, ClientURI: peertls.ActionsURI,
-	}
+	transport := ca.IssueClientTLS(t, peertls.ActionsURI, peertls.SandboxControllerURI)
 	envelope := &delegationpb.Delegation{
 		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)}},
 		Provenance: &delegationpb.Delegation_Action{Action: &delegationpb.ActionProvenance{

@@ -28,6 +28,7 @@ const (
 	defaultShutdownDrainSeconds                   = 40
 	defaultShutdownBudgetSeconds                  = 55
 	maxExecutorInitializeTimeoutSeconds           = int64((1<<63 - 1) / int64(time.Second))
+	maxHTTPBodyGCIntervalSeconds                  = 86400
 )
 
 // MaxProviderAttemptBudget is the maximum durable budget for one provider step.
@@ -123,6 +124,18 @@ func secondsTimeout(seconds *int, fallback int) time.Duration {
 }
 
 func (s Settings) Validate() error {
+	if n := s.HTTPBodyGCBatchSize; n != nil && (*n < 1 || *n > MaxJournalPageEntries) {
+		return invalidSetting("http_body_gc_batch_size", fmt.Sprintf("must be between 1 and %d", MaxJournalPageEntries))
+	}
+	if seconds := s.HTTPBodyGCIntervalSeconds; seconds != nil && (*seconds < 1 || *seconds > maxHTTPBodyGCIntervalSeconds) {
+		return invalidSetting("http_body_gc_interval_s", "must be between 1 and 86400 seconds")
+	}
+	if n := s.ProviderBatchEvents; n != nil && (*n < 1 || *n > 4096) {
+		return invalidSetting("provider_batch_events", "must be between 1 and 4096")
+	}
+	if n := s.ProviderReadBufferBytes; n != nil && (*n < 16 || *n > 1<<20) {
+		return invalidSetting("provider_read_buffer_bytes", "must be between 16 and 1048576")
+	}
 	for name, entries := range map[string]int{
 		"history_export_page_entries": s.ExportPageEntries(),
 		"follow_events_page_entries":  s.FollowPageEntries(),
@@ -224,6 +237,9 @@ func (s Settings) Validate() error {
 		return err
 	}
 
+	if s.OmitHTTPBodyCapture && valueOr(s.KeepHTTPBodiesAfterExport, true) {
+		return invalidSetting("omit_http_body_capture", "requires keep_http_bodies_after_export=false")
+	}
 	history := s.HistoryTarget != ""
 	if !history && (s.HistoryTokenFile != "" || s.HistoryTLS != nil) {
 		return invalidSetting("history_target,history_token_file,history_tls", "History transport settings require history_target")
@@ -318,6 +334,9 @@ func (s Settings) Validate() error {
 	}
 	if seconds := s.ProviderCapacityRetryWindowSeconds; seconds != nil && (*seconds < 0 || int64(*seconds) > maxExecutorInitializeTimeoutSeconds) {
 		return invalidSetting("provider_capacity_retry_window_seconds", "must be nonnegative and fit in time.Duration")
+	}
+	if seconds := s.ProviderRetryWindowSeconds; seconds != nil && (*seconds < 0 || int64(*seconds) > maxExecutorInitializeTimeoutSeconds) {
+		return invalidSetting("provider_retry_window_seconds", "must be nonnegative and fit in time.Duration")
 	}
 	if budget := s.ProviderAttemptLimit(); budget < 1 || budget > MaxProviderAttemptBudget {
 		return invalidSetting("provider_attempt_budget", fmt.Sprintf("must be between 1 and %d", MaxProviderAttemptBudget))
@@ -430,11 +449,15 @@ func (s Settings) ProviderRetryBackoff(attempt int, hint time.Duration) time.Dur
 	return min(max(delay, hint), limit)
 }
 
-func (s Settings) ProviderCapacityRetryWindow() time.Duration {
-	if s.ProviderCapacityRetryWindowSeconds == nil {
-		return 10 * time.Minute
+func (s Settings) ProviderRetryWindow() time.Duration {
+	if s.ProviderRetryWindowSeconds != nil {
+		return time.Duration(*s.ProviderRetryWindowSeconds) * time.Second
 	}
-	return time.Duration(*s.ProviderCapacityRetryWindowSeconds) * time.Second
+	// Older deployed configurations use this key until their accepting images roll out.
+	if s.ProviderCapacityRetryWindowSeconds != nil {
+		return time.Duration(*s.ProviderCapacityRetryWindowSeconds) * time.Second
+	}
+	return 10 * time.Minute
 }
 
 func (s Settings) ProviderAttemptLimit() int {

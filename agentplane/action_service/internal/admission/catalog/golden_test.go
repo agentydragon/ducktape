@@ -5,10 +5,10 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
-	"reflect"
 	"slices"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/agentydragon/ducktape/agentplane/testing/yamltest"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
@@ -19,7 +19,7 @@ import (
 var contractVectors []byte
 
 func TestActionGroupsMatchGoContract(t *testing.T) {
-	var golden struct {
+	type fixture struct {
 		ActionGroups []struct {
 			Name     string          `json:"name"`
 			Input    json.RawMessage `json:"input"`
@@ -27,10 +27,7 @@ func TestActionGroupsMatchGoContract(t *testing.T) {
 			Held     json.RawMessage `json:"held"`
 		} `json:"action_groups"`
 	}
-	if err := json.Unmarshal(contractVectors, &golden); err != nil {
-		t.Fatal(err)
-	}
-	for _, vector := range golden.ActionGroups {
+	for _, vector := range jsonassert.Decode[fixture](t, contractVectors).ActionGroups {
 		t.Run(vector.Name, func(t *testing.T) {
 			c, err := parse(yamltest.JSONInput(t, vector.Input))
 			accepted := err == nil
@@ -43,20 +40,7 @@ func TestActionGroupsMatchGoContract(t *testing.T) {
 			if len(vector.Held) == 0 {
 				t.Fatal("accepted vector has no expected catalog")
 			}
-			held, err := json.Marshal(dump(c))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var got, want any
-			if err := json.Unmarshal(held, &got); err != nil {
-				t.Fatal(err)
-			}
-			if err := json.Unmarshal(vector.Held, &want); err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(got, want) {
-				t.Errorf("holds  %s\nwant %s", held, vector.Held)
-			}
+			jsonassert.SameMarshaledValue(t, "catalog", dump(c), vector.Held)
 		})
 	}
 }
@@ -109,7 +93,7 @@ func dump(c *Catalog) map[string]any {
 }
 
 func TestArgumentsMatchGoContract(t *testing.T) {
-	var golden struct {
+	type fixture struct {
 		Arguments []struct {
 			Name      string          `json:"name"`
 			Schema    json.RawMessage `json:"schema"`
@@ -117,10 +101,7 @@ func TestArgumentsMatchGoContract(t *testing.T) {
 			Outcome   string          `json:"go_outcome"`
 		} `json:"arguments"`
 	}
-	if err := json.Unmarshal(contractVectors, &golden); err != nil {
-		t.Fatal(err)
-	}
-	for _, vector := range golden.Arguments {
+	for _, vector := range jsonassert.Decode[fixture](t, contractVectors).Arguments {
 		t.Run(vector.Name, func(t *testing.T) {
 			arguments, err := jsonschema.UnmarshalJSON(bytes.NewReader(vector.Arguments))
 			if err != nil {

@@ -142,18 +142,13 @@ export function load() {
   const expected = (await load()).default;
   assert.deepEqual(expected, { marker: "json payload" });
 
-  for (const frontend of ["acorn", "native"]) {
-    const out = path.join(tmp, `import-options-${frontend}`);
-    const result = spawnSync(process.env.OPERATIONS, [entry, operations, out], {
-      encoding: "utf8",
-      env: { ...process.env, DEBUNDLE_LEAN_JS_FRONTEND: frontend },
-    });
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["entry.mjs", "options.mjs"]);
-    copyFileSync(payload, path.join(out, "payload.json"));
-    const emitted = path.join(out, "entry.mjs");
-    assert.match(readFileSync(emitted, "utf8"), /type: jsonType/);
-    const { load: loadEmitted } = await import(pathToFileURL(emitted));
-    assert.deepEqual((await loadEmitted()).default, expected);
-  }
+  const out = path.join(tmp, "import-options");
+  const result = spawnSync(process.env.OPERATIONS, [entry, operations, out], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["entry.mjs", "options.mjs"]);
+  copyFileSync(payload, path.join(out, "payload.json"));
+  const emitted = path.join(out, "entry.mjs");
+  assert.match(readFileSync(emitted, "utf8"), /type: jsonType/);
+  const { load: loadEmitted } = await import(pathToFileURL(emitted));
+  assert.deepEqual((await loadEmitted()).default, expected);
 });

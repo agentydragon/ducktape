@@ -9,6 +9,7 @@ import (
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 const runtimeConnectionUnavailable = "Environment Runtime connection is not available on this replica"
@@ -27,6 +28,10 @@ type runtimeConnection struct {
 	ended       chan struct{}
 	endMu       sync.Mutex
 	endErr      error
+}
+
+func (c *runtimeConnection) matches(target *sandboxreader.Identity, incarnationUID string) bool {
+	return c.podUID == incarnationUID && proto.Equal(c.identity, target)
 }
 
 func (c *runtimeConnection) end(err error) {

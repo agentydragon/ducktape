@@ -30,7 +30,8 @@ theorem reachFrame_newCell {r R cells A} (away : Away r R A)
     unfold newCell
     split
     · rename_i bs hb
-      refine ⟨rfl, by simp [hr.1], ?_, rfl, ?_, fun _ _ _ => rfl, fun _ _ _ _ h => h⟩
+      refine ⟨rfl, by simp [hr.1], ?_, rfl, ?_, fun _ _ _ => rfl, fun _ _ _ _ h => h, ?_,
+        ⟨rfl, by simp⟩⟩
       · intro a ha
         rw [cellAt_push hb]
         split
@@ -46,6 +47,14 @@ theorem reachFrame_newCell {r R cells A} (away : Away r R A)
       · intro a ha
         rw [cellAt_push hb]
         split <;> simp_all
+      · intro a ⟨old, found⟩
+        refine ⟨old, ?_⟩
+        rw [cellAt_push hb]
+        split
+        · rename_i fresh
+          subst a
+          simp [State.cellAt, hb] at found
+        · exact found
     · exact Preserves.refl r R s
   · intro s hs hr
     unfold newCell
@@ -426,12 +435,10 @@ theorem reachFrame_enterBlock {r R cells A} (away : Away r R A)
 theorem literalArray_nodes {A : HeapNode → Prop} (root : A (.obj arrayProto)) (vs : List Val)
     (h : ∀ v ∈ vs, SafeVal A v) : ∀ node ∈ (arrayObject vs).nodes, A node := by
   intro node hn
-  simp only [arrayObject, Obj.nodes, List.mem_append, List.mem_flatMap, List.mem_map,
-    Option.toList_some, List.mem_singleton, Option.toList_none, List.flatMap_nil, List.mem_nil_iff,
-    or_false] at hn
-  rcases hn with hroot | ⟨p, hmem, hnode⟩
-  · obtain ⟨_, rfl, rfl⟩ := hroot
-    exact root
+  simp only [arrayObject, Obj.array_nodes, List.mem_cons, List.mem_nil_iff, or_false,
+    List.mem_flatMap, List.mem_append, List.mem_map] at hn
+  rcases hn with rfl | ⟨p, hmem, hnode⟩
+  · exact root
   · rcases hmem with ⟨item, hitem, rfl⟩ | hlength
     · exact h item.1 (List.fst_mem_of_mem_zipIdx hitem) node hnode
     · subst p
@@ -458,8 +465,7 @@ private theorem reachFrame_parameterBindings {r R cells A} (root : A (.obj array
     ReachFrame G r R cells A (fun ps => ∀ p ∈ ps, ∀ node ∈ p.2.nodes, A node)
       (parameterBindings f args : M W (List (Name × Binding))) := by
   cases f <;> try exact reachFrame_pure r R cells A _ (fixedParameterBindings_safe _ args ha)
-  case withRest name kind self fixed rest
-    body =>
+  case withRest name kind self fixed rest body site =>
     unfold parameterBindings
     apply (allocate _ (literalArray_nodes root _ (fun v hv => ha v (List.mem_of_mem_drop hv)))).bind
     intro packed hp
@@ -474,16 +480,13 @@ private theorem strictArguments_nodes {A : HeapNode → Prop} (root : A (.obj ob
     (vs : List Val) (h : ∀ v ∈ vs, SafeVal A v) :
     ∀ node ∈ (strictArgumentsObject vs).nodes, A node := by
   intro node hn
-  simp only [strictArgumentsObject, Obj.nodes, List.mem_append, List.mem_flatMap, List.mem_map,
-    Option.toList_some, List.mem_singleton, Option.toList_none, List.flatMap_nil, List.mem_nil_iff,
-    or_false] at hn
-  rcases hn with hroot | ⟨p, hmem, hnode⟩
-  · obtain ⟨_, rfl, rfl⟩ := hroot
-    exact root
+  simp only [strictArgumentsObject, Obj.strictArguments_nodes, List.mem_cons, List.mem_nil_iff, or_false,
+    List.mem_flatMap, List.mem_append, List.mem_map] at hn
+  rcases hn with rfl | ⟨p, hmem, hnode⟩
+  · exact root
   · rcases hmem with ⟨item, _, rfl⟩ | extras
     · exact h item.1 (List.fst_mem_of_mem_zipIdx (by assumption)) node hnode
-    · simp only [List.mem_cons, List.mem_nil_iff, or_false] at extras
-      rcases extras with rfl | rfl | rfl <;> cases hnode
+    · rcases extras with rfl | rfl | rfl <;> cases hnode
 
 theorem reachFrame_enterFunction {r R cells A} (away : Away r R A)
     (outside : ∀ a, Runs G r a.region → A (.cell a))

@@ -234,6 +234,14 @@ private def updateOp : String → Option UpdateOperator
 private def lexicalText (t : Token) : String :=
   if t.escaped then "" else tokenName t
 
+/-- Punctuation erased by ESTree may rule out a later conversion to a pattern.
+Keep the first such diagnostic only along potential assignment-target edges. -/
+private abbrev PatternError := Option (Token × String)
+private abbrev Cover := Expr × PatternError
+
+private def checkPattern (error : PatternError) : P Unit := do
+  if let some (t, why) := error then failAt t why
+
 private partial def asPattern (e : Expr) (simple := false) : P Pattern := do
   match e with
   | .identifier id =>
@@ -299,20 +307,32 @@ private def newLiteral (raw : String) (value : LiteralValue) (key : String) : Ex
 mutual
 
 private partial def expr (minimum : Nat := 1) (logical : Option Bool := none) : P Expr := do
+  return (← coverExpr minimum logical).1
+
+private partial def coverExpr (minimum : Nat) (logical : Option Bool := none) : P Cover := do
   if minimum ≤ 2 then
     if let some (beginning, params, async) ← probe arrowHead then
-      return ← sequenceTail minimum (.arrow (← arrowBody beginning params async))
+      return (← sequenceTail minimum (.arrow (← arrowBody beginning params async)), none)
     if ← atText "yield" then
       let t ← take
       unless (← get).goal.yieldExpr do failAt t "yield outside a generator"
       let next ← look
       let bare := next.lineBreak || [")", "]", "}", ";", ":", ","].any (atToken next)
         || (match next.kind with | .eof => true | _ => false)
-      if bare then return ← sequenceTail minimum (.yield none false)
+      if bare then return (← sequenceTail minimum (.yield none false), none)
       let delegate ← eat "*"
-      return ← sequenceTail minimum (.yield (some (← expr 2)) delegate)
-  let (left, unary) ← prefixExpr
-  exprTail minimum left unary logical
+      return (← sequenceTail minimum (.yield (some (← expr 2)) delegate), none)
+  -- PrivateIdentifier `in` ShiftExpression is a RelationalExpression, never a
+  -- unary operand. Parentheses start a fresh expression at the lowest precedence.
+  let t ← look true
+  if let .privateName name := t.kind then
+    if minimum > 10 then failAt t "private brand requires relational precedence"
+    unless (← get).goal.inOperator do failAt t "private name outside an in-expression"
+    discard take
+    need "in"
+    return ← exprTail minimum (.privateIn name (← expr 11)) false logical
+  let (left, unary, issue) ← prefixExpr
+  exprTail minimum left unary logical issue
 
 private partial def sequenceTail (minimum : Nat) (left : Expr) : P Expr := do
   if minimum > 1 then return left
@@ -321,24 +341,26 @@ private partial def sequenceTail (minimum : Nat) (left : Expr) : P Expr := do
   while ← eat "," do parts := parts.push (← expr 2)
   return .sequence parts
 
-private partial def exprTail (minimum : Nat) (left : Expr) (unary : Bool) (logical : Option Bool) : P Expr := do
+private partial def exprTail (minimum : Nat) (left : Expr) (unary : Bool) (logical : Option Bool)
+    (issue : PatternError := none) : P Cover := do
   let t ← look
   let op := lexicalText t
-  if op == "," then return ← sequenceTail minimum left
+  if op == "," && minimum == 1 then return (← sequenceTail minimum left, none)
   if minimum ≤ 2 then
     if let some operator := assignmentOp op then
       discard take
+      checkPattern issue
       let target ← asPattern left (operator != .assign)
       if let .assign .. := target then failAt t "default pattern is not an assignment target"
-      return ← sequenceTail minimum (.assign operator target (← expr 2))
+      return (← sequenceTail minimum (.assign operator target (← expr 2)), none)
   if minimum ≤ 3 && op == "?" then
     discard take
     let yes ← withGoal (fun g => { g with inOperator := true }) (expr 2)
     need ":"
     let no ← expr 2
-    return ← sequenceTail minimum (.conditional left yes no)
-  let some (priority, operator) := infixOp op | return left
-  if priority < minimum || (op == "in" && !(← get).goal.inOperator) then return left
+    return (← sequenceTail minimum (.conditional left yes no), none)
+  let some (priority, operator) := infixOp op | return (left, issue)
+  if priority < minimum || (op == "in" && !(← get).goal.inOperator) then return (left, issue)
   if unary && op == "**" then failAt t "unparenthesized unary expression before exponentiation"
   let logical ← match operator with
     | .binary _ => pure logical
@@ -354,43 +376,55 @@ private partial def exprTail (minimum : Nat) (left : Expr) (unary : Bool) (logic
     | .logical l => .logical l left right
   exprTail minimum combined false logical
 
-private partial def prefixExpr : P (Expr × Bool) := do
+private partial def prefixExpr : P (Expr × Bool × PatternError) := do
   let t ← look true
   let op := lexicalText t
   if let some u := unaryOp op then
     discard take
-    let (argument, _) ← prefixExpr
+    let (argument, _, _) ← prefixExpr
     if u == .delete then
       if let .identifier _ := argument then failAt t "deleting an identifier in a strict module"
-    return (.unary u argument, true)
+    return (.unary u argument, true, none)
   if op == "await" then
     unless (← get).goal.awaitExpr do failAt t "await outside an async function or module body"
     discard take
-    let (argument, _) ← prefixExpr
-    return (.await argument, true)
+    let (argument, _, _) ← prefixExpr
+    return (.await argument, true, none)
   if let some update := updateOp op then
     discard take
-    let (argument, _) ← prefixExpr
+    let (argument, _, _) ← prefixExpr
     discard (asPattern argument true)
-    return (.update update true argument, false)
-  if let .privateName name := t.kind then
-    discard take
-    unless (← get).goal.inOperator do failAt t "private name outside an in-expression"
-    need "in"
-    return (.privateIn name (← expr 11), false)
-  let left ← leftHand true
+    return (.update update true argument, false, none)
+  if t.kind matches .privateName _ then failAt t "private brand requires relational precedence"
+  let (left, issue) ← coverLeftHand true
   let next ← look
   if !next.lineBreak then
     if let some update := updateOp (lexicalText next) then
       discard take
       discard (asPattern left true)
-      return (.update update false left, false)
-  return (left, false)
+      return (.update update false left, false, none)
+  return (left, false, issue)
 
 private partial def leftHand (calls : Bool) : P Expr := do
-  let base ← primary calls
+  return (← coverLeftHand calls).1
+
+private partial def coverLeftHand (calls : Bool) : P Cover := do
+  let t ← look true
+  let (base, issue) ← match t.kind with
+    | .punct "(" => do
+      discard take
+      let inside ← withGoal (fun g => { g with inOperator := true }) (expr 1)
+      need ")"
+      let issue : PatternError := match inside with
+        | .array _ | .object _ | .assign .. => some (t, "parenthesized pattern")
+        | _ => none
+      pure (inside, issue)
+    | .punct "[" => discard take *> arrayExpr
+    | .punct "{" => discard take *> objectExpr
+    | _ => do pure (← primary calls, none)
   let result ← suffixes base calls
-  return closeChain result
+  -- A member access targets the property, not the object that produced it.
+  return (closeChain result, if result matches .member .. then none else issue)
 
 private partial def suffixes (base : Expr) (calls : Bool) : P Expr := do
   if ← eat "." then
@@ -496,35 +530,31 @@ private partial def primary (calls : Bool) : P Expr := do
       let args ← if ← eat "(" then arguments else pure #[]
       return .new callee args
     | _ => return .identifier (← identifier)
-  | .punct "(" =>
-    discard take
-    let inside ← withGoal (fun g => { g with inOperator := true }) (expr 1)
-    need ")"
-    return inside
-  | .punct "[" =>
-    discard take
-    return .array (← arrayExpr)
-  | .punct "{" =>
-    discard take
-    return .object (← objectExpr)
   | .punct "`" =>
     discard take
     return .template (← templateLiteral false)
   | _ => failAt t "expected expression"
 
-private partial def arrayExpr : P (Array (Option Element)) :=
+private partial def arrayExpr : P Cover :=
   withGoal (fun g => { g with inOperator := true }) do
     let mut values := #[]
+    let mut issue : PatternError := none
     while !(← eat "]") do
       if ← eat "," then
         values := values.push none
       else
+        let token ← look true
         let spread ← eat "..."
-        let value ← expr 2
+        let (value, nested) ← coverExpr 2
+        issue := issue <|> nested
+        if spread && (value matches .assign ..) then
+          issue := issue <|> some (token, "rest element cannot have a default")
         values := values.push (some (if spread then .spread value else .expr value))
         if ← eat "]" then break
+        let comma ← look
         need ","
-    return values
+        if spread then issue := issue <|> some (comma, "comma after rest element")
+    return (.array values, issue)
 
 private partial def propertyKey (allowPrivate := false) : P PropertyKey := do
   if ← eat "[" then
@@ -562,12 +592,14 @@ private partial def methodHead (allowPrivate : Bool) : P (PropertyKey × Propert
       return (key, if atToken t "get" then .get else .set, false, false)
   return (← propertyKey allowPrivate, .init, false, generator)
 
-private partial def objectExpr : P (Array ObjectMember) :=
+private partial def objectExpr : P Cover :=
   withGoal (fun g => { g with inOperator := true }) do
     let mut values := #[]
+    let mut issue : PatternError := none
     while !(← eat "}") do
       let beginning ← start
-      if ← eat "..." then
+      let spread ← eat "..."
+      if spread then
         values := values.push (.spread (← expr 2))
       else
         let (key, kind, async, generator) ← methodHead false
@@ -577,7 +609,10 @@ private partial def objectExpr : P (Array ObjectMember) :=
             let f ← methodBody paren async generator kind
             pure (Expr.function_ f, kind == .init, false)
           else if kind != .init || async || generator then failHere "expected method parameters"
-          else if ← eat ":" then pure (← expr 2, false, false)
+          else if ← eat ":" then
+            let (value, nested) ← coverExpr 2
+            issue := issue <|> nested
+            pure (value, false, false)
           else
             match key with
             | .identifier id =>
@@ -592,8 +627,10 @@ private partial def objectExpr : P (Array ObjectMember) :=
         let span ← if method || kind != .init then rangeFrom beginning else pure none
         values := values.push (.property ⟨span, key, value, kind, method, shorthand⟩)
       if ← eat "}" then break
+      let comma ← look
       need ","
-    return values
+      if spread then issue := issue <|> some (comma, "comma after rest property")
+    return (.object values, issue)
 
 private partial def templateLiteral (tagged : Bool) : P TemplateLiteral := do
   let mut quasis := #[]
@@ -850,12 +887,15 @@ private partial def varKind : P VariableKind := do
 private partial def atVariable : P Bool := do
   let t ← look
   if ["var", "let", "const"].any (atToken t) then return true
-  if atToken t "using" then
-    let next ← peekNext
-    return !next.lineBreak && (match next.kind with | .word n => !reserved n | _ => false)
+  let startsBinding (token : Token) :=
+    !token.lineBreak && (match token.kind with | .word n => !reserved n | _ => false)
+  if atToken t "using" then return startsBinding (← peekNext)
   if atToken t "await" then
-    let next ← peekNext
-    return !next.lineBreak && atToken next "using"
+    let (_, afterAwait) ← peekAt false
+    let (usingToken, afterUsing) ← scan afterAwait false
+    if usingToken.lineBreak || !atToken usingToken "using" then return false
+    let (binding, _) ← scan afterUsing false
+    return startsBinding binding
   return false
 
 -- Callers parsing a template can explicitly permit special bare declarators.
@@ -905,10 +945,12 @@ private partial def forStatement : P Stmt := do
   let await ← eat "await"
   if await && !(← get).goal.awaitExpr then failHere "for await outside an async context"
   need "("
-  let init ← withGoal (fun g => { g with inOperator := false }) do
-    if ← atText ";" then pure none
-    else if ← atVariable then some <$> (ForInit.variable <$> variableDecl true)
-    else some <$> (ForInit.expr <$> expr 1)
+  let (init, issue) ← withGoal (fun g => { g with inOperator := false }) do
+    if ← atText ";" then pure (none, none)
+    else if ← atVariable then pure (some (ForInit.variable (← variableDecl true)), none)
+    else
+      let (value, issue) ← coverExpr 1
+      pure (some (ForInit.expr value), issue)
   let isIn ← eat "in"
   let isOf ← if isIn then pure false else eat "of"
   if isIn || isOf then
@@ -921,6 +963,7 @@ private partial def forStatement : P Stmt := do
         if isIn && [VariableKind.using, .awaitUsing].contains v.kind then failHere "using in for-in"
         pure (ForLeft.variable v)
       | some (.expr e) =>
+        checkPattern issue
         let p ← asPattern e
         if p matches .assign .. then failHere "for-in/of target cannot have a default"
         pure (.pattern p)
@@ -1215,8 +1258,9 @@ def parse (source : String) (identifierSpans := false)
 
 /-- Start of each syntactic constructor expression in lexical order (UTF-16 code units).
 The callee may be arbitrary. In particular this does not identify a realm intrinsic. -/
-def parseWithConstructorOffsets (source : String) : Except String (Program × Array Nat) :=
-  parseSource source false (fun _ => false) (some #[])
+def parseWithConstructorOffsets (source : String) (identifierSpans := false) :
+    Except String (Program × Array Nat) :=
+  parseSource source identifierSpans (fun _ => false) (some #[])
 
 end NativeJs
 

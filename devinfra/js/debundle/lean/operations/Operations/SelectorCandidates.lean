@@ -1,15 +1,18 @@
-import Operations.SelectorSpec
-import Selector.Align
-import Selector.Alpha
-import Selector.Globals
-import Selector.Match
-import Selector.Project
-import Selector.Resolution
-import Selector.Source
-import Selector.Deferred
-import NativeJs.Parser
-import EsmSplit.ESTreeUnits
-import EsmSplit.Lower
+module
+
+public import Operations.SelectorSpec
+public import Selector.Align
+public import Selector.Alpha
+public import Selector.Globals
+public import Selector.Match
+public import Selector.Project
+public import Selector.Resolution
+public import Selector.Source
+public import Selector.Deferred
+public import NativeJs.Parser
+public import EsmSplit.Lower
+
+public section
 
 /-!
 # Selector candidate projection
@@ -270,13 +273,13 @@ private def sourceContext (program : Program) : Except String SourceContext := d
     let features := (addSubjectFeatures projected {}).toList
     subjects := subjects.push projected
     statementPostings := pushPostings statementPostings features statement
-    let pieces ← ESTreeUnits.nodes { program with body := #[topLevel] }
+    let pieces := index.byStatement[statement]!
     for piece in pieces do
       let ordinal := units.size
       units := units.push { statement := statementIndex, kind := kindOf piece }
       unitsByStatement := unitsByStatement.set! statement
         ((unitsByStatement[statement]?.getD #[]).push ⟨ordinal⟩)
-      -- A singleton from ESTreeUnits.nodes is the unchanged statement.
+      -- A singleton from the source decomposition is the unchanged statement.
       -- Its position in the unit index can still differ from its statement position.
       if pieces.size == 1 then
         unitSubjects := unitSubjects.push projected
@@ -609,23 +612,13 @@ private def pinPlace (context : SourceContext) (name : String) (requestedKind : 
   let some unit := declarationUnits[0]? | return none
   return some { unit, binding := some name }
 
-private def importPinPlace (program : Program) (name : String) : Option Selector.Resolution.Place := Id.run do
-  let mut unitOrdinal : Selector.Source.SourceUnitOrdinal := 0
-  for topLevel in program.body do
-    let pieces := (ESTreeUnits.nodes { program with body := #[topLevel] }).toOption.getD #[]
-    if let .import_ declaration := topLevel.item then
-      if declaration.specifiers.any (fun specifier => Selector.Source.importName specifier == name) then
-        return some { unit := unitOrdinal, binding := some name }
-    unitOrdinal := ⟨Selector.Source.SourceUnitOrdinal.toNat unitOrdinal + pieces.size⟩
-  none
-
-private def pinCandidates (chunk : String) (context : SourceContext) (program : Program)
+private def pinCandidates (chunk : String) (context : SourceContext)
     (module : ModuleSpec) : Except String (Array PinnedMember) := do
   let mut pins := #[]
   for (member, memberIndex) in module.spec.members.zipIdx do
     let binding := member.binding
     let place := if binding.kind == some .import_specifier then
-      importPinPlace program binding.name
+      (context.index.imports.get? binding.name).map fun unit => { unit, binding := some binding.name }
     else pinPlace context binding.name binding.kind
     pins := pins.push {
       chunk
@@ -708,7 +701,7 @@ private def generateChunk (input : ChunkProgram) (budget : Nat) (useIndex : Bool
   let mut drafts := #[]
   let mut pins := #[]
   for module in input.modules do
-    pins := pins ++ (← pinCandidates input.chunk context input.program module)
+    pins := pins ++ (← pinCandidates input.chunk context module)
     for (sourceMatch, selectorIndex) in module.spec.sourceMatches.zipIdx do
       match ← makeDraft input.chunk context module selectorIndex sourceMatch budget useIndex with
       | some draft => drafts := drafts.push draft
@@ -749,7 +742,8 @@ def generate (inputs : Array ChunkProgram) (budget := 100000) (useIndex := true)
 /-- Resolve ordinary candidates, then replay guarded candidates as their named
 anchors settle. The source program is retained by `ChunkCandidates`, so replay
 uses the exact AST and selector context from candidate generation. -/
-def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.Resolution.Result) := do
+def settleWithEntities (chunk : ChunkCandidates) :
+    Except String (Array Selector.Resolution.Entity × Array Selector.Resolution.Result) := do
   let deferred := chunk.entities.zipIdx.filterMap fun (candidate, entityIndex) =>
     candidate.deferred.map fun replay => ⟨entityIndex, replay.anchors⟩
   /- Most chunks have no guarded selector. Their projected rows are already
@@ -805,7 +799,10 @@ def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.R
     let parts ← patternParts boundPattern
     makeRows context data.template data.targets data.freeNames parts data.mode data.budget
       data.claim data.useIndex
-  Selector.Deferred.settle (chunk.entities.map (·.entity)) deferred resolveAnchor replay
+  Selector.Deferred.settleWithEntities (chunk.entities.map (·.entity)) deferred resolveAnchor replay
+
+def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.Resolution.Result) :=
+  (settleWithEntities chunk).map Prod.snd
 
 /-- Differential audit for the conservative subject index. Compare both the
 candidate rows and the settled results, including deferred anchor replays. This
@@ -832,3 +829,5 @@ def assertIndexEquivalent (inputs : Array ChunkProgram) (budget := 100000) : Exc
       throw s!"indexed settled candidates differ from exhaustive matching in chunk {indexedChunk.chunk}"
 
 end EsmSplit.Approaches.Operations.SelectorCandidates
+
+end

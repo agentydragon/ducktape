@@ -178,8 +178,8 @@ func setRetainedRelatedData(t *testing.T, db *sql.DB, sessionID string) {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`
-		INSERT INTO sampler_intent (id, conversation_id, generation, request, result)
-		SELECT gen_random_uuid(), conversation_id, 7, '{"kind":"continuation"}'::jsonb,
+		INSERT INTO sampler_intent (id, conversation_id, generation, effect_kind, request_json, result_json)
+		SELECT gen_random_uuid(), conversation_id, 7, 'continuation', '{"kind":"continuation"}'::json,
 			'{"status":"pending"}'::jsonb
 		FROM sampler_session WHERE id = $1`, sessionID); err != nil {
 		t.Fatal(err)

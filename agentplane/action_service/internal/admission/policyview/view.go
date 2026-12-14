@@ -22,7 +22,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/informer"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 )
@@ -47,11 +46,14 @@ func View(index *informer.Index, subject reader.Subject, viewer Reader) *action_
 	case reader.ServiceAccount:
 		view.Subject = &identitypb.ServiceAccount{Namespace: subject.Namespace, Name: subject.Name}
 	case reader.Identity:
-		view.Identity = &identitypb.Identity{Name: subject.Name, Uid: string(subject.UID)}
+		view.Identity = &identitypb.Identity{Name: subject.Name, Uid: subject.UID}
 	default:
 		panic(fmt.Sprintf("unknown policy subject %T", subject))
 	}
-	approvable := sets.New[store.ActionIdentity]()
+	type candidate struct {
+		group, name, profileID string
+	}
+	candidates := sets.New[candidate]()
 	for _, bound := range resolved {
 		view.Bindings = append(view.Bindings, binding(bound, viewer))
 		// In the order the provider walks them: binding, then set, then rule.
@@ -61,20 +63,28 @@ func View(index *informer.Index, subject reader.Subject, viewer Reader) *action_
 					Binding: bound.Binding.Name, PolicySet: set.Name, Source: action_servicepb.PolicySource_POLICY_SOURCE_RULES,
 					Index: int32(numbered.Number), Policy: policy(numbered.Rule),
 				})
+				var profileID string
+				if numbered.Rule.ExecutionProfileID != nil {
+					profileID = *numbered.Rule.ExecutionProfileID
+				}
 				for group, names := range numbered.Rule.Actions {
 					for name := range names {
-						approvable.Insert(store.ActionIdentity{Group: group, Name: name})
+						candidates.Insert(candidate{group, name, profileID})
 					}
 				}
 			}
 		}
 	}
-	sorted := approvable.UnsortedList()
-	slices.SortFunc(sorted, func(a, b store.ActionIdentity) int {
-		return cmp.Or(cmp.Compare(a.Group, b.Group), cmp.Compare(a.Name, b.Name))
+	sorted := candidates.UnsortedList()
+	slices.SortFunc(sorted, func(a, b candidate) int {
+		return cmp.Or(cmp.Compare(a.group, b.group), cmp.Compare(a.name, b.name), cmp.Compare(a.profileID, b.profileID))
 	})
 	for _, action := range sorted {
-		view.AutoApprovable = append(view.AutoApprovable, &action_servicepb.ActionIdentity{Group: action.Group, Name: action.Name})
+		entry := &action_servicepb.AutoApprovalCandidate{Group: action.group, Name: action.name}
+		if action.profileID != "" {
+			entry.ExecutionProfileId = &action.profileID
+		}
+		view.AutoApprovalCandidates = append(view.AutoApprovalCandidates, entry)
 	}
 	return view
 }
@@ -90,21 +100,21 @@ func binding(bound reader.BindingResolution[policies.Policy], viewer Reader) *ac
 		}
 		return view
 	}
-	valid := map[string]reader.PolicySet[policies.Policy]{}
+	valid := map[policyapi.SetReference]reader.PolicySet[policies.Policy]{}
 	for _, set := range bound.Sets {
-		valid[set.Name] = set
+		valid[policyapi.SetReference{Name: set.Name, UID: set.UID}] = set
 	}
-	refused := map[string]reader.Refusal{}
+	refused := map[policyapi.SetReference]reader.Refusal{}
 	for _, refusal := range bound.Refused {
-		refused[refusal.Set] = refusal
+		refused[policyapi.SetReference{Name: refusal.Set, UID: refusal.UID}] = refusal
 	}
 	// Valid and refused sets in the binding's order.
-	for _, name := range bound.Binding.Spec.PolicySets {
-		if set, ok := valid[name]; ok {
-			view.PolicySets = append(view.PolicySets, &action_servicepb.ActionPolicySet{Name: name, Generation: set.Generation})
-		} else if refusal, ok := refused[name]; ok {
+	for _, ref := range bound.Binding.Spec.PolicySetRefs {
+		if set, ok := valid[ref]; ok {
+			view.PolicySets = append(view.PolicySets, &action_servicepb.ActionPolicySet{Name: ref.Name, Generation: set.Generation})
+		} else if refusal, ok := refused[ref]; ok {
 			view.PolicySets = append(view.PolicySets, &action_servicepb.ActionPolicySet{
-				Name: name, Generation: refusal.Generation, Refused: &refusal.Reason,
+				Name: ref.Name, Generation: refusal.Generation, Refused: &refusal.Reason,
 			})
 		}
 	}
@@ -122,6 +132,12 @@ func resolutionStatus(bound reader.BindingResolution[policies.Policy]) *action_s
 	result := &action_servicepb.ReadyCondition{
 		Status: action_servicepb.ConditionStatus_CONDITION_STATUS_TRUE,
 		Reason: "Applied", Message: fmt.Sprintf("Action rules: %d", bound.Rules()), ObservedGeneration: &generation,
+	}
+	if len(bound.Binding.Spec.PolicySetRefs) == 0 {
+		result.Status = action_servicepb.ConditionStatus_CONDITION_STATUS_FALSE
+		result.Reason = policyapi.PolicySetUnavailable
+		result.Message = "missing PolicySet references"
+		return result
 	}
 	if len(bound.Missing) == 0 && len(bound.Refused) == 0 {
 		return result
@@ -141,33 +157,35 @@ func resolutionStatus(bound reader.BindingResolution[policies.Policy]) *action_s
 
 func policy(rule policies.Policy) *action_servicepb.Policy {
 	actions := groupActions(rule.Actions)
+	view := &action_servicepb.Policy{ExecutionProfileId: rule.ExecutionProfileID}
 	switch kind := rule.Kind.(type) {
 	case policies.ExactActions:
-		return &action_servicepb.Policy{Kind: &action_servicepb.Policy_ExactActions{
+		view.Kind = &action_servicepb.Policy_ExactActions{
 			ExactActions: &action_servicepb.ExactActionsPolicy{Actions: actions},
-		}}
+		}
 	case policies.ArgumentSchema:
-		return &action_servicepb.Policy{Kind: &action_servicepb.Policy_ArgumentSchema{
+		view.Kind = &action_servicepb.Policy_ArgumentSchema{
 			ArgumentSchema: &action_servicepb.ArgumentSchemaPolicy{Actions: actions, ArgumentSchema: kind.Schema},
-		}}
+		}
 	case policies.GitHubRepository:
-		return &action_servicepb.Policy{Kind: &action_servicepb.Policy_GithubRepository{
+		view.Kind = &action_servicepb.Policy_GithubRepository{
 			GithubRepository: &action_servicepb.GitHubRepositoryPolicy{Actions: actions, Owner: kind.Owner, Repository: kind.Repository},
-		}}
+		}
 	case policies.GitHubPublicRepository:
-		return &action_servicepb.Policy{Kind: &action_servicepb.Policy_GithubPublicRepository{
+		view.Kind = &action_servicepb.Policy_GithubPublicRepository{
 			GithubPublicRepository: &action_servicepb.GitHubPublicRepositoryPolicy{Actions: actions},
-		}}
+		}
 	case policies.HomeAssistantEntityControl:
-		return &action_servicepb.Policy{Kind: &action_servicepb.Policy_HomeAssistantEntityControl{
+		view.Kind = &action_servicepb.Policy_HomeAssistantEntityControl{
 			HomeAssistantEntityControl: &action_servicepb.HomeAssistantEntityControlPolicy{
 				Actions: actions, Entities: entityPermissions(kind.Entities),
 			},
-		}}
+		}
 	default:
 		// Every kind is one of the above: Kind's evaluate is unexported.
 		panic(fmt.Sprintf("policy kind %T has no view", kind))
 	}
+	return view
 }
 
 // groupActions is each group's names, in group order and each sorted, as the proto promises.

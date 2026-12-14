@@ -18,5 +18,5 @@ WEBHOOK_SECRET = SecretRef(namespace=NAMESPACE, name="github-webhook")
 COLLECTOR = ServiceRef(
     name="collector",
     port=Port(name="http", number=8080),
-    pods=Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", "cdviz-collector"),)),
+    pods=Pods.for_app(namespace=NAMESPACE, name="cdviz-collector"),
 )

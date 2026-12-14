@@ -74,12 +74,12 @@ pub use spec::vendor_marks::{VendorLevel, VendorMark};
 /// Re-exported so test files can reference the spec enums behind
 /// `Member::with_purity` / `Member::with_effect` without a direct `spec` dep.
 pub use spec::{
-    BunModule, CapturedValueKind, ChunkExportPurity, EmbeddedLoader, HostBehavior,
-    InitializerPurity, LoaderResultForEvaluatingModule, MemberEffect, MemberPurity,
-    NativeCallIdentityKind, NativeOperationKind, NodeBuiltinModule, NonLiteralLoaderCalls,
-    PredefinedGlobals, ProcessPrototypeChainAccessors, ProgramPremises, ReentryFreeOperation,
-    ResolvedMemberSelector, SynchronousLoadDrainsMicrotasks, SynchronousLoadRunsAppCallbacks,
-    SynchronousModuleLoader,
+    AdmissionCheck, BuiltinGlobalRoot, BunModule, CapturedValueKind, ChunkExportPurity,
+    EmbeddedLoader, HostBehavior, InitializerPurity, LoaderResultForEvaluatingModule, MemberEffect,
+    MemberPurity, NativeCallIdentityKind, NativeOperationKind, NodeBuiltinModule,
+    NonLiteralLoaderCalls, PredefinedGlobals, ProcessPrototypeChainAccessors, ProgramPremises,
+    ReentryFreeOperation, ResolvedMemberSelector, SynchronousLoadDrainsMicrotasks,
+    SynchronousLoadRunsAppCallbacks, SynchronousModuleLoader,
 };
 
 use paths::path_from_module_path;

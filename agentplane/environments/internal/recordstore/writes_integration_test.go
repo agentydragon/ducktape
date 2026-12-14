@@ -43,7 +43,7 @@ func version(t *testing.T, sandbox *sandboxapi.Sandbox) uint64 {
 }
 
 func TestCreateRecordsANewSandboxUnderANewUID(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	sandbox := testSandbox("test-box", firstUID, "test-template", "7")
 	sandbox.Generation = 5
@@ -70,8 +70,125 @@ func TestCreateRecordsANewSandboxUnderANewUID(t *testing.T) {
 	}
 }
 
+func TestCreatePinsTheTemplateAtAuthoringAndKeepsThatPin(t *testing.T) {
+	store := openMigrated(t)
+	ctx := t.Context()
+	original, err := store.CreateTemplate(ctx, testTemplate, templateSpec("test-state"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sandbox := create(t, store, "test-box")
+	if sandbox.Spec.TemplateUID != original.UID.String() {
+		t.Fatalf("created Sandbox template UID = %q, want %s", sandbox.Spec.TemplateUID, original.UID)
+	}
+	if err := store.DeleteTemplate(ctx, original.Name, original.UID); err != nil {
+		t.Fatal(err)
+	}
+	successor, err := store.CreateTemplate(ctx, original.Name, templateSpec("test-next-state"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sandbox.Spec.Running = false
+	if err := store.WriteSpec(ctx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, store, sandbox).Spec.TemplateUID; got != original.UID.String() || got == successor.UID.String() {
+		t.Fatalf("spec write rebound the Sandbox to template UID %q, original %s, successor %s", got, original.UID, successor.UID)
+	}
+}
+
+func TestSpecWriteCannotChangeThePersistedTemplateReference(t *testing.T) {
+	store := openMigrated(t)
+	ctx := t.Context()
+	if _, err := store.CreateTemplate(ctx, testTemplate, templateSpec("test-state"), nil); err != nil {
+		t.Fatal(err)
+	}
+	sandbox := create(t, store, "test-box")
+
+	for _, mutate := range []struct {
+		name  string
+		apply func(*sandboxapi.SandboxSpec)
+	}{
+		{name: "name", apply: func(spec *sandboxapi.SandboxSpec) { spec.Template = "test-template-other" }},
+		{name: "UID", apply: func(spec *sandboxapi.SandboxSpec) { spec.TemplateUID = uuid.NewString() }},
+	} {
+		candidate := sandbox.DeepCopy()
+		mutate.apply(&candidate.Spec)
+		if err := store.WriteSpec(ctx, candidate); !errors.Is(err, ErrTemplateReferenceChanged) {
+			t.Errorf("write changing template %s returned %v, want ErrTemplateReferenceChanged", mutate.name, err)
+		}
+		if got := get(t, store, sandbox); got.Spec.Template != testTemplate || got.Spec.TemplateUID != sandbox.Spec.TemplateUID {
+			t.Errorf("write changing template %s changed persisted reference to (%q, %q)", mutate.name, got.Spec.Template, got.Spec.TemplateUID)
+		}
+	}
+}
+
+func TestUnresolvedTemplateReferenceNeverBindsWhenTheNameAppears(t *testing.T) {
+	store := openMigrated(t)
+	ctx := t.Context()
+	sandbox := testSandbox("test-unresolved", "", "test-later-template", "")
+	if err := store.Create(ctx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	if sandbox.Spec.TemplateUID != "" {
+		t.Fatalf("created unresolved Sandbox has template UID %q", sandbox.Spec.TemplateUID)
+	}
+	if _, err := store.CreateTemplate(ctx, sandbox.Spec.Template, templateSpec("test-state"), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	sandbox.Spec.Running = false
+	if err := store.WriteSpec(ctx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, store, sandbox).Spec.TemplateUID; got != "" {
+		t.Fatalf("later template creation or spec write rebound the unresolved Sandbox to %q", got)
+	}
+}
+
+func TestActingIdentityPinSurvivesAnOlderWriterOnlyForTheSameName(t *testing.T) {
+	store := openMigrated(t)
+	ctx := t.Context()
+	sandbox := testSandbox("test-box", "", "test-template", "")
+	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "agent", UID: uuid.NewString()}
+	sandbox.Spec.Bootstrap = "opaque text with a NUL\x00"
+	if err := store.Create(ctx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	oldWrite := func(desired *sandboxapi.Sandbox) {
+		t.Helper()
+		object, err := record(desired)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.db.ExecContext(ctx, `UPDATE sandbox_record SET object = $2,
+			resource_version = nextval('sandbox_record_version') WHERE uid = $1`, desired.UID, object); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := get(t, store, sandbox)
+	old.Status.OperatingMode = sandboxapi.OperatingModeSuspended
+	oldWrite(old)
+	got := get(t, store, sandbox)
+	if !got.Spec.Identity.Matches("agent", sandbox.Spec.Identity.UID) || got.Spec.Bootstrap != sandbox.Spec.Bootstrap {
+		t.Fatalf("old status write changed the binding or bootstrap: %+v", got.Spec)
+	}
+	got.Spec.Identity = &sandboxapi.IdentityRef{Name: "other-agent"}
+	oldWrite(got)
+	if ref := get(t, store, sandbox).Spec.Identity; ref == nil || ref.Name != "other-agent" || ref.UID != "" {
+		t.Fatalf("old rebind retained the original UID: %+v", ref)
+	}
+	got.Spec.Identity = nil
+	oldWrite(got)
+	if ref := get(t, store, sandbox).Spec.Identity; ref != nil {
+		t.Fatalf("old clear retained a binding: %+v", ref)
+	}
+}
+
 func TestWritesApplyOnlyToTheRecordTheCallerRead(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	sandbox := create(t, store, "test-box")
 	stale := sandbox.DeepCopy()
@@ -104,7 +221,7 @@ func TestWritesApplyOnlyToTheRecordTheCallerRead(t *testing.T) {
 }
 
 func TestWriteSpecKeepsTheRestOfTheRecord(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	sandbox := create(t, store, "test-box")
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeRunning
@@ -135,7 +252,7 @@ func TestWriteSpecKeepsTheRestOfTheRecord(t *testing.T) {
 }
 
 func TestWriteStatusChangesOnlyTheStatus(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	sandbox := create(t, store, "test-box")
 	changed := sandbox.DeepCopy()
 	changed.Spec.Template = "test-template-other"
@@ -152,7 +269,7 @@ func TestWriteStatusChangesOnlyTheStatus(t *testing.T) {
 }
 
 func TestADeletionRequestKeepsTheRecordUntilRemove(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	sandbox := create(t, store, "test-box")
 	if err := store.Remove(ctx, sandbox.DeepCopy()); !errors.Is(err, ErrNotDeleting) {
@@ -188,7 +305,7 @@ func TestADeletionRequestKeepsTheRecordUntilRemove(t *testing.T) {
 }
 
 func TestWritesMoveAVersionPastTheMirroredOne(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	put(t, store, testSandbox("test-box", firstUID, "test-template", "900000"))
 	sandbox := get(t, store, testSandbox("test-box", firstUID, "", ""))
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeRunning
@@ -203,7 +320,7 @@ func TestWritesMoveAVersionPastTheMirroredOne(t *testing.T) {
 func TestWritesNotifyTheirName(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	if err := store.Listen(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -244,5 +361,34 @@ func TestWritesNotifyTheirName(t *testing.T) {
 	}
 	if got := received(t, ctx, names, "removal"); got.Name != "test-box" {
 		t.Fatalf("removal named %v", got)
+	}
+}
+
+func TestSpecWritesRequireExactActingIdentity(t *testing.T) {
+	store := openMigrated(t)
+	ctx := t.Context()
+	sandbox := testSandbox("test-box", "", "test-template", "")
+	if err := store.Create(ctx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []sandboxapi.IdentityRef{
+		{Name: "agent"},
+		{UID: uuid.NewString()},
+		{Name: "agent", UID: uuid.Nil.String()},
+		{Name: "agent", UID: "invalid"},
+		{Name: "agent", UID: "{" + uuid.NewString() + "}"},
+	} {
+		candidate := testSandbox("other-box", "", "test-template", "")
+		candidate.Spec.Identity = &ref
+		if err := store.Create(ctx, candidate); err == nil {
+			t.Fatalf("created with invalid pin %+v", ref)
+		}
+		sandbox.Spec.Identity = &ref
+		if err := store.WriteSpec(ctx, sandbox); err == nil {
+			t.Fatalf("updated with invalid pin %+v", ref)
+		}
+	}
+	if got := get(t, store, sandbox); got.Spec.Identity != nil || got.ResourceVersion != sandbox.ResourceVersion {
+		t.Fatal("rejected spec write changed the record")
 	}
 }

@@ -1,11 +1,8 @@
 package store
 
 import (
-	"bytes"
 	_ "embed"
 	"encoding/json"
-	"math/big"
-	"reflect"
 	"testing"
 )
 
@@ -21,7 +18,7 @@ type vector struct {
 	Valid bool            `json:"valid"`
 }
 
-// Stored holds the expected JSONB representation of a valid input.
+// Stored holds the expected JSON representation of a valid input.
 type storedVector struct {
 	vector
 	Stored json.RawMessage `json:"stored"`
@@ -105,46 +102,4 @@ func loadGolden(t *testing.T) golden {
 		t.Fatal(err)
 	}
 	return vectors
-}
-
-// sameJSON compares two JSON documents as values: key order, whitespace and the spelling of a number are not
-// part of what a JSONB column keeps, and the numbers are compared exactly, not as floats.
-func sameJSON(t *testing.T, got, want []byte) {
-	t.Helper()
-	parse := func(data []byte) any {
-		decoder := json.NewDecoder(bytes.NewReader(data))
-		decoder.UseNumber()
-		var value any
-		if err := decoder.Decode(&value); err != nil {
-			t.Fatalf("%s: %v", data, err)
-		}
-		return canonical(t, value)
-	}
-	if !reflect.DeepEqual(parse(got), parse(want)) {
-		t.Errorf("got  %s\nwant %s", got, want)
-	}
-}
-
-// exactNumber is a JSON number by value.
-type exactNumber string
-
-func canonical(t *testing.T, value any) any {
-	t.Helper()
-	switch value := value.(type) {
-	case json.Number:
-		number, ok := new(big.Rat).SetString(string(value))
-		if !ok {
-			t.Fatalf("%s is not a number", value)
-		}
-		return exactNumber(number.RatString())
-	case []any:
-		for i, element := range value {
-			value[i] = canonical(t, element)
-		}
-	case map[string]any:
-		for key, element := range value {
-			value[key] = canonical(t, element)
-		}
-	}
-	return value
 }

@@ -1,16 +1,16 @@
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 
-_SOURCE = "//devinfra/js/debundle/lean:EsmSplit/Translate.lean"
+_SOURCE = "//devinfra/js/debundle/lean/x/translation_validation:Translate.lean"
 
-_BASE = "//devinfra/js/debundle/lean:EsmSplit/TranslateMain.lean"
+_BASE = "//devinfra/js/debundle/lean/x/translation_validation:TranslateMain.lean"
 
 # The checker with every statement's computed write footprint erased. `ast_write_mutation_test` runs the generated
 # AST corpus against it and against the real checker. The genrule fails if the edited line is not present exactly once.
 genrule(
     name = "mutated_translate",
     srcs = [_SOURCE],
-    outs = ["EsmSplit/Translate.lean"],
+    outs = ["Translate.lean"],
     cmd = "test \"$$(grep -F -c 'writes := f.writes,' $(location " + _SOURCE + "))\" -eq 1 && " +
           "sed 's/writes := f.writes,/writes := [],/' $(location " + _SOURCE + ") > $@",
 )
@@ -20,7 +20,7 @@ genrule(
 copy_file(
     name = "translate_entry",
     src = _BASE,
-    out = "EsmSplit/TranslateMain.lean",
+    out = "TranslateMain.lean",
 )
 
 lean_library(
@@ -30,14 +30,15 @@ lean_library(
         ":mutated_translate",
         ":translate_entry",
     ],
+    module_system = True,
     visibility = ["//visibility:private"],
     deps = [
         "//devinfra/js/debundle/lean:cli",
         "//devinfra/js/debundle/lean:correct",
-        "//devinfra/js/debundle/lean:effects",
         "//devinfra/js/debundle/lean:estree_decode",
         "//devinfra/js/debundle/lean:module_path",
-        "//devinfra/js/debundle/lean:translate_input",
+        "//devinfra/js/debundle/lean/x/translation_validation:effects",
+        "//devinfra/js/debundle/lean/x/translation_validation:translate_input",
     ],
 )
 

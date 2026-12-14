@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from playwright.async_api import Locator, Page
+from playwright.async_api import Locator, Page, expect
 
 from agentplane.app.testing import thread_view_marks
 
@@ -113,3 +113,15 @@ def tool_call_in(run: Locator, name: str) -> tuple[Locator, Locator]:
         "xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' transcript-inspection-owner ')][1]"
     )
     return call, card
+
+
+async def scroll_into_tool_output(page: Page, call: Locator, show_all: Locator) -> tuple[Locator, Locator]:
+    """Expand the 60-line fixture and read deep enough to exercise the sticky collapse control."""
+    await show_all.click()
+    collapse = call.locator(".agentplane-output-disclosure .ui-disclosure-summary")
+    output_line = call.locator('.ui-clamped-block[data-label="Output"] .cm-line').filter(has_text="output line 45")
+    await wheel(page, 500)
+    await expect(output_line).to_be_visible()
+    await read_at(page, output_line, 0.5)
+    await expect(collapse).to_be_in_viewport()
+    return collapse, output_line

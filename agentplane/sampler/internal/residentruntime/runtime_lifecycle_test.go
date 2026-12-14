@@ -21,14 +21,14 @@ import (
 	"time"
 
 	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
 	residentsession "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
 
-	"github.com/agentydragon/ducktape/agentplane/env/jsonrpc"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 
-	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
@@ -36,6 +36,7 @@ import (
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -53,11 +54,7 @@ func startRuntimeForTest(t *testing.T, runtime *Runtime) (context.CancelFunc, <-
 		t.Fatal(err)
 	}
 	dsn.Path = "/" + databaseName
-	hub, err := wakeups.Listen(t.Context(), dsn.String(), sessionstore.WorkChannel, sessionstore.TurnChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { hub.Close() })
+	hub := testwakeups.NewHub(t, dsn.String(), sessionstore.WorkChannel, sessionstore.TurnChannel)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- runtime.Run(ctx, hub) }()
@@ -112,8 +109,8 @@ func waitRuntimeDone(t *testing.T, done <-chan error) {
 }
 
 func TestRuntimeShutdownWaitsForClaimReturnAndReleasesOwnership(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	session := runtimetesting.OpenSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
 	runtime := New(store, samplersettings.Settings{MaxLiveSessions: 1, RPCTimeoutSeconds: 5, LeaseSeconds: 60}, fakeCodeHost(t))
 	claimCommitted := make(chan sessionstore.Owner, 1)
 	allowClaimReturn := make(chan struct{})
@@ -154,8 +151,8 @@ func TestRuntimeShutdownWaitsForClaimReturnAndReleasesOwnership(t *testing.T) {
 }
 
 func TestRuntimeShutdownWaitsForReleaseReturn(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	session := runtimetesting.OpenSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
 	logged := testsupport.CaptureLogs(t)
 	runtime := New(store, samplersettings.Settings{MaxLiveSessions: 1, RPCTimeoutSeconds: 5, LeaseSeconds: 60}, fakeCodeHost(t))
 	releaseCommitted := make(chan sessionstore.Owner, 1)
@@ -229,7 +226,7 @@ func TestRuntimeShutdownWaitsForReleaseReturn(t *testing.T) {
 }
 
 func TestRuntimeShutdownKeepsEffectContextAliveUntilDriverSettles(t *testing.T) {
-	runtime := New(runtimetesting.NewStore(t, integrationDatabase), samplersettings.Settings{MaxLiveSessions: 1, RPCTimeoutSeconds: 1, LeaseSeconds: 60}, fakeCodeHost(t))
+	runtime := New(storetest.New(t, integrationDatabase), samplersettings.Settings{MaxLiveSessions: 1, RPCTimeoutSeconds: 1, LeaseSeconds: 60}, fakeCodeHost(t))
 	seconds := 2
 	runtime.settings.ShutdownDrainSeconds = &seconds
 	cancel, done := startRuntimeForTest(t, runtime)
@@ -252,7 +249,7 @@ func TestRuntimeShutdownKeepsEffectContextAliveUntilDriverSettles(t *testing.T) 
 }
 
 func TestRuntimeDrainDeadlineCancelsUnsettledEffect(t *testing.T) {
-	runtime := New(runtimetesting.NewStore(t, integrationDatabase), samplersettings.Settings{MaxLiveSessions: 1, RPCTimeoutSeconds: 1, LeaseSeconds: 60}, fakeCodeHost(t))
+	runtime := New(storetest.New(t, integrationDatabase), samplersettings.Settings{MaxLiveSessions: 1, RPCTimeoutSeconds: 1, LeaseSeconds: 60}, fakeCodeHost(t))
 	seconds := 1
 	runtime.settings.ShutdownDrainSeconds = &seconds
 	cancel, done := startRuntimeForTest(t, runtime)
@@ -570,12 +567,12 @@ func TestDrainDuringHostOpenHandsOffActiveCommand(t *testing.T) {
 
 func newDrainFixture(t *testing.T, drainSeconds int) *drainFixture {
 	t.Helper()
-	store, session, seed := runtimetesting.ClaimedSession(t, integrationDatabase)
-	runtimetesting.AdmitInput(t, store, session.ID, "turn", "run the cell")
+	store, session, seed := storetest.ClaimedSession(t, integrationDatabase)
+	storetest.AdmitInput(t, store, session.ID, "turn", "run the cell")
 	if _, err := store.NextCommand(t.Context(), seed, session.ID); err != nil {
 		t.Fatal(err)
 	}
-	runtimetesting.AppendModelToolCall(t, store, seed, protocol.ToolInvocation{
+	storetest.AppendModelToolCall(t, store, seed, protocol.ToolInvocation{
 		Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "exec-call", Input: `{"code":"await tools.exec_command({cmd:'true'})","yield_time_ms":10}`,
 	})
 	if err := store.Release(t.Context(), seed); err != nil {
@@ -661,15 +658,17 @@ func newDrainFixture(t *testing.T, drainSeconds int) *drainFixture {
 
 func (f *drainFixture) peer(t *testing.T) *runtimetesting.CodeModePeer {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for len(f.peers()) == 0 {
-		if time.Now().After(deadline) {
+	var peers []*runtimetesting.CodeModePeer
+	defer func() {
+		if len(peers) == 0 {
 			runtimetesting.DumpGoroutines(t, "code-mode-host-start-timeout")
-			t.Fatal("fake Code Mode host did not start")
 		}
-		time.Sleep(time.Millisecond)
-	}
-	return f.peers()[0]
+	}()
+	eventually.Within(t, 3*time.Second, func() (bool, string) {
+		peers = f.peers()
+		return len(peers) > 0, "fake Code Mode host did not start"
+	})
+	return peers[0]
 }
 
 func sendNestedExecCommand(t *testing.T, peer *runtimetesting.CodeModePeer, codeSession string, id int64) {
@@ -713,38 +712,16 @@ func completeCell(t *testing.T, peer *runtimetesting.CodeModePeer, codeSession s
 	}
 }
 
-func receiveDelegateResponse(t *testing.T, peer *runtimetesting.CodeModePeer, id int64) {
-	t.Helper()
-	deadline := time.After(3 * time.Second)
-	for {
-		select {
-		case fields := <-peer.Frames:
-			var frame struct {
-				Type string `json:"type"`
-			}
-			if err := jsonrpc.UnmarshalObject(runtimetesting.MarshalFields(t, fields), &frame); err != nil {
-				t.Fatal(err)
-			}
-			if frame.Type == "delegate/response" {
-				runtimetesting.AssertDelegateResponse(t, fields, id, "ok")
-				return
-			}
-		case <-deadline:
-			runtimetesting.DumpGoroutines(t, fmt.Sprintf("nested-tool-%d-timeout", id))
-			t.Fatalf("nested tool %d did not respond", id)
-		}
-	}
-}
-
 // drainWithDispatchedNestedCommand starts the fixture, reaches the incident state, begins the
 // drain while the provider request is in flight, then lets the provider answer with a wait on
 // the live cell. It returns once the owner has asked the host to wait on the cell.
-func (f *drainFixture) drainWithDispatchedNestedCommand(t *testing.T, cancel context.CancelFunc) (*runtimetesting.CodeModePeer, string, int64) {
+func (f *drainFixture) drainWithDispatchedNestedCommand(t *testing.T, cancel context.CancelFunc, done <-chan error) (*runtimetesting.CodeModePeer, string, int64) {
 	t.Helper()
 	f.runtime.Wake(f.session.ID)
 	peer := f.peer(t)
 	execute := runtimetesting.ReceiveCodeOperationRequest(t, peer, "", "session/execute")
-	sendNestedExecCommand(t, peer, execute.SessionID, 9001)
+	codeSessionID := execute.Operation.SessionID
+	sendNestedExecCommand(t, peer, codeSessionID, 9001)
 	yieldCell(t, peer, execute.ID)
 	select {
 	case <-f.providerCalled:
@@ -758,8 +735,13 @@ func (f *drainFixture) drainWithDispatchedNestedCommand(t *testing.T, cancel con
 		t.Fatal("runtime did not enter drain")
 	}
 	close(f.providerRespond)
-	wait := runtimetesting.ReceiveCodeOperationRequest(t, peer, execute.SessionID, "session/wait")
-	return peer, execute.SessionID, wait.ID
+	// The driver commits the provider result before issuing the wait. Let the
+	// runtime's drain deadline bound that work, including on a busy database.
+	wait, issued := runtimetesting.ReceiveCodeOperationRequestBefore(t, peer, codeSessionID, "session/wait", done)
+	if !issued {
+		t.Fatalf("runtime stopped before asking Code Mode session %q to wait", codeSessionID)
+	}
+	return peer, codeSessionID, wait.ID
 }
 
 func TestRuntimeDrainServesLiveCellUntilNestedCommandSettles(t *testing.T) {
@@ -768,9 +750,9 @@ func TestRuntimeDrainServesLiveCellUntilNestedCommandSettles(t *testing.T) {
 	cancel, done := startRuntimeForTest(t, f.runtime)
 	defer cancel()
 	defer f.captureFailureDiagnostics(t, logs)
-	peer, codeSession, waitID := f.drainWithDispatchedNestedCommand(t, cancel)
+	peer, codeSession, waitID := f.drainWithDispatchedNestedCommand(t, cancel, done)
 	close(f.startGate)
-	receiveDelegateResponse(t, peer, 9001)
+	runtimetesting.ReceiveDelegateResponse(t, peer, 9001, "ok")
 	completeCell(t, peer, codeSession, waitID)
 	waitRuntimeDone(t, done)
 
@@ -786,7 +768,7 @@ func TestRuntimeDrainServesLiveCellUntilNestedCommandSettles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtimetesting.AssertNoUnresolvedNestedIntents(t, f.store, successor)
+	storetest.AssertNoUnresolvedNestedIntents(t, f.store, successor)
 	if changed, err := f.store.ReconcileCodeHostLoss(t.Context(), successor, uuid.NewString(), protocol.ExecEncodingJSON); err != nil || !changed {
 		t.Fatalf("successor on a new host: changed=%v err=%v", changed, err)
 	}
@@ -803,7 +785,7 @@ func TestRuntimeDrainDeadlineCancelsUnsettledCellAndSuccessorSettles(t *testing.
 	defer cancel()
 	defer f.captureFailureDiagnostics(t, logs)
 	// Neither the nested exec_command nor the wait on the cell ever completes.
-	f.drainWithDispatchedNestedCommand(t, cancel)
+	f.drainWithDispatchedNestedCommand(t, cancel, done)
 	waitRuntimeDone(t, done)
 
 	released := <-f.released
@@ -817,7 +799,7 @@ func TestRuntimeDrainDeadlineCancelsUnsettledCellAndSuccessorSettles(t *testing.
 	if changed, err := f.store.ReconcileCodeHostLoss(t.Context(), successor, uuid.NewString(), protocol.ExecEncodingJSON); err != nil || !changed {
 		t.Fatalf("successor did not settle the lost cell: changed=%v err=%v", changed, err)
 	}
-	runtimetesting.AssertNoUnresolvedNestedIntents(t, f.store, successor)
+	storetest.AssertNoUnresolvedNestedIntents(t, f.store, successor)
 	work, err := f.store.LiveWork(t.Context(), successor)
 	if err != nil || work != (sessionstore.LiveWork{}) {
 		t.Fatalf("live work after settlement=%+v err=%v", work, err)

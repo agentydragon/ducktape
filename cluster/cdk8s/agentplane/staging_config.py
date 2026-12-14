@@ -41,8 +41,10 @@ from cluster.cdk8s.agentplane.egress import (
 )
 from cluster.cdk8s.agentplane.egress_staging_credentials import (
     AIQUOTA_READ_POLICY,
-    FORGEJO_FINANCE_AGENT_POLICY,
+    FINANCE_AGENT_POLICY,
     GAFFER_CONTRIBUTE_POLICY,
+    PLAID_POSTGRES_READ_POLICY,
+    POSTSCANMAIL_READ_POLICY,
 )
 from cluster.cdk8s.monitoring.grafana_instance import GRAFANA_BASE_URL, TEMPO_DATASOURCE_UID
 from model_catalog.catalog import GPT6_LUNA_RESPONSES, TABBYAPI_QWEN_STOCK
@@ -74,19 +76,11 @@ def send_to(group: str) -> str:
     return f"send-to-{group}"
 
 
-def _launch_sets(preset: str, *, namespace: str, identity_catalog: bool) -> list[str]:
-    """Identity-supported egress sets for a preset, plus its own Kubernetes account use set.
-
-    In the mixed catalog, legacy bindings keep the original Kubernetes-bearing PolicySets while
-    new launches use their pure-egress `-identity` variants.
-    """
+def _launch_sets(preset: str, *, namespace: str) -> list[str]:
+    """Identity-supported egress sets for a preset, plus its own Kubernetes account use set."""
     sets = agent_access_profiles.PRESET_ROLE_SETS[preset]
     return [
-        *(
-            identity_egress_set_name(name, identity_catalog=identity_catalog)
-            for name in sets
-            if name in ASSIGNABLE_EGRESS_RULES
-        ),
+        *(identity_egress_set_name(name) for name in sets if name in ASSIGNABLE_EGRESS_RULES),
         kubernetes_account_ref.account(namespace, preset).credential_name,
     ]
 
@@ -103,7 +97,6 @@ def config(
     app_origin: str,
     oidc_issuer: str,
     electric_url: HttpEndpointUrl,
-    identity_catalog: bool,
 ) -> Settings:
     cfg = settings(
         namespace=namespace,
@@ -124,7 +117,7 @@ def config(
             # This preset explicitly grants its Sandbox Identity the reviewed egress and Action sets,
             # including the write-capable agentydragon-agent GitHub token (operator, 2026-10-24).
             SANDBOX_SELF_SET,
-            *_launch_sets("public-coder", namespace=namespace, identity_catalog=identity_catalog),
+            *_launch_sets("public-coder", namespace=namespace),
         ],
         frontend_config=FrontendConfig(
             trace_search=TraceSearchSettings(
@@ -135,16 +128,21 @@ def config(
             langfuse_search=LangfuseSearchSettings(
                 base_url=AnyHttpUrl("https://langfuse.allegedly.works"),
                 project_id="langfuse-litellm-project",
+                # CLEANUP(added 2026-12-12): Remove after every App replica and the supported rollback image no longer need these old keys.
                 sandbox_namespace_metadata_key="attributes.litellm.metadata.spend_logs_metadata.agentplane.namespace",
                 sandbox_service_account_metadata_key=(
                     "attributes.litellm.metadata.spend_logs_metadata.agentplane.service_account"
+                ),
+                sandbox_identity_metadata_key="attributes.litellm.metadata.spend_logs_metadata.agentplane.identity",
+                sandbox_identity_uid_metadata_key=(
+                    "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid"
                 ),
             ),
         ),
     )
     # The "haku" and "finance-agent" launch presets name staging's own credentials (haku:
-    # forgejo-haku, haku-mailbox; finance-agent: forgejo-finance-agent, plaid-pgweb). Preset order
-    # here is the launch form's order.
+    # haku-gitlab, haku-mailbox; finance-agent:
+    # finance-agent-agentplane, plaid-pgweb). Preset order here is the launch form's order.
     #
     # Haku launches on the stock EXL3 TabbyAPI checkpoint with the 256K window
     # configured for the runner; the OpenAI-compatible wire carries reasoning effort.
@@ -169,13 +167,18 @@ def config(
             "into haku-state. Commit and push every persistent change to the "
             "owning repository's upstream or authorized fork as you go. A new "
             "Thread starts from fresh checkouts. Git auth is already in place. "
+            "For finance-agent, use GitLab even if older notes point to Forgejo. Clone "
+            "https://oauth2:agentplane-credential-finance-agent-haku@gitlab.allegedly.works/agentydragon/finance-agent.git "
+            "beside haku-state when needed. "
+            "For your GitLab account, glab is configured; before scripts that need "
+            "HAKU_GITLAB_USERNAME and HAKU_GITLAB_TOKEN, source ~/.config/haku/gitlab.env. "
             "haku-state also holds who "
             "you are: read AGENTS.md, SOUL.md and MEMORY.md at its root, then "
             "your run procedure at memory/procedures/run.md. Read those, then "
             "execute the run procedure end to end."
         ),
-        # The Forgejo egress policy substitutes the inert password placeholder
-        # in the setup script with Haku's credential.
+        # The haku-gitlab egress policy substitutes the inert password placeholder in the
+        # setup script with haku-agent's GitLab token.
         setup_script=_HAKU_THREAD_SETUP,
     )
     cfg.sandbox_presets["haku"] = SandboxPreset(
@@ -185,11 +188,12 @@ def config(
         # Identity launches it.
         policy_sets=[
             *HAKU_SHARED_CORE_POLICIES,
+            POSTSCANMAIL_READ_POLICY,
             *HAKU_SHARED_GITHUB_POLICIES,
             *HAKU_SHARED_ACTION_SETS,
             # Only the launched Sandbox gets to rerun failed ducktape CI jobs.
             DUCKTAPE_PR_FAILED_JOBS_SET,
-            *_launch_sets("haku", namespace=namespace, identity_catalog=identity_catalog),
+            *_launch_sets("haku", namespace=namespace),
         ],
         thread_preset=_THREAD_PRESET_HAKU_CODEX,
         # Each new Thread gets its own haku-state and ducktape checkout.
@@ -201,7 +205,7 @@ def config(
         cwd="/state/workspaces/{session_id}/finance-agent",
         reasoning_effort="medium",
         instructions=_FINANCE_AGENT_INSTRUCTIONS,
-        # The egress policy substitutes the inert Forgejo password placeholder in this script.
+        # The egress policy substitutes the inert GitLab password placeholder in this script.
         setup_script=_FINANCE_AGENT_THREAD_SETUP,
     )
     cfg.sandbox_presets["finance-agent"] = SandboxPreset(
@@ -210,7 +214,8 @@ def config(
         policy_sets=[
             PACKAGES_POLICY,
             AIQUOTA_READ_POLICY,
-            FORGEJO_FINANCE_AGENT_POLICY,
+            FINANCE_AGENT_POLICY,
+            PLAID_POSTGRES_READ_POLICY,
             GITHUB_AGENTYDRAGON_AGENT_POLICY,
             GITHUB_CLONE_POLICY,
             GITHUB_ACTIONS_LOGS_POLICY,
@@ -222,7 +227,7 @@ def config(
             GITHUB_IDENTITY_READS_SET,
             SSH_READS_SET,
             GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET,
-            *_launch_sets("finance-agent", namespace=namespace, identity_catalog=identity_catalog),
+            *_launch_sets("finance-agent", namespace=namespace),
         ],
         thread_preset=_THREAD_PRESET_FINANCE_AGENT_CODEX,
     )

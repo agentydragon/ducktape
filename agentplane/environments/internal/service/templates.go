@@ -9,9 +9,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -22,21 +23,8 @@ import (
 
 const maxTemplateKeyLength = 200
 
-var templateMethods = []string{
-	environmentpb.EnvironmentService_GetEnvironmentTemplate_FullMethodName,
-	environmentpb.EnvironmentService_CreateEnvironmentTemplate_FullMethodName,
-	environmentpb.EnvironmentService_UpdateEnvironmentTemplate_FullMethodName,
-	environmentpb.EnvironmentService_DeleteEnvironmentTemplate_FullMethodName,
-}
-
-// WithTemplateWriters admits the services that manage templates, such as the Crossplane provider applying their
-// declarations.
-func WithTemplateWriters(methods auth.Methods, writers []string) (auth.Methods, error) {
-	return methods.WithServiceCallers(templateMethods, writers)
-}
-
 // templateWriter is the store an admitted template writer writes, and the writer's SPIFFE ID.
-func (s *Service) templateWriter(ctx context.Context, name string) (*recordstore.Store, string, error) {
+func (s *Service) templateWriter(ctx context.Context, name string, optional bool) (*recordstore.Store, string, error) {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
 		return nil, "", err
@@ -45,14 +33,14 @@ func (s *Service) templateWriter(ctx context.Context, name string) (*recordstore
 	if !direct || !s.templateWriters.Has(caller.Caller.SPIFFEID) {
 		return nil, "", status.Error(codes.PermissionDenied, "caller cannot manage environment templates")
 	}
-	if len(validation.IsDNS1123Subdomain(name)) != 0 {
+	if (!optional || name != "") && len(validation.IsDNS1123Subdomain(name)) != 0 {
 		return nil, "", status.Error(codes.InvalidArgument, "template name must be a DNS subdomain")
 	}
 	return s.records, caller.Caller.SPIFFEID, nil
 }
 
 func (s *Service) GetEnvironmentTemplate(ctx context.Context, request *environmentpb.GetEnvironmentTemplateRequest) (*environmentpb.GetEnvironmentTemplateResponse, error) {
-	records, caller, err := s.templateWriter(ctx, request.GetName())
+	records, caller, err := s.templateWriter(ctx, request.GetName(), false)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +58,7 @@ func (s *Service) GetEnvironmentTemplate(ctx context.Context, request *environme
 }
 
 func (s *Service) CreateEnvironmentTemplate(ctx context.Context, request *environmentpb.CreateEnvironmentTemplateRequest) (*environmentpb.CreateEnvironmentTemplateResponse, error) {
-	records, caller, err := s.templateWriter(ctx, request.GetName())
+	records, caller, err := s.templateWriter(ctx, request.GetName(), false)
 	if err != nil {
 		return nil, err
 	}
@@ -94,11 +82,11 @@ func (s *Service) CreateEnvironmentTemplate(ctx context.Context, request *enviro
 }
 
 func (s *Service) UpdateEnvironmentTemplate(ctx context.Context, request *environmentpb.UpdateEnvironmentTemplateRequest) (*environmentpb.UpdateEnvironmentTemplateResponse, error) {
-	records, _, err := s.templateWriter(ctx, request.GetName())
+	records, _, err := s.templateWriter(ctx, request.GetName(), true)
 	if err != nil {
 		return nil, err
 	}
-	uid, err := templateUID(request.GetUid())
+	name, uid, err := templateTarget(ctx, records, request.GetName(), request.GetUid())
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +94,7 @@ func (s *Service) UpdateEnvironmentTemplate(ctx context.Context, request *enviro
 	if err != nil {
 		return nil, err
 	}
-	template, err := records.UpdateTemplate(ctx, request.GetName(), uid, spec)
+	template, err := records.UpdateTemplate(ctx, name, uid, spec)
 	if err != nil {
 		return nil, templateError(ctx, err)
 	}
@@ -115,15 +103,15 @@ func (s *Service) UpdateEnvironmentTemplate(ctx context.Context, request *enviro
 }
 
 func (s *Service) DeleteEnvironmentTemplate(ctx context.Context, request *environmentpb.DeleteEnvironmentTemplateRequest) (*environmentpb.DeleteEnvironmentTemplateResponse, error) {
-	records, _, err := s.templateWriter(ctx, request.GetName())
+	records, _, err := s.templateWriter(ctx, request.GetName(), true)
 	if err != nil {
 		return nil, err
 	}
-	uid, err := templateUID(request.GetUid())
+	name, uid, err := templateTarget(ctx, records, request.GetName(), request.GetUid())
 	if err != nil {
 		return nil, err
 	}
-	if err := records.DeleteTemplate(ctx, request.GetName(), uid); err != nil {
+	if err := records.DeleteTemplate(ctx, name, uid); err != nil {
 		return nil, templateError(ctx, err)
 	}
 	return &environmentpb.DeleteEnvironmentTemplateResponse{}, nil
@@ -138,7 +126,7 @@ func templateUID(raw string) (uuid.UUID, error) {
 }
 
 // templateSpec decodes a requested spec strictly and checks it can start a Sandbox.
-func templateSpec(raw *structpb.Struct) (*sandboxapi.SandboxTemplateSpec, error) {
+func templateSpec(raw *structpb.Struct) (*templatespec.SandboxTemplateSpec, error) {
 	if raw == nil {
 		return nil, status.Error(codes.InvalidArgument, "spec is required")
 	}
@@ -148,26 +136,22 @@ func templateSpec(raw *structpb.Struct) (*sandboxapi.SandboxTemplateSpec, error)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(encoded))
 	decoder.DisallowUnknownFields()
-	var spec sandboxapi.SandboxTemplateSpec
+	var spec templatespec.SandboxTemplateSpec
 	if err := decoder.Decode(&spec); err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "spec: %v", err)
 	}
-	if err := sandboxapi.ValidateTemplateSpec(&spec); err != nil {
+	if err := templatespec.ValidateTemplateSpec(&spec); err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "spec: %v", err)
 	}
 	return &spec, nil
 }
 
 func templateMessage(template recordstore.Template) (*environmentpb.EnvironmentTemplate, error) {
-	encoded, err := json.Marshal(template.Spec)
+	spec, err := resourceproto.Encode(template.Spec, &structpb.Struct{})
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "encode template %q: %v", template.Name, err)
 	}
-	var spec structpb.Struct
-	if err := protojson.Unmarshal(encoded, &spec); err != nil {
-		return nil, status.Errorf(codes.Internal, "encode template %q: %v", template.Name, err)
-	}
-	return &environmentpb.EnvironmentTemplate{Name: template.Name, Uid: template.UID.String(), Spec: &spec}, nil
+	return &environmentpb.EnvironmentTemplate{Name: template.Name, Uid: template.UID.String(), Spec: spec}, nil
 }
 
 func templateError(ctx context.Context, err error) error {
@@ -184,4 +168,16 @@ func templateError(ctx context.Context, err error) error {
 		slog.ErrorContext(ctx, "environment template store failed", "error", err)
 		return status.Error(codes.Unavailable, "environment templates are unavailable")
 	}
+}
+
+func templateTarget(ctx context.Context, records *recordstore.Store, name, raw string) (string, uuid.UUID, error) {
+	uid, err := templateUID(raw)
+	if err != nil || name != "" {
+		return name, uid, err
+	}
+	t, err := records.TemplateByUID(ctx, uid.String())
+	if err != nil {
+		return "", uid, templateError(ctx, err)
+	}
+	return t.Name, uid, nil
 }

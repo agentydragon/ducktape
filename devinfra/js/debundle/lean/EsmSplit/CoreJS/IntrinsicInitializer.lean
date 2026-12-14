@@ -1,12 +1,16 @@
-import EsmSplit.CoreJS.AllocatingInitializer
-import EsmSplit.CoreJS.ClassInitializer
-import EsmSplit.CoreJS.FreezeInitializer
-import EsmSplit.CoreJS.FreshEnum
-import EsmSplit.CoreJS.FreshPropertyWrite
-import EsmSplit.CoreJS.HostPromise
-import EsmSplit.CoreJS.LiteralValue
-import EsmSplit.CoreJS.ReadyCompletion
-import EsmSplit.CoreJS.RecordInitializer
+module
+
+public import EsmSplit.CoreJS.AllocatingInitializer
+public import EsmSplit.CoreJS.ClassInitializer
+public import EsmSplit.CoreJS.FreezeInitializer
+public import EsmSplit.CoreJS.FreshEnum
+public import EsmSplit.CoreJS.FreshPropertyWrite
+public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.LiteralValue
+public import EsmSplit.CoreJS.ReadyCompletion
+public import EsmSplit.CoreJS.RecordInitializer
+
+public section
 
 /-! A checked intrinsic initializer allocates in its running region. Its
 ambient reads are stable and effect-free under the given host promises. -/
@@ -15,7 +19,7 @@ namespace CoreJS
 
 namespace CollectionKind
 
-def newExpr (k : CollectionKind) : Expr :=
+@[expose] def newExpr (k : CollectionKind) : Expr :=
   .new (.prim (.globalRef k.global) []) []
 
 private theorem constructEmpty (k : CollectionKind) (fallback : M w Val) :
@@ -26,7 +30,7 @@ private theorem constructEmpty (k : CollectionKind) (fallback : M w Val) :
   have notRegExp : (k.identity == IntrinsicName.regExp) = false := by cases k <;> decide
   have notProxy : (k.identity == "Proxy") = false := by cases k <;> decide
   simp only [notArray, notRegExp, notProxy, Bool.false_and]
-  rw [ofIdentity?_identity]
+  rw [ofHostHandle?_identity]
   simp
 
 /-- At this evaluation site the global lookup returns the intrinsic without
@@ -37,13 +41,15 @@ theorem evalNewAt {w : World} {k : CollectionKind} (s : State w)
     evalExpr (W := w) (n + 3) env k.newExpr s =
       (alloc (collectionObject k) >>= fun a => pure (.obj a)) s := by
   have raw : (readHostRef (.binding k.global) : M w Val) s = .ok (.host k.identity) s := by
-    simp only [readHostRef, World.observeRef, read]; rfl
+    simp only [readHostRef, worldAnswer, World.observeRef, read]; rfl
   have look : (readObservedRef (.binding k.global) : M w Val) s = .ok (.host k.identity) s := by
     unfold readObservedRef
     rw [M.bind_apply, raw]
     have noInteger : integerViewRealmAddr? (.host k.identity) = none := by cases k <;> decide
     have noError : errorRealmAddr? (.host k.identity) = none := by cases k <;> decide
-    simp only [noInteger, noError, Option.elim, ite_self]; rfl
+    have noFunction : (Val.host k.identity == .host IntrinsicName.functionPrototypeToString) = false :=
+      by cases k <;> decide
+    simp only [noInteger, noError, noFunction, Option.elim, ite_self, Bool.false_eq_true, if_false]; rfl
   change
     (readObservedRef (.binding k.global) >>= fun ctor => constructTarget (n + 2) ctor ctor [] : M w Val) s = _
   simp only [M.bind_apply, look]
@@ -52,7 +58,7 @@ theorem evalNewAt {w : World} {k : CollectionKind} (s : State w)
 
 /-- The same linked declaration with the constructor lookup discharged at its
 entry state. Keep the region, lexical binding, and declaration kind. -/
-def allocDecl (k : CollectionKind) (env : Env) (id : Nat) (kind : DeclKind) (name : Name) : M w Flow :=
+@[expose] def allocDecl (k : CollectionKind) (env : Env) (id : Nat) (kind : DeclKind) (name : Name) : M w Flow :=
   inRegion id do
     let value ← (alloc (collectionObject k) >>= fun a => pure (.obj a))
     if kind == .var then writeVar env name value else initVar env name value
@@ -69,7 +75,7 @@ theorem runDeclAt (k : CollectionKind) (s : State w)
 /-- Replay a direct empty collection declaration as a local allocation only if
 the caller can establish the read at this site. Other units run normally.
 A recognized constructor with no witness is an error, not a generic fallback. -/
-def replayStep {w : World} (n : Nat)
+@[expose] def replayStep {w : World} (n : Nat)
     (native? : (k : CollectionKind) → (t : w.σ) → Option
       (PLift (w.hostRef (.binding k.global) t = some (.identity k.identity, t))))
     (u : LinkedUnit) (s : State w) : Except String
@@ -187,7 +193,7 @@ def check (promises : List HostPromise) (e : Expr) :
   match e with
   | .call (.prim (.globalRef "Symbol") []) [.str text] =>
     if h : HostPromise.intrinsic .unreplacedSymbol ∈ HostPromise.closure promises then
-      some ⟨ofAllocation { proto := none, props := [] } Val.symbol
+      some ⟨ofAllocation { proto := none, props := [] } (fun a => Val.symbol (.fresh a))
         (fun _ fuel _ hf => by
           obtain (rfl | rfl | rfl) : fuel = 0 ∨ fuel = 1 ∨ fuel = 2 := by omega
           all_goals rfl)

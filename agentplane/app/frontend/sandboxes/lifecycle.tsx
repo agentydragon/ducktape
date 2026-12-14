@@ -5,13 +5,17 @@ import { type JSX, useEffect, useRef, useState } from "react";
  * (`agentplane/environments/internal/service/management/access.go`). The rule is restated here so the UI offers the
  * action when it will be accepted, not so it enforces anything.
  */
-import { ActionIcon, Alert, Button, Checkbox, Group, List, Modal, Stack, Text, Tooltip } from "@mantine/core";
+import { ActionIcon, Alert, Anchor, Button, Checkbox, Group, List, Modal, Stack, Text, Tooltip } from "@mantine/core";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
 import type { Identity } from "../../../policy/v1/policy_service_pb";
 import type { EnvironmentTarget } from "../../../proto/identity_pb";
-import type { Session } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import {
+  type Session,
+  SessionStatus_Admission as Admission,
+} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { displayableError } from "../transport/client";
 import { deleteIdentity, type DeleteOutcome } from "../identities/client";
+import { sessionEnvironment } from "../sessions/client";
 import { listIdentitySessions } from "../sessions/session_client";
 import { identityOrigin } from "../identities/origin";
 import { remainingIdentityReferences } from "../identities/references";
@@ -35,16 +39,18 @@ export function deleting(sandbox: EnvironmentDescriptor): boolean {
 }
 
 export function SuspendResume({
+  stale = false,
   sandbox,
   onAct,
 }: {
   sandbox: EnvironmentDescriptor;
+  stale?: boolean;
   onAct: (action: "suspend" | "resume") => void;
 }): JSX.Element {
   const mode = sandboxOperatingMode(sandbox);
   const resume = mode === "Suspended";
   const modeUnknown = mode === null;
-  const disabled = deleting(sandbox) || modeUnknown;
+  const disabled = stale || deleting(sandbox) || modeUnknown;
   const label = deleting(sandbox)
     ? "Sandbox deleting"
     : modeUnknown
@@ -70,11 +76,13 @@ export function SuspendResume({
 export function ConfirmDelete({
   target,
   identityName,
+  identityUid,
   onCancel,
   onDeleted,
 }: {
   target: EnvironmentTarget;
   identityName: string;
+  identityUid?: string;
   onCancel: () => void;
   onDeleted: () => void;
 }): JSX.Element {
@@ -89,16 +97,17 @@ export function ConfirmDelete({
   const [sessionError, setSessionError] = useState<string | null>(null);
   const inventory = useRequiredSandboxesLive();
   const { identities, error: identityError } = useIdentities();
-  const identity = identities?.find((item) => item.identity?.name === identityName) ?? null;
-  const policy = usePolicyResources(
-    identity ? { case: "identity", value: identityName } : undefined,
-    identity?.identity?.uid
-  );
+  const identity = identityUid
+    ? (identities?.find((item) => item.identity?.name === identityName && item.identity.uid === identityUid) ?? null)
+    : null;
+  const identityUID = identity?.identity?.uid;
+  const policy = usePolicyResources(identityUID ? { case: "identityUid", value: identityUID } : undefined, identityUID);
   const current = inventory.snapshot?.find(
     (item) =>
       item.target?.namespace === target.namespace && item.target.name === target.name && item.target.uid === target.uid
   );
-  const inventoryReady = sandboxInventoryFresh(inventory) && current?.identityName === identityName;
+  const inventoryReady =
+    sandboxInventoryFresh(inventory) && current?.identityName === identityName && current?.identityUid === identityUid;
   const references =
     identity && policy.resources && sessions && inventoryReady
       ? remainingIdentityReferences(identity, policy.resources.bindings, inventory.snapshot ?? [], sessions, target)
@@ -107,8 +116,20 @@ export function ConfirmDelete({
   const latest = useRef({ inventory, identities, identityError, identity, policy });
   latest.current = { inventory, identities, identityError, identity, policy };
 
-  async function completePreflight(expected: Identity, excludingTarget: boolean): Promise<void> {
-    const listed = await listIdentitySessions();
+  function blockingSessions(listed: Session[]) {
+    return listed.filter((session) => {
+      const environment = sessionEnvironment(session);
+      return (
+        environment?.uid === target.uid &&
+        environment.name === target.name &&
+        session.status?.admission !== Admission.CLOSED
+      );
+    });
+  }
+  const blockers = sessions && blockingSessions(sessions);
+  const canDeleteEnvironment = blockers?.length === 0 && (!selected || canDeleteIdentity);
+
+  function checkIdentity(expected: Identity, excludingTarget: boolean, listed: Session[]): void {
     const state = latest.current;
     if (
       state.identityError ||
@@ -128,7 +149,10 @@ export function ConfirmDelete({
         item.target.name === target.name &&
         item.target.uid === target.uid
     );
-    if (excludingTarget && selectedSandbox?.identityName !== identityName) {
+    if (
+      excludingTarget &&
+      (selectedSandbox?.identityName !== identityName || selectedSandbox?.identityUid !== identityUid)
+    ) {
       throw new Error("The selected Sandbox or its identity changed; cleanup was not attempted");
     }
     if (!excludingTarget && selectedSandbox) {
@@ -141,11 +165,10 @@ export function ConfirmDelete({
       listed,
       excludingTarget ? target : null
     );
-    if (blockers.length) throw new Error(`Identity is still referenced by ${blockers.join(", ")}`);
+    if (blockers.length) throw new Error(`Identity cleanup is blocked by ${blockers.join(", ")}`);
   }
 
   useEffect(() => {
-    if (!identityName) return;
     let active = true;
     void listIdentitySessions().then(
       (listed) => {
@@ -158,20 +181,23 @@ export function ConfirmDelete({
     return () => {
       active = false;
     };
-  }, [identityName]);
+  }, []);
 
   async function confirm(): Promise<void> {
-    if (pending || (selected && !canDeleteIdentity)) return;
+    if (pending || !canDeleteEnvironment) return;
     setPending(true);
     setFailure(null);
     try {
-      if (selected && identity) await completePreflight(identity, true);
+      const listed = await listIdentitySessions();
+      setSessions(listed);
+      if (blockingSessions(listed).length) return;
+      if (selected && identity) checkIdentity(identity, true, listed);
       await deleteEnvironment(target);
       setSandboxDeleted(true);
       if (selected && identity) {
         setDeletingIdentity(identity);
         try {
-          await completePreflight(identity, false);
+          checkIdentity(identity, false, await listIdentitySessions());
         } catch (reason: unknown) {
           setOutcome({ case: "failed", error: displayableError(reason) });
           return;
@@ -194,7 +220,7 @@ export function ConfirmDelete({
     if (pending || !deletingIdentity) return;
     setPending(true);
     try {
-      await completePreflight(deletingIdentity, false);
+      checkIdentity(deletingIdentity, false, await listIdentitySessions());
       const result = await deleteIdentity(deletingIdentity);
       if (result.case === "deleted") onDeleted();
       else setOutcome(result);
@@ -214,29 +240,56 @@ export function ConfirmDelete({
     <Modal opened onClose={close} title={`Delete ${target.name}?`}>
       <Stack>
         <Text size="sm">
-          The Pod and its volume go with the sandbox, and everything written on it. Threads already recorded outlive it.
+          Deleting this Environment removes its workspace and harness data. You can still read recorded threads, but you
+          cannot resume Sessions hosted here.
         </Text>
+        {sessionError ? (
+          <Alert color="red" role="alert">
+            Could not check Sessions: {sessionError}. Reopen this dialog to retry.
+          </Alert>
+        ) : !blockers ? (
+          <Text size="sm">Checking for open Sessions…</Text>
+        ) : (
+          blockers.length > 0 && (
+            <Alert color="yellow" title="Close these Sessions before deleting this Environment">
+              <List size="sm">
+                {blockers.map(({ sessionId }) => (
+                  <List.Item key={sessionId}>
+                    <Anchor
+                      size="sm"
+                      href={`/threads/${encodeURIComponent(sessionId)}`}
+                      style={{ overflowWrap: "anywhere" }}
+                    >
+                      {sessionId}
+                    </Anchor>
+                  </List.Item>
+                ))}
+              </List>
+            </Alert>
+          )
+        )}
         {identityName && (
           <Stack gap="xs" component="section" aria-label="Identity cleanup">
             <Checkbox
               label={`Delete identity ${identityName} too`}
               description="The identity and bindings it owns have a separate lifetime from this Sandbox."
               checked={selected}
-              disabled={!canDeleteIdentity || sandboxDeleted}
+              disabled={sandboxDeleted || pending || (!selected && !canDeleteIdentity)}
               onChange={(event) => setSelected(event.currentTarget.checked)}
             />
             {!canDeleteIdentity && !sandboxDeleted && (
               <Text size="sm" c="dimmed">
                 {identityError ??
                   policy.error ??
-                  sessionError ??
-                  (identities && !identity
-                    ? "The named identity is no longer present; cleanup is unavailable."
-                    : references?.length
-                      ? `Identity cleanup is unavailable while ${references.join(", ")} still references it.`
-                      : identity && identityOrigin(identity) === "git"
-                        ? "Flux manages this identity; remove it in the repository."
-                        : "Checking the identity, Sandbox inventory, bindings and Sessions before offering cleanup.")}
+                  (!identityUid
+                    ? "The Sandbox has no verified Identity binding."
+                    : identities && !identity
+                      ? "The bound Identity incarnation is unavailable."
+                      : references?.length
+                        ? `Identity cleanup is blocked by ${references.join(", ")}.`
+                        : identity && identityOrigin(identity) === "git"
+                          ? "Flux manages this identity; remove it in the repository."
+                          : "Checking the identity, Sandbox inventory, bindings and Sessions before offering cleanup.")}
               </Text>
             )}
           </Stack>
@@ -276,7 +329,7 @@ export function ConfirmDelete({
             color="red"
             onClick={() => void (sandboxDeleted ? retryIdentityDelete() : confirm())}
             loading={pending}
-            disabled={sandboxDeleted ? !deletingIdentity : selected && !canDeleteIdentity}
+            disabled={sandboxDeleted ? !deletingIdentity : !canDeleteEnvironment}
           >
             {sandboxDeleted ? "Retry identity deletion" : "Delete"}
           </Button>

@@ -6,7 +6,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -24,14 +23,13 @@ func createSessionIdentityFixture(t *testing.T) (*Service, *store.Store, Sandbox
 	return service, queueStore, sandbox, runsAs
 }
 
-func TestCreateSessionRequiresTheNamedIdentity(t *testing.T) {
+func TestCreateSessionRequiresIdentityUID(t *testing.T) {
 	ctx := admitted(t)
 	service, queueStore, sandbox, runsAs := createSessionIdentityFixture(t)
 	for name, identity := range map[string]*identitypb.Identity{
-		"nil":        nil,
-		"empty":      {},
-		"empty name": {Uid: runsAs.GetUid()},
-		"empty UID":  {Name: runsAs.GetName()},
+		"nil":       nil,
+		"empty":     {},
+		"empty UID": {Name: runsAs.GetName()},
 	} {
 		t.Run(name, func(t *testing.T) {
 			request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, identity)
@@ -73,7 +71,7 @@ func TestCreateSessionRetryMustNameTheSameIdentity(t *testing.T) {
 	if err != nil || !proto.Equal(first.GetSession().GetIdentity(), runsAs) {
 		t.Fatalf("CreateSession = %v, %v; want a Session executing as %v", first, err, runsAs)
 	}
-	again, err := service.CreateSession(ctx, proto.Clone(request).(*dispatcherpb.CreateSessionRequest))
+	again, err := service.CreateSession(ctx, proto.CloneOf(request))
 	if err != nil || !proto.Equal(first, again) {
 		t.Fatalf("retry naming the same Identity = %v, %v; want the same Session %v", again, err, first)
 	}
@@ -81,7 +79,7 @@ func TestCreateSessionRetryMustNameTheSameIdentity(t *testing.T) {
 		"different name":           {Name: "another-identity", Uid: runsAs.GetUid()},
 		"same name, different UID": {Name: runsAs.GetName(), Uid: uuid.NewString()},
 	} {
-		retry := proto.Clone(request).(*dispatcherpb.CreateSessionRequest)
+		retry := proto.CloneOf(request)
 		retry.Identity = identity
 		if _, err := service.CreateSession(ctx, retry); status.Code(err) != codes.AlreadyExists {
 			t.Fatalf("retry naming Identity (%s) = %v, want AlreadyExists", name, err)
@@ -90,5 +88,19 @@ func TestCreateSessionRetryMustNameTheSameIdentity(t *testing.T) {
 	stored, err := queueStore.GetSession(ctx, request.GetSessionId())
 	if err != nil || !proto.Equal(stored.ExecutionIdentity, runsAs) {
 		t.Fatalf("stored Session after conflicting retries = %v, %v; want it unchanged", stored, err)
+	}
+}
+
+func TestCreateSessionByUID(t *testing.T) {
+	ctx := admitted(t)
+	service, _, sandbox, _ := createSessionIdentityFixture(t)
+	service.Sandboxes = testCatalog{sandbox: sandbox}
+	request := nativeCreateRequest(uuid.NewString(), "", sandbox.UID, &identitypb.Identity{Uid: testExecutionIdentity().GetUid()})
+	opened, err := service.CreateSession(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !proto.Equal(opened.GetSession().GetIdentity(), testExecutionIdentity()) {
+		t.Fatalf("execution identity: %v", opened)
 	}
 }

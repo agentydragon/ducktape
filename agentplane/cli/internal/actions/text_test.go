@@ -27,6 +27,13 @@ func TestActionText(t *testing.T) {
 	if err != nil || !strings.Contains(action, "input schema:\n{") || !strings.Contains(action, `"object"`) {
 		t.Fatalf("action detail = %q, error %v", action, err)
 	}
+	profile, err := executionProfileDetail(&action_servicepb.ExecutionProfile{
+		Id: "caller", Description: "Use the caller identity.",
+		Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
+	})
+	if err != nil || profile != "caller\nmode: caller_identity\ndescription: Use the caller identity." {
+		t.Fatalf("execution profile detail = %q, error %v", profile, err)
+	}
 
 	policy, err := policyText(&action_servicepb.CallerActionPolicy{
 		Subject: &identity.ServiceAccount{Namespace: "test", Name: "agent"}, Synced: true,
@@ -35,12 +42,16 @@ func TestActionText(t *testing.T) {
 			PolicySets: []*action_servicepb.ActionPolicySet{{Name: "set", Generation: 1}},
 		}},
 		AutoApproveIf: []*action_servicepb.EffectivePolicy{{
-			PolicySet: "set", Policy: &action_servicepb.Policy{Kind: &action_servicepb.Policy_ExactActions{
+			PolicySet: "set", Policy: &action_servicepb.Policy{ExecutionProfileId: new("caller"), Kind: &action_servicepb.Policy_ExactActions{
 				ExactActions: &action_servicepb.ExactActionsPolicy{Actions: []*action_servicepb.GroupActions{{Group: "test-group", Names: []string{"echo"}}}},
+			}},
+		}, {
+			PolicySet: "set", Index: 1, Policy: &action_servicepb.Policy{Kind: &action_servicepb.Policy_ExactActions{
+				ExactActions: &action_servicepb.ExactActionsPolicy{Actions: []*action_servicepb.GroupActions{{Group: "test-group", Names: []string{"plain"}}}},
 			}},
 		}},
 	})
-	wantPolicy := "subject test/agent  synced true\nbinding binding  sets set  expires 2026-01-02T03:04:05Z\nauto-approve set#0  exact_actions  test-group/echo"
+	wantPolicy := "subject test/agent  synced true\nbinding binding  sets set  expires 2026-01-02T03:04:05Z\nauto-approve set#0  exact_actions  test-group/echo  execution_profile_id: caller\nauto-approve set#1  exact_actions  test-group/plain  execution_profile_id: absent (matches unprofiled only)"
 	if err != nil || policy != wantPolicy {
 		t.Fatalf("policy text = %q, error %v; want %q", policy, err, wantPolicy)
 	}

@@ -1,5 +1,6 @@
 /** Public-safe representative policy inventory: the shape and volume of a real coder identity. */
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
+import { PERSONAL_IDENTITY_UID } from "../connections/testing/fixture";
 import { HOUR, ago } from "./clock";
 import {
   IdentitySchema,
@@ -40,12 +41,13 @@ const definitions: [string, JsonValue[]][] = [
             sessions: [
               "cancel_input",
               "create",
-              "get",
+              "get_dispatch",
+              "get_session",
               "interrupt_turn",
-              "observe_input",
-              "read_turns",
+              "list_sessions",
               "submit_input",
             ],
+            history: ["get_session_summary", "read_session_events", "read_turns", "wait_for_turn"],
           },
         },
       },
@@ -57,7 +59,7 @@ const definitions: [string, JsonValue[]][] = [
       {
         type: "egress",
         hosts: ["build.example.test", "remote-build.example.test"],
-        credentialRef: { name: "build-cache" },
+        credentialRef: { name: "build-cache", uid: "credential-build-cache" },
       },
     ],
   ],
@@ -115,7 +117,7 @@ const definitions: [string, JsonValue[]][] = [
         hosts: ["api.example.test"],
         methods: ["GET"],
         paths: ["/repos/example-org/private/tarball/*"],
-        credentialRef: { name: "harness-github-pat" },
+        credentialRef: { name: "harness-github-pat", uid: "credential-uid" },
       },
       {
         type: "egress",
@@ -133,7 +135,7 @@ const definitions: [string, JsonValue[]][] = [
         type: "egress",
         hosts: ["api.example.test", "git.example.test", "downloads.example.test", "*.content.example.test"],
         methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-        credentialRef: { name: "harness-github-pat" },
+        credentialRef: { name: "harness-github-pat", uid: "credential-uid" },
       },
     ],
   ],
@@ -187,7 +189,7 @@ const definitions: [string, JsonValue[]][] = [
       {
         type: "egress",
         hosts: ["kubernetes.default.svc"],
-        credentialRef: { name: "harness-kube-token" },
+        credentialRef: { name: "harness-kube-token", uid: "credential-kube-uid" },
         clusterInternal: true,
       },
     ],
@@ -199,7 +201,7 @@ const definitions: [string, JsonValue[]][] = [
         type: "egress",
         hosts: ["kubernetes.default.svc"],
         methods: ["GET"],
-        credentialRef: { name: "harness-kube-token" },
+        credentialRef: { name: "harness-kube-token", uid: "credential-kube-uid" },
         clusterInternal: true,
       },
     ],
@@ -270,7 +272,7 @@ export function realisticPolicyGrants(): {
   const sets = definitions.map(([name, rules]) =>
     fromJson(PolicySetSchema, { identity: { namespace, name, uid: `set-${name}` }, generation: "1", spec: { rules } })
   );
-  const references = sets.map((set) => set.identity!.name);
+  const references = sets.map((set) => ({ name: set.identity!.name, uid: set.identity!.uid }));
   const resolvedSets = sets.map((set) => ({
     identity: set.identity,
     generation: set.generation,
@@ -284,9 +286,10 @@ export function realisticPolicyGrants(): {
   const binding = (name: string, subject: string, owned = false) =>
     fromJson(PolicyBindingSchema, {
       identity: { namespace, name, uid: `binding-${name}` },
+      subjectIdentityUid: subject === "personal" ? PERSONAL_IDENTITY_UID : identity.identity!.uid,
       generation: "1",
       labels: owned ? { "agentplane.allegedly.works/identity-uid": "identity-coder" } : {},
-      spec: { subject: { identity: { name: subject } }, policySets: references },
+      spec: { subject: { identity: { name: subject } }, policySetRefs: references },
       egressDiagnostics: {
         resolvedSets: resolvedSets.map(({ identity, generation, ruleIndices }) => ({
           identity: { namespace: identity!.namespace, name: identity!.name, uid: identity!.uid },
@@ -302,10 +305,11 @@ export function realisticPolicyGrants(): {
     identityBinding: binding("coder-identity-owned", "coder-identity", true),
     operatorBinding: fromJson(PolicyBindingSchema, {
       identity: { namespace, name: "coder-identity-extra", uid: "binding-coder-extra" },
+      subjectIdentityUid: "identity-coder",
       generation: "1",
       spec: {
         subject: { identity: { name: "coder-identity" } },
-        policySets: ["github-agent"],
+        policySetRefs: [{ name: "github-agent", uid: "set-github-agent" }],
         expiresAt: ago(-6 * 24 * HOUR),
       },
       egressDiagnostics: {
@@ -317,6 +321,7 @@ export function realisticPolicyGrants(): {
     }),
     sandboxBinding: fromJson(PolicyBindingSchema, {
       identity: { namespace, name: "ready-sandbox-coder-grant", uid: "binding-ready-coder" },
+      subjectIdentityUid: "identity-coder",
       generation: "1",
       ownerReferences: [
         {
@@ -327,7 +332,13 @@ export function realisticPolicyGrants(): {
           controller: false,
         },
       ],
-      spec: { subject: { identity: { name: "coder-identity" } }, policySets: ["github-agent", "rerun-failed-jobs"] },
+      spec: {
+        subject: { identity: { name: "coder-identity" } },
+        policySetRefs: [
+          { name: "github-agent", uid: "set-github-agent" },
+          { name: "rerun-failed-jobs", uid: "set-rerun-failed-jobs" },
+        ],
+      },
       egressDiagnostics: {
         resolvedSets: [
           { identity: { namespace, name: "github-agent", uid: "set-github-agent" }, generation: "1", ruleIndices: [0] },

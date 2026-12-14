@@ -47,7 +47,6 @@ py_library(
         "//x/wt/server:types",
         "//x/wt/server:worktree_ids",
         "//x/wt/server:worktree_index",
-        "//x/wt/server:worktree_service",
         "//x/wt/shared:constants",
         "//x/wt/shared:protocol",
     ],

@@ -4,12 +4,19 @@ import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 
 import type { GrocyReferenceSummary } from "../../../../action_service/api/contracts/operator_action_service_pb";
+import type { grocyTitles } from "../schemas/grocy_titles";
 import { getGrocyReferenceSummaries } from "../client";
 import { definePreview, type PreviewProps, useCompactPane } from "./entry";
 import type { ActionOutcome, ActionPresentation } from "./presentation";
 import type { ResultPreview } from "./result_entry";
 
+export type GrocyRenderer = [keyof typeof grocyTitles, ActionPresentation];
+
 export const GROCY_BASE: string = "https://grocy-sf.allegedly.works";
+export const listArguments: z.ZodType<{ detail?: "brief" | "full" }> = z.strictObject({
+  detail: z.enum(["brief", "full"]).optional(),
+});
+export const apiId: z.ZodType<number> = z.union([z.number().int(), z.string().regex(/^\d+$/).transform(Number)]);
 export const reference: z.ZodType<string | number> = z.union([z.number().int(), z.string()]);
 
 export function objectLink(path: string, id: number, name: string): JSX.Element {
@@ -42,7 +49,7 @@ export function useGrocyReferences(): ReadonlyMap<string, GrocyReferenceSummary>
 
 export function useGrocyRequestReferences(requestId?: string): ReadonlyMap<string, GrocyReferenceSummary> | undefined {
   const query = useQuery({
-    queryKey: ["action-integration-preview", "grocy_sf", requestId],
+    queryKey: ["action-integration-preview", "grocy", requestId],
     queryFn: ({ signal }) => getGrocyReferenceSummaries(requestId ?? "", signal),
     enabled: Boolean(requestId),
     retry: false,
@@ -64,43 +71,54 @@ export function displayRef(value: string | number, kind?: GrocyReferenceKind): R
   return kind ? <GrocyReference kind={kind} id={value} /> : <Code>{value}</Code>;
 }
 
+export function stockAmount(amount: number, unit?: string | number | null): ReactNode {
+  if (unit == null) return `${amount} stock ${amount === 1 ? "unit" : "units"}`;
+  return (
+    <>
+      {amount} {displayRef(unit, "quantity_units")}
+    </>
+  );
+}
+
 export const batchError: z.ZodType<{ kind: "error"; error: string }> = z.strictObject({
   kind: z.literal("error"),
   error: z.string(),
 });
-export function batchOutcome(rows: { kind: "ok" | "error" }[]): ActionOutcome | undefined {
-  const failures = rows.filter((row) => row.kind === "error").length;
-  return failures === 0
-    ? undefined
-    : { label: failures === rows.length ? "All items failed" : "Partially completed", failed: true };
+type Creation = { kind: "ok"; created_object_id?: number | null } | z.infer<typeof batchError>;
+export const createResult: z.ZodType<Creation[]> = z.array(
+  z.union([z.strictObject({ kind: z.literal("ok"), created_object_id: z.number().int().nullish() }), batchError])
+);
+
+type BatchRow = { kind: "ok" | "error" };
+
+export function batchOutcome(schema: z.ZodType<BatchRow | BatchRow[]>): (value: unknown) => ActionOutcome | undefined {
+  return (value) => {
+    const parsed = schema.safeParse(value);
+    if (!parsed.success) return undefined;
+    const rows = Array.isArray(parsed.data) ? parsed.data : [parsed.data];
+    const failures = rows.filter((row) => row.kind === "error").length;
+    return failures === 0
+      ? undefined
+      : { label: failures === rows.length ? "All items failed" : "Partially completed", failed: true };
+  };
 }
 
 export function grocyRequest<S extends z.ZodType>(
-  label: string,
   schema: S,
   preview: (props: PreviewProps<z.infer<S>>) => ReactNode,
   result: ResultPreview,
   summary?: (props: PreviewProps<z.infer<S>>) => ReactNode
 ): ActionPresentation {
-  const Preview = preview;
-  const argumentsPreview = definePreview(schema, ({ args, requestId }) => (
-    <GrocyReview requestId={requestId}>
-      <Preview args={args} requestId={requestId} />
-    </GrocyReview>
-  ));
-  const collapsed =
-    summary &&
-    definePreview(schema, function GrocySummary({ args, requestId }) {
-      const Summary = summary;
-      return (
-        <GrocyReview requestId={requestId}>
-          <Summary args={args} requestId={requestId} />
-        </GrocyReview>
-      );
-    });
+  function withReferences(Preview: (props: PreviewProps<z.infer<S>>) => ReactNode) {
+    return definePreview(schema, (props) => (
+      <GrocyReview requestId={props.requestId}>
+        <Preview {...props} />
+      </GrocyReview>
+    ));
+  }
+  const argumentsPreview = withReferences(preview);
   return {
-    fallbackLabel: label,
-    pane: { collapsed, opened: argumentsPreview },
+    pane: { collapsed: summary && withReferences(summary), opened: argumentsPreview },
     details: { arguments: argumentsPreview, result, pendingPreviewOnly: true },
   };
 }

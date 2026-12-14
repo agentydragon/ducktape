@@ -18,6 +18,7 @@ from model_catalog.catalog import (
     MISTRAL_ROUTES,
     OLLAMA_CHAT_ROUTES,
     OLLAMA_EMBEDDING_ROUTE,
+    OPENAI_API_ROUTES,
     RUGGED_LOCAL_CANDIDATE_ROUTES,
     RUGGED_LOCAL_EXPERIMENTAL_ROUTES,
     SERVED_ROUTES,
@@ -72,6 +73,7 @@ class ModelLaneRoutes:
 KEY_MODEL_LANES = {
     "gpt6_oai_lane_models": ModelLaneRoutes(allowed=GPT6_RESPONSES_ROUTES),
     "gpt6_codex_client_models": ModelLaneRoutes(allowed=GPT6_MESSAGES_ROUTES),
+    "openai_api_client_models": ModelLaneRoutes(allowed=OPENAI_API_ROUTES),
     "codex_client_models": ModelLaneRoutes(allowed=CHATGPT_MESSAGES_ROUTES, fallbacks=(GPT6_LUNA_MESSAGES,)),
     "claude_client_models": ModelLaneRoutes(allowed=ANTHROPIC_SUBSCRIPTION_ROUTES),
     "embedding_client_models": ModelLaneRoutes(allowed=EMBEDDING_ROUTES),
@@ -87,6 +89,7 @@ KEY_MODEL_LANES = {
 # Agentplane staging uses one LiteLLM key for its ingress-backed routes.
 AGENTPLANE_STAGING_MODEL_LANES = (
     "gpt6_oai_lane_models",
+    "openai_api_client_models",
     "claude_client_models",
     "antigravity_client_models",
     "ollama_chat_client_models",

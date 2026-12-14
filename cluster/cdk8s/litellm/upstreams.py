@@ -17,6 +17,7 @@ from model_catalog.catalog import (
     OLLAMA_EMBED,
     OLLAMA_NATIVE,
     OLLAMA_OPENAI,
+    OPENAI_RESPONSES,
     RUGGED_LOCAL_OPENAI,
     TABBYAPI_CHAT,
     TANA_CHAT,
@@ -39,6 +40,7 @@ RUGGED_LOCAL_LLM_KEY_ENV = "RUGGED_LOCAL_LLM_KEY"
 _CLIPROXY_BASE = "http://cli-proxy-api.cli-proxy-api.svc.cluster.local:8317"
 
 UPSTREAM_BINDINGS: dict[Upstream, UpstreamBinding] = {
+    OPENAI_RESPONSES: UpstreamBinding(api_base=None, api_key="os.environ/OPENAI_API_KEY"),
     CHATGPT_MESSAGES: UpstreamBinding(api_base=_CLIPROXY_BASE, api_key="os.environ/CLIPROXY_CLIENT_KEY"),
     CHATGPT_RESPONSES: UpstreamBinding(api_base=f"{_CLIPROXY_BASE}/v1", api_key="os.environ/CLIPROXY_CLIENT_KEY"),
     ANTHROPIC_SUBSCRIPTION: UpstreamBinding(api_base=_CLIPROXY_BASE, api_key="os.environ/CLIPROXY_CLIENT_KEY"),

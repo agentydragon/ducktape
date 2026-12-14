@@ -36,8 +36,8 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 			},
 			LangfuseSearch: &settings.LangfuseSearchSettings{
 				BaseURL: "https://langfuse.example.test/", ProjectID: "fixture-project",
-				SessionMetadataKey: "session", SandboxNamespaceMetadataKey: "namespace",
-				SandboxServiceAccountMetadataKey: "account",
+				SessionMetadataKey: "session", SandboxIdentityMetadataKey: "identity",
+				SandboxIdentityUIDMetadataKey: "identity_uid",
 			},
 		},
 		ThreadPresets: map[string]settings.ThreadPreset{
@@ -82,7 +82,7 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 		},
 		{
 			path: "/upstream/app-config/v1/frontend-config",
-			want: `{"frontendConfig":{"traceSearch":{"grafanaBaseUrl":"https://grafana.example.test/","tempoDatasourceUid":"fixture-tempo","deploymentEnvironment":"fixture"},"langfuseSearch":{"baseUrl":"https://langfuse.example.test/","projectId":"fixture-project","sessionMetadataKey":"session","sandboxNamespaceMetadataKey":"namespace","sandboxServiceAccountMetadataKey":"account"}}}`,
+			want: `{"frontendConfig":{"traceSearch":{"grafanaBaseUrl":"https://grafana.example.test/","tempoDatasourceUid":"fixture-tempo","deploymentEnvironment":"fixture"},"langfuseSearch":{"baseUrl":"https://langfuse.example.test/","projectId":"fixture-project","sessionMetadataKey":"session","sandboxIdentityMetadataKey":"identity","sandboxIdentityUidMetadataKey":"identity_uid"}}}`,
 		},
 		{
 			path: "/upstream/app-config/v1/sandbox-form",

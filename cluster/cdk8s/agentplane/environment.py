@@ -8,13 +8,15 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Literal
 from urllib.parse import urlsplit
 
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySetSpecForProviderRules
 from cdk8s import Duration
 from cdk8s_plus_34 import DeploymentStrategy
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
 
-from agentplane.action_service.catalog import ActionGroup, Key
+from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, Key
 from agentplane.action_service.mcp_settings import McpClientMetadataSettings, McpOAuthServer
 from agentplane.action_service.orchestration_v1.binding import LaunchPreset
 from agentplane.app.settings import Settings
@@ -74,14 +76,20 @@ class CentralSamplerProps:
     effect_journal_timeout_seconds: int | None = None
     provider_response_header_timeout_seconds: int | None = None
     provider_idle_timeout_seconds: int | None = None
+    provider_batch_events: int | None = None
+    provider_read_buffer_bytes: int | None = None
     provider_retry_initial_backoff_seconds: int | None = None
     provider_retry_max_backoff_seconds: int | None = None
     provider_capacity_retry_window_seconds: int | None = None
+    provider_retry_window_seconds: int | None = None
     provider_attempt_budget: int | None = None
     turn_timeout_seconds: int | None = None
     actions: settings.ActionsConfig | None = None
     context_source_writes: bool = False
     event_block_v2_writes: bool = False
+    keep_http_bodies_after_export: bool | None = None
+    http_body_gc_batch_size: int | None = None
+    http_body_gc_interval_s: int | None = None
     history_export_page_entries: int | None = None
     history_export_pages_per_turn: int | None = None
     follow_events_page_entries: int | None = None
@@ -90,6 +98,7 @@ class CentralSamplerProps:
 
 @dataclass(frozen=True)
 class EgressProps:
+    basic_action_rules: Sequence[PolicySetSpecForProviderRules]
     # The interception CA's Secret/Bundle/ConfigMap name; the runner template
     # mounts the ConfigMap by the same name.
     ca_secret_name: str
@@ -105,6 +114,7 @@ class EgressProps:
 
     feature_gates: FeatureGates | None = None
     github_author_timeout_seconds: int | None = None
+    github_stack_pr_lookup_parallelism: int | None = None
 
     def __post_init__(self) -> None:
         if outside := set(self.standing_workload_namespaces) - set(self.external_workload_namespaces):
@@ -168,13 +178,20 @@ class OrchestrationProps:
 
     # The group's Actions external Connections also see as MCP tools of their own; None offers none.
     direct_tools: frozenset[Key] | None = None
+    hidden_actions: frozenset[Key] | None = None
+    # Profile IDs are the per-Action authority choices. Profile-selected Actions need request_action, which carries
+    # execution_profile_id; direct MCP tools have no profile selector.
+    action_profiles: Mapping[Key, frozenset[Key]] = field(default_factory=dict)
+    direct_tool_profiles: Mapping[Key, Key] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
-class SessionDelegationProps:
-    """The reviewed existing-environment Session Actions exposed as direct MCP tools."""
+class ServiceActionGroupProps:
+    """One independently enabled service Action group and its optional profile allowlists."""
 
-    direct_tools_by_group: Mapping[Key, frozenset[Key]]
+    direct_tools: frozenset[Key] | None = None
+    action_profiles: Mapping[Key, frozenset[Key]] = field(default_factory=dict)
+    direct_tool_profiles: Mapping[Key, Key] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -186,6 +203,7 @@ class ActionsProps:
     caller_service_account_namespaces: frozenset[str]
     mcp_servers: Mapping[Key, McpOAuthServer]
     action_groups: Mapping[Key, ActionGroup]
+    execution_profiles: Mapping[Key, ExecutionProfile] = field(default_factory=dict)
     # Enable only after releasing the matching Action Service receiver image.
     central_sampler_session_delegation: bool = False
     # Public origin for upstream client metadata; None omits public exposure.
@@ -202,8 +220,10 @@ class ActionsProps:
     extra_egress: Sequence[CiliumNetworkPolicySpecEgress] = field(default_factory=tuple)
     # None offers no orchestration_v1 group.
     orchestration_v1: OrchestrationProps | None = None
-    # None offers no existing-environment Session delegation groups.
-    session_delegation: SessionDelegationProps | None = None
+    # Each service-backed group is independently optional.
+    environments: ServiceActionGroupProps | None = None
+    sessions: ServiceActionGroupProps | None = None
+    history: ServiceActionGroupProps | None = None
 
 
 @dataclass(frozen=True)
@@ -231,6 +251,9 @@ class Environment:
     # Whether the History Service's writers remove an item's streamed delta entries once its
     # completion provably holds them (agentplane/history_service/README.md#delta-settlement).
     settle_deltas: bool
+    history_commit_entry_limit: int
+    history_commit_byte_limit: int
+    history_frame_queue_limit: int
     llm_ingress: LlmIngressProps
     egress: EgressProps
     app: AppProps | None
@@ -239,15 +262,19 @@ class Environment:
     # Whether this environment has VM Sandboxes: the runner VM template (environment_vm.py) and the egress
     # relay for their KubeVirt launchers (launcher_relay.py).
     vm_sandboxes: bool
+    # Deploy compatible readers before enabling providers, then switch clients.
+    subscription_rollout: Literal["legacy", "providers", "dispatcher"] = "legacy"
+    subscription_cutover_before: str | None = None
     history_event_block_writes: bool = False
+    history_http_body_retention: str | None = None
+    history_http_body_gc_batch_size: int | None = None
+    history_http_body_gc_interval_s: float | None = None
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: Catalog | None = None
+    # Query the cluster Mimir gateway for Sandbox resource readings.
+    resource_metrics_enabled: bool = False
     # Static services that should retain replicas across hosts.
     hostname_spread_services: frozenset[str] = frozenset()
-    # Whether the policy catalog renders in the identity shapes: every Flux `PolicyBinding` names an
-    # `Identity`, Kubernetes rules are `KubernetesRoleSet`s, and agents reach the API server only as
-    # accounts (kubernetes_account_ref.py), not as the Sandbox's own ServiceAccount through `basic`.
-    identity_catalog: bool = False
     # None keeps the central code-mode service, its route, and its cross-service grants absent.
     central_sampler: CentralSamplerProps | None = None
     # Optional StorageClass for both claims owned by a VM Sandbox. If unset, they use the runner
@@ -276,6 +303,8 @@ class Environment:
     harness_inherited_env: Sequence[str] = ("TZDIR",)
 
     def __post_init__(self) -> None:
+        if self.subscription_cutover_before and self.subscription_rollout != "dispatcher":
+            raise ValueError("subscription notice requires Dispatcher clients and providers")
         if self.firecracker_sandboxes and self.vm_resources is None:
             raise ValueError("firecracker_sandboxes requires vm_resources")
         if self.vm_storage_class is not None:

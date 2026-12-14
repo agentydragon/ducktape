@@ -59,6 +59,57 @@ type Options struct {
 	SessionDelegation auth.Methods
 }
 
+type methodPolicy uint8
+
+const (
+	methodPublic methodPolicy = iota
+	methodAction
+	methodServiceReaderAction
+	methodOperator
+)
+
+var methodPolicies = map[string]methodPolicy{
+	action_servicepb.ActionService_WatchExecutionProfiles_FullMethodName:                      methodServiceReaderAction,
+	action_servicepb.ActionService_SubmitActionRequest_FullMethodName:                         methodAction,
+	action_servicepb.ActionService_ListActionRequests_FullMethodName:                          methodServiceReaderAction,
+	action_servicepb.ActionService_ListActionRequestHistory_FullMethodName:                    methodServiceReaderAction,
+	action_servicepb.ActionService_GetActionRequest_FullMethodName:                            methodServiceReaderAction,
+	action_servicepb.ActionService_WatchActionRequest_FullMethodName:                          methodServiceReaderAction,
+	action_servicepb.ActionService_WatchActionRequests_FullMethodName:                         methodServiceReaderAction,
+	action_servicepb.ActionService_CancelActionRequest_FullMethodName:                         methodAction,
+	action_servicepb.ActionService_ListActionRequestEvents_FullMethodName:                     methodServiceReaderAction,
+	action_servicepb.ActionService_ListActionGroups_FullMethodName:                            methodServiceReaderAction,
+	action_servicepb.ActionService_WatchActionGroups_FullMethodName:                           methodServiceReaderAction,
+	action_servicepb.ActionService_GetAction_FullMethodName:                                   methodServiceReaderAction,
+	action_servicepb.ActionService_ListExecutionProfiles_FullMethodName:                       methodServiceReaderAction,
+	action_servicepb.ActionService_GetExecutionProfile_FullMethodName:                         methodServiceReaderAction,
+	action_servicepb.ActionService_GetActionPolicy_FullMethodName:                             methodAction,
+	action_servicepb.ActionService_WatchActionPolicy_FullMethodName:                           methodAction,
+	operator_action_servicepb.OperatorActionService_DecideActionRequest_FullMethodName:        methodOperator,
+	operator_action_servicepb.OperatorActionService_GetGmailResourceSummaries_FullMethodName:  methodOperator,
+	operator_action_servicepb.OperatorActionService_GetGitHubLabelSummaries_FullMethodName:    methodOperator,
+	operator_action_servicepb.OperatorActionService_GetGitHubPushFilesPreview_FullMethodName:  methodOperator,
+	operator_action_servicepb.OperatorActionService_GetGmailThreadSummaries_FullMethodName:    methodOperator,
+	operator_action_servicepb.OperatorActionService_GetTanaNodeSummaries_FullMethodName:       methodOperator,
+	operator_action_servicepb.OperatorActionService_WatchMcpServers_FullMethodName:            methodOperator,
+	operator_action_servicepb.OperatorActionService_StartMcpServerLinkage_FullMethodName:      methodOperator,
+	operator_action_servicepb.OperatorActionService_DisconnectMcpServer_FullMethodName:        methodOperator,
+	web_push_servicepb.WebPushService_GetPushConfig_FullMethodName:                            methodOperator,
+	web_push_servicepb.WebPushService_ListPushSubscriptions_FullMethodName:                    methodOperator,
+	web_push_servicepb.WebPushService_WatchPushSubscriptions_FullMethodName:                   methodOperator,
+	web_push_servicepb.WebPushService_CreatePushSubscription_FullMethodName:                   methodOperator,
+	web_push_servicepb.WebPushService_DeletePushSubscription_FullMethodName:                   methodOperator,
+	operator_action_servicepb.OperatorActionService_GetGrocyReferenceSummaries_FullMethodName: methodOperator,
+	operator_action_servicepb.OperatorActionService_GetShellCommandPreview_FullMethodName:     methodOperator,
+	// The OAuth callback proves its own single-use state; the metadata document is public.
+	linkage_servicepb.LinkageService_CompleteCallback_FullMethodName:                             methodPublic,
+	linkage_servicepb.LinkageService_GetClientMetadata_FullMethodName:                            methodPublic,
+	healthpb.Health_Check_FullMethodName:                                                         methodPublic,
+	healthpb.Health_List_FullMethodName:                                                          methodPublic,
+	healthpb.Health_Watch_FullMethodName:                                                         methodPublic,
+	operator_action_servicepb.OperatorActionService_GetGoogleCalendarEventPreview_FullMethodName: methodOperator,
+}
+
 // Gate admits only methods its service policy lists. It refuses every call while the service drains, resolves the
 // credentials to the principal the call acts as, and answers a failed call with the status code that names its failure.
 type Gate struct {
@@ -70,7 +121,6 @@ type Gate struct {
 	operators            *operatoroidc.Verifier
 	connectionDelegation auth.Methods
 	sessionDelegation    auth.Methods
-	methods              map[string]func(context.Context) (Admission, error)
 	// draining ends when the service stops accepting work; open watches end with it.
 	draining context.Context
 	drain    context.CancelFunc
@@ -89,44 +139,6 @@ func New(options Options) *Gate {
 		sessionDelegation:    options.SessionDelegation,
 		draining:             draining, drain: drain,
 	}
-	g.methods = map[string]func(context.Context) (Admission, error){
-		action_servicepb.ActionService_SubmitActionRequest_FullMethodName:                         g.authenticateAction(action_servicepb.ActionService_SubmitActionRequest_FullMethodName),
-		action_servicepb.ActionService_ListActionRequests_FullMethodName:                          g.authenticateAction(action_servicepb.ActionService_ListActionRequests_FullMethodName),
-		action_servicepb.ActionService_ListActionRequestHistory_FullMethodName:                    g.authenticateAction(action_servicepb.ActionService_ListActionRequestHistory_FullMethodName),
-		action_servicepb.ActionService_GetActionRequest_FullMethodName:                            g.authenticateAction(action_servicepb.ActionService_GetActionRequest_FullMethodName),
-		action_servicepb.ActionService_WatchActionRequest_FullMethodName:                          g.authenticateAction(action_servicepb.ActionService_WatchActionRequest_FullMethodName),
-		action_servicepb.ActionService_WatchActionRequests_FullMethodName:                         g.authenticateAction(action_servicepb.ActionService_WatchActionRequests_FullMethodName),
-		action_servicepb.ActionService_CancelActionRequest_FullMethodName:                         g.authenticateAction(action_servicepb.ActionService_CancelActionRequest_FullMethodName),
-		action_servicepb.ActionService_ListActionRequestEvents_FullMethodName:                     g.authenticateAction(action_servicepb.ActionService_ListActionRequestEvents_FullMethodName),
-		action_servicepb.ActionService_ListActionGroups_FullMethodName:                            g.authenticateAction(action_servicepb.ActionService_ListActionGroups_FullMethodName),
-		action_servicepb.ActionService_WatchActionGroups_FullMethodName:                           g.authenticateAction(action_servicepb.ActionService_WatchActionGroups_FullMethodName),
-		action_servicepb.ActionService_GetAction_FullMethodName:                                   g.authenticateAction(action_servicepb.ActionService_GetAction_FullMethodName),
-		action_servicepb.ActionService_GetActionPolicy_FullMethodName:                             g.authenticateAction(action_servicepb.ActionService_GetActionPolicy_FullMethodName),
-		action_servicepb.ActionService_WatchActionPolicy_FullMethodName:                           g.authenticateAction(action_servicepb.ActionService_WatchActionPolicy_FullMethodName),
-		operator_action_servicepb.OperatorActionService_DecideActionRequest_FullMethodName:        g.authenticateOperator,
-		operator_action_servicepb.OperatorActionService_GetGmailResourceSummaries_FullMethodName:  g.authenticateOperator,
-		operator_action_servicepb.OperatorActionService_GetGitHubLabelSummaries_FullMethodName:    g.authenticateOperator,
-		operator_action_servicepb.OperatorActionService_GetGitHubPushFilesPreview_FullMethodName:  g.authenticateOperator,
-		operator_action_servicepb.OperatorActionService_GetGmailThreadSummaries_FullMethodName:    g.authenticateOperator,
-		operator_action_servicepb.OperatorActionService_GetTanaNodeSummaries_FullMethodName:       g.authenticateOperator,
-		operator_action_servicepb.OperatorActionService_WatchMcpServers_FullMethodName:            g.authenticateOperator,
-		operator_action_servicepb.OperatorActionService_StartMcpServerLinkage_FullMethodName:      g.authenticateOperator,
-		operator_action_servicepb.OperatorActionService_DisconnectMcpServer_FullMethodName:        g.authenticateOperator,
-		web_push_servicepb.WebPushService_GetPushConfig_FullMethodName:                            g.authenticateOperator,
-		web_push_servicepb.WebPushService_ListPushSubscriptions_FullMethodName:                    g.authenticateOperator,
-		web_push_servicepb.WebPushService_WatchPushSubscriptions_FullMethodName:                   g.authenticateOperator,
-		web_push_servicepb.WebPushService_CreatePushSubscription_FullMethodName:                   g.authenticateOperator,
-		web_push_servicepb.WebPushService_DeletePushSubscription_FullMethodName:                   g.authenticateOperator,
-		operator_action_servicepb.OperatorActionService_GetGrocyReferenceSummaries_FullMethodName: g.authenticateOperator,
-		// The OAuth callback proves its own single-use state; the metadata document is public.
-		linkage_servicepb.LinkageService_CompleteCallback_FullMethodName:  nil,
-		linkage_servicepb.LinkageService_GetClientMetadata_FullMethodName: nil,
-		healthpb.Health_Check_FullMethodName:                              nil,
-		healthpb.Health_List_FullMethodName:                               nil,
-		healthpb.Health_Watch_FullMethodName:                              nil,
-
-		operator_action_servicepb.OperatorActionService_GetGoogleCalendarEventPreview_FullMethodName: g.authenticateOperator,
-	}
 	return g
 }
 
@@ -135,10 +147,11 @@ func (g *Gate) Drain() { g.drain() }
 
 // Admission is the principal the verified credentials proved.
 type Admission struct {
-	Principal   store.ReadPrincipal
-	Attribution *store.DelegationAttribution
-	delegation  delegationProfile
-	authContext context.Context
+	Principal      store.ReadPrincipal
+	Attribution    *store.DelegationAttribution
+	delegation     delegationProfile
+	samplerCatalog bool
+	authContext    context.Context
 }
 
 // delegationProfile selects the authority and provenance contract for an admitted call.
@@ -225,6 +238,10 @@ func (g *Gate) DrainingContext() context.Context { return g.draining }
 // Recheck verifies the call's credentials again before every watch frame: it fails once they are no
 // longer accepted as the principal the call was admitted as.
 func (g *Gate) Recheck(ctx context.Context) error {
+	if Admitted(ctx).samplerCatalog {
+		_, err := g.authenticateSamplerCatalog(ctx)
+		return err
+	}
 	profile := Admitted(ctx).delegation
 	if profile != directDelegation {
 		if err := auth.RevalidateStream(ctx); err != nil {
@@ -266,7 +283,7 @@ func (g *Gate) Recheck(ctx context.Context) error {
 // authenticateAction accepts Connection delegation only from the existing Connection rules, and
 // Session delegation only from the Central Sampler's separate, narrower rules. Direct
 // workload/SVID authentication keeps the existing path.
-func (g *Gate) authenticateAction(method string) func(context.Context) (Admission, error) {
+func (g *Gate) authenticateAction(method string, serviceReader bool) func(context.Context) (Admission, error) {
 	return func(ctx context.Context) (Admission, error) {
 		md, _ := metadata.FromIncomingContext(ctx)
 		delegated := len(md.Get(auth.DelegationMetadataKey)) != 0
@@ -274,11 +291,16 @@ func (g *Gate) authenticateAction(method string) func(context.Context) (Admissio
 			delegated = delegated || strings.HasPrefix(value, auth.DelegatedScheme+" ")
 		}
 		if !delegated {
+			if method == action_servicepb.ActionService_WatchExecutionProfiles_FullMethodName || method == action_servicepb.ActionService_WatchActionGroups_FullMethodName {
+				if id, err := peertls.PeerIdentity(ctx); err == nil && id == peertls.CentralSamplerURI {
+					return g.authenticateSamplerCatalog(ctx)
+				}
+			}
 			result, err := g.authenticate(ctx)
 			if err != nil {
 				return Admission{}, err
 			}
-			if _, service := result.Principal.(store.ServiceSVIDReaderPrincipal); service && !serviceReadMethod(method) {
+			if _, service := result.Principal.(store.ServiceSVIDReaderPrincipal); service && !serviceReader {
 				return Admission{}, status.Error(codes.PermissionDenied, "service is not admitted on this method")
 			}
 			return result, nil
@@ -390,8 +412,22 @@ func (g *Gate) operator(ctx context.Context, token string) (Admission, error) {
 
 // authenticator resolves the method's authentication policy and reports whether the method is admitted at all.
 func (g *Gate) authenticator(method string) (func(context.Context) (Admission, error), bool) {
-	authenticate, ok := g.methods[method]
-	return authenticate, ok
+	policy, ok := methodPolicies[method]
+	if !ok {
+		return nil, false
+	}
+	switch policy {
+	case methodPublic:
+		return nil, true
+	case methodAction:
+		return g.authenticateAction(method, false), true
+	case methodServiceReaderAction:
+		return g.authenticateAction(method, true), true
+	case methodOperator:
+		return g.authenticateOperator, true
+	default:
+		return nil, false
+	}
 }
 
 // admit is the Gate's work before a gated call runs: the context it runs in, which carries its Principal.
@@ -448,16 +484,8 @@ func (g *Gate) StreamInterceptor(server any, stream grpc.ServerStream, info *grp
 	if err != nil {
 		return err
 	}
-	return g.failure(admittedContext, handler(server, admittedStream{ServerStream: stream, ctx: admittedContext}))
+	return g.failure(admittedContext, handler(server, auth.AdmittedStream(stream, admittedContext)))
 }
-
-// admittedStream is a stream whose context carries the principal the Gate admitted it as.
-type admittedStream struct {
-	grpc.ServerStream
-	ctx context.Context
-}
-
-func (s admittedStream) Context() context.Context { return s.ctx }
 
 // connectionIdentity authorizes only the effective Identity. The service actor's
 // method grant comes from the certificate Rule, never from Identity bindings.
@@ -504,19 +532,14 @@ func (g *Gate) admitIdentity(identity auth.Identity) error {
 	return nil
 }
 
-func serviceReadMethod(method string) bool {
-	switch method {
-	case action_servicepb.ActionService_ListActionRequests_FullMethodName,
-		action_servicepb.ActionService_ListActionRequestHistory_FullMethodName,
-		action_servicepb.ActionService_GetActionRequest_FullMethodName,
-		action_servicepb.ActionService_WatchActionRequest_FullMethodName,
-		action_servicepb.ActionService_WatchActionRequests_FullMethodName,
-		action_servicepb.ActionService_ListActionRequestEvents_FullMethodName,
-		action_servicepb.ActionService_ListActionGroups_FullMethodName,
-		action_servicepb.ActionService_WatchActionGroups_FullMethodName,
-		action_servicepb.ActionService_GetAction_FullMethodName:
-		return true
-	default:
-		return false
+// The sampler SVID alone can watch shared tool definitions. It must never grant
+// general service-reader access to other callers' Action requests.
+func (g *Gate) authenticateSamplerCatalog(ctx context.Context) (Admission, error) {
+	md, _ := metadata.FromIncomingContext(ctx)
+	id, err := peertls.PeerIdentity(ctx)
+	if len(g.sessionDelegation) == 0 || err != nil || id != peertls.CentralSamplerURI ||
+		len(md.Get(auth.DelegationMetadataKey)) != 0 || len(md.Get("authorization")) != 0 {
+		return Admission{}, ErrUnauthenticated
 	}
+	return Admission{Principal: store.ServiceSVIDReaderPrincipal{SPIFFEID: id}, samplerCatalog: true}, nil
 }

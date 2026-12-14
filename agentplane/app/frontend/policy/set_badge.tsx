@@ -6,6 +6,7 @@ import type { Credential } from "../../../egress/api/rules/egress_rules_pb";
 import type { PolicySet } from "../../../policy/v1/policy_service_pb";
 import { useCredentialMetadata } from "../egress/credential_watch";
 import { TimeAgo } from "../ui/time_ago";
+import { hasVisibleEgressResolution } from "./metadata";
 import { policyRuleTitle, PolicyRulePreview, PolicyRuleRenderer } from "./rule_renderer";
 
 export interface SetBinding {
@@ -39,7 +40,7 @@ function PolicySetRules({
         <Stack key={index} gap={2} pl="sm">
           <Text size="xs" c="dimmed">
             rules[{index}] · {policyRuleTitle(rule)}
-            {rule.type === "egress" && ` · ${egressLabel(index)}`}
+            {hasVisibleEgressResolution(rule.type) && ` · ${egressLabel(index)}`}
           </Text>
           <PolicyRuleRenderer rule={rule} credentials={credentials} />
         </Stack>
@@ -135,7 +136,7 @@ export function PolicySetBadge({
 }: {
   name: string;
   policySet: PolicySet | undefined;
-  status?: "missing" | "invalid for egress" | "resolution unavailable";
+  status?: "missing" | "stale" | "invalid for egress" | "resolution unavailable";
   egressLabel: (index: number) => string;
   diagnostic?: string;
   expiry?: number | null;
@@ -144,7 +145,12 @@ export function PolicySetBadge({
   const modalId = useId();
   const [opened, setOpened] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const unavailable = status === "missing" ? "Policy set is missing." : "Rule details unavailable.";
+  const unavailable =
+    status === "missing"
+      ? "Policy set is missing."
+      : status === "stale"
+        ? "The binding's PolicySet UID is missing or no longer matches this name."
+        : "Rule details unavailable.";
   const close = () => setOpened(false);
   return (
     <>
@@ -178,7 +184,7 @@ export function PolicySetBadge({
           component="button"
           type="button"
           variant="light"
-          color={status === "missing" || status === "invalid for egress" ? "red" : undefined}
+          color={status === "missing" || status === "stale" || status === "invalid for egress" ? "red" : undefined}
           aria-haspopup="dialog"
           style={{ cursor: "pointer", height: "auto", minHeight: "1.25rem" }}
           styles={{
@@ -220,7 +226,7 @@ export function PolicySetBadge({
                     {diagnostic}
                   </Text>
                 )}
-                {policySet.spec?.rules.some((rule) => rule.type === "egress") && (
+                {policySet.spec?.rules.some((rule) => hasVisibleEgressResolution(rule.type)) && (
                   <Text size="xs" c="dimmed">
                     Egress catalog diagnostics do not verify credentials, proxy propagation, or access for a particular
                     request.
@@ -229,9 +235,12 @@ export function PolicySetBadge({
                 <SetDefinition policySet={policySet} egressLabel={egressLabel} />
               </>
             ) : (
-              <Text size="sm" c="dimmed">
-                {unavailable}
-              </Text>
+              <Stack gap="xs">
+                {diagnostic && <Text size="sm">{diagnostic}</Text>}
+                <Text size="sm" c="dimmed">
+                  {unavailable}
+                </Text>
+              </Stack>
             )}
             {!!bindings?.length && <ContributingBindings bindings={bindings} onFollow={close} />}
           </Stack>

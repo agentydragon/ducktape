@@ -7,6 +7,7 @@ import type { Identity, PolicyBinding, PolicySet } from "../../../policy/v1/poli
 import { HelpTooltip } from "../../../../util/frontend/help_tooltip";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
 import { useCredentialMetadata } from "../egress/credential_watch";
+import { ActionPolicyWatch } from "../actions/policy";
 import { EffectivePolicySets } from "../policy/effective_sets";
 import { BINDING_GRANT_HELP, BindingsTable } from "../policy/table";
 import { IconArrowLeft } from "../ui/icons";
@@ -52,11 +53,11 @@ function ManageBindings({
     );
   }
   async function revoke(binding: PolicyBinding): Promise<void> {
-    if (!binding.identity?.name || !binding.identity.uid || !id.name || !id.uid) return;
+    if (!binding.identity?.uid) return;
     const owner = sandboxOwner(binding);
-    const path = owner
-      ? `/sandboxes/${encodeURIComponent(binding.identity.namespace)}/${encodeURIComponent(owner.name)}/policy-bindings/${encodeURIComponent(binding.identity.name)}?${new URLSearchParams({ sandboxUid: owner.uid, bindingUid: binding.identity.uid })}`
-      : `/identities/${encodeURIComponent(id.name)}/policy-bindings/${encodeURIComponent(binding.identity.name)}?${new URLSearchParams({ identityUid: id.uid, bindingUid: binding.identity.uid })}`;
+    const uid = owner ? owner.uid : id.uid;
+    if (!uid) return;
+    const path = `/${owner ? "sandbox-uids" : "identity-uids"}/${encodeURIComponent(uid)}/policy-bindings/${encodeURIComponent(binding.identity.uid)}`;
     try {
       await fetchText(`/upstream/policy/v1${path}`, { method: "DELETE" });
       setError(null);
@@ -120,7 +121,6 @@ function ManageBindings({
         policySets={sets}
         onRevoke={(binding) => void revoke(binding)}
         canRevoke={canRevoke}
-        subjectKind="identity"
       />
     </Stack>
   );
@@ -169,13 +169,15 @@ export function IdentityPage({
   onDeleted: () => void;
 }): JSX.Element {
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "bindings" ? "bindings" : "sets";
+  const selected = params.get("tab");
+  const tab = selected === "bindings" || selected === "actions" ? selected : "sets";
   const inventory = useRequiredSandboxesLive();
   const sandboxes = inventory.snapshot?.filter((box) => box.identityName === name);
   const { identities, error: identityError } = useIdentities();
   const identity = identities?.find((candidate) => candidate.identity?.name === name) ?? null;
-  // The UID fences the bindings view: a same-name replacement starts a fresh watch.
-  const policy = usePolicyResources({ case: "identity", value: name }, identity?.identity?.uid);
+  // Select the exact Identity incarnation so a same-name replacement starts a separate watch.
+  const identityUID = identity?.identity?.uid;
+  const policy = usePolicyResources(identityUID ? { case: "identityUid", value: identityUID } : undefined, identityUID);
   const credentials = useCredentialMetadata();
   const error = identityError ?? policy.error;
   const resources = policy.resources;
@@ -237,7 +239,7 @@ export function IdentityPage({
             onChange={(value) => {
               if (!value) return;
               const next = new URLSearchParams(params);
-              if (value === "bindings") next.set("tab", value);
+              if (value !== "sets") next.set("tab", value);
               else next.delete("tab");
               setParams(next, { replace: true });
             }}
@@ -245,6 +247,7 @@ export function IdentityPage({
             <Tabs.List>
               <Tabs.Tab value="sets">Policy sets</Tabs.Tab>
               <Tabs.Tab value="bindings">Bindings</Tabs.Tab>
+              <Tabs.Tab value="actions">Action policy</Tabs.Tab>
             </Tabs.List>
             <Tabs.Panel value="sets" pt="sm">
               <Stack gap="xs">
@@ -267,6 +270,11 @@ export function IdentityPage({
                   sets={resources.sets}
                 />
               </Stack>
+            </Tabs.Panel>
+            <Tabs.Panel value="actions" pt="sm">
+              {tab === "actions" && identity.identity?.uid && (
+                <ActionPolicyWatch subject={{ name, uid: identity.identity.uid }} />
+              )}
             </Tabs.Panel>
           </Tabs>
           <DeleteIdentity key={identity.identity?.uid} identity={identity} split={split} onDeleted={onDeleted} />

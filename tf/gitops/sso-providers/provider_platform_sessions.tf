@@ -3,37 +3,10 @@ resource "random_password" "platform_sessions_session_secret" {
   special = false
 }
 
-resource "authentik_provider_oauth2" "platform_sessions" {
-  name               = "platform-sessions-oidc"
-  client_id          = "platform-sessions"
-  client_type        = "confidential"
-  grant_types        = ["authorization_code"]
-  authorization_flow = data.authentik_flow.implicit_consent.id
-  invalidation_flow  = data.authentik_flow.invalidation.id
-  signing_key        = data.authentik_certificate_key_pair.self_signed.id
-
-  issuer_mode                = "per_provider"
-  include_claims_in_id_token = true
-  sub_mode                   = "user_id"
-  access_token_validity      = "hours=1"
-
-  property_mappings = [
-    data.authentik_property_mapping_provider_scope.openid.id,
-    data.authentik_property_mapping_provider_scope.profile.id,
-    data.authentik_property_mapping_provider_scope.email.id,
-  ]
-
-  allowed_redirect_uris = [{
-    matching_mode     = "strict"
-    url               = "https://platform-sessions.allegedly.works/auth/callback"
-    redirect_uri_type = "authorization"
-  }]
-}
-
 resource "authentik_application" "platform_sessions" {
   name              = "Platform sessions"
   slug              = "platform-sessions"
-  protocol_provider = authentik_provider_oauth2.platform_sessions.id
+  protocol_provider = authentik_provider_oauth2.providers["platform_sessions"].id
   meta_description  = "OpenAI, Anthropic, and Quest session status"
   meta_launch_url   = "https://platform-sessions.allegedly.works/"
   open_in_new_tab   = true
@@ -52,8 +25,8 @@ resource "kubernetes_secret" "platform_sessions_oidc" {
   }
   data = {
     PLATFORM_SESSIONS_ISSUER          = "https://auth.allegedly.works/application/o/${authentik_application.platform_sessions.slug}/"
-    PLATFORM_SESSIONS_CLIENT_ID       = authentik_provider_oauth2.platform_sessions.client_id
-    PLATFORM_SESSIONS_CLIENT_SECRET   = authentik_provider_oauth2.platform_sessions.client_secret
+    PLATFORM_SESSIONS_CLIENT_ID       = authentik_provider_oauth2.providers["platform_sessions"].client_id
+    PLATFORM_SESSIONS_CLIENT_SECRET   = authentik_provider_oauth2.providers["platform_sessions"].client_secret
     PLATFORM_SESSIONS_SESSION_SECRET  = random_password.platform_sessions_session_secret.result
     PLATFORM_SESSIONS_ALLOWED_SUBJECT = tostring(authentik_user.agentydragon.id)
   }

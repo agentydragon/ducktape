@@ -10,21 +10,20 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	tlstest "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
-	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
-	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -102,7 +101,7 @@ func newSandboxFixture(t *testing.T) *sandboxFixture {
 			Name: testPod, Namespace: f.namespace,
 			Labels: map[string]string{
 				sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "test-environment-runtime-credential",
-				sandboxapi.SandboxLabel:                            testSandbox, sandboxapi.SandboxUIDLabel: string(f.sandbox.UID),
+				reference.SandboxLabel:                             testSandbox, reference.SandboxUIDLabel: string(f.sandbox.UID),
 			},
 		},
 		Spec: corev1.PodSpec{
@@ -187,93 +186,25 @@ func (f *sandboxFixture) newServerReading(t *testing.T, objects client.Reader, h
 	return server
 }
 
-// identities reads the fixture's Identities through PolicyService, as the Kubernetes-backed production wiring does.
+// identities reads the fixture's Identities through PolicyService.
 func (f *sandboxFixture) identities(t *testing.T) auth.IdentityUIDReader {
 	t.Helper()
-	return policyservicetesting.New(t, f.objects, f.namespace, peertls.RuntimeProxyURI).View()
+	return policyservicetesting.New(t, f.namespace, peertls.RuntimeProxyURI).View()
 }
 
 func (f *sandboxFixture) callerContext(service string) context.Context {
-	return metadata.NewOutgoingContext(context.WithValue(context.Background(), serviceConnectionKey{}, service), metadata.Pairs(
-		sandboxapi.RuntimeProxySandboxMetadataKey, testSandbox,
-		sandboxapi.RuntimeProxySandboxNamespaceMetadataKey, f.namespace,
-		sandboxapi.RuntimeProxySandboxUIDMetadataKey, string(f.sandbox.UID),
-		sandboxapi.RuntimeProxySandboxOwnerNamespaceMetadataKey, f.namespace,
-		sandboxapi.RuntimeProxySandboxOwnerNameMetadataKey, testSandbox,
-	))
+	pairs := environmentruntimeclient.SandboxMetadataPairs(f.namespace, testSandbox, string(f.sandbox.UID))
+	return metadata.NewOutgoingContext(grpcmethods.Caller(context.Background(), service), metadata.Pairs(pairs...))
 }
 
-// serviceConnectionKey selects a real TLS connection only inside this test process.
-// It is never serialized or derived from wire credentials.
-type serviceConnectionKey struct{}
-
-type serviceConnections struct {
-	connections map[string]*grpc.ClientConn
-	target      string
-	ca          *tlstest.CA
+var proxyCallers = []string{
+	peertls.AppURI, peertls.NotificationsURI, peertls.SessionsURI,
+	peertls.SandboxControllerURI, peertls.CentralSamplerURI, peertls.SessionDispatcherURI,
 }
 
-func (c *serviceConnections) connection(ctx context.Context) (*grpc.ClientConn, error) {
-	selector := ctx.Value(serviceConnectionKey{})
-	service, valid := selector.(string)
-	if selector != nil && !valid {
-		return nil, status.Error(codes.Unauthenticated, "invalid fixture service selector")
-	}
-	conn, ok := c.connections[service]
-	if !ok {
-		return nil, status.Error(codes.Unauthenticated, "unknown fixture service")
-	}
-	return conn, nil
-}
-
-func (c *serviceConnections) Invoke(ctx context.Context, method string, args, reply any, opts ...grpc.CallOption) error {
-	conn, err := c.connection(ctx)
-	if err != nil {
-		return err
-	}
-	return conn.Invoke(ctx, method, args, reply, opts...)
-}
-
-func (c *serviceConnections) NewStream(ctx context.Context, desc *grpc.StreamDesc, method string, opts ...grpc.CallOption) (grpc.ClientStream, error) {
-	conn, err := c.connection(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return conn.NewStream(ctx, desc, method, opts...)
-}
-
-func serveServer(t *testing.T, g *Server, register func(*grpc.Server)) *serviceConnections {
+func serveServer(t *testing.T, g *Server, register func(*grpc.Server)) *grpcmethods.TLSServer {
 	t.Helper()
-	ca := tlstest.NewCA(t)
-	tlsConfig, err := ca.Issue(t, peertls.SessionDispatcherURI).WorkloadServerTLSConfigWithServices(peertls.SessionDispatcherURI, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := grpc.NewServer(append(serverMethods(t, g).ServerOptions(0), grpc.Creds(credentials.NewTLS(tlsConfig)))...)
-	register(server)
-	address := grpcserver.Serve(t, server)
-	result := &serviceConnections{connections: make(map[string]*grpc.ClientConn), target: address, ca: ca}
-	for _, service := range []string{"", peertls.AppURI, peertls.NotificationsURI, peertls.SessionsURI, peertls.SandboxControllerURI, peertls.CentralSamplerURI} {
-		certificateService := service
-		if certificateService == "" {
-			certificateService = peertls.AppURI
-		}
-		config, err := ca.Issue(t, certificateService).ClientTLSConfig(peertls.SessionDispatcherURI)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if service == "" {
-			config.Certificates = nil
-			config.GetClientCertificate = nil
-		}
-		conn, err := grpc.NewClient(result.target, grpc.WithNoProxy(), grpc.WithTransportCredentials(credentials.NewTLS(config)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = conn.Close() })
-		result.connections[service] = conn
-	}
-	return result
+	return grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, serverMethods(t, g), register, proxyCallers...)
 }
 
 func runObserver(t *testing.T, g *Server, destination runtimeDestination) (context.CancelFunc, <-chan struct{}, <-chan error) {

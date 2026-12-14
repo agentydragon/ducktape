@@ -7,7 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -17,9 +20,11 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/environmentcontext"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -42,7 +47,10 @@ type Store struct {
 	providerRetryMaxBackoff    time.Duration
 	eventBlockV2Writes         bool
 	eventBlockProfile          eventblock.Profile
+	idleJournalPacker          *atomic.Pointer[eventblock.Packer]
 	contextSourceWrites        bool
+	httpBodyReleaseTarget      string
+	httpBodyDeleteBatch        int
 	// now dates the model-visible environment context.
 	now func() time.Time
 }
@@ -58,33 +66,42 @@ func New(db *sql.DB, operationTimeout time.Duration, settings *samplersettings.S
 		providerRetryMaxBackoff:    settings.ProviderRetryMaxBackoff(),
 		eventBlockV2Writes:         settings.EventBlockV2Writes,
 		eventBlockProfile:          settings.PackingProfile(),
+		idleJournalPacker:          new(atomic.Pointer[eventblock.Packer]),
 		contextSourceWrites:        settings.ContextSourceWrites,
+		httpBodyReleaseTarget:      settings.HTTPBodyReleaseTarget(),
+		httpBodyDeleteBatch:        settings.HTTPBodyDeleteBatchSize(),
 	}
 }
 
 func (s *Store) DB() *sql.DB { return s.db }
 
 func (s *Store) transaction(ctx context.Context, operation string, f func(context.Context, *sql.Tx) error) error {
+	return s.transactionWithTiming(ctx, operation, nil, nil, f)
+}
+
+func (s *Store) transactionWithTiming(ctx context.Context, operation string, flushed *time.Time, databaseTiming *postgres.NamedTransactionTiming, f func(context.Context, *sql.Tx) error) error {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	return postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, operation, func(tx *sql.Tx) error {
-		// Migration 25's trigger invalidates a sampling recovery projection when an older
-		// binary appends a journal row. This transaction is running the projection-aware
-		// writer, which records dispatch and source-linked item metadata atomically.
-		if err := markIndexedRecoveryWriter(ctx, tx); err != nil {
+	ctx, finishMetrics := samplermetrics.TrackTransaction(ctx, operation)
+	journalBatch := &transactionJournalBatch{store: s, sessions: make(map[string]*Session)}
+	transaction := func(tx *sql.Tx) error {
+		ctx := context.WithValue(ctx, transactionJournalBatchKey{}, journalBatch)
+		if err := f(ctx, tx); err != nil {
 			return err
 		}
-		return f(ctx, tx)
-	})
-}
-
-func markIndexedRecoveryWriter(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, `SELECT set_config('agentplane.sampler_indexed_recovery_writer', 'on', TRUE)`)
+		err := journalBatch.flush(ctx, tx)
+		if flushed != nil {
+			*flushed = time.Now()
+		}
+		return err
+	}
+	var observe func(postgres.NamedTransactionTiming)
+	if databaseTiming != nil {
+		observe = func(timing postgres.NamedTransactionTiming) { *databaseTiming = timing }
+	}
+	err := postgres.NamedTransactionWithTiming(ctx, s.db, sql.TxOptions{}, operation, transaction, observe)
+	finishMetrics(err == nil)
 	return err
-}
-
-func notify(ctx context.Context, tx *sql.Tx) error {
-	return postgres.Notify(ctx, tx, OutboxChannel, "")
 }
 
 func notifyWork(ctx context.Context, tx *sql.Tx) error {
@@ -92,6 +109,12 @@ func notifyWork(ctx context.Context, tx *sql.Tx) error {
 }
 
 func marshal(value any) (string, error) {
+	if raw, ok := value.(json.RawMessage); ok && raw != nil {
+		if !json.Valid(raw) || !utf8.Valid(raw) {
+			return "", errors.New("invalid raw JSON payload")
+		}
+		return string(raw), nil
+	}
 	encoded, err := json.Marshal(value)
 	return string(encoded), err
 }
@@ -109,14 +132,17 @@ func decodeMap(raw []byte) (map[string]any, error) {
 	return value, nil
 }
 
-func decodePendingIntent(raw []byte) (*PendingIntent, error) {
-	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+// pendingIntentColumns decodes the nullable ID/kind pair used by conversation readers.
+type pendingIntentColumns struct {
+	id   sql.NullString
+	kind sql.NullString
+}
+
+func (cols pendingIntentColumns) value() (*PendingIntent, error) {
+	if !cols.id.Valid && !cols.kind.Valid {
 		return nil, nil
 	}
-	var pending PendingIntent
-	if err := json.Unmarshal(raw, &pending); err != nil {
-		return nil, err
-	}
+	pending := PendingIntent{ID: cols.id.String, Kind: PendingIntentKind(cols.kind.String)}
 	if err := pending.Validate(); err != nil {
 		return nil, err
 	}
@@ -124,6 +150,17 @@ func decodePendingIntent(raw []byte) (*PendingIntent, error) {
 }
 
 func loadConversationItems(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
+	if checkpoint := turnCheckpoint(ctx); checkpoint != nil {
+		source := "empty"
+		if snapshot := checkpoint.snapshot.Load(); snapshot != nil {
+			source = snapshot.source
+			if conversation.reuseNativeContexts(snapshot.conversation) {
+				samplermetrics.TurnCheckpointLookup(ctx, source, true)
+				return nil
+			}
+		}
+		samplermetrics.TurnCheckpointLookup(ctx, source, false)
+	}
 	store := newContentDB(ctx, tx)
 	conversation.executionSnapshots = map[protocol.Context]*modelExecutionSnapshot{}
 	conversation.storedContexts = map[protocol.Context]contextCheckpoint{}
@@ -176,7 +213,7 @@ func scanConversation(row rowScanner) (*Conversation, error) {
 	var (
 		conversation      Conversation
 		owner             sql.NullString
-		pending           []byte
+		pending           pendingIntentColumns
 		executor          sql.NullString
 		transcriptID      sql.NullString
 		activeID          sql.NullString
@@ -187,7 +224,7 @@ func scanConversation(row rowScanner) (*Conversation, error) {
 		shell             sql.NullString
 		environment       []byte
 	)
-	if err := row.Scan(&conversation.ID, &conversation.Generation, &owner, &pending,
+	if err := row.Scan(&conversation.ID, &conversation.Generation, &owner, &pending.id, &pending.kind,
 		&conversation.Stopped, &executor, &transcriptID, &activeID, &transcriptControl, &activeControl, &instructions, &contextTokens, &shell, &environment, &conversation.API); err != nil {
 		return nil, err
 	}
@@ -214,7 +251,7 @@ func scanConversation(row rowScanner) (*Conversation, error) {
 		conversation.ContextTokens = &value
 	}
 	var err error
-	if conversation.Pending, err = decodePendingIntent(pending); err != nil {
+	if conversation.Pending, err = pending.value(); err != nil {
 		return nil, err
 	}
 	conversation.transcriptContextID = transcriptID.String
@@ -224,8 +261,13 @@ func scanConversation(row rowScanner) (*Conversation, error) {
 	return &conversation, nil
 }
 
-const conversationColumns = `id::text, generation, owner::text, pending, stopped,
-	executor_session, transcript_context_id, active_context_id, transcript_control, active_control, instructions, context_tokens, executor_shell, environment_context, api`
+var conversationFields = []string{
+	"id", "generation", "owner", "pending_intent_id", "pending_intent_kind", "stopped",
+	"executor_session", "transcript_context_id", "active_context_id", "transcript_control", "active_control",
+	"instructions", "context_tokens", "executor_shell", "environment_context", "api",
+}
+
+var conversationColumns = strings.Join(conversationFields, ", ")
 
 func lockOwner(ctx context.Context, tx *sql.Tx, owner Owner) (*Conversation, error) {
 	row, err := lockOwnerWithContextRefs(ctx, tx, owner)
@@ -238,19 +280,40 @@ func lockOwner(ctx context.Context, tx *sql.Tx, owner Owner) (*Conversation, err
 	return row, nil
 }
 
+func ownerReadError(err error) error {
+	switch {
+	case errors.Is(err, lease.ErrNoRow):
+		return &LostOwnershipError{Reason: "conversation no longer exists"}
+	case errors.Is(err, lease.ErrLost):
+		return &LostOwnershipError{}
+	default:
+		return fmt.Errorf("select sampler_conversation row FOR UPDATE: %w", err)
+	}
+}
+
 func lockOwnerWithContextRefs(ctx context.Context, tx *sql.Tx, owner Owner) (*Conversation, error) {
-	row, err := scanConversation(tx.QueryRowContext(ctx,
-		`SELECT `+conversationColumns+` FROM sampler_conversation WHERE id=$1 FOR UPDATE`, owner.ConversationID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, &LostOwnershipError{Reason: "conversation no longer exists"}
-	}
+	held, err := owner.lease()
 	if err != nil {
-		return nil, fmt.Errorf("select sampler_conversation row FOR UPDATE: %w", err)
-	}
-	if err := fenceOwner(ctx, tx, owner); err != nil {
 		return nil, err
 	}
+	row, err := scanConversation(ownership.FenceRow(ctx, tx, held, conversationFields...))
+	if err != nil {
+		return nil, ownerReadError(err)
+	}
 	return row, nil
+}
+
+// lockOwnerField reads a single conversation column under the lease fence.
+// Host setup runs outside the turn checkpoint and needs no transcript items.
+func lockOwnerField(ctx context.Context, tx *sql.Tx, owner Owner, column string, dest any) error {
+	held, err := owner.lease()
+	if err != nil {
+		return err
+	}
+	if err := ownership.FenceRow(ctx, tx, held, column).Scan(dest); err != nil {
+		return ownerReadError(err)
+	}
+	return nil
 }
 
 // lockOwnerHeader fences an owner while reading the mutable fields needed by header-only paths.
@@ -259,25 +322,22 @@ func lockOwnerHeader(ctx context.Context, tx *sql.Tx, owner Owner) (*Conversatio
 	var (
 		conversation Conversation
 		currentOwner sql.NullString
-		pending      []byte
+		pending      pendingIntentColumns
 	)
-	err := tx.QueryRowContext(ctx, `SELECT id::text,generation,owner::text,pending
-		FROM sampler_conversation WHERE id=$1 FOR UPDATE`, owner.ConversationID).Scan(
-		&conversation.ID, &conversation.Generation, &currentOwner, &pending,
-	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, &LostOwnershipError{Reason: "conversation no longer exists"}
-	}
+	held, err := owner.lease()
 	if err != nil {
-		return nil, fmt.Errorf("select sampler_conversation row FOR UPDATE: %w", err)
-	}
-	if err := fenceOwner(ctx, tx, owner); err != nil {
 		return nil, err
+	}
+	err = ownership.FenceRow(ctx, tx, held, "id", "generation", "owner", "pending_intent_id", "pending_intent_kind", "stopped", "api").Scan(
+		&conversation.ID, &conversation.Generation, &currentOwner, &pending.id, &pending.kind, &conversation.Stopped, &conversation.API,
+	)
+	if err != nil {
+		return nil, ownerReadError(err)
 	}
 	if currentOwner.Valid {
 		conversation.Owner = &currentOwner.String
 	}
-	if conversation.Pending, err = decodePendingIntent(pending); err != nil {
+	if conversation.Pending, err = pending.value(); err != nil {
 		return nil, err
 	}
 	return &conversation, nil
@@ -292,16 +352,14 @@ func lockSessionHeader(ctx context.Context, tx *sql.Tx, sessionID string) (*Conv
 }
 
 func lockSessionState(ctx context.Context, tx *sql.Tx, sessionID string, loadItems bool) (*Conversation, *Session, error) {
-	var conversationID string
-	err := tx.QueryRowContext(ctx, `SELECT c.id::text FROM sampler_conversation c
-		JOIN sampler_session s ON s.conversation_id=c.id WHERE s.id=$1 FOR UPDATE OF c`, sessionID).Scan(&conversationID)
+	if err := flushPendingJournalBeforeSessionRead(ctx, tx, sessionID); err != nil {
+		return nil, nil, err
+	}
+	conversation, err := scanConversation(tx.QueryRowContext(ctx, `SELECT `+conversationColumns+` FROM sampler_conversation
+		WHERE id=(SELECT conversation_id FROM sampler_session WHERE id=$1) FOR UPDATE`, sessionID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, protocol.ErrMissing
 	}
-	if err != nil {
-		return nil, nil, err
-	}
-	conversation, err := scanConversation(tx.QueryRowContext(ctx, `SELECT `+conversationColumns+` FROM sampler_conversation WHERE id=$1`, conversationID))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -320,6 +378,9 @@ func lockSessionState(ctx context.Context, tx *sql.Tx, sessionID string, loadIte
 }
 
 func lockSessionForConversation(ctx context.Context, tx *sql.Tx, sessionID, conversationID string) (*Session, error) {
+	if err := flushPendingJournalBeforeSessionRead(ctx, tx, sessionID); err != nil {
+		return nil, err
+	}
 	session, err := scanSession(tx.QueryRowContext(ctx, `SELECT id, conversation_id::text, COALESCE(service_spiffe_id, account_uid), configuration, model, effort,
 		source_id, cursor, active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason
 		FROM sampler_session WHERE id=$1 AND conversation_id=$2 FOR UPDATE`, sessionID, conversationID))
@@ -355,6 +416,12 @@ func scanSession(row rowScanner) (*Session, error) {
 }
 
 func (s *Store) appendEvent(ctx context.Context, tx *sql.Tx, session *Session, event *eventpb.Event) (*eventlogpb.EventEntry, error) {
+	batch := journalBatchFromContext(ctx)
+	if batch != nil {
+		if err := batch.prepareAppend(ctx, tx, session); err != nil {
+			return nil, err
+		}
+	}
 	session.Cursor++
 	event.At = timestamppb.Now()
 	entry := &eventlogpb.EventEntry{
@@ -370,19 +437,114 @@ func (s *Store) appendEvent(ctx context.Context, tx *sql.Tx, session *Session, e
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_event(session_id,sequence,entry) VALUES($1,$2,$3)`, session.ID, session.Cursor, wire); err != nil {
-		return nil, err
+	if batch != nil || session.pendingJournal != nil {
+		if session.pendingJournal == nil {
+			session.pendingJournal = make([][]byte, 0, 4)
+		}
+		session.pendingJournal = append(session.pendingJournal, wire)
+		if batch != nil {
+			batch.sessions[session.ID] = session
+		}
+		return entry, nil
 	}
-	if s.eventBlockV2Writes {
-		if err := sealJournalTail(ctx, tx, session.ID, session.Cursor, s.eventBlockProfile); err != nil {
-			return nil, err
+	session.pendingJournal = [][]byte{wire}
+	return entry, s.flushJournal(ctx, tx, session)
+}
+
+// Install every event before publishing the cursor and the transactional wakeup.
+func (s *Store) flushJournal(ctx context.Context, tx *sql.Tx, session *Session) error {
+	rows := session.pendingJournal
+	session.pendingJournal = nil
+	if len(rows) > 0 {
+		through := session.Cursor - uint64(len(rows))
+		written := through
+		if s.eventBlockV2Writes {
+			var err error
+			written, err = s.writeLiveJournalBlocks(ctx, tx, session, through, rows)
+			if err != nil {
+				return err
+			}
+		}
+		if written == session.Cursor {
+			if err := publishJournalCursor(ctx, tx, `UPDATE sampler_session SET cursor=$2 WHERE id=$1`, session.ID, session.Cursor); err != nil {
+				return err
+			}
+		} else if err := insertJournalRows(ctx, tx, session, written, rows[written-through:]); err != nil {
+			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE sampler_session SET cursor=$2 WHERE id=$1`, session.ID, session.Cursor); err != nil {
-		return nil, err
+	if batch := journalBatchFromContext(ctx); batch != nil {
+		delete(batch.sessions, session.ID)
 	}
-	if err := notify(ctx, tx); err != nil {
-		return nil, err
+	return nil
+}
+
+func insertJournalRows(ctx context.Context, tx *sql.Tx, session *Session, through uint64, rows [][]byte) error {
+	for len(rows) > 0 {
+		n := journalBatchPrefix(rows, eventblock.MaxEntries, journalInsertParameterBytes)
+		if err := insertJournalRowBatch(ctx, tx, session, through, rows[:n]); err != nil {
+			return err
+		}
+		through += uint64(n)
+		rows = rows[n:]
 	}
-	return entry, nil
+	return nil
+}
+
+func insertJournalRowBatch(ctx context.Context, tx *sql.Tx, session *Session, through uint64, rows [][]byte) error {
+	// Avoid pq.ByteaArray's hexadecimal expansion for a single large row.
+	insert := `INSERT INTO sampler_event(session_id,sequence,entry) VALUES($1,$2::bigint+1,$3)`
+	var entries any = rows[0]
+	if len(rows) > 1 {
+		insert = `INSERT INTO sampler_event(session_id,sequence,entry)
+			SELECT $1,$2::bigint+ordinal,entry FROM unnest($3::bytea[]) WITH ORDINALITY AS batch(entry,ordinal)`
+		entries = pq.ByteaArray(rows)
+	}
+	if through+uint64(len(rows)) != session.Cursor {
+		_, err := tx.ExecContext(ctx, insert, session.ID, through, entries)
+		return err
+	}
+	query := `WITH appended AS (` + insert + `) UPDATE sampler_session SET cursor=$4 WHERE id=$1`
+	return publishJournalCursor(ctx, tx, query, session.ID, through, entries, session.Cursor)
+}
+
+// The final standalone insert can share the cursor update statement.
+// PostgreSQL delivers the wakeup only when the entire transaction commits.
+func publishJournalCursor(ctx context.Context, tx *sql.Tx, query string, args ...any) error {
+	batch := journalBatchFromContext(ctx)
+	if batch == nil || !batch.notified {
+		query += ` RETURNING pg_notify('` + OutboxChannel + `', '')`
+	}
+	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+		return err
+	}
+	if batch != nil {
+		batch.notified = true
+	}
+	return nil
+}
+
+const journalInsertParameterBytes = eventblock.MaxBytes / 2
+
+func journalBatchPrefix(rows [][]byte, maxEntries, maxBytes int) int {
+	if maxEntries < 1 {
+		maxEntries = 1
+	}
+	if maxBytes < 1 {
+		maxBytes = 1
+	}
+	n, totalBytes := 0, 0
+	for n < len(rows) && n < maxEntries {
+		rowBytes := len(rows[n])
+		if n > 0 && rowBytes > maxBytes-totalBytes {
+			break
+		}
+		totalBytes += rowBytes
+		n++
+		// One large row still progresses as a standalone group.
+		if totalBytes >= maxBytes {
+			break
+		}
+	}
+	return n
 }

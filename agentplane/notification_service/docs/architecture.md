@@ -18,6 +18,9 @@ The parent `github` package processes due subscriptions and normalizes webhook d
 verifies signatures and handles HTTP ingress. `github/testing` provides the shared fake API used by
 client and provider tests. The `sources` package dispatches durable source jobs by provider.
 
+Future sharing of GitHub ingestion and reads is tracked under
+[`GITHUB_OBSERVATION_SERVICE`](../../plans/task_dag.md#github_observation_service--shared-github-observations).
+
 Access, subject, check-run, commit-status and review reads have distinct source-state completion methods.
 The GitHub-owned `state` package validates each lease and access fence in the same transaction as its
 observations and wakeups. It receives the database and explicit same-transaction effects at service
@@ -29,22 +32,23 @@ A source appends to the Session's mailbox, then advances its checkpoint in a fen
 
 The service owns a PostgreSQL database and role on the shared cluster. The serving process applies
 Goose migrations before it opens listeners or starts workers. Its migration-only mode uses the same
-binary and migration code. [The baseline](../migrations/notifications/00013_baseline.sql) creates
-a fresh schema or adopts a completed v12 schema and its migration history, without copying rows. A partial predecessor
-must finish migration under its previous image. See [deployment](../README.md#running-and-deployment).
+binary and migration code. [The baseline](../migrations/notifications/00036_baseline.sql) creates
+a fresh schema or adds branch observations to version 35 without copying rows. The upgrade checks
+for both parent tables and two valid, ready delivery matching indexes before adding the new tables. See [deployment](../README.md#running-and-deployment).
 
 A source claim leases the due subscription itself (`claim`, `claim_until`), and every fenced write locks that
 row. Subscriptions carry their owner Identity, and Session-level changes take a per-Session advisory lock.
-Migration `00030` dropped the tables the Notification Service kept before Session mailboxes moved to the Dispatcher.
 Subscription `creation_proto` remains a binary protobuf snapshot. GitHub matches compact receipt facts.
-Migration 00033 marks older receipts without one as JSON null; they remain retained but are skipped by matching.
+Matching skips older receipts whose fact is JSON null. Their normal retention policy still applies.
 
 One PostgreSQL LISTEN connection per replica distributes committed invalidations, never payloads.
 Workers drain durable state at startup and after reconnect. Source claims, generations and
 fenced commits prevent stale workers from overwriting newer work. Listener loss fails readiness.
-Actions history is read through its API, not its database. Pending GitHub retries and page continuations, provider backoff and delivery retries survive process
-restarts. Quiet GitHub subscriptions have no deadline: cache freshness is checked only when another
-event or explicit catch-up job needs the cached answer. Retention does not call GitHub.
+Workers read Actions history through its API. GitHub retries, page continuations, provider backoff
+and delivery retries survive restarts. Followers share leases for each subject or resource.
+[Maintenance](../internal/sources/github/maintenance.go) restores missing branch and PR schedules
+without calling GitHub. See [source scheduling](../README.md#github-source-work-and-mailbox-delivery)
+for periodic checks and request budgets.
 See [`sources`](../internal/sources/worker.go), [`subscriptionstore`](../internal/subscriptionstore/store.go) and
 [`wakeups`](../../postgres/wakeups).
 
@@ -61,9 +65,8 @@ source cursors and retry state.
 The November 30, 2026 staging rollout transferred mailbox reads, writes, acknowledgement and
 notice scheduling to the Dispatcher. It created mailboxes for all 155 existing Sessions
 ([#20993](https://github.com/agentydragon/ducktape/pull/20993)). The operator had retired the
-pre-cutover Sessions, so the release discarded their old inbox entries and subscriptions. Staging
-ran the switch as image revision `3693d1a`. A separate rollout at revision `75708e0` reached
-migration `00030`. Read-only checks confirmed the old inbox, entry and notice tables were gone
+pre-cutover Sessions, so the release discarded their old inbox entries and subscriptions. Read-only
+checks after the follow-up rollout confirmed the old inbox, entry and notice tables were gone
 ([#21059](https://github.com/agentydragon/ducktape/pull/21059)).
 
 The Dispatcher submits each notice as an ordinary input command. Mailbox status uses that command's
@@ -82,23 +85,22 @@ keep both identities, while immutable creation parameters serve idempotency.
 Shared access and subject refreshes use leases, persisted backoff and generation fences. Network
 calls run outside database locks. The [REST client](../internal/sources/github/client/client.go) returns
 rate-limit errors immediately so the provider can persist retries instead of sleeping inside a lease.
-Installation lifecycle webhooks invalidate cached grants and
-in-flight refreshes. Appending mailbox entries and advancing the checkpoint recheck access generations and expiry under the
-same lock as invalidation; a lost lease cannot overwrite a newer observation.
+Installation lifecycle webhooks invalidate cached grants and in-flight refreshes before acceptance.
+The [page and checkpoint checks](transactions.md#mailbox-append-then-checkpoint) take the same
+lock as invalidation. The Dispatcher call between them runs outside that lock.
 
-Subject-to-revision associations are additive and repository-qualified. They do not grant access
-to a fork: matching also requires its validated installation/repository grant. Delivery-subject
-links support events without a SHA; later association discovery can select earlier retained CI
-receipts. Receipt positions are serialized against subscription creation. Expiring a raw body leaves
-its receipt, compact fact and subject links intact. Expiring the receipt at fact retention cascades to its
-subject links without removing mailbox entries the Dispatcher already stores. Receipts predating the first retention
-migration use that migration's timestamp because their ingestion times were not recorded.
+Subject-to-revision associations are additive within the subscribed repository. PR repair reads the
+head SHA through the base installation. Matching, snapshots and targeted wakes use the same repository
+as the subscription. Delivery-subject links support events without a SHA. A newly observed
+revision can make earlier retained CI receipts match. The [receipt transaction](transactions.md#github-receipt-and-publication) sets the
+subscription boundary even when the worker publishes the links later. See
+[GitHub event retention](../README.md#github-event-retention) for the lifetime of each record.
 
 Shared failure observations belong to their access/subject records, not copies on every
 subscription or mailbox history. These are current-state records, not temporal versions. See
 [`state`](../internal/sources/github/state/state.go), [`coordinator.go`](../internal/sources/github/publication/fanout/coordinator.go),
 [`deliveries.go`](../internal/sources/github/publication/fanout/deliveries.go), and the
-[schema](../migrations/notifications/00013_baseline.sql).
+[schema](../migrations/notifications/00036_baseline.sql).
 
 ### Mergeability freshness
 
@@ -108,10 +110,10 @@ base push, then a stale `false`/`dirty` after the base was restored, before `nul
 `true`. The PR's `base.sha` kept naming the original base throughout, and responses carry
 `Cache-Control: private, max-age=60`; the probe could not separate HTTP caching from computation
 lag. Hence the service validates a positive's test-merge parents against freshly read refs, reports
-a negative only as GitHub's answer at `observedAt`, rechecks negatives after 5, 15 and 45 seconds,
-and gives UNKNOWN results four settling retries after 5, 15, 45 and 60 seconds. An exhausted
-result waits for a new event or explicit catch-up. These bounds are a cost/latency choice, not
-a freshness guarantee.
+a negative only as GitHub's answer at `observedAt`, and schedules
+[bounded rechecks](api.md#session-subscription-diagnostics). When those stop, the
+[subscription keeps its periodic deadline](../internal/sources/github/provider_integration_test.go).
+Neither mechanism guarantees freshness.
 
 ## Recovery acceptance
 

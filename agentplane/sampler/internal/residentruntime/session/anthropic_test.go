@@ -15,9 +15,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 
-	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
-
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
@@ -27,13 +26,14 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
 
 func TestAnthropicStreamPersistsNativeHistoryObservationsWithSourceLinks(t *testing.T) {
-	store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
-	intentID, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
+	intentID, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentSampling}, nil, storetest.AttemptPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestAnthropicStreamPersistsNativeHistoryObservationsWithSourceLinks(t *test
 		`{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":1}}`,
 		`{"type":"message_stop"}`,
 	)
-	response, err := anthropic.ReadStream(t.Context(), strings.NewReader(stream), &sessionstore.ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: providerAttemptTestPolicy().Lease}, false, protocol.ProviderHooks{})
+	response, err := anthropic.ReadStream(t.Context(), strings.NewReader(stream), &sessionstore.ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: storetest.AttemptPolicy().Lease}, false, protocol.ProviderHooks{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,10 +119,10 @@ func TestAnthropicStreamPersistsNativeHistoryObservationsWithSourceLinks(t *test
 }
 
 func TestAnthropicRequestLoggingFailurePreventsDispatch(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
+	store := storetest.New(t, integrationDatabase)
 	setup := ""
 	request := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"}, SetupScript: &setup}
-	session, err := runtimetesting.OpenStoreSession(t, store, request, "fixture-account", protocol.APIStyleAnthropicMessages)
+	session, err := storetest.CreateSession(t, store, request, "fixture-account", protocol.APIStyleAnthropicMessages)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestAnthropicRequestLoggingFailurePreventsDispatch(t *testing.T) {
 	}
 	codeHost, _ := newFakeCodeModeManager(t)
 	runtime := &Driver{store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.Connections), codeHost: codeHost, slot: testSlot{}}
-	_, dispatchErr := runtime.advance(t.Context(), owner, nil, session)
+	_, dispatchErr := advanceFixture(t, runtime, owner, nil, session)
 	var constraint *pq.Error
 	if !errors.As(dispatchErr, &constraint) || constraint.Code != "23514" || constraint.Constraint != "reject_test_intent" {
 		t.Fatalf("expected the injected intent-journal constraint failure, got %v", dispatchErr)
@@ -166,8 +166,8 @@ func TestAnthropicRequestLoggingFailurePreventsDispatch(t *testing.T) {
 }
 
 func TestAnthropicEvidenceFailureAfterPrefixLeavesIntentUnresolved(t *testing.T) {
-	store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
-	intent, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
+	intent, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentSampling}, nil, storetest.AttemptPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func TestAnthropicEvidenceFailureAfterPrefixLeavesIntentUnresolved(t *testing.T)
 	defer release.Do(func() { close(resume) })
 	finished := make(chan error, 1)
 	go func() {
-		response, err := anthropic.Sample(t.Context(), server.Client(), server.URL, "fixture-key", *testsupport.AnthropicTestConfig().AnthropicMessages, []byte(`{}`), &sessionstore.ResponseEvidence{Store: store, Owner: owner, IntentID: intent, ProgressLease: providerAttemptTestPolicy().Lease}, false, protocol.ProviderHooks{})
+		response, err := anthropic.Sample(t.Context(), server.Client(), server.URL, "fixture-key", *testsupport.AnthropicTestConfig().AnthropicMessages, []byte(`{}`), &sessionstore.ResponseEvidence{Store: store, Owner: owner, IntentID: intent, ProgressLease: storetest.AttemptPolicy().Lease}, false, protocol.ProviderHooks{})
 		if response != nil {
 			finished <- errors.New("response completed after evidence failure")
 			return
@@ -197,25 +197,18 @@ func TestAnthropicEvidenceFailureAfterPrefixLeavesIntentUnresolved(t *testing.T)
 		finished <- err
 	}()
 	// Wait for a native event, rather than merely the HTTP/transport metadata, to be durable.
-	deadline := time.Now().Add(5 * time.Second)
-	observed := false
-	for !observed && time.Now().Before(deadline) {
+	eventually.Within(t, 5*time.Second, func() (bool, string) {
 		journal, err := store.Events(t.Context(), session.ID, 0, 4096)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, entry := range journal {
 			if entry.GetEvent().GetBoundaryRecord().GetBoundary() == "provider_anthropic" {
-				observed = true
+				return true, ""
 			}
 		}
-		if !observed {
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
-	if !observed {
-		t.Fatal("native prefix was not committed")
-	}
+		return false, "native prefix was not committed"
+	})
 	current, err := store.GetSession(t.Context(), session.ID, "")
 	if err != nil {
 		t.Fatal(err)
@@ -240,7 +233,7 @@ func TestAnthropicEvidenceFailureAfterPrefixLeavesIntentUnresolved(t *testing.T)
 		t.Fatal("dispatched request lost its unresolved intent")
 	}
 	var settled bool
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result IS NOT NULL FROM sampler_intent WHERE id=$1`, intent).Scan(&settled); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json IS NOT NULL FROM sampler_intent WHERE id=$1`, intent).Scan(&settled); err != nil {
 		t.Fatal(err)
 	}
 	if settled {
@@ -249,8 +242,8 @@ func TestAnthropicEvidenceFailureAfterPrefixLeavesIntentUnresolved(t *testing.T)
 }
 
 func TestAnthropicInvalidBlockStartIsPersistedWithoutHistoryObservation(t *testing.T) {
-	store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
-	intentID, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
+	intentID, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentSampling}, nil, storetest.AttemptPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +252,7 @@ func TestAnthropicInvalidBlockStartIsPersistedWithoutHistoryObservation(t *testi
 		`{"type":"message_start","message":{"id":"msg_invalid","role":"assistant","content":[],"usage":{"input_tokens":1}}}`,
 		invalidStart,
 	)
-	response, err := anthropic.ReadStream(t.Context(), strings.NewReader(stream), &sessionstore.ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: providerAttemptTestPolicy().Lease}, false, protocol.ProviderHooks{})
+	response, err := anthropic.ReadStream(t.Context(), strings.NewReader(stream), &sessionstore.ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: storetest.AttemptPolicy().Lease}, false, protocol.ProviderHooks{})
 	var known *protocol.KnownFailureError
 	if response != nil || !errors.As(err, &known) {
 		t.Fatalf("invalid block start outcome=%+v err=%v; want known rejection", response, err)

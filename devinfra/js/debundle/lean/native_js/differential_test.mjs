@@ -14,7 +14,7 @@ assert.ok(typed, "NATIVE_JS_TYPED must point to the typed differential executabl
 
 function referenceProgram(source) {
   const program = dump(source, { includeOpaqueCaptures: true });
-  // module_io also retains the interpreter line in the typed Program.
+  // Lean retains the hashbang in the typed Program; the reference dumper omits it.
   if (source.startsWith("#!")) program.hashbang = source.split(/[\r\n\u2028\u2029]/, 1)[0];
   return program;
 }

@@ -108,15 +108,7 @@ async def a_bound_sandbox_reaches_what_its_policy_names_and_nothing_else(
         await wait_for_kubernetes_probe(
             from_runner, configmap=configmap, namespace=namespace, value=expected_value, credential=policy_set
         )
-        agent = await Agent.create(
-            client,
-            dispatcher,
-            sandbox=view.target.name,
-            sandbox_uid=view.target.uid,
-            identity_name=view.identity_name,
-            harness=harness,
-            model=model,
-        )
+        agent = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=model)
         turn = await agent.run(_probe(configmap, namespace))
         probe = turn.report(Probe)
 
@@ -170,15 +162,7 @@ async def the_model_call_itself_goes_through_the_proxy(
     """
     assert view.kubernetes_diagnostics.HasField("pod")
     model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
-    agent = await Agent.create(
-        client,
-        dispatcher,
-        sandbox=view.target.name,
-        sandbox_uid=view.target.uid,
-        identity_name=view.identity_name,
-        harness=harness,
-        model=offered_model,
-    )
+    agent = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=offered_model)
     async with asyncio.TaskGroup() as turns:
         answered = turns.create_task(agent.run("Reply with the single word: ok."))
         await model.reply(await model.request(), Text("ok"))
@@ -190,6 +174,13 @@ async def the_model_call_itself_goes_through_the_proxy(
     assert rules_turn.shell_json(rules_command).get("identity") == {"name": identity.name, "uid": identity.uid}, (
         rules_turn.transcript
     )
+    guides_turn = await model.run_shell(
+        agent.run,
+        "agentplane guide /actions/index.md && agentplane guide /egress/credentials.md && agentplane guide /notifications/index.md",
+    )
+    assert "# Agentplane Actions" in guides_turn.tool_outputs[-1], guides_turn.transcript
+    assert "# Use credentials through the proxy" in guides_turn.tool_outputs[-1], guides_turn.transcript
+    assert "# Agentplane notifications" in guides_turn.tool_outputs[-1], guides_turn.transcript
     notifications_turn = await model.run_shell(
         agent.run, "agentplane notifications subscriptions --limit 1 >/dev/null && echo NOTIFICATIONS_GRPC_OK"
     )
@@ -232,15 +223,7 @@ async def a_policy_granted_after_the_sandbox_is_running_takes_effect(
     view = await sandbox(f"systest-bind-{harness}")
     assert view.kubernetes_diagnostics.HasField("pod")
     model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
-    agent = await Agent.create(
-        client,
-        dispatcher,
-        sandbox=view.target.name,
-        sandbox_uid=view.target.uid,
-        identity_name=view.identity_name,
-        harness=harness,
-        model=offered_model,
-    )
+    agent = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=offered_model)
     command = f"curl -sS -o /dev/null -w '%{{http_code}}\\n' http://{host}:{port}{path}"
 
     await model.run_shell(agent.run, command)

@@ -199,12 +199,8 @@ def _values(storage: s3.PrivateBucket) -> dict[str, object]:
                 # replicas' mounts (see _git_storage), so pack-refs pruning a loose ref could
                 # race a push on the other replica.
                 "git.config": {"gc.packRefs": False},
-                # In-cluster CI (Forgejo Actions). Enables the server-side feature; a
-                # registered act_runner (cluster/cdk8s/haku_ci) executes workflows. Used so
-                # Haku can build its own UI image from haku-state source entirely
-                # in-cluster — haku-state may hold private operator data, so its builds must
-                # never go to BuildBuddy/RBE or any external CI. See haku_ci/README.md.
-                "actions": {"ENABLED": True},
+                # Off since haku-ci retired; Haku's CI runs on GitLab (cluster/cdk8s/haku_gitlab_ci).
+                "actions": {"ENABLED": False},
                 "metrics": {"ENABLED": True},
                 "security": {
                     "INSTALL_LOCK": True,
@@ -218,6 +214,9 @@ def _values(storage: s3.PrivateBucket) -> dict[str, object]:
                     "NAME": db.DATABASE,
                     "USER": db.DATABASE,
                 },
+                # Block public signup. Authentik first login provisions agentydragon before
+                # the forgejo-agentydragon Workspace attaches SSH keys.
+                "service": {"DISABLE_REGISTRATION": True},
                 "oauth2_client": {
                     "REGISTER_EMAIL_CONFIRM": False,
                     "ENABLE_AUTO_REGISTRATION": True,
@@ -265,11 +264,11 @@ def _values(storage: s3.PrivateBucket) -> dict[str, object]:
             "http": {"type": "ClusterIP", "port": HTTP.port.number},
             "ssh": {"type": "ClusterIP", "port": _SSH.port.number},
         },
-        # Resources. Forgejo is a monolith: the web UI, API, git HTTP/SSH, the
-        # container/package registry, AND the Actions coordinator all run in this one
-        # process — so they share this CPU budget. The old 500m limit caused constant
-        # CFS throttling under load (CI image pushes + the haku-ui app's reads + git
-        # ops), making even trivial /api/v1/version take ~7s. Give it real headroom.
+        # Resources. Forgejo is a monolith: the web UI, API, git HTTP/SSH and the
+        # container/package registry all run in this one process — so they share this
+        # CPU budget. The old 500m limit caused constant CFS throttling under load (CI
+        # image pushes + the haku-ui app's reads + git ops), making even trivial
+        # /api/v1/version take ~7s. Give it real headroom.
         "resources": {
             "limits": {
                 "cpu": "4",

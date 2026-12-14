@@ -131,15 +131,15 @@ def test_shadow_target(runfiles: Runfiles, promtool: PromtoolRules) -> None:
         _shadow_case(
             "hold when a different worker can fit the full reservation at the thresholds",
             _worker(0, assigned_cpu=4_000, queue=4),
-            _worker(1, assigned_ram=1),
-            _worker(2),
+            _worker(1, assigned_ram=2 * 1024**3 + 1),
+            _worker(2, assigned_ram=2 * 1024**3),
             desired=3,
             expected=3,
         ),
         _shadow_case(
             "add one when each worker is short of a different resource",
             _worker(0, assigned_cpu=1, queue=4),
-            _worker(1, assigned_ram=1),
+            _worker(1, assigned_ram=2 * 1024**3 + 1),
             _worker(2, work_disk=_WORK_DISK_THRESHOLD - 1),
             desired=3,
             expected=4,

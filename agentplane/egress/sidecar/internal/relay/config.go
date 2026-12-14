@@ -1,7 +1,6 @@
 package relay
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"math"
@@ -58,7 +57,7 @@ func (c *platformRouteConfig) UnmarshalYAML(node *yaml.Node) error {
 		Upstream        string    `yaml:"upstream"`
 		Transport       yaml.Node `yaml:"transport"`
 	}
-	if err := decodeKnownFields(node, &raw); err != nil {
+	if err := node.Decode(&raw); err != nil {
 		return err
 	}
 	if raw.Transport.Kind == 0 {
@@ -78,7 +77,7 @@ func decodePlatformRouteTransport(node *yaml.Node) (platformRouteTransportConfig
 		TokenFile yaml.Node         `yaml:"token_file"`
 		ServerURI yaml.Node         `yaml:"server_uri"`
 	}
-	if err := decodeKnownFields(node, &transport); err != nil {
+	if err := node.Decode(&transport); err != nil {
 		return nil, err
 	}
 	switch transport.Mode {
@@ -132,7 +131,7 @@ func (c *proxyConfig) UnmarshalYAML(node *yaml.Node) error {
 			} `yaml:"auth"`
 		} `yaml:"transport"`
 	}
-	if err := decodeKnownFields(node, &raw); err != nil {
+	if err := node.Decode(&raw); err != nil {
 		return err
 	}
 	if raw.Address == "" {
@@ -173,16 +172,6 @@ func (c *proxyConfig) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-func decodeKnownFields(node *yaml.Node, result any) error {
-	var contents bytes.Buffer
-	if err := yaml.NewEncoder(&contents).Encode(node); err != nil {
-		return err
-	}
-	decoder := yaml.NewDecoder(&contents)
-	decoder.KnownFields(true)
-	return decoder.Decode(result)
-}
-
 func requiredYAMLString(node *yaml.Node, name string) (string, error) {
 	if node.Kind == 0 {
 		return "", fmt.Errorf("%s is required", name)
@@ -202,6 +191,7 @@ type config struct {
 	WorkloadRoutes           map[string]workloadRouteConfig `yaml:"workload_routes"`
 	PlatformRoutes           *platformRoutesConfig          `yaml:"platform_routes"`
 	ListenAddress            string                         `yaml:"listen_address"`
+	PostgresListenAddress    string                         `yaml:"postgres_listen_address"`
 	ReadinessListenAddress   string                         `yaml:"readiness_listen_address"`
 	ReadHeaderTimeoutSeconds yamlInteger                    `yaml:"read_header_timeout_seconds"`
 	IdleTimeoutSeconds       yamlInteger                    `yaml:"idle_timeout_seconds"`
@@ -241,7 +231,8 @@ func loadConfig(path string) (config, error) {
 		ListenAddress:          "127.0.0.1:3128",
 		ReadinessListenAddress: "0.0.0.0:3129",
 	}
-	if err := configfile.DecodeKnownFieldsFile(path, &c); err != nil {
+	// Older sidecars can restart with projected settings rendered for newer images.
+	if err := configfile.DecodeFile(path, &c); err != nil {
 		return config{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return c, nil
@@ -259,6 +250,11 @@ func (c config) validate() error {
 	}
 	if c.ListenAddress == "" || c.ReadinessListenAddress == "" {
 		return errors.New("listen_address and readiness_listen_address are required")
+	}
+	if c.PostgresListenAddress != "" {
+		if err := validateListenAddress("postgres_listen_address", c.PostgresListenAddress); err != nil {
+			return err
+		}
 	}
 	if c.PlatformRoutes == nil || c.PlatformRoutes.Routes == nil {
 		return errors.New("platform_routes.routes must be an object")
@@ -311,6 +307,25 @@ func (c config) validate() error {
 		if err != nil || serverID.String() != route.ServerURI {
 			return fmt.Errorf("workload route %q server_uri must be an exact SPIFFE ID: %q", authority, route.ServerURI)
 		}
+	}
+	return nil
+}
+
+func validateListenAddress(name, address string) error {
+	if fdText, inherited := strings.CutPrefix(address, "fd:"); inherited {
+		fd, err := strconv.Atoi(fdText)
+		if err == nil && fd >= 3 {
+			return nil
+		}
+		return fmt.Errorf("%s must be a TCP host:port or inherited fd:N: %q", name, address)
+	}
+	host, port, err := net.SplitHostPort(address)
+	if err != nil || host == "" {
+		return fmt.Errorf("%s must be a TCP host:port: %q", name, address)
+	}
+	number, err := strconv.Atoi(port)
+	if err != nil || number < 0 || number > 65535 {
+		return fmt.Errorf("%s port must be in 0..65535: %q", name, address)
 	}
 	return nil
 }

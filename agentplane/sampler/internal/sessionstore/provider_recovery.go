@@ -3,10 +3,8 @@ package sessionstore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 
-	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
@@ -31,10 +29,10 @@ func (s *Store) ReadProviderFinish(ctx context.Context, owner Owner, intentID st
 		var kind, resultStatus string
 		var generation int
 		var hasResultStatus bool
-		var result []byte
-		err = tx.QueryRowContext(ctx, `SELECT request->>'kind',generation,result,COALESCE(result->>'status',''),COALESCE(result ? 'status',FALSE)
-			FROM sampler_intent WHERE id=$1 AND conversation_id=$2 AND request->>'kind' IN ('sampling','compaction')`,
-			intentID, conversation.ID).Scan(&kind, &generation, &result, &resultStatus, &hasResultStatus)
+		var unresolved bool
+		err = tx.QueryRowContext(ctx, `SELECT effect_kind,generation,result_json IS NULL,COALESCE(provider_result_status,''),COALESCE(provider_has_result_status,FALSE)
+			FROM sampler_intent WHERE id=$1 AND conversation_id=$2 AND effect_kind IN ('sampling','compaction')`,
+			intentID, conversation.ID).Scan(&kind, &generation, &unresolved, &resultStatus, &hasResultStatus)
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ErrMissing
 		}
@@ -46,22 +44,22 @@ func (s *Store) ReadProviderFinish(ctx context.Context, owner Owner, intentID st
 		}
 		state.ResultStatus = resultStatus
 		pending := pendingMatches(conversation.Pending, intentID, PendingIntentKind(kind))
-		state.Open = result == nil && pending
+		state.Open = unresolved && pending
 		// Finish stores the provider audit directly (which may contain nested provider status
 		// fields), while every sampler-owned rejection/abandonment has a top-level status key.
 		// Presence, rather than a non-empty value, keeps malformed or future terminal markers
 		// from being mistaken for a successful commit.
-		state.Completed = result != nil && !hasResultStatus && !pending
+		state.Completed = !unresolved && !hasResultStatus && !pending
 		return nil
 	})
 	return state, err
 }
 
 func (s *Store) beginProviderAfterHostLoss(ctx context.Context, owner Owner, sessionID, previousIntentID string,
-	request IntentPayload, original protocol.Context, prepare requestPreparation, policy ProviderAttemptPolicy,
+	request IntentPayload, original protocol.Context, preparation *providerrequest.Preparation, policy ProviderAttemptPolicy,
 ) (string, []byte, error) {
 	kind := request.Kind
-	if request.ProviderRequest == nil || prepare == nil || policy.validate() != nil ||
+	if request.ProviderRequest == nil || preparation == nil || policy.validate() != nil ||
 		(kind != PendingIntentSampling && kind != PendingIntentCompaction) ||
 		(kind == PendingIntentCompaction && original == nil) || (kind == PendingIntentSampling && original != nil) {
 		return "", nil, protocol.ErrInvalid
@@ -76,20 +74,16 @@ func (s *Store) beginProviderAfterHostLoss(ctx context.Context, owner Owner, ses
 		if err != nil {
 			return err
 		}
-		if session.ConversationID != owner.ConversationID || session.ActiveCommand == nil || session.Blocked {
+		if session.ConversationID != owner.ConversationID {
 			return protocol.ErrPrecondition
 		}
-		command, err := commandFor(ctx, tx, session.ID, *session.ActiveCommand)
-		if err != nil {
+		if err := requireResumableProviderCommand(ctx, tx, session); err != nil {
 			return err
 		}
-		if command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED {
-			return protocol.ErrPrecondition
-		}
 		var previous *ProviderAttempt
-		previous, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
-			FROM sampler_intent i WHERE i.id=$1 AND i.conversation_id=$2 AND i.request->>'kind'=$3
-				AND i.result->>'status'='abandoned' AND i.result->>'provider_retry_suppressed'='host_loss'
+		previous, _, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
+			FROM sampler_intent i WHERE i.id=$1 AND i.conversation_id=$2 AND i.effect_kind=$3
+				AND i.provider_result_status='abandoned' AND i.provider_retry_suppression='host_loss'
 				AND i.provider_command_id=$4 AND NOT EXISTS(SELECT 1 FROM sampler_intent n WHERE n.previous_provider_intent_id=i.id)
 			FOR UPDATE`, previousIntentID, owner.ConversationID, string(kind), *session.ActiveCommand))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -115,22 +109,11 @@ func (s *Store) beginProviderAfterHostLoss(ctx context.Context, owner Owner, ses
 				return protocol.ErrPrecondition
 			}
 		}
-		prepared, err := prepare(ctx, tx, newContentDB(ctx, tx), conversation, *request.ProviderRequest)
+		requestWire, err := request.prepareForInsert(ctx, tx, conversation, preparation, &policy)
 		if err != nil {
 			return err
 		}
-		request.ProviderRequest = &prepared
-		request.ProviderRequest.SourceNativeContextID = conversation.nativeContextID()
-		request.ProviderRequest.SourceControl, err = conversation.contextControl(conversation.Context())
-		if err != nil {
-			return err
-		}
-		requestWire, err := json.Marshal(request)
-		if err != nil {
-			return err
-		}
-		previousID := previous.IntentID
-		if err := insertProviderAttempt(ctx, tx, id, owner, string(requestWire), session, policy, previous.StepID, &previousID, previous.Number+1, previous.Budget); err != nil {
+		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, requestWire, session, policy, previous); err != nil {
 			return err
 		}
 		return s.publishIntent(ctx, tx, conversation, session, id, request)
@@ -147,7 +130,7 @@ func (s *Store) BeginSamplingAfterHostLoss(ctx context.Context, owner Owner, ses
 	if request.Kind != PendingIntentSampling {
 		return "", nil, protocol.ErrInvalid
 	}
-	return s.beginProviderAfterHostLoss(ctx, owner, sessionID, previousIntentID, request, nil, requestPreparationFor(preparation), policy)
+	return s.beginProviderAfterHostLoss(ctx, owner, sessionID, previousIntentID, request, nil, preparation, policy)
 }
 
 func (s *Store) BeginCompactionAfterHostLoss(ctx context.Context, owner Owner, sessionID, previousIntentID string,
@@ -156,5 +139,5 @@ func (s *Store) BeginCompactionAfterHostLoss(ctx context.Context, owner Owner, s
 	if request.Kind != PendingIntentCompaction {
 		return "", nil, protocol.ErrInvalid
 	}
-	return s.beginProviderAfterHostLoss(ctx, owner, sessionID, previousIntentID, request, original, requestPreparationFor(preparation), policy)
+	return s.beginProviderAfterHostLoss(ctx, owner, sessionID, previousIntentID, request, original, preparation, policy)
 }

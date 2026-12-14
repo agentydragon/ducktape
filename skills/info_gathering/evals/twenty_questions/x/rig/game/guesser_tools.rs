@@ -1,22 +1,12 @@
 //! Guesser tools: `ask_yes_no_question`, `guess_answer` and the scratch-container `exec`.
 
-use super::state::{LogEntry, Player, SharedGameState};
+use super::simulator::Simulator;
 use super::tool_error::ToolCallError;
 use crate::docker_exec::ScratchContainer;
-use chrono::Utc;
 use rig::tool::Tool;
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
-
-// Because Rig's Tool trait requires a concrete type for the simulator
-// completion, we cannot use a generic simulator type inside the tool struct.
-// Instead, we use a closure-based approach: the game loop creates a callback
-// that captures the simulator, and the tools invoke it through an Arc.
-
-pub(crate) type SimCallback = Arc<dyn Fn(&str) -> SimCallbackFuture + Send + Sync>;
-pub(crate) type SimCallbackFuture =
-    std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, ToolCallError>> + Send>>;
 
 // -- ask_yes_no_question tool --
 
@@ -25,10 +15,7 @@ pub(crate) struct AskYesNoQuestionArgs {
     question: String,
 }
 
-pub(crate) struct AskYesNoQuestionTool {
-    pub(crate) game_state: SharedGameState,
-    pub(crate) invoke_sim: SimCallback,
-}
+pub(super) struct AskYesNoQuestionTool(pub(super) Arc<Simulator>);
 
 impl Tool for AskYesNoQuestionTool {
     const NAME: &'static str = "ask_yes_no_question";
@@ -58,31 +45,7 @@ impl Tool for AskYesNoQuestionTool {
         _context: &mut rig::tool::ToolContext,
         args: Self::Args,
     ) -> Result<Self::Output, Self::Error> {
-        {
-            let gs = self
-                .game_state
-                .lock()
-                .map_err(|e| ToolCallError(e.to_string()))?;
-            if gs.game_over {
-                return Err(ToolCallError("game is already over".into()));
-            }
-        }
-
-        // Log the guesser's question.
-        {
-            let mut gs = self
-                .game_state
-                .lock()
-                .map_err(|e| ToolCallError(e.to_string()))?;
-            gs.log_entries.push(LogEntry {
-                timestamp: Utc::now(),
-                player: Player::Guesser,
-                content: args.question.clone(),
-            });
-        }
-        log::info!("Guesser asks: {}", args.question);
-
-        (self.invoke_sim)(&args.question).await
+        self.0.play(&args.question).await
     }
 }
 
@@ -93,10 +56,7 @@ pub(crate) struct GuessAnswerArgs {
     answer: String,
 }
 
-pub(crate) struct GuessAnswerTool {
-    pub(crate) game_state: SharedGameState,
-    pub(crate) invoke_sim: SimCallback,
-}
+pub(super) struct GuessAnswerTool(pub(super) Arc<Simulator>);
 
 impl Tool for GuessAnswerTool {
     const NAME: &'static str = "guess_answer";
@@ -126,33 +86,7 @@ impl Tool for GuessAnswerTool {
         _context: &mut rig::tool::ToolContext,
         args: Self::Args,
     ) -> Result<Self::Output, Self::Error> {
-        {
-            let gs = self
-                .game_state
-                .lock()
-                .map_err(|e| ToolCallError(e.to_string()))?;
-            if gs.game_over {
-                return Err(ToolCallError("game is already over".into()));
-            }
-        }
-
-        let guess_msg = format!("My answer is: {}", args.answer);
-
-        // Log the guesser's guess.
-        {
-            let mut gs = self
-                .game_state
-                .lock()
-                .map_err(|e| ToolCallError(e.to_string()))?;
-            gs.log_entries.push(LogEntry {
-                timestamp: Utc::now(),
-                player: Player::Guesser,
-                content: guess_msg.clone(),
-            });
-        }
-        log::info!("Guesser guesses: {}", args.answer);
-
-        (self.invoke_sim)(&guess_msg).await
+        self.0.play(&format!("My answer is: {}", args.answer)).await
     }
 }
 

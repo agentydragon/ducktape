@@ -5,7 +5,6 @@ package records
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -17,7 +16,6 @@ import (
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -45,22 +43,13 @@ type Record[S proto.Message] struct {
 // Operations are one kind's calls to the service keeping its records. Get with a create key returns the record that
 // keyed create made while it still holds the name; NOT_FOUND means there is none.
 type Operations[M Declaration, S proto.Message] struct {
-	Kind    schema.GroupVersionKind
-	Desired func(M) (S, error)
-	Get     func(ctx context.Context, name, createKey string) (Record[S], error)
-	Create  func(ctx context.Context, name, key string, spec S) error
-	Update  func(context.Context, Key, S) error
-	Delete  func(context.Context, Key) error
-}
-
-// ToProto converts a forProvider spec to the record's message: proto field JSON names come from the same Kubernetes
-// API structs used in spec.forProvider.
-func ToProto[S proto.Message](from any, to S) (S, error) {
-	data, err := json.Marshal(from)
-	if err != nil {
-		return to, err
-	}
-	return to, protojson.Unmarshal(data, to)
+	Kind                    schema.GroupVersionKind
+	Desired                 func(ctx context.Context, cr M, previous S) (S, error)
+	ResolvePreviousOnUpdate bool
+	Get                     func(ctx context.Context, name, createKey string) (Record[S], error)
+	Create                  func(ctx context.Context, name, key string, spec S) error
+	Update                  func(context.Context, Key, S) error
+	Delete                  func(context.Context, Key) error
 }
 
 type external[M Declaration, S proto.Message] struct{ ops Operations[M, S] }
@@ -124,7 +113,7 @@ func (e external[M, S]) Observe(ctx context.Context, cr M) (managed.ExternalObse
 	if deleting {
 		return managed.ExternalObservation{ResourceExists: true}, nil
 	}
-	desired, err := o.Desired(cr)
+	desired, err := o.Desired(ctx, cr, got.Spec)
 	if err != nil {
 		return managed.ExternalObservation{}, fmt.Errorf("encode %s %q: %w", o.Kind.Kind, name, err)
 	}
@@ -147,7 +136,8 @@ func (e external[M, S]) Create(ctx context.Context, cr M) (managed.ExternalCreat
 	if err != nil {
 		return managed.ExternalCreation{}, err
 	}
-	spec, err := e.ops.Desired(cr)
+	var previous S
+	spec, err := e.ops.Desired(ctx, cr, previous)
 	if err != nil {
 		return managed.ExternalCreation{}, err
 	}
@@ -159,7 +149,21 @@ func (e external[M, S]) Update(ctx context.Context, cr M) (managed.ExternalUpdat
 	if key.UID == "" {
 		return managed.ExternalUpdate{}, fmt.Errorf("update %s %q requires an observed record UID", e.ops.Kind.Kind, key.Name)
 	}
-	spec, err := e.ops.Desired(cr)
+	var previous S
+	if e.ops.ResolvePreviousOnUpdate {
+		current, err := e.ops.Get(ctx, key.Name, "")
+		if err != nil {
+			return managed.ExternalUpdate{}, fmt.Errorf("get %s %q before resolving references: %w", e.ops.Kind.Kind, key.Name, err)
+		}
+		if current.UID != key.UID {
+			return managed.ExternalUpdate{}, fmt.Errorf("%s %q changed from UID %q to %q before its update", e.ops.Kind.Kind, key.Name, key.UID, current.UID)
+		}
+		if !current.Spec.ProtoReflect().IsValid() {
+			return managed.ExternalUpdate{}, fmt.Errorf("the service returned an incomplete %s %q before its update", e.ops.Kind.Kind, key.Name)
+		}
+		previous = current.Spec
+	}
+	spec, err := e.ops.Desired(ctx, cr, previous)
 	if err != nil {
 		return managed.ExternalUpdate{}, err
 	}

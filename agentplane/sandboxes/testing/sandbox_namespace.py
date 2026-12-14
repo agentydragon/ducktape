@@ -57,22 +57,33 @@ class SandboxNamespace:
         """The ServiceAccount of this name here, which a Sandbox of the name runs as."""
         return ServiceAccountRef(namespace=self.name, name=name)
 
-    async def patch_sandbox_spec(self, name: str, spec: dict[str, Any]) -> dict[str, Any]:
+    async def patch_sandbox_spec(
+        self, name: str, spec: dict[str, Any], *, identity_uid: str | None = None
+    ) -> dict[str, Any]:
         """A merge patch of the Sandbox's spec, as its requester writes it; `None` removes a field."""
-        return await self.records.patch_spec(self.name, name, spec)
+        return await self.records.patch_spec(self.name, name, spec, identity_uid=identity_uid)
 
     async def patch_sandbox_status(self, name: str, status: dict[str, Any]) -> dict[str, Any]:
         """A merge patch of the Sandbox's status, as its controller writes it; `None` removes a field."""
         return await self.records.patch_status(self.name, name, status)
 
     async def sandbox(
-        self, name: str, *, identity: str, running: bool = True, conditions: list[dict[str, Any]] | None = None
+        self,
+        name: str,
+        *,
+        identity: str,
+        identity_uid: str,
+        running: bool = True,
+        conditions: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """A Sandbox of `TEMPLATE` naming `identity`, with the mode and conditions its controller reported. Running,
         its incarnation is the Pod of its name -- so a test creates that Pod first -- or, with no such Pod, one that
         is gone."""
         await self.records.create(
-            self.name, name, {"template": TEMPLATE, "running": running, "identity": {"name": identity}}
+            self.name,
+            name,
+            {"template": TEMPLATE, "running": running, "identity": {"name": identity}},
+            identity_uid=identity_uid,
         )
         status: dict[str, Any] = {
             "operatingMode": (OperatingMode.RUNNING if running else OperatingMode.SUSPENDED).value
@@ -92,11 +103,14 @@ class SandboxNamespace:
             return str(uuid4())
         return str(pod.metadata.uid)
 
-    async def runner(self, name: str, *, identity: str) -> tuple[dict[str, Any], k8s_client.V1Pod]:
+    async def runner(self, name: str, *, identity: str, identity_uid: str) -> tuple[dict[str, Any], k8s_client.V1Pod]:
         """A Ready Sandbox naming `identity` and the running, ready Pod labelled as its, as its controller leaves
         them. The Pod runs as the Sandbox's ServiceAccount."""
         owner = await self.records.create(
-            self.name, name, {"template": TEMPLATE, "running": True, "identity": {"name": identity}}
+            self.name,
+            name,
+            {"template": TEMPLATE, "running": True, "identity": {"name": identity}},
+            identity_uid=identity_uid,
         )
         await self.core_v1.create_namespaced_pod(
             self.name,

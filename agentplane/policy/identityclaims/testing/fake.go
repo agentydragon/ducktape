@@ -110,6 +110,20 @@ func (f *Fake) Register(_ context.Context, identity auth.Identity, claimKey stri
 	return nil
 }
 
+func (f *Fake) ClaimedUID(_ context.Context, name, claimKey string) (string, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.check(); err != nil {
+		return "", false, err
+	}
+	for claim := range f.claims {
+		if claim.key == claimKey && f.live[claim.uid].Name == name {
+			return claim.uid, true, nil
+		}
+	}
+	return "", false, nil
+}
+
 func (f *Fake) Release(_ context.Context, identityUID, claimKey string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

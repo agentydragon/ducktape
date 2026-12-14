@@ -56,18 +56,18 @@ diagnostics while suspended.
   confer general management. The service records both the authenticated broker and launch origin
   in create intent, so an identical retry can recover the same Sandbox while a different caller or
   request cannot adopt its name. Create returns the persisted object's exact target handle. A
-  successful write retains the UID acknowledged by Kubernetes even if the name is later replaced;
-  an uncertain write succeeds only after the same create intent is found in the live object.
+  successful write retains the UID assigned by the record store even if the name is later replaced;
+  an uncertain write succeeds only after the same create intent is found in the live record.
 - Suspend, delete, and policy changes require a complete namespace/name/UID handle and fence writes
-  on the live UID and Kubernetes resourceVersion. Delete requires reported suspension. Uncertain
+  on the live record UID and resourceVersion. Delete requires reported suspension. Uncertain
   outcomes stay uncertain; callers reconcile the same intent before deciding whether to retry.
 - A manager may change or clear `spec.identity` with an optimistic, UID/resourceVersion-fenced
   write. The current Sandbox must report `stopStage: Stopped` (or have no first status report);
   otherwise the change fails `FAILED_PRECONDITION`. Retained Sessions do not prevent rebinding and
   keep their recorded Identity. Dispatcher rechecks the live Identity
   at admission, placement and command delivery; their next command fails `execution_identity_changed`.
-  The selected Identity is revalidated by UID during the write, but deletion and same-name recreation
-  after that read remain a cross-resource race because the Sandbox spec stores only a name.
+  On bind, the service registers a claim on the selected Identity and stores both its name
+  and UID in the Sandbox spec. A same-name replacement has a different UID.
 - Workspace and state volumes carry over a rebind: the next Identity reads whatever the previous one
   left, including privileged files. Accepted risk (operator, 2026-11-10); the app warns when an
   identity change is requested (`app/frontend/sandboxes/identity.tsx`).
@@ -187,7 +187,7 @@ callers page over visible Sandboxes with a lexical name cursor; it cannot grant 
 Sandbox. Broad readers can continue namespace pages; their grant permits seeing all names.
 
 Malformed requests and nonempty cursors from ordinary callers fail `INVALID_ARGUMENT`. Object authorization failures fail
-`NOT_FOUND`. Kubernetes reads for the exact candidate or its live ownership fail closed with
+`NOT_FOUND`. Reads of the exact candidate or its live ownership fail closed with
 `UNAVAILABLE` rather than returning partial facts.
 
 ## CLI

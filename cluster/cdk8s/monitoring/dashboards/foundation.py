@@ -6,15 +6,18 @@ from grafana_foundation_sdk.builders import loki, prometheus, timeseries
 from grafana_foundation_sdk.builders.common import VizLegendOptions, VizTooltipOptions
 from grafana_foundation_sdk.builders.dashboard import QueryVariable
 from grafana_foundation_sdk.cog.runtime import UnknownDataquery
-from grafana_foundation_sdk.cog.variants import Dataquery
 from grafana_foundation_sdk.models import (  # Builder/model name collision.
+    barchart,
     common,
     dashboard,
     prometheus as prometheus_model,
     stat,
-    statetimeline,
     timeseries as timeseries_model,
 )
+
+from cluster.cdk8s.monitoring.pod_nodes import NODE_EXPORTER_LABELS, pod_node_join
+
+SELECTED_NODE_EXPORTER_JOIN = pod_node_join(NODE_EXPORTER_LABELS, 'node=~"$node"')
 
 
 def mimir() -> common.DataSourceRef:
@@ -111,27 +114,23 @@ def stat_options(color_mode: common.BigValueColorMode = common.BigValueColorMode
     return stat.Options(graph_mode=common.BigValueGraphMode.NONE, color_mode=color_mode, reduce_options=last_value())
 
 
-def up_down_fields(*, timeline: bool = False) -> dashboard.FieldConfigSource:
-    return dashboard.FieldConfigSource(
-        defaults=dashboard.FieldConfig(
-            mappings=[
-                dashboard.ValueMap(
-                    options={
-                        "0": dashboard.ValueMappingResult(text="Down", color="red"),
-                        "1": dashboard.ValueMappingResult(text="Up", color="green"),
-                    }
-                )
-            ],
-            thresholds=dashboard.ThresholdsConfig(
-                steps=[dashboard.Threshold(color="red"), dashboard.Threshold(value=1, color="green")]
-            ),
-            custom=statetimeline.FieldConfig(fill_opacity=80) if timeline else None,
-        )
-    )
-
-
-def hide_time() -> dashboard.DataTransformerConfig:
-    return dashboard.DataTransformerConfig(id_val="organize", options={"excludeByName": {"Time": True}})
+def merged_table(
+    columns: Mapping[str, str], *, sort_by: str, positions: Mapping[str, int] | None = None
+) -> list[dashboard.DataTransformerConfig]:
+    """Merge instant queries, hide time and sort descending after renaming the fields."""
+    indexes = {name: i for i, name in enumerate(columns)}
+    if positions:
+        indexes.update(positions)
+    return [
+        dashboard.DataTransformerConfig(id_val="merge", options={}),
+        dashboard.DataTransformerConfig(
+            id_val="organize",
+            options={"excludeByName": {"Time": True}, "indexByName": indexes, "renameByName": columns},
+        ),
+        dashboard.DataTransformerConfig(
+            id_val="sortBy", options={"fields": {}, "sort": [{"field": columns[sort_by], "desc": True}]}
+        ),
+    ]
 
 
 def field_override(
@@ -224,6 +223,72 @@ def mimir_multi_query_variable(name: str, label: str, query: str) -> QueryVariab
     )
 
 
+def storage_panel(
+    panel_id: int,
+    title: str,
+    expr: str,
+    *,
+    legend: str,
+    description: str,
+    position: dashboard.GridPos,
+    table_view: bool = False,
+    field: dashboard.FieldConfig | None = None,
+) -> dashboard.Panel:
+    query = mimir_table_query(expr, legend=legend) if table_view else mimir_query(expr, legend=legend)
+    return dashboard.Panel(
+        type_val="table" if table_view else "timeseries",
+        id_val=panel_id,
+        title=title,
+        description=description,
+        datasource=mimir(),
+        grid_pos=position,
+        targets=[query.build()],
+        transformations=[dashboard.DataTransformerConfig(id_val="organize", options={"excludeByName": {"Time": True}})]
+        if table_view
+        else None,
+        options=None if table_view else series_options(sort=common.SortOrder.DESCENDING),
+        field_config=dashboard.FieldConfigSource(
+            defaults=field if field is not None else dashboard.FieldConfig(unit="bytes")
+        ),
+    )
+
+
+def storage_bar_options(axis: str) -> barchart.Options:
+    return barchart.Options(
+        x_field=axis,
+        orientation=common.VizOrientation.HORIZONTAL,
+        stacking=common.StackingMode.NORMAL,
+        show_value=common.VisibilityMode.NEVER,
+        bar_width=0.8,
+        tooltip=common.VizTooltipOptions(
+            mode=common.TooltipDisplayMode.MULTI, sort=common.SortOrder.DESCENDING, hide_zeros=True
+        ),
+    )
+
+
+def storage_bar_fields(overrides: list[dashboard.DashboardFieldConfigSourceOverrides]) -> dashboard.FieldConfigSource:
+    return dashboard.FieldConfigSource(
+        defaults=dashboard.FieldConfig(
+            unit="bytes",
+            min_val=0,
+            color=dashboard.FieldColor(mode=dashboard.FieldColorModeId.PALETTE_CLASSIC),
+            custom=barchart.FieldConfig(
+                line_width=0, fill_opacity=85, axis_placement=common.AxisPlacement.AUTO, axis_soft_min=0
+            ),
+        ),
+        overrides=overrides,
+    )
+
+
+STORAGE_MACHINE_HELP = (
+    "The Storage tier selector filters by node labels; Machine filters node-owned panels. This is node-level "
+    "filtering. If a node later has both SSD and HDD, per-device media labels will be needed to separate "
+    "those disks."
+)
+STORAGE_TIER_LABEL = "label_storage_allegedly_works_tier"
+STORAGE_TIER_MATCHER = f'{STORAGE_TIER_LABEL}=~"$storage_tier"'
+
+
 def storage_tier_variable() -> dashboard.VariableModel:
     return dashboard.VariableModel(
         type_val=dashboard.VariableType.CUSTOM,
@@ -237,6 +302,15 @@ def storage_tier_variable() -> dashboard.VariableModel:
             dashboard.VariableOption(selected=True, text="Both", value="ssd|hdd"),
         ],
     )
+
+
+def storage_machine_variables() -> list[dashboard.VariableModel]:
+    return [
+        storage_tier_variable(),
+        mimir_multi_variable(
+            name="node", label="Machine", query=f"label_values(kube_node_labels{{{STORAGE_TIER_MATCHER}}}, node)"
+        ),
+    ]
 
 
 def topk_variable(label: str) -> dashboard.VariableModel:
@@ -253,18 +327,3 @@ def topk_variable(label: str) -> dashboard.VariableModel:
             dashboard.VariableOption(selected=False, text="50", value="50"),
         ],
     )
-
-
-def gateway_error_queries(interface: str, *, legend_prefix: str = "") -> list[Dataquery]:
-    return [
-        mimir_query(
-            f"increase(att_gateway_{interface}_{direction}_{kind}_total[5m])",
-            legend=f"{legend_prefix}{label} {kind}",
-            ref_id=chr(ord("A") + index),
-        ).build()
-        for index, (direction, label, kind) in enumerate(
-            (direction, label, kind)
-            for direction, label in (("receive", "rx"), ("transmit", "tx"))
-            for kind in ("errors", "drops")
-        )
-    ]

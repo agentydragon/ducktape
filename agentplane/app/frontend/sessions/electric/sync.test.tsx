@@ -5,10 +5,11 @@
  * what these pin is which requests the store makes and what it keeps of the answers.
  */
 import { act, type JSX, type ReactNode } from "react";
-import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import { cleanupMounted, mountReact } from "../../../../../util/frontend/testing/react";
 import { create, fromJson, toJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
 
+import { deferred } from "../../../../../util/frontend/testing/deferred";
 import { createThreadSync, threadSync } from "./sync";
 import { Shape, type ShapeFactory } from "./shape";
 import { EpochWindow } from "./window";
@@ -16,7 +17,7 @@ import { VIEW_STATE } from "./subsets";
 import { ELECTRIC_SCHEMAS, electricEntityVariant } from "../testing/electric_entity";
 import { Operation } from "../../../../proto/command_pb";
 import { ItemKind } from "../../../../proto/event_pb";
-import { type ThreadSync, type ThreadWindow } from "../thread_sync";
+import type { ThreadWindow } from "../thread_sync";
 import {
   ReadThreadEntitiesRequestSchema,
   ReadThreadEntitiesResponseSchema,
@@ -432,16 +433,6 @@ class FakeSync {
   }
 }
 
-let root: ReturnType<typeof createRoot> | undefined;
-
-async function render(element: ReactNode): Promise<HTMLDivElement> {
-  const container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-  await act(async () => root?.render(element));
-  return container;
-}
-
 function stubSync(): FakeSync {
   const sync = new FakeSync();
   vi.stubGlobal("fetch", sync.fetch);
@@ -449,33 +440,28 @@ function stubSync(): FakeSync {
 }
 
 afterEach(async () => {
-  await act(async () => root?.unmount());
-  root = undefined;
-  document.body.replaceChildren();
+  await cleanupMounted();
   vi.unstubAllGlobals();
 });
 
-function renderThread(
-  children: ReactNode,
-  threads: ThreadSync = createThreadSync(),
-  threadId = "thread"
-): Promise<HTMLDivElement> {
-  return render(
-    <threads.Thread key={threadId} threadId={threadId}>
-      {children}
-    </threads.Thread>
+async function mountThread(children: ReactNode) {
+  const { Thread } = createThreadSync();
+  // Keep the sync store across visits and remount the reader by ID, as the app does.
+  const page = (threadId: string, content: ReactNode) => (
+    <Thread key={threadId} threadId={threadId}>
+      {content}
+    </Thread>
   );
+  const { container, rerender, unmount } = await mountReact(page("thread", children));
+  return {
+    container,
+    unmount,
+    switchThread: (threadId: string, content = children) => rerender(page(threadId, content)),
+  };
 }
 
-/** The reader moves to another thread in the same view, as the app's `key` on the thread makes it. */
-async function switchThread(threads: ThreadSync, threadId: string, children: ReactNode): Promise<void> {
-  await act(async () =>
-    root?.render(
-      <threads.Thread key={threadId} threadId={threadId}>
-        {children}
-      </threads.Thread>
-    )
-  );
+async function renderThread(children: ReactNode): Promise<HTMLDivElement> {
+  return (await mountThread(children)).container;
 }
 
 /** What a view shows of the thread: nothing until its window opens, and no rows until that has caught up. */
@@ -514,6 +500,20 @@ function textReference(entity: ThreadEntity): ThreadPayloadReference | undefined
   return entity.entity.case === "item" ? entity.entity.value.textRef : undefined;
 }
 
+function Bodies({ rows }: { rows: ThreadEntity[] }): JSX.Element {
+  return (
+    <>
+      {rows.map((row) => {
+        const reference = textReference(row);
+        return reference ? <Body key={row.entityId} id={row.entityId} reference={reference} /> : null;
+      })}
+    </>
+  );
+}
+
+const itemsView = <Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>;
+const bodiesView = <Shown>{(rows) => <Bodies rows={rows} />}</Shown>;
+
 function Commands({ ids }: { ids: readonly string[] }): JSX.Element {
   const rows = threadSync.useCommandRows(ids);
   return <p data-testid="commands">{rows.map((row) => row.entityId).join(",")}</p>;
@@ -521,6 +521,10 @@ function Commands({ ids }: { ids: readonly string[] }): JSX.Element {
 
 function itemsShown(container: HTMLElement): string[] {
   return (container.querySelector('[data-testid="items"]')?.textContent ?? "").split(" ").filter(Boolean);
+}
+
+function bodyText(container: HTMLElement, id = "item-1"): string | null | undefined {
+  return container.querySelector(`[data-body="${id}"]`)?.textContent;
 }
 
 function reconnecting(container: HTMLElement): boolean {
@@ -560,10 +564,7 @@ it("keeps protobuf uint64 cursors exact above JavaScript's safe integer range", 
               .map((row) => row.entityId)
               .join(" ")}
           </p>
-          {rows.map((row) => {
-            const reference = textReference(row);
-            return reference ? <Body key={row.entityId} id={row.entityId} reference={reference} /> : null;
-          })}
+          <Bodies rows={rows} />
         </>
       )}
     </Shown>
@@ -582,7 +583,7 @@ it.each([
   sync.through = "1";
   sync.entities = [viewState("1"), item(1, "epoch-1", {}, { entityIndex })];
 
-  const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
+  const container = await renderThread(itemsView);
 
   await vi.waitFor(() => expect(container.querySelector('[role="alert"]')).not.toBeNull());
   expect(itemsShown(container)).toEqual([]);
@@ -594,7 +595,7 @@ it("rejects a payload reference beyond PostgreSQL BIGINT", async () => {
   const outOfRange = 9_223_372_036_854_775_808n;
   sync.entities = [viewState("1"), item(1, "epoch-1", { textRef: textRef("item-1", 1, outOfRange) })];
 
-  const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
+  const container = await renderThread(itemsView);
 
   await vi.waitFor(() => expect(container.querySelector('[role="alert"]')).not.toBeNull());
   expect(itemsShown(container)).toEqual([]);
@@ -632,7 +633,7 @@ it("keeps a failed settings command in the shared window after a different brows
 it("opens one shape on the tail and pages older rows into it", async () => {
   const sync = stubSync();
   thread(sync, 130);
-  const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
+  const container = await renderThread(itemsView);
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
   expect(itemsShown(container)).toContain("item-41@41");
 
@@ -664,13 +665,13 @@ function olderPages(sync: FakeSync): Subset[] {
 it("shows a page before the tail as loading until it lands, and asks for it once however often asked", async () => {
   const sync = stubSync();
   thread(sync, 130);
-  const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
+  const container = await renderThread(itemsView);
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
   // Reading the tail in is itself several of these same-shaped requests; only ones from here on
   // are the button's.
   const before = olderPages(sync).length;
-  let land: () => void = () => undefined;
-  sync.olderPage = () => new Promise((resolve) => (land = () => resolve(undefined)));
+  const page = deferred<Response | undefined>();
+  sync.olderPage = () => page.promise;
   const older = container.querySelector("button")!;
 
   await act(async () => older.click());
@@ -678,7 +679,7 @@ it("shows a page before the tail as loading until it lands, and asks for it once
   expect(older.getAttribute("aria-busy")).toBe("true");
   await act(async () => older.click());
 
-  await act(async () => land());
+  await act(async () => page.resolve(undefined));
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(120));
   expect(older.getAttribute("aria-busy")).toBe("false");
   expect(olderPages(sync).length - before).toBe(1);
@@ -687,7 +688,7 @@ it("shows a page before the tail as loading until it lands, and asks for it once
 it("asks for no page before the tail after one stopped the window", async () => {
   const sync = stubSync();
   thread(sync, 130);
-  const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
+  const container = await renderThread(itemsView);
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
   // Reading the tail in is itself several of these same-shaped requests; only ones from here on
   // are the button's.
@@ -706,7 +707,7 @@ it("asks for no page before the tail after one stopped the window", async () => 
 it("asks for no page before the tail after one found the window's epoch gone", async () => {
   const sync = stubSync();
   thread(sync, 130);
-  const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
+  const container = await renderThread(itemsView);
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
   const before = olderPages(sync).length;
   // The History read cannot open a new window because this session is not folded.
@@ -726,7 +727,7 @@ it("waits for a summary change when History has not recorded the Session, then o
   const sync = stubSync();
   thread(sync, 3);
   sync.folded = false;
-  const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
+  const container = await renderThread(itemsView);
 
   await vi.waitFor(() => expect(sync.requests.filter((request) => request.path === "scope")).toHaveLength(1));
   // No window has opened: the view has nothing to show yet.
@@ -747,15 +748,14 @@ it("waits for a summary change when History has not recorded the Session, then o
 it("uses a valid scope despite repeated unrelated summary changes during the read", async () => {
   const sync = stubSync();
   thread(sync, 3);
-  let release: () => void = () => undefined;
-  const held = new Promise<void>((resolve) => (release = resolve));
-  sync.beforeScopeRead = () => held;
-  const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
+  const held = deferred<void>();
+  sync.beforeScopeRead = () => held.promise;
+  const container = await renderThread(itemsView);
   await vi.waitFor(() => expect(sync.scopeBodies).toHaveLength(1));
 
   for (let index = 0; index < 20; index++) sync.publishScopeChange();
   await new Promise((resolve) => window.setTimeout(resolve, 0));
-  release();
+  held.resolve();
 
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(3));
   expect(sync.scopeBodies).toHaveLength(1);
@@ -764,7 +764,7 @@ it("uses a valid scope despite repeated unrelated summary changes during the rea
 it("applies live changes to the rows it holds, and new rows, but not rows it has not loaded", async () => {
   const sync = stubSync();
   thread(sync, 130);
-  const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
+  const container = await renderThread(itemsView);
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
 
   await sync.send("entities", (relation) => [
@@ -781,7 +781,7 @@ it("applies live changes to the rows it holds, and new rows, but not rows it has
 it("keeps reading the live log from where it was when a subset answers from further along", async () => {
   const sync = stubSync();
   thread(sync, 130);
-  const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
+  const container = await renderThread(itemsView);
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
   const reading = await sync.liveOffset("entities");
 
@@ -799,7 +799,7 @@ it("keeps reading the live log from where it was when a subset answers from furt
 it("says it is reconnecting while Electric's client retries a failed read, until one succeeds", async () => {
   const sync = stubSync();
   thread(sync, 3);
-  const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
+  const container = await renderThread(itemsView);
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(3));
   expect(reconnecting(container)).toBe(false);
 
@@ -820,7 +820,7 @@ it("says it is reconnecting while Electric's client retries a failed read, until
 it("follows a stopped window on from where its log was read, by itself, showing the error meanwhile", async () => {
   const sync = stubSync();
   thread(sync, 3);
-  const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
+  const container = await renderThread(itemsView);
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(3));
   const reading = await sync.liveOffset("entities");
   const scopes = sync.requests.filter((request) => request.path === "scope").length;
@@ -848,7 +848,7 @@ it("sends the browser to log in when a shape read finds the login expired, and s
   const sync = stubSync();
   thread(sync, 3);
   sync.loggedOut = true;
-  const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
+  const container = await renderThread(itemsView);
 
   await vi.waitFor(() => expect(replace.mock.calls).toEqual([["/auth/login"]]));
   // Refused reads never reach Electric's client, which would stop the window on them.
@@ -860,21 +860,21 @@ it("does not take a live read it abandoned for a subset as a failed one", async 
   const sync = stubSync();
   thread(sync, 130);
   sync.liveUnanswered = true;
-  const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
+  const container = await renderThread(itemsView);
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
   await vi.waitFor(() => expect(sync.waiting).toBe(1));
   // Reading the tail in is itself several of these same-shaped requests; only ones from here on
   // are the button's.
   const before = olderPages(sync).length;
-  let land: () => void = () => undefined;
-  sync.olderPage = () => new Promise((resolve) => (land = () => resolve(undefined)));
+  const page = deferred<Response | undefined>();
+  sync.olderPage = () => page.promise;
 
   // The page's subset aborts the live read still awaiting its answer, and holds the stream until it lands.
   await act(async () => container.querySelector("button")!.click());
   await vi.waitFor(() => expect(olderPages(sync).length - before).toBe(1));
   expect(sync.waiting).toBe(0);
   expect(reconnecting(container)).toBe(false);
-  await act(async () => land());
+  await act(async () => page.resolve(undefined));
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(120));
   expect(reconnecting(container)).toBe(false);
 });
@@ -908,7 +908,7 @@ it("re-reads a retired epoch's scope and swaps windows under the same children",
 it("re-reads the scope as soon as the live log retires its epoch", async () => {
   const sync = stubSync();
   thread(sync, 3);
-  const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
+  const container = await renderThread(itemsView);
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(3));
   const retired = sync.entities;
   const asked = sync.requests.length;
@@ -927,7 +927,7 @@ it("re-reads the scope as soon as the live log retires its epoch", async () => {
 it("reloads as many rows as it held when Electric retires the shape's log, dropping deleted ones", async () => {
   const sync = stubSync();
   thread(sync, 130);
-  const container = await renderThread(<Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>);
+  const container = await renderThread(itemsView);
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
   await act(async () => container.querySelector("button")!.click());
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(120));
@@ -963,12 +963,10 @@ it("accepts a saved page with a separate command beyond its upper boundary", () 
   const epoch = new EpochWindow("thread", scope, vi.fn(), null, null, saved);
   expect(epoch.getState().rows).toHaveLength(4);
   epoch.close();
-  expect(
-    () => new EpochWindow("thread", scope, vi.fn(), null, null, { ...saved, rows: [row(10), row(12), row(50, true)] })
-  ).toThrow("incomplete page");
-  expect(() => new EpochWindow("thread", scope, vi.fn(), null, null, { ...saved, rows: [row(10), row(11)] })).toThrow(
-    "incomplete page"
-  );
+  for (const missing of [10, 11, 12]) {
+    const rows = saved.rows.filter(([key]) => key !== `row-${missing}`);
+    expect(() => new EpochWindow("thread", scope, vi.fn(), null, null, { ...saved, rows })).toThrow("incomplete page");
+  }
 });
 
 it("keeps held rows when a second must-refetch arrives before the first reload finishes", async () => {
@@ -992,16 +990,16 @@ it("keeps held rows when a second must-refetch arrives before the first reload f
 
     const tails = () => sync.requests.filter((r) => r.path === "entities" && r.subset && r.subset.where === undefined);
     const before = tails().length;
-    let release: () => void = () => undefined;
+    const held = deferred<void>();
     sync.beforeTailPage = () => {
       sync.beforeTailPage = null;
-      return new Promise((resolve) => (release = resolve));
+      return held.promise;
     };
     const retired = { headers: { control: "must-refetch" } } as Parameters<Parameters<ShapeFactory>[1]>[0][number];
     await act(async () => messages[0]!([retired]));
     await vi.waitFor(() => expect(tails()).toHaveLength(before + 1));
     await act(async () => messages[0]!([retired]));
-    await act(async () => release());
+    await act(async () => held.resolve());
     await vi.waitFor(() => expect(tails()).toHaveLength(before + 2));
     await vi.waitFor(() => expect(items()).toHaveLength(120));
     expect(items().map((row) => row.entityId)).toContain("item-11");
@@ -1010,20 +1008,32 @@ it("keeps held rows when a second must-refetch arrives before the first reload f
   }
 });
 
+function restoredEntityShape(onMessages: Parameters<ShapeFactory>[1] = () => {}): Shape {
+  return new Shape(
+    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
+    onMessages,
+    () => {},
+    () => {},
+    { handle: "entities-1", offset: "100_0" }
+  );
+}
+
+function waitForAbort(signal: AbortSignal | null | undefined): Promise<Response> {
+  return new Promise((_, reject) => {
+    const abort = () => reject(new DOMException("aborted", "AbortError"));
+    if (signal?.aborted) abort();
+    else signal?.addEventListener("abort", abort, { once: true });
+  });
+}
+
 it("invalidates a restored position when its first subset encounters a retired handle", async () => {
   const sync = stubSync();
   thread(sync, 1);
   sync.retire("entities-1", "entities-2");
   const controls: string[] = [];
-  const shape = new Shape(
-    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
-    (messages) => {
-      for (const message of messages) if (message.headers.control === "must-refetch") controls.push("must-refetch");
-    },
-    () => {},
-    () => {},
-    { handle: "entities-1", offset: "100_0" }
-  );
+  const shape = restoredEntityShape((messages) => {
+    for (const message of messages) if (message.headers.control === "must-refetch") controls.push("must-refetch");
+  });
   try {
     await Promise.all([shape.subset(VIEW_STATE), shape.subset(VIEW_STATE), shape.subset(VIEW_STATE)]);
     await vi.waitFor(() => expect(controls).toContain("must-refetch"));
@@ -1048,20 +1058,11 @@ it("cancels a subset waiting for its retired stream when the shape closes", asyn
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     if ((init?.method ?? "GET") === "GET") {
       if (sync.posted("entities").length > 0) reconnecting = true;
-      return new Promise<Response>((_, reject) => {
-        if (init?.signal?.aborted) reject(new DOMException("aborted", "AbortError"));
-        else init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
-      });
+      return waitForAbort(init?.signal);
     }
     return sync.fetch(input, init);
   });
-  const shape = new Shape(
-    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
-    () => {},
-    () => {},
-    () => {},
-    { handle: "entities-1", offset: "100_0" }
-  );
+  const shape = restoredEntityShape();
   const pending = shape.subset(VIEW_STATE);
   await vi.waitFor(() => expect(reconnecting).toBe(true));
   shape.close();
@@ -1073,18 +1074,9 @@ it("cancels an in-flight snapshot when the shape closes", async () => {
   let started = false;
   vi.stubGlobal("fetch", (_input: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method === "POST") started = true;
-    return new Promise<Response>((_, reject) => {
-      if (init?.signal?.aborted) reject(new DOMException("aborted", "AbortError"));
-      else init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
-    });
+    return waitForAbort(init?.signal);
   });
-  const shape = new Shape(
-    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
-    () => {},
-    () => {},
-    () => {},
-    { handle: "entities-1", offset: "100_0" }
-  );
+  const shape = restoredEntityShape();
   const pending = shape.subset(VIEW_STATE);
   await vi.waitFor(() => expect(started).toBe(true));
   shape.close();
@@ -1099,13 +1091,7 @@ it("does not start retirement recovery after a shape closes during a 409", async
     if (init?.method === "POST" && response.status === 409) shape.close();
     return response;
   });
-  const shape = new Shape(
-    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
-    () => {},
-    () => {},
-    () => {},
-    { handle: "entities-1", offset: "100_0" }
-  );
+  const shape = restoredEntityShape();
   await expect(shape.subset(VIEW_STATE)).rejects.toMatchObject({ name: "AbortError" });
 });
 
@@ -1113,30 +1099,21 @@ it("waits for an in-flight subset before recovering a retired shape", async () =
   const sync = stubSync();
   thread(sync, 1);
   sync.retire("entities-1", "entities-2");
-  let releaseSecond!: () => void;
-  const secondHeld = new Promise<void>((resolve) => {
-    releaseSecond = resolve;
-  });
+  const secondHeld = deferred<void>();
   let started = 0;
   let firstAnswered = false;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (init?.method === "POST" && url.searchParams.get("handle") === "entities-1") {
       const number = ++started;
-      if (number === 2) await secondHeld;
+      if (number === 2) await secondHeld.promise;
       const response = await sync.fetch(input, init);
       if (number === 1) firstAnswered = true;
       return response;
     }
     return sync.fetch(input, init);
   });
-  const shape = new Shape(
-    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
-    () => {},
-    () => {},
-    () => {},
-    { handle: "entities-1", offset: "100_0" }
-  );
+  const shape = restoredEntityShape();
   let failure: unknown = null;
   const first = shape.subset(VIEW_STATE).catch((error: unknown) => {
     failure = error;
@@ -1150,10 +1127,10 @@ it("waits for an in-flight subset before recovering a retired shape", async () =
     await vi.waitFor(() => expect(firstAnswered).toBe(true));
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(failure).toBeNull();
-    releaseSecond();
+    secondHeld.resolve();
     await Promise.all([first, second]);
   } finally {
-    releaseSecond();
+    secondHeld.resolve();
     shape.close();
   }
 });
@@ -1164,13 +1141,7 @@ it("waits for a hidden tab to resume before recovering a retired shape", async (
   sync.retire("entities-1", "entities-2");
   let hidden = true;
   const visibility = vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
-  const shape = new Shape(
-    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
-    () => {},
-    () => {},
-    () => {},
-    { handle: "entities-1", offset: "100_0" }
-  );
+  const shape = restoredEntityShape();
   const read = shape.subset(VIEW_STATE);
   try {
     await vi.waitFor(() => expect(sync.posted("entities")).toHaveLength(1));
@@ -1197,24 +1168,13 @@ it("resumes retirement recovery when a tab is hidden during the refresh", async 
     const url = new URL(input instanceof Request ? input.url : String(input));
     if ((init?.method ?? "GET") === "GET" && sync.posted("entities").length > 0 && !held) {
       held = true;
-      return new Promise<Response>((_, reject) => {
-        if (init?.signal?.aborted) reject(new DOMException("aborted", "AbortError"));
-        else init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
-      });
+      return waitForAbort(init?.signal);
     }
     if (url.searchParams.get("handle") === "entities-1" && init?.method !== "POST" && !held)
-      return new Promise<Response>((_, reject) =>
-        init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
-      );
+      return waitForAbort(init?.signal);
     return sync.fetch(input, init);
   });
-  const shape = new Shape(
-    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
-    () => {},
-    () => {},
-    () => {},
-    { handle: "entities-1", offset: "100_0" }
-  );
+  const shape = restoredEntityShape();
   const read = shape.subset(VIEW_STATE);
   try {
     await vi.waitFor(() => expect(held).toBe(true));
@@ -1234,29 +1194,17 @@ it("keeps recovering if an old aborted read tears down the refresh waiter", asyn
   thread(sync, 1);
   sync.retire("entities-1", "entities-2");
   let reads = 0;
-  let releaseOld!: () => void;
-  let releaseNew!: () => void;
-  const oldHeld = new Promise<void>((resolve) => {
-    releaseOld = resolve;
-  });
-  const newHeld = new Promise<void>((resolve) => {
-    releaseNew = resolve;
-  });
+  const oldHeld = deferred<void>();
+  const newHeld = deferred<void>();
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     if ((init?.method ?? "GET") === "GET" && ++reads === 1) {
-      await oldHeld;
+      await oldHeld.promise;
       throw new DOMException("aborted", "AbortError");
     }
-    if ((init?.method ?? "GET") === "GET" && reads === 2) await newHeld;
+    if ((init?.method ?? "GET") === "GET" && reads === 2) await newHeld.promise;
     return sync.fetch(input, init);
   });
-  const shape = new Shape(
-    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
-    () => {},
-    () => {},
-    () => {},
-    { handle: "entities-1", offset: "100_0" }
-  );
+  const shape = restoredEntityShape();
   try {
     await vi.waitFor(() => expect(reads).toBe(1));
     const pending = shape.subset(VIEW_STATE);
@@ -1265,14 +1213,14 @@ it("keeps recovering if an old aborted read tears down the refresh waiter", asyn
       failure = error;
     });
     await vi.waitFor(() => expect(reads).toBeGreaterThanOrEqual(2));
-    releaseOld();
+    oldHeld.resolve();
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(failure).toBeNull();
-    releaseNew();
+    newHeld.resolve();
     await pending;
   } finally {
-    releaseOld();
-    releaseNew();
+    oldHeld.resolve();
+    newHeld.resolve();
     shape.close();
   }
 });
@@ -1291,20 +1239,10 @@ it("loads the bodies in view in one read, as far as each reference spans, and fo
     chunk("item-1", 2, " there"),
     chunk("item-2", 0, "Bye", "2"),
   ];
-  const container = await renderThread(
-    <Shown>
-      {(rows) => (
-        <>
-          {rows.map((row) => {
-            const reference = textReference(row);
-            return reference ? <Body key={row.entityId} id={row.entityId} reference={reference} /> : null;
-          })}
-        </>
-      )}
-    </Shown>
+  const container = await renderThread(bodiesView);
+  await vi.waitFor(() =>
+    expect([bodyText(container, "item-1"), bodyText(container, "item-2")]).toEqual(["Hello", "Bye"])
   );
-  const body = (id: string) => container.querySelector(`[data-body="${id}"]`)?.textContent;
-  await vi.waitFor(() => expect([body("item-1"), body("item-2")]).toEqual(["Hello", "Bye"]));
   const [read, ...others] = sync.posted("chunks/text");
   expect(others).toEqual([]);
   expect(read.where).toBe("(owner_id = $1 AND generation = $2) OR (owner_id = $3 AND generation = $4)");
@@ -1317,7 +1255,7 @@ it("loads the bodies in view in one read, as far as each reference spans, and fo
   await sync.send("entities", (relation) => [
     change(relation, "update", item(1, "epoch-1", { textRef: textRef("item-1", 4) })),
   ]);
-  await vi.waitFor(() => expect(body("item-1")).toBe("Hello there!"));
+  await vi.waitFor(() => expect(bodyText(container, "item-1")).toBe("Hello there!"));
 });
 
 it("decodes a NUL-containing JSON payload chunk from Electric as the original string", async () => {
@@ -1325,22 +1263,9 @@ it("decodes a NUL-containing JSON payload chunk from Electric as the original st
   sync.through = "1";
   sync.entities = [viewState("1"), item(1, "epoch-1", { textRef: textRef("item-1", 1) })];
   sync.chunks = [chunk("item-1", 0, "before\u0000after")];
-  const container = await renderThread(
-    <Shown>
-      {(rows) => (
-        <>
-          {rows.map((row) => {
-            const reference = textReference(row);
-            return reference ? <Body key={row.entityId} id={row.entityId} reference={reference} /> : null;
-          })}
-        </>
-      )}
-    </Shown>
-  );
+  const container = await renderThread(bodiesView);
 
-  await vi.waitFor(() =>
-    expect(container.querySelector('[data-body="item-1"]')?.textContent).toBe("before\u0000after")
-  );
+  await vi.waitFor(() => expect(bodyText(container)).toBe("before\u0000after"));
 });
 
 it("loads commands by id as a quoted array", async () => {
@@ -1379,27 +1304,12 @@ it("aborts an in-flight command subset when its thread is left", async () => {
     }
     return sync.fetch(input, init);
   });
-  await renderThread(<Shown>{() => <Commands ids={["test-pending-command"]} />}</Shown>);
+  const { unmount } = await mountThread(<Shown>{() => <Commands ids={["test-pending-command"]} />}</Shown>);
   await vi.waitFor(() => expect(pending).toBeDefined());
 
-  await act(async () => root?.unmount());
-  root = undefined;
+  await unmount();
   expect(aborted).toBe(true);
 });
-
-const itemsView = <Shown>{(rows, history) => <Rows rows={rows} history={history} />}</Shown>;
-const bodiesView = (
-  <Shown>
-    {(rows) => (
-      <>
-        {rows.map((row) => {
-          const reference = textReference(row);
-          return reference ? <Body key={row.entityId} id={row.entityId} reference={reference} /> : null;
-        })}
-      </>
-    )}
-  </Shown>
-);
 
 /** What the thread asked of the proxy since `mark` requests had been made. */
 function since(sync: FakeSync, mark: number, threadId: string): FakeSync["requests"] {
@@ -1407,30 +1317,26 @@ function since(sync: FakeSync, mark: number, threadId: string): FakeSync["reques
 }
 
 /** A thread of 130 rows, opened on its tail and paged back once, with its live log followed. */
-async function pagedThread(
-  sync: FakeSync,
-  threads: ThreadSync
-): Promise<{ container: HTMLDivElement; reading: string | null }> {
+async function pagedThread(sync: FakeSync) {
   thread(sync, 130);
-  const container = await renderThread(itemsView, threads);
+  const { container, switchThread } = await mountThread(itemsView);
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
   await act(async () => container.querySelector("button")!.click());
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(120));
-  return { container, reading: await sync.liveOffset("entities") };
+  return { container, switchThread, reading: await sync.liveOffset("entities") };
 }
 
 it("reads only what changed when the reader comes back to a thread, keeping the pages it had loaded", async () => {
   const sync = stubSync();
-  const threads = createThreadSync();
-  const { container, reading } = await pagedThread(sync, threads);
+  const { container, reading, switchThread } = await pagedThread(sync);
   const retainedItems = itemsShown(container);
-  await switchThread(threads, "other", itemsView);
+  await switchThread("other");
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
   const left = sync.requests.length;
 
   // The thread moved on while the reader was away.
   sync.through = "71";
-  await switchThread(threads, "thread", itemsView);
+  await switchThread("thread");
   await vi.waitFor(() => expect(since(sync, left, "thread").some((request) => request.path === "entities")).toBe(true));
   // The saved pages stay visible until the live log delivers the new item.
   expect(itemsShown(container)).toEqual(retainedItems);
@@ -1451,13 +1357,12 @@ it("reads only what changed when the reader comes back to a thread, keeping the 
 
 it("shows the rows it held at once on coming back to a thread that has not moved", async () => {
   const sync = stubSync();
-  const threads = createThreadSync();
-  const { container } = await pagedThread(sync, threads);
-  await switchThread(threads, "other", itemsView);
+  const { container, switchThread } = await pagedThread(sync);
+  await switchThread("other");
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
   const left = sync.requests.length;
 
-  await switchThread(threads, "thread", itemsView);
+  await switchThread("thread");
 
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(120));
   expect(
@@ -1467,15 +1372,14 @@ it("shows the rows it held at once on coming back to a thread that has not moved
 
 it("opens a new window on coming back to a thread whose epoch changed while the reader was away", async () => {
   const sync = stubSync();
-  const threads = createThreadSync();
-  const { container } = await pagedThread(sync, threads);
-  await switchThread(threads, "other", itemsView);
+  const { container, switchThread } = await pagedThread(sync);
+  await switchThread("other");
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
   const left = sync.requests.length;
 
   sync.epoch = "epoch-2";
   thread(sync, 4, "epoch-2");
-  await switchThread(threads, "thread", itemsView);
+  await switchThread("thread");
 
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(4));
   expect(since(sync, left, "thread").filter((request) => request.query.get("projection_epoch") === "epoch-1")).toEqual(
@@ -1485,23 +1389,18 @@ it("opens a new window on coming back to a thread whose epoch changed while the 
 
 it("reads as many rows as it held when the log it was to follow on from has been retired meanwhile", async () => {
   const sync = stubSync();
-  const threads = createThreadSync();
-  const { container } = await pagedThread(sync, threads);
-  await switchThread(threads, "other", itemsView);
+  const { container, switchThread } = await pagedThread(sync);
+  await switchThread("other");
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
 
   sync.retire("entities-1", "entities-2");
   sync.entities = sync.entities.filter((row) => row.entity_id !== "item-50");
-  await switchThread(threads, "thread", itemsView);
+  await switchThread("thread");
 
   await vi.waitFor(() => expect(itemsShown(container)).not.toContain("item-50@50"));
   expect(itemsShown(container)).toHaveLength(120);
   expect(itemsShown(container)).toContain("item-10@10");
 });
-
-function bodyText(container: HTMLElement, id = "item-1"): string | null | undefined {
-  return container.querySelector(`[data-body="${id}"]`)?.textContent;
-}
 
 /** Why the body shown for `id` stopped loading: null while it has not, undefined where none is shown. */
 function bodyStopped(container: HTMLElement, id: string): string | null | undefined {
@@ -1517,14 +1416,13 @@ function threadWithBody(sync: FakeSync): void {
 it("keeps the bodies it held when the reader leaves a thread, and follows their appends on coming back", async () => {
   const sync = stubSync();
   threadWithBody(sync);
-  const threads = createThreadSync();
-  const container = await renderThread(bodiesView, threads);
+  const { container, switchThread } = await mountThread(bodiesView);
   await vi.waitFor(() => expect(bodyText(container)).toBe("Hello"));
   await sync.liveOffset("chunks/text");
-  await switchThread(threads, "other", <></>);
+  await switchThread("other", <></>);
   const left = sync.requests.length;
 
-  await switchThread(threads, "thread", bodiesView);
+  await switchThread("thread", bodiesView);
 
   await vi.waitFor(() => expect(bodyText(container)).toBe("Hello"));
   await sync.send("chunks/text", (relation) => [change(relation, "insert", chunk("item-1", 2, " there"))]);
@@ -1540,16 +1438,15 @@ it("keeps the bodies it held when the reader leaves a thread, and follows their 
 it("reads the bodies it held again on coming back when their log was retired meanwhile", async () => {
   const sync = stubSync();
   threadWithBody(sync);
-  const threads = createThreadSync();
-  const container = await renderThread(bodiesView, threads);
+  const { container, switchThread } = await mountThread(bodiesView);
   await vi.waitFor(() => expect(bodyText(container)).toBe("Hello"));
   await sync.liveOffset("chunks/text");
-  await switchThread(threads, "other", <></>);
+  await switchThread("other", <></>);
   const left = sync.requests.length;
 
   sync.retire("chunks/text-1", "chunks/text-2");
   sync.chunks.push(chunk("item-1", 2, " there"));
-  await switchThread(threads, "thread", bodiesView);
+  await switchThread("thread", bodiesView);
   await sync.send("entities", (relation) => [
     change(relation, "update", item(1, "epoch-1", { textRef: textRef("item-1", 3) })),
   ]);
@@ -1645,11 +1542,10 @@ it("reads a stopped body again by itself", async () => {
 it("retains the windows of the last few threads the reader left, not every one", async () => {
   const sync = stubSync();
   thread(sync, 3);
-  const threads = createThreadSync();
-  const container = await renderThread(itemsView, threads);
+  const { container, switchThread } = await mountThread(itemsView);
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(3));
   const visit = async (threadId: string) => {
-    await switchThread(threads, threadId, itemsView);
+    await switchThread(threadId);
     await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(3));
   };
   for (let n = 1; n <= 9; n++) await visit(`other-${n}`);
@@ -1691,12 +1587,11 @@ function threadWithBodies(sync: FakeSync, owners: readonly string[]): void {
 it("reads the bodies of every row it holds, not only the ones in view, and has them when a reader shows one", async () => {
   const sync = stubSync();
   threadWithBodies(sync, ["a", "b", "c"]);
-  const threads = createThreadSync();
   // Nothing in this view shows a body.
-  await renderThread(itemsView, threads);
+  const { switchThread } = await mountThread(itemsView);
   await vi.waitFor(() => expect([...ownersRead(sync)].sort()).toEqual(["item-1", "item-2", "item-3"]));
 
-  await switchThread(threads, "thread", bodiesView);
+  await switchThread("thread", bodiesView);
   await vi.waitFor(() => expect(bodyText(document.body)).toBe("text of a"));
   expect(sync.posted("chunks/text")).toHaveLength(1);
 });
@@ -1720,19 +1615,16 @@ it("reads a body a reader shows ahead of the ones waiting to be read ahead, whic
   const sync = stubSync();
   const owners = Array.from({ length: 45 }, (_, index) => `body-${index}`);
   threadWithBodies(sync, owners);
-  let release: () => void = () => undefined;
-  const held = new Promise<void>((resolve) => (release = resolve));
+  const held = deferred<void>();
   // The second read ahead is under way for as long as the test holds it.
   sync.beforeBodyRead = async (read) => {
-    if (read === 2) await held;
+    if (read === 2) await held.promise;
   };
-  const threads = createThreadSync();
-  await renderThread(itemsView, threads);
+  const { switchThread } = await mountThread(itemsView);
   await vi.waitFor(() => expect(sync.posted("chunks/text")).toHaveLength(2));
 
   // The oldest row is among the last the reads ahead would reach.
   await switchThread(
-    threads,
     "thread",
     <Shown>
       {(rows) => {
@@ -1745,7 +1637,7 @@ it("reads a body a reader shows ahead of the ones waiting to be read ahead, whic
   await vi.waitFor(() => expect(bodyText(document.body)).toBe("text of body-0"));
   // Its own read, and no further one ahead while the second is held.
   expect(sync.posted("chunks/text")).toHaveLength(3);
-  release();
+  held.resolve();
   await vi.waitFor(() => expect(ownersRead(sync)).toHaveLength(45));
   expect(new Set(ownersRead(sync))).toEqual(new Set(owners.map((_, index) => `item-${index + 1}`)));
 });

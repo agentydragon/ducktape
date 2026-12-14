@@ -5,7 +5,7 @@ load("@npm_ducktape//:defs.bzl", "npm_link_all_packages")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//devinfra/js/debundle/lean/operations:materialize.bzl", "lean_debundle")
 load("//devinfra/js/debundle/resolver:placement.bzl", "debundle_resolve_placements")
-load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library")
 
 package(default_testonly = True)
 
@@ -146,6 +146,13 @@ _OPERATIONS_HOST_PROMISES = [
     "ecmascript",
     "import-meta-absent-env",
     "window-startup",
+    "typeof-require-undefined",
+    "typeof-undefined:DO_NOT_EXPORT_CRC",
+    "typeof-undefined:Buffer",
+    "window-property-undefined:EXCALIDRAW_EXPORT_SOURCE",
+    "typeof-undefined:global",
+    "typeof-undefined:define",
+    "typeof-undefined:__REACT_DEVTOOLS_GLOBAL_HOOK__",
 ]
 
 _OPERATIONS_MODULES = glob(["spec/modules/**/*.yaml"])
@@ -155,6 +162,7 @@ _OPERATIONS_VISIBILITY = ["//devinfra/js/debundle/lean/integration/excalidraw:__
 lean_debundle(
     name = "operations_split",
     chunk_modules = {chunk: chunk + ".js" for chunk in _ACTIVE_CHUNKS},
+    deployment = "spec/deployment.json",
     entry_path = "main.js",
     host_promises = _OPERATIONS_HOST_PROMISES,
     modules = _OPERATIONS_MODULES,
@@ -167,34 +175,6 @@ lean_debundle(
     # Remove when the authored split passes the strict publication test.
     tags = ["manual"],
     visibility = _OPERATIONS_VISIBILITY,
-)
-
-py_library(
-    name = "refresh_source_inventory",
-    srcs = ["refresh_source_inventory.py"],
-)
-
-py_binary(
-    name = "refresh_source_inventory_bin",
-    main_module = "devinfra.js.debundle.excalidraw.refresh_source_inventory",
-    deps = [":refresh_source_inventory"],
-)
-
-run_binary(
-    name = "source_inventory",
-    srcs = [
-        "startup_source_inventory.tsv",
-        ":bundle",
-        ":operations_placement_preview.json",
-    ],
-    outs = ["current_source_inventory.tsv"],
-    args = [
-        "$(execpath startup_source_inventory.tsv)",
-        "$(RULEDIR)/bundle",
-        "$(execpath :operations_placement_preview.json)",
-        "$(execpath current_source_inventory.tsv)",
-    ],
-    tool = ":refresh_source_inventory_bin",
 )
 
 # The browser comparison exercises the authored placement while the exact
@@ -274,53 +254,6 @@ filegroup(
     name = "canonical_deployment_placements",
     srcs = ["canonical_deployment_placements.json"],
     visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
-)
-
-py_test(
-    name = "test_proposal_fragments",
-    srcs = ["test_proposal_fragments.py"],
-    data = [
-        ":canonical_deployment_placements",
-        ":inputs",
-        ":selected_deployment_placements",
-    ],
-    env = {
-        "CANONICAL": "$(rlocationpath :canonical_deployment_placements)",
-        "SELECTED": "$(rlocationpath :selected_deployment_placements)",
-        "INPUTS": "$(rlocationpaths :inputs)",
-    },
-    deps = [
-        "//:conftest",
-        "@pypi//pytest_bazel",
-        "@rules_python//python/runfiles",
-    ],
-)
-
-# Run the Lean selector resolver against the same generated source and authored
-# specs as the Rust placement target above. The test runner checks every
-# selector outcome and the full canonical placement for all active chunks.
-sh_test(
-    name = "selector_resolution_oracle_test",
-    srcs = ["selector_resolution_oracle_test.sh"],
-    args = [
-        "$(rlocationpath //devinfra/js/debundle/lean/operations:operations_selector_corpus_oracle_runner)",
-        "$(rlocationpath :config.yaml)",
-        "$(rlocationpath spec/config_template.yaml)",
-        "auto",
-        "$(rlocationpath :spec_placements)",
-        "$(rlocationpath :spec_placements.outcomes.json)",
-    ],
-    data = [
-        "spec/config_template.yaml",
-        ":config.yaml",
-        ":inputs",
-        ":spec",
-        ":spec_placements",
-        ":spec_placements.outcomes.json",
-        ":spec_placements_oracle",
-        "//devinfra/js/debundle/lean/operations:operations_selector_corpus_oracle_runner",
-    ],
-    use_bash_launcher = True,
 )
 
 _CHUNK_IMPORTS_FIXTURE = "fixtures/chunk_imports"

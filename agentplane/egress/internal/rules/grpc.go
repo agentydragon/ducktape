@@ -12,11 +12,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 // Service projects the admitted caller's effective egress rules.
@@ -37,7 +37,7 @@ func (s *Service) GetRules(ctx context.Context, _ *egressrulespb.GetRulesRequest
 	response := &egressrulespb.GetRulesResponse{}
 	if admitted, ok := admission.(auth.IdentityAdmission); ok {
 		identity := admitted.Caller.Identity
-		subject = reader.Identity{Name: identity.Name, UID: types.UID(identity.UID)}
+		subject = reader.Identity(identity)
 		response.Caller = &egressrulespb.GetRulesResponse_Identity{Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}}
 	} else {
 		principal, err := auth.Caller(ctx)
@@ -76,6 +76,12 @@ func policiesOf(policies []policy.EffectivePolicy) ([]*egressrulespb.Policy, err
 
 func ruleOf(effective policy.EffectiveRule) (*egressrulespb.Rule, error) {
 	rule := &egressrulespb.Rule{Hosts: effective.Rule.Hosts, Methods: stringListOf(effective.Rule.Methods)}
+	if pg := effective.Rule.Postgres; pg != nil {
+		rule.Postgres = &egressrulespb.PostgresRule{
+			Host: pg.Host, Port: uint32(pg.Port), Databases: pg.Databases, Username: pg.Username,
+			ClusterInternal: pg.ClusterInternal,
+		}
+	}
 	if effective.Rule.Paths != nil {
 		patterns := make([]string, len(effective.Rule.Paths))
 		for i, glob := range effective.Rule.Paths {
@@ -96,6 +102,9 @@ func ruleOf(effective policy.EffectiveRule) (*egressrulespb.Rule, error) {
 // CredentialOf exposes only presentation metadata and the account an impersonation credential acts
 // as, never a Secret reference or a value.
 func CredentialOf(credential resources.Credential) (*egressrulespb.Credential, error) {
+	if credential.UID == "" || credential.UID == policyapi.UnresolvedCredentialUID {
+		return nil, fmt.Errorf("EgressCredential %q has no resolved UID", credential.Name)
+	}
 	out := &egressrulespb.Credential{Uid: credential.UID, Name: credential.Name, Description: credential.Description, Placeholder: credential.Placeholder(), Targets: make([]*egressrulespb.Target, len(credential.Targets))}
 	if account, ok := credential.Source.(resources.KubernetesServiceAccount); ok {
 		out.KubernetesServiceAccount = &identitypb.ServiceAccount{Namespace: account.Namespace, Name: account.Name}
@@ -150,6 +159,8 @@ func targetMethodOf(method egressapi.TargetMethod) (egressrulespb.Target_Method,
 		return egressrulespb.Target_METHOD_BASIC_WHOLE, nil
 	case egressapi.JSONField:
 		return egressrulespb.Target_METHOD_JSON_FIELD, nil
+	case egressapi.PostgresPassword:
+		return egressrulespb.Target_METHOD_POSTGRES_PASSWORD, nil
 	}
 	return 0, fmt.Errorf("target method %q has no gRPC counterpart", method)
 }

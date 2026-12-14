@@ -1,6 +1,6 @@
 // Programs for `differential.mjs`, for what the generator rarely writes. Each runs in Node and in the model and must
 // print the same and end the same way. A case with `end: "unknown"` uses a value of the host that the model has no
-// rule for (`allowHost`) or an operation the model leaves to the host. `expectedStop` also checks the reason,
+// rule for (`allowHost`) or an operation the model leaves to the host. `expectedStop` pins the statement, reason,
 // how much of the recording was consumed, and the output prefix.
 export const inheritanceCases = [
   {
@@ -165,8 +165,9 @@ export const inheritanceCases = [
       console.log(new Leaf().write(), Derived.prototype.hidden);
     `,
   },
-  {
-    name: "super assignment rejects read-only, getter-only and receiver-accessor properties",
+  ...["fixed", "computed", "receiverFixed", "receiverAccessor"].map((method) => ({
+    name: `super assignment rejects ${method} with TypeError`,
+    end: "throw",
     source: `
       class Base { get computed() { return 1; } }
       Object.defineProperty(Base.prototype, "fixed", { value: 1 });
@@ -179,12 +180,10 @@ export const inheritanceCases = [
           super.own = 2;
         }
       }
-      for (const name of ["fixed", "computed", "receiverFixed", "receiverAccessor"]) {
-        try { new Derived()[name](); console.log(name, "assigned"); } catch (e) { console.log(name, e instanceof TypeError); }
-      }
-      console.log(Base.prototype.fixed);
+      try { new Derived()["${method}"](); }
+      finally { console.log(Base.prototype.fixed, "${method}"); }
     `,
-  },
+  })),
   {
     name: "compound and update super assignment read through the parent and write to the receiver",
     source: `
@@ -204,10 +203,10 @@ export const inheritanceCases = [
           super.label ||= "unused";
           this.bonus = 3;
           super.score *= 2;
-          return [old, this.count, Base.prototype.count, this.label, this.saved, reads].join(",");
+          console.log(old, this.count, Base.prototype.count, this.label, this.saved, reads);
         }
       }
-      console.log(new Derived().run());
+      new Derived().run();
     `,
   },
 ];
@@ -300,6 +299,15 @@ function roundingBoundaryStrings() {
       return [decimal, `-${decimal}`];
     });
   });
+}
+
+// Node 22 exposes nodejs.dispose rather than the standard well-known symbol.
+function disposeBoundary(region) {
+  if (Symbol.dispose?.description === "Symbol.dispose") return {};
+  return {
+    end: "unknown",
+    expectedStop: { region, detail: "unsupported host reference %Symbol%.dispose", left: 0, out: ["before"] },
+  };
 }
 
 export const cases = [
@@ -767,8 +775,9 @@ export const cases = [
   },
   {
     name: "Object.create with a null prototype refuses unmodeled property descriptors",
-    source: `console.log(Object.create(null, { x: { value: 7 } }).x);`,
+    source: `console.log("before"); console.log(Object.create(null, { x: { value: 7 } }).x);`,
     end: "unknown",
+    expectedStop: { region: 2, detail: "Object.create with properties", left: 0, out: ["before"] },
   },
   {
     name: "setPrototypeOf: a new chain, a cycle, a primitive",
@@ -840,10 +849,16 @@ export const cases = [
     `,
   },
   {
+    name: "array push is an opaque host value",
+    source: `const a = []; console.log(a.length); console.log(typeof a.push);`,
+    end: "unknown",
+    expectedStop: { region: 3, detail: "host value Array.prototype.push is inspected", left: 0, out: ["0"] },
+  },
+  {
     name: "arrays: literals, indices, length",
     source: `
       const a = [1, "two", [3]];
-      console.log(a[0], a[1], a[2][0], a.length, a[3], a["1"], 1 in a, 5 in a, typeof a, typeof a.push);
+      console.log(a[0], a[1], a[2][0], a.length, a[3], a["1"], 1 in a, 5 in a, typeof a);
       console.log(delete a[0], a[0], a.length, Object.getPrototypeOf(a) === Object.getPrototypeOf([]));
     `,
   },
@@ -865,6 +880,53 @@ export const cases = [
       console.log("a" < "b", "a" < "B", "10" < "9", 10 < "9", "x" < 1, null <= 0, undefined <= 0, "abc" >= "ab", 2 > "1");
       console.log(!"", !"0", !0, !NaN, !null, !{}, !-0, void 0, typeof void 0, "abc".length, "abc"[1], "é".length);
       console.log(null ?? "n", undefined ?? "u", 0 ?? "z", 0 || "o", 1 && "a", "" && "never", String(null), \`\${1}-\${true}-\${null}\`);
+    `,
+  },
+  {
+    name: "exponentiation gives the values the specification fixes and exact integer powers",
+    end: "normal",
+    source: `
+      console.log(2 ** 10, (-2) ** 3, 2 ** -0, NaN ** 0, 1 ** Infinity, (-1) ** -Infinity, (-8) ** 0.5);
+      console.log(0 ** -1, (-0) ** -3, (-0) ** 3, (-0) ** 2, Infinity ** -2, (-Infinity) ** 3, 0.5 ** Infinity);
+      let x = 3;
+      x **= 2;
+      console.log(x, 3 ** 33);
+    `,
+  },
+  {
+    name: "BigInt arithmetic, comparison and mixing",
+    end: "normal",
+    source: `
+      console.log(10n ** 20n, 7n / 2n, -7n / 2n, -7n % 2n, 5n & -3n, -5n | 2n, 5n ^ -1n, 1n << 70n, -9n >> 2n, -(3n), ~5n);
+      console.log(1n < 2, 2n > 1.5, 1n == 1, 1n == "1", 0n == "", 2n < "3", 3n < "x", 1n + "x", typeof 1n, 0n ? 1 : 2);
+      let b = 5n;
+      b++;
+      console.log(b, b--, b, -b);
+      let mixed = "no";
+      try {
+        1n + 1;
+      } catch (e) {
+        mixed = "yes";
+      }
+      let zero = "no";
+      try {
+        1n / 0n;
+      } catch (e) {
+        zero = "yes";
+      }
+      console.log(mixed, zero);
+    `,
+  },
+  {
+    name: "String converts a symbol to its descriptive string",
+    source: `
+      let caught = "no";
+      try {
+        console.log(String(Symbol.iterator), String(Symbol.toPrimitive), String(1), String(null));
+      } catch (e) {
+        caught = "yes";
+      }
+      console.log(caught);
     `,
   },
   {
@@ -968,6 +1030,7 @@ export const cases = [
     source: `console.log("before"); const r = JSON.stringify(4); console.log("after", r);`,
     allowHost: true,
     end: "unknown",
+    expectedStop: { region: 2, detail: "unsupported host reference JSON.stringify", left: 0, out: ["before"] },
   },
   {
     // The specification fixes the base before the right-hand side; V8 reads it again on the write.
@@ -985,11 +1048,7 @@ export const cases = [
       console.log(new Derived().write());
     `,
     end: "unknown",
-    expectedStop: {
-      detail: "the right-hand side changed the super base",
-      left: 0,
-      out: ["before"],
-    },
+    expectedStop: { region: 5, detail: "the right-hand side changed the super base", left: 0, out: ["before"] },
   },
   {
     name: "indirect eval stops replay after evaluating its argument",
@@ -999,11 +1058,7 @@ export const cases = [
       console.log("after", Math.abs(value));
     `,
     end: "unknown",
-    expectedStop: {
-      detail: "host function eval is called",
-      left: 1,
-      out: ["before"],
-    },
+    expectedStop: { region: 2, detail: "host function eval is called", left: 1, out: ["before"] },
   },
   {
     name: "the world: methods of a string",
@@ -1016,6 +1071,30 @@ export const cases = [
       console.log("ab".repeat(3), "a-b-c".replace("-", "+"), "a-b-c".replaceAll("-", "+"), "abc".concat(1, null, true));
       console.log("b".localeCompare("a"), "x".search("x"), "\u00e9".normalize("NFD").length, t.length, t[0], t[99]);
     `,
+  },
+  {
+    name: "String.codePointAt combines pairs and preserves lone surrogates",
+    source: `
+      const pair = String.fromCharCode(0xd83d, 0xde00);
+      const isolated = String.fromCharCode(0xd83d, 65, 0xdc00);
+      console.log(pair.codePointAt(0), pair.codePointAt(1), pair.codePointAt(2));
+      console.log(isolated.codePointAt(0), isolated.codePointAt(1), isolated.codePointAt(2));
+      console.log("a".codePointAt(-0.5), "a".codePointAt(1));
+    `,
+  },
+  {
+    name: "String.codePointAt keeps object index coercion unknown",
+    source: `
+      console.log("before");
+      "a".codePointAt({ valueOf() { return 0; } });
+    `,
+    end: "unknown",
+    expectedStop: {
+      region: 2,
+      detail: "host function String.prototype.codePointAt is called",
+      left: 0,
+      out: ["before"],
+    },
   },
   {
     name: "the world: numbers, Math and the parsing functions",
@@ -1056,6 +1135,12 @@ export const cases = [
     name: "a method of a string called on an object hands the host an object",
     source: `const o = { upper: "x".toUpperCase }; console.log("before"); o.upper();`,
     end: "unknown",
+    expectedStop: {
+      region: 3,
+      detail: "host function String.prototype.toUpperCase is called",
+      left: 0,
+      out: ["before"],
+    },
   },
   {
     name: "a property a string does not have is looked up on Object.prototype",
@@ -1132,7 +1217,7 @@ export const cases = [
     name: "a native host call with a fresh symbol stops at the boundary",
     source: `console.log("before"); Boolean(Symbol());`,
     end: "unknown",
-    expectedStop: { detail: "a fresh symbol crosses the opaque host boundary", left: 0, out: ["before"] },
+    expectedStop: { region: 2, detail: "a fresh symbol crosses the opaque host boundary", left: 0, out: ["before"] },
   },
   {
     name: "a thrown iterator symbol stays distinct from a string",
@@ -1143,7 +1228,7 @@ export const cases = [
     name: "a native host call with an iterator symbol argument stops at the boundary",
     source: `console.log("before"); Boolean(Symbol.iterator);`,
     end: "unknown",
-    expectedStop: { detail: "Symbol.iterator crosses the opaque host boundary", left: 0, out: ["before"] },
+    expectedStop: { region: 2, detail: "Symbol.iterator crosses the opaque host boundary", left: 0, out: ["before"] },
   },
   {
     name: "the intrinsic Symbol supplies each modeled well-known symbol, read directly or through an alias",
@@ -1161,6 +1246,7 @@ export const cases = [
     // A realm with explicit resource management has the well-known symbols; Node 22 has its own
     // `nodejs.dispose` symbols instead, and the model stops at the read.
     name: "explicit resource management's symbols come from the host",
+    ...disposeBoundary(3),
     source: `
       console.log("before");
       const S = Symbol;
@@ -1199,12 +1285,13 @@ export const cases = [
     name: "Symbol.for of an object key is unknown code",
     source: `console.log("before"); Symbol.for({ toString() { return "key"; } });`,
     end: "unknown",
-    expectedStop: { detail: "an object is converted to a primitive", left: 0, out: ["before"] },
+    expectedStop: { region: 2, detail: "an object is converted to a primitive", left: 0, out: ["before"] },
   },
   {
     name: "an unmodeled member of the intrinsic Symbol is unknown code",
     source: `console.log("before"); const species = Symbol.species; console.log(typeof species);`,
     end: "unknown",
+    expectedStop: { region: 2, detail: "a property of host value %Symbol%", left: 0, out: ["before"] },
   },
   {
     name: "symbol-keyed class methods, getters and generators",
@@ -1235,8 +1322,60 @@ export const cases = [
     end: "normal",
   },
   {
+    name: "a generator call binds plain parameters and suspends at the start; resuming it stops",
+    source: `
+      let calls = 0;
+      function* g(a, b) { calls++; yield a; }
+      g.prototype.tag = "mine";
+      const it = g(1, 2);
+      console.log(typeof it, calls, Object.getPrototypeOf(it) === g.prototype, it.tag);
+      console.log("before next");
+      it.next();
+      console.log("after next");
+    `,
+    end: "unknown",
+    expectedStop: {
+      region: 7,
+      detail: "resuming a generator requires suspension semantics",
+      left: 0,
+      out: ["object 0 true mine", "before next"],
+    },
+  },
+  {
+    name: "generator methods make distinct suspended generators and are not constructors",
+    source: `
+      function* g(x) {}
+      try { new g(); } catch (e) { console.log("not a constructor"); }
+      const o = { *m(y) { yield y; } };
+      const a = o.m(1), b = o.m(2);
+      console.log(a !== b, Object.getPrototypeOf(a) === o.m.prototype);
+      console.log(Object.getPrototypeOf(o.m.prototype) === Object.getPrototypeOf(g.prototype));
+      class C { static *s(z) {} }
+      console.log(Object.getPrototypeOf(C.s(0)) === C.s.prototype);
+    `,
+    end: "normal",
+  },
+  {
+    name: "a generator whose parameter default runs code stops at the call",
+    source: `
+      let seen = 0;
+      function* d(x = seen++) { yield x; }
+      console.log("before");
+      d();
+      console.log(seen);
+    `,
+    end: "unknown",
+    expectedStop: {
+      region: 4,
+      detail: "deferred function d: generator parameter binding runs code",
+      left: 0,
+      out: ["before"],
+    },
+  },
+  {
     // Node 22 has its own `nodejs.dispose` symbols; the model stops at their reads there.
     name: "dispose symbols key class methods",
+    ...disposeBoundary(2),
     source: `
       console.log("before");
       class Stream {
@@ -1292,12 +1431,13 @@ export const cases = [
       console.log(Keyed.named);
     `,
     end: "unknown",
-    expectedStop: { detail: "an object is converted to a primitive", left: 0, out: ["before"] },
+    expectedStop: { region: 3, detail: "an object is converted to a primitive", left: 0, out: ["before"] },
   },
   {
     name: "the host is handed an object",
     source: `console.log("abc".slice(1)); console.log("abc".replace("b", () => "x"));`,
     end: "unknown",
+    expectedStop: { region: 2, detail: "host function String.prototype.replace is called", left: 0, out: ["bc"] },
   },
   {
     name: "host recordings preserve supplementary receivers, arguments and results",
@@ -1326,12 +1466,13 @@ export const cases = [
     name: "console.log of an isolated surrogate is left to the host",
     source: `console.log("before"); console.log(String.fromCharCode(0xdc00));`,
     end: "unknown",
-    expectedStop: { detail: "console.log writes an isolated UTF-16 surrogate", left: 0, out: ["before"] },
+    expectedStop: { region: 2, detail: "console.log writes an isolated UTF-16 surrogate", left: 0, out: ["before"] },
   },
   {
     name: "a member of a host global the world does not answer for",
     source: `console.log(Math.abs(-1)); console.log(Math.E);`,
     end: "unknown",
+    expectedStop: { region: 2, detail: "unsupported host reference %Math%.E", left: 0, out: ["1"] },
   },
   {
     name: "a host function is a value: stored, passed, called later",
@@ -1355,26 +1496,193 @@ export const cases = [
     name: "a method of Object.prototype is host code",
     source: `console.log("before"); ({}).hasOwnProperty("a");`,
     end: "unknown",
+    expectedStop: {
+      region: 2,
+      detail: "host function Object.prototype.hasOwnProperty is called",
+      left: 0,
+      out: ["before"],
+    },
   },
   {
-    name: "the conversion of an object to a primitive is not modelled",
+    name: "object addition converts an object through valueOf",
     source: `console.log("before"); const o = { valueOf() { return 1; } }; console.log(o + 1);`,
+    end: "normal",
+  },
+  {
+    name: "object addition stops when valueOf reads an unanswered host property",
+    source: `console.log("before"); const o = { valueOf() { return Math.E; } }; console.log(o + 1);`,
     end: "unknown",
+    expectedStop: { region: 3, detail: "unsupported host reference %Math%.E", left: 0, out: ["before"] },
   },
   {
     name: "console.log of an object is the host's formatting",
     source: `console.log("before"); console.log({});`,
     end: "unknown",
+    expectedStop: { region: 2, detail: "console.log writes an object", left: 0, out: ["before"] },
   },
   {
     name: "a caught engine error is opaque",
     source: `try { null.x; } catch (e) { console.log(typeof e); console.log(e.message); }`,
     end: "unknown",
+    expectedStop: { region: 1, detail: "a property of an engine error", left: 0, out: ["object"] },
   },
   {
     name: "a sparse index write grows length and leaves intermediate properties absent",
     source: `const a = [1]; a[3] = 9; console.log(a.length, 1 in a, 2 in a, a[3]);
       a[1] = undefined; console.log(a.length, 1 in a, 2 in a);`,
+    end: "normal",
+  },
+  {
+    // Node's recording includes what its jobs print later, and the model ends with them pending, so the
+    // continuations print nothing.
+    name: "an async function runs to its first await and returns its pending promise",
+    source: `
+      async function first(x) {
+        console.log("start", x);
+        const y = await x;
+        return y;
+      }
+      async function inner() { return 4; }
+      async function second() {
+        let v = 1;
+        await inner();
+        v = 2;
+      }
+      const p = first(3);
+      const q = second();
+      console.log("caller", typeof p, p !== q);
+    `,
+    end: "normal",
+  },
+  {
+    name: "a return before the first await settles the promise synchronously",
+    source: `
+      async function early(flag) {
+        if (flag) return "early";
+        await 0;
+      }
+      const p = early(true);
+      const q = early(false);
+      console.log(typeof p, p !== q);
+    `,
+    end: "normal",
+  },
+  {
+    name: "await of a thenable object stops before reading then",
+    source: `
+      async function run() {
+        console.log("before");
+        await { get then() { console.log("then read"); } };
+      }
+      run();
+    `,
+    end: "unknown",
+    expectedStop: {
+      region: 2,
+      detail: "await of an object other than an intrinsic Promise requires thenable semantics",
+      left: 0,
+      out: ["before"],
+    },
+  },
+];
+
+// Programs whose `await` continuations run: only the machine that suspends (`differential.mjs --suspend`) runs the
+// queued jobs, so only it prints what they print, as Node does.
+export const suspendCases = [
+  {
+    name: "await expressions inside larger expressions resume in order",
+    source: `
+      async function add(a) {
+        console.log("in", a);
+        const b = (await a) + (await 2);
+        console.log("sum", b);
+        return b;
+      }
+      async function main() {
+        const r = await add(1);
+        console.log("result", r);
+      }
+      main();
+      console.log("sync end");
+    `,
+    end: "normal",
+  },
+  {
+    name: "a rejection resumes into the catch and finally frames of the awaiting function",
+    source: `
+      async function fail() {
+        await 0;
+        throw "boom";
+      }
+      async function run() {
+        try {
+          await fail();
+          console.log("not reached");
+        } catch (e) {
+          console.log("caught", e);
+        } finally {
+          console.log("finally");
+        }
+        return "done";
+      }
+      async function main() { console.log(await run()); }
+      main();
+      console.log("first");
+    `,
+    end: "normal",
+  },
+  {
+    name: "await inside a loop keeps the loop's frames",
+    source: `
+      async function count() {
+        let s = 0;
+        for (let i = 0; i < 3; i++) {
+          s += await i;
+          console.log("step", i, s);
+        }
+        return s;
+      }
+      async function main() { console.log("total", await count()); }
+      main();
+      console.log("start");
+    `,
+    end: "normal",
+  },
+  {
+    name: "two async functions interleave through the job queue",
+    source: `
+      async function a() { console.log("a1"); await null; console.log("a2"); await null; console.log("a3"); }
+      async function b() { console.log("b1"); await null; console.log("b2"); }
+      a();
+      b();
+      console.log("sync");
+    `,
+    end: "normal",
+  },
+  {
+    name: "await statements write their targets when they resume",
+    source: `
+      async function targets(p) {
+        const c = await p;
+        let l = await (c + 1);
+        var v = await (l + 1);
+        let assigned = 0;
+        assigned = await (v + 1);
+        await console.log("discarded");
+        console.log(c, l, v, assigned);
+      }
+      targets(1);
+      console.log("caller");
+    `,
+    end: "normal",
+  },
+  {
+    name: "an async arrow with an expression body awaits",
+    source: `
+      const double = async (x) => (await x) * 2;
+      async function main() { console.log("doubled", await double(4)); }
+      main();
+    `,
     end: "normal",
   },
 ];

@@ -39,7 +39,10 @@ func PrepareCompaction(params RequestParams, config Config, previousMessageID, r
 		return nil, &protocol.KnownFailureError{Evidence: map[string]any{"reason": "no settled prefix remains after keeping recent turns"}}
 	}
 	originalContext := params.Context.Clone().(*Context)
-	prefix := &Context{messages: originalContext.messages[:cut:cut]}
+	prefix := &Context{}
+	if err := prefix.AppendContextRecords(originalContext.messages[:cut]); err != nil {
+		return nil, err
+	}
 	if err := prefix.CheckSettled(); err != nil {
 		return nil, err
 	}
@@ -78,10 +81,10 @@ func (p *CompactionPlan) Apply(records []json.RawMessage, audit *Audit, events [
 	if len(records) != 1 {
 		return reject("compaction must produce exactly one signed compaction message")
 	}
-	if err := validateAnthropicMessage(records[0]); err != nil {
+	fields := messageFields(records[0])
+	if err := (&toolIndex{}).validate(fields, 1); err != nil {
 		return reject("compaction response is not a valid native message")
 	}
-	fields := messageFields(records[0])
 	if roleOf(fields) != RoleAssistant || stopReasonOf(fields) != StopCompaction {
 		return reject("compaction must produce exactly one signed compaction message")
 	}
@@ -90,7 +93,7 @@ func (p *CompactionPlan) Apply(records []json.RawMessage, audit *Audit, events [
 		return reject("compaction must produce exactly one signed compaction block")
 	}
 	var block map[string]json.RawMessage
-	if err := json.Unmarshal(blocks[0], &block); err != nil || blockTypeOf(block) != BlockCompaction || rawString(block, "content") == "" || rawString(block, "signature") == "" {
+	if err := json.Unmarshal(blocks[0], &block); err != nil || blockTypeOf(block) != BlockCompaction {
 		return reject("compaction must produce exactly one signed compaction block")
 	}
 	handoff := protocol.ContextRecord{
@@ -98,7 +101,9 @@ func (p *CompactionPlan) Apply(records []json.RawMessage, audit *Audit, events [
 		Origin: protocol.RecordOrigin{Kind: protocol.RecordOriginCompaction, SourceID: intentID},
 	}
 	replacement := &Context{messages: []protocol.ContextRecord{handoff}, PendingEffort: cloneString(p.original.PendingEffort)}
-	replacement.messages = append(replacement.messages, p.original.messages[p.cut:]...)
+	if err := replacement.AppendContextRecords(p.original.messages[p.cut:]); err != nil {
+		return nil, err
+	}
 	if p.restoreEffort != nil {
 		replacement.PendingEffort = cloneString(p.restoreEffort)
 	}

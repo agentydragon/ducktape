@@ -36,6 +36,6 @@ source_matches:
     bindings: [StoreIncrementEvent]
 
 imports:
-  # Use store.ts's request for the change classes so the cycle initializes
-  # AppStateChange before getObservedAppState.
+  # Enter Emitter through store so the cycle initializes the change classes first.
+  - module: packages/excalidraw/emitter
   - module: packages/excalidraw/change

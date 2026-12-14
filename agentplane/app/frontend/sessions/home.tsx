@@ -6,9 +6,11 @@ import type { JSX } from "react";
 import { Link } from "react-router";
 
 import { ThreadList } from "./thread_list";
+import { useDetailedThreadListing } from "./live";
 import { TopbarActions, TopbarTitle } from "../shell/topbar";
 
 export function Home(): JSX.Element {
+  useDetailedThreadListing();
   return (
     <section aria-label="Sandboxes and threads">
       <TopbarTitle>

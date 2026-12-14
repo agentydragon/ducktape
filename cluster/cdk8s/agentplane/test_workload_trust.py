@@ -3,7 +3,7 @@ verifier, of a client or a server SVID, trusts that CA alone."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -30,10 +30,10 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
-from cluster.cdk8s.agentplane import egress, runner_gateway, staging
+from cluster.cdk8s.agentplane import egress, mounted_settings, runner_gateway, staging
 from cluster.cdk8s.agentplane.sandbox_pod import SIDECAR_SETTINGS_VOLUME_NAME
 from cluster.cdk8s.cert_manager import cluster_ca
-from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
+from cluster.cdk8s.testing.manifests import find_resource
 
 Body = dict[str, Any]
 
@@ -163,7 +163,7 @@ def _assert_mounted_tls(
 
 def test_mcp_tls_listener_uses_its_mounted_certificate_and_only_admits_app(staging_manifests: list[Body]) -> None:
     container, mounts = _service_container(staging_manifests, "mcp-edge")
-    settings = config_map_yaml(staging_manifests, "mcp-edge-settings", "settings.yaml")
+    settings = mounted_settings.mcp_edge(staging_manifests)
     tls = settings["rpc_tls"]
     assert settings["operator_services"] == [APP_URI]
     _assert_mounted_tls(staging_manifests, mounts, tls, MCP_EDGE_URI, ca_field="client_ca_file")
@@ -187,24 +187,25 @@ def test_mcp_tls_listener_uses_its_mounted_certificate_and_only_admits_app(stagi
 
 
 @pytest.mark.parametrize(
-    ("deployment", "settings_map", "settings_key", "client_uri"),
+    ("deployment", "read_settings", "client_uri"),
     [
-        ("mcp-edge", "mcp-edge-settings", "settings.yaml", MCP_EDGE_URI),
-        ("history-service", "history-service-config", "config.yaml", HISTORY_SERVICE_URI),
-        ("llm-ingress", "llm-ingress-settings", "settings.yaml", LLM_INGRESS_URI),
-        ("notifications", "notifications-settings", "settings.yaml", NOTIFICATIONS_URI),
-        (egress.NAME, "egress-go-settings", "settings.yaml", EGRESS_PROXY_URI),
-        ("actions", "actions-settings", "settings.yaml", ACTIONS_URI),
+        ("mcp-edge", mounted_settings.mcp_edge, MCP_EDGE_URI),
+        ("history-service", mounted_settings.history, HISTORY_SERVICE_URI),
+        ("llm-ingress", mounted_settings.llm_ingress, LLM_INGRESS_URI),
+        ("notifications", mounted_settings.notifications, NOTIFICATIONS_URI),
+        (egress.NAME, mounted_settings.egress, EGRESS_PROXY_URI),
+        ("actions", mounted_settings.actions, ACTIONS_URI),
         # The Session Dispatcher calls out only as the gateway Sessions SVID.
-        (runner_gateway.NAME, "sessions-settings", "settings.yaml", GATEWAY_SESSIONS_URI),
-        ("environments", "environments-settings", "config.yaml", SANDBOX_CONTROLLER_URI),
+        (runner_gateway.NAME, mounted_settings.sessions, GATEWAY_SESSIONS_URI),
+        ("environments", mounted_settings.environments, SANDBOX_CONTROLLER_URI),
     ],
 )
 def test_service_reaches_policy_service_as_itself(
-    staging_manifests: list[Body], deployment: str, settings_map: str, settings_key: str, client_uri: str
+    staging_manifests: list[Body], deployment: str, read_settings: Callable[[list[Body]], Body], client_uri: str
 ) -> None:
     _, mounts = _service_container(staging_manifests, deployment)
-    peer = config_map_yaml(staging_manifests, settings_map, settings_key)["policy_service"]
+    settings = read_settings(staging_manifests)
+    peer = settings["policy_service"]
     _assert_mounted_tls(staging_manifests, mounts, peer["tls"], client_uri)
     assert peer["tls"]["client_uri"] == client_uri
     assert peer["tls"]["server_uri"] == POLICY_CONTROLLER_URI
@@ -213,7 +214,7 @@ def test_service_reaches_policy_service_as_itself(
     assert host == f"{service['metadata']['name']}.{service['metadata']['namespace']}.svc.cluster.local"
     tls_port = one(p for p in service["spec"]["ports"] if p["port"] == int(port))
     assert tls_port["name"] == "grpc-tls"
-    policy = config_map_yaml(staging_manifests, "policy-controller-settings", "config.yaml")
+    policy = mounted_settings.policy_controller(staging_manifests)
     assert client_uri in policy["reader_services"]
     outbound = find_resource(staging_manifests, "CiliumNetworkPolicy", deployment)["spec"]["egress"]
     assert any(
@@ -225,7 +226,7 @@ def test_service_reaches_policy_service_as_itself(
 
 def test_policy_service_exposes_its_tls_listener_to_the_app(staging_manifests: list[Body]) -> None:
     container, mounts = _service_container(staging_manifests, "policy-controller")
-    settings = config_map_yaml(staging_manifests, "policy-controller-settings", "config.yaml")
+    settings = mounted_settings.policy_controller(staging_manifests)
     tls = settings["grpc_tls"]
     assert set(settings["reader_services"]) == {
         ACTIONS_URI,
@@ -249,7 +250,7 @@ def test_policy_service_exposes_its_tls_listener_to_the_app(staging_manifests: l
     assert {p["name"]: p["containerPort"] for p in container["ports"]} == {**exposed, "health": health}
     service = find_resource(staging_manifests, "Service", "policy-controller")
     assert {p["name"]: p["targetPort"] for p in service["spec"]["ports"]} == exposed
-    app = config_map_yaml(staging_manifests, "app-config", "config.yaml")
+    app = mounted_settings.app(staging_manifests)
     assert int(app["policy_service_target"].rsplit(":", 1)[1]) == one(
         p["port"] for p in service["spec"]["ports"] if p["name"] == "grpc-tls"
     )
@@ -262,7 +263,7 @@ def test_policy_service_exposes_its_tls_listener_to_the_app(staging_manifests: l
 
 def test_notifications_calls_backends_with_its_mounted_service_svid(staging_manifests: list[Body]) -> None:
     _, mounts = _service_container(staging_manifests, "notifications")
-    settings = config_map_yaml(staging_manifests, "notifications-settings", "settings.yaml")
+    settings = mounted_settings.notifications(staging_manifests)
     for peer, server_uri in {"actions": ACTIONS_URI, "session_dispatcher": SESSION_DISPATCHER_URI}.items():
         assert "token_file" not in settings[peer]
         tls = settings[peer]["tls"]
@@ -273,7 +274,7 @@ def test_notifications_calls_backends_with_its_mounted_service_svid(staging_mani
 
 def test_app_service_calls_use_its_mounted_svid(staging_manifests: list[Body]) -> None:
     _, mounts = _service_container(staging_manifests, "app")
-    settings = config_map_yaml(staging_manifests, "app-config", "config.yaml")
+    settings = mounted_settings.app(staging_manifests)
     for name, server_uri in (
         ("egress_admin", EGRESS_PROXY_URI),
         ("session_dispatcher", SESSION_DISPATCHER_URI),

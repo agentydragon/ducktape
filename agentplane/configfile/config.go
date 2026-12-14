@@ -1,4 +1,4 @@
-// Package configfile decodes strict YAML settings files.
+// Package configfile decodes YAML settings files.
 package configfile
 
 import (
@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/go-viper/mapstructure/v2"
 	"gopkg.in/yaml.v3"
@@ -20,38 +21,84 @@ var (
 
 // MapstructureOptions preserves the few mapping differences used by existing services.
 type MapstructureOptions struct {
-	ExactFieldNames  bool
-	WeaklyTypedInput bool
+	ExactFieldNames     bool
+	WeaklyTypedInput    bool
+	IgnoreUnknownFields bool
+	// ForbiddenPaths rejects retired settings and runtime-only inputs even in permissive files.
+	ForbiddenPaths []string
 }
 
-// DecodeMapstructureFile reads a settings file, decodes one YAML mapping and rejects unknown fields.
+// DecodeMapstructureFile reads a settings file, decodes one YAML mapping and honors its unknown-field policy.
 func DecodeMapstructureFile(path string, result any, options MapstructureOptions) (map[string]any, error) {
 	contents, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	return DecodeMapstructureYAML(contents, result, options)
+	document, err := DecodeMapstructureYAML(contents, result, options)
+	return document.Fields, err
 }
 
-// DecodeMapstructureYAML decodes one mapping and rejects unknown fields. The text hook also supports
-// fields implementing encoding.TextUnmarshaler.
-func DecodeMapstructureYAML(contents []byte, result any, options MapstructureOptions) (map[string]any, error) {
-	decoder := yaml.NewDecoder(bytes.NewReader(contents))
-	var settings map[string]any
-	if err := decodeOne(decoder, &settings); err != nil {
-		return nil, err
-	}
+// Mapping retains source order for settings whose presentation depends on it.
+type Mapping struct {
+	Fields map[string]any
+	root   *yaml.Node
+	exact  bool
+}
 
-	if err := DecodeMapstructure(settings, result, options); err != nil {
-		return nil, err
+func (m *Mapping) UnmarshalYAML(node *yaml.Node) error {
+	m.root = node
+	return node.Decode(&m.Fields)
+}
+
+// SectionKeys lists keys written directly in a top-level mapping, preserving their spelling.
+func (m Mapping) SectionKeys(section string) []string {
+	if m.root == nil || m.root.Kind != yaml.MappingNode {
+		return nil
 	}
-	return settings, nil
+	for i := 0; i < len(m.root.Content); i += 2 {
+		key, value := m.root.Content[i], m.root.Content[i+1]
+		if key.Value != section && (m.exact || !strings.EqualFold(key.Value, section)) {
+			continue
+		}
+		if value.Kind != yaml.MappingNode {
+			return nil
+		}
+		keys := make([]string, 0, len(value.Content)/2)
+		for j := 0; j < len(value.Content); j += 2 {
+			keys = append(keys, value.Content[j].Value)
+		}
+		return keys
+	}
+	return nil
+}
+
+// DecodeMapstructureYAML decodes one mapping and honors its unknown-field policy.
+func DecodeMapstructureYAML(contents []byte, result any, options MapstructureOptions) (Mapping, error) {
+	decoder := yaml.NewDecoder(bytes.NewReader(contents))
+	document := Mapping{exact: options.ExactFieldNames}
+	if err := decodeOne(decoder, &document); err != nil {
+		return Mapping{}, err
+	}
+	if err := DecodeMapstructure(document.Fields, result, options); err != nil {
+		return Mapping{}, err
+	}
+	return document, nil
 }
 
 // DecodeMapstructure decodes a settings mapping after a caller has separated any specially decoded fields.
 func DecodeMapstructure(settings map[string]any, result any, options MapstructureOptions) error {
+	for _, path := range options.ForbiddenPaths {
+		fields := settings
+		parts := strings.Split(path, ".")
+		for _, part := range parts[:len(parts)-1] {
+			fields, _ = fields[part].(map[string]any)
+		}
+		if _, present := fields[parts[len(parts)-1]]; present {
+			return fmt.Errorf("settings file must not set %s", path)
+		}
+	}
 	decoderConfig := &mapstructure.DecoderConfig{
-		Result: result, TagName: "mapstructure", ErrorUnused: true,
+		Result: result, TagName: "mapstructure", ErrorUnused: !options.IgnoreUnknownFields,
 		WeaklyTypedInput: options.WeaklyTypedInput,
 		DecodeHook:       mapstructure.TextUnmarshallerHookFunc(),
 	}
@@ -80,14 +127,23 @@ func RedactMapstructureError(service string, err error) error {
 	}
 }
 
+// DecodeFile reads one YAML settings file, ignoring unknown fields and rejecting extra documents.
+func DecodeFile(path string, result any) error {
+	return decodeFile(path, result, false)
+}
+
 // DecodeKnownFieldsFile reads one YAML settings file, rejecting unknown fields and extra documents.
 func DecodeKnownFieldsFile(path string, result any) error {
+	return decodeFile(path, result, true)
+}
+
+func decodeFile(path string, result any, knownFields bool) error {
 	contents, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
 	decoder := yaml.NewDecoder(bytes.NewReader(contents))
-	decoder.KnownFields(true)
+	decoder.KnownFields(knownFields)
 	return decodeOne(decoder, result)
 }
 

@@ -1,6 +1,8 @@
 //! A local array content mutation must stay ordered before a separate reader.
 use analysis_model::DepKind;
-use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring, source_unit_for_ordinal};
+use debundle_e2e_graph_support::{
+    FixtureGraphExt, execution_for, node_at_ordinal, node_execution, source_unit_for_ordinal,
+};
 use debundle_e2e_support::*;
 use graph::report::DependencyGraphReport;
 use spec::{IntrinsicFamilies, IntrinsicFamily, IntrinsicsNeverWritten};
@@ -620,17 +622,8 @@ fn dense_array_primitive_push_does_not_invoke_published_callbacks() {
     ));
     assert_preserved_entry_output(&fixture, "1,2\n");
     let graph = fixture.dependency_graph();
-    let push = graph
-        .nodes
-        .iter()
-        .find(|node| node.statement_ordinal.0 == 2)
-        .expect("push unit");
-    assert!(
-        push.synchronous_execution
-            .as_ref()
-            .expect("execution report")
-            .complete
-    );
+    let push = node_at_ordinal(&graph, 2);
+    assert!(node_execution(push).complete);
     assert!(!push.purity.is_pure());
 }
 
@@ -654,11 +647,7 @@ fn primitive_push_composes_with_callable_effects_and_tracks_later_lengths() {
     assert_preserved_entry_output(&fixture, "2 4 1,2,1,2 42\n");
     let graph = fixture.dependency_graph();
     for binding in ["first", "second"] {
-        let node = node_declaring(&graph, binding);
-        let execution = node
-            .synchronous_execution
-            .as_ref()
-            .expect("execution report");
+        let execution = execution_for(&graph, binding);
         assert!(execution.complete, "{execution:#?}");
         let Some(BindingEffectAuthorityReport::OperationReceipt { receipt }) =
             &execution.binding_effect_authority
@@ -689,10 +678,7 @@ fn pooled_array_allocations_do_not_restore_descriptor_proofs() {
         );
         assert_preserved_entry_output(&fixture, "1 1\n");
         let graph = fixture.dependency_graph();
-        let execution = node_declaring(&graph, "result")
-            .synchronous_execution
-            .as_ref()
-            .expect("execution report");
+        let execution = execution_for(&graph, "result");
         assert_eq!(
             matches!(
                 execution.binding_effect_authority,

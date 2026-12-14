@@ -55,13 +55,13 @@ func TestPatternTimeoutStopsLaterAutoApproval(t *testing.T) {
 	}}}}}
 	provider := NewProvider(nil)
 	slow := map[string]any{"value": strings.Repeat("a", 96) + "!"}
-	if got := provider.Decide(t.Context(), bindings, action, slow); got == nil {
+	if got := provider.Decide(t.Context(), bindings, action, nil, slow); got == nil {
 		t.Fatal("provider returned nil")
 	} else if _, ok := got.(NoOpinion); !ok {
 		t.Fatalf("failed evaluation fell through to approval: %T", got)
 	}
 	// A true mismatch still lets the later independent rule approve.
-	if got := provider.Decide(t.Context(), bindings, action, map[string]any{"value": "aaaa"}); got == nil {
+	if got := provider.Decide(t.Context(), bindings, action, nil, map[string]any{"value": "aaaa"}); got == nil {
 		t.Fatal("provider returned nil")
 	} else if _, ok := got.(Allow); !ok {
 		t.Fatalf("normal mismatch did not allow later rule: %T", got)

@@ -10,12 +10,20 @@ import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
 import { annotateProgram, parseModule, resolveIdentifiers, topLevelStatements } from "../frontend/scope_metadata.mjs";
 
-function parse(code, file) {
-  try {
-    return parseModule(code, acorn.parse, eslintScope, { ecmaVersion: 2024, ignoreEval: true });
-  } catch (error) {
-    throw new Error(`${file}: ${error.message}`);
+// Only a located Acorn diagnostic is an input refusal. Scope analysis and annotation
+// run outside this boundary; even a SyntaxError there is an internal failure.
+export class UnsupportedSyntax extends SyntaxError {}
+
+export function parseSourceModule(code, file) {
+  function parseSource(source, options) {
+    try {
+      return acorn.parse(source, options);
+    } catch (error) {
+      if (!(error instanceof SyntaxError && Number.isInteger(error.pos))) throw error;
+      throw new UnsupportedSyntax(`${file}: ${error.message}`, { cause: error });
+    }
   }
+  return parseModule(code, parseSource, eslintScope, { ecmaVersion: 2024, ignoreEval: true });
 }
 
 /** Independently enumerate the body units for the untrusted pairing and diagnostic tools. */
@@ -56,7 +64,7 @@ export function resolveSource(known, file, spec) {
 
 /** A bundle's imports are all external. */
 export function frontBundle(file) {
-  return bundleFromParsed(parse(readFileSync(file, "utf8"), file));
+  return bundleFromParsed(parseSourceModule(readFileSync(file, "utf8"), file));
 }
 
 export function bundleFromParsed(parsed) {
@@ -73,7 +81,7 @@ export function frontTree(root, entry) {
   const files = listJs(root);
   const known = new Set(files);
   const modules = files.map((file) => {
-    const parsed = parse(readFileSync(path.join(root, file), "utf8"), file);
+    const parsed = parseSourceModule(readFileSync(path.join(root, file), "utf8"), file);
     const meaning = resolveIdentifiers(parsed, (spec) => resolveSource(known, file, spec).startsWith("ext:"));
     return { path: file, program: annotateProgram(parsed, meaning) };
   });

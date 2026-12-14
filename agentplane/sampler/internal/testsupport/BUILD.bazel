@@ -18,5 +18,6 @@ go_library(
         "//agentplane/sampler/protocol",
         "//agentplane/sampler/providers/anthropic",
         "//agentplane/sampler/providers/responses",
+        "@com_github_google_uuid//:uuid",
     ],
 )

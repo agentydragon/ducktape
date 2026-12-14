@@ -2,27 +2,22 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
 from datetime import date
 from decimal import Decimal
 
 import pytest
-import pytest_asyncio
 import pytest_bazel
-from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from finance.budget import sql_read_model
+from finance.budget.budget_fixtures import budget_config
 from finance.budget.classified_transaction import ClassifiedTransaction
 from finance.budget.schema import (
     AccountCondition,
     AllOfCondition,
     AmountCondition,
     AnyOfCondition,
-    BucketDef,
-    BucketKind,
     BudgetConfig,
-    BudgetSourceConfig,
     DateCondition,
     MatchOverride,
     MatchRule,
@@ -30,69 +25,16 @@ from finance.budget.schema import (
     MerchantSubstringRule,
     NameRegexCondition,
     NameSubstringCondition,
-    NameSubstringRule,
     Override,
-    PfcRule,
     Rule,
-    TransferDirection,
 )
 from finance.budget.wire import BudgetSnapshotResponse, BudgetTransactionsResponse
-from finance.plaid.db.models import AccountRow, LinkRow, TransactionRow, async_session_factory
-
-
-@pytest_asyncio.fixture
-async def session_factory(db_url: str) -> AsyncGenerator[async_sessionmaker[AsyncSession]]:
-    engine, factory = async_session_factory(db_url)
-    try:
-        yield factory
-    finally:
-        await engine.dispose()
-
-
-def _budget_config(overrides: tuple[Override, ...] = ()) -> BudgetConfig:
-    return BudgetConfig(
-        source=BudgetSourceConfig(plaid_account_ids=("checking",), coverage_starts=date(2026, 3, 15)),
-        buckets=(
-            BucketDef(id="custom", label="Custom", kind=BucketKind.EXPENSE, direction=TransferDirection.OUTFLOW),
-            BucketDef(
-                id="general_merchandise",
-                label="General merchandise",
-                kind=BucketKind.EXPENSE,
-                direction=TransferDirection.OUTFLOW,
-            ),
-            BucketDef(id="groceries", label="Groceries", kind=BucketKind.EXPENSE, direction=TransferDirection.OUTFLOW),
-            BucketDef(
-                id="transfers_out", label="Transfers out", kind=BucketKind.TRANSFER, direction=TransferDirection.OUTFLOW
-            ),
-            BucketDef(
-                id="transfers_in", label="Transfers in", kind=BucketKind.TRANSFER, direction=TransferDirection.INFLOW
-            ),
-            BucketDef(
-                id="tax_refunds", label="Tax refunds", kind=BucketKind.TRANSFER, direction=TransferDirection.INFLOW
-            ),
-            BucketDef(id="income", label="Income", kind=BucketKind.INCOME, direction=TransferDirection.INFLOW),
-            BucketDef(id="other", label="Other", kind=BucketKind.EXPENSE, direction=TransferDirection.OUTFLOW),
-            BucketDef(id="other_in", label="Other in", kind=BucketKind.INFLOW, direction=TransferDirection.INFLOW),
-        ),
-        default_outflow_bucket_id="other",
-        default_inflow_bucket_id="other_in",
-        rules=(
-            MerchantSubstringRule(pattern="Target", bucket_id="custom"),
-            NameSubstringRule(pattern="Wealthfront", bucket_id="transfers_in"),
-            # PFC fallbacks (previously supplied by the now-removed default-rules layer).
-            PfcRule(primary="TRANSFER_OUT", bucket_id="transfers_out"),
-            PfcRule(primary="FOOD_AND_DRINK", detailed="FOOD_AND_DRINK_GROCERIES", bucket_id="groceries"),
-            PfcRule(primary="INCOME", detailed="INCOME_TAX_REFUND", bucket_id="tax_refunds"),
-            PfcRule(primary="INCOME", bucket_id="income"),
-        ),
-        overrides=overrides,
-        lumpy_threshold_usd=Decimal(500),
-    )
+from finance.plaid.db.models import AccountRow, LinkRow, TransactionRow
 
 
 def _config_with_rules(rules: tuple[Rule, ...]) -> BudgetConfig:
-    """Same buckets as `_budget_config`, but with exactly `rules` (isolation for rule tests)."""
-    return _budget_config().model_copy(update={"rules": rules})
+    """Same buckets as `budget_config`, but with exactly `rules` (isolation for rule tests)."""
+    return budget_config().model_copy(update={"rules": rules})
 
 
 def _tx(
@@ -313,7 +255,7 @@ async def test_sql_budget_snapshot_preserves_classification_and_aggregation_sema
 ) -> None:
     await _seed_budget_rows(session_factory)
 
-    response = await _snapshot(session_factory, _budget_config())
+    response = await _snapshot(session_factory, budget_config())
 
     assert response.months == (date(2026, 3, 1), date(2026, 4, 1))
     assert _monthly_by_bucket(response) == {
@@ -352,7 +294,7 @@ async def test_sql_budget_readers_preserve_large_decimal_amounts_and_average(
     async with session_factory() as session:
         session.add(_tx("precision", on=date(2026, 4, 20), amount=precision_amount, name="Precision amount"))
         await session.commit()
-    config = _budget_config()
+    config = budget_config()
 
     snapshot = await _snapshot(session_factory, config)
     other = next(row for row in snapshot.monthly_by_bucket if row.bucket_id == "other")
@@ -371,7 +313,7 @@ async def test_sql_budget_drilldown_filters_in_sql_and_enriches_account_labels(
 ) -> None:
     await _seed_budget_rows(session_factory)
 
-    response = await _bucket_transactions(session_factory, _budget_config(), "transfers_in")
+    response = await _bucket_transactions(session_factory, budget_config(), "transfers_in")
 
     assert response.bucket_id == "transfers_in"
     assert [row.transaction_id for row in response.transactions] == ["wealthfront_in"]
@@ -384,14 +326,14 @@ async def test_sql_budget_drilldown_filters_in_sql_and_enriches_account_labels(
 
 async def test_sql_budget_drilldown_rejects_unknown_bucket(session_factory: async_sessionmaker[AsyncSession]) -> None:
     with pytest.raises(ValueError, match="unknown bucket_id"):
-        await _bucket_transactions(session_factory, _budget_config(), "missing")
+        await _bucket_transactions(session_factory, budget_config(), "missing")
 
 
 async def test_sql_budget_overrides_beat_rules_and_ignore_direction(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     await _seed_budget_rows(session_factory)
-    config = _budget_config(
+    config = budget_config(
         overrides=(
             # Pre-empts the `Target -> custom` rule.
             Override(transaction_id="target_preempt", bucket_id="groceries", note="2026-03-20 $40 TARGET STORE"),
@@ -412,7 +354,7 @@ async def test_sql_budget_overrides_beat_rules_and_ignore_direction(
 
 async def test_sql_budget_snapshot_reports_stale_overrides(session_factory: async_sessionmaker[AsyncSession]) -> None:
     await _seed_budget_rows(session_factory)
-    config = _budget_config(
+    config = budget_config(
         overrides=(
             Override(transaction_id="target_preempt", bucket_id="groceries", note="live row"),
             Override(transaction_id="removed_excluded", bucket_id="groceries", note="points at a removed row"),
@@ -509,7 +451,7 @@ async def test_read_all_classified_returns_every_live_txn_with_its_bucket(
             _tx("precision", on=date(2026, 4, 20), amount=Decimal("9007199254740993.01"), name="Precision amount")
         )
         await session.commit()
-    config = _budget_config()  # source.plaid_account_ids=("checking",), coverage_starts=2026-03-15
+    config = budget_config()  # source.plaid_account_ids=("checking",), coverage_starts=2026-03-15
 
     rows = await _classified(session_factory, config)
 
@@ -538,53 +480,8 @@ async def test_read_all_classified_returns_every_live_txn_with_its_bucket(
 
 
 def _config_with_match_overrides(match_overrides: tuple[MatchOverride, ...]) -> BudgetConfig:
-    """Same buckets/rules as `_budget_config`, plus `match_overrides` (isolation for tests)."""
-    return _budget_config().model_copy(update={"match_overrides": match_overrides})
-
-
-def test_date_condition_validation() -> None:
-    # Valid shapes: exact `on`, or any inclusive single-/two-sided range.
-    DateCondition(on=date(2026, 3, 22))
-    DateCondition(min=date(2026, 1, 1))
-    DateCondition(max=date(2026, 12, 31))
-    DateCondition(min=date(2026, 1, 1), max=date(2026, 1, 31))
-    # `on` is mutually exclusive with min/max.
-    with pytest.raises(ValidationError):
-        DateCondition(on=date(2026, 3, 22), min=date(2026, 3, 1))
-    # At least one bound required.
-    with pytest.raises(ValidationError):
-        DateCondition()
-    # min must not exceed max.
-    with pytest.raises(ValidationError):
-        DateCondition(min=date(2026, 2, 1), max=date(2026, 1, 1))
-
-
-@pytest.mark.parametrize("amount", [Decimal("NaN"), Decimal("Infinity"), Decimal("-Infinity")])
-def test_amount_condition_rejects_nonfinite_bounds(amount: Decimal) -> None:
-    with pytest.raises(ValidationError):
-        AmountCondition(min=amount)
-
-
-def test_budget_config_rejects_nonfinite_lumpy_threshold() -> None:
-    data = _budget_config().model_dump()
-    data["lumpy_threshold_usd"] = Decimal("Infinity")
-
-    with pytest.raises(ValidationError):
-        BudgetConfig.model_validate(data)
-
-
-def test_match_override_unknown_bucket_rejected() -> None:
-    base = _budget_config()
-    with pytest.raises(ValidationError):
-        BudgetConfig(
-            source=base.source,
-            buckets=base.buckets,
-            default_outflow_bucket_id="other",
-            default_inflow_bucket_id="other_in",
-            match_overrides=(
-                MatchOverride(condition=NameSubstringCondition(pattern="x"), bucket_id="nonesuch", note="bad ref"),
-            ),
-        )
+    """Same buckets/rules as `budget_config`, plus `match_overrides` (isolation for tests)."""
+    return budget_config().model_copy(update={"match_overrides": match_overrides})
 
 
 async def test_date_condition_exact_and_range(session_factory: async_sessionmaker[AsyncSession]) -> None:
@@ -619,7 +516,7 @@ async def test_match_override_is_ungated_and_beats_rules(session_factory: async_
 
 async def test_transaction_id_override_beats_match_override(session_factory: async_sessionmaker[AsyncSession]) -> None:
     await _seed_budget_rows(session_factory)
-    config = _budget_config(
+    config = budget_config(
         overrides=(Override(transaction_id="wealthfront_out", bucket_id="groceries", note="pin this leg"),)
     ).model_copy(
         update={

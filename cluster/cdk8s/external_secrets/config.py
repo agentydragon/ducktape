@@ -78,7 +78,7 @@ def chart(app: App) -> Chart:
     )
     _store(
         chart,
-        "kubernetes-external-creds-secret-store",
+        external_creds.STORE_NAME,
         # Defense in depth: the source-side RoleBindings remain authoritative.
         namespaces=sorted(
             {consumer.namespace for credential in external_creds.CREDENTIALS for consumer in credential.consumers}
@@ -86,7 +86,7 @@ def chart(app: App) -> Chart:
         remote_namespace=external_creds.NAMESPACE,
         # Referent authentication resolves this identity in each consuming
         # ExternalSecret's namespace. Access still requires a source-side grant.
-        service_account=ClusterSecretStoreSpecProviderKubernetesAuthServiceAccount(name="external-creds-reader"),
+        service_account=ClusterSecretStoreSpecProviderKubernetesAuthServiceAccount(name=external_creds.READER_NAME),
     )
     # Mirrors rotator-published tokens (authentik-jwt-rotation k8s_secret outputs) into
     # consumer namespaces without coupling distribution to the rotator.
@@ -134,8 +134,8 @@ def chart(app: App) -> Chart:
             "grocy-sf",
             "grocy-vallejo",
             "ha-mcp",
-            "haku-ci",
             "haku-console",
+            "haku-gitlab-ci",
             "haku-mailbox",
             "home-assistant",
             "litellm",

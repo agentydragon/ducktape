@@ -12,7 +12,7 @@ namespace CoreJS
 
 variable {W : World}
 
-abbrev arrayIteratorKey : PropertyKey := .wellKnownSymbol .iterator
+abbrev arrayIteratorKey : PropertyKey := .symbol (.wellKnown .iterator)
 
 /-- The two own data descriptors needed to acquire a native Array cursor. -/
 def NativeArrayIteration (s : State W) : Prop :=
@@ -86,20 +86,23 @@ private theorem getIterator_native {s : State W} {a : Addr} {o : Obj}
     have counted := index_lt_objectCount hq
     have index : 1 ≤ arrayIteratorProto.index := by decide
     obtain ⟨n, count⟩ : ∃ n, s.objectCount = n + 2 := ⟨s.objectCount - 2, by omega⟩
+    have different : arrayProto ≠ functionProto := by decide
     cases h : o.integerView <;>
-      simp [count, findProp, proxyLookup, proxyLookupStep, findOnPrototype, ordinary, ordinaryP,
+      simp [count, findProp, proxyLookup, proxyLookupStep, hostConstructorLookup, hostConstructorLookupStep,
+        different, findOnPrototype, ordinary, ordinaryP,
         propertyAt, source, own, parent, hp, hm, h, integerIndex, arrayIteratorKey, PropertyKey.string?]
-  have method : getProp call (.obj a) (.wellKnownSymbol .iterator) s =
+  have method : getProp call (.obj a) (.symbol (.wellKnown .iterator)) s =
       .ok (.host "Array.prototype.values") s := by
     change getFrom call a (.obj a) arrayIteratorKey s = _
     have noProxy : proxyLookup s a arrayIteratorKey = none := by
       cases hit : proxyLookup s a arrayIteratorKey with
       | none => rfl
       | some proxy => simp [lookupProp, hit, unknown] at found
-    simp only [getFrom, getFromWith, inspectProxyLookup, getOrdinaryFromWith, M.bind_apply, noProxy, found]
+    rw [getFrom_of_noProxy call _ noProxy]
+    simp only [getOrdinaryFromWith, M.bind_apply, found]
     rfl
   have next : checkArrayIteratorNext s = .ok () s := by
-    simp only [checkArrayIteratorNext, M.bind_apply, getObj, hq, ordinaryQ, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hn]
+    simp only [checkArrayIteratorNext, M.bind_apply, getNonProxyObj, hq, ordinaryQ, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hn]
     rfl
   simp only [getIterator, M.bind_apply, method, requireIteratorObject]
   have addrResult : (pure a : M W Addr) s = .ok a s := rfl

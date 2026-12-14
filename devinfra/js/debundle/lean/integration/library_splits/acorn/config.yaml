@@ -1,0 +1,10 @@
+main_chunk_id: main
+module_roots:
+  main: main
+inputs:
+  root: devinfra/js/debundle/lean/integration/library_splits/real_bundles
+  js_list_path: devinfra/js/debundle/lean/integration/library_splits/acorn/js-files.txt
+unassigned_mode:
+  main: { kind: inline_in_entry }
+import_order:
+  main: [whitespace]

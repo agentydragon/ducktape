@@ -2,6 +2,7 @@ package dispatcher
 
 import (
 	"context"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
@@ -18,6 +19,10 @@ type CentralTarget struct {
 	Target    string             `mapstructure:"target"`
 	TokenFile string             `mapstructure:"token_file"`
 	TLS       *peertls.ClientTLS `mapstructure:"tls"`
+}
+
+func (c *CentralTarget) hostTarget(timeout time.Duration) harnessHostTarget {
+	return harnessHostTarget{address: c.Target, tokenFile: c.TokenFile, tls: c.TLS, timeout: timeout}
 }
 
 type sessionReader interface {
@@ -63,7 +68,7 @@ func (r *SessionDeliveryRouter) hostTarget(sessionPlacement placement.SessionPla
 	if r.Target.Target == "" {
 		return harnessHostTarget{}, status.Error(codes.Internal, "invalid configured central sampler target")
 	}
-	return harnessHostTarget{address: r.Target.Target, tokenFile: r.Target.TokenFile, tls: r.Target.TLS}, nil
+	return r.Target.hostTarget(r.Host.Timeout), nil
 }
 
 func (r *SessionDeliveryRouter) CreateSession(ctx context.Context, sandbox SandboxSnapshot, id string, spec *sessionpb.SessionSpec, setup *string, execution store.SessionExecution) error {
@@ -84,7 +89,7 @@ func (r *SessionDeliveryRouter) CreateSession(ctx context.Context, sandbox Sandb
 	if err != nil {
 		return err
 	}
-	return r.Host.createSession(ctx, target, id, spec, setup, execution)
+	return target.createSession(ctx, id, spec, setup, execution)
 }
 
 func (r *SessionDeliveryRouter) Deliver(ctx context.Context, sandbox SandboxSnapshot, id string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
@@ -99,5 +104,5 @@ func (r *SessionDeliveryRouter) Deliver(ctx context.Context, sandbox SandboxSnap
 	if err != nil {
 		return nil, err
 	}
-	return r.Host.deliver(ctx, target, id, command)
+	return target.deliver(ctx, id, command)
 }

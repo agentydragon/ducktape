@@ -42,7 +42,7 @@ class TraceSearchSettings(BaseModel):
 
 
 class LangfuseSearchSettings(BaseModel):
-    """Langfuse project and metadata keys used to find one Sandbox's LLM traces."""
+    """Langfuse project and metadata keys used to find a Sandbox Identity's LLM traces."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -53,11 +53,18 @@ class LangfuseSearchSettings(BaseModel):
         min_length=1,
         description="Metadata key stamped for explicitly trusted central sampler Sessions.",
     )
+    # CLEANUP(added 2026-12-12): Remove after every App replica and the supported rollback image no longer need these old keys.
     sandbox_namespace_metadata_key: str = Field(
-        min_length=1, description="Langfuse trace metadata key holding the Sandbox namespace."
+        min_length=1, description="Temporary setting for older App images during the Identity filter rollout."
     )
     sandbox_service_account_metadata_key: str = Field(
-        min_length=1, description="Langfuse trace metadata key holding the Sandbox ServiceAccount name."
+        min_length=1, description="Temporary setting for older App images during the Identity filter rollout."
+    )
+    sandbox_identity_metadata_key: str = Field(
+        min_length=1, description="Langfuse trace metadata key holding the Sandbox's bound Identity name."
+    )
+    sandbox_identity_uid_metadata_key: str = Field(
+        min_length=1, description="Langfuse trace metadata key holding the bound Identity UID."
     )
 
 
@@ -71,7 +78,7 @@ class FrontendConfig(BaseModel):
     )
     langfuse_search: LangfuseSearchSettings | None = Field(
         default=None,
-        description="Optional Langfuse links filtered by configured Sandbox namespace and ServiceAccount metadata.",
+        description="Optional Langfuse links filtered by the configured Sandbox Identity name and UID or Session metadata.",
     )
 
 

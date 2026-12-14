@@ -9,33 +9,53 @@ type CommitObservationSelection struct {
 	CommitStatuses         bool
 }
 
+// subjectEvents lists the subject-specific events, all selected by default.
+// Subjects with revisions also support CI, with narrower defaults.
+func (s Source) subjectEvents() (specific []EventName, ci bool) {
+	switch s.Subject.(type) {
+	case PullRequestSubject:
+		return prEvents, true
+	case IssueSubject:
+		return issueEvents, false
+	case BranchSubject:
+		return refEvents, true
+	default: // A fixed commit has only CI events.
+		return nil, true
+	}
+}
+
 // Filters returns the named event filters, or the defaults for the subject when Events is nil.
 func (s Source) Filters() []EventFilter {
 	if s.Events != nil {
 		return s.Events
 	}
-	if _, ok := s.Subject.(IssueSubject); ok {
-		return unfiltered(issueEvents)
+	specific, ci := s.subjectEvents()
+	var filters []EventFilter
+	if ci {
+		filters = []EventFilter{{Event: EventStatus}, {Event: EventCheckRun, Actions: []string{"completed"}}}
 	}
-	filters := []EventFilter{{Event: EventStatus}, {Event: EventCheckRun, Actions: []string{"completed"}}}
-	switch s.Subject.(type) {
-	case PullRequestSubject:
-		filters = append(filters, unfiltered(prEvents)...)
-	case BranchSubject:
-		filters = append(filters, unfiltered(refEvents)...)
+	for _, event := range specific {
+		filters = append(filters, EventFilter{Event: event})
 	}
 	return filters
 }
 
-func unfiltered(events []EventName) []EventFilter {
-	filters := make([]EventFilter, len(events))
-	for i, event := range events {
-		filters[i] = EventFilter{Event: event}
+// BranchHeadObservationsSelected reports whether a branch follower selected ref activity. A current-head
+// observation complements those webhooks; it is never presented as a GitHub push delivery.
+func (s Source) BranchHeadObservationsSelected() bool {
+	if _, ok := s.Subject.(BranchSubject); !ok {
+		return false
 	}
-	return filters
+	for _, filter := range s.Filters() {
+		if filter.Event.IsRef() {
+			return true
+		}
+	}
+	return false
 }
 
 // CommitObservationSelection reports which generated commit facts a PR source selects.
+// Explicit check-run actions match raw webhooks only. The default completed filter also selects native facts.
 func (s Source) CommitObservationSelection() CommitObservationSelection {
 	if _, ok := s.Subject.(PullRequestSubject); !ok {
 		return CommitObservationSelection{}
@@ -54,15 +74,39 @@ func (s Source) CommitObservationSelection() CommitObservationSelection {
 	return selection
 }
 
-// CheckRunObservationsSelected reports whether generated check-run facts are selected. Explicit action filters
-// select only real webhook actions and leave check-run facts as ordinary raw deliveries.
-func (s Source) CheckRunObservationsSelected() bool {
-	return s.CommitObservationSelection().CheckRuns
+// CommentEvents selects current PR comment versions. An action filter asks for
+// a webhook occurrence, which GitHub's list endpoints cannot reconstruct.
+func (s Source) CommentEvents() []EventName {
+	if _, ok := s.Subject.(PullRequestSubject); !ok {
+		return nil
+	}
+	return SelectedCommentEvents(s.Filters())
 }
 
-// CommitStatusObservationsSelected reports whether generated commit-status facts are selected.
-func (s Source) CommitStatusObservationsSelected() bool {
-	return s.CommitObservationSelection().CommitStatuses
+func SelectedCommentEvents(filters []EventFilter) []EventName {
+	var selected []EventName
+	for _, filter := range filters {
+		if filter.Actions == nil && (filter.Event == EventIssueComment || filter.Event == EventPullRequestReviewComment) &&
+			!slices.Contains(selected, filter.Event) {
+			selected = append(selected, filter.Event)
+		}
+	}
+	return selected
+}
+
+// SelectedCIEvents returns distinct CI event names in a stable order for revision matching.
+// Missing filters leave the projection unknown. A known selection without CI returns an empty array.
+func SelectedCIEvents(filters []EventFilter) []string {
+	if filters == nil {
+		return nil
+	}
+	events := make([]string, 0, len(ciEvents))
+	for _, event := range ciEvents {
+		if slices.ContainsFunc(filters, func(f EventFilter) bool { return f.Event == event }) {
+			events = append(events, string(event))
+		}
+	}
+	return events
 }
 
 // CIEvents returns the GitHub events that can match a commit's CI observations.

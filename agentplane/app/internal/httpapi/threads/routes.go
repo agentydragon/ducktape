@@ -3,11 +3,17 @@ package threads
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
+	threadstore "github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 // RegisterRoutes mounts Thread metadata reads, mutations and its generated ProtoJSON watch through
@@ -21,21 +27,61 @@ func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) error {
 	server.RegisterRawRoute("GET /upstream/app/v1/threads", gateway, false)
 	server.RegisterRawRoute("GET /upstream/app/v1/threads/{thread_id}", gateway, false)
 	server.RegisterRawRoute("PATCH /upstream/app/v1/threads/{thread_id}", gateway, false)
-	server.RegisterRawRoute("POST /upstream/app/v1/threads/{thread_id}/archive", gateway, false)
-	server.RegisterRawRoute("POST /upstream/app/v1/threads/{thread_id}/unarchive", gateway, false)
 	// These preferences are shared between operator browsers. Workload credentials cannot
 	// inspect which notices the operator has read or suppress their display.
 	server.RegisterRawRoute("POST /upstream/app/v1/threads/{thread_id}/notice-acknowledgements", gateway, true)
 	server.RegisterRawRoute("POST /upstream/app/v1/threads/{thread_id}/notice-acknowledgements:batchGet", gateway, true)
 	server.RegisterRawRoute("GET /upstream/app/v1/threads/{thread_id}/notice-acknowledgements", gateway, true)
-	for _, method := range []string{"GET", "POST"} {
-		server.RegisterRawRoute(method+" /upstream/app/v1/threads/{thread_id}/drafts", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	for _, route := range []string{"GET /upstream/app/v1/draft-threads", "GET /upstream/app/v1/threads/{thread_id}/drafts", "POST /upstream/app/v1/threads/{thread_id}/drafts"} {
+		server.RegisterRawRoute(route, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			gateway.ServeHTTP(w, r)
 		}), true)
 	}
 	// grpc-gateway's in-process registration supports unary calls only. Forward the same typed
 	// watch through its standard stream encoder, without a local gRPC listener or transport.
-	server.RegisterRawRoute("GET /upstream/app/v1/threads:watch", h.WatchHandler(mux), false)
+	server.RegisterRawRoute("GET /upstream/app/v1/threads:watch", h.watchHandler(mux), false)
 	return nil
+}
+
+func (h *Handler) subscribeThreadMetadata() (<-chan struct{}, func(), error) {
+	if h.updates == nil {
+		return nil, nil, status.Error(codes.Unavailable, "Thread metadata updates are unavailable")
+	}
+	updates, unsubscribe, err := h.updates.Subscribe(threadstore.UpdatesChannel)
+	if err != nil {
+		return nil, nil, status.Error(codes.Internal, "subscribe to Thread metadata updates")
+	}
+	return updates, unsubscribe, nil
+}
+
+func (h *Handler) watchHandler(mux *runtime.ServeMux) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		ctx := runtime.NewServerMetadataContext(request.Context(), runtime.ServerMetadata{})
+		_, marshaler := runtime.MarshalerForRequest(mux, request)
+		updates, unsubscribe, err := h.subscribeThreadMetadata()
+		if err == nil {
+			defer unsubscribe()
+		}
+		// Subscribe before the first frame so changes during the initial refresh wake the client.
+		initial := true
+		runtime.ForwardResponseStream(ctx, mux, marshaler, w, request, func() (proto.Message, error) {
+			if err != nil {
+				return nil, err
+			}
+			if !initial {
+				select {
+				case <-ctx.Done():
+					return nil, status.FromContextError(ctx.Err()).Err()
+				case <-h.drainDone:
+					return nil, io.EOF
+				case <-updates:
+				}
+			}
+			initial = false
+			return &apppb.WatchThreadMetadataResponse{
+				Changed: &emptypb.Empty{}, UpdatesConnected: h.updates.Connected(),
+			}, nil
+		})
+	})
 }

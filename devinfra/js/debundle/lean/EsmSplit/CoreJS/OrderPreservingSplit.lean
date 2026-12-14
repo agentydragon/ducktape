@@ -25,7 +25,7 @@ def initializedValue : Expr → Bool
   | _ => true
 
 def supportedUnit : Stmt → Bool
-  | .funDecl (.mk _ .normal false [] [.ret value]) => simpleValue value
+  | .funDecl (.mk _ .normal false [] [.ret value] _) => simpleValue value
   | .decl .const _ (.call (.var _) []) => true
   | .decl .const _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
   | .decl .let_ _ value =>
@@ -34,7 +34,7 @@ def supportedUnit : Stmt → Bool
 
 /-- Planner reads and definitions for one executable row, with the public
 names attached to its declaration. -/
-def summarizeStmt (exports : List (Name × Name)) (stmt : Stmt) : EsmSplit.Stmt :=
+def summarizeStmt (exports : List (Name × Name)) (stmt : Stmt) : EsmSplit.UnitSummary :=
   let defs := stmt.bindings.map Prod.fst
   { src := "", defs, eager := stmt.free.filter fun name => !defs.contains name,
     exports := (exports.filter fun (_, binding) => defs.contains binding).map fun (name, binding) =>
@@ -42,19 +42,19 @@ def summarizeStmt (exports : List (Name × Name)) (stmt : Stmt) : EsmSplit.Stmt 
     effect := true }
 
 /-- The source-derived bundle used by the checked constructor. -/
-def summarize (source : Program) : EsmSplit.Bundle :=
+def summarize (source : Program) : EsmSplit.UnitSummaries :=
   match source.modules with
   | [m] => m.body.map fun (_, stmt) => summarizeStmt m.exports stmt
   | _ => []
 
-def placementOf (bundle : EsmSplit.Bundle) (spec : EsmSplit.Spec) : List UnitPlacement :=
-  (spec.picked bundle).flatMap fun (owner, units) => units.map (·, owner)
+def placementOf (bundle : EsmSplit.UnitSummaries) (spec : EsmSplit.ModuleAssignment) : List UnitPlacement :=
+  (spec.picked bundle.length).flatMap fun (owner, units) => units.map (·, owner)
 
 /-- Resolve selectors against source units to obtain the requested owners. -/
-def requestedPlacement (source : Program) (spec : EsmSplit.Spec) : List UnitPlacement :=
+def requestedPlacement (source : Program) (spec : EsmSplit.ModuleAssignment) : List UnitPlacement :=
   placementOf (summarize source) spec
 
-def Sound (source : Program) (spec : EsmSplit.Spec) (requested : Guarantee) (output : Program) :
+def Sound (source : Program) (spec : EsmSplit.ModuleAssignment) (requested : Guarantee) (output : Program) :
     Prop :=
   Places (requestedPlacement source spec) source output ∧
     SameExports source output ∧ ScheduleEquivalent requested (fun _ => True) source output
@@ -68,29 +68,19 @@ def sourceStatements (source : Program) : List Stmt :=
 
 /-- The layout used to construct the program is also available to an artifact
 writer. The guarantee is tied to the CoreJS program. -/
-structure Construction (source : Program) (spec : EsmSplit.Spec) (requested : Guarantee)
-    (makePlan : EsmSplit.Bundle → EsmSplit.Plan := (EsmSplit.mkPlan · spec)) where
-  bundle : EsmSplit.Bundle
-  plan : EsmSplit.Plan
+structure Construction (source : Program) (spec : EsmSplit.ModuleAssignment) (requested : Guarantee)
+    (makePlan : EsmSplit.UnitSummaries → EsmSplit.ModulePlan := (EsmSplit.mkPlan · spec)) where
+  bundle : EsmSplit.UnitSummaries
+  plan : EsmSplit.ModulePlan
   program : Program
   sound : Sound source spec requested program
   footprints : FootprintsOfSyntax (sourceStatements source) bundle
   planned : plan = makePlan bundle
   constructed : program = splitProgram (sourceStatements source) bundle plan
 
-theorem forRequest {source output : Program} (requested : Guarantee)
-    (runs : ∀ w display n, runProgram w display n source = runProgram w display n output) :
-    ScheduleEquivalent requested (fun _ => True) source output := by
-  cases requested with
-  | allOutcomes => exact fun w _ display n => runs w display n
-  | normalCompletion =>
-    apply normalEquivalent_of_bounded
-    intro w _ display n final
-    rw [runs w display n]
-
 /-- Check the source and plan, then construct the sole candidate. Successful
 results carry the requested guarantee for every CoreJS world. -/
-def checkedSplit (source : Program) (spec : EsmSplit.Spec) (requested : Guarantee) :
+def checkedSplit (source : Program) (spec : EsmSplit.ModuleAssignment) (requested : Guarantee) :
     Except String (Construction source spec requested) := do
   unless !spec.privateEntryBody && (spec.sequential || spec.order.isEmpty) do
     throw
@@ -143,8 +133,8 @@ def checkedSplit (source : Program) (spec : EsmSplit.Spec) (requested : Guarante
   let ⟨placed⟩ ← checkPlaces (placementOf bundle spec) source output
   let links ← checkProbePair source output
   if exportsMatch : exportsMatchFrom links.before links.after = true then
-    have runs : ∀ w display n, runProgram w display n source = runProgram w display n output := by
-      intro w display n
+    have runs : ScheduleEquivalent .allOutcomes (fun _ => True) source output := by
+      intro w _ display n
       have sourceRun : runProgram w display n source = runProgram w display n (Program.single stmts) := by
         rw [sourceShape]
         exact runProgram_singleModuleMetadata body (zip_range_sorted stmts) m.name m.exports w n
@@ -158,7 +148,7 @@ def checkedSplit (source : Program) (spec : EsmSplit.Spec) (requested : Guarante
       simp only [sourceStatements, body]
       exact List.map_snd_zip (by simp)
     return ⟨bundle, plan, output,
-        ⟨placed, links.sameExports exportsMatch, forRequest requested runs⟩,
+        ⟨placed, links.sameExports exportsMatch, ScheduleEquivalent.of_allOutcomes requested runs⟩,
         originalStatements ▸ footprints, rfl, by simp [output, originalStatements]⟩
   else
     throw "the split entry does not export the source's public live cells"

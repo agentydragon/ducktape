@@ -35,13 +35,11 @@ type Service struct {
 	workloadResolver         *resolver.Resolver
 	workloadReaderNamespaces map[string][]string
 	workloadWriters          WorkloadWriterNamespaces
-	// identities serves the Policy Controller database.
-	identities            identityBackend
-	policies              *identitystore.Store
-	readerServiceIDs      []string
-	readerServices        sets.Set[string]
-	writerServices        []string
-	policyManagerServices []string
+	policies                 *identitystore.Store
+	readerServiceIDs         []string
+	readerServices           sets.Set[string]
+	writerServices           []string
+	policyManagerServices    []string
 	// claimOwners are the owner services' SPIFFE IDs: only the claim methods. A claim's owner kind comes from
 	// the caller's entry here, never from a request field.
 	claimOwners map[string]ClaimOwnerKind
@@ -109,20 +107,18 @@ func New(
 	}
 	return &Service{
 		namespace: namespace, workloadNamespaces: slices.Sorted(slices.Values(workloadNamespaces)),
-		identities: &databaseIdentities{store: records, namespace: namespace}, environments: environments, policies: records,
+		environments: environments, policies: records,
 		readerServiceIDs: slices.Clone(readerServices), readerServices: sets.New(readerServices...), writerServices: slices.Clone(writerServices),
 		claimOwners: maps.Clone(claimOwners), policyManagerServices: slices.Clone(policyManagerServices),
 	}, nil
 }
 
-// Start runs the database-backed Identity watch service.
-func (s *Service) Start(ctx context.Context) error {
-	s.identities.run(ctx)
-	return nil
-}
-
 // Ready reports whether the policy store can serve initial snapshots.
-func (s *Service) Ready() bool { return s.identities.ready() }
+func (s *Service) Ready() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
+	defer cancel()
+	return s.policies.Ready(ctx) == nil
+}
 
 // Readyz is the controller-runtime health check for the policy watch snapshot.
 func (s *Service) Readyz(_ *http.Request) error {
@@ -132,7 +128,7 @@ func (s *Service) Readyz(_ *http.Request) error {
 	return nil
 }
 
-// WaitCurrent waits until every informer needed by watch RPCs has completed its initial snapshot.
+// WaitCurrent waits until the database and its change listener are ready.
 // It is used by in-process test servers before exposing their client endpoint.
 func (s *Service) WaitCurrent(ctx context.Context) error {
 	ticker := time.NewTicker(10 * time.Millisecond)
@@ -153,7 +149,6 @@ func (*Service) NeedLeaderElection() bool { return false }
 
 var (
 	readerServiceMethods = []string{
-		policypb.PolicyService_GetManagedServiceAccount_FullMethodName,
 		policypb.PolicyService_GetServiceAccountGrant_FullMethodName,
 		policypb.PolicyService_GetKubernetesRoleSet_FullMethodName,
 		policypb.PolicyService_GetPolicySet_FullMethodName,
@@ -173,6 +168,7 @@ var (
 	}
 	claimServiceMethods = []string{
 		policypb.PolicyService_RegisterIdentityClaim_FullMethodName,
+		policypb.PolicyService_GetClaimedIdentity_FullMethodName,
 		policypb.PolicyService_ReleaseIdentityClaim_FullMethodName,
 		policypb.PolicyService_SyncIdentityClaims_FullMethodName,
 	}
@@ -182,9 +178,6 @@ var policyMutationMethods = []string{
 	policypb.PolicyService_CreateEgressCredential_FullMethodName,
 	policypb.PolicyService_UpdateEgressCredential_FullMethodName,
 	policypb.PolicyService_DeleteEgressCredential_FullMethodName,
-	policypb.PolicyService_CreateManagedServiceAccount_FullMethodName,
-	policypb.PolicyService_UpdateManagedServiceAccount_FullMethodName,
-	policypb.PolicyService_DeleteManagedServiceAccount_FullMethodName,
 	policypb.PolicyService_CreateServiceAccountGrant_FullMethodName,
 	policypb.PolicyService_UpdateServiceAccountGrant_FullMethodName,
 	policypb.PolicyService_DeleteServiceAccountGrant_FullMethodName,
@@ -200,7 +193,7 @@ var policyMutationMethods = []string{
 }
 
 // Reading the complete enforcement view does not confer permission to report a condition.
-var allBindingReaders = sets.New(peertls.ActionsURI, peertls.EgressProxyURI, peertls.SandboxControllerURI, peertls.SessionsURI)
+var allBindingReaders = sets.New(peertls.ActionsURI, peertls.EgressProxyURI, peertls.HistoryIngressURI, peertls.SandboxControllerURI, peertls.SessionsURI)
 
 var conditionTypes = map[string][]string{
 	peertls.SandboxControllerURI: {"EnvironmentReady"},

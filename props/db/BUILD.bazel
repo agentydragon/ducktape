@@ -9,7 +9,6 @@ py_library(
     deps = [
         "@pypi//asyncpg",
         "@pypi//psycopg2_binary",
-        "@pypi//pydantic",
         "@pypi//pydantic_settings",
         "@pypi//sqlalchemy",
     ],
@@ -88,9 +87,7 @@ py_library(
     srcs = ["examples.py"],
     visibility = ["//props:__subpackages__"],
     deps = [
-        ":column_types",
         ":models",
-        "//props/core:ids",
         "//props/core:splits",
         "//props/core/models:examples",
         "@pypi//sqlalchemy",
@@ -144,8 +141,7 @@ assert_no_deps(
 
 py_test(
     name = "test_agent_queries",
-    # Postgres testcontainer work runs 25-55s across recent green runs; the small-size
-    # 60s ceiling flakes on loaded workers (timed out at 60.2s while actively working).
+    # Share the PostgreSQL container and migrated template; synced_db clones it per test.
     size = "medium",
     srcs = [
         "test_agent_queries.py",
@@ -153,10 +149,13 @@ py_test(
     requires_docker = True,
     deps = [
         ":database",
+        ":models",
         "//:conftest",
         "//props:conftest",
         "//props/agents/critic_dev/recipes:ground_truth",
+        "//props/core:ids",
         "//props/core:splits",
+        "//props/core/models:examples",
         "//props/testing/fixtures:db",
         "//testing:postgres_fixtures",
         "@pypi//pytest_bazel",
@@ -171,7 +170,6 @@ py_test(
     ],
     requires_docker = True,
     deps = [
-        ":examples",
         ":models",
         "//:conftest",
         "//props:conftest",
@@ -221,7 +219,6 @@ py_test(
     requires_docker = True,
     deps = [
         ":database",
-        ":examples",
         ":models",
         "//:conftest",
         "//props:conftest",

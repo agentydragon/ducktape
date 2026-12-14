@@ -27,7 +27,14 @@ func (s *Store) Events(ctx context.Context, id string, after uint64, limit int) 
 	if after >= math.MaxInt32 {
 		return nil, nil
 	}
-	return readJournalRange(ctx, s.db, id, after+1, min(after+uint64(limit), math.MaxInt32))
+	entries, err := readJournalRange(ctx, s.db, id, after+1, min(after+uint64(limit), math.MaxInt32))
+	if err != nil {
+		return nil, err
+	}
+	if err := s.attachHTTPBodies(ctx, id, entries); err != nil {
+		return nil, err
+	}
+	return entries, nil
 }
 
 func journalEntry(ctx context.Context, q journalQueryer, sessionID string, sequence uint64) (*eventlogpb.EventEntry, error) {
@@ -47,6 +54,11 @@ type journalFrame struct {
 }
 
 func readJournalRange(ctx context.Context, q journalQueryer, sessionID string, first, last uint64) ([]*eventlogpb.EventEntry, error) {
+	if tx, ok := q.(*sql.Tx); ok {
+		if err := flushPendingJournalBeforeSessionRead(ctx, tx, sessionID); err != nil {
+			return nil, err
+		}
+	}
 	frames, err := journalFrames(ctx, q, sessionID, first, last)
 	if err != nil {
 		return nil, err

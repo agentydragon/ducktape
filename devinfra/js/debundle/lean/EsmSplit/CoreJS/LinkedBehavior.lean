@@ -8,14 +8,15 @@ public import EsmSplit.CoreJS.Scope
 
 namespace CoreJS
 
+/-- The level a split proof requests from `ScheduleEquivalent`. Verdicts report
+`Strength` instead: `Strength.allOutcomes` holds exactly when
+`ScheduleEquivalent .allOutcomes` does. `normalCompletion` compares normal
+endings only, which is weaker than `Strength.endings`, so it has no verdict
+label. -/
 inductive Guarantee where
   | allOutcomes
   | normalCompletion
   deriving DecidableEq
-
-def Guarantee.label : Guarantee → String
-  | .allOutcomes => "all-outcomes"
-  | .normalCompletion => "normal-completion"
 
 end CoreJS
 
@@ -52,6 +53,14 @@ theorem normalEquivalent_of_bounded {worlds : World → Prop} {source candidate 
     exact ⟨n, (run w hw display n final).mp before, existsOutcome⟩
   · rintro ⟨n, after, existsOutcome⟩
     exact ⟨n, (run w hw display n final).mpr after, existsOutcome⟩
+
+theorem ScheduleEquivalent.of_allOutcomes {worlds : World → Prop} {source candidate : Program}
+    (requested : Guarantee) (runs : ScheduleEquivalent .allOutcomes worlds source candidate) :
+    ScheduleEquivalent requested worlds source candidate := by
+  cases requested with
+  | allOutcomes => exact runs
+  | normalCompletion =>
+    exact normalEquivalent_of_bounded fun w hw display n _ => by rw [runs w hw display n]
 
 /-- One shared normal final state in every allowed world gives the same successful final
 states in both directions: a run has at most one result. -/

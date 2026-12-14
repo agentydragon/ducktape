@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.ArrayFlat
+import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Flat
 import EsmSplit.CoreJS.Eval
 
 public section

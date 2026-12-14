@@ -59,8 +59,8 @@ const (
 )
 
 var (
-	callerIdentity = workloadauth.Identity{Name: "test-caller", UID: "uid-test-caller"}
-	otherIdentity  = workloadauth.Identity{Name: "test-other-caller", UID: "uid-test-other-caller"}
+	callerIdentity = workloadauth.Identity{Name: "test-caller", UID: "00000000-0000-4000-8000-000000000001"}
+	otherIdentity  = workloadauth.Identity{Name: "test-other-caller", UID: "00000000-0000-4000-8000-000000000002"}
 )
 
 // testIdentities is a current view of the eligible Identities that the test sets, and their direct UID reader.
@@ -769,4 +769,27 @@ func (h *harness) only(t *testing.T) *pb.Connection {
 		t.Fatalf("%d Connections, want one", len(listed))
 	}
 	return listed[0]
+}
+
+func TestBaselineKeepsOpaqueOAuthClientMetadata(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	const raw = `{ "client_name" : "before\u0000after" }`
+	postgres.Exec(t, db, `INSERT INTO oauth_registered_client(client_id,metadata) VALUES('retained',$1)`, raw)
+	if err := migrations.Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM oauth_registered_client
+		WHERE client_id='retained' AND metadata::text=$1`, raw) != 1 {
+		t.Fatal("retained metadata changed")
+	}
+}
+
+func (c *testIdentities) LookupUID(uid string) (workloadauth.Identity, bool, error) {
+	identities, _ := c.ConnectionIdentities()
+	for _, id := range identities {
+		if id.UID == uid {
+			return id, true, nil
+		}
+	}
+	return workloadauth.Identity{}, false, nil
 }

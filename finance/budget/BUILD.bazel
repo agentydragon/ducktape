@@ -38,6 +38,7 @@ py_test(
     exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
+        ":budget_fixtures",
         ":classified_transaction",
         ":conftest",
         ":schema",
@@ -45,9 +46,7 @@ py_test(
         ":wire",
         "//:conftest",
         "//finance/plaid/db:models",
-        "@pypi//pydantic",
         "@pypi//pytest",
-        "@pypi//pytest_asyncio",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
     ],
@@ -103,4 +102,25 @@ py_library(
 py_library(
     name = "classified_transaction",
     srcs = ["classified_transaction.py"],
+)
+
+py_library(
+    name = "budget_fixtures",
+    testonly = True,
+    srcs = ["budget_fixtures.py"],
+    deps = [":schema"],
+)
+
+py_test(
+    name = "test_schema",
+    srcs = ["test_schema.py"],
+    deps = [
+        ":budget_fixtures",
+        ":conftest",
+        ":schema",
+        "//:conftest",
+        "@pypi//pydantic",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
 )

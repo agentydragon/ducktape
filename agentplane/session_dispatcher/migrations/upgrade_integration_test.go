@@ -1,388 +1,41 @@
 package migrations
 
 import (
-	"bytes"
+	"context"
 	"database/sql"
-	"fmt"
-	"io/fs"
-	"path"
 	"strings"
 	"testing"
-	"testing/fstest"
+	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"google.golang.org/protobuf/proto"
 )
 
 const gooseTable = "runner_gateway_dispatcher_goose_version"
 
-func TestDispatchVersionUpgradePreservesRows(t *testing.T) {
+func TestStagingUpgrade(t *testing.T) {
 	db := openMigrationDatabase(t)
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 23); err != nil {
-		t.Fatal("create pre-version schema:", err)
-	}
-	insertRetainedEvidence(t, db)
-	const uid = "00000000-0000-0000-0000-000000000001"
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO dispatch
-		(command_id,session_id,sandbox_name,sandbox_uid,operation,command,state,created_at,updated_at,
-		 actor_account_namespace,actor_account_name,actor_account_uid,
-		 effective_caller_account_namespace,effective_caller_account_name,effective_caller_account_uid)
-		VALUES ('test-version-retained-second-command','retained-session','deleted-environment',$1,
-		 'submit_input',$2,'QUEUED_IN_DISPATCHER',now(),now(),
-		 'test','owner','old-service-account-uid','test','owner','old-service-account-uid')`, uid, []byte{0x08, 0x03}); err != nil {
-		t.Fatal("insert second pre-version dispatch:", err)
-	}
-	if err := upWithEnumBackfill(t, db); err != nil {
-		t.Fatal("apply dispatch version migration:", err)
-	}
-	assertRetainedEvidence(t, db)
-	rows, err := db.QueryContext(t.Context(), `SELECT command_id,version FROM dispatch
-		WHERE command_id IN ('uncertain-command','test-version-retained-second-command') ORDER BY command_id`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	versions := map[string]int64{}
-	for rows.Next() {
-		var commandID string
-		var version int64
-		if err := rows.Scan(&commandID, &version); err != nil {
-			rows.Close()
-			t.Fatal(err)
-		}
-		versions[commandID] = version
-	}
-	if err := rows.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if len(versions) != 2 || versions["uncertain-command"] <= 0 || versions["test-version-retained-second-command"] <= 0 || versions["uncertain-command"] == versions["test-version-retained-second-command"] {
-		t.Fatalf("backfilled dispatch versions = %v, want two positive distinct values", versions)
-	}
-	var tombstones int
-	if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM dispatch_tombstone").Scan(&tombstones); err != nil {
-		t.Fatal(err)
-	}
-	if tombstones != 0 {
-		t.Fatalf("backfill made %d tombstones from retained rows", tombstones)
-	}
-}
-
-func TestPreviousImageStartupAndSQLWritesRemainCompatible(t *testing.T) {
-	db := openMigrationDatabase(t)
-	if err := upWithEnumBackfill(t, db); err != nil {
-		t.Fatal(err)
-	}
-	legacySchema := schema
-	legacySchema.Files = migrationFilesThrough(t, 23)
-	legacyProvider, err := legacySchema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := legacyProvider.Up(t.Context()); err != nil {
-		t.Fatalf("previous image migrations could not start against the version 33 schema: %v", err)
-	}
-	insertRetainedEvidence(t, db)
-	var beforeUpdate int64
-	if err := db.QueryRowContext(t.Context(), "SELECT version FROM dispatch WHERE command_id='uncertain-command'").Scan(&beforeUpdate); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(t.Context(), "UPDATE dispatch SET state='FAILED' WHERE command_id='uncertain-command'"); err != nil {
-		t.Fatal("previous image update omitted version column:", err)
-	}
-	var afterUpdate int64
-	if err := db.QueryRowContext(t.Context(), "SELECT version FROM dispatch WHERE command_id='uncertain-command'").Scan(&afterUpdate); err != nil {
-		t.Fatal(err)
-	}
-	if afterUpdate <= beforeUpdate {
-		t.Fatalf("previous image update version = %d, prior = %d", afterUpdate, beforeUpdate)
-	}
-	// The old cleanup issues this statement even after a new replica retained
-	// the Session. Its update above is visible and its delete must keep the body.
+	migratetest.UpTo(t, db, schema, 42)
+	postgres.Exec(t, db, `ALTER TABLE mailbox_entry DROP COLUMN sender_sandbox_uid;
+ UPDATE historical_thread_watch_version SET version=97;
+ DELETE FROM runner_gateway_dispatcher_goose_version WHERE version_id=42;
+ INSERT INTO runner_gateway_dispatcher_goose_version(version_id,is_applied) SELECT generate_series(14,41),true`)
 	for range 2 {
-		if _, err := db.ExecContext(t.Context(), "DELETE FROM dispatch WHERE sandbox_uid='00000000-0000-0000-0000-000000000001'"); err != nil {
-			t.Fatal("previous image cleanup:", err)
-		}
-	}
-	var retainedVersion int64
-	var command, admission []byte
-	var state string
-	if err := db.QueryRowContext(t.Context(), `SELECT command,admission,state,version FROM dispatch
-		WHERE command_id='uncertain-command'`).Scan(&command, &admission, &state, &retainedVersion); err != nil {
-		t.Fatal("read command after previous image cleanup:", err)
-	}
-	if !bytes.Equal(command, []byte{0x08, 0x01}) || !bytes.Equal(admission, []byte{0x08, 0x02}) || state != "FAILED" || retainedVersion != afterUpdate {
-		t.Fatalf("previous image cleanup changed evidence: command=%x admission=%x state=%q version=%d (was %d)", command, admission, state, retainedVersion, afterUpdate)
-	}
-}
-
-func migrationFilesThrough(t *testing.T, version int) fstest.MapFS {
-	t.Helper()
-	entries, err := fs.ReadDir(scripts, "dispatcher")
-	if err != nil {
-		t.Fatal(err)
-	}
-	files := fstest.MapFS{}
-	for _, entry := range entries {
-		if entry.Name() >= fmt.Sprintf("%05d_", version+1) {
-			continue
-		}
-		name := path.Join("dispatcher", entry.Name())
-		content, err := fs.ReadFile(scripts, name)
-		if err != nil {
+		if err := Up(t.Context(), db); err != nil {
 			t.Fatal(err)
 		}
-		files[name] = &fstest.MapFile{Data: content, Mode: 0o644}
 	}
-	return files
-}
-
-func TestSessionLeaseUpgradePreservesEvidence(t *testing.T) {
-	db := openMigrationDatabase(t)
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
+	if postgres.Count(t, db, `SELECT count(*) FROM mailbox_entry WHERE sender_sandbox_uid IS NOT NULL`) != 0 {
+		t.Fatal("unexpected senders")
 	}
-	if _, err := provider.UpTo(t.Context(), 21); err != nil {
-		t.Fatal(err)
+	if postgres.Count(t, db, `SELECT count(*) FROM historical_thread_watch_version WHERE version=97`) != 1 {
+		t.Fatal("watch watermark changed")
 	}
-	insertRetainedEvidence(t, db)
-	if err := upWithEnumBackfill(t, db); err != nil {
-		t.Fatal(err)
-	}
-	assertRetainedEvidence(t, db)
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO session_delivery_lease
-		(session_id,holder,expires_at) VALUES ('test-unbound-session','00000000-0000-4000-8000-000000000022',clock_timestamp())`); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestSessionWatchUpgradeBackfillsAndVersionsOldWriters(t *testing.T) {
-	db := openMigrationDatabase(t)
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 24); err != nil {
-		t.Fatal(err)
-	}
-	insertRetainedEvidence(t, db)
-	if err := upWithEnumBackfill(t, db); err != nil {
-		t.Fatal(err)
-	}
-	assertRetainedEvidence(t, db)
-	var backfilled, updated int64
-	if err := db.QueryRowContext(t.Context(), "SELECT version FROM session WHERE session_id='retained-session'").Scan(&backfilled); err != nil {
-		t.Fatal(err)
-	}
-	if backfilled <= 0 {
-		t.Fatalf("backfill version = %d", backfilled)
-	}
-	// An old binary does not supply version; the trigger must still advance the watch.
-	if err := db.QueryRowContext(t.Context(), "UPDATE session SET reason='test-old-writer' WHERE session_id='retained-session' RETURNING version").Scan(&updated); err != nil {
-		t.Fatal(err)
-	}
-	if updated <= backfilled {
-		t.Fatalf("old writer version %d did not advance %d", updated, backfilled)
-	}
-	tx, err := db.BeginTx(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tx.ExecContext(t.Context(), "UPDATE session SET reason='test-rolled-back' WHERE session_id='retained-session'"); err != nil {
-		tx.Rollback()
-		t.Fatal(err)
-	}
-	if err := tx.Rollback(); err != nil {
-		t.Fatal(err)
-	}
-	var committed int64
-	if err := db.QueryRowContext(t.Context(), "SELECT version FROM session_watch_version WHERE singleton").Scan(&committed); err != nil {
-		t.Fatal(err)
-	}
-	if committed != updated {
-		t.Fatalf("rolled-back writer advanced counter: got %d want %d", committed, updated)
-	}
-}
-
-func TestBaselineCreatesSchemaThroughWriterOverlap(t *testing.T) {
-	db := openMigrationDatabase(t)
-	if err := upWithEnumBackfill(t, db); err != nil {
-		t.Fatal(err)
-	}
-	insertRetainedEvidence(t, db)
-	if err := upWithEnumBackfill(t, db); err != nil {
-		t.Fatal("repeat baseline:", err)
-	}
-	assertRetainedEvidence(t, db)
-}
-
-func TestCutoverRemovesPreIdentityAndUnattributedRows(t *testing.T) {
-	db := openMigrationDatabase(t)
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 17); err != nil {
-		t.Fatal("create pre-cutover schema:", err)
-	}
-	const sandboxUID = "00000000-0000-0000-0000-000000000018"
-	const executionIdentityUID = "00000000-0000-4000-8000-000000000018"
-	insertSession := func(sessionID string, identityName, identityUID any, actorKind string) {
-		t.Helper()
-		var creatorAccountNamespace, creatorAccountName, creatorAccountUID any
-		var effectiveAccountNamespace, effectiveAccountName, effectiveAccountUID any
-		var creatorIdentityName, creatorIdentityUID any
-		switch actorKind {
-		case "service_account":
-			creatorAccountNamespace, creatorAccountName, creatorAccountUID = "test", "actor", "actor-uid"
-			effectiveAccountNamespace, effectiveAccountName, effectiveAccountUID = "test", "actor", "actor-uid"
-		case "identity":
-			creatorIdentityName, creatorIdentityUID = "creator", "creator-uid"
-		case "none":
-		default:
-			t.Fatalf("unknown actor kind %q", actorKind)
-		}
-		_, err := db.ExecContext(t.Context(), `INSERT INTO session
-			(session_id,sandbox_name,sandbox_uid,spec,state,created_at,updated_at,
-			 creator_account_namespace,creator_account_name,creator_account_uid,
-			 effective_caller_account_namespace,effective_caller_account_name,effective_caller_account_uid,
-			 creator_identity_name,creator_identity_uid,execution_identity_name,execution_identity_uid)
-			VALUES ($1,'test-sandbox',$2,$3,'WAITING',now(),now(),$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-			sessionID, sandboxUID, []byte{0x08, 0x01}, creatorAccountNamespace, creatorAccountName, creatorAccountUID,
-			effectiveAccountNamespace, effectiveAccountName, effectiveAccountUID, creatorIdentityName, creatorIdentityUID,
-			identityName, identityUID)
-		if err != nil {
-			t.Fatalf("insert Session %q: %v", sessionID, err)
-		}
-	}
-	insertDispatch := func(commandID, sessionID, actorKind string) {
-		t.Helper()
-		var actorNamespace, actorName, actorUID, actorPodName, actorPodUID any
-		var actorIdentityName, actorIdentityUID, actorIdentityPodName, actorIdentityPodUID any
-		var delegatedIdentityName, delegatedIdentityUID any
-		var delegatorNamespace, delegatorName, delegatorUID, delegatorPodName, delegatorPodUID any
-		var delegatedActionRequestID, delegatedActionExecutionID any
-		var effectiveNamespace, effectiveName, effectiveUID any
-		var actionRequestID, actionExecutionID any
-		var wakeCallerNamespace, wakeCallerName any
-		switch actorKind {
-		case "service_account":
-			actorNamespace, actorName, actorUID = "test", "actor", "actor-uid"
-		case "identity":
-			actorIdentityName, actorIdentityUID = "actor", "actor-uid"
-		case "identity_pod":
-			actorIdentityName, actorIdentityUID = "pod-identity", "pod-identity-uid"
-			actorIdentityPodName, actorIdentityPodUID = "pod-identity-pod", "pod-identity-pod-uid"
-		case "pod":
-			actorNamespace, actorName, actorUID = "test", "pod-actor", "pod-actor-uid"
-			actorPodName, actorPodUID = "pod-actor-pod", "pod-actor-pod-uid"
-		case "delegation":
-			delegatedIdentityName, delegatedIdentityUID = "delegated", "delegated-uid"
-			delegatorNamespace, delegatorName, delegatorUID = "test", "delegator", "delegator-uid"
-			delegatorPodName, delegatorPodUID = "delegator-pod", "delegator-pod-uid"
-			delegatedActionRequestID, delegatedActionExecutionID = "00000000-0000-4000-8000-000000000118", "00000000-0000-4000-8000-000000000218"
-		case "effective_caller":
-			effectiveNamespace, effectiveName, effectiveUID = "test", "effective", "effective-uid"
-		case "action":
-			actionRequestID, actionExecutionID = "00000000-0000-4000-8000-000000000318", "00000000-0000-4000-8000-000000000418"
-		case "wake_caller":
-			wakeCallerNamespace, wakeCallerName = "test", "wake-caller"
-		case "none":
-		default:
-			t.Fatalf("unknown actor kind %q", actorKind)
-		}
-		columns := `command_id,session_id,sandbox_name,sandbox_uid,operation,command,state,created_at,updated_at,
-			actor_account_namespace,actor_account_name,actor_account_uid,actor_pod_name,actor_pod_uid,
-			actor_identity_name,actor_identity_uid,actor_identity_pod_name,actor_identity_pod_uid,
-			delegated_identity_name,delegated_identity_uid,
-			delegator_account_namespace,delegator_account_name,delegator_account_uid,delegator_pod_name,delegator_pod_uid,
-			delegated_action_request_id,delegated_action_execution_id,
-			effective_caller_account_namespace,effective_caller_account_name,effective_caller_account_uid,
-			action_request_id,action_execution_id,wake_caller_namespace,wake_caller_name`
-		args := []any{
-			commandID, sessionID, sandboxUID,
-			[]byte{0x08, 0x01},
-			actorNamespace, actorName, actorUID, actorPodName, actorPodUID,
-			actorIdentityName, actorIdentityUID, actorIdentityPodName, actorIdentityPodUID,
-			delegatedIdentityName, delegatedIdentityUID,
-			delegatorNamespace, delegatorName, delegatorUID, delegatorPodName, delegatorPodUID,
-			delegatedActionRequestID, delegatedActionExecutionID,
-			effectiveNamespace, effectiveName, effectiveUID, actionRequestID, actionExecutionID,
-			wakeCallerNamespace, wakeCallerName,
-		}
-		values := []string{"$1", "$2", "'test-sandbox'", "$3", "'submit_input'", "$4", "'QUEUED'", "now()", "now()"}
-		for i := 4; i < len(args); i++ {
-			values = append(values, fmt.Sprintf("$%d", i+1))
-		}
-		query := `INSERT INTO dispatch (` + columns + `)
-			VALUES (` + strings.Join(values, ",") + `)`
-		_, err := db.ExecContext(t.Context(), query, args...)
-		if err != nil {
-			t.Fatalf("insert dispatch %q: %v", commandID, err)
-		}
-	}
-
-	insertSession("pre-identity-session", nil, nil, "service_account")
-	insertDispatch("pre-identity-command", "pre-identity-session", "service_account")
-	insertSession("unattributed-session", "execution", executionIdentityUID, "none")
-	insertDispatch("unattributed-session-command", "unattributed-session", "service_account")
-	insertSession("current-session", "execution", executionIdentityUID, "service_account")
-	insertDispatch("current-command", "current-session", "service_account")
-	insertDispatch("unattributed-command", "current-session", "none")
-	insertSession("identity-attributed-session", "execution", executionIdentityUID, "identity")
-	insertDispatch("identity-attributed-command", "identity-attributed-session", "identity")
-	insertSession("effective-caller-session", "execution", executionIdentityUID, "none")
-	_, err = db.ExecContext(t.Context(), `UPDATE session
-		SET effective_caller_account_namespace='test',effective_caller_account_name='effective',effective_caller_account_uid='effective-uid'
-		WHERE session_id='effective-caller-session'`)
-	if err != nil {
-		t.Fatal("attribute effective-caller Session:", err)
-	}
-	insertDispatch("effective-caller-command", "effective-caller-session", "effective_caller")
-	insertDispatch("standalone-identity-command", "missing-session", "identity")
-	insertDispatch("standalone-identity-pod-command", "missing-session", "identity_pod")
-	insertDispatch("standalone-pod-command", "missing-session", "pod")
-	insertDispatch("standalone-delegation-command", "missing-session", "delegation")
-	insertDispatch("standalone-effective-caller-command", "missing-session", "effective_caller")
-	insertDispatch("standalone-action-command", "missing-session", "action")
-	insertDispatch("standalone-wake-caller-command", "missing-session", "wake_caller")
-
-	if err := upWithEnumBackfill(t, db); err != nil {
-		t.Fatal("apply cutover migration:", err)
-	}
-
-	for _, query := range []string{
-		`SELECT count(*) FROM session WHERE session_id IN ('pre-identity-session','unattributed-session')`,
-		`SELECT count(*) FROM dispatch WHERE command_id IN ('pre-identity-command','unattributed-session-command','unattributed-command')`,
-	} {
-		var count int
-		if err := db.QueryRowContext(t.Context(), query).Scan(&count); err != nil {
-			t.Fatal(err)
-		}
-		if count != 0 {
-			t.Fatalf("cutover retained %d rows for %s", count, query)
-		}
-	}
-	for _, query := range []string{
-		`SELECT count(*) FROM session WHERE session_id IN ('current-session','identity-attributed-session','effective-caller-session')`,
-		`SELECT count(*) FROM dispatch WHERE command_id IN ('current-command','identity-attributed-command','effective-caller-command')`,
-	} {
-		var count int
-		if err := db.QueryRowContext(t.Context(), query).Scan(&count); err != nil {
-			t.Fatal(err)
-		}
-		if count != 3 {
-			t.Fatalf("cutover lost attributed evidence: count=%d for %s", count, query)
-		}
-	}
-	var standaloneCount int
-	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM dispatch WHERE command_id LIKE 'standalone-%-command'`).Scan(&standaloneCount); err != nil {
-		t.Fatal(err)
-	}
-	if standaloneCount != 7 {
-		t.Fatalf("cutover lost standalone attributed dispatch evidence: count=%d, want 7", standaloneCount)
+	if postgres.Count(t, db, `SELECT count(*) FROM runner_gateway_dispatcher_goose_version WHERE version_id>0 AND is_applied`) != 36 {
+		t.Fatal("unexpected history")
 	}
 }
 
@@ -409,76 +62,8 @@ func TestBaselineRejectsSchemaWithoutHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := Up(t.Context(), db)
-	if err == nil || !strings.Contains(err.Error(), "previous image") {
+	if err == nil || !strings.Contains(err.Error(), "empty database") {
 		t.Fatalf("history-less schema error = %v", err)
-	}
-}
-
-func insertRetainedEvidence(t *testing.T, db *sql.DB) {
-	t.Helper()
-	ctx := t.Context()
-	const uid = "00000000-0000-0000-0000-000000000001"
-	_, err := db.ExecContext(ctx, `INSERT INTO session
-	    (session_id,sandbox_name,sandbox_uid,spec,state,reason,created_at,updated_at,
-	     creator_account_namespace,creator_account_name,creator_account_uid,
-	     effective_caller_account_namespace,effective_caller_account_name,effective_caller_account_uid,
-	     execution_identity_name,execution_identity_uid,environment_deleted_at)
-	    VALUES ('retained-session','deleted-environment',$1,$2,'UNKNOWN','effect_unconfirmed',now(),now(),
-	     'test','owner','old-service-account-uid','test','owner','old-service-account-uid',
-	     'retained-identity','00000000-0000-4000-8000-000000000001',now())`, uid, []byte{0x08, 0x01})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = db.ExecContext(ctx, `INSERT INTO dispatch
-	    (command_id,session_id,sandbox_name,sandbox_uid,operation,command,state,reason,admission,delivery_attempted,created_at,updated_at,
-	     actor_account_namespace,actor_account_name,actor_account_uid,
-	     effective_caller_account_namespace,effective_caller_account_name,effective_caller_account_uid)
-	    VALUES ('uncertain-command','retained-session','deleted-environment',$1,'submit_input',$2,'UNKNOWN','effect_unconfirmed',$3,true,now(),now(),
-	     'test','owner','old-service-account-uid','test','owner','old-service-account-uid')`,
-		uid, []byte{0x08, 0x01}, []byte{0x08, 0x02})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = db.ExecContext(ctx, `INSERT INTO deleted_sandbox (sandbox_uid) VALUES ($1)`, uid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = db.ExecContext(ctx, `INSERT INTO wake_attempt
-        (caller_namespace,caller_name,caller_uid,sandbox_uid,wake_generation,attempted_at)
-        VALUES ('test','caller','caller-uid',$1,1,now())`, uid)
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func assertRetainedEvidence(t *testing.T, db *sql.DB) {
-	t.Helper()
-	var spec, command, admission []byte
-	var ownerUID, identityName, reason string
-	var deletedAt sql.NullTime
-	if err := db.QueryRowContext(t.Context(), `SELECT spec,creator_account_uid,execution_identity_name,environment_deleted_at FROM session WHERE session_id='retained-session'`).Scan(&spec, &ownerUID, &identityName, &deletedAt); err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(spec, []byte{0x08, 0x01}) || ownerUID != "old-service-account-uid" || identityName != "retained-identity" || !deletedAt.Valid {
-		t.Fatalf("Session evidence changed: spec=%x owner=%q identity=%q deletion=%v", spec, ownerUID, identityName, deletedAt)
-	}
-	if err := db.QueryRowContext(t.Context(), `SELECT command,admission,reason FROM dispatch WHERE command_id='uncertain-command'`).Scan(&command, &admission, &reason); err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(command, []byte{0x08, 0x01}) || !bytes.Equal(admission, []byte{0x08, 0x02}) || reason != "effect_unconfirmed" {
-		t.Fatalf("receipt evidence changed: command=%x admission=%x reason=%q", command, admission, reason)
-	}
-	for _, query := range []string{
-		`SELECT count(*) FROM deleted_sandbox WHERE sandbox_uid='00000000-0000-0000-0000-000000000001'`,
-		`SELECT count(*) FROM wake_attempt WHERE caller_uid='caller-uid'`,
-	} {
-		var count int
-		if err := db.QueryRowContext(t.Context(), query).Scan(&count); err != nil {
-			t.Fatal(err)
-		}
-		if count != 1 {
-			t.Fatalf("retained UID fence count=%d for %s", count, query)
-		}
 	}
 }
 
@@ -487,174 +72,283 @@ func openMigrationDatabase(t *testing.T) *sql.DB {
 	return postgres.Open(t, integrationDatabase.Clone(t))
 }
 
-func TestSessionActivityUpgradeDoesNotRewriteRows(t *testing.T) {
+// The previous store supplied only service_attribution for service callers.
+const (
+	legacyDispatch = `INSERT INTO dispatch
+		(command_id, session_id, sandbox_name, sandbox_uid, command, created_at, updated_at, operation_value, state_value, service_attribution)
+		SELECT 'command-' || n, 'target', 'sandbox', gen_random_uuid(), '', now(), now(), 1, 1, $1::jsonb
+		FROM generate_series($2::int, $3::int) n`
+	legacySession = `INSERT INTO session
+		(session_id, sandbox_name, sandbox_uid, spec, created_at, updated_at, state_value, service_attribution)
+		SELECT 'session-' || n, 'sandbox', gen_random_uuid(), '', now(), now(), 1, $1::jsonb
+		FROM generate_series($2::int, $3::int) n`
+	delegatedProof = `{"actor_spiffe_id":"spiffe://agentplane/actions",
+		"identity":{"name":"recorded","uid":"00000000-0000-4000-8000-000000000001"},
+		"action":{"RequestID":"00000000-0000-4000-8000-000000000002","ExecutionID":"00000000-0000-4000-8000-000000000003"}}`
+)
+
+func TestServiceProofUpgradeAndRollback(t *testing.T) {
 	db := openMigrationDatabase(t)
-	provider, err := schema.Provider(db)
-	if err != nil {
+	migratetest.UpTo(t, db, schema, 42)
+	for _, insert := range []string{legacyDispatch, legacySession} {
+		postgres.Exec(t, db, insert, delegatedProof, 1, 501)
+	}
+	migratetest.UpTo(t, db, schema, 43)
+	// The previous writer can update state while its proof awaits backfill.
+	postgres.Exec(t, db, "UPDATE dispatch SET reason='delivery' WHERE command_id='command-1'")
+	migratetest.UpTo(t, db, schema, 44)
+	if err := migratetest.Through(t, schema, 44).Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.UpTo(t.Context(), 25); err != nil {
-		t.Fatal(err)
+	if err := migratetest.Through(t, schema, 42).Up(t.Context(), db); err != nil {
+		t.Fatalf("previous binary startup: %v", err)
 	}
-	insertRetainedEvidence(t, db)
-	var before, after int64
-	if err := db.QueryRowContext(t.Context(), "SELECT version FROM session WHERE session_id='retained-session'").Scan(&before); err != nil {
-		t.Fatal(err)
+	if postgres.Count(t, db, "SELECT last_value FROM dispatch_version_seq") != 502 ||
+		postgres.Count(t, db, "SELECT version FROM session_watch_version") != 501 {
+		t.Fatal("backfill published spurious watch changes")
 	}
-	if err := upWithEnumBackfill(t, db); err != nil {
-		t.Fatal(err)
+	for _, table := range []string{"dispatch", "session"} {
+		if n := postgres.Count(t, db, "SELECT count(*) FROM "+table+` WHERE service_attribution=$1::jsonb
+			AND service_spiffe_id='spiffe://agentplane/actions' AND delegated_identity_name='recorded'
+			AND delegated_identity_uid='00000000-0000-4000-8000-000000000001'
+			AND action_request_id='00000000-0000-4000-8000-000000000002'
+			AND action_execution_id='00000000-0000-4000-8000-000000000003'`, delegatedProof); n != 501 {
+			t.Fatalf("%s: %d complete proofs after upgrade", table, n)
+		}
 	}
-	assertRetainedEvidence(t, db)
-	var activity []byte
-	var epoch sql.NullString
-	if err := db.QueryRowContext(t.Context(), "SELECT version,activity,activity_epoch FROM session WHERE session_id='retained-session'").Scan(&after, &activity, &epoch); err != nil {
-		t.Fatal(err)
+	// Exercise rollback writers after the upgrade, with the watch triggers back on.
+	for _, insert := range []string{legacyDispatch, legacySession} {
+		postgres.Exec(t, db, insert, `{"actor_spiffe_id":"spiffe://agentplane/app"}`, 502, 502)
 	}
-	if before != after || activity != nil || epoch.Valid {
-		t.Fatalf("activity migration rewrote row: versions %d/%d, activity=%x, epoch=%v", before, after, activity, epoch)
+	for _, table := range []string{"dispatch", "session"} {
+		if n := postgres.Count(t, db, "SELECT count(*) FROM "+table+` WHERE service_spiffe_id='spiffe://agentplane/app'
+			AND delegated_identity_name IS NULL AND version > 501`); n != 1 {
+			t.Fatalf("%s: missing direct proof or watch version from previous writer", table)
+		}
 	}
 }
 
-func TestSamplerActivityUpgradePreservesHostedLeaseAndOldWrites(t *testing.T) {
+func TestInvalidHistoricalServiceProofRollsBackSchema(t *testing.T) {
 	db := openMigrationDatabase(t)
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
+	migratetest.UpTo(t, db, schema, 42)
+	postgres.Exec(t, db, legacyDispatch, strings.Replace(delegatedProof, "00000000-0000-4000-8000-000000000001", "bad-uid", 1), 1, 1)
+	postgres.Exec(t, db, legacySession, `{"actor_spiffe_id":"spiffe://agentplane/actions","identity":{"name":"partial"}}`, 1, 2)
+	if err := Up(t.Context(), db); err == nil || !strings.Contains(err.Error(), "dispatch=1, session=2") || strings.Contains(err.Error(), "bad-uid") {
+		t.Fatalf("expected counts without proof contents, got %v", err)
 	}
-	if _, err := provider.UpTo(t.Context(), 27); err != nil {
-		t.Fatal(err)
-	}
-	const uid = "00000000-0000-4000-8000-000000000028"
-	const epoch = "00000000-0000-4000-8000-000000000029"
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO sandbox_activity_watch (sandbox_uid,stream_epoch) VALUES ($1,$2)`, uid, epoch); err != nil {
-		t.Fatal(err)
-	}
-	if err := upWithEnumBackfill(t, db); err != nil {
-		t.Fatal(err)
-	}
-	var retained string
-	if err := db.QueryRowContext(t.Context(), `SELECT stream_epoch::text FROM sandbox_activity_watch WHERE sandbox_uid=$1`, uid).Scan(&retained); err != nil || retained != epoch {
-		t.Fatalf("retained epoch=%q err=%v", retained, err)
-	}
-	// The previous image must still be able to insert/acquire hosted keys after the migration.
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO sandbox_activity_watch (sandbox_uid) VALUES ($1) ON CONFLICT DO NOTHING`, uid); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO sandbox_activity_watch (sandbox_uid) VALUES ('00000000-0000-4000-8000-000000000030') ON CONFLICT DO NOTHING`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO sandbox_activity_watch (central_sampler) VALUES (true) ON CONFLICT DO NOTHING`); err != nil {
-		t.Fatal(err)
-	}
-	var hosted, sampler int
-	if err := db.QueryRowContext(t.Context(), `SELECT count(sandbox_uid), count(central_sampler) FROM sandbox_activity_watch`).Scan(&hosted, &sampler); err != nil || hosted != 2 || sampler != 1 {
-		t.Fatalf("hosted=%d sampler=%d err=%v", hosted, sampler, err)
-	}
-	legacy := schema
-	legacy.Files = migrationFilesThrough(t, 27)
-	old, err := legacy.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := old.Up(t.Context()); err != nil {
-		t.Fatalf("previous image startup: %v", err)
+	if postgres.Count(t, db, `SELECT count(*) FROM information_schema.columns
+		WHERE table_schema=current_schema() AND table_name IN ('dispatch','session') AND column_name='service_spiffe_id'`) != 0 {
+		t.Fatal("failed upgrade changed the old schema")
 	}
 }
 
-func TestInterruptedReceiptIndexBuildResumes(t *testing.T) {
+func TestServiceProofConstraints(t *testing.T) {
 	db := openMigrationDatabase(t)
-	ctx := t.Context()
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(ctx, 29); err != nil {
-		t.Fatal(err)
-	}
-	insertRetainedEvidence(t, db)
-	// A concurrent build creates its catalog entry before scanning the existing rows.
-	// Force an error in its scan to leave the same invalid artifact as an interrupted build.
-	if _, err := db.ExecContext(ctx, "CREATE INDEX CONCURRENTLY ix_dispatch_active_session_position ON dispatch ((1/(length(command_id)-length(command_id))))"); err == nil {
-		t.Fatal("expected concurrent index build to fail")
-	}
-	var valid bool
-	if err := db.QueryRowContext(ctx, "SELECT indisvalid FROM pg_index WHERE indexrelid='ix_dispatch_active_session_position'::regclass").Scan(&valid); err != nil || valid {
-		t.Fatalf("interrupted index validity = %v, %v", valid, err)
-	}
-	// This build had already completed before the interruption.
-	if _, err := db.ExecContext(ctx, "CREATE INDEX CONCURRENTLY ix_dispatch_session_position ON dispatch (session_id, position)"); err != nil {
-		t.Fatal(err)
-	}
-	var previousOID, currentOID int64
-	const completedOID = "SELECT 'ix_dispatch_session_position'::regclass::oid"
-	if err := db.QueryRowContext(ctx, completedOID).Scan(&previousOID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(ctx, 30); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.QueryRowContext(ctx, completedOID).Scan(&currentOID); err != nil || currentOID != previousOID {
-		t.Fatalf("completed index OID = %d, want %d: %v", currentOID, previousOID, err)
-	}
-	var count int
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pg_index WHERE indisvalid AND indexrelid IN (
-		'ix_dispatch_session_position'::regclass, 'ix_dispatch_active_session_position'::regclass,
-		'ix_dispatch_recent_session_state_version'::regclass, 'ix_dispatch_tombstone_session_state_version'::regclass)`).Scan(&count); err != nil || count != 4 {
-		t.Fatalf("valid receipt indexes = %d, want 4: %v", count, err)
-	}
-	assertRetainedEvidence(t, db)
-}
-
-func TestSessionMailboxBackfillCoversEverySession(t *testing.T) {
-	db := openMigrationDatabase(t)
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 25); err != nil {
-		t.Fatal(err)
-	}
-	insertRetainedEvidence(t, db)
-	if err := upWithEnumBackfill(t, db); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 36); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 38); err != nil {
-		t.Fatal(err)
-	}
-	var missing int
-	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM session s
-		WHERE NOT EXISTS (SELECT 1 FROM session_mailbox m WHERE m.session_id=s.session_id)`).Scan(&missing); err != nil {
-		t.Fatal(err)
-	}
-	if missing != 0 {
-		t.Fatalf("%d Sessions have no mailbox after backfill", missing)
+	migratetest.UpTo(t, db, schema, 44)
+	postgres.Exec(t, db, legacyDispatch, nil, 1, 1)
+	postgres.Exec(t, db, legacySession, nil, 1, 1)
+	for table, workload := range map[string]string{"dispatch": "actor", "session": "creator"} {
+		for _, fields := range []string{
+			"service_spiffe_id=''",
+			"service_spiffe_id='spiffe://agentplane/actions', delegated_identity_name='caller'",
+			"delegated_identity_name='caller', delegated_identity_uid=gen_random_uuid(), action_request_id=gen_random_uuid(), action_execution_id=gen_random_uuid()",
+			"service_spiffe_id='spiffe://agentplane/actions', delegated_identity_name='', delegated_identity_uid=gen_random_uuid(), action_request_id=gen_random_uuid(), action_execution_id=gen_random_uuid()",
+			"service_spiffe_id='spiffe://agentplane/app', " + workload + "_identity_name='caller', " + workload + "_identity_uid='uid'",
+			"service_spiffe_id='spiffe://agentplane/app', " + workload + "_identity_pod_name='pod', " + workload + "_identity_pod_uid='uid'",
+			`service_spiffe_id='spiffe://agentplane/app', service_attribution='{"actor_spiffe_id":"spiffe://agentplane/actions"}'`,
+			`service_attribution='{"actor_spiffe_id":"spiffe://agentplane/actions","action":{}}'`,
+		} {
+			postgres.RejectWrite(t, db, "UPDATE "+table+" SET "+fields)
+		}
 	}
 }
 
-func TestSessionAdmissionUpgradeLeavesExistingSessionsOpen(t *testing.T) {
+func TestDropServiceAttributionUpgradePreservesTypedProofsAndWatchVersions(t *testing.T) {
 	db := openMigrationDatabase(t)
-	provider, err := schema.Provider(db)
+	migratetest.UpTo(t, db, schema, 44)
+	postgres.Exec(t, db, legacyDispatch, delegatedProof, 1, 1)
+	postgres.Exec(t, db, legacySession, delegatedProof, 1, 1)
+	sessionUID := "00000000-0000-4000-8000-000000000005"
+	specBytes, err := proto.Marshal(&sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{
+		Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
+			Environment: &sessionpb.ExactEnvironment{Name: "sandbox", Uid: sessionUID},
+			Harness:     sessionpb.Harness_HARNESS_CODEX,
+		}},
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.UpTo(t.Context(), 25); err != nil {
+	postgres.Exec(t, db, `UPDATE session SET sandbox_uid=$1,spec=$2,execution_identity_name='execution',
+		execution_identity_uid='00000000-0000-4000-8000-000000000004' WHERE session_id='session-1'`, sessionUID, specBytes)
+
+	// Version 44's startup migrations and typed readers still work before the drop.
+	if err := migratetest.Through(t, schema, 44).Up(t.Context(), db); err != nil {
+		t.Fatalf("version 44 startup before upgrade: %v", err)
+	}
+	readProofs := func(stage string) {
+		t.Helper()
+		dispatch, err := store.NewStore(db, 3).GetDispatch(t.Context(), "command-1")
+		if err != nil {
+			t.Fatalf("%s dispatch read: %v", stage, err)
+		}
+		session, err := store.NewStore(db, 3).GetSession(t.Context(), "session-1")
+		if err != nil {
+			t.Fatalf("%s Session read: %v", stage, err)
+		}
+		for name, attribution := range map[string]store.Attribution{
+			"dispatch": dispatch.Attribution,
+			"session":  session.Attribution,
+		} {
+			proof, ok := attribution.(*store.ServiceAttribution)
+			if !ok || proof.ActorSPIFFEID != "spiffe://agentplane/actions" ||
+				proof.Identity == nil || proof.Identity.GetName() != "recorded" ||
+				proof.Identity.GetUid() != "00000000-0000-4000-8000-000000000001" ||
+				proof.Action == nil || proof.Action.RequestID != "00000000-0000-4000-8000-000000000002" ||
+				proof.Action.ExecutionID != "00000000-0000-4000-8000-000000000003" {
+				t.Fatalf("%s %s typed proof = %#v", stage, name, attribution)
+			}
+		}
+	}
+	readProofs("version 44")
+	dispatchVersion := postgres.Count(t, db, "SELECT last_value FROM dispatch_version_seq")
+	sessionVersion := postgres.Count(t, db, "SELECT version FROM session_watch_version")
+
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatalf("upgrade to version 45: %v", err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM information_schema.columns
+		WHERE table_schema=current_schema() AND table_name IN ('dispatch','session')
+		AND column_name='service_attribution'`) != 0 {
+		t.Fatal("version 45 retained a legacy proof column")
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM pg_constraint
+		WHERE conrelid IN ('dispatch'::regclass,'session'::regclass)
+		AND conname IN ('ck_dispatch_service_proof','ck_session_service_proof')
+		AND contype='c' AND convalidated`) != 2 {
+		t.Fatal("version 45 did not retain validated typed proof constraints")
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM pg_trigger
+		WHERE tgname IN ('dispatch_service_proof','session_service_proof') AND NOT tgisinternal`) != 0 {
+		t.Fatal("version 45 retained a compatibility trigger")
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM pg_proc
+		WHERE proname IN ('dispatcher_sync_service_proof','dispatcher_legacy_proof')`) != 0 {
+		t.Fatal("version 45 retained a compatibility function")
+	}
+	if got := postgres.Count(t, db, "SELECT last_value FROM dispatch_version_seq"); got != dispatchVersion {
+		t.Fatalf("dispatch watch sequence advanced during schema-only migration: %d -> %d", dispatchVersion, got)
+	}
+	if got := postgres.Count(t, db, "SELECT version FROM session_watch_version"); got != sessionVersion {
+		t.Fatalf("Session watch version changed during schema-only migration: %d -> %d", sessionVersion, got)
+	}
+
+	// The last supported rollback image knows only migrations through 44. It must
+	// start on the version 45 schema and read the typed proof without JSON columns.
+	if err := migratetest.Through(t, schema, 44).Up(t.Context(), db); err != nil {
+		t.Fatalf("version 44 startup after upgrade: %v", err)
+	}
+	readProofs("version 45")
+}
+
+func TestDropServiceAttributionPreflightRejectsDivergentProof(t *testing.T) {
+	db := openMigrationDatabase(t)
+	migratetest.UpTo(t, db, schema, 44)
+	postgres.Exec(t, db, legacyDispatch, delegatedProof, 1, 1)
+	postgres.Exec(t, db, `ALTER TABLE dispatch DROP CONSTRAINT ck_dispatch_legacy_proof;
+		UPDATE dispatch SET service_attribution='{"actor_spiffe_id":"spiffe://agentplane/app"}'
+		WHERE command_id='command-1'`)
+
+	err := Up(t.Context(), db)
+	if err == nil || !strings.Contains(err.Error(), "dispatch missing=0, divergent=1; session missing=0, divergent=0") {
+		t.Fatalf("expected a count-only preflight rejection, got %v", err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM information_schema.columns
+		WHERE table_schema=current_schema() AND table_name='dispatch' AND column_name='service_attribution'`) != 1 {
+		t.Fatal("failed preflight dropped the legacy column")
+	}
+	if postgres.Count(t, db, "SELECT count(*) FROM "+gooseTable+" WHERE version_id=45 AND is_applied") != 0 {
+		t.Fatal("failed preflight recorded migration 45")
+	}
+}
+
+func TestMailboxContentUpgrade(t *testing.T) {
+	db := openMigrationDatabase(t)
+	migratetest.UpTo(t, db, schema, 45)
+	postgres.Exec(t, db, `
+		INSERT INTO session (session_id, sandbox_name, sandbox_uid, spec, created_at, updated_at, state_value)
+		VALUES ('recipient', 'sandbox', gen_random_uuid(), '', now(), now(), 1);
+		INSERT INTO session_mailbox (session_id, last_cursor, covered, acknowledged) VALUES ('recipient', 2, 2, 1);
+		INSERT INTO mailbox_entry (session_id, cursor, kind, provider, source_event_key, subscription_ids, payload)
+		VALUES ('recipient', 1, 1, 'github', 'key', '{a}', decode('00ff', 'hex'));
+		INSERT INTO mailbox_entry (session_id, cursor, kind, message_id, sender_identity_name,
+			sender_identity_uid, sender_sandbox, sender_sandbox_uid, idempotency_key, body, from_session)
+		VALUES ('recipient', 2, 2, gen_random_uuid(), 'name', 'uid', 'box', 'box-uid', 'token', 'hello', 'source');
+		CREATE TABLE original_entries AS SELECT * FROM mailbox_entry`)
+	migratetest.UpTo(t, db, schema, 46)
+	if err := migratetest.Through(t, schema, 45).Up(t.Context(), db); err != nil {
+		t.Fatalf("previous binary startup: %v", err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM (SELECT * FROM original_entries EXCEPT SELECT * FROM mailbox_entry) lost`) != 0 ||
+		postgres.Count(t, db, "SELECT count(*) FROM mailbox_content") != 2 ||
+		postgres.Count(t, db, "SELECT count(*) FROM session_mailbox WHERE last_cursor=2 AND covered=2 AND acknowledged=1") != 1 {
+		t.Fatal("mailbox entries or progress changed during migration")
+	}
+	postgres.Exec(t, db, `UPDATE mailbox_entry SET subscription_ids='{a,b}' WHERE session_id='recipient' AND cursor=1;
+		INSERT INTO mailbox_entry (session_id, cursor, kind, provider, source_event_key, subscription_ids, payload)
+		VALUES ('recipient', 3, 1, 'github', 'next', '{}', '')`)
+	if postgres.Count(t, db, "SELECT count(*) FROM mailbox_entry WHERE subscription_ids='{a,b}' OR payload=''") != 2 {
+		t.Fatal("previous writer could not merge subscriptions or append an empty payload")
+	}
+	postgres.Exec(t, db, "DELETE FROM session WHERE session_id='recipient'")
+	if postgres.Count(t, db, "SELECT count(*) FROM mailbox_content") != 0 {
+		t.Fatal("session deletion left mailbox content behind")
+	}
+}
+
+// The first recipient disappears while a new delivery is still uncommitted.
+// Cleanup must wait and then see the new reference in a fresh snapshot.
+func TestMailboxRetentionDuringAppend(t *testing.T) {
+	db := openMigrationDatabase(t)
+	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	insertRetainedEvidence(t, db)
-	if err := upWithEnumBackfill(t, db); err != nil {
+	postgres.Exec(t, db, `
+		INSERT INTO session (session_id, sandbox_name, sandbox_uid, spec, created_at, updated_at, state_value)
+		SELECT id, 'sandbox', gen_random_uuid(), '', now(), now(), 1 FROM (VALUES ('old'), ('new')) s(id);
+		INSERT INTO session_mailbox (session_id) SELECT session_id FROM session`)
+	const appendEvent = `INSERT INTO mailbox_entry (session_id, cursor, kind, provider, source_event_key, subscription_ids, payload)
+		VALUES ($1, 1, 1, 'github', 'shared', '{}', 'original')`
+	postgres.Exec(t, db, appendEvent, "old")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	writer, err := db.BeginTx(ctx, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.UpTo(t.Context(), 39); err != nil {
+	defer writer.Rollback()
+	if _, err := writer.ExecContext(ctx, appendEvent, "new"); err != nil {
 		t.Fatal(err)
 	}
-	var closed int
-	if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM session WHERE closed_at IS NOT NULL").Scan(&closed); err != nil {
+	cleaner, err := db.Conn(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if closed != 0 {
-		t.Fatalf("%d Sessions were closed by the upgrade", closed)
+	defer cleaner.Close()
+	blocker := postgres.BackendPID(t, ctx, writer)
+	waiter := postgres.BackendPID(t, ctx, cleaner)
+	done := make(chan error, 1)
+	go func() {
+		_, err := cleaner.ExecContext(ctx, "DELETE FROM session WHERE session_id='old'")
+		done <- err
+	}()
+	postgres.WaitForBlocker(t, ctx, db, waiter, blocker)
+	if err := writer.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, "SELECT count(*) FROM mailbox_entry WHERE session_id='new' AND payload='original'") != 1 {
+		t.Fatal("retention lost the concurrent delivery")
 	}
 }

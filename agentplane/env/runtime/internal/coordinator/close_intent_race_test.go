@@ -127,21 +127,20 @@ func TestRuntimeCloseWaitsForRunningPreparationAndExecutionFence(t *testing.T) {
 		return newControllerExecutionHandle(nil), nil
 	}
 	r := newLifecycleRuntimeWithState(t, config, store)
-	var releaseDemand, releaseFence sync.Once
+	releaseDemand := sync.OnceFunc(func() { close(store.release) })
+	releaseFence := sync.OnceFunc(func() { close(successor.release) })
 	t.Cleanup(func() {
-		releaseDemand.Do(func() { close(store.release) })
-		releaseFence.Do(func() { close(successor.release) })
+		releaseDemand()
+		releaseFence()
 	})
 	client := startDirectExecutionTestClient(t, r, "test-incarnation")
 	if _, err := client.harnessHost.CreateSession(client.callCtx, openLifecycleSession("session-1", filepath.Join(workspace, "project"))); err != nil {
 		t.Fatal(err)
 	}
 	store.armed.Store(true)
-	adoptionDone := make(chan error, 1)
-	go func() { adoptionDone <- r.adoptIncarnation(context.Background(), "successor") }()
+	adoptionDone := adoptAsync(context.Background(), r, "successor")
 	waitSignal(t, store.entered, "successor Running revision did not reach Session demand reset")
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- r.Close(context.Background()) }()
+	closeDone := closeAsync(context.Background(), r)
 	waitRuntime(t, r, func() bool { return r.isClosing() }, "Close to revoke admission while Running preparation settles")
 	r.mu.Lock()
 	preparing, accepted := r.desired, r.admissionOpen
@@ -158,7 +157,7 @@ func TestRuntimeCloseWaitsForRunningPreparationAndExecutionFence(t *testing.T) {
 		t.Fatal("Execution fence started before the Session component completed native shutdown")
 	}
 	requireOwnerRetained(t, config.StateDir, "environment owner released while Running preparation was unsettled")
-	releaseDemand.Do(func() { close(store.release) })
+	releaseDemand()
 	waitSignal(t, successor.started, "successor Execution fence did not start")
 	select {
 	case err := <-closeDone:
@@ -166,11 +165,11 @@ func TestRuntimeCloseWaitsForRunningPreparationAndExecutionFence(t *testing.T) {
 	default:
 	}
 	requireOwnerRetained(t, config.StateDir, "environment owner released before Execution fence")
-	releaseFence.Do(func() { close(successor.release) })
+	releaseFence()
 	if err := waitClose(t, closeDone); err != nil {
 		t.Fatalf("Close after preparation and fence settled: %v", err)
 	}
-	if err := waitClose(t, adoptionDone); err == nil {
+	if err := waitResult(t, adoptionDone, "incarnation adoption"); err == nil {
 		t.Fatal("superseded adoption succeeded during Close")
 	}
 	if got := successor.fences.Load(); got != 1 {
@@ -182,8 +181,8 @@ func TestRuntimeCloseWaitsForRunningPreparationAndExecutionFence(t *testing.T) {
 type blockedSuccessorClose struct {
 	*Runtime
 	*heldSuccessorDemand
-	adoptionDone chan error
-	closeDone    chan error
+	adoptionDone <-chan error
+	closeDone    <-chan error
 	release      func()
 }
 
@@ -206,15 +205,12 @@ func startBlockedSuccessorClose(t *testing.T, failWatch <-chan struct{}) *blocke
 	if _, err := client.harnessHost.CreateSession(client.callCtx, openLifecycleSession("session-1", filepath.Join(workspace, "project"))); err != nil {
 		t.Fatal(err)
 	}
-	var releaseOnce sync.Once
-	release := func() { releaseOnce.Do(func() { close(store.release) }) }
+	release := sync.OnceFunc(func() { close(store.release) })
 	t.Cleanup(release)
 	store.armed.Store(true)
-	adoptionDone := make(chan error, 1)
-	go func() { adoptionDone <- r.adoptIncarnation(context.Background(), "successor") }()
+	adoptionDone := adoptAsync(context.Background(), r, "successor")
 	waitSignal(t, store.entered, "successor Running preparation did not block")
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- r.Close(context.Background()) }()
+	closeDone := closeAsync(context.Background(), r)
 	waitRuntime(t, r, r.isClosing, "Close to revoke admission")
 	return &blockedSuccessorClose{Runtime: r, heldSuccessorDemand: store, adoptionDone: adoptionDone, closeDone: closeDone, release: release}
 }
@@ -251,7 +247,7 @@ func TestEngineWatchFailureWakesBlockedAdoptionBeforeWorkerJoin(t *testing.T) {
 	close(failWatch)
 	waitSignal(t, controller.joining, "engine watch failure did not cancel COSI before joining its controllers")
 	waitSignal(t, scenario.operationCoordinator.stopped, "engine watch failure did not stop operation owner")
-	if err := waitClose(t, scenario.adoptionDone); err == nil {
+	if err := waitResult(t, scenario.adoptionDone, "incarnation adoption"); err == nil {
 		t.Fatal("adoption succeeded after engine watch failure")
 	}
 	if err := waitClose(t, scenario.closeDone); err == nil {
@@ -277,7 +273,7 @@ func TestDesiredStateReadFailureStopsBlockedOperationWithoutRuntimeRun(t *testin
 	scenario := startBlockedSuccessorClose(t, nil)
 	scenario.failRuntimeDesiredRead(t)
 	waitSignal(t, scenario.operationCoordinator.stopped, "desired state read failure did not stop operation owner")
-	if err := waitClose(t, scenario.adoptionDone); err == nil {
+	if err := waitResult(t, scenario.adoptionDone, "incarnation adoption"); err == nil {
 		t.Fatal("adoption succeeded after desired state read failure")
 	}
 	if err := waitClose(t, scenario.closeDone); err == nil || !strings.Contains(err.Error(), "injected Runtime desired read failure") {

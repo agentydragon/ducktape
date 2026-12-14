@@ -2,7 +2,7 @@
 
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 
-def gnome_devkit(name, uuid, extension_zip, daemon, fixture_env, default_fixture = None, daemon_arg = "-", host_bus_env = "-"):
+def gnome_devkit(name, extension_zip, daemon, fixture_env, default_fixture = None, daemon_arg = "-", host_bus_env = "-"):
     data = [extension_zip, daemon]
     fixture_arg = "-"
     if default_fixture:
@@ -12,7 +12,6 @@ def gnome_devkit(name, uuid, extension_zip, daemon, fixture_env, default_fixture
         name = name,
         srcs = ["//gnome:devkit.sh"],
         args = [
-            uuid,
             "$(rlocationpath %s)" % extension_zip,
             "$(rlocationpath %s)" % daemon,
             fixture_env,

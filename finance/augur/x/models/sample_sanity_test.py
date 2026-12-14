@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import numpy as np
 import pytest_bazel
 
 from finance.augur.model.exogenous import (
@@ -7,10 +8,23 @@ from finance.augur.model.exogenous import (
     SampledExogenousBundle,
     level_series_request_channels,
 )
-from finance.augur.model.series import SP500_SYMBOL, HomeValueKey, IssuerId, LocationId, SecurityKey
-from finance.augur.model.testing import ConstantFrameModel
+from finance.augur.model.series import (
+    SP500_SYMBOL,
+    HomeValueKey,
+    IssuerId,
+    LocationId,
+    PrivateEquityEventKindCode,
+    SecurityKey,
+)
+from finance.augur.model.testing import ConstantFrameModel, PrivateEquityChannels
 from finance.augur.x.models.sample_sanity import (
+    EventKindObservedCheck,
+    EventSeriesSanityCheck,
     LevelSeriesSanityCheck,
+    LevelThresholdProbabilityBound,
+    MonthlyPercentileBound,
+    MonthlyPercentileRangeBound,
+    PercentileBound,
     PercentileRangeBound,
     PrivateEquityMarkSanityCheck,
     SampleSanitySpec,
@@ -24,11 +38,15 @@ _ROLLOUT_COUNT = 8
 _SP500_LEVEL = 1000.0
 
 # A passing band straddles the constant level; the failing band sits entirely above it.
-_PASSING_BAND = PercentileRangeBound(month=12, lower_percentile=1, upper_percentile=99, lower=900.0, upper=1100.0)
-_FAILING_BAND = PercentileRangeBound(month=12, lower_percentile=1, upper_percentile=99, lower=2000.0, upper=3000.0)
+_PASSING_BAND = MonthlyPercentileRangeBound(
+    month=12, lower_percentile=1, upper_percentile=99, lower=900.0, upper=1100.0
+)
+_FAILING_BAND = MonthlyPercentileRangeBound(
+    month=12, lower_percentile=1, upper_percentile=99, lower=2000.0, upper=3000.0
+)
 
 
-def _spec_with_bands(*bands: PercentileRangeBound) -> SampleSanitySpec:
+def _spec_with_bands(*bands: MonthlyPercentileRangeBound) -> SampleSanitySpec:
     return SampleSanitySpec(
         horizon_months=_HORIZON_MONTHS,
         rollout_count=_ROLLOUT_COUNT,
@@ -73,7 +91,9 @@ def test_evaluate_sample_checks_reports_pass_and_fail() -> None:
 def test_evaluate_sample_checks_skips_bands_beyond_sampled_horizon() -> None:
     """A band whose month exceeds the sampled horizon is skipped, not indexed OOB."""
 
-    far_band = PercentileRangeBound(month=120, lower_percentile=1, upper_percentile=99, lower=900.0, upper=1100.0)
+    far_band = MonthlyPercentileRangeBound(
+        month=120, lower_percentile=1, upper_percentile=99, lower=900.0, upper=1100.0
+    )
     sampled = _sample_constant_sp500()
     results = evaluate_sample_checks(
         _spec_with_bands(far_band), sampled, rollout_count=_ROLLOUT_COUNT, horizon_months=_HORIZON_MONTHS
@@ -152,6 +172,92 @@ def test_evaluate_sample_checks_surfaces_unmodeled_pe_mark_check() -> None:
     assert len(results) == 1
     assert results[0].status == SanityStatus.UNMODELED
     assert "unmodeled_co" in results[0].series_id
+
+
+def test_mark_bands_use_each_rollouts_initial_mark_and_the_sampled_horizon() -> None:
+    issuer = IssuerId("example")
+    model = ConstantFrameModel(
+        private_equity={issuer: PrivateEquityChannels(mark_usd_per_unit=np.array([[10.0, 20.0], [40.0, 20.0]]))}
+    )
+    sampled = model.sample(
+        ExogenousSamplingRequest(
+            horizon_months=1, rollout_seeds=(1, 2), required_private_equity_issuers=frozenset({issuer})
+        )
+    )
+    threshold = LevelThresholdProbabilityBound(
+        month=1,
+        comparison="gt",
+        threshold_kind="ratio_of_initial",
+        threshold=1,
+        probability_lower=0.5,
+        probability_upper=0.5,
+    )
+    spec = SampleSanitySpec(
+        horizon_months=12,
+        rollout_count=8,
+        private_equity_mark_checks=(
+            PrivateEquityMarkSanityCheck(
+                issuer_id=issuer,
+                ratio_percentile_bounds=(MonthlyPercentileBound(month=1, percentile=50, upper=1),),
+                ratio_percentile_ranges=(
+                    MonthlyPercentileRangeBound(month=1, lower_percentile=0, upper_percentile=100, lower=0.5, upper=2),
+                ),
+                threshold_probability_bounds=(threshold, threshold.model_copy(update={"month": 2})),
+            ),
+        ),
+    )
+    median, spread, probability, skipped = evaluate_sample_checks(spec, sampled, rollout_count=2, horizon_months=1)
+    assert (median.observed, median.status) == ((1.25,), SanityStatus.FAIL)
+    assert (spread.observed, spread.status) == ((0.5, 2.0), SanityStatus.PASS)
+    assert (probability.observed, probability.status) == ((0.5,), SanityStatus.PASS)
+    assert (skipped.month, skipped.observed, skipped.status) == (2, (), SanityStatus.SKIPPED)
+    assert skipped.expected_lower == skipped.expected_upper == 0.5
+
+
+def test_event_bands_distinguish_active_month_count_from_occurrence_probability() -> None:
+    issuer = IssuerId("example")
+    tender = PrivateEquityEventKindCode.TENDER
+    events = np.array([[0, tender, tender], [0, 0, 0]])
+    model = ConstantFrameModel(
+        private_equity={
+            issuer: PrivateEquityChannels(
+                mark_usd_per_unit=10.0, event_kind_code=events, sale_opportunity_active=events == tender
+            )
+        }
+    )
+    sampled = model.sample(
+        ExogenousSamplingRequest(
+            horizon_months=2, rollout_seeds=(1, 2), required_private_equity_issuers=frozenset({issuer})
+        )
+    )
+    spec = SampleSanitySpec(
+        horizon_months=2,
+        rollout_count=2,
+        event_checks=(
+            EventSeriesSanityCheck(
+                issuer_id=issuer,
+                active_count_percentile_bounds=(PercentileBound(percentile=100, upper=1),),
+                active_count_percentile_ranges=(
+                    PercentileRangeBound(lower_percentile=0, upper_percentile=100, lower=0, upper=2),
+                ),
+            ),
+        ),
+        event_kind_observed_checks=(
+            EventKindObservedCheck(
+                issuer_id=issuer,
+                event_kind_codes=(tender,),
+                by_month=1,
+                count_op="at_least_one",
+                probability_lower=0.5,
+                probability_upper=0.5,
+            ),
+        ),
+    )
+    probability, maximum, spread = evaluate_sample_checks(spec, sampled, rollout_count=2, horizon_months=2)
+    assert (probability.observed, probability.status) == ((0.5,), SanityStatus.PASS)
+    assert (maximum.observed, maximum.status) == ((2.0,), SanityStatus.FAIL)
+    assert (spread.observed, spread.status) == ((0.0, 2.0), SanityStatus.PASS)
+    assert maximum.month is spread.month is None
 
 
 if __name__ == "__main__":

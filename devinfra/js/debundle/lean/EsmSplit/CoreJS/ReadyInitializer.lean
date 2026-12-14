@@ -306,7 +306,7 @@ private theorem applyDesc_configurable {cur : Option Property}
 /-- An ordinary extensible object whose properties are all configurable,
 except properties named in `K`. -/
 def Open (s : State W) (a : Addr) (K : List String) : Prop :=
-  ∃ o, s.objAt a = some o ∧ o.frozen = false ∧ o.array = false ∧ o.integerView = none ∧ o.proxy = none ∧
+  ∃ o, s.objAt a = some o ∧ o.extensible = true ∧ o.array = false ∧ o.integerView = none ∧ o.proxy = none ∧
     ∀ q ∈ o.props, q.2.configurable = true ∨ ∃ k ∈ K, q.1 = .str k
 
 theorem props_lookup_mem {props : List (PropertyKey × Property)} {k : PropertyKey}
@@ -351,12 +351,12 @@ theorem defineOwn_open {a : Addr} {K : List String} {k : PropertyKey} {d : Desc}
     rcases conf (k, p) (props_lookup_mem hp) with c | ⟨k', hk', eq⟩
     · exact c
     · exact (hk k' hk' eq).elim
-  have getObj_eq : (getObj a : M W Obj) s = .ok o s := by simp [getObj, ho, ordinary]
+  have getNonProxyObj_eq : (getNonProxyObj a : M W Obj) s = .ok o s := by simp [getNonProxyObj, ho, ordinary]
   rcases applyDesc_configurable current hd with ⟨p, hp, pconf⟩ | ⟨why, hp⟩
   · have run :
         (defineOwn a k d : M W Unit) s =
           writeObj a (fun o' => { o' with props := defineOwnProps none o' k p }) s := by
-      simp [defineOwn, M.bind_apply, getObj_eq, frozen, array, index, hp, lift, pure] <;> rfl
+      simp [defineOwn, M.bind_apply, getNonProxyObj_eq, frozen, array, index, hp, lift, pure] <;> rfl
     rw [run]
     refine ⟨by unfold writeObj; split <;> trivial, fun s' hs' => ?_⟩
     replace hs' := (writeObj_ok hs').2
@@ -368,7 +368,7 @@ theorem defineOwn_open {a : Addr} {K : List String} {k : PropertyKey} {d : Desc}
     · cases hs'; rfl
     · cases hs'; exact objAt_modify s a _ b hb
   · have run : (defineOwn a k d : M W Unit) s = .unknown (.model why) s := by
-      simp [defineOwn, M.bind_apply, getObj_eq, frozen, array, index, hp, lift, unknown]
+      simp [defineOwn, M.bind_apply, getNonProxyObj_eq, frozen, array, index, hp, lift, unknown]
     rw [run]
     exact ⟨trivial, fun s' hs' => by cases hs'⟩
 
@@ -428,8 +428,10 @@ theorem safeOn_makeClassMethod {proto c : Addr} (env : Env) (home : Addr) (key :
   refine ⟨?_, fun v s' h => ?_⟩
   · cases key with
     | str => exact neverThrows_makeFunc _ f _ s
-    | wellKnownSymbol => exact neverThrows_makeFunc _ f _ s
-    | symbol | registeredSymbol => trivial
+    | symbol id =>
+      cases id with
+      | wellKnown => exact neverThrows_makeFunc _ f _ s
+      | registered | fresh => trivial
   · have k := makeClassMethod_keeps env home key affix f (Extends.refl s)
     rw [h] at k
     exact hs.of_objs k.objs
@@ -816,8 +818,10 @@ theorem ready_noThrow (n : Nat) :
           have made : (makeClassMethod env a name "" f s2).NoThrow := by
             cases name with
             | str => exact neverThrows_makeFunc _ f _ s2
-            | wellKnownSymbol => exact neverThrows_makeFunc _ f _ s2
-            | symbol | registeredSymbol => trivial
+            | symbol id =>
+              cases id with
+              | wellKnown => exact neverThrows_makeFunc _ f _ s2
+              | registered | fresh => trivial
           refine noThrow_bind made fun vv s3 h3 => ?_
           have keep : Extends s2 s3 := by
             have k := makeClassMethod_keeps env a name "" f (Extends.refl s2)

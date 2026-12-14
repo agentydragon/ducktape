@@ -19,7 +19,7 @@ from finance.augur.sim.books import AccountRef
 from finance.augur.sim.claims import ObligationType
 from finance.augur.sim.external_series import ExternalSeriesContext, compile_series
 from finance.augur.sim.fixed_point import quantity_scale_for_asset, quantity_to_quanta
-from finance.augur.sim.ids import AccountId, AgentId, AssetId, LotId
+from finance.augur.sim.ids import CHECKING, AccountId, AgentId, AssetId, LotId
 from finance.augur.sim.income import ORDINARY_INCOME
 from finance.augur.sim.jurisdictions import HYPOTHETICAL_FLAT_TAX, flat_income_tax
 from finance.augur.sim.market_path import MarketPath, Series
@@ -81,7 +81,7 @@ def compose(case: Situation, rollout_id: int) -> World:
     )
     for name in (HOUSEHOLD, CREDITOR, TAX_AUTHORITY):
         world.declare_account(
-            account=AccountRef(agent_id=name, account_id=AccountId("checking")),
+            account=AccountRef(agent_id=name, account_id=CHECKING),
             opening_balance=USD.quanta(200 if case.cash_only_start and name == HOUSEHOLD else 0),
         )
     profile = TaxProfile(
@@ -98,7 +98,7 @@ def compose(case: Situation, rollout_id: int) -> World:
     scale = quantity_scale_for_asset(STOCK)
     world.declare_pool(
         agent_id=HOUSEHOLD,
-        account_id=AccountId("brokerage") if case.cash_only_start else AccountId("checking"),
+        account_id=AccountId("brokerage") if case.cash_only_start else CHECKING,
         asset_id=AssetId(STOCK.symbol),
         quantity_scale=scale,
     )
@@ -106,7 +106,7 @@ def compose(case: Situation, rollout_id: int) -> World:
         world.hold_lot(
             lot_id=LotId("example-lot"),
             agent_id=HOUSEHOLD,
-            account_id=AccountId("checking"),
+            account_id=CHECKING,
             asset_id=AssetId(STOCK.symbol),
             purchase_month=-24,
             quantity_scale=scale,
@@ -118,8 +118,8 @@ def compose(case: Situation, rollout_id: int) -> World:
             schedule=Once(month=1 if case.cash_only_start else 0),
             obligation_id="example-bill",
             obligation_type=ObligationType.OUTSIDE_RENT,
-            from_account=AccountRef(agent_id=HOUSEHOLD, account_id=AccountId("checking")),
-            to_account=AccountRef(agent_id=CREDITOR, account_id=AccountId("checking")),
+            from_account=AccountRef(agent_id=HOUSEHOLD, account_id=CHECKING),
+            to_account=AccountRef(agent_id=CREDITOR, account_id=CHECKING),
             amount_due=USD.quanta(150),
             property_id=None,
             deduction_category=None,

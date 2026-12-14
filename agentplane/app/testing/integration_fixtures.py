@@ -8,12 +8,6 @@ import pytest
 from python.runfiles import Runfiles
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from agentplane.app.testing.gateway_fixtures import (
-    dispatcher_database_url,
-    gateway_service,
-    sandbox_control,
-    session_dispatcher,
-)
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
 from agentplane.app.testing.thread_test_support import ThreadHTTP
@@ -35,25 +29,35 @@ from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.electric_role import ensure_electric_role
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.kubernetes_apiserver_fixtures import api_server, kubeconfig
+from agentplane.testing.native_gateway_fixtures import (
+    controller_enabled,
+    dispatcher as session_dispatcher,
+    dispatcher_database_url,
+    gateway_service,
+    runtime_client as sandbox_control,
+)
+from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.sandbox_fixtures import sandbox
 from testing.postgres import DatabaseClones, PostgresDatabaseTemplate
 from testing.postgres_fixtures import (
     database_clones,
     database_names,
+    empty_postgres_url,
     postgres_admin_url,
     postgres_container,
     postgres_image,
 )
 from testing.sqlalchemy_engines import managed_async_engine
-from util.db_url import render_postgresql_url
 from util.net import refusing_tcp_endpoint
 
 # These imported fixtures and the hook are part of this plugin's public pytest surface.
 __all__ = [
     "api_server",
+    "controller_enabled",
     "database_clones",
     "database_names",
     "dispatcher_database_url",
+    "empty_postgres_url",
     "gateway_service",
     "history_certificate_crd",
     "history_on",
@@ -84,11 +88,7 @@ def app_database_template(postgres_admin_url: str) -> Iterator[PostgresDatabaseT
                 (Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/cmd/agentplane-app_/agentplane-app"),
                 "--migrate-only",
             ],
-            env={
-                "AGENTPLANE_DATABASE_URL": render_postgresql_url(
-                    template.url, "postgresql", query={"sslmode": "disable"}
-                )
-            },
+            env={"AGENTPLANE_DATABASE_URL": go_postgres_url(template.url)},
             capture_output=True,
             text=True,
             check=False,

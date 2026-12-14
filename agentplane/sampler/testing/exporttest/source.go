@@ -10,14 +10,13 @@ import (
 	"fmt"
 	"time"
 
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
-
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 )
@@ -33,6 +32,25 @@ func New(db *sql.DB, operationTimeout time.Duration) *Source {
 	return &Source{store: sessionstore.New(db, operationTimeout, nil)}
 }
 
+// WithHTTPBodyPolicy reopens the same database with the selected sampler setting.
+func (s *Source) WithHTTPBodyPolicy(target string, keep bool) *Source {
+	return &Source{store: sessionstore.New(s.store.DB(), 30*time.Second, &settings.Settings{
+		HistoryTarget: target, KeepHTTPBodiesAfterExport: &keep,
+	})}
+}
+
+// PruneLegacyHTTPBodies uses the production maintenance handshake against the test ingress.
+func (s *Source) PruneLegacyHTTPBodies(ctx context.Context, id string, probe *historyexport.HTTPBodyHandoffProbe) error {
+	_, err := s.store.PruneLegacyHTTPBodies(ctx, id, sessionstore.HTTPBodyPruneOptions{
+		Apply: true, LockBudget: sessionstore.DefaultJournalCompactionOptions().LockBudget,
+		BeforeBatch: func(context.Context, int64) error { return nil },
+		ConfirmHandoff: func(ctx context.Context, session string) (uint64, error) {
+			return probe.Cursor(ctx, s.store, session)
+		},
+	})
+	return err
+}
+
 func (s *Source) Outbox() historyexport.Outbox { return s.store }
 
 // LostOwnership reports whether an error is the Store's owner-generation fence error.
@@ -41,11 +59,10 @@ func LostOwnership(err error) bool {
 	return errors.As(err, &lost)
 }
 
-func (s *Source) CreateSession(ctx context.Context, request *samplerpb.CreateSessionRequest, namespace string, api protocol.APIStyle, platformInstructions *string) (string, error) {
-	environment := request.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
-	configuration := &sessionconfig.Configuration{
-		SessionId: request.GetSessionId(), Spec: request.GetSpec(), SetupScript: request.SetupScript, ExecutionIdentity: request.GetExecutionIdentity(),
-		Executor: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Namespace: namespace, Name: environment.GetName(), Uid: environment.GetUid()}, Owner: &identitypb.ServiceAccount{Namespace: namespace, Name: environment.GetName()}},
+func (s *Source) CreateSession(ctx context.Context, request *harnesshostpb.CreateSessionRequest, namespace string, api protocol.APIStyle, platformInstructions *string) (string, error) {
+	configuration, err := sessionstore.NewConfiguration(request, namespace)
+	if err != nil {
+		return "", err
 	}
 	session, err := s.store.CreateSession(ctx, configuration, ownerUID, api, platformInstructions)
 	if err != nil {
@@ -159,8 +176,7 @@ func (s *RecoveryScenario) FinishToolCall(ctx context.Context, call protocol.Too
 	if err != nil {
 		return err
 	}
-	return s.source.store.FinishTool(ctx, s.owner, intentID,
-		map[string]any{"call_id": call.CallID, "output": output, "success": true}, call, output)
+	return s.source.store.FinishTool(ctx, s.owner, intentID, call, sessionstore.ToolResult{Output: output, Success: new(true)})
 }
 
 func (s *RecoveryScenario) TranscriptRecords(ctx context.Context) ([]json.RawMessage, error) {

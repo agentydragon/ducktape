@@ -66,6 +66,13 @@ service OperatorActionService {
     option (google.api.http) = {get: "/v1/operator/action-requests/{request_id}/github-push-files-preview"};
   }
 
+  // A display-only layout for supported recorded SSH commands and pod exec shell scripts.
+  // The recorded presentation contract specifies how to interpret the arguments. Unsupported
+  // or unparseable commands have no preview. The recorded arguments remain authoritative.
+  rpc GetShellCommandPreview(GetShellCommandPreviewRequest) returns (GetShellCommandPreviewResponse) {
+    option (google.api.http) = {get: "/v1/operator/action-requests/{request_id}/shell-command-preview"};
+  }
+
   // Live names of nodes or a workspace named by a supported recorded Tana request.
   // An unavailable node or backend is omitted. The receipt's arguments remain authoritative.
   rpc GetTanaNodeSummaries(GetTanaNodeSummariesRequest) returns (GetTanaNodeSummariesResponse) {
@@ -198,6 +205,27 @@ message GetGitHubPushFilesPreviewResponse {
 message GitHubPushFileBaseline {
   string path = 1;
   string content = 2;
+}
+
+message GetShellCommandPreviewRequest {
+  // UUID.
+  string request_id = 1;
+}
+
+message GetShellCommandPreviewResponse {
+  // Absent for unsupported contracts, missing commands, or commands the formatter cannot handle.
+  ShellCommandPreview preview = 1;
+}
+
+message ShellCommandPreview {
+  // The shell invocation around shell_text, if the preview unwraps a script. With positional
+  // arguments, ‹script› marks where shell_text belongs in the invocation.
+  optional string program = 1;
+  // Shell text formatted for display. Whitespace, quoting, and line numbers may change.
+  string shell_text = 2;
+  // Whether the redraw moved any bytes, so a view can say the command was laid out for
+  // reading rather than shown exactly as recorded.
+  bool changed = 3;
 }
 
 message GetTanaNodeSummariesRequest {

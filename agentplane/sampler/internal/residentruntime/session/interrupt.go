@@ -8,17 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 )
 
-func (r *Driver) applyInterrupt(ctx context.Context, owner sessionstore.Owner, live *liveHost, interruptIDs []string, pending ...*sessionstore.PendingIntent) (sessionstore.TurnResult, error) {
-	var currentPending *sessionstore.PendingIntent
-	if len(pending) > 0 {
-		currentPending = pending[0]
-	} else {
-		conversation, err := r.store.Read(ctx, owner)
-		if err != nil {
-			return "", err
-		}
-		currentPending = conversation.Pending
-	}
+func (r *Driver) applyInterrupt(owner sessionstore.Owner, live *liveHost, interruptIDs []string, currentPending *sessionstore.PendingIntent) (sessionstore.TurnResult, error) {
 	cleanupCtx, cancel := context.WithTimeout(context.Background(), r.settings.InterruptCleanupTimeout())
 	defer cancel()
 	cells, processes := map[string]any{}, map[string]any{}

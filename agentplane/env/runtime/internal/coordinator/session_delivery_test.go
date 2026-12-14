@@ -151,11 +151,11 @@ func TestIngressSupervisorPublishesSealedAcknowledgementToQuiesce(t *testing.T) 
 	if ack, found, err := retained.ReadAcknowledgement(ctx, runtime.lifecycleState, session.ID()); err != nil || !found || ack.Cursor != seal.Cursor || !ack.Sealed {
 		t.Fatalf("COSI sealed acknowledgement = %+v, found %t, err %v", ack, found, err)
 	}
-	if err := <-service.result; err != nil {
+	if err := waitResult(t, service.result, "ingress server result"); err != nil {
 		t.Fatalf("ingress server: %v", err)
 	}
 	cancel()
-	if err := <-loopDone; err != nil {
+	if err := waitResult(t, loopDone, "ingress loop shutdown"); err != nil {
 		t.Fatalf("ingress loop shutdown: %v", err)
 	}
 }

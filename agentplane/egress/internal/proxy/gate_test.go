@@ -24,6 +24,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -35,14 +36,14 @@ import (
 )
 
 var tokenCredential = resources.Credential{
-	Name: "body-token", Source: resources.SecretKey{Name: "keys", Key: "body"},
+	UID: policytest.CredentialUID("body-token"), Name: "body-token", Source: resources.SecretKey{Name: "keys", Key: "body"},
 	Targets: []resources.Target{resources.JSONField{Field: "token"}},
 }
 
 func rule(path, credential string) policyapi.Rule {
 	rule := policyapi.Rule{Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, Paths: []string{path}}
 	if credential != "" {
-		rule.CredentialRef = &policyapi.CredentialRef{Name: credential}
+		rule.CredentialRef = policytest.CredentialRef(credential)
 	}
 	return rule
 }
@@ -177,7 +178,7 @@ func TestAdmittedRequestIsSubstitutedAndLosesItsHopHeaders(t *testing.T) {
 	record := l.records.all()[0]
 	if response.StatusCode != 200 || record.Outcome != decision.Allow || !record.Substituted ||
 		*record.Address != "127.0.0.1" || *record.Binding != "runner" || *record.Policy != "egress" || *record.Rule != 0 ||
-		*record.SourcePodUID != string(runnerPod.UID) || record.Subject != (decision.Identity{Name: l.workload.Identity.Name}) || record.Host != fixtureHost {
+		*record.SourcePodUID != string(runnerPod.UID) || record.Subject != (decision.Identity{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}) || record.Host != fixtureHost {
 		t.Errorf("status %d, record %+v", response.StatusCode, record)
 	}
 }
@@ -414,7 +415,7 @@ func TestAConnectTheRulesAdmitIsAcknowledgedWithoutDialingAndRecorded(t *testing
 		t.Errorf("status %d, %d upstream TCP connections", response.StatusCode, counted.accepts.Load())
 	}
 	if admitted.Outcome != decision.Allow || admitted.Phase != decision.Connect || admitted.Method != http.MethodConnect ||
-		admitted.Reason != nil || admitted.Subject != (decision.Identity{Name: l.workload.Identity.Name}) ||
+		admitted.Reason != nil || admitted.Subject != (decision.Identity{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}) ||
 		valueOf(admitted.Binding) != "runner" || valueOf(admitted.Address) != "127.0.0.1" || admitted.Host != fixtureHost {
 		t.Errorf("record %+v", admitted)
 	}
@@ -515,7 +516,7 @@ func TestSVIDAuthenticatesProxyRequestsWithoutHopBearerHeaders(t *testing.T) {
 	connections := map[string]bool{}
 	for _, record := range records {
 		connections[record.ConnectionID] = true
-		if record.Outcome != decision.Allow || record.Subject != (decision.Identity{Name: l.workload.Identity.Name}) {
+		if record.Outcome != decision.Allow || record.Subject != (decision.Identity{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}) {
 			t.Errorf("record %+v", record)
 		}
 	}
@@ -692,7 +693,7 @@ func TestAdditionalHopCredentialsFailBeforePolicy(t *testing.T) {
 func actAsAccount(t *testing.T, l *lab, port int) resources.Credential {
 	t.Helper()
 	account := resources.Credential{
-		Name:    "k8s-account",
+		UID: policytest.CredentialUID("k8s-account"), Name: "k8s-account",
 		Source:  resources.KubernetesServiceAccount{Namespace: "accounts", Name: "diagnostics"},
 		Targets: []resources.Target{resources.SchemeToken{Header: "Authorization", Scheme: "Bearer"}},
 	}
@@ -799,7 +800,7 @@ func TestTheAccountsBearerIsNotSentInPlaintext(t *testing.T) {
 // identityCaller is a workload running as a new Identity in the lab's policy namespace, which the
 // policy reader knows as its informer would, and the TLS a client presenting its SVID dials with.
 type identityCaller struct {
-	workloadauthtesting.IdentityWorkload
+	workloadauthtesting.Workload
 	proxyTLS *tls.Config
 }
 
@@ -814,7 +815,7 @@ func (l *lab) identityCaller(t *testing.T) identityCaller {
 		t.Fatal(err)
 	}
 	proxyTLS.NextProtos = []string{"http/1.1"}
-	return identityCaller{IdentityWorkload: workload, proxyTLS: proxyTLS}
+	return identityCaller{Workload: workload, proxyTLS: proxyTLS}
 }
 
 func (c identityCaller) client(l *lab) *http.Client {
@@ -826,7 +827,8 @@ func (c identityCaller) bind(l *lab, binding string, sets ...string) {
 	l.index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: binding, Namespace: policyNamespace},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: c.Identity.Name}}, PolicySets: sets,
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: c.Identity.Name, UID: string(c.Identity.UID)}},
+			PolicySetRefs: policytest.SetRefs(sets...),
 		},
 	})
 }
@@ -850,7 +852,8 @@ func TestAnIdentityIsDecidedByItsOwnBindingsAndRecordedByName(t *testing.T) {
 	l.index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "namesake", Namespace: policyNamespace},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Namespace: runner.Namespace, Name: agent.Identity.Name}, PolicySets: []string{"egress"},
+			Subject:       policyapi.Subject{Namespace: runner.Namespace, Name: agent.Identity.Name},
+			PolicySetRefs: policytest.SetRefs("egress"),
 		},
 	})
 	if response := send("/allowed", presenting); response.StatusCode != 403 ||
@@ -864,7 +867,7 @@ func TestAnIdentityIsDecidedByItsOwnBindingsAndRecordedByName(t *testing.T) {
 	}
 	records := l.records.all()
 	for _, record := range records {
-		if record.Subject != (decision.Identity{Name: agent.Identity.Name}) || valueOf(record.SourcePodUID) != agent.Subject.PodUID {
+		if record.Subject != (decision.Identity{Name: agent.Identity.Name, UID: string(agent.Identity.UID)}) || valueOf(record.SourcePodUID) != agent.Subject.PodUID {
 			t.Errorf("record %+v, want the Identity by name and its Pod as provenance", record)
 		}
 	}
@@ -887,10 +890,7 @@ func TestTwoIdentitiesActAsOneAccountUntilOneLosesItsUseRule(t *testing.T) {
 	first, second := l.identityCaller(t), l.identityCaller(t)
 	first.bind(l, "first-uses-diagnostics", "egress")
 	second.bind(l, "second-uses-diagnostics", "egress")
-	l.index.Rules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: "ready"},
-		Spec:       policyapi.PolicySetSpec{Rules: []policyapi.Rule{rule("/ready", "")}},
-	})
+	l.index.Rules.PutPolicySet(policytest.Set("", "ready", rule("/ready", "")))
 	first.bind(l, "first-ready", "ready") // Keep CONNECT authorized when the account use rule goes.
 	_, firstTunnel := l.tunnelWith(t, first.proxyTLS, portOf(upstream), true, "")
 	_, secondTunnel := l.tunnelWith(t, second.proxyTLS, portOf(upstream), true, "")
@@ -929,7 +929,7 @@ func TestTwoIdentitiesActAsOneAccountUntilOneLosesItsUseRule(t *testing.T) {
 		}
 		last[record.Subject] = record.Outcome
 	}
-	if last[decision.Identity{Name: first.Identity.Name}] != decision.Deny || last[decision.Identity{Name: second.Identity.Name}] != decision.Allow {
+	if last[decision.Identity{Name: first.Identity.Name, UID: string(first.Identity.UID)}] != decision.Deny || last[decision.Identity{Name: second.Identity.Name, UID: string(second.Identity.UID)}] != decision.Allow {
 		t.Errorf("last outcome by subject %v", last)
 	}
 }

@@ -20,6 +20,7 @@ py_library(
         "//finance/plaid/spend:models",
         "//finance/plaid/spend:reconciliation_views",
         "//finance/plaid/spend:rules",
+        "//finance/plaid/spend:statement_views",
     ],
 )
 
@@ -30,5 +31,15 @@ py_library(
     deps = [
         "//finance/plaid/spend:allowance",
         "//finance/plaid/spend:models",
+    ],
+)
+
+py_library(
+    name = "portfolio_rows",
+    srcs = ["portfolio_rows.py"],
+    visibility = ["//finance/plaid/spend:__pkg__"],
+    deps = [
+        "//finance/plaid/db:models",
+        "@pypi//sqlalchemy",
     ],
 )

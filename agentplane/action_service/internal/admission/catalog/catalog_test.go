@@ -16,7 +16,7 @@ func parse(document string) (*Catalog, error) {
 	if err := decoder.Decode(&settings); err != nil {
 		return nil, err
 	}
-	return New(settings, testPatternBudget)
+	return New(settings, nil, testPatternBudget)
 }
 
 func TestResolveFindsOnlyTheActionsOfAvailableGroups(t *testing.T) {
@@ -48,9 +48,43 @@ func TestResolveFindsOnlyTheActionsOfAvailableGroups(t *testing.T) {
 	}
 }
 
-func TestSessionDelegationBindingIsStrictAndTyped(t *testing.T) {
+func TestDirectToolsResolveTheConfiguredProfile(t *testing.T) {
+	var settings Settings
+	if err := yaml.Unmarshal([]byte(`
+sessions:
+  title: Sessions
+  description: Control a Session
+  executor: {kind: session_dispatcher, description: Dispatcher}
+  direct_tools: [change_model]
+`), &settings); err != nil {
+		t.Fatal(err)
+	}
+	profiles := ExecutionProfiles{
+		"user":     {Mode: "caller_identity", Description: "Use caller authority"},
+		"operator": {Mode: "action_service", Description: "Use service authority"},
+	}
+	for _, tc := range []struct {
+		allowed []string
+		pin     *string
+		valid   bool
+	}{
+		{[]string{"user"}, nil, true},
+		{[]string{"user", "operator"}, nil, false},
+		{[]string{"user", "operator"}, new("user"), true},
+		{[]string{"operator"}, new("user"), false},
+	} {
+		group := settings["sessions"]
+		group.Actions = map[string]actionSettings{"change_model": {AllowedProfiles: &tc.allowed, DirectToolProfileID: tc.pin}}
+		settings["sessions"] = group
+		if _, err := New(settings, profiles, testPatternBudget); (err == nil) != tc.valid {
+			t.Errorf("direct tool with profiles %v: err = %v", tc.allowed, err)
+		}
+	}
+}
+
+func TestServiceBindingIsStrictAndTyped(t *testing.T) {
 	c, err := parse(`{"sessions": {"title": "Sessions", "description": "delegated Sessions",
-		"executor": {"kind": "session_delegation", "description": "forward caller identity"},
+		"executor": {"kind": "session_dispatcher", "description": "forward caller identity"},
 		"actions": {"create": {"description": "create a Session"}}}}`)
 	if err != nil {
 		t.Fatal(err)
@@ -59,12 +93,16 @@ func TestSessionDelegationBindingIsStrictAndTyped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if binding, ok := group.Executor.(SessionDelegationBinding); !ok || binding.Description != "forward caller identity" {
-		t.Fatalf("executor = %#v, want a typed session delegation binding", group.Executor)
+	if binding, ok := group.Executor.(ServiceBinding); !ok || binding.Kind != SessionDispatcher || binding.Description != "forward caller identity" {
+		t.Fatalf("executor = %#v, want a typed Session Dispatcher binding", group.Executor)
 	}
 	if _, err := parse(`{"sessions": {"title": "Sessions", "description": "delegated Sessions",
-		"executor": {"kind": "session_delegation", "description": "forward caller identity", "namespace": "unexpected"}}}`); err == nil {
-		t.Fatal("accepted an unsupported session_delegation executor field")
+		"executor": {"kind": "session_dispatcher", "description": "forward caller identity", "namespace": "unexpected"}}}`); err == nil {
+		t.Fatal("accepted an unsupported service executor field")
+	}
+	if _, err := parse(`{"sessions": {"title": "Sessions", "description": "delegated Sessions",
+		"executor": {"kind": "session_delegation", "description": "forward caller identity"}}}`); err == nil {
+		t.Fatal("accepted the retired shared executor kind")
 	}
 }
 
@@ -81,7 +119,7 @@ func TestRefusalsDoNotEchoValues(t *testing.T) {
 			if err := yaml.Unmarshal([]byte(document), &settings); err != nil {
 				t.Fatal(err)
 			}
-			_, err := New(settings, testPatternBudget)
+			_, err := New(settings, nil, testPatternBudget)
 			if err == nil {
 				t.Fatal("accepted")
 			}
@@ -119,5 +157,35 @@ func TestAnUpdateReplacesTheGroupAndWakesTheReadersWaitingForIt(t *testing.T) {
 	case <-c.Changed():
 		t.Error("a reader waiting from now on is woken before the next Update")
 	default:
+	}
+}
+
+func TestPresentationBindingsMustBeUniqueAcrossMounts(t *testing.T) {
+	_, err := parse(`
+first:
+  title: First
+  description: First mailbox
+  executor:
+    kind: mcp
+    description: First mailbox
+    presentation_binding_id: mailbox
+    presentation_contracts: {threads_get: gmail.threads_get}
+second:
+  title: Second
+  description: Second mailbox
+  executor:
+    kind: mcp
+    description: Second mailbox
+    presentation_binding_id: mailbox
+    presentation_contracts: {threads_get: gmail.threads_get}
+`)
+	if err == nil || !strings.Contains(err.Error(), "presentation_binding_id already used") {
+		t.Fatalf("expected duplicate binding to be refused, got %v", err)
+	}
+}
+
+func TestServiceExecutorCannotExposeAnotherGroupsActions(t *testing.T) {
+	if _, err := parse(`{"sessions":{"title":"Sessions","description":"Session operations","executor":{"kind":"history","description":"History"}}}`); err == nil {
+		t.Fatal("accepted history executor for sessions")
 	}
 }

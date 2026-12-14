@@ -172,7 +172,7 @@ func notify(ctx context.Context, tx *sql.Tx) error {
 	return postgres.Notify(ctx, tx, UpdatesChannel, "")
 }
 
-// scopesJSON is scopes as a JSONB column holds them: a list, never null.
+// scopesJSON is scopes as a JSON column holds them: a list, never null.
 func scopesJSON(scopes []string) ([]byte, error) {
 	if scopes == nil {
 		scopes = []string{}
@@ -195,7 +195,7 @@ func (a *Authority) Linkages(ctx context.Context) ([]*operator_action_servicepb.
 
 // read runs f on one snapshot, so a linkage and its token agree.
 func (a *Authority) read(ctx context.Context, f func(*sql.Tx) error) error {
-	return postgres.ReadTransaction(ctx, a.db, sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}, f)
+	return postgres.ReadTransaction(ctx, a.db, postgres.SnapshotOptions(), f)
 }
 
 // stored is a server's linkage row, and the token it holds.

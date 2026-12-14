@@ -23,7 +23,6 @@ from cluster.cdk8s.flux import ConfigMapArgs
 from cluster.cdk8s.forgejo import namespace, secret_copy
 from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
-from cluster.cdk8s.reflector import mirror_annotations
 from cluster.cdk8s.rotator_cron_job import RotatorCronJob, secret_mount
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.rotators.forgejo_token_rotation.config import Config, Rotation, TeaSecretOutput
@@ -43,11 +42,6 @@ class _MountedCredential:
     volume_name: str
 
 
-_HAKU_CREDENTIAL = _MountedCredential(
-    secret=SecretRef(namespace=namespace.NAMESPACE, name="forgejo-token-mint-haku"),
-    mount_directory=Path("/var/run/secrets/forgejo/haku"),
-    volume_name="haku-forgejo",
-)
 _CLAUDE_CREDENTIAL = _MountedCredential(
     secret=SecretRef(namespace=namespace.NAMESPACE, name="forgejo-token-mint-claude"),
     mount_directory=Path("/var/run/secrets/forgejo/claude"),
@@ -59,23 +53,6 @@ _CLAUDE_CREDENTIAL = _MountedCredential(
 # repository access in Forgejo 15's token API; account-level grants still constrain what each
 # agent can do.
 _ROTATION_CREDENTIALS: tuple[tuple[_MountedCredential, Rotation], ...] = (
-    (
-        _HAKU_CREDENTIAL,
-        Rotation(
-            name="haku",
-            credentials_dir=_HAKU_CREDENTIAL.mount_directory,
-            sops_file=Path("secrets/haku-forgejo-tea-token.yaml"),
-            token_prefix="forgejo-tea-haku",
-            tea_secret=TeaSecretOutput(
-                path=Path("cluster/k8s/haku/forgejo-tea/haku-forgejo-tea.sops.yaml"),
-                name="haku-forgejo-tea",
-                namespace="haku-sandbox",
-                # KEDA is the only extra consumer. Reflector creates the destination Secret, and
-                # the haku-ci runner itself never mounts it.
-                annotations=mirror_annotations(["haku-ci"]),
-            ),
-        ),
-    ),
     (
         _CLAUDE_CREDENTIAL,
         Rotation(

@@ -11,15 +11,12 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
-	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
@@ -35,12 +32,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
+	"github.com/agentydragon/ducktape/agentplane/servicecmd"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"google.golang.org/grpc"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
-
-const shutdownGrace = 5 * time.Second
 
 func openDatabase(ctx context.Context, databaseURL string) (*sql.DB, error) {
 	db, err := postgres.Open(ctx, databaseURL, 6, 4)
@@ -137,7 +133,7 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 	if err != nil {
 		return err
 	}
-	metadataConnection, err := grpc.NewClient(c.ActionsTarget, observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(), grpc.WithTransportCredentials(actionsCredentials))
+	metadataConnection, err := grpc.NewClient(c.ActionsTarget, observability.GRPCClientOptions(actionsCredentials)...)
 	if err != nil {
 		return fmt.Errorf("configure Action client metadata: %w", err)
 	}
@@ -154,21 +150,13 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 	failed := make(chan error, 2)
 	go func() { failed <- fmt.Errorf("HTTP listener: %w", server.Serve(httpListener)) }()
 	go func() { failed <- fmt.Errorf("TLS gRPC listener: %w", tlsServer.Serve(rpcTLSListener)) }()
-	var result error
-	select {
-	case result = <-failed:
-	case <-ctx.Done():
-		result = ctx.Err()
-	}
+	result := graceful.Wait(ctx, failed)
 	health.Drain()
 	gate.Drain()
 	tlsGate.Drain()
-	stopped, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
+	stopped, cancel := graceful.DrainContext(ctx)
 	defer cancel()
-	if err := server.Shutdown(stopped); err != nil {
-		server.Close()
-	}
-	graceful.Stop(stopped, tlsServer)
+	_ = graceful.StopAfterHTTP(stopped, server, tlsServer)
 	return result
 }
 
@@ -191,7 +179,7 @@ func mountOAuth(ctx context.Context, routes *http.ServeMux, c config, db *sql.DB
 	if err != nil {
 		return nil, fmt.Errorf("starting external MCP authorization: %w", err)
 	}
-	client, err := actionclient.New(actionclient.Config{
+	client := actionclient.Config{
 		ResolveGrant: func(ctx context.Context, bearer string) (*connections.ResolvedGrant, error) {
 			info, err := authority.VerifyConnectionBearer(ctx, bearer)
 			if err != nil {
@@ -199,18 +187,14 @@ func mountOAuth(ctx context.Context, routes *http.ServeMux, c config, db *sql.DB
 			}
 			return &info.Grant, nil
 		},
-		RecheckPeriod: 5 * time.Second,
-		Logger:        slog.Default(),
-	})
-	if err != nil {
-		return nil, err
+		Logger: slog.Default(),
 	}
 	connection, err := client.Dial(c.ActionsTarget, c.ActionsTokenFile, 30*time.Second, c.ActionsTLS)
 	if err != nil {
 		return nil, err
 	}
 	mcp := mcpserver.NewHandler(action_servicepb.NewActionServiceClient(connection), authority.VerifyBearer, mcpserver.Options{
-		MaxWaitSeconds: c.MaxWaitSeconds, DirectWaitSeconds: c.DirectWaitSeconds,
+		MaxWaitSeconds: c.MaxWaitSeconds, DirectWaitSeconds: c.DirectWaitSeconds, DocsURL: c.DocsURL, DocsTimeout: time.Duration(c.DocsTimeoutSeconds * float64(time.Second)),
 		ResourceMetadataURL: authority.ResourceMetadataURL(), Logger: slog.Default(),
 	})
 	routes.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -222,30 +206,9 @@ func mountOAuth(ctx context.Context, routes *http.ServeMux, c config, db *sql.DB
 }
 
 func main() {
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-	if handled, err := migrate.RunOnly(ctx, os.Args[1:], databaseURLEnv, migrations.Up); handled {
-		if err != nil {
-			slog.Error("MCP edge migration failed", "error", err)
-			os.Exit(1)
-		}
-		return
-	}
-	c, err := loadConfig()
-	if err != nil {
-		slog.Error("invalid MCP edge configuration", "error", err)
-		os.Exit(2)
-	}
-	shutdownTracing, err := observability.Init(ctx, "mcp-edge")
-	if err != nil {
-		slog.Error("MCP edge tracing setup failed", "error", err)
-		os.Exit(1)
-	}
-	err = run(ctx, c)
-	shutdownTracing()
-	if err != nil && !errors.Is(err, context.Canceled) {
-		slog.Error("MCP edge stopped", "error", err)
-		os.Exit(1)
-	}
+	servicecmd.Command[config]{
+		Name: "MCP edge", TelemetryName: "mcp-edge",
+		DatabaseURLEnv: databaseURLEnv, Up: migrations.Up,
+		Load: loadConfig, Run: run,
+	}.Main()
 }

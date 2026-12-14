@@ -74,7 +74,7 @@ private theorem defineOwn_result {s t : State W} {a : Addr} {key : PropertyKey}
     ∃ growth value, modifyObj a (Obj.withWrite fun o => { o with props := defineOwnProps growth o key value }) s = .ok () t := by
   unfold defineOwn at h
   obtain ⟨o, s1, ho, hrest⟩ := bind_ok h
-  have hs1 := (inert_getObj a).ok ho
+  have hs1 := (inert_getNonProxyObj a).ok ho
   subst s1
   split at hrest
   · cases hrest

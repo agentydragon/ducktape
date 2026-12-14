@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.ECMAScriptPremises
+module
+
+import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -51,7 +55,7 @@ private def checkOrder : IO Unit := do
     .init symbol (.num 3), .init (.str "a") (.num 4), .init (.str "2") (.num 5)]
   match evalExpr 100 ⟨[], .undef, none⟩ (direct source) (initialState world 1 []) with
   | .ok (.obj addr) state =>
-    let expected : List PropertyKey := [.str "2", .str "20", .str "b", .str "a", .wellKnownSymbol .iterator]
+    let expected : List PropertyKey := [.str "2", .str "20", .str "b", .str "a", .symbol (.wellKnown .iterator)]
     unless ((state.objAt addr).map fun o => o.props.map Prod.fst) == some expected do
       throw (IO.userError "result properties were not created in own-key order")
   | .unknown reason _ => throw (IO.userError reason.message)
@@ -83,3 +87,5 @@ def main : IO Unit := do
   checkOwnProperties
   checkOrder
   checkPrimitiveInputs
+
+end

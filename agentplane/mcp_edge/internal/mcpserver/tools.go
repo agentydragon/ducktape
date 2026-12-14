@@ -1,9 +1,7 @@
 package mcpserver
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -21,9 +19,11 @@ import (
 )
 
 // tools serve Action calls and static guide reads. Action calls reach core with the verified caller's context;
-// guide reads use the edge's embedded documentation and create no Action.
+// guide reads use the documentation service and create no Action.
 type tools struct {
 	core              pb.ActionServiceClient
+	docsURL           string
+	docsTimeout       time.Duration
 	maxWaitSeconds    float64
 	directWaitSeconds float64
 }
@@ -68,6 +68,46 @@ type schemaValidationView struct {
 	Detail *string `json:"detail,omitempty"`
 }
 
+type executionProfileView struct {
+	ID          string `json:"id"`
+	Description string `json:"description"`
+	Mode        string `json:"mode"`
+}
+
+func profileView(profile *pb.ExecutionProfile) executionProfileView {
+	return executionProfileView{
+		ID:          profile.GetId(),
+		Description: profile.GetDescription(),
+		Mode:        strings.ToLower(strings.TrimPrefix(profile.GetMode().String(), "EXECUTION_PROFILE_MODE_")),
+	}
+}
+
+func (t *tools) listExecutionProfiles(ctx context.Context, _ struct{}) (*mcp.CallToolResult, error) {
+	response, err := t.core.ListExecutionProfiles(ctx, &pb.ListExecutionProfilesRequest{})
+	if err != nil {
+		return nil, err
+	}
+	profiles := make([]executionProfileView, 0, len(response.GetExecutionProfiles()))
+	for _, profile := range response.GetExecutionProfiles() {
+		profiles = append(profiles, profileView(profile))
+	}
+	return actionresult.StructuredResult(struct {
+		ExecutionProfiles []executionProfileView `json:"execution_profiles"`
+	}{ExecutionProfiles: profiles})
+}
+
+type getExecutionProfileInput struct {
+	ProfileID string `json:"profile_id"`
+}
+
+func (t *tools) getExecutionProfile(ctx context.Context, input getExecutionProfileInput) (*mcp.CallToolResult, error) {
+	response, err := t.core.GetExecutionProfile(ctx, &pb.GetExecutionProfileRequest{ProfileId: input.ProfileID})
+	if err != nil {
+		return nil, err
+	}
+	return actionresult.StructuredResult(profileView(response.GetExecutionProfile()))
+}
+
 // schemaValidation translates a missing or unrecognized status to unknown, never to enforced.
 func schemaValidation(validation *pb.InputSchemaValidation) schemaValidationView {
 	view := schemaValidationView{Status: "unknown"}
@@ -94,84 +134,81 @@ type groupHealth struct {
 	Failures        int32      `json:"failures"`
 }
 
-// getActionGroup shows the connection state even when it is unavailable and offers no Actions.
-func (t *tools) getActionGroup(ctx context.Context, input getActionGroupInput) (*mcp.CallToolResult, error) {
+// lookupGroup reads the caller's current catalog. A missing group is distinct
+// from an unavailable one, whose health and executor are still visible.
+func (t *tools) lookupGroup(ctx context.Context, key string) (*pb.ActionGroup, error) {
 	response, err := t.core.ListActionGroups(ctx, &pb.ListActionGroupsRequest{})
 	if err != nil {
 		return nil, err
 	}
 	for _, group := range response.GetActionGroups() {
-		if group.GetKey() != input.Group {
-			continue
+		if group.GetKey() == key {
+			return group, nil
 		}
-		warnings := []groupWarning{}
-		for _, action := range group.GetActions() {
-			if action.GetInputSchemaValidation().GetStatus() == pb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED {
-				warnings = append(warnings, groupWarning{Action: action.GetName(), Code: "input_schema_not_enforced", Detail: action.GetInputSchemaValidation().GetDetail()})
-			}
-		}
-		slices.SortFunc(warnings, func(a, b groupWarning) int { return strings.Compare(a.Action, b.Action) })
-		view := struct {
-			Group     string         `json:"group"`
-			Title     string         `json:"title"`
-			Available bool           `json:"available"`
-			Health    *groupHealth   `json:"health"`
-			Warnings  []groupWarning `json:"warnings"`
-		}{Group: group.GetKey(), Title: group.GetTitle(), Available: group.GetAvailable(), Warnings: warnings}
-		if health := group.GetHealth(); health != nil {
-			view.Health = &groupHealth{State: strings.ToLower(strings.TrimPrefix(health.GetState().String(), "MCP_LIFECYCLE_")), Failures: health.GetFailures()}
-			if health.Reason != nil {
-				reason := strings.ToLower(strings.TrimPrefix(health.GetReason().String(), "MCP_UNAVAILABLE_REASON_"))
-				view.Health.Reason = &reason
-			}
-			if stamp := health.GetLastDiscoveryAt(); stamp != nil {
-				at := stamp.AsTime()
-				view.Health.LastDiscoveryAt = &at
-			}
-			if stamp := health.GetRetryAt(); stamp != nil {
-				at := stamp.AsTime()
-				view.Health.RetryAt = &at
-			}
-		}
-		return actionresult.StructuredResult(view)
 	}
-	return nil, unknownGroup
+	return nil, nil
+}
+
+func sortedGroups(catalog *pb.ListActionGroupsResponse) []*pb.ActionGroup {
+	return slices.SortedFunc(slices.Values(catalog.GetActionGroups()), func(a, b *pb.ActionGroup) int {
+		return strings.Compare(a.GetKey(), b.GetKey())
+	})
+}
+
+// getActionGroup shows the connection state even when it is unavailable and offers no Actions.
+func (t *tools) getActionGroup(ctx context.Context, input getActionGroupInput) (*mcp.CallToolResult, error) {
+	group, err := t.lookupGroup(ctx, input.Group)
+	if err != nil {
+		return nil, err
+	}
+	if group == nil {
+		return nil, unknownGroup
+	}
+	warnings := []groupWarning{}
+	for _, action := range group.GetActions() {
+		if action.GetInputSchemaValidation().GetStatus() == pb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED {
+			warnings = append(warnings, groupWarning{Action: action.GetName(), Code: "input_schema_not_enforced", Detail: action.GetInputSchemaValidation().GetDetail()})
+		}
+	}
+	slices.SortFunc(warnings, func(a, b groupWarning) int { return strings.Compare(a.Action, b.Action) })
+	view := struct {
+		Group     string         `json:"group"`
+		Title     string         `json:"title"`
+		Available bool           `json:"available"`
+		Health    *groupHealth   `json:"health"`
+		Warnings  []groupWarning `json:"warnings"`
+	}{Group: group.GetKey(), Title: group.GetTitle(), Available: group.GetAvailable(), Warnings: warnings}
+	if health := group.GetHealth(); health != nil {
+		view.Health = &groupHealth{State: strings.ToLower(strings.TrimPrefix(health.GetState().String(), "MCP_LIFECYCLE_")), Failures: health.GetFailures()}
+		if health.Reason != nil {
+			reason := strings.ToLower(strings.TrimPrefix(health.GetReason().String(), "MCP_UNAVAILABLE_REASON_"))
+			view.Health.Reason = &reason
+		}
+		if stamp := health.GetLastDiscoveryAt(); stamp != nil {
+			at := stamp.AsTime()
+			view.Health.LastDiscoveryAt = &at
+		}
+		if stamp := health.GetRetryAt(); stamp != nil {
+			at := stamp.AsTime()
+			view.Health.RetryAt = &at
+		}
+	}
+	return actionresult.StructuredResult(view)
 }
 
 type getActionPolicyInput struct {
-	Target        policyTarget `json:"target"`
-	IncludeFields []string     `json:"include_fields"`
-}
-
-// policyTarget is "self", or a named ServiceAccount.
-type policyTarget struct {
-	account *identitypb.ServiceAccount
-}
-
-func (t *policyTarget) UnmarshalJSON(data []byte) error {
-	if bytes.Equal(data, []byte(`"self"`)) {
-		return nil
-	}
-	var named struct {
-		ServiceAccount struct {
-			Namespace string `json:"namespace"`
-			Name      string `json:"name"`
-		} `json:"service_account"`
-	}
-	if err := json.Unmarshal(data, &named); err != nil {
-		return err
-	}
-	t.account = &identitypb.ServiceAccount{Namespace: named.ServiceAccount.Namespace, Name: named.ServiceAccount.Name}
-	return nil
+	Target        string   `json:"target"`
+	IncludeFields []string `json:"include_fields"`
 }
 
 type requestActionInput struct {
 	Request struct {
-		IdempotencyKey string         `json:"idempotency_key"`
-		Action         actionIdentity `json:"action"`
-		Arguments      map[string]any `json:"arguments"`
-		Title          string         `json:"title"`
-		Description    *string        `json:"description"`
+		IdempotencyKey     string         `json:"idempotency_key"`
+		Action             actionIdentity `json:"action"`
+		Arguments          map[string]any `json:"arguments"`
+		Title              string         `json:"title"`
+		Description        *string        `json:"description"`
+		ExecutionProfileID *string        `json:"execution_profile_id"`
 	} `json:"request"`
 	Wait          waitOptions `json:"wait"`
 	IncludeFields []string    `json:"include_fields"`
@@ -202,27 +239,29 @@ type listActionRequestEventsInput struct {
 }
 
 func (t *tools) listActions(ctx context.Context, input listActionsInput) (*mcp.CallToolResult, error) {
-	response, err := t.core.ListActionGroups(ctx, &pb.ListActionGroupsRequest{})
-	if err != nil {
-		return nil, err
-	}
-	groups := slices.SortedFunc(slices.Values(response.GetActionGroups()), func(a, b *pb.ActionGroup) int {
-		return strings.Compare(a.GetKey(), b.GetKey())
-	})
-	if input.Group != nil && !slices.ContainsFunc(groups, func(group *pb.ActionGroup) bool {
-		return group.GetKey() == *input.Group
-	}) {
-		return nil, unknownGroup
-	}
-	if input.After != nil && input.Group != nil && input.After.Group != *input.Group {
-		return nil, afterElsewhere
+	var groups []*pb.ActionGroup
+	if input.Group != nil {
+		group, err := t.lookupGroup(ctx, *input.Group)
+		if err != nil {
+			return nil, err
+		}
+		if group == nil {
+			return nil, unknownGroup
+		}
+		if input.After != nil && input.After.Group != *input.Group {
+			return nil, afterElsewhere
+		}
+		groups = []*pb.ActionGroup{group}
+	} else {
+		response, err := t.core.ListActionGroups(ctx, &pb.ListActionGroupsRequest{})
+		if err != nil {
+			return nil, err
+		}
+		groups = sortedGroups(response)
 	}
 	view := actionPage{Actions: []actionSummary{}}
 scan:
 	for _, group := range groups {
-		if input.Group != nil && group.GetKey() != *input.Group {
-			continue
-		}
 		actions := slices.SortedFunc(slices.Values(group.GetActions()), func(a, b *pb.Action) int {
 			return strings.Compare(a.GetName(), b.GetName())
 		})
@@ -255,16 +294,26 @@ func after(group, name string, cursor actionIdentity) bool {
 }
 
 type actionSummary struct {
+	DirectToolProfileID   *string                 `json:"direct_tool_profile_id,omitempty"`
 	Group                 string                  `json:"group"`
 	Name                  string                  `json:"name"`
 	Available             bool                    `json:"available"`
+	AllowedProfiles       []string                `json:"allowed_profiles"`
 	InputSchema           shown[*structpb.Struct] `json:"input_schema,omitzero"`
 	Description           shown[string]           `json:"description,omitzero"`
 	InputSchemaValidation schemaValidationView    `json:"input_schema_validation"`
 }
 
 func summarize(group string, available bool, action *pb.Action, fields []string) actionSummary {
-	view := actionSummary{Group: group, Name: action.GetName(), Available: available, InputSchemaValidation: schemaValidation(action.GetInputSchemaValidation())}
+	allowedProfiles := slices.Clone(action.GetAllowedProfileIds())
+	if allowedProfiles == nil {
+		allowedProfiles = []string{}
+	}
+	view := actionSummary{
+		Group: group, Name: action.GetName(), Available: available,
+		AllowedProfiles: allowedProfiles, DirectToolProfileID: action.DirectToolProfileId,
+		InputSchemaValidation: schemaValidation(action.GetInputSchemaValidation()),
+	}
 	if slices.Contains(fields, "input_schema") {
 		view.InputSchema = show(object(action.GetInputSchema()))
 	}
@@ -284,16 +333,25 @@ func (t *tools) getAction(ctx context.Context, input getActionInput) (*mcp.CallT
 }
 
 func (t *tools) getActionPolicy(ctx context.Context, input getActionPolicyInput) (*mcp.CallToolResult, error) {
-	response, err := t.core.GetActionPolicy(ctx, &pb.GetActionPolicyRequest{Subject: input.Target.account})
+	request := &pb.GetActionPolicyRequest{}
+	if input.Target != "" && input.Target != "self" {
+		id, err := uuid.Parse(input.Target)
+		if err != nil || id == uuid.Nil || id.String() != input.Target {
+			return nil, toolError("target must be self or a canonical Identity UID")
+		}
+		request.IdentitySelector = &identitypb.IdentitySelector{Uid: input.Target}
+	}
+	response, err := t.core.GetActionPolicy(ctx, request)
 	if err != nil {
 		return nil, err
 	}
+	// Older Action services ignore unknown selectors and default to self.
+	if selected := request.GetIdentitySelector(); selected != nil && response.GetActionPolicy().GetIdentity().GetUid() != selected.GetUid() {
+		return nil, toolError("Action Service did not confirm the selected Identity")
+	}
 	d := &viewDecoder{}
 	view := d.policyView(response.GetActionPolicy(), input.IncludeFields)
-	if d.err != nil {
-		return nil, d.err
-	}
-	return actionresult.StructuredResult(view)
+	return d.result(view)
 }
 
 func (t *tools) requestAction(ctx context.Context, input requestActionInput) (*mcp.CallToolResult, error) {
@@ -308,11 +366,12 @@ func (t *tools) requestAction(ctx context.Context, input requestActionInput) (*m
 		return nil, fmt.Errorf("arguments: %w", err)
 	}
 	submitted, err := t.core.SubmitActionRequest(ctx, &pb.SubmitActionRequestRequest{
-		IdempotencyKey: input.Request.IdempotencyKey,
-		Action:         &pb.ActionIdentity{Group: input.Request.Action.Group, Name: input.Request.Action.Name},
-		Arguments:      arguments,
-		Title:          input.Request.Title,
-		Description:    input.Request.Description,
+		IdempotencyKey:     input.Request.IdempotencyKey,
+		Action:             &pb.ActionIdentity{Group: input.Request.Action.Group, Name: input.Request.Action.Name},
+		Arguments:          arguments,
+		Title:              input.Request.Title,
+		Description:        input.Request.Description,
+		ExecutionProfileId: input.Request.ExecutionProfileID,
 	})
 	if err != nil {
 		return nil, submitError(err)
@@ -325,14 +384,14 @@ func (t *tools) requestAction(ctx context.Context, input requestActionInput) (*m
 	}
 	switch input.RespondWith {
 	case "result":
-		executor, found, err := t.executor(ctx, request.GetAction().GetGroup())
+		group, err := t.lookupGroup(ctx, request.GetAction().GetGroup())
 		if err != nil {
 			return nil, err
 		}
-		if !found {
+		if group == nil {
 			return nil, fmt.Errorf("group %q of request %s is not configured", request.GetAction().GetGroup(), request.GetId())
 		}
-		return actionresult.Result(request, executor, t.maxWaitSeconds)
+		return actionresult.Result(request, group.GetExecutorKind(), t.maxWaitSeconds)
 	case "receipt":
 		return receiptResult(request, input.IncludeFields)
 	default:
@@ -357,10 +416,7 @@ func sameFields(a, b []string) bool {
 func receiptResult(request *pb.ActionRequest, fields []string) (*mcp.CallToolResult, error) {
 	d := &viewDecoder{}
 	view := d.receiptView(request, fields)
-	if d.err != nil {
-		return nil, d.err
-	}
-	return actionresult.StructuredResult(view)
+	return d.result(view)
 }
 
 func (t *tools) getActionRequest(ctx context.Context, input getActionRequestInput) (*mcp.CallToolResult, error) {
@@ -376,14 +432,14 @@ func (t *tools) getActionResult(ctx context.Context, input namedRequest) (*mcp.C
 	if err != nil {
 		return nil, err
 	}
-	executor, found, err := t.executor(ctx, request.GetAction().GetGroup())
+	group, err := t.lookupGroup(ctx, request.GetAction().GetGroup())
 	if err != nil {
 		return nil, err
 	}
-	if !found {
+	if group == nil {
 		return nil, groupGone
 	}
-	return actionresult.Result(request, executor, t.maxWaitSeconds)
+	return actionresult.Result(request, group.GetExecutorKind(), t.maxWaitSeconds)
 }
 
 // namedReceipt reads the request a caller names, waiting as it asks.
@@ -426,20 +482,6 @@ func parseRequestID(text string) (string, error) {
 	return id.String(), nil
 }
 
-// executor is the executor kind of a configured group, and whether the group is configured.
-func (t *tools) executor(ctx context.Context, group string) (pb.ExecutorKind, bool, error) {
-	response, err := t.core.ListActionGroups(ctx, &pb.ListActionGroupsRequest{})
-	if err != nil {
-		return 0, false, err
-	}
-	for _, configured := range response.GetActionGroups() {
-		if configured.GetKey() == group {
-			return configured.GetExecutorKind(), true, nil
-		}
-	}
-	return 0, false, nil
-}
-
 type cancellation struct {
 	Outcome string  `json:"outcome"`
 	Request receipt `json:"request"`
@@ -456,13 +498,10 @@ func (t *tools) cancelActionRequest(ctx context.Context, input cancelActionReque
 	}
 	d := &viewDecoder{}
 	view := cancellation{
-		Outcome: enum(d, response.GetOutcome(), "CANCELLATION_OUTCOME_"),
+		Outcome: d.Enum(response.GetOutcome(), "CANCELLATION_OUTCOME_"),
 		Request: d.receiptView(response.GetActionRequest(), input.IncludeFields),
 	}
-	if d.err != nil {
-		return nil, d.err
-	}
-	return actionresult.StructuredResult(view)
+	return d.result(view)
 }
 
 type eventPage struct {
@@ -496,8 +535,5 @@ func (t *tools) listActionRequestEvents(ctx context.Context, input listActionReq
 		next := events[input.Limit-1].GetSequence()
 		view.NextAfterSequence = &next
 	}
-	if d.err != nil {
-		return nil, d.err
-	}
-	return actionresult.StructuredResult(view)
+	return d.result(view)
 }

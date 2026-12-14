@@ -2,14 +2,18 @@ package mcpexec
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -24,7 +28,10 @@ func previewExecutor(t *testing.T, group string, server *mcp.Server) *Executor {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { connected.Close() })
-	return &Executor{key: group, available: true, current: &session{client: connected}}
+	return &Executor{
+		key: group, available: true, current: &session{client: connected},
+		timing: DefaultTiming(), discovered: time.Now(), patternBudget: time.Second,
+	}
 }
 
 func TestGmailThreadSummary(t *testing.T) {
@@ -96,7 +103,7 @@ func TestTanaSummariesCallTheReadToolAndKeepPartialResults(t *testing.T) {
 			&mcp.TextContent{Text: "- Draft notes <!-- node-id: draft -->"},
 		}}, nil
 	})
-	executor := previewExecutor(t, "tana", server)
+	executor := previewExecutor(t, "tana-alias", server)
 	got := executor.TanaNodeSummaries(t.Context(), []string{"missing", "draft"})
 	if len(got) != 1 || got[0].GetName() != "Draft notes" {
 		t.Errorf("Tana summaries = %v", got)
@@ -158,7 +165,7 @@ func TestGoogleCalendarSummaryReadsOnePageFromTheExactCalendar(t *testing.T) {
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: result}}}, nil
 	})
-	executor := previewExecutor(t, "google_calendar", server)
+	executor := previewExecutor(t, "google_calendar-alias", server)
 	got := executor.GoogleCalendarSummary(t.Context(), "facilities@example.test")
 	if got.GetCalendarId() != "facilities@example.test" || got.GetSummary() != "Facilities calendar" {
 		t.Errorf("calendar summary = %v", got)
@@ -193,6 +200,21 @@ func TestGrocySummariesMatchExactTypedReferences(t *testing.T) {
 	}
 }
 
+type previewAccount struct {
+	token atomic.Pointer[linkage.Token]
+}
+
+func (a *previewAccount) Token(context.Context, string) (*linkage.Token, error) {
+	return a.token.Load(), nil
+}
+
+func (a *previewAccount) link(e *Executor) {
+	a.token.Store(&linkage.Token{AccessToken: "first"})
+	e.current.linked = &linkedToken{
+		linkages: a, serverID: e.key, bound: time.Second, fingerprint: sha256.Sum256([]byte("first")),
+	}
+}
+
 func TestGmailMailLabelsRequireTheRecordedResourceInTheCurrentMailbox(t *testing.T) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "gmail-preview-test"}, nil)
 	for _, name := range []string{"messages_get", "threads_get"} {
@@ -212,6 +234,7 @@ func TestGmailMailLabelsRequireTheRecordedResourceInTheCurrentMailbox(t *testing
 			return &mcp.CallToolResult{StructuredContent: map[string]any{"id": params.ID}}, nil
 		})
 	}
+	var account previewAccount
 	labelCalls := make(chan string, 3)
 	server.AddTool(&mcp.Tool{Name: "labels_get", InputSchema: json.RawMessage(`{
 		"type": "object",
@@ -225,13 +248,17 @@ func TestGmailMailLabelsRequireTheRecordedResourceInTheCurrentMailbox(t *testing
 		}
 		select {
 		case labelCalls <- params.ID:
+			if params.ID == "Label_20" {
+				account.token.Store(&linkage.Token{AccessToken: "second"})
+			}
 		default:
 			t.Error("unexpected label read")
 		}
 		return &mcp.CallToolResult{StructuredContent: map[string]any{"id": params.ID, "name": "Deployments/Reviewed"}}, nil
 	})
 
-	executor := previewExecutor(t, "gmail", server)
+	executor := previewExecutor(t, "mail-alias", server)
+	account.link(executor)
 	for _, thread := range []bool{false, true} {
 		got := executor.GmailMailLabelNames(t.Context(), "current-account", thread, []string{"Label_19"})
 		if len(got) != 1 || got[0].GetTitle() != "Deployments/Reviewed" {
@@ -241,13 +268,19 @@ func TestGmailMailLabelsRequireTheRecordedResourceInTheCurrentMailbox(t *testing
 	if got := executor.GmailMailLabelNames(t.Context(), "former-account", false, []string{"Label_19"}); len(got) != 0 {
 		t.Errorf("receipt from former mailbox produced %v", got)
 	}
+	if got := executor.GmailMailLabelNames(t.Context(), "current-account", false, []string{"Label_20"}); got != nil {
+		t.Errorf("labels survived an account change during labels_get: %v", got)
+	}
+	if got := executor.GmailMailLabelNames(t.Context(), "current-account", false, []string{"stale"}); got != nil {
+		t.Errorf("stale session returned labels: %v", got)
+	}
 	close(labelCalls)
 	var ids []string
 	for id := range labelCalls {
 		ids = append(ids, id)
 	}
-	if len(ids) != 2 || ids[0] != "Label_19" || ids[1] != "Label_19" {
-		t.Errorf("label reads = %q, want exactly two Label_19 reads", ids)
+	if !slices.Equal(ids, []string{"Label_19", "Label_19", "Label_20"}) {
+		t.Errorf("label reads = %q, want Label_19 twice then Label_20", ids)
 	}
 }
 
@@ -329,7 +362,7 @@ func TestGrocyProductEditResolvesChangedLinksInBatches(t *testing.T) {
 		}
 		return &mcp.CallToolResult{StructuredContent: map[string]any{"result": rows}}, nil
 	})
-	executor := previewExecutor(t, "grocy_sf", server)
+	executor := previewExecutor(t, "inventory-alias", server)
 
 	check := func(t *testing.T, count, firstChanged int) {
 		var keys []string
@@ -403,7 +436,7 @@ func TestGitHubLabelSummariesUseRecordedNames(t *testing.T) {
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf(`{"name":%q,"color":"d73a4a"}`, args.Name)}}}, nil
 	})
-	executor := previewExecutor(t, "github", server)
+	executor := previewExecutor(t, "github-alias", server)
 	got := executor.GitHubLabelSummaries(t.Context(), "owner", "repo", []string{"bug", "missing"})
 	if len(got) != 1 || got[0].GetName() != "bug" || got[0].GetColor() != "d73a4a" {
 		t.Errorf("GitHub labels = %v", got)
@@ -411,6 +444,7 @@ func TestGitHubLabelSummariesUseRecordedNames(t *testing.T) {
 }
 
 func TestGitHubPushFilesPreviewPinsReadsAndOmitsUnverifiedText(t *testing.T) {
+	var account previewAccount
 	const sha = "0123456789abcdef0123456789abcdef01234567"
 	server := mcp.NewServer(&mcp.Implementation{Name: "github-push-preview-test"}, nil)
 	server.AddTool(&mcp.Tool{Name: "get_commit", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -440,6 +474,8 @@ func TestGitHubPushFilesPreviewPinsReadsAndOmitsUnverifiedText(t *testing.T) {
 		case "empty":
 			block.Text = ""
 			marker = "successfully downloaded empty file (SHA: " + sha + ")"
+		case "relinked":
+			account.token.Store(&linkage.Token{AccessToken: "second"})
 		case "wrong":
 			block.URI = prefix + "other"
 		case "symlink":
@@ -454,11 +490,21 @@ func TestGitHubPushFilesPreviewPinsReadsAndOmitsUnverifiedText(t *testing.T) {
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: marker}, &mcp.EmbeddedResource{Resource: block}}}, nil
 	})
-	executor := previewExecutor(t, "github", server)
+	executor := previewExecutor(t, "github-alias", server)
 	preview := executor.GitHubPushFilesPreview(t.Context(), "owner", "repo", "work/docs", []string{"docs/guide one", "empty", "wrong", "symlink", "binary", "missing"})
 	if preview.GetBaseCommitSha() != sha || len(preview.GetFiles()) != 2 ||
 		preview.GetFiles()[0].GetPath() != "docs/guide one" || preview.GetFiles()[0].GetContent() != "previous text\n" ||
 		preview.GetFiles()[1].GetPath() != "empty" || preview.GetFiles()[1].GetContent() != "" {
 		t.Errorf("GitHub push preview = %v", preview)
+	}
+	account.link(executor)
+	if got := executor.GitHubPushFilesPreview(t.Context(), "owner", "repo", "work/docs", []string{"empty"}); got.GetBaseCommitSha() != sha || len(got.GetFiles()) != 1 {
+		t.Errorf("preview with a stable account = %v", got)
+	}
+	if got := executor.GitHubPushFilesPreview(t.Context(), "owner", "repo", "work/docs", []string{"relinked"}); got != nil {
+		t.Errorf("preview survived an account change during get_file_contents: %v", got)
+	}
+	if account.token.Load().AccessToken != "second" {
+		t.Fatal("file lookup never reached the account change")
 	}
 }

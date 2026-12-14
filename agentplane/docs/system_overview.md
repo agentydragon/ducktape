@@ -9,12 +9,13 @@ history and browser sync, notifications, actions and egress) and direct API defi
 [focused diagrams below](#focused-diagrams).
 
 Sessions serves Dispatcher and gRPC health at `sessions:8080`. The App, Actions and Notifications
-use service SVIDs. The App reads Session activity through `WatchSessions` and checks `GetSession`
-before archiving because activity can be unknown or work can still be pending. Sessions uses
+use service SVIDs. The App reads Session activity through `WatchSessions`; Dispatcher atomically
+closes admission when it archives a Session. Sessions uses
 PostgreSQL leases for delivery and `spiffe://agentplane/sessions` for outbound HarnessHost calls.
 
-Environments serves EnvironmentService, Runtime proxy, HarnessHost and Executor at
-`environments:8082`. Each replica owns its routing watches. The elected Sandbox Controller
+Environments serves EnvironmentService and, when configured, the [Runtime proxy and
+HarnessHost](#environment-control-and-native-sessions) at `environments:8082`. Executor requires
+its own caller grant. Each replica owns its routing watches. The elected Sandbox Controller
 independently watches Runtime lifecycle facts and uses the `agentplane-sandbox-controller`
 leader-election Lease. EnvironmentService answers Get, List and Watch from the `environments`
 database's Sandbox rows, woken by PostgreSQL notifications. Its mutations and the ownership checks
@@ -50,6 +51,7 @@ flowchart LR
         hs[History SVID-only TLS RPC :8080: readers and JournalIngress]
         notif[Notification TLS RPC :8080; signed webhook HTTP :8081]
         actions[Action TLS RPC :8080]
+        docsserver[Static docs server: HTTP 8080 and TLS 8443]
         edge["MCP edge<br/>mTLS gRPC 8443 + HTTP 8081"]
         egress[Egress proxy]
         egressRules[Rules and EgressAdmin TLS gRPC :8081]
@@ -107,19 +109,21 @@ flowchart LR
     sdk_services[[Instrumented Agentplane services]]
     responses[Responses API providers]
     anthropic[Anthropic Messages API]
+    externalPostgres[(External PostgreSQL)]
 
     liveTests -->|HTTPS: operator OIDC ID token only| app
     browser -->|HTTPS, one origin| httpsGateway
     httpsGateway -->|HTML, assets and service worker| frontend
     httpsGateway -->|API, auth and streams| app
     app -->|App SVID mTLS: health and aggregate journal storage measurement| sampler
-    app -->|App SVID mTLS via sessions:8080: Dispatcher commands, WatchSessions and archive GetSession| gw
+    app -->|App SVID mTLS via sessions:8080: Dispatcher commands, WatchSessions and archive mutations| gw
     app -->|App SVID mTLS via environments:8082: EnvironmentService, diagnostics and health| sandboxctl
     app -->|service SVID mTLS: History reads| hs
     app -->|service SVID mTLS: operator watches and health| notif
     app -->|mTLS plus operator authority: Action and MCP Linkage RPCs| actions
     app -->|mTLS peer plus operator OIDC: ConnectionService and health| edge
     app -->|PolicyService gRPC :8083: service SVID only| policy
+    edge -->|static guide HTTP| docsserver
     edge -->|authenticated ActionService gRPC| actions
     edge -->|public MCP client metadata: gRPC| actions
     notif -->|Action history: gRPC mTLS, Notifications SVID| actions
@@ -140,6 +144,9 @@ flowchart LR
     sampler -.->|optional Action tools: service mTLS and Session delegation, gRPC| actions
     sampler -->|Executor gRPC via environments:8082, sampler SVID mTLS| sandboxctl
     sampler -->|mTLS sampler SVID + typed Session delegation: journal push| hs
+    cleanup[Manual HTTP body cleanup Job] -->|sampler SVID mTLS for read-only handoff| hs
+    cleanup -->|monitor reads replication and archive statistics| primary[(PostgreSQL primary)]
+    cleanup -->|monitor queries disk capacity over HTTP| mimir[Mimir gateway]
     sampler -->|Responses HTTPS: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
     sampler -->|direct Anthropic Messages API| anthropic
     notif -->|Workload credential resolution: Notifications SVID mTLS| policy
@@ -149,9 +156,9 @@ flowchart LR
     hs -->|Identity watches and workload credential resolution: History SVID mTLS| policy
     gw -->|workload resolution, policy watches, mailbox and environment readiness: Sessions SVID mTLS| policy
     sandboxctl -->|policy watches, EnvironmentReady and workload resolution: Sandbox Controller SVID mTLS| policy
-    policy -->|workload registrations, native account resources and RBAC reconciliation| k8s
+    policy -->|workload Certificates, native account resources and RBAC reconciliation| k8s
     policy -->|EnvironmentService GetEnvironment for launcher grants, Sandbox grants and registrations: Policy Controller SVID mTLS via environments:8082| sandboxctl
-    policy -->|PolicySets, PolicyBindings, Identities and claims| policydb
+    policy -->|policy, Identities, claims and workload registrations| policydb
     k8s -->|declared Identities, policy records and EnvironmentTemplates| xprovider
     xprovider -->|PolicyService declarations: provider SVID mTLS| policy
     xprovider -->|EnvironmentService template RPCs: provider SVID mTLS via environments:8082| sandboxctl
@@ -171,13 +178,19 @@ flowchart LR
     guest -->|starts| guest_agent
     vmexec --> relay
     runner -->|local HTTP CONNECT| sidecar
+    agent -.->|optional PostgreSQL TLS :15432| sidecar
     sidecar -->|mTLS Runtime SVID :8888| egress
     guest -->|HTTP CONNECT through launcher relay| relay
+    guest_agent -.->|optional PostgreSQL TLS :15432| relay
     relay -->|mTLS Runtime SVID :8888| egress
+    egress -.->|verified TLS and substituted database login| externalPostgres
     agent -.->|local Rules gRPC :3130| sidecar
     sidecar -.->|service SVID TLS through CONNECT| egress
     guest_agent -.->|local Rules gRPC :3130| relay
     relay -.->|service SVID TLS through CONNECT| egress
+    agent -.->|guide HTTP via sidecar| sidecar
+    guest_agent -.->|guide HTTP via relay| relay
+    egress -.->|opaque guide TLS| docsserver
     egress -.->|opaque Action gRPC TLS, verified by the service| actions
     egress -.->|opaque Sandbox SVID TLS: EnvironmentService via environments:8082| sandboxctl
     runner -.->|OTLP/gRPC telemetry route| sidecar
@@ -221,7 +234,7 @@ flowchart LR
     click policy href "../policy_controller/internal/controller/controller.go" "Policy Controller"
     click sandboxctl href "../environments/internal/controller/controller.go" "Sandbox Controller"
     click egress href "../egress/internal/proxy/proxy.go" "Egress proxy"
-    click llm href "../llm_ingress/server.go" "LLM ingress"
+    click llm href "../llm_ingress/internal/server/server.go" "LLM ingress"
     click electric href "../../cluster/cdk8s/agentplane/electric.py" "Electric deployment"
     click index href "../x/indexing/app.py" "Git index API"
 ```
@@ -233,9 +246,8 @@ Kubernetes API credentials remain separate.
 Each runner incarnation has one Secret, issued by the Policy Controller for the Sandbox's
 workload registration. The Sandbox Controller projects it to Environment Runtime and the egress
 sidecar only; workload containers have no mount. The KubeVirt launcher relay gets that same Secret
-through the existing Kyverno injection after a live check that the record has accepted the
-launcher's VMI for the VM's credential. Staging
-and testing use the SVID hop; TLS mode never falls back to token mode.
+through Kyverno injection after checking the VM and VMI against the controller's accepted-credential
+annotations. Staging and testing use the SVID hop; TLS mode never falls back to token mode.
 
 Sessions uses its caller SVID (`spiffe://agentplane/sessions`) to reach the Environments proxy
 and sampler. Environments uses `spiffe://agentplane/runtime-proxy` for outbound Runtime control,
@@ -322,7 +334,7 @@ flowchart LR
     sandboxctl[Environments :8082: EnvironmentService, Runtime proxy, HarnessHost and Executor]
     k8s[Kubernetes API]
     app -->|Session creation + commands| dispatcher
-    app -->|plain browser proxy: Dispatch and Session watches; archive GetSession: gRPC| dispatcher
+    app -->|plain browser proxy: Dispatch, Session watches and archive mutations: gRPC| dispatcher
     app -->|EnvironmentService exact reader/manager/operator roles: App SVID mTLS| sandboxctl
     actions -->|environments:8082; caller-delegated EnvironmentService list/get/resume; reviewed launches and orchestration reads: Actions SVID mTLS| sandboxctl
     actions -->|sessions:8080; Actions SVID mTLS: Session commands; typed envelope for delegation| dispatcher
@@ -352,7 +364,7 @@ proxy carries the destination TLS bytes opaquely. In staging, Sessions uses its 
 to resolve the live workload credential through PolicyService in `agentplane-staging`, which holds the
 registration in its own database. EnvironmentService resolves the workload credential via
 its own Sandbox Controller service SVID, with the same staging namespace scope. The receiver still
-checks the exact Sandbox UID and current ownership in Kubernetes. The Dispatcher checks the exact
+checks the exact Sandbox UID and current ownership through EnvironmentService. The Dispatcher checks the exact
 Identity UID before applying the Session method rules. No Dispatcher audience token is projected
 into Sandbox Pods. Backend checks of the Sandbox identity and object UID remain authoritative;
 network reachability grants no Session authority. The Action Service
@@ -445,17 +457,18 @@ flowchart LR
     runtime -->|direct Executor calls| execution
     execution -->|loopback gRPC or Codex WebSocket| executor
     sampler -->|mTLS sampler SVID + typed Session delegation: acknowledged journal outbox| history
+    cleanup[Manual HTTP body cleanup Job] -->|sampler SVID mTLS for read-only handoff| history
+    cleanup -->|monitor reads replication and archive statistics| primary[(PostgreSQL primary)]
+    cleanup -->|monitor queries disk capacity over HTTP| mimir[Mimir gateway]
     sampler -->|Responses HTTPS: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
     sampler -->|Anthropic Messages API| anthropic
 ```
 
-The sampler's TLS listener trusts the workload bundle and admits exactly
-`spiffe://agentplane/sessions`, the owner stored by the explicit Gateway-account Session rewrite.
-Sessions presents its role certificate and verifies the sampler server SVID.
-The App measures Sampler and History journal storage every five minutes. The System page reads the last successful measurement for each store from the App cache. Only the App service SVID may call the measurement RPC.
+The [bulk cleanup Job](../httpbody/maintenance/README.md) runs only on operator request.
+Its monitor uses a separate database login. The serving processes do not query Mimir.
 
-Sampler session RPCs require the admitted Sessions service SVID. Bearer settings no longer
-grant access. Application RPCs use only the TLS listener; port 8081 serves health checks only.
+The App measures Sampler and History journal storage every five minutes. The System page reads
+the last successful measurement for each store from the App cache.
 
 The staging picker gives direct Anthropic models only to the central sampler, keeping them out of the
 subscription-backed Codex and Claude harnesses. The Anthropic key is copied by ESO from the existing
@@ -490,15 +503,22 @@ harnesses keep their current local sampling, execution and persistence paths. Se
 
 ### Sampler service admission
 
-The sampler admits only explicitly configured Sessions service SVIDs and performs no TokenReview.
-Service ownership is stored as the real SPIFFE ID, separately from ServiceAccount UID ownership.
-The explicit Gateway-account ownership rewrite preserves the retained Session IDs and History
-references before the caller switch. Sessions presents the same SPIFFE ID that was recorded for the owner.
+Dispatcher uses the same HarnessHost client for native and central delivery. For a central
+Session it connects directly to the sampler, verifies the server SVID and presents
+`spiffe://agentplane/sessions`. The sampler stores this service owner separately from legacy
+ServiceAccount UIDs. Before changing the caller for retained Sessions, follow the
+[ownership Job procedure](../sampler/README.md#service-certificate-admission).
+Rolling back to a bearer-only caller requires the reviewed reverse ownership Job.
+
+The TLS listener trusts the workload bundle. HarnessHost and SamplerAdmin have independent
+service grants. Only the App SVID can [measure journal storage](../journalstats/service.go).
+Bearer tokens grant no access and the sampler performs no TokenReview. Port 8081 serves
+health checks only.
 
 ```mermaid
 flowchart LR
-    sessions[Sessions service SVID] -->|mTLS: HarnessHost method grant| sampler[Sampler: SVID only]
-    bearer[Kubernetes bearer] -.->|denied before handler| sampler
+    sessions[Sessions service SVID] -->|mTLS: HarnessHost| sampler[Sampler]
+    app[App service SVID] -->|mTLS: JournalStatsService| sampler
     sampler -->|service SPIFFE ID ownership| db[(Sampler PostgreSQL)]
 ```
 
@@ -519,19 +539,21 @@ flowchart LR
 
 ## Environment control and native Sessions
 
-The Environments Runtime proxy, HarnessHost and Executor admit only exact component service SVIDs: configured Runtime
-readers and Sessions for HarnessHost session inventory reads, Sessions for native Session creation, commands and
-watches, Sandbox Controller for lifecycle operations, and Central Sampler for Executor methods. HarnessHost inventory
-admits the union of `session_callers` and `readers`; existing EnvironmentRuntime diagnostics retain their configured
-reader grants.
-These are independent method grants. Caller configuration activates each edge only after its image
-is pinned; the proxy's existing native Runtime mTLS identity remains separate.
+The [Runtime proxy](../environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
+runs on each Environments replica with `environment_service.runtime_proxy` enabled. Callers
+verify the Sandbox Controller server SVID. Independent method grants cover Sessions delivery,
+Controller lifecycle calls, optional Runtime readers and the central sampler's Executor.
+HarnessHost inventory admits both readers and Session callers. The
+[deployment chart](../../cluster/cdk8s/agentplane/chart.py) leaves the extra reader list empty.
+Pin the accepting image before enabling a caller. See the
+[receiver rollout](../environments/SPEC.md#optional-runtime-proxy-and-executor-receiver).
 
 ```mermaid
 flowchart LR
-    app[App service SVID] -->|EnvironmentService.GetRuntimeDiagnostics only| sandboxctl
-    services[Configured Notifications, Sessions, Controller and sampler service SVIDs]
-    services -->|service SVID only: method-scoped Runtime, HarnessHost and Executor grants| sandboxctl
+    app[App service SVID] -->|EnvironmentService.GetRuntimeDiagnostics| sandboxctl
+    dispatcher[Sessions service SVID] -->|HarnessHost creation, commands and watches| sandboxctl
+    controller[Sandbox Controller SVID] -->|lifecycle operations| sandboxctl
+    sampler[Central sampler SVID] -->|Executor when granted| sandboxctl
     subgraph environment_runtime[Environment Runtime process]
       runtime[Runtime admission and lifecycle]
       sessions[Session manager, adapters and journals]
@@ -545,7 +567,8 @@ flowchart LR
     sandboxctl -->|lifecycle + diagnostics / HarnessHost / Executor: runtime-proxy SVID; independent watches and fenced calls| runtime
     policy_api[PolicyService]
     sandboxctl -->|watch PolicySets, PolicyBindings and Identities and report EnvironmentReady: service SVID mTLS| policy_api
-    sandboxctl[Environments :8082: EnvironmentService, Runtime proxy, HarnessHost and Executor] -->|passive WatchState binds workload UID and observes facts: mTLS gRPC| runtime
+    sandboxctl[Environments :8082: EnvironmentService and Runtime proxy]
+    controller -->|direct passive WatchState binds workload UID: mTLS gRPC| runtime
     delivery -.->|durable journal push and ACK| history
 ```
 
@@ -682,13 +705,13 @@ flowchart LR
 
 The App authorizes the Session inventory stream at its operator-only browser login boundary and
 ends it on logout or expiry. The proxied Dispatcher watch supplies membership and materialization;
-App metadata supplies titles/archived state, and History supplies conversation and existing activity
+App metadata supplies titles, Dispatcher supplies archive state, and History supplies conversation and existing activity
 observations. No browser connects directly to Dispatcher; there is no ListSessions bootstrap.
 
 The app initiates each Electric HTTP request and streams the shape response through to the browser.
 Generated History HTTP routes at the app's `/upstream/history/v1/` prefix let the browser call
 annotated History reads and summary watches; the app forwards them over gRPC with its service SVID
-over mTLS. The browser joins these with Dispatcher inventory and App-owned titles/archived state;
+over mTLS. The browser joins these with Dispatcher inventory and App-owned titles;
 there is no App History relay or membership cache.
 The separate `History PostgreSQL → Electric → app → browser` arrows show replicated and returned data.
 The HTTPS Gateway routes static files directly to the frontend Service and all API, login and stream
@@ -763,6 +786,7 @@ flowchart LR
     llm[LLM ingress]
     litellm[LiteLLM]
     other((Other endpoints))
+    externalPostgres[(External PostgreSQL)]
     mcp_servers((MCP servers))
 
     mcp_client -->|MCP over OAuth| edge
@@ -775,13 +799,16 @@ flowchart LR
     workload --> box_sidecar
     runner --> sidecar -->|mTLS Runtime SVID :8888| egress
     guest --> relay -->|mTLS Runtime SVID :8888| egress
+    runner -.->|optional PostgreSQL TLS :15432| sidecar
+    guest -.->|optional PostgreSQL TLS :15432| relay
+    egress -.->|verified TLS and substituted database login| externalPostgres
     nonSandbox[Action boxes] -->|mTLS box SVID :8888| egress
     standing[Haku UI and Anki sidecars] -->|mTLS standing SVID :8888| egress
     app -->|EgressAdmin mTLS gRPC :8081; App SVID| egress
     actions -->|policy watches, launcher grants, workload credential resolution: Actions SVID mTLS| policy[PolicyService]
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
-    policy -->|live workload registration lookup| k8s
-    egress -->|Secret and Sandbox watches, Kubernetes account lookup| k8s
+    policy -->|issue workload Certificates and reconcile native grants| k8s
+    egress -->|credential Secret watches and impersonated API requests| k8s
     egress -->|policy-approved requests| other
     egress -.->|opaque TLS; Rules verifies SVID :8081| rules[Rules and EgressAdmin TLS gRPC :8081]
     egress -.->|opaque TLS to shared SVID RPC listener :8080| llm
@@ -802,7 +829,8 @@ presents its service SVID and admits exact service peers. Its History exporter p
 sampler SVID with typed Session delegation for the effective Identity. Only LLM ingress holds the LiteLLM key.
 The Qwen Chat Completions canary posts to `/v1/chat/completions` over this hop. LiteLLM forwards it
 to TabbyAPI using the same Qwen model as the existing Responses route.
-Kubernetes retains its destination-scoped projected token until the later impersonation cutover.
+The proxy uses its own Kubernetes credential to impersonate the explicitly granted ServiceAccount
+for Kubernetes API requests; runners do not project a destination-scoped token.
 Rules, Notification, ModelConfig and telemetry share the local gRPC listener on port 3130; exact
 service prefixes select independent upstream connections and authentication.
 
@@ -853,19 +881,6 @@ flowchart LR
 - HTTP and streaming APIs: [Integration app](../app/) (Bazel target: `//agentplane/app/cmd:agentplane-app`), [Electric proxy](../app/internal/electricproxy/electric.go), [Action Service generated facade](../action_service/api/contracts/action_service.proto), [LLM ingress](../llm_ingress/internal/server/server.go), and [Git index](../x/indexing/app.py).
 - Controllers and egress: [Sandbox Controller](../environments/internal/controller/controller.go), [Policy Controller](../policy_controller/internal/controller/controller.go), [central egress proxy](../egress/internal/proxy/proxy.go), [Go sidecar](../egress/sidecar/cmd/main.go), and [sidecar route configuration](../egress/platform_routes.py).
 
-## Runtime proxy caller identity
-
-Runtime admits `spiffe://agentplane/runtime-proxy` for control and Executor calls.
-Sessions calls the Environments proxy with its own SVID. The Controller uses its separate
-SVID for passive observation.
-
-```mermaid
-flowchart LR
-    sessions[Sessions service SVID] -->|separate network hop and grant| proxy[Runtime proxy]
-    proxy -->|mTLS: runtime-proxy SVID| runtime[Environment Runtime]
-    controller[Sandbox Controller SVID] -->|mTLS: passive WatchState only| runtime
-```
-
 ## Policy and Egress Admin certificate admission
 
 The Policy TLS listener verifies client SVIDs against the workload CA and grants the exact App SVID
@@ -913,26 +928,3 @@ flowchart LR
     actions[Actions] -->|environments:8082; service SVID plus typed Action delegation| env[EnvironmentService]
     env -->|effective Identity resume grant and token| lifecycle[Guarded lifecycle update]
 ```
-
-## Sessions role to the Runtime proxy
-
-The Dispatcher delivery worker presents its separate `spiffe://agentplane/sessions` certificate
-when dialing `environments:8082`, independently of which proxy replica watches the
-Runtime. It verifies the receiver's `spiffe://agentplane/sandbox-controller` server certificate. The receiver grants HarnessHost creation, commands and current-state watches to that role. The Dispatcher uses the same HarnessHost client for hosted and central delivery.
-Sessions presents the same certificate to the central sampler, which records this SPIFFE ID as
-the service owner. A rollback to bearer requires the reviewed reverse ownership Job.
-
-```mermaid
-flowchart LR
-    sessions[Dispatcher / Sessions role] -->|service SVID mTLS; Runtime Session methods| proxy[Runtime proxy]
-    sessions -->|Sessions SVID mTLS; rewritten ownership| sampler[Central sampler]
-    proxy -->|existing Runtime mTLS| runtime[Environment Runtime]
-```
-
-## Environments Runtime transport receiver
-
-The `environment_service.runtime_proxy` configuration enables Runtime proxy, HarnessHost and
-Executor on each replica at `environments:8082`. Each replica maintains its own routing inventory
-and callable Runtime watches. Exact method grants separate Sessions delivery, central sampler
-Executor calls and Controller lifecycle operations. App diagnostics use EnvironmentService on
-the same listener. Dispatcher calls go to `sessions:8080`.
