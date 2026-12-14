@@ -106,7 +106,8 @@ private def actualExchangeReply (throwReply : Bool) {k : Nat}
       | _ => throw (IO.userError "the retained callback invocation did not complete")
 
 private def sourceText : String :=
-  "const left = 11; const right = 22; export let live = false; " ++
+  "const left = 11; const right = 22; export let prefix = false; " ++
+  "function markPrefix() { prefix = true; } markPrefix(); export let live = false; " ++
   "function reader(next) { live = next; return reader.name; } " ++
   "const savedRegister = register; export const result = savedRegister(reader); " ++
   "export const seen = live; export const callbackName = reader.name; " ++
@@ -387,12 +388,16 @@ private def checkWorld (source candidate : Program) (display : Display) (throwRe
     | throw (IO.userError "decoded candidate linking omitted its exports")
   let some candidateLive := candidateExports.lookup "live"
     | throw (IO.userError "decoded candidate omitted public live")
+  let some prefixCell := candidateExports.lookup "prefix"
+    | throw (IO.userError "decoded candidate omitted the effectful prefix cell")
   let some result := candidateExports.lookup "result" | throw (IO.userError "missing result export")
   let some seen := candidateExports.lookup "seen" | throw (IO.userError "missing public suffix read")
   let some name := candidateExports.lookup "callbackName" | throw (IO.userError "missing accepted callback name")
   let some branch := candidateExports.lookup "branch" | throw (IO.userError "missing missed-branch export")
   unless sourceExports.lookup "live" == some candidateLive do
     throw (IO.userError "the callback write no longer targets the source public live cell")
+  unless sourceExports.lookup "prefix" == some prefixCell do
+    throw (IO.userError "the effectful prefix moved to a different public cell")
   checkReplies throwReply display sourceReach candidateReach
   match (runProgram (exchangeWorld throwReply) display 128 source,
       runProgram (exchangeWorld throwReply) display 128 candidate) with
@@ -406,6 +411,7 @@ private def checkWorld (source candidate : Program) (display : Display) (throwRe
     unless sourceReach.address == candidateReach.address do
       throw (IO.userError "the exchanged request handed out a different callback object")
     unless candidateFinal.cellAt candidateLive == some ⟨some (.bool true), true⟩ &&
+        candidateFinal.cellAt prefixCell == some ⟨some (.bool true), true⟩ &&
         candidateFinal.cellAt result == some ⟨some (.bool true), false⟩ &&
         candidateFinal.cellAt seen == some ⟨some (.bool true), false⟩ &&
         candidateFinal.cellAt name == some ⟨some (.str "renamedReader"), false⟩ &&
@@ -422,6 +428,7 @@ private def checkWorld (source candidate : Program) (display : Display) (throwRe
         sourceReach.address == candidateReach.address do
       throw (IO.userError "the host throw lost the callback handoff")
     unless candidateFinal.cellAt candidateLive == some ⟨some (.bool true), true⟩ &&
+        candidateFinal.cellAt prefixCell == some ⟨some (.bool true), true⟩ &&
         candidateFinal.cellAt result == some ⟨none, false⟩ &&
         candidateFinal.cellAt seen == some ⟨none, false⟩ &&
         candidateFinal.cellAt name == some ⟨none, false⟩ &&
