@@ -231,3 +231,70 @@ test("refuse to advance the binding across a call to the retained reader", () =>
   assert.equal(observeModule(entry).error, "ReferenceError");
   assert.equal(verdict.refusal.operation, 1);
 });
+
+test("the deferred reader returns the moved function, not a same-valued twin", async () => {
+  const { entry, operation, out } = stageMove(
+    `const read = () => helper;
+     export let trace = "start";
+     trace += " end";
+     const helper = () => 7;
+     const twin = () => 7;
+     export { read, helper, twin };`,
+    [0, 3]
+  );
+  certifyMove(entry, operation, out);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const { read, helper, twin, trace } = await import(file);
+    assert.equal(trace, "start end");
+    assert.equal(helper(), twin());
+    assert.notEqual(helper, twin);
+    assert.equal(read(), helper);
+  }
+});
+
+test("an alias can force the deferred lexical read before initialization", async () => {
+  const { entry, operation, out } = stageMove(
+    `const read = () => helper;
+     const alias = read;
+     alias();
+     const helper = () => 7;
+     export { read, helper };`,
+    [0, 3]
+  );
+  await assert.rejects(import(entry), ReferenceError);
+  const verdict = strictRefusal([entry, operation, out]);
+  assert.equal(verdict.refusal.operation, 1);
+});
+
+test("the append cannot cross an initializer that writes the same cell", async () => {
+  const { entry, operation, out } = stageMove(
+    `export let trace = "start";
+     trace += " first";
+     export const read = (trace += " second", () => trace);`,
+    [0, 2]
+  );
+  assert.equal((await import(entry)).read(), "start first second");
+  const verdict = strictRefusal([entry, operation, out]);
+  assert.equal(verdict.refusal.operation, 1);
+});
+
+test("a numeric binding does not justify projecting a string append", () => {
+  const { entry, operation, out } = stageMove(
+    'export let trace = 1; trace += " end"; export const helper = () => 7;',
+    [2]
+  );
+  assert.deepEqual(observeModule(entry).exports, { trace: "1 end" });
+  const verdict = strictRefusal([entry, operation, out]);
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.guarantee, "up-to-stop");
+});
+
+test("a lexical string initializer after the append cannot discharge its TDZ", async () => {
+  const { entry, operation, out } = stageMove(
+    'trace += " end"; export const helper = () => 7; export let trace = "start";',
+    [1]
+  );
+  await assert.rejects(import(entry), ReferenceError);
+  const verdict = strictRefusal([entry, operation, out]);
+  assert.notEqual(verdict.guarantee, "all-outcomes");
+});
