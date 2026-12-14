@@ -1,6 +1,6 @@
 // Prints an extracted realm as the rows of `CoreJS.SpecRealm`: the Bazel target
 // //devinfra/js/debundle/lean:corejs_runtime_ecmascript_spec_realm_table_source.
-// Usage: node lean.mjs spec.html > ../EsmSplit/CoreJS/Runtime/ECMAScript/SpecRealm/Table.lean
+// Usage (the genrule): node lean.mjs spec.html > Table.lean
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
