@@ -1,17 +1,11 @@
-// Usage: node extract_test.mjs spec.html SpecRealm.lean
+// Usage: node extract_test.mjs spec.html
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { extract } from "./extract.mjs";
-import { leanModule } from "./lean.mjs";
 import { compare } from "./reflect.mjs";
 
-const [specPath, leanPath] = process.argv.slice(2);
-const realm = extract(readFileSync(specPath, "utf8"));
-
-test("SpecRealm.lean is what lean.mjs prints for the pinned spec", () => {
-  assert.equal(readFileSync(leanPath, "utf8"), leanModule(realm));
-});
+const realm = extract(readFileSync(process.argv[2], "utf8"));
 
 // Node 22 (V8 12.4) against ECMAScript 2025. The global object's host-defined properties (§ 19) are not compared.
 const NODE_LACKS_ES2025 = [

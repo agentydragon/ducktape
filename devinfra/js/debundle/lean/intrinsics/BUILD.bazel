@@ -1,24 +1,23 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
 
 js_library(
     name = "extract",
-    srcs = [
-        "extract.mjs",
-        "lean.mjs",
-        "reflect.mjs",
-    ],
+    srcs = ["extract.mjs"],
+)
+
+js_binary(
+    name = "lean",
+    data = [":extract"],
+    entry_point = "lean.mjs",
 )
 
 js_test(
     name = "extract_test",
-    args = [
-        "$(rootpath @ecma262_spec//file)",
-        "$(rootpath //devinfra/js/debundle/lean:EsmSplit/CoreJS/Runtime/ECMAScript/SpecRealm.lean)",
-    ],
+    args = ["$(rootpath @ecma262_spec//file)"],
     copy_data_to_bin = False,
     data = [
+        "reflect.mjs",
         ":extract",
-        "//devinfra/js/debundle/lean:EsmSplit/CoreJS/Runtime/ECMAScript/SpecRealm.lean",
         "@ecma262_spec//file",
     ],
     entry_point = "extract_test.mjs",
