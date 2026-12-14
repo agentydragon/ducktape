@@ -86,6 +86,7 @@ class CentralSamplerProps:
     actions: settings.ActionsConfig | None = None
     context_source_writes: bool = False
     event_block_v2_writes: bool = False
+    keep_http_bodies_after_export: bool | None = None
     history_export_page_entries: int | None = None
     history_export_pages_per_turn: int | None = None
     follow_events_page_entries: int | None = None
@@ -256,6 +257,7 @@ class Environment:
     # relay for their KubeVirt launchers (launcher_relay.py).
     vm_sandboxes: bool
     history_event_block_writes: bool = False
+    history_http_body_retention: str | None = None
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: Catalog | None = None
     # Query the cluster Mimir gateway for Sandbox resource readings.
