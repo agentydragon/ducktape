@@ -730,8 +730,9 @@ requires the planned attachment model. Whether the backend also enforces this ch
 
 After deletion, keep the closed hosted Sessions and their History readable. Explain why they
 cannot reopen: deleting the Environment removed the volume containing their Codex or
-Claude Code harness state. If storage and compute gain separate lifetimes, base this
-decision on [whether the harness store survives](session_lifecycle.md#one-stored-state-restartability-derived).
+Claude Code harness state. Under the [planned storage model](service_and_storage_boundaries.md#what-is-an-environment-across-backends),
+releasing compute preserves that volume. Check [whether the harness store survives](session_lifecycle.md#one-stored-state-restartability-derived)
+when assessing restartability. A missing compute instance alone does not mean the Session is lost.
 
 The [explicit Session deletion policy](service_and_storage_boundaries.md#delete-one-session-by-id)
 is not implemented. The selected identity policy is that callers use
