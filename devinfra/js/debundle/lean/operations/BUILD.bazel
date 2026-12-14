@@ -240,6 +240,46 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_registration_frame",
+    testonly = True,
+    srcs = ["Operations/RegistrationFrame.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_kept_pivot",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+        "//devinfra/js/debundle/lean:corejs_move_local",
+        "//devinfra/js/debundle/lean:corejs_private_frame",
+        "//devinfra/js/debundle/lean:corejs_schedule",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
+lean_proof_test(
+    name = "registration_frame_axioms_test",
+    modules = ["Operations.RegistrationFrame"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.RegistrationFrame.Certificate.normal",
+        "EsmSplit.Approaches.Operations.RegistrationFrame.Certificate.notAllOutcomes",
+        "EsmSplit.Approaches.Operations.RegistrationFrame.Matched.normal",
+        "EsmSplit.Approaches.Operations.RegistrationFrame.cross",
+    ],
+    deps = [":operations_registration_frame"],
+)
+
+executable_test(
+    name = "registration_frame_test",
+    src = "Operations/RegistrationFrameTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_normal_export",
+        ":operations_registration_frame",
+        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
     name = "operations_normal_export",
     testonly = True,
     srcs = ["Operations/NormalExport.lean"],
