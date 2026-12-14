@@ -2630,6 +2630,31 @@ executable_test(
     deps = [":operations_input_slices"],
 )
 
+lean_library(
+    name = "operations_live_closure_source",
+    testonly = True,
+    srcs = ["Operations/LiveClosureSource.lean"],
+    module_system = True,
+    deps = [
+        ":operations_input_slices",
+        "//devinfra/js/debundle/lean:corejs_fuel",
+        "//devinfra/js/debundle/lean:corejs_invocation_frame",
+        "//devinfra/js/debundle/lean:corejs_split",
+    ],
+)
+
+lean_proof_test(
+    name = "live_closure_source_axioms_test",
+    modules = ["Operations.LiveClosureSource"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.LiveClosureSource.View.coverage",
+        "EsmSplit.Approaches.Operations.LiveClosureSource.dispatch_exact",
+        "EsmSplit.Approaches.Operations.LiveClosureSource.dispatch_frame",
+        "EsmSplit.Approaches.Operations.LiveClosureSource.dispatch_le",
+    ],
+    deps = [":operations_live_closure_source"],
+)
+
 executable_test(
     name = "operations_graph_realization_test",
     src = "Operations/GraphRealizationTest.lean",
