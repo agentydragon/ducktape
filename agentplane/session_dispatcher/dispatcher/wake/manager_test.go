@@ -8,7 +8,6 @@ import (
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -29,8 +28,8 @@ func TestBudgetKeyNamesTheRequester(t *testing.T) {
 		want    WakeBudgetKey
 	}{
 		{
-			request: &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_RequesterIdentity{
-				RequesterIdentity: &identitypb.IdentitySelector{Uid: "00000000-0000-4000-8000-0000000000b1"},
+			request: &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_RequesterIdentityUid{
+				RequesterIdentityUid: "00000000-0000-4000-8000-0000000000b1",
 			}},
 			want: WakeBudgetKey{Namespace: testNamespace, Name: "test-identity", UID: "00000000-0000-4000-8000-0000000000b1"},
 		},
@@ -105,7 +104,7 @@ func TestRequestWakeReservesBeforeAskingEnvironments(t *testing.T) {
 				t.Fatal(err)
 			}
 			wake, err := manager.RequestWake(t.Context(), &environmentpb.WakeEnvironmentRequest{
-				Environment:            &environmentpb.EnvironmentSelector{Uid: testSandboxUID},
+				EnvironmentUid:         testSandboxUID,
 				ExpectedWakeGeneration: 4,
 				Requester:              &environmentpb.WakeEnvironmentRequest_ServiceSpiffeId{ServiceSpiffeId: testServiceID},
 			}, "")

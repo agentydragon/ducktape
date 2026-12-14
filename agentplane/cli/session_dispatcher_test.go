@@ -159,8 +159,8 @@ func TestCreateSessionNeverFollowsNameForAPinnedPlacement(t *testing.T) {
 	if code != invocation.ExitNotFound || stdout != "" {
 		t.Fatalf("create with stale placement: exit %d, stdout %q, stderr %q; want NotFound", code, stdout, stderr)
 	}
-	target := onlyRequest[*environmentpb.GetEnvironmentRequest](t, &environments.unaryLog).GetEnvironment()
-	if target.GetUid() != "old-uid" {
+	target := onlyRequest[*environmentpb.GetEnvironmentRequest](t, &environments.unaryLog).GetEnvironmentUid()
+	if target != "old-uid" {
 		t.Fatalf("pinned lookup target = %v; want sandbox-one/old-uid", target)
 	}
 	if len(received[*environmentpb.GetEnvironmentByNameRequest](&environments.unaryLog)) != 0 ||

@@ -56,24 +56,24 @@ func (s *Service) BatchGetEnvironmentResourceSummaries(ctx context.Context, requ
 	if err := checkResourceCaller(ctx); err != nil {
 		return nil, err
 	}
-	targets := request.GetEnvironments()
-	if len(targets) == 0 || len(targets) > 100 {
+	uids := request.GetEnvironmentUids()
+	if len(uids) == 0 || len(uids) > 100 {
 		return nil, status.Error(codes.InvalidArgument, "1..100 targets are required")
 	}
-	for _, target := range targets {
-		if target.GetUid() == "" {
+	for _, uid := range uids {
+		if uid == "" {
 			return nil, status.Error(codes.InvalidArgument, "target UIDs are required")
 		}
 	}
 	series := s.currentResourceMetrics(ctx)
 	result := &environmentpb.BatchGetEnvironmentResourceSummariesResponse{}
-	for _, selector := range targets {
-		target := &identitypb.EnvironmentTarget{Uid: selector.GetUid()}
+	for _, uid := range uids {
+		target := &identitypb.EnvironmentTarget{Uid: uid}
 		if ctx.Err() != nil {
 			return nil, status.FromContextError(ctx.Err()).Err()
 		}
 		summary := &environmentpb.EnvironmentResourceSummary{Target: target, Status: resourceTargetNotFound}
-		resolved, err := s.exactTarget(ctx, selector)
+		resolved, err := s.exactTarget(ctx, uid)
 		if err != nil && status.Code(err) != codes.NotFound {
 			return nil, err
 		}

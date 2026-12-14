@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	environmentservicepb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
@@ -296,7 +295,7 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, sandbox S
 	if err != nil || !stillOwns {
 		return false, err
 	}
-	request.Environment = &environmentservicepb.EnvironmentSelector{Uid: sandbox.UID}
+	request.EnvironmentUid = sandbox.UID
 	request.ExpectedWakeGeneration = sandbox.WakeGeneration
 	assessment, err := w.Wake.RequestWake(ctx, request, budgetName)
 	if err != nil {

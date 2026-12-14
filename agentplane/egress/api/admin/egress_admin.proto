@@ -32,6 +32,8 @@ message Unauthenticated {}
 // Whose decisions to read. Absent is invalid, so a caller never reads the unauthenticated refusals
 // by leaving a field out.
 message DecisionFilter {
+  reserved 5;
+  reserved "identity_selector";
   reserved 3;
   reserved "identity";
 
@@ -41,7 +43,7 @@ message DecisionFilter {
     Unauthenticated unauthenticated = 2;
     // Exact Identity UID; a supplied name must also match. Legacy decisions without a recorded UID are not included.
     agentplane.proto.Identity exact_identity = 4;
-    agentplane.proto.IdentitySelector identity_selector = 5;
+    string identity_uid = 6;
   }
 }
 

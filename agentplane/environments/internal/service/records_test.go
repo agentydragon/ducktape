@@ -23,7 +23,7 @@ func TestRowsServeEnvironmentReadsAndWakeWatches(t *testing.T) {
 		return sandbox
 	}
 
-	one, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: f.target.GetUid()}})
+	one, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
 	if err != nil {
 		t.Fatal(err)
 	}

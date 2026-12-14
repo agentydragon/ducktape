@@ -21,7 +21,7 @@ func TestWakeRequestMapsActionAttributionToServiceAndPreservesOtherKinds(t *test
 	byService := func(spiffeID string) *environmentpb.WakeEnvironmentRequest {
 		return &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_ServiceSpiffeId{ServiceSpiffeId: spiffeID}}
 	}
-	byIdentity := &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_RequesterIdentity{RequesterIdentity: &identitypb.IdentitySelector{Uid: identity.GetUid()}}}
+	byIdentity := &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_RequesterIdentityUid{RequesterIdentityUid: identity.GetUid()}}
 
 	for _, tc := range []struct {
 		name        string

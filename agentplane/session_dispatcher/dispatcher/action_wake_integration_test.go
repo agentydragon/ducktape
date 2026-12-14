@@ -96,7 +96,7 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 			if err != nil {
 				t.Fatal("read wake assessment:", err)
 			}
-			current, err := environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: sandbox.GetUid()}})
+			current, err := environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: sandbox.GetUid()})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -146,10 +146,10 @@ func (s *Service) SetEnvironmentIdentity(ctx context.Context, request *environme
 		if len(request.ProtoReflect().GetUnknown()) != 0 {
 			return &management.InvalidSandboxError{Reason: "unknown Identity binding fields"}
 		}
-		if request.GetActingIdentity() == nil {
+		if request.ActingIdentityUid == nil {
 			return access.SetIdentity(ctx, name, uid, nil)
 		}
-		identityUID := request.GetActingIdentity().GetUid()
+		identityUID := request.GetActingIdentityUid()
 		if identityUID == "" {
 			return &management.InvalidSandboxError{Reason: "acting Identity UID is required"}
 		}

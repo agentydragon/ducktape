@@ -1856,14 +1856,14 @@ routes.push(
     /^\/upstream\/environments\/v1\/environments:batchGetResourceSummaries$/,
     (_match, _query, _signal, request) => {
       if (!request) throw new Error("Missing resource summary request");
-      const { environments } = fromJson(
+      const { environmentUids } = fromJson(
         BatchGetEnvironmentResourceSummariesRequestSchema,
         JSON.parse(request) as JsonValue
       );
       return toJson(
         BatchGetEnvironmentResourceSummariesResponseSchema,
         create(BatchGetEnvironmentResourceSummariesResponseSchema, {
-          items: environments.map(({ uid }) => {
+          items: environmentUids.map((uid) => {
             const sandbox = SANDBOXES.find((item) => item.target?.uid === uid);
             if (!sandbox?.target) return { target: { uid }, status: ResourceStatus.NOT_FOUND };
             const target = sandbox.target;
@@ -2582,14 +2582,14 @@ routes.unshift(
     /^\/upstream\/environments\/v1\/environment-uids\/([^/]+):identity$/,
     (match, _query, _signal, body) => {
       const sandbox = SANDBOXES.find((item) => item.target?.uid === decodeURIComponent(match[1]));
-      const request = body ? (JSON.parse(body) as { actingIdentity?: { uid: string } }) : {};
+      const request = body ? (JSON.parse(body) as { actingIdentityUid?: string }) : {};
       if (!sandbox?.target) return Response.json({ code: 5, message: "environment not found" }, { status: 404 });
       if (sandbox.observedState?.stopStage !== "Stopped")
         return Response.json({ code: 9, message: "spec.identity changes only while nothing runs" }, { status: 400 });
-      const identity = request.actingIdentity?.uid
-        ? identities.find((item) => item.identity?.uid === request.actingIdentity?.uid)?.identity
+      const identity = request.actingIdentityUid
+        ? identities.find((item) => item.identity?.uid === request.actingIdentityUid)?.identity
         : undefined;
-      if (request.actingIdentity?.uid && !identity)
+      if (request.actingIdentityUid && !identity)
         return Response.json({ code: 9, message: "Expected the exact test Identity" }, { status: 400 });
       if (identity?.name === "git-origin-identity") {
         sandbox.observedState.stopStage = "";
@@ -2741,10 +2741,8 @@ routes.unshift(
     "GET",
     /^\/upstream\/egress\/v1\/decisions:watch$/,
     (_match, query, signal) => {
-      const identity = identities.find(
-        (item) => item.identity?.uid === query.get("filter.identitySelector.uid")
-      )?.identity;
-      if (!identity?.uid || query.get("filter.identitySelector.uid") !== identity.uid) {
+      const identity = identities.find((item) => item.identity?.uid === query.get("filter.identityUid"))?.identity;
+      if (!identity?.uid || query.get("filter.identityUid") !== identity.uid) {
         return Response.json({ code: 3, message: "Expected the exact test Identity" }, { status: 400 });
       }
       return window.matchMedia("(max-width: 600px)").matches
@@ -2913,12 +2911,11 @@ routes.unshift(
           toJson(
             GetActionPolicyResponseSchema,
             actionPolicy(
-              query.has("identitySelector.uid")
+              query.has("identityUid")
                 ? {
                     name:
-                      identities.find((item) => item.identity?.uid === query.get("identitySelector.uid"))?.identity
-                        ?.name ?? "",
-                    uid: query.get("identitySelector.uid") ?? "",
+                      identities.find((item) => item.identity?.uid === query.get("identityUid"))?.identity?.name ?? "",
+                    uid: query.get("identityUid") ?? "",
                   }
                 : { namespace: query.get("subject.namespace") ?? "", name: query.get("subject.name") ?? "" }
             )

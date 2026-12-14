@@ -42,10 +42,10 @@ type generatedEnvironmentService struct {
 	environmentpb.UnimplementedEnvironmentServiceServer
 	authorization       []string
 	created             *environmentpb.CreateEnvironmentRequest
-	deleted             *environmentpb.EnvironmentSelector
-	recordTarget        *environmentpb.EnvironmentSelector
+	deleted             string
+	recordTarget        string
 	identityChange      *environmentpb.SetEnvironmentIdentityRequest
-	diagnosticsTarget   *environmentpb.EnvironmentSelector
+	diagnosticsTarget   string
 	diagnosticsResponse *environmentpb.GetRuntimeDiagnosticsResponse
 	diagnosticsError    error
 	diagnosticsPeer     string
@@ -63,14 +63,14 @@ func (s *generatedEnvironmentService) CreateEnvironment(ctx context.Context, req
 func (s *generatedEnvironmentService) DeleteEnvironment(ctx context.Context, request *environmentpb.EnvironmentMutationRequest) (*emptypb.Empty, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.authorization = append(s.authorization, md.Get("authorization")...)
-	s.deleted = request.GetEnvironment()
+	s.deleted = request.GetEnvironmentUid()
 	return &emptypb.Empty{}, nil
 }
 
 func (s *generatedEnvironmentService) GetEnvironmentIdentityRecord(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentIdentityRecord, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.authorization = append(s.authorization, md.Get("authorization")...)
-	s.recordTarget = request.GetEnvironment()
+	s.recordTarget = request.GetEnvironmentUid()
 	return &environmentpb.EnvironmentIdentityRecord{Identity: &identitypb.Identity{Name: "test-agent", Uid: "identity-uid"}}, nil
 }
 
@@ -86,7 +86,7 @@ func (s *generatedEnvironmentService) GetRuntimeDiagnostics(ctx context.Context,
 	if len(md.Get("authorization")) != 0 || len(md.Get("cookie")) != 0 {
 		return nil, status.Error(codes.Unauthenticated, "browser credentials must not be forwarded")
 	}
-	s.diagnosticsTarget = request.GetEnvironment()
+	s.diagnosticsTarget = request.GetEnvironmentUid()
 	if s.diagnosticsError != nil {
 		return nil, s.diagnosticsError
 	}
@@ -110,7 +110,7 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 		{http.MethodPost, "/upstream/environments/v1/environments", `{"name":"created","template":"pod"}`, "v1/environments"},
 		{http.MethodDelete, "/upstream/environments/v1/environment-uids/sandbox-uid", "", "v1/environment-uids/sandbox-uid"},
 		{http.MethodGet, "/upstream/environments/v1/environment-uids/sandbox-uid:identity-record", "", "v1/environment-uids/sandbox-uid:identity-record"},
-		{http.MethodPatch, "/upstream/environments/v1/environment-uids/sandbox-uid:identity", `{"actingIdentity":{"uid":"actor-uid"}}`, "v1/environment-uids/sandbox-uid:identity"},
+		{http.MethodPatch, "/upstream/environments/v1/environment-uids/sandbox-uid:identity", `{"actingIdentityUid":"actor-uid"}`, "v1/environment-uids/sandbox-uid:identity"},
 	} {
 		request := httptest.NewRequest(operation.method, operation.url, strings.NewReader(operation.body))
 		request.Header.Set("Content-Type", "application/json")
@@ -123,9 +123,9 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 		}
 	}
 	if service.created.GetName() != "created" || service.created.GetTemplate() != "pod" ||
-		service.deleted.GetUid() != "sandbox-uid" ||
-		service.recordTarget.GetUid() != "sandbox-uid" ||
-		service.identityChange.GetEnvironment().GetUid() != "sandbox-uid" || service.identityChange.GetActingIdentity().GetUid() != "actor-uid" {
+		service.deleted != "sandbox-uid" ||
+		service.recordTarget != "sandbox-uid" ||
+		service.identityChange.GetEnvironmentUid() != "sandbox-uid" || service.identityChange.GetActingIdentityUid() != "actor-uid" {
 		t.Fatalf("generated facade requests: create=%+v delete=%+v record=%+v change=%+v", service.created, service.deleted, service.recordTarget, service.identityChange)
 	}
 	if len(service.authorization) != 0 {
@@ -168,7 +168,7 @@ func TestGeneratedEnvironmentFacadeReturnsRuntimeDiagnosticsEnvelopeAndErrors(t 
 	if !proto.Equal(got, service.diagnosticsResponse) {
 		t.Fatalf("diagnostics facade response = %v, want full envelope %v", got, service.diagnosticsResponse)
 	}
-	if service.diagnosticsTarget == nil || service.diagnosticsTarget.GetUid() != target.GetUid() {
+	if service.diagnosticsTarget != target.GetUid() {
 		t.Fatalf("diagnostics target = %v", service.diagnosticsTarget)
 	}
 	if service.diagnosticsPeer != peertls.AppURI || len(service.diagnosticsAuth) != 0 || len(service.diagnosticsCookie) != 0 {

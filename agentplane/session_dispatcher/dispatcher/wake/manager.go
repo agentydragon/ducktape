@@ -44,7 +44,7 @@ func (s *Manager) RequestWake(ctx context.Context, request *environmentpb.WakeEn
 	if generation < 0 || generation == math.MaxInt64 {
 		return nil, fmt.Errorf("expected wake generation %d cannot advance", generation)
 	}
-	delay, err := s.budget.ReserveWakeAttempt(ctx, key, request.GetEnvironment().GetUid(), generation+1)
+	delay, err := s.budget.ReserveWakeAttempt(ctx, key, request.GetEnvironmentUid(), generation+1)
 	if err != nil {
 		return failed(generation, status.New(codes.Unavailable, "shared wake budget is unavailable")), nil
 	}
@@ -65,8 +65,8 @@ func (s *Manager) RequestWake(ctx context.Context, request *environmentpb.WakeEn
 
 func (s *Manager) budgetKey(request *environmentpb.WakeEnvironmentRequest, budgetName string) (WakeBudgetKey, error) {
 	switch requester := request.GetRequester().(type) {
-	case *environmentpb.WakeEnvironmentRequest_RequesterIdentity:
-		return WakeBudgetKey{Namespace: s.namespace, Name: budgetName, UID: requester.RequesterIdentity.GetUid()}, nil
+	case *environmentpb.WakeEnvironmentRequest_RequesterIdentityUid:
+		return WakeBudgetKey{Namespace: s.namespace, Name: budgetName, UID: requester.RequesterIdentityUid}, nil
 	case *environmentpb.WakeEnvironmentRequest_ServiceSpiffeId:
 		return WakeBudgetKey{ServiceSPIFFEID: requester.ServiceSpiffeId}, nil
 	default:

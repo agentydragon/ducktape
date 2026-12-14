@@ -43,7 +43,7 @@ func claimingAccess(t *testing.T, identityNames ...string) (*Access, sandboxRows
 }
 
 func createRequest(identity auth.Identity) *environmentpb.CreateEnvironmentRequest {
-	return &environmentpb.CreateEnvironmentRequest{Name: "claimed", Template: "pod", ActingIdentity: &identitypb.IdentitySelector{Uid: identity.UID}}
+	return &environmentpb.CreateEnvironmentRequest{Name: "claimed", Template: "pod", ActingIdentityUid: identity.UID}
 }
 
 func TestCreateClaimsTheIdentityUnderTheNewSandboxKey(t *testing.T) {
@@ -96,7 +96,7 @@ func TestSetIdentityRequiresAnExactSelectedUID(t *testing.T) {
 func TestCreateRefusesIfTheObservedIdentityWasReplaced(t *testing.T) {
 	access, rows, fake, identities := claimingAccess(t, "agent")
 	request := createRequest(identities["agent"])
-	request.ActingIdentity.Uid = sandboxUID
+	request.ActingIdentityUid = sandboxUID
 	var invalid *InvalidSandboxError
 	if _, err := access.Create(t.Context(), request); !errors.As(err, &invalid) {
 		t.Fatalf("create with the former UID = %v, want InvalidSandboxError", err)

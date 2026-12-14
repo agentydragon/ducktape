@@ -133,8 +133,10 @@ message RebindConnectionRequest {
   reserved "service_account";
   // The live Identity future uses act as. Name is optional. Its UID must match at consent and every use.
   agentplane.proto.Identity identity = 4;
-  // Supply this UID selector or the legacy identity, never both.
-  agentplane.proto.IdentitySelector identity_selector = 5;
+  reserved 5;
+  reserved "identity_selector";
+  // Supply this UID or the legacy identity, never both.
+  optional string identity_uid = 6;
 }
 
 message RebindConnectionResponse {
@@ -262,8 +264,10 @@ message EnrollmentAllow {
   }
   // The live Identity UID the operator reviewed and authorized. A supplied name must also match.
   agentplane.proto.Identity identity = 4;
-  // Supply this UID selector or the legacy identity, never both.
-  agentplane.proto.IdentitySelector identity_selector = 5;
+  reserved 5;
+  reserved "identity_selector";
+  // Supply this UID or the legacy identity, never both.
+  optional string identity_uid = 6;
 }
 
 message NewConnection {

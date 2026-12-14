@@ -215,7 +215,7 @@ func TestCreateRetryUsesItsPinnedReceiptAfterIdentityRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := &environmentpb.CreateEnvironmentRequest{
-		Name: "created-sandbox", Template: "pod", ActingIdentity: &identitypb.IdentitySelector{Uid: identity.UID},
+		Name: "created-sandbox", Template: "pod", ActingIdentityUid: identity.UID,
 	}
 	created, err := access.Create(t.Context(), request)
 	if err != nil {
@@ -228,14 +228,14 @@ func TestCreateRetryUsesItsPinnedReceiptAfterIdentityRemoval(t *testing.T) {
 
 	successor := policy.CreateIdentityAndWait(t, identity.Name)
 	rebound := proto.CloneOf(request)
-	rebound.ActingIdentity.Uid = successor.UID
+	rebound.ActingIdentityUid = successor.UID
 	if _, err := access.Create(t.Context(), rebound); !isConflict(err) {
 		t.Fatalf("same-name successor adopted the original create receipt: %v", err)
 	}
 }
 
 func TestCreateIntentKeepsServiceActorsAndRefusesUnpinnedReceipts(t *testing.T) {
-	request := &environmentpb.CreateEnvironmentRequest{Name: "created-sandbox", Template: "pod", ActingIdentity: &identitypb.IdentitySelector{Uid: "expected-uid"}}
+	request := &environmentpb.CreateEnvironmentRequest{Name: "created-sandbox", Template: "pod", ActingIdentityUid: "expected-uid"}
 	actor := Actor{ServiceSPIFFEID: "spiffe://agentplane/actions"}
 	receipt, err := encodeCreateIntent(request, actor, "expected-uid")
 	if err != nil {
@@ -254,7 +254,7 @@ func TestCreateIntentKeepsServiceActorsAndRefusesUnpinnedReceipts(t *testing.T) 
 		t.Fatalf("failed to recover pre-cutover receipt: %v", err)
 	}
 	nameOnly := proto.CloneOf(request)
-	nameOnly.ActingIdentity.Uid = ""
+	nameOnly.ActingIdentityUid = ""
 	if sameIntent(receipt, nameOnly, actor) {
 		t.Fatal("a name-only retry adopted a receipt pinned to an Identity UID")
 	}
@@ -289,7 +289,7 @@ func TestCreateIntentKeepsServiceActorsAndRefusesUnpinnedReceipts(t *testing.T) 
 }
 
 func TestCreateReceiptFencesAnExactIdentityRetry(t *testing.T) {
-	request := &environmentpb.CreateEnvironmentRequest{Name: "created-sandbox", Template: "pod", ActingIdentity: &identitypb.IdentitySelector{Uid: "former"}}
+	request := &environmentpb.CreateEnvironmentRequest{Name: "created-sandbox", Template: "pod", ActingIdentityUid: "former"}
 	actor := Actor{ServiceSPIFFEID: "spiffe://agentplane/actions"}
 	receipt, err := encodeCreateIntent(request, actor, "former")
 	if err != nil {
@@ -298,7 +298,7 @@ func TestCreateReceiptFencesAnExactIdentityRetry(t *testing.T) {
 	if !sameIntent(receipt, request, actor) {
 		t.Fatal("the original UID could not recover its create receipt")
 	}
-	request.ActingIdentity.Uid = "successor"
+	request.ActingIdentityUid = "successor"
 	if sameIntent(receipt, request, actor) {
 		t.Fatal("a create using the successor UID recovered the predecessor's receipt")
 	}
@@ -307,7 +307,7 @@ func TestCreateReceiptFencesAnExactIdentityRetry(t *testing.T) {
 func TestCreateRejectsAMissingIdentityAndInvalidRequests(t *testing.T) {
 	access, _ := newAccess(t)
 	for _, tc := range []struct{ identity, uid string }{{"", ""}, {"missing-agent", "missing-uid"}} {
-		_, err := access.Create(context.Background(), &environmentpb.CreateEnvironmentRequest{Name: "no-identity", Template: "pod", ActingIdentity: &identitypb.IdentitySelector{Uid: tc.uid}})
+		_, err := access.Create(context.Background(), &environmentpb.CreateEnvironmentRequest{Name: "no-identity", Template: "pod", ActingIdentityUid: tc.uid})
 		if !isInvalid(err) {
 			t.Fatalf("Create naming Identity %q = %v, want InvalidSandboxError", tc.identity, err)
 		}
@@ -500,7 +500,7 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 		t.Fatalf("identical retry with Unicode and HTML = %#v, %v", retry, err)
 	}
 	successor := proto.CloneOf(request)
-	successor.ActingIdentity.Uid = "same-name-successor-uid"
+	successor.ActingIdentityUid = "same-name-successor-uid"
 	if _, err := access.Create(context.Background(), successor); !isConflict(err) {
 		t.Fatalf("retry for a same-name successor Identity = %v, want conflict", err)
 	}
@@ -629,7 +629,7 @@ func setCreateIdentityUID(t *testing.T, access *Access, request *environmentpb.C
 	if err != nil || !found || uid == "" {
 		t.Fatalf("read Identity %q for create request: UID %q, found %t, error %v", "agent", uid, found, err)
 	}
-	request.ActingIdentity = &identitypb.IdentitySelector{Uid: uid}
+	request.ActingIdentityUid = uid
 }
 
 func TestMain(m *testing.M) {

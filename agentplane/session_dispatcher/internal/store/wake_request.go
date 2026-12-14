@@ -26,7 +26,7 @@ func WakeRequest(attribution Attribution) (*environmentpb.WakeEnvironmentRequest
 }
 
 func identityWake(identity *identitypb.Identity) (*environmentpb.WakeEnvironmentRequest, string) {
-	return &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_RequesterIdentity{RequesterIdentity: &identitypb.IdentitySelector{Uid: identity.GetUid()}}}, identity.GetName()
+	return &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_RequesterIdentityUid{RequesterIdentityUid: identity.GetUid()}}, identity.GetName()
 }
 
 func serviceWake(spiffeID string) (*environmentpb.WakeEnvironmentRequest, string) {

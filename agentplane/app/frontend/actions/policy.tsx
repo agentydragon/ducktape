@@ -121,7 +121,7 @@ export function ActionPolicyWatch({
   const key = name && uid ? JSON.stringify([fence, name, uid]) : null;
   const follow = useMemo(() => {
     if (!key) return null;
-    const params = new URLSearchParams({ "identitySelector.uid": uid });
+    const params = new URLSearchParams({ identityUid: uid });
     return (handlers: ValueWatchHandlers<CallerActionPolicy>) =>
       followWatch(`/upstream/actions/v1/action-policy:watch?${params}`, {
         onOpen: handlers.onOpen,

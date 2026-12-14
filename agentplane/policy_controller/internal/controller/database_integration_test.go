@@ -147,7 +147,7 @@ type testEnvironments map[types.UID]error
 func (e testEnvironments) GetEnvironment(
 	_ context.Context, request *environmentpb.GetEnvironmentRequest, _ ...grpc.CallOption,
 ) (*environmentpb.EnvironmentDescriptor, error) {
-	if err := e[types.UID(request.GetEnvironment().GetUid())]; err != nil {
+	if err := e[types.UID(request.GetEnvironmentUid())]; err != nil {
 		return nil, err
 	}
 	return &environmentpb.EnvironmentDescriptor{}, nil

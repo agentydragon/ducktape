@@ -13,7 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
@@ -52,14 +51,14 @@ func wakeExecutorClient(t *testing.T, policy *policyservicetesting.Fixture, obje
 
 // wakeRequest asks to advance the test Sandbox past expected for requester.
 func wakeRequest(expected int64, requester *environmentpb.WakeEnvironmentRequest) *environmentpb.WakeEnvironmentRequest {
-	requester.Environment = &environmentpb.EnvironmentSelector{Uid: testSandboxUID}
+	requester.EnvironmentUid = testSandboxUID
 	requester.ExpectedWakeGeneration = expected
 	return requester
 }
 
 func identityRequester(uid string) *environmentpb.WakeEnvironmentRequest {
-	return &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_RequesterIdentity{
-		RequesterIdentity: &identitypb.IdentitySelector{Uid: uid},
+	return &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_RequesterIdentityUid{
+		RequesterIdentityUid: uid,
 	}}
 }
 
@@ -78,9 +77,9 @@ func TestWakeEnvironmentAppliesRequesterPolicyAtExpectedGeneration(t *testing.T)
 		"execution Identity": {
 			request: func(execution auth.Identity) *environmentpb.WakeEnvironmentRequest {
 				return &environmentpb.WakeEnvironmentRequest{
-					Environment:            &environmentpb.EnvironmentSelector{Uid: testSandboxUID},
+					EnvironmentUid:         testSandboxUID,
 					ExpectedWakeGeneration: 4,
-					Requester:              &environmentpb.WakeEnvironmentRequest_RequesterIdentity{RequesterIdentity: &identitypb.IdentitySelector{Uid: execution.UID}},
+					Requester:              &environmentpb.WakeEnvironmentRequest_RequesterIdentityUid{RequesterIdentityUid: execution.UID},
 				}
 			},
 			state: environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED, generationAfter: 5,

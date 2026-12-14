@@ -129,7 +129,7 @@ async def sandbox_scope(cluster: Cluster, client: Client, phase_tracer: trace.Tr
                 # The baseline sets a preset grants, beside the scenario's own: these launches use no preset.
                 sets = sorted({*LAUNCH_DEFAULT_POLICY_SETS, *(policies or [])})
                 identity = await create_scenario_identity(cluster, name, sets)
-                request.acting_identity.uid = identity["uid"]
+                request.acting_identity_uid = identity["uid"]
                 try:
                     created = await client.create_sandbox(request)
                 except httpx.HTTPStatusError as error:

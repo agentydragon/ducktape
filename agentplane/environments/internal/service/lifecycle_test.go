@@ -307,7 +307,7 @@ func delegatedContextFor(t *testing.T, identity auth.Identity) context.Context {
 }
 
 func resumeRequest(uid string, generation int64) *environmentpb.ResumeEnvironmentRequest {
-	return &environmentpb.ResumeEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: uid}, ResumeToken: targetToken(uid, generation)}
+	return &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: uid, ResumeToken: targetToken(uid, generation)}
 }
 
 // delegatedResume has the Actions service resume the Sandbox on behalf of caller.
@@ -563,7 +563,7 @@ func TestServiceWithoutDelegationGrantCannotDelegateTokenlessResume(t *testing.T
 	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 1), executionUID)
 	policy, caller := newExecutionIdentity(t, objects)
 	h := newPolicyHarness(t, policy, objects, []string{peertls.ActionsURI})
-	request := &environmentpb.ResumeEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: testSandboxUID}}
+	request := &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: testSandboxUID}
 	_, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(delegatedContextFor(t, caller), request)
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ungranted Identity delegation returned %v, want PermissionDenied", err)
@@ -612,7 +612,7 @@ func TestTargetReplacementAndRequestedStopAreNotOrdinaryResumeTargets(t *testing
 func TestDirectServiceOperatorCanResumeRequestedStopWithoutToken(t *testing.T) {
 	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, false, observedstate.SuspendedByRequested, 7), executionUID)
 	h := newHarness(t, objects, []string{peertls.AppURI})
-	response, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(directContext(t, peertls.AppURI), &environmentpb.ResumeEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: testSandboxUID}})
+	response, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(directContext(t, peertls.AppURI), &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: testSandboxUID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -806,7 +806,7 @@ func TestWakeBrokerGrantRemainsAutomaticOnly(t *testing.T) {
 		t.Fatalf("broker automatic assessment = %+v, %v", assessment, err)
 	}
 	_, err = environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(
-		directContext(t, peertls.NotificationsURI), &environmentpb.ResumeEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: testSandboxUID}},
+		directContext(t, peertls.NotificationsURI), &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: testSandboxUID},
 	)
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("automatic wake broker explicit resume returned %v, want PermissionDenied", err)

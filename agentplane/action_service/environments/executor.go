@@ -62,7 +62,7 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 				return nil, err
 			}
 		}
-		resume.Environment = &environmentpb.EnvironmentSelector{Uid: args.Target.UID}
+		resume.EnvironmentUid = args.Target.UID
 		response, err := peers.Environment.ResumeEnvironment(ctx, resume)
 		if err != nil {
 			return nil, resumeWriteFailure(err)
@@ -76,8 +76,7 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 }
 
 func Descriptor(ctx context.Context, p serviceexec.SelectedPeers, target contract.TargetRef) (*environmentpb.EnvironmentDescriptor, error) {
-	selector := &environmentpb.EnvironmentSelector{Uid: target.UID}
-	response, err := p.Environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Environment: selector})
+	response, err := p.Environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.UID})
 	if status.Code(err) == codes.NotFound {
 		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the exact environment incarnation is no longer available")
 	}

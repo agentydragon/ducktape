@@ -36,8 +36,3 @@ message SandboxDestination {
   reserved "sandbox", "sandbox_uid";
   EnvironmentTarget target = 4;
 }
-
-// An immutable Identity input. Resolved identities in responses retain their name.
-message IdentitySelector {
-  string uid = 1;
-}

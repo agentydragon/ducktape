@@ -31,7 +31,7 @@ func (s *Service) WatchEnvironment(request *environmentpb.WatchEnvironmentReques
 	if identity.identity == nil && !broad {
 		return status.Error(codes.NotFound, "environment not found")
 	}
-	get := &environmentpb.GetEnvironmentRequest{Environment: request.GetEnvironment()}
+	get := &environmentpb.GetEnvironmentRequest{EnvironmentUid: request.GetEnvironmentUid()}
 	// Authorize the target before allocating watches or reading any collection.
 	initial, _, err := s.getEnvironment(ctx, get, identity)
 	if err != nil {

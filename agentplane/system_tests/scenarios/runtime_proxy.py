@@ -61,10 +61,7 @@ async def environments_forwards_runtime_reads_and_refuses_stale_incarnations(
                 server_name=f"environments.{cluster.namespace}.svc.cluster.local",
             ) as watch_channel:
                 watch = environment_service_pb2_grpc.EnvironmentServiceStub(watch_channel).WatchEnvironment(
-                    environment_service_pb2.WatchEnvironmentRequest(
-                        environment=environment_service_pb2.EnvironmentSelector(uid=target.uid)
-                    ),
-                    timeout=15,
+                    environment_service_pb2.WatchEnvironmentRequest(environment_uid=target.uid), timeout=15
                 )
                 observation = await watch.read()
                 assert isinstance(observation, environment_service_pb2.WatchEnvironmentResponse)
@@ -104,7 +101,7 @@ async def environments_forwards_runtime_reads_and_refuses_stale_incarnations(
         assert stale_host.value.code() == grpc.StatusCode.ABORTED
         environments = environment_service_pb2_grpc.EnvironmentServiceStub(channel)
         diagnostics = await environments.GetRuntimeDiagnostics(
-            environment_service_pb2.GetRuntimeDiagnosticsRequest(target=target), timeout=5
+            environment_service_pb2.GetRuntimeDiagnosticsRequest(environment_uid=target.uid), timeout=5
         )
         assert diagnostics.target == target
         assert diagnostics.incarnation_uid == incarnation

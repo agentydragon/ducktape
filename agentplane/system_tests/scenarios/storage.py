@@ -400,10 +400,7 @@ async def fresh_workspace_storage_survives_replacement(
         with stage("create_sandbox"):
             target = await environment.create_environment(
                 environment_service_pb2.CreateEnvironmentRequest(
-                    name=name,
-                    template=template,
-                    acting_identity=identity_pb2.IdentitySelector(uid=identity["uid"]),
-                    bootstrap=bootstrap,
+                    name=name, template=template, acting_identity_uid=identity["uid"], bootstrap=bootstrap
                 )
             )
         uid = target.uid

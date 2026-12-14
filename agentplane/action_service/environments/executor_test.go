@@ -78,7 +78,7 @@ func TestEnvironmentReadsForwardRecordedCallerAndExactTarget(t *testing.T) {
 	if err != nil || getOutcome.State != store.ExecutionSucceeded {
 		t.Fatalf("get outcome=%+v error=%v", getOutcome, err)
 	}
-	if backend.GotGet == nil || backend.GotGet.GetEnvironment().GetUid() != "sandbox-uid-1" {
+	if backend.GotGet == nil || backend.GotGet.GetEnvironmentUid() != "sandbox-uid-1" {
 		t.Fatalf("GetEnvironment request = %v", backend.GotGet)
 	}
 }
@@ -97,7 +97,7 @@ func TestResumeForwardsRecordedCallerExactTargetAndOpaquePrecondition(t *testing
 		t.Fatalf("outcome=%+v error=%v", outcome, err)
 	}
 	if backend.ResumeCalls != 1 || backend.GotResume == nil || backend.GotResume.GetResumeToken() != "opaque-generation-bound-token" ||
-		backend.GotResume.GetEnvironment().GetUid() != "sandbox-uid-1" {
+		backend.GotResume.GetEnvironmentUid() != "sandbox-uid-1" {
 		t.Fatalf("resume request=%v calls=%d", backend.GotResume, backend.ResumeCalls)
 	}
 	var response struct {
@@ -182,7 +182,7 @@ func TestServiceProfileResumesTheExactEnvironmentWithTheAdmittedToken(t *testing
 	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
 	outcome, err := executor.Attempt(t.Context(), request)
 	want := &environmentpb.ResumeEnvironmentRequest{
-		Environment: &environmentpb.EnvironmentSelector{Uid: "sandbox-uid-1"}, ResumeToken: "persisted-token",
+		EnvironmentUid: "sandbox-uid-1", ResumeToken: "persisted-token",
 	}
 	if err != nil || outcome.State != store.ExecutionSucceeded || !proto.Equal(backend.GotResume, want) {
 		t.Fatalf("outcome=%+v error=%v ResumeEnvironment request=%v", outcome, err, backend.GotResume)

@@ -26,7 +26,7 @@ func sameWakeCaller(got, want *environmentpb.WakeEnvironmentRequest) bool {
 }
 
 func identityRequester(identity *identitypb.Identity) *environmentpb.WakeEnvironmentRequest {
-	return &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_RequesterIdentity{RequesterIdentity: &identitypb.IdentitySelector{Uid: identity.GetUid()}}}
+	return &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_RequesterIdentityUid{RequesterIdentityUid: identity.GetUid()}}
 }
 
 type testWake struct{}
@@ -273,8 +273,8 @@ func TestWorkerRetriesAuthorizedWakeAfterDenialUsingEffectiveCaller(t *testing.T
 		t.Fatalf("wake used callers %v, want retained effective caller %+v", wake.callers, fixture.wakeCaller)
 	}
 	for _, request := range wake.callers {
-		target := request.GetEnvironment()
-		if target.GetUid() != fixture.sandbox.UID ||
+		target := request.GetEnvironmentUid()
+		if target != fixture.sandbox.UID ||
 			request.GetExpectedWakeGeneration() != fixture.sandbox.WakeGeneration {
 			t.Fatalf("wake used the wrong target or generation: %+v", request)
 		}

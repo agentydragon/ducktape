@@ -119,7 +119,7 @@ func TestWatchEnvironmentDoesNotReadForUnrelatedPods(t *testing.T) {
 	ctx, cancel := context.WithCancel(delegatedServiceContext(t, peertls.ActionsURI, delegated))
 	defer cancel()
 	stream, err := rpc.WatchEnvironment(ctx, &environmentpb.WatchEnvironmentRequest{
-		Environment: &environmentpb.EnvironmentSelector{Uid: sandboxUID},
+		EnvironmentUid: sandboxUID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -298,12 +298,12 @@ func TestWatchEnvironmentSendsCurrentStateUpdatesAndFreshReconnectSnapshot(t *te
 	sandbox := f.sandbox(t)
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	f.record(t, sandbox)
-	got, err := f.rpc.GetEnvironment(f.ctx, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: f.target.GetUid()}})
+	got, err := f.rpc.GetEnvironment(f.ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
 	if err != nil || got.GetObservedState().GetOperatingMode() != environmentpb.OperatingMode_OPERATING_MODE_SUSPENDED {
 		t.Fatalf("GetEnvironment on a suspended target = %v, %v", got, err)
 	}
 	ctx, cancel := context.WithCancel(f.ctx)
-	stream, err := f.rpc.WatchEnvironment(ctx, &environmentpb.WatchEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: f.target.GetUid()}})
+	stream, err := f.rpc.WatchEnvironment(ctx, &environmentpb.WatchEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +335,7 @@ func TestWatchEnvironmentSendsCurrentStateUpdatesAndFreshReconnectSnapshot(t *te
 		t.Fatalf("canceled watch = %v, want Canceled", err)
 	}
 
-	reconnected, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: f.target.GetUid()}})
+	reconnected, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +357,7 @@ func TestWatchEnvironmentCoalescesCurrentPodStatusAndFencesReplacement(t *testin
 	sandbox := f.sandbox(t)
 	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: pod.Name, UID: string(pod.UID)}
 	f.record(t, sandbox)
-	stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: f.target.GetUid()}})
+	stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +399,7 @@ func TestWatchEnvironmentCoalescesCurrentPodStatusAndFencesReplacement(t *testin
 	if replacement.UID == pod.UID {
 		t.Fatal("replacement Pod reused the previous UID")
 	}
-	got, err := f.rpc.GetEnvironment(f.ctx, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: f.target.GetUid()}})
+	got, err := f.rpc.GetEnvironment(f.ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
 	if err != nil || got.GetKubernetesDiagnostics().GetPod() != nil {
 		t.Fatalf("same-name replacement GetEnvironment = %v, %v, want no current Pod", got, err)
 	}
@@ -410,7 +410,7 @@ func TestWatchEnvironmentEndsWhenTargetOrIdentityBindingIsNoLongerAccessible(t *
 		t.Run(change, func(t *testing.T) {
 			f := newWatchFixture(t)
 			target := &identitypb.EnvironmentTarget{Name: f.target.GetName(), Uid: f.target.GetUid()}
-			stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}})
+			stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{EnvironmentUid: target.GetUid()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -470,7 +470,7 @@ func TestWatchEnvironmentIdentityRevokedDuringDescriptorRead(t *testing.T) {
 					policy.DeleteIdentityAndWait(t, admitted)
 				}
 			}})
-			stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: f.target.GetUid()}})
+			stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -495,7 +495,7 @@ func TestWatchEnvironmentDelegationUsesTheEffectiveIdentity(t *testing.T) {
 	ctx, cancel := context.WithTimeout(delegatedServiceContext(t, peertls.ActionsURI, effective), 5*time.Second)
 	defer cancel()
 	stream, err := rpc.WatchEnvironment(ctx, &environmentpb.WatchEnvironmentRequest{
-		Environment: &environmentpb.EnvironmentSelector{Uid: sandboxUID},
+		EnvironmentUid: sandboxUID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -516,7 +516,7 @@ func TestWatchEnvironmentDelegationUsesTheEffectiveIdentity(t *testing.T) {
 			ctx, cancel := context.WithTimeout(delegatedServiceContext(t, denied.actor, identity), 5*time.Second)
 			defer cancel()
 			refused, err := rpc.WatchEnvironment(ctx, &environmentpb.WatchEnvironmentRequest{
-				Environment: &environmentpb.EnvironmentSelector{Uid: sandboxUID},
+				EnvironmentUid: sandboxUID,
 			})
 			if err == nil {
 				_, err = refused.Recv()
@@ -549,7 +549,7 @@ func TestWatchEnvironmentClosesItsPodWatchOnWatchLoss(t *testing.T) {
 			ctx, cancel := context.WithTimeout(delegatedServiceContext(t, peertls.ActionsURI, delegated), 5*time.Second)
 			defer cancel()
 			stream, err := rpc.WatchEnvironment(ctx, &environmentpb.WatchEnvironmentRequest{
-				Environment: &environmentpb.EnvironmentSelector{Uid: sandboxUID},
+				EnvironmentUid: sandboxUID,
 			})
 			if err != nil {
 				t.Fatal(err)

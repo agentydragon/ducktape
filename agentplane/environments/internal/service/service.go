@@ -154,8 +154,8 @@ func (s *Service) WakeEnvironment(ctx context.Context, request *environmentpb.Wa
 	}
 	var requester lifecycle.WakeCaller
 	switch subject := request.GetRequester().(type) {
-	case *environmentpb.WakeEnvironmentRequest_RequesterIdentity:
-		uid := subject.RequesterIdentity.GetUid()
+	case *environmentpb.WakeEnvironmentRequest_RequesterIdentityUid:
+		uid := subject.RequesterIdentityUid
 		name, err := s.identityName(uid)
 		if err != nil {
 			return nil, err
@@ -641,8 +641,7 @@ func stringsOrEmpty(values []string) []string {
 var _ environmentpb.EnvironmentServiceServer = (*Service)(nil)
 
 // exactTarget resolves a routing name. Each operation rechecks the UID against the live object.
-func (s *Service) exactTarget(ctx context.Context, selector *environmentpb.EnvironmentSelector) (*identitypb.EnvironmentTarget, error) {
-	uid := selector.GetUid()
+func (s *Service) exactTarget(ctx context.Context, uid string) (*identitypb.EnvironmentTarget, error) {
 	if _, err := uuid.Parse(uid); err != nil {
 		return nil, status.Error(codes.InvalidArgument, "invalid environment UID")
 	}
@@ -657,9 +656,9 @@ func (s *Service) exactTarget(ctx context.Context, selector *environmentpb.Envir
 }
 
 type environmentRequest interface {
-	GetEnvironment() *environmentpb.EnvironmentSelector
+	GetEnvironmentUid() string
 }
 
 func (s *Service) requestTarget(ctx context.Context, request environmentRequest) (*identitypb.EnvironmentTarget, error) {
-	return s.exactTarget(ctx, request.GetEnvironment())
+	return s.exactTarget(ctx, request.GetEnvironmentUid())
 }

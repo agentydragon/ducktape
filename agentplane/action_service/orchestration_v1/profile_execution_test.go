@@ -213,7 +213,7 @@ func (p *orchestrationProfilePeer) count(suffix string) int {
 
 func (p *orchestrationProfilePeer) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
 	p.mu.Lock()
-	env := p.environments[request.GetEnvironment().GetUid()]
+	env := p.environments[request.GetEnvironmentUid()]
 	rejected := env.GetTarget().GetName() == p.rejectEnvironmentName
 	p.mu.Unlock()
 	if rejected {

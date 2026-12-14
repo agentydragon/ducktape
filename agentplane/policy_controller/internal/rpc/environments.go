@@ -32,7 +32,7 @@ func (s *Service) sandbox(ctx context.Context, namespace, name, uid string) (liv
 		return liveSandbox{}, errSandboxEvidenceUnavailable
 	}
 	descriptor, err := s.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
-		Environment: &environmentpb.EnvironmentSelector{Uid: uid},
+		EnvironmentUid: uid,
 	})
 	if status.Code(err) == codes.NotFound {
 		return liveSandbox{}, errSandboxNotFound

@@ -138,7 +138,7 @@ describe("ConnectionConsent", () => {
       {
         expectedVersion: "1",
         allow: {
-          identitySelector: { uid: TEST_CODER.uid },
+          identityUid: TEST_CODER.uid,
           reconnect: {
             connectionId: connection.id,
             expectedVersion: "2",
@@ -180,7 +180,7 @@ describe("ConnectionConsent", () => {
       {
         expectedVersion: "1",
         allow: {
-          identitySelector: { uid: TEST_CODER.uid },
+          identityUid: TEST_CODER.uid,
           newConnection: { displayName: "Claude on wyrm2" },
         },
       },
