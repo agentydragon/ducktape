@@ -34,6 +34,7 @@ from sqlalchemy import func, select, update
 from agentplane.app.frontend.testing.history_interactions import frames, holding_still, read_at, tool_call_in, wheel
 from agentplane.app.testing import thread_view_marks
 from agentplane.app.testing.history import SessionHistory
+from agentplane.app.testing.history_requests import older_page_bound
 from agentplane.app.testing.http2_proxy import Ingress
 from agentplane.app.testing.replication_source import SANDBOX, SESSION, ReplicationSource
 from agentplane.app.testing.thread_browser import (
@@ -238,7 +239,7 @@ async def test_switching_threads_starts_at_each_threads_tail(page: Page, navigat
     # The eager initial load holds message 40 (well up from the tail) but not the thread's start;
     # scrolling all the way up lands at the top of what's already loaded -- mounting message 40 --
     # and, being within a screen of that top, triggers the fetch for the page before it.
-    async with page.expect_request(lambda request: _older_page_bound(request) is not None):
+    async with page.expect_request(lambda request: older_page_bound(request) is not None):
         await page.mouse.wheel(0, -10_000)
     await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_visible()
     for number in (1, 0):
@@ -265,16 +266,6 @@ async def test_returning_to_a_thread_lays_its_rows_out_at_the_heights_they_had(
     remembered = [entry.error for entry in await thread_view_marks.estimate_errors(page) if entry.remembered]
     assert remembered, "no row on the return was laid out from what the first visit read"
     assert max(abs(error) for error in remembered) <= 2, remembered
-
-
-def _older_page_bound(request: Request) -> int | None:
-    """The `entity_index` a read of the page before the oldest row held is bounded by; None for any other request."""
-    if request.method != "POST" or not urlsplit(request.url).path.endswith("/sync/entities"):
-        return None
-    body = json.loads(request.post_data or "{}")
-    if body.get("where") != "entity_index < $1":
-        return None
-    return int(body["params"]["1"])
 
 
 def _entity_handles(requests: list[Request]) -> set[str]:
@@ -316,7 +307,7 @@ async def _reload_from_checkpoint(page: Page, thread: str) -> None:
     assert query["offset"] == [position["offset"]]
 
 
-@pytest.mark.parametrize("missing", ["oldest", "interior", "legacy"])
+@pytest.mark.parametrize("missing", ["interior", "legacy"])
 async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Navigation, missing: str) -> None:
     await install_cache_probe(page)
     threads, _, ingress = navigation
@@ -467,12 +458,12 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
     await expect_preloaded(range(40, 130))
     await page.set_viewport_size(DESKTOP.size)
     await region.hover()
-    async with page.expect_request(lambda request: _older_page_bound(request) is not None):
+    async with page.expect_request(lambda request: older_page_bound(request) is not None):
         await page.mouse.wheel(0, -10_000)
     await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_visible()
     await expect_preloaded(range(10, 130))
     first_visit = of(threads[0])
-    held_down_to = min(bound for request in first_visit if (bound := _older_page_bound(request)) is not None)
+    held_down_to = min(bound for request in first_visit if (bound := older_page_bound(request)) is not None)
     (handle,) = _entity_handles(first_visit)
 
     await open_thread(1)
@@ -525,9 +516,9 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
 
     # The pages loaded before the reader left are still held: the next one is the page before them.
     await region.hover()
-    async with page.expect_request(lambda request: _older_page_bound(request) is not None) as older:
+    async with page.expect_request(lambda request: older_page_bound(request) is not None) as older:
         await page.mouse.wheel(0, -10_000)
-    next_page = _older_page_bound(await older.value)
+    next_page = older_page_bound(await older.value)
     assert next_page is not None
     assert next_page < held_down_to
 

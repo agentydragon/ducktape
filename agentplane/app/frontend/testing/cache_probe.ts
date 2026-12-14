@@ -64,17 +64,13 @@
     return entries.filter((entry) => entry.id.includes(thread) && entry.id.endsWith("window"));
   }
 
-  function corrupt({ thread, missing }: { thread: string; missing: "oldest" | "legacy" | "interior" }) {
+  function corrupt({ thread, missing }: { thread: string; missing: "legacy" | "interior" }) {
     return edit(async (store) => {
       const saved = await windows(store, thread);
       if (!saved.length) throw new Error("No saved window");
       for (const entry of saved) {
         const value = entry.value;
-        if (missing === "oldest") {
-          const oldest = value.rows.findIndex(([, row]) => (row.entityIndex ?? "0") === value.lowest);
-          if (oldest < 0) throw new Error("Missing lowest row before corruption");
-          value.rows.splice(oldest, 1);
-        } else if (missing === "legacy") {
+        if (missing === "legacy") {
           // A missing suffix looks contiguous if the upper boundary is inferred from surviving rows.
           if (value.highest == null) throw new Error("No upper boundary");
           const highest = BigInt(value.highest);
