@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/google/uuid"
 )
 
@@ -154,5 +155,31 @@ func TestSubscriptionExpiryReclaimsQuotaAndRenewalRechecksIt(t *testing.T) {
 	}
 	if renewed, err := s.UpdateSubscription(ctx, session, id, renewal, ownerCaller()); err != nil || renewed.Version <= expired.Version {
 		t.Fatalf("renew after rejection: %v %v", renewed, err)
+	}
+}
+
+func TestConcurrentSessionsCompeteForOneSubscriptionSlot(t *testing.T) {
+	ctx := t.Context()
+	s := mailboxFixture(t, "first")
+	if _, err := createSession(s, ctx, "second", "sandbox-m", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	limits := SubscriptionLimits{PerSession: 1, SessionsPerIdentity: 1}
+	results := make(chan error, 2)
+	start := make(chan struct{})
+	for _, session := range []string{"first", "second"} {
+		go func() {
+			<-start
+			_, err := s.CreateSubscription(ctx, session, SubscriptionSpec{
+				Provider: "github", ProviderSPIFFEID: testStoreCaller().SPIFFEID,
+				Source: []byte("target"), Key: "same-key", Days: 1,
+			}, limits, ownerCaller())
+			results <- err
+		}()
+	}
+	close(start)
+	a, b := <-results, <-results
+	if !(a == nil && errors.Is(b, ErrSubscriptionQuota) || b == nil && errors.Is(a, ErrSubscriptionQuota)) {
+		t.Fatalf("expected one creation and one quota refusal, got %v and %v", a, b)
 	}
 }

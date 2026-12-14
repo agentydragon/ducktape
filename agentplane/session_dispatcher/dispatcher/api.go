@@ -93,8 +93,7 @@ type Service struct {
 	WatchLease         time.Duration
 	CentralTarget      *CentralTarget
 	// MailboxLimits bound direct messages appended through AppendMailboxMessage.
-	MailboxLimits      store.MailboxLimits
-	SubscriptionLimits *store.SubscriptionLimits
+	MailboxLimits store.MailboxLimits
 	// SendRules are the `session_inbox_access` rules an Identity sender needs for another Identity's Session.
 	SendRules *reader.Index[inboxaccess.Rule]
 	// MailboxNoticeDebounce is the window the notice worker applies, which WatchMailboxStatus reports against.
@@ -102,6 +101,8 @@ type Service struct {
 	// Claims claims the Identity of every open Session at PolicyService; nil when `identity_claims` is disabled,
 	// in which case no claim call is made.
 	Claims *SessionClaims
+	// SubscriptionLimits is nil until providers can serve Dispatcher-owned watches.
+	SubscriptionLimits *store.SubscriptionLimits
 }
 
 func NewService(db *sql.DB, queueCap int) *Service {
