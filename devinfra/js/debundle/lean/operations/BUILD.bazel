@@ -4039,3 +4039,71 @@ js_test(
     entry_point = "reporter_parser_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
+
+lean_library(
+    name = "operations_implicit_source",
+    testonly = True,
+    srcs = ["Operations/ImplicitSource.lean"],
+    module_system = True,
+    deps = [":operations_recursive_source"],
+)
+
+lean_proof_test(
+    name = "implicit_source_axioms_test",
+    modules = ["Operations.ImplicitSource"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ImplicitSource.binary_frame",
+        "EsmSplit.Approaches.Operations.ImplicitSource.binary_le",
+        "EsmSplit.Approaches.Operations.ImplicitSource.ordinary_exact",
+        "EsmSplit.Approaches.Operations.ImplicitSource.stock",
+    ],
+    deps = [":operations_implicit_source"],
+)
+
+test_runner(
+    name = "implicit_source_runner",
+    src = "Operations/ImplicitSourceTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_argument_source",
+        ":operations_implicit_source",
+        ":operations_source_replay_world",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+js_test(
+    name = "implicit_source_test",
+    data = [":implicit_source_runner"],
+    entry_point = "implicit_source_test.mjs",
+    env = {"IMPLICIT_SOURCE_RUNNER": "$(rootpath :implicit_source_runner)"},
+)
+
+js_test(
+    name = "argument_source_test",
+    data = [":implicit_source_runner"],
+    entry_point = "argument_source_test.mjs",
+    env = {"IMPLICIT_SOURCE_RUNNER": "$(rootpath :implicit_source_runner)"},
+)
+
+lean_library(
+    name = "operations_argument_source",
+    testonly = True,
+    srcs = ["Operations/ArgumentSource.lean"],
+    module_system = True,
+    deps = [":operations_implicit_source"],
+)
+
+lean_proof_test(
+    name = "argument_source_axioms_test",
+    modules = ["Operations.ArgumentSource"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ArgumentSource.conversion_throw",
+        "EsmSplit.Approaches.Operations.ArgumentSource.invoke_frame",
+        "EsmSplit.Approaches.Operations.ArgumentSource.invoke_stock",
+        "EsmSplit.Approaches.Operations.ArgumentSource.split_args",
+        "EsmSplit.Approaches.Operations.ArgumentSource.stock",
+    ],
+    deps = [":operations_argument_source"],
+)
