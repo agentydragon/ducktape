@@ -138,8 +138,10 @@ message CreateEnvironmentRequest {
   // the Identity and grants it PolicySets before this call (PolicyService CreateIdentity,
   // GrantIdentityPolicyBinding).
   string identity = 14;
-  // Required. The caller's selected Identity incarnation; creation requires this exact UID.
+  // Legacy alternative to acting_identity.
   string identity_uid = 15;
+  // Select the acting Identity instead of supplying identity and identity_uid.
+  IdentitySelector acting_identity = 16;
   // The app's preset this Environment was made from, recorded as a label; the controller never resolves it.
   optional string preset = 9;
   // Whether an incoming message may resume this Environment after suspension.
@@ -167,16 +169,22 @@ message ListEnvironmentTemplatesResponse {
 
 message EnvironmentMutationRequest {
   agentplane.proto.EnvironmentTarget target = 1;
+  // Supply exactly one of environment or the legacy target.
+  EnvironmentSelector environment = 2;
 }
 
 message SetEnvironmentWakeOnSendRequest {
   agentplane.proto.EnvironmentTarget target = 1;
   bool wake_on_send = 2;
+  // Supply exactly one of environment or the legacy target.
+  EnvironmentSelector environment = 3;
 }
 
 message SetEnvironmentIdleSuspendRequest {
   agentplane.proto.EnvironmentTarget target = 1;
   google.protobuf.Duration idle_suspend_after = 2;
+  // Supply exactly one of environment or the legacy target.
+  EnvironmentSelector environment = 3;
 }
 
 message SetEnvironmentIdentityRequest {
@@ -185,6 +193,10 @@ message SetEnvironmentIdentityRequest {
   string identity_name = 2;
   // Required when identity_name is nonempty; it pins the selected Identity incarnation.
   string identity_uid = 3;
+  // Use with environment. Omit all Identity fields to clear the binding.
+  IdentitySelector acting_identity = 5;
+  // Supply exactly one of environment or the legacy target.
+  EnvironmentSelector environment = 4;
 }
 
 message ListEnvironmentsRequest {
@@ -218,6 +230,8 @@ message EnvironmentChunk {
 message GetEnvironmentRequest {
   // Only the UID is required. Namespace and name are optional checks.
   agentplane.proto.EnvironmentTarget target = 1;
+  // Supply exactly one of environment or the legacy target.
+  EnvironmentSelector environment = 2;
 }
 
 message GetEnvironmentByNameRequest {
@@ -225,8 +239,10 @@ message GetEnvironmentByNameRequest {
 }
 
 message GetRuntimeDiagnosticsRequest {
-  // All three fields identify one exact environment; a replacement is not followed.
+  // A replacement is not followed.
   agentplane.proto.EnvironmentTarget target = 1;
+  // Supply exactly one of environment or the legacy target.
+  EnvironmentSelector environment = 2;
 }
 
 message GetRuntimeDiagnosticsResponse {
@@ -242,6 +258,8 @@ message GetRuntimeDiagnosticsResponse {
 message BatchGetEnvironmentResourceSummariesRequest {
   // 1..100 exact targets.
   repeated agentplane.proto.EnvironmentTarget targets = 1;
+  // 1..100 selectors, mutually exclusive with targets.
+  repeated EnvironmentSelector environments = 2;
 }
 
 message BatchGetEnvironmentResourceSummariesResponse {
@@ -336,6 +354,8 @@ message EnvironmentIdentityRecord {
 message WatchEnvironmentRequest {
   // Only the UID is required. Namespace and name are optional checks.
   agentplane.proto.EnvironmentTarget target = 1;
+  // Supply exactly one of environment or the legacy target.
+  EnvironmentSelector environment = 2;
 }
 
 message WatchEnvironmentResponse {
@@ -478,6 +498,8 @@ message ResumeEnvironmentRequest {
   // for ordinary callers. A trusted direct Pod-bound operator broker may omit it to express a new
   // operator intent; delegated actor authority never enables that path.
   string resume_token = 2;
+  // Supply exactly one of environment or the legacy target.
+  EnvironmentSelector environment = 3;
 }
 
 enum ResumeOutcome {

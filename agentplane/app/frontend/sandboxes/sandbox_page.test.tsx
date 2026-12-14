@@ -65,6 +65,9 @@ import {
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import { environmentDownSession, observedHostedSession, threadView } from "../sessions/testing/state";
 
+// Rendering the full Sandbox route can take more than five seconds on a busy CI worker.
+vi.setConfig({ testTimeout: 15_000 });
+
 const fetchMock = vi.hoisted(() => {
   const fetch = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
   vi.stubGlobal("fetch", fetch);

@@ -44,7 +44,7 @@ func (s *Service) GetEnvironmentResources(ctx context.Context, request *environm
 	if err := checkResourceCaller(ctx); err != nil {
 		return nil, err
 	}
-	target, err := s.exactTarget(ctx, request.GetTarget())
+	target, err := s.requestTarget(ctx, request)
 	if err != nil {
 		return nil, err
 	}
@@ -57,6 +57,14 @@ func (s *Service) BatchGetEnvironmentResourceSummaries(ctx context.Context, requ
 		return nil, err
 	}
 	targets := request.GetTargets()
+	if selectors := request.GetEnvironments(); len(selectors) > 0 {
+		if len(targets) > 0 || len(selectors) > 100 {
+			return nil, status.Error(codes.InvalidArgument, "supply only one list of 1..100 Environment selectors")
+		}
+		for _, selector := range selectors {
+			targets = append(targets, &identitypb.EnvironmentTarget{Uid: selector.GetUid()})
+		}
+	}
 	if len(targets) == 0 || len(targets) > 100 {
 		return nil, status.Error(codes.InvalidArgument, "1..100 targets are required")
 	}

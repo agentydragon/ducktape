@@ -308,8 +308,18 @@ func TestIdentityChangeRequiresManagerAndCurrentSandbox(t *testing.T) {
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), wrongUID); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("stale selected Identity UID = %v, want InvalidArgument", err)
 	}
-	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), request); err != nil {
+	selected := &environmentpb.SetEnvironmentIdentityRequest{Environment: &environmentpb.EnvironmentSelector{Uid: sandboxUID}, ActingIdentity: &environmentpb.IdentitySelector{Uid: identity.UID}}
+	mixed := proto.CloneOf(selected)
+	mixed.Target = request.Target
+	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), mixed); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("mixed targets: %v", err)
+	}
+	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), selected); err != nil {
 		t.Fatal(err)
+	}
+	selected.ActingIdentity.Uid = ""
+	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), selected); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("empty selector: %v", err)
 	}
 	stored := objects.sandbox(t, sandboxName)
 	if stored.Spec.Identity == nil || stored.Spec.Identity.Name != "test-agent" {
@@ -489,7 +499,7 @@ func TestNameDiscoveryReturnsNewUIDAndExactReadStillFencesReplacement(t *testing
 	}
 	objects.forget(t, sandboxName)
 	objects.record(t, sandboxObject(replacementSandboxUID))
-	exact := &environmentpb.GetEnvironmentRequest{Target: &identitypb.EnvironmentTarget{Uid: first.GetTarget().GetUid()}}
+	exact := &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: first.GetTarget().GetUid()}}
 	if _, err := rpc.GetEnvironment(ctx, exact); status.Code(err) != codes.NotFound {
 		t.Fatalf("exact read without namespace after replacement = %v, want NotFound", err)
 	}
@@ -497,7 +507,7 @@ func TestNameDiscoveryReturnsNewUIDAndExactReadStillFencesReplacement(t *testing
 	if err != nil || second.GetTarget().GetUid() != replacementSandboxUID {
 		t.Fatalf("lookup after replacement = %v, %v; want UID %s", second, err, replacementSandboxUID)
 	}
-	exact.Target.Uid = replacementSandboxUID
+	exact.Environment.Uid = replacementSandboxUID
 	got, err := rpc.GetEnvironment(ctx, exact)
 	if err != nil || !proto.Equal(got.GetTarget(), second.GetTarget()) {
 		t.Fatalf("exact read without namespace = %v, %v; want %v", got, err, second.GetTarget())
