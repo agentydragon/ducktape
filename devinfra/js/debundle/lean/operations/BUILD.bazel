@@ -2045,10 +2045,13 @@ lean_proof_test(
 
 lean_library(
     name = "operations_ordered_global_read",
-    testonly = True,
+    testonly = False,
     srcs = ["Operations/OrderedGlobalRead.lean"],
     module_system = True,
-    deps = [":operations_ordered_machine"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_scope",
+    ],
 )
 
 lean_proof_test(
@@ -2057,8 +2060,8 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.OrderedGlobalRead.declaration",
         "EsmSplit.Approaches.Operations.OrderedGlobalRead.aliasDeclaration",
-        "EsmSplit.Approaches.Operations.OrderedGlobalRead.run_same",
-        "EsmSplit.Approaches.Operations.OrderedGlobalRead.ordered",
+        "EsmSplit.Approaches.Operations.OrderedGlobalRead.variableDeclaration",
+        "EsmSplit.Approaches.Operations.OrderedGlobalRead.live_same",
     ],
     deps = [":operations_ordered_global_read"],
 )
@@ -2078,10 +2081,34 @@ executable_test(
     src = "Operations/OrderedLocalReadTest.lean",
     module_system = True,
     deps = [
-        ":operations_ordered_global_read",
+        ":operations_ordered_machine",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
+)
+
+test_runner(
+    name = "ordered_alias_runner",
+    src = "Operations/OrderedAliasTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+js_test(
+    name = "ordered_alias_test",
+    data = [
+        ":ordered_alias_runner",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "ordered_alias_test.mjs",
+    env = {
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+        "ORDERED_ALIAS": "$(rootpath :ordered_alias_runner)",
+    },
 )
 
 lean_library(
@@ -2091,6 +2118,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_trace",
+        ":operations_ordered_global_read",
         "//devinfra/js/debundle/lean:corejs_machine",
     ],
 )
@@ -2099,6 +2127,7 @@ lean_proof_test(
     name = "operations_ordered_machine_axioms_test",
     modules = ["Operations.OrderedMachine"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.OrderedMachine.beforeDrain",
         "EsmSplit.Approaches.Operations.OrderedMachine.direct_same",
         "EsmSplit.Approaches.Operations.OrderedMachine.filter_inert",
         "EsmSplit.Approaches.Operations.OrderedMachine.observed_success",
