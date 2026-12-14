@@ -395,6 +395,11 @@ authenticate outbound requests. Once that compute is gone and its credential ret
 the files can remain. Open Sessions still have their own claims. Today's bound Sandbox
 blocks deletion even while suspended, so the operator must still unbind or rebind it.
 
+**Preferred resume behavior.** When releasing compute, the Environment remembers the
+configured Identity's name and UID. This reference alone should not block Identity deletion.
+On resume, reuse that Identity if it still exists and is authorized. If it was deleted,
+require explicit selection of another Identity, even if one now has the same name.
+
 Connections live in the MCP edge database (`bound_identity`, grant `original_identity`, enrollment
 `caller_identity`). Until the Agentplane database holds these claims transactionally, the Connection
 check at delete time is an **advisory lookup and may race** with a Connection created concurrently.
