@@ -1101,8 +1101,9 @@ def callFn : Nat → Val → Val → List Val → M W Val
   | n + 1, .host Object.definePropertiesHandle, _, args =>
     prim (callFn n) .defineProperties args
   | n + 1, .host name, this, args =>
-    withKeyReflection (callFn n) (.host name) (args.headD .undef)
-      (dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) (.host name) this args)
+    withArgumentsTag (callFn n) (.host name) this <|
+      withKeyReflection (callFn n) (.host name) (args.headD .undef)
+        (dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) (.host name) this args)
   | n + 1, callee, this, args =>
     dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) callee this args
 

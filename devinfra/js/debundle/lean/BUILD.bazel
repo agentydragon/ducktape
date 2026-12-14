@@ -1451,6 +1451,28 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_arguments_tag",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/ArgumentsTag.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_object_identity",
+        ":corejs_weak_map_to_string",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_arguments_tag_axioms_test",
+    modules = ["EsmSplit.CoreJS.ArgumentsTag"],
+    required_theorems = [
+        "CoreJS.callFn_strictArguments_alias",
+        "CoreJS.callFn_strictArguments_copy",
+        "CoreJS.callFn_strictArguments_getter",
+    ],
+    deps = [":corejs_arguments_tag"],
+)
+
+lean_library(
     name = "corejs_object_identity",
     testonly = True,
     srcs = ["EsmSplit/CoreJS/ObjectIdentity.lean"],

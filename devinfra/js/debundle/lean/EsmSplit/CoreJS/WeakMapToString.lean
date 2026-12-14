@@ -43,18 +43,25 @@ theorem hostAnswers_objectToString (s : State W) (this : Val) (args : List Val) 
   rw [untyped, skipped]
   cases weakMapToStringEligible s this args <;> rfl
 
-/-- The ordinary evaluator returns the primitive string in the original
-state on the guarded path. Otherwise it sends the original receiver and
-all arguments through the usual world conversation. -/
+/-- The evaluator reads the live tag on a branded arguments object.
+Otherwise it retains the guarded callable case and the complete fallback
+conversation, including the original receiver and evaluated arguments. -/
 theorem callFn_objectToString (s : State W) (n : Nat) (this : Val) (args : List Val) :
     callFn (n + 1) (.host Object.prototypeToStringHandle) this args s =
-      if weakMapToStringEligible s this args then .ok (.str "[object Function]") s
-      else (do
-        let receiver ← toW this
-        let argv ← args.mapM toW
-        converse n hostCode [] (.host Object.prototypeToStringHandle receiver argv false)) s := by
+      match strictArgumentsReceiver s this with
+      | some a => (getFrom (callFn n) a this (.symbol (.wellKnown .toStringTag)) >>= argumentsTagResult) s
+      | none =>
+        if weakMapToStringEligible s this args then .ok (.str "[object Function]") s
+        else (do
+          let receiver ← toW this
+          let argv ← args.mapM toW
+          converse n hostCode [] (.host Object.prototypeToStringHandle receiver argv false)) s := by
+  change (match strictArgumentsReceiver s this with
+    | some a => getFrom (callFn n) a this (.symbol (.wellKnown .toStringTag)) >>= argumentsTagResult
+    | none => hostInvoke (fun run => run) (converse n) Object.prototypeToStringHandle this args) s = _
+  cases strictArgumentsReceiver s this
+  case some => rfl
   have other : CollectionCall.local? Object.prototypeToStringHandle this args = none := by cases this <;> rfl
-  change hostInvoke (fun run => run) (converse n) Object.prototypeToStringHandle this args s = _
   simp only [hostInvoke, other, M.bind_apply, getState, hostAnswers_objectToString,
     show IntrinsicName.resumesGenerator Object.prototypeToStringHandle = false from rfl, Bool.and_false,
     show (Object.prototypeToStringHandle == Object.getOwnPropertyDescriptorsHandle) = false from rfl,

@@ -568,6 +568,91 @@ test("replacing the method with a same-named function still runs its body", asyn
 
 const unsupportedTagCall = "unimplemented host function Object.prototype.toString";
 
+test("matching the prototype and every own descriptor does not copy the arguments brand", async () => {
+  const file = input(`
+    const inspect = Object.prototype.toString;
+    function capture() { return arguments; }
+    const original = capture();
+    const copy = Object.create(Object.getPrototypeOf(original));
+    Object.defineProperties(copy, Object.getOwnPropertyDescriptors(original));
+    export const genuine = inspect.call(original);
+    export const imitation = inspect.call(copy);
+  `);
+  const { api } = await entryGraph(file, { observe: toStringCall });
+  assert.equal(api.genuine, "[object Arguments]");
+  assert.equal(api.imitation, "[object Object]");
+  // Reinstalling the strict callee's host accessors requires a separate capability.
+  assert.equal(move(file, callOnly, 1).verdict.reference.reason, "host value %ThrowTypeError% is inspected");
+});
+
+test("the verified call method supplies no tag for an unbranded receiver", async () => {
+  for (const [receiver, expected] of [
+    ["Object.create(original)", "[object Object]"],
+    ["new Proxy(original, {})", "[object Object]"],
+    ["Math", "[object Math]"],
+  ]) {
+    const file = input(`
+      const inspect = Object.prototype.toString;
+      function capture() { return arguments; }
+      const original = capture();
+      export const result = inspect.call(${receiver});
+    `);
+    assert.equal((await entryGraph(file, { observe: toStringCall })).api.result, expected);
+    assert.equal(move(file, callOnly, 1).verdict.reference.reason, unsupportedTagCall);
+  }
+});
+
+test("a saved method observes the original arguments through an Object alias", async () => {
+  const file = input(`
+    const inspect = Object.prototype.toString;
+    function capture() { return arguments; }
+    const original = capture();
+    const alias = Object(original);
+    export const result = inspect.call(alias);
+    if (result !== "[object Arguments]" || alias !== original) throw 1;
+  `);
+  const { api } = await entryGraph(file, { observe: toStringCall });
+  assert.equal(api.result, "[object Arguments]");
+  assert.equal(move(file, undefined, 1).verdict.reference.unansweredHostRef.key, "call");
+  const { entry, verdict } = move(file, callOnly, 0);
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const installed = await entryGraph(entry, { observe: toStringCall });
+  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.equal(installed.api.result, api.result);
+});
+
+test("a saved arguments tag method survives replacement and a changed prototype", async () => {
+  const file = input(`
+    const inspect = Object.prototype.toString;
+    function capture() { return arguments; }
+    const original = capture(1);
+    const alias = Object(original);
+    Object.setPrototypeOf(alias, null);
+    alias.toString = function toString() { return "replacement"; };
+    if (alias.toString() !== "replacement") throw 1;
+    export const result = inspect.call(alias);
+    if (result !== "[object Arguments]") throw 2;
+  `);
+  const { api } = await entryGraph(file, { observe: toStringCall });
+  assert.equal(api.result, "[object Arguments]");
+  const { entry, verdict } = move(file, callOnly, 0);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal((await entryGraph(entry, { observe: toStringCall })).api.result, api.result);
+});
+
+test("a tag getter can abort the saved call before publication", async () => {
+  const file = input(`
+    const inspect = Object.prototype.toString;
+    function capture() { return arguments; }
+    const value = capture();
+    Object.defineProperty(value, Symbol.toStringTag, { get() { throw 37; } });
+    inspect.call(value);
+  `);
+  await assert.rejects(entryGraph(file), (error) => error === 37);
+  assert.equal(move(file, callOnly, 1).verdict.reference.end, "threw");
+});
+
 test("method tag absence and a constructor's builtin result do not authorize the method call", async () => {
   const file = input(`
     const fn = Object(Object.defineProperty);

@@ -121,6 +121,92 @@ test("a strict arguments object keeps its unmapped indices without reading calle
   `);
 });
 
+test("arguments.toString reads the live tag once on the original object", () => {
+  check(
+    `
+    function capture() { return arguments; }
+    const original = capture(1);
+    const alias = convert(original);
+    const key = Symbol.toStringTag;
+    let reads = 0;
+    const parent = {
+      get [key]() {
+        if (this !== original) throw 1;
+        reads++;
+        this[0]++;
+        Object.defineProperty(this, key, { value: "own", configurable: true });
+        return "inherited";
+      }
+    };
+    Object.setPrototypeOf(alias, parent);
+    const first = alias.toString();
+    const second = original.toString();
+    if (first !== "[object inherited]" || second !== "[object own]" || reads !== 1 || alias[0] !== 2) throw 2;
+    delete original[key];
+    const third = original.toString();
+    if (third !== first || alias[0] !== 3 || reads !== 2) throw 3;
+    export const result = [first, second, third, original[0], reads];
+  `,
+    { expected: { result: ["[object inherited]", "[object own]", "[object inherited]", 3, 2] } }
+  );
+});
+
+test("the arguments brand survives property changes and non-string tags are never coerced", () => {
+  check(
+    `
+    function capture() { return arguments; }
+    const alias = convert(capture(1));
+    delete alias[0];
+    delete alias.length;
+    delete alias[Symbol.iterator];
+    const key = Symbol.toStringTag;
+    const other = { toString() { throw 1; }, valueOf() { throw 2; } };
+    const first = alias.toString(alias[key] = other);
+    const second = alias.toString(alias[key] = "");
+    if (first !== "[object Arguments]" || second !== "[object ]") throw 3;
+    export const result = [first, second];
+  `,
+    { expected: { result: ["[object Arguments]", "[object ]"] } }
+  );
+});
+
+test("a throwing tag getter preserves its writes and exact exception", () => {
+  check(
+    `
+    function capture() { return arguments; }
+    const original = capture();
+    const alias = convert(original);
+    const marker = {};
+    let caught;
+    let reads = 0;
+    Object.defineProperty(alias, Symbol.toStringTag, { get() {
+      reads++;
+      this.seen = marker;
+      throw marker;
+    } });
+    try { original.toString(); } catch (error) { caught = error; }
+    if (caught !== marker || alias.seen !== marker || reads !== 1) throw 1;
+    export { reads };
+  `,
+    { expected: { reads: 1 } }
+  );
+});
+
+test("an opaque tag result still requires a known type", () => {
+  check(
+    `
+    function capture() { return arguments; }
+    const alias = convert(capture());
+    alias[Symbol.toStringTag] = Object.getOwnPropertyDescriptor;
+    export const result = alias.toString();
+  `,
+    {
+      expected: { result: "[object Arguments]" },
+      refusal: "host value %Object.getOwnPropertyDescriptor% is inspected",
+    }
+  );
+});
+
 test("a saved defineProperty works directly and through Object", () => {
   const use = `
     const target = {};

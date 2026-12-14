@@ -367,6 +367,49 @@ private theorem reachFrame_activeProxyKeys {r R cells A} (away : Away r R A)
   · exact reachFrame_typeError _
   exact (reachFrame_getNonProxyObj away root).bind fun _ _ => reachFrame_lift _ (fun _ _ => trivial)
 
+/-- The receiver lookup observes only its own reachable address. Reading
+the tag then uses the ordinary property frame, including getter effects. -/
+theorem reachFrame_withArgumentsTag {r R cells A} (away : Away r R A)
+    (call : Call W) (framed : CallFramed G r R cells A call) (callee this : Val)
+    (safe : SafeVal A this) (fallback : M W Val)
+    (regular : ReachFrame G r R cells A (SafeVal A) fallback) :
+    ReachFrame G r R cells A (SafeVal A) (withArgumentsTag call callee this fallback) := by
+  unfold withArgumentsTag
+  split
+  · have inspect : ReachFrame G r R cells A (fun result => ∀ a, result = some a → A (.obj a))
+        (fun s => .ok (strictArgumentsReceiver s this) s : M W (Option Addr)) := by
+      constructor
+      · intro s H C _ _
+        change Res.ok (strictArgumentsReceiver (s.put r H C) this) (s.put r H C) =
+          Res.ok (strictArgumentsReceiver s this) (s.put r H C)
+        cases this <;> try rfl
+        case obj a =>
+          have ne : a.region ≠ r := away.region _ (safeVal_obj.mp safe)
+          simp [strictArgumentsReceiver, State.objAt_put, ne]
+      · intro s _ _
+        exact Preserves.refl r R s
+      · intro s hs _
+        refine ⟨fun a h => ?_, hs⟩
+        cases this with
+        | obj address =>
+          change (if (s.objAt address).any (·.strictArguments) then some address else none) = some a at h
+          split at h
+          · cases h
+            exact safeVal_obj.mp safe
+          · contradiction
+        | _ => contradiction
+    apply inspect.bind
+    intro result reachable
+    cases result with
+    | none => exact regular
+    | some a =>
+      apply (reachFrame_getFrom away call framed (reachable a rfl) this safe _).bind
+      intro tag _
+      cases tag <;> first
+        | exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+        | exact reachFrame_unknown r R cells A _ _
+  · exact regular
+
 private theorem reachFrame_withKeyReflection {r R cells A} (away : Away r R A)
     (arrayRoot : A (.obj arrayProto)) (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (call : Call W) (framed : CallFramed G r R cells A call) (callee target : Val)
@@ -458,8 +501,9 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
   · subst callee
     exact primitive .getOwnPropertyDescriptor args ha
   have regular : callFn (W := W) (n + 1) callee this args =
-      withKeyReflection (callFn n) callee (args.headD .undef)
-        (dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) callee this args) := by
+      withArgumentsTag (callFn n) callee this
+        (withKeyReflection (callFn n) callee (args.headD .undef)
+          (dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) callee this args)) := by
     cases callee with
     | host name =>
       have notReflectGet : name ≠ IntrinsicName.reflectGet :=
@@ -475,6 +519,7 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
       simp [callFn, notReflectGet, notReflectSet, different, notDefine, notRead]
     | _ => rfl
   rw [regular]
+  apply reachFrame_withArgumentsTag away (callFn n) prev callee this ht
   apply reachFrame_withKeyReflection away arrayRoot outside (callFn n) prev
   · cases args with
     | nil => simp [SafeVal, Val.nodes]
