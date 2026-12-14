@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -100,7 +101,7 @@ func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.
 		request.ActingIdentity = nil
 	}
 	if request.GetIdentity() == "" && request.GetIdentityUid() != "" {
-		name, err := s.identityName(request.GetIdentityUid())
+		name, err := s.launchIdentityName(ctx, request.GetIdentityUid())
 		if err != nil {
 			return nil, err
 		}
@@ -220,6 +221,30 @@ func managementError(ctx context.Context, err error) error {
 	default:
 		slog.ErrorContext(ctx, "environment management failed", "error", err)
 		return status.Error(codes.Unavailable, "environment management is unavailable")
+	}
+}
+
+// Launchers can create an Identity and immediately use its UID before the
+// Policy watch has delivered it. Bound that wait; Access still checks the live binding.
+func (s *Service) launchIdentityName(ctx context.Context, uid string) (string, error) {
+	catalog, ok := s.identities.(interface {
+		WaitForUID(context.Context, string) (auth.Identity, error)
+	})
+	if !ok {
+		return s.identityName(uid)
+	}
+	wait, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	identity, err := catalog.WaitForUID(wait, uid)
+	switch {
+	case err == nil:
+		return identity.Name, nil
+	case ctx.Err() != nil:
+		return "", status.FromContextError(ctx.Err()).Err()
+	case errors.Is(err, context.DeadlineExceeded):
+		return "", status.Error(codes.InvalidArgument, "unknown identity UID")
+	default:
+		return "", status.Error(codes.Unavailable, "identity catalog unavailable")
 	}
 }
 

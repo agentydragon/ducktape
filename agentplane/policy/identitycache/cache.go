@@ -82,6 +82,20 @@ func (c *Cache) LookupUID(uid string) (auth.Identity, bool, error) {
 	return c.Snapshot().LookupUID(uid)
 }
 
+// WaitForUID waits for an Identity created through a different service to reach this view.
+// A stale view fails immediately, as in LookupUID.
+func (c *Cache) WaitForUID(ctx context.Context, uid string) (auth.Identity, error) {
+	for snapshot := c.Snapshot(); ; {
+		identity, found, err := snapshot.LookupUID(uid)
+		if err != nil || found {
+			return identity, err
+		}
+		if snapshot, err = c.WaitAfter(ctx, snapshot.Version); err != nil {
+			return auth.Identity{}, err
+		}
+	}
+}
+
 // List returns every live, not-deleting Identity, sorted by name, or ErrStale as Lookup does.
 func (s Snapshot) List() ([]auth.Identity, error) {
 	if !s.current {
