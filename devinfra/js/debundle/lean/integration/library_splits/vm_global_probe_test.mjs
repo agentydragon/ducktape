@@ -120,3 +120,57 @@ await check(
   7,
   { cause: "promise-violated", reason: field }
 );
+
+// The reference fresh slot starts absent; the read occurs after installation.
+// Moving the replacement ahead of the read changes which object is mutated.
+const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "cached-read-"));
+const input = path.join(dir, "entry.mjs");
+const moves = path.join(dir, "moves.json");
+const init = "const initial = globalThis.__record = { value: 1 };";
+const cache = "const cached = globalThis.__record;";
+const replace = "globalThis.__record = { value: 2 };";
+const end = "cached.value += 10; export { initial, cached }; export const current = globalThis.__record;";
+writeFileSync(input, [init, cache, replace, end].join("\n"));
+const early = path.join(dir, "early.mjs");
+writeFileSync(early, [init, replace, cache, end].join("\n"));
+
+async function observeCache(file) {
+  const { api } = await entryGraph(file);
+  return {
+    savedFirst: api.cached === api.initial,
+    savedLast: api.cached === api.current,
+    first: api.initial.value,
+    last: api.current.value,
+  };
+}
+const ordered = await observeCache(input);
+assert.deepEqual(ordered, { savedFirst: true, savedLast: false, first: 11, last: 2 });
+assert.deepEqual(await observeCache(early), { savedFirst: false, savedLast: true, first: 1, last: 12 });
+
+for (const [name, units] of [
+  ["ordered", [0, 1]],
+  ["advanced", [0, 2]],
+]) {
+  writeFileSync(moves, JSON.stringify([{ source: "entry.mjs", target: "part.mjs", units }]));
+  const out = path.join(dir, name);
+  const args = ["--reference-fresh-global", "__record", input, moves, out];
+  const run = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
+  assert.ifError(run.error);
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(verdict.mode, "certified-startup");
+  if (name === "ordered") {
+    assert.equal(run.status, 0, verdict.reason);
+    assert.equal(verdict.status, "accepted");
+    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.reference.end, "normal");
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.equal(verdict.certificateStartup.world, "reference");
+    assert.deepEqual(await observeCache(path.join(out, "entry.mjs")), ordered);
+  } else {
+    assert.equal(run.status, 1);
+    assert.equal(verdict.status, "rejected");
+    assert.equal(verdict.refusal.scheduleFailure.obligationCode, "structural_initializer_may_throw_ahead");
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(out), false);
+  }
+}
