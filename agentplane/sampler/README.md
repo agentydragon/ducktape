@@ -259,12 +259,16 @@ History target with verified History Ingress TLS, and a fresh
 [maintenance health file](../httpbody/maintenance/README.md). The pause file and source byte
 rate apply to both modes.
 
-Apply uses the sampler's authenticated History export announcement. Before pruning any
-Session's bodies, it validates the live receiver's initial `http_body_handoff` acknowledgement
-against the source cursor. History may bind the Session when it receives the announcement. The
-command only sends that announcement. The sampler's regular exporter still owns entry upload and
-checkpoint advancement. Legacy receivers, Sessions with revoked execution Identities, and an
-export that has yet to catch up leave their pending inline fragments available for a later run.
+Apply calls History's read-only `HTTPBodyMaintenance.GetHTTPBodyHandoff` as the configured
+Sampler service. The lookup checks the retained Session, source ID, executor and execution
+Identity, including UIDs. It works after the Identity retires. History returns only the durable
+prefix for that binding. Sampler checks the handoff flag, seal and cursor bounds before releasing
+bytes. Any newer fragments stay pending.
+
+Roll out History support before running Sampler maintenance. A missing RPC, mismatched binding
+or unavailable receiver leaves the bytes in Sampler. Never substitute the local checkpoint for
+this proof. The regular exporter still delegates to the live Identity and owns all uploads and
+checkpoint advancement.
 
 Apply changes one ordinary row or one APB block per transaction. It compresses replacements
 before taking the Session lock, then checks the original bytes under the lock. The scan restarts

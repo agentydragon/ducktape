@@ -21,6 +21,32 @@ const (
 	httpBodyPruneOrdinaryPage = 64
 )
 
+// SamplerHTTPBodyHandoff reads the already committed prefix in one snapshot.
+// A missing binding and a different binding both withhold the checkpoint. In
+// particular, do not use bindWriter here: a probe must never create a Session.
+func (s *Store) SamplerHTTPBodyHandoff(ctx context.Context, id uuid.UUID, writer ServiceWriter, source string, identity Identity, executor Sandbox) (Checkpoint, error) {
+	if !s.isSamplerWriter(writer) || s.readScope != nil {
+		return Checkpoint{}, ErrWriterMismatch
+	}
+	if id == uuid.Nil || source == "" || !identity.valid() || executor.Namespace == "" || executor.Name == "" || executor.UID == "" {
+		return Checkpoint{}, ErrInvalidArgument
+	}
+	var row historyRow
+	err := s.db.QueryRowContext(ctx, `SELECT last_cursor, feed_state FROM session_history
+		WHERE id=$1 AND writer_service_uri=$2 AND source_id=$3
+		AND execution_identity_name=$4 AND execution_identity_uid=$5
+		AND sandbox_namespace=$6 AND sandbox_name=$7 AND sandbox_uid=$8`,
+		id, writer.SPIFFEID, source, identity.Name, identity.UID, executor.Namespace, executor.Name, executor.UID).
+		Scan(&row.lastCursor, &row.feedState)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Checkpoint{}, ErrNotFound
+	}
+	if err != nil {
+		return Checkpoint{}, err
+	}
+	return row.checkpoint()
+}
+
 // HTTPBodyPruneResult counts proposed changes on dry-run and committed changes on apply.
 // Dry-run's replacement byte total is the encoded bytea size before TOAST. Apply reports
 // the PostgreSQL column sizes of the new tuples, excluding table/index overhead and dead tuples.

@@ -7,6 +7,7 @@ import (
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
@@ -14,16 +15,20 @@ import (
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 // svidConfig configures History with a verified workload listener and its PolicyService peer.
@@ -297,5 +302,87 @@ func TestSharedListenerAdmitsOnlyGrantedServiceReaders(t *testing.T) {
 				t.Fatalf("service reader: got %v, want %v", err, attempt.want)
 			}
 		})
+	}
+}
+
+func TestHTTPBodyMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *testing.T) {
+	ca := peertlstesting.NewCA(t)
+	policy := newPolicyFixture(t)
+	runner := newRunner(t, policy)
+	dsn := integrationDatabase.Clone(t)
+	service := startWithSVIDs(t, ca, policy, func(c *config) {
+		c.DatabaseURL = dsn
+		c.Ingress.SamplerServiceActor = peertls.CentralSamplerURI
+	})
+	connect := func(uri string) *grpc.ClientConn {
+		return ca.Connect(t, service.rpcAddress, uri, peertls.HistoryIngressURI)
+	}
+	ctx := callContext(t)
+	sampler := connect(peertls.CentralSamplerURI)
+	for _, method := range grpcmethods.Of(session_ingresspb.HTTPBodyMaintenance_ServiceDesc) {
+		for _, tc := range []struct {
+			name string
+			ctx  context.Context
+			conn *grpc.ClientConn
+			want codes.Code
+		}{
+			{"reader", ctx, connect(peertls.AppURI), codes.PermissionDenied},
+			{"runner", ctx, connect(runner.URI), codes.Unauthenticated},
+			{"delegated", metadata.AppendToOutgoingContext(ctx, auth.DelegationMetadataKey, "unexpected"), sampler, codes.PermissionDenied},
+			{"direct with empty request", ctx, sampler, codes.InvalidArgument},
+		} {
+			if err := method.Call(tc.ctx, tc.conn); status.Code(err) != tc.want {
+				t.Errorf("%s as %s: %v, want %s", method.Name, tc.name, err, tc.want)
+			}
+		}
+	}
+
+	db := postgres.Open(t, dsn)
+	store := storage.NewStore(db, storage.Options{})
+	// No live Policy identity exists for the retained name/UID.
+	identity := storage.Identity{Name: "retired", UID: uuid.NewString()}
+	executor := storage.Sandbox{Namespace: "test", Name: "executor", UID: uuid.NewString()}
+	seed := func(writer string) string {
+		t.Helper()
+		id := uuid.New()
+		if _, err := store.BindServiceWriter(ctx, id, storage.ServiceWriter{SPIFFEID: writer}, executor, &identity); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Append(ctx, id, []*eventlogpb.EventEntry{journalEntry(1)}); err != nil {
+			t.Fatal(err)
+		}
+		return id.String()
+	}
+	client := session_ingresspb.NewHTTPBodyMaintenanceClient(sampler)
+	req := &session_ingresspb.GetHTTPBodyHandoffRequest{
+		SessionId: seed(peertls.CentralSamplerURI), SourceId: journalEntry(1).GetOrigin().GetSourceId(),
+		ExecutionIdentity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID},
+		Executor:          &identitypb.EnvironmentTarget{Namespace: executor.Namespace, Name: executor.Name, Uid: executor.UID},
+	}
+	otherWriter, missing := seed(peertls.AppURI), uuid.NewString()
+	for name, change := range map[string]func(*session_ingresspb.GetHTTPBodyHandoffRequest){
+		"missing":      func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.SessionId = missing },
+		"other writer": func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.SessionId = otherWriter },
+		"source":       func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.SourceId = "other" },
+		"Identity UID": func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.ExecutionIdentity.Uid = uuid.NewString() },
+		"Identity":     func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.ExecutionIdentity.Name = "other" },
+		"executor":     func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.Executor.Uid = uuid.NewString() },
+		"namespace":    func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.Executor.Namespace = "other" },
+		"name":         func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.Executor.Name = "other" },
+	} {
+		wrong := proto.CloneOf(req)
+		change(wrong)
+		if _, err := client.GetHTTPBodyHandoff(ctx, wrong); status.Code(err) != codes.PermissionDenied {
+			t.Errorf("%s: %v, want PermissionDenied", name, err)
+		}
+	}
+	var created bool
+	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT FROM session_history WHERE id=$1)", missing).Scan(&created); err != nil || created {
+		t.Fatalf("lookup created a Session: %t, err=%v", created, err)
+	}
+	response, err := client.GetHTTPBodyHandoff(ctx, req)
+	ack := response.GetAcknowledgement()
+	if err != nil || !ack.GetHttpBodyHandoff() || ack.GetSealed() || ack.GetCursor() != 1 {
+		t.Fatalf("retained checkpoint = %v, err=%v", ack, err)
 	}
 }

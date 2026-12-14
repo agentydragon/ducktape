@@ -218,10 +218,18 @@ func newSamplerExportFixtureWithOptions(t *testing.T, options storage.Options, p
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods := auth.Methods{session_ingresspb.SessionJournalIngress_Push_FullMethodName: pushRule}
+	maintenanceRule, err := auth.Services([]string{transport.CentralSamplerURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods := auth.Methods{
+		session_ingresspb.SessionJournalIngress_Push_FullMethodName:             pushRule,
+		session_ingresspb.HTTPBodyMaintenance_GetHTTPBodyHandoff_FullMethodName: maintenanceRule,
+	}
 	server := grpc.NewServer(append(methods.ServerOptions(admissionTimeout), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	ingressServer := &samplerExportIngressServer{service: service, plans: plans}
 	session_ingresspb.RegisterSessionJournalIngressServer(server, ingressServer)
+	session_ingresspb.RegisterHTTPBodyMaintenanceServer(server, &HTTPBodyMaintenance{History: history, RequestTimeout: callDeadline})
 	address := grpcserver.Serve(t, server)
 
 	return samplerExportFixture{
@@ -408,11 +416,15 @@ func assertSamplerPending(t *testing.T, f samplerExportFixture, sessionID string
 }
 
 func TestLegacyHTTPPruningUsesLiveHistoryPrefix(t *testing.T) {
+	t.Run("live", func(t *testing.T) { testLegacyHTTPPruning(t, false) })
+	t.Run("retired", func(t *testing.T) { testLegacyHTTPPruning(t, true) })
+}
+
+func testLegacyHTTPPruning(t *testing.T, retire bool) {
 	// Old writers keep inline bodies at both ends. Leave a second read local
 	// and advance the checkpoint past the actual receiver to simulate a restore.
-	probeCall := newSamplerExportPlan(0, 0, false)
 	f := newSamplerExportFixtureWithOptions(t, storage.Options{HTTPBodySamplerActor: transport.CentralSamplerURI},
-		newSamplerExportPlan(0, 0, false), probeCall, newSamplerExportPlan(0, 0, false))
+		newSamplerExportPlan(0, 0, false), newSamplerExportPlan(0, 0, false))
 	ctx := t.Context()
 	id := f.openSession(t)
 	scenario, err := f.source.StartRecoveryScenario(ctx, id, "historical-handoff")
@@ -437,6 +449,10 @@ func TestLegacyHTTPPruningUsesLiveHistoryPrefix(t *testing.T) {
 	}
 	first := record(": exported\n\n")
 	exportSamplerHistoryThrough(t, f, id, first)
+	if retire {
+		f.policy.DeleteOutOfBandAndWait(t, f.identity.Identity)
+		f.policy.CreateIdentityAndWait(t, f.identity.Identity.Name)
+	}
 	second := record(": pending\n\n")
 	if err := f.source.Outbox().CommitCheckpoint(ctx, id, f.target, second); err != nil {
 		t.Fatal(err)
@@ -459,7 +475,7 @@ func TestLegacyHTTPPruningUsesLiveHistoryPrefix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if probeCall.entriesReceived() != 0 || history.GetLastCursor() != first || uint64(len(source)) != second {
+	if f.ingress.pushes.Load() != 1 || history.GetLastCursor() != first || uint64(len(source)) != second {
 		t.Fatal("maintenance sent events or changed a journal cursor")
 	}
 	// Each read also appends a progress event. Select the wire records by
@@ -484,6 +500,14 @@ func TestLegacyHTTPPruningUsesLiveHistoryPrefix(t *testing.T) {
 	}
 	if len(history.GetEntries()) != int(first) || string(history.GetEntries()[exported].GetEvent().GetBoundaryRecord().GetPayload()) != ": exported\n\n" {
 		t.Fatal("Sampler maintenance changed History")
+	}
+
+	if retire {
+		// The successor cannot authorize a push as the retired Identity.
+		if err := samplerExportResult(t, startSamplerExport(ctx, f, id)); status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("export after Identity replacement = %v, want PermissionDenied", err)
+		}
+		return
 	}
 
 	// A normal export still delivers the pending body despite the stale local

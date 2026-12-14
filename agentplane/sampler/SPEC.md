@@ -988,6 +988,12 @@ the same pending export queue in case a notification was missed. Validated ackno
 drive deletion. A receiver without handoff support cannot accept detached entries. Restoring
 History behind a released cursor can recover the journal references without their diagnostic bytes.
 
+Manual pruning of legacy inline bodies requires a live, read-only handoff lookup by the Sampler
+service. History verifies the original writer, Session, source, executor and execution Identity
+against the retained journal. Retirement of that Identity does not invalidate an existing handoff.
+The lookup cannot upload events, bind a Session, change a seal or authorize a normal export.
+A failed lookup leaves the inline bytes in Sampler.
+
 The durable local export checkpoint records a completed snapshot, not an intermediate data ACK.
 It advances monotonically to the announced snapshot's cursor only after History covers that cursor
 and the RPC ends successfully, confirming the snapshot was committed or superseded. A partial
