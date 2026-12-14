@@ -438,6 +438,27 @@ is still open. Separately, decide [which cleanup belongs to each owner](#what-mu
    something. Nothing blocks on them and nothing deletes them. They keep the UID, or the name where
    [no UID is stored](#where-a-name-is-the-durable-reference).
 
+### Which records have independent utility?
+
+Operator direction, 2026-12-14:
+
+- **Inbox:** treat the inbox as part of one Session. Consider using the Session ID as
+  the inbox ID everywhere. Defer standalone or shared inboxes until several Sessions
+  actually need to receive messages jointly.
+- **Subscription:** require a delivery destination. [Subscriptions](../notification_service/docs/api.md)
+  already target a Session by ID. A stopped Session still has an inbox, even if it
+  cannot process a message immediately.
+- **Policy binding:** require a current subject. A binding has no independent use once
+  its subject is gone. A new Identity with the same name cannot inherit the binding.
+
+These dependencies leave a choice on deletion: remove dependent records with their target
+or require their removal first. Retaining evidence of earlier deliveries or grants is a
+separate question.
+
+**History** records work Agentplane executes. Those records can remain useful after
+execution ends. There is no expected use case for third parties to submit histories of
+work they execute outside Agentplane.
+
 ### Candidate rules
 
 - **Ownership: cascade, finished before the owner's delete completes.** Inside the delete
@@ -670,6 +691,34 @@ need that operation? Similarly, readiness can be learned from a reconnecting run
 attachment facts must a replacement replica remember to avoid routing commands to a stale runtime?
 The answers inform the API, table layout and owning service.
 
+Prefer **Environment** in the design and phase out “Sandbox” as terminology permits.
+Compare today's running/suspended Environment with a durable **Workspace** (today a PVC)
+and an optional **compute instance** (a Pod, VM or Firecracker microVM). Could suspension
+mean that the Workspace exists and no compute instance is attached? Could an operator
+distinguish that from a requested instance that has not started yet?
+
+Trace a [hosted Session](session_environment_model.md#session-relationships) across compute
+replacement. What still identifies its host, where does its harness storage live, and which
+object enforces workload isolation and the single acting Identity?
+
+**Preferred storage unit:** one harness storage object per Environment that hosts Sessions.
+One Codex app-server already serves multiple Sessions there. A single PVC could hold both
+its database and the Claude Code data for all hosted Sessions. Each harness keeps its own
+files, but the operator manages their storage together, separately from the workspace.
+Keeping either store alone should not [block Identity deletion](identity_ownership.md#3-deleting-an-identity).
+
+**Replace the workspace while keeping harness storage.** An operator wants to reclaim
+disk space by deleting a large shared workspace, then resume the same hosted Sessions
+with a fresh workspace. This gives the Codex and Claude Code stores a reason to outlive
+both compute and workspace files. Would separate objects help express those lifetimes?
+How would each resumed Session learn that files it remembers may no longer exist?
+Attaching a different existing workspace would be a useful option later, but has no
+immediate use case. A fresh workspace requires neither moving nor forking an existing one.
+
+Defer tracking which Identity previously used a workspace. If operators need help avoiding
+accidental exposure of sensitive files, the app could show that information when attaching
+a workspace. Prior use would neither grant nor block attachment.
+
 Use [quiescence](#what-must-stop-before-an-environment-can-go-away) to test proposed object
 boundaries. For each part we could replace or delete independently, ask which work must stop
 and which obligations survive. Could a separate Session host record track responsibility for
@@ -703,6 +752,28 @@ If we add a Crossplane declaration, start with existence and configuration. Leav
 resume to lifecycle operations; a later Git reconciliation should leave an operator-suspended
 Environment suspended. A successful resume request and an Environment ready for a Session are
 distinct observations regardless of backend.
+
+#### When does an Environment need running compute?
+
+Today an operator creates an Environment first and manages its lifecycle separately from
+the Sessions that use it. Explicit controls made the transitions easier to reason about.
+Keeping compute running with no active Sessions may be convenient, but the operator does
+not require it. Whether an Environment needs to exist before its first use is also open.
+
+**A workspace is useful without allocated compute.** An operator pauses work for a few
+days and releases the Environment's CPU and RAM. On return, they should be able to resume
+the same hosted Session with both their workspace edits and the Codex or Claude Code
+harness state intact. Both must survive compute removal, even if stored separately.
+
+Compare explicit control with creating an Environment on the first request to host a
+Session and releasing compute when the last Session closes or all Sessions go idle.
+How would an operator tell why compute stayed up, stopped or restarted, especially if new
+work arrived during shutdown?
+
+An [Action box](#could-an-action-box-be-an-execution-only-environment) could use the same
+provisioning path without ever hosting a Session. A build running there still needs compute
+even with zero Sessions. Conversely, a caller might finish with the box long before its
+Session closes. What signals that the caller is done, and who cleans up if it disappears?
 
 #### What must stop before an Environment can go away?
 
@@ -754,6 +825,10 @@ Authorize the request using that Identity's current policy. For example, the run
 On rebind, refuse credentials from the previous binding; an old runtime must not acquire the
 new Identity's grants merely because the Environment UID stayed the same.
 
+Use [changing Identity together](identity_ownership.md#changing-identity-together) to test
+the boundary between Sessions and Environments. Which binding changes must commit together,
+and what must happen outside that transaction before work can use the new Identity?
+
 A replacement process qualifies as a successor when it proves possession of the private key
 for a valid SVID authorized by the Environment's current credential registration. Certificate
 renewal need not preserve the old certificate serial number. Two processes can both satisfy
@@ -778,7 +853,11 @@ A hosted harness runs the agent loop for a **Session**. For example, one Codex a
 host several Sessions, while Claude Code runs a process per Session. An execution backend runs
 commands and handles files in an **Environment**. Agentplane's native executor and upstream
 `codex exec-server` are implementations. A hosted Codex Session can use a separate executor.
-An external MCP agent can want a shell even though its conversation runs entirely elsewhere.
+
+An Environment can serve as an executor without ever hosting a harness. For example,
+the [central sampler](../sampler/SPEC.md) runs the Session loop and uses `exec_command`
+to run a command in the Environment's shell, such as Bash. An external MCP agent can
+also use a shell while its conversation runs elsewhere.
 [Session runtime model](session_runtime_model.md#role-boundaries-and-routing) · [Execution backends](../env/runtime/execution/README.md#backend-configuration)
 
 Runtime already distinguishes these. Dispatcher delivers Session commands through `HarnessHost`.
@@ -1281,17 +1360,24 @@ period or transfer of ownership is agreed.
 
 ### Delete one Session by ID
 
-Today this operation would reach across several owners, including a native harness's storage in
-its Sandbox or the central sampler's PostgreSQL database. If one owner is offline halfway through
-deletion, what can the operator rely on, and who finishes cleanup? Use that operation to judge
-whether grouping Session records would simplify their lifetime.
-[Dispatcher](../session_dispatcher/README.md) · [Notifications](../notification_service/README.md) · [Central sampler](../sampler/README.md)
+**Target for explicit Session deletion (2026-12-14).** Delete the Session's sampler state,
+inbox and subscriptions. While History records the Session's context updates, including
+full tool calls and results, delete that History too. A future [authored conversation](../x/authored_conversation/README.md)
+survives deletion of any participating Session, including the last one.
 
-A future Session might pick up an authored conversation after the Session that worked on it is
-deleted. That thread would likely be much smaller than a full transcript because it could omit
-routine tool calls and output. Its lifetime and whether raw History can be optional are open
-questions. Deletion of today's scattered Session records can be designed independently.
-[Authored conversations](../x/authored_conversation/README.md)
+Defer cleanup of individual Codex or Claude Code records on the Environment's persistent
+volume. Those local copies may remain after Session deletion. A later cleanup must preserve
+other Sessions' data on the same volume.
+
+Once deletion starts, the Session can become inaccessible immediately. Removing a large
+Session's History and sampler state can take time even when both services are healthy.
+Allow that cleanup to run asynchronously and resume after an outage. Operators may find
+it useful to see when deletion starts and when all required cleanup finishes. That status
+would exclude deferred cleanup on the harness volume.
+
+Which service tracks unfinished work and retries it after recovery? Use that question
+to judge whether grouping Session records would simplify their lifetime.
+[Dispatcher](../session_dispatcher/README.md) · [Notifications](../notification_service/README.md) · [Central sampler](../sampler/README.md)
 
 ### Where does an egress credential get its value?
 
