@@ -88,6 +88,7 @@ ACTIVITYWATCH_READ_POLICY = "activitywatch-read"
 AIQUOTA_READ_POLICY = "aiquota-read"
 QUEST_SCHEDULER_READ_POLICY = "quest-scheduler-read"
 THRIVE_READ_POLICY = "thrive-read"
+POSTSCANMAIL_READ_POLICY = "postscanmail-read"
 PLAID_PGWEB_CREDENTIAL = "plaid-pgweb"
 PLAID_POSTGRES_READ_POLICY = "plaid-postgres-read"
 PLAID_POSTGRES_CA_COPY = "agentplane-plaid-postgres-ca"
@@ -189,7 +190,7 @@ _BEARER = EgressCredentialSpecForProviderTargets(
 
 
 def _postscanmail_read(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
-    name = "postscanmail-read"
+    name = POSTSCANMAIL_READ_POLICY
     source = _copy_secret(
         scope,
         name,

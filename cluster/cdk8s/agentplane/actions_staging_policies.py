@@ -49,6 +49,7 @@ from cluster.cdk8s.agentplane.egress_staging_credentials import (
     HAKU_MAILBOX_POLICY,
     HOME_ASSISTANT_READONLY_CREDENTIAL,
     PLAID_PGWEB_CREDENTIAL,
+    POSTSCANMAIL_READ_POLICY,
     QUEST_SCHEDULER_READ_POLICY,
     THRIVE_READ_POLICY,
     grocy_sf_read_egress_rules,
@@ -895,7 +896,7 @@ def add_staging_action_policies(
     )
 
     # Haku-like sandboxes get Coinbase only through this explicit combined PolicySet selection.
-    _account_binding(scope, HAKU_AGENT, policies=[*shared_policies, *HAKU_SHARED_ACTION_SETS])
+    _account_binding(scope, HAKU_AGENT, policies=[*shared_policies, *HAKU_SHARED_ACTION_SETS, POSTSCANMAIL_READ_POLICY])
 
     # Every sandbox Action, auto-approved. Approving each one individually would not be a
     # boundary: a sandbox runs as the account that asked for it, so the whole group can do
