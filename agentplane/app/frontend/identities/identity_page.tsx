@@ -121,7 +121,6 @@ function ManageBindings({
         policySets={sets}
         onRevoke={(binding) => void revoke(binding)}
         canRevoke={canRevoke}
-        subjectKind="identity"
       />
     </Stack>
   );
