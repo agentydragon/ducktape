@@ -147,6 +147,7 @@ def add_staging_egress_credentials(scope: Construct, *, namespace: str, credenti
         credentials=(FINANCE_AGENT_POLICY, HAKU_FINANCE_POLICY),
     )
     _google_readonly(construct, namespace=namespace)
+    _postscanmail_read(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _grocy_sf_readonly(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _home_assistant_readonly(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _activitywatch_read(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
@@ -185,6 +186,44 @@ _BASIC_PASSWORD = EgressCredentialSpecForProviderTargets(
 _BEARER = EgressCredentialSpecForProviderTargets(
     header="Authorization", method=EgressCredentialSpecForProviderTargetsMethod.SCHEME_TOKEN, scheme="Bearer"
 )
+
+
+def _postscanmail_read(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
+    name = "postscanmail-read"
+    source = _copy_secret(
+        scope,
+        name,
+        reader=reader,
+        credentials_namespace=credentials_namespace,
+        source_namespace="postscanmail-mcp",
+        source="postscanmail-mcp-api-key",
+        key="POSTSCANMAIL_API_KEY",
+        target=name,
+    )
+    _present(
+        scope,
+        name,
+        namespace=namespace,
+        credential=name,
+        description="Read PostScan Mail items and automation rules using the account API key.",
+        source=source,
+        targets=[
+            EgressCredentialSpecForProviderTargets(
+                header="x-api-key", method=EgressCredentialSpecForProviderTargetsMethod.WHOLE_VALUE
+            )
+        ],
+        rules=[
+            _rule(
+                name,
+                "api.postscanmail.com",
+                method=PolicySetSpecForProviderRulesMethods.GET,
+                paths=[
+                    "/api/account-docs/v2/items",
+                    "/api/account-docs/v2/user-defined-rules/system-user-defined-rules",
+                ],
+            )
+        ],
+    )
 
 
 def _copy_secret(
