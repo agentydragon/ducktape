@@ -3,23 +3,142 @@ package sessionstore
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
+	"database/sql"
 	"errors"
+	"math/rand"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
+	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/agentydragon/ducktape/agentplane/testing/wakeups"
+	"github.com/lib/pq"
+	"google.golang.org/protobuf/proto"
 )
 
 func queryLiveTail(t *testing.T, store *Store, sessionID string, through uint64, profile eventblock.Profile) []packingEntry {
 	t.Helper()
-	frames, err := readLiveTail(t.Context(), store.DB(), sessionID, through, profile)
+	frames, err := readLiveTail(t.Context(), store.DB(), sessionID, through, profile.TargetBytes, profile.TargetEntries)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return frames
+}
+
+func traceLiveJournalInserts(t *testing.T, store *Store) {
+	t.Helper()
+	postgres.Exec(t, store.DB(), `
+		CREATE TABLE journal_insert_log(sequence bigint);
+		CREATE FUNCTION record_journal_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			INSERT INTO journal_insert_log(sequence) VALUES (NEW.sequence);
+			RETURN NULL;
+		END $$;
+		CREATE TRIGGER record_insert AFTER INSERT ON sampler_event
+			FOR EACH ROW EXECUTE FUNCTION record_journal_insert()`)
+}
+
+func assertLiveJournalInserts(t *testing.T, store *Store, want ...int64) {
+	t.Helper()
+	var got pq.Int64Array
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT ARRAY(SELECT sequence FROM journal_insert_log ORDER BY sequence)`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("standalone INSERTs at %v, want %v", got, want)
+	}
+}
+
+func appendLiveTestEvents(t *testing.T, store *Store, sessionID string, payloads ...[]byte) [][]byte {
+	t.Helper()
+	frames := make([][]byte, 0, len(payloads))
+	if err := store.transaction(t.Context(), "sampler.test_live_append", func(ctx context.Context, tx *sql.Tx) error {
+		_, session, err := lockSession(ctx, tx, sessionID)
+		if err != nil {
+			return err
+		}
+		for _, payload := range payloads {
+			entry, err := store.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_BoundaryRecord{
+				BoundaryRecord: &eventpb.BoundaryRecord{Payload: payload, MediaType: "application/octet-stream"},
+			}})
+			if err != nil {
+				return err
+			}
+			frame, err := proto.MarshalOptions{Deterministic: true}.Marshal(entry)
+			if err != nil {
+				return err
+			}
+			frames = append(frames, frame)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return frames
+}
+
+func TestLiveJournalWritesCompletedBlocksDirectly(t *testing.T) {
+	store := newTestStore(t)
+	session := openSessionForStore(t, store, "")
+	// Join the existing uncompressed setup rows, a gzip row from the disabled
+	// path, and pending events in the first block.
+	appendLiveTestEvents(t, store, session.ID, bytes.Repeat([]byte("persisted gzip entry "), 400))
+	through := session.Cursor + 1
+	want := eventFrames(t, store, session.ID, 1, through)
+	traceLiveJournalInserts(t, store)
+
+	const targetEntries = 5
+	store.eventBlockV2Writes = true
+	store.eventBlockProfile = eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: targetEntries, Level: 3}
+	// Cross the decoder's entry limit mid-block and leave one final partial row.
+	blockCount := eventblock.MaxEntries/targetEntries + 2
+	last := uint64(blockCount*targetEntries + 1)
+	payloads := make([][]byte, last-through)
+	shared := bytes.Repeat([]byte("compressible pending event "), 30)
+	for i := range payloads {
+		payloads[i] = shared
+	}
+	want = append(want, appendLiveTestEvents(t, store, session.ID, payloads...)...)
+
+	assertLiveJournalInserts(t, store, int64(last))
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event_block WHERE session_id=$1
+		AND last_sequence=first_sequence+$2-1 AND (first_sequence-1)%$2=0`, session.ID, targetEntries); got != blockCount {
+		t.Fatalf("installed %d expected blocks, want %d", got, blockCount)
+	}
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event WHERE session_id=$1`, session.ID); got != 1 {
+		t.Fatalf("retained %d standalone rows, want 1", got)
+	}
+	if cursor, err := store.CurrentCursor(t.Context(), session.ID); err != nil || cursor != last {
+		t.Fatalf("cursor=%d err=%v, want %d", cursor, err, last)
+	}
+	assertFramesEqual(t, eventFrames(t, store, session.ID, 1, last), want)
+}
+
+func TestLiveJournalKeepsOversizedAndUnprofitableRows(t *testing.T) {
+	store := newTestStore(t)
+	session := openSessionForStore(t, store, "")
+	replaceRowsWithBlock(t, store, session.ID, 1, session.Cursor)
+	traceLiveJournalInserts(t, store)
+	store.eventBlockV2Writes = true
+	store.eventBlockProfile = eventblock.Profile{TargetBytes: 1024, TargetEntries: 2, Level: 3}
+
+	incompressible := make([]byte, 1500)
+	random := rand.New(rand.NewSource(17))
+	_, _ = random.Read(incompressible)
+	oversized := bytes.Repeat([]byte{'x'}, eventblock.MaxBytes)
+	shared := bytes.Repeat([]byte("pending "), 30)
+	want := appendLiveTestEvents(t, store, session.ID, incompressible, oversized, shared, shared, []byte("partial"))
+
+	through := int64(session.Cursor)
+	assertLiveJournalInserts(t, store, through+1, through+2, through+5)
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event_block
+		WHERE session_id=$1 AND first_sequence=$2 AND last_sequence=$3`, session.ID, through+3, through+4); got != 1 {
+		t.Fatalf("installed %d blocks for the profitable run, want 1", got)
+	}
+	assertFramesEqual(t, eventFrames(t, store, session.ID, session.Cursor+1, session.Cursor+5), want)
 }
 
 func TestLiveTailGuardReturnsNoPayloadForSmallTail(t *testing.T) {
@@ -175,7 +294,7 @@ func TestJournalSealRollsBackOnShortDelete(t *testing.T) {
 	observe := wakeups.Observe(t, store.DB(), dsn, OutboxChannel)
 
 	// Suppress one deletion after the block has been installed. The delete count
-	// must still abort the transaction, including the earlier cursor and wakeup.
+	// must still abort the transaction before publishing the cursor and wakeup.
 	postgres.Exec(t, store.DB(), `
 		CREATE FUNCTION keep_row() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN RETURN NULL; END $$;
@@ -183,7 +302,7 @@ func TestJournalSealRollsBackOnShortDelete(t *testing.T) {
 		FOR EACH ROW WHEN (OLD.sequence = 2) EXECUTE FUNCTION keep_row()`)
 	failed := observe(func() {
 		err := appendOneJournalEvent(t.Context(), store, session.ID)
-		if err == nil || !strings.Contains(err.Error(), "deleted 3 live journal rows") {
+		if err == nil || !strings.Contains(err.Error(), "deleted 2 live journal rows") {
 			t.Fatalf("short delete error = %v", err)
 		}
 	})
@@ -249,24 +368,24 @@ func TestLiveJournalPackerReuse(t *testing.T) {
 	store.eventBlockProfile = eventblock.DefaultProfile(2)
 	pack := func(value byte, hold func()) error {
 		entries := []packingEntry{
-			{sequence: 1, frame: bytes.Repeat([]byte{value}, 4096)},
-			{sequence: 2, frame: []byte("end")},
+			{sequence: 1, standaloneWire: bytes.Repeat([]byte{value}, 4096)},
+			{sequence: 2, standaloneWire: []byte("end")},
 		}
-		var block []byte
-		err := store.packLiveJournal(entries, 2, func(_ []packingEntry, payload []byte) error {
+		sealed := false
+		err := store.packLiveJournal(slices.Values(entries), 2, func(source []packingEntry, payload []byte) error {
 			if hold != nil {
 				hold()
 			}
-			block = payload
-			return nil
+			sealed = true
+			return verifyJournalBlock(payload, 1, 2, source)
 		})
 		if err != nil {
 			return err
 		}
-		if block == nil {
+		if !sealed {
 			return errors.New("expected a sealed block")
 		}
-		return verifyJournalBlock(block, 1, 2, entries)
+		return nil
 	}
 	if err := pack('a', nil); err != nil {
 		t.Fatal(err)
@@ -302,8 +421,8 @@ func TestLiveJournalPackerReuse(t *testing.T) {
 	}
 
 	store.eventBlockProfile.TargetEntries = 3
-	entries := []packingEntry{{sequence: 1, frame: []byte("a")}, {sequence: 2, frame: []byte("b")}}
-	if err := store.packLiveJournal(entries, 2, func([]packingEntry, []byte) error {
+	entries := []packingEntry{{sequence: 1, standaloneWire: []byte("a")}, {sequence: 2, standaloneWire: []byte("b")}}
+	if err := store.packLiveJournal(slices.Values(entries), 2, func([]packingEntry, []byte) error {
 		return errors.New("sealed a partial tail with the old profile")
 	}); err != nil {
 		t.Fatal(err)
