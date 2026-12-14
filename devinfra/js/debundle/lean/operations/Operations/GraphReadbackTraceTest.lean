@@ -34,14 +34,21 @@ private def replaceJobHead {w : World} (state : State w) (job : Job) : Option (S
 private def replaceObject {w : World} (state : State w) (address : Addr) (object : Obj) : State w :=
   { state with heap := state.heap.modify address.region (·.set! address.index object) }
 
-private def expectUnsupportedControl {w : World} (expected : String) (jobs : Array Job)
-    (result : Res w (Addr × Val)) : IO Unit := do
+/-- Refuse only at invocation, after the real capture and resolver checks. -/
+private def refuseBody {w : World} (state : State w) (handler : Addr) : IO (State w) := do
+  let some obj := state.objAt handler | throw (IO.userError "missing test handler")
+  let some (.closure _ env fields) := obj.code | throw (IO.userError "expected a test closure")
+  let blocked := Func.opaque (.fixed "blocked") .normal false 1 0 0 [] (.refused "unsupported body")
+  return replaceObject state handler { obj with code := some (.closure blocked env fields) }
+
+private def expectUnsupportedControl {w : World} {α : Type} (expected : String) (jobs : Array Job)
+    (result : Res w α) : IO Unit := do
   match result with
   | .unknown (.model why) state =>
     unless why == expected && state.jobs == jobs do
       throw (IO.userError s!"negative control refused incorrectly: {why}")
   | .unknown why _ => throw (IO.userError s!"negative control stopped for a non-model reason: {why}")
-  | .ok _ _ => throw (IO.userError "negative control unexpectedly executed the queued then job")
+  | .ok _ _ => throw (IO.userError "negative control unexpectedly succeeded")
   | .throw _ _ => throw (IO.userError "negative control unexpectedly threw")
   | .fuel => throw (IO.userError "negative control exhausted fuel")
   | .violated promise => throw (IO.userError s!"negative control violated {promise}")
@@ -219,7 +226,7 @@ private def checkStagedRejection
     (installation : (actual >>= (LinkedInput.installTemplates · templates)) = .ok installed)
     (progressReadback : StartupTraceReadback installed display fuel module "progress"
       cells.progress final (.ok ()) (readCell cells.progress final)) : IO Unit := do
-  let [.reaction .fulfill (some cap) (some (.obj _)) (.num 2), waiting] := final.jobs.toList
+  let [.reaction .fulfill (some cap) (some (.obj thrower)) (.num 2), waiting] := final.jobs.toList
     | throw (IO.userError "expected a fulfilled head with argument 2 and one waiting job")
   let .reaction .fulfill (some waitingCap) (some (.obj waiter)) .undef := waiting
     | throw (IO.userError "the independent waiting reaction was lost")
@@ -285,9 +292,10 @@ private def checkStagedRejection
   for a in [waitingPromise, next] do
     unless (afterThrow.objAt a).bind Obj.promise == some (.pending []) do
       throw (IO.userError "a continuation promise settled before its job")
-  let .unknown (.model "unexpected FIFO head") _ :=
-      ReactionTrace.steps fuel valid capture [addedJob, waiting, listenerJob] afterThrow
-    | throw (IO.userError "expected rejection of the reversed job order")
+  for (queue, remaining) in [(#[addedJob, waiting, listenerJob], #[addedJob, waiting, listenerJob]),
+      (#[waiting, listenerJob, addedJob], #[listenerJob, addedJob])] do
+    expectUnsupportedControl "unexpected FIFO head" remaining
+      (ReactionTrace.steps fuel valid capture jobs { afterThrow with jobs := queue })
   let badCap := { waitingCap with resolve := cap.resolve }
   let badJob := Job.reaction .fulfill (some badCap) (some (.obj waiter)) .undef
   let some badQueue := replaceJobHead afterThrow badJob
@@ -295,8 +303,30 @@ private def checkStagedRejection
   let .unknown (.model "the then reaction capability has malformed resolving functions") _ :=
       ReactionTrace.step fuel valid capture badJob badQueue
     | throw (IO.userError "accepted another promise's resolving function")
-  let .ok [_, (_, afterAdded), _] _ := originalTrace
+  let .ok [(_, afterWait), (_, afterAdded), _] _ := originalTrace
     | throw (IO.userError "missing intermediate state")
+
+  -- Match the altered record so the capability check itself must refuse it.
+  for malformed in [{ addedCap with resolve := waitingCap.resolve },
+      { addedCap with reject := cap.reject }] do
+    let job := Job.reaction .fulfill (some malformed) (some (.obj append)) (.num 5)
+    let some changed := replaceJobHead afterWait job | throw (IO.userError "missing added job")
+    expectUnsupportedControl "the then reaction capability has malformed resolving functions"
+      changed.jobs (ReactionTrace.step fuel valid capture job changed)
+
+  let some obj := afterWait.objAt append | throw (IO.userError "missing append")
+  let some (.closure fn env fields) := obj.code | throw (IO.userError "expected append closure")
+  let wrongEnv := { env with vars := ("progress", cells.written) :: env.vars }
+  let wrongCapture := replaceObject afterWait append { obj with code := some (.closure fn wrongEnv fields) }
+  expectUnsupportedControl "the then reaction handler does not retain the traced public-cell capture"
+    afterWait.jobs (ReactionTrace.step fuel valid capture addedJob wrongCapture)
+  let refused := "deferred function blocked: unsupported body"
+  let blockedThrow ← refuseBody final thrower
+  expectUnsupportedControl refused #[waiting] (continueTrace (ThenRejection.step fuel valid cells blockedThrow))
+  let blockedAppend ← refuseBody afterThrow append
+  expectUnsupportedControl refused #[listenerJob] (ReactionTrace.steps fuel valid capture jobs blockedAppend)
+  let .fuel := ReactionTrace.steps 0 valid capture [addedJob, listenerJob] afterWait
+    | throw (IO.userError "exhausted added job became a successful continuation")
   let .unknown (.model "the then reaction handler does not retain the traced public-cell capture") _ :=
       ReactionTrace.step fuel valid (validThenHandler listenerHandler cells.written) listenerJob afterAdded
     | throw (IO.userError "accepted a different public cell for the listener capture")
