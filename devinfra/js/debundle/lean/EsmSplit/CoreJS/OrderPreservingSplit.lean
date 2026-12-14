@@ -42,12 +42,12 @@ def summarizeStmt (exports : List (Name × Name)) (stmt : Stmt) : EsmSplit.UnitS
     effect := true }
 
 /-- The source-derived bundle used by the checked constructor. -/
-def summarize (source : Program) : EsmSplit.Bundle :=
+def summarize (source : Program) : EsmSplit.UnitSummaries :=
   match source.modules with
   | [m] => m.body.map fun (_, stmt) => summarizeStmt m.exports stmt
   | _ => []
 
-def placementOf (bundle : EsmSplit.Bundle) (spec : EsmSplit.ModuleAssignment) : List UnitPlacement :=
+def placementOf (bundle : EsmSplit.UnitSummaries) (spec : EsmSplit.ModuleAssignment) : List UnitPlacement :=
   (spec.picked bundle.length).flatMap fun (owner, units) => units.map (·, owner)
 
 /-- Resolve selectors against source units to obtain the requested owners. -/
@@ -69,8 +69,8 @@ def sourceStatements (source : Program) : List Stmt :=
 /-- The layout used to construct the program is also available to an artifact
 writer. The guarantee is tied to the CoreJS program. -/
 structure Construction (source : Program) (spec : EsmSplit.ModuleAssignment) (requested : Guarantee)
-    (makePlan : EsmSplit.Bundle → EsmSplit.ModulePlan := (EsmSplit.mkPlan · spec)) where
-  bundle : EsmSplit.Bundle
+    (makePlan : EsmSplit.UnitSummaries → EsmSplit.ModulePlan := (EsmSplit.mkPlan · spec)) where
+  bundle : EsmSplit.UnitSummaries
   plan : EsmSplit.ModulePlan
   program : Program
   sound : Sound source spec requested program

@@ -10,7 +10,7 @@ open EsmSplit
 private def exportUnit : LocalExportUnit :=
   ⟨2, [("data0", "reader0")]⟩
 
-private def bundle : Bundle :=
+private def bundle : UnitSummaries :=
   [{ src := "", defs := ["data0"], effect := true },
     { src := "", defs := ["reader0"], eager := ["data0"], effect := true }, exportUnit.footprint ""]
 

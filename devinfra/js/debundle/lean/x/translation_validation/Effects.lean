@@ -46,8 +46,8 @@ for both.
 **What is a footprint.** The writes of a unit are the objects its run assigned to or changed. They are reported as
 *names*: every module-scope name from which the object can be reached (through contents, prototypes, the cells a
 function captured, and the module-scope names a function mentions). A reader of the object holds one of those names,
-so the ordinary name conflict of `Bundle.conflict` sees it. A unit that touches the world writes every name that can
-reach an escaped object, and reads them too.
+so the ordinary name conflict of `UnitSummaries.conflict` sees it. A unit that touches the world writes every name
+that can reach an escaped object, and reads them too.
 
 Premises (assumed, not checked; `premiseLines` prints them with every verdict):
 P1 and P3 (`Intrinsics.lean`);

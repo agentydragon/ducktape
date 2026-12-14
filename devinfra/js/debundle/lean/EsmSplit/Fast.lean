@@ -113,15 +113,15 @@ theorem mem_foldl_decl (arr : Array UnitSummary) :
       · exact Or.inl (Or.inr h)
       · exact Or.inr ⟨j, hj, h⟩
 
-theorem Module.tab_declared (B : Bundle) (m : Module) (u : Name) :
+theorem Module.tab_declared (B : UnitSummaries) (m : Module) (u : Name) :
     (m.tab B.toArray).declared.contains u = m.declares B u := by
   rw [Bool.eq_iff_iff, ← Std.TreeSet.mem_iff_contains]
   simp only [Module.tab]
   rw [mem_foldl_decl]
   simp only [Std.TreeSet.not_mem_emptyc, false_or, Module.declares, List.any_eq_true,
-    List.contains_iff_mem, Bundle.toArray_getD]
+    List.contains_iff_mem, UnitSummaries.toArray_getD]
 
-theorem Module.tab_exported (B : Bundle) (m : Module) (u : Name) :
+theorem Module.tab_exported (B : UnitSummaries) (m : Module) (u : Name) :
     (m.tab B.toArray).exported.contains u = m.exportsLocal B u := by
   rw [Bool.eq_iff_iff, ← Std.TreeSet.mem_iff_contains]
   simp only [Module.tab, mem_foldl_insert, Std.TreeSet.not_mem_emptyc, false_or,
@@ -173,7 +173,7 @@ theorem tabsByName_get :
       have hb : (e.1.name == src) = false := by simpa using h
       simp [hc, hb]
 
-theorem ModulePlan.tabsByName_get (B : Bundle) (P : ModulePlan) (src : ModName) :
+theorem ModulePlan.tabsByName_get (B : UnitSummaries) (P : ModulePlan) (src : ModName) :
     (tabsByName (P.tabs B.toArray))[src]? = (P.find src).map (·.tab B.toArray) := by
   rw [_root_.EsmSplit.tabsByName_get, ModulePlan.tabs, List.find?_map, ModulePlan.find]
   simp [Function.comp_def, Option.map_map]
@@ -195,18 +195,18 @@ def declaredInT (ts : List (Module × ModTab)) (u : Name) : Binding :=
   | some e => .declared e.1.name
   | none => .global
 
-theorem declaredInT_eq (B : Bundle) (P : ModulePlan) (u : Name) :
+theorem declaredInT_eq (B : UnitSummaries) (P : ModulePlan) (u : Name) :
     declaredInT (P.tabs B.toArray) u = P.declaredIn B u := by
   simp only [declaredInT, ModulePlan.tabs, ModulePlan.declaredIn, List.find?_map, Function.comp_def,
     Module.tab_declared]
   cases P.mods.find? (·.declares B u) <;> simp
 
-theorem any_tab (B : Bundle) (u : Name) (o : Option Module) :
+theorem any_tab (B : UnitSummaries) (u : Name) (o : Option Module) :
     (o.map (·.tab B.toArray)).any (fun s => s.declared.contains u && s.exported.contains u) =
       (o.any (·.declares B u) && o.any (·.exportsLocal B u)) := by
   cases o <;> simp [Module.tab_declared, Module.tab_exported]
 
-theorem resolveT_eq (B : Bundle) (P : ModulePlan) (m : Module) (u : Name) :
+theorem resolveT_eq (B : UnitSummaries) (P : ModulePlan) (m : Module) (u : Name) :
     resolveT (tabsByName (P.tabs B.toArray)) m (m.tab B.toArray) u = P.resolve B m u := by
   simp only [resolveT, ModulePlan.resolve, Module.tab_declared, Module.tab_importedFrom]
   by_cases hd : m.declares B u = true
@@ -228,9 +228,9 @@ def ModulePlan.hygienicB (arr : Array UnitSummary) (P : ModulePlan) : Bool :=
       let s := arr.getD i default
       (s.eager ++ s.lazy).all fun u => resolveT byName e.1 e.2 u == declaredInT ts u
 
-theorem ModulePlan.hygienicB_iff (B : Bundle) (P : ModulePlan) :
+theorem ModulePlan.hygienicB_iff (B : UnitSummaries) (P : ModulePlan) :
     P.hygienicB B.toArray = true ↔ Hygienic B P := by
-  simp only [ModulePlan.hygienicB, Hygienic, List.all_eq_true, beq_iff_eq, Bundle.toArray_getD,
+  simp only [ModulePlan.hygienicB, Hygienic, List.all_eq_true, beq_iff_eq, UnitSummaries.toArray_getD,
     declaredInT_eq]
   constructor
   · intro h m hm i hi u hu
@@ -254,7 +254,7 @@ def linkModB (byName : Std.TreeMap ModName ModTab) (m : Module) (t : ModTab) : B
     m.imports.all (fun i => i.2.all fun u => !t.declared.contains u) &&
     m.exports.all fun e => t.declared.contains e.2
 
-theorem linkModB_iff (B : Bundle) (P : ModulePlan) (m : Module) :
+theorem linkModB_iff (B : UnitSummaries) (P : ModulePlan) (m : Module) :
     linkModB (tabsByName (P.tabs B.toArray)) m (m.tab B.toArray) = true ↔
       ((∀ e ∈ m.imports,
           e.1 ≠ m.name ∧
@@ -273,7 +273,7 @@ def ModulePlan.linkableB (arr : Array UnitSummary) (P : ModulePlan) : Bool :=
   let byName := tabsByName ts
   ts.all fun e => linkModB byName e.1 e.2
 
-theorem ModulePlan.linkableB_iff (B : Bundle) (P : ModulePlan) :
+theorem ModulePlan.linkableB_iff (B : UnitSummaries) (P : ModulePlan) :
     P.linkableB B.toArray = true ↔ Linkable B P := by
   simp only [ModulePlan.linkableB, Linkable, List.all_eq_true]
   constructor
@@ -307,7 +307,7 @@ theorem indexedClaimants_eq (S : ModuleAssignment) (i : Nat) :
     split <;> simp_all
 
 /-- `Faithful`, with the claimants of each statement computed once and statement sets for the modules. -/
-def faithfulB (B : Bundle) (S : ModuleAssignment) (P : ModulePlan) : Bool :=
+def faithfulB (B : UnitSummaries) (S : ModuleAssignment) (P : ModulePlan) : Bool :=
   let n := B.length
   let indexed := S.modules.map fun (m, ids) => (m, ids.foldl (·.insert ·) (∅ : Std.TreeSet Nat))
   let cl : List (Nat × List ModName) :=
@@ -322,7 +322,7 @@ def faithfulB (B : Bundle) (S : ModuleAssignment) (P : ModulePlan) : Bool :=
       P.mods.all (fun m => m.stmts.all (· < n)) &&
     S.modules.all (fun e => e.2.all (· < n))
 
-theorem faithfulB_iff (B : Bundle) (S : ModuleAssignment) (P : ModulePlan) :
+theorem faithfulB_iff (B : UnitSummaries) (S : ModuleAssignment) (P : ModulePlan) :
     faithfulB B S P = true ↔ Faithful B S P := by
   simp only [faithfulB, Faithful, Bool.and_eq_true, decide_eq_true_eq, nodupB_iff, List.all_eq_true,
     List.mem_map, beq_iff_eq, forall_exists_index, and_imp, forall_apply_eq_imp_iff₂,
@@ -333,7 +333,7 @@ theorem faithfulB_iff (B : Bundle) (S : ModuleAssignment) (P : ModulePlan) :
 def ModulePlan.exportsUniqueB (arr : Array UnitSummary) (P : ModulePlan) : Bool :=
   P.mods.all fun m => nodupB ((m.publishedFrom arr).map (·.1) ++ m.exports.map (·.1))
 
-theorem ModulePlan.exportsUniqueB_iff (B : Bundle) (P : ModulePlan) :
+theorem ModulePlan.exportsUniqueB_iff (B : UnitSummaries) (P : ModulePlan) :
     P.exportsUniqueB B.toArray = true ↔ ExportsUnique B P := by
   simp only [ModulePlan.exportsUniqueB, ExportsUnique, List.all_eq_true, nodupB_iff, Module.publicNames,
     Module.published]
@@ -341,30 +341,30 @@ theorem ModulePlan.exportsUniqueB_iff (B : Bundle) (P : ModulePlan) :
 /-! ## OrderOk, with tables built once -/
 
 def orderOkB (arr : Array UnitSummary) (tab : Array NameSet) (ord : List Nat) : Bool :=
-  decide (ord.Pairwise fun a b => a < b ∨ Bundle.conflictT arr tab a b = false)
+  decide (ord.Pairwise fun a b => a < b ∨ UnitSummaries.conflictT arr tab a b = false)
 
 /-! ## The instances -/
 
-instance (B : Bundle) (S : ModuleAssignment) (P : ModulePlan) : Decidable (Faithful B S P) :=
+instance (B : UnitSummaries) (S : ModuleAssignment) (P : ModulePlan) : Decidable (Faithful B S P) :=
   decidable_of_iff (faithfulB B S P = true) (faithfulB_iff B S P)
 
-instance (B : Bundle) (P : ModulePlan) : Decidable (Linkable B P) :=
+instance (B : UnitSummaries) (P : ModulePlan) : Decidable (Linkable B P) :=
   decidable_of_iff _ (ModulePlan.linkableB_iff B P)
 
-instance (B : Bundle) (P : ModulePlan) : Decidable (ExportsUnique B P) :=
+instance (B : UnitSummaries) (P : ModulePlan) : Decidable (ExportsUnique B P) :=
   decidable_of_iff _ (ModulePlan.exportsUniqueB_iff B P)
 
-instance (B : Bundle) (P : ModulePlan) : Decidable (Hygienic B P) :=
+instance (B : UnitSummaries) (P : ModulePlan) : Decidable (Hygienic B P) :=
   decidable_of_iff _ (ModulePlan.hygienicB_iff B P)
 
-instance (B : Bundle) (P : ModulePlan) : Decidable (Permutes B P) :=
+instance (B : UnitSummaries) (P : ModulePlan) : Decidable (Permutes B P) :=
   decidable_of_iff (permutesB B.length P.execOrder = true) (permutesB_iff B.length P.execOrder)
 
-instance (B : Bundle) (P : ModulePlan) : Decidable (OrderOk B P) :=
+instance (B : UnitSummaries) (P : ModulePlan) : Decidable (OrderOk B P) :=
   decidable_of_iff (orderOkB B.toArray B.readsTab P.execOrder = true)
-    (by simp only [orderOkB, decide_eq_true_eq, OrderOk, Bundle.conflictT_eq])
+    (by simp only [orderOkB, decide_eq_true_eq, OrderOk, UnitSummaries.conflictT_eq])
 
-instance (B : Bundle) (S : ModuleAssignment) (P : ModulePlan) (order : Prop) [Decidable order] :
+instance (B : UnitSummaries) (S : ModuleAssignment) (P : ModulePlan) (order : Prop) [Decidable order] :
     Decidable (ValidWithOrder B S P order) := by
   unfold ValidWithOrder; infer_instance
 

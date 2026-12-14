@@ -15,7 +15,7 @@ private def worker :=
 private def statements (n : Nat) : List Stmt :=
   (List.range n).map fun i => .decl .const s!"v{i}" (.num 1)
 
-private def bundle (n : Nat) : EsmSplit.Bundle :=
+private def bundle (n : Nat) : EsmSplit.UnitSummaries :=
   (List.range n).map fun i => { src := "", defs := [s!"v{i}"], effect := true }
 
 private def spec (n cut : Nat) : EsmSplit.ModuleAssignment :=
