@@ -764,6 +764,11 @@ Consumers depend on this: the app sends to eligible dormant Sessions, Actions do
 
 Notification Service already persists a notice’s stable command ID, submits it to Dispatcher, and lets Dispatcher own the delivery wait. When the target’s current wake-on-send policy and authorization allow it, queued notice delivery can trigger a wake. Preserve the capability for an inbox notice to wake its recipient without a human or the app; do not require every inbox message to wake unconditionally. The existing inbox entry, notice, Dispatcher receipt, wake request and agent acknowledgement are separate facts.
 
+For messages between Sessions, confirming that B's inbox stored A's message may suffice.
+At most, Agentplane could tell A that it sent B a notice whose range included the message.
+That status is optional and says nothing about whether B read or acted on the message.
+If A needs a positive acknowledgment, it should ask B to reply.
+
 ### A · Keep Dispatcher wake
 
 Keep the existing path: Notification submits a durable notice; Dispatcher queues it and requests authorized wake. This reuses the existing retry, policy and handoff machinery. Decide independently whether ordinary human sends use the same behavior or receive an explicit-resume result.
