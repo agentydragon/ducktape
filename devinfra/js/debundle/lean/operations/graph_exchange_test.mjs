@@ -3,10 +3,37 @@ import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { refuseStagedSchedule } from "./check_move.mjs";
+import { refuseStagedSchedule, stageMove, strictRefusal } from "./check_move.mjs";
 import { certify } from "./exchange_checks.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures/graph_exchange");
+
+const scalar = "const scale = 3;";
+const array = "const values = [2, 4];";
+const result = "export const total = values[0] * scale;";
+
+for (const [first, second] of [
+  [array, scalar],
+  [scalar, array],
+]) {
+  test(`exchange independent initializers: ${second} before ${first}`, () => {
+    const { entry, operation, out } = stageMove([first, second, result].join("\n"), [1]);
+    const original = observeModule(entry);
+    assert.deepEqual(original, { exports: { total: 6 }, output: "" });
+    certify(entry, operation, out);
+    assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+  });
+}
+
+test("advancing an array that reads the scalar would hit its temporal dead zone", () => {
+  const dependent = "const values = [scale, 4];";
+  const { entry, operation, out } = stageMove([scalar, dependent, result].join("\n"), [1]);
+  assert.deepEqual(observeModule(entry), { exports: { total: 9 }, output: "" });
+  const verdict = strictRefusal([entry, operation, out]);
+  assert.notEqual(verdict.guarantee, "all-outcomes");
+  const reordered = stageMove([dependent, scalar, result].join("\n"), [1]);
+  assert.deepEqual(observeModule(reordered.entry), { output: "", error: "ReferenceError" });
+});
 
 for (const [entry, trace, modules] of [
   ["values.mjs", ["values", 42, 5, 12], ["right.mjs", "trace.mjs", "values.mjs"]],

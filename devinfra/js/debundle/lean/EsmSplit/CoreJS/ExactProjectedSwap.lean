@@ -1102,11 +1102,12 @@ private def literalAllocationUnit (u : LinkedUnit) : Bool :=
   | .decl _ _ (.obj _) | .decl _ _ (.arr _) | .decl _ _ (.regexp _) => true
   | _ => false
 
-/-- Closures and independently verified literal allocations only touch their
-own regions during initialization. Capturing a live cell does not read it. -/
+/-- If either side allocates, try the local proof even when its partner is a
+scalar. Both units still need independent regions and uniform bounded runs.
+Capturing a live cell does not read it. -/
 private def checkLocalSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
-  guard (closureUnit a || closureUnit b || (literalAllocationUnit a && literalAllocationUnit b))
+  guard (closureUnit a || closureUnit b || literalAllocationUnit a || literalAllocationUnit b)
   if valid : a.id ≠ b.id ∧ localPivotOk a = true ∧ localPivotOk b = true then
     let ⟨first⟩ ← uniform? ready a
     let ⟨second⟩ ← uniform? ready b
