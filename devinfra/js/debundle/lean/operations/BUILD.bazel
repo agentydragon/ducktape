@@ -2741,6 +2741,25 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_reply_effects",
+    testonly = True,
+    srcs = ["Operations/ReplyEffects.lean"],
+    module_system = True,
+    deps = [":operations_protocol_branching"],
+)
+
+lean_proof_test(
+    name = "reply_effects_axioms_test",
+    modules = ["Operations.ReplyEffects"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ProtocolBranching.Certificate.unchanged",
+        "EsmSplit.Approaches.Operations.ProtocolBranching.Handles.runs",
+        "EsmSplit.Approaches.Operations.ProtocolBranching.installedEffects",
+    ],
+    deps = [":operations_reply_effects"],
+)
+
+lean_library(
     name = "operations_protocol_branching",
     testonly = True,
     srcs = ["Operations/ProtocolBranching.lean"],
