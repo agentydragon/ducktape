@@ -107,7 +107,7 @@ def resolvedOwnershipSpec (placement : ResolvedOwnership) (chunk entry : String)
   PlacementError.lift (validateModulePaths names)
   unless names.Nodup do
     field "import_order" (invalid "duplicate module in resolved placement")
-  let mut groups : Std.HashMap String (List Selector) := {}
+  let mut groups : Std.HashMap String (List UnitRef) := {}
   unless placement.units.size == unitCount do
     field "units" (invalid "resolved placement unit count differs from source")
   let allowed := Std.HashSet.ofList owners
