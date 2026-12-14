@@ -27,7 +27,7 @@ theorem nodeVm_source_then_request {ps : List HostPromise} {facts : HostPremises
       pure (result, reply) : M _ (Val × Request)) s =
     let (reply, state) := (referenceWorld ps none true).talk msg s.world.state
     .ok (.str r.source, reply) { s with world := { s.world with state } } := by
-  let base := referenceWorld ps none true
+  let base := nodeVmBase ps
   have keep : (facts.specialize (nodeVmWorld ps o)).talk msg s.world.state =
       (referenceWorld ps none true).talk msg s.world.state := by
     apply Classical.byContradiction

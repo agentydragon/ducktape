@@ -1411,3 +1411,70 @@ test("a loader type observation neither reads the value nor overrides a local bi
   const refused = move(early, deployment, 1, flags).verdict;
   assert.equal(refused.reference?.cause, "engine-error", refused.reason);
 });
+
+test("temporary inherited bindings invalidate an isolated type observation before deletion", async () => {
+  for (const [install, expected] of [
+    ["alias.exports = 7;", "number"],
+    ['Object.defineProperty(alias, "exports", { configurable: true, get() { throw 37; } });', 37],
+  ]) {
+    const file = input(`
+      const inspect = () => typeof exports;
+      function run(alias) {
+        ${install}
+        try { return inspect(); }
+        catch (error) { return error; }
+        finally { delete alias.exports; }
+      }
+      export const result = run(Object.prototype);
+    `);
+    const { api, observations } = await entryGraph(file, { observe: observeLoader });
+    assert.equal(api.result, expected);
+    const { verdict } = move(file, observations.deployment, 1, observations.flags);
+    assert.equal(verdict.reference?.cause, "promise-violated", verdict.reason);
+    assert.equal(verdict.reference.reason, "typeof-undefined:exports");
+  }
+});
+
+test("an isolated type observation leaves unrelated keys writable and the global object opaque", async () => {
+  const safe = input(`
+    const inspect = () => typeof exports;
+    Object.prototype.unrelated = 7;
+    export const result = inspect();
+    if (result !== "undefined" || ({}).unrelated !== 7) throw 1;
+  `);
+  const { api, observations } = await entryGraph(safe, { observe: observeLoader });
+  const { deployment, flags } = observations;
+  const { entry } = move(safe, deployment, 0, flags);
+  assert.equal((await entryGraph(entry, { observe: observeLoader })).api.result, api.result);
+  const write = input(`
+    const root = Function("return this")();
+    root.exports = 7;
+    export const result = typeof exports;
+    delete root.exports;
+  `);
+  assert.equal((await entryGraph(write, { observe: observeLoader })).api.result, "number");
+  assert.match(move(write, deployment, 1, flags).verdict.reference.reason, /host value globalThis is written/);
+  const read = input("const root = globalThis; export const result = root.exports;");
+  assert.deepEqual(move(read, deployment, 1, flags).verdict.reference.unansweredHostRef, {
+    kind: "property",
+    receiver: "globalThis",
+    key: "exports",
+  });
+});
+
+test("the guard follows the selected promise, including the fixed require promise", async () => {
+  const file = input(`
+    const owner = Object.prototype;
+    owner.require = 7;
+    export const result = ({}).require;
+    delete owner.require;
+  `);
+  const { api, observations } = await entryGraph(file, { observe: observeLoader });
+  assert.equal(api.result, 7);
+  const { entry } = move(file, observations.deployment, 0, vmFlags);
+  assert.equal((await entryGraph(entry, { observe: observeLoader })).api.result, api.result);
+  const id = "typeof-require-undefined";
+  const { verdict } = move(file, observations.deployment, 1, [...vmFlags, "--host-promise", id]);
+  assert.equal(verdict.reference?.cause, "promise-violated", verdict.reason);
+  assert.equal(verdict.reference.reason, id);
+});
