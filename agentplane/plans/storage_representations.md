@@ -1,9 +1,10 @@
 # Storage representations, content sharing and compression
 
-**Unscheduled design follow-up, requested 2026-11-12.** Reduce the physical cost of retaining
+**Storage design follow-up, requested 2026-11-12.** Reduce the physical cost of retaining
 Agentplane activity, including the several representations of the same content in central sampler,
-History and hosted harnesses. This plan records measured targets and design requirements; it does
-not select a shared storage service or authorize a data reset.
+History and hosted harnesses. The broader content ownership and sharing work remains a design
+follow-up. The historical HTTP body migration and ongoing WAL investigation below are active work.
+This plan does not select a shared storage service or authorize a data reset.
 
 Coordinate durable content ownership with the
 [authored-conversation design](task_dag.md#agent_authored_conversations_design--conversations-agents-act-on-through-tools).
@@ -157,27 +158,59 @@ The sampler can hold pending bytes longer during an outage, or keep them indefin
 configured to do so. These two settings alone cannot guarantee a deletion deadline across
 both stores.
 
-#### Apply retention to the historical backlog
-
-Run the [guarded cleanup](../httpbody/maintenance/README.md) separately from deployment.
-Verify physical streaming and archive headroom before starting a canary. Compare payload savings,
-WAL volume, vacuum progress and remaining space on both database volumes before expanding the scope.
-
-- In Sampler, compare the checkpoint estimate with live acknowledgements. Investigate any
-  difference. Keep pending reads available for retry, including reads from inactive Sessions.
-- In History, leave recent inline reads intact until the configured window elapses. Repeat the
-  scan after the last legacy capture ages out. No base64 conversion is needed to discard an
-  expired fragment. Check that both journals agree on the digest of the original bytes.
-- Verify that no eligible inline bodies, unexplained skips or pending legacy exports remain.
-  Inventory detached formats separately. Once no live reader, stored row or supported rollback
-  depends on them, remove both temporary commands, the Job renderer and guard publisher,
-  the guard, conversion tests, obsolete schema and compatibility paths. Keep a compatible
-  restore image for older backups.
-
 If History is restored behind the released prefix, replay the immutable events and report
 unavailable diagnostics explicitly. A missing body must never cause a provider or tool call
 to run again. Define backup retention and check expiry on restore. A change of destination
 cannot inherit another receiver's acknowledgement.
+
+#### Complete the historical HTTP body migration
+
+The remaining work covers old inline `provider_wire/received` fragments in both journals.
+Keep the capture, handoff and retention settings for new traffic in service. Deployment alone
+does not start a rewrite.
+
+1. **Verify handoff after Identity retirement.** Normal export delegates to the Session's
+   execution Identity. A retired Identity can no longer authorize a push. For maintenance,
+   deploy a read-only History lookup authenticated as Sampler. Match the recorded writer,
+   Session, journal source, executor and original Identity including UIDs. A missing or mismatched
+   binding must leave the bytes in Sampler. Prove that a same-name successor cannot write as
+   the original Identity and that the lookup cannot bind a writer, reopen a seal or advance a
+   cursor.
+2. **Canary one idle Session with a retired Identity.** Follow the
+   [guarded cleanup procedure](../httpbody/maintenance/README.md). Preview both stores. Verify
+   that Sampler releases only the prefix acknowledged by the live receiver, even if a restored
+   History has fallen behind the local checkpoint. Check History expiry independently. Compare
+   cursors, non-HTTP events, body metadata and SHA-256 digests before and after each run.
+   Repeat both previews.
+3. **Budget each expansion.** Compare compressed bytes rewritten and saved with WAL generated,
+   vacuum progress and actual free space. Allow for live traffic, scheduled backups, archive
+   replication and placement on each disk. Review backup coverage and restore options. Pace
+   bounded batches and recheck cumulative usage between them. The guard limits immediate
+   pressure but cannot reserve space for future writes.
+4. **Finish both journals.** Drain pending exports and investigate every malformed, oversized,
+   changed, busy or otherwise skipped range. Collect missing handoffs separately from successful
+   scans. History applies the current retention window from each original capture. Repeat the
+   full scan once the last inline capture has aged out of the seven-day staging window.
+5. **Prove completion before removing readers.** Independently audit ordinary rows and packed
+   blocks in both journals. Require zero legacy inline bodies, pending legacy exports and
+   unresolved skips. Verify detached formats separately. Check supported rollback images and
+   restores. Keep a compatible restore image for older backups until they expire.
+6. **Remove the temporary paths.** Delete both prune commands, the maintenance RPC and client,
+   Job renderer, publisher, guards, legacy converters and readers, and their dedicated tests
+   and documentation. Remove obsolete database support with forward migrations. Preserve
+   current capture and compression, delegated export, handoff acknowledgements, digest reads,
+   replay and History expiry. Remove this checklist when retirement is complete.
+
+#### Measure steady-state WAL production
+
+Compare ordinary traffic over multiple checkpoints, excluding migration runs. Record
+`pg_stat_wal` deltas and group `pg_stat_statements` WAL by database, operation and relation.
+Check counter resets and statement evictions. Report WAL per hour and per event, including
+the share outside tracked statements. Compare full-page images, table and TOAST growth,
+archive compression and replication.
+
+Use the largest contributors to choose the next write-path experiment. Compare identical
+workloads for WAL, stored bytes, append latency, recovery and replay before rollout.
 
 #### Rollout checks
 
