@@ -147,11 +147,7 @@ class Rbac:
         return {permission for role in roles for permission in self.rules(role.kind, role.name, role.namespace)}
 
     def set_roles(self, name: str) -> set[BoundRole]:
-        """The roles assignable set `name` binds: its `PolicySet`'s Kubernetes rules, or in the identity
-        catalog its `KubernetesRoleSet`, which a holder reaches only through an account granted it."""
-        if name in self.role_sets:
-            return _bound_roles(self.role_sets[name])
-        return _bound_roles(rule for rule in self.policy_sets[name] if rule["type"].startswith("kubernetes_"))
+        return _bound_roles(self.role_sets[name])
 
     def accounts(self, sets: Iterable[str]) -> set[tuple[str, str]]:
         """(namespace, name) of each ServiceAccount a holder of `sets` acts as through the egress proxy."""
@@ -176,21 +172,10 @@ class Rbac:
         }
 
     def held_roles(self, sets: Iterable[str]) -> set[BoundRole]:
-        """The roles bound for a holder of the policy sets `sets` or for an account it acts as."""
+        """The roles granted to accounts a holder of `sets` may act as."""
         sets = tuple(sets)
         assert len(sets) == len(set(sets)), sets
-        # A set's PolicySet binds its own Kubernetes rules for the holder; a role set is reached only
-        # through an account (both catalog shapes render role sets, for launched Identities).
-        roles = {
-            role
-            for name in sets
-            for role in _bound_roles(
-                rule for rule in self.policy_sets.get(name, []) if rule["type"].startswith("kubernetes_")
-            )
-        }
-        for namespace, name in self.accounts(sets):
-            roles |= self.account_roles(namespace, name)
-        return roles
+        return {role for namespace, name in self.accounts(sets) for role in self.account_roles(namespace, name)}
 
     def held(self, sets: Iterable[str]) -> set[Permission]:
         """A holder of the policy sets `sets`: its bound roles and the accounts' own rendered bindings."""
@@ -227,10 +212,10 @@ def _add_unique[T](by_name: dict[str, T], name: str, value: T) -> None:
 
 
 def _bound_roles(rules: Iterable[dict[str, Any]]) -> set[BoundRole]:
-    """The roles `rules` bind, written as `PolicySet` (`kubernetes_`-prefixed) or `KubernetesRoleSet` rules."""
+    """Roles bound by KubernetesRoleSet rules."""
     roles: set[BoundRole] = set()
     for rule in rules:
-        kind = rule["type"].removeprefix("kubernetes_")
+        kind = rule["type"]
         if kind == "cluster_role_binding":
             roles.add(BoundRole("ClusterRole", rule["clusterRole"], None))
         else:
