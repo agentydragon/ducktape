@@ -162,33 +162,50 @@ The remaining work covers old inline `provider_wire/received` fragments in both 
 Keep the capture, handoff and retention settings for new traffic in service. Deployment alone
 does not start a rewrite.
 
-1. **Verify handoff after Identity retirement.** Normal export delegates to the Session's
-   execution Identity. A retired Identity can no longer authorize a push. For maintenance,
-   deploy a read-only History lookup authenticated as Sampler. Match the recorded writer,
-   Session, journal source, executor and original Identity including UIDs. A missing or mismatched
-   binding must leave the bytes in Sampler. Prove that a same-name successor cannot write as
-   the original Identity and that the lookup cannot bind a writer, reopen a seal or advance a
-   cursor.
-2. **Canary one idle Session with a retired Identity.** Follow the
-   [guarded cleanup procedure](../httpbody/maintenance/README.md). Preview both stores. Verify
-   that Sampler releases only the prefix acknowledged by the live receiver, even if a restored
-   History has fallen behind the local checkpoint. Check History expiry independently. Compare
-   cursors, non-HTTP events, body metadata and SHA-256 digests before and after each run.
-   Repeat both previews.
-3. **Budget each expansion.** Compare compressed bytes rewritten and saved with WAL generated,
+**December 14 staging canary completed.** The [read-only History lookup](../history_service/internal/ingress/http_body_maintenance.go)
+confirmed receipt for an idle Session whose original Identity had retired. The History
+maintenance run had already removed the expired inline bodies when
+[Sampler](../sampler/historyexport/http_body_handoff.go) checked the acknowledgement.
+Both journals still had 998 contiguous events after cleanup. The 875 non-HTTP events, HTTP
+metadata and 123 body digests matched before and after. Repeat previews found no remaining
+inline bodies or skipped ranges in this Session.
+
+| Store   | Blocks rewritten | Stored payload bytes saved | WAL bytes attributed to block updates |
+| ------- | ---------------: | -------------------------: | ------------------------------------: |
+| Sampler |               20 |                    266,924 |                               835,084 |
+| History |               14 |                    244,847 |                             1,138,595 |
+
+**Next batch.** Start with Sampler. Preview one idle Session in each store using the
+[guarded cleanup procedure](../httpbody/maintenance/README.md). Sampler estimates from its
+local checkpoint during preview. Release only the prefix confirmed by live History, even if a
+restore moved History behind that checkpoint. Apply requires the receiver to confirm the recorded
+writer, Session, journal source, executor and original Identity including UIDs. A mismatch
+must leave the bytes in Sampler. A same-name successor cannot act as the original Identity.
+The lookup cannot bind a writer, reopen a seal or advance a cursor. Check History expiry
+independently. Repeat both previews and verify the event and digest checks after each run.
+
+Use both source bytes and changed blocks to estimate update WAL. The canary and an earlier
+Sampler sample imply 1.67–2.21 bytes per source byte or 42–63 kB per changed block. For the
+next preview, target at most 16 MiB of changed source, 512 blocks and no changed ordinary rows.
+The larger estimate at those limits is about 36 MiB of statement WAL. Actual WAL can
+exceed the estimate. Allow separately for commits and vacuum. Reserve the full raw WAL estimate for the
+archive before accounting for replication. Measure the actual ratio before expanding.
+Smaller payloads allow reuse after vacuum without guaranteeing a smaller filesystem footprint.
+
+1. **Budget each expansion.** Compare compressed bytes rewritten and saved with WAL generated,
    vacuum progress and actual free space. Allow for live traffic, scheduled backups, archive
    replication and placement on each disk. Review backup coverage and restore options. Pace
    bounded batches and recheck cumulative usage between them. The guard limits immediate
    pressure but cannot reserve space for future writes.
-4. **Finish both journals.** Drain pending exports and investigate every malformed, oversized,
+2. **Finish both journals.** Drain pending exports and investigate every malformed, oversized,
    changed, busy or otherwise skipped range. Collect missing handoffs separately from successful
    scans. History applies the current retention window from each original capture. Repeat the
    full scan once the last inline capture has aged out of the seven-day staging window.
-5. **Prove completion before removing readers.** Independently audit ordinary rows and packed
+3. **Prove completion before removing readers.** Independently audit ordinary rows and packed
    blocks in both journals. Require zero legacy inline bodies, pending legacy exports and
    unresolved skips. Verify detached formats separately. Check supported rollback images and
    restores. Keep a compatible restore image for older backups until they expire.
-6. **Remove the temporary paths.** Delete both prune commands, the maintenance RPC and client,
+4. **Remove the temporary paths.** Delete both prune commands, the maintenance RPC and client,
    Job renderer, publisher, guards, legacy converters and readers, and their dedicated tests
    and documentation. Remove obsolete database support with forward migrations. Preserve
    current capture and compression, delegated export, handoff acknowledgements, digest reads,
@@ -240,6 +257,64 @@ Sampler. The respective aggregate cursors advanced by 300,439 and 329,611. The S
 export gap grew from 2,309 to 47,685 cursor positions. This short, busy interval measures
 observed write shapes and WAL cost. Repeat at comparable event volume, payload mix and checkpoint
 activity over a normal backup cycle to estimate the writer changes' effect on WAL.
+
+#### Compare WAL compression and checkpoint frequency
+
+**Keep the staging settings for the cleanup.** In a burst, LZ4 and a larger checkpoint budget
+together reduced raw WAL by 10.5% and the gzip archive by 1.1%. Rewriting packed payloads
+saved less than 0.5% with LZ4. Revisit LZ4 if replication bandwidth or WAL writes become
+the constraint. Budget archive space for the cleanup independently.
+
+**December 14 experiment.** The disposable PostgreSQL 18.6 instances used logical WAL,
+full-page writes, fsync and synchronous commit. Each measurement started after a checkpoint.
+We compared WAL insert positions around matched workloads. We compressed the measured WAL
+ranges with gzip at 16 MiB segment boundaries to estimate the
+[archive](../../cluster/cdk8s/cnpg/backup.py) cost. Transaction latency excludes archive
+measurement. No staging setting changed.
+
+At `max_wal_size=1GB`, switching `wal_compression` from `off` to `lz4` gave these medians.
+The latency column gives the median of the runs' 95th percentiles. CPU covers the
+PostgreSQL client backend only.
+
+| Workload                                                                                     | Raw WAL (MiB) |    Gzip (MiB) | Backend CPU (ms) |      p95 (ms) |
+| -------------------------------------------------------------------------------------------- | ------------: | ------------: | ---------------: | ------------: |
+| Mixed writes                                                                                 | 49.59 → 41.25 | 29.56 → 29.51 |        647 → 546 |   4.20 → 3.64 |
+| Packed payload rewrites                                                                      | 57.33 → 57.08 | 57.16 → 57.07 |        301 → 256 |   2.05 → 2.01 |
+| [History appends](https://app.buildbuddy.io/invocation/fb4ea868-16fd-4aa9-9bf2-a8c8398101d1) |   5.61 → 5.03 | 2.213 → 2.211 |    2,345 → 2,359 | 70.30 → 66.92 |
+
+The [SQL workloads](https://app.buildbuddy.io/invocation/1b05f561-624f-4d1f-ad7d-9452157032e6)
+used three runs per setting, each measuring 192 commits. Mixed writes appended high-entropy
+blocks and updated indexed metadata. Rewrites replaced eight high-entropy 24,948-byte values
+with 11,602-byte values per transaction. These model packed data in TOAST.
+With LZ4, `pg_walinspect` reported a drop in full-page image bytes from 10.89 to 2.56 MiB
+for mixed writes and from 37.58 to 37.34 MiB for rewrites.
+
+The [History writer](../history_service/internal/storage/store.go) appended 5,592 synthetic events
+to 24 prefilled Sessions in 240 calls per run. The four trials per setting reused Session IDs
+with autovacuum off to isolate append WAL. Its latency includes the whole append. In a
+[separate run](https://app.buildbuddy.io/invocation/6d9c167c-1f13-4f10-b4b5-d4c28126a0d7)
+with new IDs and cluster autovacuum enabled, median raw WAL fell 4.7% and gzip size rose 4.0%.
+CPU and latency varied across runners and trial order. Use these measurements to compare
+bytes. They do not establish a latency improvement.
+
+For a [1,550-transaction burst](https://app.buildbuddy.io/invocation/0ac6980a-857a-407c-91fa-953cd4ff149e),
+each transaction appended fourteen 32 KiB high-entropy values and updated 80 metadata rows.
+We reversed the budget order for each codec on the second run. The repeats below include
+gzip measurements. Each burst triggered one checkpoint at 1 GB and none at 4 GB.
+
+| WAL compression                                                                  | `max_wal_size` | Raw WAL (MiB) | Gzip (MiB) |
+| -------------------------------------------------------------------------------- | -------------: | ------------: | ---------: |
+| [Off](https://app.buildbuddy.io/invocation/42de2e74-4fc9-4107-a48e-c8998f897724) |           1 GB |         948.1 |      738.0 |
+| Off                                                                              |           4 GB |         893.5 |      730.2 |
+| [LZ4](https://app.buildbuddy.io/invocation/62391d97-0e73-44a2-99ee-e6eeb2893a61) |           1 GB |         863.6 |      737.3 |
+| LZ4                                                                              |           4 GB |         848.7 |      729.6 |
+
+Staging logged 27 checkpoint starts from 19:16:50 to 21:16:55 UTC on December 14.
+WAL triggered ten, four within ten seconds of the five-minute timer. The 26 intervals
+spanned about 24 timer periods and 9.85 GiB of WAL. A larger WAL budget can delay a
+volume-triggered checkpoint but leaves the timer in effect. It also allows more WAL
+to accumulate locally and can increase crash recovery time. Neither setting reclaims
+journal space.
 
 #### Verify archive recoverability
 
