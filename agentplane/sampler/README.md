@@ -203,6 +203,13 @@ compaction. Parsed provider events, model context, usage and tool outcomes remai
 | `false`                                 | A duration such as `24h` or `7d`      | Only History after acknowledgement, until the duration elapses from capture                         |
 | `false`                                 | `none`                                | Neither. The deployment sets `omit_http_body_capture: true` to skip the initial write and transfer. |
 
+New detached fragments are stored in zstd frames with their original byte size recorded for bounded
+reads. A complete canonical `WireBytes` JSON wrapper is base64-decoded before compression and
+rebuilt on read. Split or noncanonical fragments are compressed verbatim. Sampler readers and
+History export restore the exact fragment before checking its journal digest. Existing detached
+rows with a NULL `original_bytes` value remain uncompressed. The migration leaves them in place.
+Inline evidence is unchanged.
+
 Without a History target, `false` skips capture. With an independently configured target, set
 `omit_http_body_capture` only when History also discards bodies. An outage never disables capture.
 Pending bodies can outlive History's retention period while the sampler waits for handoff.
@@ -216,7 +223,7 @@ Changing the target cannot acknowledge the old target's pending rows. See the
 [evidence contract](SPEC.md#evidence-and-continuation) for replay and recovery.
 
 To check a backlog or verify that an old destination has drained, run this read-only query
-against the sampler database. It counts the stored JSON fragment bytes, excluding table overhead.
+against the sampler database. It counts the stored fragment bytes, excluding table overhead.
 
 ```sql
 SELECT destination, count(*) AS fragments, sum(octet_length(payload)) AS pending_bytes,

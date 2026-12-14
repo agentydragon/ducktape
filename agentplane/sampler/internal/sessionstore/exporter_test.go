@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/httpbody"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -452,6 +453,50 @@ func TestHTTPBodiesWaitForDurableHandoff(t *testing.T) {
 		}
 	}
 	checkPending(2)
+	canonical, err := json.Marshal(frame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := store.DB().QueryContext(ctx, `SELECT payload,original_bytes FROM sampler_http_body
+		WHERE session_id=$1 ORDER BY sequence`, session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fragmentIndex := 0
+	for rows.Next() {
+		var stored []byte
+		var originalBytes int
+		if err := rows.Scan(&stored, &originalBytes); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		start := fragmentIndex * BoundaryBytes
+		end := min(start+BoundaryBytes, len(canonical))
+		if start >= len(canonical) || originalBytes != end-start {
+			rows.Close()
+			t.Fatalf("stored fragment %d declares %d bytes, want %d", fragmentIndex, originalBytes, end-start)
+		}
+		decoded, err := httpbody.Decode(stored, originalBytes)
+		if err != nil || !bytes.Equal(decoded, canonical[start:end]) {
+			rows.Close()
+			t.Fatalf("stored fragment %d did not decode to the canonical JSON boundary: %v", fragmentIndex, err)
+		}
+		if bytes.Equal(stored, canonical[start:end]) || len(stored) >= originalBytes {
+			rows.Close()
+			t.Fatalf("stored fragment %d is not compressed: stored=%d original=%d", fragmentIndex, len(stored), originalBytes)
+		}
+		fragmentIndex++
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		t.Fatal(err)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if fragmentIndex != 2 {
+		t.Fatalf("stored %d compressed fragments, want 2", fragmentIndex)
+	}
 	original := read()
 	var payload []byte
 	var first uint64
@@ -523,6 +568,40 @@ func TestHTTPBodiesWaitForDurableHandoff(t *testing.T) {
 		if !proto.Equal(entry, expected) {
 			t.Fatalf("journal changed at cursor %d beyond releasing its body", entry.GetCursor())
 		}
+	}
+}
+
+func TestLegacyHTTPBodyRowsRemainReadable(t *testing.T) {
+	store := newTestStore(t)
+	store.httpBodyReleaseTarget = "history"
+	session := exportFixtureSession(t, store)
+	ctx := t.Context()
+	owner := claim(t, store, session)
+	intent, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame := protocol.WireBytes{Bytes: []byte("legacy uncompressed marker")}
+	evidence := ResponseEvidence{Store: store, Owner: owner, IntentID: intent}
+	if err := evidence.Record(ctx, frame, false); err != nil {
+		t.Fatal(err)
+	}
+	var sequence uint64
+	if err := store.DB().QueryRowContext(ctx, `SELECT sequence FROM sampler_http_body WHERE session_id=$1`, session.ID).Scan(&sequence); err != nil {
+		t.Fatal(err)
+	}
+	canonical, err := json.Marshal(frame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, store.DB(), `UPDATE sampler_http_body SET payload=$1,original_bytes=NULL WHERE session_id=$2`, canonical, session.ID)
+	entries, err := store.Events(ctx, session.ID, sequence-1, 1)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("read legacy body fragment: entries=%d err=%v", len(entries), err)
+	}
+	boundary := entries[0].GetEvent().GetBoundaryRecord()
+	if !bytes.Equal(boundary.GetPayload(), canonical) {
+		t.Fatalf("legacy body changed: got %q, want %q", boundary.GetPayload(), canonical)
 	}
 }
 

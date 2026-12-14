@@ -926,7 +926,11 @@ usage. Credentials and authentication headers are excluded. Parsing buffers are 
 per response. When [HTTP capture](README.md#provider-http-diagnostics) is enabled, the sampler
 also records received bytes before parsing, including incomplete SSE tails. A provider attempt
 uses the same capture setting throughout the call. Errors retain status metadata without a second
-copy of the HTTP body.
+copy of the HTTP body. Newly detached fragments are zstd-compressed in the sampler database with
+their original sizes recorded. Complete canonical `WireBytes` wrappers are compressed as decoded
+binary and rebuilt on read. Split or noncanonical fragments are compressed verbatim. Sampler reads
+and History export rehydrate exact bytes before digest validation. Rows from before this migration
+have a NULL size and remain uncompressed.
 Database operations are bounded by `database_operation_timeout_seconds` (or `rpc_timeout_seconds` when omitted) and the caller's earlier cancellation or
 deadline. Expiry does not establish the outcome of a dispatched effect.
 `executor_cleanup_timeout_seconds` bounds individual executor process and cell termination requests
