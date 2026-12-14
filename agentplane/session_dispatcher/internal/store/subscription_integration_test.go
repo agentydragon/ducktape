@@ -103,3 +103,28 @@ func TestLateSubscriptionDecision(t *testing.T) {
 		t.Fatalf("late decision advanced mailbox: %+v %v", mailbox, err)
 	}
 }
+
+func TestSubscriptionDecisionRollback(t *testing.T) {
+	ctx := t.Context()
+	const session = "session-rollback"
+	s := mailboxFixture(t, session)
+	id := pendingSubscription(t, s, session)
+	// Fail the final update after the entry and its cursor have been written.
+	if _, err := s.DB.ExecContext(ctx, "ALTER TABLE mailbox_subscription ADD CONSTRAINT stay_pending CHECK (accepted IS NULL)"); err != nil {
+		t.Fatal(err)
+	}
+	accept := SubscriptionDecision{Accepted: true}
+	if _, err := s.DecideSubscription(ctx, id, accept, testStoreCaller()); err == nil {
+		t.Fatal("decision unexpectedly committed")
+	}
+	mailbox, entries, err := s.MailboxEntriesAfter(ctx, session, 0, 10, ownerCaller())
+	if err != nil || mailbox.LastCursor != 0 || len(entries) != 0 {
+		t.Fatalf("partial commit: %+v %v %v", mailbox, entries, err)
+	}
+	if _, err := s.DB.ExecContext(ctx, "ALTER TABLE mailbox_subscription DROP CONSTRAINT stay_pending"); err != nil {
+		t.Fatal(err)
+	}
+	if entry, err := s.DecideSubscription(ctx, id, accept, testStoreCaller()); err != nil || entry.Cursor != 1 {
+		t.Fatalf("retry: %+v %v", entry, err)
+	}
+}
