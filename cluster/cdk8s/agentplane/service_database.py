@@ -7,6 +7,8 @@ from constructs import Construct
 
 from cluster.cdk8s.secret_ref import SecretRef
 
+READER_ROLE = "agentplane_reader"
+
 
 def role_secret_name(role: str) -> str:
     return f"postgres-{role.replace('_', '-')}"

@@ -154,6 +154,7 @@ from cluster.cdk8s.agentplane.model_selections import (
     model_configs,
 )
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE, kubernetes_accounts_namespace
+from cluster.cdk8s.agentplane.reader_tables import READER_TABLES
 from cluster.cdk8s.agentplane.sandbox_pod import (
     SECRET_NAME as SANDBOX_SECRET_NAME,
     TOOL_CONFIG_GRANT,
@@ -1129,6 +1130,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             resize_in_use_volumes=True,
             log_min_duration_statement="1s",
             http_body_monitor=True,
+            database_reader=READER_TABLES,
             # Trial LZ4 WAL compression for staging's raw WAL; keep checkpoint settings unchanged.
             wal_compression="lz4",
         ),
