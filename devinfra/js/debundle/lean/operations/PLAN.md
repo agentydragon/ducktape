@@ -8,7 +8,7 @@ actually write. A re-export alone earns no credit for placing an implementation.
 
 ## Progress and next steps (2026-12-14)
 
-**D1 is open.** [Devel at ba76a02a66](https://github.com/agentydragon/ducktape/commit/ba76a02a6639dd052ce97ec34007e6552c8d92e1)
+**D1 is open.** On [devel at b23bb6850b](https://github.com/agentydragon/ducktape/commit/b23bb6850b96f953c87ecc5f6914c77405c2fd22), the CLI
 checks the program decoded from staged files after template installation.
 The proofs use the final accepted names.
 
@@ -58,11 +58,16 @@ confirmation. An unanswered `begin` supplies no registration witness.
 [Node](retained_alias_test.mjs) detects a dropped `false` write that the
 `true` startup recording misses.
 
-**Next:** Prove both programs agree for every reply to `begin` without
-assuming registration is reached. Check the handle and continuation on
-approval, and the effects and exit on denial. Reject a changed write on
-denial even if approval still matches. An `unknown` on either branch
-blocks D1, even when both programs stop.
+In the [two-reply fixture](Operations/PrefixOutcomes.lean), a grant reaches
+registration and a denial throws first. The [reply tree](Operations/ReplyTree.lean)
+checks two direct host calls separated by one unit. A first throw ends the path.
+Before confirmation, every alternative must share the same state, result
+cell and remaining code. The test host records events in a list.
+
+**Next:** Extend the tree through retained callback reentry. Require the
+same handed slot and live cell on every branch. Reject a pre-confirmation
+write that depends on a future reply, even if each path passes alone.
+An unanswered request still blocks D1.
 
 **Exact swaps.** [Readback](Operations/GraphRealizationTest.lean) checks both
 exchanges when a literal array crosses two independent scalars in either
@@ -71,19 +76,15 @@ also permits an array to read an initialized numeric constant, including
 an imported alias, if both linked prefixes yield the same literal array.
 [Strict tests](graph_exchange_test.mjs) refuse crossing either supplier.
 
-For the **first two executable units** in either order, the
-[constant-call rule](../EsmSplit/CoreJS/ConstantCallSwap.lean) checks the
-linked binding and ordinary non-proxy closure: no parameters or arguments,
-just a numeric literal return. The callee, result and string marker occupy
-distinct cells. The swap holds in every admitted world at every fuel
-bound, including exhaustion.
-[Strict tests](all_outcomes_crossing_test.mjs) compare Node exports and
-refuse marker reads, throws and reassignment.
+The [constant-call rule](../EsmSplit/CoreJS/ConstantCallSwap.lean) swaps a
+zero-argument numeric literal return with an independent string initializer
+in either direction. It checks the linked binding and non-proxy closure
+at the start or after a prefix that isolates both. [Strict tests](all_outcomes_crossing_test.mjs)
+certify an unrelated write and refuse even a conditional replacement.
 
-**Next:** Prove the same binding still denotes the same closure after a
-nonempty prefix on every path reaching the pair. Certify an unrelated
-write first. Refuse a prefix that replaces the callee on just one branch,
-even if the recorded run keeps the original.
+**Next:** Allow a prefix to read the callee without replacing it. Prove
+identity on every path reaching the pair, including through aliases.
+Refuse a captured setter that changes the binding on just one branch.
 
 **Queued work.** The [job observer](../EsmSplit/CoreJS/JobObservation.lean)
 compares queue order and the heap reachable from jobs separately from the
@@ -102,15 +103,18 @@ the live cell, five promises and residual FIFO at each step.
 for a return and 34568 for a throw. If the last listener stops after
 dequeue, the FIFO is empty at 3456 but the delivery promise is pending.
 
-**Next:** Generalize the fixed trace to a bounded FIFO. Check each head
-against the actual pending promise and its resolvers. Require the final
-listener to finish and that same delivery promise to settle. Reject a
-same-valued substitute, a skipped job, a stop or exhausted fuel.
+[Bounded completion](Operations/GraphReadbackCompletion.lean) follows the
+public promise, listener and resolver even when unrelated jobs remain.
+The [suspending machine](Operations/OrderedMachine.lean) also checks an
+ordered split across an expression containing `await` (budget ≥ 8). Changed
+scopes support numeric constants and direct zero-argument calls.
+[After resumption](Operations/OrderedMachineTest.lean) it reads the live
+export and checks the original promise on fulfillment and caught rejection.
+The strict CLI still stops without publishing this fixture.
 
-The [discarded await](../EsmSplit/CoreJS/AwaitFulfillment.lean) has no result
-capability. [Settling its outer promise](../debug/queued_reaction/QueuedReaction/Resume.lean)
-with a Boolean leaves the next job runnable.
-These bounded checks do not establish general settlement or host scheduling.
+**Next:** Transfer the suspended continuation across a checked exchange.
+Require the original export cell and promise after resumption. Reject an
+equal-valued substitute, a lost continuation or an exhausted budget.
 
 ## Test inputs
 
@@ -215,11 +219,26 @@ still stops at the callback write. Its Node controls show a live callback
 and why sampling before and after startup can miss a temporary setter.
 
 Keep Zod’s public `parse` and `safeParse` comparisons separate from the
-observations bracketing startup. For Lodash, separate the
-[staging diagnostics](../../docs/acceptance_gaps.md#review-candidates-and-diagnostics)
-from runtime support. [Exact source readback](Operations/CallableSource.lean)
-compares UTF-16 slices in tests only. Exercise `Function.prototype.toString`
-on two ordinary closures differing only in a comment before retrying the bundle.
+observations bracketing startup.
+
+### Lodash publication gates
+
+The [669/669 measurement](../../docs/acceptance_gaps.md#lodash-startup)
+depends on supplied observations and a finite clock. The stock CLI stopped
+at 642 in that experiment. Keep `--placement-only` until these gates pass:
+
+1. **Proof.** Tie each live receiver’s site to its allocation and the exact
+   staged text. Carry [intrinsic dispatch](Operations/LiveClosureSource.lean)
+   through startup under the production semantics. Check the complete cached
+   source set within explicit work bounds. Reject stale or omitted rows.
+2. **Clock.** Justify the values and call order in the unmodified realm or
+   prove the result for every permitted clock trace. A forwarding proxy
+   can change the count. Reject missing or unused samples.
+3. **Acceptance.** Require the unchanged full split to pass the stock
+   `all-outcomes` and normal startup gates without preview flags. Load the
+   emitted entry and compare public API behavior. Require no output on refusal.
+
+### Package regressions
 
 Rerun the [unchanged workloads](#test-inputs) after each model change.
 For Zod and Lodash keep the full bundles, original one-group moves,
