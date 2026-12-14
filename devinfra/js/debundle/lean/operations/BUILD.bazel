@@ -40,6 +40,17 @@ py_test(
 )
 
 js_test(
+    name = "all_outcomes_crossing_test",
+    data = [
+        "exchange_checks.mjs",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "all_outcomes_crossing_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "adjacent_exchange_test",
     data = [
         "exchange_checks.mjs",
