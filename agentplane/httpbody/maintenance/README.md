@@ -84,6 +84,13 @@ memory-backed volume mounted read-only by both cleanup phases.
   bulk measurements. An in-flight transaction may finish. Stop or remove the Job with
   `staging_kubectl delete job http-body-prune --cascade=foreground --wait`.
 
+Before replacing a Job, check that its Pod has stopped too. Deleting a Job through a client
+that orphans dependents can leave the scan running after the Job name becomes available.
+Save the Job UID before stopping it. List Pods with
+`staging_kubectl get pods -l batch.kubernetes.io/job-name=http-body-prune` and compare
+their `batch.kubernetes.io/controller-uid` label with that UID. If a Pod remains from the
+stopped run, stop that exact Pod and wait for it to disappear before creating the next Job.
+
 Check the Job condition, both summaries and skipped ranges. Verify the result with a fresh
 preview. A restart scans from the beginning and leaves completed replacements intact.
 
