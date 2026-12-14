@@ -471,6 +471,11 @@ func TestReasonOfNamesStoredReasonsAndAnUnnamedOneAsUnknown(t *testing.T) {
 }
 
 func TestExactIdentityFilter(t *testing.T) {
+	selected := &egressadminpb.DecisionFilter{Scope: &egressadminpb.DecisionFilter_IdentitySelector{IdentitySelector: &identitypb.IdentitySelector{Uid: "incarnation"}}}
+	if got, err := subjectOf(selected); err != nil || got != (decision.Identity{UID: "incarnation"}) {
+		t.Fatalf("UID selector: %v, %v", got, err)
+	}
+
 	id := &identitypb.Identity{Uid: "incarnation"}
 	filter := &egressadminpb.DecisionFilter{Scope: &egressadminpb.DecisionFilter_ExactIdentity{ExactIdentity: id}}
 	if got, err := subjectOf(filter); err != nil || got != (decision.Identity{Name: id.Name, UID: id.Uid}) {

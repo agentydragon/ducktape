@@ -28,7 +28,7 @@ it("reads exact Identity snapshots, clears on disconnect, and cancels for a same
     );
   await act(async () => render("first"));
   expect(Object.fromEntries(fetch.served[0]!.url.searchParams)).toEqual({
-    "filter.exactIdentity.uid": "first",
+    "filter.identitySelector.uid": "first",
   });
   expect(container.textContent).toContain("across all Sandboxes using this incarnation");
   await act(async () =>
@@ -73,7 +73,7 @@ it("reads exact Identity snapshots, clears on disconnect, and cancels for a same
   await act(async () => render("second"));
   expect(fetch.served[0]?.signal?.aborted).toBe(true);
   expect(Object.fromEntries(fetch.served[1]!.url.searchParams)).toEqual({
-    "filter.exactIdentity.uid": "second",
+    "filter.identitySelector.uid": "second",
   });
   await act(async () => fetch.served[1]?.send({ snapshot: { decisions: [] } }));
   expect(container.textContent).toContain("No decisions yet.");
