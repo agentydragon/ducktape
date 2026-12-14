@@ -115,7 +115,7 @@ func TestIssueAndPullRequestSubjectsAreKeptApart(t *testing.T) {
 func TestDefaultFiltersMatchBySubjectLinkOrByCommit(t *testing.T) {
 	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
-	g.addRevisions(t, sub.Subject, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA})
+	g.addRevision(t, sub.Subject, commitA)
 
 	g.deliver(t, "check_run", withAction("created"), atCommit(commitA), labelled("check run not completed"))
 	g.deliver(t, "check_run", withAction("completed"), atCommit(commitA), labelled("check run"))
@@ -145,7 +145,7 @@ func TestWorkflowJobsMatchByCommitAndAction(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			g := newGitHubFixture(t)
 			sub := g.follow(t, g.source(subject, githubmodel.EventFilter{Event: githubmodel.EventWorkflowJob, Actions: []string{"completed"}}), "follow")
-			g.addRevisions(t, sub.Subject, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA})
+			g.addRevision(t, sub.Subject, commitA)
 
 			g.deliver(t, "workflow_job", withAction("in_progress"), atCommit(commitA), labelled("in progress"))
 			g.deliver(t, "workflow_job", withAction("completed"), atCommit(commitB), labelled("another commit"))
@@ -165,7 +165,7 @@ func TestBranchFollowsItsActivityAndCommitFollowsOnlyItsCI(t *testing.T) {
 			sub := g.follow(t, g.source(subject), "follow")
 			if name == "commit" {
 				// A fixed commit is the revision its refresh records.
-				g.addRevisions(t, sub.Subject, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA})
+				g.addRevision(t, sub.Subject, commitA)
 			}
 
 			g.deliver(t, "push", onBranch("devel"), atCommit(commitA), labelled("push"))
@@ -201,7 +201,7 @@ func TestACommitSeenLaterBringsInTheDeliveriesThatWaitedForIt(t *testing.T) {
 				// The check run before the subscription is no replay when the commit turns out to be the subject's.
 				g.deliver(t, "check_run", withAction("completed"), atCommit(commitB), labelled("before the subscription"))
 				sub := g.follow(t, g.source(subject), "follow")
-				g.addRevisions(t, sub.Subject, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA})
+				g.addRevision(t, sub.Subject, commitA)
 				if ciFirst {
 					g.deliver(t, "check_run", withAction("completed"), atCommit(commitB), labelled("check run of the new commit"))
 				} else {
@@ -366,13 +366,13 @@ func TestMatchingPagesAndLongRevisionHistoryAreNotCapped(t *testing.T) {
 	}
 }
 
-func TestPRMatchesOnlyBaseCIEvenWithALegacyForkGrant(t *testing.T) {
+func TestPRMatchesOnlyBaseCIWithAccessToBothRepositories(t *testing.T) {
 	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
 	fork := g.fork(1000)
 	grant := g.grant(t, g.installation+1, fork)
 	g.validate(t, grant)
-	g.legacyForkRevision(t, sub.Subject, fork, commitB)
+
 	g.deliver(t, "pull_request", withAction("synchronize"), onPullRequest(7), atCommit(commitB), labelled("fork head"))
 	g.deliver(t, "check_run", withAction("completed"), inRepository(fork.ID, fork.Name), atCommit(commitB),
 		inInstallation(grant.InstallationID), labelled("fork check"))

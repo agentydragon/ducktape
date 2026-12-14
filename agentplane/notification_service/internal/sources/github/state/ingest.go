@@ -49,7 +49,7 @@ type Projection struct {
 	HeadSHA *string
 	// Subjects are the subjects the event refers to, all in Repository.
 	Subjects []SubjectKey
-	// Revisions are the commits Subjects are seen at.
+	// Older workers read Revisions from queued receipts. Remove it after all consumers read HeadSHA.
 	Revisions []githubmodel.HeadRevision
 	// CheckRun and CommitStatus are native facts extracted from complete webhook payloads. Incomplete payloads
 	// remain raw deliveries and do not claim normalized coverage.
@@ -220,8 +220,10 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 			ON CONFLICT DO NOTHING`, key.RepositoryID, key.Kind, key.Key); err != nil {
 			return err
 		}
-		if _, err := AddRevisionsTx(ctx, tx, key, ingest.Revisions); err != nil {
-			return err
+		if ingest.HeadSHA != nil {
+			if _, err := AddRevisionTx(ctx, tx, key, *ingest.HeadSHA); err != nil {
+				return err
+			}
 		}
 	}
 	if err := invalidateChangedSubjects(ctx, tx, ingest); err != nil {

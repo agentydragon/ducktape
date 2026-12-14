@@ -487,9 +487,9 @@ func TestTypedCompletionRejectsAnotherResourceWithoutConsumingTheLease(t *testin
 			t.Errorf("%s completion accepted a check-run lease", name)
 		}
 	}
-	// A retained fork association and valid grant cannot expand this PR's CI scope.
+	// A valid grant on another repository cannot expand this PR's CI scope.
 	unrelated := g.grant(t, g.installation+1, g.fork(1))
-	g.legacyForkRevision(t, sub.Subject, g.fork(1), commitA)
+
 	run := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
 	other := run
 	other.RepositoryID = unrelated.RepositoryID

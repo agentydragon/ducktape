@@ -42,11 +42,10 @@ func TestTargetedWakeFollowsDirectLinksAndQualifiedRevisionsOnce(t *testing.T) {
 	other := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 8}), "other")
 	commit := g.follow(t, g.source(githubmodel.CommitSubject{SHA: commitA}), "commit")
 	branch := g.follow(t, g.source(githubmodel.BranchSubject{Name: "main"}), "branch")
-	base := githubmodel.Repository{ID: g.repository, Name: testRepositoryName}
 	fork := g.fork(42)
-	g.legacyForkRevision(t, pr.Subject, fork, commitA)
+
 	for _, sub := range []githubSubscription{other, commit, branch} {
-		g.addRevisions(t, sub.Subject, githubmodel.HeadRevision{Repository: base, SHA: commitA})
+		g.addRevision(t, sub.Subject, commitA)
 	}
 	g.parkFollowers(t)
 	observe := observeFanoutWakeups(t, g)
@@ -167,23 +166,15 @@ func TestTargetedNewPollAssociationRevealsEarlierBaseCIOnlyOnce(t *testing.T) {
 	g := routedFixture(t, "targeted")
 	source := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventWorkflowJob})
 	sub := g.follow(t, source, "follow")
-	base := githubmodel.Repository{ID: g.repository, Name: testRepositoryName}
 	g.parkFollowers(t)
 	g.deliver(t, "workflow_job", atCommit(commitA), withAction("completed"), labelled("early CI"))
 	g.checkSchedule(t, false, sub)
 	poll := func() {
 		t.Helper()
-		g.forcePullRequestRefreshDue(t, sub)
-		lease, err := g.state.Acquire(t.Context(), sub.Subject)
-		if err != nil || lease == nil {
-			t.Fatalf("acquire poll: %v, %v", lease, err)
-		}
-		fence := g.validate(t, g.access())
-		if err := g.state.CompleteSubject(t.Context(), *lease, []githubstate.AccessFence{fence}, githubstate.SubjectObservation{
-			Revisions: []githubmodel.HeadRevision{{Repository: base, SHA: commitA}},
-		}); err != nil {
-			t.Fatal(err)
-		}
+		g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
+			BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
+			State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
+		})
 	}
 	poll()
 	g.checkSchedule(t, true, sub)
@@ -226,7 +217,7 @@ func TestTargetedPollWakesSameHeadAcrossPullRequests(t *testing.T) {
 	g.observePullRequest(t, pr, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting})
 	g.checkSchedule(t, true, pr)
 	g.checkSchedule(t, false, other, unrelated)
-	g.addRevisions(t, other.Subject, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA})
+	g.addRevision(t, other.Subject, commitA)
 	g.drainAndRelease(t, other)
 	g.parkFollowers(t)
 	g.pollCheckRuns(t, pr.Subject, []githubmodel.CheckRun{checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")})
@@ -263,7 +254,7 @@ func (g githubFixture) drainAndRelease(t *testing.T, sub githubSubscription) {
 func TestEventShadowKeepsRealWakesAndCoalescesUntilDrain(t *testing.T) {
 	g := routedFixture(t, "targeted")
 	sub := g.follow(t, g.source(githubmodel.BranchSubject{Name: "devel"}, githubmodel.EventFilter{Event: githubmodel.EventPush}), "push-only")
-	g.addRevisions(t, sub.Subject, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA})
+	g.addRevision(t, sub.Subject, commitA)
 	g.parkFollowers(t)
 	g.deliver(t, "check_suite", atCommit(commitA))
 	if got := g.shadowCandidate(t, sub); !got.Valid || !got.Bool {

@@ -269,7 +269,7 @@ func TestSubjectRefreshIsNotRecordedUnderAGrantThatMovedOn(t *testing.T) {
 	if err != nil || lease == nil {
 		t.Fatalf("lease = %v, %v", lease, err)
 	}
-	requireDeferred(t, g.state.CompleteSubject(t.Context(), *lease, []AccessFence{base}, SubjectObservation{Revisions: []githubmodel.HeadRevision{{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA}}}))
+	requireDeferred(t, g.state.CompleteSubject(t.Context(), *lease, []AccessFence{base}, SubjectObservation{PullRequest: &githubmodel.PullRequestObservation{HeadSHA: commitA}}))
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_subject_revision WHERE repository_id = $1`, g.repository); got != 0 {
 		t.Errorf("%d revisions recorded under a stale fence, want none", got)
 	}
@@ -342,7 +342,7 @@ func TestSharedFailureFieldsAreConstrained(t *testing.T) {
 	}
 }
 
-func TestStatusUsesOnlyTheBoundAccessEvenWithLegacyForkAssociations(t *testing.T) {
+func TestStatusReportsOnlyTheBoundRepositoryAccess(t *testing.T) {
 	g := newFixture(t)
 	subject := g.subject(t, 7)
 	status := g.status(t, subject)
@@ -355,10 +355,6 @@ func TestStatusUsesOnlyTheBoundAccessEvenWithLegacyForkAssociations(t *testing.T
 
 	forkRepository := g.fork(1000)
 	fork := g.grant(t, g.installation+1, forkRepository)
-	// A grant on a repository that holds no revision of the subject is not the subject's.
-	g.grant(t, g.installation+2, g.fork(2000))
-	postgres.Exec(t, g.db, `INSERT INTO github_subject_revision (repository_id, kind, subject_key, head_repository_id, sha)
-		VALUES ($1, $2, $3, $4, $5)`, subject.RepositoryID, subject.Kind, subject.Key, forkRepository.ID, commitA)
 	g.validate(t, g.access())
 	forkLease, err := g.state.Acquire(t.Context(), fork)
 	if err != nil || forkLease == nil {

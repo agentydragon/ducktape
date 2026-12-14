@@ -55,7 +55,7 @@ func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Deli
 	about := "(d.event IN (" + strings.Join(ci, ", ") + `) AND EXISTS (
 		SELECT 1 FROM github_subject_revision r
 		WHERE r.repository_id = ` + repository + ` AND r.kind = ` + kind + ` AND r.subject_key = ` + key + `
-			AND r.head_repository_id = d.repository_id AND r.sha = d.head_sha))`
+			AND r.sha = d.head_sha))`
 	if match.Subject.Kind != "commit" {
 		about = `EXISTS (
 		SELECT 1 FROM github_delivery_subject ds
@@ -150,10 +150,8 @@ func TestSubjectFirstDeliveryPagesMatchDeliveryFirstQuery(t *testing.T) {
 		model.EventFilter{Event: model.EventCheckRun, Actions: []string{"completed"}},
 	)
 	sub := g.follow(t, source, "subject-first-parity")
-	g.addRevisions(t, sub.Subject,
-		model.HeadRevision{Repository: model.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA},
-	)
-	g.legacyForkRevision(t, sub.Subject, fork, commitB)
+	g.addRevision(t, sub.Subject, commitA)
+
 	g.validate(t, secondBaseGrant)
 	g.validate(t, forkGrant)
 
@@ -239,9 +237,7 @@ func TestSubjectFirstDeliveryPagesMatchDeliveryFirstQuery(t *testing.T) {
 func TestSubjectFirstDeliveryPagesPreserveCommitObservationSuppression(t *testing.T) {
 	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(model.PullRequestSubject{Number: 7}), "subject-first-observations")
-	g.addRevisions(t, sub.Subject, model.HeadRevision{
-		Repository: model.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA,
-	})
+	g.addRevision(t, sub.Subject, commitA)
 	rawCheck := g.deliver(t, "check_run", withAction("completed"), atCommit(commitA), labelled("raw check"))
 	generatedCheck := g.deliver(t, "check_run", withAction("completed"), atCommit(commitA), labelled("generated check"))
 	postgres.Exec(t, g.db, `UPDATE github_delivery SET commit_normalized = true WHERE app_id = $1 AND delivery_id = $2`,
