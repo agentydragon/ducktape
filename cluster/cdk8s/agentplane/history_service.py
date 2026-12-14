@@ -105,7 +105,12 @@ class HistoryService(Construct):
             serves=[endpoint],
             container="history-service",
             image=f"{_IMAGE}:unset",
-            env_variables={"AGENTPLANE_HISTORY_SERVICE_DATABASE_URL": database_url, **(container_env or {})},
+            env_variables={
+                "AGENTPLANE_HISTORY_SERVICE_DATABASE_URL": database_url,
+                "OTEL_METRICS_EXPORTER": EnvValue.from_value("otlp"),
+                "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": EnvValue.from_value("cumulative"),
+                **(container_env or {}),
+            },
             readiness=health.readiness(),
             liveness=health.liveness(),
             startup=health.startup(failure_threshold=180),

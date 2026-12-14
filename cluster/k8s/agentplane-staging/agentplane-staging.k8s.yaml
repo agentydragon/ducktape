@@ -5367,6 +5367,10 @@ spec:
                 secretKeyRef:
                   key: uri
                   name: postgres-sandbox-service
+            - name: OTEL_METRICS_EXPORTER
+              value: otlp
+            - name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE
+              value: cumulative
             - name: OTEL_SERVICE_NAME
               value: history-service
             - name: OTEL_RESOURCE_ATTRIBUTES

@@ -56,6 +56,17 @@ def _admits(policy: dict[str, Any], *, source: str, port: int) -> bool:
     )
 
 
+def test_history_export_destination_metrics(staging_manifests: list[dict[str, Any]]) -> None:
+    deployment = find_resource(staging_manifests, "Deployment", history_service.NAME)
+    container = one(deployment["spec"]["template"]["spec"]["containers"])
+    env = {entry["name"]: entry.get("value") for entry in container["env"]}
+    assert env["OTEL_SERVICE_NAME"] == "history-service"
+    assert env["OTEL_METRICS_EXPORTER"] == "otlp"
+    assert env["OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE"] == "cumulative"
+    assert env["OTEL_EXPORTER_OTLP_PROTOCOL"] == "grpc"
+    assert env["OTEL_EXPORTER_OTLP_ENDPOINT"]
+
+
 def test_central_sampler_workload_and_cross_service_grants(staging_manifests: list[dict[str, Any]]) -> None:
     namespace = staging.ENV.namespace
     assert find_resource(staging_manifests, "Database", "central-sampler")["spec"]["databaseReclaimPolicy"] == "retain"
