@@ -17,27 +17,15 @@ import (
 // or an invalidating event obtains a new observation.
 var mergeabilityRetries = [...]time.Duration{5 * time.Second, 15 * time.Second, 45 * time.Second, time.Minute}
 
-// observePullRequest runs under the subject lease and access fences checked by CompleteSubject. Its event and
+// observePullRequest runs under the subject lease and access fence checked by CompleteSubject. Its event and
 // observation commit together; mailbox fan-out can retry independently without losing a transition.
-func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction.Tx, subject SubjectKey, fences []AccessFence, observation githubmodel.PullRequestObservation, at time.Time, changed *bool) error {
-	if subject.Kind != "pull_request" || len(fences) == 0 {
-		return errors.New("a pull request observation needs its subject and repository access fence")
+func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction.Tx, subject SubjectKey, access AccessKey, observation githubmodel.PullRequestObservation, at time.Time, changed *bool) error {
+	if subject.Kind != "pull_request" {
+		return errors.New("a pull request observation requires a pull request subject")
 	}
 	number, err := strconv.ParseInt(subject.Key, 10, 64)
 	if err != nil {
 		return err
-	}
-	var access AccessKey
-	foundAccess := false
-	for _, fence := range fences {
-		if fence.Key.RepositoryID == subject.RepositoryID {
-			access = fence.Key
-			foundAccess = true
-			break
-		}
-	}
-	if !foundAccess {
-		return errors.New("pull request observation access does not match its repository")
 	}
 	if err := observation.Validate(); err != nil {
 		return err

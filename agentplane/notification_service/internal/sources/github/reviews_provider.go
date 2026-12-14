@@ -36,6 +36,6 @@ func (p *Provider) refreshReviews(ctx context.Context, subject githubstate.Subje
 		if err != nil {
 			return p.refreshFailed(ctx, lease, err)
 		}
-		return p.state.CompleteReviews(ctx, lease, []githubstate.AccessFence{fence}, reviews)
+		return p.state.CompleteReviews(ctx, lease, fence, reviews)
 	})
 }
