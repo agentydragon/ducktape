@@ -333,3 +333,30 @@ test("batch and phase splits keep retained readers and writers on the exported c
     assert.deepEqual(await exercise(path.join(out, source)), original);
   }
 });
+
+test("check existing module imports on the batch and reject them on child moves", () => {
+  const input = path.join(tmp, "imports.mjs");
+  writeFileSync(input, "const a = 6; export const result = a + 1;");
+  const move = { source: "imports.mjs", target: "part.mjs", units: [0] };
+  const imports = { "imports.mjs": ["part.mjs", "missing.mjs"] };
+  const valid = { op: "batch", moves: [move], imports: { "imports.mjs": ["part.mjs"] } };
+  const { out } = certified("valid-imports", [valid], input);
+  assert.equal(observe(path.join(out, "part.mjs")), '["a"] {"a":6}\n');
+  for (const [name, fields] of [
+    ["missing", imports],
+    ["empty", {}],
+  ]) {
+    const child = { ...move, imports: fields };
+    const { status, verdict } = split("child-imports-" + name, [{ op: "batch", moves: [child] }], input);
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.match(verdict.reason, /move 1: .*imports.*batch level/);
+  }
+  for (const [name, operation] of [
+    ["standalone", { ...move, imports }],
+    ["batch", { op: "batch", moves: [move], imports }],
+  ]) {
+    const { status, verdict } = split("bad-imports-" + name, [operation], input);
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.match(verdict.reason, /missing\.mjs/);
+  }
+});

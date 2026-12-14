@@ -81,7 +81,7 @@ requires exact CoreJS equivalence and normal startup in the model. Use
         "frame_map": attr.bool(doc = "Include checked constructor locations and artifact digests in the verdict."),
         "host_promises": attr.string_list(doc = "Deployment host promises accepted by Operations."),
         "keep_going": attr.bool(doc = "Publish the accepted moves when Operations reports partial success."),
-        "modules": attr.label_list(allow_files = [".yaml", ".yml"], mandatory = True, doc = "Authored module YAML files."),
+        "modules": attr.label_list(allow_files = [".yaml"], mandatory = True, doc = "Authored module YAML files."),
         "modules_root": attr.string(mandatory = True, doc = "Directory containing modules, relative to this BUILD package."),
         "placement_only": attr.bool(doc = "Materialize a placement experiment without requiring the startup certificate."),
         "rename_members": attr.bool(doc = "Apply authored member renames."),
