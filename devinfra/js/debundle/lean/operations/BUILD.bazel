@@ -2600,7 +2600,10 @@ lean_library(
 lean_proof_test(
     name = "retained_alias_axioms_test",
     modules = ["Operations.RetainedAlias"],
-    required_theorems = ["EsmSplit.Approaches.Operations.RetainedAlias.transfer"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.RetainedAlias.ofReplies",
+        "EsmSplit.Approaches.Operations.RetainedAlias.transfer",
+    ],
     deps = [":operations_retained_alias"],
 )
 
@@ -2621,7 +2624,10 @@ lean_library(
 lean_proof_test(
     name = "exchange_cut_axioms_test",
     modules = ["Operations.ExchangeCut"],
-    required_theorems = ["EsmSplit.Approaches.Operations.ExchangeCut.Checked.reaches"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ExchangeCut.Checked.reaches",
+        "EsmSplit.Approaches.Operations.ExchangeCut.Checked.replies",
+    ],
     deps = [":operations_exchange_cut"],
 )
 

@@ -85,6 +85,31 @@ def check {p q : Program} (pair : CheckedProbePair p q) (count : Nat) : Except S
     by unfold executableUnits; exact split us,
     by unfold executableUnits; rw [OrderedRegion.sameUnits_capture same]; exact split vs, runs⟩
 
+private theorem same : ∀ units : List LinkedUnit, SameUnits units units
+  | [] => .nil
+  | (_, stmt, env) :: rest => .cons ⟨rfl, rfl, Agree.refl stmt.free env⟩ (same rest)
+
+/-- Transfer every finite retained conversation for the installed program
+from the source cut alone. A propagated host failure ends at the reply
+state; only a return resumes the suffix containing confirmation. -/
+theorem Checked.replies {state : GraphState} {actual : Except String Program}
+    (proof : Checked state.installed state.layout.installed)
+    (readback : state.Readback false actual)
+    {output : Program}
+    (installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok output)
+    {w : World} {n : Nat} {site : TerminalCall} {rest : List LinkedUnit}
+    {s : State w} {host : String} {a : Addr} {o : Obj}
+    (outside : site.id ∉ proof.left.map LinkedUnit.id)
+    (hit : Reaches state.installed state.startupDisplay callFn (n + 2) site.id
+      (site.withRest callFn n rest) s)
+    (callee : site.callee = .host host) (arg : site.argument = .obj a)
+    (route : hostFallback s host a) (allocated : s.objAt a = some o) :
+    RetainedReplyTransfer (source := state.installed) (candidate := output)
+      state.startupDisplay n site rest s host a o := by
+  rw [Except.ok.inj (installed.symm.trans readback.installed)]
+  exact matchedReaches_retainedReplies hit (proof.reaches outside hit) (same rest)
+    callee arg route allocated
+
 end EsmSplit.Approaches.Operations.ExchangeCut
 
 end
