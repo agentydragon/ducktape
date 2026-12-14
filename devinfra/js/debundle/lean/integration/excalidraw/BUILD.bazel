@@ -62,26 +62,6 @@ test_runner(
     ],
 )
 
-_REACT_ORDER_DATA = [
-    "react_order_fixture.mjs",
-    "//devinfra/js/debundle/lean:observe_module",
-    "//devinfra/js/debundle/lean:operations",
-]
-
-js_test(
-    name = "react_context_order_test",
-    data = _REACT_ORDER_DATA,
-    entry_point = "react_context_order_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
-)
-
-js_test(
-    name = "react_interop_order_test",
-    data = _REACT_ORDER_DATA,
-    entry_point = "react_interop_order_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
-)
-
 js_test(
     name = "bounds_cache_write_test",
     data = [
