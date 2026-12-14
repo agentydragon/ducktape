@@ -119,7 +119,7 @@ from agentplane.system_tests.driver.native_auth import (
 )
 from agentplane.system_tests.k3s.namespaces import CREDENTIALS_NAMESPACE, NAMESPACE
 from agentplane.system_tests.vm import block_storage, configuration as vm_configuration, guest_root
-from cluster.cdk8s import agent_access_profiles as access, public_web_pki
+from cluster.cdk8s import public_web_pki
 from cluster.cdk8s.agentplane import (
     actions,
     app as app_component,
@@ -1069,13 +1069,6 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         secret_name="policy-manager-test-workload-tls",
         uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     )
-    tool_config_grant = sandbox_pod.tool_config_grant(NAMESPACE)
-    PolicySet(
-        chart,
-        f"policy-set-{sandbox_pod.TOOL_CONFIG_GRANT}",
-        metadata=ApiObjectMetadata(name=sandbox_pod.TOOL_CONFIG_GRANT, namespace=NAMESPACE),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=access.rules_for_grants([tool_config_grant]))),
-    )
     controller = policy_controller.PolicyController(
         chart,
         "policy-controller",
@@ -1109,7 +1102,7 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         "policy-controller-rbac",
         env,
         account=controller.account,
-        assignable_grants=[tool_config_grant],
+        assignable_grants=[],
         accounts_namespace=kubernetes_accounts_namespace(NAMESPACE),
         workload_namespaces={NAMESPACE},
     )
