@@ -3,6 +3,7 @@ module
 import Operations.GraphRetainedReply
 import Operations.GraphRetainedReplyReadback
 import Operations.GraphRealization
+import Operations.NormalExport
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.LinkedBehavior
 import EsmSplit.CoreJS.OpenCall
@@ -640,6 +641,7 @@ private def checkRetainedCrossingCut : IO Unit := do
     simp [HostPromise.Worlds]
   let sourceQuietReach ← reachRegistration graph.installed (w := noReentryWorld) (display := display)
   let crossedQuietReach ← reachRegistration crossed (w := noReentryWorld) (display := display)
+  let admitted : ∀ w, HostPromise.Worlds [] w := by simp [HostPromise.Worlds]
   match (runProgram noReentryWorld display 128 graph.installed,
       runProgram noReentryWorld display 128 crossed) with
   | (.ok () sourceFinal, .ok () crossedFinal) =>
@@ -656,6 +658,8 @@ private def checkRetainedCrossingCut : IO Unit := do
         publicValue crossed crossedFinal "result" == some (.bool true) do
       throw (IO.userError "the no-reentry near miss did not preserve the public recording")
   | _ => throw (IO.userError "the no-reentry near miss did not complete")
+  if (NormalExport.refute? (admitted noReentryWorld) display graph.installed crossed "sampled" 128).isSome then
+    throw (IO.userError "the quiet recording incorrectly refuted normal equivalence for sampled")
 
   let _reentryAdmitted : HostPromise.Worlds [] (replyWorld false) := by
     simp [HostPromise.Worlds]
@@ -682,6 +686,17 @@ private def checkRetainedCrossingCut : IO Unit := do
         publicValue crossed crossedFinal "result" == some (.bool true) do
       throw (IO.userError "reentry did not distinguish the public live-read initializer")
   | _ => throw (IO.userError "the reentrant registration did not complete normally")
+  let some mismatch := NormalExport.refute? (admitted (replyWorld false)) display
+      graph.installed crossed "sampled" 128
+    | throw (IO.userError "the reentrant reply did not refute normal equivalence for sampled")
+  unless mismatch.left.world.state == ["register", "callback-threw"] &&
+      mismatch.right.world.state == mismatch.left.world.state &&
+      mismatch.before == .bool false && mismatch.after == .bool true do
+    throw (IO.userError "the sampled refutation did not preserve the shared interaction history and values")
+  let _normal : ¬ ScheduleEquivalent .normalCompletion (HostPromise.Worlds []) graph.installed crossed :=
+    mismatch.notNormalEquivalent
+  let _allOutcomes : ¬ ScheduleEquivalent .allOutcomes (HostPromise.Worlds []) graph.installed crossed :=
+    mismatch.notAllOutcomes
 
   -- The host can also throw after the same real callback write. The original
   -- has an initialized public sample; the crossed candidate leaves that cell
@@ -714,6 +729,8 @@ private def checkRetainedCrossingCut : IO Unit := do
         crossedThrow.world.state == ["register", "callback-threw"] &&
         sourceThrow.world.handed[0]? == some sourceThrowReach.address &&
         crossedThrow.world.handed[0]? == some crossedThrowReach.address &&
+        publicValue graph.installed sourceThrow "live" == some (.bool true) &&
+        publicValue crossed crossedThrow "live" == some (.bool true) &&
         sourceThrow.cellAt sourceSampled == some ⟨some (.bool false), false⟩ &&
         crossedThrow.cellAt crossedSampled == some ⟨none, false⟩ &&
         sourceThrow.cellAt sourceResult == some ⟨none, false⟩ &&

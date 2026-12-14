@@ -2400,6 +2400,7 @@ executable_test(
     deps = [
         ":operations_graph_realization",
         ":operations_graph_retained_reply_readback",
+        ":operations_normal_export",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_open_call",
@@ -2417,6 +2418,7 @@ test_runner(
     deps = [
         ":operations_graph_realization",
         ":operations_graph_retained_reply_readback",
+        ":operations_normal_export",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_open_call",
