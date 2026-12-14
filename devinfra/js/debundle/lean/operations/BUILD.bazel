@@ -3003,6 +3003,7 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_source_evidence_replay",
+        ":operations_source_replay_world",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
     ],

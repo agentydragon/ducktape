@@ -34,6 +34,22 @@ for (const [dir, label] of [
   assert.equal(mod.custom, "override");
   assert.equal(mod.order, "gao");
 }
-for (const name of ["omitted", "fuel", "stale", "tamper", "edited", "wrong", "stripped", "mismatch", "earlier"]) {
+const captured = await import(pathToFileURL(path.join(root, "capture", "entry.mjs")).href);
+assert.equal(captured.read(), 7);
+assert.equal(Function.prototype.toString.call(captured.read), "function () { return initial; }");
+assert.equal(captured.sibling, "function () { /* 🌱 R */ return 7; }");
+for (const name of [
+  "omitted",
+  "fuel",
+  "stale",
+  "tamper",
+  "edited",
+  "wrong",
+  "stripped",
+  "mismatch",
+  "earlier",
+  "capture-edited",
+  "stale-graph",
+]) {
   assert.equal(existsSync(path.join(root, name)), false, name);
 }
