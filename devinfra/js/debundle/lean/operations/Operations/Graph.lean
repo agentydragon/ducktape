@@ -1355,9 +1355,57 @@ private def evaluationUnits (p : Program) : List Nat :=
 def GraphState.startupUnits (state : GraphState) : List Nat :=
   evaluationUnits (state.together state.parts)
 
-/-- Preserve the caller's existing requests and make each startup phase request
-its predecessor, even if their only dependency is the order of their effects.
-Infer named dependencies from the final placement, after all units have owners. -/
+/-- Keep the original source in the chain at its remaining body. The final
+continuation is a new request immediately before each existing request for the
+source, so taking that edge still reaches every member of the chain. -/
+private def GraphState.phaseOrders (state : GraphState) (before : Program) (source : String)
+    (original : List String) (phases : List StartupPhase) (planned : Array GraphPart) :
+    Except Refusal (List (String × List String)) := do
+  let graph := state.together planned
+  let units (name : String) := ((graph.find name).map (·.body.map Prod.fst)).getD []
+  -- The entry has no importer to route through a continuation. Check its
+  -- original order directly so a refusal still identifies the first mismatch.
+  let retained := if source == state.entry then [] else units source
+  let (prefixPhases, continuation) ← match retained with
+    | [] => pure (phases, [])
+    | first :: rest => do
+      let last := rest.getLast?.getD first
+      let prefixPhases := phases.takeWhile fun phase => (units phase.target).all (· < first)
+      let continuation := phases.drop prefixPhases.length
+      if continuation.all (fun phase => (units phase.target).all (· > last)) then
+        unless continuation.isEmpty do
+          unless state.parts.any (·.file.name == source) do
+            throw (Refusal.ofReason "a retained startup interval requires an original source module")
+        pure (prefixPhases, continuation)
+      else pure (phases, [])
+  let dependencies := fun (name : String) =>
+    ((graph.find name).map fun m => m.imports.map (·.source)).getD []
+  let chain := prefixPhases.map (·.target) ++ [source] ++ continuation.map (·.target)
+  let mut orders := []
+  let mut predecessor : Option String := none
+  for name in chain do
+    let originalRequests := if name == source then original else []
+    let order := (originalRequests ++ predecessor.toList ++ dependencies name).eraseDups
+    orders := (name, order) :: orders
+    predecessor := some name
+  if let some last := continuation.getLast? then
+    let mut routed := false
+    let loaded := before.evalOrder
+    for importer in before.modules do
+      let requests := (importer.imports.map (·.source)).eraseDups
+      if importer.name != source && requests.contains source then
+        -- A previous batch or phase already fixed this request list.
+        if state.parts.any (·.declared.contains importer.name) then
+          throw (Refusal.ofReason s!"{importer.name}: startup continuation would change declared imports")
+        let order := requests.flatMap fun request =>
+          if request == source then [last.target, source] else [request]
+        orders := (importer.name, order) :: orders
+        routed := routed || loaded.contains importer.name
+    unless routed do
+      throw (Refusal.ofReason "startup continuations require a reachable static importer of the source")
+  return orders
+
+/-- Check the proposed import edges against the complete original evaluation order. -/
 def GraphState.extractPhases (state : GraphState) (existing : List String) (source : String)
     (phases : List StartupPhase) : Except Refusal { next : GraphState // next.startupUnits = state.startupUnits } := do
   if phases.isEmpty then throw (Refusal.ofReason "expected at least one startup phase")
@@ -1367,16 +1415,8 @@ def GraphState.extractPhases (state : GraphState) (existing : List String) (sour
   let requests := phases.map (StartupPhase.move source)
   let (planned, _) ← (state.planAll state.parts existing requests false).mapError
     fun (k, why) => ({ reason := s!"phase {k}: {why}", implicated := some [k], planned := true } : Refusal)
-  let graph := state.together planned
-  let dependencies := fun (name : String) =>
-    ((graph.find name).map fun m => m.imports.map (·.source)).getD []
-  let mut orders := []
-  let mut predecessor : Option String := none
-  for phase in phases do
-    orders := (phase.target, (predecessor.toList ++ dependencies phase.target).eraseDups) :: orders
-    predecessor := some phase.target
-  let order := ((fromModule.imports.map (·.source)) ++ predecessor.toList ++ dependencies source).eraseDups
-  let declared ← (declare planned ((source, order) :: orders)).mapError Refusal.ofReason
+  let orders ← state.phaseOrders before source (fromModule.imports.map (·.source)) phases planned
+  let declared ← (declare planned orders).mapError Refusal.ofReason
   let parts ← (state.settle declared).mapError (·.toRefusal .importList)
   let after := state.together parts
   let originalOrder := evaluationUnits before
