@@ -116,27 +116,20 @@ storage code it would retire. Keeping the stopgap is an available outcome.
 ## Design work
 
 The [architecture review](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
-leaves long-term journal ownership open. The append experiment preserves today's event contract.
+leaves long-term journal ownership open. Direct packing preserves the event contract.
 
 ### Avoid writing History events twice
 
-[Append](../history_service/internal/storage/store.go) inserts each event, then
-[seals the tail](../history_service/internal/storage/pack.go) by writing a compressed block and
-deleting its input rows. Start with `BOUNDARY_RECORD`. It carries most of the sampler evidence
-and is outside the native delta kinds that History settles.
+[History append](../history_service/internal/storage/store.go) now settles the pending batch
+against the durable prefix and [writes complete blocks directly](../history_service/internal/storage/pack.go)
+for every configured kind. Each append persists its own unfinished tail. A later append that
+completes a block still deletes the ordinary rows it consumes.
 
-1. Under the existing Session lock, validate source, duplicate bytes and cursor order as today.
-   Combine the eligible persisted tail with the new frames of that kind in cursor order. Keep
-   actual cursors and sizes since other kinds can be interleaved. Check repeats within the same
-   append against the pending frames too.
-2. Insert complete, beneficial blocks directly in the current format. Delete only the old rows
-   they consumed. Persist new leftovers, oversized frames and poor compression candidates as
-   ordinary rows. A size comparison for unwritten rows needs an estimate of PostgreSQL compression.
-   Check that estimate against real table sizes. Never wait for another RPC to fill a block.
-3. Keep settlement, cursor advancement and notification in the append transaction. Test a partial
-   tail spanning batches, conflicting replay, a failed commit and a lost acknowledgement. Verify
-   filtered reads inside a block and the rebuilt Thread. Compare WAL per event, relation bytes,
-   lock time and append latency on identical input before extending to other kinds.
+Measure WAL per event by append size and event kind across checkpoints. Compare table, index
+and TOAST growth, Session lock time and append latency. The estimate for unwritten rows uses
+wire length, so check large compressible frames against PostgreSQL’s actual storage costs.
+Use the distribution of small appends to evaluate any further batching. Preserve timely
+acknowledgements, exact replay, filtered reads and rebuilt Threads.
 
 ### Make raw HTTP capture optional
 
