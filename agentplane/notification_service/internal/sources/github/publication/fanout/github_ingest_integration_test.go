@@ -288,7 +288,7 @@ func TestSubjectKeepsEveryCommitItHasBeenSeenAt(t *testing.T) {
 	g := newGitHubFixture(t)
 	g.deliver(t, "pull_request", withAction("synchronize"), onPullRequest(7), atCommit(commitB))
 	// A delayed, older observation does not replace the newer one.
-	g.deliver(t, "pull_request", withAction("synchronize"), onPullRequest(7), atCommit(commitA), inFork(g.repository+1, "test-fork-owner/test-repo"))
+	g.deliver(t, "pull_request", withAction("synchronize"), onPullRequest(7), atCommit(commitA))
 	g.deliver(t, "check_run", withAction("completed"), onPullRequest(7), atCommit(commitB))
 
 	rows, err := g.db.QueryContext(t.Context(), `
@@ -313,9 +313,6 @@ func TestSubjectKeepsEveryCommitItHasBeenSeenAt(t *testing.T) {
 	want := []string{commitA, commitB}
 	if !slices.Equal(got, want) {
 		t.Errorf("revisions = %v, want %v", got, want)
-	}
-	if got := postgres.Count(t, g.db, "SELECT count(*) FROM github_repository WHERE repository_id = $1", g.repository+1); got != 0 {
-		t.Error("a legacy receipt registered the fork")
 	}
 }
 

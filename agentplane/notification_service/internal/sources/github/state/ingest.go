@@ -49,8 +49,6 @@ type Projection struct {
 	HeadSHA *string
 	// Subjects are the subjects the event refers to, all in Repository.
 	Subjects []SubjectKey
-	// Older workers read Revisions from queued receipts. Remove it after all consumers read HeadSHA.
-	Revisions []githubmodel.HeadRevision
 	// CheckRun and CommitStatus are native facts extracted from complete webhook payloads. Incomplete payloads
 	// remain raw deliveries and do not claim normalized coverage.
 	CheckRun     *githubmodel.CheckRun

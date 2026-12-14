@@ -163,14 +163,6 @@ func onBranch(name string) deliveryOption { return aboutSubject("branch", name) 
 func atCommit(sha string) deliveryOption {
 	return func(i *githubstate.Ingest) {
 		i.HeadSHA = &sha
-		i.Revisions = append(i.Revisions, githubmodel.HeadRevision{Repository: *i.Repository, SHA: sha})
-	}
-}
-
-// inFork simulates a receipt queued by a replica that also associated the PR with its fork.
-func inFork(id int64, name string) deliveryOption {
-	return func(i *githubstate.Ingest) {
-		i.Revisions = append(i.Revisions, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: id, Name: name}, SHA: *i.HeadSHA})
 	}
 }
 
