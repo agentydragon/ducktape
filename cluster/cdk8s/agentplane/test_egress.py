@@ -79,6 +79,21 @@ def test_egress_proxy_settings_and_credentials(staging_manifests: list[dict[str,
     }
 
 
+def test_postgres_server_cas_are_in_the_proxy_upstream_bundle(staging_manifests: list[dict[str, Any]]) -> None:
+    pod = find_resource(staging_manifests, "Deployment", "egress")["spec"]["template"]["spec"]
+    ca = one(v for v in pod["volumes"] if v["name"] == "upstream-ca")["configMap"]["name"]
+    bundle = find_resource(staging_manifests, "Bundle", ca)
+    assert [src["secret"] for src in bundle["spec"]["sources"] if "secret" in src] == [
+        {"name": "agentplane-plaid-postgres-ca", "key": "ca.crt"},
+        {"name": "agentplane-staging-postgres-ca", "key": "ca.crt"},
+    ]
+    # Keep database trust out of the interception bundle distributed to Sandboxes.
+    runner = find_resource(staging_manifests, "Bundle", staging.ENV.egress.ca_secret_name)
+    assert not any(
+        src.get("secret", {}).get("name") == "agentplane-staging-postgres-ca" for src in runner["spec"]["sources"]
+    )
+
+
 def test_staging_requires_the_tls_hop(staging_manifests: list[dict[str, Any]]) -> None:
     deployment = find_resource(staging_manifests, "Deployment", "egress")
     proxy = one(

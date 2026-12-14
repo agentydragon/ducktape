@@ -25,8 +25,14 @@ func (s *Service) GetActionPolicy(ctx context.Context, request *action_servicepb
 		viewer = policyview.Operator
 	}
 	account, identity := request.GetSubject(), request.GetIdentity()
-	selector := request.GetIdentitySelector()
-	if selector != nil && (identity != nil || account != nil) {
+	selectedUID := request.IdentityUid
+	if selector := request.GetIdentitySelector(); selector != nil {
+		if selectedUID != nil {
+			return nil, invalidRequest("set only one policy selector")
+		}
+		selectedUID = &selector.Uid
+	}
+	if selectedUID != nil && (identity != nil || account != nil) {
 		return nil, invalidRequest("set only one policy selector")
 	}
 	switch {
@@ -37,10 +43,10 @@ func (s *Service) GetActionPolicy(ctx context.Context, request *action_servicepb
 			return nil, invalidRequest("subject must set a valid ServiceAccount namespace and name")
 		}
 		subject = reader.ServiceAccount{Namespace: account.GetNamespace(), Name: account.GetName()}
-	case identity != nil || selector != nil:
+	case identity != nil || selectedUID != nil:
 		raw := identity.GetUid()
-		if selector != nil {
-			raw = selector.GetUid()
+		if selectedUID != nil {
+			raw = *selectedUID
 		}
 		uid, err := uuid.Parse(raw)
 		if (identity.GetName() != "" && len(validation.IsDNS1123Subdomain(identity.GetName())) != 0) || err != nil || uid == uuid.Nil || uid.String() != raw {

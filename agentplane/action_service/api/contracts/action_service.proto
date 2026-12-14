@@ -416,12 +416,13 @@ enum ExecutionProfileMode {
 }
 
 message GetActionPolicyRequest {
-  // Set at most one of `subject`, `identity`, and `identity_selector`. Omit all three to read the authenticated workload's policy.
+  // Set at most one of `subject`, `identity`, `identity_selector`, and `identity_uid`. Omit all to read the authenticated workload's policy.
   // A ServiceAccount selector requires a namespace and name.
   agentplane.proto.ServiceAccount subject = 1;
   // Select by exact Identity UID (a canonical UUID). A supplied name must also match.
   agentplane.proto.Identity identity = 2;
   agentplane.proto.IdentitySelector identity_selector = 3;
+  optional string identity_uid = 4;
 }
 
 message GetActionPolicyResponse {

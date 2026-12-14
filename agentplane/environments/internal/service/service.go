@@ -139,6 +139,7 @@ func (s *Service) ResumeEnvironment(ctx context.Context, request *environmentpb.
 	}
 	request = proto.CloneOf(request)
 	request.Environment = nil
+	request.EnvironmentUid = ""
 	request.Target = target
 	return s.lifecycle.ResumeEnvironment(ctx, request)
 }
@@ -160,8 +161,11 @@ func (s *Service) WakeEnvironment(ctx context.Context, request *environmentpb.Wa
 		return nil, err
 	}
 	request.Environment = nil
+	request.EnvironmentUid = ""
 	request.Target = target
-	if selector := request.GetRequesterIdentity(); selector != nil {
+	if direct, ok := request.GetRequester().(*environmentpb.WakeEnvironmentRequest_RequesterIdentityUid); ok {
+		request.Requester = &environmentpb.WakeEnvironmentRequest_Identity{Identity: &identitypb.Identity{Uid: direct.RequesterIdentityUid}}
+	} else if selector := request.GetRequesterIdentity(); selector != nil {
 		request.Requester = &environmentpb.WakeEnvironmentRequest_Identity{Identity: &identitypb.Identity{Uid: selector.GetUid()}}
 	}
 	if identity := request.GetIdentity(); identity != nil && identity.Name == "" {
@@ -674,6 +678,7 @@ func (s *Service) exactTarget(ctx context.Context, target *identitypb.Environmen
 type environmentRequest interface {
 	GetTarget() *identitypb.EnvironmentTarget
 	GetEnvironment() *environmentpb.EnvironmentSelector
+	GetEnvironmentUid() string
 }
 
 func (s *Service) requestTarget(ctx context.Context, request environmentRequest) (*identitypb.EnvironmentTarget, error) {
@@ -683,6 +688,12 @@ func (s *Service) requestTarget(ctx context.Context, request environmentRequest)
 			return nil, status.Error(codes.InvalidArgument, "supply only one Environment selector")
 		}
 		target = &identitypb.EnvironmentTarget{Uid: selector.GetUid()}
+	}
+	if uid := request.GetEnvironmentUid(); uid != "" {
+		if target != nil {
+			return nil, status.Error(codes.InvalidArgument, "supply only one Environment selector")
+		}
+		target = &identitypb.EnvironmentTarget{Uid: uid}
 	}
 	return s.exactTarget(ctx, target)
 }

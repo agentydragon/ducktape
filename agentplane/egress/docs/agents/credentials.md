@@ -53,6 +53,22 @@ sslmode=verify-full sslrootcert=$SSL_CERT_FILE gssencmode=disable"
 The route must be enabled in the deployment. `psql` reports proxy refusals as PostgreSQL errors;
 check the live PostgreSQL rule and credential before retrying.
 
+### Agentplane staging databases
+
+If `agentplane egress rules` lists `agentplane-postgres-read`, a Pod Sandbox can check the Sampler connection with
+
+```sh
+PGPASSWORD=agentplane-credential-agentplane-postgres-read \
+psql "host=postgres-ro.agentplane-staging.svc.cluster.local hostaddr=127.0.0.1 port=15432 \
+dbname=central_sampler user=agentplane_reader sslmode=verify-full sslrootcert=$SSL_CERT_FILE gssencmode=disable" \
+  -X -c 'SELECT current_database(), pg_is_in_recovery()'
+```
+
+Choose another `dbname` from the same rule to switch services. History uses `sandbox_service` and
+Sessions uses `session_dispatcher`. The replica can lag or be unavailable during failover.
+PostgreSQL limits the reader to reviewed service tables. Results can include private conversations,
+tool output and captured HTTP bodies across Identities. Prefer aggregates for storage diagnostics.
+
 ## Diagnose a refusal
 
 Inspect the response status and `x-agentplane-egress` header. The JSON object identifies its source and a reason

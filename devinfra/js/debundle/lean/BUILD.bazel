@@ -1423,7 +1423,17 @@ lean_library(
     name = "corejs_runtime_web_window_environment",
     srcs = ["EsmSplit/CoreJS/Runtime/Web/Window/Environment.lean"],
     module_system = True,
-    deps = [":corejs_host_premises"],
+    deps = [
+        ":corejs_host_premises",
+        ":corejs_runtime_operators",
+    ],
+)
+
+lean_proof_test(
+    name = "window_presence_axioms_test",
+    modules = ["EsmSplit.CoreJS.Runtime.Web.Window.Environment"],
+    required_theorems = ["CoreJS.HostPremises.numericWindowGlobal"],
+    deps = [":corejs_runtime_web_window_environment"],
 )
 
 lean_library(
@@ -1595,6 +1605,28 @@ lean_proof_test(
         "CoreJS.callFn_strictArguments_getter",
     ],
     deps = [":corejs_arguments_tag"],
+)
+
+lean_library(
+    name = "corejs_property_identity",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/PropertyIdentity.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_class_parents",
+        ":corejs_object_identity",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_property_identity_axioms_test",
+    modules = ["EsmSplit.CoreJS.PropertyIdentity"],
+    required_theorems = [
+        "CoreJS.PropertyIdentity.shadow",
+        "CoreJS.PropertyIdentity.arguments",
+        "CoreJS.PropertyIdentity.converted",
+    ],
+    deps = [":corejs_property_identity"],
 )
 
 lean_library(

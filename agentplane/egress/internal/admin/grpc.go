@@ -274,6 +274,11 @@ func subjectOf(filter *egressadminpb.DecisionFilter) (decision.Subject, error) {
 			return nil, status.Error(codes.InvalidArgument, "subject needs a namespace and a name")
 		}
 		return decision.ServiceAccount{Namespace: scope.Subject.GetNamespace(), Name: scope.Subject.GetName()}, nil
+	case *egressadminpb.DecisionFilter_IdentityUid:
+		if scope.IdentityUid == "" {
+			return nil, status.Error(codes.InvalidArgument, "exact identity needs a UID")
+		}
+		return decision.Identity{UID: scope.IdentityUid}, nil
 	case *egressadminpb.DecisionFilter_IdentitySelector:
 		if scope.IdentitySelector.GetUid() == "" {
 			return nil, status.Error(codes.InvalidArgument, "exact identity needs a UID")

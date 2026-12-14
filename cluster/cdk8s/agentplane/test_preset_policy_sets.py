@@ -42,6 +42,17 @@ def test_financial_api_grants_are_limited_to_finance_and_haku() -> None:
         assert holders == {"finance-agent", "haku"}, policy
 
 
+def test_agentplane_database_reader_requires_an_explicit_grant(staging_manifests: list[dict[str, Any]]) -> None:
+    policy = "agentplane-postgres-read"
+    find_resource(staging_manifests, "PolicySet", policy)
+    assert staging.ENV.app is not None
+    for name, preset in staging.ENV.app.config.sandbox_presets.items():
+        assert policy not in preset.policy_sets, name
+    for doc in staging_manifests:
+        if doc["kind"] == "PolicyBinding":
+            assert policy not in doc["spec"]["forProvider"].get("policySets", []), doc["metadata"]["name"]
+
+
 def test_plaid_postgres_is_granted_only_to_finance_preset() -> None:
     config = staging.ENV.app
     assert config is not None

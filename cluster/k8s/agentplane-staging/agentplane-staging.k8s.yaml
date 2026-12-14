@@ -433,6 +433,1294 @@ spec:
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:
+  name: postgres-agentplane-reader-generator
+  namespace: agentplane-staging
+spec:
+  allowRepeat: true
+  digits: 8
+  length: 40
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: postgres-agentplane-reader
+  namespace: agentplane-staging
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: postgres-agentplane-reader-generator
+  refreshInterval: 8760h
+  target:
+    name: postgres-agentplane-reader
+    template:
+      data:
+        dbname: app
+        host: postgres-rw.agentplane-staging.svc
+        password: "{{ .password }}"
+        port: "5432"
+        uri: postgresql://agentplane_reader:{{ .password }}@postgres-rw.agentplane-staging.svc:5432/app
+        username: agentplane_reader
+      metadata:
+        labels:
+          cnpg.io/reload: "true"
+      type: kubernetes.io/basic-auth
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: database-reader-grants-egress
+  namespace: agentplane-staging
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s-app: kube-dns
+            k8s:io.kubernetes.pod.namespace: kube-system
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:cnpg.io/cluster: postgres
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: database-reader-grants
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    description: Reconciles agentplane_reader's reviewed table grants on app.
+    kustomize.toolkit.fluxcd.io/force: enabled
+  name: database-reader-grants-app
+  namespace: agentplane-staging
+spec:
+  activeDeadlineSeconds: 1800
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: database-reader-grants
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - |
+              until psql --no-psqlrc --no-password --set=ON_ERROR_STOP=1 --file=- <<'SQL'
+              BEGIN;
+              SET LOCAL search_path = pg_catalog;
+              SET LOCAL standard_conforming_strings = on;
+              GRANT USAGE ON SCHEMA public TO agentplane_reader;
+              DO $grants$
+              DECLARE
+                  allowed constant name[] := ARRAY['agentplane_app_goose_version', 'command_notice_acknowledgement', 'execution_failure_acknowledgement', 'thread', 'thread_draft_legacy_replay', 'thread_draft_replay', 'thread_draft_revision']::name[];
+                  relation_name name;
+              BEGIN
+                  FOREACH relation_name IN ARRAY allowed LOOP
+                      EXECUTE format('LOCK TABLE ONLY public.%I IN ACCESS SHARE MODE', relation_name);
+                      IF NOT EXISTS (
+                          SELECT 1 FROM pg_class
+                          WHERE oid = to_regclass(format('public.%I', relation_name))
+                            AND relowner = current_user::regrole
+                            AND relkind IN ('r', 'p')
+                      ) THEN
+                          RAISE EXCEPTION 'public.% must be a table owned by %', relation_name, current_user;
+                      END IF;
+                      EXECUTE format('GRANT SELECT ON TABLE public.%I TO agentplane_reader', relation_name);
+                  END LOOP;
+                  FOR relation_name IN
+                      SELECT relname FROM pg_class
+                      WHERE relnamespace = 'public'::regnamespace
+                        AND relowner = current_user::regrole
+                        AND relkind IN ('r', 'p', 'v', 'm', 'f')
+                        AND relname <> ALL(allowed)
+                        AND EXISTS (
+                            SELECT 1 FROM aclexplode(relacl)
+                            WHERE grantee = 'agentplane_reader'::regrole AND privilege_type = 'SELECT'
+                        )
+                  LOOP
+                      EXECUTE format('REVOKE SELECT ON TABLE public.%I FROM agentplane_reader', relation_name);
+                  END LOOP;
+              END
+              $grants$;
+              COMMIT;
+              SQL
+              do
+                sleep 5
+              done
+          command:
+            - /bin/bash
+            - -c
+          env:
+            - name: PGHOST
+              value: postgres-rw.agentplane-staging.svc
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: app
+            - name: PGUSER
+              value: app
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: postgres-app
+            - name: PGCONNECT_TIMEOUT
+              value: "5"
+            - name: PGOPTIONS
+              value: -c statement_timeout=30s -c lock_timeout=5s
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGSSLROOTCERT
+              value: /etc/postgres-tls/ca.crt
+          image: ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie
+          name: psql
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          terminationMessagePolicy: FallbackToLogsOnError
+          volumeMounts:
+            - mountPath: /etc/postgres-tls
+              name: ca
+              readOnly: true
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: ca
+          secret:
+            items:
+              - key: ca.crt
+                path: ca.crt
+            secretName: postgres-ca
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    description: Reconciles agentplane_reader's reviewed table grants on actions.
+    kustomize.toolkit.fluxcd.io/force: enabled
+  name: database-reader-grants-actions
+  namespace: agentplane-staging
+spec:
+  activeDeadlineSeconds: 1800
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: database-reader-grants
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - |
+              until psql --no-psqlrc --no-password --set=ON_ERROR_STOP=1 --file=- <<'SQL'
+              BEGIN;
+              SET LOCAL search_path = pg_catalog;
+              SET LOCAL standard_conforming_strings = on;
+              GRANT USAGE ON SCHEMA public TO agentplane_reader;
+              DO $grants$
+              DECLARE
+                  allowed constant name[] := ARRAY['action_decision', 'action_event', 'action_execution', 'action_executor_heartbeat', 'action_request', 'action_service_goose_version', 'mcp_server_linkage']::name[];
+                  relation_name name;
+              BEGIN
+                  FOREACH relation_name IN ARRAY allowed LOOP
+                      EXECUTE format('LOCK TABLE ONLY public.%I IN ACCESS SHARE MODE', relation_name);
+                      IF NOT EXISTS (
+                          SELECT 1 FROM pg_class
+                          WHERE oid = to_regclass(format('public.%I', relation_name))
+                            AND relowner = current_user::regrole
+                            AND relkind IN ('r', 'p')
+                      ) THEN
+                          RAISE EXCEPTION 'public.% must be a table owned by %', relation_name, current_user;
+                      END IF;
+                      EXECUTE format('GRANT SELECT ON TABLE public.%I TO agentplane_reader', relation_name);
+                  END LOOP;
+                  FOR relation_name IN
+                      SELECT relname FROM pg_class
+                      WHERE relnamespace = 'public'::regnamespace
+                        AND relowner = current_user::regrole
+                        AND relkind IN ('r', 'p', 'v', 'm', 'f')
+                        AND relname <> ALL(allowed)
+                        AND EXISTS (
+                            SELECT 1 FROM aclexplode(relacl)
+                            WHERE grantee = 'agentplane_reader'::regrole AND privilege_type = 'SELECT'
+                        )
+                  LOOP
+                      EXECUTE format('REVOKE SELECT ON TABLE public.%I FROM agentplane_reader', relation_name);
+                  END LOOP;
+              END
+              $grants$;
+              COMMIT;
+              SQL
+              do
+                sleep 5
+              done
+          command:
+            - /bin/bash
+            - -c
+          env:
+            - name: PGHOST
+              value: postgres-rw.agentplane-staging.svc
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: actions
+            - name: PGUSER
+              value: actions
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: postgres-actions
+            - name: PGCONNECT_TIMEOUT
+              value: "5"
+            - name: PGOPTIONS
+              value: -c statement_timeout=30s -c lock_timeout=5s
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGSSLROOTCERT
+              value: /etc/postgres-tls/ca.crt
+          image: ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie
+          name: psql
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          terminationMessagePolicy: FallbackToLogsOnError
+          volumeMounts:
+            - mountPath: /etc/postgres-tls
+              name: ca
+              readOnly: true
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: ca
+          secret:
+            items:
+              - key: ca.crt
+                path: ca.crt
+            secretName: postgres-ca
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    description: Reconciles agentplane_reader's reviewed table grants on egress.
+    kustomize.toolkit.fluxcd.io/force: enabled
+  name: database-reader-grants-egress
+  namespace: agentplane-staging
+spec:
+  activeDeadlineSeconds: 1800
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: database-reader-grants
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - |
+              until psql --no-psqlrc --no-password --set=ON_ERROR_STOP=1 --file=- <<'SQL'
+              BEGIN;
+              SET LOCAL search_path = pg_catalog;
+              SET LOCAL standard_conforming_strings = on;
+              GRANT USAGE ON SCHEMA public TO agentplane_reader;
+              DO $grants$
+              DECLARE
+                  allowed constant name[] := ARRAY['egress_decision', 'egress_goose_version']::name[];
+                  relation_name name;
+              BEGIN
+                  FOREACH relation_name IN ARRAY allowed LOOP
+                      EXECUTE format('LOCK TABLE ONLY public.%I IN ACCESS SHARE MODE', relation_name);
+                      IF NOT EXISTS (
+                          SELECT 1 FROM pg_class
+                          WHERE oid = to_regclass(format('public.%I', relation_name))
+                            AND relowner = current_user::regrole
+                            AND relkind IN ('r', 'p')
+                      ) THEN
+                          RAISE EXCEPTION 'public.% must be a table owned by %', relation_name, current_user;
+                      END IF;
+                      EXECUTE format('GRANT SELECT ON TABLE public.%I TO agentplane_reader', relation_name);
+                  END LOOP;
+                  FOR relation_name IN
+                      SELECT relname FROM pg_class
+                      WHERE relnamespace = 'public'::regnamespace
+                        AND relowner = current_user::regrole
+                        AND relkind IN ('r', 'p', 'v', 'm', 'f')
+                        AND relname <> ALL(allowed)
+                        AND EXISTS (
+                            SELECT 1 FROM aclexplode(relacl)
+                            WHERE grantee = 'agentplane_reader'::regrole AND privilege_type = 'SELECT'
+                        )
+                  LOOP
+                      EXECUTE format('REVOKE SELECT ON TABLE public.%I FROM agentplane_reader', relation_name);
+                  END LOOP;
+              END
+              $grants$;
+              COMMIT;
+              SQL
+              do
+                sleep 5
+              done
+          command:
+            - /bin/bash
+            - -c
+          env:
+            - name: PGHOST
+              value: postgres-rw.agentplane-staging.svc
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: egress
+            - name: PGUSER
+              value: egress
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: postgres-egress
+            - name: PGCONNECT_TIMEOUT
+              value: "5"
+            - name: PGOPTIONS
+              value: -c statement_timeout=30s -c lock_timeout=5s
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGSSLROOTCERT
+              value: /etc/postgres-tls/ca.crt
+          image: ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie
+          name: psql
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          terminationMessagePolicy: FallbackToLogsOnError
+          volumeMounts:
+            - mountPath: /etc/postgres-tls
+              name: ca
+              readOnly: true
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: ca
+          secret:
+            items:
+              - key: ca.crt
+                path: ca.crt
+            secretName: postgres-ca
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    description: Reconciles agentplane_reader's reviewed table grants on mcp_edge.
+    kustomize.toolkit.fluxcd.io/force: enabled
+  name: database-reader-grants-mcp-edge
+  namespace: agentplane-staging
+spec:
+  activeDeadlineSeconds: 1800
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: database-reader-grants
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - |
+              until psql --no-psqlrc --no-password --set=ON_ERROR_STOP=1 --file=- <<'SQL'
+              BEGIN;
+              SET LOCAL search_path = pg_catalog;
+              SET LOCAL standard_conforming_strings = on;
+              GRANT USAGE ON SCHEMA public TO agentplane_reader;
+              DO $grants$
+              DECLARE
+                  allowed constant name[] := ARRAY['external_connection', 'external_connection_grant', 'mcp_edge_goose_version', 'oauth_registered_client']::name[];
+                  relation_name name;
+              BEGIN
+                  FOREACH relation_name IN ARRAY allowed LOOP
+                      EXECUTE format('LOCK TABLE ONLY public.%I IN ACCESS SHARE MODE', relation_name);
+                      IF NOT EXISTS (
+                          SELECT 1 FROM pg_class
+                          WHERE oid = to_regclass(format('public.%I', relation_name))
+                            AND relowner = current_user::regrole
+                            AND relkind IN ('r', 'p')
+                      ) THEN
+                          RAISE EXCEPTION 'public.% must be a table owned by %', relation_name, current_user;
+                      END IF;
+                      EXECUTE format('GRANT SELECT ON TABLE public.%I TO agentplane_reader', relation_name);
+                  END LOOP;
+                  FOR relation_name IN
+                      SELECT relname FROM pg_class
+                      WHERE relnamespace = 'public'::regnamespace
+                        AND relowner = current_user::regrole
+                        AND relkind IN ('r', 'p', 'v', 'm', 'f')
+                        AND relname <> ALL(allowed)
+                        AND EXISTS (
+                            SELECT 1 FROM aclexplode(relacl)
+                            WHERE grantee = 'agentplane_reader'::regrole AND privilege_type = 'SELECT'
+                        )
+                  LOOP
+                      EXECUTE format('REVOKE SELECT ON TABLE public.%I FROM agentplane_reader', relation_name);
+                  END LOOP;
+              END
+              $grants$;
+              COMMIT;
+              SQL
+              do
+                sleep 5
+              done
+          command:
+            - /bin/bash
+            - -c
+          env:
+            - name: PGHOST
+              value: postgres-rw.agentplane-staging.svc
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: mcp_edge
+            - name: PGUSER
+              value: mcp_edge
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: postgres-mcp-edge
+            - name: PGCONNECT_TIMEOUT
+              value: "5"
+            - name: PGOPTIONS
+              value: -c statement_timeout=30s -c lock_timeout=5s
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGSSLROOTCERT
+              value: /etc/postgres-tls/ca.crt
+          image: ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie
+          name: psql
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          terminationMessagePolicy: FallbackToLogsOnError
+          volumeMounts:
+            - mountPath: /etc/postgres-tls
+              name: ca
+              readOnly: true
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: ca
+          secret:
+            items:
+              - key: ca.crt
+                path: ca.crt
+            secretName: postgres-ca
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    description: Reconciles agentplane_reader's reviewed table grants on notifications.
+    kustomize.toolkit.fluxcd.io/force: enabled
+  name: database-reader-grants-notifications
+  namespace: agentplane-staging
+spec:
+  activeDeadlineSeconds: 1800
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: database-reader-grants
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - |
+              until psql --no-psqlrc --no-password --set=ON_ERROR_STOP=1 --file=- <<'SQL'
+              BEGIN;
+              SET LOCAL search_path = pg_catalog;
+              SET LOCAL standard_conforming_strings = on;
+              GRANT USAGE ON SCHEMA public TO agentplane_reader;
+              DO $grants$
+              DECLARE
+                  allowed constant name[] := ARRAY['github_branch_observation', 'github_branch_subscription_checkpoint', 'github_comment_event', 'github_comment_refresh', 'github_commit_current', 'github_commit_event', 'github_commit_refresh', 'github_commit_subscription_snapshot', 'github_delivery', 'github_delivery_subject', 'github_delivery_work', 'github_installation', 'github_mergeability_event', 'github_pr_api_budget', 'github_pr_state_current', 'github_pr_state_event', 'github_pr_state_subscription_snapshot', 'github_pull_request', 'github_repository', 'github_repository_access', 'github_review_refresh', 'github_subject', 'github_subject_revision', 'github_subscription_delivery', 'github_subscription_observation', 'notification_service_goose_version', 'subscription']::name[];
+                  relation_name name;
+              BEGIN
+                  FOREACH relation_name IN ARRAY allowed LOOP
+                      EXECUTE format('LOCK TABLE ONLY public.%I IN ACCESS SHARE MODE', relation_name);
+                      IF NOT EXISTS (
+                          SELECT 1 FROM pg_class
+                          WHERE oid = to_regclass(format('public.%I', relation_name))
+                            AND relowner = current_user::regrole
+                            AND relkind IN ('r', 'p')
+                      ) THEN
+                          RAISE EXCEPTION 'public.% must be a table owned by %', relation_name, current_user;
+                      END IF;
+                      EXECUTE format('GRANT SELECT ON TABLE public.%I TO agentplane_reader', relation_name);
+                  END LOOP;
+                  FOR relation_name IN
+                      SELECT relname FROM pg_class
+                      WHERE relnamespace = 'public'::regnamespace
+                        AND relowner = current_user::regrole
+                        AND relkind IN ('r', 'p', 'v', 'm', 'f')
+                        AND relname <> ALL(allowed)
+                        AND EXISTS (
+                            SELECT 1 FROM aclexplode(relacl)
+                            WHERE grantee = 'agentplane_reader'::regrole AND privilege_type = 'SELECT'
+                        )
+                  LOOP
+                      EXECUTE format('REVOKE SELECT ON TABLE public.%I FROM agentplane_reader', relation_name);
+                  END LOOP;
+              END
+              $grants$;
+              COMMIT;
+              SQL
+              do
+                sleep 5
+              done
+          command:
+            - /bin/bash
+            - -c
+          env:
+            - name: PGHOST
+              value: postgres-rw.agentplane-staging.svc
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: notifications
+            - name: PGUSER
+              value: notifications
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: postgres-notifications
+            - name: PGCONNECT_TIMEOUT
+              value: "5"
+            - name: PGOPTIONS
+              value: -c statement_timeout=30s -c lock_timeout=5s
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGSSLROOTCERT
+              value: /etc/postgres-tls/ca.crt
+          image: ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie
+          name: psql
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          terminationMessagePolicy: FallbackToLogsOnError
+          volumeMounts:
+            - mountPath: /etc/postgres-tls
+              name: ca
+              readOnly: true
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: ca
+          secret:
+            items:
+              - key: ca.crt
+                path: ca.crt
+            secretName: postgres-ca
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    description: Reconciles agentplane_reader's reviewed table grants on sandbox_service.
+    kustomize.toolkit.fluxcd.io/force: enabled
+  name: database-reader-grants-sandbox-service
+  namespace: agentplane-staging
+spec:
+  activeDeadlineSeconds: 1800
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: database-reader-grants
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - |
+              until psql --no-psqlrc --no-password --set=ON_ERROR_STOP=1 --file=- <<'SQL'
+              BEGIN;
+              SET LOCAL search_path = pg_catalog;
+              SET LOCAL standard_conforming_strings = on;
+              GRANT USAGE ON SCHEMA public TO agentplane_reader;
+              DO $grants$
+              DECLARE
+                  allowed constant name[] := ARRAY['history_service_goose_version', 'session_event', 'session_event_block', 'session_event_removed_range', 'session_event_settled_range', 'session_event_settlement', 'session_fold_pending', 'session_history', 'session_http_body', 'session_projection_lease', 'thread_checkpoint', 'thread_entity', 'thread_evidence', 'thread_history_summary', 'thread_native_link', 'thread_payload_chunk', 'thread_payload_manifest']::name[];
+                  relation_name name;
+              BEGIN
+                  FOREACH relation_name IN ARRAY allowed LOOP
+                      EXECUTE format('LOCK TABLE ONLY public.%I IN ACCESS SHARE MODE', relation_name);
+                      IF NOT EXISTS (
+                          SELECT 1 FROM pg_class
+                          WHERE oid = to_regclass(format('public.%I', relation_name))
+                            AND relowner = current_user::regrole
+                            AND relkind IN ('r', 'p')
+                      ) THEN
+                          RAISE EXCEPTION 'public.% must be a table owned by %', relation_name, current_user;
+                      END IF;
+                      EXECUTE format('GRANT SELECT ON TABLE public.%I TO agentplane_reader', relation_name);
+                  END LOOP;
+                  FOR relation_name IN
+                      SELECT relname FROM pg_class
+                      WHERE relnamespace = 'public'::regnamespace
+                        AND relowner = current_user::regrole
+                        AND relkind IN ('r', 'p', 'v', 'm', 'f')
+                        AND relname <> ALL(allowed)
+                        AND EXISTS (
+                            SELECT 1 FROM aclexplode(relacl)
+                            WHERE grantee = 'agentplane_reader'::regrole AND privilege_type = 'SELECT'
+                        )
+                  LOOP
+                      EXECUTE format('REVOKE SELECT ON TABLE public.%I FROM agentplane_reader', relation_name);
+                  END LOOP;
+              END
+              $grants$;
+              COMMIT;
+              SQL
+              do
+                sleep 5
+              done
+          command:
+            - /bin/bash
+            - -c
+          env:
+            - name: PGHOST
+              value: postgres-rw.agentplane-staging.svc
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: sandbox_service
+            - name: PGUSER
+              value: sandbox_service
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: postgres-sandbox-service
+            - name: PGCONNECT_TIMEOUT
+              value: "5"
+            - name: PGOPTIONS
+              value: -c statement_timeout=30s -c lock_timeout=5s
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGSSLROOTCERT
+              value: /etc/postgres-tls/ca.crt
+          image: ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie
+          name: psql
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          terminationMessagePolicy: FallbackToLogsOnError
+          volumeMounts:
+            - mountPath: /etc/postgres-tls
+              name: ca
+              readOnly: true
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: ca
+          secret:
+            items:
+              - key: ca.crt
+                path: ca.crt
+            secretName: postgres-ca
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    description: Reconciles agentplane_reader's reviewed table grants on session_dispatcher.
+    kustomize.toolkit.fluxcd.io/force: enabled
+  name: database-reader-grants-session-dispatcher
+  namespace: agentplane-staging
+spec:
+  activeDeadlineSeconds: 1800
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: database-reader-grants
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - |
+              until psql --no-psqlrc --no-password --set=ON_ERROR_STOP=1 --file=- <<'SQL'
+              BEGIN;
+              SET LOCAL search_path = pg_catalog;
+              SET LOCAL standard_conforming_strings = on;
+              GRANT USAGE ON SCHEMA public TO agentplane_reader;
+              DO $grants$
+              DECLARE
+                  allowed constant name[] := ARRAY['deleted_sandbox', 'dispatch', 'dispatch_tombstone', 'dispatch_watch_retention', 'dispatcher_thread_id', 'historical_thread', 'historical_thread_watch_version', 'mailbox_content', 'mailbox_delivery', 'mailbox_subscription', 'runner_gateway_dispatcher_goose_version', 'sandbox_activity_watch', 'service_wake_attempt', 'session', 'session_delivery_lease', 'session_mailbox', 'session_watch_version', 'wake_attempt']::name[];
+                  relation_name name;
+              BEGIN
+                  FOREACH relation_name IN ARRAY allowed LOOP
+                      EXECUTE format('LOCK TABLE ONLY public.%I IN ACCESS SHARE MODE', relation_name);
+                      IF NOT EXISTS (
+                          SELECT 1 FROM pg_class
+                          WHERE oid = to_regclass(format('public.%I', relation_name))
+                            AND relowner = current_user::regrole
+                            AND relkind IN ('r', 'p')
+                      ) THEN
+                          RAISE EXCEPTION 'public.% must be a table owned by %', relation_name, current_user;
+                      END IF;
+                      EXECUTE format('GRANT SELECT ON TABLE public.%I TO agentplane_reader', relation_name);
+                  END LOOP;
+                  FOR relation_name IN
+                      SELECT relname FROM pg_class
+                      WHERE relnamespace = 'public'::regnamespace
+                        AND relowner = current_user::regrole
+                        AND relkind IN ('r', 'p', 'v', 'm', 'f')
+                        AND relname <> ALL(allowed)
+                        AND EXISTS (
+                            SELECT 1 FROM aclexplode(relacl)
+                            WHERE grantee = 'agentplane_reader'::regrole AND privilege_type = 'SELECT'
+                        )
+                  LOOP
+                      EXECUTE format('REVOKE SELECT ON TABLE public.%I FROM agentplane_reader', relation_name);
+                  END LOOP;
+              END
+              $grants$;
+              COMMIT;
+              SQL
+              do
+                sleep 5
+              done
+          command:
+            - /bin/bash
+            - -c
+          env:
+            - name: PGHOST
+              value: postgres-rw.agentplane-staging.svc
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: session_dispatcher
+            - name: PGUSER
+              value: session_dispatcher
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: postgres-session-dispatcher
+            - name: PGCONNECT_TIMEOUT
+              value: "5"
+            - name: PGOPTIONS
+              value: -c statement_timeout=30s -c lock_timeout=5s
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGSSLROOTCERT
+              value: /etc/postgres-tls/ca.crt
+          image: ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie
+          name: psql
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          terminationMessagePolicy: FallbackToLogsOnError
+          volumeMounts:
+            - mountPath: /etc/postgres-tls
+              name: ca
+              readOnly: true
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: ca
+          secret:
+            items:
+              - key: ca.crt
+                path: ca.crt
+            secretName: postgres-ca
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    description: Reconciles agentplane_reader's reviewed table grants on central_sampler.
+    kustomize.toolkit.fluxcd.io/force: enabled
+  name: database-reader-grants-central-sampler
+  namespace: agentplane-staging
+spec:
+  activeDeadlineSeconds: 1800
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: database-reader-grants
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - |
+              until psql --no-psqlrc --no-password --set=ON_ERROR_STOP=1 --file=- <<'SQL'
+              BEGIN;
+              SET LOCAL search_path = pg_catalog;
+              SET LOCAL standard_conforming_strings = on;
+              GRANT USAGE ON SCHEMA public TO agentplane_reader;
+              DO $grants$
+              DECLARE
+                  allowed constant name[] := ARRAY['central_sampler_goose_version', 'sampler_cell', 'sampler_command', 'sampler_content', 'sampler_context', 'sampler_conversation', 'sampler_event', 'sampler_event_block', 'sampler_export_checkpoint', 'sampler_http_body', 'sampler_intent', 'sampler_intent_source', 'sampler_intent_started_item', 'sampler_interrupt', 'sampler_model_request', 'sampler_notification', 'sampler_process', 'sampler_session']::name[];
+                  relation_name name;
+              BEGIN
+                  FOREACH relation_name IN ARRAY allowed LOOP
+                      EXECUTE format('LOCK TABLE ONLY public.%I IN ACCESS SHARE MODE', relation_name);
+                      IF NOT EXISTS (
+                          SELECT 1 FROM pg_class
+                          WHERE oid = to_regclass(format('public.%I', relation_name))
+                            AND relowner = current_user::regrole
+                            AND relkind IN ('r', 'p')
+                      ) THEN
+                          RAISE EXCEPTION 'public.% must be a table owned by %', relation_name, current_user;
+                      END IF;
+                      EXECUTE format('GRANT SELECT ON TABLE public.%I TO agentplane_reader', relation_name);
+                  END LOOP;
+                  FOR relation_name IN
+                      SELECT relname FROM pg_class
+                      WHERE relnamespace = 'public'::regnamespace
+                        AND relowner = current_user::regrole
+                        AND relkind IN ('r', 'p', 'v', 'm', 'f')
+                        AND relname <> ALL(allowed)
+                        AND EXISTS (
+                            SELECT 1 FROM aclexplode(relacl)
+                            WHERE grantee = 'agentplane_reader'::regrole AND privilege_type = 'SELECT'
+                        )
+                  LOOP
+                      EXECUTE format('REVOKE SELECT ON TABLE public.%I FROM agentplane_reader', relation_name);
+                  END LOOP;
+              END
+              $grants$;
+              COMMIT;
+              SQL
+              do
+                sleep 5
+              done
+          command:
+            - /bin/bash
+            - -c
+          env:
+            - name: PGHOST
+              value: postgres-rw.agentplane-staging.svc
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: central_sampler
+            - name: PGUSER
+              value: central_sampler
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: postgres-central-sampler
+            - name: PGCONNECT_TIMEOUT
+              value: "5"
+            - name: PGOPTIONS
+              value: -c statement_timeout=30s -c lock_timeout=5s
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGSSLROOTCERT
+              value: /etc/postgres-tls/ca.crt
+          image: ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie
+          name: psql
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          terminationMessagePolicy: FallbackToLogsOnError
+          volumeMounts:
+            - mountPath: /etc/postgres-tls
+              name: ca
+              readOnly: true
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: ca
+          secret:
+            items:
+              - key: ca.crt
+                path: ca.crt
+            secretName: postgres-ca
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    description: Reconciles agentplane_reader's reviewed table grants on policy.
+    kustomize.toolkit.fluxcd.io/force: enabled
+  name: database-reader-grants-policy
+  namespace: agentplane-staging
+spec:
+  activeDeadlineSeconds: 1800
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: database-reader-grants
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - |
+              until psql --no-psqlrc --no-password --set=ON_ERROR_STOP=1 --file=- <<'SQL'
+              BEGIN;
+              SET LOCAL search_path = pg_catalog;
+              SET LOCAL standard_conforming_strings = on;
+              GRANT USAGE ON SCHEMA public TO agentplane_reader;
+              DO $grants$
+              DECLARE
+                  allowed constant name[] := ARRAY['identity', 'identity_claim', 'identity_revision', 'policy_controller_goose_version', 'policy_create_key', 'policy_object', 'policy_revision', 'singleton_lease', 'workload_registration', 'workload_registration_authority', 'workload_registration_issued_uri']::name[];
+                  relation_name name;
+              BEGIN
+                  FOREACH relation_name IN ARRAY allowed LOOP
+                      EXECUTE format('LOCK TABLE ONLY public.%I IN ACCESS SHARE MODE', relation_name);
+                      IF NOT EXISTS (
+                          SELECT 1 FROM pg_class
+                          WHERE oid = to_regclass(format('public.%I', relation_name))
+                            AND relowner = current_user::regrole
+                            AND relkind IN ('r', 'p')
+                      ) THEN
+                          RAISE EXCEPTION 'public.% must be a table owned by %', relation_name, current_user;
+                      END IF;
+                      EXECUTE format('GRANT SELECT ON TABLE public.%I TO agentplane_reader', relation_name);
+                  END LOOP;
+                  FOR relation_name IN
+                      SELECT relname FROM pg_class
+                      WHERE relnamespace = 'public'::regnamespace
+                        AND relowner = current_user::regrole
+                        AND relkind IN ('r', 'p', 'v', 'm', 'f')
+                        AND relname <> ALL(allowed)
+                        AND EXISTS (
+                            SELECT 1 FROM aclexplode(relacl)
+                            WHERE grantee = 'agentplane_reader'::regrole AND privilege_type = 'SELECT'
+                        )
+                  LOOP
+                      EXECUTE format('REVOKE SELECT ON TABLE public.%I FROM agentplane_reader', relation_name);
+                  END LOOP;
+              END
+              $grants$;
+              COMMIT;
+              SQL
+              do
+                sleep 5
+              done
+          command:
+            - /bin/bash
+            - -c
+          env:
+            - name: PGHOST
+              value: postgres-rw.agentplane-staging.svc
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: policy
+            - name: PGUSER
+              value: policy
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: postgres-policy
+            - name: PGCONNECT_TIMEOUT
+              value: "5"
+            - name: PGOPTIONS
+              value: -c statement_timeout=30s -c lock_timeout=5s
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGSSLROOTCERT
+              value: /etc/postgres-tls/ca.crt
+          image: ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie
+          name: psql
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          terminationMessagePolicy: FallbackToLogsOnError
+          volumeMounts:
+            - mountPath: /etc/postgres-tls
+              name: ca
+              readOnly: true
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: ca
+          secret:
+            items:
+              - key: ca.crt
+                path: ca.crt
+            secretName: postgres-ca
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    description: Reconciles agentplane_reader's reviewed table grants on environments.
+    kustomize.toolkit.fluxcd.io/force: enabled
+  name: database-reader-grants-environments
+  namespace: agentplane-staging
+spec:
+  activeDeadlineSeconds: 1800
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: database-reader-grants
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - |
+              until psql --no-psqlrc --no-password --set=ON_ERROR_STOP=1 --file=- <<'SQL'
+              BEGIN;
+              SET LOCAL search_path = pg_catalog;
+              SET LOCAL standard_conforming_strings = on;
+              GRANT USAGE ON SCHEMA public TO agentplane_reader;
+              DO $grants$
+              DECLARE
+                  allowed constant name[] := ARRAY['environment_template', 'environment_template_create_key', 'environments_goose_version', 'sandbox_record']::name[];
+                  relation_name name;
+              BEGIN
+                  FOREACH relation_name IN ARRAY allowed LOOP
+                      EXECUTE format('LOCK TABLE ONLY public.%I IN ACCESS SHARE MODE', relation_name);
+                      IF NOT EXISTS (
+                          SELECT 1 FROM pg_class
+                          WHERE oid = to_regclass(format('public.%I', relation_name))
+                            AND relowner = current_user::regrole
+                            AND relkind IN ('r', 'p')
+                      ) THEN
+                          RAISE EXCEPTION 'public.% must be a table owned by %', relation_name, current_user;
+                      END IF;
+                      EXECUTE format('GRANT SELECT ON TABLE public.%I TO agentplane_reader', relation_name);
+                  END LOOP;
+                  FOR relation_name IN
+                      SELECT relname FROM pg_class
+                      WHERE relnamespace = 'public'::regnamespace
+                        AND relowner = current_user::regrole
+                        AND relkind IN ('r', 'p', 'v', 'm', 'f')
+                        AND relname <> ALL(allowed)
+                        AND EXISTS (
+                            SELECT 1 FROM aclexplode(relacl)
+                            WHERE grantee = 'agentplane_reader'::regrole AND privilege_type = 'SELECT'
+                        )
+                  LOOP
+                      EXECUTE format('REVOKE SELECT ON TABLE public.%I FROM agentplane_reader', relation_name);
+                  END LOOP;
+              END
+              $grants$;
+              COMMIT;
+              SQL
+              do
+                sleep 5
+              done
+          command:
+            - /bin/bash
+            - -c
+          env:
+            - name: PGHOST
+              value: postgres-rw.agentplane-staging.svc
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: environments
+            - name: PGUSER
+              value: environments
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: postgres-environments
+            - name: PGCONNECT_TIMEOUT
+              value: "5"
+            - name: PGOPTIONS
+              value: -c statement_timeout=30s -c lock_timeout=5s
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGSSLROOTCERT
+              value: /etc/postgres-tls/ca.crt
+          image: ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie
+          name: psql
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          terminationMessagePolicy: FallbackToLogsOnError
+          volumeMounts:
+            - mountPath: /etc/postgres-tls
+              name: ca
+              readOnly: true
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: ca
+          secret:
+            items:
+              - key: ca.crt
+                path: ca.crt
+            secretName: postgres-ca
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
   name: postgres-http-body-monitor-generator
   namespace: agentplane-staging
 spec:
@@ -544,6 +1832,11 @@ spec:
         passwordSecret:
           name: postgres-electric
         replication: true
+      - ensure: present
+        login: true
+        name: agentplane_reader
+        passwordSecret:
+          name: postgres-agentplane-reader
       - ensure: present
         inRoles:
           - pg_monitor
@@ -3754,6 +5047,9 @@ spec:
     - secret:
         key: ca.crt
         name: agentplane-plaid-postgres-ca
+    - secret:
+        key: ca.crt
+        name: agentplane-staging-postgres-ca
   target:
     configMap:
       key: ca-certificates.crt
@@ -7729,6 +9025,22 @@ data:
 
     The route must be enabled in the deployment. `psql` reports proxy refusals as PostgreSQL errors;
     check the live PostgreSQL rule and credential before retrying.
+
+    ### Agentplane staging databases
+
+    If `agentplane egress rules` lists `agentplane-postgres-read`, a Pod Sandbox can check the Sampler connection with
+
+    ```sh
+    PGPASSWORD=agentplane-credential-agentplane-postgres-read \
+    psql "host=postgres-ro.agentplane-staging.svc.cluster.local hostaddr=127.0.0.1 port=15432 \
+    dbname=central_sampler user=agentplane_reader sslmode=verify-full sslrootcert=$SSL_CERT_FILE gssencmode=disable" \
+      -X -c 'SELECT current_database(), pg_is_in_recovery()'
+    ```
+
+    Choose another `dbname` from the same rule to switch services. History uses `sandbox_service` and
+    Sessions uses `session_dispatcher`. The replica can lag or be unavailable during failover.
+    PostgreSQL limits the reader to reviewed service tables. Results can include private conversations,
+    tool output and captured HTTP bodies across Identities. Prefer aggregates for storage diagnostics.
 
     ## Diagnose a refusal
 
@@ -20296,6 +21608,202 @@ spec:
   referencePolicies:
     credentials:
       plaid-postgres-read:
+        resolve: Always
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agentplane-staging-agentplane-postgres-read-reader
+  namespace: agentplane-staging
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - postgres-agentplane-reader
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-staging-agentplane-postgres-read-reader
+  namespace: agentplane-staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agentplane-staging-agentplane-postgres-read-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: external-creds-reader
+    namespace: agentplane-staging-egress-credentials
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-agentplane-staging-agentplane-postgres-read-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - agentplane-staging-egress-credentials
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: external-creds-reader
+      remoteNamespace: agentplane-staging
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: agentplane-postgres-read
+  namespace: agentplane-staging-egress-credentials
+spec:
+  data:
+    - remoteRef:
+        key: postgres-agentplane-reader
+        property: password
+      secretKey: password
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-agentplane-staging-agentplane-postgres-read-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Retain
+    name: agentplane-postgres-read
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agentplane-staging-postgres-ca-reader
+  namespace: cert-manager
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agentplane-staging-staging-postgres-ca-reader
+  namespace: agentplane-staging
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - postgres-ca
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-staging-staging-postgres-ca-reader
+  namespace: agentplane-staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agentplane-staging-staging-postgres-ca-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: agentplane-staging-postgres-ca-reader
+    namespace: cert-manager
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-agentplane-staging-staging-postgres-ca-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - cert-manager
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: agentplane-staging-postgres-ca-reader
+      remoteNamespace: agentplane-staging
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: agentplane-staging-postgres-ca
+  namespace: cert-manager
+spec:
+  data:
+    - remoteRef:
+        key: postgres-ca
+        property: ca.crt
+      secretKey: ca.crt
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-agentplane-staging-staging-postgres-ca-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Retain
+    name: agentplane-staging-postgres-ca
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: EgressCredential
+metadata:
+  name: agentplane-postgres-read
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    description: Read reviewed tables across all Agentplane databases on a staging replica. Includes private Session history and tool data across Identities. Excludes OAuth token tables. Use the placeholder as the PostgreSQL password.
+    source:
+      secretRef:
+        key: password
+        name: agentplane-postgres-read
+    targets:
+      - method: postgresPassword
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: agentplane-postgres-read
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    rules:
+      - credentialRef:
+          name: agentplane-postgres-read
+        postgres:
+          clusterInternal: true
+          databases:
+            - app
+            - actions
+            - egress
+            - mcp_edge
+            - notifications
+            - sandbox_service
+            - session_dispatcher
+            - central_sampler
+            - policy
+            - environments
+          host: postgres-ro.agentplane-staging.svc.cluster.local
+          port: 5432
+          username: agentplane_reader
+        type: postgres
+  referencePolicies:
+    credentials:
+      agentplane-postgres-read:
         resolve: Always
 ---
 apiVersion: rbac.authorization.k8s.io/v1

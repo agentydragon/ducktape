@@ -429,6 +429,56 @@ test("invalid and unknown deployment fields are refused before publication", () 
   }
 });
 
+test("Window membership agrees with a numeric global, its property and typeof", () => {
+  const input = `
+    const marker = 1;
+    if (!("devicePixelRatio" in self)) throw 1;
+    if (typeof devicePixelRatio !== "number" || devicePixelRatio !== 2) throw 2;
+    if (window.devicePixelRatio !== devicePixelRatio) throw 3;
+    export { marker };
+  `;
+  const check = (present) =>
+    split(
+      {
+        version: 1,
+        profile: "window",
+        devicePixelRatio: 2,
+        features: { windowPresence: { devicePixelRatio: present } },
+      },
+      [],
+      input
+    );
+
+  const consistent = check(true);
+  assert.equal(consistent.status, 0, JSON.stringify(consistent.verdict));
+  assert.equal(consistent.verdict.reference.end, "normal");
+  assert.equal(consistent.verdict.certificateStartup.candidateCertifiedNormal, true);
+
+  const { status, verdict, out } = check(false);
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.match(verdict.reason, /features\.windowPresence\.devicePixelRatio/);
+  assert.equal(verdict.reference, undefined);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
+});
+
+test("undefined and unanswered Window reads allow either membership answer", () => {
+  for (const present of [true, false]) {
+    const features = { outsideEvent: true, windowPresence: { event: present, optionalFeature: present } };
+    const input = `
+      const marker = 1;
+      if (window.event !== undefined) throw 1;
+      if (("event" in window) !== ${present}) throw 2;
+      if (("optionalFeature" in window) !== ${present}) throw 3;
+      export { marker };
+    `;
+    const { status, verdict } = split({ version: 1, profile: "window", features }, [], input);
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.equal(verdict.reference.end, "normal");
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  }
+});
+
 test("Window presence observations distinguish absent, present and omitted properties", () => {
   const input = `
     const marker = 1;

@@ -138,9 +138,16 @@ py_library(
 )
 
 py_library(
+    name = "reader_tables",
+    srcs = ["reader_tables.py"],
+    deps = [":service_database"],
+)
+
+py_library(
     name = "database",
     srcs = ["database.py"],
     deps = [
+        ":database_reader",
         ":environment",
         ":service_database",
         "//cluster/cdk8s/cnpg:cluster",
@@ -150,6 +157,47 @@ py_library(
         "//cluster/cdk8s/providers/cnpg:database",
         "@pypi//cdk8s",
         "@pypi//constructs",
+    ],
+)
+
+py_library(
+    name = "database_reader",
+    srcs = ["database_reader.py"],
+    deps = [
+        ":service_database",
+        "//cluster/cdk8s:cilium",
+        "//cluster/cdk8s:container_resources",
+        "//cluster/cdk8s:node_scheduling",
+        "//cluster/cdk8s:secret_ref",
+        "//cluster/cdk8s/cnpg:cluster",
+        "//cluster/cdk8s/providers/cilium:network_policy",
+        "@pypi//cdk8s",
+        "@pypi//cdk8s_plus_34",
+        "@pypi//constructs",
+    ],
+)
+
+py_test(
+    name = "test_database_reader",
+    size = "medium",
+    srcs = ["test_database_reader.py"],
+    data = ["@nodejs_linux_amd64//:bin/node"],
+    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
+    requires_docker = True,
+    deps = [
+        ":conftest",
+        ":database_reader",
+        ":reader_tables",
+        ":service_database",
+        "//:conftest",
+        "//cluster/cdk8s:conftest",
+        "//cluster/cdk8s/testing:manifests",
+        "//testing:postgres_fixtures",
+        "//util:db_url",
+        "@pypi//more_itertools",
+        "@pypi//psycopg",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
     ],
 )
 
@@ -931,6 +979,7 @@ py_library(
         ":notifications",
         ":policy_controller",
         ":policy_controller_rbac",
+        ":reader_tables",
         ":runner_gateway_workload",
         ":sandbox_controller",
         ":sandbox_pod",
@@ -1254,12 +1303,16 @@ py_library(
     name = "egress_staging_credentials",
     srcs = ["egress_staging_credentials.py"],
     deps = [
+        ":database",
         ":egress",
         ":egress_credentials",
+        ":environment",
         ":gaffer_archive",
+        ":service_database",
         "//cluster/cdk8s:aiquota",
         "//cluster/cdk8s:cilium",
         "//cluster/cdk8s:external_creds",
+        "//cluster/cdk8s:service_ref",
         "//cluster/cdk8s/activitywatch:app",
         "//cluster/cdk8s/authentik:app",
         "//cluster/cdk8s/clickhouse:client",
@@ -1309,6 +1362,7 @@ py_test(
         ":egress_credentials",
         ":egress_staging_credentials",
         ":gaffer_archive",
+        ":staging",
         "//:conftest",
         "//cluster/cdk8s:agent_rbac_test_support",
         "//cluster/cdk8s:conftest",

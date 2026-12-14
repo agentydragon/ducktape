@@ -1285,6 +1285,16 @@ js_test(
 )
 
 js_test(
+    name = "data_view_identity_test",
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "data_view_identity_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "object_identity_test",
     data = [
         "//devinfra/js/debundle/lean:observe_module",
@@ -1774,6 +1784,11 @@ lean_proof_test(
         "Operations.DeploymentStartup",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphInput.push_sources",
+        "EsmSplit.Approaches.Operations.GraphInput.pushStandIn_sources",
+        "EsmSplit.Approaches.Operations.GraphState.init_sources",
+        "EsmSplit.Approaches.Operations.GraphState.init_standIn",
+        "EsmSplit.Approaches.Operations.GraphState.init_decoded",
         "EsmSplit.Approaches.Operations.GraphState.noStandIns_iff",
         "EsmSplit.Approaches.Operations.GraphState.checkDeploymentStartup_fullLayout",
         "EsmSplit.Approaches.Operations.GraphState.apply_move_sources",
@@ -2413,6 +2428,7 @@ lean_proof_test(
         "Operations.GraphTrace",
         "Operations.GraphReadbackTrace",
         "Operations.GraphReadbackThenStep",
+        "Operations.Schedule",
         "Operations.UnitTrace",
     ],
     required_theorems = [
@@ -2420,6 +2436,9 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.runCheckedStartupThenHead_eq_of_match",
         "EsmSplit.Approaches.Operations.runDecodedStartupThenHead_eq_of_traceReadback",
         "EsmSplit.Approaches.Operations.GraphState.init_promises",
+        "EsmSplit.Approaches.Operations.GraphState.init_installation",
+        "EsmSplit.Approaches.Operations.Checked.ordered_strength",
+        "EsmSplit.Approaches.Operations.GraphState.apply_startupTraceRead",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_baseline",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_context",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_startupReadback",
@@ -2428,6 +2447,7 @@ lean_proof_test(
         ":operations_graph_readback_then_step",
         ":operations_graph_readback_trace",
         ":operations_graph_trace",
+        ":operations_schedule",
     ],
 )
 
