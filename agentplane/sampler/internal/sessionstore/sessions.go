@@ -20,6 +20,39 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// ResolveRetryNames recovers routing names from an admission owned by this
+// caller. CreateSession still compares the complete admission, including both
+// requested UIDs. New sessions require Dispatcher to provide the routing data.
+func (s *Store) ResolveRetryNames(ctx context.Context, request *harnesshostpb.CreateSessionRequest, ownerKey string) (*harnesshostpb.CreateSessionRequest, error) {
+	target := request.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
+	identity := request.GetExecutionIdentity()
+	if target.GetUid() == "" || identity.GetUid() == "" || (target.Name != "" && identity.Name != "") {
+		return request, nil
+	}
+	if ownerKey == "" {
+		return nil, ErrForbidden
+	}
+	existing, err := s.GetSession(ctx, request.GetSessionId(), ownerKey)
+	if errors.Is(err, protocol.ErrMissing) {
+		return nil, protocol.ErrInvalid
+	}
+	if err != nil {
+		return nil, err
+	}
+	previous, err := existing.configurationWithIdentity()
+	if err != nil {
+		return nil, err
+	}
+	retry := proto.CloneOf(request)
+	if target.Name == "" {
+		retry.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironment.Name = previous.GetExecutor().GetTarget().GetName()
+	}
+	if identity.Name == "" {
+		retry.ExecutionIdentity.Name = previous.GetExecutionIdentity().GetName()
+	}
+	return retry, nil
+}
+
 // NewConfiguration derives the durable executor binding from a HarnessHost request.
 // Only the first successful Executor OpenSession establishes the incarnation fence.
 func NewConfiguration(request *harnesshostpb.CreateSessionRequest, namespace string) (*sessionconfig.Configuration, error) {

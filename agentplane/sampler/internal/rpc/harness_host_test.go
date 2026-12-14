@@ -59,9 +59,16 @@ func TestHarnessHostUsesSamplerAdmissionAndFencing(t *testing.T) {
 		t.Fatal(err)
 	}
 	// An exact retry confirms the immutable admission row.
-	again, err := h.CreateSession(ctx, request)
+	retry := proto.CloneOf(request)
+	retry.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironment.Name = ""
+	retry.ExecutionIdentity.Name = ""
+	again, err := h.CreateSession(ctx, retry)
 	if err != nil || again.GetAttached() == nil {
 		t.Fatalf("retry=%v err=%v", again, err)
+	}
+	retry.ExecutionIdentity.Uid = uuid.NewString()
+	if _, err := h.CreateSession(ctx, retry); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("changed execution UID=%v", err)
 	}
 	changed := proto.CloneOf(request)
 	changed.Spec.Cwd = "/changed"
