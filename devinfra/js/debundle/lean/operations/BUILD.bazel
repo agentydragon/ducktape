@@ -116,6 +116,17 @@ js_test(
 )
 
 js_test(
+    name = "retained_alias_test",
+    data = [
+        "fixtures/retained_alias/entry.mjs",
+        "fixtures/retained_alias/host.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "retained_alias_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "staged_registration_test",
     data = [
         "fixtures/staged_registration/entry.mjs",
