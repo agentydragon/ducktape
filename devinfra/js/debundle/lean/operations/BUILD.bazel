@@ -3153,6 +3153,7 @@ test_runner(
         ":operations_source_allocation",
         ":operations_source_evidence_replay",
         ":operations_source_replay_world",
+        ":operations_source_startup_origin",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
     ],

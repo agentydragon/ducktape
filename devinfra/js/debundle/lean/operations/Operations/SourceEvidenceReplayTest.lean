@@ -1,6 +1,7 @@
 module
 
 import Operations.SourceAllocation
+import Operations.SourceStartupOrigin
 import Operations.SourceEvidenceReplay
 import Operations.SourceReplayWorld
 import EsmSplit.ESTreeEmit
@@ -57,12 +58,38 @@ private def allocationSource :=
   "function makeB(value){return " ++ secondReader ++ ";}" ++
   "function marker(){} function show(fn){return fn.toString();}" ++
   "export const a = makeA(7); export const b = makeA(9); export const c = makeB(7);" ++
-  "export const leftText = show(a); export const rightText = show(c);"
+  "export const leftText = show(a); export const rightText = show(c);" ++
+  "export const first = a.toString(); export const repeat = b.toString();"
+
+private def linkedReads {p tree} {cert : SourceReplayWorld.Certified p tree}
+    (site other : SourceAllocation.Origin cert) (program : Program)
+    (side : program = p.initial.installed ∨ program = cert.candidate) : IO Unit := do
+  let some h := SourceLinkOrigin.hoist? site program side | throw (IO.userError "missing linked factory")
+  let some wrong := SourceLinkOrigin.hoist? other program side | throw (IO.userError "missing second hoist")
+  -- Units 4 and 5 call the same factory. Units 9 and 10 read those readers
+  -- directly after the other allocations and two intervening calls to show.
+  let some a := SourceStartupOrigin.startup? h 194 4 9 | throw (IO.userError "first startup read")
+  let some b := SourceStartupOrigin.startup? h 194 5 10 | throw (IO.userError "second startup read")
+  unless a.arg == 7 && b.arg == 9 && a.allocation.addr != b.allocation.addr &&
+      a.read.pre.map LinkedUnit.id == [5, 6, 7, 8] do
+    throw (IO.userError "missing distinct allocations or intervening units")
+  if (SourceStartupOrigin.startup? wrong 194 4 9).isSome then
+    throw (IO.userError "accepted wrong linked factory")
+  if (a.allocation.check? a.read.inside b.allocation.addr 197).isSome then
+    throw (IO.userError "accepted same-code different receiver")
+  -- Synthetic change to a captured cell, leaving code and the receiver untouched.
+  let some cell := a.allocation.env.vars.lookup site.d.param | throw (IO.userError "missing capture")
+  let stale := a.read.inside.assign cell (.num 9)
+  unless (a.allocation.check? stale a.allocation.addr 197).isSome &&
+      (a.allocation.observe? stale a.allocation.addr 197).isNone do
+    throw (IO.userError "stale capture was not distinguished from intact code")
 
 private def allocations {p tree} (cert : SourceReplayWorld.Certified p tree)
     (s : State World.probe) : IO Unit := do
   let some leftSite := SourceAllocation.origin? cert 0 | throw (IO.userError "missing first factory")
   let some rightSite := SourceAllocation.origin? cert 1 | throw (IO.userError "missing second factory")
+  linkedReads leftSite rightSite p.initial.installed (.inl rfl)
+  linkedReads leftSite rightSite cert.candidate (.inr rfl)
   unless leftSite.text == firstReader && rightSite.text == secondReader do
     throw (IO.userError "unexpected reader text")
   let program := p.initial.installed
