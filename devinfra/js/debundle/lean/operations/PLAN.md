@@ -167,6 +167,50 @@ Use the final accepted spelling map on both sides, as required by
 [SPEC](../SPEC.md#acceptance). Individual moves also use the graph route
 ([#24453](https://github.com/agentydragon/ducktape/pull/24453)).
 
+### Reflection under a shared presentation (proposal)
+
+Apply the [renamed spellings decision](../SPEC.md#acceptance). Keep binding
+identities, callable origins and logical call sites stable across moves.
+[Preserves](../EsmSplit/CoreJS/ThrowEquivalent.lean) uses one
+[Display](../EsmSplit/CoreJS/ObjectModel.lean) for both runs. Prove the
+same relation for **every admissible presentation shared by both runs**.
+It supplies binding-derived names and error spellings, exact callable text
+by proven origin, and locations and labels for logical frames. The host
+policy renders the actual frame sequence, including truncation.
+
+For example, rename the outer `x` to `count`:
+
+```js
+const x = 7;
+function read() {
+  return x + ((x) => x)(0); // x
+}
+if (String(read).includes("return x")) throw 1;
+```
+
+The original throws. The respelled input and emitted code should both
+take the other branch. Check that only the captured reference changes
+inside `read`; the shadow and comment stay intact.
+
+Derive allowed edits from resolved bindings and input spans. Reparse the
+emitted files and verify spellings, exact UTF-16 slices and frame locations
+against the accepted edits and layout. Reject arbitrary replacement text
+or lookup tables. Source maps alone cannot prove origin. Instantiating the
+theorem with this verified output presentation would relate the emitted
+JavaScript to the input under that same presentation and host policy.
+Matching the original observations requires realizing the original
+presentation or proving the differences cannot affect behavior.
+
+Today [bounded replay](Operations/SourceEvidenceReplay.lean) tests identical
+text only. Next, test changed text through [live dispatch](Operations/LiveClosureSource.lean),
+including aliases, getters, overrides and throws. Only the live intrinsic
+and a receiver of proven origin justify a source lookup. Keep native,
+opaque and host callables under their own contracts. Branches and key
+lookups must use the actual strings. The [opt-in reporter](README.md#diagnostic-frames-after-a-split)
+only translates selected frames. Extend the [stack tests](stack_presentation_test.mjs)
+to check key collisions, a branch on the line number and an added or missing
+frame that relabeling cannot repair.
+
 ## Planning a move
 
 For `A; B; C`, extracting B behind a static import can run it before A.
