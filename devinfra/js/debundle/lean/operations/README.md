@@ -328,8 +328,9 @@ binding would hide that property. Writes through the host global itself
 remain unsupported. The type promise grants neither a direct binding read
 nor a global property read.
 
-Only `node-isolated-vm` accepts the optional `definePropertySource` record.
-Measure it by applying the realm's original `Function.prototype.toString` to
+Only `node-isolated-vm` accepts the optional `definePropertySource`,
+`createSource` and `createTag` records. For `definePropertySource`,
+measure the source by applying the realm's original `Function.prototype.toString` to
 its own `Object.defineProperty` with no arguments. Verify both identities
 through own data descriptors before using the result.
 
@@ -342,9 +343,17 @@ through own data descriptors before using the result.
 }
 ```
 
+For the original `Object.create`, measure `createSource` the same way with
+receiver `%Object.create%` and source `function create() { [native code] }`.
+The separate `createTag` record follows the `definePropertyTag` schema
+with receiver `%Object.create%`. It covers only presence of the well-known
+tag and, with `ordinaryCallable: true`, the builtin fallback classification.
+The fallback still requires a live tag-free chain and the original inherited
+`call` method. Neither record supplies a direct symbol read.
+
 Each source observation follows the original function through aliases. A
-replacement with the same name cannot use it. The method's source and its
-`definePropertyTag` observation are independent. Neither authorizes an
+replacement with the same name cannot use it. Each method's source and
+tag observations are independent. Neither authorizes an
 unmeasured key or an additional receiver.
 
 ## Window deployment configuration

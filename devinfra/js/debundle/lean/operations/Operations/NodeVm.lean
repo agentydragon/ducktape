@@ -16,6 +16,7 @@ structure MethodTag where
 structure NodeObservations where
   weakMapTag : Bool
   definePropertyTag : Option MethodTag
+  createTag : Option MethodTag
   inheritedCall : Bool
   weakMapToString : Bool
   extraSources : List NativeSource.Receiver
@@ -29,6 +30,9 @@ def NodeObservations.install (o : NodeObservations) (base : World) : World :=
   let tagged := if o.weakMapTag then NativeSource.withWeakMapTag base o.weakMapToString else base
   let tagged := if let some method := o.definePropertyTag then
       NativeSource.withFunctionTag tagged Object.definePropertyHandle method.own method.ordinaryCallable
+    else tagged
+  let tagged := if let some method := o.createTag then
+      NativeSource.withFunctionTag tagged Object.createHandle method.own method.ordinaryCallable
     else tagged
   { base with
     hostObject := tagged.hostObject

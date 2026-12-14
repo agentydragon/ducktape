@@ -16,17 +16,20 @@ inductive Receiver where
   | hasOwnProperty
   | weakMap
   | defineProperty
+  | create
   deriving DecidableEq
 
 def Receiver.identity : Receiver → String
   | .hasOwnProperty => IntrinsicName.objectHasOwnProperty
   | .weakMap => CollectionKind.weakMap.identity
   | .defineProperty => Object.definePropertyHandle
+  | .create => Object.createHandle
 
 def Receiver.source : Receiver → String
   | .hasOwnProperty => "function hasOwnProperty() { [native code] }"
   | .weakMap => "function WeakMap() { [native code] }"
   | .defineProperty => "function defineProperty() { [native code] }"
+  | .create => "function create() { [native code] }"
 
 def recognizes (observed : Receiver) : Told → Bool
   | .host fn (.host receiver) [] false =>

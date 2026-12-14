@@ -1478,3 +1478,165 @@ test("the guard follows the selected promise, including the fixed require promis
   assert.equal(verdict.reference?.cause, "promise-violated", verdict.reason);
   assert.equal(verdict.reference.reason, id);
 });
+
+const createProbe = input(`
+  const inspect = Function.prototype.toString;
+  const saved = Object(Object.create);
+  if (Symbol.toStringTag in saved) throw 1;
+  if (Object.prototype.toString.call(saved) !== "[object Function]") throw 2;
+  export const source = inspect.call(saved);
+  if (source !== "function create() { [native code] }") throw 3;
+`);
+const missingCreateTag = "a symbol property of host value %Object.create%";
+
+test("observations on other methods cannot answer the create probe", async () => {
+  const { api, observations } = await entryGraph(createProbe, { observe: observeVmIntrinsics });
+  assert.equal(api.source, "function create() { [native code] }");
+  assert.equal(move(createProbe, observations.deployment, 1, vmFlags).verdict.reference.reason, missingCreateTag);
+});
+
+function observeCreate(context, previous) {
+  const vm = observeNodeVm(context, previous?.vm);
+  const methods = toStringCall(context, previous?.methods);
+  const { native } = vm;
+  const fn = Reflect.getOwnPropertyDescriptor(native.object, "create")?.value;
+  assert.ok(typeof fn === "function" && (!previous || fn === previous.fn), "changed Object.create");
+  assert.ok(!isProxy(fn) && !Array.isArray(fn) && !isArgumentsObject(fn));
+  assert.ok(Reflect.getOwnPropertyDescriptor(fn, Symbol.toStringTag) === undefined, "unexpected create tag");
+  const createTag = {
+    receiver: "%Object.create%",
+    key: "Symbol.toStringTag",
+    prototype: "%Function.prototype%",
+    own: false,
+    ordinaryCallable: true,
+  };
+  const deployment = {
+    ...vm.deployment,
+    inheritedCall: methods.deployment.inheritedCall,
+    createTag,
+    createSource: measuredSource(native, createTag.receiver, fn),
+  };
+  return { vm, methods, fn, deployment };
+}
+
+test("the isolated create probe needs separate presence, callable, call and source observations", async () => {
+  const original = await entryGraph(createProbe, { observe: observeCreate });
+  const { deployment: profile } = original.observations;
+  const { entry, verdict } = move(createProbe, profile, 0, vmFlags);
+  assert.deepEqual(verdict.deployment, profile);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const installed = await entryGraph(entry, { observe: observeCreate });
+  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.deepEqual(installed.observations.deployment, profile);
+  assert.equal(installed.api.source, original.api.source);
+  for (const [field, reason] of [
+    ["createTag", missingCreateTag],
+    ["inheritedCall", "unsupported host reference Object.prototype.toString.call"],
+    ["createSource", unsupported],
+  ]) {
+    const reduced = { ...profile };
+    delete reduced[field];
+    assert.equal(move(createProbe, reduced, 1, vmFlags).verdict.reference.reason, reason);
+  }
+  const presence = { ...profile, createTag: { ...profile.createTag } };
+  delete presence.createTag.ordinaryCallable;
+  assert.equal(move(createProbe, presence, 1, vmFlags).verdict.reference.reason, unsupportedTagCall);
+});
+
+test("the create source needs no tag observation, even with an inherited getter", async () => {
+  const file = input(`
+    const inspect = Function.prototype.toString;
+    const key = Symbol.toStringTag;
+    Object.defineProperties(Function.prototype, { [key]: { configurable: true, get() { throw 37; } } });
+    export const source = inspect.call(Object.create);
+    delete Function.prototype[key];
+  `);
+  const { api, observations } = await entryGraph(file, { observe: observeCreate });
+  const {
+    vm,
+    deployment: { createSource },
+  } = observations;
+  assert.equal(api.source, createSource.source);
+  assert.equal(move(file, vm.deployment, 1, vmFlags).verdict.reference.reason, unsupported);
+  const { entry } = move(file, { ...vm.deployment, createSource }, 0, vmFlags);
+  assert.equal((await entryGraph(entry, { observe: observeCreate })).api.source, api.source);
+});
+
+test("the create tag follows inherited accessors without a source observation", async () => {
+  for (const owner of ["Function.prototype", "Object.prototype"]) {
+    const setup = `
+      const saved = Object.create;
+      const key = Symbol.toStringTag;
+      Object.defineProperties(${owner}, { [key]: { configurable: true, get() { throw 37; } } });
+      if (!(key in saved)) throw 1;
+    `;
+    const deleted = input(
+      setup +
+        `
+      delete ${owner}[key];
+      if (key in saved || Object.prototype.toString.call(saved) !== "[object Function]") throw 2;
+    `
+    );
+    const { observations } = await entryGraph(deleted, { observe: observeCreate });
+    const {
+      vm,
+      deployment: { createTag, inheritedCall },
+    } = observations;
+    const profile = { ...vm.deployment, createTag, inheritedCall };
+    const { entry } = move(deleted, profile, 0, vmFlags);
+    await entryGraph(entry, { observe: observeCreate });
+    const read = input(setup + "Object.prototype.toString.call(saved);");
+    await assert.rejects(entryGraph(read, { observe: observeCreate }), (error) => error === 37);
+    assert.equal(move(read, profile, 1, vmFlags).verdict.reference.reason, unsupportedTagCall);
+  }
+});
+
+test("create records authorize only the observed symbol, source, receiver and realm", () => {
+  const profile = observeCreate(createContext({})).deployment;
+  for (const [field, changed] of [
+    ["createTag", { receiver: "%Object.defineProperty%" }],
+    ["createTag", { prototype: "%Object.prototype%" }],
+    ["createTag", { key: "Symbol.iterator" }],
+    ["createSource", { receiver: "%Object.defineProperty%" }],
+    ["createSource", { source: profile.createSource.source + " " }],
+    ["createSource", { arguments: [0] }],
+    ["createSource", { callee: "Object.prototype.toString" }],
+  ]) {
+    const wrong = { ...profile, [field]: { ...profile[field], ...changed } };
+    assert.equal(move(createProbe, wrong, 1, vmFlags).verdict.reference, undefined);
+  }
+  for (const key of ["createSource", "createTag"]) {
+    assert.equal(move(createProbe, { ...deployment, [key]: profile[key] }, 1).verdict.reference, undefined);
+  }
+  for (const expr of ["fn[Symbol.toStringTag]", "Symbol.iterator in fn"]) {
+    const file = input(`const fn = Object.create; ${expr};`);
+    assert.equal(move(file, profile, 1, vmFlags).verdict.reference.reason, missingCreateTag);
+  }
+  for (const args of ["function create() {}", "Object.create, 1", "Object.defineProperty"]) {
+    const file = input(`const inspect = Function.prototype.toString; inspect.call(${args});`);
+    assert.equal(move(file, profile, 1, vmFlags).verdict.reference.reason, unsupported);
+  }
+});
+
+test("matching endpoint source strings cannot validate a changed create identity", async () => {
+  const context = createContext({});
+  const original = observeCreate(context);
+  const foreign = observeCreate(createContext({}));
+  assert.deepEqual(original.deployment.createSource, foreign.deployment.createSource);
+  original.vm.native.object.create = foreign.fn;
+  assert.throws(() => observeCreate(context, original), /changed Object.create/);
+  const file = input(`
+    const owner = Object;
+    const saved = owner.create;
+    owner.create = function create() {};
+    const current = owner.create;
+    owner.create = saved;
+    export const changed = current !== saved;
+  `);
+  const { api, observations } = await entryGraph(file, { observe: observeCreate });
+  assert.equal(api.changed, true);
+  assert.match(
+    move(file, observations.deployment, 1, vmFlags).verdict.reference.reason,
+    /written to a property of host value %Object%/
+  );
+});
