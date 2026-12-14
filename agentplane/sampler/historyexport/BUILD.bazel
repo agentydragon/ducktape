@@ -21,6 +21,7 @@ go_library(
         "//agentplane/sampler/api:sampler_admin_go_proto",
         "@io_k8s_client_go//util/workqueue",
         "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_protobuf//proto",
         "@org_golang_x_sync//errgroup",
     ],
 )

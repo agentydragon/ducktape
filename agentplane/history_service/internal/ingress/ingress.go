@@ -259,9 +259,13 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		}
 	}
 	isSampler := sampler != nil
-	if err := c.stream.Send(&session_ingresspb.Acknowledgement{
+	initial := &session_ingresspb.Acknowledgement{
 		Cursor: checkpoint.Cursor, Sealed: checkpoint.Seal != nil, HttpBodyHandoff: isSampler,
-	}); err != nil {
+	}
+	if isSampler {
+		initial.BatchLimits = &session_ingresspb.BatchLimits{MaxEntries: commitEntryLimit, MaxEntryBytes: commitByteLimit}
+	}
+	if err := c.stream.Send(initial); err != nil {
 		return err
 	}
 	if checkpoint.Seal != nil {
@@ -301,6 +305,23 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 			} else if err := c.acknowledge(j.committed, false, j.sampler); err != nil {
 				return err
 			}
+		case *session_ingresspb.PushFrame_Batch:
+			entries := body.Batch.GetEntries()
+			if !j.sampler || len(j.batch) != 0 || len(entries) == 0 || len(entries) > commitEntryLimit {
+				return status.Error(codes.InvalidArgument, "expected a bounded Sampler batch at a commit boundary")
+			}
+			for _, entry := range entries {
+				size := proto.Size(entry)
+				if j.batchBytes+size > commitByteLimit {
+					return status.Error(codes.InvalidArgument, "Sampler batch exceeds the byte limit")
+				}
+				if err := j.take(entry, size); err != nil {
+					return err
+				}
+			}
+			if err := c.commitAndAcknowledge(ctx, j); err != nil {
+				return err
+			}
 		case *session_ingresspb.PushFrame_Entry:
 			size := proto.Size(body.Entry)
 			if len(j.batch) > 0 && j.batchBytes+size > commitByteLimit {
@@ -311,7 +332,7 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 			if err := j.take(body.Entry, size); err != nil {
 				return err
 			}
-			// Sampler ends every export page with a heartbeat, even a short one.
+			// Legacy Sampler streams end each page with a heartbeat.
 			// An empty receive queue mid-page is just a scheduling gap. Runners
 			// can wait for an ACK before sending more, so drain them immediately.
 			if len(j.batch) >= commitEntryLimit || j.batchBytes >= commitByteLimit || (!j.sampler && !c.frames.ready()) {

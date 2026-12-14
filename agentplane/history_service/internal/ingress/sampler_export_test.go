@@ -54,8 +54,9 @@ type samplerExportPlan struct {
 	inputSignalOnce  sync.Once
 	inputReleaseOnce sync.Once
 
-	mu          sync.Mutex
-	entryFrames int
+	mu      sync.Mutex
+	entries int
+	batches int
 }
 
 func newSamplerExportPlan(holdAckCursor, holdIncomingCursor uint64, failAfterCleanClose bool) *samplerExportPlan {
@@ -81,7 +82,7 @@ func (p *samplerExportPlan) releaseIncoming() {
 func (p *samplerExportPlan) entriesReceived() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.entryFrames
+	return p.entries
 }
 
 type samplerExportIngressServer struct {
@@ -136,11 +137,18 @@ func (s *samplerExportStream) Recv() (*session_ingresspb.PushFrame, error) {
 	if err != nil || frame == nil {
 		return frame, err
 	}
+	entries := frame.GetBatch().GetEntries()
 	if frame.GetEntry() != nil {
+		entries = []*eventlogpb.EventEntry{frame.GetEntry()}
+	}
+	if len(entries) > 0 {
 		s.plan.mu.Lock()
-		s.plan.entryFrames++
+		s.plan.entries += len(entries)
+		if frame.GetBatch() != nil {
+			s.plan.batches++
+		}
 		s.plan.mu.Unlock()
-		if s.plan.holdIncomingCursor > 0 && frame.GetEntry().GetCursor() == s.plan.holdIncomingCursor {
+		if s.plan.holdIncomingCursor > 0 && entries[0].GetCursor() == s.plan.holdIncomingCursor {
 			s.plan.inputSignalOnce.Do(func() { close(s.plan.incomingHeld) })
 			select {
 			case <-s.plan.releaseInput:
@@ -724,8 +732,11 @@ func TestSamplerExportRequiresCleanFinalStatusAndRetriesAfterAllEventsWereCommit
 		t.Fatalf("export after the server's accepted snapshot returned %v, want Unavailable", err)
 	}
 	cursor := assertSamplerHistoryMatchesSource(t, fixture, session, "test-model-final")
-	if failed.entriesReceived() == 0 {
-		t.Fatal("the failed export sent no event data")
+	failed.mu.Lock()
+	entries, batches := failed.entries, failed.batches
+	failed.mu.Unlock()
+	if entries != int(cursor) || batches != 1 {
+		t.Fatalf("received %d entries in %d batches, want %d entries in one batch", entries, batches, cursor)
 	}
 	assertSamplerExportCheckpoint(t, fixture, session, nil)
 	assertSamplerPending(t, fixture, session, true)

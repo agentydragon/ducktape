@@ -240,3 +240,53 @@ func TestPendingScanRepeatsOnPeriodicFallbackWithoutActivity(t *testing.T) {
 		t.Fatalf("periodic scan did not enqueue the pending Session: queue length=%d", queue.queue.Len())
 	}
 }
+
+type pageRecorder struct {
+	grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb.Acknowledgement]
+	frames []*ingresspb.PushFrame
+}
+
+func (r *pageRecorder) Send(frame *ingresspb.PushFrame) error {
+	r.frames = append(r.frames, frame)
+	return nil
+}
+
+func TestExportPageFraming(t *testing.T) {
+	// Cursors 1–4 each occupy two bytes. The last entry exceeds the byte limit.
+	page := []*eventlogpb.EventEntry{{Cursor: 1}, {Cursor: 2}, {Cursor: 3}, {Cursor: 4}, {Cursor: 5, Origin: &eventlogpb.EventOrigin{SourceId: "oversized"}}}
+	for _, tc := range []struct {
+		name   string
+		limits *ingresspb.BatchLimits
+		want   []int
+	}{
+		{"legacy", nil, []int{1, 1, 1, 1, 1, 0}},
+		{"entry bound", &ingresspb.BatchLimits{MaxEntries: 3, MaxEntryBytes: 100}, []int{3, 2}},
+		{"byte bound and oversized entry", &ingresspb.BatchLimits{MaxEntries: 5, MaxEntryBytes: 4}, []int{2, 2, 1, 0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := &pageRecorder{}
+			if err := sendExportPage(recorder, page, tc.limits); err != nil {
+				t.Fatal(err)
+			}
+			var sizes []int
+			var received []*eventlogpb.EventEntry
+			for _, frame := range recorder.frames {
+				switch body := frame.GetFrame().(type) {
+				case *ingresspb.PushFrame_Batch:
+					sizes = append(sizes, len(body.Batch.Entries))
+					received = append(received, body.Batch.Entries...)
+				case *ingresspb.PushFrame_Entry:
+					sizes = append(sizes, 1)
+					received = append(received, body.Entry)
+				case *ingresspb.PushFrame_Heartbeat:
+					sizes = append(sizes, 0)
+				default:
+					t.Fatalf("unexpected frame %T", body)
+				}
+			}
+			if !slices.Equal(sizes, tc.want) || !slices.Equal(received, page) {
+				t.Fatalf("frame sizes %v, want %v with original entries in order", sizes, tc.want)
+			}
+		})
+	}
+}
