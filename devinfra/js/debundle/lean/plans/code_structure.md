@@ -5,7 +5,7 @@ Start with the [layout](../README.md#layout) and [proof glossary](../docs/proof_
 ## Small changes first
 
 1. **Clarify the schedule entry points.** [Operations.Schedule](../operations/Operations/Schedule.lean) calls `checkLinkedSchedules` with existing links. [`checkStructuralSchedule`](../EsmSplit/CoreJS/LinkedPivotCertificate.lean) takes programs instead. Document which work each caller can reuse. Keep the [refusal codes](../EsmSplit/CoreJS/StructuralRefusal.lean) stable: [Operations](../operations/host_profile_test.mjs) and [Excalidraw](../integration/excalidraw/icon_exception_order_test.mjs) assert their strings.
-2. **Check reduction requirements before optimizing.** Trace the kernel comments in [Fast](../EsmSplit/Fast.lean) and [ModulePath](../EsmSplit/ModulePath.lean) to concrete proof users, including `decide +kernel`. Keep the rationale where a proof depends on reduction.
+2. **Check reduction requirements before optimizing.** Trace the kernel comments in [Planner](../EsmSplit/Planner.lean) and [ModulePath](../EsmSplit/ModulePath.lean) to concrete proof users, including `decide +kernel`. Keep the rationale where a proof depends on reduction.
 3. **Check consumers before moving experiments.** [NativeJs](../native_js/README.md) parses JavaScript for Operations. The [Node tools](../frontend/README.md) support comparisons and translation experiments. Check Lean imports, Bazel reverse dependencies, scripts and fixtures before moving a tool under `x/`. A tool outside the CLI can still be a test oracle.
 
 ## Defer broad renames
@@ -45,12 +45,11 @@ Paths relative to `devinfra/js/debundle/lean/`.
 ## 3. Vocabulary from dead designs (after 2; one PR per term)
 
 - Treat checker renames as internal cleanup. Keep public refusal codes stable.
-- **Not approved yet:** the planner types are now `UnitSummary`, `ModuleAssignment` and `ModulePlan`. Left: `EsmSplit.Bundle` (`List UnitSummary`) → `UnitSummaries`, `EsmSplit.Module` → `PlannedModule` (collides with `CoreJS.Module`), `Fast.lean` → `Planner.lean`. Ask the owner.
 - Decide whether to keep the executable targets in [`lakefile.toml`](../lakefile.toml) or retain only the `lean_lib`s editors need.
 
 ## 4. Research tracks → `x/`, frontend split
 
-The footprint analysis and validator Lean modules (`Effects*`, `Intrinsic*`, `Translate*`, `LowerMain`) live in `x/translation_validation/`. Remaining moves: frontend diagnostics (`syntax_inventory`, `host_inventory.mjs`) → `frontend/`; the JavaScript harnesses `translation/`, `effects/` and `mutants/` → `x/`; `experiments/` → `x/experiments/`. `Correct` stays: `axioms_test` audits it with `Plan` and `Fast`, which Operations still imports. Paired gaffer PR for `host_inventory/run.sh` and `operations-cli-inventory/scripts/build_operations.sh`, which read `translation/`.
+The footprint analysis and validator Lean modules (`Effects*`, `Intrinsic*`, `Translate*`, `LowerMain`) live in `x/translation_validation/`. Remaining moves: frontend diagnostics (`syntax_inventory`, `host_inventory.mjs`) → `frontend/`; the JavaScript harnesses `translation/`, `effects/` and `mutants/` → `x/`; `experiments/` → `x/experiments/`. `Correct` stays: `axioms_test` audits it with `Plan` and `Planner`, which Operations still imports. Paired gaffer PR for `host_inventory/run.sh` and `operations-cli-inventory/scripts/build_operations.sh`, which read `translation/`.
 
 Docs in the same spirit: `PROOF_DESIGN.md` (merge still-wanted parts into `docs/`). Split `operations/README.md` by section into `operations/docs/`.
 

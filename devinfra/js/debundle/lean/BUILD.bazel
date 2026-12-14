@@ -101,8 +101,8 @@ lean_library(
 )
 
 lean_library(
-    name = "fast",
-    srcs = ["EsmSplit/Fast.lean"],
+    name = "planner",
+    srcs = ["EsmSplit/Planner.lean"],
     module_system = True,
     visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
     deps = [":plan"],
@@ -127,7 +127,7 @@ lean_library(
     srcs = ["EsmSplit/Split.lean"],
     module_system = True,
     visibility = ["//devinfra/js/debundle/lean/mutants:__subpackages__"],
-    deps = [":fast"],
+    deps = [":planner"],
 )
 
 lean_library(
@@ -148,7 +148,7 @@ lean_library(
         "//devinfra/js/debundle/lean/mutants:__subpackages__",
         "//devinfra/js/debundle/lean/x/translation_validation:__pkg__",
     ],
-    deps = [":fast"],
+    deps = [":planner"],
 )
 
 lean_library(
@@ -302,8 +302,8 @@ lean_proof_test(
     modules = [
         "EsmSplit.Bundle",
         "EsmSplit.Correct",
-        "EsmSplit.Fast",
         "EsmSplit.Plan",
+        "EsmSplit.Planner",
         "EsmSplit.Semantics",
     ],
     required_theorems = [
@@ -318,9 +318,9 @@ lean_proof_test(
         ":bundle",
         ":cli",
         ":correct",
-        ":fast",
         ":module_path",
         ":plan",
+        ":planner",
         ":semantics",
         ":split",
     ],
