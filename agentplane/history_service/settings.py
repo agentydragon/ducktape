@@ -49,7 +49,8 @@ class IngressSettings(BaseModel):
         exclude_if=lambda value: value is None,
         description="Retention for separate central Sampler HTTP bodies: none, indefinite, or a positive integer "
         "duration in seconds, minutes, hours or days. "
-        "When omitted, digest-bearing records retain bodies indefinitely.",
+        "The current policy covers all surviving detached bodies from capture time. Omission keeps existing "
+        "deadlines and retains new digest-bearing bodies indefinitely.",
     )
 
     _sorted_writer_namespaces = field_serializer("writer_namespaces", return_type=list[str])(sorted)

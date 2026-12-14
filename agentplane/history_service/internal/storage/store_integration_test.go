@@ -1006,7 +1006,7 @@ func httpBodyCount(t *testing.T, store *Store, sessionID uuid.UUID) int {
 }
 
 func TestCentralSamplerHTTPBodiesRehydrateAndExpireWithoutChangingJournalReferences(t *testing.T) {
-	policy, err := ParseHTTPBodyRetention("indefinite")
+	policy, err := ParseHTTPBodyRetention("1h")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1092,7 +1092,7 @@ func TestCentralSamplerHTTPBodiesRehydrateAndExpireWithoutChangingJournalReferen
 	}
 
 	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body
-		SET captured_at=statement_timestamp()-interval '2 seconds', expires_at=statement_timestamp()-interval '1 second'
+		SET captured_at=statement_timestamp()-interval '2 hours'
 		WHERE session_id=$1 AND cursor=1`, sessionID); err != nil {
 		t.Fatal(err)
 	}
@@ -1228,7 +1228,7 @@ func TestHTTPBodyCleanupDeletesBoundedExpiredBatchesOnly(t *testing.T) {
 		}
 	}
 	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body
-		SET captured_at=statement_timestamp()-interval '2 seconds', expires_at=statement_timestamp()-interval '1 second'
+		SET captured_at=statement_timestamp()-interval '2 hours'
 		WHERE session_id=$1`, sessionID); err != nil {
 		t.Fatal(err)
 	}
@@ -1289,5 +1289,71 @@ func TestHTTPBodyFollowBudgetAndDigest(t *testing.T) {
 	}
 	if len(fold.Entries) != 2 || len(fold.Entries[0].GetEvent().GetBoundaryRecord().GetPayload()) != 0 {
 		t.Fatal("fold should read both references without loading diagnostic copies")
+	}
+}
+
+func TestHTTPBodyRetentionAppliesToSurvivingCopies(t *testing.T) {
+	ctx := t.Context()
+	long := HTTPBodyRetentionPolicy{Retain: true, ExpiresAfter: 14 * 24 * time.Hour}
+	short := HTTPBodyRetentionPolicy{Retain: true, ExpiresAfter: 7 * 24 * time.Hour}
+	forever := HTTPBodyRetentionPolicy{Retain: true}
+	none := HTTPBodyRetentionPolicy{}
+	store, id, identity := samplerHTTPBodyStore(t, &long)
+	captured := time.Now().Add(-10 * 24 * time.Hour)
+	entry := samplerHTTPBodyEntry(1, []byte(`{"bytes":"YQ=="}`), true, captured)
+	appendEntries(t, store, id, entry)
+
+	// Reopen the same database as a separate read store for each configuration.
+	check := func(policy *HTTPBodyRetentionPolicy, visible bool) {
+		t.Helper()
+		reader := NewStore(store.db, Options{HTTPBodyRetention: policy}).WithReadScope(OwnedByIdentity(identity))
+		want := entry
+		if !visible {
+			want = proto.CloneOf(entry)
+			want.GetEvent().GetBoundaryRecord().Payload = nil
+		}
+		assertEntries(t, readPage(t, reader, id, 0, 1).GetEntries(), want)
+		assertEntries(t, followPage(t, reader, id, 0).Entries, want)
+		result, err := reader.ReadSequences(ctx, id, []uint64{1}, 1)
+		if err != nil || len(result.Reads) != 1 || !proto.Equal(result.Reads[0].NextEntry, want) {
+			t.Fatalf("sequence visibility = %v, want visible=%v, err=%v", result, visible, err)
+		}
+	}
+	check(&long, true)
+	check(&short, false)
+	check(&none, false)
+	check(&forever, true)
+	// A lengthened window must also override an already elapsed original
+	// deadline, right up until a cleanup transaction actually removes the row.
+	if _, err := store.db.ExecContext(ctx, `UPDATE session_http_body SET expires_at=captured_at + interval '1 day' WHERE session_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	check(nil, false)
+	check(&long, true)
+	for _, policy := range []*HTTPBodyRetentionPolicy{&forever, &long} {
+		worker := NewStore(store.db, Options{HTTPBodyRetention: policy})
+		if deleted, err := worker.DeleteExpiredHTTPBodies(ctx, 10); err != nil || deleted != 0 {
+			t.Fatalf("extended policy removed a surviving copy: deleted=%d err=%v", deleted, err)
+		}
+	}
+	worker := NewStore(store.db, Options{HTTPBodyRetention: &short})
+	if deleted, err := worker.DeleteExpiredHTTPBodies(ctx, 10); err != nil || deleted != 1 {
+		t.Fatalf("shortened policy deleted=%d err=%v", deleted, err)
+	}
+	appendEntries(t, store, id, entry)
+	check(&forever, false)
+}
+
+func TestNoHTTPBodyRetentionClearsDetachedCopiesOnly(t *testing.T) {
+	store, id, _ := samplerHTTPBodyStore(t, nil)
+	inline := samplerHTTPBodyEntry(1, []byte("inline"), false, time.Now())
+	detached := samplerHTTPBodyEntry(2, []byte("detached"), true, time.Now())
+	appendEntries(t, store, id, inline, detached)
+	worker := NewStore(store.db, Options{HTTPBodyRetention: &HTTPBodyRetentionPolicy{}})
+	if deleted, err := worker.DeleteExpiredHTTPBodies(t.Context(), 1); err != nil || deleted != 1 {
+		t.Fatalf("none deleted=%d err=%v", deleted, err)
+	}
+	if !proto.Equal(storedHTTPBodyReference(t, store, id, 1), inline) {
+		t.Fatal("expiry changed legacy inline evidence")
 	}
 }

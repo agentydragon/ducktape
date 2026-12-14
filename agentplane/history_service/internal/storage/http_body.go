@@ -150,7 +150,9 @@ func (s *Store) storeHTTPBody(ctx context.Context, tx *sql.Tx, sessionID uuid.UU
 		// retention window. Never start a fresh window on delivery.
 		return nil
 	}
-	captureTime := time.Now().UTC()
+	// An undated fragment retained indefinitely must still be treated as
+	// undated if an operator later enables a finite window.
+	var captureTime time.Time
 	if at != nil {
 		if err := at.CheckValid(); err != nil {
 			return conflict("invalid event timestamp at %d", entry.GetCursor())
@@ -175,17 +177,38 @@ func (s *Store) storeHTTPBody(ctx context.Context, tx *sql.Tx, sessionID uuid.UU
 	return err
 }
 
+// httpBodyExpiry returns the same SQL predicate for page sizing, hydration and
+// deletion. Only detached copies participate. An explicit policy always uses
+// capture time, even for a row written under a different window. When a
+// deployment omits the setting, keep honoring deadlines already committed.
+func (s *Store) httpBodyExpiry(args ...any) (predicate, order string, params []any) {
+	policy := s.options.HTTPBodyRetention
+	switch {
+	case policy == nil:
+		return "expires_at IS NOT NULL AND expires_at <= statement_timestamp()", "expires_at", args
+	case !policy.Retain:
+		return "TRUE", "captured_at", args
+	case policy.ExpiresAfter == 0:
+		return "FALSE", "captured_at", args
+	default:
+		// Leave the indexed column bare and use the database clock for both
+		// reads and cleanup. Only the bind position is interpolated.
+		return fmt.Sprintf("captured_at <= statement_timestamp() - make_interval(secs => $%d)", len(args)+1),
+			"captured_at", append(args, policy.ExpiresAfter.Seconds())
+	}
+}
+
 // bodySize adds conservative protobuf framing overhead to a retained body when bounding Follow
 // frames. It never undercounts a hydrated entry.
 func bodySize(payloadBytes int) int { return payloadBytes + 16 }
 
-func activeHTTPBodySizes(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, cursors []int64) (map[uint64]int, error) {
+func (s *Store) activeHTTPBodySizes(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, cursors []int64) (map[uint64]int, error) {
 	if len(cursors) == 0 {
 		return nil, nil
 	}
+	expired, _, args := s.httpBodyExpiry(sessionID, pq.Array(cursors))
 	rows, err := tx.QueryContext(ctx, `SELECT cursor, COALESCE(original_bytes, octet_length(payload)) FROM session_http_body
-		WHERE session_id=$1 AND cursor=ANY($2) AND (expires_at IS NULL OR expires_at > statement_timestamp())`,
-		sessionID, pq.Array(cursors))
+		WHERE session_id=$1 AND cursor=ANY($2) AND NOT (`+expired+`)`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +227,7 @@ func activeHTTPBodySizes(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, c
 
 // rehydrateHTTPBodies is called only after the History read has checked its caller's Session scope.
 // Expiry is evaluated in the database query, so an expired body stays absent even before cleanup.
-func rehydrateHTTPBodies(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, entries []*eventlogpb.EventEntry) error {
+func (s *Store) rehydrateHTTPBodies(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, entries []*eventlogpb.EventEntry) error {
 	var cursors []int64
 	byCursor := make(map[uint64]*eventpb.BoundaryRecord)
 	for _, entry := range entries {
@@ -218,9 +241,9 @@ func rehydrateHTTPBodies(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, e
 	if len(cursors) == 0 {
 		return nil
 	}
+	expired, _, args := s.httpBodyExpiry(sessionID, pq.Array(cursors))
 	rows, err := tx.QueryContext(ctx, `SELECT cursor, payload, payload_format, COALESCE(original_bytes, 0) FROM session_http_body
-		WHERE session_id=$1 AND cursor=ANY($2) AND (expires_at IS NULL OR expires_at > statement_timestamp())`,
-		sessionID, pq.Array(cursors))
+		WHERE session_id=$1 AND cursor=ANY($2) AND NOT (`+expired+`)`, args...)
 	if err != nil {
 		return err
 	}
@@ -255,14 +278,15 @@ func (s *Store) DeleteExpiredHTTPBodies(ctx context.Context, limit int) (int64, 
 	if limit < 1 {
 		return 0, fmt.Errorf("HTTP body cleanup limit must be positive")
 	}
+	expired, order, args := s.httpBodyExpiry(limit)
 	result, err := s.db.ExecContext(ctx, `WITH expired AS (
 		SELECT session_id, cursor FROM session_http_body
-		WHERE expires_at IS NOT NULL AND expires_at <= statement_timestamp()
-		ORDER BY expires_at, session_id, cursor
+		WHERE `+expired+`
+		ORDER BY `+order+`, session_id, cursor
 		LIMIT $1 FOR UPDATE SKIP LOCKED
 	)
 	DELETE FROM session_http_body body USING expired
-	WHERE body.session_id=expired.session_id AND body.cursor=expired.cursor`, limit)
+	WHERE body.session_id=expired.session_id AND body.cursor=expired.cursor`, args...)
 	if err != nil {
 		return 0, err
 	}

@@ -30,7 +30,7 @@ Correctness requirements:
 Central Sampler `provider_wire` / `received` boundaries may store `payload` separately from their
 immutable `EventEntry`. The entry retains `http_body_sha256`, computed over that fragment's exact
 bytes. Authorized `ReadSessionEvents`, `FollowSession`, and sequence reads rehydrate the bytes while
-the retention deadline is live. After expiry they return the same entry with an empty payload and
+the current retention window includes the capture time. After expiry they return an empty payload and
 the digest still present. A bounded cleanup worker deletes only expired body rows. Replaying an
 inline event against its hash reference is equivalent only for the authenticated central Sampler
 writer, and a replay never restores an expired or previously released body. Other boundary kinds
