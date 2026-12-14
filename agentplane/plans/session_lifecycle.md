@@ -1,6 +1,7 @@
 # Session lifecycle: stopped and restartable Sessions
 
-> The [subscription policy](#2-what-does-stop-do-to-subscriptions) is decided and awaits implementation.
+> Closing a Session is reversible. The [subscription policy](#2-what-does-stop-do-to-subscriptions)
+> is decided and awaits implementation.
 > Other lifecycle decisions remain open. Status and dependencies live in the
 > [task DAG](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes)
 > (`SESSION_AND_INBOX_LIFETIME`). Implemented behavior is in the
@@ -171,6 +172,11 @@ Naming: the UI says Stop and Restart; renaming `CloseSession`/`ReopenSession` an
 to match is a detail for the build PR.
 
 ## Decisions and open questions
+
+**Close versus delete (decided 2026-12-14).** Closing preserves the Session ID and the
+conversation so the operator can reopen the same Session and continue where they left off.
+Losing a required Sandbox can independently prevent restart. A deleted Session cannot
+reopen. Which stored copies of its history deletion must erase is a separate decision.
 
 ### 1. Is "cannot continue" derived or stored?
 
