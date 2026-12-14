@@ -145,6 +145,20 @@ compare(
   ["valueOf", "fallback", "ok", "invalid object"]
 );
 
+compare(
+  `function target(a) { console.log(a); }
+  const length = {
+    valueOf() {
+      this.toString = function() { return "1"; };
+      return this;
+    },
+    toString() { throw 17; }
+  };
+  target.apply(null, { length, 0: 6 });
+  target.apply(null, { length: { valueOf() { return -5; } }, get 0() { throw 1; } });`,
+  ["6", "undefined"]
+);
+
 function abrupt(length) {
   return `function f() { console.log("called"); }
     const list = {
@@ -163,6 +177,10 @@ for (const length of [32768, 32769, 1000000]) {
 
 // At the same evaluator budget, a huge length reaches a throwing getter,
 // while traversing its entire list of holes runs out of fuel.
+compare(abrupt("{ valueOf() { return 1000000; } }"), prefix);
+assert.deepEqual(model("function f() {} f.apply(null, { length: { valueOf() { return 1000000; } } });"), {
+  fuelExhausted: true,
+});
 assert.deepEqual(model(abrupt(Number.MAX_SAFE_INTEGER)), { out: prefix });
 assert.deepEqual(model("function f() {} f.apply(null, { length: 9007199254740991 });"), { fuelExhausted: true });
 

@@ -144,6 +144,19 @@ test("apply length does not fall back after an invalid exotic hook", async () =>
   );
 });
 
+test("apply cannot guess the result of an unanswered call during conversion", async () => {
+  await checkMove(
+    `
+    function target() { return "called"; }
+    const length = { valueOf() { return unavailableLength(); } };
+    try { return target.apply(null, { length }); }
+    catch { return "caught"; }
+  `,
+    "caught",
+    { cause: "reference-world", reason: /unavailableLength/ }
+  );
+});
+
 test("dense Set and Map snapshots consume the entry past 4096", async () => {
   await checkMove(
     `
