@@ -209,6 +209,7 @@ func newSamplerExportFixtureWithOptions(t *testing.T, options storage.Options, p
 	}
 	exportTLS := ca.IssueClientTLS(t, transport.CentralSamplerURI, transport.HistoryIngressURI)
 	service := &Service{
+		CommitEntryLimit: 128, CommitByteLimit: 1 << 20, FrameQueueLimit: 16,
 		History: history, SilenceLimit: 30 * time.Second,
 		SamplerServiceActor: transport.CentralSamplerURI,
 	}

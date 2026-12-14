@@ -113,7 +113,7 @@ func TestSamplerCommitBoundariesWithNoReadAhead(t *testing.T) {
 				send(received{err: io.EOF})
 			}()
 			validate := func(context.Context) error { return nil }
-			c := &pushCall{frames: frames, stream: acknowledgementSink{}, silenceLimit: callDeadline, revalidate: validate}
+			c := &pushCall{service: service, frames: frames, stream: acknowledgementSink{}, silenceLimit: callDeadline, revalidate: validate}
 			j := &journal{history: service.History, sessionID: id, sampler: true, announce: announce(id, uint64(tc.count), "").GetAnnounce(), revalidate: validate}
 			if err := c.receive(t.Context(), j); err != nil {
 				t.Fatal(err)
@@ -136,7 +136,16 @@ func assertEntryTransactions(t *testing.T, db *sql.DB, id uuid.UUID, count, want
 	}
 }
 
+func TestBatchLimitsReserveWireFraming(t *testing.T) {
+	s := &Service{CommitEntryLimit: 512, CommitByteLimit: 4 << 20}
+	limits := s.batchLimits()
+	if limits.MaxEntries != 512 || limits.MaxEntryBytes != (4<<20)-5*513 {
+		t.Fatalf("unexpected limits %v", limits)
+	}
+}
+
 func TestRejectInvalidBatchBeforeCommit(t *testing.T) {
+	service := &Service{CommitEntryLimit: 3, CommitByteLimit: 1024}
 	first := testEntry(1, "first")
 	for _, tc := range []struct {
 		name    string
@@ -145,8 +154,8 @@ func TestRejectInvalidBatchBeforeCommit(t *testing.T) {
 	}{
 		{"runner", false, []*eventlogpb.EventEntry{first}},
 		{"empty", true, nil},
-		{"too many", true, make([]*eventlogpb.EventEntry, commitEntryLimit+1)},
-		{"too large", true, []*eventlogpb.EventEntry{first, testEntry(2, strings.Repeat("x", commitByteLimit))}},
+		{"too many", true, make([]*eventlogpb.EventEntry, service.CommitEntryLimit+1)},
+		{"too large", true, []*eventlogpb.EventEntry{first, testEntry(2, strings.Repeat("x", service.CommitByteLimit))}},
 		{"gap", true, []*eventlogpb.EventEntry{first, testEntry(3, "third")}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -155,7 +164,7 @@ func TestRejectInvalidBatchBeforeCommit(t *testing.T) {
 				Batch: &session_ingresspb.EventBatch{Entries: tc.entries},
 			}}}
 			frames.queue <- received{err: io.EOF}
-			c := &pushCall{frames: frames, silenceLimit: testSilenceLimit}
+			c := &pushCall{service: service, frames: frames, silenceLimit: testSilenceLimit}
 			j := &journal{sampler: tc.sampler, revalidate: func(context.Context) error {
 				t.Fatal("attempted to commit an invalid batch")
 				return nil

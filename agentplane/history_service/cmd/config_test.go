@@ -24,6 +24,9 @@ func TestSettingsLoadFromTheFileAndRuntimeSecretWithTheirDefaults(t *testing.T) 
 		c.Ingress.WriterNamespaces[0] != "test-agentplane" {
 		t.Errorf("settings were not read: %+v", c)
 	}
+	if c.Ingress.CommitEntryLimit != 512 || c.Ingress.CommitByteLimit != 2<<20 || c.Ingress.FrameQueueLimit != 8 {
+		t.Error("ingress limits were not decoded")
+	}
 	if !c.Ingress.SettleDeltas {
 		t.Error("default ingress does not settle deltas")
 	}
@@ -42,6 +45,9 @@ service_delegation:
   methods: [/agentplane.history_service.HistoryService/ReadSessionEvents]
 ` + policyServiceFile + `ingress:
   writer_namespaces: [test-agentplane]
+  commit_entry_limit: 512
+  commit_byte_limit: 2097152
+  frame_queue_limit: 8
   sampler_service_actor: spiffe://agentplane/central-sampler
 `
 	c, err := loadTestConfig(t, spiffe)
@@ -191,6 +197,9 @@ func TestMigrationTimeoutIsReadFromTheSettingsFile(t *testing.T) {
 
 func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 	for name, file := range map[string]string{
+		"missing entry limit":              strings.Replace(requiredFile, "  commit_entry_limit: 512\n", "", 1),
+		"zero queue":                       strings.Replace(requiredFile, "frame_queue_limit: 8", "frame_queue_limit: 0", 1),
+		"oversized commit":                 strings.Replace(requiredFile, "commit_byte_limit: 2097152", "commit_byte_limit: 4194305", 1),
 		"retired kubeconfig":               requiredFile + "kubeconfig: /run/legacy/kubeconfig\n",
 		"retired reader selector":          requiredFile + "resolve_workloads_via_policy_service: false\n",
 		"runtime secret in file":           requiredFile + "database_url: postgres://file.invalid/history\n",
