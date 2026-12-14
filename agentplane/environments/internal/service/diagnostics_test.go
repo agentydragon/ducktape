@@ -53,7 +53,7 @@ func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
 	}
 	connection := serveFixture(t, methods, func(server *grpc.Server) { environmentpb.RegisterEnvironmentServiceServer(server, rpc) })
 	rpcClient := environmentpb.NewEnvironmentServiceClient(connection)
-	request := &environmentpb.GetRuntimeDiagnosticsRequest{Target: target}
+	request := &environmentpb.GetRuntimeDiagnosticsRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}}
 	start := time.Now()
 	got, err := rpcClient.GetRuntimeDiagnostics(serviceContext(t, peertls.AppURI), request)
 	if err != nil || !proto.Equal(got.GetTarget(), target) || got.GetIncarnationUid() != "pod-uid" || !proto.Equal(got.GetStatus(), snapshot) || got.GetObservedAt().AsTime().Before(start) {
@@ -82,10 +82,9 @@ func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
 	}{
 		{nil, codes.InvalidArgument},
 		{&identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName}, codes.InvalidArgument},
-		{&identitypb.EnvironmentTarget{Namespace: foreignNamespace, Name: sandboxName, Uid: sandboxUID}, codes.NotFound},
-		{&identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: "old-uid"}, codes.NotFound},
+		{&identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: "00000000-0000-4000-8000-000000000099"}, codes.NotFound},
 	} {
-		if _, err := rpcClient.GetRuntimeDiagnostics(serviceContext(t, peertls.AppURI), &environmentpb.GetRuntimeDiagnosticsRequest{Target: test.target}); status.Code(err) != test.code {
+		if _, err := rpcClient.GetRuntimeDiagnostics(serviceContext(t, peertls.AppURI), &environmentpb.GetRuntimeDiagnosticsRequest{Environment: &environmentpb.EnvironmentSelector{Uid: test.target.GetUid()}}); status.Code(err) != test.code {
 			t.Fatalf("target %v = %v", test.target, err)
 		}
 	}
@@ -117,7 +116,7 @@ func TestRuntimeDiagnosticsUnavailableDoesNotResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	rpcClient := environmentpb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) { environmentpb.RegisterEnvironmentServiceServer(server, rpc) }))
-	if _, err := rpcClient.GetRuntimeDiagnostics(serviceContext(t, peertls.AppURI), &environmentpb.GetRuntimeDiagnosticsRequest{Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}}); status.Code(err) != codes.Unavailable {
+	if _, err := rpcClient.GetRuntimeDiagnostics(serviceContext(t, peertls.AppURI), &environmentpb.GetRuntimeDiagnosticsRequest{Environment: &environmentpb.EnvironmentSelector{Uid: sandboxUID}}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("no Runtime = %v", err)
 	}
 	if objects.sandbox(t, sandbox.Name).Spec.Running {

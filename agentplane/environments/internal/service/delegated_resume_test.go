@@ -128,7 +128,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			if err != nil || wake.GetState() != wantWakeState || wake.GetReason() != wantWakeReason {
 				t.Fatalf("automatic wake = %v, %v; want %v/%v", wake, err, wantWakeState, wantWakeReason)
 			}
-			request := &environmentpb.ResumeEnvironmentRequest{Target: target}
+			request := &environmentpb.ResumeEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}}
 			if tc.token {
 				request.ResumeToken = lifecycle.NewResumeToken(target, 3)
 			}
@@ -191,7 +191,7 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 		{name: "ungranted-direct", actor: peertls.CentralSamplerURI, code: codes.PermissionDenied},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			request := &environmentpb.CreateEnvironmentRequest{Name: tc.name, Template: "test", Identity: identity.Name, IdentityUid: identity.UID}
+			request := &environmentpb.CreateEnvironmentRequest{Name: tc.name, Template: "test", ActingIdentity: &identitypb.IdentitySelector{Uid: identity.UID}}
 			if tc.origin {
 				request.LaunchOrigin = &environmentpb.EnvironmentLaunchOrigin{CallerIdentity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}, ActionGroup: "test"}
 			}

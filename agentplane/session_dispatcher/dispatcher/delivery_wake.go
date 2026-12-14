@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
+	environmentservicepb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
@@ -266,7 +266,7 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, sandbox S
 
 	// Environments authorizes the wake for the row's retained effective caller: the Identity it
 	// acted as, or the service actor. Rows without one cannot wake.
-	request := store.WakeRequest(work.attribution)
+	request, budgetName := store.WakeRequest(work.attribution)
 	if request == nil {
 		assessment := assessmentFor(sandbox, work.wakeAssessment,
 			environmentpb.WakeState_WAKE_STATE_DENIED,
@@ -296,9 +296,9 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, sandbox S
 	if err != nil || !stillOwns {
 		return false, err
 	}
-	request.Target = &identitypb.EnvironmentTarget{Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: sandbox.UID}
+	request.Environment = &environmentservicepb.EnvironmentSelector{Uid: sandbox.UID}
 	request.ExpectedWakeGeneration = sandbox.WakeGeneration
-	assessment, err := w.Wake.RequestWake(ctx, request)
+	assessment, err := w.Wake.RequestWake(ctx, request, budgetName)
 	if err != nil {
 		assessment = assessmentFor(sandbox, nil, environmentpb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN,
 			environmentpb.WakeReason_WAKE_REASON_OUTCOME_UNKNOWN, status.Convert(err).Proto())

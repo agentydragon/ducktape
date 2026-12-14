@@ -58,7 +58,7 @@ type SandboxKey struct{ Name, UID string }
 // WakeRequester asks Environments to wake a Sandbox at the generation a delivery observed, for the requester the
 // row is attributed to: the Identity it acted as or the service actor. Environments decides the wake.
 type WakeRequester interface {
-	RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error)
+	RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest, string) (*environmentlifecyclepb.WakeAssessment, error)
 }
 
 type SessionDelivery interface {

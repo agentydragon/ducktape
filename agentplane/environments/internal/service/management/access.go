@@ -89,11 +89,31 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 		return &identitypb.EnvironmentTarget{Namespace: existing.Namespace, Name: existing.Name, Uid: string(existing.UID)}, nil
 	}
 
-	identity, err := a.requireIdentity(ctx, request.GetIdentity())
+	// A retry can recover the recorded result even after the Identity is gone.
+	// Only a new launch waits for a freshly created UID to reach the policy watch.
+	catalog, ok := a.identities.(interface {
+		WaitForUID(context.Context, string) (auth.Identity, error)
+	})
+	if !ok {
+		return nil, errors.New("identity catalog unavailable")
+	}
+	wait, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	selected, err := catalog.WaitForUID(wait, request.GetActingIdentity().GetUid())
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, &InvalidSandboxError{Reason: "unknown identity UID"}
+	}
 	if err != nil {
 		return nil, err
 	}
-	if expected := request.GetIdentityUid(); expected != identity.UID {
+	identity, err := a.requireIdentity(ctx, selected.Name)
+	if err != nil {
+		return nil, err
+	}
+	if expected := request.GetActingIdentity().GetUid(); expected != identity.UID {
 		return nil, &InvalidSandboxError{Reason: fmt.Sprintf("Identity %s no longer has the requested UID", identity.Name)}
 	}
 	intent, err := encodeCreateIntent(request, a.actor, identity.UID)
@@ -441,7 +461,7 @@ func validateCreate(request *environmentpb.CreateEnvironmentRequest) error {
 	if !reference.IsValidSandboxName(name) || len(validation.IsDNS1123Subdomain(request.GetTemplate())) != 0 {
 		return &InvalidSandboxError{Reason: "valid name and template are required"}
 	}
-	if request.GetIdentity() == "" || request.GetIdentityUid() == "" {
+	if request.GetActingIdentity().GetUid() == "" {
 		return &InvalidSandboxError{Reason: "the exact Identity name and UID the Environment acts as are required"}
 	}
 	if request.Preset != nil && !validLabelValue(request.GetPreset()) {
@@ -509,7 +529,7 @@ type intentCaller struct {
 
 func encodeCreateIntent(request *environmentpb.CreateEnvironmentRequest, actor Actor, identityUID string) (string, error) {
 	// Proto field names, as receipts have always spelled them and readers of the annotation expect.
-	requestJSON, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(withoutIdentityUID(request))
+	requestJSON, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(withoutActingIdentity(request))
 	if err != nil {
 		return "", err
 	}
@@ -532,24 +552,35 @@ func sameIntent(recorded string, request *environmentpb.CreateEnvironmentRequest
 	if intent.Caller != nil || intent.Actor == nil || intent.Actor.Kind != "service" || intent.Actor.ServiceSPIFFEID != actor.ServiceSPIFFEID {
 		return false
 	}
-	if request.GetIdentityUid() == "" || intent.IdentityUID != request.GetIdentityUid() {
+	if request.GetActingIdentity().GetUid() == "" || intent.IdentityUID != request.GetActingIdentity().GetUid() {
 		return false
 	}
 	var recordedRequest environmentpb.CreateEnvironmentRequest
-	if err := protojson.Unmarshal(intent.Request, &recordedRequest); err != nil {
+	// Pre-cutover receipts contain a routing name. Only discard that field,
+	// after confirming the separately recorded, immutable Identity UID above.
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(intent.Request, &fields) != nil || fields == nil {
 		return false
 	}
-	return proto.Equal(&recordedRequest, withoutIdentityUID(request))
+	delete(fields, "identity")
+	canonical, err := json.Marshal(fields)
+	if err != nil {
+		return false
+	}
+	if err := protojson.Unmarshal(canonical, &recordedRequest); err != nil {
+		return false
+	}
+	return proto.Equal(&recordedRequest, withoutActingIdentity(request))
 }
 
 // The confirmed UID lives beside the request so an older replica can still read the request
 // proto in a receipt written by a newer replica.
-func withoutIdentityUID(request *environmentpb.CreateEnvironmentRequest) *environmentpb.CreateEnvironmentRequest {
-	if request.GetIdentityUid() == "" {
+func withoutActingIdentity(request *environmentpb.CreateEnvironmentRequest) *environmentpb.CreateEnvironmentRequest {
+	if request.GetActingIdentity().GetUid() == "" {
 		return request
 	}
 	legacy := proto.CloneOf(request)
-	legacy.IdentityUid = ""
+	legacy.ActingIdentity = nil
 	return legacy
 }
 

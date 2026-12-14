@@ -56,15 +56,7 @@ func (s *Service) BatchGetEnvironmentResourceSummaries(ctx context.Context, requ
 	if err := checkResourceCaller(ctx); err != nil {
 		return nil, err
 	}
-	targets := request.GetTargets()
-	if selectors := request.GetEnvironments(); len(selectors) > 0 {
-		if len(targets) > 0 || len(selectors) > 100 {
-			return nil, status.Error(codes.InvalidArgument, "supply only one list of 1..100 Environment selectors")
-		}
-		for _, selector := range selectors {
-			targets = append(targets, &identitypb.EnvironmentTarget{Uid: selector.GetUid()})
-		}
-	}
+	targets := request.GetEnvironments()
 	if len(targets) == 0 || len(targets) > 100 {
 		return nil, status.Error(codes.InvalidArgument, "1..100 targets are required")
 	}
@@ -75,12 +67,13 @@ func (s *Service) BatchGetEnvironmentResourceSummaries(ctx context.Context, requ
 	}
 	series := s.currentResourceMetrics(ctx)
 	result := &environmentpb.BatchGetEnvironmentResourceSummariesResponse{}
-	for _, target := range targets {
+	for _, selector := range targets {
+		target := &identitypb.EnvironmentTarget{Uid: selector.GetUid()}
 		if ctx.Err() != nil {
 			return nil, status.FromContextError(ctx.Err()).Err()
 		}
 		summary := &environmentpb.EnvironmentResourceSummary{Target: target, Status: resourceTargetNotFound}
-		resolved, err := s.exactTarget(ctx, target)
+		resolved, err := s.exactTarget(ctx, selector)
 		if err != nil && status.Code(err) != codes.NotFound {
 			return nil, err
 		}

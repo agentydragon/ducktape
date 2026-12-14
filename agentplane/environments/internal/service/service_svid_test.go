@@ -78,22 +78,22 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 	if err != nil || len(listed.GetItems()) != 1 {
 		t.Fatalf("service reader list = %v, %v", listed, err)
 	}
-	if _, err := reader.SetEnvironmentWakeOnSend(t.Context(), &environmentpb.SetEnvironmentWakeOnSendRequest{Target: target, WakeOnSend: true}); status.Code(err) == 0 {
+	if _, err := reader.SetEnvironmentWakeOnSend(t.Context(), &environmentpb.SetEnvironmentWakeOnSendRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}, WakeOnSend: true}); status.Code(err) == 0 {
 		t.Fatal("service reader mutated Sandbox wake policy")
 	}
 	manager := dial(managerID)
 	if _, err := manager.ListEnvironments(t.Context(), &environmentpb.ListEnvironmentsRequest{Limit: 10}); status.Code(err) == 0 {
 		t.Fatal("service manager inherited the reader role")
 	}
-	if _, err := manager.SetEnvironmentWakeOnSend(t.Context(), &environmentpb.SetEnvironmentWakeOnSendRequest{Target: target, WakeOnSend: true}); err != nil {
+	if _, err := manager.SetEnvironmentWakeOnSend(t.Context(), &environmentpb.SetEnvironmentWakeOnSendRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}, WakeOnSend: true}); err != nil {
 		t.Fatalf("service manager could not change wake policy: %v", err)
 	}
 	launcher := dial(launcherID)
-	if _, err := launcher.SetEnvironmentWakeOnSend(t.Context(), &environmentpb.SetEnvironmentWakeOnSendRequest{Target: target, WakeOnSend: true}); status.Code(err) != codes.PermissionDenied {
+	if _, err := launcher.SetEnvironmentWakeOnSend(t.Context(), &environmentpb.SetEnvironmentWakeOnSendRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}, WakeOnSend: true}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("service launcher acquired manager authority: %v", err)
 	}
 	launchRequest := &environmentpb.CreateEnvironmentRequest{
-		Name: "service-created", Template: "runner-vm", Identity: "agent", IdentityUid: agent.UID,
+		Name: "service-created", Template: "runner-vm", ActingIdentity: &identitypb.IdentitySelector{Uid: agent.UID},
 		LaunchOrigin: &environmentpb.EnvironmentLaunchOrigin{
 			CallerIdentity: &identitypb.Identity{Name: agent.Name, Uid: agent.UID}, ActionGroup: "group-a",
 		},
@@ -120,7 +120,7 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 		t.Fatalf("service launcher retry = %v, %v; want exact original target %v", retried, err, created)
 	}
 	operator := dial(operatorID)
-	response, err := operator.ResumeEnvironment(t.Context(), &environmentpb.ResumeEnvironmentRequest{Target: target})
+	response, err := operator.ResumeEnvironment(t.Context(), &environmentpb.ResumeEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}})
 	if err != nil || response.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED {
 		t.Fatalf("service operator resume = %v, %v", response, err)
 	}
@@ -196,21 +196,21 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 	if err != nil || len(listed.GetItems()) != 1 || listed.GetItems()[0].GetTarget().GetName() != sandboxName {
 		t.Fatalf("delegated Actions list = %v, %v; want only effective Identity's Environment", listed, err)
 	}
-	if _, err := client.GetEnvironment(delegated, &environmentpb.GetEnvironmentRequest{Target: target}); err != nil {
+	if _, err := client.GetEnvironment(delegated, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}}); err != nil {
 		t.Fatalf("delegated Actions GetEnvironment = %v", err)
 	}
 	foreignTarget := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: other.Name, Uid: string(other.UID)}
-	if _, err := client.GetEnvironment(delegated, &environmentpb.GetEnvironmentRequest{Target: foreignTarget}); status.Code(err) != codes.NotFound {
+	if _, err := client.GetEnvironment(delegated, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: foreignTarget.GetUid()}}); status.Code(err) != codes.NotFound {
 		t.Fatalf("delegated Actions read crossed Identity binding: %v", err)
 	}
 	stale := grpcmethods.WithActionDelegation(t, t.Context(), auth.Identity{Name: identityName, UID: "agent-uid-replaced"})
 	if _, err := client.ListEnvironments(stale, &environmentpb.ListEnvironmentsRequest{Limit: 10}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("stale delegated Identity UID was admitted: %v", err)
 	}
-	if _, err := client.SetEnvironmentWakeOnSend(delegated, &environmentpb.SetEnvironmentWakeOnSendRequest{Target: target, WakeOnSend: true}); status.Code(err) != codes.PermissionDenied {
+	if _, err := client.SetEnvironmentWakeOnSend(delegated, &environmentpb.SetEnvironmentWakeOnSendRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}, WakeOnSend: true}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("delegated Action inherited lifecycle manager authority: %v", err)
 	}
-	if _, err := client.ResumeEnvironment(delegated, &environmentpb.ResumeEnvironmentRequest{Target: target}); status.Code(err) != codes.PermissionDenied {
+	if _, err := client.ResumeEnvironment(delegated, &environmentpb.ResumeEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("delegated Action inherited operator authority: %v", err)
 	}
 }

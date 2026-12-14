@@ -46,7 +46,6 @@ import (
 
 const (
 	discoveryNamespace = "test-envs"
-	foreignNamespace   = "other-envs"
 
 	sandboxName  = "workspace"
 	executionUID = "service-account-uid-current"
@@ -286,33 +285,32 @@ func TestIdentityChangeRequiresManagerAndCurrentSandbox(t *testing.T) {
 	identity := policy.CreateIdentityAndWait(t, "test-agent")
 	rpc, _ := serveDiscoveryWithOptions(t, policy, objects, runtimeconfig.Catalog{}, nil, nil)
 	request := &environmentpb.SetEnvironmentIdentityRequest{
-		Target:      &identitypb.EnvironmentTarget{Uid: sandboxUID},
-		IdentityUid: identity.UID,
+		Environment:    &environmentpb.EnvironmentSelector{Uid: sandboxUID},
+		ActingIdentity: &identitypb.IdentitySelector{Uid: identity.UID},
 	}
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.NotificationsURI), request); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ungranted caller = %v", err)
 	}
 	stale := proto.CloneOf(request)
-	stale.Target.Uid = "00000000-0000-4000-8000-000000000099"
+	stale.Environment.Uid = "00000000-0000-4000-8000-000000000099"
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), stale); status.Code(err) != codes.NotFound {
 		t.Fatalf("stale target = %v", err)
 	}
 	withoutUID := proto.CloneOf(request)
-	withoutUID.IdentityName = identity.Name
-	withoutUID.IdentityUid = ""
+	withoutUID.ActingIdentity.Uid = ""
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), withoutUID); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("name-only binding = %v, want InvalidArgument", err)
 	}
 	wrongUID := proto.CloneOf(request)
-	wrongUID.IdentityUid = "same-name-successor-uid"
+	wrongUID.ActingIdentity.Uid = "same-name-successor-uid"
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), wrongUID); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("stale selected Identity UID = %v, want InvalidArgument", err)
 	}
 	selected := &environmentpb.SetEnvironmentIdentityRequest{Environment: &environmentpb.EnvironmentSelector{Uid: sandboxUID}, ActingIdentity: &identitypb.IdentitySelector{Uid: identity.UID}}
 	mixed := proto.CloneOf(selected)
-	mixed.Target = request.Target
+	mixed.ProtoReflect().SetUnknown([]byte{0x12, 0x01, 0x61})
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), mixed); status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("mixed targets: %v", err)
+		t.Fatalf("retired identity name: %v", err)
 	}
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), selected); err != nil {
 		t.Fatal(err)
@@ -325,8 +323,7 @@ func TestIdentityChangeRequiresManagerAndCurrentSandbox(t *testing.T) {
 	if stored.Spec.Identity == nil || stored.Spec.Identity.Name != "test-agent" {
 		t.Fatalf("saved identity = %v", stored.Spec.Identity)
 	}
-	request.IdentityName = ""
-	request.IdentityUid = ""
+	request.ActingIdentity = nil
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), request); err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +334,7 @@ func TestIdentityChangeRequiresManagerAndCurrentSandbox(t *testing.T) {
 
 func TestIdentityRecordIsOnlyTheCurrentSandboxsRegistration(t *testing.T) {
 	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}
-	request := &environmentpb.GetEnvironmentRequest{Target: target}
+	request := &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}}
 	for _, test := range []struct {
 		name string
 		// holder is the UID of the Sandbox the registration is for, which acts as identity; empty registers nothing.
@@ -346,7 +343,7 @@ func TestIdentityRecordIsOnlyTheCurrentSandboxsRegistration(t *testing.T) {
 	}{
 		{name: "no retained record"},
 		{name: "current Sandbox", holder: sandboxUID, identity: "review-agent", expected: "review-agent"},
-		{name: "prior Sandbox of the name", holder: "old-sandbox-uid", identity: "old-agent"},
+		{name: "prior Sandbox of the name", holder: "00000000-0000-4000-8000-000000000099", identity: "old-agent"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			objects := readerWithObjects(t, sandboxObject(sandboxUID), executionAccountObject(sandboxUID))
@@ -366,7 +363,7 @@ func TestIdentityRecordIsOnlyTheCurrentSandboxsRegistration(t *testing.T) {
 				t.Fatalf("identity record = %v, %v; want %q", got, err, test.expected)
 			}
 			stale := proto.CloneOf(request)
-			stale.Target.Uid = "00000000-0000-4000-8000-000000000099"
+			stale.Environment.Uid = "00000000-0000-4000-8000-000000000099"
 			if _, err := rpc.GetEnvironmentIdentityRecord(serviceContext(t, peertls.ActionsURI), stale); status.Code(err) != codes.NotFound {
 				t.Fatalf("stale target = %v", err)
 			}
@@ -455,22 +452,20 @@ func TestIdentityEnvironmentReadsFollowSandboxBindingWithoutActorPrivileges(t *t
 		descriptor.GetActions().GetAutomaticWake() != environmentpb.AutomaticWakeState_AUTOMATIC_WAKE_STATE_NOT_AVAILABLE {
 		t.Fatalf("Identity descriptor inherited account or lifecycle authority: %+v", descriptor)
 	}
-	if _, err := rpc.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: descriptor.GetTarget()}); err != nil {
+	if _, err := rpc.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: descriptor.GetTarget().GetUid()}}); err != nil {
 		t.Fatalf("Identity GetEnvironment own Sandbox: %v", err)
 	}
-	if _, err := rpc.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: &identitypb.EnvironmentTarget{
-		Namespace: discoveryNamespace, Name: "other", Uid: string(second.UID),
-	}}); status.Code(err) != codes.NotFound {
+	if _, err := rpc.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: string(second.UID)}}); status.Code(err) != codes.NotFound {
 		t.Fatalf("Identity GetEnvironment other Identity Sandbox = %v, want NotFound", err)
 	}
 	// An earlier incarnation cannot act for the Environment or pass delegated admission.
-	if _, err := rpc.GetEnvironment(delegatedServiceContext(t, peertls.ActionsURI, auth.Identity{Name: "agent", UID: "agent-uid-old"}), &environmentpb.GetEnvironmentRequest{Target: descriptor.GetTarget()}); status.Code(err) != codes.PermissionDenied {
+	if _, err := rpc.GetEnvironment(delegatedServiceContext(t, peertls.ActionsURI, auth.Identity{Name: "agent", UID: "agent-uid-old"}), &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: descriptor.GetTarget().GetUid()}}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("replaced Identity UID GetEnvironment = %v, want PermissionDenied", err)
 	}
 
 	replacement := policy.ReplaceIdentityAndWait(t, identity)
 	replacementContext := delegatedServiceContext(t, peertls.ActionsURI, replacement)
-	if _, err := rpc.GetEnvironment(replacementContext, &environmentpb.GetEnvironmentRequest{Target: descriptor.GetTarget()}); status.Code(err) != codes.NotFound {
+	if _, err := rpc.GetEnvironment(replacementContext, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: descriptor.GetTarget().GetUid()}}); status.Code(err) != codes.NotFound {
 		t.Fatalf("same-name successor GetEnvironment = %v, want NotFound", err)
 	}
 	listed, err = rpc.ListEnvironments(replacementContext, &environmentpb.ListEnvironmentsRequest{Limit: 10})
@@ -551,7 +546,7 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 				t.Fatalf("direct Identity list = %+v, %v; want %d attachments", listed, err, count)
 			}
 			for _, item := range listed.GetItems() {
-				if _, err := rpc.GetEnvironment(t.Context(), &environmentpb.GetEnvironmentRequest{Target: item.GetTarget()}); err != nil {
+				if _, err := rpc.GetEnvironment(t.Context(), &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: item.GetTarget().GetUid()}}); err != nil {
 					t.Fatalf("direct Identity GetEnvironment: %v", err)
 				}
 				named, err := rpc.GetEnvironmentByName(t.Context(), &environmentpb.GetEnvironmentByNameRequest{Name: item.GetTarget().GetName()})
@@ -581,7 +576,7 @@ func TestManagementRequiresDirectGrantedServiceAndFencesTarget(t *testing.T) {
 	// An Identity that exists, as no Identity grants management.
 	delegated := policy.CreateIdentityAndWait(t, delegatedIdentityName)
 	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}
-	request := &environmentpb.SetEnvironmentWakeOnSendRequest{Target: target, WakeOnSend: true}
+	request := &environmentpb.SetEnvironmentWakeOnSendRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}, WakeOnSend: true}
 	if _, err := rpc.SetEnvironmentWakeOnSend(serviceContext(t, peertls.NotificationsURI), request); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("service without management authority: got %v", err)
 	}
@@ -589,7 +584,7 @@ func TestManagementRequiresDirectGrantedServiceAndFencesTarget(t *testing.T) {
 		t.Fatalf("Identity delegation reached a mutation method without an Identity grant: got %v", err)
 	}
 	stale := proto.CloneOf(request)
-	stale.Target.Uid = "old-uid"
+	stale.Environment.Uid = "00000000-0000-4000-8000-000000000099"
 	if _, err := rpc.SetEnvironmentWakeOnSend(serviceContext(t, peertls.ActionsURI), stale); status.Code(err) != codes.NotFound {
 		t.Fatalf("stale target: got %v", err)
 	}
@@ -612,7 +607,7 @@ func TestActionLauncherGrantDoesNotConferGeneralManagement(t *testing.T) {
 	if _, err := rpc.CreateEnvironment(serviceContext(t, peertls.RuntimeProxyURI), &environmentpb.CreateEnvironmentRequest{Name: "created", Template: "test"}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("launcher omitted broker origin: %v", err)
 	}
-	if _, err := rpc.SuspendEnvironment(serviceContext(t, peertls.RuntimeProxyURI), &environmentpb.EnvironmentMutationRequest{Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}}); status.Code(err) != codes.PermissionDenied {
+	if _, err := rpc.SuspendEnvironment(serviceContext(t, peertls.RuntimeProxyURI), &environmentpb.EnvironmentMutationRequest{Environment: &environmentpb.EnvironmentSelector{Uid: sandboxUID}}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("launcher suspended environment: %v", err)
 	}
 }
@@ -629,7 +624,7 @@ func TestActionLauncherOriginRequiresExactlyOneCompleteCaller(t *testing.T) {
 		"missing caller": {ActionGroup: "orchestration_v1"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := rpc.CreateEnvironment(serviceContext(t, peertls.RuntimeProxyURI), &environmentpb.CreateEnvironmentRequest{Name: "identity-launched", Template: "test", Identity: "test-agent", LaunchOrigin: origin})
+			_, err := rpc.CreateEnvironment(serviceContext(t, peertls.RuntimeProxyURI), &environmentpb.CreateEnvironmentRequest{Name: "identity-launched", Template: "test", LaunchOrigin: origin})
 			if status.Code(err) != codes.InvalidArgument {
 				t.Fatalf("invalid launch origin result = %v", err)
 			}
@@ -641,7 +636,7 @@ func TestManagementRejectsUnrepresentableDuration(t *testing.T) {
 	rpc := serveDiscovery(t, baseReader(t), runtimeconfig.Catalog{})
 	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}
 	tooLarge := &durationpb.Duration{Seconds: 315576000000}
-	_, err := rpc.SetEnvironmentIdleSuspend(serviceContext(t, peertls.ActionsURI), &environmentpb.SetEnvironmentIdleSuspendRequest{Target: target, IdleSuspendAfter: tooLarge})
+	_, err := rpc.SetEnvironmentIdleSuspend(serviceContext(t, peertls.ActionsURI), &environmentpb.SetEnvironmentIdleSuspendRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}, IdleSuspendAfter: tooLarge})
 	if status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("unrepresentable duration: got %v", err)
 	}
@@ -675,7 +670,7 @@ func TestDirectComponentReaderListAndGetReturnTheExecutionAccountIdentity(t *tes
 	if item.ExecutionAccount.GetAccount().GetNamespace() != discoveryNamespace || item.ExecutionAccount.GetAccount().GetName() != sandboxName || item.ExecutionAccount.GetUid() != executionUID {
 		t.Fatalf("execution account = %+v", item.ExecutionAccount)
 	}
-	got, err := rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{Target: item.Target})
+	got, err := rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: item.Target.GetUid()}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -734,7 +729,7 @@ func TestInventoryReaderDoesNotGrantServiceResumeAuthority(t *testing.T) {
 	}
 	descriptor := listed.Items[0]
 	_, err = rpc.ResumeEnvironment(serviceContext(t, peertls.NotificationsURI), &environmentpb.ResumeEnvironmentRequest{
-		Target: descriptor.Target,
+		Environment: &environmentpb.EnvironmentSelector{Uid: descriptor.Target.GetUid()},
 		ResumeToken: lifecycle.NewResumeToken(&lifecycle.Target{
 			Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID,
 		}, 7),
@@ -742,7 +737,7 @@ func TestInventoryReaderDoesNotGrantServiceResumeAuthority(t *testing.T) {
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("service without operator role ResumeEnvironment = %v, want PermissionDenied", err)
 	}
-	current, err := rpc.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: descriptor.Target})
+	current, err := rpc.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: descriptor.Target.GetUid()}})
 	if err != nil || current.GetActions().GetWakeGeneration() != 7 || current.GetActions().GetResumeToken() != "" {
 		t.Fatalf("GetEnvironment after refused resume = %+v, %v", current, err)
 	}
@@ -758,7 +753,7 @@ func TestDiscoveryReportsResumeDenialAndReadinessFactsWithoutEffects(t *testing.
 	rpc := serveDiscoveryWithComponentReader(t, objects, runtimeconfig.Catalog{}, nil)
 	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}
 	got, err := rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{
-		Target: target,
+		Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -786,7 +781,7 @@ func TestComponentReaderDoesNotInheritOtherServiceWakeAuthority(t *testing.T) {
 	objects := readerWithObjects(t, sandbox, executionAccountObject(sandbox.UID))
 	rpc := serveDiscoveryWithComponentReader(t, objects, runtimeconfig.Catalog{}, []string{peertls.NotificationsURI})
 	got, err := rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{
-		Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID},
+		Environment: &environmentpb.EnvironmentSelector{Uid: sandboxUID},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -841,7 +836,7 @@ func TestGetReturnsTheCanonicalSandboxAndCurrentPodProjection(t *testing.T) {
 	objects := readerWithObjects(t, sandbox, executionAccountObject(sandbox.UID), pod)
 	rpc := serveDiscoveryWithComponentReader(t, objects, runtimeconfig.Catalog{}, nil)
 	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}
-	got, err := rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{Target: target})
+	got, err := rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -864,7 +859,7 @@ func TestGetReturnsTheCanonicalSandboxAndCurrentPodProjection(t *testing.T) {
 	if len(got.GetObservedState().GetAutosuspendBlockers()) != 2 || got.GetObservedState().GetAutosuspendBlockers()[0].GetSessionId() != sessionID {
 		t.Fatalf("autosuspend blockers = %v", got.GetObservedState().GetAutosuspendBlockers())
 	}
-	if _, err := rpc.GetEnvironment(serviceContext(t, peertls.NotificationsURI), &environmentpb.GetEnvironmentRequest{Target: target}); status.Code(err) != codes.NotFound {
+	if _, err := rpc.GetEnvironment(serviceContext(t, peertls.NotificationsURI), &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}}); status.Code(err) != codes.NotFound {
 		t.Fatalf("foreign caller GetEnvironment error = %v, want NotFound", err)
 	}
 }
@@ -877,7 +872,7 @@ func TestGetDoesNotProjectAReplacedPodWithTheSameName(t *testing.T) {
 	}}
 	rpc := serveDiscoveryWithComponentReader(t, readerWithObjects(t, sandbox, executionAccountObject(sandbox.UID), pod), runtimeconfig.Catalog{}, nil)
 	got, err := rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{
-		Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID},
+		Environment: &environmentpb.EnvironmentSelector{Uid: sandboxUID},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -901,7 +896,7 @@ func TestDelegatedIdentityReadsUseLiveBindingAndTargetUIDFences(t *testing.T) {
 	if len(listed.Items) != 1 || listed.Items[0].Target.GetUid() != sandboxUID {
 		t.Fatalf("delegated ListEnvironments returned %+v, want the effective caller's current Sandbox", listed.Items)
 	}
-	got, err := rpc.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: listed.Items[0].Target})
+	got, err := rpc.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: listed.Items[0].Target.GetUid()}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -913,16 +908,15 @@ func TestDelegatedIdentityReadsUseLiveBindingAndTargetUIDFences(t *testing.T) {
 	}
 
 	for _, target := range []*identitypb.EnvironmentTarget{
-		{Namespace: foreignNamespace, Name: sandboxName, Uid: sandboxUID},
-		{Namespace: discoveryNamespace, Name: sandboxName, Uid: "replaced-sandbox-uid"},
+		{Namespace: discoveryNamespace, Name: sandboxName, Uid: "00000000-0000-4000-8000-000000000099"},
 	} {
-		if _, err := rpc.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: target}); status.Code(err) != codes.NotFound {
+		if _, err := rpc.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}}); status.Code(err) != codes.NotFound {
 			t.Errorf("delegated GetEnvironment target %+v error = %v, want NotFound", target, err)
 		}
 	}
 
 	// An admitted service without a reader role cannot borrow Identity inventory access.
-	if _, err := rpc.GetEnvironment(serviceContext(t, peertls.NotificationsURI), &environmentpb.GetEnvironmentRequest{Target: listed.Items[0].Target}); status.Code(err) != codes.NotFound {
+	if _, err := rpc.GetEnvironment(serviceContext(t, peertls.NotificationsURI), &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: listed.Items[0].Target.GetUid()}}); status.Code(err) != codes.NotFound {
 		t.Fatalf("service without reader role received environment access: %v", err)
 	}
 }
@@ -950,7 +944,7 @@ func TestDelegatedDiscoveryRejectsUntrustedActorAndReplacedCallerUID(t *testing.
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := rpc.GetEnvironment(test.ctx, &environmentpb.GetEnvironmentRequest{Target: target}); status.Code(err) != test.code {
+			if _, err := rpc.GetEnvironment(test.ctx, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}}); status.Code(err) != test.code {
 				t.Fatalf("GetEnvironment error = %v, want %s", err, test.code)
 			}
 		})
@@ -997,7 +991,7 @@ func TestDelegatedDiscoveryRequiresOneValidEnvelopeAndAnOptedInMethod(t *testing
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := rpc.GetEnvironment(test.ctx, &environmentpb.GetEnvironmentRequest{Target: target}); status.Code(err) != codes.Unauthenticated {
+			if _, err := rpc.GetEnvironment(test.ctx, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}}); status.Code(err) != codes.Unauthenticated {
 				t.Fatalf("GetEnvironment error = %v, want Unauthenticated", err)
 			}
 		})
@@ -1006,10 +1000,10 @@ func TestDelegatedDiscoveryRequiresOneValidEnvelopeAndAnOptedInMethod(t *testing
 	listOnly, _ := serveDiscoveryWithDelegation(t, baseReader(t), runtimeconfig.Catalog{}, []string{
 		environmentpb.EnvironmentService_ListEnvironments_FullMethodName,
 	})
-	if _, err := listOnly.GetEnvironment(valid, &environmentpb.GetEnvironmentRequest{Target: target}); status.Code(err) != codes.PermissionDenied {
+	if _, err := listOnly.GetEnvironment(valid, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("delegated GetEnvironment without method opt-in error = %v, want PermissionDenied", err)
 	}
-	if _, err := rpc.ResumeEnvironment(valid, &environmentpb.ResumeEnvironmentRequest{Target: target}); status.Code(err) != codes.PermissionDenied {
+	if _, err := rpc.ResumeEnvironment(valid, &environmentpb.ResumeEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("delegated reads granted resume without method opt-in: %v", err)
 	}
 }
@@ -1022,11 +1016,11 @@ func TestGetUsesTheSameNotFoundForMissingAndUnauthorizedTargets(t *testing.T) {
 		uri    string
 		target *identitypb.EnvironmentTarget
 	}{
-		{name: "missing name", uri: peertls.NotificationsURI, target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: "missing", Uid: "missing-uid"}},
+		{name: "missing name", uri: peertls.NotificationsURI, target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: "missing", Uid: "00000000-0000-4000-8000-000000000099"}},
 		{name: "foreign caller", uri: peertls.NotificationsURI, target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := rpc.GetEnvironment(serviceContext(t, test.uri), &environmentpb.GetEnvironmentRequest{Target: test.target})
+			_, err := rpc.GetEnvironment(serviceContext(t, test.uri), &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: test.target.GetUid()}})
 			got := status.Convert(err)
 			if got.Code() != codes.NotFound {
 				t.Fatalf("GetEnvironment status = %v, want NotFound", got)
@@ -1048,14 +1042,14 @@ func TestGetRejectsStaleAndDeletingSandboxIncarnations(t *testing.T) {
 		wantListed int
 		wantGet    bool
 	}{
-		{name: "stale UID", sandbox: sandboxObject(sandboxUID), requested: "old-sandbox-uid", wantListed: 1},
+		{name: "stale UID", sandbox: sandboxObject(sandboxUID), requested: "00000000-0000-4000-8000-000000000099", wantListed: 1},
 		{name: "deleting Sandbox", sandbox: deletingSandbox(), requested: sandboxUID, wantListed: 1, wantGet: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			reader := readerWithObjects(t, test.sandbox, executionAccountObject(test.sandbox.UID))
 			rpc := serveDiscoveryWithComponentReader(t, reader, runtimeconfig.Catalog{}, nil)
 			_, err := rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{
-				Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: test.requested},
+				Environment: &environmentpb.EnvironmentSelector{Uid: test.requested},
 			})
 			if test.wantGet {
 				if err != nil {
@@ -1090,7 +1084,7 @@ func TestInventoryDoesNotProjectUnownedExecutionAccounts(t *testing.T) {
 	}{
 		{name: "missing execution account"},
 		{name: "missing controller owner reference", account: &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: sandboxName, UID: executionUID}}},
-		{name: "owner reference names another Sandbox incarnation", account: executionAccountObject("old-sandbox-uid")},
+		{name: "owner reference names another Sandbox incarnation", account: executionAccountObject("00000000-0000-4000-8000-000000000099")},
 		{name: "owner reference is not controller-owned", account: accountWithoutControllerOwner()},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -1101,7 +1095,7 @@ func TestInventoryDoesNotProjectUnownedExecutionAccounts(t *testing.T) {
 			}
 			rpc := serveDiscoveryWithComponentReader(t, readerWithObjects(t, objects...), runtimeconfig.Catalog{}, nil)
 			got, err := rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{
-				Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID},
+				Environment: &environmentpb.EnvironmentSelector{Uid: sandboxUID},
 			})
 			if err != nil {
 				t.Fatalf("GetEnvironment error = %v", err)
@@ -1142,7 +1136,7 @@ func TestDiscoveryValidatesLimitsPageTokensAndExactHandles(t *testing.T) {
 		{Namespace: discoveryNamespace, Name: sandboxName},
 		{Uid: "invalid"},
 	} {
-		if _, err := rpc.GetEnvironment(serviceContext(t, peertls.NotificationsURI), &environmentpb.GetEnvironmentRequest{Target: target}); status.Code(err) != codes.InvalidArgument {
+		if _, err := rpc.GetEnvironment(serviceContext(t, peertls.NotificationsURI), &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}}); status.Code(err) != codes.InvalidArgument {
 			t.Errorf("target %+v error = %v, want InvalidArgument", target, err)
 		}
 	}
@@ -1189,7 +1183,7 @@ func TestRecordAndKubernetesReadFailuresReturnUnavailable(t *testing.T) {
 					switch operation {
 					case "GetEnvironment":
 						_, err = rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{
-							Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID},
+							Environment: &environmentpb.EnvironmentSelector{Uid: sandboxUID},
 						})
 					case "ListEnvironments":
 						_, err = rpc.ListEnvironments(serviceContext(t, peertls.ActionsURI), &environmentpb.ListEnvironmentsRequest{Limit: 10})
@@ -1249,10 +1243,10 @@ func TestServiceInventoryRequiresHandlerReaderRole(t *testing.T) {
 		{Namespace: discoveryNamespace, Name: "other", Uid: otherSandboxUID},
 		{Namespace: discoveryNamespace, Name: "deleting", Uid: deletingSandboxUID},
 	} {
-		if _, err := rpc.GetEnvironment(serviceContext(t, peertls.NotificationsURI), &environmentpb.GetEnvironmentRequest{Target: target}); status.Code(err) != codes.NotFound {
+		if _, err := rpc.GetEnvironment(serviceContext(t, peertls.NotificationsURI), &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}}); status.Code(err) != codes.NotFound {
 			t.Fatalf("own get = %v", err)
 		}
-		got, err := rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{Target: target})
+		got, err := rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}})
 		if err != nil || got.GetTarget().GetName() != target.Name || got.ExecutionAccount != nil {
 			t.Fatalf("reader get = %v, %v", got, err)
 		}
@@ -1330,7 +1324,7 @@ func TestGetFencesSandboxReplacementDuringProjection(t *testing.T) {
 	}}
 	rpc := serveDiscoveryWithComponentReader(t, base.reading(reader), runtimeconfig.Catalog{}, nil)
 	_, err := rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{
-		Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID},
+		Environment: &environmentpb.EnvironmentSelector{Uid: sandboxUID},
 	})
 	if status.Code(err) != codes.NotFound {
 		t.Fatalf("GetEnvironment during same-name replacement = %v, want NotFound", err)
@@ -1360,7 +1354,7 @@ func TestGetRechecksExecutionAccountProjectionAfterPodProjection(t *testing.T) {
 	}}
 	rpc := serveDiscoveryWithComponentReader(t, base.reading(reader), runtimeconfig.Catalog{}, nil)
 	got, err := rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{
-		Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID},
+		Environment: &environmentpb.EnvironmentSelector{Uid: sandboxUID},
 	})
 	if err != nil {
 		t.Fatalf("GetEnvironment after owner changed during Pod projection = %v", err)
@@ -1391,7 +1385,7 @@ func TestGetUsesRevalidatedIdentityAfterPodProjection(t *testing.T) {
 		environmentpb.EnvironmentService_GetEnvironment_FullMethodName,
 	})
 	_, err := rpc.GetEnvironment(delegatedServiceContext(t, peertls.ActionsURI, delegated), &environmentpb.GetEnvironmentRequest{
-		Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID},
+		Environment: &environmentpb.EnvironmentSelector{Uid: sandboxUID},
 	})
 	if status.Code(err) != codes.NotFound {
 		t.Fatalf("GetEnvironment after Identity binding changed during Pod projection = %v, want NotFound", err)

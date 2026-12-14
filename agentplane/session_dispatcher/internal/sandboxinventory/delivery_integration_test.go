@@ -80,7 +80,7 @@ func (r *deliveryRuntime) SubmitInput(_ context.Context, request *harnesshostpb.
 
 type noWake struct{}
 
-func (noWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
+func (noWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest, string) (*environmentlifecyclepb.WakeAssessment, error) {
 	return nil, errors.New("test Sandbox should not need wake")
 }
 

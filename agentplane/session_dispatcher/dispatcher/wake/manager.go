@@ -11,7 +11,6 @@ import (
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -36,8 +35,8 @@ func NewManager(environments environmentpb.EnvironmentServiceClient, namespace s
 // to wake only while the Sandbox is still at that generation. A failed call is a FAILED assessment the caller retries:
 // a repeat cannot wake twice, since Environments writes only at the expected generation and leaves a woken Sandbox
 // alone. Only the end of ctx leaves the outcome unknown.
-func (s *Manager) RequestWake(ctx context.Context, request *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
-	key, err := s.budgetKey(request)
+func (s *Manager) RequestWake(ctx context.Context, request *environmentpb.WakeEnvironmentRequest, budgetName string) (*environmentlifecyclepb.WakeAssessment, error) {
+	key, err := s.budgetKey(request, budgetName)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +44,7 @@ func (s *Manager) RequestWake(ctx context.Context, request *environmentpb.WakeEn
 	if generation < 0 || generation == math.MaxInt64 {
 		return nil, fmt.Errorf("expected wake generation %d cannot advance", generation)
 	}
-	delay, err := s.budget.ReserveWakeAttempt(ctx, key, request.GetTarget().GetUid(), generation+1)
+	delay, err := s.budget.ReserveWakeAttempt(ctx, key, request.GetEnvironment().GetUid(), generation+1)
 	if err != nil {
 		return failed(generation, status.New(codes.Unavailable, "shared wake budget is unavailable")), nil
 	}
@@ -54,13 +53,7 @@ func (s *Manager) RequestWake(ctx context.Context, request *environmentpb.WakeEn
 		result.RetryAt = timestamppb.New(result.GetObservedAt().AsTime().Add(delay))
 		return result, nil
 	}
-	// The shared budget uses the retained name for compatibility with older
-	// writers. Only the two immutable selectors cross the service boundary.
-	wake := &environmentpb.WakeEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: request.GetTarget().GetUid()}, ExpectedWakeGeneration: generation, Requester: request.GetRequester()}
-	if id := request.GetIdentity(); id != nil {
-		wake.Requester = &environmentpb.WakeEnvironmentRequest_RequesterIdentity{RequesterIdentity: &identitypb.IdentitySelector{Uid: id.GetUid()}}
-	}
-	response, err := s.environments.WakeEnvironment(ctx, wake)
+	response, err := s.environments.WakeEnvironment(ctx, request)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, err
@@ -70,10 +63,10 @@ func (s *Manager) RequestWake(ctx context.Context, request *environmentpb.WakeEn
 	return response.GetWake(), nil
 }
 
-func (s *Manager) budgetKey(request *environmentpb.WakeEnvironmentRequest) (WakeBudgetKey, error) {
+func (s *Manager) budgetKey(request *environmentpb.WakeEnvironmentRequest, budgetName string) (WakeBudgetKey, error) {
 	switch requester := request.GetRequester().(type) {
-	case *environmentpb.WakeEnvironmentRequest_Identity:
-		return WakeBudgetKey{Namespace: s.namespace, Name: requester.Identity.GetName(), UID: requester.Identity.GetUid()}, nil
+	case *environmentpb.WakeEnvironmentRequest_RequesterIdentity:
+		return WakeBudgetKey{Namespace: s.namespace, Name: budgetName, UID: requester.RequesterIdentity.GetUid()}, nil
 	case *environmentpb.WakeEnvironmentRequest_ServiceSpiffeId:
 		return WakeBudgetKey{ServiceSPIFFEID: requester.ServiceSpiffeId}, nil
 	default:

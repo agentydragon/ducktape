@@ -5,9 +5,9 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 )
 
-// WakeRequest names the requester whose automatic-wake policy and budget a wake for a row spends; nil for an
+// WakeRequest names the requester whose automatic-wake policy and budget a wake for a row spends; the name is retained locally for budget accounting. Returns nil for an
 // unattributed row. The caller adds the target and the generation it expects.
-func WakeRequest(attribution Attribution) *environmentpb.WakeEnvironmentRequest {
+func WakeRequest(attribution Attribution) (*environmentpb.WakeEnvironmentRequest, string) {
 	switch attribution := attribution.(type) {
 	case *ServiceAttribution:
 		if attribution.Action != nil {
@@ -21,14 +21,14 @@ func WakeRequest(attribution Attribution) *environmentpb.WakeEnvironmentRequest 
 	case *IdentityAttribution:
 		return identityWake(attribution.Identity)
 	default:
-		return nil
+		return nil, ""
 	}
 }
 
-func identityWake(identity *identitypb.Identity) *environmentpb.WakeEnvironmentRequest {
-	return &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_Identity{Identity: identity}}
+func identityWake(identity *identitypb.Identity) (*environmentpb.WakeEnvironmentRequest, string) {
+	return &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_RequesterIdentity{RequesterIdentity: &identitypb.IdentitySelector{Uid: identity.GetUid()}}}, identity.GetName()
 }
 
-func serviceWake(spiffeID string) *environmentpb.WakeEnvironmentRequest {
-	return &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_ServiceSpiffeId{ServiceSpiffeId: spiffeID}}
+func serviceWake(spiffeID string) (*environmentpb.WakeEnvironmentRequest, string) {
+	return &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_ServiceSpiffeId{ServiceSpiffeId: spiffeID}}, ""
 }

@@ -29,8 +29,8 @@ func TestBudgetKeyNamesTheRequester(t *testing.T) {
 		want    WakeBudgetKey
 	}{
 		{
-			request: &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_Identity{
-				Identity: &identitypb.Identity{Name: "test-identity", Uid: "00000000-0000-4000-8000-0000000000b1"},
+			request: &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_RequesterIdentity{
+				RequesterIdentity: &identitypb.IdentitySelector{Uid: "00000000-0000-4000-8000-0000000000b1"},
 			}},
 			want: WakeBudgetKey{Namespace: testNamespace, Name: "test-identity", UID: "00000000-0000-4000-8000-0000000000b1"},
 		},
@@ -41,11 +41,11 @@ func TestBudgetKeyNamesTheRequester(t *testing.T) {
 			want: WakeBudgetKey{ServiceSPIFFEID: testServiceID},
 		},
 	} {
-		if got, err := manager.budgetKey(tc.request); err != nil || got != tc.want {
+		if got, err := manager.budgetKey(tc.request, tc.want.Name); err != nil || got != tc.want {
 			t.Errorf("budgetKey(%v) = %+v, %v; want %+v", tc.request.GetRequester(), got, err, tc.want)
 		}
 	}
-	if _, err := manager.budgetKey(&environmentpb.WakeEnvironmentRequest{}); err == nil {
+	if _, err := manager.budgetKey(&environmentpb.WakeEnvironmentRequest{}, ""); err == nil {
 		t.Error("budgetKey accepted a request without a requester")
 	}
 }
@@ -105,10 +105,10 @@ func TestRequestWakeReservesBeforeAskingEnvironments(t *testing.T) {
 				t.Fatal(err)
 			}
 			wake, err := manager.RequestWake(t.Context(), &environmentpb.WakeEnvironmentRequest{
-				Target:                 &identitypb.EnvironmentTarget{Namespace: testNamespace, Name: "test-sandbox", Uid: testSandboxUID},
+				Environment:            &environmentpb.EnvironmentSelector{Uid: testSandboxUID},
 				ExpectedWakeGeneration: 4,
 				Requester:              &environmentpb.WakeEnvironmentRequest_ServiceSpiffeId{ServiceSpiffeId: testServiceID},
-			})
+			}, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -132,7 +132,7 @@ func TestRequestWakeLeavesTheOutcomeUnknownOnlyWhenItsContextEnds(t *testing.T) 
 	}
 	if wake, err := manager.RequestWake(ctx, &environmentpb.WakeEnvironmentRequest{
 		Requester: &environmentpb.WakeEnvironmentRequest_ServiceSpiffeId{ServiceSpiffeId: testServiceID},
-	}); err == nil {
+	}, ""); err == nil {
 		t.Fatalf("RequestWake after its context ended = %v; want an error", wake)
 	}
 }

@@ -42,10 +42,10 @@ type generatedEnvironmentService struct {
 	environmentpb.UnimplementedEnvironmentServiceServer
 	authorization       []string
 	created             *environmentpb.CreateEnvironmentRequest
-	deleted             *identitypb.EnvironmentTarget
-	recordTarget        *identitypb.EnvironmentTarget
+	deleted             *environmentpb.EnvironmentSelector
+	recordTarget        *environmentpb.EnvironmentSelector
 	identityChange      *environmentpb.SetEnvironmentIdentityRequest
-	diagnosticsTarget   *identitypb.EnvironmentTarget
+	diagnosticsTarget   *environmentpb.EnvironmentSelector
 	diagnosticsResponse *environmentpb.GetRuntimeDiagnosticsResponse
 	diagnosticsError    error
 	diagnosticsPeer     string
@@ -63,14 +63,14 @@ func (s *generatedEnvironmentService) CreateEnvironment(ctx context.Context, req
 func (s *generatedEnvironmentService) DeleteEnvironment(ctx context.Context, request *environmentpb.EnvironmentMutationRequest) (*emptypb.Empty, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.authorization = append(s.authorization, md.Get("authorization")...)
-	s.deleted = request.GetTarget()
+	s.deleted = request.GetEnvironment()
 	return &emptypb.Empty{}, nil
 }
 
 func (s *generatedEnvironmentService) GetEnvironmentIdentityRecord(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentIdentityRecord, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.authorization = append(s.authorization, md.Get("authorization")...)
-	s.recordTarget = request.GetTarget()
+	s.recordTarget = request.GetEnvironment()
 	return &environmentpb.EnvironmentIdentityRecord{Identity: &identitypb.Identity{Name: "test-agent", Uid: "identity-uid"}}, nil
 }
 
@@ -86,7 +86,7 @@ func (s *generatedEnvironmentService) GetRuntimeDiagnostics(ctx context.Context,
 	if len(md.Get("authorization")) != 0 || len(md.Get("cookie")) != 0 {
 		return nil, status.Error(codes.Unauthenticated, "browser credentials must not be forwarded")
 	}
-	s.diagnosticsTarget = request.GetTarget()
+	s.diagnosticsTarget = request.GetEnvironment()
 	if s.diagnosticsError != nil {
 		return nil, s.diagnosticsError
 	}
@@ -108,8 +108,8 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 	upstream := appFacadesForTest(t, address, settings.Config{EnvironmentService: &settings.EnvironmentServicePeer{Target: address, RequestTimeoutSeconds: 10, TLS: tls}}).EnvironmentHTTP
 	for _, operation := range []struct{ method, url, body, path string }{
 		{http.MethodPost, "/upstream/environments/v1/environments", `{"name":"created","template":"pod"}`, "v1/environments"},
-		{http.MethodDelete, "/upstream/environments/v1/environments/agentplane/created?target.uid=sandbox-uid", "", "v1/environments/agentplane/created"},
-		{http.MethodGet, "/upstream/environments/v1/environments/agentplane/created:identity-record?target.uid=sandbox-uid", "", "v1/environments/agentplane/created:identity-record"},
+		{http.MethodDelete, "/upstream/environments/v1/environment-uids/sandbox-uid", "", "v1/environment-uids/sandbox-uid"},
+		{http.MethodGet, "/upstream/environments/v1/environment-uids/sandbox-uid:identity-record", "", "v1/environment-uids/sandbox-uid:identity-record"},
 		{http.MethodPatch, "/upstream/environments/v1/environment-uids/sandbox-uid:identity", `{"actingIdentity":{"uid":"actor-uid"}}`, "v1/environment-uids/sandbox-uid:identity"},
 	} {
 		request := httptest.NewRequest(operation.method, operation.url, strings.NewReader(operation.body))
@@ -123,9 +123,9 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 		}
 	}
 	if service.created.GetName() != "created" || service.created.GetTemplate() != "pod" ||
-		service.deleted.GetNamespace() != "agentplane" || service.deleted.GetName() != "created" || service.deleted.GetUid() != "sandbox-uid" ||
-		service.recordTarget.GetNamespace() != "agentplane" || service.recordTarget.GetName() != "created" || service.recordTarget.GetUid() != "sandbox-uid" ||
-		service.identityChange.GetTarget() != nil || service.identityChange.GetEnvironment().GetUid() != "sandbox-uid" || service.identityChange.GetActingIdentity().GetUid() != "actor-uid" {
+		service.deleted.GetUid() != "sandbox-uid" ||
+		service.recordTarget.GetUid() != "sandbox-uid" ||
+		service.identityChange.GetEnvironment().GetUid() != "sandbox-uid" || service.identityChange.GetActingIdentity().GetUid() != "actor-uid" {
 		t.Fatalf("generated facade requests: create=%+v delete=%+v record=%+v change=%+v", service.created, service.deleted, service.recordTarget, service.identityChange)
 	}
 	if len(service.authorization) != 0 {
@@ -149,13 +149,13 @@ func TestGeneratedEnvironmentFacadeReturnsRuntimeDiagnosticsEnvelopeAndErrors(t 
 	upstream := appFacadesForTest(t, address, settings.Config{EnvironmentService: &settings.EnvironmentServicePeer{Target: address, RequestTimeoutSeconds: 10, TLS: tls}}).EnvironmentHTTP
 	request := httptest.NewRequest(
 		http.MethodGet,
-		"/upstream/environments/v1/environments/team-a/sandbox-1:runtime-diagnostics?target.uid=sandbox-uid",
+		"/upstream/environments/v1/environment-uids/sandbox-uid:runtime-diagnostics",
 		nil,
 	)
 	request.Header.Set("Authorization", "Bearer browser-token")
 	request.Header.Set("Cookie", "session=browser-cookie")
 	response := httptest.NewRecorder()
-	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/environments/team-a/sandbox-1:runtime-diagnostics", ""); err != nil {
+	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/environment-uids/sandbox-uid:runtime-diagnostics", ""); err != nil {
 		t.Fatal(err)
 	}
 	if response.Code != http.StatusOK {
@@ -168,8 +168,7 @@ func TestGeneratedEnvironmentFacadeReturnsRuntimeDiagnosticsEnvelopeAndErrors(t 
 	if !proto.Equal(got, service.diagnosticsResponse) {
 		t.Fatalf("diagnostics facade response = %v, want full envelope %v", got, service.diagnosticsResponse)
 	}
-	if service.diagnosticsTarget == nil || service.diagnosticsTarget.GetNamespace() != target.GetNamespace() ||
-		service.diagnosticsTarget.GetName() != target.GetName() || service.diagnosticsTarget.GetUid() != target.GetUid() {
+	if service.diagnosticsTarget == nil || service.diagnosticsTarget.GetUid() != target.GetUid() {
 		t.Fatalf("diagnostics target = %v", service.diagnosticsTarget)
 	}
 	if service.diagnosticsPeer != peertls.AppURI || len(service.diagnosticsAuth) != 0 || len(service.diagnosticsCookie) != 0 {
@@ -179,11 +178,11 @@ func TestGeneratedEnvironmentFacadeReturnsRuntimeDiagnosticsEnvelopeAndErrors(t 
 	service.diagnosticsError = status.Error(codes.NotFound, "environment not found")
 	request = httptest.NewRequest(
 		http.MethodGet,
-		"/upstream/environments/v1/environments/team-a/sandbox-1:runtime-diagnostics?target.uid=sandbox-uid",
+		"/upstream/environments/v1/environment-uids/sandbox-uid:runtime-diagnostics",
 		nil,
 	)
 	response = httptest.NewRecorder()
-	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/environments/team-a/sandbox-1:runtime-diagnostics", ""); err != nil {
+	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/environment-uids/sandbox-uid:runtime-diagnostics", ""); err != nil {
 		t.Fatal(err)
 	}
 	var gatewayError struct {

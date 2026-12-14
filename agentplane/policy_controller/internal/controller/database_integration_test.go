@@ -150,7 +150,7 @@ func (e testEnvironments) GetEnvironment(
 	if err := e[types.UID(request.GetEnvironment().GetUid())]; err != nil {
 		return nil, err
 	}
-	return &environmentpb.EnvironmentDescriptor{Target: request.GetTarget()}, nil
+	return &environmentpb.EnvironmentDescriptor{}, nil
 }
 
 func TestPolicyRecordsGoWithTheirSandbox(t *testing.T) {

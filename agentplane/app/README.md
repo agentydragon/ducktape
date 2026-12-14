@@ -191,7 +191,7 @@ a row's running/idle mark comes from Dispatcher activity and is Unknown while it
 The Status tab shows the Sandbox's state and lets an operator change its wake-on-message and idle-suspend
 settings, as the list does; the Kubernetes conditions and containers below start open only where one is
 unmet. It reads
-`GET /upstream/environments/v1/environments/{namespace}/{name}:runtime-diagnostics?target.uid={uid}`
+`GET /upstream/environments/v1/environment-uids/{uid}:runtime-diagnostics`
 through the generated EnvironmentService facade for current runner process and Session diagnostics; it does not
 wake a suspended Sandbox. A missing or unavailable runner is
 shown as unavailable, while suspended Sandboxes show that diagnostics are unavailable until resumed.
