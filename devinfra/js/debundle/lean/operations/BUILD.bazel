@@ -2625,6 +2625,29 @@ executable_test(
     ],
 )
 
+lean_library(
+    name = "operations_registration_cut",
+    testonly = True,
+    srcs = ["Operations/RegistrationCut.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_retained_reply",
+        "//devinfra/js/debundle/lean:corejs_open_call",
+    ],
+)
+
+executable_test(
+    name = "retained_alias_readback_test",
+    src = "Operations/RetainedAliasTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph_realization",
+        ":operations_registration_cut",
+        ":operations_retained_alias",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 executable_test(
     name = "operations_graph_retained_reply_test",
     src = "Operations/GraphRetainedReplyTest.lean",
@@ -2633,6 +2656,7 @@ executable_test(
         ":operations_graph_realization",
         ":operations_graph_retained_reply_readback",
         ":operations_normal_export",
+        ":operations_registration_cut",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_open_call",
@@ -2651,6 +2675,7 @@ test_runner(
         ":operations_graph_realization",
         ":operations_graph_retained_reply_readback",
         ":operations_normal_export",
+        ":operations_registration_cut",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_open_call",
