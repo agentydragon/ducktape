@@ -3704,10 +3704,17 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_ecmascript_length_of_array_like",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/LengthOfArrayLike.lean"],
+    module_system = True,
+    deps = [":corejs_runtime"],
+)
+
+lean_library(
     name = "corejs_runtime_ecmascript_array_callbacks",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Callbacks.lean"],
     module_system = True,
-    deps = [":corejs_runtime"],
+    deps = [":corejs_runtime_ecmascript_length_of_array_like"],
 )
 
 lean_library(
@@ -3796,7 +3803,7 @@ lean_library(
     name = "corejs_runtime_ecmascript_function_apply",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Function/Apply.lean"],
     module_system = True,
-    deps = [":corejs_runtime"],
+    deps = [":corejs_runtime_ecmascript_length_of_array_like"],
 )
 
 lean_library(
