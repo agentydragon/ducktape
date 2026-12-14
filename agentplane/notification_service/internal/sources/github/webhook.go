@@ -465,7 +465,6 @@ func ParseDelivery(appID int64, event string, deliveryID uuid.UUID, raw []byte) 
 	}
 	if common.repository != nil && found.sha != nil {
 		revision := githubmodel.HeadRevision{Repository: *common.repository, SHA: *found.sha}
-		ingest.Revisions = append(ingest.Revisions, revision)
 		switch event {
 		case string(githubmodel.EventPullRequest):
 			ingest.Lifecycle, err = found.pr.lifecycle(revision.SHA, common.action)

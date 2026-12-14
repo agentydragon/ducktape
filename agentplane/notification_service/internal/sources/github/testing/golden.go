@@ -10,7 +10,6 @@ import (
 )
 
 // Golden holds webhook vectors from generate_golden.py at commit 180ae8a62d.
-// The expected PR revisions now include only the subscription repository.
 type Golden struct {
 	Deliveries         []GoldenDelivery `json:"deliveries"`
 	RejectedDeliveries []struct {
@@ -43,11 +42,6 @@ type GoldenDelivery struct {
 			SubjectKey   string `json:"subject_key"`
 		} `json:"subjects"`
 		RepositoryName *string `json:"repository_name"`
-		Revisions      []struct {
-			RepositoryID   int64  `json:"repository_id"`
-			RepositoryName string `json:"repository_name"`
-			SHA            string `json:"sha"`
-		} `json:"revisions"`
 	} `json:"ingest"`
 }
 

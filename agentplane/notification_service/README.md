@@ -57,6 +57,12 @@ observations and checkpoints to staging version 35. Before upgrading version 35 
 the repository and subscription tables and both delivery matching indexes. If that check fails,
 repair the incomplete schema before retrying. Roll back the service image with the schema in place. Mailbox event keys can outlive the observation tables, so never reset the version sequence.
 
+Before deploying [migration 47](migrations/notifications/00047_github_revision_key.sql), confirm all
+replicas run the image with [migration 46](migrations/notifications/00046_github_subject_commits.sql)
+or newer. Only those workers can read and write revisions using the subject repository alone and consume
+queued receipts without a second list of revisions. After migration 47, roll back at most to the migration
+46 image and keep the schema in place.
+
 Restore a backup only before admitting
 new writes, never over newly accepted work. Keep the Deployment stopped during restore, then verify
 readiness, authorization, new writes, expiry and replay deduplication. Staging

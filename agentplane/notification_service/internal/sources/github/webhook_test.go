@@ -50,11 +50,6 @@ func TestAcceptedDeliveryProjectionsMatchGolden(t *testing.T) {
 					RepositoryID: subject.RepositoryID, Kind: subject.Kind, Key: subject.SubjectKey,
 				})
 			}
-			for _, revision := range vector.Ingest.Revisions {
-				want.Revisions = append(want.Revisions, githubmodel.HeadRevision{
-					Repository: githubmodel.Repository{ID: revision.RepositoryID, Name: revision.RepositoryName}, SHA: revision.SHA,
-				})
-			}
 
 			jsonassert.RequireEqual(t, got.Payload, vector.Ingest.Payload)
 			got.Payload = nil

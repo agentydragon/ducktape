@@ -491,13 +491,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     }
-    ],
     "subjects": [
      {
       "kind": "pull_request",
@@ -649,13 +642,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "fedcba9876543210fedcba9876543210fedcba98"
-     }
-    ],
     "subjects": [
      {
       "kind": "pull_request",
@@ -782,13 +768,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     }
-    ],
     "subjects": [
      {
       "kind": "pull_request",
@@ -943,13 +922,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     }
-    ],
     "subjects": [
      {
       "kind": "pull_request",
@@ -1115,13 +1087,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     }
-    ],
     "subjects": [
      {
       "kind": "pull_request",
@@ -1223,7 +1188,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [],
     "subjects": [
      {
       "kind": "pull_request",
@@ -1322,7 +1286,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [],
     "subjects": [
      {
       "kind": "issue",
@@ -1422,7 +1385,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [],
     "subjects": [
      {
       "kind": "issue",
@@ -1522,7 +1484,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [],
     "subjects": [
      {
       "kind": "pull_request",
@@ -1607,7 +1568,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [],
     "subjects": [
      {
       "kind": "issue",
@@ -1746,13 +1706,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     }
-    ],
     "subjects": [
      {
       "kind": "pull_request",
@@ -1896,13 +1849,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     }
-    ],
     "subjects": [
      {
       "kind": "pull_request",
@@ -1999,13 +1945,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     }
-    ],
     "subjects": []
    },
    "name": "check run without pull requests",
@@ -2125,13 +2064,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     }
-    ],
     "subjects": [
      {
       "kind": "pull_request",
@@ -2223,13 +2155,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     }
-    ],
     "subjects": [
      {
       "kind": "branch",
@@ -2306,13 +2231,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     }
-    ],
     "subjects": []
    },
    "name": "status on no branch",
@@ -2432,13 +2350,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     }
-    ],
     "subjects": [
      {
       "kind": "pull_request",
@@ -2527,13 +2438,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     }
-    ],
     "subjects": []
    },
    "name": "workflow run without a branch",
@@ -2613,13 +2517,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     }
-    ],
     "subjects": [
      {
       "kind": "branch",
@@ -2705,13 +2602,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     }
-    ],
     "subjects": []
    },
    "name": "workflow job without a branch",
@@ -2786,13 +2676,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     }
-    ],
     "subjects": [
      {
       "kind": "branch",
@@ -2873,7 +2756,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [],
     "subjects": [
      {
       "kind": "branch",
@@ -2954,7 +2836,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [],
     "subjects": []
    },
    "name": "push to a tag",
@@ -3029,13 +2910,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     }
-    ],
     "subjects": [
      {
       "kind": "branch",
@@ -3103,7 +2977,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [],
     "subjects": [
      {
       "kind": "branch",
@@ -3171,7 +3044,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [],
     "subjects": []
    },
    "name": "tag created",
@@ -3232,7 +3104,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [],
     "subjects": [
      {
       "kind": "branch",
@@ -3299,7 +3170,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [],
     "subjects": []
    },
    "name": "tag deleted",
@@ -3347,7 +3217,6 @@
     },
     "repository_id": null,
     "repository_name": null,
-    "revisions": [],
     "subjects": []
    },
    "name": "installation created",
@@ -3383,7 +3252,6 @@
     },
     "repository_id": null,
     "repository_name": null,
-    "revisions": [],
     "subjects": []
    },
    "name": "installation suspended",
@@ -3431,7 +3299,6 @@
     },
     "repository_id": null,
     "repository_name": null,
-    "revisions": [],
     "subjects": []
    },
    "name": "installation repositories added",
@@ -3499,7 +3366,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [],
     "subjects": []
    },
    "name": "installation event that names a repository",
@@ -3608,13 +3474,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     }
-    ],
     "subjects": [
      {
       "kind": "pull_request",
@@ -3730,13 +3589,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     }
-    ],
     "subjects": [
      {
       "kind": "pull_request",
@@ -3852,13 +3704,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     }
-    ],
     "subjects": [
      {
       "kind": "pull_request",
@@ -3974,13 +3819,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [
-     {
-      "repository_id": 555000111,
-      "repository_name": "test-owner/test-repo",
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-     }
-    ],
     "subjects": [
      {
       "kind": "pull_request",
@@ -4079,7 +3917,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [],
     "subjects": [
      {
       "kind": "issue",
@@ -4178,7 +4015,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [],
     "subjects": [
      {
       "kind": "issue",
@@ -4263,7 +4099,6 @@
     },
     "repository_id": 1099511627781,
     "repository_name": "test-owner/test-repo",
-    "revisions": [],
     "subjects": [
      {
       "kind": "issue",
@@ -4365,7 +4200,6 @@
     },
     "repository_id": 555000111,
     "repository_name": "test-owner/test-repo",
-    "revisions": [],
     "subjects": [
      {
       "kind": "issue",

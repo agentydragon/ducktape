@@ -354,4 +354,24 @@ func TestSubjectRevisionsDuringRepositoryCutover(t *testing.T) {
 	if got := postgres.Count(t, db, `SELECT count(*) FROM github_subject_revision WHERE repository_id = 2`); got != 2 {
 		t.Fatalf("direct branch retained %d commits, want two", got)
 	}
+
+	// Simulate a late commit by a subscription that read the links before migration 46.
+	postgres.Exec(t, db, `INSERT INTO github_commit_subscription_snapshot
+		(subscription_id, app_id, installation_id, repository_id, event, sequence, payload)
+		VALUES ($1, 1, 3, 2, 'status', 3, '{}')`, id)
+	migratetest.UpTo(t, db, schema, 47)
+	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_subscription_snapshot WHERE repository_id = 2`); got != 0 {
+		t.Fatalf("retained %d late cross-repository snapshots", got)
+	}
+	if err := migratetest.Through(t, schema, 46).Up(t.Context(), db); err != nil {
+		t.Fatal("restart previous image after cutover:", err)
+	}
+	postgres.Exec(t, db, insert, strings.Repeat("c", 40))
+	postgres.Exec(t, db, insert, strings.Repeat("d", 40))
+	if got := postgres.Count(t, db, `SELECT count(*) FROM github_subject_revision WHERE repository_id = 1`); got != 4 {
+		t.Fatalf("retained %d PR commits, want four distinct revisions", got)
+	}
+	if got := postgres.Count(t, db, `SELECT count(*) FROM github_subject_revision WHERE repository_id = 2`); got != 2 {
+		t.Fatalf("direct branch retained %d commits after cutover, want two", got)
+	}
 }
