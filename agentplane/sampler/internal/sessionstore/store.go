@@ -49,6 +49,8 @@ type Store struct {
 	eventBlockProfile          eventblock.Profile
 	idleJournalPacker          *atomic.Pointer[eventblock.Packer]
 	contextSourceWrites        bool
+	httpBodyReleaseTarget      string
+	httpBodyDeleteBatch        int
 	// now dates the model-visible environment context.
 	now func() time.Time
 }
@@ -66,6 +68,8 @@ func New(db *sql.DB, operationTimeout time.Duration, settings *samplersettings.S
 		eventBlockProfile:          settings.PackingProfile(),
 		idleJournalPacker:          new(atomic.Pointer[eventblock.Packer]),
 		contextSourceWrites:        settings.ContextSourceWrites,
+		httpBodyReleaseTarget:      settings.HTTPBodyReleaseTarget(),
+		httpBodyDeleteBatch:        settings.ExportPageEntries(),
 	}
 }
 

@@ -2,6 +2,7 @@ package sessionstore
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -99,15 +100,27 @@ func (s *Store) recordEvidenceWithSources(ctx context.Context, tx *sql.Tx, conve
 		if end > len(encoded) {
 			end = len(encoded)
 		}
-		entry, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_BoundaryRecord{
-			BoundaryRecord: &eventpb.BoundaryRecord{
-				Boundary: boundaryName(kind.String(), "KIND_"), Direction: boundaryName(phase.String(), "PHASE_"), Payload: []byte(encoded[start:end]),
-				MediaType: "application/json", CorrelationId: operationID, ParentId: parent,
-				RecordId: recordID, FragmentIndex: uint32(index), FragmentCount: uint32(count),
-			},
-		}})
+		fragment := []byte(encoded[start:end])
+		boundary := &eventpb.BoundaryRecord{
+			Boundary: boundaryName(kind.String(), "KIND_"), Direction: boundaryName(phase.String(), "PHASE_"), Payload: fragment,
+			MediaType: "application/json", CorrelationId: operationID, ParentId: parent,
+			RecordId: recordID, FragmentIndex: uint32(index), FragmentCount: uint32(count),
+		}
+		// Only raw provider reads are disposable. Parsed observations and request recipes
+		// remain in their original form, including when they share a block with a read.
+		if s.httpBodyReleaseTarget != "" && kind == eventpb.ExecutionProgress_KIND_PROVIDER_WIRE && phase == eventpb.ExecutionProgress_PHASE_RECEIVED {
+			digest := sha256.Sum256(fragment)
+			boundary.HttpBodySha256, boundary.Payload = digest[:], nil
+		}
+		entry, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_BoundaryRecord{BoundaryRecord: boundary}})
 		if err != nil {
 			return nil, err
+		}
+		if boundary.HttpBodySha256 != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_http_body(session_id,sequence,destination,payload)
+				VALUES($1,$2,$3,$4)`, session.ID, entry.GetCursor(), s.httpBodyReleaseTarget, fragment); err != nil {
+				return nil, err
+			}
 		}
 		sources = append(sources, entry.GetOrigin().GetSequence())
 	}

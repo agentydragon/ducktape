@@ -15,6 +15,7 @@ go_library(
         "execution_context.go",
         "exporter_outbox.go",
         "host_status.go",
+        "http_body.go",
         "intents.go",
         "inventory_journal.go",
         "journal_batch.go",

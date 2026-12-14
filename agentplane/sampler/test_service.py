@@ -182,9 +182,13 @@ async def test_session_store_survives_idle_turns_and_is_separate_between_session
         await run_cell(second.session_id, "load-second", 'text(load("key"));', "second-value")
 
 
+@pytest.mark.parametrize("capture", [True, False])
 async def test_api_wait_stdin_queue_compaction_and_restart(
-    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path
+    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path, capture: bool
 ) -> None:
+    # This fixture has no exporter. An explicit opt-out must preserve continuation,
+    # including encrypted reasoning, compaction and request reconstruction.
+    config.keep_http_bodies_after_export = capture
     sampled_inputs: list[list[dict[str, Any]]] = []
 
     def record_input(body: dict[str, Any]) -> None:
@@ -335,6 +339,7 @@ async def test_api_wait_stdin_queue_compaction_and_restart(
     events = await store.events(SESSION_ID, 0, limit=10000)
     assert [entry.cursor for entry in events] == list(range(1, len(events) + 1))
     assert len({entry.origin.source_id for entry in events}) == 1
+    assert any(entry.event.boundary_record.boundary == "provider_wire" for entry in events) is capture
     assert any(
         entry.event.HasField("boundary_record") and entry.event.boundary_record.boundary == "provider"
         for entry in events
