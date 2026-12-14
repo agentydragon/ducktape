@@ -55,7 +55,7 @@ func (g githubFixture) pollReviews(t *testing.T, subject githubstate.SubjectKey,
 	if lease == nil {
 		t.Fatal("review refresh did not acquire after its durable deadline was advanced")
 	}
-	if err := g.state.CompleteReviews(t.Context(), *lease, []githubstate.AccessFence{g.validate(t, g.access())}, reviews); err != nil {
+	if err := g.state.CompleteReviews(t.Context(), *lease, g.validate(t, g.access()), reviews); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -384,7 +384,7 @@ func TestGitHubReviewLeaseIsFencedByPRChangeAndInstallationRevocation(t *testing
 				t.Fatalf("review lease = %v, %v", lease, err)
 			}
 			test.act(t, g, sub)
-			err = g.state.CompleteReviews(t.Context(), *lease, []githubstate.AccessFence{g.validate(t, g.access())}, []githubmodel.ReviewObservation{testPRReview(7003, githubmodel.ReviewApproved, commitB)})
+			err = g.state.CompleteReviews(t.Context(), *lease, g.validate(t, g.access()), []githubmodel.ReviewObservation{testPRReview(7003, githubmodel.ReviewApproved, commitB)})
 			var deferred *githubstate.RefreshDeferredError
 			if !errors.As(err, &deferred) {
 				t.Fatalf("stale review success error = %v, want deferred write fence", err)

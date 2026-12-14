@@ -1028,7 +1028,10 @@ func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 	if _, err := queueStore.DB.ExecContext(ctx, "UPDATE session SET spec=$1 WHERE session_id=$2", encoded, request.SessionId); err != nil {
 		t.Fatal(err)
 	}
-	retried, err := service.CreateSession(ctx, request)
+	retry := proto.CloneOf(request)
+	retry.Identity.Name = ""
+	sessionplacement.Target(retry.Spec.Placement).Name = ""
+	retried, err := service.CreateSession(ctx, retry)
 	if err != nil {
 		t.Fatalf("retry with retired metadata: %v", err)
 	}

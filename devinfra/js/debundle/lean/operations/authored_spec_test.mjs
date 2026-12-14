@@ -531,6 +531,55 @@ test("authored startup reconciles ambient promises with represented Window value
   }
 });
 
+test("a Window expando is a global property that globalThis, window and self share", () => {
+  const deployment = path.join(tmp, "window-expando.json");
+  const entry = path.join(tmp, "main.js");
+  const declarations = readFileSync(source, "utf8").replace('console.log("start");', "");
+  const expandos = [{ owner: "window", key: "_config", kind: "handle" }];
+  const write = (extra = {}) =>
+    writeFileSync(
+      deployment,
+      JSON.stringify({ version: 1, profile: "window", ...extra, startup: { expandos, ...extra.startup } })
+    );
+  write();
+  // Zod's shape: create the shared config once, then read it back through the global.
+  const writes = `
+    if (globalThis._config !== undefined) throw 1;
+    var _a;
+    (_a = globalThis)._config ?? (_a._config = {});
+    const config = globalThis._config;
+    config.tag = 1;
+    if (window._config !== config || self._config !== config || !("_config" in window)) throw 2;
+    (_a = globalThis)._config ?? (_a._config = {});
+    if (globalThis._config.tag !== 1) throw 3;
+  `;
+  const flags = ["--lower-all", "--deployment", deployment];
+  writeFileSync(entry, declarations + writes);
+  const { status, verdict } = run("window-expando", { entry, flags });
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+
+  // The bare binding is the same property, but the profile does not answer it.
+  writeFileSync(entry, declarations + "globalThis._config = {}; if (!_config) throw 4;");
+  const binding = run("window-expando-binding", { entry, flags });
+  assert.equal(binding.status, 1, JSON.stringify(binding.verdict));
+  assert.equal(binding.verdict.certificateStartup, undefined);
+  assert.deepEqual(binding.verdict.reference.unansweredHostRef, { kind: "binding", name: "_config" });
+
+  // Fixed observations of the same name would not see a write.
+  writeFileSync(entry, declarations + writes);
+  for (const [name, extra, promise, reason] of [
+    ["presence", { features: { windowPresence: { _config: false } } }, [], /window\._config is also a fixed/],
+    ["undefined-global", { startup: { undefinedGlobals: ["_config"] } }, [], /window\._config is also a fixed/],
+    ["promise", {}, ["--host-promise", "window-property-undefined:_config"], /window\._config is an expando/],
+  ]) {
+    write(extra);
+    const refused = run(`window-expando-${name}`, { entry, flags: [...flags, ...promise] });
+    assert.equal(refused.status, 1, JSON.stringify(refused.verdict));
+    assert.match(refused.verdict.reason, reason);
+  }
+});
+
 test("a written document expando supersedes its initial absence, even after writing undefined", () => {
   const deployment = path.join(tmp, "expando.json");
   const entry = path.join(tmp, "main.js");

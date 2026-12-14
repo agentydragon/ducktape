@@ -83,6 +83,8 @@ class HistoryService(Construct):
             settle_deltas=env.settle_deltas,
             event_block_writes=env.history_event_block_writes,
             http_body_retention=env.history_http_body_retention,
+            http_body_gc_batch_size=env.history_http_body_gc_batch_size,
+            http_body_gc_interval_s=env.history_http_body_gc_interval_s,
         )
         service_delegation = (
             ServiceDelegation(actors=(ServiceDelegator(spiffe_id=ACTIONS_URI),), methods=_HISTORY_READ_METHODS)

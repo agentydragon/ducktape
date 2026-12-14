@@ -57,6 +57,12 @@ observations and checkpoints to staging version 35. Before upgrading version 35 
 the repository and subscription tables and both delivery matching indexes. If that check fails,
 repair the incomplete schema before retrying. Roll back the service image with the schema in place. Mailbox event keys can outlive the observation tables, so never reset the version sequence.
 
+Before deploying [migration 47](migrations/notifications/00047_github_revision_key.sql), confirm all
+replicas run the image with [migration 46](migrations/notifications/00046_github_subject_commits.sql)
+or newer. Only those workers can read and write revisions using the subject repository alone and consume
+queued receipts without a second list of revisions. After migration 47, roll back at most to the migration
+46 image and keep the schema in place.
+
 Restore a backup only before admitting
 new writes, never over newly accepted work. Keep the Deployment stopped during restore, then verify
 readiness, authorization, new writes, expiry and replay deduplication. Staging
@@ -243,6 +249,17 @@ resource and ordinary webhook processing continue.
 
 See [current source-processing observations](docs/api.md#current-source-processing-observations)
 and the [agent GitHub guide](docs/agents/github.md#follow-github-activity) for review and lifecycle events.
+
+### Subscribing to a fork
+
+A PR subscription follows checks in the base repository, including checks that build a contributor's
+head SHA. To follow CI run by the contributor's repository, subscribe to that repository's branch or
+commit directly. It needs its own App coverage.
+
+- [ ] **Operator TODO** — Install the staging Notifications GitHub App (ID `5188971`) on
+      [agentydragon-agent/ducktape](https://github.com/agentydragon-agent/ducktape).
+      Select just this repository in the bot account. Verify that a direct branch or commit
+      subscription receives a check run on the fork.
 
 ### Periodic pull request repair
 

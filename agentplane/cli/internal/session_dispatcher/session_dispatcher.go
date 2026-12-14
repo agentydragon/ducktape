@@ -43,7 +43,7 @@ func (a *commands) createSessionCommand() *cobra.Command {
 		Long: `Calls SessionDispatcher.CreateSession. SESSION_ID is a caller-supplied canonical UUID and is the idempotency key.
 --spec is a SessionSpec in ProtoJSON and chooses the placement kind. The CLI fills in missing
 placement and acting Identity values from EnvironmentService. An existing placement UID or
---sandbox-uid pins the Sandbox. Pass --identity NAME --identity-uid UID to pin the acting Identity.
+--sandbox-uid pins the Sandbox. Pass --identity-uid UID to pin the acting Identity.
 The Dispatcher checks both UIDs under the current caller's authority.
 --additional-instructions appends standing context to spec.instructions, separated by a blank line.
 Send model input separately with submit-input. A setup script may execute during materialization.
@@ -65,11 +65,8 @@ The command prints the Session resource and materialization status reported by D
 			return nil
 		},
 		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherClient, args []string) error {
-			if sandbox == "" || specSource == "" {
-				return invocation.UsageFailure("--sandbox and --spec are required")
-			}
-			if identityUID != "" && identity == "" {
-				return invocation.UsageFailure("--identity-uid requires --identity")
+			if specSource == "" {
+				return invocation.UsageFailure("--spec is required")
 			}
 			if specSource == "-" && setupScript == "-" {
 				return invocation.UsageFailure("only one of --spec and --setup-script may read stdin")
@@ -86,15 +83,20 @@ The command prints the Session resource and materialization status reported by D
 			if err != nil {
 				return err
 			}
-			if name := target.GetName(); name != "" && name != sandbox {
+			if name := target.GetName(); sandbox != "" && name != "" && name != sandbox {
 				return invocation.UsageFailure("--spec placement name must match --sandbox")
 			}
 			if uid := target.GetUid(); uid != "" && sandboxUID != "" && uid != sandboxUID {
 				return invocation.UsageFailure("--spec placement UID must match --sandbox-uid")
 			}
-			target.Name = sandbox
+			if sandbox != "" {
+				target.Name = sandbox
+			}
 			if sandboxUID != "" {
 				target.Uid = sandboxUID
+			}
+			if target.Name == "" && target.Uid == "" {
+				return invocation.UsageFailure("sandbox UID or name is required")
 			}
 			if setupScriptSet {
 				contents, err := a.readSessionValue("--setup-script", setupScript)
@@ -135,9 +137,7 @@ The command prints the Session resource and materialization status reported by D
 	command.Flags().StringVar(&specSource, "spec", "", "SessionSpec ProtoJSON, @FILE or - for stdin")
 	command.Flags().StringVar(&setupScript, "setup-script", "", "setup script text, @FILE or - for stdin; may execute during materialization")
 	command.Flags().StringVar(&additionalInstructions, "additional-instructions", "", "append standing context to spec.instructions")
-	for _, flag := range []string{"sandbox", "spec"} {
-		_ = command.MarkFlagRequired(flag)
-	}
+	_ = command.MarkFlagRequired("spec")
 	return command
 }
 
@@ -173,6 +173,7 @@ func (a *commands) resolveCreateTarget(ctx context.Context, target *sessionpb.Ex
 	if err != nil {
 		return err
 	}
+	target.Name = descriptor.GetTarget().GetName()
 	target.Uid = descriptor.GetTarget().GetUid()
 	name, uid := descriptor.GetIdentityName(), descriptor.GetIdentityUid()
 	if name != "" && identity.GetName() != "" && identity.GetName() != name {

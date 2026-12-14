@@ -219,42 +219,25 @@ func (row refreshRow) accessValid(at time.Time) bool {
 		row.validatedInstallationGeneration.Valid && row.validatedInstallationGeneration.Int64 == row.installationGeneration
 }
 
-// FencesValidTx reports whether every grant still has the generation its fence was taken at and is valid now.
-func FencesValidTx(ctx context.Context, q transaction.Tx, fences []AccessFence) (bool, error) {
-	at := now()
-	for _, fence := range fences {
-		row, err := loadRefresh(ctx, q, fence.Key)
-		if err != nil {
-			return false, err
-		}
-		if row.generation != fence.Generation || row.installationGeneration != fence.InstallationGeneration || !row.accessValid(at) {
-			return false, nil
-		}
+// ValidTx checks that the repository grant is still valid at the original generations.
+func (f AccessFence) ValidTx(ctx context.Context, q transaction.Tx) (bool, error) {
+	row, err := loadRefresh(ctx, q, f.Key)
+	if err != nil {
+		return false, err
 	}
-	return true, nil
+	return row.generation == f.Generation && row.installationGeneration == f.InstallationGeneration && row.accessValid(now()), nil
 }
 
-// AddRevisionsTx records the revisions as seen for the subject, with the repositories holding them.
-func AddRevisionsTx(ctx context.Context, tx transaction.Tx, key SubjectKey, revisions []githubmodel.HeadRevision) (bool, error) {
-	changed := false
-	for _, revision := range revisions {
-		if err := ensureRepository(ctx, tx, revision.Repository.ID, revision.Repository.Name); err != nil {
-			return false, err
-		}
-		result, err := tx.ExecContext(ctx, `
-			INSERT INTO github_subject_revision (repository_id, kind, subject_key, head_repository_id, sha)
-			VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
-			key.RepositoryID, key.Kind, key.Key, revision.Repository.ID, revision.SHA)
-		if err != nil {
-			return false, err
-		}
-		n, err := result.RowsAffected()
-		if err != nil {
-			return false, err
-		}
-		changed = changed || n > 0
+// AddRevisionTx associates a subject with a commit in its repository.
+func AddRevisionTx(ctx context.Context, tx transaction.Tx, key SubjectKey, sha string) (bool, error) {
+	result, err := tx.ExecContext(ctx, `
+		INSERT INTO github_subject_revision (repository_id, kind, subject_key, sha)
+		VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, key.RepositoryID, key.Kind, key.Key, sha)
+	if err != nil {
+		return false, err
 	}
-	return changed, nil
+	n, err := result.RowsAffected()
+	return n > 0, err
 }
 
 // State is the refresh state shared by every subscription that reads the same repository access or

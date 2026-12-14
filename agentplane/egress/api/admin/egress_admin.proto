@@ -39,7 +39,7 @@ message DecisionFilter {
     // A ServiceAccount subject.
     agentplane.proto.ServiceAccount subject = 1;
     Unauthenticated unauthenticated = 2;
-    // Exact Identity incarnation. Legacy decisions without a recorded UID are not included.
+    // Exact Identity UID; a supplied name must also match. Legacy decisions without a recorded UID are not included.
     agentplane.proto.Identity exact_identity = 4;
   }
 }

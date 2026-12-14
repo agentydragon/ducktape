@@ -57,11 +57,11 @@ func (g githubFixture) pollCommitObservations(t *testing.T, subject githubstate.
 	if err != nil || lease == nil {
 		t.Fatalf("%s refresh lease = %v, %v", event, lease, err)
 	}
-	fences := []githubstate.AccessFence{g.validate(t, g.access())}
+	fence := g.validate(t, g.access())
 	if event == githubmodel.EventCheckRun {
-		err = g.state.CompleteCheckRuns(t.Context(), *lease, fences, runs)
+		err = g.state.CompleteCheckRuns(t.Context(), *lease, fence, runs)
 	} else {
-		err = g.state.CompleteCommitStatuses(t.Context(), *lease, fences, statuses)
+		err = g.state.CompleteCommitStatuses(t.Context(), *lease, fence, statuses)
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -395,11 +395,10 @@ func TestGitHubCommitRefreshFencesAndCategoryIndependence(t *testing.T) {
 			} else {
 				g.ingest(t, normalizedCommitStatusDelivery(g, commitStatusObservation(g, commitA, 88, "ci/unit", githubmodel.CommitStatusSuccess)))
 			}
-			fences := []githubstate.AccessFence{fence}
 			if test.keyEvent == githubmodel.EventCheckRun {
-				err = g.state.CompleteCheckRuns(t.Context(), *lease, fences, []githubmodel.CheckRun{checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")})
+				err = g.state.CompleteCheckRuns(t.Context(), *lease, fence, []githubmodel.CheckRun{checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")})
 			} else {
-				err = g.state.CompleteCommitStatuses(t.Context(), *lease, fences, []githubmodel.CommitStatus{commitStatusObservation(g, commitA, 89, "ci/unit", githubmodel.CommitStatusSuccess)})
+				err = g.state.CompleteCommitStatuses(t.Context(), *lease, fence, []githubmodel.CommitStatus{commitStatusObservation(g, commitA, 89, "ci/unit", githubmodel.CommitStatusSuccess)})
 			}
 			var deferred *githubstate.RefreshDeferredError
 			if test.wantDeferred && !errors.As(err, &deferred) {
@@ -474,12 +473,12 @@ func TestTypedCompletionRejectsAnotherResourceWithoutConsumingTheLease(t *testin
 	if err != nil || lease == nil {
 		t.Fatalf("check-run lease = %v, %v", lease, err)
 	}
-	fences := []githubstate.AccessFence{g.validate(t, g.access())}
+	fence := g.validate(t, g.access())
 	for name, complete := range map[string]func() error{
-		"commit statuses": func() error { return g.state.CompleteCommitStatuses(t.Context(), *lease, fences, nil) },
-		"reviews":         func() error { return g.state.CompleteReviews(t.Context(), *lease, fences, nil) },
+		"commit statuses": func() error { return g.state.CompleteCommitStatuses(t.Context(), *lease, fence, nil) },
+		"reviews":         func() error { return g.state.CompleteReviews(t.Context(), *lease, fence, nil) },
 		"subject": func() error {
-			return g.state.CompleteSubject(t.Context(), *lease, fences, githubstate.SubjectObservation{})
+			return g.state.CompleteSubject(t.Context(), *lease, fence, githubstate.SubjectObservation{})
 		},
 		"access": func() error { return g.state.CompleteAccess(t.Context(), *lease, nil) },
 	} {
@@ -487,12 +486,16 @@ func TestTypedCompletionRejectsAnotherResourceWithoutConsumingTheLease(t *testin
 			t.Errorf("%s completion accepted a check-run lease", name)
 		}
 	}
-	// A valid grant alone does not make a repository a holder of this PR's current head.
+	// A valid grant on another repository cannot expand this PR's CI scope.
 	unrelated := g.grant(t, g.installation+1, g.fork(1))
+
 	run := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
 	other := run
 	other.RepositoryID = unrelated.RepositoryID
-	err = g.state.CompleteCheckRuns(t.Context(), *lease, append(fences, g.validate(t, unrelated)), []githubmodel.CheckRun{run, other})
+	if err := g.state.CompleteCheckRuns(t.Context(), *lease, g.validate(t, unrelated), []githubmodel.CheckRun{run}); err == nil {
+		t.Fatal("accepted a grant for another repository")
+	}
+	err = g.state.CompleteCheckRuns(t.Context(), *lease, fence, []githubmodel.CheckRun{run, other})
 	var deferred *githubstate.RefreshDeferredError
 	if !errors.As(err, &deferred) {
 		t.Fatalf("mixed batch error = %v, want deferred", err)
@@ -503,7 +506,7 @@ func TestTypedCompletionRejectsAnotherResourceWithoutConsumingTheLease(t *testin
 
 	// Each rejected transaction must leave the original lease usable. A typed completion represents a read,
 	// so an empty result is valid without a separate nil-versus-empty marker.
-	if err := g.state.CompleteCheckRuns(t.Context(), *lease, fences, nil); err != nil {
+	if err := g.state.CompleteCheckRuns(t.Context(), *lease, fence, nil); err != nil {
 		t.Fatal(err)
 	}
 	state, err := g.state.ResourceStatus(t.Context(), key)
@@ -512,37 +515,6 @@ func TestTypedCompletionRejectsAnotherResourceWithoutConsumingTheLease(t *testin
 	}
 	if state == nil || state.LastSuccessAt == nil {
 		t.Error("empty check-run read did not settle the original lease")
-	}
-}
-
-func TestCommitRefreshUsesTheFirstCoveredForkGrant(t *testing.T) {
-	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "fork-grants")
-	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
-		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
-		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
-	})
-	fork := g.fork(1)
-	g.addRevisions(t, sub.Subject, githubmodel.HeadRevision{Repository: fork, SHA: commitA})
-	first := g.grant(t, g.installation+1, fork)
-	second := g.grant(t, g.installation+2, fork)
-	fences := []githubstate.AccessFence{g.validate(t, g.access()), g.validate(t, first), g.validate(t, second)}
-	key := githubstate.CommitRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: sub.Subject, Event: githubmodel.EventCheckRun}
-	lease, err := g.state.Acquire(t.Context(), key)
-	if err != nil || lease == nil {
-		t.Fatalf("check-run lease = %v, %v", lease, err)
-	}
-	run := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
-	run.RepositoryID = fork.ID
-	if err := g.state.CompleteCheckRuns(t.Context(), *lease, fences, []githubmodel.CheckRun{run}); err != nil {
-		t.Fatal(err)
-	}
-	var installation int64
-	if err := g.db.QueryRowContext(t.Context(), `SELECT installation_id FROM github_commit_event WHERE app_id = $1 AND repository_id = $2`, g.app, fork.ID).Scan(&installation); err != nil {
-		t.Fatal(err)
-	}
-	if installation != first.InstallationID {
-		t.Errorf("stored under installation %d, read through %d", installation, first.InstallationID)
 	}
 }
 
@@ -648,7 +620,7 @@ func TestCheckPollOnlyCoversReturnedRunsQueuedBeforeTheRead(t *testing.T) {
 	// A real rerun of the same ID can arrive during the API call.
 	queue(running)
 	completed := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
-	if err := g.state.CompleteCheckRuns(ctx, *lease, []githubstate.AccessFence{g.validate(t, g.access())}, []githubmodel.CheckRun{completed}); err != nil {
+	if err := g.state.CompleteCheckRuns(ctx, *lease, g.validate(t, g.access()), []githubmodel.CheckRun{completed}); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {

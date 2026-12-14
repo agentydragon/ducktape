@@ -286,18 +286,19 @@ func TestIdentityChangeRequiresManagerAndCurrentSandbox(t *testing.T) {
 	identity := policy.CreateIdentityAndWait(t, "test-agent")
 	rpc, _ := serveDiscoveryWithOptions(t, policy, objects, runtimeconfig.Catalog{}, nil, nil)
 	request := &environmentpb.SetEnvironmentIdentityRequest{
-		Target:       &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID},
-		IdentityName: identity.Name, IdentityUid: identity.UID,
+		Target:      &identitypb.EnvironmentTarget{Uid: sandboxUID},
+		IdentityUid: identity.UID,
 	}
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.NotificationsURI), request); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ungranted caller = %v", err)
 	}
 	stale := proto.CloneOf(request)
-	stale.Target.Uid = "old-sandbox-uid"
+	stale.Target.Uid = "00000000-0000-4000-8000-000000000099"
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), stale); status.Code(err) != codes.NotFound {
 		t.Fatalf("stale target = %v", err)
 	}
 	withoutUID := proto.CloneOf(request)
+	withoutUID.IdentityName = identity.Name
 	withoutUID.IdentityUid = ""
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), withoutUID); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("name-only binding = %v, want InvalidArgument", err)
@@ -355,7 +356,7 @@ func TestIdentityRecordIsOnlyTheCurrentSandboxsRegistration(t *testing.T) {
 				t.Fatalf("identity record = %v, %v; want %q", got, err, test.expected)
 			}
 			stale := proto.CloneOf(request)
-			stale.Target.Uid = "old-sandbox-uid"
+			stale.Target.Uid = "00000000-0000-4000-8000-000000000099"
 			if _, err := rpc.GetEnvironmentIdentityRecord(serviceContext(t, peertls.ActionsURI), stale); status.Code(err) != codes.NotFound {
 				t.Fatalf("stale target = %v", err)
 			}
@@ -488,7 +489,7 @@ func TestNameDiscoveryReturnsNewUIDAndExactReadStillFencesReplacement(t *testing
 	}
 	objects.forget(t, sandboxName)
 	objects.record(t, sandboxObject(replacementSandboxUID))
-	exact := &environmentpb.GetEnvironmentRequest{Target: &identitypb.EnvironmentTarget{Name: sandboxName, Uid: first.GetTarget().GetUid()}}
+	exact := &environmentpb.GetEnvironmentRequest{Target: &identitypb.EnvironmentTarget{Uid: first.GetTarget().GetUid()}}
 	if _, err := rpc.GetEnvironment(ctx, exact); status.Code(err) != codes.NotFound {
 		t.Fatalf("exact read without namespace after replacement = %v, want NotFound", err)
 	}
@@ -1129,7 +1130,7 @@ func TestDiscoveryValidatesLimitsPageTokensAndExactHandles(t *testing.T) {
 	for _, target := range []*identitypb.EnvironmentTarget{
 		nil,
 		{Namespace: discoveryNamespace, Name: sandboxName},
-		{Namespace: discoveryNamespace, Uid: sandboxUID},
+		{Uid: "invalid"},
 	} {
 		if _, err := rpc.GetEnvironment(serviceContext(t, peertls.NotificationsURI), &environmentpb.GetEnvironmentRequest{Target: target}); status.Code(err) != codes.InvalidArgument {
 			t.Errorf("target %+v error = %v, want InvalidArgument", target, err)

@@ -448,7 +448,7 @@ it("watches and labels policy bindings for the selected Identity", async () => {
   await act(async () => tab("Identity").click());
 
   const actionPolicy = watches.find((stream) => stream.url.pathname === ACTION_POLICY_WATCH)!;
-  expect(actionPolicy.url.searchParams.get("identity.name")).toBe("test-identity");
+  expect(actionPolicy.url.searchParams.get("identity.name")).toBeNull();
   expect(actionPolicy.url.searchParams.get("identity.uid")).toBe("test-identity-uid");
   expect(policyWatch.selector).toEqual({ case: "identityUid", value: "test-identity-uid" });
   expect(policyWatch.fence).toBe(`${readySandbox.target!.uid}\0${policyIdentity.identity!.uid}`);

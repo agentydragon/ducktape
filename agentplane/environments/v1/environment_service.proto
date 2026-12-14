@@ -29,7 +29,7 @@ service EnvironmentService {
   rpc WatchEnvironments(google.protobuf.Empty) returns (stream WatchEnvironmentsResponse) {
     option (google.api.http) = {get: "/v1/environments:watch"};
   }
-  // The target's namespace may be omitted for an exact name and UID.
+  // Only the target UID is required; namespace and name are optional checks.
   rpc GetEnvironment(GetEnvironmentRequest) returns (EnvironmentDescriptor) {
     option (google.api.http) = {
       get: "/v1/environments/{target.namespace}/{target.name}"
@@ -109,7 +109,7 @@ message CreateEnvironmentRequest {
   reserved 3, 4, 5, 6, 8;
   reserved "egress_policies", "action_policy_sets", "kubernetes_grants", "session_defaults", "policy_sets";
   string bootstrap = 7;
-  // The Identity the Environment acts as; it must exist and match identity_uid. A launch creates
+  // Optional name check for the Identity selected by identity_uid. A launch creates
   // the Identity and grants it PolicySets before this call (PolicyService CreateIdentity,
   // GrantIdentityPolicyBinding).
   string identity = 14;
@@ -156,7 +156,7 @@ message SetEnvironmentIdleSuspendRequest {
 
 message SetEnvironmentIdentityRequest {
   agentplane.proto.EnvironmentTarget target = 1;
-  // Empty clears spec.identity. For a nonempty name, identity_uid is required and must still match.
+  // Omit both fields to clear spec.identity. For a binding, supply identity_uid; the name is an optional check.
   string identity_name = 2;
   // Required when identity_name is nonempty; it pins the selected Identity incarnation.
   string identity_uid = 3;

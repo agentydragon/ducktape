@@ -87,6 +87,20 @@ test("the source observation alone supplies no bindings or string compilation", 
   assert.equal(move(compile, deployment, 1).verdict.reference.reason, "unimplemented host function %Function%");
 });
 
+test("the pinned Node profile cannot opt into the isolated compilation world", () => {
+  const isolated = ["--host-promise", "ecmascript-global"];
+  const permit = "--reference-string-compilation";
+  for (const flags of [
+    [...intrinsics, ...isolated],
+    [...intrinsics, ...isolated, permit],
+    [permit, ...isolated, ...intrinsics],
+  ]) {
+    const { verdict } = move(file, deployment, 1, flags);
+    assert.match(verdict.reason, /node-native-source.*ecmascript-global/);
+    assert.equal(verdict.reference, undefined);
+  }
+});
+
 test("other builtins, program functions and extra arguments have no source observation", () => {
   for (const args of [
     "Object.prototype.valueOf",

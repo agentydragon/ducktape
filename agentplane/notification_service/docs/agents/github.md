@@ -2,24 +2,46 @@
 
 A service without the GitHub App refuses a GitHub subscription with `PERMISSION_DENIED`, as it does a
 repository the App cannot read; no call lists enabled providers. The App's repository access and
-webhook installation coverage determine what can arrive, including on forks. An access/installation
+webhook installation coverage determine what can arrive. PR subscriptions follow CI in the base
+repository, including checks on a contributor's head SHA. To follow CI run on the fork itself,
+subscribe separately to a branch or commit in that repository. An access/installation
 or source error means monitoring is not reliable. Any authenticated workload can follow repositories
 accessible to the App, including private repositories.
 
 `agentplane notifications subscribe github pr OWNER/REPO#123` creates the pull-request subscription
-for your Session (`AGENTPLANE_SESSION_ID`; or `--session ID`). Its repeated invocation
-returns the same subscription, `--event NAME[:ACTION[,ACTION]]` (a GitHub event name such as
-`issue_comment`) replaces the default events, and it exits `4` when the response is a cancelled
-subscription (pass a new `--key`). For other subjects (issue, branch, commit), use
-`agentplane notifications subscribe create --request-file FILE` with a protobuf JSON request
-containing the Session ID and idempotency key as in `/notifications/subscriptions.md`
-and this `source`:
+for your Session (`AGENTPLANE_SESSION_ID` or `--session ID`). It uses the service's pull-request
+defaults unless you select one or more of these interests.
+
+- `--feedback` follows issue comments, submitted reviews and inline review comments.
+- `--conflicts` follows Agentplane-observed mergeability.
+- `--lifecycle` follows `pull_request` events.
+- `--checks` follows check runs and commit statuses.
+
+These flags compose.
+`--checks` uses an unfiltered `check_run` selector, so it includes in-progress check runs and permits
+repair of current check facts. Repeat the command to return the same subscription. `--event
+NAME[:ACTION[,ACTION]]` adds a granular selector alongside interest flags. With `--event` alone, it
+replaces the service defaults. The command exits `4` when the response is a cancelled subscription (pass a new
+`--key`).
+
+Use `agentplane notifications subscribe github branch OWNER/REPO NAME` for a branch. With no flags it
+explicitly selects `push`, `create` and `delete`, which also enables periodic current-head observations.
+`--head` selects those same ref events. `--checks` adds check runs and statuses. With only `--checks`,
+the branch command follows CI without ref events. Branch and commit CI selections follow webhook
+activity and do not enable periodic CI repair. Use
+`agentplane notifications subscribe github commit OWNER/REPO SHA` for a full lowercase 40-character
+commit SHA. A bare commit command retains the service's commit defaults. `--checks` explicitly selects
+check runs and statuses. All three commands accept `--event`, `--key`, `--lifetime-days` and `--session`.
+
+For issues, use `agentplane notifications subscribe create --request-file FILE` with a protobuf JSON
+request containing the Session ID and idempotency key as in `/notifications/subscriptions.md` and
+this `source`:
 
 ```json
 {
   "github": {
     "repository": "owner/repo",
-    "subject": { "branch": { "name": "devel" } }
+    "subject": { "issue": { "number": 123 } }
   }
 }
 ```

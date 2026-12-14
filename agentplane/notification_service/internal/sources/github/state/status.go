@@ -42,10 +42,8 @@ type SubjectStatus struct {
 	Key SubjectKey
 }
 
-// Status is the shared state behind a GitHub subscription: the accesses it reads through, which are its
-// repository's and those of every repository holding a revision of its subject, and the subject.
+// Status reports the bound installation's access and the shared subject and resource state.
 type Status struct {
-	// Access is ordered by repository, then installation.
 	Access         []AccessStatus
 	Subject        SubjectStatus
 	CheckRuns      *RefreshStatus
@@ -56,40 +54,23 @@ type Status struct {
 // LoadStatus returns the shared source state read within q's snapshot. The caller supplies the binding stored on
 // the generic subscription; all GitHub-owned row reads stay behind this package boundary.
 func LoadStatus(ctx context.Context, q Querier, appID, installationID int64, subject SubjectKey) (Status, error) {
-	rows, err := q.QueryContext(ctx, `
-		SELECT installation_id, repository_id, `+accessColumns+` FROM github_repository_access
-		WHERE app_id = $1 AND ((repository_id = $2 AND installation_id = $5) OR (`+forkGrant+`))
-		ORDER BY repository_id, installation_id`, appID, subject.RepositoryID, subject.Kind, subject.Key, installationID)
+	key := AccessKey{AppID: appID, InstallationID: installationID, RepositoryID: subject.RepositoryID}
+	grant, err := loadRefresh(ctx, q, key)
 	if err != nil {
 		return Status{}, err
 	}
-	defer rows.Close()
-	status := Status{Subject: SubjectStatus{Key: subject}}
-	at := now()
-	for rows.Next() {
-		key := AccessKey{AppID: appID}
-		var row refreshRow
-		if err := rows.Scan(append([]any{&key.InstallationID, &key.RepositoryID}, row.accessDestinations()...)...); err != nil {
-			return Status{}, err
-		}
-		refresh, err := row.status()
-		if err != nil {
-			return Status{}, err
-		}
-		access := AccessStatus{RefreshStatus: refresh, Key: key, CurrentlyValid: row.accessValid(at)}
-		if row.checkedAt.Valid {
-			access.CheckedAt = utc(row.checkedAt.Time)
-		}
-		if row.validUntil.Valid {
-			access.ValidUntil = utc(row.validUntil.Time)
-		}
-		status.Access = append(status.Access, access)
-	}
-
-	if err := rows.Err(); err != nil {
+	refresh, err := grant.status()
+	if err != nil {
 		return Status{}, err
 	}
-
+	access := AccessStatus{RefreshStatus: refresh, Key: key, CurrentlyValid: grant.accessValid(now())}
+	if grant.checkedAt.Valid {
+		access.CheckedAt = utc(grant.checkedAt.Time)
+	}
+	if grant.validUntil.Valid {
+		access.ValidUntil = utc(grant.validUntil.Time)
+	}
+	status := Status{Subject: SubjectStatus{Key: subject}, Access: []AccessStatus{access}}
 	row, err := loadRefresh(ctx, q, subject)
 	if err != nil {
 		return Status{}, err

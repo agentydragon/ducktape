@@ -288,11 +288,11 @@ func TestSubjectKeepsEveryCommitItHasBeenSeenAt(t *testing.T) {
 	g := newGitHubFixture(t)
 	g.deliver(t, "pull_request", withAction("synchronize"), onPullRequest(7), atCommit(commitB))
 	// A delayed, older observation does not replace the newer one.
-	g.deliver(t, "pull_request", withAction("synchronize"), onPullRequest(7), atCommit(commitA), inFork(g.repository+1, "test-fork-owner/test-repo"))
+	g.deliver(t, "pull_request", withAction("synchronize"), onPullRequest(7), atCommit(commitA))
 	g.deliver(t, "check_run", withAction("completed"), onPullRequest(7), atCommit(commitB))
 
 	rows, err := g.db.QueryContext(t.Context(), `
-		SELECT head_repository_id, sha FROM github_subject_revision WHERE repository_id = $1 AND kind = 'pull_request' AND subject_key = '7'`,
+		SELECT sha FROM github_subject_revision WHERE repository_id = $1 AND kind = 'pull_request' AND subject_key = '7'`,
 		g.repository)
 	if err != nil {
 		t.Fatal(err)
@@ -300,20 +300,19 @@ func TestSubjectKeepsEveryCommitItHasBeenSeenAt(t *testing.T) {
 	defer rows.Close()
 	var got []string
 	for rows.Next() {
-		var repository int64
 		var sha string
-		if err := rows.Scan(&repository, &sha); err != nil {
+		if err := rows.Scan(&sha); err != nil {
 			t.Fatal(err)
 		}
-		got = append(got, fmt.Sprintf("%d/%s", repository-g.repository, sha))
+		got = append(got, sha)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 	slices.Sort(got)
-	want := []string{"0/" + commitA, "0/" + commitB, "1/" + commitA}
+	want := []string{commitA, commitB}
 	if !slices.Equal(got, want) {
 		t.Errorf("revisions = %v, want %v", got, want)
-	}
-	if name := g.repositoryName(t, g.repository+1); name != "test-fork-owner/test-repo" {
-		t.Errorf("fork named %q", name)
 	}
 }
 
@@ -462,12 +461,8 @@ func TestInstallationEventStopsALeaseInFlightFromRecording(t *testing.T) {
 
 			g.deliver(t, event, withAction("removed"))
 
-			for name, lease := range map[string]*githubstate.RefreshLease{"access": access, "subject": subject} {
-				var deferred *githubstate.RefreshDeferredError
-				if err := completeEmptyRefresh(t.Context(), g.state, *lease); !errors.As(err, &deferred) {
-					t.Errorf("recording the %s refresh = %v, want it deferred", name, err)
-				}
-			}
+			requireDeferred(t, g.state.CompleteAccess(t.Context(), *access, nil))
+			requireDeferred(t, g.state.CompleteSubject(t.Context(), *subject, githubstate.AccessFence{Key: g.access()}, githubstate.SubjectObservation{}))
 			if _, err := g.state.Fence(t.Context(), g.access()); err == nil {
 				t.Error("the grant is valid though its refresh was refused")
 			}
@@ -475,7 +470,7 @@ func TestInstallationEventStopsALeaseInFlightFromRecording(t *testing.T) {
 			if err != nil || replacement == nil {
 				t.Fatalf("replacement lease = %v, %v", replacement, err)
 			}
-			if err := completeEmptyRefresh(t.Context(), g.state, *replacement); err != nil {
+			if err := g.state.CompleteAccess(t.Context(), *replacement, nil); err != nil {
 				t.Fatal(err)
 			}
 			if again, err := g.state.Acquire(t.Context(), g.access()); err != nil || again != nil {
@@ -655,7 +650,7 @@ func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) 
 	}
 }
 
-func TestStoredDeliveriesAreWhatPythonStores(t *testing.T) {
+func TestStoredDeliveryProjectionsMatchGolden(t *testing.T) {
 	for _, vector := range githubfixture.LoadGolden(t, goldenRlocation).Deliveries {
 		t.Run(vector.Name, func(t *testing.T) {
 			g := newGitHubFixture(t)
@@ -688,15 +683,12 @@ func TestStoredDeliveriesAreWhatPythonStores(t *testing.T) {
 				t.Errorf("links = %v, want %v", got, slices.Compact(wantLinks))
 			}
 			for _, subject := range ingest.Subjects {
-				for _, revision := range ingest.Revisions {
+				if ingest.HeadSHA != nil {
 					if got := postgres.Count(t, g.db, `
 						SELECT count(*) FROM github_subject_revision
-						WHERE repository_id = $1 AND kind = $2 AND subject_key = $3 AND head_repository_id = $4 AND sha = $5`,
-						subject.RepositoryID, subject.Kind, subject.Key, revision.Repository.ID, revision.SHA); got != 1 {
-						t.Errorf("%d rows for revision %+v of %+v, want 1", got, revision, subject)
-					}
-					if name := g.repositoryName(t, revision.Repository.ID); name != revision.Repository.Name {
-						t.Errorf("repository %d named %q, want %q", revision.Repository.ID, name, revision.Repository.Name)
+						WHERE repository_id = $1 AND kind = $2 AND subject_key = $3 AND sha = $4`,
+						subject.RepositoryID, subject.Kind, subject.Key, *ingest.HeadSHA); got != 1 {
+						t.Errorf("%d rows for revision %s of %+v, want 1", got, *ingest.HeadSHA, subject)
 					}
 				}
 			}
@@ -826,7 +818,7 @@ func TestPendingReceiptsKeepCreationBoundaryAndOrderAcrossRoll(t *testing.T) {
 	g := newGitHubFixture(t)
 	source := g.source(githubmodel.CommitSubject{SHA: commitA})
 	first := g.follow(t, source, "first")
-	g.addRevisions(t, first.Subject, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA})
+	g.addRevision(t, first.Subject, commitA)
 	receive := func(label string, async bool) {
 		t.Helper()
 		d := g.delivery("check_run", withAction("completed"), atCommit(commitA), labelled(label))

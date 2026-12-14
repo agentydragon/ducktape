@@ -281,7 +281,7 @@ Neither the Window deployment nor `window-startup` supplies a `console` binding 
 `window.console` property. An [unanswered lookup](deployment_test.mjs) stops certified startup
 before publication.
 
-For a fully lowered authored placement, a `startup` object also requires a deployment replay before publication. Supply the recorded `now`, `random` (16-digit binary64 hex strings), and `arraySorts` inputs used by the graph. Supply implementation-specific number spellings separately as `numberFormatting` entries with `bits`, `radix`, and `text`. The original and candidate must consume them exactly and complete normally with matching synchronous observations. Optional fields describe the HTML root, application reads and expandos, and the observed browser behavior; they do not select ECMAScript builtins. The dynamic import recorder observes the requested specifier at synchronous startup; loading and evaluating the async module are outside this checkpoint.
+For a fully lowered authored placement, a `startup` object also requires a deployment replay before publication. Supply the recorded `now`, `random` (16-digit binary64 hex strings), and `arraySorts` inputs used by the graph. Supply implementation-specific number spellings separately as `numberFormatting` entries with `bits`, `radix`, and `text`. The original and candidate must consume them exactly and complete normally with matching synchronous observations. Optional fields describe the HTML root, application reads and expandos, and the observed browser behavior; they do not select ECMAScript builtins. An expando on `window` is a property of the global object, so `globalThis` and `self` see it too. It must not repeat another fixed Window observation, and no host promise may read it. The dynamic import recorder observes the requested specifier at synchronous startup; loading and evaluating the async module are outside this checkpoint.
 
 The replay is also enforced with `--placement-only --lower-all`. In that mode a checked weaker placement can earn synchronous completion for the given deployment; the verdict still reports its actual placement strength. The startup witness indexes the exact installed candidate. Operations checks it against a parse of the staged output before promoting that output. A failed replay leaves the output unpublished. The default `certified-startup` mode still requires `all-outcomes`.
 
@@ -1731,6 +1731,39 @@ both linked schedules. Inert declarations, literal initializers and closure
 creation cannot change the method. For any other crossing, the schedule must
 check without stable host reads: a call or write through an alias may replace it.
 See the [runnable example](fixtures/writable_intrinsic/README.md).
+
+Use `--host-promise ecmascript-global` alongside `ecmascript` for an isolated
+realm whose `globalThis` binding and standard global object properties retain
+their [initial identities](../EsmSplit/CoreJS/Runtime/ECMAScript/Premises.lean).
+The profile also observes the initial `Symbol.prototype.toString` and
+`valueOf` methods. These are separate observations from reading the
+corresponding identifiers.
+Use this profile only in the reference world. It conflicts with `--deployment`
+(including pinned Node and Window) and the `window-startup` promise.
+
+Reading the global object gives no evidence that the host permits string
+compilation. Only add `--reference-string-compilation` when the reference
+realm also permits `HostEnsureCanCompileStrings`. It requires both promises
+above and appears as `referenceStringCompilation: true` in the verdict.
+This is an explicit choice of startup witness, not a claim about other hosts.
+The
+[Function constructor](../EsmSplit/CoreJS/Runtime/ECMAScript/Function/Dynamic.lean)
+accepts exactly one primitive string: `""` or a single non-strict return
+statement whose expression is `this`, `true`, `false` or `null`. Calling or
+constructing the original `Function` creates a fresh function. An empty
+body returns `undefined` when called. A plain call of a function with
+`return this` returns the realm's global object. Omitted bodies, parameters,
+effectful source conversions, extra statements and construction through the
+result remain unsupported.
+
+With `ecmascript-global`, add `--host-promise global-property-undefined:<key>`
+only when reading that property of the global object has no effects and
+returns `undefined` throughout startup. This gives no answer for an identifier
+lookup or an `in` check. The reference run guards against adding the key to
+`Object.prototype`. Writes to the host object
+itself stop startup, including through aliases and calls. These checks do
+not establish the initial host state. An absent property before and after
+initialization alone cannot rule out a temporary mutation.
 
 The value of `%Math%.PI` is not a premise. ECMAScript defines it as a
 non-writable, non-configurable data property holding π, so CoreJS defines that

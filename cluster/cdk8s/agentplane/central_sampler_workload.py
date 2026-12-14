@@ -99,6 +99,8 @@ class CentralSampler(Construct):
             logs=Path(_LOGS_PATH),
             history_target=self.history_ingress.authority,
             keep_http_bodies_after_export=props.keep_http_bodies_after_export,
+            http_body_gc_batch_size=props.http_body_gc_batch_size,
+            http_body_gc_interval_s=props.http_body_gc_interval_s,
             omit_http_body_capture=(
                 props.keep_http_bodies_after_export is False and env.history_http_body_retention == "none"
             ),

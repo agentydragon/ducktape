@@ -19,7 +19,7 @@ import (
 
 var notificationGoldenRlocation string
 
-func TestDeliveriesPythonAcceptsAreStoredAsPythonStoresThem(t *testing.T) {
+func TestAcceptedDeliveryProjectionsMatchGolden(t *testing.T) {
 	vectors := fixture.LoadGolden(t, notificationGoldenRlocation)
 	if len(vectors.Deliveries) == 0 {
 		t.Fatal("no vectors")
@@ -48,11 +48,6 @@ func TestDeliveriesPythonAcceptsAreStoredAsPythonStoresThem(t *testing.T) {
 			for _, subject := range vector.Ingest.Subjects {
 				want.Subjects = append(want.Subjects, githubstate.SubjectKey{
 					RepositoryID: subject.RepositoryID, Kind: subject.Kind, Key: subject.SubjectKey,
-				})
-			}
-			for _, revision := range vector.Ingest.Revisions {
-				want.Revisions = append(want.Revisions, githubmodel.HeadRevision{
-					Repository: githubmodel.Repository{ID: revision.RepositoryID, Name: revision.RepositoryName}, SHA: revision.SHA,
 				})
 			}
 

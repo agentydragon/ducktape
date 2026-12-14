@@ -1,9 +1,7 @@
 package mcpserver
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -199,30 +197,8 @@ func (t *tools) getActionGroup(ctx context.Context, input getActionGroupInput) (
 }
 
 type getActionPolicyInput struct {
-	Target        policyTarget `json:"target"`
-	IncludeFields []string     `json:"include_fields"`
-}
-
-// policyTarget is self or an exact Identity incarnation.
-type policyTarget struct {
-	identity *identitypb.Identity
-}
-
-func (t *policyTarget) UnmarshalJSON(data []byte) error {
-	if bytes.Equal(data, []byte(`"self"`)) {
-		return nil
-	}
-	var named struct {
-		Identity policyIdentity `json:"identity"`
-	}
-	if err := json.Unmarshal(data, &named); err != nil {
-		return err
-	}
-	if named.Identity.Name == "" || named.Identity.UID == "" {
-		return fmt.Errorf("target must be self or an Identity with name and UID")
-	}
-	t.identity = &identitypb.Identity{Name: named.Identity.Name, Uid: named.Identity.UID}
-	return nil
+	Target        string   `json:"target"`
+	IncludeFields []string `json:"include_fields"`
 }
 
 type requestActionInput struct {
@@ -357,7 +333,15 @@ func (t *tools) getAction(ctx context.Context, input getActionInput) (*mcp.CallT
 }
 
 func (t *tools) getActionPolicy(ctx context.Context, input getActionPolicyInput) (*mcp.CallToolResult, error) {
-	response, err := t.core.GetActionPolicy(ctx, &pb.GetActionPolicyRequest{Identity: input.Target.identity})
+	request := &pb.GetActionPolicyRequest{}
+	if input.Target != "" && input.Target != "self" {
+		id, err := uuid.Parse(input.Target)
+		if err != nil || id == uuid.Nil || id.String() != input.Target {
+			return nil, toolError("target must be self or a canonical Identity UID")
+		}
+		request.Identity = &identitypb.Identity{Uid: input.Target}
+	}
+	response, err := t.core.GetActionPolicy(ctx, request)
 	if err != nil {
 		return nil, err
 	}

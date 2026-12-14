@@ -232,7 +232,6 @@ func TestFilterMustSelectAWholeSubjectOrTheUnauthenticated(t *testing.T) {
 		"no name":               ofSubject("test-namespace", ""),
 		"no namespace":          ofSubject("", "test-workload"),
 		"neither":               ofSubject("", ""),
-		"no exact identity":     ofExactIdentity("", "uid"),
 		"exact identity no UID": ofExactIdentity("builder", ""),
 	} {
 		_, err := client.ListDecisions(context.Background(), &egressadminpb.ListDecisionsRequest{Filter: filter})
@@ -472,7 +471,7 @@ func TestReasonOfNamesStoredReasonsAndAnUnnamedOneAsUnknown(t *testing.T) {
 }
 
 func TestExactIdentityFilter(t *testing.T) {
-	id := &identitypb.Identity{Name: "builder", Uid: "incarnation"}
+	id := &identitypb.Identity{Uid: "incarnation"}
 	filter := &egressadminpb.DecisionFilter{Scope: &egressadminpb.DecisionFilter_ExactIdentity{ExactIdentity: id}}
 	if got, err := subjectOf(filter); err != nil || got != (decision.Identity{Name: id.Name, UID: id.Uid}) {
 		t.Fatalf("exact subject: %v, %v", got, err)

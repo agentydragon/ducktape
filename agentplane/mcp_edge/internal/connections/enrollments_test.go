@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -59,7 +61,7 @@ func allowNew(handle string) *pb.DecideConnectionEnrollmentRequest {
 	return &pb.DecideConnectionEnrollmentRequest{
 		Handle: handle, ExpectedVersion: 1,
 		Decision: &pb.DecideConnectionEnrollmentRequest_Allow{Allow: &pb.EnrollmentAllow{
-			Identity: identityMessage(callerIdentity),
+			Identity: &identitypb.Identity{Uid: callerIdentity.UID},
 			Connection: &pb.EnrollmentAllow_NewConnection{
 				NewConnection: &pb.NewConnection{DisplayName: " test-new-connection "},
 			},

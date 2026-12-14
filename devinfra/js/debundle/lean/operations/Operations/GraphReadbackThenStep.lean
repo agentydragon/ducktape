@@ -40,16 +40,11 @@ def validThenHandler (expectedHandler progressCell : Addr)
     | some (.closure _ captured _) => captured.vars.lookup "progress" == some progressCell
     | _ => false
 
-/-- Run only one ordinary fulfilled `.then` job whose handler returns
-`undefined`. The queue head is removed before the handler runs, and the
-capability's own resolving functions must settle its pending intrinsic
-promise to that exact primitive. The stored handler must retain the expected
-public-cell capture. Other heads, malformed records, abrupt handler outcomes,
-and results needing Promise resolution stop without success. This is a local
-step, not a host checkpoint or queue-draining claim. -/
-def runThenFulfillmentHead {w : World} (fuel : Nat)
+/-- Validate the actual head before removing it. Both normal and abrupt
+handler completions use the same capability and closure checks. -/
+def takeThenHead {w : World}
     (validCapabilityFor : State w → Addr → PromiseCapability → Bool)
-    (validHandlerFor : State w → Addr → Bool) : M w (Addr × Val) := do
+    (validHandlerFor : State w → Addr → Bool) : M w (Addr × PromiseCapability × Addr × Val) := do
   let before ← getState
   let .reaction .fulfill (some capability) (some (.obj handler)) argument :: later :=
       before.jobs.toList
@@ -65,6 +60,19 @@ def runThenFulfillmentHead {w : World} (fuel : Nat)
     unknown "the then reaction handler does not retain the traced public-cell capture"
 
   modifyState fun state => { state with jobs := later.toArray }
+  pure (promise, capability, handler, argument)
+
+/-- Run only one ordinary fulfilled `.then` job whose handler returns
+`undefined`. The queue head is removed before the handler runs, and the
+capability's own resolving functions must settle its pending intrinsic
+promise to that exact primitive. The stored handler must retain the expected
+public-cell capture. Other heads, malformed records, abrupt handler outcomes,
+and results needing Promise resolution stop without success. This is a local
+step, not a host checkpoint or queue-draining claim. -/
+def runThenFulfillmentHead {w : World} (fuel : Nat)
+    (validCapabilityFor : State w → Addr → PromiseCapability → Bool)
+    (validHandlerFor : State w → Addr → Bool) : M w (Addr × Val) := do
+  let (promise, capability, handler, argument) ← takeThenHead validCapabilityFor validHandlerFor
   let result ← callFn fuel (.obj handler) .undef [argument]
   let .undef := result
     | unknown "the then handler result is not the supported undefined primitive"

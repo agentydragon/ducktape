@@ -65,9 +65,11 @@ the [rollout checks](README.md#retiring-the-old-set-fields) before switching wri
 ## Grants
 
 - A `PolicyBinding` in the controller's policy namespace grants by existing: creating one allows,
-  deleting one takes that back. It names one ServiceAccount, which must live in one of
-  the controller's subject namespaces, or one `Identity`, and `PolicySet` names in its own
-  namespace. An Identity binding selecting no Kubernetes rules reports `KubernetesReady=True`
+  deleting one takes that back. PolicyService requires one Identity subject on creates,
+  updates and launcher grants. It pins that Identity and the selected PolicySets in the
+  policy namespace by UID. Existing ServiceAccount bindings remain readable and continue
+  to reconcile until deleted or expired.
+  An Identity binding selecting no Kubernetes rules reports `KubernetesReady=True`
   with zero native bindings. Selecting Kubernetes rules for an Identity reports
   `SubjectNotServiceAccount`: an identity reaches Kubernetes only by acting as an account a
   `ServiceAccountGrant` provisions.

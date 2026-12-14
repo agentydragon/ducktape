@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -156,7 +155,6 @@ func TestFreshRefreshesSkipTheGitHubLock(t *testing.T) {
 	base := g.validate(t, g.access())
 	checks := CommitRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: subject, Event: githubmodel.EventCheckRun}
 	reviews := ReviewRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: subject}
-	fences := []AccessFence{base}
 
 	for _, key := range []RefreshKey{checks, reviews} {
 		if lease, err := g.state.Acquire(ctx, key); err != nil || lease != nil {
@@ -171,21 +169,21 @@ func TestFreshRefreshesSkipTheGitHubLock(t *testing.T) {
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: strings.Repeat("b", 40),
 		State: githubmodel.PullRequestClosed, Mergeability: githubmodel.MergeabilityUnknown,
 	}
-	if err := g.state.CompleteSubject(ctx, *prLease, fences, SubjectObservation{PullRequest: &pr}); err != nil {
+	if err := g.state.CompleteSubject(ctx, *prLease, base, SubjectObservation{PullRequest: &pr}); err != nil {
 		t.Fatal(err)
 	}
 	checkLease, err := g.state.Acquire(ctx, checks)
 	if err != nil || checkLease == nil {
 		t.Fatalf("check lease = %v, %v", checkLease, err)
 	}
-	if err := g.state.CompleteCheckRuns(ctx, *checkLease, fences, nil); err != nil {
+	if err := g.state.CompleteCheckRuns(ctx, *checkLease, base, nil); err != nil {
 		t.Fatal(err)
 	}
 	reviewLease, err := g.state.Acquire(ctx, reviews)
 	if err != nil || reviewLease == nil {
 		t.Fatalf("review lease = %v, %v", reviewLease, err)
 	}
-	if err := g.state.CompleteReviews(ctx, *reviewLease, fences, nil); err != nil {
+	if err := g.state.CompleteReviews(ctx, *reviewLease, base, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -265,12 +263,12 @@ func TestSubjectRefreshIsNotRecordedUnderAGrantThatMovedOn(t *testing.T) {
 	g.invalidateInstallation(t)
 
 	// The subject's lease died with the installation's event, and the fence it read under is no longer good.
-	requireDeferred(t, g.state.CompleteSubject(t.Context(), *lease, []AccessFence{base}, SubjectObservation{}))
+	requireDeferred(t, g.state.CompleteSubject(t.Context(), *lease, base, SubjectObservation{}))
 	lease, err = g.state.Acquire(t.Context(), subject)
 	if err != nil || lease == nil {
 		t.Fatalf("lease = %v, %v", lease, err)
 	}
-	requireDeferred(t, g.state.CompleteSubject(t.Context(), *lease, []AccessFence{base}, SubjectObservation{Revisions: []githubmodel.HeadRevision{{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA}}}))
+	requireDeferred(t, g.state.CompleteSubject(t.Context(), *lease, base, SubjectObservation{PullRequest: &githubmodel.PullRequestObservation{HeadSHA: commitA}}))
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_subject_revision WHERE repository_id = $1`, g.repository); got != 0 {
 		t.Errorf("%d revisions recorded under a stale fence, want none", got)
 	}
@@ -289,7 +287,7 @@ func TestPullRequestObservationMayAdvanceItsSubjectGeneration(t *testing.T) {
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: strings.Repeat("b", 40),
 		State: githubmodel.PullRequestClosed, Mergeability: githubmodel.MergeabilityUnknown,
 	}
-	if err := g.state.CompleteSubject(t.Context(), *refresh, []AccessFence{base}, SubjectObservation{
+	if err := g.state.CompleteSubject(t.Context(), *refresh, base, SubjectObservation{
 		PullRequest: &observation,
 	}); err != nil {
 		t.Fatalf("completing a changed pull request observation: %v", err)
@@ -343,7 +341,7 @@ func TestSharedFailureFieldsAreConstrained(t *testing.T) {
 	}
 }
 
-func TestStatusNamesTheGrantsAHeadInAForkAdds(t *testing.T) {
+func TestStatusReportsOnlyTheBoundRepositoryAccess(t *testing.T) {
 	g := newFixture(t)
 	subject := g.subject(t, 7)
 	status := g.status(t, subject)
@@ -356,9 +354,6 @@ func TestStatusNamesTheGrantsAHeadInAForkAdds(t *testing.T) {
 
 	forkRepository := g.fork(1000)
 	fork := g.grant(t, g.installation+1, forkRepository)
-	// A grant on a repository that holds no revision of the subject is not the subject's.
-	g.grant(t, g.installation+2, g.fork(2000))
-	g.addRevisions(t, subject, githubmodel.HeadRevision{Repository: forkRepository, SHA: commitA})
 	g.validate(t, g.access())
 	forkLease, err := g.state.Acquire(t.Context(), fork)
 	if err != nil || forkLease == nil {
@@ -366,19 +361,12 @@ func TestStatusNamesTheGrantsAHeadInAForkAdds(t *testing.T) {
 	}
 
 	status = g.status(t, subject)
-	var keys []AccessKey
-	for _, access := range status.Access {
-		keys = append(keys, access.Key)
+	if len(status.Access) != 1 || status.Access[0].Key != g.access() {
+		t.Fatalf("grants = %+v, want only the bound repository", status.Access)
 	}
-	if want := []AccessKey{g.access(), fork}; !slices.Equal(keys, want) {
-		t.Fatalf("grants = %+v, want %+v in repository order", keys, want)
-	}
-	base, forked := status.Access[0], status.Access[1]
+	base := status.Access[0]
 	if !base.CurrentlyValid || base.CheckedAt == nil || base.ValidUntil == nil || base.LastSuccessAt == nil {
 		t.Errorf("validated grant reads as %+v", base)
-	}
-	if forked.CurrentlyValid || forked.RefreshingUntil == nil {
-		t.Errorf("grant being refreshed reads as %+v, want it leased and not valid", forked)
 	}
 
 	// A subject's failure is projected with when it will be tried again, and ends with the next success.

@@ -24,7 +24,7 @@ import (
 const maxTemplateKeyLength = 200
 
 // templateWriter is the store an admitted template writer writes, and the writer's SPIFFE ID.
-func (s *Service) templateWriter(ctx context.Context, name string) (*recordstore.Store, string, error) {
+func (s *Service) templateWriter(ctx context.Context, name string, optional bool) (*recordstore.Store, string, error) {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
 		return nil, "", err
@@ -33,14 +33,14 @@ func (s *Service) templateWriter(ctx context.Context, name string) (*recordstore
 	if !direct || !s.templateWriters.Has(caller.Caller.SPIFFEID) {
 		return nil, "", status.Error(codes.PermissionDenied, "caller cannot manage environment templates")
 	}
-	if len(validation.IsDNS1123Subdomain(name)) != 0 {
+	if (!optional || name != "") && len(validation.IsDNS1123Subdomain(name)) != 0 {
 		return nil, "", status.Error(codes.InvalidArgument, "template name must be a DNS subdomain")
 	}
 	return s.records, caller.Caller.SPIFFEID, nil
 }
 
 func (s *Service) GetEnvironmentTemplate(ctx context.Context, request *environmentpb.GetEnvironmentTemplateRequest) (*environmentpb.GetEnvironmentTemplateResponse, error) {
-	records, caller, err := s.templateWriter(ctx, request.GetName())
+	records, caller, err := s.templateWriter(ctx, request.GetName(), false)
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +58,7 @@ func (s *Service) GetEnvironmentTemplate(ctx context.Context, request *environme
 }
 
 func (s *Service) CreateEnvironmentTemplate(ctx context.Context, request *environmentpb.CreateEnvironmentTemplateRequest) (*environmentpb.CreateEnvironmentTemplateResponse, error) {
-	records, caller, err := s.templateWriter(ctx, request.GetName())
+	records, caller, err := s.templateWriter(ctx, request.GetName(), false)
 	if err != nil {
 		return nil, err
 	}
@@ -82,11 +82,11 @@ func (s *Service) CreateEnvironmentTemplate(ctx context.Context, request *enviro
 }
 
 func (s *Service) UpdateEnvironmentTemplate(ctx context.Context, request *environmentpb.UpdateEnvironmentTemplateRequest) (*environmentpb.UpdateEnvironmentTemplateResponse, error) {
-	records, _, err := s.templateWriter(ctx, request.GetName())
+	records, _, err := s.templateWriter(ctx, request.GetName(), true)
 	if err != nil {
 		return nil, err
 	}
-	uid, err := templateUID(request.GetUid())
+	name, uid, err := templateTarget(ctx, records, request.GetName(), request.GetUid())
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +94,7 @@ func (s *Service) UpdateEnvironmentTemplate(ctx context.Context, request *enviro
 	if err != nil {
 		return nil, err
 	}
-	template, err := records.UpdateTemplate(ctx, request.GetName(), uid, spec)
+	template, err := records.UpdateTemplate(ctx, name, uid, spec)
 	if err != nil {
 		return nil, templateError(ctx, err)
 	}
@@ -103,15 +103,15 @@ func (s *Service) UpdateEnvironmentTemplate(ctx context.Context, request *enviro
 }
 
 func (s *Service) DeleteEnvironmentTemplate(ctx context.Context, request *environmentpb.DeleteEnvironmentTemplateRequest) (*environmentpb.DeleteEnvironmentTemplateResponse, error) {
-	records, _, err := s.templateWriter(ctx, request.GetName())
+	records, _, err := s.templateWriter(ctx, request.GetName(), true)
 	if err != nil {
 		return nil, err
 	}
-	uid, err := templateUID(request.GetUid())
+	name, uid, err := templateTarget(ctx, records, request.GetName(), request.GetUid())
 	if err != nil {
 		return nil, err
 	}
-	if err := records.DeleteTemplate(ctx, request.GetName(), uid); err != nil {
+	if err := records.DeleteTemplate(ctx, name, uid); err != nil {
 		return nil, templateError(ctx, err)
 	}
 	return &environmentpb.DeleteEnvironmentTemplateResponse{}, nil
@@ -168,4 +168,16 @@ func templateError(ctx context.Context, err error) error {
 		slog.ErrorContext(ctx, "environment template store failed", "error", err)
 		return status.Error(codes.Unavailable, "environment templates are unavailable")
 	}
+}
+
+func templateTarget(ctx context.Context, records *recordstore.Store, name, raw string) (string, uuid.UUID, error) {
+	uid, err := templateUID(raw)
+	if err != nil || name != "" {
+		return name, uid, err
+	}
+	t, err := records.TemplateByUID(ctx, uid.String())
+	if err != nil {
+		return "", uid, templateError(ctx, err)
+	}
+	return t.Name, uid, nil
 }

@@ -7,6 +7,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Error.Calls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.FinalizationRegistry
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Dynamic
 public import EsmSplit.CoreJS.Runtime.ECMAScript.NativeCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
@@ -145,6 +146,8 @@ def call? : String → Option Call
 
 def callable (name : String) : Bool :=
   (call? name).isSome || name == Error.identity || name == Object.hasOwnHandle ||
+    name == IntrinsicName.symbol ||
+    name == Symbol.toStringHandle || name == Symbol.valueOfHandle ||
     name == Array.isArrayHandle || ArrayHostCalls.recognizes name ||
     name == IntrinsicName.stringFromCharCode || name == IntrinsicName.mathRandom ||
     name == IntrinsicName.numberPrototypeToString ||
@@ -186,7 +189,7 @@ def hostGetValue (owner key : String) (s : State) : Option (WVal × State) :=
 def hostObject (name : String) : Option HostObjectIdentity :=
   if callable name || (intrinsicType? name).isSome || BoundFunctions.isIdentity name || name == "%BigInt%" || name == "Error.captureStackTrace" ||
       name == Array.prototypeAtHandle ||
-      name == IntrinsicName.object || (CollectionKind.ofHostHandle? name).isSome ||
+      name == IntrinsicName.object || name == Symbol.prototypeHandle || (CollectionKind.ofHostHandle? name).isSome ||
       FinalizationRegistry.isIdentity name || name == IntrinsicName.finalizationRegistry ||
       name.startsWith "callable proxy " || name.startsWith "object proxy " then
     some { identity := name }
@@ -195,7 +198,7 @@ def hostObject (name : String) : Option HostObjectIdentity :=
 def hostTypeof (name : String) : Option String :=
   if callable name || BoundFunctions.isIdentity name || name.startsWith "callable proxy " ||
       name == "%BigInt%" || name == "Error.captureStackTrace" || (errorRealmConstructor? name).isSome then some "function"
-  else if FinalizationRegistry.isIdentity name || name.startsWith "object proxy " ||
+  else if name == Symbol.prototypeHandle || FinalizationRegistry.isIdentity name || name.startsWith "object proxy " ||
       (HostErrors.identity? name).isSome then some "object"
   else none
 
@@ -402,10 +405,29 @@ def resume (frame : Frame) (reply : Told) (s : State) : Next :=
 
 structure RealmState extends State where
   pending : List Frame := []
+  functions : Array DynamicFunction.Body := #[]
+
+def bareStart (allowCompilation : Bool) (msg : Told) (s : RealmState) :
+    Option (HostDispatch.Next RealmState Frame) := do
+  if allowCompilation then
+    if let some (answer, functions) := DynamicFunction.start msg s.functions then
+      return ⟨answer, {s with functions}, none⟩
+  -- The generic native dispatcher must never retry an unpermitted or
+  -- unrecognized Function constructor request.
+  guard (!(msg matches .host IntrinsicName.function ..))
+  let next ← start Services.empty (fun _ => false) msg s.toState ()
+  return next.map (fun (js, _) => {s with toState := js}) id
+
+/-- Aliasing or rebinding the callee cannot enable string compilation.
+Once dispatch resolves to %Function%, neither a call nor construction gets
+an answer from the bare world without permission, even during reentry. -/
+theorem function_disabled (receiver : WVal) (args : List WVal) (construct : Bool) (s : RealmState) :
+    bareStart false (.host IntrinsicName.function receiver args construct) s = none := by
+  cases construct <;> rfl
 
 /-- The bare ECMAScript host model; Web adds its own start/resume handlers to
 the same driver. Neither model supplies the ambient binding premises. -/
-@[expose] def world (config : Config := {}) : World where
+@[expose] def world (config : Config := {}) (allowCompilation := false) : World where
   σ := RealmState
   init := {}
   errorRealm := config.errorRealm
@@ -413,16 +435,18 @@ the same driver. Neither model supplies the ambient binding premises. -/
   hostRef := fun ref s => (hostRef config ref s.toState).map fun (v, js) => (v, {s with toState := js})
   hostSet := fun owner key value s => (hostSet owner key value s.toState).map fun (v, js) => (v, {s with toState := js})
   hostGetValue := fun owner key s => (hostGetValue owner key s.toState).map fun (v, js) => (v, {s with toState := js})
-  hostObject := hostObject
-  hostTypeof := hostTypeof
+  hostObject := fun name =>
+    if allowCompilation && DynamicFunction.isIdentity name then some { identity := name }
+    else hostObject name
+  hostTypeof := fun name =>
+    if allowCompilation && DynamicFunction.isIdentity name then some "function" else hostTypeof name
   integerElement := fun backing index s => integerElement backing index s.toState
   globalTypeof := fun n s => some (.unknown s!"typeof {n}", s)
   step := fun fn self args s =>
     let (result, js, _) := step Services.empty fn self args s.toState ()
     (result, {s with toState := js})
   talk := HostDispatch.talk
-    (fun msg s => (start Services.empty (fun _ => false) msg s.toState ()).map fun next =>
-      next.map (fun (js, _) => {s with toState := js}) id)
+    (bareStart allowCompilation)
     (fun frame msg s => (resume frame msg s.toState).map (fun js => {s with toState := js}) id)
     (·.pending) (fun s pending => {s with pending})
 

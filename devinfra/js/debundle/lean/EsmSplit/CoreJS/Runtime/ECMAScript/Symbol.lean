@@ -8,6 +8,10 @@ public import EsmSplit.CoreJS.Runtime.Coercion
 
 namespace CoreJS
 
+def Symbol.prototypeHandle := (IntrinsicIdentity.ofPath "Symbol.prototype").handle
+def Symbol.toStringHandle := (IntrinsicIdentity.member "Symbol.prototype" "toString").handle
+def Symbol.valueOfHandle := (IntrinsicIdentity.member "Symbol.prototype" "valueOf").handle
+
 variable {W : World}
 
 /-- Allocate an identity for an unregistered symbol in the current unit's region. -/

@@ -121,13 +121,18 @@ export function ActionPolicyWatch({
   const key = name && uid ? JSON.stringify([fence, name, uid]) : null;
   const follow = useMemo(() => {
     if (!key) return null;
-    const params = new URLSearchParams({ "identity.name": name, "identity.uid": uid });
+    const params = new URLSearchParams({ "identity.uid": uid });
     return (handlers: ValueWatchHandlers<CallerActionPolicy>) =>
       followWatch(`/upstream/actions/v1/action-policy:watch?${params}`, {
         onOpen: handlers.onOpen,
         onFrame: (result) => {
           const policy = fromJson(GetActionPolicyResponseSchema, result as JsonValue).actionPolicy;
-          if (!policy || policy.subject || policy.identity?.uid !== uid || policy.identity.name !== name)
+          if (
+            !policy ||
+            policy.subject ||
+            policy.identity?.uid !== uid ||
+            (policy.identity.name && policy.identity.name !== name)
+          )
             throw new Error("Action Service returned a different subject");
           handlers.onValue(policy);
         },

@@ -179,3 +179,9 @@ func stateChangedResponse(
 	wake := lifecycle.AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_NOT_EVALUATED, reason, view.Spec.WakeGeneration)
 	return resumeResponse(target, view.Spec.WakeGeneration, environmentpb.ResumeOutcome_RESUME_OUTCOME_STATE_CHANGED, eligibility, wake)
 }
+
+// CheckResumeCaller gates UID lookup before reading any target record.
+func (s *Manager) CheckResumeCaller(ctx context.Context) error {
+	_, _, err := s.policy.AdmittedResumeCaller(ctx)
+	return err
+}

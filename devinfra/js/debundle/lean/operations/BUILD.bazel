@@ -240,6 +240,46 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_registration_frame",
+    testonly = True,
+    srcs = ["Operations/RegistrationFrame.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_kept_pivot",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+        "//devinfra/js/debundle/lean:corejs_move_local",
+        "//devinfra/js/debundle/lean:corejs_private_frame",
+        "//devinfra/js/debundle/lean:corejs_schedule",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
+lean_proof_test(
+    name = "registration_frame_axioms_test",
+    modules = ["Operations.RegistrationFrame"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.RegistrationFrame.Certificate.normal",
+        "EsmSplit.Approaches.Operations.RegistrationFrame.Certificate.notAllOutcomes",
+        "EsmSplit.Approaches.Operations.RegistrationFrame.Matched.normal",
+        "EsmSplit.Approaches.Operations.RegistrationFrame.cross",
+    ],
+    deps = [":operations_registration_frame"],
+)
+
+executable_test(
+    name = "registration_frame_test",
+    src = "Operations/RegistrationFrameTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_normal_export",
+        ":operations_registration_frame",
+        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
     name = "operations_normal_export",
     testonly = True,
     srcs = ["Operations/NormalExport.lean"],
@@ -1051,6 +1091,16 @@ js_test(
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "object_freeze_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "dynamic_function_test",
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "dynamic_function_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
@@ -1931,6 +1981,24 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "operations_graph_readback_rejection",
+    testonly = True,
+    srcs = ["Operations/GraphReadbackRejection.lean"],
+    module_system = True,
+    deps = [":operations_graph_readback_then_step"],
+)
+
+lean_proof_test(
+    name = "operations_graph_readback_rejection_axioms_test",
+    modules = ["Operations.GraphReadbackRejection"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ThenRejection.rejectThrow_success",
+        "EsmSplit.Approaches.Operations.ThenRejection.staged_eq",
+    ],
+    deps = [":operations_graph_readback_rejection"],
+)
+
 lean_proof_test(
     name = "operations_graph_readback_trace_axioms_test",
     modules = [
@@ -2288,6 +2356,7 @@ executable_test(
     src = "Operations/GraphReadbackTraceTest.lean",
     module_system = True,
     deps = [
+        ":operations_graph_readback_rejection",
         ":operations_graph_readback_then_step",
         ":operations_graph_readback_trace",
         ":operations_graph_realization",

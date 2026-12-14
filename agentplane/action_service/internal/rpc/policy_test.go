@@ -138,7 +138,7 @@ func TestWatchActionPolicyUsesGetAuthorizationAndHTTPFacade(t *testing.T) {
 func TestIdentityActionPolicyUsesTheSameAuthorizationAndRedaction(t *testing.T) {
 	s := serve(t)
 	identity := s.otherCaller.Identity.Proto()
-	request := &action_servicepb.GetActionPolicyRequest{Identity: identity}
+	request := &action_servicepb.GetActionPolicyRequest{Identity: &identitypb.Identity{Uid: identity.Uid}}
 	for _, tc := range []struct {
 		name, token string
 		operator    bool
@@ -193,7 +193,7 @@ func TestIdentityPolicyWatchStaysWithTheSelectedUID(t *testing.T) {
 	namespace.identities.GrantIdentityPolicy(t, identity, set.Name)
 	index := namespace.watch(t)
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
-	request := &action_servicepb.GetActionPolicyRequest{Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}}
+	request := &action_servicepb.GetActionPolicyRequest{Identity: &identitypb.Identity{Uid: identity.UID}}
 	ctx := as(t, s.operatorToken)
 	watch, err := s.client.WatchActionPolicy(ctx, request)
 	if err != nil {
@@ -201,7 +201,7 @@ func TestIdentityPolicyWatchStaysWithTheSelectedUID(t *testing.T) {
 	}
 	initial, err := watch.Recv()
 	if err != nil || len(initial.GetActionPolicy().GetAutoApproveIf()) != 1 ||
-		!proto.Equal(initial.GetActionPolicy().GetIdentity(), request.Identity) {
+		!proto.Equal(initial.GetActionPolicy().GetIdentity(), &identitypb.Identity{Name: identity.Name, Uid: identity.UID}) {
 		t.Fatalf("initial Identity policy = %v, %v", initial, err)
 	}
 
@@ -217,7 +217,11 @@ func TestIdentityPolicyWatchStaysWithTheSelectedUID(t *testing.T) {
 	empty := &action_servicepb.GetActionPolicyResponse{ActionPolicy: &action_servicepb.CallerActionPolicy{
 		Identity: request.Identity, Synced: true,
 	}}
-	if err != nil || !proto.Equal(cleared, empty) {
+	// Binding deletion may arrive before the Identity deletion, while the
+	// display name is still available. Both frames must clear the grants.
+	if err != nil || (!proto.Equal(cleared, empty) && !proto.Equal(cleared, &action_servicepb.GetActionPolicyResponse{
+		ActionPolicy: &action_servicepb.CallerActionPolicy{Identity: initial.GetActionPolicy().GetIdentity(), Synced: true},
+	})) {
 		t.Fatalf("watch after replacement = %v, %v; want %v", cleared, err, empty)
 	}
 	got, err := s.client.GetActionPolicy(ctx, request)
@@ -368,7 +372,6 @@ func TestActionPolicyRejectsMalformedSelectors(t *testing.T) {
 		"malformed namespace":           {Subject: &identitypb.ServiceAccount{Namespace: "bad.namespace", Name: callerAccount.Name}},
 		"malformed ServiceAccount name": {Subject: &identitypb.ServiceAccount{Namespace: testNamespace, Name: "bad/account"}},
 		"empty ServiceAccount":          {Subject: &identitypb.ServiceAccount{}},
-		"no Identity name":              {Identity: &identitypb.Identity{Uid: s.caller.Identity.UID}},
 		"no Identity UID":               {Identity: &identitypb.Identity{Name: s.caller.Identity.Name}},
 		"malformed Identity name":       {Identity: &identitypb.Identity{Name: "bad/name", Uid: s.caller.Identity.UID}},
 		"malformed Identity UID":        {Identity: &identitypb.Identity{Name: s.caller.Identity.Name, Uid: "not-a-uid"}},
@@ -516,7 +519,7 @@ func TestTheHTTPFacadeAnswersActionPolicyAsTheRPC(t *testing.T) {
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
 	account := fmt.Sprintf("?subject.namespace=%s&subject.name=%s", otherAccount.Namespace, otherAccount.Name)
 	identity := s.otherCaller.Identity.Proto()
-	named := "?" + url.Values{"identity.name": {identity.GetName()}, "identity.uid": {identity.GetUid()}}.Encode()
+	named := "?" + url.Values{"identity.uid": {identity.GetUid()}}.Encode()
 	for name, tc := range map[string]struct {
 		token, query string
 		request      *action_servicepb.GetActionPolicyRequest
@@ -524,7 +527,7 @@ func TestTheHTTPFacadeAnswersActionPolicyAsTheRPC(t *testing.T) {
 		"a caller's own":                 {callerCertificate, "", &action_servicepb.GetActionPolicyRequest{}},
 		"another account's, by a caller": {callerCertificate, account, &action_servicepb.GetActionPolicyRequest{Subject: accountView(otherAccount)}},
 		"an account's, by an operator":   {s.operatorToken, account, &action_servicepb.GetActionPolicyRequest{Subject: accountView(otherAccount)}},
-		"an Identity's, by an operator":  {s.operatorToken, named, &action_servicepb.GetActionPolicyRequest{Identity: identity}},
+		"an Identity's, by an operator":  {s.operatorToken, named, &action_servicepb.GetActionPolicyRequest{Identity: &identitypb.Identity{Uid: identity.Uid}}},
 	} {
 		code, body := s.get(t, "/v1/action-policy"+tc.query, tc.token)
 		answered := &action_servicepb.GetActionPolicyResponse{}

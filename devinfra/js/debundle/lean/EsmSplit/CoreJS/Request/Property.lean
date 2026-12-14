@@ -680,7 +680,9 @@ private theorem reachFrame_symbolMember {r R cells A} (key : String) :
       split
       · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
       · exact reachFrame_unknown r R cells A _ _
-  · exact reachFrame_unknown r R cells A _ _
+  · split
+    · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+    · exact reachFrame_unknown r R cells A _ _
 
 private theorem reachFrame_inheritedFunctionMethodIntact {r R cells A} (away : Away r R A)
     (root : A (.obj functionProto)) (key name : String) :

@@ -1,7 +1,17 @@
 # Agentplane service and storage boundary review
 
-Agentplane's current services and databases are one way to deliver the behaviors below. Use these
-requirements to judge a proposed split or consolidation. Extend them as further workflows come up.
+A major reason for this review is the cost of operating many small services and databases
+that depend heavily on one another. A split can look reasonable in isolation while the
+system as a whole still has to start, change and recover together.
+
+Start from the [workflows Agentplane must support](#what-agentplane-must-support). Draw the
+boundaries we would choose for those workflows today, then compare them with the current
+layout. Consider code modules, deployments and databases separately. Keeping a clear API
+between two modules need not mean running two services or maintaining two databases.
+
+Strongly prefer fewer deployments when designs preserve the same functionality and API
+boundaries with comparable reliability, security and performance. For example, operating
+3–5 services instead of 15 under those conditions would be a substantial improvement.
 
 ## Review status
 
@@ -76,15 +86,37 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
   much functionality to offer in that installation are open. Kubernetes-backed compute, GitOps
   declarations and grants into a target cluster each have their own reason to use Kubernetes.
 
+### Which resource limits matter for this review?
+
+For now, leave accounting and quotas for model tokens, inference cost and network bandwidth
+out of scope. For RAM and disk capacity, assume that passing through the information
+Kubernetes already reports is sufficient. Revisit that assumption if a concrete gap arises.
+
+The sampler, History and Dispatcher are the most likely components to need more capacity.
+For a similar mix of Sessions, expect their workloads to grow roughly in proportion to
+one another. Test that assumption before using independent scaling to justify separate
+deployments. For example, more native Sessions could increase History and Dispatcher
+traffic without adding work for the central sampler.
+
 ## What the review can change
 
 Service count, which listeners and workers share a binary or deployment, and which records share
-a schema or database are design choices. So is the way operators declare configuration. Kubernetes
-custom resources were once assumed to be the authoritative store for Agentplane objects. Today
-PolicyService owns Identities, policy sets and bindings in PostgreSQL, and Crossplane reconciles
-Git-authored declarations through its API. PolicyService will also own workload credential
-registrations in its existing database. Templates live in the Environments database, and the durable
-Sandbox record will move to an Agentplane database. Its successor objects and database allocation remain open.
+a schema or database are design choices.
+
+### Who manages Agentplane resources?
+
+**Default for the review.** Store most Agentplane resources in a database Agentplane owns
+and manage them through the owning service's API. For exceptions, explain what requires a
+different authority. For example, Kubernetes owns a Pod while Agentplane owns the Sandbox
+record that requested it.
+
+Operators who want GitOps can use the [Crossplane provider](../../cluster/providers/agentplane/README.md)
+for supported resources. Git holds the desired configuration. Crossplane reconciles it as
+an ordinary API client, subject to the same authorization, validation and lifecycle rules
+as other callers. Direct API use requires neither Git nor Crossplane.
+
+Today PolicyService stores Identities, policy sets, bindings and workload registrations in
+PostgreSQL. Environments stores templates and Sandbox records in its database.
 [Credential migration](#where-does-workload-registration-end-and-provisioning-begin) · [Environment model](#what-is-an-environment-across-backends)
 
 **When a record leaves Kubernetes.** Run the replacement in `agentplane-staging` and verify
@@ -117,11 +149,6 @@ and delete an Identity through the same API with Crossplane and Kubernetes absen
 [Crossplane Identity reconciler](../../cluster/providers/agentplane/internal/identity/identity.go) ·
 [API-only catalog](../policy_controller/README.md#running-the-catalog-without-kubernetes)
 
-One staging dependency remains on deletion. While Kubernetes owns workload registrations,
-PolicyService checks them for references before deleting an Identity. Once PostgreSQL owns them,
-the database must enforce that check in the deletion transaction and the native lookup can go.
-[Identity deletion](https://github.com/agentydragon/ducktape/blob/d8e7d14345aebb9d713878cfbc852fc77c65ee91/agentplane/policy_controller/internal/rpc/identities.go#L42) · [Registration handoff](https://github.com/agentydragon/ducktape/blob/d8e7d14345aebb9d713878cfbc852fc77c65ee91/agentplane/docs/workload_registration_cutover.md)
-
 Each extra deployment has startup, configuration, migration or service-identity costs. A shared
 process also shares its privileges and failures. An Identity and its grants can share a transaction
 while the proxy enforcing those grants runs under a separate identity.
@@ -132,6 +159,12 @@ Moving Agentplane-owned configuration out of Kubernetes does not require choosin
 service count. For a proposed change, name the operation it improves and compare it with
 leaving the current boundary in place.
 
+- **Operational cost:** trace an ordinary workflow such as starting a Session through all
+  its dependencies. Mark cycles and distinguish calls that block progress from work that
+  can catch up later. Which components must be healthy at once? Which can we omit, upgrade
+  or restore independently? Include the work of configuring credentials, coordinating
+  migrations and diagnosing failures across services. For each proposed split or consolidation,
+  name the recurring work it adds or removes and the concrete benefit or independence it buys.
 - **Privileges:** assume the workload-facing process is compromised and name an operation
   its credentials must still forbid. The proxy can present an upstream credential but should
   not be able to grant its use on a new host. Check the same distinction for the MCP listener:
@@ -182,6 +215,11 @@ leaving the current boundary in place.
    [Tool convergence in the DAG](task_dag.md#session_tool_surface_convergence_design--review-a-common-agentplane-tool-surface) · [Broker authority](../action_service/orchestration_v1/README.md)
 
 ## Which capabilities can run on their own?
+
+**History is not a standalone use case for this review.** Its event protocol is specific
+to Agentplane. We have no current use for an installation that runs History without either
+Sessions or Environments. Judge a separate History deployment by what it buys within
+Agentplane, such as keeping retained conversations readable during a Sessions outage.
 
 | Use case                                                                                                                           | What the operator needs                                                                       | What they should be able to omit                                                          |
 | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
@@ -287,6 +325,11 @@ requested, should a failure stop the turn with an error, allow work to continue 
 a visible gap in the transcript, or let the operator choose? This remains open.
 
 ### UI, replication and optional components
+
+For smaller installations, consider shipping several components in one binary and
+letting operators disable unused ones in configuration. Check what a disabled component
+still costs. For example, can an installation that only hosts native Sessions start
+without the central sampler's database or provider credentials?
 
 An operator app outage should leave unrelated work running. App components can share
 a process with control plane services where that fits. For example, serving the frontend
@@ -792,6 +835,10 @@ If we add a Crossplane declaration, start with existence and configuration. Leav
 resume to lifecycle operations; a later Git reconciliation should leave an operator-suspended
 Environment suspended. A successful resume request and an Environment ready for a Session are
 distinct observations regardless of backend.
+
+**Automatic idle suspension is optional in the design.** The operator rarely uses it.
+If it complicates a proposed lifecycle, compare what we could simplify by dropping it
+with what manual suspend, resume and safe shutdown would still require. No removal is planned.
 
 #### When does an Environment need running compute?
 

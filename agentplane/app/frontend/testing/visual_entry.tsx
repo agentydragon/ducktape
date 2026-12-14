@@ -2760,7 +2760,7 @@ routes.unshift(
     /^\/upstream\/egress\/v1\/decisions:watch$/,
     (_match, query, signal) => {
       const identity = identities.find(
-        (item) => item.identity?.name === query.get("filter.exactIdentity.name")
+        (item) => item.identity?.uid === query.get("filter.exactIdentity.uid")
       )?.identity;
       if (!identity?.uid || query.get("filter.exactIdentity.uid") !== identity.uid) {
         return Response.json({ code: 3, message: "Expected the exact test Identity" }, { status: 400 });
@@ -2928,7 +2928,11 @@ routes.unshift(
             GetActionPolicyResponseSchema,
             actionPolicy(
               query.has("identity.uid")
-                ? { name: query.get("identity.name") ?? "", uid: query.get("identity.uid") ?? "" }
+                ? {
+                    name:
+                      identities.find((item) => item.identity?.uid === query.get("identity.uid"))?.identity?.name ?? "",
+                    uid: query.get("identity.uid") ?? "",
+                  }
                 : { namespace: query.get("subject.namespace") ?? "", name: query.get("subject.name") ?? "" }
             )
           ),
