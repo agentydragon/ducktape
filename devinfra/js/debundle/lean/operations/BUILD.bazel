@@ -2348,6 +2348,25 @@ lean_proof_test(
     deps = [":operations_node_vm_source"],
 )
 
+lean_library(
+    name = "operations_node_vm_typeof",
+    testonly = True,
+    srcs = ["Operations/NodeVmTypeof.lean"],
+    module_system = True,
+    deps = [
+        ":operations_node_vm",
+        "//devinfra/js/debundle/lean:corejs_evaluator_frame",
+        "//devinfra/js/debundle/lean:corejs_global_resolution",
+    ],
+)
+
+lean_proof_test(
+    name = "node_vm_typeof_axioms_test",
+    modules = ["Operations.NodeVmTypeof"],
+    required_theorems = ["EsmSplit.Approaches.Operations.nodeVm_typeof_prefix"],
+    deps = [":operations_node_vm_typeof"],
+)
+
 executable_test(
     name = "operations_graph_realization_test",
     src = "Operations/GraphRealizationTest.lean",
