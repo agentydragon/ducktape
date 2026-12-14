@@ -36,7 +36,7 @@ func (p *Provider) refreshSubject(ctx context.Context, source githubmodel.Source
 			return p.refreshFailed(ctx, *lease, &client.SourceChangedError{Reason: "repository name changed while checking branch"})
 		}
 	}
-	return p.state.CompleteSubject(ctx, *lease, []githubstate.AccessFence{base}, observation)
+	return p.state.CompleteSubject(ctx, *lease, base, observation)
 }
 
 // readSubject checks the subject through the base installation without writing

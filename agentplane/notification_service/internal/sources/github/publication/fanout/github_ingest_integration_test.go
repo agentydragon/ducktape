@@ -464,12 +464,8 @@ func TestInstallationEventStopsALeaseInFlightFromRecording(t *testing.T) {
 
 			g.deliver(t, event, withAction("removed"))
 
-			for name, lease := range map[string]*githubstate.RefreshLease{"access": access, "subject": subject} {
-				var deferred *githubstate.RefreshDeferredError
-				if err := completeEmptyRefresh(t.Context(), g.state, *lease); !errors.As(err, &deferred) {
-					t.Errorf("recording the %s refresh = %v, want it deferred", name, err)
-				}
-			}
+			requireDeferred(t, g.state.CompleteAccess(t.Context(), *access, nil))
+			requireDeferred(t, g.state.CompleteSubject(t.Context(), *subject, githubstate.AccessFence{Key: g.access()}, githubstate.SubjectObservation{}))
 			if _, err := g.state.Fence(t.Context(), g.access()); err == nil {
 				t.Error("the grant is valid though its refresh was refused")
 			}
@@ -477,7 +473,7 @@ func TestInstallationEventStopsALeaseInFlightFromRecording(t *testing.T) {
 			if err != nil || replacement == nil {
 				t.Fatalf("replacement lease = %v, %v", replacement, err)
 			}
-			if err := completeEmptyRefresh(t.Context(), g.state, *replacement); err != nil {
+			if err := g.state.CompleteAccess(t.Context(), *replacement, nil); err != nil {
 				t.Fatal(err)
 			}
 			if again, err := g.state.Acquire(t.Context(), g.access()); err != nil || again != nil {

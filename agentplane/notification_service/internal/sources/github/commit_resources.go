@@ -28,7 +28,7 @@ func (p *Provider) refreshCommitResource(ctx context.Context, key githubstate.Co
 // The lease pins the PR head. Read that SHA through the subscribed repository even on a cross-repository PR.
 func refreshCommitObservations[T any](ctx context.Context, p *Provider, key githubstate.CommitRefreshKey, lease githubstate.RefreshLease, base githubstate.AccessFence,
 	read func(context.Context, githubmodel.HeadRevision, int64) ([]T, error),
-	complete func(context.Context, githubstate.RefreshLease, []githubstate.AccessFence, []T) error,
+	complete func(context.Context, githubstate.RefreshLease, githubstate.AccessFence, []T) error,
 ) error {
 	name, err := p.state.RepositoryName(ctx, key.Subject.RepositoryID)
 	if err != nil {
@@ -39,5 +39,5 @@ func refreshCommitObservations[T any](ctx context.Context, p *Provider, key gith
 	if err != nil {
 		return p.refreshFailed(ctx, lease, err)
 	}
-	return complete(ctx, lease, []githubstate.AccessFence{base}, observations)
+	return complete(ctx, lease, base, observations)
 }

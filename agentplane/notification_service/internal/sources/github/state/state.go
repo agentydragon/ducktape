@@ -219,19 +219,13 @@ func (row refreshRow) accessValid(at time.Time) bool {
 		row.validatedInstallationGeneration.Valid && row.validatedInstallationGeneration.Int64 == row.installationGeneration
 }
 
-// FencesValidTx reports whether every grant still has the generation its fence was taken at and is valid now.
-func FencesValidTx(ctx context.Context, q transaction.Tx, fences []AccessFence) (bool, error) {
-	at := now()
-	for _, fence := range fences {
-		row, err := loadRefresh(ctx, q, fence.Key)
-		if err != nil {
-			return false, err
-		}
-		if row.generation != fence.Generation || row.installationGeneration != fence.InstallationGeneration || !row.accessValid(at) {
-			return false, nil
-		}
+// ValidTx checks that the repository grant is still valid at the original generations.
+func (f AccessFence) ValidTx(ctx context.Context, q transaction.Tx) (bool, error) {
+	row, err := loadRefresh(ctx, q, f.Key)
+	if err != nil {
+		return false, err
 	}
-	return true, nil
+	return row.generation == f.Generation && row.installationGeneration == f.InstallationGeneration && row.accessValid(now()), nil
 }
 
 // AddRevisionTx associates a subject with a commit in its repository.

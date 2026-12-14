@@ -1,7 +1,6 @@
 package fanout
 
 import (
-	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -277,7 +276,7 @@ func (g githubFixture) validate(t *testing.T, key githubstate.AccessKey) githubs
 		t.Fatal(err)
 	}
 	if lease != nil {
-		if err := completeEmptyRefresh(t.Context(), g.state, *lease); err != nil {
+		if err := g.state.CompleteAccess(t.Context(), *lease, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -296,7 +295,7 @@ func (g githubFixture) refreshSubject(t *testing.T, subject githubstate.SubjectK
 		t.Fatal(err)
 	}
 	if lease != nil {
-		if err := g.state.CompleteSubject(t.Context(), *lease, []githubstate.AccessFence{base}, githubstate.SubjectObservation{}); err != nil {
+		if err := g.state.CompleteSubject(t.Context(), *lease, base, githubstate.SubjectObservation{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -465,18 +464,6 @@ func (g githubFixture) subscriptionState(t *testing.T, id uuid.UUID) subscriptio
 		t.Fatal(err)
 	}
 	return state
-}
-
-// completeEmptyRefresh settles fixtures that intentionally observe no new subject facts or repository name.
-func completeEmptyRefresh(ctx context.Context, state *githubstate.State, lease githubstate.RefreshLease) error {
-	switch lease.Key.(type) {
-	case githubstate.AccessKey:
-		return state.CompleteAccess(ctx, lease, nil)
-	case githubstate.SubjectKey:
-		return state.CompleteSubject(ctx, lease, nil, githubstate.SubjectObservation{})
-	default:
-		return errors.New("fixture does not support this refresh kind")
-	}
 }
 
 func requireDeferred(t *testing.T, err error) *githubstate.RefreshDeferredError {
