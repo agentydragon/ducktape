@@ -395,6 +395,35 @@ spec:
   suspend: false
   timeZone: Etc/UTC
 ---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: AdminScript
+metadata:
+  annotations:
+    description: Expire filer metadata change logs older than 30 days.
+  name: filer-log-purge
+  namespace: seaweedfs
+spec:
+  activeDeadlineSeconds: 21600
+  backoffLimit: 0
+  clusterRef:
+    name: seaweedfs
+  concurrencyPolicy: Forbid
+  failedJobsHistoryLimit: 3
+  resources:
+    limits:
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  restartPolicy: Never
+  schedule: 47 4 * * *
+  script: |
+    fs.log.purge -daysAgo=30 -v
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 1
+  suspend: false
+  timeZone: Etc/UTC
+---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
