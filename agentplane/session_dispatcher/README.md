@@ -193,6 +193,30 @@ statement under PostgreSQL's default read committed isolation. Acknowledging or 
 recipient's entry cannot remove another's payload. Neither the internal content ID nor the
 digest is part of the RPC contract.
 
+### Provider subscriptions
+
+The [Dispatcher provider RPCs](dispatcher/api/session/session_dispatcher.proto) are available to
+the configured Notification Service over mTLS. Each subscription also pins its provider's
+SPIFFE ID. The RPCs serve Dispatcher subscriptions only. Existing Notification Service watches
+continue to use their own storage until the provider workers switch.
+
+1. Scan `ListProviderSubscriptions` for `github` or `actions`. Each page returns currently pending
+   and accepted watches. Repeat full scans to pick up new UUIDs that sort before the last page.
+   Decode `source_spec` as a [Source](../notification_service/api/notifications/notifications.proto).
+   Verify the Session Identity's UID and source access, including ownership of an Action request,
+   before accepting a watch or disclosing source data. A missing Identity cannot authorize access.
+2. Call `DecideProviderSubscription` with the subscription ID and initial state or a safe rejection
+   reason. Leave transient failures pending. The first decision commits with its inbox entry.
+   A retry returns that decision, even if the Session subsequently closed.
+3. Call `DeliverProviderObservation` with the matching subscription IDs, stable event key and
+   exact payload bytes. Dispatcher locks the destination Sessions in ID order, checks eligibility
+   and commits one entry per eligible inbox in the same transaction. A conflict in any inbox
+   rolls back the batch. A retry can add matches to an existing entry only if their acceptance
+   precedes that entry. Previously committed matches keep their cursor after cancellation.
+
+Advance provider checkpoints only after the delivery receipt. Retry an uncertain result with
+the original key and bytes. Pending subscriptions still need a decision before delivery.
+
 ## Optional central sampler
 
 The optional `central_sampler` configures one gRPC target and its service TLS credentials.

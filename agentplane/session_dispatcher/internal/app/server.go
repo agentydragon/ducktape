@@ -212,7 +212,12 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	if err != nil {
 		return err
 	}
+	providers, err := auth.Services([]string{peertls.NotificationsURI})
+	if err != nil {
+		return err
+	}
 	methods := auth.HealthMethods()
+	maps.Copy(methods, dispatcher.ProviderMethods(providers))
 	maps.Copy(methods, dispatcher.Methods(dispatcherRule))
 	maps.Copy(methods, dispatcher.AdmissionMethods(appOnly, closeRule))
 

@@ -87,9 +87,6 @@ func (s *Store) DecideSubscription(ctx context.Context, id uuid.UUID, decision S
 		if err != nil {
 			return err
 		}
-		if mailbox.Closed {
-			return ErrSessionClosed
-		}
 		var cursor sql.NullInt64
 		var active bool
 		err = tx.QueryRowContext(ctx, `SELECT decision_cursor, cancelled_at IS NULL AND expires_at > statement_timestamp()
@@ -102,6 +99,9 @@ func (s *Store) DecideSubscription(ctx context.Context, id uuid.UUID, decision S
 			entry, err = scanMailboxEntry(tx.QueryRowContext(ctx, `SELECT `+mailboxEntryColumns+` FROM mailbox_entry
 				WHERE session_id = $1 AND cursor = $2`, sessionID, cursor.Int64))
 			return err
+		}
+		if mailbox.Closed {
+			return ErrSessionClosed
 		}
 		if !active {
 			return ErrSubscriptionInactive
