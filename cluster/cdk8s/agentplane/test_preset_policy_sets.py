@@ -138,18 +138,18 @@ def test_haku_and_claude_account_policy_order(staging_manifests: list[dict[str, 
     assert len(haku) == len(set(haku))
     assert len(claude) == len(set(claude))
     assert set(claude) - set(haku) == claude_only
-    assert set(haku) - set(claude) == {haku_account_use, "postscanmail-read"}
+    assert set(haku) - set(claude) == {haku_account_use}
     assert haku[-1] == haku_account_use
     assert claude[-1] == claude_account_use
     assert [policy for policy in claude if policy not in claude_only] == [
-        policy for policy in haku if policy not in {haku_account_use, "postscanmail-read"}
+        policy for policy in haku if policy != haku_account_use
     ]
 
 
-def test_postscanmail_is_granted_to_haku_only(staging_manifests: list[dict[str, Any]]) -> None:
-    for name, granted in (("haku-agent", True), ("claude-ai", False)):
+def test_postscanmail_is_granted_to_haku_accounts(staging_manifests: list[dict[str, Any]]) -> None:
+    for name in ("haku-agent", "claude-ai"):
         binding = find_resource(staging_manifests, "PolicyBinding", name)
-        assert ("postscanmail-read" in binding["spec"]["forProvider"]["policySets"]) is granted
+        assert "postscanmail-read" in binding["spec"]["forProvider"]["policySets"]
     assert staging.ENV.app is not None
     assert {
         name
