@@ -1,6 +1,7 @@
 module
 
 public import Operations.CallableReceiver
+public import EsmSplit.CoreJS.StateMatch
 public import EsmSplit.ESTree.OutputCheck
 
 @[expose] public section
@@ -95,6 +96,53 @@ theorem View.installed (v : View r mode name) :
     exact ⟨b, o, f, env, fields, hb, vb, h⟩
   · obtain ⟨o, f, env, fields, h⟩ := keyAt_closure v.after
     exact ⟨c, o, f, env, fields, hc, vc, h⟩
+
+def authentic (s : State World.probe) : Bool :=
+  match s.objAt functionToString with
+  | some method => match method.proxy, method.code with
+    | none, some (.host id) => id == IntrinsicName.functionPrototypeToString
+    | _, _ => false
+  | none => false
+
+/-- A single opt-in invocation on the authenticated post-startup heap.
+Ordinary calls (including overrides) and zero fuel keep stock semantics. -/
+def dispatch (view : View r mode name) (n : Nat) : Call World.probe := fun callee this args s =>
+  if n > 0 ∧ callee = .obj functionToString then
+    if this = .obj view.addr ∧ s.display = plan.final.startupDisplay ∧
+        authentic s = true ∧ keyAt? s view.addr = some view.key then
+      match StateMatch.probe s r.staged.state with
+      | some _ => .ok (.str view.text) s
+      | none => .unknown (.model "different presentation state") s
+    else .unknown (.model "unverified presentation receiver") s
+  else callFn n callee this args s
+
+theorem dispatch_exact (v : View r mode name) {n this args s value t}
+    (ok : dispatch v (n + 1) (.obj functionToString) this args s = .ok value t) :
+    t = s ∧ s = r.staged.state ∧ s.display = plan.final.startupDisplay ∧
+    this = .obj v.addr ∧ keyAt? s v.addr = some v.key ∧
+    (∃ method, s.objAt functionToString = some method ∧ method.proxy = none ∧
+      method.code = some (.host IntrinsicName.functionPrototypeToString)) ∧
+    value = .str v.text ∧ expected? plan mode v.key = some v.text ∧
+    ∃ src dst, CallableSource.locations? plan.input plan.initial plan.final tree v.key.1 =
+      some (src, dst) ∧ CallableSource.raw? dst v.key.1 v.key.2 = some v.text := by
+  simp only [dispatch, Nat.succ_pos, and_self, ↓reduceIte] at ok
+  split at ok
+  · rename_i valid
+    obtain ⟨receiver, shown, auth, site⟩ := valid
+    cases eq : StateMatch.probe s r.staged.state with
+    | none => simp [eq] at ok
+    | some same =>
+      simp only [eq, Res.ok.injEq] at ok
+      refine ⟨ok.2.symm, same.down, shown, receiver, site, ?_, ok.1.symm, v.derived, v.physical⟩
+      unfold authentic at auth
+      split at auth
+      · rename_i method found
+        split at auth
+        · rename_i id plain code
+          exact ⟨method, found, plain, by rw [code, eq_of_beq auth]⟩
+        · contradiction
+      · contradiction
+  · contradiction
 
 end EsmSplit.Approaches.Operations.SourcePresentation
 
