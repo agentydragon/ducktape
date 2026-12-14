@@ -44,6 +44,25 @@ py_test(
     ],
 )
 
+py_test(
+    name = "test_database",
+    size = "medium",
+    srcs = ["test_database.py"],
+    data = ["@nodejs_linux_amd64//:bin/node"],
+    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
+    deps = [
+        ":conftest",
+        ":database",
+        ":staging",
+        "//:conftest",
+        "//cluster/cdk8s:conftest",
+        "//cluster/cdk8s/cnpg:cluster",
+        "//cluster/cdk8s/testing:manifests",
+        "@pypi//cdk8s",
+        "@pypi//pytest_bazel",
+    ],
+)
+
 py_library(
     name = "kubernetes_grants",
     srcs = ["kubernetes_grants.py"],
