@@ -781,6 +781,8 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
             # claude-ai is the account that launches orchestration_v1 workers.
             ORCHESTRATION_PRESETS_SET,
             *HAKU_SHARED_ACTION_SETS,
+            # Read-only PostScan Mail: Haku's Claude threads read the operator's scanned mail too.
+            POSTSCANMAIL_READ_POLICY,
         ],
     )
 

@@ -18090,6 +18090,7 @@ spec:
       - grocy-sf-reads
       - ssh-reads
       - kubernetes-inspection-reads
+      - postscanmail-read
       - k8s-account-claude-ai
     subject:
       identity:
@@ -18149,6 +18150,8 @@ spec:
       packages:
         resolve: Always
       plaid-diagnostics-identity:
+        resolve: Always
+      postscanmail-read:
         resolve: Always
       quest-scheduler-read:
         resolve: Always
