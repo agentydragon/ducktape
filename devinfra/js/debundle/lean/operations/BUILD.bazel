@@ -400,6 +400,17 @@ js_test(
 )
 
 js_test(
+    name = "factory_order_test",
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "factory_order_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "getter_order_test",
     data = [
         "fixtures/getter_order/entry.mjs",
