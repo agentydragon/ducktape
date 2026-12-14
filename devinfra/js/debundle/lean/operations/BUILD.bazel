@@ -3138,6 +3138,29 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_source_call_frame",
+    testonly = True,
+    srcs = ["Operations/SourceCallFrame.lean"],
+    module_system = True,
+    deps = [":operations_source_read_frame"],
+)
+
+lean_proof_test(
+    name = "source_call_frame_axioms_test",
+    modules = ["Operations.SourceCallFrame"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SourceCallFrame.confined",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.entry_local",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.method?",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.call?",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.prefix?",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.site?",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.step?",
+    ],
+    deps = [":operations_source_call_frame"],
+)
+
+lean_library(
     name = "operations_source_startup_origin",
     testonly = True,
     srcs = ["Operations/SourceStartupOrigin.lean"],
