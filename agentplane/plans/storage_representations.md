@@ -212,28 +212,42 @@ A second sample 56 seconds later added 159 MiB. Use a longer window for capacity
 The 29-hour window includes scheduled backup and background maintenance.
 
 - History generated 43.9 GiB of attributed WAL, including 22.5 GiB inserting ordinary events,
-  6.6 GiB inserting packed blocks and 1.5 GiB deleting ordinary events. The current writer inserts
-  events before sealing their tail. Finish the [direct block writer](#avoid-writing-history-events-twice)
-  and compare WAL per new event at matching traffic.
+  6.6 GiB inserting packed blocks and 1.5 GiB deleting ordinary events. The writer inserted events
+  before sealing their tail.
 - Sampler generated 30.2 GiB of attributed WAL. The append-and-advance statement generated 13.3 GiB,
-  and the statement that packs and deletes the tail generated 8.0 GiB. Table counters recorded
-  10.9 million ordinary event inserts and about as many deletes. Both serving images still used
-  revision `7ad3e55`. Repeat the measurement after the [Sampler direct writer](https://github.com/agentydragon/ducktape/pull/24698)
-  deploys. The two HTTP-body insert statements generated 1.5 GiB combined. Evaluate body retention
-  against its own footprint and handoff requirements.
+  and the statement that packed and deleted the tail generated 8.0 GiB. Table counters recorded
+  10.9 million ordinary event inserts and about as many deletes. The two HTTP-body insert statements
+  generated 1.5 GiB combined. Evaluate body retention against its own footprint and handoff requirements.
 - The cluster recorded 8.1 million full-page images and 376 checkpoints, including 100 requested,
   with `wal_compression=off`. Measure full-page image bytes and vacuum/maintenance work in the
   28.8 GiB outside top-level statement attribution. Test `wal_compression=lz4` at matched traffic
   if full-page images dominate. Compare CPU, commit latency, raw WAL and compressed archive bytes.
-- The December 13 base backup completed in 2 h 25 min across 21.4 GiB of raw WAL segment address
-  space. The December 14 base backup failed. The Barman sidecar logged archive errors around the
-  failure. At sampling, the archiver was current with zero queued segments and about 1.1 GiB in
-  `pg_wal`. The active logical slot held about 45 MiB. CNPG still reported no first recoverability
-  point. Inspect the surviving Barman catalog and time an isolated restore through the oldest and
-  latest intended recovery points before widening the window. The [declared daily bases and one-day window](../../cluster/cdk8s/agentplane/db_backups.py)
-  are the emergency settings. Revisit the three-day goal once measured compressed archive bytes,
-  base sizes and SeaweedFS disk headroom can sustain it. The
-  [November inventory](../debug/2026_11_25_staging_storage.md) has a historical size breakdown.
+
+**December 14 rollout.** Both staging replicas of
+[History](https://github.com/agentydragon/ducktape/pull/24696) and
+[Sampler](https://github.com/agentydragon/ducktape/pull/24698) were ready by 18:40 UTC on
+revisions `c2d06cd` and `4b62b2d`, respectively. Compare post-rollout WAL per event at matching
+traffic over multiple checkpoints and a normal backup cycle.
+
+#### Verify archive recoverability
+
+Barman exhausted its multipart upload retries on the December 14 base backup. SeaweedFS reported
+no writable or free volumes for the staging backup collection at the time. The failed backup has
+metadata only. The PostgreSQL archiver last failed at 03:18 UTC and had no queued segments at
+18:43 UTC.
+
+The Barman ObjectStore status reports December 13 at 05:13:45 UTC as both the last successful
+backup and the first recoverability point. The CNPG Cluster status leaves both fields empty.
+SeaweedFS listed the 57.7 GiB compressed December 13 base and all 10,438 timeline-16 WAL segments
+from the start of that backup through 18:45 UTC on December 14. Those WAL objects total 97.7 GiB
+compressed, about 60% of the raw segment capacity. Object names and sizes establish continuity
+in the listing. Time an isolated restore at both ends of the intended recovery window to verify
+that the base archive and WAL contents replay successfully.
+
+Keep the [daily bases and one-day retention](../../cluster/cdk8s/agentplane/db_backups.py) while
+verifying restore and SeaweedFS disk headroom. Use measured base and compressed WAL sizes to
+revisit the three-day target. The [November inventory](../debug/2026_11_25_staging_storage.md) has
+a historical size breakdown.
 
 #### Rollout checks
 
