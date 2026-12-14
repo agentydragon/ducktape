@@ -992,6 +992,16 @@ js_test(
 )
 
 js_test(
+    name = "object_identity_test",
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "object_identity_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "fresh_symbol_test",
     data = [
         "fixtures/fresh_symbol/consumer.mjs",
@@ -2044,6 +2054,7 @@ lean_library(
         ":operations_unit_trace",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_native_source",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean:module_files",

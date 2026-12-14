@@ -845,7 +845,7 @@ theorem perform_reachFrame {r R cells A} (away : Away r R A)
     · exact reachFrame_pure r R cells A (Told.setEntry none) trivial
   | set o k v => exact perform_set away call construct code hf o k v
   | delete o k => exact perform_delete away call construct code o k
-  | has k o => exact perform_has away call construct code k o
+  | has k o => exact perform_has away root call construct code k o
   | call f this args => exact perform_call call construct code hf f this args
   | construct f args => exact perform_construct call construct code hc f args
   | newObject p => exact perform_newObject r R cells call construct code p outside (fun _ => root)

@@ -107,7 +107,7 @@ def hasProp (key base : Val) : M W Val := do
   | .host name =>
     match ← toKey key with
     | .str k => observeHostIn name k
-    | _ => unknown s!"a symbol property of host value {name}"
+    | k => hasHostSymbol name k
   | _ =>
     throwErr .type "cannot use 'in' to search in a primitive"
 

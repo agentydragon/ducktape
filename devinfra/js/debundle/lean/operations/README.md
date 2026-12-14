@@ -117,6 +117,137 @@ read such as `globalThis` stops startup. The CLI refuses extra fields,
 and `--placement-only` with this profile. Publication requires the usual
 all-outcomes proof and a normal startup certificate.
 
+## Pinned Node function source
+
+The default reference realm declines `Function.prototype.toString`. Its result
+for a builtin is implementation-defined. To use the base observation checked
+by the [isolated Node tests](../integration/library_splits/native_source_test.mjs),
+pass `--deployment deployment.json` with the exact record below.
+
+```json
+{
+  "version": 1,
+  "profile": "node-native-source",
+  "node": "22.23.5",
+  "callee": "%Function.prototype.toString%",
+  "receiver": "Object.prototype.hasOwnProperty",
+  "source": "function hasOwnProperty() { [native code] }"
+}
+```
+
+The [dispatcher](../EsmSplit/CoreJS/Runtime/ECMAScript/Function/NativeSource.lean)
+answers only an ordinary zero-argument call on those two intrinsic identities.
+A same-named function has a different identity. The record adds no binding
+observations or permission to compile strings. The example uses
+`--host-promise ecmascript` to resolve the original intrinsics. The CLI rejects
+a different record or a conflicting `window-startup` promise.
+
+The tests measure the call in separate fresh realms for the original and
+emitted entries. They check the own data descriptors and identities again
+after evaluation and compare the results. The CLI checks the supplied record
+against the pinned observation and reports it in the verdict. It does not run
+Node or validate other deployments.
+
+The optional `weakMapSource` field supplies a second measurement in the same
+realm. It applies only to the original WeakMap constructor.
+
+```json
+{
+  "callee": "%Function.prototype.toString%",
+  "receiver": "%WeakMap%",
+  "arguments": [],
+  "source": "function WeakMap() { [native code] }"
+}
+```
+
+The [evaluator proof](../EsmSplit/CoreJS/NativeSourceCall.lean) follows the
+saved method's heap object through dispatch and reply decoding. Calling the
+original method reads no `Symbol.toStringTag` getter. A replacement method
+runs its own code. Neither source record supplies a tag observation, and
+the tag observations below supply no constructor source.
+
+The record can also include this exact `tagLookup` field.
+
+```json
+{
+  "receiver": "%WeakMap%",
+  "key": "Symbol.toStringTag",
+  "prototype": "%Function.prototype%",
+  "own": false
+}
+```
+
+This asserts that the original WeakMap constructor has no own tag and
+inherits directly from the realm's Function prototype throughout startup.
+The Node tests check the constructor, symbol and prototype chain before
+and after evaluation. For `Symbol.toStringTag in WeakMap`, CoreJS checks
+the live Function and Object prototypes on every lookup. An inherited
+getter counts as present without running. A changed chain stops the check.
+The field supplies no answer for a direct symbol read or another receiver.
+
+The optional `definePropertyTag` field records the same kind of observation
+for the original `Object.defineProperty` method.
+
+```json
+{
+  "receiver": "%Object.defineProperty%",
+  "key": "Symbol.toStringTag",
+  "prototype": "%Function.prototype%",
+  "own": false
+}
+```
+
+The deployment must guarantee this direct prototype link and own descriptor
+presence throughout startup. A fresh Node realm has `own: false`. A realm
+configured with an own descriptor must report `own: true`, including for
+an accessor or a value of `undefined`. This field supplies no property value.
+For `Symbol.toStringTag in Object.defineProperty`, the evaluator checks the
+current Function and Object prototype links and descriptors without calling
+a getter. A direct tag read, a change to the observed host method or a
+different prototype chain remains unsupported. The method observation and
+the WeakMap observation are independent.
+
+The independent `inheritedCall` field records one other prototype link.
+
+```json
+{
+  "receiver": "Object.prototype.toString",
+  "key": "call",
+  "prototype": "%Function.prototype%",
+  "own": false,
+  "value": "Function.prototype.call"
+}
+```
+
+The original `Object.prototype.toString` must inherit directly from
+`Function.prototype` with no own `call` throughout startup. CoreJS resolves
+this read only while the live prototype has the original `call` data
+property. Deleting it, replacing it or installing a getter stops the read.
+This observation alone does not model the subsequent invocation of
+`Object.prototype.toString`.
+
+With `tagLookup`, the optional `weakMapToString` field records the result
+of a separate zero-argument call in a realm with no tag descriptor on
+the constructor or either prototype.
+
+```json
+{
+  "callee": "Object.prototype.toString",
+  "receiver": "%WeakMap%",
+  "arguments": [],
+  "result": "[object Function]"
+}
+```
+
+This supplies the builtin tag before the method reads `Symbol.toStringTag`.
+CoreJS rechecks the chain at the call. A descriptor on either prototype
+leaves the call to the world, even if a getter would return `undefined`.
+A changed parent, another receiver or an extra argument also falls outside
+this case. Direct symbol access on the constructor remains unsupported.
+The [lookup proof](../EsmSplit/CoreJS/WeakMapTag.lean) and
+[dispatch proof](../EsmSplit/CoreJS/WeakMapToString.lean) relate the
+guard to the actual inherited read and the ordinary evaluator call.
+
 ## Window deployment configuration
 
 Pass a versioned JSON file as a leading flag to run the startup check in a configured Window.
@@ -1825,8 +1956,9 @@ is a change of presentation, and it is not refused because a name might be read
 [named rename fixture](fixtures/rename_named/) renames a function, a class, an
 arrow and an assigned function; its consumer sees the new `name`s. A
 function's source text shows the new spelling, like a rewritten `import()`
-specifier; CoreJS ends a run that calls `Function.prototype.toString` as
-`unknown`, outside the guarantee. A refusal names the operation. The check
+specifier. Calling `Function.prototype.toString` on a program function stops
+CoreJS with `unknown`, even with [pinned builtin observations](#pinned-node-function-source).
+A refusal names the operation. The check
 refuses a binding when:
 
 - it is not a module-scope declaration of the module, such as an import or a

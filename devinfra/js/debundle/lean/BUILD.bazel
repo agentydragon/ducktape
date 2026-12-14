@@ -1371,6 +1371,116 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_inherited_call",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/InheritedCall.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_object_access"],
+)
+
+lean_proof_test(
+    name = "corejs_inherited_call_axioms_test",
+    modules = ["EsmSplit.CoreJS.InheritedCall"],
+    required_theorems = ["CoreJS.getProp_toString_call_iff"],
+    deps = [":corejs_inherited_call"],
+)
+
+lean_library(
+    name = "corejs_weak_map_tag",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/WeakMapTag.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_object_access"],
+)
+
+lean_proof_test(
+    name = "corejs_weak_map_tag_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.HostFrame",
+        "EsmSplit.CoreJS.Request.Property",
+        "EsmSplit.CoreJS.WeakMapTag",
+    ],
+    required_theorems = [
+        "CoreJS.FunctionTagResult.absent_getFrom",
+        "CoreJS.functionTag?_evidence",
+        "CoreJS.functionTag?_put",
+        "CoreJS.getProp_host_tag",
+        "CoreJS.hasProp_host_symbol",
+        "CoreJS.perform_has",
+        "CoreJS.reachFrame_hasHostSymbol",
+        "CoreJS.reachFrame_hasProp",
+        "CoreJS.weakMapTag?_absent_getFrom",
+        "CoreJS.weakMapTag?_evidence",
+        "CoreJS.weakMapTag?_put",
+    ],
+    deps = [
+        ":corejs_host_frame",
+        ":corejs_request_property",
+        ":corejs_weak_map_tag",
+    ],
+)
+
+lean_library(
+    name = "corejs_weak_map_to_string",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/WeakMapToString.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_eval",
+        ":corejs_weak_map_tag",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_weak_map_to_string_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.HostFrame",
+        "EsmSplit.CoreJS.WeakMapToString",
+    ],
+    required_theorems = [
+        "CoreJS.callFn_objectToString",
+        "CoreJS.hostAnswers_objectToString",
+        "CoreJS.reachFrame_weakMapToString",
+        "CoreJS.weakMapToStringEligible_put",
+        "CoreJS.weakMapToStringEligible_read",
+    ],
+    deps = [
+        ":corejs_host_frame",
+        ":corejs_weak_map_to_string",
+    ],
+)
+
+lean_library(
+    name = "corejs_object_identity",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/ObjectIdentity.lean"],
+    module_system = True,
+    deps = [":corejs_eval"],
+)
+
+lean_proof_test(
+    name = "corejs_object_identity_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.HostFrame",
+        "EsmSplit.CoreJS.ObjectIdentity",
+    ],
+    required_theorems = [
+        "CoreJS.callFn_object",
+        "CoreJS.callFn_object_unclassified",
+        "CoreJS.hostAnswers_object",
+        "CoreJS.objectIdentityEligible_iff",
+        "CoreJS.objectIdentityEligible_put",
+        "CoreJS.object_defineProperty",
+        "CoreJS.reachFrame_hostCall",
+        "CoreJS.reachFrame_objectIdentity",
+    ],
+    deps = [
+        ":corejs_host_frame",
+        ":corejs_object_identity",
+    ],
+)
+
+lean_library(
     name = "corejs_host_frame",
     srcs = ["EsmSplit/CoreJS/HostFrame.lean"],
     module_system = True,
@@ -2894,6 +3004,51 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Collections/Intrinsics.lean"],
     module_system = True,
     deps = [":corejs_realm_layout"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_function_native_source",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Function/NativeSource.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_host_premises",
+        ":corejs_runtime_ecmascript_collections",
+        ":corejs_runtime_ecmascript_object_prototype",
+        ":corejs_runtime_host",
+    ],
+)
+
+lean_library(
+    name = "corejs_native_source_call",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/NativeSourceCall.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_eval",
+        ":corejs_runtime_ecmascript_function_native_source",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_native_source_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.NativeSourceCall",
+        "EsmSplit.CoreJS.Runtime.ECMAScript.Function.NativeSource",
+    ],
+    required_theorems = [
+        "CoreJS.NativeSource.callFn_measured",
+        "CoreJS.NativeSource.callFn_toString",
+        "CoreJS.NativeSource.dispatch",
+        "CoreJS.NativeSource.recognizes_iff",
+        "CoreJS.NativeSource.talk_frame",
+        "CoreJS.NativeSource.withFunctionTag_changed",
+        "CoreJS.NativeSource.withToStringCall_changed",
+        "CoreJS.NativeSource.withWeakMapTag_changed",
+    ],
+    deps = [
+        ":corejs_native_source_call",
+        ":corejs_runtime_ecmascript_function_native_source",
+    ],
 )
 
 lean_library(
