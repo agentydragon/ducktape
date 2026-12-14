@@ -388,6 +388,13 @@ the Sandbox first.
 
 Does not block: a stopped Session; History; owned bindings; a Session pinned to another incarnation.
 
+**Direction for separate storage and compute (2026-12-14).** Keeping a workspace or
+harness storage alone should never block Identity deletion. The Environment acts as the
+Identity through attached compute: its proxy uses the mounted workload credential to
+authenticate outbound requests. Once that compute is gone and its credential retired,
+the files can remain. Open Sessions still have their own claims. Today's bound Sandbox
+blocks deletion even while suspended, so the operator must still unbind or rebind it.
+
 Connections live in the MCP edge database (`bound_identity`, grant `original_identity`, enrollment
 `caller_identity`). Until the Agentplane database holds these claims transactionally, the Connection
 check at delete time is an **advisory lookup and may race** with a Connection created concurrently.

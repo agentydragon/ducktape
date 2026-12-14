@@ -699,6 +699,7 @@ object enforces workload isolation and the single acting Identity?
 One Codex app-server already serves multiple Sessions there. A single PVC could hold both
 its database and the Claude Code data for all hosted Sessions. Each harness keeps its own
 files, but the operator manages their storage together, separately from the workspace.
+Keeping either store alone should not [block Identity deletion](identity_ownership.md#3-deleting-an-identity).
 
 **Replace the workspace while keeping harness storage.** An operator wants to reclaim
 disk space by deleting a large shared workspace, then resume the same hosted Sessions
