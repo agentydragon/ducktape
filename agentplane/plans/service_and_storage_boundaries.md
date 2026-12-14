@@ -697,6 +697,12 @@ object enforces workload isolation and the single acting Identity? Giving storag
 lifetime need not allow moving or forking workspaces between Environments. Neither operation
 is a current requirement.
 
+**Replace the workspace while keeping the harness stores.** An operator wants to reclaim
+disk space by deleting a large shared workspace, then resume the same hosted Sessions
+with a fresh workspace. This gives the Codex and Claude Code stores a reason to outlive
+both compute and workspace files. Would separate objects help express those lifetimes?
+How would each resumed Session learn that files it remembers may no longer exist?
+
 Use [quiescence](#what-must-stop-before-an-environment-can-go-away) to test proposed object
 boundaries. For each part we could replace or delete independently, ask which work must stop
 and which obligations survive. Could a separate Session host record track responsibility for
