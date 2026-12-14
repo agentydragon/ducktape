@@ -523,13 +523,10 @@ func validateBindingSpec(spec policyapi.PolicyBindingSpec) error {
 }
 
 func validateSubject(subject policyapi.Subject) error {
-	if subject.Identity == nil && subject.Namespace != "" && subject.Name != "" {
-		return nil
-	}
 	if subject.Identity != nil && subject.Identity.Name != "" && subject.Namespace == "" && subject.Name == "" {
 		return nil
 	}
-	return status.Error(codes.InvalidArgument, "subject must name one Identity or one ServiceAccount")
+	return status.Error(codes.InvalidArgument, "PolicyBinding subject must name only an Identity")
 }
 
 func validateRules(rules []policyapi.Rule) error {
