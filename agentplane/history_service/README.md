@@ -73,6 +73,22 @@ follows its commit. The ingress queues at most 16 decoded frames and commits at 
 or 1 MiB of serialized entries per transaction (one oversized entry forms its own transaction).
 A full queue applies backpressure to the stream.
 
+For authenticated central sampler pushes, `Acknowledgement.http_body_handoff` confirms that
+History committed the retention decision through the acknowledged cursor. Set
+`ingress.http_body_retention` to `none`, `indefinite`, or a positive integer duration in seconds,
+minutes, hours or days such as `24h` or `7d`. Omission retains digest-bearing bodies indefinitely
+and leaves older boundaries without a digest inline. See the [sampler policy matrix](../sampler/README.md#provider-http-diagnostics).
+
+The first successful append fixes each fragment's deadline. A duration runs from the event's
+capture time. History discards bodies that arrive late or without a capture timestamp under a
+timed policy. With `none`, it always discards the body. The cursor and SHA-256 reference remain
+available in both cases. A policy change leaves existing rows and deadlines intact.
+
+Reads exclude expired bodies immediately. The cleanup worker deletes at most `fold_page_size`
+expired rows per transaction and waits `fold_interval_s` between scans when caught up.
+It resumes on restart even if the policy has changed. A backlog or outage can delay physical
+deletion. PostgreSQL vacuum makes freed space reusable. Backups keep their own retention period.
+
 An admitted Push stream does not retain writer authority for its lifetime. Before binding or
 reopening a journal, each durable entry batch or attached-snapshot write, and the final seal write,
 History revalidates the original proof through shared workload authentication and requires the same

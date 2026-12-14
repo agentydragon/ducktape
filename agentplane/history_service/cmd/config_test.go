@@ -112,6 +112,24 @@ func TestNativeFrameReadBatchSizeLoadsFromFileAndIgnoresEnvironment(t *testing.T
 	}
 }
 
+func TestHTTPBodyRetentionAcceptsItsSupportedValuesAndRejectsInvalidDurations(t *testing.T) {
+	for _, value := range []string{"none", "indefinite", "24h", "7d", "30m", "60s"} {
+		c, err := loadTestConfig(t, requiredFile+"  http_body_retention: "+value+"\n")
+		if err != nil || c.Ingress.HTTPBodyRetention == nil || *c.Ingress.HTTPBodyRetention != value {
+			t.Errorf("http_body_retention %q: config=%+v, err=%v", value, c.Ingress.HTTPBodyRetention, err)
+		}
+	}
+	for _, value := range []string{"", "0s", "-1h", "1.5h", "1d2h", "1w", "9223372036854775807d"} {
+		if _, err := loadTestConfig(t, requiredFile+"  http_body_retention: \""+value+"\"\n"); err == nil {
+			t.Errorf("accepted invalid http_body_retention %q", value)
+		}
+	}
+	c, err := loadTestConfig(t, requiredFile)
+	if err != nil || c.Ingress.HTTPBodyRetention != nil {
+		t.Fatalf("omitted http_body_retention = %v, error = %v", c.Ingress.HTTPBodyRetention, err)
+	}
+}
+
 func TestMigrationTimeoutIsReadFromTheSettingsFile(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile+"migration_timeout_s: 45\n", settingPrefix+"MIGRATION_TIMEOUT_S=90")
 	if err != nil || c.MigrationTimeoutSeconds != 45 {

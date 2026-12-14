@@ -90,6 +90,22 @@ def test_disabled_service_callers_are_absent_from_serialized_settings() -> None:
     assert "reader_service_callers" not in serialized
     assert "service_delegation" not in serialized
     assert "sampler_service_actor" not in serialized["ingress"]
+    assert "http_body_retention" not in serialized["ingress"]
+
+
+@pytest.mark.parametrize("value", ["none", "indefinite", "24h", "7d", "30m", "60s"])
+def test_http_body_retention_accepts_supported_values(value: str) -> None:
+    source = _settings_source()
+    source["ingress"]["http_body_retention"] = value
+    assert Settings.model_validate(source).ingress.http_body_retention == value
+
+
+@pytest.mark.parametrize("value", ["", "0s", "-1h", "1.5h", "1d2h", "1w", "9223372036854775807d"])
+def test_http_body_retention_rejects_invalid_values(value: str) -> None:
+    source = _settings_source()
+    source["ingress"]["http_body_retention"] = value
+    with pytest.raises(ValidationError):
+        Settings.model_validate(source)
 
 
 def test_policy_service_is_reached_as_history() -> None:
