@@ -2963,7 +2963,9 @@ lean_proof_test(
     name = "reentry_paths_axioms_test",
     modules = ["Operations.ReentryPaths"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.ReentryPaths.Covered.installed",
         "EsmSplit.Approaches.Operations.ReentryPaths.Delivery.retained",
+        "EsmSplit.Approaches.Operations.ReentryPaths.snapshot_injective",
     ],
     deps = [":operations_reentry_paths"],
 )
