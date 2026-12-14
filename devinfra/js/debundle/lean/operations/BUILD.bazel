@@ -3955,3 +3955,22 @@ lean_proof_test(
     ],
     deps = [":operations_implicit_source"],
 )
+
+test_runner(
+    name = "implicit_source_runner",
+    src = "Operations/ImplicitSourceTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_implicit_source",
+        ":operations_source_replay_world",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+js_test(
+    name = "implicit_source_test",
+    data = [":implicit_source_runner"],
+    entry_point = "implicit_source_test.mjs",
+    env = {"IMPLICIT_SOURCE_RUNNER": "$(rootpath :implicit_source_runner)"},
+)
