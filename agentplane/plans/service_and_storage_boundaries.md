@@ -9,6 +9,10 @@ boundaries we would choose for those workflows today, then compare them with the
 layout. Consider code modules, deployments and databases separately. Keeping a clear API
 between two modules need not mean running two services or maintaining two databases.
 
+Strongly prefer fewer deployments when designs preserve the same functionality and API
+boundaries with comparable reliability, security and performance. For example, operating
+3–5 services instead of 15 under those conditions would be a substantial improvement.
+
 ## Review status
 
 ### Areas still to review
