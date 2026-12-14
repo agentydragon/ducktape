@@ -1517,12 +1517,35 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_stable_read",
+    testonly = False,
+    srcs = ["Operations/StableRead.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
+        "//devinfra/js/debundle/lean:corejs_host_promise",
+    ],
+)
+
+lean_proof_test(
+    name = "stable_read_axioms_test",
+    modules = ["Operations.StableRead"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.StableRead.check",
+        "EsmSplit.Approaches.Operations.StableRead.project_runs",
+        "EsmSplit.Approaches.Operations.StableRead.read_eq",
+    ],
+    deps = [":operations_stable_read"],
+)
+
+lean_library(
     name = "operations_schedule",
     testonly = False,
     srcs = ["Operations/Schedule.lean"],
     module_system = True,
     deps = [
         ":operations_schedule_evidence",
+        ":operations_stable_read",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",

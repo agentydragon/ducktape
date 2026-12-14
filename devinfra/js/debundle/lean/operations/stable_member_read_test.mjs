@@ -4,7 +4,7 @@ import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { previewAfterRefusal, previewMove, refuseSchedule } from "./check_move.mjs";
+import { certifyMove, previewAfterRefusal, previewMove, refuseSchedule, stageMove } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "stable_member_read");
 const host = path.join(import.meta.dirname, "fixtures", "computed_initializer", "host.mjs");
@@ -62,8 +62,11 @@ test("an aliased write cannot cross the capture in either direction", () => {
 
 test("a literal initializer can cross the capture", async () => {
   const source = "const marker = 1; var saved = Object.defineProperty; export { marker, saved };";
-  const { entry, emitted } = previewMove(source, [1], { level: "up-to-stop" }, ["--host-promise", "ecmascript"]);
-  for (const file of [entry, emitted]) {
+  const { entry, operation, out } = stageMove(source, [1]);
+  certifyMove(entry, operation, out, ["--host-promise", "ecmascript"]);
+  const split = await import(path.join(out, "moved.mjs"));
+  assert.equal(split.saved, Object.defineProperty);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
     const api = await import(file);
     assert.equal(api.saved, Object.defineProperty);
     assert.equal(api.marker, 1);
@@ -232,10 +235,14 @@ test("move Number arithmetic when a retained read projects in only one schedule"
     ].join("\n")
   );
   writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "constants.mjs", units: [0, 2, 3, 4] }]));
-  previewAfterRefusal(["--host-promise", "ecmascript", entry, operation, out], { level: "up-to-stop" });
+  certifyMove(entry, operation, out, ["--host-promise", "ecmascript"]);
   const expected = { output: "", exports: { angle: Math.PI, label: "short", threshold: 6 } };
   assert.deepEqual(observeModule(entry), expected);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
+  assert.deepEqual(observeModule(path.join(out, "constants.mjs")), {
+    output: "",
+    exports: { options: { label: "short" }, angle: Math.PI, threshold: 6 },
+  });
 });
 
 // `2 * {}` calls `valueOf`, which the host may change.

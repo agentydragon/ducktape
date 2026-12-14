@@ -32,6 +32,7 @@ private structure Closed (expr : Expr) where
 private def checkClosed : (expr : Expr) → Option (Closed expr)
   | .undef => some ⟨.undef, fun _ n _ => by cases n; exact .inl rfl; exact .inr rfl⟩
   | .null => some ⟨.null, fun _ n _ => by cases n; exact .inl rfl; exact .inr rfl⟩
+  | .host h => some ⟨.host h, fun _ n _ => by cases n; exact .inl rfl; exact .inr rfl⟩
   | .bool b => some ⟨.bool b, fun _ n _ => by cases n; exact .inl rfl; exact .inr rfl⟩
   | .num n => some ⟨.num n, fun _ f _ => by cases f; exact .inl rfl; exact .inr rfl⟩
   | .str s => some ⟨.str s, fun _ n _ => by cases n; exact .inl rfl; exact .inr rfl⟩
