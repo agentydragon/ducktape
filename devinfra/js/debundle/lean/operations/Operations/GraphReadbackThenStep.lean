@@ -13,14 +13,14 @@ open CoreJS
 /-- The ECMAScript startup world records the two resolving functions against
 the promise in each `PromiseCapability`. Require that exact pair before
 stepping a queued job. -/
-def validCapability (s : State ECMAScriptStartup.world) (promise : Addr)
+def validCapability (handed : Array Addr)
+    (resolvers : List (String × (WVal × Bool))) (promise : Addr)
     (capability : PromiseCapability) : Bool :=
   match capability.resolve, capability.reject with
   | .host resolve, .host reject =>
-    match s.world.handed.toList.findIdx? (· == promise) with
+    match handed.toList.findIdx? (· == promise) with
     | none => false
     | some handle =>
-      let resolvers := s.world.state.toState.promises.resolvers
       let resolvesPromise := match resolvers.lookup resolve with
         | some (.handle target, false) => target == handle
         | _ => false
@@ -36,7 +36,9 @@ capability's own resolving functions must settle its pending intrinsic
 promise to that exact primitive. Other heads, malformed records, abrupt
 handler outcomes, and results needing Promise resolution stop without success.
 This is a local step, not a host checkpoint or queue-draining claim. -/
-def runThenFulfillmentHead (fuel : Nat) : M ECMAScriptStartup.world (Addr × Val) := do
+def runThenFulfillmentHead {w : World} (fuel : Nat)
+    (validCapabilityFor : State w → Addr → PromiseCapability → Bool) :
+    M w (Addr × Val) := do
   let before ← getState
   let .reaction .fulfill (some capability) (some (.obj handler)) argument :: later :=
       before.jobs.toList
@@ -46,7 +48,7 @@ def runThenFulfillmentHead (fuel : Nat) : M ECMAScriptStartup.world (Addr × Val
   let promiseObject ← getNonProxyObj promise
   let some (.pending _) := promiseObject.promise
     | unknown "the then reaction capability Promise is not pending"
-  unless validCapability before promise capability do
+  unless validCapabilityFor before promise capability do
     unknown "the then reaction capability has malformed resolving functions"
 
   modifyState fun state => { state with jobs := later.toArray }
@@ -64,10 +66,11 @@ def runThenFulfillmentHead (fuel : Nat) : M ECMAScriptStartup.world (Addr × Val
 /-- Run the checked synchronous startup and then the one supported FIFO head.
 Startup failures retain their original result; only a normal completed startup
 reaches the bounded job step. -/
-def runCheckedStartupThenHead (display : Display) (fuel : Nat) (program : Program) :
-    Res ECMAScriptStartup.world (Addr × Val) :=
-  match runProgram ECMAScriptStartup.world display fuel program with
-  | .ok () state => runThenFulfillmentHead fuel state
+def runCheckedStartupThenHead (w : World)
+    (validCapabilityFor : State w → Addr → PromiseCapability → Bool)
+    (display : Display) (fuel : Nat) (program : Program) : Res w (Addr × Val) :=
+  match runProgram w display fuel program with
+  | .ok () state => runThenFulfillmentHead fuel validCapabilityFor state
   | .throw value state => .throw value state
   | .unknown why state => .unknown why state
   | .fuel => .fuel
@@ -76,11 +79,12 @@ def runCheckedStartupThenHead (display : Display) (fuel : Nat) (program : Progra
 /-- An exact completed startup match gives both programs the same full state,
 including their queued jobs. Applying the same bounded head step therefore
 produces the same result and post-state. -/
-theorem runCheckedStartupThenHead_eq_of_match {before after : Program} {display : Display}
-    {fuel : Nat} {final : State ECMAScriptStartup.world}
-    (matched : EsmSplit.Approaches.Operations.StartupMatch before after ECMAScriptStartup.world
-      display fuel final) :
-    runCheckedStartupThenHead display fuel before = runCheckedStartupThenHead display fuel after := by
+theorem runCheckedStartupThenHead_eq_of_match {w : World} {before after : Program} {display : Display}
+    {fuel : Nat} {final : State w}
+    (validCapabilityFor : State w → Addr → PromiseCapability → Bool)
+    (matched : EsmSplit.Approaches.Operations.StartupMatch before after w display fuel final) :
+    runCheckedStartupThenHead w validCapabilityFor display fuel before =
+      runCheckedStartupThenHead w validCapabilityFor display fuel after := by
   unfold runCheckedStartupThenHead
   rw [matched.source, matched.candidate]
 

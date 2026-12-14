@@ -194,8 +194,12 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
                         | throw (IO.userError "the queued then reaction's stored handler is not the expected closure")
                       unless captured.vars.lookup "progress" == some progressAddr do
                         throw (IO.userError "the stored then handler did not capture the live progress export cell")
-                      let stepEq := runCheckedStartupThenHead_eq_of_match matched
-                      match sourceStep : runCheckedStartupThenHead next.startupDisplay fuel next.installed with
+                      let validCapabilityFor : State world → Addr → PromiseCapability → Bool :=
+                        fun state promise cap => validCapability state.world.handed
+                          state.world.state.toState.promises.resolvers promise cap
+                      let stepEq := runCheckedStartupThenHead_eq_of_match validCapabilityFor matched
+                      match sourceStep : runCheckedStartupThenHead world validCapabilityFor
+                          next.startupDisplay fuel next.installed with
                       | .ok (settledPromise, .undef) afterStep =>
                         unless settledPromise == capabilityPromise do
                           throw (IO.userError "the queued capability settled a different Promise")
@@ -212,11 +216,12 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
                         let .ok (.num 42) _ := readCell decoyAddr afterStep
                           | throw (IO.userError "the post-step wrong-cell control no longer reads the decoy value")
                         have candidateStepEq :
-                            runCheckedStartupThenHead next.startupDisplay fuel next.layout.installed =
+                            runCheckedStartupThenHead world validCapabilityFor next.startupDisplay fuel
+                                next.layout.installed =
                               .ok (settledPromise, .undef) afterStep := by
                           rw [← stepEq, sourceStep]
-                        match candidateStep : runCheckedStartupThenHead next.startupDisplay fuel
-                            next.layout.installed with
+                        match candidateStep : runCheckedStartupThenHead world validCapabilityFor
+                            next.startupDisplay fuel next.layout.installed with
                         | .ok (candidatePromise, .undef) candidateAfter =>
                           unless candidatePromise == settledPromise do
                             throw (IO.userError "the installed exchange settled a different capability Promise")
@@ -231,18 +236,20 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
                             cases candidateStep
                             rfl
                           let _samePostState := samePostState
-                        | .ok (_, result) _ =>
-                          throw (IO.userError s!"the installed exchange returned unexpected {reprStr result}")
+                        | .ok (_, _) _ =>
+                          throw (IO.userError "the installed exchange returned an unsupported handler result")
                         | .throw value _ =>
-                          throw (IO.userError s!"the installed exchange's queued then handler threw {reprStr value}")
+                          throw (IO.userError "the installed exchange's queued then handler threw")
                         | .unknown why _ =>
                           throw (IO.userError s!"the installed exchange then step was unsupported: {why}")
                         | .fuel => throw (IO.userError "the installed exchange then step exhausted fuel")
                         | .violated promise =>
                           throw (IO.userError s!"the installed exchange then step violated {promise}")
                         pure ()
-                      | .throw value _ =>
-                        throw (IO.userError s!"the queued then handler abruptly threw {reprStr value}")
+                      | .ok (_, _) _ =>
+                        throw (IO.userError "the queued then handler returned an unsupported primitive result")
+                      | .throw _ _ =>
+                        throw (IO.userError "the queued then handler abruptly threw")
                       | .unknown why _ =>
                         throw (IO.userError s!"the queued then step was unsupported: {why}")
                       | .fuel => throw (IO.userError "the queued then step exhausted its fuel")
