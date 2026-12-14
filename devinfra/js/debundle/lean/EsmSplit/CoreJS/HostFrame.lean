@@ -492,13 +492,11 @@ private theorem reachFrame_weakSetAdd {r R cells A} (away : Away r R A) (receive
             left
             -- Weak members are not edges: the new object's nodes are among the old ones.
             simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy,
-              Obj.generator, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?,
-              ObjKind.generator?, List.mem_append, Option.toList_none, List.flatMap_nil, List.nil_append,
-              List.append_nil, List.not_mem_nil, or_false, false_or] at mem
+              Obj.generator, Obj.promise, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?,
+              ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?, List.mem_append, Option.toList_none,
+              List.flatMap_nil, List.append_nil] at mem
             simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
-            rcases mem with old | promise
-            · exact Or.inl old
-            · exact Or.inr (Or.inl (Or.inl (Or.inl (Or.inr promise))))
+            exact Or.inl mem
       all_goals first
         | exact reachFrame_unknown r R cells A _ _
         | exact reachFrame_typeError _
