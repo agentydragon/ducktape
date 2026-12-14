@@ -1,6 +1,8 @@
 module
 
 import Operations.GraphRealization
+import EsmSplit.CoreJS.ExactProjectedSwap
+import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 import NativeJs.Input
@@ -43,7 +45,36 @@ private def stage (root : System.FilePath) (name : String) (input : GraphInput)
       let evidence ← check input initial expected tree
       return ⟨tree, evidence⟩
 
+/-- Count exchanges on the linked readback of the accepted move. Neither
+ordered links nor a weaker pivot proof would establish this check. -/
+private def scalarPair (root : System.FilePath) (name source : String) (units : List Nat) : IO Unit := do
+  let input ← IO.ofExcept (add {} entry (source ++ " export const total = values[0] * scale + values[1] * offset;"))
+  let ops := [Operation.move ⟨entry, "moved.mjs", units, .exact []⟩]
+  match start : GraphState.init [] entry input with
+  | .error why => throw (IO.userError why)
+  | .ok initial =>
+    match accepted : applyAll (fun s op => GraphState.apply s op []) initial ops with
+    | .error why => throw (IO.userError (toString why))
+    | .ok final =>
+      let .behavioral .allOutcomes _ := final.layout.proof |
+        throw (IO.userError "expected an all-outcomes exchange")
+      let ⟨tree, checked⟩ ← IO.ofExcept (← stage root name input initial final final)
+      have _installed := (checked.down.strict start accepted).installed
+      let decoded ← IO.ofExcept (decode input final tree)
+      let installed ← IO.ofExcept (CoreJS.LinkedInput.installTemplates decoded final.templates)
+      let links ← IO.ofExcept (CoreJS.LinkedBehavior.checkProbePair initial.installed installed)
+      let before := (CoreJS.unitsOf links.before.linked).filter fun u => !u.stmt.inert
+      let after := (CoreJS.unitsOf links.after.linked).filter fun u => !u.stmt.inert
+      match CoreJS.ExactProjectedSwap.checkScheduleSteps links.before.ready before after with
+      | .error why => throw (IO.userError why.reason)
+      | .ok (steps, _) =>
+        unless steps == 2 do throw (IO.userError s!"expected two array exchanges, got {steps}")
+
 private def test (root : System.FilePath) : IO Unit := do
+  let scalars := "const scale = 3; const offset = 5;"
+  let array := "const values = [2, 4];"
+  scalarPair root "array-first" (scalars ++ array) [2]
+  scalarPair root "array-last" (array ++ scalars) [1, 2]
   let input ← IO.ofExcept inputGraph
   match start : GraphState.init [] entry input with
   | .error why => throw (IO.userError why)
