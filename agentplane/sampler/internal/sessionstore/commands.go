@@ -17,11 +17,11 @@ import (
 func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) (*Command, error) {
 	var next *Command
 	err := s.transaction(ctx, "sampler.next_command", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
+		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
-		_, session, err := lockSession(ctx, tx, sessionID)
+		session, err := lockSessionForConversation(ctx, tx, sessionID, conversation.ID)
 		if err != nil {
 			return err
 		}
@@ -46,6 +46,13 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 		payload := &commandpb.Command{}
 		if err := proto.Unmarshal(next.Payload, payload); err != nil {
 			return err
+		}
+		// Polls, active commands and Session-only changes don't use the transcript.
+		changesContext := payload.GetSubmitInput() != nil || payload.GetChangeReasoningEffort() != nil
+		if changesContext {
+			if err := loadConversationItems(ctx, tx, conversation); err != nil {
+				return err
+			}
 		}
 		switch {
 		case payload.GetSubmitInput() != nil:
@@ -117,8 +124,10 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 		default:
 			return protocol.ErrInvalid
 		}
-		if err := s.updateConversation(ctx, tx, conversation); err != nil {
-			return err
+		if changesContext {
+			if err := s.updateConversation(ctx, tx, conversation); err != nil {
+				return err
+			}
 		}
 		return persistSession(ctx, tx, session)
 	})
@@ -356,11 +365,11 @@ func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, comma
 		return fmt.Errorf("%w: turn result %q does not finish a command", protocol.ErrInvalid, result)
 	}
 	return s.transaction(ctx, "sampler.finish_command", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
+		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
-		_, session, err := lockSession(ctx, tx, sessionID)
+		session, err := lockSessionForConversation(ctx, tx, sessionID, conversation.ID)
 		if err != nil {
 			return err
 		}
@@ -370,7 +379,8 @@ func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, comma
 		}
 		session.ActiveCommand = nil
 		// Codex records pending turn input when a turn finishes and clears it when the turn aborts.
-		if _, err := s.settleNotifications(ctx, tx, conversation, session, result == TurnDone); err != nil {
+		recorded, err := s.settleNotifications(ctx, tx, conversation, session, result == TurnDone)
+		if err != nil {
 			return err
 		}
 		outcome := result.Outcome()
@@ -427,8 +437,10 @@ func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, comma
 				return err
 			}
 		}
-		if err := s.updateConversation(ctx, tx, conversation); err != nil {
-			return err
+		if recorded {
+			if err := s.updateConversation(ctx, tx, conversation); err != nil {
+				return err
+			}
 		}
 		return persistSession(ctx, tx, session)
 	})
@@ -517,7 +529,7 @@ func (s *Store) FailExecution(ctx context.Context, owner Owner, sessionID string
 		if err != nil {
 			return err
 		}
-		_, session, err := lockSession(ctx, tx, sessionID)
+		session, err := lockSessionForConversation(ctx, tx, sessionID, conversation.ID)
 		if err != nil {
 			return err
 		}
