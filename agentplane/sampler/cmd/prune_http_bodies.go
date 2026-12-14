@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance"
+	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance/progress"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
@@ -97,6 +98,15 @@ func runPruneHTTPBodies(ctx context.Context, args []string) error {
 	if !*all {
 		return run(*session)
 	}
+	units, err := store.HTTPBodyPruneWorkEstimate(ctx)
+	if err != nil {
+		slog.WarnContext(ctx, "could not estimate sampler HTTP body scan work", "error", err)
+	}
+	scan := progress.Start(ctx, "central-sampler", *apply, units)
+	defer scan.Close(ctx)
+	options.OnProgress = func(events uint64, scannedBytes, savedBytes int64) {
+		scan.Advance(0, events, scannedBytes, savedBytes)
+	}
 	var scanned, failures int
 	for after := ""; ; {
 		ids, err := store.ListJournalSessions(ctx, after, 100)
@@ -113,6 +123,9 @@ func runPruneHTTPBodies(ctx context.Context, args []string) error {
 			scanned++
 			if err := run(id); err != nil {
 				failures++
+				scan.FinishSession(progress.SessionFailed)
+			} else {
+				scan.FinishSession(progress.SessionScanned)
 			}
 		}
 		after = ids[len(ids)-1]
