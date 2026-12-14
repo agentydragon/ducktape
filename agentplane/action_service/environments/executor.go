@@ -88,7 +88,7 @@ func Descriptor(ctx context.Context, p serviceexec.SelectedPeers, target contrac
 	}
 	if p.Service {
 		confirmed := response.GetTarget()
-		if confirmed.GetNamespace() != target.Namespace || confirmed.GetName() != target.Name || confirmed.GetUid() != target.UID {
+		if confirmed.GetNamespace() == "" || confirmed.GetName() == "" || target.Namespace != "" && confirmed.GetNamespace() != target.Namespace || target.Name != "" && confirmed.GetName() != target.Name || confirmed.GetUid() != target.UID {
 			return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the Environment Service did not confirm the exact target incarnation")
 		}
 	}

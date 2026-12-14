@@ -213,10 +213,10 @@ func sandboxIdentity(ctx context.Context, p serviceexec.SelectedPeers, request s
 	}
 	identity := response.GetIdentity()
 	record := identity.GetIdentity()
-	if identity.GetDeletionTimestamp() != nil || record.GetName() != name || record.GetNamespace() != target.Namespace || record.GetUid() != descriptor.GetIdentityUid() {
+	if identity.GetDeletionTimestamp() != nil || record.GetName() != name || record.GetNamespace() != descriptor.GetTarget().GetNamespace() || record.GetUid() != descriptor.GetIdentityUid() {
 		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the target Environment has no live execution Identity")
 	}
-	if named != nil && (named.Name != name || named.UID.String() != record.GetUid()) {
+	if named != nil && (named.Name != "" && named.Name != name || named.UID.String() != record.GetUid()) {
 		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the target Environment does not run as the requested Identity")
 	}
 	return &identitypb.Identity{Name: name, Uid: record.GetUid()}, nil
