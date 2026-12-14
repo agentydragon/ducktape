@@ -133,14 +133,12 @@ class Client:
         self, target: identity_pb2.EnvironmentTarget
     ) -> environment_service_pb2.EnvironmentDescriptor:
         """Read one authorized Sandbox target, fenced by its UID."""
-        response = await self._json("GET", self._environment_path(target), params={"target.uid": target.uid})
+        response = await self._json("GET", self._environment_path(target))
         return ParseDict(response, environment_service_pb2.EnvironmentDescriptor())
 
     async def runtime_diagnostics(self, target: identity_pb2.EnvironmentTarget) -> session_pb2.EnvironmentRuntimeStatus:
         response = ParseDict(
-            await self._json(
-                "GET", f"{self._environment_path(target)}:runtime-diagnostics", params={"target.uid": target.uid}
-            ),
+            await self._json("GET", f"{self._environment_path(target)}:runtime-diagnostics"),
             environment_service_pb2.GetRuntimeDiagnosticsResponse(),
         )
         if (
@@ -182,14 +180,12 @@ class Client:
             await asyncio.sleep(RECONNECT_PAUSE_SECONDS)
 
     async def suspend_sandbox(self, target: identity_pb2.EnvironmentTarget) -> None:
-        request = environment_service_pb2.EnvironmentMutationRequest(target=target)
-        await self._json("POST", f"{self._environment_path(target)}:suspend", json=MessageToDict(request))
+        await self._json("POST", f"{self._environment_path(target)}:suspend", json={})
 
     async def resume_sandbox(
         self, target: identity_pb2.EnvironmentTarget
     ) -> environment_service_pb2.ResumeEnvironmentResponse:
-        request = environment_service_pb2.ResumeEnvironmentRequest(target=target)
-        data = await self._json("POST", f"{self._environment_path(target)}:resume", json=MessageToDict(request))
+        data = await self._json("POST", f"{self._environment_path(target)}:resume", json={})
         response = ParseDict(data, environment_service_pb2.ResumeEnvironmentResponse())
         if response.target != target or response.outcome not in (
             environment_service_pb2.RESUME_OUTCOME_REQUESTED,
@@ -199,15 +195,13 @@ class Client:
         return response
 
     async def delete_sandbox(self, target: identity_pb2.EnvironmentTarget) -> None:
-        await self._json("DELETE", self._environment_path(target), params={"target.uid": target.uid})
+        await self._json("DELETE", self._environment_path(target))
 
     @staticmethod
     def _environment_path(target: identity_pb2.EnvironmentTarget) -> str:
         if not target.namespace or not target.name or not target.uid:
             raise ValueError("complete EnvironmentService target handle is required")
-        return (
-            f"/upstream/environments/v1/environments/{quote(target.namespace, safe='')}/{quote(target.name, safe='')}"
-        )
+        return f"/upstream/environments/v1/environment-uids/{quote(target.uid, safe='')}"
 
     async def create_session_and_wait(
         self,
