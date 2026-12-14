@@ -315,6 +315,11 @@ to A and cancellation for B. If Dispatcher's reply is lost, retrying the observa
 leave one entry in A's inbox. The worker can share its view of the PR across authorized
 subscribers and track delivery progress separately.
 
+Delivery should work without a transaction spanning Dispatcher and the GitHub integration,
+even if they share a database. Dispatcher commits the inbox entry before confirming
+delivery. The worker then advances its delivery checkpoint. If it crashes between those
+commits, it retries with the same observation key.
+
 The GitHub worker owns reconciliation, including how to resume scans and when to advance
 checkpoints. Webhooks speed up discovery. After an outage, a subscriber should eventually
 learn about a new comment still visible on GitHub, even if no webhook arrived. A poll
