@@ -100,11 +100,19 @@ func (s *Service) SyncIdentityClaims(stream grpc.ClientStreamingServer[policypb.
 }
 
 func (s *Service) registerClaim(ctx context.Context, owner ClaimOwnerKind, request *policypb.RegisterIdentityClaimRequest) (*policypb.RegisterIdentityClaimResponse, error) {
-	uid, err := claimTarget(request.GetIdentityName(), request.GetIdentityUid(), request.GetClaimKey())
+	name := request.GetIdentityName()
+	if name == "" {
+		identity, err := s.mutationIdentity(ctx, name, request.GetIdentityUid())
+		if err != nil {
+			return nil, err
+		}
+		name = identity.Name
+	}
+	uid, err := claimTarget(name, request.GetIdentityUid(), request.GetClaimKey())
 	if err != nil {
 		return nil, err
 	}
-	revision, err := s.policies.RegisterClaim(ctx, string(owner), request.GetIdentityName(), uid, request.GetClaimKey())
+	revision, err := s.policies.RegisterClaim(ctx, string(owner), name, uid, request.GetClaimKey())
 	switch {
 	case errors.Is(err, identitystore.ErrNotFound):
 		return nil, status.Error(codes.NotFound, "no live Identity has that name and UID")
