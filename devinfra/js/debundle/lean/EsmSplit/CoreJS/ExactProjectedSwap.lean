@@ -1310,15 +1310,6 @@ private def checkAliasSwap (ready : State World.probe) (pre : List LinkedUnit) (
         (fun _ equal => equal ▸ valid.2.1) nofun⟩
   else none
 
-/-- The exact projection pass preserves the outer form of these initializers.
-Skip the scalar fallback when it cannot produce a closed primitive. -/
-private def mayProjectClosed (u : LinkedUnit) : Bool :=
-  match u.stmt with
-  | .decl _ _ (.obj _) | .decl _ _ (.arr _) | .decl _ _ (.func _) | .decl _ _ (.regexp _)
-  | .decl _ _ (.new ..) | .decl _ _ (.call ..) | .decl _ _ (.var _) => false
-  | .decl .. => true
-  | _ => false
-
 /-- A computed record may cross a literal write if the suppliers give
 the same projected keys on both sides. The independent-unit check still
 requires disjoint regions, writable targets and completion or exhaustion. -/
@@ -1338,6 +1329,15 @@ private def checkKeyedWrite (ready : State World.probe) (pre : List LinkedUnit) 
     intro w display n
     rw [source w display n, candidate w display n, runUnits_same n before, swap w display n,
       runUnits_same n after]⟩
+
+/-- The exact projection pass preserves the outer form of these initializers.
+Skip the scalar fallback when it cannot produce a closed primitive. -/
+private def mayProjectClosed (u : LinkedUnit) : Bool :=
+  match u.stmt with
+  | .decl _ _ (.obj _) | .decl _ _ (.arr _) | .decl _ _ (.func _) | .decl _ _ (.regexp _)
+  | .decl _ _ (.new ..) | .decl _ _ (.call ..) | .decl _ _ (.var _) => false
+  | .decl .. => true
+  | _ => false
 
 private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
     (a b : LinkedUnit) :
