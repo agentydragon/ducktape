@@ -16,6 +16,7 @@ import (
 
 func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) (*Command, error) {
 	var next *Command
+	var started *Conversation
 	err := s.transaction(ctx, "sampler.next_command", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
 		if err != nil {
@@ -72,6 +73,7 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 				return err
 			}
 			conversation.Stopped = false
+			started = conversation
 			session.ActiveTurn = &next.ID
 			session.ActiveCommand = &next.ID
 			if _, err := s.appendEvent(ctx, tx, session, input.confirmation(next.ID)); err != nil {
@@ -131,6 +133,9 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 		}
 		return persistSession(ctx, tx, session)
 	})
+	if err == nil && started != nil {
+		s.publishTurnCheckpoint(ctx, started, "input")
+	}
 	return next, err
 }
 
