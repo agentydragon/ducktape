@@ -726,6 +726,10 @@ resume to lifecycle operations; a later Git reconciliation should leave an opera
 Environment suspended. A successful resume request and an Environment ready for a Session are
 distinct observations regardless of backend.
 
+**Automatic idle suspension is optional in the design.** The operator rarely uses it.
+If it complicates a proposed lifecycle, compare what we could simplify by dropping it
+with what manual suspend, resume and safe shutdown would still require. No removal is planned.
+
 #### What must stop before an Environment can go away?
 
 **Open design question.** Why should deleting an Environment require one operation that
