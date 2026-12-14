@@ -234,12 +234,13 @@ func FencesValidTx(ctx context.Context, q transaction.Tx, fences []AccessFence) 
 	return true, nil
 }
 
-// AddRevisionsTx records the revisions as seen for the subject, with the repositories holding them.
+// AddRevisionsTx records commits seen in the subject's own repository.
 func AddRevisionsTx(ctx context.Context, tx transaction.Tx, key SubjectKey, revisions []githubmodel.HeadRevision) (bool, error) {
 	changed := false
 	for _, revision := range revisions {
-		if err := ensureRepository(ctx, tx, revision.Repository.ID, revision.Repository.Name); err != nil {
-			return false, err
+		// Receipts queued by older replicas can also name the PR author's repository.
+		if revision.Repository.ID != key.RepositoryID {
+			continue
 		}
 		result, err := tx.ExecContext(ctx, `
 			INSERT INTO github_subject_revision (repository_id, kind, subject_key, head_repository_id, sha)

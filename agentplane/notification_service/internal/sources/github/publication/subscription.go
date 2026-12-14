@@ -89,7 +89,7 @@ func snapshotGitHubCommitObservations(ctx context.Context, tx transaction.Tx, su
 			JOIN github_subject_revision r ON r.repository_id = $3 AND r.kind = $4 AND r.subject_key = $5
 				AND r.head_repository_id = c.repository_id AND r.sha = p.head_sha
 			`+snapshotAccess+`
-			WHERE c.app_id = $2 AND (c.repository_id != $3 OR c.installation_id = $6)
+			WHERE c.app_id = $2 AND c.repository_id = $3 AND c.installation_id = $6
 		) c
 		-- Apply the completed filter after choosing the newest attempt, so a rerun hides its old result.
 		WHERE c.attempt = 1 AND `+selected+`

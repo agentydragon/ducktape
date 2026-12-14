@@ -44,7 +44,7 @@ func TestTargetedWakeFollowsDirectLinksAndQualifiedRevisionsOnce(t *testing.T) {
 	branch := g.follow(t, g.source(githubmodel.BranchSubject{Name: "main"}), "branch")
 	base := githubmodel.Repository{ID: g.repository, Name: testRepositoryName}
 	fork := g.fork(42)
-	g.addRevisions(t, pr.Subject, githubmodel.HeadRevision{Repository: fork, SHA: commitA})
+	g.legacyForkRevision(t, pr.Subject, fork, commitA)
 	for _, sub := range []githubSubscription{other, commit, branch} {
 		g.addRevisions(t, sub.Subject, githubmodel.HeadRevision{Repository: base, SHA: commitA})
 	}
@@ -52,8 +52,7 @@ func TestTargetedWakeFollowsDirectLinksAndQualifiedRevisionsOnce(t *testing.T) {
 	observe := observeFanoutWakeups(t, g)
 	observe("unrelated receipt", false, func() { g.deliver(t, "issues", onIssue(3)) })
 	g.deliver(t, "check_run", inRepository(fork.ID, fork.Name), atCommit(commitA))
-	g.checkSchedule(t, true, pr)
-	g.checkSchedule(t, false, other, commit, branch)
+	g.checkSchedule(t, false, pr, other, commit, branch)
 	g.parkFollowers(t)
 	g.deliver(t, "check_run", onPullRequest(8), atCommit(commitA))
 	g.checkSchedule(t, true, other, commit, branch)
@@ -164,14 +163,13 @@ func TestWakeFencesClaimCommittingDuringPublication(t *testing.T) {
 	}
 }
 
-func TestTargetedNewPollAssociationRevealsEarlierForkCIOnlyOnce(t *testing.T) {
+func TestTargetedNewPollAssociationRevealsEarlierBaseCIOnlyOnce(t *testing.T) {
 	g := routedFixture(t, "targeted")
 	source := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventWorkflowJob})
 	sub := g.follow(t, source, "follow")
-	fork := g.fork(42)
-	g.grant(t, g.installation+10, fork)
+	base := githubmodel.Repository{ID: g.repository, Name: testRepositoryName}
 	g.parkFollowers(t)
-	g.deliver(t, "workflow_job", inRepository(fork.ID, fork.Name), inInstallation(g.installation+10), atCommit(commitA), withAction("completed"), labelled("early CI"))
+	g.deliver(t, "workflow_job", atCommit(commitA), withAction("completed"), labelled("early CI"))
 	g.checkSchedule(t, false, sub)
 	poll := func() {
 		t.Helper()
@@ -182,7 +180,7 @@ func TestTargetedNewPollAssociationRevealsEarlierForkCIOnlyOnce(t *testing.T) {
 		}
 		fence := g.validate(t, g.access())
 		if err := g.state.CompleteSubject(t.Context(), *lease, []githubstate.AccessFence{fence}, githubstate.SubjectObservation{
-			Revisions: []githubmodel.HeadRevision{{Repository: fork, SHA: commitA}},
+			Revisions: []githubmodel.HeadRevision{{Repository: base, SHA: commitA}},
 		}); err != nil {
 			t.Fatal(err)
 		}

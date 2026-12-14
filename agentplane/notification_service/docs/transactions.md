@@ -94,8 +94,8 @@ apply installation grants, event and action filters, creation boundaries and che
   Investigate these pages before cutover. Independent repairs, startup and in-flight pages can
   also provide work. Multiple changes can coalesce, so this comparison is per drain window and
   cannot prove coverage for each individual webhook.
-- `targeted` schedules named subjects and followers of CI revisions qualified by head repository
-  and SHA. A newly learned association wakes its own followers even when they filter out the
+- `targeted` schedules named subjects and followers of CI revisions qualified by the subscribed
+  repository and SHA. A newly learned association wakes its own followers even when they filter out the
   triggering event. A base change also includes open PRs on that base and PRs with an unknown
   or invalidated snapshot, including a racing refresh. Installation changes retain broad coverage.
   Webhooks and polled observations use the same adapter.

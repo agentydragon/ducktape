@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubfilters "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/filters"
@@ -70,7 +69,6 @@ func (r *Recording) readCommitObservations(ctx context.Context, tx transaction.T
 	if selected == "" {
 		return page{}, nil
 	}
-	// CI may run in a fork. Match the repository and SHA together.
 	match := selected + ` AND EXISTS (SELECT 1 FROM github_subject_revision r
 		WHERE r.repository_id = ` + args.Add(r.Subject.RepositoryID) + ` AND r.kind = ` + args.Add(r.Subject.Kind) + `
 		AND r.subject_key = ` + args.Add(r.Subject.Key) + `
@@ -92,9 +90,6 @@ func (r *Recording) readPRState(ctx context.Context, tx transaction.Tx, source g
 // readObservations drains creation snapshots before transitions in the same
 // sequence space. The two callers supply literal table prefixes.
 func (r *Recording) readObservations(ctx context.Context, tx transaction.Tx, prefix string, after int64, match string, args githubfilters.Args) (page, error) {
-	if len(r.Fences) == 0 {
-		return page{}, nil
-	}
 	table := prefix + "_subscription_snapshot"
 	snapshots, err := r.queryObservations(ctx, tx, table, "e.subscription_id = $1", githubfilters.Args{r.SubscriptionID}, DeliveryPageSize)
 	if err != nil {
@@ -142,20 +137,11 @@ func recordObserved(ctx context.Context, tx transaction.Tx, subscriptionID uuid.
 	return err
 }
 
-// observationAccessClause matches an observation row aliased e by the full access tuple of any of the fences.
-func observationAccessClause(args *githubfilters.Args, fences []githubstate.AccessFence) string {
-	clauses := make([]string, len(fences))
-	for i, fence := range fences {
-		key := fence.Key
-		clauses[i] = fmt.Sprintf("(e.app_id = %s AND e.installation_id = %s AND e.repository_id = %s)",
-			args.Add(key.AppID), args.Add(key.InstallationID), args.Add(key.RepositoryID))
-	}
-	return strings.Join(clauses, " OR ")
-}
-
 // Both snapshots and transitions require a current App, installation and repository grant.
 func (r *Recording) queryObservations(ctx context.Context, tx transaction.Tx, table, where string, args githubfilters.Args, limit int) ([]githubObservation, error) {
-	accessible := observationAccessClause(&args, r.Fences)
+	key := r.Fence.Key
+	accessible := fmt.Sprintf("e.app_id = %s AND e.installation_id = %s AND e.repository_id = %s",
+		args.Add(key.AppID), args.Add(key.InstallationID), args.Add(key.RepositoryID))
 	bound := args.Add(limit)
 	rows, err := tx.QueryContext(ctx, `SELECT e.app_id, e.repository_id, e.event, e.sequence, e.payload
 		FROM `+table+` e WHERE (`+accessible+`) AND `+where+`

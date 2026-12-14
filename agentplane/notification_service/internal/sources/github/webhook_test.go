@@ -19,7 +19,7 @@ import (
 
 var notificationGoldenRlocation string
 
-func TestDeliveriesPythonAcceptsAreStoredAsPythonStoresThem(t *testing.T) {
+func TestAcceptedDeliveryProjectionsMatchGolden(t *testing.T) {
 	vectors := fixture.LoadGolden(t, notificationGoldenRlocation)
 	if len(vectors.Deliveries) == 0 {
 		t.Fatal("no vectors")

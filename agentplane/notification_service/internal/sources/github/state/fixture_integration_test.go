@@ -94,20 +94,6 @@ func (g fixture) refreshSubject(t *testing.T, subject SubjectKey, base AccessFen
 	}
 }
 
-func (g fixture) addRevisions(t *testing.T, subject SubjectKey, revisions ...githubmodel.HeadRevision) {
-	t.Helper()
-	err := g.state.runner.Run(t.Context(), func(tx transaction.Tx) error {
-		if err := Lock(t.Context(), tx); err != nil {
-			return err
-		}
-		_, err := AddRevisionsTx(t.Context(), tx, subject, revisions)
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
 func (g fixture) fork(offset int64) githubmodel.Repository {
 	return githubmodel.Repository{ID: g.repository + offset, Name: forkName}
 }

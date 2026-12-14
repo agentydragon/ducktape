@@ -232,13 +232,12 @@ func TestObservationCheckpointRetention(t *testing.T) {
 	}
 }
 
-func TestSubscriptionGrantsCoverOnlyTheBoundBaseInstallationAndForks(t *testing.T) {
+func TestSubscriptionSnapshotsUseOnlyTheBoundBaseInstallation(t *testing.T) {
 	g, seed, table := snapshotSubscription(t, githubmodel.EventCheckRun, 1)
 	base := githubmodel.Repository{ID: g.repository, Name: testRepositoryName}
 	fork := g.fork(10)
-	g.addRevisions(t, seed.Subject, githubmodel.HeadRevision{Repository: fork, SHA: commitA})
+	g.legacyForkRevision(t, seed.Subject, fork, commitA)
 	// Both extra installations have valid grants and current checks on the same SHA.
-	// The subscription is bound to one installation on the base, but can use the fork's grant.
 	for i, repository := range []githubmodel.Repository{base, fork} {
 		key := g.grant(t, g.installation+int64(i)+1, repository)
 		g.validate(t, key)
@@ -252,15 +251,15 @@ func TestSubscriptionGrantsCoverOnlyTheBoundBaseInstallationAndForks(t *testing.
 
 	sub := g.followIn(t, "late", seed.Source, "late")
 	access := g.get(t, sub.ID).SourceStatus.(sourceadapter.GitHubStatus).Status.Access
-	if len(access) != 2 || access[0].Key != g.access() || access[1].Key.RepositoryID != fork.ID {
-		t.Errorf("status grants = %+v, want bound base and fork", access)
+	if len(access) != 1 || access[0].Key != g.access() {
+		t.Errorf("status grants = %+v, want bound base only", access)
 	}
-	if got := postgres.Count(t, g.db, "SELECT count(*) FROM "+table+" WHERE subscription_id = $1", sub.ID); got != 2 {
-		t.Errorf("creation snapshots = %d, want bound base and fork only", got)
+	if got := postgres.Count(t, g.db, "SELECT count(*) FROM "+table+" WHERE subscription_id = $1", sub.ID); got != 1 {
+		t.Errorf("creation snapshots = %d, want bound base only", got)
 	}
 	g.reconcileSubscription(t, sub)
-	if got := len(commitObservationEntries(t, g.entries(t, sub.SessionID))); got != 2 {
-		t.Errorf("delivered observations = %d, want base and fork", got)
+	if got := len(commitObservationEntries(t, g.entries(t, sub.SessionID))); got != 1 {
+		t.Errorf("delivered observations = %d, want bound base only", got)
 	}
 	if got := postgres.Count(t, g.db, "SELECT count(*) FROM "+table+" WHERE subscription_id = $1", sub.ID); got != 0 {
 		t.Errorf("undeliverable snapshots = %d, want none", got)

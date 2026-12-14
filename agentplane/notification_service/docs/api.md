@@ -187,12 +187,17 @@ retention window.
 PR, issue, exact branch and fixed-commit subjects use native GitHub event/action names. Default CI means completed
 `check_run` and `status`; `check_suite`, `workflow_run` and `workflow_job` require explicit selection. PR comments/reviews,
 branch push/create/delete, and immutable commit matching are distinct. Branch deletion does not cancel
-following that name. CI matching uses current heads, retained PR/branch-to-SHA associations, explicit
-upstream subject references, and currently accessible installed PR forks. Empty PR arrays are supported
-by SHA correlation. A later observed association can make an earlier retained CI delivery eligible.
+following that name.
 
-Association evidence may predate the subscription, but delivered receipts must follow its creation
-boundary. This is not complete reconstruction of uncaptured heads or events from an uninstalled fork.
+Every subscription is scoped to the named repository and its bound installation. PR subscriptions
+use the base repository for CI, including checks run there against a contributor's head SHA. They
+never look up the contributor's installation. Subscribe separately to a branch or commit in the
+contributor's repository for CI run there. This applies to existing subscriptions too.
+
+CI matching uses explicit subject references and retained PR/branch-to-SHA associations within that
+repository. Empty PR arrays are supported by SHA correlation. A later association can make an earlier
+retained CI delivery eligible. Association evidence may predate the subscription, but delivered
+receipts must follow its creation boundary. Heads never observed cannot be reconstructed.
 Payload SHA, not mailbox order, identifies the revision involved.
 
 An active branch subscription selecting `push`, `create` or `delete` also receives an Agentplane
@@ -240,8 +245,7 @@ copies or reissue unchanged facts merely to change their payload shape.
 
 Event and action filters are unordered sets. Reordering or repeating identical selectors does not
 change subscription identity; responses use canonical ordering.
-An installation-lookup 404 leaves a PR fork uncovered until a subsequent subject repair discovers
-coverage. Authentication errors, suspended installations and refresh backoff are exposed through
+Authentication errors, suspended installations and refresh backoff are exposed through
 shared access/subject observations in subscription introspection.
 
 Transient/rate-limit failures retry with backoff. Access and subject observations expose `error`

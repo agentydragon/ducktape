@@ -80,54 +80,36 @@ func completeCommit[T any](ctx context.Context, g *State, lease RefreshLease, fe
 		if err := settleRefresh(ctx, tx, lease.Key, at); err != nil || len(observations) == 0 {
 			return err
 		}
-		targets, err := commitTargets(ctx, tx, commit.Subject)
-		if err != nil {
-			return err
-		}
-		current := make(map[publication.Revision]struct{}, len(targets))
-		for _, target := range targets {
-			current[publication.Revision{RepositoryID: target.Repository.ID, SHA: target.SHA}] = struct{}{}
-		}
-		changes := publication.Changes{CIEvent: event}
-		var repositories, installations, ids []int64
+		var changed bool
+		var ids []int64
 		for _, observation := range observations {
 			head, checkID := revision(observation)
-			if head.SHA != lease.HeadSHA {
+			if head.RepositoryID != commit.Subject.RepositoryID || head.SHA != lease.HeadSHA {
 				return &RefreshDeferredError{Until: now()}
 			}
-			installationID, ok := commit.InstallationFor(head.RepositoryID, fences)
-			if !ok {
-				return errors.New("commit observation repository has no matching access fence")
-			}
-			if _, ok := current[head]; !ok {
-				return &RefreshDeferredError{Until: now()}
-			}
-			changed, err := record(ctx, tx, commit.AppID, installationID, observation, at, 0)
+			appended, err := record(ctx, tx, commit.AppID, commit.InstallationID, observation, at, 0)
 			if err != nil {
 				return err
 			}
 			if lease.pendingThrough > 0 && checkID != 0 {
-				repositories = append(repositories, head.RepositoryID)
-				installations = append(installations, installationID)
 				ids = append(ids, checkID)
 			}
-			if changed && !slices.Contains(changes.Revisions, head) {
-				changes.Revisions = append(changes.Revisions, head)
-			}
+			changed = changed || appended
 		}
-		// Advance even unchanged checks, but only the exact attempts returned
-		// by this poll. One update covers the base and any installed fork.
+		// Advance even unchanged checks, but only the exact attempts returned by this poll.
 		if len(ids) != 0 {
 			if _, err := tx.ExecContext(ctx, `UPDATE github_commit_current c SET poll_through_position = $1
-				FROM unnest($2::bigint[], $3::bigint[], $4::bigint[]) AS seen(repo, installation, id)
-				WHERE c.app_id = $5 AND c.installation_id = seen.installation AND c.repository_id = seen.repo
+				FROM unnest($2::bigint[]) AS seen(id)
+				WHERE c.app_id = $3 AND c.installation_id = $4 AND c.repository_id = $5
 					AND c.head_sha = $6 AND c.event = 'check_run' AND c.entity_key = seen.id::text
-					AND c.poll_through_position < $1`, lease.pendingThrough, repositories, installations, ids, commit.AppID, lease.HeadSHA); err != nil {
+					AND c.poll_through_position < $1`, lease.pendingThrough, ids, commit.AppID, commit.InstallationID, commit.Subject.RepositoryID, lease.HeadSHA); err != nil {
 				return err
 			}
 		}
-		if len(changes.Revisions) != 0 {
-			return g.publication.Publish(ctx, tx, commit.AppID, changes)
+		if changed {
+			return g.publication.Publish(ctx, tx, commit.AppID, publication.Changes{
+				CIEvent: event, Revisions: []publication.Revision{{RepositoryID: commit.Subject.RepositoryID, SHA: lease.HeadSHA}},
+			})
 		}
 		return nil
 	})
