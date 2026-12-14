@@ -228,12 +228,12 @@ private theorem getOrdinaryFromWith_le {call call' : Call W} (h : Call.le call c
   | none => exact M.le_refl _
   | some property =>
     cases property with
-    | data .. => exact M.le_refl _
-    | accessor getter .. =>
+    | data _ _ _ _ => exact M.le_refl _
+    | accessor getter _ _ _ =>
       cases getter with
       | undef => exact M.le_refl _
       | _ => exact h _ _ _
-    | named .. => exact M.le_refl _
+    | named _ _ _ _ => exact M.le_refl _
 
 private theorem ordinaryPrimitiveStep_le {call call' : Call W} (h : Call.le call call') (a : Addr)
     (name : String) {next next' : M W Val} (hn : next ⊑ next') :
