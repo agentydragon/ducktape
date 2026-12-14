@@ -2980,6 +2980,8 @@ lean_proof_test(
     name = "reentry_tree_axioms_test",
     modules = ["Operations.ReentryTree"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.ReentryTree.Covered.installed",
+        "EsmSplit.Approaches.Operations.ReentryTree.Finish.runs",
         "EsmSplit.Approaches.Operations.ReentryTree.Walk.finish",
     ],
     deps = [":operations_reentry_tree"],
