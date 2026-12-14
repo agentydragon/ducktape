@@ -300,6 +300,15 @@ compare these counters by shared `resource` and budget `scope` (`installation` o
   impose a block, including successful responses with no quota remaining. One such response
   can defer many later requests.
 
+`agentplane_notifications_github_pr_api_wait_seconds` measures wall time from a shared
+resource's first budget deferral to its next admission in the same scope. The histogram
+groups completed waits by `resource`. It includes time between worker attempts, even across
+replicas or restarts. It omits requests admitted immediately and waits still in progress.
+A token mint or the first page can end the wait. Further pages do not add samples.
+
+Migration 50 adds nullable timestamps to the shared refresh rows. Leave them in place on
+rollback. During a mixed roll only upgraded replicas record waits.
+
 During a rolling upgrade, [maintenance](internal/sources/github/maintenance.go) seeds up to 100
 idle PR subscriptions per pass at startup and each minute, spreading first deadlines over the
 interval. On rollback leave the budget table in place and verify webhook-triggered delivery.

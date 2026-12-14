@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"hash/fnv"
+	"log/slog"
 	"strconv"
 	"time"
 
@@ -15,12 +16,12 @@ import (
 type prRequestBudgetKey struct{}
 
 type prRequestBudget struct {
-	state    *state.State
-	metrics  *reconciliationMetrics
-	resource string
-	appID    int64
-	spacing  time.Duration
-	burst    int
+	state   *state.State
+	metrics *reconciliationMetrics
+	lease   state.RefreshLease
+	appID   int64
+	spacing time.Duration
+	burst   int
 	// One admission per installation for each leased operation. Continuations still
 	// charge their pages one by one and still honor provider backoff.
 	started map[int64]bool
@@ -29,26 +30,32 @@ type prRequestBudget struct {
 func (b *prRequestBudget) Take(ctx context.Context, installationID int64) error {
 	decision, err := b.state.TakeAPIRequest(ctx, b.appID, installationID, b.spacing, b.burst, b.started[installationID])
 	if decision != "" {
-		b.metrics.apiRequests.Add(ctx, 1, requestLabels(b.resource, budgetScope(installationID), decision))
+		b.metrics.apiRequests.Add(ctx, 1, requestLabels(b.lease.Key.ResourceName(), budgetScope(installationID), decision))
 	}
-	if err == nil {
+	if err == nil && !b.started[installationID] {
 		b.started[installationID] = true
+		wait, waitErr := b.state.FinishAPIWait(ctx, b.lease, installationID)
+		if waitErr != nil {
+			slog.WarnContext(ctx, "Could not measure GitHub PR API wait", "resource", b.lease.Key.ResourceName(), "error", waitErr)
+		} else if wait > 0 {
+			b.metrics.apiWait.Record(ctx, wait.Seconds(), metric.WithAttributes(attribute.String("resource", b.lease.Key.ResourceName())))
+		}
 	}
 	return err
 }
 
 func (b *prRequestBudget) Block(ctx context.Context, installationID int64, until time.Time) error {
 	b.metrics.apiRateLimits.Add(ctx, 1, metric.WithAttributes(
-		attribute.String("resource", b.resource), attribute.String("scope", budgetScope(installationID))))
+		attribute.String("resource", b.lease.Key.ResourceName()), attribute.String("scope", budgetScope(installationID))))
 	return b.state.BlockAPIRequests(ctx, b.appID, installationID, until)
 }
 
-func (p *Provider) budgetOperation(ctx context.Context, key state.RefreshKey) context.Context {
+func (p *Provider) budgetOperation(ctx context.Context, lease state.RefreshLease) context.Context {
 	if ctx.Value(prRequestBudgetKey{}) == nil {
 		return ctx
 	}
 	return client.WithRequestBudget(ctx, &prRequestBudget{
-		metrics: p.metrics, resource: key.ResourceName(),
+		metrics: p.metrics, lease: lease,
 		state: p.state, appID: p.appID, spacing: p.prRequestSpacing, burst: p.prRequestBurst, started: make(map[int64]bool),
 	})
 }

@@ -106,8 +106,9 @@ func (k SubjectKey) refresh() (lease.Table, []any) {
 // RefreshLease is a claim on refreshing a shared row. Whoever holds it may call GitHub for the row and
 // record the outcome, until the claim expires or the row is invalidated.
 type RefreshLease struct {
-	Key  RefreshKey
-	held lease.Lease
+	Key   RefreshKey
+	held  lease.Lease
+	waits apiWaits
 	// Generation is the row's generation when claimed: an invalidating event moves it on.
 	Generation int64
 	// InstallationGeneration is the installation's generation when claimed, for an access row, and nil for a
@@ -145,10 +146,11 @@ type AccessFence struct {
 	InstallationGeneration int64
 }
 
-// RefreshDeferredError is a refresh that cannot go on now. The shared row owns the diagnostic, so only the time
-// to try again is carried.
+// RefreshDeferredError is a refresh that cannot go on now. The shared row owns the diagnostic.
 type RefreshDeferredError struct {
 	Until time.Time
+	// Set only on a budget denial. Zero identifies App discovery.
+	budgetInstallation *int64
 }
 
 func (e *RefreshDeferredError) Error() string { return "GitHub shared refresh deferred" }
@@ -164,6 +166,7 @@ type refreshRow struct {
 	nextAttempt     sql.NullTime
 	claim           uuid.NullUUID
 	claimUntil      sql.NullTime
+	waits           apiWaits
 
 	// Read the current installation generation alongside the grant it validates.
 	installationGeneration          int64
@@ -173,21 +176,21 @@ type refreshRow struct {
 }
 
 const refreshColumns = `generation, last_success_at, error_kind, error, error_since, error_observed_at, next_attempt,
-	claim, claim_until`
+	claim, claim_until, api_wait_since`
 
-const accessColumns = refreshColumns + `, validated_installation_generation, checked_at, valid_until,
+const accessColumns = refreshColumns + `, app_api_wait_since, validated_installation_generation, checked_at, valid_until,
 	(SELECT i.generation FROM github_installation i
 	 WHERE i.app_id = github_repository_access.app_id AND i.installation_id = github_repository_access.installation_id)`
 
 func (row *refreshRow) refreshDestinations() []any {
 	return []any{
 		&row.generation, &row.lastSuccessAt, &row.errorKind, &row.errorMessage, &row.errorSince,
-		&row.errorObservedAt, &row.nextAttempt, &row.claim, &row.claimUntil,
+		&row.errorObservedAt, &row.nextAttempt, &row.claim, &row.claimUntil, &row.waits.installation,
 	}
 }
 
 func (row *refreshRow) accessDestinations() []any {
-	return append(row.refreshDestinations(), &row.validatedInstallationGeneration, &row.checkedAt, &row.validUntil, &row.installationGeneration)
+	return append(row.refreshDestinations(), &row.waits.app, &row.validatedInstallationGeneration, &row.checkedAt, &row.validUntil, &row.installationGeneration)
 }
 
 func loadRefresh(ctx context.Context, q Querier, key RefreshKey) (refreshRow, error) {
@@ -357,7 +360,7 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 			return err
 		}
 		acquired = &RefreshLease{
-			Key: key, held: held, Generation: row.generation,
+			Key: key, held: held, Generation: row.generation, waits: row.waits,
 			SubjectGeneration: commitGeneration, HeadSHA: commitHeadSHA,
 		}
 		if _, ok := key.(AccessKey); ok {
