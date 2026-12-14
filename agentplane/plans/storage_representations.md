@@ -226,15 +226,28 @@ The 29-hour window includes scheduled backup and background maintenance.
 **December 14 rollout.** Both staging replicas of
 [History](https://github.com/agentydragon/ducktape/pull/24696) and
 [Sampler](https://github.com/agentydragon/ducktape/pull/24698) were ready by 18:40 UTC on
-revisions `c2d06cd` and `4b62b2d`, respectively. Compare post-rollout WAL per event at matching
-traffic over multiple checkpoints and a normal backup cycle.
+revisions `c2d06cd` and `4b62b2d`, respectively.
+
+Between 18:43:17 and 19:02:01 UTC, the primary generated 4.20 GiB of WAL (323 GiB/day at that
+interval's pace, versus the 91.6 GiB/day baseline). Top-level statements accounted for 41% of
+the bytes. History rose from 36.1 to 74.9 GiB/day and Sampler from 24.8 to 47.3 GiB/day in
+statement-attributed WAL. The interval included 449,319 full-page images and eight checkpoints,
+six requested. The WAL and statement counters kept their reset times and reported zero statement
+evictions.
+
+Statements inserting ordinary journal rows reported 272,476 rows in History and 45,809 in
+Sampler. The respective aggregate cursors advanced by 300,439 and 329,611. The Sampler-to-History
+export gap grew from 2,309 to 47,685 cursor positions. This short, busy interval measures
+observed write shapes and WAL cost. Repeat at comparable event volume, payload mix and checkpoint
+activity over a normal backup cycle to estimate the writer changes' effect on WAL.
 
 #### Verify archive recoverability
 
 Barman exhausted its multipart upload retries on the December 14 base backup. SeaweedFS reported
 no writable or free volumes for the staging backup collection at the time. The failed backup has
-metadata only. The PostgreSQL archiver last failed at 03:18 UTC and had no queued segments at
-18:43 UTC.
+metadata only. The PostgreSQL archiver last failed at 03:18 UTC. It archived 271 additional
+segments between the 18:43 and 19:02 samples with no new failures or queued segments at either
+sample.
 
 The Barman ObjectStore status reports December 13 at 05:13:45 UTC as both the last successful
 backup and the first recoverability point. The CNPG Cluster status leaves both fields empty.
