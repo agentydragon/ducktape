@@ -212,6 +212,36 @@ archive compression and replication.
 Use the largest contributors to choose the next write-path experiment. Compare identical
 workloads for WAL, stored bytes, append latency, recovery and replay before rollout.
 
+**December 14 staging baseline.** At 18:16 UTC, the primary had generated 111.5 GiB of WAL in
+29 h 14 min since its restart, averaging 3.8 GiB/h (91.6 GiB/day). Top-level statements account for
+82.7 GiB (74%). The statement counters started with the primary and reported zero evictions.
+A second sample 56 seconds later added 159 MiB. Use a longer window for capacity estimates.
+The 29-hour window includes scheduled backup and background maintenance.
+
+- History generated 43.9 GiB of attributed WAL, including 22.5 GiB inserting ordinary events,
+  6.6 GiB inserting packed blocks and 1.5 GiB deleting ordinary events. The current writer inserts
+  events before sealing their tail. Finish the [direct block writer](#avoid-writing-history-events-twice)
+  and compare WAL per new event at matching traffic.
+- Sampler generated 30.2 GiB of attributed WAL. The append-and-advance statement generated 13.3 GiB,
+  and the statement that packs and deletes the tail generated 8.0 GiB. Table counters recorded
+  10.9 million ordinary event inserts and about as many deletes. Both serving images still used
+  revision `7ad3e55`. Repeat the measurement after the [Sampler direct writer](https://github.com/agentydragon/ducktape/pull/24698)
+  deploys. The two HTTP-body insert statements generated 1.5 GiB combined. Evaluate body retention
+  against its own footprint and handoff requirements.
+- The cluster recorded 8.1 million full-page images and 376 checkpoints, including 100 requested,
+  with `wal_compression=off`. Measure full-page image bytes and vacuum/maintenance work in the
+  28.8 GiB outside top-level statement attribution. Test `wal_compression=lz4` at matched traffic
+  if full-page images dominate. Compare CPU, commit latency, raw WAL and compressed archive bytes.
+- The December 13 base backup completed in 2 h 25 min across 21.4 GiB of raw WAL segment address
+  space. The December 14 base backup failed. The Barman sidecar logged archive errors around the
+  failure. At sampling, the archiver was current with zero queued segments and about 1.1 GiB in
+  `pg_wal`. The active logical slot held about 45 MiB. CNPG still reported no first recoverability
+  point. Inspect the surviving Barman catalog and time an isolated restore through the oldest and
+  latest intended recovery points before widening the window. The [declared daily bases and one-day window](../../cluster/cdk8s/agentplane/db_backups.py)
+  are the emergency settings. Revisit the three-day goal once measured compressed archive bytes,
+  base sizes and SeaweedFS disk headroom can sustain it. The
+  [November inventory](../debug/2026_11_25_staging_storage.md) has a historical size breakdown.
+
 #### Rollout checks
 
 - Exercise both sampler choices with all three History policies. Include lost acknowledgements,
