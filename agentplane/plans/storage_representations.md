@@ -140,55 +140,86 @@ and is outside the native delta kinds that History settles.
 
 ### Make raw HTTP capture optional
 
-Propose **one deployment-wide policy for raw HTTP requests and responses**, off by default
-in production. Apply it to every [Sampler API](../sampler/settings.py) and every route,
-including OpenAI Responses (Lite and standard), Anthropic Messages and Chat Completions.
-Cover sampling, retries and every supported form of compaction. A route change must not
-silently enable capture.
+**Proposal.** Give the sampler and History independent settings for raw HTTP request and response bodies.
+Each setting covers all routes for Responses (Lite and standard), Anthropic Messages and Chat
+Completions, including retries and supported compaction calls. These settings do not govern
+native harness frames, the rest of the Session journal or provider-side `store`.
 
-For each API, verify that the sampler can check the active context and construct the next
-call from native items, request settings and durable outcomes alone. Preserve opaque items,
-tool call IDs and results, compaction state and aggregate context usage.
-The [request recipe](../sampler/internal/sessionstore/provider_request.go)
-already reconstructs equivalent JSON from shared content. A reconstructed request is distinct
-from a recording of what crossed the transport.
+| Service | Setting              | Effect                                                                                                                              |
+| ------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Sampler | Keep after export    | Preserve a local diagnostic copy until purge or Session deletion, regardless of History's policy.                                   |
+| Sampler | Release after export | Keep pending bytes until History acknowledges them, then promptly delete the local copy.                                            |
+| History | None                 | Commit the event and the decision to discard the body without storing its bytes.                                                    |
+| History | Duration             | Set an absolute expiry from capture time. Skip already expired bodies, stop serving at expiry and reclaim space in bounded batches. |
+| History | Indefinite           | Keep the body until explicit purge or Session deletion.                                                                             |
 
-Pin the policy on each new attempt so a restart or configuration change cannot turn
-a partial capture into an apparently complete exchange.
-Exclude credentials and authentication headers in every mode.
+For normal production, propose **release after export** in the sampler and **none** in History.
+When both choices are explicit, the deployment can skip capture at the source and save both
+the temporary write and the transfer. Pin that choice for the attempt. An unreachable History
+never implies a discard decision. With export disabled, choose local capture or no capture
+explicitly. There is no handoff to wait for.
 
-| Mode                  | Behavior                                                                                                                                                  |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Off                   | Parse in memory. Never persist raw HTTP bodies, even on error. Record a bounded failure category, status and request ID where available.                  |
-| Retain for a duration | Store diagnostics with an absolute expiry measured from capture. Stop serving expired bytes and delete them in bounded batches, even for active Sessions. |
-| Retain all            | Keep captured exchanges until explicit purge or Session deletion.                                                                                         |
+For time-limited debugging, pair **release after export** with a **duration**. History becomes
+the only place to inspect the exchange after handoff. Its time limit applies to its own copy.
+The sampler can hold pending bytes longer during an outage, or keep them indefinitely if
+configured to do so. These two settings alone cannot guarantee a deletion deadline across
+both stores.
 
-Apply the policy in the [shared HTTP transport](../sampler/internal/providerio/http.go),
-including [stream reads that overlap a database write](../sampler/internal/providerio/sse.go).
-Keep the evidence sink active for required observations and progress. Each adapter also
-reads non-success bodies into failure details. Test each API with a marker unique to the
-raw exchange, such as an SSE comment or an unrecognized error field. Check successful,
-truncated and failed responses. In every mode the marker must be absent from the journal,
-intent results and History. Only authorized debug reads may return it for a captured attempt
-before expiry.
+#### What crosses the service boundary
 
-Keep captured bytes outside the immutable export journal. Otherwise an expired exchange could
-still be readable from History or a retry of the same cursor could return different bytes.
-Link diagnostics to the attempt under the same Session authorization. Distinguish never
-captured, incomplete and expired in diagnostic reads. Define deletion lag, backup lifetime and
-restore behavior. Check error objects, tracing and proxy body logs for accidental extra copies.
-This policy is independent of provider-side `store` and of retiring exported journal entries.
+Today the [request recipe](../sampler/internal/sessionstore/provider_request.go) reconstructs
+equivalent JSON from shared content. Keep it for continuation and inspection. Avoid introducing
+a full request snapshot per call. The existing duplication starts with raw response chunks
+recorded as `provider_wire/received` and copied to History in the journal.
 
-Inventory the parsed stream and terminal audits too. Retaining the same HTTP body through
-those paths defeats the policy. Keep only the fields or references required for continuation,
-effect recovery, progress, source links and the promised history view. Verify partial tool
-calls, encrypted reasoning, compaction, malformed streams and crash recovery with capture off
-and after expiry. Never replay an effect with an unknown outcome.
+Store optional bytes separately from immutable events in each database. Keep a stable reference
+with the Session, attempt, direction, fragment order, capture time and digest. Transfer captured
+bytes alongside the referenced event. This lets each service remove its copy without rewriting
+a mixed compressed block, leaving cursor gaps or changing a replayed event. Preserve Session
+authorization for diagnostic reads. Distinguish never captured, incomplete, handed off,
+discarded and expired data. [FollowEvents](../sampler/api/sampler_admin.proto) should still
+serve the local journal during a History outage.
 
-Today's [evidence contract](../sampler/SPEC.md#evidence-and-continuation) promises received bytes,
-including incomplete SSE tails. Version the affected reads and export contract first. Deploy
-readers that understand absent diagnostics before changing writers. Keep old evidence readable
-and require a separate decision on any historical purge.
+#### When the sampler can release bytes
+
+1. Commit a pending body and its reference together in the sampler. Keep serving turns during
+   a History outage and retry export independently. Monitor pending bytes and oldest pending age.
+2. In [History append](../history_service/internal/storage/store.go), commit the reference and
+   either the body or the decision to discard it in the same transaction as cursor advancement.
+   Pin the decision on first acceptance. Replaying the same event cannot extend expiry or
+   resurrect discarded bytes. Reject conflicting content.
+3. Extend the [ingress contract](../history_service/api/ingress/session_ingress.proto) so the
+   intended destination confirms this guarantee for the acknowledged prefix. With release
+   enabled, record that progress durably and start bounded cleanup immediately. A lost reply
+   leaves bytes pending until reconnect confirms the committed prefix. A newer acknowledgement
+   can cover a concurrent exporter's writes. Never release on send or on an acknowledgement
+   from an older receiver that only promises journal delivery.
+4. Keep the [existing export checkpoint](../sampler/historyexport/exporter.go) for complete
+   snapshots. It advances only after the stream succeeds and the announced metadata is covered.
+   Waiting for that checkpoint alone can strand bodies during a long backlog. A restart between
+   acknowledgement and cleanup must resume cleanup without waiting for another model turn.
+
+If History is restored behind the released prefix, replay the immutable events and report
+unavailable diagnostics explicitly. A missing body must never cause a provider or tool call
+to run again. Define backup retention and check expiry on restore. A change of destination
+cannot inherit another receiver's acknowledgement.
+
+#### Checks before enabling release
+
+- Exercise both sampler choices with all three History policies. Include lost acknowledgements,
+  concurrent exporters, partial batches, restart, expiry during an active Session, an outage
+  longer than the retention period, independent restores and deletion. Verify each store separately.
+- Cover the [shared transport](../sampler/internal/providerio/http.go), [overlapping reads](../sampler/internal/providerio/sse.go)
+  and each adapter's HTTP error handling. Use a marker unique to the raw exchange, such as an
+  SSE comment or unrecognized error field. Only authorized diagnostic reads in stores that still
+  retain the body may return it. Check parsed events, intent results, projections, traces and
+  proxy logs for extra copies. Exclude credentials and authentication headers in every mode.
+- With no raw bytes available, verify context reconstruction, signed or encrypted items, partial
+  tool calls, compaction, aggregate usage and crash recovery. Preserve effect outcomes, progress
+  and source links. Exercise malformed streams and incomplete SSE tails.
+- Today's [evidence contract](../sampler/SPEC.md#evidence-and-continuation) promises received
+  bytes. Deploy readers and receivers that understand the new contract before changing writers.
+  Keep existing evidence readable. Any historical purge requires a separate decision.
 
 ### Remove redundant response capture
 

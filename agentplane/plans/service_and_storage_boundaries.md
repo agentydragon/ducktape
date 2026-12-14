@@ -1242,15 +1242,19 @@ required body with references from distinct observations.
 
 **Proposed production policy for the central sampler.** Keep the native items and request
 settings needed to check and continue a thread, including opaque reasoning or compaction items.
-Keep effect outcomes and the source links needed for recovery and the Thread view. Use one
-deployment-wide policy for raw HTTP request and response capture across Responses, Anthropic
-Messages and Chat Completions. A Session must still resume, settle pending work and
-show its history if no HTTP capture ever existed. Review [off, time-limited and indefinite
-capture](storage_representations.md#make-raw-http-capture-optional) separately from the lifetime
-of the Session journal. Native harness protocol frames need their own review.
+Keep effect outcomes and the source links needed for recovery and the Thread view. The Session
+must resume and remain readable even if no HTTP diagnostics survive.
 
-For events we decide to retain and export, the choice of a long-term owner changes which
-outages an old read can tolerate. None of these options requires exporting debug bodies.
+For raw HTTP bodies, [review two independent retention settings](storage_representations.md#make-raw-http-capture-optional)
+across all sampler APIs. The sampler can keep its copy or release it once History confirms
+handoff. History can discard the body at ingestion, retain it for a duration or keep it
+indefinitely. For example, after handoff only History might hold the raw response and the
+sampler would still have everything needed to run the next turn. Keep diagnostic bytes
+separate from the journal so expiry leaves cursors and source links intact.
+
+**The broader journal ownership question remains open.** Releasing HTTP bodies does not
+authorize deleting whole event blocks, parsed observations or native harness frames.
+For the rest of the journal, compare which outages each option lets an old read tolerate.
 
 - **Keep both copies.** The producer can serve old cursors and repopulate History independently
   while it retains the journal. Price the extra writes, backups and coordinated deletion.
