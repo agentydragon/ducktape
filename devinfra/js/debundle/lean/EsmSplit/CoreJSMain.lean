@@ -1,6 +1,5 @@
 module
 
-public import EsmSplit.CoreJS.Fragment
 public import EsmSplit.CoreJS.LinkedInput
 public import EsmSplit.CoreJS.LinkedInputCensus
 public import EsmSplit.CoreJS.Run
@@ -37,7 +36,7 @@ private def runAst (evaluator : CoreJS.Evaluator) (file : String) (runtime : Opt
 private def run (evaluator : CoreJS.Evaluator) : List String → IO UInt32
   | ["--ast", file] => runAst evaluator file none
   | ["--ast-ecmascript", file] => runAst evaluator file (some CoreJS.ECMAScriptStartup.world)
-  | args => CoreJS.main args evaluator
+  | args => CoreJS.main args
 
 /-- `--machine` first runs the programs on the frame-stack machine instead of the evaluator. -/
 def main (args : List String) : IO UInt32 := do
