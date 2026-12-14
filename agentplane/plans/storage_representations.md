@@ -170,8 +170,9 @@ WAL volume, vacuum progress and remaining space on both database volumes before 
   expired fragment. Check that both journals agree on the digest of the original bytes.
 - Verify that no eligible inline bodies, unexplained skips or pending legacy exports remain.
   Inventory detached formats separately. Once no live reader, stored row or supported rollback
-  depends on them, remove both temporary commands, the guard, conversion tests, obsolete schema
-  and compatibility paths. Keep a compatible restore image for older backups.
+  depends on them, remove both temporary commands, the Job renderer and guard publisher,
+  the guard, conversion tests, obsolete schema and compatibility paths. Keep a compatible
+  restore image for older backups.
 
 If History is restored behind the released prefix, replay the immutable events and report
 unavailable diagnostics explicitly. A missing body must never cause a provider or tool call
