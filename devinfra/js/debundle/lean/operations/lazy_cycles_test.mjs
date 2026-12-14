@@ -78,6 +78,20 @@ test("entering the cycle at a.mjs runs b.mjs first, which the schedule check ref
   refused("two_module", "two-module-entered-early", twoModule(["a.mjs"]), /source order|cannot exchange/);
 });
 
+test("an earlier consumer chooses the cycle entry before the facade reaches its bare imports", async () => {
+  // Both layouts put b before a in the facade. The result module reads only
+  // isA, but needs a bare request for b first to preserve the two log writes.
+  const viaResult = (requests) => {
+    const [{ imports, moves }] = twoModule(["result.mjs", "b.mjs", "a.mjs"]);
+    return batch(imports, [...moves, move("result.mjs", [5], requests)]);
+  };
+  const out = accepted("two_module", "indirect", viaResult(["b.mjs", "a.mjs"]));
+  const { log, result } = await import(path.join(out, "entry.mjs"));
+  assert.deepEqual(log, ["a ready", "b ready"]);
+  assert.equal(result, true);
+  refused("two_module", "indirect-reversed", viaResult(["a.mjs", "b.mjs"]), /source order|cannot exchange/);
+});
+
 test("a declared list that omits a dependency is refused, never extended", () => {
   refused(
     "two_module",

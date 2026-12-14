@@ -1856,18 +1856,17 @@ routes.push(
     /^\/upstream\/environments\/v1\/environments:batchGetResourceSummaries$/,
     (_match, _query, _signal, request) => {
       if (!request) throw new Error("Missing resource summary request");
-      const { targets } = fromJson(BatchGetEnvironmentResourceSummariesRequestSchema, JSON.parse(request) as JsonValue);
+      const { environments } = fromJson(
+        BatchGetEnvironmentResourceSummariesRequestSchema,
+        JSON.parse(request) as JsonValue
+      );
       return toJson(
         BatchGetEnvironmentResourceSummariesResponseSchema,
         create(BatchGetEnvironmentResourceSummariesResponseSchema, {
-          items: targets.map((target) => {
-            const sandbox = SANDBOXES.find(
-              ({ target: candidate }) =>
-                candidate?.uid === target.uid &&
-                candidate.namespace === target.namespace &&
-                candidate.name === target.name
-            );
-            if (!sandbox) return { target, status: ResourceStatus.NOT_FOUND };
+          items: environments.map(({ uid }) => {
+            const sandbox = SANDBOXES.find((item) => item.target?.uid === uid);
+            if (!sandbox?.target) return { target: { uid }, status: ResourceStatus.NOT_FOUND };
+            const target = sandbox.target;
             const resources = visualResources(sandbox);
             return {
               target,
@@ -1905,7 +1904,7 @@ routes.push(
   ],
   [
     "POST",
-    /^\/sandboxes\/([^/]+)\/sessions$/,
+    /^\/environment-uids\/([^/]+)\/sessions$/,
     (_match, _query, _signal, body) => {
       if (!queueCreateResponses || body === undefined)
         throw new Error("No queued Session Create fixture is configured");
@@ -2583,14 +2582,14 @@ routes.unshift(
     /^\/upstream\/environments\/v1\/environment-uids\/([^/]+):identity$/,
     (match, _query, _signal, body) => {
       const sandbox = SANDBOXES.find((item) => item.target?.uid === decodeURIComponent(match[1]));
-      const request = body ? (JSON.parse(body) as { identityUid?: string }) : {};
+      const request = body ? (JSON.parse(body) as { actingIdentity?: { uid: string } }) : {};
       if (!sandbox?.target) return Response.json({ code: 5, message: "environment not found" }, { status: 404 });
       if (sandbox.observedState?.stopStage !== "Stopped")
         return Response.json({ code: 9, message: "spec.identity changes only while nothing runs" }, { status: 400 });
-      const identity = request.identityUid
-        ? identities.find((item) => item.identity?.uid === request.identityUid)?.identity
+      const identity = request.actingIdentity?.uid
+        ? identities.find((item) => item.identity?.uid === request.actingIdentity?.uid)?.identity
         : undefined;
-      if (request.identityUid && !identity)
+      if (request.actingIdentity?.uid && !identity)
         return Response.json({ code: 9, message: "Expected the exact test Identity" }, { status: 400 });
       if (identity?.name === "git-origin-identity") {
         sandbox.observedState.stopStage = "";
@@ -2743,9 +2742,9 @@ routes.unshift(
     /^\/upstream\/egress\/v1\/decisions:watch$/,
     (_match, query, signal) => {
       const identity = identities.find(
-        (item) => item.identity?.uid === query.get("filter.exactIdentity.uid")
+        (item) => item.identity?.uid === query.get("filter.identitySelector.uid")
       )?.identity;
-      if (!identity?.uid || query.get("filter.exactIdentity.uid") !== identity.uid) {
+      if (!identity?.uid || query.get("filter.identitySelector.uid") !== identity.uid) {
         return Response.json({ code: 3, message: "Expected the exact test Identity" }, { status: 400 });
       }
       return window.matchMedia("(max-width: 600px)").matches
@@ -2914,11 +2913,12 @@ routes.unshift(
           toJson(
             GetActionPolicyResponseSchema,
             actionPolicy(
-              query.has("identity.uid")
+              query.has("identitySelector.uid")
                 ? {
                     name:
-                      identities.find((item) => item.identity?.uid === query.get("identity.uid"))?.identity?.name ?? "",
-                    uid: query.get("identity.uid") ?? "",
+                      identities.find((item) => item.identity?.uid === query.get("identitySelector.uid"))?.identity
+                        ?.name ?? "",
+                    uid: query.get("identitySelector.uid") ?? "",
                   }
                 : { namespace: query.get("subject.namespace") ?? "", name: query.get("subject.name") ?? "" }
             )

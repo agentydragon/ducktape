@@ -16,6 +16,15 @@ from agentplane_m_kubernetesroleset_crds.works.allegedly.m.agentplane import (
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet, PolicySetSpec, PolicySetSpecForProvider
 from cdk8s import ApiObjectMetadata, App, Chart, Duration
 from cdk8s_plus_34 import DeploymentStrategy, PercentOrAbsolute, ServiceAccount
+from cilium_crds.io.cilium import (
+    CiliumNetworkPolicySpecEgress,
+    CiliumNetworkPolicySpecEgressToEndpoints,
+    CiliumNetworkPolicySpecEgressToPorts,
+    CiliumNetworkPolicySpecEgressToPortsPorts,
+    CiliumNetworkPolicySpecEgressToPortsPortsProtocol,
+    CiliumNetworkPolicySpecEgressToPortsRules,
+    CiliumNetworkPolicySpecEgressToPortsRulesHttp,
+)
 from cnpg_cluster_crds.io.cnpg.postgresql import ClusterSpecPrimaryUpdateMethod
 from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetCreationPolicy,
@@ -78,10 +87,12 @@ from cluster.cdk8s.agentplane import (
     actions,
     app as app_component,
     app_settings,
+    central_sampler,
     command_sandbox,
     electric,
     environment_firecracker,
     environment_vm,
+    history_service,
     kubernetes_account_ref,
     llm_ingress,
     mcp_edge,
@@ -161,6 +172,7 @@ from cluster.cdk8s.haku import namespace as haku_namespace, ui_egress as haku_ui
 from cluster.cdk8s.haku_gitlab_ci import egress_gateway, runner as haku_gitlab_ci
 from cluster.cdk8s.litellm.secrets import ANTHROPIC_API_KEY
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.providers.agentplane.identity import Identity
 from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule, follow_git_credentials
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
@@ -781,7 +793,7 @@ def environment() -> Environment:
             provider_retry_max_backoff_seconds=30,
             provider_capacity_retry_window_seconds=600,
             provider_attempt_budget=10,
-            history_export_page_entries=64,
+            history_export_page_entries=512,
             history_export_pages_per_turn=4,
             actions=ActionsConfig(
                 target=actions.service(STAGING_NAMESPACE).authority,
@@ -897,6 +909,9 @@ def environment() -> Environment:
             lease_seconds=60,
         ),
         settle_deltas=True,
+        history_commit_entry_limit=512,
+        history_commit_byte_limit=4 << 20,
+        history_frame_queue_limit=16,
         history_event_block_writes=True,
         history_http_body_retention="7d",
         history_http_body_gc_batch_size=1000,
@@ -1062,6 +1077,44 @@ ASSIGNABLE_GRANTS: tuple[KubernetesGrant, ...] = (
 )
 
 
+def _allow_http_body_job_mimir_queries(chart: Chart, env: Environment) -> None:
+    gateway = mimir.GATEWAY
+    query = CiliumNetworkPolicySpecEgress(
+        to_endpoints=[CiliumNetworkPolicySpecEgressToEndpoints(match_labels=gateway.pods.cilium)],
+        to_ports=[
+            CiliumNetworkPolicySpecEgressToPorts(
+                ports=[
+                    CiliumNetworkPolicySpecEgressToPortsPorts(
+                        port=str(gateway.pod_port), protocol=CiliumNetworkPolicySpecEgressToPortsPortsProtocol.TCP
+                    )
+                ],
+                rules=CiliumNetworkPolicySpecEgressToPortsRules(
+                    # Cilium matches Envoy's :path header, which includes the query string.
+                    http=[
+                        CiliumNetworkPolicySpecEgressToPortsRulesHttp(
+                            method="^GET$", path=r"^/prometheus/api/v1/query(\?.*)?$"
+                        )
+                    ]
+                ),
+            )
+        ],
+    )
+    # The manual Jobs retain their serving workload's labels for existing DNS and database rules.
+    for service in (central_sampler.service(env.namespace), history_service.service(env.namespace)):
+        name = f"http-body-monitor-{service.name}"
+        NetworkPolicy(
+            chart,
+            name,
+            metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
+            endpoint_selector=service.pods.selector
+            | {
+                "agentplane.allegedly.works/http-body-monitor": "true",
+                "io.cilium.k8s.policy.serviceaccount": service.name,
+            },
+            egress=[query],
+        )
+
+
 def chart(app: App, env: Environment = ENV) -> Chart:
     chart = environment_chart(
         app,
@@ -1075,12 +1128,16 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             primary_update_method=ClusterSpecPrimaryUpdateMethod.SWITCHOVER,
             resize_in_use_volumes=True,
             log_min_duration_statement="1s",
+            http_body_monitor=True,
+            # Trial LZ4 WAL compression for staging's raw WAL; keep checkpoint settings unchanged.
+            wal_compression="lz4",
         ),
         environment_template_name=POD_TEMPLATE,
         environment_tools_image=_ENVIRONMENT_TOOLS_IMAGE,
         environment_runtime_key_files=(_BUILDBUDDY_KEY,),
         egress_upstream_ca_secret=PLAID_POSTGRES_CA_COPY,
     )
+    _allow_http_body_job_mimir_queries(chart, env)
     EnvironmentSandboxTemplate(
         chart,
         "runner-template-ssd",

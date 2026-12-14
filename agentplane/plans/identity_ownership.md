@@ -84,18 +84,20 @@ successor inherits none of them. None of them blocks `DeleteIdentity`.
 
 ### Three delete checks that disagree
 
-| Check              | Policy Controller | Identity page, list row | Sandbox dialog "delete identity too"  |
-| ------------------ | ----------------- | ----------------------- | ------------------------------------- |
-| Flux label         | refuses           | blocks                  | blocks                                |
-| Unowned binding    | refuses           | blocks                  | blocks                                |
-| WorkloadCredential | refuses           | **cannot see**          | **cannot see**                        |
-| Sandbox naming it  | —                 | —                       | blocks (except the one being deleted) |
-| Session naming it  | —                 | —                       | blocks, by **name**, any state        |
+| Check              | Policy Controller | Identity page, list row | Sandbox dialog "delete identity too"      |
+| ------------------ | ----------------- | ----------------------- | ----------------------------------------- |
+| Flux label         | refuses           | blocks                  | blocks                                    |
+| Unowned binding    | refuses           | blocks                  | blocks                                    |
+| WorkloadCredential | refuses           | **cannot see**          | **cannot see**                            |
+| Sandbox naming it  | —                 | —                       | blocks (except the one being deleted)     |
+| Session naming it  | —                 | —                       | UID exact; missing UID is unknown by name |
 
-The browser cannot read WorkloadCredentials, so it offers deletes the controller refuses whenever a
-workload runs. The dialog matches Sessions by name although Sessions pin a UID, so Sessions of an
-earlier same-name incarnation also block (from [`references.ts`](../app/frontend/identities/references.ts);
-not observed). None of the checks is atomic with creating a reference.
+The browser cannot read WorkloadCredentials, so its local reference scan can miss a running workload
+that the controller will refuse. The current Session scan matches `identity.uid`; only a Session
+without a UID falls back to the name, and the UI labels that reference "unknown Identity UID"
+([`references.ts`](../app/frontend/identities/references.ts)). A known earlier same-name incarnation
+does not block the current Identity. This scan is advisory; the final UID-targeted delete is still
+checked by PolicyService. None of the client-side checks is atomic with creating a reference.
 
 ### What deleting does
 
@@ -139,6 +141,27 @@ Session cannot act. The proposed guard requires every running Environment hostin
 to a Session to match its exact Identity UID. Apply it to every attachment, including when a
 stopped Environment restarts. A central Session with zero attachments still needs the same
 guarantee for direct calls.
+
+### What each binding authorizes
+
+**Clarified 2026-12-14.** Suppose a Session bound to Identity I submits an Action
+and runs a command that fetches a private repository.
+
+- **Session binding.** Actions and other Agentplane services evaluate requests on the
+  Session's behalf under I's current grants and approval rules, even without an executor.
+  [Acting as I](../docs/adr_environment_rules.md) includes executing commands on compute
+  bound to the same Identity UID. It does not by itself authorize rebinding that compute.
+- **Compute binding.** When the command contacts the repository, the local proxy presents
+  the workload's SVID to the central egress proxy. The proxy resolves the authenticated
+  workload through its [registration](../docs/workload_authentication.md#workload-registrations)
+  to I and applies I's current egress rules, including any permitted credential substitution.
+
+On host replacement, check the new compute's binding against each Session before it runs
+there. Reattaching a workspace or harness store confers no authority.
+
+**Open question.** Agentplane services and the egress proxy use the same Identity object
+today. Should they ever use separate Identities? If so, specify when a Session authorized
+to execute on a host may use that host's egress grants through the commands it runs.
 
 ### Changing Identity together
 
@@ -413,10 +436,13 @@ the Identity alone does not serialize references held in Kubernetes and Dispatch
 The identity page and list dry-run `DeleteIdentity` (`validate_only`, see its RPC comment) when the
 confirm dialog opens; the controller's reasons are the only rule the app shows (operator-verified on
 staging, 2026-11-26). A refusal describes the operation, so it is not a field on `Identity`. The Sandbox
-delete dialog's "delete identity too" should use the dry run too and drop its name-matched Session
-check. The concurrent-reference race stays advisory until the database holds the claims, as the
-[operator UI plan](identity_and_kubernetes_accounts.md#operator-ui) accepts. The `orchestration_v1`
-rollback check moves into the same rule.
+delete dialog still makes a fresh client-side reference scan before issuing its UID-targeted delete;
+the delete itself is rechecked by PolicyService, but the dialog does not request `validate_only`
+first. Its Session scan uses exact UIDs and keeps a conservative, labeled name fallback only when a
+retained Session has no UID. Decide whether that legacy warning should continue to block the cleanup
+choice; do not infer a UID from the current name. The concurrent-reference race stays advisory until
+the database holds the claims, as the [operator UI plan](identity_and_kubernetes_accounts.md#operator-ui)
+accepts. The `orchestration_v1` rollback check moves into the same rule.
 
 ## 4. Agent teardown
 
@@ -478,8 +504,9 @@ that relationship, or which existing grant and revoke RPCs the Actions use.
 
 ## Follow-ups
 
-- Sandbox delete dialog: use the dry run for "delete identity too" (decision 3); retire the
-  name-matched Session check.
+- Sandbox delete dialog: use the dry run for "delete identity too" (decision 3); review whether the
+  labeled missing-UID Session fallback should block cleanup. Known Session UIDs are already matched
+  exactly; never resolve a retained name to a successor.
 - File nodes for rule enforcement, the Session stop state, the bind/unbind operations, the use-time
   check at the execution service and the teardown owner. The reference tables above are the first input to
   [`RECORD_COLOCATION_DESIGN`](task_dag.md#record_colocation_design--which-records-share-a-database-or-service)

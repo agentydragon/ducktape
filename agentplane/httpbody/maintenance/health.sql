@@ -1,5 +1,5 @@
 -- Read on the staging primary with psql -XAtq -v ON_ERROR_STOP=1.
--- The oldest input timestamp covers the external disk readings too.
+-- The caller supplies the observation time and validates disk freshness.
 WITH slots AS (
     SELECT s.slot_type, s.restart_lsn, r.replay_lsn,
            (s.active AND s.wal_status IN ('reserved', 'extended')
@@ -17,6 +17,8 @@ WITH slots AS (
     FROM slots
 )
 SELECT json_build_object(
+    'primary', CASE WHEN NOT pg_is_in_recovery() THEN
+        inet_server_addr()::text || '/' || extract(epoch FROM pg_postmaster_start_time())::text END,
     'updated_at', :'observed_at'::timestamptz,
     'free_bytes', :'free_bytes'::bigint,
     'archive_free_bytes', :'archive_free_bytes'::bigint,

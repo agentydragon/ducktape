@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 
+	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance"
 	"github.com/agentydragon/ducktape/agentplane/journalstats"
 	statspb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
 
@@ -185,7 +186,9 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		ingressOptions.HTTPBodyRetention = &policy
 	}
 	// Readers apply the same capture-time window as the ingress cleanup worker.
-	history := storage.NewStore(readDB, storage.Options{HTTPBodyRetention: ingressOptions.HTTPBodyRetention})
+	history := storage.NewStore(readDB, storage.Options{
+		HTTPBodyRetention: ingressOptions.HTTPBodyRetention, HTTPBodySamplerActor: c.Ingress.SamplerServiceActor,
+	})
 	service := rpc.NewService(rpc.Options{
 		Access:         resolve,
 		Reader:         &reads.Reader{DB: readDB, History: history, NativeFrameReadBatchSize: c.NativeFrameReadBatchSize},
@@ -218,6 +221,11 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	// Runner writes resolve a live workload SVID; central sampler writes use their exact service actor.
 	pushRule := auth.AnySubject(svids)
 	if c.Ingress.SamplerServiceActor != "" {
+		maintenance, err := auth.Services([]string{c.Ingress.SamplerServiceActor})
+		if err != nil {
+			return fmt.Errorf("configure HTTP body maintenance caller: %w", err)
+		}
+		methods[session_ingresspb.HTTPBodyMaintenance_GetHTTPBodyHandoff_FullMethodName] = maintenance
 		if pushRule, err = pushRule.AllowServiceCallers([]string{c.Ingress.SamplerServiceActor}); err != nil {
 			return fmt.Errorf("configure sampler service caller: %w", err)
 		}
@@ -251,8 +259,14 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		}
 	}
 	ingressHistory := storage.NewStore(ingressDB, ingressOptions)
+	session_ingresspb.RegisterHTTPBodyMaintenanceServer(server, &ingress.HTTPBodyMaintenance{
+		History: history, RequestTimeout: seconds(c.RequestTimeoutSeconds),
+	})
 	session_ingresspb.RegisterSessionJournalIngressServer(server, &ingress.Service{
 		History:             ingressHistory,
+		CommitEntryLimit:    c.Ingress.CommitEntryLimit,
+		CommitByteLimit:     c.Ingress.CommitByteLimit,
+		FrameQueueLimit:     c.Ingress.FrameQueueLimit,
 		SamplerServiceActor: c.Ingress.SamplerServiceActor,
 		SilenceLimit:        ingressSilenceLimit,
 	})
@@ -321,6 +335,13 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "settle-history" {
 		if err := runSettleHistory(ctx, os.Args[2:]); err != nil {
 			slog.Error("History settlement backfill stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "monitor-http-body-prune" {
+		if err := maintenance.RunMonitor(ctx, os.Args[2:]); err != nil {
+			slog.Error("HTTP body cleanup monitor stopped", "error", err)
 			os.Exit(1)
 		}
 		return

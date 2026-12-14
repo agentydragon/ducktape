@@ -213,6 +213,36 @@ func TestPRRequestBudgetPersistsDebtAndLetsAnAdmittedCollectionFinish(t *testing
 	requireBudgetCount(t, data, apiRequestsMetric, "pull_request_review", "installation", "admitted", 4)
 	requireBudgetCount(t, data, apiRequestsMetric, "pull_request_review", "installation", "local_pacing", 1)
 	requireBudgetCount(t, data, apiRateLimitsMetric, "pull_request_review", "installation", "", 0)
+
+	// Another denial must not restart the wait. Simulate elapsed time rather
+	// than sleeping, then admit a new process with a cold token cache.
+	postgres.Exec(t, h.db, `
+		UPDATE github_review_refresh SET api_wait_since = api_wait_since - interval '90 seconds'
+			WHERE subject_key = '8';
+		UPDATE subscription SET next_attempt = now() WHERE github_subject_key = '8'`)
+	if worked, err := second.ProcessOne(t.Context()); err != nil || !worked || h.fake.Total() != before {
+		t.Fatalf("repeated deferral = %v, %v, requests = %d", worked, err, h.fake.Total()-before)
+	}
+	if _, ok := metrics.Collect(t, reader)[apiWaitMetric]; ok {
+		t.Fatal("unexpected wait sample before readmission")
+	}
+	h.restart()
+	postgres.Exec(t, h.db, `
+		UPDATE github_pr_api_budget SET request_clock = now();
+		UPDATE subscription SET next_attempt = now() WHERE github_subject_key = '8'`)
+	h.reconcileAll(h.claim())
+	histogram := metrics.Collect(t, reader)[apiWaitMetric].Data.(metricdata.Histogram[float64])
+	labels := attribute.NewSet(attribute.String("resource", "pull_request_review"))
+	if len(histogram.DataPoints) != 1 {
+		t.Fatalf("wait samples = %+v, want only reviews", histogram.DataPoints)
+	}
+	point := histogram.DataPoints[0]
+	if !point.Attributes.Equals(&labels) || point.Count != 1 || point.Sum < 90 || point.Sum > 120 {
+		t.Fatalf("wait = %+v, want one review wait from the first denial", point)
+	}
+	if waiting := postgres.Count(t, h.db, "SELECT count(*) FROM github_review_refresh WHERE api_wait_since IS NOT NULL"); waiting != 0 {
+		t.Fatal("readmitted review kept its wait marker")
+	}
 }
 
 func TestPRBudgetSharesProviderBackoffAcrossResourcesInOneInstallation(t *testing.T) {

@@ -25,6 +25,10 @@ func (s *Service) GetActionPolicy(ctx context.Context, request *action_servicepb
 		viewer = policyview.Operator
 	}
 	account, identity := request.GetSubject(), request.GetIdentity()
+	selector := request.GetIdentitySelector()
+	if selector != nil && (identity != nil || account != nil) {
+		return nil, invalidRequest("set only one policy selector")
+	}
 	switch {
 	case account != nil && identity != nil:
 		return nil, invalidRequest("set only one of subject (ServiceAccount) and identity")
@@ -33,13 +37,17 @@ func (s *Service) GetActionPolicy(ctx context.Context, request *action_servicepb
 			return nil, invalidRequest("subject must set a valid ServiceAccount namespace and name")
 		}
 		subject = reader.ServiceAccount{Namespace: account.GetNamespace(), Name: account.GetName()}
-	case identity != nil:
-		uid, err := uuid.Parse(identity.GetUid())
-		if (identity.GetName() != "" && len(validation.IsDNS1123Subdomain(identity.GetName())) != 0) || err != nil || uid == uuid.Nil || uid.String() != identity.GetUid() {
+	case identity != nil || selector != nil:
+		raw := identity.GetUid()
+		if selector != nil {
+			raw = selector.GetUid()
+		}
+		uid, err := uuid.Parse(raw)
+		if (identity.GetName() != "" && len(validation.IsDNS1123Subdomain(identity.GetName())) != 0) || err != nil || uid == uuid.Nil || uid.String() != raw {
 			return nil, invalidRequest("identity needs a canonical UUID and any supplied name must be valid")
 		}
 		if identity.GetName() == "" {
-			subject = s.policy.Rules.IdentityByUID(identity.GetUid())
+			subject = s.policy.Rules.IdentityByUID(raw)
 		} else {
 			subject = reader.Identity{Name: identity.GetName(), UID: identity.GetUid()}
 		}

@@ -55,7 +55,10 @@ oci_image(
 py_library(
     name = "settings",
     srcs = ["settings.py"],
-    visibility = ["//cluster/cdk8s:__pkg__"],
+    visibility = [
+        "//agentplane/system_tests/deployment:__pkg__",
+        "//cluster/cdk8s:__pkg__",
+    ],
     deps = [
         "//agentplane/net/peertls:config",
         "@pypi//pydantic",

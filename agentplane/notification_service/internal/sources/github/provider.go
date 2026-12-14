@@ -166,7 +166,7 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 func (p *Provider) refreshResource(ctx context.Context, key githubstate.ResourceKey, subject githubstate.SubjectKey, refresh func(context.Context, githubstate.RefreshLease) error) (*time.Time, error) {
 	lease, err := p.state.Acquire(ctx, key)
 	if err == nil && lease != nil {
-		err = refresh(p.budgetOperation(ctx, lease.Key), *lease)
+		err = refresh(p.budgetOperation(ctx, *lease), *lease)
 	}
 	var deferred *githubstate.RefreshDeferredError
 	if errors.As(err, &deferred) {

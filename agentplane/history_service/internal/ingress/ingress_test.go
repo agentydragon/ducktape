@@ -91,7 +91,7 @@ func serveIngress(t *testing.T, service *Service) testIngress {
 func newService(t *testing.T, silenceLimit time.Duration) (*Service, *sql.DB) {
 	t.Helper()
 	db := postgres.Open(t, integrationDatabase.URL)
-	return &Service{History: storage.NewStore(db, storage.Options{SettleDeltas: true}), SilenceLimit: silenceLimit}, db
+	return &Service{CommitEntryLimit: 128, CommitByteLimit: 1 << 20, FrameQueueLimit: 16, History: storage.NewStore(db, storage.Options{SettleDeltas: true}), SilenceLimit: silenceLimit}, db
 }
 
 // call is a journal writer's Push call: frames go out as the test sends them, and acknowledgements are read back.

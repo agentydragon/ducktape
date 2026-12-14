@@ -77,16 +77,16 @@ theorem step_under (h : Hooks W) (c : Config) (k : List Frame) (hc : c.finished?
      funext a
      simp [Next.over, Config.under, List.append_assoc])
 
-theorem run_zero (c : Config) : (run 0 c : M W Ret) = outOfFuel := by
+theorem run_zero (c : Config) : (run false 0 c : M W Ret) = outOfFuel := by
   unfold run; rfl
 
 theorem run_succ_of_finished {c : Config} {r : M W Ret} (hc : c.finished? = some r) (n : Nat) :
-    run (n + 1) c = r := by
-  unfold run; rw [hc]
+    run false (n + 1) c = r := by
+  unfold run; rw [Config.stop?_false, hc]
 
 theorem run_succ_of_none {c : Config} (hc : c.finished? = (none : Option (M W Ret))) (n : Nat) :
-    (run (n + 1) c : M W Ret) = step (hooks n) c >>= run n := by
-  unfold run; rw [hc]; rfl
+    (run false (n + 1) c : M W Ret) = step (hooks n) c >>= run false n := by
+  unfold run; rw [Config.stop?_false, hc]; rfl
 
 theorem Config.finished?_under {c : Config} (hc : c.finished? = (none : Option (M W Ret))) (k : List Frame) :
     (c.under k).finished? = (none : Option (M W Ret)) := by
@@ -95,7 +95,7 @@ theorem Config.finished?_under {c : Config} (hc : c.finished? = (none : Option (
 
 /-- A finished configuration hands its outcome to the frames below. -/
 theorem attempt_run_finished {c : Config} {r : M W Ret} (hc : c.finished? = some r) (n : Nat) (k : List Frame) :
-    ∃ o, attempt (run (n + 1) c) = (pure o : M W _) ∧ c.under k = Outcome.over o k := by
+    ∃ o, attempt (run false (n + 1) c) = (pure o : M W _) ∧ c.under k = Outcome.over o k := by
   obtain ⟨control, p⟩ := c
   cases p <;> cases control <;> simp_all [Config.finished?]
   case nil.ret r' =>
@@ -107,7 +107,7 @@ theorem attempt_run_finished {c : Config} {r : M W Ret} (hc : c.finished? = some
 
 /-- **Lower bound.** Running `c` alone and then its outcome over `k` does no more than running `c` over `k`. -/
 theorem run_append (m₁ m₂ : Nat) (c : Config) (k : List Frame) :
-    (attempt (run m₁ c) >>= fun o => run m₂ (Outcome.over o k) : M W Ret) ⊑ run (m₁ + m₂) (c.under k) := by
+    (attempt (run false m₁ c) >>= fun o => run false m₂ (Outcome.over o k) : M W Ret) ⊑ run false (m₁ + m₂) (c.under k) := by
   induction m₁ generalizing c with
   | zero =>
     intro s
@@ -125,17 +125,17 @@ theorem run_append (m₁ m₂ : Nat) (c : Config) (k : List Frame) :
         show m₁ + 1 + m₂ = (m₁ + m₂) + 1 by omega, run_succ_of_none (Config.finished?_under hc k),
         step_under _ _ _ hc]
       have reassoc :
-          ((step (hooks (m₁ + m₂)) c >>= fun c' => pure (c'.under k)) >>= run (m₁ + m₂) : M W Ret) =
-            step (hooks (m₁ + m₂)) c >>= fun c' => run (m₁ + m₂) (c'.under k) := by
+          ((step (hooks (m₁ + m₂)) c >>= fun c' => pure (c'.under k)) >>= run false (m₁ + m₂) : M W Ret) =
+            step (hooks (m₁ + m₂)) c >>= fun c' => run false (m₁ + m₂) (c'.under k) := by
         rw [bind_assoc]; simp
-      change _ ⊑ (Config.under k <$> step (hooks (m₁ + m₂)) c) >>= run (m₁ + m₂)
+      change _ ⊑ (Config.under k <$> step (hooks (m₁ + m₂)) c) >>= run false (m₁ + m₂)
       rw [map_eq_pure_bind, reassoc, bind_assoc]
       exact M.le_bind (step_le ((mono m₁ (m₁ + m₂) (by omega)).hooks (by omega)) c) fun c' => ih c'
 
 /-- **Upper bound.** Running `c` over `k` does no more than running `c` alone and then its outcome over `k`, each
 with the same bound. -/
 theorem run_split (m : Nat) (c : Config) (k : List Frame) :
-    (run m (c.under k) : M W Ret) ⊑ (attempt (run m c) >>= fun o => run m (Outcome.over o k)) := by
+    (run false m (c.under k) : M W Ret) ⊑ (attempt (run false m c) >>= fun o => run false m (Outcome.over o k)) := by
   induction m generalizing c with
   | zero => rw [run_zero]; exact M.le_outOfFuel _
   | succ m ih =>

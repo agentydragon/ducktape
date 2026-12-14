@@ -96,8 +96,118 @@ test("an effectful apply length conversion is distinct from exhaustion", async (
     try { target.apply(null, { length, get 0() { throw 17; } }); }
     catch (e) { return e; }
   `,
-    23,
-    { cause: "reference-world", reason: /unsupported apply length conversion/ }
+    23
+  );
+});
+
+test("apply converts length with the number hint before reading any index", async () => {
+  await checkMove(
+    `
+    let trace = "";
+    const receiver = {};
+    function inner(a) { trace += "i"; return a; }
+    const length = {
+      [Symbol.toPrimitive](hint) {
+        if (this !== length || hint !== "number") throw 1;
+        trace += "c";
+        return inner.apply(null, { length: { valueOf() { return 1; } }, 0: 1.5 });
+      },
+      valueOf() { throw 2; }
+    };
+    const list = {
+      get length() { trace += "l"; return length; },
+      get 0() { trace += "0"; return 7; },
+      get 1() { throw 3; }
+    };
+    function target(a) { if (this !== receiver || a !== 7) throw 4; trace += "t"; }
+    target.apply(receiver, list);
+    return trace;
+  `,
+    "lci0t"
+  );
+});
+
+test("apply length does not fall back after an invalid exotic hook", async () => {
+  await checkMove(
+    `
+    let count = 0;
+    function target() { count += 100; }
+    function probe(length) {
+      try { target.apply(null, { length, get 0() { count += 100; } }); }
+      catch (e) { count++; }
+    }
+    probe({ [Symbol.toPrimitive]: 1, valueOf() { count += 100; } });
+    probe({ [Symbol.toPrimitive]() { return {}; }, valueOf() { count += 100; } });
+    return count;
+  `,
+    2
+  );
+});
+
+test("apply cannot guess the result of an unanswered call during conversion", async () => {
+  await checkMove(
+    `
+    function target() { return "called"; }
+    const length = { valueOf() { return unavailableLength(); } };
+    try { return target.apply(null, { length }); }
+    catch { return "caught"; }
+  `,
+    "caught",
+    { cause: "reference-world", reason: /unavailableLength/ }
+  );
+});
+
+test("borrowed map looks up toString after a reentrant valueOf", async () => {
+  await checkMove(
+    `
+    let log = "";
+    function replace() {
+      log += "replace ";
+      this.toString = function () { log += "new "; return "1"; };
+    }
+    const length = {
+      valueOf() {
+        replace.apply(this, { length: { [Symbol.toPrimitive](hint) { log += hint + " "; return 0; } } });
+        return this;
+      },
+      toString() { throw "stale"; }
+    };
+    const receiver = { check: [].map, length, get 0() { log += "index "; } };
+    try { receiver.check(null); } catch { log += "caught"; }
+    return log;
+    `,
+    "number replace new caught"
+  );
+});
+
+test("borrowed every stops on an unanswered length call before callback rejection", async () => {
+  await checkMove(
+    `
+    const receiver = {
+      check: [].every,
+      length: { [Symbol.toPrimitive]() { return unavailableLength(); } }
+    };
+    try { receiver.check(null); } catch { return "caught"; }
+    `,
+    "caught",
+    { cause: "reference-world", reason: /unavailableLength/ }
+  );
+});
+
+test("borrowed filter preserves exhaustion inside length conversion", async () => {
+  await checkMove(
+    `
+    function target() {}
+    const length = {
+      valueOf() {
+        return target.apply(null, { length: 1000000, get 100000() { throw 29; } });
+      }
+    };
+    const receiver = { check: [].filter, length };
+    try { receiver.check(null); } catch (e) { return e; }
+    `,
+    29,
+    { cause: "fuel", reason: /evaluation bound ran out/ }
   );
 });
 

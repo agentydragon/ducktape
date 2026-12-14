@@ -405,7 +405,8 @@ proxy's per-replica Runtime observation and callable connection.
   are gone, the PVCs and the launch ConfigMap carrying that label are deleted, and once they are gone
   the controller revokes the Sandbox's WorkloadCredential, whose Certificates and Secrets go with it,
   and removes the Sandbox's row. An object another controller owns, such as a virt-launcher Pod, is waited for,
-  not deleted.
+  not deleted. A PVC with the name of a pinned state or workspace claim but a different UID
+  is a replacement, even if it copied the Sandbox UID label. Teardown neither deletes it nor waits for it.
 - A Sandbox without a state PVC of its own never had a runner, so nothing is sealed.
 - Nothing forces a seal: a Sandbox whose seal cannot complete stays recorded.
 - No child has an owner reference, so no deletion propagation removes the Pod or VM before the seal

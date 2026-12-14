@@ -33,7 +33,7 @@ func (s *Service) GetRuntimeDiagnostics(ctx context.Context, request *environmen
 	if !ok || service.Caller.SPIFFEID != peertls.AppURI {
 		return nil, status.Error(codes.PermissionDenied, "Runtime diagnostics require the App service peer")
 	}
-	target, err := s.exactTarget(ctx, request.GetTarget())
+	target, err := s.requestTarget(ctx, request)
 	if err != nil {
 		return nil, err
 	}

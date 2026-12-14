@@ -153,11 +153,14 @@ def defaultProxyTarget (a : Addr) (method : String) : M W Addr := do
       pure proxy.target
     | _ => unknown s!"unsupported Proxy {method} trap"
 
-/-- Preserve symbol identities. Other supported keys use `ToString`. -/
+/-- Preserve symbol identities. Other supported keys use `ToString`. A well-known symbol that some modeled
+operation would ignore (`SymbolId.keyable`) stops. -/
 def toKey (k : Val) : M W PropertyKey :=
   lift
     (match k with
-    | .symbol id => .ok (.symbol id)
+    | .symbol id =>
+      if id.keyable then .ok (.symbol id)
+      else .error (.unknown "a well-known symbol no modeled operation honors, as a property key")
     | k => do
       match (← toStr k).toString? with
       | some name => .ok (.str name)

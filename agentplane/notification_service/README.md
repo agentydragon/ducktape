@@ -290,6 +290,17 @@ lookups have a separate App budget. Token mints and subsequent pages count again
 An admitted multi-page read can borrow future credit to finish. GitHub's rate-limit reset and
 `Retry-After` suspend requests within that scope.
 
+The following gauges use one database snapshot per scrape. They count each resource selected
+by an active PR subscription once, even when multiple followers share it. Use `max by (resource)`
+across replicas. A failed snapshot omits the gauges.
+
+- `agentplane_notifications_github_pr_refresh_outstanding` counts missing, stale, failed and
+  in-flight refreshes. A stale cache can be waiting for its normal jittered repair deadline.
+- `agentplane_notifications_github_pr_refresh_oldest_success_seconds` reports the age of the
+  oldest retained success. It is absent for a resource with no retained successes.
+- `agentplane_notifications_github_pr_refresh_without_success` counts selected refreshes
+  with no retained success, including rows whose success was invalidated.
+
 A successful reconciliation can still reschedule individual resources. To diagnose slow repair,
 compare these counters by shared `resource` and budget `scope` (`installation` or `app`).
 
@@ -299,6 +310,15 @@ compare these counters by shared `resource` and budget `scope` (`installation` o
 - `agentplane_notifications_github_pr_api_rate_limits_total` counts GitHub responses that
   impose a block, including successful responses with no quota remaining. One such response
   can defer many later requests.
+
+`agentplane_notifications_github_pr_api_wait_seconds` measures wall time from a shared
+resource's first budget deferral to its next admission in the same scope. The histogram
+groups completed waits by `resource`. It includes time between worker attempts, even across
+replicas or restarts. It omits requests admitted immediately and waits still in progress.
+A token mint or the first page can end the wait. Further pages do not add samples.
+
+Migration 50 adds nullable timestamps to the shared refresh rows. Leave them in place on
+rollback. During a mixed roll only upgraded replicas record waits.
 
 During a rolling upgrade, [maintenance](internal/sources/github/maintenance.go) seeds up to 100
 idle PR subscriptions per pass at startup and each minute, spreading first deadlines over the
@@ -395,6 +415,38 @@ A persistent failure blocks later receipts. Fix the cause and let the worker ret
 Redelivering a pending ID only confirms the duplicate. To roll back, first disable
 `async_receipts` on every replica and verify the queue drains before reverting to a
 binary without a worker. Leave the additive migration in place.
+
+### Dispatcher subscription cutover
+
+Use the deployment's `subscription_rollout` setting in order. Each step requires a
+completed rollout. Do not switch existing watches in place.
+
+1. **legacy** (default). Deploy the Dispatcher, Notifications and CLI builds that understand
+   both modes. Verify every replica and rollback image before changing settings.
+2. **providers**. Dispatcher accepts new watches. Notifications scans both providers every
+   ten seconds. Existing clients and watches continue on their old path. Once all workers
+   have rolled, run a canary with `AGENTPLANE_SUBSCRIPTION_BACKEND=dispatcher` and
+   `AGENTPLANE_SESSION_ID` set. Follow a PR and an Action owned by that Identity. Verify
+   an acceptance before updates, denial of another Identity's Action, and no duplicates
+   after a worker restart. Close and reopen the canary Session and verify one cancellation
+   summary. Check that the legacy CLI still lists only its own watches.
+3. **dispatcher**. Drain legacy writers before starting this phase. Notifications
+   cancels legacy watches on startup. Roll all clients, including existing runner
+   processes: templates apply the backend variable only to newly started processes.
+   Verify the CLI can create, list, renew and cancel through the Sessions route and
+   the app can read the Session's watches. Use `--session` for another owned Session;
+   list pagination now uses the last version as `--after`.
+4. Once existing clients can resubscribe, set `subscription_cutover_before` to the fixed
+   RFC3339 cutover instant. Dispatcher sends one inbox event to each still-open Session
+   created before it. Reusing the same cutoff and event key is safe. Remove the setting
+   after rollout. Old entries remain readable; changes in the gap may require a fresh
+   source read.
+
+During the canary, roll back clients before providers. After retiring old watches, keep
+provider support running and roll forward: returning to legacy mode cannot restore
+cancelled subscriptions. The Notification Service retains source checkpoints under a
+per-watch scheduling key. Dispatcher checks current eligibility at every delivery, even
+if the provider's two-minute scheduling lease has not expired.
 
 ### Subscription delivery
 

@@ -154,16 +154,14 @@ func TestSplitJournalFlush(t *testing.T) {
 	store, dsn := newTestStoreWithDSN(t)
 	session := openSessionForStore(t, store, "")
 	before := session.Cursor
-	// Reserve all but two slots for a possible partial block. Three small
-	// entries must reach PostgreSQL in a two-row insert and a final singleton.
-	store.eventBlockV2Writes = true
-	store.eventBlockProfile = eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: eventblock.MaxEntries - 1, Level: 3}
+	// The standalone writer must split a batch above its entry cap.
+	const events = eventblock.MaxEntries + 1
 	observe := wakeups.Observe(t, store.DB(), dsn, OutboxChannel)
 	flush := func(rejectLast bool) error {
 		return store.transaction(t.Context(), "sampler.test_split_flush", func(ctx context.Context, tx *sql.Tx) error {
 			// A statement trigger observes the actual inserts, independently of
 			// the store's grouping calculation. A rejected second group aborts
-			// the same transaction that already wrote the first two rows.
+			// the same transaction that already wrote the first group.
 			if _, err := tx.ExecContext(ctx, traceJournalWakeups+`;
 				CREATE TEMP TABLE insert_log (ordinal serial, width integer);
 				CREATE FUNCTION log_group() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -184,7 +182,7 @@ func TestSplitJournalFlush(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			for range 3 {
+			for range events {
 				if _, err := store.appendEvent(ctx, tx, locked, &eventpb.Event{Observation: &eventpb.Event_HarnessStarted{HarnessStarted: &eventpb.HarnessStarted{}}}); err != nil {
 					return err
 				}
@@ -198,8 +196,9 @@ func TestSplitJournalFlush(t *testing.T) {
 				(SELECT count(*) FROM wake_log WHERE channel=$1 AND payload='') FROM insert_log`, OutboxChannel).Scan(&groups, &calls); err != nil {
 				return err
 			}
-			if !slices.Equal(groups, []int64{2, 1}) || calls != 1 {
-				return fmt.Errorf("journal insert sizes=%v wakeups=%d, want [2 1] and one wakeup", groups, calls)
+			want := []int64{eventblock.MaxEntries, 1}
+			if !slices.Equal(groups, want) || calls != 1 {
+				return fmt.Errorf("journal insert sizes=%v wakeups=%d, want %v and one wakeup", groups, calls, want)
 			}
 			return nil
 		})
@@ -216,7 +215,7 @@ func TestSplitJournalFlush(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
-		want := 3
+		want := events
 		if rejectLast {
 			want = 0
 		}
@@ -227,7 +226,7 @@ func TestSplitJournalFlush(t *testing.T) {
 		if err != nil || cursor != before+uint64(want) {
 			t.Fatalf("cursor=%d err=%v, want %d", cursor, err, before+uint64(want))
 		}
-		entries, err := store.Events(t.Context(), session.ID, before, 8)
+		entries, err := store.Events(t.Context(), session.ID, before, events)
 		if err != nil || len(entries) != want {
 			t.Fatalf("replayed %d events err=%v, want %d", len(entries), err, want)
 		}

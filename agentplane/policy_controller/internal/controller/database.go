@@ -12,7 +12,6 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
@@ -297,7 +296,7 @@ func (r *Reconciler) ownersLive(ctx context.Context, refs []metav1.OwnerReferenc
 // sandboxLive asks EnvironmentService whether the Sandbox incarnation ref names is recorded, a deleting one included.
 func (r *Reconciler) sandboxLive(ctx context.Context, ref metav1.OwnerReference) (bool, error) {
 	_, err := r.Environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
-		Target: &identitypb.EnvironmentTarget{Namespace: r.PolicyNamespace, Name: ref.Name, Uid: string(ref.UID)},
+		Environment: &environmentpb.EnvironmentSelector{Uid: string(ref.UID)},
 	})
 	if status.Code(err) == codes.NotFound {
 		return false, nil

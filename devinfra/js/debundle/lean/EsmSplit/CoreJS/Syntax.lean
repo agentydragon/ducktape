@@ -111,9 +111,10 @@ inductive RegExpGetter where
   | flag (letter : Char)
   deriving DecidableEq, Repr
 
-/-- The modeled well-known symbols, including explicit resource management's `dispose` and `asyncDispose`.
-A symbol joins only when every modeled operation that consults it does so; `Symbol.species` would
-need the Array and Promise methods to honor it. -/
+/-- The well-known symbols, including explicit resource management's `dispose` and `asyncDispose`.
+A symbol is honored (`all`) only when every modeled operation that consults it does so. The rest exist
+because intrinsics hold them (`Symbol.species`, `Array.prototype[Symbol.unscopables]`), but no program can
+use one as a key (`toKey`): `Symbol.species` would need the Array and Promise methods to honor it. -/
 inductive WellKnownSymbol where
   | iterator
   | asyncIterator
@@ -126,8 +127,13 @@ inductive WellKnownSymbol where
   | isConcatSpreadable
   | dispose
   | asyncDispose
+  | species
+  | unscopables
+  | matchAll
+  | search
   deriving DecidableEq, Hashable, Repr
 
+/-- The honored symbols. -/
 def WellKnownSymbol.all : List WellKnownSymbol :=
   [.iterator, .asyncIterator, .replace, .matchSymbol, .toStringTag, .hasInstance, .toPrimitive, .split, .isConcatSpreadable,
     .dispose, .asyncDispose]
@@ -144,6 +150,17 @@ def WellKnownSymbol.member : WellKnownSymbol → String
   | .isConcatSpreadable => "isConcatSpreadable"
   | .dispose => "dispose"
   | .asyncDispose => "asyncDispose"
+  | .species => "species"
+  | .unscopables => "unscopables"
+  | .matchAll => "matchAll"
+  | .search => "search"
+
+def WellKnownSymbol.honored (sym : WellKnownSymbol) : Bool :=
+  WellKnownSymbol.all.contains sym
+
+/-- Every well-known symbol, by its `Symbol` member name, honored or not. -/
+def WellKnownSymbol.ofSpecMember? (member : String) : Option WellKnownSymbol :=
+  (WellKnownSymbol.all ++ ([.species, .unscopables, .matchAll, .search] : List WellKnownSymbol)).find? (·.member == member)
 
 def WellKnownSymbol.description (sym : WellKnownSymbol) : String :=
   "Symbol." ++ sym.member
@@ -254,6 +271,9 @@ inductive Prim where
   statement before it computed. Only the async function's own body runner (`runAsyncBody`) suspends here;
   evaluating it anywhere else stops. -/
   | await (target : AwaitTarget)
+  /-- An `await` expression anywhere else in an async function body, on its one argument. Only a machine that
+  suspends (`Machine.lean`) pauses here; evaluating it anywhere else stops. -/
+  | awaitValue
   deriving DecidableEq, Repr
 
 /-- `normal` can be called and constructed, `methods and arrows only called, `classCtor` only constructed. -/
@@ -571,6 +591,7 @@ def Stmt.varNames : Stmt → List Name
   | .tryCatch body _ handler => body.varNames ++ handler.varNames
   | .tryFinally body finalizer => body.varNames ++ finalizer.varNames
   | .opaque _ decls _ _ _ => decls.filterMap fun (x, kind) => if kind == .var then some x else none
+  | .expr (.prim (.await (.declare .var x)) _) => [x]
   | _ => []
 def varNamesOf : List Stmt → List Name
   | [] => []
@@ -585,6 +606,8 @@ def lexDecls (ss : List Stmt) : List (Name × Bool) :=
     | .bind .let_ pattern _ => pattern.names.map (·, true)
     | .bind .const pattern _ => pattern.names.map (·, false)
     | .funDecl f => [(f.name, true)]
+    | .expr (.prim (.await (.declare .let_ x)) _) => [(x, true)]
+    | .expr (.prim (.await (.declare .const x)) _) => [(x, false)]
     | _ => []
 
 /-- The function declarations of a statement list: bound and initialized when the scope is entered. -/

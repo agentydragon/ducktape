@@ -45,11 +45,15 @@ for (const source of ["async function run() { await 0; } run();", "const run = a
 }
 for (const source of [
   "async function run() { for await (const item of []) {} } run();",
-  "async function run() { if (true) { await 0; } } run();",
   "async function run(x = 1) { return x; } run();",
 ]) {
   assert.match(model(source, "unknown").unknown, /deferred function run: async invocation requires Promise semantics/);
 }
+// Any other `await` lowers, and only a machine that suspends runs past it.
+assert.match(
+  model("async function run() { if (true) { await 0; } } run();", "unknown").unknown,
+  /await outside a top-level await statement needs a machine that suspends/
+);
 assert.match(
   model("async function run() { return { then() {} }; } run();", "unknown").unknown,
   /async object resolution requires thenable semantics/

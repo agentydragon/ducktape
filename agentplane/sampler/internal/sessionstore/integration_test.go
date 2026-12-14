@@ -1164,6 +1164,9 @@ func TestExecutorSessionToResumeRequiresLiveProcess(t *testing.T) {
 	if id, err := store.ExecutorSessionToResume(ctx, owner); err != nil || id != "retained" {
 		t.Fatalf("starting process: session=%q err=%v", id, err)
 	}
+	if err := store.SetExecutorSession(ctx, owner, "replacement", nil); !errors.As(err, new(*protocol.UnknownEffectError)) {
+		t.Fatalf("replacement with live process: got %v, want unknown effect", err)
+	}
 	if err := store.RetainProcessOutput(ctx, owner, "process", 1, []byte("output"), true, new(0)); err != nil {
 		t.Fatal(err)
 	}
@@ -1174,8 +1177,20 @@ func TestExecutorSessionToResumeRequiresLiveProcess(t *testing.T) {
 
 func TestHostSetupRejectsExpiredLease(t *testing.T) {
 	store, session, owner := claimedSession(t)
-	expireLease(t, store, session)
 	ctx := t.Context()
+	if err := store.SetExecutorSession(ctx, owner, "fixture-retained", nil); err != nil {
+		t.Fatal(err)
+	}
+	expireLease(t, store, session)
+	if id, found, err := store.ExecutorSession(ctx, owner); id != "" || found || !errors.As(err, new(*LostOwnershipError)) {
+		t.Errorf("read executor session = %q, %v, %v, want lost ownership without a session", id, found, err)
+	}
+	if err := store.SetExecutorSession(ctx, owner, "fixture-replacement", nil); !errors.As(err, new(*LostOwnershipError)) {
+		t.Errorf("set executor session: got %v, want lost ownership", err)
+	}
+	if err := store.BindInitialExecutorSession(ctx, owner, "fixture-sandbox", "fixture-incarnation", "fixture-retained", nil); !errors.As(err, new(*LostOwnershipError)) {
+		t.Errorf("bind executor session: got %v, want lost ownership", err)
+	}
 	if _, err := store.ExecutorSessionToResume(ctx, owner); !errors.As(err, new(*LostOwnershipError)) {
 		t.Errorf("executor session: got %v, want lost ownership", err)
 	}
@@ -2160,6 +2175,90 @@ func admitInput(t *testing.T, store *Store, sessionID, commandID, text string) {
 	}
 }
 
+// Make a transcript load observable without relying on query plans or timing.
+func TestCommandPollingAndCompletionSkipRetainedContext(t *testing.T) {
+	ctx := t.Context()
+	store, session, owner := claimedSession(t)
+	admitInput(t, store, session.ID, "turn", "start")
+	if _, err := store.NextCommand(ctx, owner, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, store.DB(), `UPDATE sampler_content SET payload=$2 WHERE id=(
+		SELECT c.content_id FROM sampler_context c JOIN sampler_conversation v ON v.transcript_context_id=c.id
+		WHERE v.id=$1)`, owner.ConversationID, []byte("unreadable"))
+	if _, err := store.Read(ctx, owner); err == nil {
+		t.Fatal("expected an unreadable transcript")
+	}
+	if err := store.CheckRecovery(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	if cmd, err := store.NextCommand(ctx, owner, session.ID); err != nil || cmd == nil || cmd.ID != "turn" {
+		t.Fatalf("active command=%v err=%v", cmd, err)
+	}
+	if err := store.FinishCommand(ctx, owner, session.ID, "turn", TurnDone); err != nil {
+		t.Fatal(err)
+	}
+	if cmd, err := store.NextCommand(ctx, owner, session.ID); err != nil || cmd != nil {
+		t.Fatalf("empty queue returned command=%v err=%v", cmd, err)
+	}
+	model := &commandpb.Command{CommandId: "model", Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: "fixture-model-2"}}}
+	if _, err := store.Admit(ctx, session.ID, model, "fixture-account", nil); err != nil {
+		t.Fatal(err)
+	}
+	if cmd, err := store.NextCommand(ctx, owner, session.ID); err != nil || cmd == nil || cmd.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED {
+		t.Fatalf("model change=%v err=%v", cmd, err)
+	}
+	admitInput(t, store, session.ID, "new-turn", "continue")
+	if _, err := store.NextCommand(ctx, owner, session.ID); err == nil {
+		t.Fatal("new input must load the retained transcript")
+	}
+	if cmd, err := store.GetCommand(ctx, session.ID, "new-turn"); err != nil || cmd.GetOutcome() != samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED {
+		t.Fatalf("failed context load consumed input: command=%v err=%v", cmd, err)
+	}
+}
+
+func TestFinishCommandPersistsPendingExecutorNotice(t *testing.T) {
+	ctx := t.Context()
+	store, session, owner := claimedSession(t)
+	admitInput(t, store, session.ID, "turn", "start")
+	if _, err := store.NextCommand(ctx, owner, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	before, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Executor recovery can queue a notice without a model call.
+	postgres.Exec(t, store.DB(), `INSERT INTO sampler_notification(conversation_id,call_id,cell_id,text)
+		VALUES($1,'','','executor replaced')`, owner.ConversationID)
+	if err := store.FinishCommand(ctx, owner, session.ID, "turn", TurnDone); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := after.Transcript.RecordCount(), before.Transcript.RecordCount()+1; got != want {
+		t.Fatalf("retained %d records after finishing with a notice, want %d", got, want)
+	}
+}
+
+func TestCommandTransactionsRequireTheOwnersSession(t *testing.T) {
+	ctx := t.Context()
+	store, _, owner := claimedSession(t)
+	other := openSessionForStore(t, store, "")
+	admitInput(t, store, other.ID, "turn", "start")
+	if _, err := store.NextCommand(ctx, owner, other.ID); !errors.Is(err, protocol.ErrMissing) {
+		t.Fatalf("NextCommand with another Session: %v", err)
+	}
+	if err := store.FinishCommand(ctx, owner, other.ID, "turn", TurnDone); !errors.Is(err, protocol.ErrMissing) {
+		t.Fatalf("FinishCommand with another Session: %v", err)
+	}
+	if err := store.FailExecution(ctx, owner, other.ID, nil, errors.New("test")); !errors.Is(err, protocol.ErrMissing) {
+		t.Fatalf("FailExecution with another Session: %v", err)
+	}
+}
+
 func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	admitInput(t, store, session.ID, "turn-1", "start")
@@ -2460,6 +2559,114 @@ func TestInitialExecutorBindingRetainsHistoryAndCreationIdempotency(t *testing.T
 	}
 	if err := store.BindInitialExecutorSession(t.Context(), owner, sandboxUID, "other-incarnation", "other-native", nil); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("initial binding replaced established fence: %v", err)
+	}
+}
+
+func TestExecutorBindingWithUnreadableTranscript(t *testing.T) {
+	ctx := t.Context()
+	store := newTestStore(t)
+	request := testsupport.SessionConfig("")
+	session, err := openStoreSession(t, store, request, "fixture-account", protocol.APIStyleResponses)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := claim(t, store, session)
+	if err := store.AppendInput(ctx, owner, "retained fixture input"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	originalContext, err := json.Marshal(before.Transcript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var contentID string
+	var payload []byte
+	if err := store.DB().QueryRowContext(ctx, `SELECT b.id,b.payload FROM sampler_content b
+		JOIN sampler_context c ON c.content_id=b.id WHERE c.id=$1`, before.transcriptContextID).Scan(&contentID, &payload); err != nil {
+		t.Fatal(err)
+	}
+	writePayload := func(payload []byte) {
+		t.Helper()
+		if _, err := store.DB().ExecContext(ctx, `UPDATE sampler_content SET payload=$2 WHERE id=$1`, contentID, payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writePayload([]byte("unreadable"))
+	if _, err := store.Read(ctx, owner); err == nil {
+		t.Fatal("transcript read accepted the damaged payload")
+	}
+
+	if id, found, err := store.ExecutorSession(ctx, owner); found || id != "" || err != nil {
+		t.Fatalf("unbound executor = %q, %v, %v", id, found, err)
+	}
+	const executorSession = "fixture-native-session"
+	const reportedShell = "fixture-shell"
+	if err := store.BindInitialExecutorSession(ctx, owner, request.GetExecutor().GetTarget().GetUid(), "fixture-incarnation", executorSession, new(reportedShell)); err != nil {
+		t.Fatal(err)
+	}
+	if id, found, err := store.ExecutorSession(ctx, owner); !found || id != executorSession || err != nil {
+		t.Fatalf("bound executor = %q, %v, %v", id, found, err)
+	}
+	var retainedShell string
+	if err := store.DB().QueryRowContext(ctx, `SELECT executor_shell FROM sampler_conversation WHERE id=$1`, owner.ConversationID).Scan(&retainedShell); err != nil || retainedShell != reportedShell {
+		t.Fatalf("shell after binding = %q, %v", retainedShell, err)
+	}
+	if err := store.SetExecutorSession(ctx, owner, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if id, found, err := store.ExecutorSession(ctx, owner); !found || id != "" || err != nil {
+		t.Fatalf("empty executor binding = %q, %v, %v", id, found, err)
+	}
+	entries, err := store.Events(ctx, session.ID, session.Cursor, 2)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("events after executor binding = %v, %v", entries, err)
+	}
+	progress := entries[0].GetEvent().GetExecutionProgress()
+	if progress.GetOperationId() != executorSession || progress.GetKind() != eventpb.ExecutionProgress_KIND_EXECUTOR ||
+		progress.GetPhase() != eventpb.ExecutionProgress_PHASE_OPENED {
+		t.Fatalf("executor opened event = %v", progress)
+	}
+
+	writePayload(payload)
+	after, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.ExecutorShell != nil {
+		t.Fatalf("executor shell was not cleared: %q", *after.ExecutorShell)
+	}
+	transcript, err := json.Marshal(after.Transcript)
+	if err != nil || !bytes.Equal(transcript, originalContext) {
+		t.Fatalf("executor binding changed the transcript: %s, %v", transcript, err)
+	}
+}
+
+func TestInitialExecutorBindingRollsBackWithJournal(t *testing.T) {
+	ctx := t.Context()
+	store, session, owner := claimedSession(t)
+	description, err := Describe(session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Refuse publication after the binding metadata has been written.
+	if _, err := store.DB().ExecContext(ctx, fmt.Sprintf(`ALTER TABLE sampler_session
+		ADD CONSTRAINT reject_executor_progress CHECK (cursor <= %d)`, session.Cursor)); err != nil {
+		t.Fatal(err)
+	}
+	err = store.BindInitialExecutorSession(ctx, owner, description.GetExecutor().GetTarget().GetUid(), "fixture-incarnation", "fixture-native-session", nil)
+	var check *pq.Error
+	if !errors.As(err, &check) || check.Constraint != "reject_executor_progress" {
+		t.Fatalf("binding error = %v, want rejected journal cursor", err)
+	}
+	if id, found, err := store.ExecutorSession(ctx, owner); found || id != "" || err != nil {
+		t.Fatalf("binding survived rollback: %q, %v, %v", id, found, err)
+	}
+	retained, err := store.GetSession(ctx, session.ID, "")
+	if err != nil || retained.Cursor != session.Cursor || !bytes.Equal(retained.Configuration, session.Configuration) {
+		t.Fatalf("journal rollback changed Session state: %v, %v", retained, err)
 	}
 }
 

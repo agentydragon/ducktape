@@ -169,16 +169,6 @@ private `var` is initialized and the same object afterwards. Constructing the
 object eagerly in the dependency misses an option installed during setup and
 changes which exception escapes.
 
-## Scroll source and runtime controls
-
-The active Operations spec places `isOutsideViewPort` (#1336) and
-`centerScrollOn` (#1337) in `packages/excalidraw/scene/scroll.mjs`.
-The [wrapper fixture](scroll_refusal.md) traces the pinned editor's first
-CommonJS wrapper to its provider and tests the loader's cache on reentry.
-The [visible-elements fixture](visible_elements_region.md) isolates the
-filter called by `calculateScrollCenter` (#1338) and exercises its linked
-predicates in Node.
-
 ## Browser smoke
 
 Serve the test-only `operations_placement_preview` over the original app routes. Chromium
@@ -379,7 +369,7 @@ census. [Census and inheritance differential suite](https://app.buildbuddy.io/in
 
 ## Class creation and parent replacement
 
-The [heritage test](roughjs_heritage_test.mjs) defines a subclass before
+The [heritage test](../../operations/class_parent_replacement_test.mjs) defines a subclass before
 or after a call that replaces its parent with zero. In the first order,
 the implicit constructor and explicit `super` call forward the same object
 to the original parent. In the second, defining the subclass throws a
@@ -392,21 +382,6 @@ binding. Operations refuses that move. Putting the assignment in a
 function that moves with the parent makes the import legal, but advancing
 the subclass past the call would suppress the throw. The test checks that
 Operations refuses that exchange and writes no files in either case.
-
-## RoughJS public bindings and facade
-
-The [terminal-export test](roughjs_terminal_exports_test.mjs) runs Operations
-on the complete pinned RoughJS chunk. The placement moves an independent
-class ahead of two subclasses into `prefix.mjs`. Operations accepts the
-preview at `up-to-stop` and the reference run finishes normally.
-
-Node loads the original entry, the split entry and the original
-`vendor/roughjs.js` facade. All three expose the same seeded geometry and
-drawing effects. The test checks the constructors behind those results
-and the public bindings in each graph. It also checks that the facade's
-default resolves to the chunk's live `c` export and preserves the original
-callable source text. The [earlier constructor regression](https://app.buildbuddy.io/invocation/f0012e65-f9d9-4679-8815-b8d1f53226c8)
-records the historical 11-unit split and disk reread.
 
 ## How much can be split without modeling module URLs?
 

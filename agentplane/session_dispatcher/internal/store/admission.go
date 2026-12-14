@@ -125,6 +125,11 @@ func (s *Store) setAdmission(ctx context.Context, sessionID string, caller Calle
 			result = current
 			return nil
 		}
+		if current.ClosedAt == nil && (change == closeSession || change == archiveSession) {
+			if err := cancelWatches(ctx, tx, sessionID, caller); err != nil {
+				return err
+			}
+		}
 		update := "UPDATE session SET " + assignments + ",updated_at=now() WHERE session_id=$1 RETURNING " + sessionColumns
 		result, err = scanSession(tx.QueryRowContext(ctx, update, sessionID))
 		if err != nil {

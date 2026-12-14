@@ -430,6 +430,46 @@ spec:
           cnpg.io/reload: "true"
       type: kubernetes.io/basic-auth
 ---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: postgres-http-body-monitor-generator
+  namespace: agentplane-staging
+spec:
+  allowRepeat: true
+  digits: 8
+  length: 40
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: postgres-http-body-monitor
+  namespace: agentplane-staging
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: postgres-http-body-monitor-generator
+  refreshInterval: 8760h
+  target:
+    name: postgres-http-body-monitor
+    template:
+      data:
+        dbname: postgres
+        host: postgres-rw.agentplane-staging.svc
+        password: "{{ .password }}"
+        port: "5432"
+        uri: postgresql://http_body_monitor:{{ .password }}@postgres-rw.agentplane-staging.svc:5432/postgres
+        username: http_body_monitor
+      metadata:
+        labels:
+          cnpg.io/reload: "true"
+      type: kubernetes.io/basic-auth
+---
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -504,6 +544,14 @@ spec:
         passwordSecret:
           name: postgres-electric
         replication: true
+      - ensure: present
+        inRoles:
+          - pg_monitor
+        inherit: true
+        login: true
+        name: http_body_monitor
+        passwordSecret:
+          name: postgres-http-body-monitor
   monitoring:
     enablePodMonitor: true
   plugins:
@@ -522,6 +570,7 @@ spec:
       max_slot_wal_keep_size: 512MB
       pg_stat_statements.max: "5000"
       pg_stat_statements.track: top
+      wal_compression: lz4
   primaryUpdateMethod: switchover
   probes:
     liveness:
@@ -4186,6 +4235,9 @@ data:
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/history-ingress
     ingress:
+      commit_entry_limit: 512
+      commit_byte_limit: 4194304
+      frame_queue_limit: 16
       event_block_writes: true
       writer_namespaces:
         - agentplane-staging
@@ -4863,7 +4915,7 @@ data:
       "max_live_sessions": 32,
       "context_source_writes": true,
       "event_block_v2_writes": true,
-      "history_export_page_entries": 64,
+      "history_export_page_entries": 512,
       "history_export_pages_per_turn": 4,
       "provider_response_header_timeout_seconds": 120,
       "provider_idle_timeout_seconds": 600,
@@ -13839,6 +13891,60 @@ spec:
         - ports:
             - port: "8080"
               protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: http-body-monitor-central-sampler
+  namespace: agentplane-staging
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/component: gateway
+            app.kubernetes.io/instance: mimir
+            app.kubernetes.io/name: mimir
+            k8s:io.kubernetes.pod.namespace: monitoring
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+          rules:
+            http:
+              - method: ^GET$
+                path: ^/prometheus/api/v1/query(\?.*)?$
+  endpointSelector:
+    matchLabels:
+      agentplane.allegedly.works/http-body-monitor: "true"
+      app.kubernetes.io/name: central-sampler
+      io.cilium.k8s.policy.serviceaccount: central-sampler
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: http-body-monitor-history-service
+  namespace: agentplane-staging
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/component: gateway
+            app.kubernetes.io/instance: mimir
+            app.kubernetes.io/name: mimir
+            k8s:io.kubernetes.pod.namespace: monitoring
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+          rules:
+            http:
+              - method: ^GET$
+                path: ^/prometheus/api/v1/query(\?.*)?$
+  endpointSelector:
+    matchLabels:
+      agentplane.allegedly.works/http-body-monitor: "true"
+      app.kubernetes.io/name: history-service
+      io.cilium.k8s.policy.serviceaccount: history-service
 ---
 apiVersion: v1
 kind: ConfigMap

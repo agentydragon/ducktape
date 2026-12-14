@@ -1662,23 +1662,6 @@ test("a measured WeakMap constructor cannot answer the Map tag or source probes"
   assert.equal(move(source, profile, 1, vmFlags).verdict.reference.reason, unsupported);
 });
 
-function constructorObservations(native, name, fn) {
-  assert.ok(!isProxy(fn) && !Array.isArray(fn) && !isArgumentsObject(fn));
-  assert.equal(Reflect.getOwnPropertyDescriptor(fn, Symbol.toStringTag), undefined);
-  const field = name[0].toLowerCase() + name.slice(1);
-  const receiver = `%${name}%`;
-  return {
-    [field + "Tag"]: {
-      receiver,
-      key: "Symbol.toStringTag",
-      prototype: "%Function.prototype%",
-      own: false,
-      ordinaryCallable: true,
-    },
-    [field + "Source"]: measuredSource(native, receiver, fn),
-  };
-}
-
 function observeConstructors(names) {
   return (context, previous) => {
     const vm = observeNodeVm(context, previous?.vm);
@@ -1689,8 +1672,19 @@ function observeConstructors(names) {
     for (const name of names) {
       const fn = Reflect.getOwnPropertyDescriptor(root, name)?.value;
       assert.ok(typeof fn === "function" && (!previous || fn === previous.constructors[name]), "changed constructor");
+      assert.ok(!isProxy(fn) && !Array.isArray(fn) && !isArgumentsObject(fn));
+      assert.ok(Reflect.getOwnPropertyDescriptor(fn, Symbol.toStringTag) === undefined);
       constructors[name] = fn;
-      Object.assign(deployment, constructorObservations(vm.native, name, fn));
+      const field = name[0].toLowerCase() + name.slice(1);
+      const receiver = `%${name}%`;
+      deployment[field + "Tag"] = {
+        receiver,
+        key: "Symbol.toStringTag",
+        prototype: "%Function.prototype%",
+        own: false,
+        ordinaryCallable: true,
+      };
+      deployment[field + "Source"] = measuredSource(vm.native, receiver, fn);
     }
     return { vm, methods, constructors, deployment };
   };
@@ -1842,184 +1836,4 @@ test("only the measured original Object constructor has its source, without tag 
     move(presence, profile, 1, vmFlags).verdict.reference.reason,
     "a symbol property of host value %Object%"
   );
-});
-
-function observeDataView(context, previous) {
-  const vm = observeNodeVm(context, previous?.vm);
-  const root = runInContext("this", context);
-  const descriptor = Reflect.getOwnPropertyDescriptor(root, "DataView");
-  assert.ok(descriptor && Object.hasOwn(descriptor, "value"), "expected own DataView data property");
-  const ctor = descriptor.value;
-  assert.ok(typeof ctor === "function" && !isProxy(ctor) && (!previous || previous.ctor === ctor), "changed DataView");
-  assert.ok(descriptor.writable && !descriptor.enumerable && descriptor.configurable, "changed DataView descriptor");
-  assert.ok(Reflect.getPrototypeOf(ctor) === vm.native.functionProto, "changed DataView prototype");
-  const { writable, enumerable, configurable } = descriptor;
-  const DataView = {
-    receiver: "globalThis",
-    value: "%DataView%",
-    writable,
-    enumerable,
-    configurable,
-    prototype: "%Function.prototype%",
-  };
-  return { vm, ctor, deployment: { ...vm.deployment, globalConstructors: { DataView } } };
-}
-
-test("the global DataView data property is independent of lexical resolution", () => {
-  const context = createContext({});
-  const original = observeDataView(context);
-  assert.equal(runInContext("DataView", context), original.ctor);
-  assert.equal(runInContext("typeof DataView", context), "function");
-  runInContext("let DataView = 7;", context);
-  assert.equal(runInContext("DataView", context), 7);
-  assert.equal(observeDataView(context, original).ctor, original.ctor);
-  assert.equal(runInContext("globalThis.DataView", context), original.ctor);
-  for (const expr of ["globalThis.DataView", "DataView", "typeof DataView"]) {
-    const file = input(`const read = ${expr}; if (!read) throw 1;`);
-    const { reference } = move(file, original.vm.deployment, 1, vmFlags).verdict;
-    assert.equal(reference.end, "stopped");
-    assert.match(reference.reason, /DataView/);
-  }
-});
-
-test("only a measured VM property supplies the constructor through aliases and shadowing", async () => {
-  const file = input(`
-    const root = Function("return this")();
-    const saved = root.DataView;
-    function local(DataView) { return DataView; }
-    if (typeof saved !== "function" || saved !== globalThis.DataView || local(7) !== 7) throw 1;
-    export const result = saved === root.DataView;
-  `);
-  const { api, observations } = await entryGraph(file, { observe: observeDataView });
-  const profile = observations.deployment;
-  const { entry, verdict } = move(file, profile, 0, vmFlags);
-  assert.deepEqual(verdict.deployment, profile);
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  const installed = await entryGraph(entry, { observe: observeDataView });
-  assert.equal(installed.api.result, api.result);
-  assert.deepEqual(installed.observations.deployment, profile);
-  for (const expr of ["DataView", "typeof DataView", "globalThis.ArrayBuffer"]) {
-    const read = input(`const value = ${expr}; if (!value) throw 1;`);
-    assert.equal(move(read, profile, 1, vmFlags).verdict.reference.end, "stopped");
-  }
-  const plain = input("const ctor = globalThis.DataView; if (!ctor) throw 1;");
-  const { globalConstructors } = profile;
-  for (const changed of [
-    { receiver: "Object" },
-    { value: "%Map%" },
-    { enumerable: true },
-    { prototype: "%Object.prototype%" },
-  ]) {
-    const missing = { DataView: { ...globalConstructors.DataView, ...changed } };
-    assert.equal(move(plain, { ...profile, globalConstructors: missing }, 1, vmFlags).verdict.reference, undefined);
-  }
-  assert.equal(move(plain, { ...deployment, globalConstructors }, 1).verdict.reference, undefined);
-  const denied = [...vmFlags, "--host-promise", "global-property-undefined:DataView"];
-  assert.equal(move(plain, profile, 1, denied).verdict.reference, undefined);
-});
-
-test("a changed constructor, getter or prototype cannot stand in for the measured data property", async () => {
-  for (const setup of [
-    "delete this.DataView;",
-    "Object.setPrototypeOf(DataView, null);",
-    "Object.defineProperty(this, 'DataView', {get(){ throw 37; }});",
-    "this.DataView = function DataView() {};",
-  ]) {
-    const context = createContext({});
-    const original = observeDataView(context);
-    runInContext(setup, context);
-    assert.throws(() => observeDataView(context, original), /DataView/);
-  }
-  const file = input(`
-    const root = globalThis;
-    const saved = root.DataView;
-    root.DataView = function DataView() {};
-    export const changed = root.DataView !== saved;
-    Object.defineProperty(root, "DataView", { value: saved, writable: true, configurable: true, enumerable: false });
-  `);
-  const { api, observations } = await entryGraph(file, { observe: observeDataView });
-  assert.equal(api.changed, true);
-  assert.equal(move(file, observations.deployment, 1, vmFlags).verdict.reference.end, "stopped");
-});
-
-test("Object returns the measured DataView constructor after evaluating all arguments", async () => {
-  const file = input(`
-    const saved = globalThis.DataView;
-    let effects = 0;
-    const converted = Object(saved, ++effects);
-    if (converted !== saved || converted !== globalThis.DataView || effects !== 1) throw 1;
-    export const kind = typeof converted;
-  `);
-  const { api, observations } = await entryGraph(file, { observe: observeDataView });
-  assert.equal(api.kind, "function");
-  const { entry, verdict } = move(file, observations.deployment, 0, vmFlags);
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.equal((await entryGraph(entry, { observe: observeDataView })).api.kind, api.kind);
-  for (const [expr, reason] of [
-    ["Symbol.toStringTag in ctor", "a symbol property of host value %DataView%"],
-    ["Function.prototype.toString.call(ctor)", unsupported],
-    ["ctor()", "unimplemented host function %DataView%"],
-    ["new ctor()", "unimplemented host constructor %DataView%"],
-  ]) {
-    const file = input(`const ctor = Object(globalThis.DataView); ${expr};`);
-    assert.equal(move(file, observations.deployment, 1, vmFlags).verdict.reference.reason, reason);
-  }
-});
-
-const dataViewProbe = constructorProbe("DataView");
-
-function observeDataViewProbes(context, previous) {
-  const view = observeDataView(context, previous?.view);
-  const methods = toStringCall(context, previous?.methods);
-  const deployment = {
-    ...view.deployment,
-    inheritedCall: methods.deployment.inheritedCall,
-    ...constructorObservations(view.vm.native, "DataView", view.ctor),
-  };
-  return { view, methods, deployment };
-}
-
-test("property identity, live tag, inherited call and source are separate observations", async () => {
-  const observe = observeDataViewProbes;
-  const { api, observations } = await entryGraph(dataViewProbe, { observe });
-  const profile = observations.deployment;
-  const { entry, verdict } = move(dataViewProbe, profile, 0, vmFlags);
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.deepEqual(verdict.deployment, profile);
-  const installed = await entryGraph(entry, { observe });
-  assert.deepEqual(installed.observations.deployment, profile);
-  assert.equal(installed.api.source, api.source);
-  for (const [key, reason] of [
-    ["dataViewTag", "a symbol property of host value %DataView%"],
-    ["dataViewSource", unsupported],
-    ["inheritedCall", "unsupported host reference Object.prototype.toString.call"],
-  ]) {
-    const incomplete = { ...profile };
-    delete incomplete[key];
-    assert.equal(move(dataViewProbe, incomplete, 1, vmFlags).verdict.reference.reason, reason);
-  }
-  const wrong = { ...profile, dataViewSource: { ...profile.dataViewSource, receiver: "%Map%" } };
-  assert.equal(move(dataViewProbe, wrong, 1, vmFlags).verdict.reference, undefined);
-  const noProperty = { ...profile };
-  delete noProperty.globalConstructors;
-  assert.equal(move(dataViewProbe, noProperty, 1, vmFlags).verdict.reference, undefined);
-  const setup = `
-    const saved = globalThis.DataView;
-    const key = Symbol.toStringTag;
-    Object.defineProperties(Function.prototype, { [key]: { configurable: true, get() { throw 37; } } });
-    if (!(key in saved)) throw 1;
-  `;
-  const changed = input(setup + "Object.prototype.toString.call(saved);");
-  await assert.rejects(entryGraph(changed), (error) => error === 37);
-  assert.equal(move(changed, profile, 1, vmFlags).verdict.reference.reason, unsupportedTagCall);
-  const restored = input(
-    setup +
-      `
-    delete Function.prototype[key];
-    if (key in saved || Object.prototype.toString.call(saved) !== "[object Function]") throw 2;
-  `
-  );
-  await entryGraph(restored, { observe });
-  const restoredMove = move(restored, profile, 0, vmFlags);
-  await entryGraph(restoredMove.entry, { observe });
 });

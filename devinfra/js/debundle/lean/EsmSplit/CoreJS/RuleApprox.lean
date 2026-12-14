@@ -192,6 +192,7 @@ macro_rules
       | with_reducible exact getSuperProp_approx ($h).call _ _ _
       | with_reducible exact setProp_approx ($h).call _ _ _
       | with_reducible exact getRef_approx ($h).call _ _
+      | with_reducible exact applyBinary_approx ($h).call _ _ _
       | with_reducible exact putRef_approx ($h).call _ _ _
       | with_reducible exact prim_approx ($h).call _ _)
 

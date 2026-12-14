@@ -467,3 +467,63 @@ func TestCommentRefreshFencesChangedAccessAndParents(t *testing.T) {
 		t.Fatalf("stale refreshes stored %d comments", n)
 	}
 }
+
+func TestAPIWaitFollowsLeaseTakeoverAndBudgetScope(t *testing.T) {
+	g := newFixture(t)
+	ctx := t.Context()
+	acquire := func() RefreshLease {
+		t.Helper()
+		held, err := g.state.Acquire(ctx, g.access())
+		if err != nil || held == nil {
+			t.Fatalf("acquire access = %v, %v", held, err)
+		}
+		return *held
+	}
+	deferScope := func(held RefreshLease, installation int64) {
+		t.Helper()
+		if err := g.state.ReleaseDeferred(ctx, held, &RefreshDeferredError{budgetInstallation: &installation}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkWait := func(held RefreshLease, installation int64, want bool) {
+		t.Helper()
+		wait, err := g.state.FinishAPIWait(ctx, held, installation)
+		if err != nil || (wait > 0) != want {
+			t.Fatalf("installation %d wait = %v, %v, want sample = %v", installation, wait, err, want)
+		}
+	}
+
+	deferScope(acquire(), 0)
+	old := acquire()
+	checkWait(old, g.installation, false)
+	postgres.Exec(t, g.db, "UPDATE github_repository_access SET claim_until = now() - interval '1 second'")
+	current := acquire()
+	deferScope(old, g.installation)
+	checkWait(old, 0, false)
+	checkWait(current, 0, true)
+	checkWait(current, 0, false)
+	deferScope(current, g.installation)
+	next := acquire()
+	checkWait(next, 0, false)
+	checkWait(next, g.installation, true)
+}
+
+func TestAPIWaitDoesNotSpanSuccessByOlderWriter(t *testing.T) {
+	g := newFixture(t)
+	ctx := t.Context()
+	postgres.Exec(t, g.db, `UPDATE github_repository_access
+		SET api_wait_since = now() - interval '2 hours', last_success_at = now() - interval '1 hour'`)
+	held, err := g.state.Acquire(ctx, g.access())
+	if err != nil || held == nil {
+		t.Fatalf("acquire = %v, %v", held, err)
+	}
+	if wait, err := g.state.FinishAPIWait(ctx, *held, g.installation); err != nil || wait != 0 {
+		t.Fatalf("wait after a newer success = %v, %v", wait, err)
+	}
+	if err := g.state.ReleaseDeferred(ctx, *held, &RefreshDeferredError{budgetInstallation: &g.installation}); err != nil {
+		t.Fatal(err)
+	}
+	if count := postgres.Count(t, g.db, "SELECT count(*) FROM github_repository_access WHERE api_wait_since > last_success_at"); count != 1 {
+		t.Fatal("first denial after a newer success did not start a new wait")
+	}
+}

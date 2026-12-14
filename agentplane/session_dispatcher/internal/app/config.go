@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 )
 
 const (
@@ -26,7 +27,9 @@ const (
 // The database URL is an explicit runtime input.
 // Service caller grants contain exact SPIFFE IDs.
 type config struct {
-	Namespace string `mapstructure:"sandbox_namespace"`
+	SubscriptionCutoverBefore string                    `mapstructure:"subscription_cutover_before"`
+	SubscriptionLimits        *store.SubscriptionLimits `mapstructure:"subscription_limits"`
+	Namespace                 string                    `mapstructure:"sandbox_namespace"`
 	// PolicyNamespace is the namespace of the PolicyService records this Dispatcher enforces.
 	PolicyNamespace string `mapstructure:"policy_namespace"`
 	// PolicyService serves Identity reads and workload authentication.
@@ -163,6 +166,9 @@ func (c *config) validate() error {
 		if positive.value < 1 {
 			return fmt.Errorf("%s must be positive", positive.name)
 		}
+	}
+	if l := c.SubscriptionLimits; l != nil && (l.PerSession < 1 || l.SessionsPerIdentity < 1) {
+		return errors.New("subscription_limits requires positive active_per_session and sessions_per_identity")
 	}
 	if c.MailboxNoticeQuietSeconds < 0 || c.MailboxNoticeQuietSeconds > 3600 {
 		return errors.New("mailbox_notice_quiet_seconds must be 0 to 3600")

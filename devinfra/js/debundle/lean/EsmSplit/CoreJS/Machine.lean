@@ -18,6 +18,12 @@ function, so one activation's stack is all that a suspended activation has to ke
 
 Each rule does what the matching rule of `Eval.lean` does, in the same order, using the same runtime operations.
 The bound differs: `Eval.lean` bounds the depth of the evaluation, the machine the number of steps.
+
+A machine that `suspends` also pauses an async function's activation at any `await` (`Config.pause?`). Its frames
+become the awaited promise's handlers (`Code.awaitContinuation`), which a job resumes, and `runProgram` runs the
+queued jobs once the program's statements have run. The evaluator stops at an `await` that is not a statement at the
+top of the body, and leaves jobs queued, so the proofs that the machine agrees with it (`MachineSound.lean`,
+`MachineComplete.lean`) are about the machine that does not suspend.
 -/
 
 namespace CoreJS.Machine
@@ -355,7 +361,7 @@ def resume (h : Hooks W) (r : Ret) : Frame → M W Next
     let old ← getRef h.call env ref
     pure (.expr env rhs, [.assignOpRhs env ref op old])
   | .assignOpRhs env ref op old => do
-    let v ← lift (binop op old (← r.val?) W.hostObject)
+    let v ← applyBinary h.call op old (← r.val?)
     putRef h.call env ref v
     give (.val v)
   | .assignLogicalTarget env op rhs => do
@@ -393,7 +399,7 @@ def resume (h : Hooks W) (r : Ret) : Frame → M W Next
     let v ← r.val?
     give (.val (← lift (unop (← getState) op v)))
   | .binaryLeft env op b => do pure (.expr env b, [.binaryRight op (← r.val?)])
-  | .binaryRight op x => do give (.val (← lift (binop op x (← r.val?) W.hostObject)))
+  | .binaryRight op x => do give (.val (← applyBinary h.call op x (← r.val?)))
   | .logicalLeft env op b => do
     let x ← r.val?
     if ← lift (shortCircuits op x W.hostObject) then give (.val x) else pure (.expr env b, [])
@@ -600,45 +606,121 @@ def Config.finished? : Config → Option (M W Ret)
   | (.raise v, []) => some (throwVal v)
   | _ => none
 
+/-- Where an activation pauses on a machine that suspends, with the frames that wait for the value it resumes with:
+an `await` expression (`Prim.awaitValue`) whose operand is evaluated, or an `await` statement (`Prim.await`), whose
+target those frames write. The statement reads the operand from the constant that the statement before it set. -/
+def Config.pause? : Config → Option (M W Val × List Frame)
+  | (.ret (.vals [v]), .primArgs .awaitValue :: k) => some (pure v, k)
+  | (.stmt env (.expr (.prim (.await target) [.var x])), k) =>
+    let frames : List Frame :=
+      match target with
+      | .discard => [.exprStmt]
+      | .assign y => [.assignPut env (.name y), .exprStmt]
+      | .declare kind y => [.declStmt env kind y]
+    some (readVar env x, frames ++ k)
+  | _ => none
+
+/-- Where the machine stops: when it finished, and on a machine that `suspends`, also where it pauses. -/
+def Config.stop? (suspends : Bool) (c : Config) : Option (M W Ret) :=
+  match c.finished? with
+  | some r => some r
+  | none =>
+    match suspends, c.pause? with
+    | true, some (read, k) => some ((fun v => Ret.paused v k) <$> read)
+    | _, _ => none
+
+@[simp] theorem Config.stop?_false (c : Config) : c.stop? (W := W) false = c.finished? := by
+  unfold Config.stop?
+  cases c.finished? <;> rfl
+
+/-- The await handler of a paused activation (`Code.awaitContinuation`) that `callee` is, if it is one. -/
+def continuation? (callee : Val) : M W (Option (List Frame × Addr × Bool)) := do
+  match callee with
+  | .obj a =>
+    match ((← getState).objAt a).bind (·.code) with
+    | some (.awaitContinuation k promise rejected) => pure (some (k, promise, rejected))
+    | _ => pure none
+  | _ => pure none
+
+/-- Run an activation of an async function, whose promise is `promise`, from `c` on a machine that suspends
+(`run`). Its completion settles the promise, as `AsyncPrefix.invokeBody`. A pause at an `await` (Await,
+ECMA-262 § 27.7.5.3) gives the awaited promise two handlers that resume the paused frames. -/
+def asyncActivation (run : Config → M W Ret) (promise : Addr) (c : Config) : M W Val := do
+  match ← attempt (run c) with
+  | .ok (.flow f) => AsyncPrefix.complete promise (.ok (← f.functionResult))
+  | .ok (.paused v k) =>
+    let awaited ← awaitedPromise v
+    let handler (rejected : Bool) : Obj :=
+      { proto := some functionProto, props := [], code := some (.awaitContinuation k promise rejected) }
+    let onFulfilled ← alloc (handler false)
+    let onRejected ← alloc (handler true)
+    performPromiseThen awaited
+      { capability := none, onFulfilled := some (.obj onFulfilled), onRejected := some (.obj onRejected) }
+    pure (.obj promise)
+  | .ok _ => mismatch
+  | .error reason => AsyncPrefix.complete promise (.error reason)
+
+/-- `runLocalCall` on a machine that suspends (`run`): an async body is an activation that can pause anywhere. -/
+def suspendingLocalCall (run : Config → M W Ret) (f : Func) (closed : Env) (this : Val) (args : List Val) :
+    M W Val :=
+  if f.kind.isAsync then do
+    let promise ← AsyncPrefix.allocate promiseProto
+    match ← attempt (enterFunction f closed this args) with
+    | .ok env => asyncActivation run promise (.stmts env f.body, [])
+    | .error reason => AsyncPrefix.complete promise (.error reason)
+  else
+    ordinaryCallBody (m := M W) (fun run => run) (fun env ss => run (.stmts env ss, []) >>= Ret.flow?) f closed this
+      args
+
+/-- `dispatchCall` on the machine, given its run and conversation at the smaller bound. On a machine that `suspends`,
+an async body can pause, and an await handler resumes its paused activation. -/
+def dispatch (suspends : Bool) (run : Config → M W Ret) (converse : Nat → List (Option Addr) → Told → M W Val)
+    (callee this : Val) (args : List Val) : M W Val :=
+  match suspends with
+  | false =>
+    dispatchCall (fun run => run) (runLocalCall fun env ss => run (.stmts env ss, []) >>= Ret.flow?) converse callee
+      this args
+  | true => do
+    match ← continuation? callee with
+    | some (k, promise, rejected) =>
+      let value := args.headD .undef
+      asyncActivation run promise (if rejected then .raise value else .ret (.val value), k)
+    | none => dispatchCall (fun run => run) (suspendingLocalCall run) converse callee this args
+
 mutual
 /-- `callFn` on the machine. -/
-def call : Nat → Val → Val → List Val → M W Val
+def call (suspends : Bool) : Nat → Val → Val → List Val → M W Val
   | 0, _, _, _ => outOfFuel
   | n + 1, .host IntrinsicName.reflectSet, _, args =>
-    reflectedSetWith (fun run => run) (call n) args
+    reflectedSetWith (fun run => run) (call suspends n) args
   | n + 1, .host IntrinsicName.reflectGet, _, args =>
-    reflectedGetWith (fun run => run) (call n) args
+    reflectedGetWith (fun run => run) (call suspends n) args
   | n + 1, .host Object.definePropertyHandle, _, args =>
-    prim (call n) .defineProperty args
+    prim (call suspends n) .defineProperty args
   | n + 1, .host IntrinsicName.objectGetOwnPropertyDescriptor, _, args =>
-    prim (call n) .getOwnPropertyDescriptor args
+    prim (call suspends n) .getOwnPropertyDescriptor args
   | n + 1, .host Object.definePropertiesHandle, _, args =>
-    prim (call n) .defineProperties args
+    prim (call suspends n) .defineProperties args
   | n + 1, .host name, this, args =>
-    withArgumentsTag (call n) (.host name) this <|
-      withKeyReflection (call n) (.host name) (args.headD .undef)
-        (dispatchCall (fun run => run)
-          (runLocalCall fun env ss => run n (.stmts env ss, []) >>= Ret.flow?)
-          (converse n) (.host name) this args)
-  | n + 1, callee, this, args =>
-    dispatchCall (fun run => run)
-      (runLocalCall fun env ss => run n (.stmts env ss, []) >>= Ret.flow?)
-      (converse n) callee this args
+    withArgumentsTag (call suspends n) (.host name) this <|
+      withKeyReflection (call suspends n) (.host name) (args.headD .undef)
+        (dispatch suspends (run suspends n) (converse suspends n) (.host name) this args)
+  | n + 1, callee, this, args => dispatch suspends (run suspends n) (converse suspends n) callee this args
 /-- `constructTarget` on the machine. -/
-def construct : Nat → Val → Val → List Val → M W Val
+def construct (suspends : Bool) : Nat → Val → Val → List Val → M W Val
   | 0, _, _, _ => outOfFuel
   | n + 1, newTarget, callee, args =>
-    let body (env : Env) (ss : List Stmt) : M W Flow := run n (.stmts env ss, []) >>= Ret.flow?
+    let body (env : Env) (ss : List Stmt) : M W Flow := run suspends n (.stmts env ss, []) >>= Ret.flow?
     let fields (env : Env) (a : Addr) (fs : List (PropertyKey × Expr)) : M W Unit :=
-      run n (.fields env a fs, []) >>= Ret.unit?
+      run suspends n (.fields env a fs, []) >>= Ret.unit?
     match callee with
     | .obj a => do
       match (← getNonProxyObj a).code with
       | some .derived =>
-        constructParent (construct n newTarget) (← getNonProxyObj a).proto args
+        constructParent (construct suspends n newTarget) (← getNonProxyObj a).proto args
       | some (.derivedFields closed fs) =>
         do
-          let receiver ← constructParent (construct n newTarget) (← getNonProxyObj a).proto args
+          let receiver ← constructParent (construct suspends n newTarget) (← getNonProxyObj a).proto args
           initDerivedFields fields closed receiver fs
           pure receiver
       | some (.derivedBody before superArgs f closed fs) =>
@@ -651,12 +733,12 @@ def construct : Nat → Val → Val → List Val → M W Val
             do
               let parent := (← getNonProxyObj a).proto
               let argv ←
-                evalSuperArguments (fun es => run n (.args env es, []) >>= Ret.vals?) env args superArgs
+                evalSuperArguments (fun es => run suspends n (.args env es, []) >>= Ret.vals?) env args superArgs
               if (← getNonProxyObj a).proto != parent then
                 unknown "superclass changed while evaluating super arguments"
               else
                 do
-                  let receiver ← constructParent (construct n newTarget) parent argv
+                  let receiver ← constructParent (construct suspends n newTarget) parent argv
                   initCapturedReceiver env receiver captured
                   initDerivedFields fields closed receiver fs
                   match ← body { env with this := receiver } f.body with
@@ -679,7 +761,7 @@ def construct : Nat → Val → Val → List Val → M W Val
           throwErr .type "not a constructor"
         else
           do
-            let proto ← getProp (call n) newTarget (.str "prototype")
+            let proto ← getProp (call suspends n) newTarget (.str "prototype")
             let this ← constructorReceiver proto
             fields { closed with this := .obj this } this fs
             let result ←
@@ -689,7 +771,7 @@ def construct : Nat → Val → Val → List Val → M W Val
               | some (_, _, _, .suspended) =>
                 unknown "model: a generator is not a constructor"
               | some (code, part, free, .world) =>
-                converse n code (free.map (closed.vars.lookup ·))
+                converse suspends n code (free.map (closed.vars.lookup ·))
                     (.run code part (← toW callee) (← toW (.obj this)) (← args.mapM toW) true)
               | none =>
                 let env ← enterFunction f closed (.obj this) args newTarget
@@ -703,53 +785,83 @@ def construct : Nat → Val → Val → List Val → M W Val
         throwErr .type "not a constructor"
       | some (.opaque code part cells true) =>
         do
-          let proto ← getProp (call n) newTarget (.str "prototype")
+          let proto ← getProp (call suspends n) newTarget (.str "prototype")
           let this ← constructorReceiver proto
           let result ←
-            converse n code cells
+            converse suspends n code cells
               (.run code part (← toW callee) (← toW (.obj this)) (← args.mapM toW) true)
           baseConstructorResult (.obj this) result
       | some (.host name) =>
-        hostNew (converse n) name newTarget args
-      | some (.awaitResume ..) | none =>
+        hostNew (converse suspends n) name newTarget args
+      | some (.awaitResume ..) | some (.awaitContinuation ..) | none =>
         throwErr .type "not a constructor"
-    | .host name => constructHost (hostNew (converse n) name newTarget args) name newTarget args
+    | .host name => constructHost (hostNew (converse suspends n) name newTarget args) name newTarget args
     | _ => throwErr .type "not a constructor"
 /-- `converse` on the machine. -/
-def converse : Nat → Nat → List (Option Addr) → Told → M W Val
+def converse (suspends : Bool) : Nat → Nat → List (Option Addr) → Told → M W Val
   | 0, _, _, _ => outOfFuel
   | n + 1, code, cells, told =>
     conversationStep (fun run => run) attempt
-      (perform (call n) (fun callee args => construct n callee callee args) code cells)
-      (converse n code cells) told
+      (perform (call suspends n) (fun callee args => construct suspends n callee callee args) code cells)
+      (converse suspends n code cells) told
 /-- Run the machine from `c` for at most `n` steps. -/
-def run : Nat → Config → M W Ret
+def run (suspends : Bool) : Nat → Config → M W Ret
   | 0, _ => outOfFuel
   | n + 1, c =>
-    match c.finished? with
+    match c.stop? suspends with
     | some r => r
     | none => do
       let hooks : Hooks W :=
-        { call := call n, construct := construct n, converse := converse n,
-          expr := fun env e => run n (.expr env e, []) >>= Ret.val?, fuel := n }
-      run n (← step hooks c)
+        { call := call suspends n, construct := construct suspends n, converse := converse suspends n,
+          expr := fun env e => run suspends n (.expr env e, []) >>= Ret.val?, fuel := n }
+      run suspends n (← step hooks c)
 end
 
 /-- A statement on a machine of its own. -/
-def execStmt (fuel : Nat) (env : Env) (s : Stmt) : M W Flow :=
-  run fuel (.stmt env s, []) >>= Ret.flow?
+def execStmt (suspends : Bool) (fuel : Nat) (env : Env) (s : Stmt) : M W Flow :=
+  run suspends fuel (.stmt env s, []) >>= Ret.flow?
 
 /-- `runUnits` on the machine. -/
-def runUnits (fuel : Nat) : List LinkedUnit → M W Unit
+def runUnits (suspends : Bool) (fuel : Nat) : List LinkedUnit → M W Unit
   | [] => pure ()
   | (id, s, env) :: rest => do
-    let _ ← inRegion id (execStmt fuel env s)
-    runUnits fuel rest
+    let _ ← inRegion id (execStmt suspends fuel env s)
+    runUnits suspends fuel rest
 
-/-- `runProgram` on the machine: each top-level statement takes at most `fuel` steps. -/
-def runProgram (W : World) (display : Display) (fuel : Nat) (P : Program) : Res W Unit :=
+/-- A job (NewPromiseReactionJob, ECMA-262 § 27.2.2.1) on a machine that suspends, with `fuel` steps for each
+machine it starts. -/
+def runJob (fuel : Nat) : Job → M W Unit
+  | .reaction type capability handler argument => do
+    let result ← attempt
+      (match handler, type with
+        | some h, _ => call true fuel h .undef [argument]
+        | none, .fulfill => pure argument
+        | none, .reject => throwVal argument)
+    match capability, result with
+    | none, .ok _ => pure ()
+    | none, .error _ => unknown "model: a reaction job without a capability threw"
+    | some c, .ok v => do let _ ← call true fuel c.resolve .undef [v]
+    | some c, .error e => do let _ ← call true fuel c.reject .undef [e]
+  | .resolveThenable .. => unknown "NewPromiseResolveThenableJob is not modeled"
+
+/-- Run queued jobs, oldest first, until none is left: at most `budget` of them. -/
+def drainJobs (fuel : Nat) : Nat → M W Unit
+  | 0 => fun s => if s.jobs.isEmpty then .ok () s else .fuel
+  | budget + 1 => fun s =>
+    match s.jobs.toList with
+    | [] => .ok () s
+    | job :: later => (runJob fuel job >>= fun _ => drainJobs fuel budget) { s with jobs := later.toArray }
+
+/-- `runProgram` on the machine: each top-level statement takes at most `fuel` steps. A machine that `suspends`
+then runs the queued jobs (at most `fuel` of them), as a host does once module evaluation ends. -/
+def runProgram (suspends : Bool) (W : World) (display : Display) (fuel : Nat) (P : Program) : Res W Unit :=
   (do
-      runUnits fuel (unitsOf (← link P)))
+      let units := unitsOf (← link P)
+      match suspends with
+      | false => runUnits false fuel units
+      | true => do
+        runUnits true fuel units
+        drainJobs fuel fuel)
     (initialState W P.regions display)
 
 end CoreJS.Machine

@@ -34,7 +34,7 @@ from agentplane.net.peertls.config import (
     SESSION_DISPATCHER_URI,
     PolicyServicePeer,
 )
-from agentplane.session_dispatcher.settings import CentralSamplerTarget, IdentityClaims, Settings
+from agentplane.session_dispatcher.settings import CentralSamplerTarget, IdentityClaims, Settings, SubscriptionLimits
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import (
@@ -232,6 +232,10 @@ class RunnerGateway(Construct):
                 ),
             )
         sessions_settings = Settings(
+            subscription_limits=SubscriptionLimits(active_per_session=64, sessions_per_identity=64)
+            if env.subscription_rollout != "legacy"
+            else None,
+            subscription_cutover_before=env.subscription_cutover_before,
             sandbox_namespace=namespace,
             policy_namespace=namespace,
             # The gateway Sessions SVID maps to the `session` claim kind in claim_owners (policy_controller.py).

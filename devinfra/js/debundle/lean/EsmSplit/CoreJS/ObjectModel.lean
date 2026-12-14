@@ -35,6 +35,11 @@ inductive SymbolId where
   | fresh (identity : Addr)
   deriving DecidableEq, Hashable, Repr
 
+/-- Whether a program may use the symbol as a property key (`toKey`): a well-known symbol only if it is honored. -/
+def SymbolId.keyable : SymbolId → Bool
+  | .wellKnown sym => sym.honored
+  | _ => true
+
 inductive Val where
   | undef
   | null
@@ -158,48 +163,6 @@ inductive IteratorCursor where
 
 namespace Machine
 
-/-- What a finished control hands to the frame below it. -/
-inductive Ret where
-  | val (v : Val)
-  | vals (vs : List Val)
-  | ref (r : Ref)
-  | unit
-  | flow (f : Flow)
-  | keys (ks : List (Bool × PropertyKey))
-
-/-- What the machine does next. -/
-inductive Control where
-  | expr (env : Env) (e : Expr)
-  /-- An argument or element list, spreads expanded: `vals`. -/
-  | args (env : Env) (es : List Expr)
-  | target (env : Env) (t : Target)
-  /-- The rest of an object literal's properties on the object at `a`: `unit`. -/
-  | props (env : Env) (a : Addr) (ps : List PropDef)
-  /-- The rest of a class body: the field keys, as `evalMembers`. -/
-  | members (env : Env) (proto c : Addr) (ms : List ClassMember)
-  /-- The rest of the fields to define on the object at `a`: `unit`. -/
-  | fields (env : Env) (a : Addr) (fs : List (PropertyKey × Expr))
-  /-- The rest of an optional chain, as `evalChain`. -/
-  | chain (env : Env) (steps : List (ChainStep Expr)) (value receiver : Val) (shorted : Bool)
-  | bind (env : Env) (kind : DeclKind) (pattern : BindingPattern) (value : Val)
-  /-- The rest of an object pattern's properties, read from `value`. -/
-  | bindProps (env : Env) (kind : DeclKind) (props : List (Expr × BindingPattern)) (value : Val)
-  /-- The rest of an array pattern's elements (`bindArrayElements`), then its rest element. -/
-  | bindElems (env : Env) (kind : DeclKind) (elements : List (Option BindingPattern))
-      (cursor : Option IteratorCursor) (rest : Option BindingPattern)
-  /-- An array pattern's rest element, after its elements (`bindArrayPattern`). -/
-  | bindRest (env : Env) (kind : DeclKind) (cursor : Option IteratorCursor) (rest : Option BindingPattern)
-  | stmt (env : Env) (s : Stmt)
-  | stmts (env : Env) (ss : List Stmt)
-  /-- A loop turn, as `loop`. -/
-  | loop (env : Env) (fresh : List Name) (test update : Expr) (body : Stmt) (postTest : Bool)
-  /-- The next turn of a `for … of` loop over `cursor`, as `loopIterator`. -/
-  | forOfNext (env : Env) (kind : DeclKind) (pattern : BindingPattern) (body : Stmt) (cursor : IteratorCursor)
-  /-- One turn of a `for … of` loop on `value`: its scope, binding and body. -/
-  | forOfTurn (env : Env) (kind : DeclKind) (pattern : BindingPattern) (body : Stmt) (value : Val)
-  | ret (r : Ret)
-  | raise (v : Val)
-
 /-- An evaluation context that waits for the control above it. -/
 inductive Frame where
   -- expressions
@@ -291,6 +254,51 @@ inductive Frame where
   | afterFinally (body : Except Val Flow)
   | stmtsRest (env : Env) (ss : List Stmt)
 
+/-- What a finished control hands to the frame below it. -/
+inductive Ret where
+  | val (v : Val)
+  | vals (vs : List Val)
+  | ref (r : Ref)
+  | unit
+  | flow (f : Flow)
+  | keys (ks : List (Bool × PropertyKey))
+  /-- An `await` paused the activation (only on a machine that suspends): the awaited value, and the frames that
+  wait for the value it resumes with. -/
+  | paused (value : Val) (frames : List Frame)
+
+/-- What the machine does next. -/
+inductive Control where
+  | expr (env : Env) (e : Expr)
+  /-- An argument or element list, spreads expanded: `vals`. -/
+  | args (env : Env) (es : List Expr)
+  | target (env : Env) (t : Target)
+  /-- The rest of an object literal's properties on the object at `a`: `unit`. -/
+  | props (env : Env) (a : Addr) (ps : List PropDef)
+  /-- The rest of a class body: the field keys, as `evalMembers`. -/
+  | members (env : Env) (proto c : Addr) (ms : List ClassMember)
+  /-- The rest of the fields to define on the object at `a`: `unit`. -/
+  | fields (env : Env) (a : Addr) (fs : List (PropertyKey × Expr))
+  /-- The rest of an optional chain, as `evalChain`. -/
+  | chain (env : Env) (steps : List (ChainStep Expr)) (value receiver : Val) (shorted : Bool)
+  | bind (env : Env) (kind : DeclKind) (pattern : BindingPattern) (value : Val)
+  /-- The rest of an object pattern's properties, read from `value`. -/
+  | bindProps (env : Env) (kind : DeclKind) (props : List (Expr × BindingPattern)) (value : Val)
+  /-- The rest of an array pattern's elements (`bindArrayElements`), then its rest element. -/
+  | bindElems (env : Env) (kind : DeclKind) (elements : List (Option BindingPattern))
+      (cursor : Option IteratorCursor) (rest : Option BindingPattern)
+  /-- An array pattern's rest element, after its elements (`bindArrayPattern`). -/
+  | bindRest (env : Env) (kind : DeclKind) (cursor : Option IteratorCursor) (rest : Option BindingPattern)
+  | stmt (env : Env) (s : Stmt)
+  | stmts (env : Env) (ss : List Stmt)
+  /-- A loop turn, as `loop`. -/
+  | loop (env : Env) (fresh : List Name) (test update : Expr) (body : Stmt) (postTest : Bool)
+  /-- The next turn of a `for … of` loop over `cursor`, as `loopIterator`. -/
+  | forOfNext (env : Env) (kind : DeclKind) (pattern : BindingPattern) (body : Stmt) (cursor : IteratorCursor)
+  /-- One turn of a `for … of` loop on `value`: its scope, binding and body. -/
+  | forOfTurn (env : Env) (kind : DeclKind) (pattern : BindingPattern) (body : Stmt) (value : Val)
+  | ret (r : Ret)
+  | raise (v : Val)
+
 abbrev Config := Control × List Frame
 
 end Machine
@@ -314,6 +322,9 @@ inductive Code where
   scope, after putting the awaited value in `target` (or throwing it when `rejected`), and settles `promise`, the
   async function's promise. Only a job calls it. -/
   | awaitResume (rest : List Stmt) (env : Env) (target : AwaitTarget) (promise : Addr) (rejected : Bool)
+  /-- A handler of an `await` on a machine that suspends: resuming runs `frames`, the paused activation of the async
+  function whose promise is `promise`, on the awaited value (or throws it when `rejected`). Only a job calls it. -/
+  | awaitContinuation (frames : List Machine.Frame) (promise : Addr) (rejected : Bool)
 
 /-- A PromiseCapability Record (ECMA-262 § 27.2.1.1). -/
 structure PromiseCapability where
@@ -446,6 +457,9 @@ inductive ObjKind where
   | generator (start : SuspendedStart)
   /-- [[PromiseState]], [[PromiseResult]] and the pending reactions. -/
   | promise (slot : PromiseSlot)
+  /-- [[BooleanData]], [[NumberData]] or [[StringData]] of a wrapper object. A String wrapper also keeps its
+  `"length"` and index properties in `props`. -/
+  | primitiveWrapper (data : Primitive)
   deriving DecidableEq
 
 structure Obj where

@@ -259,12 +259,16 @@ History target with verified History Ingress TLS, and a fresh
 [maintenance health file](../httpbody/maintenance/README.md). The pause file and source byte
 rate apply to both modes.
 
-Apply uses the sampler's authenticated History export announcement. Before pruning any
-Session's bodies, it validates the live receiver's initial `http_body_handoff` acknowledgement
-against the source cursor. History may bind the Session when it receives the announcement. The
-command only sends that announcement. The sampler's regular exporter still owns entry upload and
-checkpoint advancement. Legacy receivers, Sessions with revoked execution Identities, and an
-export that has yet to catch up leave their pending inline fragments available for a later run.
+Apply calls History's read-only `HTTPBodyMaintenance.GetHTTPBodyHandoff` as the configured
+Sampler service. The lookup checks the retained Session, source ID, executor and execution
+Identity, including UIDs. It works after the Identity retires. History returns only the durable
+prefix for that binding. Sampler checks the handoff flag, seal and cursor bounds before releasing
+bytes. Any newer fragments stay pending.
+
+Roll out History support before running Sampler maintenance. A missing RPC, mismatched binding
+or unavailable receiver leaves the bytes in Sampler. Never substitute the local checkpoint for
+this proof. The regular exporter still delegates to the live Identity and owns all uploads and
+checkpoint advancement.
 
 Apply changes one ordinary row or one APB block per transaction. It compresses replacements
 before taking the Session lock, then checks the original bytes under the lock. The scan restarts
@@ -276,15 +280,19 @@ table overhead, WAL, and filesystem reclamation.
 
 ## APB v1 journal repacking and verification
 
-Sampler stores a journal event as a standalone protobuf row until it can pack it into an APB v1
-block. For rows of at least 4 KiB, it tries gzip and keeps the result only if it saves space.
-The live APB writer unwraps those rows before compressing the framed protobuf bytes with zstd.
+Sampler compares each APB v1 block with its events' standalone encodings. For a protobuf of at
+least 4 KiB, the standalone encoding uses gzip when compression saves space. An APB block
+compresses the framed, unwrapped protobuf bytes with zstd.
 
-With `event_block_v2_writes` enabled, each append checks the bounded journal tail in the same
-transaction. It seals a contiguous run when the byte or entry target is reached, or a gap or
-unpackable frame ends the run. It writes the block only if it is smaller than the source rows.
-An event larger than the byte target can still fit; the hard limit is 8 MiB including framing.
-A partial tail can remain in standalone rows when a Session goes idle.
+With `event_block_v2_writes` enabled, each append combines pending events with the bounded
+persisted tail in the same transaction. It seals a contiguous run when the byte or entry target
+is reached, or a gap or unpackable frame ends the run. If the block is smaller than the
+standalone encoding, it writes the block directly and removes any rows the block replaces.
+A final partial run can seal early when it has at least eight new events and those events
+fill a quarter of the entry target. Every frame in the run must be at most 2 KiB. The block
+must use less than half the bytes needed for the new standalone encodings. Other events stay
+in standalone rows. An event larger than the byte target can still fit within the 8 MiB
+hard limit, including framing.
 
 The `compact-journal` command repacks retained rows and APB blocks with the configured profile.
 For each Session, it captures a fixed opening cursor and processes batches
@@ -313,9 +321,9 @@ on-disk block profile; none changes the event format or the cursor used to resum
 | `history_export_pages_per_turn` |      16 | Maximum pages before a worker yields the Session to the queue (positive integer).             |
 | `follow_events_page_entries`    |     256 | Maximum events fetched per admin stream read (1–4096). Each event is streamed separately.     |
 
-For example, 64 export entries × 4 pages keeps the existing 256-event ceiling per turn and
-reduces catch-up round trips. A larger page can retain more bytes in memory per active worker;
-the exporter reads available events immediately without waiting to fill a page. See the
+Staging configures 512 entries and four pages per turn, allowing up to 2,048 events before a
+worker yields the Session. A larger page can retain more bytes in memory per active worker; the
+exporter reads available events immediately without waiting to fill a page. See the
 [sequential read model](../debug/2026_11_25_postgres_event_compaction.md#sampler-sequential-read-model).
 
 Set the repack flags `--event-block-target-bytes`, `--event-block-target-entries` and

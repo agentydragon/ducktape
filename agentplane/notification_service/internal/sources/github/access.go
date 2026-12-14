@@ -43,7 +43,7 @@ func (p *Provider) refreshAccess(ctx context.Context, key githubstate.AccessKey)
 		return githubstate.AccessFence{}, err
 	}
 	if lease != nil {
-		name, err := p.readAccess(p.budgetOperation(ctx, lease.Key), key)
+		name, err := p.readAccess(p.budgetOperation(ctx, *lease), key)
 		if err != nil {
 			return githubstate.AccessFence{}, p.refreshFailed(ctx, *lease, err)
 		}

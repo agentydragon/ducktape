@@ -484,6 +484,8 @@ private structure Lowering where
   /-- `this` is the derived constructor's receiver cell: inside an arrow written before the superclass call.
   Directly in the statements before it, `beforeSuper` says so. -/
   derivedThis : Bool := false
+  /-- Directly in an async function body, where an `await` expression lowers to `Prim.awaitValue`. -/
+  awaits : Bool := false
 
 /-- The name a function or class gets from binding `id`, spelled `x`: binding-derived for a module-scope binding. -/
 private def Lowering.bindingName (cx : Lowering) (id : ESTree.Identifier) (x : Name) : DisplayName :=
@@ -495,15 +497,15 @@ private def Lowering.bindingName (cx : Lowering) (id : ESTree.Identifier) (x : N
 
 /-- The context of an ordinary function's parameters and body, once its `new.target` is prepared. -/
 private def Lowering.ordinaryFunction (cx : Lowering) (newTarget : Bool) : Lowering :=
-  { cx with newTarget, beforeSuper := false, derivedThis := false }
+  { cx with newTarget, beforeSuper := false, derivedThis := false, awaits := false }
 
 /-- An arrow keeps its surroundings' `new.target`, and sees the derived receiver before a superclass call. -/
 private def Lowering.arrow (cx : Lowering) : Lowering :=
-  { cx with derivedThis := cx.derivedThis || cx.beforeSuper }
+  { cx with derivedThis := cx.derivedThis || cx.beforeSuper, awaits := false }
 
 /-- A class body has its own `new.target` for keys, fields and static blocks. -/
 private def Lowering.classBody (cx : Lowering) : Lowering :=
-  { cx with newTarget := false, beforeSuper := false, derivedThis := false }
+  { cx with newTarget := false, beforeSuper := false, derivedThis := false, awaits := false }
 
 /-- A member access through an instance private name of an enclosing class. -/
 private def privateMember? (privates : List String) : ESTree.Expr → Option String
@@ -799,13 +801,6 @@ private partial def attachLabelContinue (label : Name) : Stmt → Except String 
   | .labelScope inner body => .labelScope inner <$> attachLabelContinue label body
   | _ => throw "labeled loop lowering requires a supported loop"
 
-/-- Conservatively exclude suspension syntax, including in nested functions.
-No call that reaches this body can require suspending its evaluation. -/
-private def hasAsyncSuspension (n : Node) : Bool :=
-  anyNode (fun
-    | .expr (.await _) | .stmt (.forOf true ..) => true
-    | _ => false) n
-
 /-- An `await` statement at the top level of an async function body, with its target and operand:
 `await e;` (`inl none`), `x = await e;` (`inl x`), or a single-declarator `var`, `let` or `const x = await e;`. -/
 private def awaitStatement? :
@@ -819,10 +814,6 @@ private def awaitStatement? :
     | .const, [⟨_, .identifier x, some (.await operand)⟩] => some (.inr (d.kind, x), operand)
     | _, _ => none
   | _ => none
-
-private def functionBodyNode : ESTree.FunctionBody → Node
-  | .block stmts => .stmt (.block stmts)
-  | .expression e => .ofExpr e
 
 /-- Named defaults initialize lexical parameter cells in order from the raw argument slots.
 Ordinary functions then enter a body block; derived constructors run their prefix before super. -/
@@ -968,6 +959,10 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
       return .call (← lower callee) args
   | .template t =>
     linkedTemplate (linkedExprScoped cx scope (.fixed "")) t
+  | .await operand =>
+    if cx.awaits then
+      return .prim .awaitValue [← linkedExprScoped cx scope (.fixed "") operand]
+    throw "await outside an async function body"
   | .unary operator argument =>
     let lower := linkedExprScoped cx scope (.fixed "")
     if operator == .delete then
@@ -1218,22 +1213,22 @@ private partial def linkedFunctionParts (cx : Lowering) (kind : FuncKind) (name 
   if async then
     let asyncKind := if arrow then FuncKind.asyncArrow else FuncKind.asyncFn
     if (arrow || (kind == .normal && declaration)) && tags.all (· == "Identifier") && !needsContext prepared then
-      if !hasAsyncSuspension (functionBodyNode f.body) || f.body matches .block _ then
-        let params ← parameters.toList.mapM fun param => do
-          let id ← liftStringError (patternIdentifier param)
-          liftStringError (localBinding id)
-        if params.Nodup then
-          let lowered :=
-            match f.body with
-            | .block stmts => linkedBlockBody (inner prepared) .function stmts (allowFunctions := true) (awaits := true)
-            | .expression e =>
-              if arrow then (linkedExpr (inner prepared) true (.fixed "") e).map fun result => [.ret result]
-              else .error (.unclassified "expected an async function body block")
-          if let .ok stmts := lowered then
-            let functions := (funDecls stmts).map Func.name
-            if functions.Nodup &&
-                !functions.any (fun x => params.contains x || (varNamesOf stmts).contains x) then
-              return .complete (.mk name asyncKind self params stmts)
+      let params ← parameters.toList.mapM fun param => do
+        let id ← liftStringError (patternIdentifier param)
+        liftStringError (localBinding id)
+      if params.Nodup then
+        let body := { inner prepared with awaits := true }
+        let lowered :=
+          match f.body with
+          | .block stmts => linkedBlockBody body .function stmts (allowFunctions := true) (awaits := true)
+          | .expression e =>
+            if arrow then (linkedExpr body true (.fixed "") e).map fun result => [.ret result]
+            else .error (.unclassified "expected an async function body block")
+        if let .ok stmts := lowered then
+          let functions := (funDecls stmts).map Func.name
+          if functions.Nodup &&
+              !functions.any (fun x => params.contains x || (varNamesOf stmts).contains x) then
+            return .complete (.mk name asyncKind self params stmts)
     return .complete (← deferredFunction cx.privates cx.location cx.absent (inner prepared).newTarget (inner prepared).derivedThis f asyncKind name self arity "async invocation requires Promise semantics")
   -- An ordinary function reads its own `new.target` from here on.
   let cxf := inner true
@@ -1769,15 +1764,14 @@ private partial def linkedBlockDeclarations (cx : Lowering) (scope : LinkedScope
 /-- Keep every declarator in its enclosing statement list. Linking or function
 instantiation hoists its vars, and block instantiation creates its lexical bindings.
 With `awaits`, the list is an async function body: an `await` statement (`awaitStatement?`) becomes a
-`const` that holds the operand's value and a `Prim.await` marker, and any other `await` is refused. -/
+`const` that holds the operand's value and a `Prim.await` marker. Any other `await` lowers to `Prim.awaitValue`
+(`Lowering.awaits`). -/
 private partial def linkedBlockBody (cx : Lowering) (scope : LinkedScope) (stmts : Array ESTree.Stmt)
     (allowFunctions := false) (awaits := false) : Except LoweringError (List Stmt) := do
   let mut result := #[]
   for stmt in stmts do
     if awaits then
       if let some (target, operand) := awaitStatement? stmt then
-        if hasAsyncSuspension (.ofExpr operand) then
-          throw "await inside an awaited expression"
         let target ←
           match target with
           | .inl none => pure AwaitTarget.discard
@@ -1789,8 +1783,6 @@ private partial def linkedBlockBody (cx : Lowering) (scope : LinkedScope) (stmts
           #[.decl .const value (← linkedExpr cx true (.fixed "") operand),
             .expr (.prim (.await target) [.var value])]
         continue
-      if hasAsyncSuspension (.stmt stmt) then
-        throw "await outside a top-level await statement"
     match stmt with
     | .declaration (.variable d) =>
       result := result ++ (← linkedBlockDeclarations cx scope d result.size)

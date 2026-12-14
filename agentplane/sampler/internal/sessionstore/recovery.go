@@ -778,7 +778,7 @@ func (s *Store) checkRecovery(ctx context.Context, tx *sql.Tx, owner Owner) erro
 
 func (s *Store) CheckRecovery(ctx context.Context, owner Owner) error {
 	return s.transaction(ctx, "sampler.check_recovery", func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := lockOwner(ctx, tx, owner); err != nil {
+		if _, err := lockOwnerHeader(ctx, tx, owner); err != nil {
 			return err
 		}
 		return s.checkRecovery(ctx, tx, owner)

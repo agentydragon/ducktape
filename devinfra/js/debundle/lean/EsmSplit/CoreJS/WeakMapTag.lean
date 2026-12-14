@@ -13,7 +13,7 @@ An absent result excludes even accessors returning undefined at all three
 levels. No descriptor value is needed for a present result. -/
 @[expose] def FunctionTagResult (s : State W) (name : String) (present : Bool) : Prop :=
   ∃ host own fn root, W.hostObject name = some host ∧ host.identity = name ∧
-    host.htmlDda = false ∧ knownHostFunction W name = true ∧ host.ownFunctionTag = some own ∧
+    host.htmlDda = false ∧ intrinsicType? name = some .function ∧ host.ownFunctionTag = some own ∧
     s.objAt functionProto = some fn ∧ fn.proxy = none ∧ fn.proto = some objectProto ∧
     s.objAt objectProto = some root ∧ root.proxy = none ∧ root.proto = none ∧
     (present = false ↔ own = false ∧ fn.props.lookup (.symbol (.wellKnown .toStringTag)) = none ∧
@@ -53,6 +53,12 @@ is unchanged, including when an inherited descriptor has a getter. -/
 theorem hasProp_host_symbol {s t : State W} {name : String} {key : SymbolId} {v : Val}
     (ok : hasProp (.symbol key) (.host name) s = .ok v t) :
     key = .wellKnown .toStringTag ∧ t = s ∧ ∃ found, v = .bool found ∧ FunctionTagResult s name found := by
+  cases keyable : key.keyable
+  · simp [hasProp, toKey, keyable, lift, bind, unknown] at ok
+  change (do match ← toKey (.symbol key) with
+    | .str k => observeHostIn name k
+    | k => hasHostSymbol name k : M W Val) s = .ok v t at ok
+  simp only [toKey, keyable, if_true] at ok
   change hasHostSymbol name (.symbol key) s = .ok v t at ok
   by_cases same : key = .wellKnown .toStringTag
   · subst key

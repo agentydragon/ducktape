@@ -82,6 +82,8 @@ private def operation (json : Json) : Except String Operation := do
     let moves ← moves.toList.zipIdx.mapM fun (move, k) => do
       if let .ok op := move.getObjVal? "op" then
         unless op == .str "move" do throw s!"move {k + 1}: a batch holds only moves"
+      if let .ok _ := move.getObjVal? "imports" then
+        throw s!"move {k + 1}: declare `imports` at the batch level, not on a child move"
       (moveOperation move).mapError fun why => s!"move {k + 1}: {why}"
     return .batch moves imports
   | some "move" | none =>
@@ -190,7 +192,7 @@ private def nodeSourceFields : List (String × Json) :=
 /-- Only the isolated VM accepts additional callable observations. WeakMap
 keeps its existing tagLookup and weakMapToString records. -/
 private def vmCallables : List (String × CoreJS.NativeSource.Receiver) :=
-  [("create", .create), ("map", .map), ("set", .set), ("dataView", .dataView)]
+  [("create", .create), ("map", .map), ("set", .set)]
 
 private def optionalNodeSources (isolated : Bool) : List (String × CoreJS.NativeSource.Receiver) :=
   [("weakMapSource", .weakMap)] ++
@@ -206,13 +208,6 @@ private def nodeJson (observations : NodeObservations) (isolated : Bool) : Json 
       ("profile", Json.str "node-isolated-vm") ::
         ("codeGeneration", Json.mkObj [("strings", .bool true)]) :: nodeSourceFields
     else ("profile", Json.str "node-native-source") :: nodeSourceFields
-  let fields := if isolated && !observations.globals.isEmpty then
-      let properties := observations.globals.map fun c =>
-        (c.key, Json.mkObj [("receiver", .str "globalThis"), ("value", .str c.identity),
-          ("writable", .bool true), ("enumerable", .bool false), ("configurable", .bool true),
-          ("prototype", .str CoreJS.Function.prototypeHandle)])
-      ("globalConstructors", Json.mkObj properties) :: fields
-    else fields
   let fields := (optionalNodeSources isolated).foldl (fun fields (key, receiver) =>
     if observations.extraSources.contains receiver then
       let observation := Json.mkObj [("callee", .str CoreJS.IntrinsicName.functionPrototypeToString),
@@ -253,9 +248,7 @@ private def Deployment.parse (json : Json) : Except String Deployment := do
       let own ← (tag.getObjValAs? Bool "own").toOption
       return { own, ordinaryCallable := (tag.getObjValAs? Bool "ordinaryCallable").toOption.getD false : MethodTag }
     let isolated := name == "node-isolated-vm"
-    let globals := (json.getObjVal? "globalConstructors").toOption
     let observations : NodeObservations := {
-      globals := VmConstructor.all.filter fun c => globals.any fun g => (g.getObjVal? c.key).isOk
       weakMapTag := (json.getObjVal? "tagLookup").isOk
       tags := (optionalNodeTags isolated).filterMap fun (key, receiver) =>
         (methodTag (key ++ "Tag")).map (receiver, ·)
@@ -263,9 +256,6 @@ private def Deployment.parse (json : Json) : Except String Deployment := do
       weakMapToString := (json.getObjVal? "weakMapToString").isOk
       extraSources := (optionalNodeSources isolated).filterMap fun (key, receiver) =>
         if (json.getObjVal? key).isOk then some receiver else none }
-    if (observations.tags.lookup .dataView).isSome || observations.extraSources.contains .dataView then
-      unless observations.globals.contains .dataView do
-        throw "DataView observations require the measured globalConstructors.DataView property"
     if observations.weakMapToString && !observations.weakMapTag then
       throw "weakMapToString requires the constructor's tagLookup observation"
     if isolated then
@@ -630,6 +620,7 @@ private structure KeepGoingReport where
 private structure ResolvedArgs where
   config : String
   modulesRoot : String
+  modulesManifest : Option System.FilePath := none
   /-- `ID=MODULE` bindings of each chunk ID to its module path relative to the entry. -/
   chunks : Array String := #[]
   /-- Owners to leave unmoved. -/
@@ -641,6 +632,7 @@ private structure ResolvedArgs where
 private structure RawResolvedArgs where
   specConfig : Option String := none
   modulesRoot : Option String := none
+  modulesManifest : Option System.FilePath := none
   chunks : Array String := #[]
   excluded : Array ChunkOwner := #[]
   sequential : Bool := false
@@ -651,6 +643,7 @@ private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String Resolv
   pure {
     config
     modulesRoot
+    modulesManifest := raw.modulesManifest
     chunks := raw.chunks
     excluded := raw.excluded
     sequential := raw.sequential
@@ -852,6 +845,7 @@ private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Excep
   | "--sequential" :: rest => resolvedArgs { acc with sequential := true } rest
   | "--spec-config" :: file :: rest => resolvedArgs { acc with specConfig := some file } rest
   | "--modules-root" :: dir :: rest => resolvedArgs { acc with modulesRoot := some dir } rest
+  | "--modules-manifest" :: file :: rest => resolvedArgs { acc with modulesManifest := some file } rest
   | "--chunk" :: id :: rest => resolvedArgs { acc with chunks := acc.chunks.push id } rest
   | "--exclude" :: pair :: rest =>
     match pair.splitOn "::" with
@@ -862,7 +856,7 @@ private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Excep
 private def usage : String :=
   "usage: operations [FLAGS] SOURCE.js OPERATION.json OUT, " ++
     "operations [FLAGS] AST.json OPERATION.json, or operations [FLAGS] [--renames=on|off] " ++
-    "--spec-config CONFIG.yaml --modules-root DIR " ++
+    "--spec-config CONFIG.yaml --modules-root DIR [--modules-manifest FILE.json] " ++
     "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
     "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
       "--deployment FILE.json, --callback-registration FILE.json, --reference-fresh-global KEY, " ++
@@ -1067,9 +1061,6 @@ def main (args : List String) : IO UInt32 := do
     return if refusedAny then 2 else 0
   try
     if let .nodeVm _ := deployment then
-      for c in VmConstructor.all do
-        if (CoreJS.HostPromise.globalAbsentRootKeys promises).any (·.1 == .str c.key) then
-          throw (IO.userError s!"node-isolated-vm cannot assume globalThis.{c.key} is undefined")
       unless promises.contains .ecmascript && promises.contains .ecmascriptGlobal do
         throw (IO.userError "node-isolated-vm requires ecmascript and ecmascript-global")
       if flagged.allowCompilation || promises.contains .windowStartup || emptyMap then
@@ -1106,7 +1097,7 @@ def main (args : List String) : IO UInt32 := do
       let outDir ← IO.ofExcept (outputDirectory out)
       let renameMembers := flagged.renames.getD keepGoing
       let program ← IO.FS.withTempDir fun work => do
-        let tree ← AuthoredSpec.loadTree options.config options.modulesRoot
+        let tree ← AuthoredSpec.loadTree options.config options.modulesRoot options.modulesManifest
         runAuthored promises emptyMap entry outDir work tree chunkModules options standIns keepGoing
           flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal selectorFailure guarantees
       return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]

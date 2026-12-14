@@ -20,7 +20,6 @@ afterEach(() => vi.unstubAllGlobals());
 
 it("launches through the operator APIs with the exact picked PolicySets and Identity", async () => {
   const request = create(CreateEnvironmentRequestSchema, {
-    identity: "launched",
     name: "launched",
     template: "test-template",
     preset: "test-preset",
@@ -35,7 +34,7 @@ it("launches through the operator APIs with the exact picked PolicySets and Iden
     .mockResolvedValueOnce(Response.json({ namespace: "team", name: "launched", uid: "sandbox-uid" }));
   vi.stubGlobal("fetch", fetchMock);
 
-  await expect(launchEnvironment(request, ["test-basic", "test-packages"])).resolves.toEqual(
+  await expect(launchEnvironment(request, request.name, ["test-basic", "test-packages"])).resolves.toEqual(
     create(EnvironmentTargetSchema, { namespace: "team", name: "launched", uid: "sandbox-uid" })
   );
 
@@ -56,14 +55,12 @@ it("launches through the operator APIs with the exact picked PolicySets and Iden
     template: "test-template",
     preset: "test-preset",
     inboxTags: ["test-group"],
-    identity: "launched",
-    identityUid: "identity-uid",
+    actingIdentity: { uid: "identity-uid" },
   });
 });
 
 it("leaves the Identity when the Environment create outcome is uncertain", async () => {
   const request = create(CreateEnvironmentRequestSchema, {
-    identity: "uncertain",
     name: "uncertain",
     template: "test-template",
   });
@@ -76,7 +73,7 @@ it("leaves the Identity when the Environment create outcome is uncertain", async
     .mockResolvedValueOnce(Response.json({ code: 4, message: "unknown result" }, { status: 504 }));
   vi.stubGlobal("fetch", fetchMock);
 
-  await expect(launchEnvironment(request, ["test-basic"])).rejects.toMatchObject({ code: 4 });
+  await expect(launchEnvironment(request, request.name, ["test-basic"])).rejects.toMatchObject({ code: 4 });
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
     "/upstream/policy/v1/identities",
     "/upstream/policy/v1/identity-uids/identity-uid/policy-bindings",
@@ -86,7 +83,6 @@ it("leaves the Identity when the Environment create outcome is uncertain", async
 
 it.each([408, 429])("keeps the Identity after an Environment create response with status %i", async (status) => {
   const request = create(CreateEnvironmentRequestSchema, {
-    identity: `uncertain-${status}`,
     name: `uncertain-${status}`,
     template: "test-template",
   });
@@ -101,7 +97,7 @@ it.each([408, 429])("keeps the Identity after an Environment create response wit
     .mockResolvedValueOnce(Response.json({ code: 4, message: "unknown result" }, { status }));
   vi.stubGlobal("fetch", fetchMock);
 
-  await expect(launchEnvironment(request, ["test-basic"])).rejects.toMatchObject({ code: 4 });
+  await expect(launchEnvironment(request, request.name, ["test-basic"])).rejects.toMatchObject({ code: 4 });
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
     "/upstream/policy/v1/identities",
     `/upstream/policy/v1/identity-uids/identity-uid/policy-bindings`,
@@ -111,7 +107,6 @@ it.each([408, 429])("keeps the Identity after an Environment create response wit
 
 it("deletes the Identity after a definite Environment create refusal", async () => {
   const request = create(CreateEnvironmentRequestSchema, {
-    identity: "rejected",
     name: "rejected",
     template: "test-template",
   });
@@ -125,7 +120,7 @@ it("deletes the Identity after a definite Environment create refusal", async () 
     .mockResolvedValueOnce(Response.json({}));
   vi.stubGlobal("fetch", fetchMock);
 
-  await expect(launchEnvironment(request, ["test-basic"])).rejects.toMatchObject({ code: 3 });
+  await expect(launchEnvironment(request, request.name, ["test-basic"])).rejects.toMatchObject({ code: 3 });
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
     "/upstream/policy/v1/identities",
     "/upstream/policy/v1/identity-uids/identity-uid/policy-bindings",
@@ -183,7 +178,7 @@ it("reads the current credential and patches an exact stopped Environment identi
   ]);
   expect(fetchMock.mock.calls[1]![1].method).toBe("PATCH");
   expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({
-    identityUid: "next-uid",
+    actingIdentity: { uid: "next-uid" },
   });
   expect(JSON.parse(fetchMock.mock.calls[2]![1].body)).toEqual({});
 });

@@ -4,7 +4,14 @@ import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { previewAfterRefusal, previewMove, refuseSchedule } from "./check_move.mjs";
+import {
+  certifyMove,
+  previewAfterRefusal,
+  previewMove,
+  refuseSchedule,
+  stageMove,
+  strictRefusal,
+} from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "stable_member_read");
 const host = path.join(import.meta.dirname, "fixtures", "computed_initializer", "host.mjs");
@@ -62,8 +69,12 @@ test("an aliased write cannot cross the capture in either direction", () => {
 
 test("a literal initializer can cross the capture", async () => {
   const source = "const marker = 1; var saved = Object.defineProperty; export { marker, saved };";
-  const { entry, emitted } = previewMove(source, [1], { level: "up-to-stop" }, ["--host-promise", "ecmascript"]);
-  for (const file of [entry, emitted]) {
+  const { entry, operation, out } = stageMove(source, [1]);
+  strictRefusal([entry, operation, out + "-unpromised"]);
+  certifyMove(entry, operation, out, ["--host-promise", "ecmascript"]);
+  const split = await import(path.join(out, "moved.mjs"));
+  assert.equal(split.saved, Object.defineProperty);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
     const api = await import(file);
     assert.equal(api.saved, Object.defineProperty);
     assert.equal(api.marker, 1);
@@ -232,10 +243,33 @@ test("move Number arithmetic when a retained read projects in only one schedule"
     ].join("\n")
   );
   writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "constants.mjs", units: [0, 2, 3, 4] }]));
-  previewAfterRefusal(["--host-promise", "ecmascript", entry, operation, out], { level: "up-to-stop" });
+  strictRefusal([entry, operation, out + "-unpromised"]);
+  certifyMove(entry, operation, out, ["--host-promise", "ecmascript"]);
   const expected = { output: "", exports: { angle: Math.PI, label: "short", threshold: 6 } };
   assert.deepEqual(observeModule(entry), expected);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
+  assert.deepEqual(observeModule(path.join(out, "constants.mjs")), {
+    output: "",
+    exports: { options: { label: "short" }, angle: Math.PI, threshold: 6 },
+  });
+});
+
+test("refuse moving arithmetic before a getter that changes its supplier", () => {
+  const source = `let spacing = 3;
+    const options = { get label() { spacing = 7; return "short"; } };
+    const label = options.label; const angle = Math.PI;
+    const threshold = 2 * spacing; export { label, angle, threshold };`;
+  const { entry, operation, out } = stageMove(source, [0, 1, 3, 4]);
+  assert.deepEqual(observeModule(entry), { output: "", exports: { label: "short", angle: Math.PI, threshold: 14 } });
+  strictRefusal(["--host-promise", "ecmascript", entry, operation, out]);
+});
+
+test("refuse moving arithmetic ahead of its supplier even with a stable read", () => {
+  const source = `const spacing = 3; const angle = Math.PI;
+    const threshold = 2 * spacing; export { angle, threshold };`;
+  const { entry, operation, out } = stageMove(source, [1, 2]);
+  assert.deepEqual(observeModule(entry), { output: "", exports: { angle: Math.PI, threshold: 6 } });
+  strictRefusal(["--host-promise", "ecmascript", entry, operation, out]);
 });
 
 // `2 * {}` calls `valueOf`, which the host may change.

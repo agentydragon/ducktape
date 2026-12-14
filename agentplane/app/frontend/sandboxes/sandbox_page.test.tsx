@@ -65,6 +65,9 @@ import {
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import { environmentDownSession, observedHostedSession, threadView } from "../sessions/testing/state";
 
+// Rendering the full Sandbox route can take more than five seconds on a busy CI worker.
+vi.setConfig({ testTimeout: 15_000 });
+
 const fetchMock = vi.hoisted(() => {
   const fetch = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
   vi.stubGlobal("fetch", fetch);
@@ -337,7 +340,7 @@ async function render(
           : Response.json({ detail: "not found" }, { status: 404 })
       );
     }
-    if (/^\/sandboxes\/(startup-test|other-test)\/sessions/.test(path)) return sessions(request);
+    if (/^\/environment-uids\/[^/]+\/sessions/.test(path)) return sessions(request);
     throw new Error(`Unexpected request: ${request.method} ${path}`);
   });
   const onOpenThread = vi.fn();
@@ -444,7 +447,7 @@ it("watches and labels policy bindings for the selected Identity", async () => {
 
   const actionPolicy = watches.find((stream) => stream.url.pathname === ACTION_POLICY_WATCH)!;
   expect(actionPolicy.url.searchParams.get("identity.name")).toBeNull();
-  expect(actionPolicy.url.searchParams.get("identity.uid")).toBe("test-identity-uid");
+  expect(actionPolicy.url.searchParams.get("identitySelector.uid")).toBe("test-identity-uid");
   expect(policyWatch.selector).toEqual({ case: "identityUid", value: "test-identity-uid" });
   expect(policyWatch.fence).toBe(`${readySandbox.target!.uid}\0${policyIdentity.identity!.uid}`);
   expect(container.textContent).toContain("No binding names this identity.");
@@ -533,12 +536,12 @@ it("uses the Sandbox's exact Identity UID for egress, even if its name has been 
   readySandbox.identityUid = "test-identity-uid";
   await rerender();
   expect(egressWatches()).toHaveLength(1);
-  expect(egressWatches()[0]?.url.searchParams.get("filter.exactIdentity.uid")).toBe("test-identity-uid");
+  expect(egressWatches()[0]?.url.searchParams.get("filter.identitySelector.uid")).toBe("test-identity-uid");
 
   readySandbox.identityUid = replacedUid;
   await rerender();
   expect(egressWatches()[0]?.signal?.aborted).toBe(true);
-  expect(egressWatches()[1]?.url.searchParams.get("filter.exactIdentity.uid")).toBe(replacedUid);
+  expect(egressWatches()[1]?.url.searchParams.get("filter.identitySelector.uid")).toBe(replacedUid);
 });
 
 it("skips both policy watches even with a legacy execution account when no Identity is bound", async () => {
@@ -867,8 +870,8 @@ it("uses the configured preset working directory template and setup script for l
   const body = await postedBody(sessions);
   expect(body.spec.cwd).toBe("/state/custom/{session_id}/work");
   expect(body.session_id).toMatch(/^[0-9a-f-]{36}$/);
-  expect(body.sandbox_uid).toBe("00000000-0000-4000-8000-000000000001");
-  expect(body.identity_name).toBe("test-identity");
+  expect(body.sandbox_uid).toBeUndefined();
+  expect(body.identity_uid).toBe("test-identity-uid");
   expect(body.setup_script).toBe("printf 'ready\\n'");
 });
 

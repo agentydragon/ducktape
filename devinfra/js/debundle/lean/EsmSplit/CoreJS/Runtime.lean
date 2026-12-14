@@ -36,7 +36,7 @@ All arguments have already run. No conversion hooks, getters, proxy traps or
 prototype lookups occur, so every live heap object qualifies, whatever its
 kind. Construction has a separate dispatcher. -/
 def objectIdentityEligible (s : State W) : Val → Bool
-  | .host name => knownHostFunction W name
+  | .host name => intrinsicType? name == some .function
   | .obj a => (s.objAt a).isSome
   | _ => false
 
@@ -299,6 +299,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     | some _ => pure .undef
     | none => unknown "settlement requires a modeled Promise"
   | .await _ => unknown "await outside the top level of an async function body"
+  | .awaitValue => unknown "await outside a top-level await statement needs a machine that suspends"
   | .performPromiseThen => do
     let .obj promise := arg 0 | unknown "PerformPromiseThen requires a modeled Promise"
     let onFulfilled ← promiseHandler (arg 1)

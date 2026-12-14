@@ -54,8 +54,9 @@ type samplerExportPlan struct {
 	inputSignalOnce  sync.Once
 	inputReleaseOnce sync.Once
 
-	mu          sync.Mutex
-	entryFrames int
+	mu      sync.Mutex
+	entries int
+	batches int
 }
 
 func newSamplerExportPlan(holdAckCursor, holdIncomingCursor uint64, failAfterCleanClose bool) *samplerExportPlan {
@@ -81,7 +82,7 @@ func (p *samplerExportPlan) releaseIncoming() {
 func (p *samplerExportPlan) entriesReceived() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.entryFrames
+	return p.entries
 }
 
 type samplerExportIngressServer struct {
@@ -136,11 +137,18 @@ func (s *samplerExportStream) Recv() (*session_ingresspb.PushFrame, error) {
 	if err != nil || frame == nil {
 		return frame, err
 	}
+	entries := frame.GetBatch().GetEntries()
 	if frame.GetEntry() != nil {
+		entries = []*eventlogpb.EventEntry{frame.GetEntry()}
+	}
+	if len(entries) > 0 {
 		s.plan.mu.Lock()
-		s.plan.entryFrames++
+		s.plan.entries += len(entries)
+		if frame.GetBatch() != nil {
+			s.plan.batches++
+		}
 		s.plan.mu.Unlock()
-		if s.plan.holdIncomingCursor > 0 && frame.GetEntry().GetCursor() == s.plan.holdIncomingCursor {
+		if s.plan.holdIncomingCursor > 0 && entries[0].GetCursor() == s.plan.holdIncomingCursor {
 			s.plan.inputSignalOnce.Do(func() { close(s.plan.incomingHeld) })
 			select {
 			case <-s.plan.releaseInput:
@@ -201,6 +209,7 @@ func newSamplerExportFixtureWithOptions(t *testing.T, options storage.Options, p
 	}
 	exportTLS := ca.IssueClientTLS(t, transport.CentralSamplerURI, transport.HistoryIngressURI)
 	service := &Service{
+		CommitEntryLimit: 128, CommitByteLimit: 1 << 20, FrameQueueLimit: 16,
 		History: history, SilenceLimit: 30 * time.Second,
 		SamplerServiceActor: transport.CentralSamplerURI,
 	}
@@ -218,10 +227,18 @@ func newSamplerExportFixtureWithOptions(t *testing.T, options storage.Options, p
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods := auth.Methods{session_ingresspb.SessionJournalIngress_Push_FullMethodName: pushRule}
+	maintenanceRule, err := auth.Services([]string{transport.CentralSamplerURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods := auth.Methods{
+		session_ingresspb.SessionJournalIngress_Push_FullMethodName:             pushRule,
+		session_ingresspb.HTTPBodyMaintenance_GetHTTPBodyHandoff_FullMethodName: maintenanceRule,
+	}
 	server := grpc.NewServer(append(methods.ServerOptions(admissionTimeout), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	ingressServer := &samplerExportIngressServer{service: service, plans: plans}
 	session_ingresspb.RegisterSessionJournalIngressServer(server, ingressServer)
+	session_ingresspb.RegisterHTTPBodyMaintenanceServer(server, &HTTPBodyMaintenance{History: history, RequestTimeout: callDeadline})
 	address := grpcserver.Serve(t, server)
 
 	return samplerExportFixture{
@@ -265,9 +282,13 @@ func (f samplerExportFixture) openSessionWithAPI(t *testing.T, identity *identit
 var samplerTestPaging = historyexport.Paging{PageEntries: 16, PagesPerTurn: 16}
 
 func startSamplerExport(ctx context.Context, f samplerExportFixture, sessionID string) <-chan error {
+	return startSamplerExportWithPaging(ctx, f, sessionID, samplerTestPaging)
+}
+
+func startSamplerExportWithPaging(ctx context.Context, f samplerExportFixture, sessionID string, paging historyexport.Paging) <-chan error {
 	done := make(chan error, 1)
 	go func() {
-		done <- historyexport.ExportSession(ctx, f.source.Outbox(), sessionID, f.target, "", f.tls, samplerTestPaging)
+		done <- historyexport.ExportSession(ctx, f.source.Outbox(), sessionID, f.target, "", f.tls, paging)
 	}()
 	return done
 }
@@ -408,11 +429,15 @@ func assertSamplerPending(t *testing.T, f samplerExportFixture, sessionID string
 }
 
 func TestLegacyHTTPPruningUsesLiveHistoryPrefix(t *testing.T) {
+	t.Run("live", func(t *testing.T) { testLegacyHTTPPruning(t, false) })
+	t.Run("retired", func(t *testing.T) { testLegacyHTTPPruning(t, true) })
+}
+
+func testLegacyHTTPPruning(t *testing.T, retire bool) {
 	// Old writers keep inline bodies at both ends. Leave a second read local
 	// and advance the checkpoint past the actual receiver to simulate a restore.
-	probeCall := newSamplerExportPlan(0, 0, false)
 	f := newSamplerExportFixtureWithOptions(t, storage.Options{HTTPBodySamplerActor: transport.CentralSamplerURI},
-		newSamplerExportPlan(0, 0, false), probeCall, newSamplerExportPlan(0, 0, false))
+		newSamplerExportPlan(0, 0, false), newSamplerExportPlan(0, 0, false))
 	ctx := t.Context()
 	id := f.openSession(t)
 	scenario, err := f.source.StartRecoveryScenario(ctx, id, "historical-handoff")
@@ -437,6 +462,10 @@ func TestLegacyHTTPPruningUsesLiveHistoryPrefix(t *testing.T) {
 	}
 	first := record(": exported\n\n")
 	exportSamplerHistoryThrough(t, f, id, first)
+	if retire {
+		f.policy.DeleteOutOfBandAndWait(t, f.identity.Identity)
+		f.policy.CreateIdentityAndWait(t, f.identity.Identity.Name)
+	}
 	second := record(": pending\n\n")
 	if err := f.source.Outbox().CommitCheckpoint(ctx, id, f.target, second); err != nil {
 		t.Fatal(err)
@@ -459,7 +488,7 @@ func TestLegacyHTTPPruningUsesLiveHistoryPrefix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if probeCall.entriesReceived() != 0 || history.GetLastCursor() != first || uint64(len(source)) != second {
+	if f.ingress.pushes.Load() != 1 || history.GetLastCursor() != first || uint64(len(source)) != second {
 		t.Fatal("maintenance sent events or changed a journal cursor")
 	}
 	// Each read also appends a progress event. Select the wire records by
@@ -484,6 +513,14 @@ func TestLegacyHTTPPruningUsesLiveHistoryPrefix(t *testing.T) {
 	}
 	if len(history.GetEntries()) != int(first) || string(history.GetEntries()[exported].GetEvent().GetBoundaryRecord().GetPayload()) != ": exported\n\n" {
 		t.Fatal("Sampler maintenance changed History")
+	}
+
+	if retire {
+		// The successor cannot authorize a push as the retired Identity.
+		if err := samplerExportResult(t, startSamplerExport(ctx, f, id)); status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("export after Identity replacement = %v, want PermissionDenied", err)
+		}
+		return
 	}
 
 	// A normal export still delivers the pending body despite the stale local
@@ -634,7 +671,7 @@ func TestConcurrentSamplerExportsKeepNewestSnapshotAndAcceptCumulativeAcknowledg
 func TestSamplerExporterContinuesConsecutivelyAfterAnAheadOfPageAcknowledgement(t *testing.T) {
 	bootstrap := newSamplerExportPlan(0, 0, false)
 	first := newSamplerExportPlan(0, 17, false)
-	peer := newSamplerExportPlan(36, 37, false)
+	peer := newSamplerExportPlan(36, 0, false)
 	fixture := newSamplerExportFixture(t, bootstrap, first, peer)
 	session := fixture.openSession(t)
 
@@ -655,7 +692,10 @@ func TestSamplerExporterContinuesConsecutivelyAfterAnAheadOfPageAcknowledgement(
 	firstDone := startSamplerExport(firstContext, fixture, session)
 	waitSamplerExportSignal(t, first.incomingHeld, "the old export's first entry after the bootstrap cursor")
 	peerContext, cancelPeer := samplerExportContext(t)
-	peerDone := startSamplerExport(peerContext, fixture, session)
+	// End the peer's first page at 36, ahead of the first exporter's 17–32 page.
+	peerPaging := samplerTestPaging
+	peerPaging.PageEntries = 20
+	peerDone := startSamplerExportWithPaging(peerContext, fixture, session, peerPaging)
 	waitSamplerExportSignal(t, peer.ackHeld, "the peer's committed cursor 36")
 	if got := committedCursor(t, fixture.history, session); got != 36 {
 		t.Fatalf("peer committed through %d while its acknowledgement was gated, want 36", got)
@@ -693,8 +733,11 @@ func TestSamplerExportRequiresCleanFinalStatusAndRetriesAfterAllEventsWereCommit
 		t.Fatalf("export after the server's accepted snapshot returned %v, want Unavailable", err)
 	}
 	cursor := assertSamplerHistoryMatchesSource(t, fixture, session, "test-model-final")
-	if failed.entriesReceived() == 0 {
-		t.Fatal("the failed export sent no event data")
+	failed.mu.Lock()
+	entries, batches := failed.entries, failed.batches
+	failed.mu.Unlock()
+	if entries != int(cursor) || batches != 1 {
+		t.Fatalf("received %d entries in %d batches, want %d entries in one batch", entries, batches, cursor)
 	}
 	assertSamplerExportCheckpoint(t, fixture, session, nil)
 	assertSamplerPending(t, fixture, session, true)

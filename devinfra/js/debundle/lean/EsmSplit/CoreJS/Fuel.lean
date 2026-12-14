@@ -213,6 +213,63 @@ theorem loopIterator_le {call call' : Call W} {body body' : Val → M W Flow}
         | exact iteratorClose_le hCall _ _
         | mono_step
 
+private theorem primitiveResult_le (v : Val) {next next' : M W Val} (h : next ⊑ next') :
+    primitiveResult v next ⊑ primitiveResult v next' := by
+  cases v <;> first | exact h | exact M.le_refl _
+
+private theorem getOrdinaryFromWith_le {call call' : Call W} (h : Call.le call call')
+    (a : Addr) (base : Val) (key : PropertyKey) :
+    getOrdinaryFromWith (fun x => x) call a base key ⊑
+      getOrdinaryFromWith (fun x => x) call' a base key := by
+  unfold getOrdinaryFromWith
+  apply M.le_bind (M.le_refl _)
+  intro property
+  cases property with
+  | none => exact M.le_refl _
+  | some property =>
+    cases property with
+    | data _ _ _ _ => exact M.le_refl _
+    | accessor getter _ _ _ =>
+      cases getter with
+      | undef => exact M.le_refl _
+      | _ => exact h _ _ _
+    | named _ _ _ _ => exact M.le_refl _
+
+private theorem ordinaryPrimitiveStep_le {call call' : Call W} (h : Call.le call call') (a : Addr)
+    (name : String) {next next' : M W Val} (hn : next ⊑ next') :
+    ordinaryPrimitiveStep call a name next ⊑ ordinaryPrimitiveStep call' a name next' := by
+  unfold ordinaryPrimitiveStep
+  apply M.le_bind (getOrdinaryFromWith_le h a (.obj a) (.str name))
+  intro method
+  cases method <;> try exact hn
+  case obj f =>
+    apply M.le_bind (M.le_refl _)
+    intro o
+    split
+    · exact M.le_bind (h _ _ _) fun v => primitiveResult_le v hn
+    · exact hn
+  case host => dsimp only; split <;> first | exact hn | exact M.le_refl _
+
+private theorem defaultPrimitive_le {call call' : Call W} (h : Call.le call call') (v : Val) :
+    defaultPrimitive call v ⊑ defaultPrimitive call' v := by
+  cases v <;> try exact M.le_refl _
+  case obj a =>
+    unfold defaultPrimitive
+    apply M.le_bind (getOrdinaryFromWith_le h a (.obj a) (.symbol (.wellKnown .toPrimitive)))
+    intro hook
+    cases hook <;> first
+      | exact ordinaryPrimitiveStep_le h _ _ (ordinaryPrimitiveStep_le h _ _ (M.le_refl _))
+      | exact M.le_bind (h _ _ _) fun _ => M.le_refl _
+      | exact M.le_refl _
+
+theorem applyBinary_le {call call' : Call W} (h : Call.le call call') (op : BinOp) (x y : Val) :
+    applyBinary call op x y ⊑ applyBinary call' op x y := by
+  unfold applyBinary
+  split
+  · exact M.le_bind (defaultPrimitive_le h x) fun _ =>
+      M.le_bind (defaultPrimitive_le h y) fun _ => M.le_refl _
+  · exact M.le_refl _
+
 /-- Every function of the interpreter with the bound `n`, against the same with the bound `m`. -/
 structure Mono (W : World) (n m : Nat) : Prop where
   expr : ∀ env e, (evalExpr n env e : M W _) ⊑ evalExpr m env e
@@ -267,6 +324,7 @@ macro_rules
       | with_reducible exact getSuperProp_le ($h).callLe _ _ _
       | with_reducible exact setProp_le ($h).callLe _ _ _
       | with_reducible exact getRef_le ($h).callLe _ _
+      | with_reducible exact applyBinary_le ($h).callLe _ _ _
       | with_reducible exact putRef_le ($h).callLe _ _ _
       | with_reducible exact prim_le ($h).callLe _ _)
 

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
@@ -576,5 +577,35 @@ func TestNotificationClientOmitsBearerWhenCredentialIsUnset(t *testing.T) {
 	}
 	if len(servicer.authorization()) != 0 {
 		t.Fatalf("authorization = %v; want no bearer when the gRPC credential is unset", servicer.authorization())
+	}
+}
+
+type subscriptionDispatcher struct {
+	dispatcherpb.UnimplementedSessionDispatcherServer
+	unaryLog
+}
+
+func (s *subscriptionDispatcher) ListSubscriptions(_ context.Context, r *dispatcherpb.ListSubscriptionsRequest) (*dispatcherpb.ListSubscriptionsResponse, error) {
+	if r.SessionId != "other-session" || r.AfterVersion != 57 {
+		return nil, status.Error(codes.InvalidArgument, "wrong Session or cursor")
+	}
+	return &dispatcherpb.ListSubscriptionsResponse{Subscriptions: []*dispatcherpb.MailboxSubscription{{SessionId: r.SessionId, SubscriptionId: subscriptionID, Version: 112, Source: pullRequestSubscription(1, false).Source, ExpiresAt: timestamppb.Now()}}}, nil
+}
+
+func TestDispatcherSubscriptionCursorAndNoFallback(t *testing.T) {
+	f := new(subscriptionDispatcher)
+	srv := f.newServer()
+	dispatcherpb.RegisterSessionDispatcherServer(srv, f)
+	old := &notificationsServer{subscription: pullRequestSubscription(1, false)}
+	env := notificationsEnv(serveNotifications(t, old))
+	env["AGENTPLANE_SUBSCRIPTION_BACKEND"] = "dispatcher"
+	env["AGENTPLANE_SESSIONS_URL"] = "http://" + grpcserver.Serve(t, srv)
+	env["AGENTPLANE_SESSIONS_CREDENTIAL"] = testCredential
+	code, out, stderr := invoke(env, "notifications", "subscriptions", "--session", "other-session", "--after", "57", "--limit", "1")
+	if code != 0 || !strings.Contains(out, subscriptionID) || !strings.Contains(stderr, "--after 112") {
+		t.Fatalf("list: %d %s %s", code, out, stderr)
+	}
+	if code, _, _ := invoke(env, "notifications", "cancel", subscriptionID); code == 0 {
+		t.Fatal("unimplemented Dispatcher cancellation fell back to legacy backend")
 	}
 }

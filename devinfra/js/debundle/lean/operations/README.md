@@ -328,37 +328,6 @@ binding would hide that property. Writes through the host global itself
 remain unsupported. The type promise grants neither a direct binding read
 nor a global property read.
 
-The optional `globalConstructors` field in `node-isolated-vm` records
-an effect-free own data property of the global object. The following
-record supplies the original DataView constructor.
-
-```json
-{
-  "DataView": {
-    "receiver": "globalThis",
-    "value": "%DataView%",
-    "writable": true,
-    "enumerable": false,
-    "configurable": true,
-    "prototype": "%Function.prototype%"
-  }
-}
-```
-
-Check the descriptor without invoking a getter. The original constructor
-and direct prototype must belong to this VM and the observation must hold
-throughout startup. This record identifies the result of `globalThis.DataView`.
-A bare identifier can resolve to a different binding. It grants neither
-construction nor access to storage. The VM rejects an absence promise for
-this standard global property.
-
-The original `Object` function returns this measured constructor unchanged.
-The separate optional `dataViewTag` and `dataViewSource` records both require
-`globalConstructors.DataView` from that same VM. They use the callable tag
-and native source schemas with receiver `%DataView%` and the zero-argument
-source `function DataView() { [native code] }`. The tag still requires a
-live prototype check. Neither record supplies a direct symbol read.
-
 Only `node-isolated-vm` accepts the optional `definePropertySource`,
 `createSource` and `createTag` records. For `definePropertySource`,
 measure the source by applying the realm's original `Function.prototype.toString` to

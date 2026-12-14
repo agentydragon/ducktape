@@ -3,6 +3,7 @@ package historyexport
 import (
 	"context"
 	"errors"
+	"io"
 	"slices"
 	"testing"
 	"time"
@@ -11,6 +12,9 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"k8s.io/client-go/util/workqueue"
 )
 
@@ -45,6 +49,32 @@ func (acknowledgementOutbox) CommitCheckpoint(context.Context, string, string, u
 
 func (acknowledgementOutbox) PendingSessionIDs(context.Context, string, string, int) ([]string, error) {
 	return nil, errors.New("unexpected pending-session read")
+}
+
+// Force the ordering where History rejects the caller before the first Send.
+type rejectedAnnouncementConn struct{ grpc.ClientConnInterface }
+
+func (rejectedAnnouncementConn) NewStream(context.Context, *grpc.StreamDesc, string, ...grpc.CallOption) (grpc.ClientStream, error) {
+	return rejectedAnnouncementStream{}, nil
+}
+
+type rejectedAnnouncementStream struct{ grpc.ClientStream }
+
+func (rejectedAnnouncementStream) SendMsg(any) error { return io.EOF }
+func (rejectedAnnouncementStream) RecvMsg(any) error {
+	return status.Error(codes.PermissionDenied, "retired Identity")
+}
+
+func TestAnnouncementReadsRejectionAfterSendEOF(t *testing.T) {
+	journal := handoffProbeJournal{acknowledgementOutbox{cursor: 1}}
+	snapshot, err := journal.ExportSnapshot(t.Context(), "8757a27d-7c27-4375-9d16-6cfbf5459c8b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = announceSampler(t.Context(), rejectedAnnouncementConn{}, snapshot)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("announcement error = %v, want PermissionDenied", err)
+	}
 }
 
 func TestAcknowledgementValidatesTheSessionJournal(t *testing.T) {
@@ -208,5 +238,55 @@ func TestPendingScanRepeatsOnPeriodicFallbackWithoutActivity(t *testing.T) {
 	}
 	if queue.queue.Len() != 1 {
 		t.Fatalf("periodic scan did not enqueue the pending Session: queue length=%d", queue.queue.Len())
+	}
+}
+
+type pageRecorder struct {
+	grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb.Acknowledgement]
+	frames []*ingresspb.PushFrame
+}
+
+func (r *pageRecorder) Send(frame *ingresspb.PushFrame) error {
+	r.frames = append(r.frames, frame)
+	return nil
+}
+
+func TestExportPageFraming(t *testing.T) {
+	// Cursors 1–4 each occupy two bytes. The last entry exceeds the byte limit.
+	page := []*eventlogpb.EventEntry{{Cursor: 1}, {Cursor: 2}, {Cursor: 3}, {Cursor: 4}, {Cursor: 5, Origin: &eventlogpb.EventOrigin{SourceId: "oversized"}}}
+	for _, tc := range []struct {
+		name   string
+		limits *ingresspb.BatchLimits
+		want   []int
+	}{
+		{"legacy", nil, []int{1, 1, 1, 1, 1, 0}},
+		{"entry bound", &ingresspb.BatchLimits{MaxEntries: 3, MaxEntryBytes: 100}, []int{3, 2}},
+		{"byte bound and oversized entry", &ingresspb.BatchLimits{MaxEntries: 5, MaxEntryBytes: 4}, []int{2, 2, 1, 0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := &pageRecorder{}
+			if err := sendExportPage(recorder, page, tc.limits); err != nil {
+				t.Fatal(err)
+			}
+			var sizes []int
+			var received []*eventlogpb.EventEntry
+			for _, frame := range recorder.frames {
+				switch body := frame.GetFrame().(type) {
+				case *ingresspb.PushFrame_Batch:
+					sizes = append(sizes, len(body.Batch.Entries))
+					received = append(received, body.Batch.Entries...)
+				case *ingresspb.PushFrame_Entry:
+					sizes = append(sizes, 1)
+					received = append(received, body.Entry)
+				case *ingresspb.PushFrame_Heartbeat:
+					sizes = append(sizes, 0)
+				default:
+					t.Fatalf("unexpected frame %T", body)
+				}
+			}
+			if !slices.Equal(sizes, tc.want) || !slices.Equal(received, page) {
+				t.Fatalf("frame sizes %v, want %v with original entries in order", sizes, tc.want)
+			}
+		})
 	}
 }

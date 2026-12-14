@@ -329,7 +329,7 @@ type competingLaunchEnvironment struct {
 }
 
 func (e competingLaunchEnvironment) CreateEnvironment(ctx context.Context, request *environmentpb.CreateEnvironmentRequest, options ...grpc.CallOption) (*identitypb.EnvironmentTarget, error) {
-	if request.GetIdentityUid() == "" {
+	if request.GetActingIdentity().GetUid() == "" {
 		return nil, status.Error(codes.FailedPrecondition, "launch omitted its Identity UID")
 	}
 	competing := proto.CloneOf(request)

@@ -29,22 +29,22 @@ private def world (stop : Option Nat) : World where
 
 /-- Use the method actually installed on the receiver when the field writer
 can first call it, including its captured environment. -/
-private def checkBoundsGuard (field : LinkedUnit) (s : State w) (expected : Bool) : IO Unit := do
+private def checkLookupGuard (field : LinkedUnit) (s : State w) (expected : Bool) : IO Unit := do
   let .expr (.call _ (.var receiver :: _)) := field.stmt | throw (IO.userError "missing field receiver")
-  let .ok (.obj c) _ := readVar field.env receiver s | throw (IO.userError "missing initialized bounds class")
+  let .ok (.obj c) _ := readVar field.env receiver s | throw (IO.userError "missing initialized cache class")
   let some cls := s.objAt c | throw (IO.userError "missing class object")
-  let some (.data (.obj m) ..) := cls.props.lookup (.str "calculateBounds") |
-    throw (IO.userError "missing static bounds method")
+  let some (.data (.obj m) ..) := cls.props.lookup (.str "read") |
+    throw (IO.userError "missing static read method")
   let some (.closure f closed _) := (s.objAt m).bind (·.code) | throw (IO.userError "missing method closure")
-  unless f.free.contains "fromPoints" do throw (IO.userError "missing point-helper capture")
+  unless f.free.contains "unwrap" do throw (IO.userError "missing unwrap capture")
   match UndefinedCall.methodGuard? f.body with
-  | none => if expected then throw (IO.userError "coordinate call lost its guard")
+  | none => if expected then throw (IO.userError "lookup call lost its guard")
   | some g =>
-    unless expected && g.callee == "coordinates" && g.arguments == f.params do
-      throw (IO.userError "unexpected coordinate guard or arguments")
-    let .ok .undef _ := readVar closed g.callee s | throw (IO.userError "coordinate helper already initialized")
-    let .throw (.error .type "not a function") _ := callFn 64 (.obj m) (.obj c) [.obj c, .null] s |
-      throw (IO.userError "callback did not throw at the coordinate call")
+    unless expected && g.callee == "lookup" && g.arguments == f.params do
+      throw (IO.userError "unexpected lookup guard or arguments")
+    let .ok .undef _ := readVar closed g.callee s | throw (IO.userError "lookup helper already initialized")
+    let .throw (.error .type "not a function") _ := callFn 64 (.obj m) (.obj c) [.obj c, .str "item"] s |
+      throw (IO.userError "callback did not throw at the lookup call")
 
 /-- Link the field fixture and evaluate its prefix before inspecting the field
 callback or the alias copied across it. -/
@@ -57,8 +57,8 @@ private def checkField (program : Program) (mode : String) : IO Unit := do
   let some field := units[pos]? | throw (IO.userError "missing field environment")
   let .ok () s := runUnits 256 (units.take pos) (LinkedBehavior.linkState (world none) [] ready) |
     throw (IO.userError "receiver did not initialize")
-  if mode == "bounds-guard" || mode == "bounds-getter" then
-    checkBoundsGuard field s (mode == "bounds-guard")
+  if mode == "lookup-guard" || mode == "lookup-getter" then
+    checkLookupGuard field s (mode == "lookup-guard")
     return
   let expected := mode == "class-alias" || mode == "alias"
   let some alias := units[pos + 1]? | throw (IO.userError "missing alias")
@@ -78,7 +78,7 @@ public def main (args : List String) : IO Unit := do
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program parsed.writtenImports)
   let input ← discover entry (← IO.ofExcept entry.dependencies) root true [] []
   let graph ← IO.ofExcept (GraphState.init [] entry.name input)
-  if ["bounds-guard", "bounds-getter", "class-alias", "alias", "alias-callback", "alias-tail"].contains mode then
+  if ["lookup-guard", "lookup-getter", "class-alias", "alias", "alias-callback", "alias-tail"].contains mode then
     checkField graph.before mode
     return
   let some provider := graph.before.find runtime | throw (IO.userError "missing runtime module")

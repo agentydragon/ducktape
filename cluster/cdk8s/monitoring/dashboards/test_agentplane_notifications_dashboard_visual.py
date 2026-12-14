@@ -18,6 +18,16 @@ _END = FROZEN_NOW_MS // 1000
 _START = _END - 3600
 _GITHUB = "agentplane_notifications_github"
 _RECONCILIATION = "notification_github_subscription_reconciliation"
+_PR_API = "agentplane_notifications_github_pr_"
+_PR_API_RESOURCES = (
+    "access",
+    "pull_request",
+    "check_run",
+    "status",
+    "pull_request_review",
+    "issue_comment",
+    "pull_request_review_comment",
+)
 
 
 def _samples() -> str:
@@ -34,6 +44,11 @@ def _samples() -> str:
         # Move observations from the fast bucket to the slow one as pressure rises.
         for bound, count in [(scale, 98 - pressure), (scale * 5, 100), ("+Inf", 100)]:
             sample(f"{metric}_bucket", count, f'{labels},le="{bound}"')
+
+    def api_wait_histogram(labels: str, pressure: int) -> None:
+        fast = max(1, 8 - pressure // 20)
+        for bound, count in [("0.25", fast), ("1", 9), ("5", 10), ("+Inf", 10)]:
+            sample(f"{_PR_API}api_wait_seconds_bucket", count, f'{labels},le="{bound}"')
 
     pending = 0
     for timestamp in range(_START - 300, _END + 1, 30):
@@ -87,6 +102,39 @@ def _samples() -> str:
             histogram(f"{_GITHUB}_lock_hold_seconds", scale / 4, f',operation="{operation}",outcome="committed"')
         for phase, scale in [("wake", 0.01), ("raw_matching", 0.005), ("receipt", 0.002)]:
             histogram(f"{_GITHUB}_phase_seconds", scale, f',phase="{phase}"')
+        for resource_index, resource in enumerate(_PR_API_RESOURCES):
+            scopes = ("app", "installation") if resource == "access" else ("installation",)
+            for scope in scopes:
+                labels = f',resource="{resource}",scope="{scope}"'
+                weight = 1 if scope == "app" else 2
+                sample(
+                    f"{_PR_API}api_requests_total",
+                    weight * (2 + resource_index % 3 + pressure // 20),
+                    f'{labels},outcome="admitted"',
+                )
+                sample(f"{_PR_API}api_requests_total", weight * (pressure // 35), f'{labels},outcome="local_pacing"')
+                sample(
+                    f"{_PR_API}api_requests_total",
+                    weight * (max(0, pressure - 18) // 18),
+                    f'{labels},outcome="github_backoff"',
+                )
+                limited = int(pressure > 25 and (i + resource_index + (scope == "installation")) % 6 == 0)
+                sample(f"{_PR_API}api_rate_limits_total", limited, labels)
+            api_wait_histogram(f',resource="{resource}"', pressure)
+            sample(
+                f"{_PR_API}refresh_outstanding",
+                1 + (pressure // 12 + resource_index) % 8,
+                f',resource="{resource}"',
+                gauge=True,
+            )
+            sample(
+                f"{_PR_API}refresh_oldest_success_seconds",
+                120 + resource_index * 45 + pressure * 8,
+                f',resource="{resource}"',
+                gauge=True,
+            )
+            without_success = int(resource_index in (2, 5) and 45 <= i % 120 <= 75)
+            sample(f"{_PR_API}refresh_without_success", without_success, f',resource="{resource}"', gauge=True)
         sample(f"{_GITHUB}_wake_subscriptions_selected_total", accepted * 8)
         sample(f"{_GITHUB}_wake_subscriptions_rescheduled_total", accepted * 2)
         sample(f"{_GITHUB}_shadow_pages_total", accepted // 8, ',candidate="true",matched="true"')
@@ -149,8 +197,36 @@ async def test_notifications_dashboard_visual(tmp_path: Path, test_outputs: Boun
             "Over 1 s",
             "Over 10 s",
             "Over 30 s",
+            "access · app",
+            "pull_request · installation",
         ):
             await expect(page.get_by_text(legend, exact=True)).to_be_visible()
+        for title in (
+            "Pull request API · Admitted requests · App",
+            "Pull request API · Admitted requests · Installation",
+            "Pull request API · Local pacing deferrals · App",
+            "Pull request API · Local pacing deferrals · Installation",
+            "Pull request API · GitHub backoff deferrals · App",
+            "Pull request API · GitHub backoff deferrals · Installation",
+            "Pull request API budget wait · p50",
+            "Pull request API budget wait · p95",
+            "Pull request API budget wait · p99",
+            "Pull request refresh work outstanding",
+            "Age of oldest successful pull request refresh",
+            "Pull request refreshes without a success",
+        ):
+            await expect(page.get_by_text(title, exact=True)).to_be_visible()
+        await expect(page.get_by_text("pull_request · app", exact=True)).to_have_count(0)
+        app_decisions = page.get_by_test_id("data-testid Panel header Pull request API · Admitted requests · App")
+        await expect(app_decisions.get_by_role("button", name="access", exact=True)).to_be_visible()
+        installation_decisions = page.get_by_test_id(
+            "data-testid Panel header Pull request API · Admitted requests · Installation"
+        )
+        await expect(
+            installation_decisions.get_by_role("button", name="pull_request_review_comment", exact=True)
+        ).to_be_visible()
+        refresh_work = page.get_by_test_id("data-testid Panel header Pull request refresh work outstanding")
+        await expect(refresh_work.get_by_role("button", name="pull_request_review_comment", exact=True)).to_be_visible()
         for legend in ("Predicted wake", "No predicted wake"):
             await expect(page.get_by_text(legend, exact=True)).to_have_count(2)
 

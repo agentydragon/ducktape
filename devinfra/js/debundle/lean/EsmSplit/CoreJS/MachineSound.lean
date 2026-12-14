@@ -177,19 +177,19 @@ theorem Config.rule_over (d : Nat) (S : Sem W) (o : Except Val Ret) (K : List Fr
 bounds (one more than the machine's own hooks give, so that the meaning of a `for … of` turn never runs out
 before the machine does). -/
 def Mach (n : Nat) : Sem W where
-  expr env e := run n (.expr env e, []) >>= Ret.val?
-  args env es := run n (.args env es, []) >>= Ret.vals?
-  target env t := run n (.target env t, []) >>= Ret.ref?
-  props env a ps := run n (.props env a ps, []) >>= Ret.unit?
-  members env proto c ms := run n (.members env proto c ms, []) >>= Ret.keys?
-  fields env a fs := run n (.fields env a fs, []) >>= Ret.unit?
-  call := Machine.call n
-  construct := Machine.construct n
-  binding env kind p v := run n (.bind env kind p v, []) >>= Ret.unit?
-  stmt env s := run n (.stmt env s, []) >>= Ret.flow?
-  stmts env ss := run n (.stmts env ss, []) >>= Ret.flow?
-  loop env fresh test update body postTest := run n (.loop env fresh test update body postTest, []) >>= Ret.flow?
-  converse := Machine.converse n
+  expr env e := run false n (.expr env e, []) >>= Ret.val?
+  args env es := run false n (.args env es, []) >>= Ret.vals?
+  target env t := run false n (.target env t, []) >>= Ret.ref?
+  props env a ps := run false n (.props env a ps, []) >>= Ret.unit?
+  members env proto c ms := run false n (.members env proto c ms, []) >>= Ret.keys?
+  fields env a fs := run false n (.fields env a fs, []) >>= Ret.unit?
+  call := Machine.call false n
+  construct := Machine.construct false n
+  binding env kind p v := run false n (.bind env kind p v, []) >>= Ret.unit?
+  stmt env s := run false n (.stmt env s, []) >>= Ret.flow?
+  stmts env ss := run false n (.stmts env ss, []) >>= Ret.flow?
+  loop env fresh test update body postTest := run false n (.loop env fresh test update body postTest, []) >>= Ret.flow?
+  converse := Machine.converse false n
   fuel := n + 1
 
 /-- `Mach n` with the machine's own bound on runtime loops: its hooks are `run`'s. -/
@@ -234,7 +234,7 @@ theorem Sem.le_refl (S : Sem W) : S.le S :=
 theorem Mach_le {m n : Nat} (hmn : m ≤ n) {S : Sem W} (hS : S = Mach n ∨ S = Mach' n) (hfuel : m + 1 ≤ S.fuel) :
     (Mach m : Sem W).le S := by
   have mono := mono (W := W) m n hmn
-  have part {α : Type} (c : Config) (p : Ret → M W α) : (run m c >>= p : M W α) ⊑ run n c >>= p :=
+  have part {α : Type} (c : Config) (p : Ret → M W α) : (run false m c >>= p : M W α) ⊑ run false n c >>= p :=
     M.le_bind (mono.run c) fun _ => M.le_refl _
   rcases hS with rfl | rfl <;>
     exact Sem.le_of (fun _ _ => part _ _) (fun _ _ => part _ _) (fun _ _ => part _ _) (fun _ _ _ => part _ _)
@@ -272,19 +272,19 @@ theorem le_kind {α : Type} (g : α → Ret) (p : Ret → M W α) (hp : ∀ a, p
 variable (W) in
 /-- A run over frames does no more than its meaning: the control unfolded over the machine with fewer steps. -/
 def RunSound (n : Nat) : Prop :=
-  ∀ cfg : Config, (run (n + 1) cfg : M W Ret) ⊑ Config.rule (n + 5) (Mach n) cfg
+  ∀ cfg : Config, (run false (n + 1) cfg : M W Ret) ⊑ Config.rule (n + 5) (Mach n) cfg
 
 variable (W) in
 /-- A run of a control over frames does no more than the control, its parts computed by the machine with as many
 steps, then the frames. -/
 def ControlSound (n : Nat) : Prop :=
   ∀ (c : Control) (K : List Frame),
-    (run n (c, K) : M W Ret) ⊑ attempt (Control.sem (Mach' n) c) >>= Stack.semWith (Frame.sem (n + 4) (Mach' n)) K
+    (run false n (c, K) : M W Ret) ⊑ attempt (Control.sem (Mach' n) c) >>= Stack.semWith (Frame.sem (n + 4) (Mach' n)) K
 
 /-- One step, then the rest of the run, against the meaning of what the step pushed. -/
 theorem step_sound {n : Nat} (hQ : ControlSound W n) {R : Sem W} (hR : (Mach' n).le R) (hR' : R.le (Mach n))
     {X Y : M W Next} (hX : X ⊑ Y) (k : List Frame) :
-    ((Next.over k <$> guarded X) >>= run n : M W Ret) ⊑
+    ((Next.over k <$> guarded X) >>= run false n : M W Ret) ⊑
       attempt (guarded Y >>= Next.semWith R (Frame.sem (n + 4) R)) >>=
         Stack.semWith (Frame.sem (n + 5) (Mach n)) k := by
   rw [attempt_bind_of_noThrow (guarded_noThrow _), map_eq_pure_bind]
@@ -310,7 +310,7 @@ theorem hooks_le_Mach (n : Nat) : Hooks.le (hooks n : Hooks W) (Mach n).hooks :=
 /-- Entering a control, then the rest of the run, against the control's rule. -/
 theorem enter_sound {n : Nat} (hQ : ControlSound W n) (c : Control) (hc : ∀ r, c ≠ .ret r) (hv : ∀ v, c ≠ .raise v)
     (k : List Frame) :
-    ((Next.over k <$> guarded (enter (hooks n) c)) >>= run n : M W Ret) ⊑
+    ((Next.over k <$> guarded (enter (hooks n) c)) >>= run false n : M W Ret) ⊑
       attempt (Control.rule (Mach n) c) >>= Stack.semWith (Frame.sem (n + 5) (Mach n)) k := by
   have hX := enter_le (hooks_le_Mach (W := W) n) c
   cases hf : c.final
@@ -332,7 +332,7 @@ theorem runSound_of {n : Nat} (hQ : ControlSound W n) : RunSound W n := by
   intro cfg
   obtain ⟨c, k⟩ := cfg
   have enter' (c : Control) (hc : ∀ r, c ≠ .ret r) (hv : ∀ v, c ≠ .raise v) :
-      (run (n + 1) (c, k) : M W Ret) ⊑ Config.rule (n + 5) (Mach n) (c, k) := by
+      (run false (n + 1) (c, k) : M W Ret) ⊑ Config.rule (n + 5) (Mach n) (c, k) := by
     cases c
     case ret r => exact absurd rfl (hc r)
     case raise v => exact absurd rfl (hv v)
@@ -361,11 +361,11 @@ theorem controlSound_succ {m : Nat} (hP : RunSound W m) : ControlSound W (m + 1)
   intro c K
   have hMm : (Mach m : Sem W).le (Mach' (m + 1)) := Mach_le (Nat.le_succ m) (.inr rfl) (Nat.le_refl _)
   have stackLe (o : Except Val Ret) :
-      (run (m + 1) (Outcome.over o K) : M W Ret) ⊑ Stack.semWith (Frame.sem (m + 1 + 4) (Mach' (m + 1))) K o := by
+      (run false (m + 1) (Outcome.over o K) : M W Ret) ⊑ Stack.semWith (Frame.sem (m + 1 + 4) (Mach' (m + 1))) K o := by
     refine M.le_trans (hP _) ?_
     rw [show m + 5 = m + 4 + 1 from rfl, Config.rule_over]
     exact Stack.semWith_le (Frame.sem_le hMm _) K o
-  have alone (c : Control) : (run (m + 1) (c, []) : M W Ret) ⊑ Control.rule (Mach m) c := by
+  have alone (c : Control) : (run false (m + 1) (c, []) : M W Ret) ⊑ Control.rule (Mach m) c := by
     have := hP (c, [])
     cases c
     case ret r => exact this
@@ -376,8 +376,8 @@ theorem controlSound_succ {m : Nat} (hP : RunSound W m) : ControlSound W (m + 1)
       | (show _ ⊑ _; rw [← attempt_bind_pure_throw (Control.rule _ _)]; exact this)
   have part {α : Type} (g : α → Ret) (p : Ret → M W α) (hp : ∀ a, p (g a) = pure a) {Y : M W α}
       (hY : Control.rule (Mach m : Sem W) c = g <$> Y)
-      (hsem : Control.sem (Mach' (m + 1) : Sem W) c = g <$> (run (m + 1) (c, []) >>= p)) :
-      (run (m + 1) (c, K) : M W Ret) ⊑
+      (hsem : Control.sem (Mach' (m + 1) : Sem W) c = g <$> (run false (m + 1) (c, []) >>= p)) :
+      (run false (m + 1) (c, K) : M W Ret) ⊑
         attempt (Control.sem (Mach' (m + 1)) c) >>= Stack.semWith (Frame.sem (m + 1 + 4) (Mach' (m + 1))) K := by
     have split := run_split (W := W) (m + 1) (c, []) K
     simp only [Config.under, List.nil_append] at split
@@ -387,7 +387,7 @@ theorem controlSound_succ {m : Nat} (hP : RunSound W m) : ControlSound W (m + 1)
   have unitOf (a : Unit) : Ret.unit? (W := W) ((fun _ => Ret.unit) a) = pure a := rfl
   have other (hc : Control.rule (Mach m : Sem W) c = Control.sem (Mach m) c) (hr : ∀ r, c ≠ .ret r)
       (hv : ∀ v, c ≠ .raise v) :
-      (run (m + 1) (c, K) : M W Ret) ⊑
+      (run false (m + 1) (c, K) : M W Ret) ⊑
         attempt (Control.sem (Mach' (m + 1)) c) >>= Stack.semWith (Frame.sem (m + 1 + 4) (Mach' (m + 1))) K := by
     refine M.le_trans (hP (c, K)) ?_
     have e : Config.rule (m + 5) (Mach m : Sem W) (c, K) =
@@ -519,7 +519,7 @@ theorem Sem.approx.shift {S : Sem W} {F : Nat → Sem W} (h : S.approx fun k => 
     exact hN j (by omega)
 
 theorem call_succ_eq (n : Nat) (callee this : Val) (args : List Val) :
-    (Machine.call (n + 1) callee this args : M W Val) = Rule.call (Mach n) callee this args := by
+    (Machine.call false (n + 1) callee this args : M W Val) = Rule.call (Mach n) callee this args := by
   cases callee with
   | host name =>
     by_cases reflectSet : name = IntrinsicName.reflectSet
@@ -532,15 +532,15 @@ theorem call_succ_eq (n : Nat) (callee this : Val) (args : List Val) :
     · subst name; rfl
     by_cases defines : name = Object.definePropertiesHandle
     · subst name; rfl
-    simp [Machine.call, Rule.call, Mach]
+    simp [Machine.call, dispatch, Rule.call, Mach]
   | _ => rw [Machine.call.eq_def]; rfl
 
 theorem construct_succ_eq (n : Nat) (newTarget callee : Val) (args : List Val) :
-    (Machine.construct (n + 1) newTarget callee args : M W Val) = Rule.construct (Mach n) newTarget callee args := by
+    (Machine.construct false (n + 1) newTarget callee args : M W Val) = Rule.construct (Mach n) newTarget callee args := by
   rw [Machine.construct.eq_def]; rfl
 
 theorem converse_succ_eq (n : Nat) (code : Nat) (cells : List (Option Addr)) (told : Told) :
-    (Machine.converse (n + 1) code cells told : M W Val) = Rule.converse (Mach n) code cells told := by
+    (Machine.converse false (n + 1) code cells told : M W Val) = Rule.converse (Mach n) code cells told := by
   rw [Machine.converse.eq_def]; rfl
 
 /-- A run that does no more than a `g`-result computation `Y`, read back with `p`, does no more than `Y`. -/
@@ -553,7 +553,7 @@ theorem read_le {α : Type} (g : α → Ret) (p : Ret → M W α) (hp : ∀ a, p
 /-- A part on the machine with one more step does no more than its rule over the machine. -/
 theorem part_le {α : Type} (n : Nat) (c : Control) (g : α → Ret) (p : Ret → M W α) (hp : ∀ a, p (g a) = pure a)
     {Y : M W α} (hc : Control.rule (Mach n) c = g <$> Y) (hk : ∀ r, c ≠ .ret r) (hv : ∀ v, c ≠ .raise v) :
-    (run (n + 1) (c, []) >>= p : M W α) ⊑ Y := by
+    (run false (n + 1) (c, []) >>= p : M W α) ⊑ Y := by
   refine read_le g p hp ?_
   have h := runSound (W := W) n (c, [])
   have hrule : (Config.rule (n + 5) (Mach n) (c, []) : M W Ret) = Control.rule (Mach n) c := by
@@ -610,7 +610,7 @@ theorem sound : ∀ n, (Mach n : Sem W).approx fun k => Sem.at k
 
 /-- A statement on the machine either runs out of steps or ends as the evaluator's does with enough fuel. -/
 theorem execStmt_sound (n : Nat) (env : Env) (s : Stmt) :
-    Approx (Machine.execStmt n env s : M W Flow) fun k => CoreJS.execStmt k env s :=
+    Approx (Machine.execStmt false n env s : M W Flow) fun k => CoreJS.execStmt k env s :=
   (sound n).stmt env s
 
 theorem inRegion_approx {α : Type} (id : Nat) {m : M W α} {F : Nat → M W α} (h : Approx m F) :
@@ -619,7 +619,7 @@ theorem inRegion_approx {α : Type} (id : Nat) {m : M W α} {F : Nat → M W α}
   exact Approx.bind (Approx.refl _) fun _ => Approx.bind h fun _ => Approx.refl _
 
 theorem runUnits_sound (n : Nat) :
-    ∀ us, Approx (Machine.runUnits n us : M W Unit) fun k => CoreJS.runUnits k us
+    ∀ us, Approx (Machine.runUnits false n us : M W Unit) fun k => CoreJS.runUnits k us
   | [] => Approx.refl _
   | (id, s, env) :: rest => by
     simp only [Machine.runUnits, CoreJS.runUnits, runUnit]
@@ -627,8 +627,8 @@ theorem runUnits_sound (n : Nat) :
 
 /-- **A program on the machine** either runs out of steps or ends as the evaluator's run does with enough fuel. -/
 theorem runProgram_sound (W : World) (display : Display) (n : Nat) (P : Program) :
-    Machine.runProgram W display n P = .fuel ∨
-      ∃ N, ∀ k, N ≤ k → CoreJS.runProgram W display k P = Machine.runProgram W display n P := by
+    Machine.runProgram false W display n P = .fuel ∨
+      ∃ N, ∀ k, N ≤ k → CoreJS.runProgram W display k P = Machine.runProgram false W display n P := by
   simp only [Machine.runProgram, CoreJS.runProgram]
   exact Approx.bind (Approx.refl _) (fun us => runUnits_sound n (unitsOf us)) _
 

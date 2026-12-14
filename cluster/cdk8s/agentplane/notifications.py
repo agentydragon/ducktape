@@ -116,6 +116,8 @@ class Notifications(Construct):
         settings_model = Settings(
             namespace=env.namespace,
             source_workers=4,
+            dispatcher_subscriptions=env.subscription_rollout == "dispatcher",
+            discover_dispatcher_watches=env.subscription_rollout != "legacy",
             database_max_open=16,
             database_max_idle=8,
             operator_reader_services=[APP_URI],

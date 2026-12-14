@@ -20,6 +20,7 @@ type HTTPBodyPruneOptions struct {
 	LockBudget     JournalLockBudget
 	ConfirmHandoff func(context.Context, string) (uint64, error)
 	BeforeBatch    func(context.Context, int64) error
+	OnProgress     func(events uint64, scannedBytes, savedBytes int64)
 }
 
 type HTTPBodyPruneResult struct {
@@ -36,6 +37,16 @@ type HTTPBodyPruneResult struct {
 	ReplacementBytes    int64
 	ChangedBlocks       int64
 	ChangedOrdinaryRows int64
+}
+
+// HTTPBodyPruneWorkEstimate uses only Session cursor metadata. The scan opens each
+// Session later, so active Sessions can add more work after this estimate.
+func (s *Store) HTTPBodyPruneWorkEstimate(ctx context.Context) (uint64, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
+	defer cancel()
+	var units uint64
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(sum(cursor),0)+count(*) FROM sampler_session`).Scan(&units)
+	return units, err
 }
 
 // PruneLegacyHTTPBodies scans a fixed opening prefix. The physical layout can
@@ -108,7 +119,11 @@ func (s *Store) PruneLegacyHTTPBodies(ctx context.Context, sessionID string, opt
 		result.ReplacementBytes += change.ReplacementBytes
 		result.ChangedBlocks += change.ChangedBlocks
 		result.ChangedOrdinaryRows += change.ChangedOrdinaryRows
-		result.ScannedEvents += min(opening, batch.last) - next + 1
+		events := min(opening, batch.last) - next + 1
+		result.ScannedEvents += events
+		if options.OnProgress != nil {
+			options.OnProgress(events, int64(len(batch.payload)), change.SourceBytes-change.ReplacementBytes)
+		}
 		next, retries = batch.last+1, 0
 	}
 	return result, handoffErr

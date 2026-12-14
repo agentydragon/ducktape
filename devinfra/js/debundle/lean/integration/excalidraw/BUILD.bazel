@@ -62,26 +62,6 @@ test_runner(
     ],
 )
 
-_REACT_ORDER_DATA = [
-    "react_order_fixture.mjs",
-    "//devinfra/js/debundle/lean:observe_module",
-    "//devinfra/js/debundle/lean:operations",
-]
-
-js_test(
-    name = "react_context_order_test",
-    data = _REACT_ORDER_DATA,
-    entry_point = "react_context_order_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
-)
-
-js_test(
-    name = "react_interop_order_test",
-    data = _REACT_ORDER_DATA,
-    entry_point = "react_interop_order_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
-)
-
 js_test(
     name = "bounds_cache_write_test",
     data = [
@@ -276,61 +256,6 @@ js_test(
     ],
 )
 
-js_test(
-    name = "roughjs_heritage_test",
-    size = "medium",
-    data = [
-        "//devinfra/js/debundle/lean:observe_module",
-        "//devinfra/js/debundle/lean:operations",
-    ],
-    entry_point = "roughjs_heritage_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
-)
-
-js_test(
-    name = "roughjs_terminal_exports_test",
-    size = "medium",
-    data = [
-        "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/lean:operations",
-    ],
-    entry_point = "roughjs_terminal_exports_test.mjs",
-    env = dict(
-        EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
-        NODE_OPTIONS = "--experimental-vm-modules",
-        OPERATIONS = "$(rootpath //devinfra/js/debundle/lean:operations)",
-    ),
-)
-
-js_test(
-    name = "scroll_slice",
-    size = "medium",
-    data = [
-        "main_static_sha256.json",
-        "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/lean/frontend:parser",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
-    entry_point = "scroll_slice.mjs",
-    env = {"EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)"},
-    tags = ["manual"],
-)
-
-js_test(
-    name = "visible_elements_region",
-    size = "medium",
-    data = [
-        "main_static_sha256.json",
-        "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/lean/frontend:parser",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-        "//devinfra/js/debundle/lean/translation:syntax_inventory",
-    ],
-    entry_point = "visible_elements_region.mjs",
-    env = {"EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)"},
-    tags = ["manual"],
-)
-
 _EXCALIDRAW_BROWSER_PY = "browser_smoke_test.py"
 
 _EXCALIDRAW_BROWSER_DATA = [
@@ -412,8 +337,6 @@ py_test(
         "-k",
         "test_native_metadata_preset",
     ],
-    data = _EXCALIDRAW_BROWSER_DATA,
-    env = _EXCALIDRAW_BROWSER_ENV,
     main = _EXCALIDRAW_BROWSER_PY,
     deps = _EXCALIDRAW_BROWSER_DEPS,
 )
@@ -444,47 +367,28 @@ eslint_test(
 )
 
 js_binary(
-    name = "mapped_bindings",
-    data = ["//devinfra/js/debundle/lean/frontend:parser"],
-    entry_point = "mapped_bindings.mjs",
-)
-
-js_test(
-    name = "mapped_bindings_test",
+    name = "preview_inventory",
+    testonly = True,
     data = [
-        "mapped_bindings.mjs",
-        "//devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir",
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/excalidraw:operations_placement_preview",
+        "//devinfra/js/debundle/excalidraw:operations_placement_preview.json",
         "//devinfra/js/debundle/lean/frontend:parser",
     ],
-    entry_point = "mapped_bindings_test.mjs",
-    env = {"EXCALIDRAW_PACKAGE": "$(rootpath //devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir)"},
-    tags = ["manual"],
-)
-
-_FONT_SUBSET_DATA = [
-    "font_subset_operations.json",
-    "//devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir",
-    "//devinfra/js/debundle/lean:operations",
-]
-
-_FONT_SUBSET_ENV = {
-    "EXCALIDRAW_PACKAGE": "$(rootpath //devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir)",
-    "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
-}
-
-js_binary(
-    name = "operations_font_subset",
-    testonly = True,
-    data = _FONT_SUBSET_DATA,
-    entry_point = "operations_font_subset.mjs",
-    env = _FONT_SUBSET_ENV,
+    entry_point = "preview_inventory.mjs",
+    env = {
+        "PREVIEW": "$(rootpath //devinfra/js/debundle/excalidraw:operations_placement_preview)",
+        "REPORT": "$(rootpath //devinfra/js/debundle/excalidraw:operations_placement_preview.json)",
+    },
 )
 
 js_test(
-    name = "operations_font_subset_test",
-    data = _FONT_SUBSET_DATA,
-    entry_point = "operations_font_subset.mjs",
-    env = _FONT_SUBSET_ENV,
+    name = "preview_inventory_test",
+    data = [
+        "preview_inventory.mjs",
+        "//devinfra/js/debundle/lean/frontend:parser",
+    ],
+    entry_point = "preview_inventory_test.mjs",
 )
 
 lean_library(

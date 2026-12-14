@@ -63,6 +63,137 @@ for (const [first, second, units] of [
   });
 }
 
+for (const [first, second, units] of [
+  [call, marker, [1, 2, 4]],
+  [marker, call, [0, 1, 2, 4]],
+]) {
+  test(`after a separate write, exchange ${second} before ${first}`, () => {
+    const source = [
+      "function make() { return 1; }",
+      "let count = 0;",
+      "count = 2;",
+      first,
+      second,
+      "export { count, retained, moved };",
+    ].join("\n");
+    const { entry, ops, out } = split(source, units);
+    const verdict = certify(entry, ops, out);
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
+    const original = observeModule(entry);
+    assert.deepEqual(original, { exports: { count: 2, retained: 1, moved: "marker" }, output: "" });
+    assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+  });
+}
+
+function observeAlias(entry, ...preloads) {
+  const consumer = path.join(path.dirname(entry), "consumer.mjs");
+  writeFileSync(
+    consumer,
+    'import { make, alias, retained, moved } from "./entry.mjs";\n' +
+      "export { retained, moved }; export const same = alias === make; export const value = alias();"
+  );
+  return observeModule(consumer, ...preloads);
+}
+
+for (const [read, first, second] of [
+  ["make", call, marker],
+  ["make ? make : null", marker, call],
+]) {
+  test(`exchange the call and marker after saving ${read}`, () => {
+    const source = [
+      "function make() { return 1; }",
+      `const alias = ${read};`,
+      first,
+      second,
+      "export { make, alias, retained, moved };",
+    ].join("\n");
+    const { entry, ops, out } = split(source, [0, 1, 3]);
+    const verdict = certify(entry, ops, out);
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
+    const original = observeAlias(entry);
+    assert.deepEqual(original, { exports: { retained: 1, moved: "marker", same: true, value: 1 }, output: "" });
+    assert.deepEqual(observeAlias(path.join(out, "entry.mjs")), original);
+  });
+}
+
+const savedCall = "const retained = alias();";
+
+for (const [first, second] of [
+  [savedCall, marker],
+  [marker, savedCall],
+]) {
+  test(`exchange the saved call and marker: ${second} before ${first}`, () => {
+    const source = [
+      "function make() { return 1; }",
+      "const alias = make;",
+      first,
+      second,
+      "export { make, alias, retained, moved };",
+    ].join("\n");
+    const { entry, ops, out } = split(source, [0, 1, 3]);
+    const original = observeAlias(entry);
+    assert.deepEqual(original, { exports: { retained: 1, moved: "marker", same: true, value: 1 }, output: "" });
+    const verdict = certify(entry, ops, out);
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
+    assert.deepEqual(observeAlias(path.join(out, "entry.mjs")), original);
+  });
+}
+
+test("a setter can replace the supplier before the call is saved", () => {
+  const program = (first, second) =>
+    [
+      "function make() { return 1; }",
+      "function replace() { make = () => moved; }",
+      'if (typeof replaceFactory !== "undefined") replace();',
+      "const alias = make;",
+      first,
+      second,
+      "export { make, alias, retained, moved };",
+    ].join("\n");
+  const units = [0, 1, 2, 3, 5];
+  const { entry, ops, out } = split(program(savedCall, marker), units);
+  const reordered = split(program(marker, savedCall), units).entry;
+  assert.deepEqual(observeAlias(entry), observeAlias(reordered));
+  const replace = path.join(path.dirname(entry), "replace.mjs");
+  writeFileSync(replace, "globalThis.replaceFactory = true;");
+  assert.deepEqual(observeAlias(entry, replace), { output: "", error: "ReferenceError" });
+  assert.deepEqual(observeAlias(reordered, replace), {
+    exports: { retained: "marker", moved: "marker", same: true, value: "marker" },
+    output: "",
+  });
+  const verdict = strictRefusal([entry, ops, out]);
+  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 4 and 5\b/);
+});
+
+test("a captured setter can replace the callee on an unrecorded branch", () => {
+  const program = (first, second) =>
+    [
+      "function make() { return 1; }",
+      "const alias = make;",
+      "function setFactory(next) { make = next; }",
+      'if (typeof replaceFactory !== "undefined") setFactory(() => moved);',
+      first,
+      second,
+      "export { make, alias, retained, moved };",
+    ].join("\n");
+  const units = [0, 1, 2, 3, 5];
+  const { entry, ops, out } = split(program(call, marker), units);
+  // The proposed order is a separate Node control, never published by the CLI.
+  const reordered = split(program(marker, call), units).entry;
+  const original = observeAlias(entry);
+  assert.deepEqual(original, { exports: { retained: 1, moved: "marker", same: true, value: 1 }, output: "" });
+  assert.deepEqual(observeAlias(reordered), original);
+  const replace = path.join(path.dirname(entry), "replace.mjs");
+  writeFileSync(replace, "globalThis.replaceFactory = true;");
+  assert.deepEqual(observeAlias(entry, replace), { output: "", error: "ReferenceError" });
+  assert.deepEqual(observeAlias(reordered, replace), {
+    exports: { retained: "marker", moved: "marker", same: false, value: 1 },
+    output: "",
+  });
+  const verdict = strictRefusal([entry, ops, out]);
+  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 4 and 5\b/);
+});
+
 for (const [name, body, error] of [
   ["reads the marker", "return moved;", "ReferenceError"],
   ["throws before initialization", "throw new Error();", "Error"],
@@ -81,6 +212,24 @@ test("a replaced callee cannot use the hoisted function's return proof", () => {
   const { entry, ops, out } = split(source, [3]);
   assert.deepEqual(observeModule(entry), { output: "", error: "ReferenceError" });
   strictRefusal([entry, ops, out]);
+});
+
+test("one successful import cannot justify a conditional callee replacement", () => {
+  const source = [
+    "function make() { return 1; }",
+    'if (typeof replaceFactory !== "undefined") make = () => moved;',
+    call,
+    marker,
+    publish,
+  ].join("\n");
+  // Keep the conditional write with its binding. Only the call and marker exchange.
+  const { entry, ops, out } = split(source, [0, 1, 3]);
+  assert.deepEqual(observeModule(entry), { exports: { retained: 1, moved: "marker" }, output: "" });
+  const replace = path.join(path.dirname(entry), "replace.mjs");
+  writeFileSync(replace, "globalThis.replaceFactory = true;");
+  assert.deepEqual(observeModule(entry, replace), { output: "", error: "ReferenceError" });
+  const verdict = strictRefusal([entry, ops, out]);
+  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 2 and 3\b/);
 });
 
 test("a moved initializer cannot cross a write to a binding it reads", () => {

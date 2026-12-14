@@ -135,6 +135,7 @@ import_order: {main: [left, right]}
     if (name !== "right.yaml") {
       assert.equal(result.status, 1, result.stdout);
       assert.match(verdict.reason, /main::right.*selector module/);
+      if (name === "right.yml") assert.match(verdict.reason, /right\.yml.*\.yaml/);
       assert.equal(verdict.certificateStartup, undefined);
       assert.equal(existsSync(out), false);
       continue;
@@ -390,6 +391,25 @@ test("sequential authored steps publish the same modules as one batch", () => {
   assert.deepEqual(tree(sequential.out), tree(batch.out));
 });
 
+test("explicit exclusions may leave no moves after reading every declared selector", async () => {
+  const owners = ["geometry/size", "geometry/area", "text/describe"];
+  const manifest = path.join(tmp, "selectors.json");
+  const entry = path.join(tmp, "main.js");
+  writeFileSync(
+    entry,
+    'const width = 3, height = 4; const area = width * height; const label = "size: "; export function describe() { return label + area; }'
+  );
+  writeFileSync(manifest, JSON.stringify(owners.map((owner) => path.join(modules, "main", owner + ".yaml"))));
+  const { out, status, verdict } = run("all-excluded", {
+    entry,
+    flags: [],
+    selectorFlags: ["--modules-manifest", manifest, ...owners.flatMap((owner) => ["--exclude", "main::" + owner])],
+  });
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.deepEqual(Object.keys(tree(out)), ["main.js"]);
+  assert.equal((await load(out, "main.js")).describe(), "size: 12");
+});
+
 test("a move that needs an excluded authored owner is refused", () => {
   const { out, status, verdict } = run("excluded", { selectorFlags: ["--exclude", "main::geometry/area"] });
   assert.equal(status, 1, JSON.stringify(verdict));
@@ -541,7 +561,7 @@ test("a Window expando is a global property that globalThis, window and self sha
       JSON.stringify({ version: 1, profile: "window", ...extra, startup: { expandos, ...extra.startup } })
     );
   write();
-  // Zod's shape: create the shared config once, then read it back through the global.
+  // Create the shared config once, then read it back through the global.
   const writes = `
     if (globalThis._config !== undefined) throw 1;
     var _a;
@@ -611,4 +631,89 @@ test("a written document expando supersedes its initial absence, even after writ
   assert.match(stale.verdict.reason, /threw/);
   assert.equal(stale.verdict.certificateStartup, undefined);
   assert.equal(existsSync(stale.out), false);
+});
+
+test("reject a sole .yml selector even without import_order and load the ordered .yaml split", async () => {
+  const root = path.join(tmp, "unordered-extension");
+  const entry = path.join(root, "entry.mjs");
+  const spec = path.join(root, "config.yaml");
+  mkdirSync(root);
+  writeFileSync(entry, "const a = 5; export const result = a + 1;");
+  writeFileSync(path.join(root, "js-files.txt"), "entry.mjs\n");
+  const settings = `main_chunk_id: main
+module_roots: {input: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: inline_in_entry}}
+`;
+  for (const name of ["part.yml", "part.yaml"]) {
+    writeFileSync(spec, settings + (name === "part.yaml" ? "import_order: {main: [part]}\n" : ""));
+    const dir = path.join(root, name);
+    const out = path.join(dir, "out");
+    mkdirSync(path.join(dir, "input"), { recursive: true });
+    writeFileSync(
+      path.join(dir, "input", name),
+      "source_matches:\n  - match: 'const first = 5;'\n    bindings: [first]\n"
+    );
+    const result = spawnSync(
+      process.env.OPERATIONS,
+      ["--renames=on", "--spec-config", spec, "--modules-root", dir, "--chunk", "main=entry.mjs", entry, out],
+      { encoding: "utf8" }
+    );
+    assert.ifError(result.error);
+    const verdict = JSON.parse(result.stdout);
+    if (name === "part.yml") {
+      assert.equal(result.status, 1, result.stdout);
+      assert.equal(verdict.status, "rejected");
+      assert.match(verdict.reason, /unsupported selector module part\.yml.*\.yaml/);
+      assert.equal(verdict.certificateStartup, undefined);
+      assert.equal(existsSync(out), false);
+      continue;
+    }
+    certified({ status: result.status, verdict });
+    assert.equal((await load(out, "main/part.mjs")).first, 5);
+    assert.equal((await load(out, "entry.mjs")).result, 6);
+  }
+});
+
+test("authored targets cannot capture a deferred resource", async () => {
+  const dir = path.join(tmp, "deferred");
+  const root = path.join(dir, "modules");
+  mkdirSync(root, { recursive: true });
+  const spec = path.join(dir, "config.yaml");
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: inline_in_entry}}
+import_order: {main: [piece]}
+`
+  );
+  writeFileSync(
+    path.join(root, "piece.yaml"),
+    "members:\n  - selector:\n      binding: {name: value, kind: variable_declarator}\n"
+  );
+  const entry = path.join(dir, "entry.mjs");
+  writeFileSync(path.join(dir, "js-files.txt"), "entry.mjs\n");
+  const out = path.join(dir, "out");
+  const split = (request) => {
+    writeFileSync(entry, `const value = 6; export { value }; export function load() { return import("${request}"); }`);
+    const result = spawnSync(
+      process.env.OPERATIONS,
+      ["--spec-config", spec, "--modules-root", root, "--chunk", "main=entry.mjs", entry, out],
+      { encoding: "utf8" }
+    );
+    assert.ifError(result.error);
+    return result;
+  };
+  const bad = split("./main/%70iece.mjs#v");
+  assert.equal(bad.status, 1, bad.stdout + bad.stderr);
+  assert.match(JSON.parse(bad.stdout).reason, /main\/piece\.mjs.*requested by import/);
+  assert.equal(existsSync(out), false);
+  const good = split("./main/neighbor.mjs#v");
+  assert.equal(good.status, 0, good.stdout + good.stderr);
+  certified({ status: good.status, verdict: JSON.parse(good.stdout) });
+  assert.equal((await import(path.join(out, "main/piece.mjs"))).value, 6);
+  const emitted = await import(path.join(out, "entry.mjs"));
+  assert.equal(emitted.value, 6);
+  await assert.rejects(emitted.load(), { code: "ERR_MODULE_NOT_FOUND" });
 });

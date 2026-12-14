@@ -451,26 +451,25 @@ func (s *Store) appendEvent(ctx context.Context, tx *sql.Tx, session *Session, e
 	return entry, s.flushJournal(ctx, tx, session)
 }
 
-// Flush in bounded groups so the tail packer's lookback still includes the
-// previous partial block. The session cursor and wakeup publish only once.
+// Install every event before publishing the cursor and the transactional wakeup.
 func (s *Store) flushJournal(ctx context.Context, tx *sql.Tx, session *Session) error {
 	rows := session.pendingJournal
 	session.pendingJournal = nil
-	through := session.Cursor - uint64(len(rows))
-	for len(rows) > 0 {
-		maxEntries := eventblock.MaxEntries
+	if len(rows) > 0 {
+		through := session.Cursor - uint64(len(rows))
+		written := through
 		if s.eventBlockV2Writes {
-			// Up to TargetEntries-1 older rows can still be waiting for a seal.
-			maxEntries -= s.eventBlockProfile.TargetEntries - 1
+			var err error
+			written, err = s.writeLiveJournalBlocks(ctx, tx, session, through, rows)
+			if err != nil {
+				return err
+			}
 		}
-		n := journalBatchPrefix(rows, maxEntries, s.journalInsertBatchBytes())
-		if err := insertJournalRows(ctx, tx, session, through, rows[:n]); err != nil {
-			return err
-		}
-		through += uint64(n)
-		rows = rows[n:]
-		// The tail query needs a fresh statement snapshot to see these rows.
-		if err := s.sealTail(ctx, tx, session.ID, through); err != nil {
+		if written == session.Cursor {
+			if err := publishJournalCursor(ctx, tx, `UPDATE sampler_session SET cursor=$2 WHERE id=$1`, session.ID, session.Cursor); err != nil {
+				return err
+			}
+		} else if err := insertJournalRows(ctx, tx, session, written, rows[written-through:]); err != nil {
 			return err
 		}
 	}
@@ -480,9 +479,19 @@ func (s *Store) flushJournal(ctx context.Context, tx *sql.Tx, session *Session) 
 	return nil
 }
 
-// The last insert, cursor update and first wakeup share one statement. PostgreSQL
-// only delivers the wakeup at commit, after any subsequent seal has succeeded.
 func insertJournalRows(ctx context.Context, tx *sql.Tx, session *Session, through uint64, rows [][]byte) error {
+	for len(rows) > 0 {
+		n := journalBatchPrefix(rows, eventblock.MaxEntries, journalInsertParameterBytes)
+		if err := insertJournalRowBatch(ctx, tx, session, through, rows[:n]); err != nil {
+			return err
+		}
+		through += uint64(n)
+		rows = rows[n:]
+	}
+	return nil
+}
+
+func insertJournalRowBatch(ctx context.Context, tx *sql.Tx, session *Session, through uint64, rows [][]byte) error {
 	// Avoid pq.ByteaArray's hexadecimal expansion for a single large row.
 	insert := `INSERT INTO sampler_event(session_id,sequence,entry) VALUES($1,$2::bigint+1,$3)`
 	var entries any = rows[0]
@@ -495,13 +504,16 @@ func insertJournalRows(ctx context.Context, tx *sql.Tx, session *Session, throug
 		_, err := tx.ExecContext(ctx, insert, session.ID, through, entries)
 		return err
 	}
-
-	batch := journalBatchFromContext(ctx)
 	query := `WITH appended AS (` + insert + `) UPDATE sampler_session SET cursor=$4 WHERE id=$1`
-	args := []any{session.ID, through, entries, session.Cursor}
+	return publishJournalCursor(ctx, tx, query, session.ID, through, entries, session.Cursor)
+}
+
+// The final standalone insert can share the cursor update statement.
+// PostgreSQL delivers the wakeup only when the entire transaction commits.
+func publishJournalCursor(ctx context.Context, tx *sql.Tx, query string, args ...any) error {
+	batch := journalBatchFromContext(ctx)
 	if batch == nil || !batch.notified {
-		query += ` RETURNING pg_notify($5, '')`
-		args = append(args, OutboxChannel)
+		query += ` RETURNING pg_notify('` + OutboxChannel + `', '')`
 	}
 	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
 		return err
@@ -513,18 +525,6 @@ func insertJournalRows(ctx context.Context, tx *sql.Tx, session *Session, throug
 }
 
 const journalInsertParameterBytes = eventblock.MaxBytes / 2
-
-func (s *Store) journalInsertBatchBytes() int {
-	maxBytes := journalInsertParameterBytes
-	if !s.eventBlockV2Writes {
-		return maxBytes
-	}
-	// The live tail query admits at most eventblock.MaxStoredBytes of
-	// stored rows. A pending partial block can consume up to TargetBytes of that
-	// budget before the new rows are considered.
-	priorTailBytes := min(max(s.eventBlockProfile.TargetBytes, 0), eventblock.MaxBytes)
-	return max(1, min(maxBytes, eventblock.MaxStoredBytes-priorTailBytes))
-}
 
 func journalBatchPrefix(rows [][]byte, maxEntries, maxBytes int) int {
 	if maxEntries < 1 {
@@ -547,14 +547,4 @@ func journalBatchPrefix(rows [][]byte, maxEntries, maxBytes int) int {
 		}
 	}
 	return n
-}
-
-func (s *Store) sealTail(ctx context.Context, tx *sql.Tx, id string, through uint64) error {
-	if !s.eventBlockV2Writes {
-		return nil
-	}
-	start := time.Now()
-	err := s.sealJournalTail(ctx, tx, id, through)
-	samplermetrics.Phase(ctx, "journal_seal", start)
-	return err
 }
