@@ -268,7 +268,11 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	expiryDone := make(chan struct{})
 	go func() {
 		defer close(expiryDone)
-		ingressHistory.RunHTTPBodyExpiry(foldContext, seconds(c.FoldIntervalSeconds), c.FoldPageSize)
+		ingressHistory.RunHTTPBodyExpiry(
+			foldContext,
+			c.Ingress.httpBodyGCInterval(c.FoldIntervalSeconds),
+			c.Ingress.httpBodyGCBatchSize(c.FoldPageSize),
+		)
 	}()
 	folded := make(chan struct{})
 	go func() {

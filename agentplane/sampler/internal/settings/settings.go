@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
@@ -33,6 +34,8 @@ type Settings struct {
 	ExecutorCodex                          string                      `json:"executor_codex"`
 	Logs                                   string                      `json:"logs"`
 	KeepHTTPBodiesAfterExport              *bool                       `json:"keep_http_bodies_after_export,omitempty"`
+	HTTPBodyGCBatchSize                    *int                        `json:"http_body_gc_batch_size,omitempty"`
+	HTTPBodyGCIntervalSeconds              *int                        `json:"http_body_gc_interval_s,omitempty"`
 	OmitHTTPBodyCapture                    bool                        `json:"omit_http_body_capture,omitempty"`
 	HistoryTarget                          string                      `json:"history_target"`
 	HistoryTokenFile                       string                      `json:"history_token_file"`
@@ -90,6 +93,20 @@ func (s Settings) HTTPBodyReleaseTarget() string {
 		return ""
 	}
 	return s.HistoryTarget
+}
+
+// HTTPBodyDeleteBatchSize keeps acknowledgement deletion bounded. Existing settings use
+// history_export_page_entries for this batch when the dedicated override is absent.
+func (s Settings) HTTPBodyDeleteBatchSize() int {
+	return valueOr(s.HTTPBodyGCBatchSize, s.ExportPageEntries())
+}
+
+// HTTPBodyGCInterval is only active while the sampler is configured to release bodies to History.
+func (s Settings) HTTPBodyGCInterval() time.Duration {
+	if s.HTTPBodyReleaseTarget() == "" || s.HTTPBodyGCIntervalSeconds == nil {
+		return 0
+	}
+	return time.Duration(*s.HTTPBodyGCIntervalSeconds) * time.Second
 }
 
 func (s Settings) SkipHTTPBodyCapture() bool {

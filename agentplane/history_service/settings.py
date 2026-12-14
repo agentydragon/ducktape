@@ -12,6 +12,8 @@ from agentplane.identity.auth.delegation import ServiceDelegation
 from agentplane.identity.auth.listener import Listener
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI, PolicyServicePeer, ServiceSPIFFEID
 
+MAX_DURATION_SECONDS = (2**63 - 1) // 1_000_000_000
+
 
 def _valid_http_body_retention(value: str) -> bool:
     if value in {"none", "indefinite"}:
@@ -52,6 +54,21 @@ class IngressSettings(BaseModel):
         "The current policy covers all surviving detached bodies from capture time. Omission keeps existing "
         "deadlines and retains new digest-bearing bodies indefinitely.",
     )
+    http_body_gc_batch_size: int | None = Field(
+        default=None,
+        ge=1,
+        le=1000,
+        exclude_if=lambda value: value is None,
+        description="Maximum expired HTTP bodies deleted per transaction. Defaults to fold_page_size.",
+    )
+    http_body_gc_interval_s: float | None = Field(
+        default=None,
+        ge=0.001,
+        le=86400,
+        allow_inf_nan=False,
+        exclude_if=lambda value: value is None,
+        description="Seconds between expired-body scans when caught up. Defaults to fold_interval_s.",
+    )
 
     _sorted_writer_namespaces = field_serializer("writer_namespaces", return_type=list[str])(sorted)
 
@@ -90,7 +107,7 @@ class Settings(BaseModel):
     fold_concurrency: int = Field(default=4, ge=1, le=64)
     # A backfill advances each Session one page per cycle; the history store serves at most 1000.
     fold_page_size: int = Field(default=1000, ge=1, le=1000)
-    fold_interval_s: float = Field(default=2, gt=0)
+    fold_interval_s: float = Field(default=2, ge=1e-9, le=MAX_DURATION_SECONDS, allow_inf_nan=False)
     native_frame_read_batch_size: int = Field(
         default=200, ge=1, description="Maximum linked sequences per raw-history query, independent of API pagination."
     )

@@ -295,6 +295,22 @@ class Settings(BaseModel):
         exclude_if=lambda value: value is None,
         description="Keep raw provider bodies locally. False releases them on History handoff or skips capture without export.",
     )
+    http_body_gc_batch_size: int | None = Field(
+        default=None,
+        strict=True,
+        ge=1,
+        le=4096,
+        exclude_if=lambda value: value is None,
+        description="Maximum sampler HTTP body rows deleted per transaction. Defaults to history_export_page_entries.",
+    )
+    http_body_gc_interval_s: int | None = Field(
+        default=None,
+        strict=True,
+        ge=1,
+        le=86400,
+        exclude_if=lambda value: value is None,
+        description="Periodically rescan pending History exports for a missed notification while body release is enabled.",
+    )
     omit_http_body_capture: bool = Field(
         default=False,
         strict=True,

@@ -97,10 +97,11 @@ copies indefinitely. Under a timed policy, History skips already expired or unda
 on arrival. Their cursor and SHA-256 reference still commit. No policy scans or rewrites
 existing inline journals.
 
-Reads exclude expired bodies immediately. The cleanup worker deletes at most `fold_page_size`
-expired rows per transaction and waits `fold_interval_s` between scans when caught up.
-It resumes on restart even if the policy has changed. A backlog or outage can delay physical
-deletion. PostgreSQL vacuum makes freed space reusable. Backups keep their own retention period.
+The cleanup worker deletes up to `ingress.http_body_gc_batch_size` expired rows per transaction.
+It drains full batches continuously, then waits `ingress.http_body_gc_interval_s` between scans.
+The defaults are `fold_page_size` and `fold_interval_s`, respectively. The worker resumes on
+restart even if the policy has changed. A backlog or outage can delay physical deletion.
+PostgreSQL vacuum makes freed space reusable. Backups keep their own retention period.
 
 An admitted Push stream does not retain writer authority for its lifetime. Before binding or
 reopening a journal, each durable entry batch or attached-snapshot write, and the final seal write,

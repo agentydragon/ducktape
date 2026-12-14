@@ -69,7 +69,7 @@ func New(db *sql.DB, operationTimeout time.Duration, settings *samplersettings.S
 		idleJournalPacker:          new(atomic.Pointer[eventblock.Packer]),
 		contextSourceWrites:        settings.ContextSourceWrites,
 		httpBodyReleaseTarget:      settings.HTTPBodyReleaseTarget(),
-		httpBodyDeleteBatch:        settings.ExportPageEntries(),
+		httpBodyDeleteBatch:        settings.HTTPBodyDeleteBatchSize(),
 	}
 }
 
