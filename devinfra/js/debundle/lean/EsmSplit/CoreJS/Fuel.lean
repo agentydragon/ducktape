@@ -244,7 +244,7 @@ private theorem defaultPrimitive_le {call call' : Call W} (h : Call.le call call
       | exact M.le_bind (h _ _ _) fun _ => M.le_refl _
       | exact M.le_refl _
 
-private theorem applyBinary_le {call call' : Call W} (h : Call.le call call') (op : BinOp) (x y : Val) :
+theorem applyBinary_le {call call' : Call W} (h : Call.le call call') (op : BinOp) (x y : Val) :
     applyBinary call op x y ⊑ applyBinary call' op x y := by
   unfold applyBinary
   split

@@ -23,6 +23,24 @@ test("function addition observes the default hint and the original receiver", ()
     "default!"
   ));
 
+test("Lodash baseToString's object addition uses the default hint", () =>
+  check(
+    `
+      function baseToString(value) {
+        if (typeof value === "string") return value;
+        const result = value + "";
+        return result;
+      }
+      const value = {
+        [Symbol.toPrimitive](hint) {
+          return this === value && hint === "default" ? "lodash" : "wrong";
+        }
+      };
+      return baseToString(value);
+    `,
+    "lodash"
+  ));
+
 test("inherited function stringification needs actual source text, even inside catch", () =>
   check(
     `

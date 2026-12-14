@@ -48,6 +48,7 @@ macro_rules
       | with_reducible exact getProp_le ($h).callLe _ _
       | with_reducible exact getSuperProp_le ($h).callLe _ _ _
       | with_reducible exact getRef_le ($h).callLe _ _
+      | with_reducible exact applyBinary_le ($h).callLe _ _ _
       | with_reducible exact putRef_le ($h).callLe _ _ _
       | with_reducible exact prim_le ($h).callLe _ _
       | with_reducible exact getIterator_le ($h).callLe _

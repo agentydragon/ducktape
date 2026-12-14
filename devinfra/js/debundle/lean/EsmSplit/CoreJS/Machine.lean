@@ -361,7 +361,7 @@ def resume (h : Hooks W) (r : Ret) : Frame → M W Next
     let old ← getRef h.call env ref
     pure (.expr env rhs, [.assignOpRhs env ref op old])
   | .assignOpRhs env ref op old => do
-    let v ← lift (binop op old (← r.val?) W.hostObject)
+    let v ← applyBinary h.call op old (← r.val?)
     putRef h.call env ref v
     give (.val v)
   | .assignLogicalTarget env op rhs => do
@@ -399,7 +399,7 @@ def resume (h : Hooks W) (r : Ret) : Frame → M W Next
     let v ← r.val?
     give (.val (← lift (unop (← getState) op v)))
   | .binaryLeft env op b => do pure (.expr env b, [.binaryRight op (← r.val?)])
-  | .binaryRight op x => do give (.val (← lift (binop op x (← r.val?) W.hostObject)))
+  | .binaryRight op x => do give (.val (← applyBinary h.call op x (← r.val?)))
   | .logicalLeft env op b => do
     let x ← r.val?
     if ← lift (shortCircuits op x W.hostObject) then give (.val x) else pure (.expr env b, [])

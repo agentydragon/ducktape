@@ -125,7 +125,7 @@ def Rule.expr (S : Sem W) : Env → Expr → M W Val
     | .assignOp t op rhs => do
       let r ← S.target env t
       let old ← getRef (S.call) env r
-      let v ← lift (binop op old (← S.expr env rhs) W.hostObject)
+      let v ← applyBinary S.call op old (← S.expr env rhs)
       putRef (S.call) env r v
       pure v
     | .assignLogical t op rhs => do
@@ -174,7 +174,7 @@ def Rule.expr (S : Sem W) : Env → Expr → M W Val
       lift (unop (← getState) op v)
     | .binary op a b => do
       let x ← S.expr env a
-      lift (binop op x (← S.expr env b) W.hostObject)
+      applyBinary S.call op x (← S.expr env b)
     | .logical op a b => do
       let x ← S.expr env a
       if ← lift (shortCircuits op x W.hostObject) then
