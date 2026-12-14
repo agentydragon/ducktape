@@ -404,15 +404,15 @@ def analyzeTop (s : ModuleItem) : Top :=
     assignedEager := acc.assignedEager, assignedLazy := acc.assignedLazy, fallback := acc.fallback,
     hoisted := isHoisted s }
 
-/-- What the checker needs from one statement (`EsmSplit.Stmt` without the source text). -/
+/-- What the checker needs from one statement (`EsmSplit.UnitSummary` without the source text). -/
 structure Footprint where
   defs : List String
   eager : List String
   lazy : List String
-  /-- names the statement reads through functions it runs without mentioning them: see `Stmt.deps` -/
+  /-- names the statement reads through functions it runs without mentioning them: see `EsmSplit.UnitSummary.deps` -/
   deps : List String
   hoisted : Bool
-  /-- touches the world: see `Stmt.effect` -/
+  /-- touches the world: see `EsmSplit.UnitSummary.effect` -/
   effect : Bool
   /-- names the statement may assign when it runs, including through the functions it may call -/
   writes : List String

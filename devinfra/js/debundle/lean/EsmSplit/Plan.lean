@@ -12,7 +12,7 @@ A `Spec` says which statements go to which module. A `Plan` is the split program
 for each module, the statements it holds (ids into the bundle), its `import` declarations
 in source order, and its `export` list. These imports and exports are the glue between the modules.
 The bundle's own `export` statements are statements like any other, and keep their names
-(`Stmt.exports`). The splitter uses these statement IDs to select ESTree nodes for each output module.
+(`UnitSummary.exports`). The splitter uses these statement IDs to select ESTree nodes for each output module.
 
 `Valid B S P` is a conjunction of decidable checks (`Fast.lean` decides them).
 `Correct.lean` proves what it implies
@@ -90,7 +90,7 @@ def Module.declares (B : Bundle) (m : Module) (u : Name) : Bool :=
   m.stmts.any fun i => (B.stmt i).defs.contains u
 
 /-- What the `export` statements among a module's statements publish. -/
-def Module.publishedFrom (arr : Array Stmt) (m : Module) : List (Name × Option Name) :=
+def Module.publishedFrom (arr : Array UnitSummary) (m : Module) : List (Name × Option Name) :=
   m.stmts.flatMap fun i => (arr.getD i default).exports
 
 def Module.published (B : Bundle) (m : Module) : List (Name × Option Name) :=
@@ -104,7 +104,7 @@ def Module.publicNames (B : Bundle) (m : Module) : List Name :=
 def localExports (published : List (Name × Option Name)) : List (Name × Name) :=
   published.filterMap fun (pub, loc) => loc.map (pub, ·)
 
-def Module.namedExportsFrom (arr : Array Stmt) (m : Module) : List (Name × Name) :=
+def Module.namedExportsFrom (arr : Array UnitSummary) (m : Module) : List (Name × Name) :=
   m.exports ++ localExports (m.publishedFrom arr)
 
 def Module.namedExports (B : Bundle) (m : Module) : List (Name × Name) :=

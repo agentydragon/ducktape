@@ -18,7 +18,7 @@ structure LocalExportUnit where
 /-- Build a planner footprint from this source unit. `eager` records the
 local names needed for linking; no CoreJS execution of the export list is
 implied. The caller supplies the existing source text unchanged. -/
-def LocalExportUnit.footprint (unit : LocalExportUnit) (src : String) : Stmt :=
+def LocalExportUnit.footprint (unit : LocalExportUnit) (src : String) : UnitSummary :=
   { src, eager := unit.names.map Prod.snd,
     exports := unit.names.map fun (publicName, localName) => (publicName, some localName) }
 
@@ -26,12 +26,12 @@ def LocalExportUnit.footprint (unit : LocalExportUnit) (src : String) : Stmt :=
 pairs and mentions every local. Name uses may be deduplicated or include
 additional conservative uses. Extra uses can induce additional imports, so
 this relation alone does not establish the actual graph or module order. -/
-structure LocalExportUnit.FootprintMatches (unit : LocalExportUnit) (statement : Stmt) : Prop where
+structure LocalExportUnit.FootprintMatches (unit : LocalExportUnit) (statement : UnitSummary) : Prop where
   exports :
     statement.exports = unit.names.map (fun (publicName, localName) => (publicName, some localName))
   locals : ∀ pair ∈ unit.names, pair.2 ∈ statement.eager ++ statement.lazy
 
-instance (unit : LocalExportUnit) (statement : Stmt) :
+instance (unit : LocalExportUnit) (statement : UnitSummary) :
     Decidable (unit.FootprintMatches statement) := by
   by_cases exports :
     statement.exports = unit.names.map (fun (publicName, localName) => (publicName, some localName))

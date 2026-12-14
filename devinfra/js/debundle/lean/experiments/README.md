@@ -213,7 +213,7 @@ What justifies those is the next step: [`translation/PLAN.md`](../translation/PL
 
 ## 13. Footprints by abstract interpretation
 
-`Effects.lean` decides what each unit touches by running the bundle's top level once over abstract values. [`effects/`](../effects/README.md) has the rules, the premises and the tests. `lower`, `translate` and `lowersplit` use it and no other classification: there is no allow-list of inert shapes and no recognizer for calls it can clear. The model has `Stmt.deps` (names a statement reads through functions it calls). A hoisted declaration does not conflict with a unit that binds the same name, since running it changes nothing (`step_hoisted`); that halved the obligations on the large bundle.
+`Effects.lean` decides what each unit touches by running the bundle's top level once over abstract values. [`effects/`](../effects/README.md) has the rules, the premises and the tests. `lower`, `translate` and `lowersplit` use it and no other classification: there is no allow-list of inert shapes and no recognizer for calls it can clear. The model has `UnitSummary.deps` (names a statement reads through functions it calls). A hoisted declaration does not conflict with a unit that binds the same name, since running it changes nothing (`step_hoisted`); that halved the obligations on the large bundle.
 
 Evidence, none of it a proof:
 

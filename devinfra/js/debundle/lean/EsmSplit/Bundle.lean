@@ -37,7 +37,7 @@ abbrev Index :=
   Std.TreeMap Name (List Name)
 
 /-- One top-level statement of the bundle. -/
-structure Stmt where
+structure UnitSummary where
   /-- Verbatim JavaScript. Moved between modules unchanged. -/
   src : String
   /-- Top-level bindings the statement declares. -/
@@ -70,13 +70,13 @@ structure Stmt where
   deriving DecidableEq, Repr, Inhabited
 
 /-- What a statement binds: the names it declares and the names it assigns. -/
-def Stmt.binds (s : Stmt) : List Name :=
+def UnitSummary.binds (s : UnitSummary) : List Name :=
   s.defs ++ s.writes
 
 abbrev Bundle :=
-  List Stmt
+  List UnitSummary
 
-def Bundle.stmt (B : Bundle) (i : Nat) : Stmt :=
+def Bundle.stmt (B : Bundle) (i : Nat) : UnitSummary :=
   B[i]?.getD default
 
 /-- Loops over statements look them up in this array, not in the list. -/
@@ -84,7 +84,7 @@ theorem Bundle.toArray_getD (B : Bundle) (i : Nat) : B.toArray.getD i default = 
   simp [Bundle.stmt, Array.getD_eq_getD_getElem?]
 
 /-- Statements that declare `u`. -/
-def Bundle.declarers (B : Bundle) (u : Name) : List Stmt :=
+def Bundle.declarers (B : Bundle) (u : Name) : List UnitSummary :=
   B.filter (·.defs.contains u)
 
 /-! ## The read closure
@@ -126,7 +126,7 @@ private theorem foldl_defs (ms : List Name) :
       simp only [hc, ↓reduceIte, List.mem_cons, Ne.symm h, false_or]
 
 private theorem foldl_stmts :
-    ∀ (L : List Stmt) (idx : Index) (u w : Name),
+    ∀ (L : List UnitSummary) (idx : Index) (u w : Name),
       w ∈
           (L.foldl
                 (fun idx s =>
@@ -263,7 +263,7 @@ def Bundle.readsSet (B : Bundle) (idx : Index) (i : Nat) : Option NameSet :=
   if s.hoisted then some ∅ else closeFrom idx B.fuel (s.eager ++ s.deps) ∅
 
 /-- `readsSet` with the statements, the index and the fuel passed in, so a loop builds them once. -/
-def readsSetWith (arr : Array Stmt) (idx : Index) (fuel : Nat) (i : Nat) : Option NameSet :=
+def readsSetWith (arr : Array UnitSummary) (idx : Index) (fuel : Nat) (i : Nat) : Option NameSet :=
   let s := arr.getD i default
   if s.hoisted then some ∅ else closeFrom idx fuel (s.eager ++ s.deps) ∅
 
@@ -282,13 +282,13 @@ theorem Bundle.mem_reads (B : Bundle) (i : Nat) (x : Name) : x ∈ B.reads i ↔
   Std.TreeSet.mem_toList
 
 /-- The closure ran to completion for every statement. Everything else about `reads` is a theorem. -/
-def Bundle.ReadsDefined (B : Bundle) (arr : Array Stmt) (idx : Index) (fuel : Nat) : Prop :=
+def Bundle.ReadsDefined (B : Bundle) (arr : Array UnitSummary) (idx : Index) (fuel : Nat) : Prop :=
   ∀ i ∈ List.range B.length, (readsSetWith arr idx fuel i).isSome = true
 
 def ReadsClosed (B : Bundle) : Prop :=
   B.ReadsDefined B.toArray B.index B.fuel
 
-instance (B : Bundle) (arr : Array Stmt) (idx : Index) (fuel : Nat) :
+instance (B : Bundle) (arr : Array UnitSummary) (idx : Index) (fuel : Nat) :
     Decidable (B.ReadsDefined arr idx fuel) := by
   unfold Bundle.ReadsDefined; infer_instance
 
@@ -374,7 +374,7 @@ def Bundle.readsTab (B : Bundle) : Array NameSet :=
   ((List.range B.length).map fun i => (readsSetWith arr idx fuel i).getD ∅).toArray
 
 /-- `conflict` with the statements and read sets looked up in tables built once. -/
-def Bundle.conflictT (arr : Array Stmt) (tab : Array NameSet) (i j : Nat) : Bool :=
+def Bundle.conflictT (arr : Array UnitSummary) (tab : Array NameSet) (i j : Nat) : Bool :=
   let a := arr.getD i default
   let b := arr.getD j default
   (a.effect && b.effect) || (!b.hoisted && b.binds.any (tab.getD i ∅).contains) ||
@@ -388,9 +388,9 @@ theorem Bundle.readsTab_getD (B : Bundle) (i : Nat) : B.readsTab.getD i ∅ = B.
       simp [Bundle.stmt, List.getElem?_eq_none (Nat.le_of_not_lt hi)]
     have h2 : B.readsOf i = ∅ := by
       have : B.readsSet B.index i = some ∅ := by
-        have hh : (default : Stmt).hoisted = false := rfl
-        have he : (default : Stmt).eager = [] := rfl
-        have hd : (default : Stmt).deps = [] := rfl
+        have hh : (default : UnitSummary).hoisted = false := rfl
+        have he : (default : UnitSummary).eager = [] := rfl
+        have hd : (default : UnitSummary).deps = [] := rfl
         cases hf : B.fuel with
         | zero => simp [Bundle.readsSet, h1, hh, he, hd, hf, closeFrom]
         | succ n => simp [Bundle.readsSet, h1, hh, he, hd, hf, closeFrom]
@@ -407,7 +407,7 @@ def UniqueDefs (B : Bundle) : Prop :=
   B.Pairwise fun a b => ∀ u ∈ a.defs, u ∉ b.defs
 
 /-- All names declared by `L`, if no two statements of `L` declare the same name. -/
-def uniqueDefsOf : List Stmt → Option NameSet
+def uniqueDefsOf : List UnitSummary → Option NameSet
   | [] => some ∅
   | s :: rest =>
     (uniqueDefsOf rest).bind fun seen =>
@@ -430,7 +430,7 @@ theorem mem_foldl_insert {α : Type} [Ord α] [Std.TransOrd α] [Std.LawfulEqOrd
       · exact Or.inr h
 
 private theorem uniqueDefsOf_spec :
-    ∀ (L : List Stmt) (seen : NameSet),
+    ∀ (L : List UnitSummary) (seen : NameSet),
       uniqueDefsOf L = some seen →
         (∀ u, u ∈ seen ↔ ∃ s ∈ L, u ∈ s.defs) ∧ L.Pairwise fun a b => ∀ u ∈ a.defs, u ∉ b.defs
   | [], seen, h => by
@@ -459,7 +459,7 @@ private theorem uniqueDefsOf_spec :
         exact Bool.noConfusion this
 
 private theorem uniqueDefsOf_complete :
-    ∀ L : List Stmt,
+    ∀ L : List UnitSummary,
       (L.Pairwise fun a b => ∀ u ∈ a.defs, u ∉ b.defs) → ∃ seen, uniqueDefsOf L = some seen
   | [], _ => ⟨_, rfl⟩
   | s :: rest, h => by

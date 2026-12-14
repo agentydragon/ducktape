@@ -79,7 +79,7 @@ private def expressionStatement (nodes : Array ESTree.TopLevel) (id : Nat) : Boo
   nodes[id]?.any (·.item matches .statement (.expression ..))
 
 def summarizeUnit (exports : List (Name × Name)) (node : ESTree.TopLevel) (stmt : CoreJS.Stmt) :
-    EsmSplit.Stmt :=
+    EsmSplit.UnitSummary :=
   -- Every lowered unit may stay in place, concrete or opaque. The footprint
   -- only guides planning: the linked schedule check proves each placement.
   let summary := OrderPreservingSplit.summarizeStmt exports stmt

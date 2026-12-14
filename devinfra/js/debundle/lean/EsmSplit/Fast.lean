@@ -90,12 +90,12 @@ structure ModTab where
   /-- the module that the first `import` listing the name comes from -/
   importedFrom : Std.TreeMap Name ModName
 
-def Module.tab (arr : Array Stmt) (m : Module) : ModTab where
+def Module.tab (arr : Array UnitSummary) (m : Module) : ModTab where
   declared := m.stmts.foldl (fun acc i => (arr.getD i default).defs.foldl (·.insert ·) acc) ∅
   exported := ((m.namedExportsFrom arr).map (·.2)).foldl (·.insert ·) ∅
   importedFrom := m.imports.foldr (fun e acc => e.2.foldr (fun u acc => acc.insert u e.1) acc) ∅
 
-theorem mem_foldl_decl (arr : Array Stmt) :
+theorem mem_foldl_decl (arr : Array UnitSummary) :
     ∀ (l : List Nat) (acc : NameSet) (u : Name),
       u ∈ l.foldl (fun acc i => (arr.getD i default).defs.foldl (·.insert ·) acc) acc ↔
         u ∈ acc ∨ ∃ i ∈ l, u ∈ (arr.getD i default).defs
@@ -139,7 +139,7 @@ theorem foldr_insert_get (src : ModName) :
     · have hc : compare d u ≠ .eq := fun e => h (compare_eq_iff_eq.1 e)
       simp [hc, Ne.symm h]
 
-theorem Module.tab_importedFrom (arr : Array Stmt) (m : Module) (u : Name) :
+theorem Module.tab_importedFrom (arr : Array UnitSummary) (m : Module) (u : Name) :
     (m.tab arr).importedFrom[u]? = (m.imports.find? (·.2.contains u)).map (·.1) := by
   simp only [Module.tab]
   induction m.imports with
@@ -153,7 +153,7 @@ theorem Module.tab_importedFrom (arr : Array Stmt) (m : Module) (u : Name) :
 
 /-! ## Hygienic and Linkable, with tables -/
 
-def Plan.tabs (arr : Array Stmt) (P : Plan) : List (Module × ModTab) :=
+def Plan.tabs (arr : Array UnitSummary) (P : Plan) : List (Module × ModTab) :=
   P.mods.map fun m => (m, m.tab arr)
 
 /-- The table of the first module with each name (`Plan.find`). -/
@@ -220,7 +220,7 @@ theorem resolveT_eq (B : Bundle) (P : Plan) (m : Module) (u : Name) :
       rfl
 
 /-- `Hygienic`, with the tables. -/
-def Plan.hygienicB (arr : Array Stmt) (P : Plan) : Bool :=
+def Plan.hygienicB (arr : Array UnitSummary) (P : Plan) : Bool :=
   let ts := P.tabs arr
   let byName := tabsByName ts
   ts.all fun e =>
@@ -268,7 +268,7 @@ theorem linkModB_iff (B : Bundle) (P : Plan) (m : Module) :
     Plan.tabsByName_get, Option.isSome_map, Module.tab_declared, Plan.declaresIn, Plan.exportsName,
     Bool.not_eq_true', any_tab, and_assoc]
 
-def Plan.linkableB (arr : Array Stmt) (P : Plan) : Bool :=
+def Plan.linkableB (arr : Array UnitSummary) (P : Plan) : Bool :=
   let ts := P.tabs arr
   let byName := tabsByName ts
   ts.all fun e => linkModB byName e.1 e.2
@@ -287,7 +287,7 @@ theorem Plan.linkableB_iff (B : Bundle) (P : Plan) :
 
 /-! ## Faithful, with tables -/
 
-def UnitRef.claimsT (arr : Array Stmt) (i : Nat) : UnitRef → Bool
+def UnitRef.claimsT (arr : Array UnitSummary) (i : Nat) : UnitRef → Bool
   | .name u => (arr.getD i default).defs.contains u
   | .stmt k => k == i
 
@@ -296,7 +296,7 @@ theorem UnitRef.claimsT_eq (B : Bundle) (i : Nat) (sel : UnitRef) :
   cases sel <;> simp [UnitRef.claimsT, UnitRef.claims, Bundle.stmt]
 
 /-- `Spec.claimants`, reading statements from an array. -/
-def Spec.claimantsT (S : Spec) (arr : Array Stmt) (i : Nat) : List ModName :=
+def Spec.claimantsT (S : Spec) (arr : Array UnitSummary) (i : Nat) : List ModName :=
   (S.modules.filter fun (_, sels) => sels.any (·.claimsT arr i)).map (·.1)
 
 theorem Spec.claimantsT_eq (S : Spec) (B : Bundle) (i : Nat) :
@@ -315,10 +315,10 @@ def unitRefIndex (sels : List UnitRef) : Std.TreeSet Nat × List Name :=
       | .name u => some u
       | _ => none)
 
-def indexedClaims (arr : Array Stmt) (i : Nat) (idx : Std.TreeSet Nat × List Name) : Bool :=
+def indexedClaims (arr : Array UnitSummary) (i : Nat) (idx : Std.TreeSet Nat × List Name) : Bool :=
   idx.1.contains i || idx.2.any fun u => (arr.getD i default).defs.contains u
 
-theorem indexedClaims_eq (arr : Array Stmt) (i : Nat) (sels : List UnitRef) :
+theorem indexedClaims_eq (arr : Array UnitSummary) (i : Nat) (sels : List UnitRef) :
     indexedClaims arr i (unitRefIndex sels) = sels.any (·.claimsT arr i) := by
   apply Bool.eq_iff_iff.mpr
   simp only [indexedClaims, unitRefIndex, Bool.or_eq_true, ← Std.TreeSet.mem_iff_contains,
@@ -345,10 +345,10 @@ theorem indexedClaims_eq (arr : Array Stmt) (i : Nat) (sels : List UnitRef) :
       right; exact ⟨u, ⟨.name u, hs, rfl⟩, h⟩
 
 def indexedClaimants (mods : List (ModName × (Std.TreeSet Nat × List Name)))
-    (arr : Array Stmt) (i : Nat) : List ModName :=
+    (arr : Array UnitSummary) (i : Nat) : List ModName :=
   (mods.filter fun (_, idx) => indexedClaims arr i idx).map (·.1)
 
-theorem indexedClaimants_eq (S : Spec) (arr : Array Stmt) (i : Nat) :
+theorem indexedClaimants_eq (S : Spec) (arr : Array UnitSummary) (i : Nat) :
     indexedClaimants (S.modules.map fun (m, sels) => (m, unitRefIndex sels)) arr i =
       S.claimantsT arr i := by
   unfold indexedClaimants Spec.claimantsT
@@ -365,7 +365,7 @@ def Bundle.allDefs (B : Bundle) : NameSet :=
   B.foldl (fun acc s => s.defs.foldl (·.insert ·) acc) ∅
 
 theorem mem_foldl_allDefs :
-    ∀ (L : List Stmt) (acc : NameSet) (u : Name),
+    ∀ (L : List UnitSummary) (acc : NameSet) (u : Name),
       u ∈ L.foldl (fun acc s => s.defs.foldl (·.insert ·) acc) acc ↔ u ∈ acc ∨ ∃ s ∈ L, u ∈ s.defs
   | [], acc, u => by simp
   | s :: L, acc, u => by
@@ -406,7 +406,7 @@ theorem UnitRef.picksSomeT_iff (B : Bundle) (sel : UnitRef) :
   | stmt k => simp [UnitRef.picksSomeT, UnitRef.claims]
 
 /-- `Faithful`, with the claimants of each statement computed once and statement sets for the modules. -/
-def faithfulB (B : Bundle) (arr : Array Stmt) (S : Spec) (P : Plan) : Bool :=
+def faithfulB (B : Bundle) (arr : Array UnitSummary) (S : Spec) (P : Plan) : Bool :=
   let n := B.length
   let indexed := S.modules.map fun (m, sels) => (m, unitRefIndex sels)
   let cl : List (Nat × List ModName) :=
@@ -436,7 +436,7 @@ theorem faithfulB_iff (B : Bundle) (S : Spec) (P : Plan) :
 
 /-! ## ExportsUnique, with a set -/
 
-def Plan.exportsUniqueB (arr : Array Stmt) (P : Plan) : Bool :=
+def Plan.exportsUniqueB (arr : Array UnitSummary) (P : Plan) : Bool :=
   P.mods.all fun m => nodupB ((m.publishedFrom arr).map (·.1) ++ m.exports.map (·.1))
 
 theorem Plan.exportsUniqueB_iff (B : Bundle) (P : Plan) :
@@ -446,7 +446,7 @@ theorem Plan.exportsUniqueB_iff (B : Bundle) (P : Plan) :
 
 /-! ## OrderOk, with tables built once -/
 
-def orderOkB (arr : Array Stmt) (tab : Array NameSet) (ord : List Nat) : Bool :=
+def orderOkB (arr : Array UnitSummary) (tab : Array NameSet) (ord : List Nat) : Bool :=
   decide (ord.Pairwise fun a b => a < b ∨ Bundle.conflictT arr tab a b = false)
 
 /-! ## The instances -/
