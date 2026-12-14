@@ -74,7 +74,7 @@ func (a Adapter) Publish(ctx context.Context, tx transaction.Tx, appID int64, ch
 				AND ($3 OR link.named
 				OR EXISTS (
 					SELECT 1 FROM revisions h
-					JOIN github_subject_revision r ON r.head_repository_id = h."RepositoryID" AND r.sha = h."SHA"
+					JOIN github_subject_revision r ON r.repository_id = h."RepositoryID" AND r.sha = h."SHA"
 					WHERE (r.repository_id, r.kind, r.subject_key) =
 						(s.github_repository_id, s.github_subject_kind, s.github_subject_key))
 				OR (s.github_subject_kind = 'pull_request' AND EXISTS (

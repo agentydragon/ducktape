@@ -390,13 +390,11 @@ js_test(
     timeout = "long",
     data = [
         ":frontend",
-        ":split_dump",
         "//devinfra/js/debundle/lean:corejs",
         "//devinfra/js/debundle/lean/frontend:annotated_estree",
         "//devinfra/js/debundle/lean/frontend:dump_ast",
         "//devinfra/js/debundle/lean/frontend:parser",
         "//devinfra/js/debundle/lean/frontend:scope_metadata",
-        "//devinfra/js/debundle/lean/model:to_core",
     ],
     entry_point = "corejs_ast_lowering_test.mjs",
     env = {
@@ -533,19 +531,6 @@ js_library(
     name = "footprint_reduce",
     srcs = ["footprint_reduce.mjs"],
     deps = [":footprint_oracle"],
-)
-
-js_library(
-    name = "split_dump",
-    srcs = ["split_dump.mjs"],
-    visibility = [
-        "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
-        "//devinfra/js/debundle/lean/model:__pkg__",
-    ],
-    deps = [
-        "//devinfra/js/debundle/lean/frontend:parser",
-        "//devinfra/js/debundle/lean/model:to_core",
-    ],
 )
 
 filegroup(

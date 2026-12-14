@@ -89,10 +89,10 @@ Installation lifecycle webhooks invalidate cached grants and in-flight refreshes
 The [page and checkpoint checks](transactions.md#mailbox-append-then-checkpoint) take the same
 lock as invalidation. The Dispatcher call between them runs outside that lock.
 
-Subject-to-revision associations are additive and repository-qualified. They do not grant access
-to a fork: matching also requires its validated installation/repository grant. Delivery-subject
-links support events without a SHA; later association discovery can select earlier retained CI
-receipts. The [receipt transaction](transactions.md#github-receipt-and-publication) sets the
+Subject-to-revision associations are additive within the subscribed repository. PR repair reads the
+head SHA through the base installation. Matching, snapshots and targeted wakes use the same repository
+as the subscription. Delivery-subject links support events without a SHA. A newly observed
+revision can make earlier retained CI receipts match. The [receipt transaction](transactions.md#github-receipt-and-publication) sets the
 subscription boundary even when the worker publishes the links later. See
 [GitHub event retention](../README.md#github-event-retention) for the lifetime of each record.
 

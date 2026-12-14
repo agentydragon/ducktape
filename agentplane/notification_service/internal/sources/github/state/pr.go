@@ -49,7 +49,16 @@ type githubPRLifecyclePayload struct {
 	ObservedAt time.Time `json:"observedAt"`
 }
 
-func ensureGitHubReviewRefresh(ctx context.Context, tx transaction.Tx, key ReviewRefreshKey) error {
+// Reviews and both comment lists share a PR parent, independent of its head SHA.
+type feedbackResource interface {
+	RefreshKey
+	parent() ReviewRefreshKey
+	ensure(context.Context, transaction.Tx) error
+}
+
+func (key ReviewRefreshKey) parent() ReviewRefreshKey { return key }
+
+func (key ReviewRefreshKey) ensure(ctx context.Context, tx transaction.Tx) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO github_review_refresh
 		(app_id, installation_id, repository_id, subject_kind, subject_key, generation)
 		VALUES ($1, $2, $3, 'pull_request', $4, 0) ON CONFLICT DO NOTHING`,

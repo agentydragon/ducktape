@@ -17,7 +17,7 @@ namespace CoreJS.AsyncPrefix
 variable {W : World}
 
 def pendingObject (prototype : Addr) : Obj :=
-  { proto := some prototype, props := [], promise := some (.pending []) }
+  { proto := some prototype, props := [], kind := .promise (.pending []) }
 
 def allocate (prototype : Addr) : M W Addr :=
   alloc (pendingObject prototype)

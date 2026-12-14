@@ -39,6 +39,84 @@ theorem reachFrame_binop {r R cells A} (op : BinOp) (left right : Val) :
   reachFrame_lift _ fun value result node edge => by
     rw [binop_nodes op left right value W.hostObject result] at edge; cases edge
 
+private theorem reachFrame_getOrdinaryFrom {r R cells A} (away : Away r R A) (call : Call W)
+    (framed :
+      ∀ f base, SafeVal A f → SafeVal A base → ReachFrame G r R cells A (SafeVal A) (call f base []))
+    {a} (ha : A (.obj a)) (base : Val) (hb : SafeVal A base) (key : PropertyKey) :
+    ReachFrame G r R cells A (SafeVal A) (getOrdinaryFromWith (fun x => x) call a base key) := by
+  unfold getOrdinaryFromWith
+  apply (reachFrame_lookupProp away ha key).bind
+  intro result safe
+  cases result with
+  | none => exact reachFrame_pure r R cells A (P := SafeVal A) Val.undef (by simp [SafeVal, Val.nodes])
+  | some prop =>
+    have hp := safe prop rfl
+    cases prop with
+    | data v _ _ _ => exact reachFrame_pure r R cells A v hp
+    | accessor getter setter _ _ =>
+      have hg : SafeVal A getter := fun node hn => hp node (List.mem_append_left _ hn)
+      cases getter with
+      | undef => exact reachFrame_pure r R cells A (P := SafeVal A) Val.undef (by simp [SafeVal, Val.nodes])
+      | _ => exact framed _ _ hg hb
+    | named key _ _ _ => exact reachFrame_displayName key
+
+private theorem reachFrame_primitiveResult {r R cells A} (v : Val) (hv : SafeVal A v)
+    {next : M W Val} (hn : ReachFrame G r R cells A (SafeVal A) next) :
+    ReachFrame G r R cells A (SafeVal A) (primitiveResult v next) := by
+  cases v <;> first
+    | exact hn
+    | exact reachFrame_unknown _ _ _ _ _ _
+    | exact reachFrame_pure _ _ _ _ _ hv
+
+private theorem reachFrame_ordinaryPrimitiveStep {r R cells A} (away : Away r R A) {call : Call W}
+    (framed : CallFramed G r R cells A call) {a} (ha : A (.obj a)) (name : String)
+    {next : M W Val} (hn : ReachFrame G r R cells A (SafeVal A) next) :
+    ReachFrame G r R cells A (SafeVal A) (ordinaryPrimitiveStep call a name next) := by
+  have hv := safeVal_obj.mpr ha
+  unfold ordinaryPrimitiveStep
+  apply (reachFrame_getOrdinaryFrom away call
+    (fun f b hf hb => framed f b [] hf hb (by simp)) ha (.obj a) hv _).bind
+  intro method hm
+  cases method <;> try exact hn
+  case obj f =>
+    apply (reachFrame_getNonProxyObj away (safeVal_obj.mp hm)).bind
+    intro o _
+    split
+    · exact (framed (.obj f) _ [] hm hv (by simp)).bind fun result safe =>
+        reachFrame_primitiveResult result safe hn
+    · exact hn
+  case host => dsimp only; split <;> first | exact hn | exact reachFrame_unknown _ _ _ _ _ _
+
+theorem reachFrame_defaultPrimitive {r R cells A} (away : Away r R A) {call : Call W}
+    (framed : CallFramed G r R cells A call) (v : Val) (hv : SafeVal A v) :
+    ReachFrame G r R cells A (SafeVal A) (defaultPrimitive call v) := by
+  cases v <;> try exact reachFrame_pure _ _ _ _ _ hv
+  all_goals try exact reachFrame_unknown _ _ _ _ _ _
+  case obj a =>
+    have ha := safeVal_obj.mp hv
+    have fail : ReachFrame G r R cells A (SafeVal A) (conversionFailure : M W Val) :=
+      reachFrame_typeError _
+    have ordinary := reachFrame_ordinaryPrimitiveStep away framed ha "valueOf"
+      (reachFrame_ordinaryPrimitiveStep away framed ha "toString" fail)
+    unfold defaultPrimitive
+    apply (reachFrame_getOrdinaryFrom away call
+      (fun f b hf hb => framed f b [] hf hb (by simp)) ha (.obj a) hv _).bind
+    intro hook hh
+    cases hook <;> first
+      | exact ordinary
+      | exact reachFrame_unknown _ _ _ _ _ _
+      | exact (framed _ _ [.str "default"] hh hv (by simp [SafeVal, Val.nodes])).bind fun result safe =>
+          reachFrame_primitiveResult result safe fail
+
+theorem reachFrame_applyBinary {r R cells A} (away : Away r R A) {call : Call W}
+    (framed : CallFramed G r R cells A call) (op : BinOp) (x y : Val) (hx : SafeVal A x) (hy : SafeVal A y) :
+    ReachFrame G r R cells A (SafeVal A) (applyBinary call op x y) := by
+  unfold applyBinary
+  split
+  · exact (reachFrame_defaultPrimitive away framed x hx).bind fun left _ =>
+      (reachFrame_defaultPrimitive away framed y hy).bind fun right _ => reachFrame_binop op left right
+  · exact reachFrame_binop op x y
+
 private theorem unop_nodes (s : State W) (op : UnOp) (a v : Val) (h : unop s op a = .ok v) :
     v.nodes = [] := by
   cases op <;> simp only [unop, Functor.map, Except.map, pure, Except.pure] at h
@@ -308,7 +386,7 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
     exact frame steps value _ false hv (by cases superReceiver <;> first | exact hu | exact safe.this)
   | hasProp k o =>
     exact
-      (eval k).bind fun key _ => (eval o).bind fun base hb => reachFrame_hasProp away key base hb
+      (eval k).bind fun key _ => (eval o).bind fun base hb => reachFrame_hasProp away root key base hb
   | delete o k =>
     exact
       (eval o).bind fun base hb => (eval k).bind fun key _ => reachFrame_deleteProp away base key hb
@@ -320,9 +398,9 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
   | assignOp t op rhs =>
     exact
       (target t).bind fun ref hr =>
-        (getRef' ref hr).bind fun old _ =>
-          (eval rhs).bind fun right _ =>
-            (reachFrame_binop op old right).bind fun v hv =>
+        (getRef' ref hr).bind fun old ho =>
+          (eval rhs).bind fun right hy =>
+            (reachFrame_applyBinary away call op old right ho hy).bind fun v hv =>
               (putRef' ref hr v hv).bind fun _ _ => reachFrame_pure r R cells A v hv
   | assignLogical t op rhs =>
     simp only [evalExpr]
@@ -385,7 +463,8 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
             (reachFrame_readVar away env x safe).bind fun v hv => reachFrame_unop away .typeof v hv
       all_goals exact unary .typeof _
     all_goals exact unary _ _
-  | binary op a b => exact (eval a).bind fun x _ => (eval b).bind fun y _ => reachFrame_binop op x y
+  | binary op a b =>
+    exact (eval a).bind fun x hx => (eval b).bind fun y hy => reachFrame_applyBinary away call op x y hx hy
   | logical op a b =>
     simp only [evalExpr]
     apply (eval a).bind

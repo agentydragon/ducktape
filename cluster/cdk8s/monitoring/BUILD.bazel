@@ -418,7 +418,6 @@ py_library(
     deps = [
         ":blackbox_exporter",
         ":namespace",
-        "//cluster/cdk8s:container_resources",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:node_scheduling",
@@ -436,6 +435,10 @@ py_library(
 py_library(
     name = "blackbox_exporter",
     srcs = ["blackbox_exporter.py"],
+    deps = [
+        "//cluster/cdk8s:container_resources",
+        "@pypi//cdk8s_plus_34",
+    ],
 )
 
 py_library(
@@ -445,7 +448,6 @@ py_library(
     deps = [
         ":blackbox_exporter",
         ":namespace",
-        "//cluster/cdk8s:container_resources",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:node_scheduling",

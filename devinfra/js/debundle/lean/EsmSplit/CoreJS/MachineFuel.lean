@@ -1,0 +1,282 @@
+module
+
+public import EsmSplit.CoreJS.Fuel
+public import EsmSplit.CoreJS.Machine
+
+@[expose] public section
+
+/-!
+# CoreJS: more steps never change a machine run that finished
+
+`mono`: a machine run (`Machine.run`), call, construction or conversation that ends with anything but `Res.fuel`
+ends the same way with any larger bound. As in `Fuel.lean`, the proof compares the two runs step by step: a step
+keeps `⊑` when the calls it makes do (`step_le`).
+-/
+
+namespace CoreJS.Machine
+
+variable {W : World}
+
+/-- `h'` does what `h` does wherever `h` finishes. -/
+structure Hooks.le (h h' : Hooks W) : Prop where
+  call : ∀ f this args, h.call f this args ⊑ h'.call f this args
+  construct : ∀ target callee args, h.construct target callee args ⊑ h'.construct target callee args
+  converse : ∀ code cells told, h.converse code cells told ⊑ h'.converse code cells told
+  expr : ∀ env e, h.expr env e ⊑ h'.expr env e
+  fuel : h.fuel ≤ h'.fuel
+
+theorem Hooks.le.callLe {h h' : Hooks W} (hh : Hooks.le h h') : Call.le h.call h'.call := hh.call
+
+theorem optionElim_le {α β : Type} (a : Option α) (fallback : M W β) {f f' : α → M W β}
+    (h : ∀ x, f x ⊑ f' x) : a.elim fallback f ⊑ a.elim fallback f' := by
+  cases a
+  · exact M.le_refl _
+  · exact h _
+
+/-- A part of a step: an operation that takes the hooks. -/
+syntax "machine_part " ident : tactic
+
+macro_rules
+  | `(tactic| machine_part $h) =>
+    `(tactic|
+      first
+      | with_reducible exact ($h).call _ _ _
+      | with_reducible exact ($h).construct _ _ _
+      | with_reducible exact ($h).converse _ _ _
+      | with_reducible exact copySpread_le ($h).callLe _ _ _
+      | with_reducible exact classParents_le ($h).callLe _
+      | with_reducible exact getProp_le ($h).callLe _ _
+      | with_reducible exact getSuperProp_le ($h).callLe _ _ _
+      | with_reducible exact getRef_le ($h).callLe _ _
+      | with_reducible exact applyBinary_le ($h).callLe _ _ _
+      | with_reducible exact putRef_le ($h).callLe _ _ _
+      | with_reducible exact prim_le ($h).callLe _ _
+      | with_reducible exact getIterator_le ($h).callLe _
+      | with_reducible exact iteratorStep_le ($h).callLe _ _
+      | with_reducible exact iteratorClose_le ($h).callLe _ _
+      | with_reducible exact iteratorValues_le ($h).callLe ($h).fuel _
+      | with_reducible exact collectIterator_le ($h).callLe ($h).fuel _
+      | with_reducible exact evalStaticInitializers_le (fun e => ($h).expr _ e) _ _
+      | with_reducible refine optionElim_le _ _ (fun _ => ?_))
+
+section step
+
+variable {h h' : Hooks W} (hh : Hooks.le h h')
+
+include hh
+
+omit hh in
+theorem guarded_le {m m' : M W Next} (hm : m ⊑ m') : guarded m ⊑ guarded m' :=
+  M.le_bind (attempt_le hm) fun _ => M.le_refl _
+
+theorem enter_le (c : Control) : enter h c ⊑ enter h' c := by
+  cases c
+  case expr env e =>
+    cases e <;> simp only [enter, baseClassStart] <;> repeat' first | machine_part hh | mono_step
+  all_goals
+    simp only [enter] <;> repeat' first | machine_part hh | mono_step
+
+theorem resume_le (r : Ret) (f : Frame) : resume h r f ⊑ resume h' r f := by
+  cases f <;> simp only [resume, baseClassFinish, derivedClassFinish, loopAdvance] <;>
+    repeat' first | machine_part hh | mono_step
+
+theorem unwind_le (v : Val) (f : Frame) : unwind h v f ⊑ unwind h' v f := by
+  cases f <;> simp only [unwind] <;> repeat' first | machine_part hh | mono_step
+
+theorem step_le (c : Config) : step h c ⊑ step h' c := by
+  obtain ⟨control, k⟩ := c
+  unfold step
+  split
+  · exact M.le_map _ (guarded_le (resume_le hh _ _))
+  · exact M.le_map _ (guarded_le (unwind_le hh _ _))
+  · exact M.le_map _ (guarded_le (enter_le hh _))
+
+end step
+
+/-- The hooks of `run`'s steps with the bound `n + 1`. -/
+def hooks (n : Nat) : Hooks W :=
+  { call := Machine.call false n, construct := Machine.construct false n, converse := Machine.converse false n,
+    expr := fun env e => Machine.run false n (.expr env e, []) >>= Ret.val?, fuel := n }
+
+/-- The machine's functions with the bound `n`, against the same with the bound `m`. -/
+structure Mono (W : World) (n m : Nat) : Prop where
+  call : Call.le (Machine.call false n : Call W) (Machine.call false m)
+  construct : ∀ target callee args, (Machine.construct false n target callee args : M W _) ⊑ Machine.construct false m target callee args
+  converse : ∀ code cells told, (Machine.converse false n code cells told : M W _) ⊑ Machine.converse false m code cells told
+  run : ∀ c, (Machine.run false n c : M W _) ⊑ Machine.run false m c
+
+/-- A part of a rule: one of the machine's functions with the smaller bound. -/
+syntax "machine_mono_part " ident : tactic
+
+macro_rules
+  | `(tactic| machine_mono_part $h) =>
+    `(tactic|
+      first
+      | with_reducible exact ($h).call _ _ _
+      | with_reducible exact ($h).construct _ _ _
+      | with_reducible exact ($h).converse _ _ _
+      | with_reducible exact ($h).run _
+      |
+        with_reducible
+          exact attempt_le (perform_le ($h).call (fun f args => ($h).construct f f args) _ _ _)
+      | with_reducible exact getProp_le ($h).call _ _)
+
+section succ
+
+variable {n m : Nat} (ih : Mono W n m)
+
+include ih
+
+theorem Mono.hooks (hnm : n ≤ m) : Hooks.le (hooks n : Hooks W) (hooks m) where
+  call := ih.call
+  construct := ih.construct
+  converse := ih.converse
+  expr _ _ := M.le_bind (ih.run _) fun _ => M.le_refl _
+  fuel := hnm
+
+theorem Mono.run_succ (hnm : n ≤ m) (c : Config) : (Machine.run false (n + 1) c : M W _) ⊑ Machine.run false (m + 1) c := by
+  unfold Machine.run
+  split
+  · exact M.le_refl _
+  · exact M.le_bind (step_le (ih.hooks hnm) c) fun c => ih.run c
+
+omit ih in
+private theorem withArgumentsTag_le {call call' : Call W} (h : Call.le call call')
+    (callee this : Val) {fallback fallback' : M W Val} (regular : fallback ⊑ fallback') :
+    withArgumentsTag call callee this fallback ⊑ withArgumentsTag call' callee this fallback' := by
+  unfold withArgumentsTag
+  split
+  · refine M.le_bind (M.le_refl _) ?_
+    intro result
+    cases result with
+    | none => exact regular
+    | some a => exact M.le_bind (getFrom_le h a this _) fun _ => M.le_refl _
+  · exact regular
+
+omit ih in
+private theorem readProxyKeys_le {call call' : Call W} (h : Call.le call call')
+    (source : Addr) (count index : Nat) :
+    readProxyKeys call source count index ⊑ readProxyKeys call' source count index := by
+  induction count generalizing index with
+  | zero => exact M.le_refl _
+  | succ count next =>
+    simp only [readProxyKeys]
+    repeat' first | exact getFrom_le h _ _ _ | exact next _ | mono_step
+
+omit ih in
+private theorem activeProxyKeys_le {call call' : Call W} (h : Call.le call call')
+    (target : Addr) (result : Val) :
+    activeProxyKeys call target result ⊑ activeProxyKeys call' target result := by
+  unfold activeProxyKeys
+  repeat' first | exact getFrom_le h _ _ _ | exact readProxyKeys_le h _ _ _ | mono_step
+
+omit ih in
+private theorem withKeyReflection_le {call call' : Call W} (h : Call.le call call')
+    (callee target : Val) {fallback fallback' : M W Val} (regular : fallback ⊑ fallback') :
+    withKeyReflection call callee target fallback ⊑ withKeyReflection call' callee target fallback' := by
+  cases callee <;> simp only [withKeyReflection] <;> try exact regular
+  split
+  · refine M.le_bind (M.le_refl _) ?_
+    intro slot
+    cases slot with
+    | none => exact regular
+    | some proxy =>
+      refine M.le_bind ?_ (fun _ => M.le_refl _)
+      unfold proxyOwnKeys
+      refine M.le_bind (getFrom_le h _ _ _) ?_
+      intro trap
+      split <;> first
+        | exact M.le_refl _
+        | exact M.le_bind (h _ _ _) (activeProxyKeys_le h _)
+  · exact regular
+
+theorem Mono.call_succ (callee this : Val) (args : List Val) :
+    (Machine.call false (n + 1) callee this args : M W _) ⊑ Machine.call false (m + 1) callee this args := by
+  have regular (callee : Val) :
+      (dispatchCall (fun run => run) (runLocalCall fun env ss => Machine.run false n (.stmts env ss, []) >>= Ret.flow?)
+          (Machine.converse false n) callee this args : M W Val) ⊑
+        dispatchCall (fun run => run) (runLocalCall fun env ss => Machine.run false m (.stmts env ss, []) >>= Ret.flow?)
+          (Machine.converse false m) callee this args := by
+    unfold dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
+    repeat' first | machine_mono_part ih | mono_step
+    apply AsyncPrefix.invokeBody_le
+    intro promise
+    exact M.le_bind (M.le_refl _) fun env =>
+      runAsyncBody_le (fun env stmts => M.le_bind (ih.run _) fun _ => M.le_refl _) promise env _
+  cases callee with
+  | host name =>
+    by_cases reflectSet : name = IntrinsicName.reflectSet
+    · subst name
+      change reflectedSetWith (W := W) (m := M W) (fun run => run) (Machine.call false n) args ⊑
+        reflectedSetWith (W := W) (m := M W) (fun run => run) (Machine.call false m) args
+      exact reflectedSetWith_le ih.call args
+    · by_cases reflectGet : name = IntrinsicName.reflectGet
+      · subst name
+        change reflectedGetWith (fun run => run) (Machine.call false n) args ⊑
+          reflectedGetWith (fun run => run) (Machine.call false m) args
+        exact reflectedGetWith_le ih.call args
+      · by_cases special : name = Object.definePropertiesHandle
+        · subst name
+          change prim (Machine.call false n) .defineProperties args ⊑ prim (Machine.call false m) .defineProperties args
+          exact prim_le ih.call .defineProperties args
+        · by_cases define : name = Object.definePropertyHandle
+          · subst name
+            exact prim_le ih.call .defineProperty args
+          by_cases read : name = IntrinsicName.objectGetOwnPropertyDescriptor
+          · subst name
+            exact prim_le ih.call .getOwnPropertyDescriptor args
+          simpa [Machine.call, dispatch, reflectSet, reflectGet, special, define, read] using
+            withArgumentsTag_le ih.call (.host name) this
+              (withKeyReflection_le ih.call (.host name) (args.headD .undef) (regular (.host name)))
+  | _ => exact regular _
+
+theorem Mono.construct_succ (target callee : Val) (args : List Val) :
+    (Machine.construct false (n + 1) target callee args : M W _) ⊑ Machine.construct false (m + 1) target callee args := by
+  have superArgsMono (argExprs : SuperCall) (env : Env) :
+      (evalSuperArguments (fun es => Machine.run false n (.args env es, []) >>= Ret.vals?) env args argExprs : M W _) ⊑
+        evalSuperArguments (fun es => Machine.run false m (.args env es, []) >>= Ret.vals?) env args argExprs := by
+    cases argExprs with
+    | forward => exact M.le_refl _
+    | explicit es => exact M.le_bind (ih.run _) fun _ => M.le_refl _
+    | conditional choice yes no =>
+      unfold evalSuperArguments
+      refine M.le_bind (M.le_refl _) fun value => ?_
+      cases value <;> try exact M.le_refl _
+      case bool selected =>
+        cases selected <;> exact M.le_bind (ih.run _) fun _ => M.le_refl _
+  unfold Machine.construct constructParent initDerivedFields hostNew constructHost
+  repeat' first | machine_mono_part ih | exact superArgsMono _ _ | mono_step
+
+theorem Mono.converse_succ (code : Nat) (cells : List (Option Addr)) (told : Told) :
+    (Machine.converse false (n + 1) code cells told : M W _) ⊑ Machine.converse false (m + 1) code cells told := by
+  unfold Machine.converse
+  repeat' first | machine_mono_part ih | mono_step
+
+end succ
+
+theorem mono : ∀ n m, n ≤ m → Mono W n m := by
+  intro n
+  induction n with
+  | zero =>
+    intro m _
+    exact
+      ⟨fun _ _ _ => M.le_outOfFuel _, fun _ _ _ => M.le_outOfFuel _, fun _ _ _ => M.le_outOfFuel _,
+        fun _ => M.le_outOfFuel _⟩
+  | succ n ih =>
+    intro m hm
+    cases m with
+    | zero => omega
+    | succ m =>
+      have ih' := ih m (by omega)
+      exact ⟨ih'.call_succ, ih'.construct_succ, ih'.converse_succ, ih'.run_succ (by omega)⟩
+
+/-- **More steps never change a machine run that finished.** -/
+theorem run_mono {n m : Nat} {c : Config} {s : State W} {r : Res W Ret} (h : run false n c s = r) (hr : r ≠ .fuel)
+    (hnm : n ≤ m) : run false m c s = r := by
+  rcases (mono (W := W) n m hnm).run c s with hf | he
+  · exact absurd (h ▸ hf) hr
+  · exact he ▸ h
+
+end CoreJS.Machine
+
+end

@@ -57,6 +57,12 @@ observations and checkpoints to staging version 35. Before upgrading version 35 
 the repository and subscription tables and both delivery matching indexes. If that check fails,
 repair the incomplete schema before retrying. Roll back the service image with the schema in place. Mailbox event keys can outlive the observation tables, so never reset the version sequence.
 
+Before deploying [migration 47](migrations/notifications/00047_github_revision_key.sql), confirm all
+replicas run the image with [migration 46](migrations/notifications/00046_github_subject_commits.sql)
+or newer. Only those workers can read and write revisions using the subject repository alone and consume
+queued receipts without a second list of revisions. After migration 47, roll back at most to the migration
+46 image and keep the schema in place.
+
 Restore a backup only before admitting
 new writes, never over newly accepted work. Keep the Deployment stopped during restore, then verify
 readiness, authorization, new writes, expiry and replay deduplication. Staging
@@ -244,6 +250,17 @@ resource and ordinary webhook processing continue.
 See [current source-processing observations](docs/api.md#current-source-processing-observations)
 and the [agent GitHub guide](docs/agents/github.md#follow-github-activity) for review and lifecycle events.
 
+### Subscribing to a fork
+
+A PR subscription follows checks in the base repository, including checks that build a contributor's
+head SHA. To follow CI run by the contributor's repository, subscribe to that repository's branch or
+commit directly. It needs its own App coverage.
+
+- [ ] **Operator TODO** — Install the staging Notifications GitHub App (ID `5188971`) on
+      [agentydragon-agent/ducktape](https://github.com/agentydragon-agent/ducktape).
+      Select just this repository in the bot account. Verify that a direct branch or commit
+      subscription receives a check run on the fork.
+
 ### Periodic pull request repair
 
 The [provider](internal/sources/github/provider.go) schedules the earliest of subject repair,
@@ -253,11 +270,55 @@ starts its own repair interval. Followers of the same PR share a jitter of up to
 must be at least that long. See the [settings](internal/sources/github/settings/settings.go)
 for bounds and the [deployment](../../cluster/cdk8s/agentplane/notifications.py) for staging values.
 
+A default or `--feedback` PR watch adds one paginated conversation read and one inline comment read
+per refresh, shared by followers of the same PR and installation. Each list has its own lease,
+diagnostics and backoff. The first read starts with the oldest active follower. Subsequent reads
+overlap the previous success by one configured repair interval. The counter
+`notification.github.comment.repaired` counts comment versions first discovered by polling, grouped
+by `event` (`issue_comment` or `pull_request_review_comment`). A late webhook can still arrive, so this
+count alone cannot establish how many deliveries GitHub lost.
+
+**Rolling out comment repair.** Deploy the migration 48 writer to every Notification replica before
+starting a binary with migration 49. The first release records webhook versions and can deliver
+recovered observations. Migration 49 starts existing PR watches at activation, skipping the period
+when an older writer could have delivered a comment without recording its version. New watches
+start at creation. To stop polling, roll back to the migration 48 writer with the schema in place.
+
 Ordinary and periodic PR reconciliation share `github.pr_api_requests_per_hour` and
 `github.pr_api_request_burst` across replicas per installation. App-authenticated installation
 lookups have a separate App budget. Token mints and subsequent pages count against their scope.
 An admitted multi-page read can borrow future credit to finish. GitHub's rate-limit reset and
 `Retry-After` suspend requests within that scope.
+
+The following gauges use one database snapshot per scrape. They count each resource selected
+by an active PR subscription once, even when multiple followers share it. Use `max by (resource)`
+across replicas. A failed snapshot omits the gauges.
+
+- `agentplane_notifications_github_pr_refresh_outstanding` counts missing, stale, failed and
+  in-flight refreshes. A stale cache can be waiting for its normal jittered repair deadline.
+- `agentplane_notifications_github_pr_refresh_oldest_success_seconds` reports the age of the
+  oldest retained success. It is absent for a resource with no retained successes.
+- `agentplane_notifications_github_pr_refresh_without_success` counts selected refreshes
+  with no retained success, including rows whose success was invalidated.
+
+A successful reconciliation can still reschedule individual resources. To diagnose slow repair,
+compare these counters by shared `resource` and budget `scope` (`installation` or `app`).
+
+- `agentplane_notifications_github_pr_api_requests_total` counts request attempts by `outcome`.
+  `admitted` charges the budget. `local_pacing` and `github_backoff` defer the request before
+  it reaches GitHub. An active GitHub block takes precedence when both limits apply.
+- `agentplane_notifications_github_pr_api_rate_limits_total` counts GitHub responses that
+  impose a block, including successful responses with no quota remaining. One such response
+  can defer many later requests.
+
+`agentplane_notifications_github_pr_api_wait_seconds` measures wall time from a shared
+resource's first budget deferral to its next admission in the same scope. The histogram
+groups completed waits by `resource`. It includes time between worker attempts, even across
+replicas or restarts. It omits requests admitted immediately and waits still in progress.
+A token mint or the first page can end the wait. Further pages do not add samples.
+
+Migration 50 adds nullable timestamps to the shared refresh rows. Leave them in place on
+rollback. During a mixed roll only upgraded replicas record waits.
 
 During a rolling upgrade, [maintenance](internal/sources/github/maintenance.go) seeds up to 100
 idle PR subscriptions per pass at startup and each minute, spreading first deadlines over the

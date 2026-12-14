@@ -127,6 +127,13 @@ async def test_subscription_filter_shows_cancelled_only_on_request(view: VisualP
     await expect(page.get_by_text("owner/repo · pull request 1 · rate limited")).to_be_visible()
     await expect(page.get_by_text("owner/repo · pull request 2 · access denied")).to_be_visible()
     await page.get_by_text("owner/repo · pull request 2 · access denied").scroll_into_view_if_needed()
+    conversation_comments = page.get_by_text("Shared conversation comments: Conversation comments denied (HTTP 403)")
+    inline_comments = page.get_by_text("Shared inline review comments: last success", exact=False)
+    await expect(conversation_comments).to_be_visible()
+    await expect(inline_comments).to_be_visible()
+    await conversation_comments.scroll_into_view_if_needed()
+    await expect(conversation_comments).to_be_in_viewport()
+    await expect(inline_comments).to_be_in_viewport()
     await view.capture(name="notification_subscriptions_all")
 
     await page.get_by_role("combobox", name="Show subscriptions").click()

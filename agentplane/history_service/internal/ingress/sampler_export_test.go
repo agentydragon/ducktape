@@ -1,16 +1,22 @@
 package ingress
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
+	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -163,10 +169,15 @@ const samplerExportPolicyNamespace = "test-sampler-export-policies"
 
 func newSamplerExportFixture(t *testing.T, plans ...*samplerExportPlan) samplerExportFixture {
 	t.Helper()
+	return newSamplerExportFixtureWithOptions(t, storage.Options{SettleDeltas: true}, plans...)
+}
+
+func newSamplerExportFixtureWithOptions(t *testing.T, options storage.Options, plans ...*samplerExportPlan) samplerExportFixture {
+	t.Helper()
 	ctx := t.Context()
 
 	historyDB := postgres.Open(t, integrationDatabase.Clone(t))
-	history := storage.NewStore(historyDB, storage.Options{SettleDeltas: true})
+	history := storage.NewStore(historyDB, options)
 
 	// The package fixture is migrated for History. Give Sampler its own clone and remove that clone's
 	// public schema so its clean-database migration does not mistake History relations for old Sampler data.
@@ -393,6 +404,203 @@ func assertSamplerPending(t *testing.T, f samplerExportFixture, sessionID string
 	}
 	if found != want {
 		t.Fatalf("session pending=%t, want %t; pending IDs %q", found, want, ids)
+	}
+}
+
+func TestLegacyHTTPPruningUsesLiveHistoryPrefix(t *testing.T) {
+	// Old writers keep inline bodies at both ends. Leave a second read local
+	// and advance the checkpoint past the actual receiver to simulate a restore.
+	probeCall := newSamplerExportPlan(0, 0, false)
+	f := newSamplerExportFixtureWithOptions(t, storage.Options{HTTPBodySamplerActor: transport.CentralSamplerURI},
+		newSamplerExportPlan(0, 0, false), probeCall, newSamplerExportPlan(0, 0, false))
+	ctx := t.Context()
+	id := f.openSession(t)
+	scenario, err := f.source.StartRecoveryScenario(ctx, id, "historical-handoff")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer scenario.Release(ctx)
+	_, sink, err := scenario.BeginSampling(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := func(data string) uint64 {
+		t.Helper()
+		if err := protocol.RecordProviderEvidence(ctx, sink, protocol.WireBytes{Bytes: []byte(data)}, false); err != nil {
+			t.Fatal(err)
+		}
+		cursor, err := f.source.Outbox().CurrentCursor(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cursor
+	}
+	first := record(": exported\n\n")
+	exportSamplerHistoryThrough(t, f, id, first)
+	second := record(": pending\n\n")
+	if err := f.source.Outbox().CommitCheckpoint(ctx, id, f.target, second); err != nil {
+		t.Fatal(err)
+	}
+	f.source = f.source.WithHTTPBodyPolicy(f.target, false)
+	probe, err := historyexport.OpenHTTPBodyHandoffProbe(f.target, "", f.tls, callDeadline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close()
+	if err := f.source.PruneLegacyHTTPBodies(ctx, id, probe); err != nil {
+		t.Fatal(err)
+	}
+	assertSamplerExportCheckpoint(t, f, id, &second)
+	source, err := f.source.Outbox().Events(ctx, id, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := f.history.ReadPage(ctx, uuid.MustParse(id), 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if probeCall.entriesReceived() != 0 || history.GetLastCursor() != first || uint64(len(source)) != second {
+		t.Fatal("maintenance sent events or changed a journal cursor")
+	}
+	// Each read also appends a progress event. Select the wire records by
+	// their boundary, independently of the journal's final cursor.
+	var reads []uint64
+	for _, entry := range source {
+		if entry.GetEvent().GetBoundaryRecord().GetBoundary() == "provider_wire" {
+			reads = append(reads, entry.GetCursor())
+		}
+	}
+	if len(reads) != 2 || reads[0] > first || reads[1] <= first {
+		t.Fatalf("wire cursors %v do not straddle the handoff at %d", reads, first)
+	}
+	exported, pending := reads[0]-1, reads[1]-1
+	released := source[exported].GetEvent().GetBoundaryRecord()
+	digest := sha256.Sum256([]byte(": exported\n\n"))
+	if len(released.GetPayload()) != 0 || !bytes.Equal(released.GetHttpBodySha256(), digest[:]) {
+		t.Fatal("Sampler did not release the acknowledged read")
+	}
+	if string(source[pending].GetEvent().GetBoundaryRecord().GetPayload()) != ": pending\n\n" {
+		t.Fatal("Sampler lost the unacknowledged read")
+	}
+	if len(history.GetEntries()) != int(first) || string(history.GetEntries()[exported].GetEvent().GetBoundaryRecord().GetPayload()) != ": exported\n\n" {
+		t.Fatal("Sampler maintenance changed History")
+	}
+
+	// A normal export still delivers the pending body despite the stale local
+	// checkpoint. Applying History's 'none' policy produces the same hash.
+	exportSamplerHistoryThrough(t, f, id, second)
+	packer, err := eventblock.NewPacker(eventblock.DefaultProfile(32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pruner := storage.NewStore(f.historyDB, storage.Options{
+		HTTPBodySamplerActor: transport.CentralSamplerURI, HTTPBodyRetention: &storage.HTTPBodyRetentionPolicy{},
+		EventPackers: map[historypb.EventKind]*eventblock.Packer{historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD: packer},
+	})
+	result, err := pruner.PruneLegacyHTTPBodies(ctx, uuid.MustParse(id), true, func(context.Context, int64) error { return nil })
+	if err != nil || result.Bodies != 2 {
+		t.Fatalf("History cleanup = %+v, %v", result, err)
+	}
+	page, err := pruner.ReadPage(ctx, uuid.MustParse(id), 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.GetLastCursor() != second || len(page.GetEntries()) != len(source) {
+		t.Fatal("History lost journal entries")
+	}
+	pendingDigest := sha256.Sum256([]byte(": pending\n\n"))
+	expected := source[pending].GetEvent().GetBoundaryRecord()
+	expected.Payload, expected.HttpBodySha256 = nil, pendingDigest[:]
+	for i, entry := range page.GetEntries() {
+		if !proto.Equal(entry, source[i]) {
+			t.Fatalf("History and Sampler disagree at cursor %d", entry.GetCursor())
+		}
+	}
+}
+
+func TestSamplerHTTPBodyHandoff(t *testing.T) {
+	for _, policy := range []string{"none", "7d", "indefinite", ""} {
+		for _, keep := range []bool{false, true} {
+			t.Run(fmt.Sprintf("keep=%t/history=%s", keep, policy), func(t *testing.T) {
+				options := storage.Options{HTTPBodySamplerActor: transport.CentralSamplerURI}
+				if policy != "" {
+					retention, err := storage.ParseHTTPBodyRetention(policy)
+					if err != nil {
+						t.Fatal(err)
+					}
+					options.HTTPBodyRetention = &retention
+				}
+				delayed := newSamplerExportPlan(0, 0, false)
+				delayed.holdInitialAck = true
+				defer delayed.releaseAcknowledgement()
+				f := newSamplerExportFixtureWithOptions(t, options, delayed, newSamplerExportPlan(0, 0, false))
+				f.source = f.source.WithHTTPBodyPolicy(f.target, keep)
+				id := f.openSession(t)
+				ctx := t.Context()
+				scenario, err := f.source.StartRecoveryScenario(ctx, id, "handoff")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer scenario.Release(ctx)
+				_, sink, err := scenario.BeginSampling(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// Force a raw read even for false + none to exercise a rolling
+				// deployment where the source still captures bytes.
+				wire := protocol.WireBytes{Bytes: []byte(": raw diagnostic only\x00\xff\n\n")}
+				if err := protocol.RecordProviderEvidence(ctx, sink, wire, false); err != nil {
+					t.Fatal(err)
+				}
+				check := func(where string, entries []*eventlogpb.EventEntry, retained bool) {
+					t.Helper()
+					for _, entry := range entries {
+						b := entry.GetEvent().GetBoundaryRecord()
+						if b.GetBoundary() != "provider_wire" {
+							continue
+						}
+						if b.GetMediaType() != "application/octet-stream" {
+							t.Fatalf("%s received unexpected HTTP media type %q", where, b.GetMediaType())
+						}
+						if retained {
+							if !bytes.Equal(b.GetPayload(), wire.Bytes) {
+								t.Fatalf("%s lost retained body", where)
+							}
+						} else if len(b.GetPayload()) != 0 || len(b.GetHttpBodySha256()) == 0 {
+							t.Fatalf("%s did not retain just the reference", where)
+						}
+						return
+					}
+					t.Fatalf("%s lost wire record", where)
+				}
+				source := f.source.Outbox()
+				before, err := source.Events(ctx, id, 0, 100)
+				if err != nil {
+					t.Fatal(err)
+				}
+				check("pending sampler", before, true)
+				// Hold one exporter at the initial cursor until a peer has handed
+				// off the body. Its subsequent replay can carry just the digest.
+				delayedCtx, _ := samplerExportContext(t)
+				done := startSamplerExport(delayedCtx, f, id)
+				waitSamplerExportSignal(t, delayed.ackHeld, "the first exporter's initial ACK")
+				exportSamplerHistoryThrough(t, f, id, before[len(before)-1].GetCursor())
+				after, err := source.Events(ctx, id, 0, 100)
+				if err != nil {
+					t.Fatal(err)
+				}
+				check("acknowledged sampler", after, keep)
+				delayed.releaseAcknowledgement()
+				if err := samplerExportResult(t, done); err != nil || delayed.entriesReceived() == 0 {
+					t.Fatalf("concurrent replay sent %d entries, err=%v", delayed.entriesReceived(), err)
+				}
+				page, err := f.history.ReadPage(ctx, uuid.MustParse(id), 0, 100)
+				if err != nil {
+					t.Fatal(err)
+				}
+				check("History", page.GetEntries(), policy != "none")
+			})
+		}
 	}
 }
 

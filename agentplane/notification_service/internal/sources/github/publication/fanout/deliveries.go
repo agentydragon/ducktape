@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strconv"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,16 +32,14 @@ const DeliveryPageSize = githubmodel.DeliveryPageSize
 // Match is what decides which stored deliveries a GitHub subscription is owed.
 type Match struct {
 	SubscriptionID uuid.UUID
-	AppID          int64
 	// Subject is the subject followed, in the repository the subscription is bound to.
 	Subject githubstate.SubjectKey
 	Filters []githubmodel.EventFilter
 	// Observation selection controls raw suppression for native commit events. Explicit check-run action filters
 	// keep matching raw webhook actions and do not select generated check-run facts.
 	Observations githubmodel.CommitObservationSelection
-	// Fences are the grants the subscription may read under: a delivery of a repository outside them is not
-	// owed, however it matches.
-	Fences []githubstate.AccessFence
+	// Fence is the subscription's bound installation and repository.
+	Fence githubstate.AccessFence
 }
 
 // Delivery is a stored delivery that matched, with the identity of its entry.
@@ -53,30 +51,38 @@ type Delivery struct {
 }
 
 // Deliveries returns the next compact-fact deliveries, by position, that the subscription is owed and has not
-// been given: those after its start position, of its App, of a repository it reads under a fence, selected by its
+// been given: those after its start position, of its App, from its bound installation and repository, selected by its
 // filters, and about its subject. Legacy receipts marked with JSON null are retained but not matched. A delivery
 // is about the subject if it names it, or, for a commit event, if it is for a commit the subject has been seen at.
 // A commit subject is only ever matched the second way.
 func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, error) {
-	if len(match.Filters) == 0 || len(match.Fences) == 0 {
-		return nil, errors.New("a GitHub match needs filters and fences")
+	if len(match.Filters) == 0 || match.Fence.Key.RepositoryID != match.Subject.RepositoryID {
+		return nil, errors.New("a GitHub match needs filters and its repository fence")
 	}
 	started := time.Now()
 	defer func() {
 		transaction.RecordPhase(ctx, transaction.OperationPagePreparation, transaction.PhaseRawMatching, time.Since(started))
 	}()
 	family := matchingEventFamily(match.Filters)
-	var args githubfilters.Args
-	accessible := make([]string, len(match.Fences))
-	for i, fence := range match.Fences {
-		accessible[i] = fmt.Sprintf("(d.repository_id = %s AND d.installation_id = %s)",
-			args.Add(fence.Key.RepositoryID), args.Add(fence.Key.InstallationID))
+	args := githubfilters.Args{
+		match.Subject.RepositoryID,     // $1
+		match.Subject.Kind,             // $2
+		match.Subject.Key,              // $3
+		match.SubscriptionID,           // $4
+		match.Fence.Key.AppID,          // $5
+		match.Fence.Key.InstallationID, // $6
+		DeliveryPageSize,               // $7
 	}
+	comments := githubmodel.SelectedCommentEvents(match.Filters)
 	selected := make([]string, len(match.Filters))
 	for i, filter := range match.Filters {
 		selected[i] = "(" + args.EventClause(filter, "d.event", "d.action")
 		if match.Subject.Kind == "pull_request" {
 			switch filter.Event {
+			case githubmodel.EventIssueComment, githubmodel.EventPullRequestReviewComment:
+				if slices.Contains(comments, filter.Event) {
+					selected[i] += " AND (d.comment_covered_through IS NULL OR d.comment_covered_through < (SELECT github_comments_since FROM subscription WHERE id = $4))"
+				}
 			case githubmodel.EventPullRequestReview:
 				selected[i] += " AND NOT d.pr_normalized"
 			case githubmodel.EventPullRequest:
@@ -93,10 +99,7 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 	for i, event := range ci {
 		ci[i] = args.Add(event)
 	}
-	repository, kind, key := args.Add(match.Subject.RepositoryID), args.Add(match.Subject.Kind), args.Add(match.Subject.Key)
-	subscription := args.Add(match.SubscriptionID)
-	app := args.Add(match.AppID)
-	start := `(SELECT github_start_position FROM subscription WHERE id = ` + subscription + `)`
+	start := `(SELECT github_start_position FROM subscription WHERE id = $4)`
 	var candidate, about string
 	from := "github_delivery d"
 	if match.Subject.Kind == "branch" && len(ci) > 0 {
@@ -104,12 +107,12 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		// visiting all retained revisions. Keep this path ordered by delivery position.
 		about = `AND (EXISTS (
 			SELECT 1 FROM github_delivery_subject ds
-			WHERE ds.delivery_position = d.position AND ds.repository_id = ` + repository + `
-				AND ds.kind = ` + kind + ` AND ds.subject_key = ` + key + `
+			WHERE ds.delivery_position = d.position AND ds.repository_id = $1
+				AND ds.kind = $2 AND ds.subject_key = $3
 		) OR (d.event IN (` + strings.Join(ci, ", ") + `) AND EXISTS (
 			SELECT 1 FROM github_subject_revision r
-			WHERE r.repository_id = ` + repository + ` AND r.kind = ` + kind + ` AND r.subject_key = ` + key + `
-				AND r.head_repository_id = d.repository_id AND r.sha = d.head_sha
+			WHERE r.repository_id = $1 AND r.kind = $2 AND r.subject_key = $3
+				AND r.sha = d.head_sha
 		)))`
 	} else {
 		candidates := make([]string, 0, 2)
@@ -117,14 +120,14 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 			candidates = append(candidates, `SELECT d.position
 				FROM github_delivery_subject ds
 				JOIN github_delivery d ON d.position = ds.delivery_position
-				WHERE ds.repository_id = `+repository+` AND ds.kind = `+kind+` AND ds.subject_key = `+key+`
-					AND d.app_id = `+app+` AND d.position > `+start)
+				WHERE ds.repository_id = $1 AND ds.kind = $2 AND ds.subject_key = $3
+					AND d.app_id = $5 AND d.position > `+start)
 		}
 		if len(ci) > 0 {
 			candidates = append(candidates, `SELECT ci.position
 				FROM github_subject_revision r
-				JOIN github_delivery ci ON ci.app_id = `+app+` AND ci.repository_id = r.head_repository_id AND ci.head_sha = r.sha
-				WHERE r.repository_id = `+repository+` AND r.kind = `+kind+` AND r.subject_key = `+key+`
+				JOIN github_delivery ci ON ci.app_id = $5 AND ci.repository_id = r.repository_id AND ci.head_sha = r.sha
+				WHERE r.repository_id = $1 AND r.kind = $2 AND r.subject_key = $3
 					AND ci.event IN (`+strings.Join(ci, ", ")+`) AND ci.position > `+start)
 		}
 		if len(candidates) == 0 {
@@ -157,16 +160,16 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 	rows, err := c.db.QueryContext(ctx, candidate+`
 		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.fact
 		FROM `+from+`
-		WHERE d.app_id = `+app+`
+		WHERE d.app_id = $5
 			AND d.fact <> 'null'::jsonb
-			AND (`+strings.Join(accessible, " OR ")+`)
+			AND d.repository_id = $1 AND d.installation_id = $6
 			AND (`+strings.Join(selected, " OR ")+`)
 			`+excludeNormalizedCommit+`
 			`+about+`
 			AND d.position > `+start+`
 			AND NOT EXISTS (SELECT 1 FROM github_subscription_delivery given
-				WHERE given.subscription_id = `+subscription+` AND given.delivery_position = d.position)
-		ORDER BY d.position LIMIT `+strconv.Itoa(DeliveryPageSize), args...)
+				WHERE given.subscription_id = $4 AND given.delivery_position = d.position)
+		ORDER BY d.position LIMIT $7`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -221,33 +224,18 @@ type Recording struct {
 	Filters    []githubmodel.EventFilter
 	// More says the page was full: the subscription is due again at once.
 	More bool
-	// Fences are the grants the match was read under, and Subject and SubjectGeneration the subject refresh.
-	Fences            []githubstate.AccessFence
+	// Fence and SubjectGeneration guard the access and subject used to read this page.
+	Fence             githubstate.AccessFence
 	Subject           githubstate.SubjectKey
 	SubjectGeneration int64
 	// RetryAt is when pending work should resume after this page, if any.
 	RetryAt *time.Time
 }
 
-// Check the original deadlines after reading the current grants so time spent in SQL counts too.
-func (r Recording) fencesValidTx(ctx context.Context, tx transaction.Tx) (bool, error) {
-	valid, err := githubstate.FencesValidTx(ctx, tx, r.Fences)
-	if err != nil || !valid {
-		return false, err
-	}
-	at := now()
-	for _, fence := range r.Fences {
-		if !fence.ValidUntil.After(at) {
-			return false, nil
-		}
-	}
-	return true, nil
-}
-
 // recordingCheck is what a Recording is checked against: the subscription and the grants it was read under.
 type recordingCheck struct {
 	// skip says the subscription was cancelled, expired or changed, so there is nothing to do for it. Otherwise
-	// current says the fences and the subject refresh still hold, so the recording may be written.
+	// current says the access fence and the subject refresh still hold, so the recording may be written.
 	current, skip   bool
 	shadowCandidate sql.NullBool
 	generation      int64
@@ -266,9 +254,12 @@ func (recording Recording) checkTx(ctx context.Context, tx transaction.Tx, claim
 	var version int64
 	var check recordingCheck
 	var expiresAt time.Time
+	var binding githubstate.AccessKey
 	err := subscriptionstore.FenceClaimRow(ctx, tx, claim,
-		"cancelled", "version", "generation", "expires_at", "github_shadow_candidate").Scan(
-		&cancelled, &version, &check.generation, &expiresAt, &check.shadowCandidate)
+		"cancelled", "version", "generation", "expires_at", "github_shadow_candidate",
+		"github_app_id", "github_installation_id", "github_repository_id").Scan(
+		&cancelled, &version, &check.generation, &expiresAt, &check.shadowCandidate,
+		&binding.AppID, &binding.InstallationID, &binding.RepositoryID)
 	if errors.Is(err, subscriptionstore.ErrClaimLost) {
 		return recordingCheck{}, err
 	}
@@ -286,8 +277,10 @@ func (recording Recording) checkTx(ctx context.Context, tx transaction.Tx, claim
 	if err != nil {
 		return recordingCheck{}, err
 	}
-	if len(recording.Fences) != 0 && subjectGeneration == recording.SubjectGeneration {
-		check.current, err = recording.fencesValidTx(ctx, tx)
+	if binding == recording.Fence.Key && binding.RepositoryID == recording.Subject.RepositoryID && subjectGeneration == recording.SubjectGeneration {
+		check.current, err = recording.Fence.ValidTx(ctx, tx)
+		// The original deadline still applies even if another worker renewed access.
+		check.current = check.current && recording.Fence.ValidUntil.After(now())
 	}
 	return check, err
 }

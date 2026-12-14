@@ -892,6 +892,47 @@ test("WeakSet construction retains only the supplied object identities", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("WeakSet.prototype.add inserts an object once and returns the set", () => {
+  const body = `
+    const a = {};
+    const b = {};
+    const set = new WeakSet();
+    if (set.add(a) !== set || set.add(a) !== set) throw 1;
+    if (!set.has(a) || set.has(b)) throw 2;
+    let rejected = 0;
+    try { set.add(1); } catch (e) { rejected++; }
+    try { set.add("k"); } catch (e) { rejected++; }
+    try { set.add(null); } catch (e) { rejected++; }
+    try { set.add(undefined); } catch (e) { rejected++; }
+    try { set.add(Symbol.for("r")); } catch (e) { rejected++; }
+    if (rejected !== 5 || set.has(b)) throw 3;
+  `;
+  runInNewContext(body);
+  const flags = ["--host-promise", "ecmascript"];
+  const verdict = run(exact + body, { flags, status: 0 });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const symbol = run(exact + "new WeakSet().add(Symbol());", { flags, status: 1 });
+  assert.equal(symbol.reference.end, "stopped", symbol.reason);
+});
+
+test("a Set built from an array with holes reads each hole as undefined", () => {
+  const body = `
+    const set = new Set([, -0, , 1]);
+    if (set.size !== 3 || !set.has(undefined) || !set.has(0) || !set.has(1)) throw 1;
+    const values = [];
+    set.forEach((value) => values.push(value));
+    if (values[0] !== undefined || !Object.is(values[1], 0) || values[2] !== 1) throw 2;
+  `;
+  runInNewContext(body);
+  const flags = ["--host-promise", "ecmascript"];
+  const verdict = run(exact + body, { flags, status: 0 });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  // The iterator reads a hole through the prototype chain, so an inherited index is not undefined.
+  const inherited = run(exact + 'Object.prototype[0] = "inherited"; new Set([, 1]);', { flags, status: 1 });
+  assert.equal(inherited.reference.end, "stopped");
+  assert.equal(inherited.reference.reason, "Set requires a dense array of primitive data");
+});
+
 test("integrity changes preserve WeakSet membership and distinguish writable properties", () => {
   const flags = ["--host-promise", "ecmascript", "--host-promise", "native-object-freeze"];
   const body = `

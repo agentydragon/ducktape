@@ -98,7 +98,11 @@ func (s *Service) CreateEgressCredential(ctx context.Context, req *policypb.Crea
 var errOwnedCredential = status.Error(codes.FailedPrecondition, "credential definition has a managed owner")
 
 func (s *Service) UpdateEgressCredential(ctx context.Context, req *policypb.UpdateEgressCredentialRequest) (*policypb.UpdateEgressCredentialResponse, error) {
-	desired, err := s.egressCredential(req.GetName(), req.GetSpec())
+	name, err := s.recordName(ctx, identitystore.Credential, req.GetName(), req.GetRecordUid())
+	if err != nil {
+		return nil, err
+	}
+	desired, err := s.egressCredential(name, req.GetSpec())
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +128,11 @@ func (s *Service) UpdateEgressCredential(ctx context.Context, req *policypb.Upda
 }
 
 func (s *Service) DeleteEgressCredential(ctx context.Context, req *policypb.DeleteEgressCredentialRequest) (*policypb.DeleteEgressCredentialResponse, error) {
-	if err := checkedPolicyName(req.GetName()); err != nil {
+	name, err := s.recordName(ctx, identitystore.Credential, req.GetName(), req.GetRecordUid())
+	if err != nil {
+		return nil, err
+	}
+	if err := checkedPolicyName(name); err != nil {
 		return nil, err
 	}
 	uid, err := parseRecordUID(req.GetRecordUid())
@@ -132,7 +140,7 @@ func (s *Service) DeleteEgressCredential(ctx context.Context, req *policypb.Dele
 		return nil, err
 	}
 	err = s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
-		record, err := tx.Policy(identitystore.Credential, req.GetName())
+		record, err := tx.Policy(identitystore.Credential, name)
 		if err != nil {
 			return err
 		}

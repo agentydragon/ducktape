@@ -1,0 +1,125 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"os"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
+	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+)
+
+func runPruneHTTPBodies(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("prune-http-bodies", flag.ContinueOnError)
+	session := flags.String("session", "", "scan a sampler Session by ID")
+	all := flags.Bool("all", false, "scan all retained sampler Sessions")
+	config := flags.String("config", os.Getenv(samplerConfigEnv), "sampler JSON settings path")
+	apply := flags.Bool("apply", false, "prune inline bodies covered by a live History handoff")
+	dryRun := flags.Bool("dry-run", false, "estimate pruning using only local reads")
+	var guard maintenance.Guard
+	guard.Flags(flags)
+	options := sessionstore.HTTPBodyPruneOptions{BeforeBatch: guard.BeforeBatch}
+	flags.DurationVar(&options.LockBudget.Wait, "lock-wait", sessionstore.DefaultJournalLockWait, "PostgreSQL lock acquisition timeout per batch")
+	flags.DurationVar(&options.LockBudget.Hold, "lock-hold", sessionstore.DefaultJournalLockHold, "maximum time to hold the Session lock per batch")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || *all == (*session != "") || *apply == *dryRun {
+		return errors.New("select exactly one of --session ID / --all and --dry-run / --apply")
+	}
+	if err := guard.Validate(*apply); err != nil {
+		return err
+	}
+	for _, d := range []time.Duration{options.LockBudget.Wait, options.LockBudget.Hold} {
+		if err := postgres.ValidateMaintenanceLockDuration(d); err != nil {
+			return err
+		}
+	}
+	settings, err := samplersettings.LoadSettings(*config)
+	if err != nil {
+		return fmt.Errorf("load sampler settings: %w", err)
+	}
+	destination := settings.HTTPBodyReleaseTarget()
+	if *apply && destination == "" {
+		return errors.New("--apply requires keep_http_bodies_after_export: false and a History target")
+	}
+	databaseURL, err := url.Parse(settings.DatabaseURL)
+	if err != nil {
+		return errors.New("database_url is not a URL")
+	}
+	query := databaseURL.Query()
+	query.Set("application_name", "sampler-http-body-prune")
+	databaseURL.RawQuery = query.Encode()
+	connectCtx, cancel := context.WithTimeout(ctx, settings.DatabaseOperationTimeout())
+	db, err := postgres.Open(connectCtx, databaseURL.String(), 1, 1)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("open sampler database: %s", safeErrorType(err))
+	}
+	defer db.Close()
+	store := sessionstore.New(db, settings.DatabaseOperationTimeout(), &settings)
+	basis := "checkpoint_estimate"
+	if *apply {
+		basis = "live_handoff"
+		probe, err := historyexport.OpenHTTPBodyHandoffProbe(destination, settings.HistoryTokenFile, settings.HistoryTLS, settings.HistoryExportTimeout())
+		if err != nil {
+			return err
+		}
+		defer probe.Close()
+		options.Apply = true
+		options.ConfirmHandoff = func(ctx context.Context, id string) (uint64, error) {
+			return probe.Cursor(ctx, store, id)
+		}
+	}
+	run := func(id string) error {
+		result, err := store.PruneLegacyHTTPBodies(ctx, id, options)
+		level := slog.InfoContext
+		if err != nil || result.PendingFragments > 0 || result.OversizedSources > 0 || result.UnfitBlocks > 0 {
+			level = slog.WarnContext
+		}
+		level(ctx, "sampler legacy HTTP body scan", "session_id", id, "basis", basis, "destination", destination,
+			"opening_cursor", result.OpeningCursor, "through", result.Through, "scanned_events", result.ScannedEvents,
+			"eligible_fragments", result.PrunedFragments, "pending_fragments", result.PendingFragments, "oversized_sources", result.OversizedSources, "unfit_blocks", result.UnfitBlocks,
+			"eligible_body_bytes", result.OriginalBodyBytes, "pending_body_bytes", result.PendingBodyBytes,
+			"changed_blocks", result.ChangedBlocks, "changed_ordinary_rows", result.ChangedOrdinaryRows,
+			"source_bytes", result.SourceBytes, "replacement_bytes", result.ReplacementBytes,
+			"payload_bytes_saved", result.SourceBytes-result.ReplacementBytes, "error", err)
+		return err
+	}
+	if !*all {
+		return run(*session)
+	}
+	var scanned, failures int
+	for after := ""; ; {
+		ids, err := store.ListJournalSessions(ctx, after, 100)
+		if err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			break
+		}
+		for _, id := range ids {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			scanned++
+			if err := run(id); err != nil {
+				failures++
+			}
+		}
+		after = ids[len(ids)-1]
+	}
+	slog.InfoContext(ctx, "sampler legacy HTTP body scan complete", "basis", basis, "sessions", scanned, "failed_sessions", failures)
+	if failures != 0 {
+		return fmt.Errorf("%d sampler Sessions had scan errors, see the affected Session IDs in the scan log", failures)
+	}
+	return nil
+}

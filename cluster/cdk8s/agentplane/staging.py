@@ -692,8 +692,7 @@ LAYOUT = ManifestLayout(
     output_dir=f"{HAND_WRITTEN_ROOT}/{STAGING_NAMESPACE}",
     image_pins=f"{HAND_WRITTEN_ROOT}/{STAGING_NAMESPACE}/image-pins",
     delivery_output_dir=f"{GENERATED_ROOT}/{STAGING_NAMESPACE}-delivery",
-    # postgres-pvc-resize.yaml: incident pin on the Postgres claims; its CLEANUP says when it goes.
-    extra_resources=(_WEB_PUSH_SECRET_FILE, "github-app.sops.yaml", "postgres-pvc-resize.yaml"),
+    extra_resources=(_WEB_PUSH_SECRET_FILE, "github-app.sops.yaml"),
 )
 
 
@@ -717,8 +716,8 @@ def _anthropic_auto_compact_tokens(route: Route) -> int:
     return limits.max_input_tokens * 9 // 10
 
 
-def environment(*, identity_catalog: bool) -> Environment:
-    """Build staging with the selected policy catalog for both app and orchestration presets."""
+def environment() -> Environment:
+    """Build staging with Identity grants for both app and orchestration presets."""
     # Subscription routes follow Codex's pinned route metadata. Direct API routes
     # use OpenAI's published input budget in _OPENAI_API_AUTO_COMPACT_TOKENS above.
     subscription_compaction_tokens = codex_auto_compact_tokens(
@@ -737,7 +736,6 @@ def environment(*, identity_catalog: bool) -> Environment:
         app_origin=app_origin,
         oidc_issuer=oidc_issuer,
         electric_url=AnyHttpUrl(electric.service(STAGING_NAMESPACE).url),
-        identity_catalog=identity_catalog,
     )
     return Environment(
         namespace=STAGING_NAMESPACE,
@@ -768,10 +766,12 @@ def environment(*, identity_catalog: bool) -> Environment:
                 "sessions",
             }
         ),
-        identity_catalog=identity_catalog,
         central_sampler=CentralSamplerProps(
             context_source_writes=True,
             event_block_v2_writes=True,
+            keep_http_bodies_after_export=False,
+            http_body_gc_batch_size=64,
+            http_body_gc_interval_s=60,
             # Staging Responses terminal events can exceed 400 KiB. Each raw
             # read commits separately, so let buffered events fit in one read.
             provider_read_buffer_bytes=512 * 1024,
@@ -898,6 +898,9 @@ def environment(*, identity_catalog: bool) -> Environment:
         ),
         settle_deltas=True,
         history_event_block_writes=True,
+        history_http_body_retention="7d",
+        history_http_body_gc_batch_size=1000,
+        history_http_body_gc_interval_s=60,
         notifications_github=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
         kubernetes_binding_cleanup_namespaces=frozenset(agent_access_profiles.cleanup_namespaces()),
         llm_ingress=LlmIngressProps(
@@ -1043,12 +1046,10 @@ def environment(*, identity_catalog: bool) -> Environment:
     )
 
 
-# CLEANUP(added 2026-11-09): switch staging to the identity catalog at cutover, then remove
-# the ServiceAccount-subject rendering and this switch.
-ENV = environment(identity_catalog=False)
+ENV = environment()
 
 
-_ASSIGNABLE_POLICY_SETS = {
+_ASSIGNABLE_ROLE_SETS = {
     **agent_access_profiles.policy_set_grants(),
     TOOL_CONFIG_GRANT: (tool_config_grant(STAGING_NAMESPACE),),
 }
@@ -1056,7 +1057,7 @@ _ASSIGNABLE_POLICY_SETS = {
 # Both the controller's own bind permissions and its delegation in other namespaces
 # cover the preset role sets and the standing Claude account's additional static roles.
 ASSIGNABLE_GRANTS: tuple[KubernetesGrant, ...] = (
-    *(grant for grants in _ASSIGNABLE_POLICY_SETS.values() for grant in grants),
+    *(grant for grants in _ASSIGNABLE_ROLE_SETS.values() for grant in grants),
     *agent_access_profiles.CLAUDE_AI_STATIC_GRANTS,
 )
 
@@ -1069,7 +1070,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             instances=2,
             wal_archive=True,
             profile=cluster.OVH_PIRAEUS_SSD,
-            size="128Gi",
+            size="256Gi",
             resources=cluster.resource_requests(cpu_millis=2000, memory_mib=1536),
             primary_update_method=ClusterSpecPrimaryUpdateMethod.SWITCHOVER,
             resize_in_use_volumes=True,
@@ -1143,13 +1144,9 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         runner_zone=node_scheduling.HIL_OVH_ZONE,
         image_pull_secret_name=SANDBOX_SECRET_NAME,
     ).add_platform_resources()
-    # Compose staging's complete PolicySets from the shared grant definitions and its own egress
-    # rules before materializing them. The controller workload and its RBAC are separate constructs.
+    # Kubernetes access goes through granted accounts. Only egress rules become PolicySets.
     role_sets: dict[str, KubernetesRoleSet] = {}
-    for name, grants in sorted(_ASSIGNABLE_POLICY_SETS.items()):
-        # Sandboxes and standing callers act as Identities and reach the API server only as accounts,
-        # which the role sets grant. Mixed-mode PolicySets keep their Kubernetes rules for any
-        # remaining ServiceAccount-subject bindings; Identity bindings use pure-egress siblings.
+    for name, grants in sorted(_ASSIGNABLE_ROLE_SETS.items()):
         role_sets[name] = KubernetesRoleSet(
             chart,
             f"kubernetes-role-set-{name}",
@@ -1165,20 +1162,8 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             if name == agent_access_profiles.PLAID_DIAGNOSTICS_POLICY
             else None
         )
-        if not env.identity_catalog:
-            PolicySet(
-                chart,
-                f"policy-set-{name}",
-                metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
-                spec=PolicySetSpec(
-                    for_provider=PolicySetSpecForProvider(
-                        rules=[*agent_access_profiles.rules_for_grants(grants), *ASSIGNABLE_EGRESS_RULES.get(name, ())]
-                    ),
-                    reference_policies=reference_policies,
-                ),
-            )
         if name in ASSIGNABLE_EGRESS_RULES:
-            policy_name = identity_egress_set_name(name, identity_catalog=env.identity_catalog)
+            policy_name = identity_egress_set_name(name)
             PolicySet(
                 chart,
                 f"policy-set-{policy_name}",
@@ -1351,9 +1336,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         deletion_policy=ExternalSecretSpecTargetDeletionPolicy.RETAIN,
     )
     _add_session_secret(chart)
-    add_staging_action_policies(
-        chart, identity_catalog=env.identity_catalog, haku_ui=haku_ui, haku_gitlab_ci=haku_gitlab_ci_egress
-    )
+    add_staging_action_policies(chart, haku_ui=haku_ui, haku_gitlab_ci=haku_gitlab_ci_egress)
     EgressCredentials(
         chart, "egress-credentials", namespace=env.egress.credentials_namespace, proxy_namespace=env.namespace
     )

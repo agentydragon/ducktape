@@ -1,6 +1,11 @@
 module
 
 import Operations.GraphRealization
+import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.ExactProjectedSwap
+import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.SyntaxMatch
+import EsmSplit.ESTree.Map
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 import NativeJs.Input
@@ -43,7 +48,132 @@ private def stage (root : System.FilePath) (name : String) (input : GraphInput)
       let evidence ← check input initial expected tree
       return ⟨tree, evidence⟩
 
+/-- Count exchanges on the linked readback of the accepted move. Neither
+ordered links nor a weaker pivot proof would establish this check. -/
+private def scalarPair (root : System.FilePath) (name source : String) (units : List Nat) : IO Unit := do
+  let input ← IO.ofExcept (add {} entry (source ++ " export const total = values[0] * scale + values[1] * offset;"))
+  let ops := [Operation.move ⟨entry, "moved.mjs", units, .exact []⟩]
+  match start : GraphState.init [] entry input with
+  | .error why => throw (IO.userError why)
+  | .ok initial =>
+    match accepted : applyAll (fun s op => GraphState.apply s op []) initial ops with
+    | .error why => throw (IO.userError (toString why))
+    | .ok final =>
+      let .behavioral .allOutcomes _ := final.layout.proof |
+        throw (IO.userError "expected an all-outcomes exchange")
+      let ⟨tree, checked⟩ ← IO.ofExcept (← stage root name input initial final final)
+      have _installed := (checked.down.strict start accepted).installed
+      let decoded ← IO.ofExcept (decode input final tree)
+      let installed ← IO.ofExcept (CoreJS.LinkedInput.installTemplates decoded final.templates)
+      let links ← IO.ofExcept (CoreJS.LinkedBehavior.checkProbePair initial.installed installed)
+      let before := (CoreJS.unitsOf links.before.linked).filter fun u => !u.stmt.inert
+      let after := (CoreJS.unitsOf links.after.linked).filter fun u => !u.stmt.inert
+      match CoreJS.ExactProjectedSwap.checkScheduleSteps links.before.ready before after with
+      | .error why => throw (IO.userError why.reason)
+      | .ok (steps, _) =>
+        unless steps == 2 do throw (IO.userError s!"expected two array exchanges, got {steps}")
+
+open CoreJS
+
+/-- Inspect real allocations. Both expressions have identical anonymous syntax
+after lowering; only their lexical sites can distinguish them. -/
+private def checkClosures (program : Program) (parts : Nat × Nat := (2, 3)) : IO Unit := do
+  let .ok () state := runProgram World.probe [] 100 program |
+    throw (IO.userError "expected the factory to run")
+  let functions := state.heap.toList.flatMap fun region =>
+    region.toList.filterMap fun obj => do
+      let some (.closure f _ _) := obj.code | none
+      guard f.sourceSite.isSome
+      return f
+  let [factory, left, right] := functions |
+    throw (IO.userError "missing allocated callable sites")
+  unless factory.sourceSite == some (1, 1) && left.sourceSite == some (1, parts.1) &&
+      right.sourceSite == some (1, parts.2) do
+    throw (IO.userError s!"wrong closure sites: {functions.map Func.sourceSite}")
+  let .mk name kind self params body _ := left | throw (IO.userError "expected ordinary function")
+  let moved := Func.mk name kind self params body right.sourceSite
+  unless (SyntaxMatch.funcEq left right).isNone && (SyntaxMatch.funcEq moved right).isSome do
+    throw (IO.userError "expected only the lexical part to distinguish the two expressions")
+
+/-- Swap just the two anonymous ranges in the reparsed file. The stale
+tree still lowers and runs; exact physical readback must reject it. -/
+private def staleSites (input : GraphInput) (initial final : GraphState) (tree : Readback) : IO Unit := do
+  let some file := tree.files.get? pair | throw (IO.userError "missing moved file")
+  let collect : ESTree.Map.Hooks (StateM (List (Option ESTree.Span))) := {
+    function := fun f => do
+      if f.id.isNone then modify (f.span :: ·)
+      return f
+    taggedQuasi := pure }
+  let [some b, some a] := ((file.body.mapM fun top =>
+    ESTree.Map.moduleItem collect top.item).run []).2 | throw (IO.userError "expected two anonymous functions")
+  let swap : ESTree.Map.Hooks Id := {
+    function := fun f => { f with span := if f.span == some a then some b else if f.span == some b then some a else f.span }
+    taggedQuasi := pure }
+  let altered := { file with body := file.body.map fun top =>
+    { top with item := ESTree.Map.moduleItem swap top.item } }
+  let stale := { tree with files := tree.files.insert pair altered }
+  checkClosures (← IO.ofExcept (decode input final stale)) (3, 2)
+  if (check input initial final stale).isOk then
+    throw (IO.userError "accepted stale lexical parts on equal-body closures")
+
+private def callableSites (root : System.FilePath) : IO Unit := do
+  let input ← IO.ofExcept (add {} entry
+    "export {}; function factory(){return [function(){/*a*/return 1}, function(){/*b*/return 1}]} export const result = factory();")
+  let initial ← IO.ofExcept (GraphState.init [] entry input)
+  let final ← IO.ofExcept ((initial.apply (.move ⟨entry, pair, [1], .exact []⟩) []).mapError (·.reason))
+  let ⟨tree, _⟩ ← IO.ofExcept (← stage root "sites" input initial final final)
+  let decoded ← IO.ofExcept (decode input final tree)
+  checkClosures initial.checked.program
+  checkClosures decoded
+  staleSites input initial final tree
+  -- The moved declaration is now the first unit in pair.mjs. Only change
+  -- its CoreJS site; everything else, including its body, stays identical.
+  let some owner := decoded.find pair | throw (IO.userError "factory did not move")
+  let [(id, .funDecl (.mk n k self ps body _))] := owner.body |
+    throw (IO.userError "expected a concrete declaration in pair.mjs")
+  for wrong in [none, some (0, 1), some (1, 2)] do
+    let altered := { owner with body := [(id, .funDecl (.mk n k self ps body wrong))] }
+    let modules := decoded.modules.map fun m => if m.name == pair then altered else m
+    if (ConstructedOutput.checkDecodedOutput (.ok { decoded with modules }) final.checked.program).isOk then
+      throw (IO.userError "accepted an absent or tampered declaration site")
+  -- Compact trees without spans use traversal ordinals for deferred code.
+  -- These must never become ordinary callable source sites.
+  let some file := tree.files.get? pair | throw (IO.userError "missing moved file")
+  let strip : ESTree.Map.Hooks Id := { span := fun _ => none, function := pure, taggedQuasi := pure }
+  let compact := { file with body := file.body.map fun top =>
+    { top with item := ESTree.Map.moduleItem strip top.item } }
+  let missing := { tree with files := tree.files.insert pair compact }
+  let _ ← IO.ofExcept (decode input final missing)
+  if (check input initial final missing).isOk then
+    throw (IO.userError "range-free fallback matched a lexical source site")
+
+/-- The call proof must work for a real lexical site as well as for a
+synthetic declaration built with the default site. -/
+private def constantCallSites : IO Unit := do
+  let input ← IO.ofExcept (add {} entry
+    "function make() { return 1; } const retained = make(); const moved = 'marker'; export { retained, moved };")
+  let state ← IO.ofExcept (GraphState.init [] entry input)
+  let some owner := state.installed.find entry | throw (IO.userError "missing entry")
+  let (id, .funDecl (.mk name kind self params body (some _))) :: rest := owner.body |
+    throw (IO.userError "expected a ranged function declaration")
+  let synthetic := { owner with body := (id, .funDecl (.mk name kind self params body)) :: rest }
+  for module in [owner, synthetic] do
+    let program := { state.installed with modules := state.installed.modules.map fun m =>
+      if m.name == entry then module else m }
+    let link ← IO.ofExcept (LinkedBehavior.checkLink program)
+    let [call, marker] := (unitsOf link.linked).filter fun u => !u.stmt.inert |
+      throw (IO.userError "expected the call and marker")
+    match ExactProjectedSwap.checkScheduleSteps link.ready [call, marker] [marker, call] with
+    | .ok (1, _) => pure ()
+    | _ => throw (IO.userError "expected one exact call exchange")
+
 private def test (root : System.FilePath) : IO Unit := do
+  constantCallSites
+  let scalars := "const scale = 3; const offset = 5;"
+  let array := "const values = [2, 4];"
+  scalarPair root "array-first" (scalars ++ array) [2]
+  scalarPair root "array-last" (array ++ scalars) [1, 2]
+  callableSites root
   let input ← IO.ofExcept inputGraph
   match start : GraphState.init [] entry input with
   | .error why => throw (IO.userError why)
@@ -92,7 +222,40 @@ private def test (root : System.FilePath) : IO Unit := do
       unless why.contains "requested display" && !(← (root / "stale-spelling").pathExists) do
         throw (IO.userError s!"expected a display refusal before promotion, got {why}")
 
+private def nested (root : System.FilePath) (label params : String) : IO Unit := do
+  let target := "sub/factory.mjs"
+  let input ← IO.ofExcept (add {} entry
+    ("const seed = 7; function make(" ++ params ++ ") { return function () { return seed; }; } export const read = make();"))
+  let move : Operation := .move ⟨entry, target, [0, 1], .exact []⟩
+  let ops := [move, .rename ⟨target, "seed", "initial"⟩]
+  match start : GraphState.init [] entry input with
+  | .error why => throw (IO.userError why)
+  | .ok initial =>
+    match accepted : applyAll (fun s op => GraphState.apply s op []) initial ops with
+    | .error why => throw (IO.userError (toString why))
+    | .ok final =>
+      let ⟨tree, checked⟩ ← IO.ofExcept (← stage root label input initial final final)
+      have _realized : Realized input initial final ops tree := checked.down.strict start accepted
+      if !params.isEmpty then return
+      -- At the factory slot alone, even the unrenamed syntax restores
+      -- to the right identity. It must still fail the forward check.
+      let moved ← IO.ofExcept ((initial.apply move []).mapError (·.reason))
+      let ⟨stale, _⟩ ← IO.ofExcept (← stage root "before-rename" input initial moved moved)
+      let some file := stale.files.get? target | throw (IO.userError "missing moved factory")
+      let physical ← IO.ofExcept (ESTreeUnits.nodes file)
+      let logical ← IO.ofExcept (ESTreeUnits.nodes (restore final target file))
+      let .error why := locate initial final target physical logical
+          (CoreJS.LinkedInput.executableSlots physical) 1 1 |
+        throw (IO.userError "accepted stale nested capture")
+      unless why.contains "requested display" do throw (IO.userError why)
+
+private def suite (root : System.FilePath) : IO Unit := do
+  test root
+  nested root "nested" ""
+  -- Same spelling, but the nested function now captures a parameter.
+  nested root "shadow" "seed"
+
 end EsmSplit.Approaches.Operations.GraphRealization
 
 public def main : IO Unit :=
-  IO.FS.withTempDir EsmSplit.Approaches.Operations.GraphRealization.test
+  IO.FS.withTempDir EsmSplit.Approaches.Operations.GraphRealization.suite

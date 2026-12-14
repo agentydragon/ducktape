@@ -70,9 +70,9 @@ private theorem enterWriter (obj : s.objAt c.fn = some c.object)
     (region : s.cells[s.region]? = some row) (arg : Val) (n : Nat) :
     callFn (n + 6) (.obj c.fn) .undef [arg] s =
       (execStmts (n + 5) (localEnv c.closed param ⟨s.region, row.size⟩)
-        (writerFor c.key c.scalar.spelling c.old (.tdz late) (some param) c.guarded).body >>=
+        (writerFor c.key c.scalar.spelling c.old (.tdz late) (some param) c.guarded c.site).body >>=
           Flow.functionResult) (frameValue s row arg) := by
-  let f := writerFor c.key c.scalar.spelling c.old (.tdz late) (some param) c.guarded
+  let f := writerFor c.key c.scalar.spelling c.old (.tdz late) (some param) c.guarded c.site
   let addr : Addr := ⟨s.region, row.size⟩
   let inner := {c.closed with this := Val.undef, vars := (param, addr) :: c.closed.vars}
   let t := frameValue s row arg
@@ -214,7 +214,7 @@ def deriveWithTail (state : GraphState) (extra : Nat) : Except String (Σ rest, 
   let some (callback, _) := names.find? (·.2 == fnCell) | throw "unpublished callback"
   let some ⟨some (.obj fn), _⟩ := link.ready.cellAt fnCell | throw "expected a hoisted callback"
   let some obj := link.ready.objAt fn | throw "missing callback"
-  let some (.closure (.mk _ _ _ [param] body) _ _) := obj.code
+  let some (.closure (.mk _ _ _ [param] body _) _ _) := obj.code
     | throw "expected a unary writer returning a binding"
   let .ret (.var late) :: rest := body.reverse | throw "expected a returned binding"
   let checked ← check state valueName callback (.tdz late) (some k) (some param) (rest.length == 2)

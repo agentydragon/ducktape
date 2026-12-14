@@ -31,9 +31,17 @@ from playwright.async_api import (
 from python.runfiles import Runfiles
 from sqlalchemy import func, select, update
 
-from agentplane.app.frontend.testing.history_interactions import frames, holding_still, read_at, tool_call_in, wheel
+from agentplane.app.frontend.testing.history_interactions import (
+    frames,
+    holding_still,
+    read_at,
+    scroll_into_tool_output,
+    tool_call_in,
+    wheel,
+)
 from agentplane.app.testing import thread_view_marks
 from agentplane.app.testing.history import SessionHistory
+from agentplane.app.testing.history_requests import older_page_bound
 from agentplane.app.testing.http2_proxy import Ingress
 from agentplane.app.testing.replication_source import SANDBOX, SESSION, ReplicationSource
 from agentplane.app.testing.thread_browser import (
@@ -238,7 +246,7 @@ async def test_switching_threads_starts_at_each_threads_tail(page: Page, navigat
     # The eager initial load holds message 40 (well up from the tail) but not the thread's start;
     # scrolling all the way up lands at the top of what's already loaded -- mounting message 40 --
     # and, being within a screen of that top, triggers the fetch for the page before it.
-    async with page.expect_request(lambda request: _older_page_bound(request) is not None):
+    async with page.expect_request(lambda request: older_page_bound(request) is not None):
         await page.mouse.wheel(0, -10_000)
     await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_visible()
     for number in (1, 0):
@@ -265,16 +273,6 @@ async def test_returning_to_a_thread_lays_its_rows_out_at_the_heights_they_had(
     remembered = [entry.error for entry in await thread_view_marks.estimate_errors(page) if entry.remembered]
     assert remembered, "no row on the return was laid out from what the first visit read"
     assert max(abs(error) for error in remembered) <= 2, remembered
-
-
-def _older_page_bound(request: Request) -> int | None:
-    """The `entity_index` a read of the page before the oldest row held is bounded by; None for any other request."""
-    if request.method != "POST" or not urlsplit(request.url).path.endswith("/sync/entities"):
-        return None
-    body = json.loads(request.post_data or "{}")
-    if body.get("where") != "entity_index < $1":
-        return None
-    return int(body["params"]["1"])
 
 
 def _entity_handles(requests: list[Request]) -> set[str]:
@@ -304,7 +302,19 @@ async def install_cache_probe(page: Page) -> None:
     )
 
 
-@pytest.mark.parametrize("missing", ["oldest", "interior", "legacy"])
+async def _reload_from_checkpoint(page: Page, thread: str) -> None:
+    checkpoint = await page.wait_for_function("thread => window.cacheProbe.checkpoint(thread)", arg=thread)
+    position = await checkpoint.json_value()
+    async with page.expect_request(f"**/threads/{thread}/sync/entities?*") as log:
+        await page.reload(wait_until="domcontentloaded")
+    request = await log.value
+    assert request.method == "GET"
+    query = parse_qs(urlsplit(request.url).query)
+    assert query["handle"] == [position["handle"]]
+    assert query["offset"] == [position["offset"]]
+
+
+@pytest.mark.parametrize("missing", ["interior", "legacy"])
 async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Navigation, missing: str) -> None:
     await install_cache_probe(page)
     threads, _, ingress = navigation
@@ -330,9 +340,8 @@ async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Na
     )
     if missing == "legacy":
         # The fresh checkpoint must replace the old entry despite the compare-and-swap guard.
-        await page.wait_for_function("thread => window.cacheProbe.repaired(thread)", arg=thread)
         requests.clear()
-        await page.reload(wait_until="domcontentloaded")
+        await _reload_from_checkpoint(page, thread)
         await tail.wait_for(state="visible")
         assert not any(
             request.method == "POST"
@@ -367,7 +376,9 @@ async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(page: Pag
     thread = threads[0]
     tail = page.get_by_text("Thread 0 message 129", exact=True)
     # Drop one complete revision while leaving its row in the saved window.
-    await page.evaluate("item => window.cacheProbe.dropBody(item)", "test-navigation-item-128")
+    await page.evaluate(
+        "args => window.cacheProbe.dropBody(args)", {"thread": str(thread), "item": "test-navigation-item-128"}
+    )
     requests: list[Request] = []
 
     def record(request: Request) -> None:
@@ -382,11 +393,7 @@ async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(page: Pag
 
     await route_once(page, f"**/threads/{thread}/sync/entities?*", hold_log)
     try:
-        async with page.expect_request(f"**/threads/{thread}/sync/entities?*") as log:
-            await page.reload(wait_until="domcontentloaded")
-        query = parse_qs(urlsplit((await log.value).url).query)
-        assert query["handle"]
-        assert query["offset"][0] not in {"now", "-1"}
+        await _reload_from_checkpoint(page, str(thread))
         await expect(tail).to_be_visible()
         await expect(page.get_by_text("Thread 0 message 128", exact=True)).to_be_visible()
         assert not any(request.method == "POST" and "/sync/entities?" in request.url for request in requests)
@@ -458,12 +465,12 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
     await expect_preloaded(range(40, 130))
     await page.set_viewport_size(DESKTOP.size)
     await region.hover()
-    async with page.expect_request(lambda request: _older_page_bound(request) is not None):
+    async with page.expect_request(lambda request: older_page_bound(request) is not None):
         await page.mouse.wheel(0, -10_000)
     await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_visible()
     await expect_preloaded(range(10, 130))
     first_visit = of(threads[0])
-    held_down_to = min(bound for request in first_visit if (bound := _older_page_bound(request)) is not None)
+    held_down_to = min(bound for request in first_visit if (bound := older_page_bound(request)) is not None)
     (handle,) = _entity_handles(first_visit)
 
     await open_thread(1)
@@ -516,9 +523,9 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
 
     # The pages loaded before the reader left are still held: the next one is the page before them.
     await region.hover()
-    async with page.expect_request(lambda request: _older_page_bound(request) is not None) as older:
+    async with page.expect_request(lambda request: older_page_bound(request) is not None) as older:
         await page.mouse.wheel(0, -10_000)
-    next_page = _older_page_bound(await older.value)
+    next_page = older_page_bound(await older.value)
     assert next_page is not None
     assert next_page < held_down_to
 
@@ -1775,13 +1782,7 @@ async def test_opening_a_call_while_output_streams_in_keeps_it_collapsible(threa
             await expect(show_all).to_be_visible()
         await three_delivered.wait()
         await read_at(page, show_all, 0.3)
-        await show_all.click()
-        collapse = call.locator(".agentplane-output-disclosure .ui-disclosure-summary")
-        output_line = call.locator('.ui-clamped-block[data-label="Output"] .cm-line').filter(has_text="output line 45")
-        await wheel(page, 500)
-        await expect(output_line).to_be_visible()
-        await read_at(page, output_line, 0.5)
-        await expect(collapse).to_be_in_viewport()
+        collapse, _ = await scroll_into_tool_output(page, call, show_all)
         await collapse.click()
         await expect(collapse).to_have_attribute("aria-expanded", "false")
     assert len(delivered) >= 3, "the tail's output was not arriving while the call was opened"

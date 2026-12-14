@@ -61,8 +61,8 @@
       "sha256": "Z7Fn+MkA1loMA5y5ShxxHT2gYO/AILhO/bd2znEbguI="
     },
     "debundle": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdebundle%2Fsha256-968a116067b3/debundle",
-      "sha256": "f891ThAmCpw4EIpsoZgvG+IZ/FQLG2Uzb2xkdaTqQTM="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdebundle%2Fsha256-4b1d645eb09e/debundle",
+      "sha256": "94WZmUxZ5yjJZJ47ARee/o6AIA2dfumdAVSa08BtOZo="
     },
     "skill-cluster_health": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-cluster_health%2Fsha256-81a6e5b648f2/cluster_health.skill",
@@ -229,8 +229,8 @@
       "sha256": "pD+ZEH5YY4LZIrTtfmZNZUuqvd3ZkwRFIX/7fZ/rOU4="
     },
     "agentplane-cli": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-919c58d9b846/agentplane-cli",
-      "sha256": "kZxY2bhGKVPKxspD60K0cRj0zOcGG/MdQb6TTJnIuk4="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-b1e42c2a76c6/agentplane-cli",
+      "sha256": "seQsKnbGJBTQnKyfpg/dvTz31+/yDAmRIM3nYzkRN3c="
     },
     "ducktape-network-monitor": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fducktape-network-monitor%2Fsha256-49ef9fa7ee6b/ducktape_network_monitor-0.1.0-py3-none-any.whl",
@@ -253,12 +253,12 @@
       "sha256": "vT5Cpag3oseVseRIpc8bilinDCqDshwutu9gg/yCRLQ="
     },
     "debundle-run": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdebundle%2Fsha256-968a116067b3/debundle-run",
-      "sha256": "IkpU4sYcZnBuoCDDvnvaG/gJMPmlf7pZRxPc4lj5euY="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdebundle%2Fsha256-4b1d645eb09e/debundle-run",
+      "sha256": "FOSuan0G+KMzsB0pFQZfNi2Yk+E+3f3YJBxKCqk0usM="
     },
     "workspace-gc-native": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fworkspace-gc-native%2Fsha256-adc38fe15863/workspace-gc-native",
-      "sha256": "rcOP4VhjoPxnxCSMWib8M4vYnEe9mdfjQi2SGQvsluk="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fworkspace-gc-native%2Fsha256-68ececba78b6/workspace-gc-native",
+      "sha256": "aOzsuni2hXeXspzYo99OYoQr8Bn/g2fxNKYPAVJEVas="
     },
     "skill-claude_codex_workers": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-claude_codex_workers%2Fsha256-aae96435fe1a/claude_codex_workers.skill",

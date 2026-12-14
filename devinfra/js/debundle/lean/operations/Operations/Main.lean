@@ -7,7 +7,9 @@ public import Operations.Discover
 public import Operations.Graph
 public import Operations.GraphTrace
 public import Operations.FrameMap
+public import Operations.FreshGlobal
 public import Operations.Move
+public import Operations.NodeVm
 public import Operations.OrderedDelivery
 public import Operations.Reference
 public import Operations.RegistrationConfig
@@ -23,6 +25,7 @@ public import Hash.Sha256.Fast
 public import Hash.Sha256.Hex
 public import EsmSplit.CoreJS.ConstructedOutput
 public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.NativeSource
 public import EsmSplit.ESTreeEmit
 public import EsmSplit.ESTreeUnits
 public import EsmSplit.ModuleFiles
@@ -80,7 +83,7 @@ private def operation (json : Json) : Except String Operation := do
       if let .ok op := move.getObjVal? "op" then
         unless op == .str "move" do throw s!"move {k + 1}: a batch holds only moves"
       if let .ok _ := move.getObjVal? "imports" then
-        throw s!"move {k + 1}: declare imports on the batch, not on a child move"
+        throw s!"move {k + 1}: declare `imports` at the batch level, not on a child move"
       (moveOperation move).mapError fun why => s!"move {k + 1}: {why}"
     return .batch moves imports
   | some "move" | none =>
@@ -152,7 +155,7 @@ private structure Report where
   allOutcomesFailure : Option AllOutcomesFailure := none
 
 /-- Classify each level's moved units against the reference run; `ids` gives a move's linked unit ids. -/
-private def guaranteeReport {ps original} (run : ReferenceRun ps original) (strength : Strength) (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat)
+private def guaranteeReport {ps original display} (run : ReferenceRun ps original display) (strength : Strength) (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat)
     (levels : List (Nat × Level)) (world : String) : Report :=
   { strength, proved := levels.map fun (operation, strength, moves) =>
       { operation, strength, coverage := run.coverage (moves.flatMap ids) }
@@ -171,18 +174,99 @@ private def GraphState.locate (state : GraphState) (id : Nat) : Option (String �
 /-- A deployment chooses both the reference world and how to lower ambient
 names. The default and Window retain open-world binding observations. -/
 private inductive Deployment where
-  | reference (errorRealm : Option CoreJS.ErrorRealmSnapshot)
+  | reference (errorRealm : Option CoreJS.ErrorRealmSnapshot) (allowCompilation : Bool) (freshGlobals absentGlobals : List String)
   | standalone
+  | nodeNativeSource (observations : NodeObservations)
+  | nodeVm (observations : NodeObservations)
   | window (configured : WindowDeployment)
 
 private def standaloneJson : Json :=
   Json.mkObj [("version", .num 1), ("profile", .str CoreJS.HostProfile.standaloneECMAScript.label)]
 
+private def nodeSourceFields : List (String × Json) :=
+  [("version", .num 1), ("node", .str "22.23.5"),
+   ("callee", .str CoreJS.IntrinsicName.functionPrototypeToString),
+   ("receiver", .str CoreJS.NativeSource.Receiver.hasOwnProperty.identity),
+   ("source", .str CoreJS.NativeSource.Receiver.hasOwnProperty.source)]
+
+/-- Only the isolated VM accepts additional callable observations. WeakMap
+keeps its existing tagLookup and weakMapToString records. -/
+private def vmCallables : List (String × CoreJS.NativeSource.Receiver) :=
+  [("create", .create), ("map", .map), ("set", .set)]
+
+private def optionalNodeSources (isolated : Bool) : List (String × CoreJS.NativeSource.Receiver) :=
+  [("weakMapSource", .weakMap)] ++
+    (if isolated then (("object", .object) :: ("defineProperty", .defineProperty) :: vmCallables).map
+      fun (key, r) => (key ++ "Source", r) else [])
+
+private def optionalNodeTags (isolated : Bool) : List (String × CoreJS.NativeSource.Receiver) :=
+  ("defineProperty", .defineProperty) :: (if isolated then vmCallables else [])
+
+/-- Optional observations apply only within the selected Node realm. -/
+private def nodeJson (observations : NodeObservations) (isolated : Bool) : Json :=
+  let fields := if isolated then
+      ("profile", Json.str "node-isolated-vm") ::
+        ("codeGeneration", Json.mkObj [("strings", .bool true)]) :: nodeSourceFields
+    else ("profile", Json.str "node-native-source") :: nodeSourceFields
+  let fields := (optionalNodeSources isolated).foldl (fun fields (key, receiver) =>
+    if observations.extraSources.contains receiver then
+      let observation := Json.mkObj [("callee", .str CoreJS.IntrinsicName.functionPrototypeToString),
+        ("receiver", .str receiver.identity), ("arguments", .arr #[]), ("source", .str receiver.source)]
+      (key, observation) :: fields
+    else fields) fields
+  let lookup := fun (receiver key : String) (own : Bool) =>
+    [("receiver", Json.str receiver), ("key", .str key),
+     ("prototype", .str CoreJS.Function.prototypeHandle), ("own", .bool own)]
+  let fields := if observations.weakMapTag then
+      let tag := lookup CoreJS.CollectionKind.weakMap.identity CoreJS.WellKnownSymbol.toStringTag.description false
+      ("tagLookup", Json.mkObj tag) :: fields
+    else fields
+  let fields := (optionalNodeTags isolated).foldl (fun fields (key, receiver) =>
+    if let some method := observations.tags.lookup receiver then
+      let tag := lookup receiver.identity CoreJS.WellKnownSymbol.toStringTag.description method.own
+      let tag := if method.ordinaryCallable then ("ordinaryCallable", Json.bool true) :: tag else tag
+      (key ++ "Tag", Json.mkObj tag) :: fields
+    else fields) fields
+  let fields := if observations.inheritedCall then
+      let method := lookup CoreJS.Object.prototypeToStringHandle "call" false
+      ("inheritedCall", Json.mkObj (("value", .str CoreJS.IntrinsicName.functionCall) :: method)) :: fields
+    else fields
+  let fields := if observations.weakMapToString then
+      let call := Json.mkObj [("callee", .str CoreJS.Object.prototypeToStringHandle),
+        ("receiver", .str CoreJS.CollectionKind.weakMap.identity), ("arguments", .arr #[]),
+        ("result", .str "[object Function]")]
+      ("weakMapToString", call) :: fields
+    else fields
+  Json.mkObj fields
+
 private def Deployment.parse (json : Json) : Except String Deployment := do
   let name ← (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
   if name == "window" then return .window (← WindowDeployment.parse json)
+  if name == "node-native-source" || name == "node-isolated-vm" then
+    let methodTag (key : String) : Option MethodTag := do
+      let tag ← (json.getObjVal? key).toOption
+      let own ← (tag.getObjValAs? Bool "own").toOption
+      return { own, ordinaryCallable := (tag.getObjValAs? Bool "ordinaryCallable").toOption.getD false : MethodTag }
+    let isolated := name == "node-isolated-vm"
+    let observations : NodeObservations := {
+      weakMapTag := (json.getObjVal? "tagLookup").isOk
+      tags := (optionalNodeTags isolated).filterMap fun (key, receiver) =>
+        (methodTag (key ++ "Tag")).map (receiver, ·)
+      inheritedCall := (json.getObjVal? "inheritedCall").isOk
+      weakMapToString := (json.getObjVal? "weakMapToString").isOk
+      extraSources := (optionalNodeSources isolated).filterMap fun (key, receiver) =>
+        if (json.getObjVal? key).isOk then some receiver else none }
+    if observations.weakMapToString && !observations.weakMapTag then
+      throw "weakMapToString requires the constructor's tagLookup observation"
+    if isolated then
+      unless json == nodeJson observations true do
+        throw "node-isolated-vm requires exact Node observations and codeGeneration.strings set to true"
+      return .nodeVm observations
+    unless json == nodeJson observations false do
+      throw "node-native-source requires the exact pinned Node source and prototype observations"
+    return .nodeNativeSource observations
   unless name == CoreJS.HostProfile.standaloneECMAScript.label do
-    throw s!"unsupported deployment.profile {repr name} (expected window or standalone-ecmascript)"
+    throw s!"unsupported deployment.profile {repr name} (expected window, node-native-source, node-isolated-vm or standalone-ecmascript)"
   unless json == standaloneJson do
     throw "standalone-ecmascript requires exactly version 1 and profile"
   return .standalone
@@ -191,14 +275,22 @@ private def Deployment.profile : Deployment → CoreJS.HostProfile
   | .standalone => .standaloneECMAScript
   | _ => .openWorldReferences
 
-private def Deployment.world : Deployment → CoreJS.World
+private def Deployment.world (d : Deployment) (ps : List CoreJS.HostPromise) : CoreJS.World :=
+  match d with
   | .window d => d.world
-  | .reference errorRealm => CoreJS.ECMAScriptStartup.world {errorRealm}
-  | .standalone => referenceWorld
+  | .nodeVm observations => nodeVmWorld ps observations
+  | .nodeNativeSource observations => observations.world (referenceWorld [])
+  | .reference errorRealm allowCompilation keys absent =>
+    let base := referenceWorld ps errorRealm allowCompilation
+    if keys.isEmpty && absent.isEmpty then base
+    else FreshGlobal.without (FreshGlobal.world base keys) absent
+  | .standalone => referenceWorld []
 
 private def Deployment.json? : Deployment → Option Json
-  | .reference _ => none
+  | .reference .. => none
   | .standalone => some standaloneJson
+  | .nodeNativeSource observations => some (nodeJson observations false)
+  | .nodeVm observations => some (nodeJson observations true)
   | .window d => some d.json
 
 private def Deployment.startup? : Deployment → Option WindowDeployment
@@ -220,26 +312,26 @@ private def ReportSink.worldName (sink : ReportSink) : String :=
   if sink.callback.isSome then "callback-registration"
   else if sink.deployment.json?.isSome then "deployment" else "reference"
 
-private def ReportSink.recordStartup {ps before after} (sink : ReportSink)
-    (_ : sink.placementOnly = false → MatchedStartup ps before after) : IO Unit := do
+private def ReportSink.recordStartup {ps before after display} (sink : ReportSink)
+    (_ : sink.placementOnly = false → MatchedStartup ps before after display) : IO Unit := do
   unless sink.placementOnly do
     sink.startup.set (some (Json.mkObj [("world", .str sink.worldName), ("end", .str "normal"),
       ("candidateCertifiedNormal", .bool true)]))
 
-private def ReportSink.check {ps before after} (sink : ReportSink) (strength : Strength)
+private def ReportSink.check {ps before after} (sink : ReportSink) (display : CoreJS.Display) (strength : Strength)
     (holds : strength.Holds (CoreJS.HostPromise.Worlds ps) before after)
     (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
     (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none)
     (registration : Option { host : RegistrationConfig.Host before // sink.callback = some host.config } := none) :
-    IO (PLift (sink.placementOnly = false → MatchedStartup ps before after)) := do
+    IO (PLift (sink.placementOnly = false → MatchedStartup ps before after display)) := do
   let original ← IO.ofExcept link
   if sink.callback.isSome && registration.isNone then
     throw (IO.userError "callback registration requires a checked graph")
   let base := match registration with
     | some ⟨host, _⟩ => host.runtime
-    | none => sink.deployment.world
-  let run ← ReferenceRun.bounded original sink.budgetMs ps base
+    | none => sink.deployment.world ps
+  let run ← ReferenceRun.bounded original sink.budgetMs ps base display
   let report := guaranteeReport run strength locate ids levels sink.worldName
   sink.report.set (some { report with
     allOutcomesFailure := if sink.placementOnly && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
@@ -251,14 +343,14 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
 
 /-- Keep registration tied to the state passed to the selector and output checks. -/
 private structure GraphReport (sink : ReportSink) (state : GraphState) : Prop where
-  matched : sink.placementOnly = false → MatchedStartup state.promises state.installed state.layout.installed
+  matched : sink.placementOnly = false → MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay
   registered : ∀ config, sink.callback = some config → Nonempty (RegistrationConfig.Checked state config)
 
 private abbrev ReportedGraph (sink : ReportSink) := { state : GraphState // GraphReport sink state }
 
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
     IO (PLift (GraphReport sink state)) := do
-  let check registration := sink.check state.layout.strength state.layout.holds
+  let check registration := sink.check state.startupDisplay state.layout.strength state.layout.holds
     (state.originalLink.map (·.link)) state.locate state.unitIds levels state.layout.allOutcomesFailure registration
   match h : sink.callback with
   | none =>
@@ -461,7 +553,7 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
         obtain ⟨v⟩ := report.registered config selectedConfig
         exact ⟨v, v.readback (certified ▸ verified), delivered v (certified ▸ verified)⟩⟩
     sink.recordStartup (ps := state.promises) (before := state.installed) (after := state.layout.installed)
-      fun certified => by
+      (display := state.startupDisplay) fun certified => by
         obtain ⟨_, verified, _⟩ := published
         exact verified.startup certified _ verified.installed
   return layout.program
@@ -763,7 +855,8 @@ private def usage : String :=
     "--spec-config CONFIG.yaml --modules-root DIR " ++
     "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
     "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
-      "--deployment FILE.json, --callback-registration FILE.json, --reference-error-realm node|standard, " ++
+      "--deployment FILE.json, --callback-registration FILE.json, --reference-fresh-global KEY, " ++
+      "--reference-absent-global NAME, --reference-error-realm node|standard, --reference-string-compilation, " ++
       "--max-import-depth N, --reference-budget-ms N and --report-exchanges"
 
 /-- The verdict field listing every host promise in force: the given ones and what they imply. -/
@@ -783,7 +876,10 @@ private structure Flags where
   renames : Option Bool := none
   host : CoreJS.HostPromises := {}
   deployment : Option System.FilePath := none
+  freshGlobals : List String := []
+  absentGlobals : List String := []
   errorRealm : Option CoreJS.ErrorRealmSnapshot := none
+  allowCompilation : Bool := false
   callback : Option System.FilePath := none
   /-- `--browser-empty-import-map`: require a native browser without effective import mappings. -/
   emptyMap : Bool := false
@@ -806,6 +902,17 @@ private partial def flags (acc : Flags) : List String → Except String (Flags �
   | "--renames=off" :: rest => flags { acc with renames := some false } rest
   | "--host-promise" :: id :: rest => do
     flags { acc with host := ← acc.host.add (← CoreJS.HostPromise.ofId id) } rest
+  | "--reference-string-compilation" :: rest => do
+    if acc.allowCompilation then throw "--reference-string-compilation can be specified only once"
+    flags { acc with allowCompilation := true } rest
+  | "--reference-absent-global" :: name :: rest => do
+    unless FreshGlobal.optionalHost name do throw "expected an optional host global name"
+    if acc.absentGlobals.contains name then throw "duplicate absent global name"
+    flags { acc with absentGlobals := acc.absentGlobals ++ [name] } rest
+  | "--reference-fresh-global" :: key :: rest => do
+    unless FreshGlobal.eligible key do throw "expected a private fresh global name"
+    if acc.freshGlobals.contains key then throw "duplicate fresh global name"
+    flags { acc with freshGlobals := acc.freshGlobals ++ [key] } rest
   | "--reference-error-realm" :: name :: rest => do
     if acc.errorRealm.isSome then throw "--reference-error-realm can be specified only once"
     let snapshot ← match name with
@@ -875,16 +982,23 @@ def main (args : List String) : IO UInt32 := do
     return 1
   let deployment ← try
     match flagged.deployment with
-    | none => pure (Deployment.reference flagged.errorRealm)
+    | none => pure (Deployment.reference flagged.errorRealm flagged.allowCompilation flagged.freshGlobals flagged.absentGlobals)
     | some file =>
       let json ← readJson file
       let deployment ← IO.ofExcept ((Deployment.parse json).mapError fun error => s!"{file}: {error}")
       if let .window window := deployment then
+        if flagged.host.given.contains CoreJS.HostPromise.ecmascriptGlobal then
+          throw (IO.userError "ecmascript-global conflicts with the Window deployment globalThis binding")
         let facts := CoreJS.HostPromise.premisesFor (flagged.host.entries.map Prod.fst)
         IO.ofExcept (window.checkPromises facts)
       pure deployment
     catch e =>
       IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
+      return 1
+  unless flagged.freshGlobals.isEmpty && flagged.absentGlobals.isEmpty do
+    if flagged.deployment.isSome || flagged.callback.isSome || !FreshGlobal.compatible
+        flagged.host.given (flagged.freshGlobals ++ flagged.absentGlobals) flagged.allowCompilation then
+      IO.println (verdict "rejected" [("reason", .str "global observations require an isolated reference world")]).compress
       return 1
   let { keepGoing, host, emptyMap, .. } := flagged
   let standIns := flagged.placementOnly && flagged.standIns
@@ -896,8 +1010,14 @@ def main (args : List String) : IO UInt32 := do
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
+    let fields := if flagged.absentGlobals.isEmpty then fields else
+        fields ++ [("referenceAbsentGlobals", Lean.toJson flagged.absentGlobals)]
+    let fields := if flagged.freshGlobals.isEmpty then fields else
+        fields ++ [("referenceFreshGlobals", Lean.toJson flagged.freshGlobals)]
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
     let fields := fields ++ callback.toList.map fun spec => ("callbackRegistration", Lean.toJson spec)
+    let fields := if flagged.allowCompilation then
+        fields ++ [("referenceStringCompilation", .bool true)] else fields
     let fields := fields ++ flagged.errorRealm.toList.map fun snapshot =>
       ("referenceErrorRealm", Json.str (match snapshot with
         | .node => "node" | .standard => "standard" | .chromium => "chromium"))
@@ -931,21 +1051,32 @@ def main (args : List String) : IO UInt32 := do
       else fields
   let finish (fields : List (String × Json)) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty
-    let evidence := (← startup.get).toList.map fun result =>
-      -- The Window logger belongs to the execution witness, not the equivalence premises.
-      let certificate := match deployment with
-        | .window _ => result.setObjVal! "modeledConsoleLog" (.str "primitive-output-then-undefined")
-        | _ => result
-      ("certificateStartup", certificate)
+    let evidence := (← startup.get).toList.map fun result => ("certificateStartup", result)
     let evidence := evidence ++ (← frameMap.get).toList.map fun result => ("frameMap", result)
     IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
     return if refusedAny then 2 else 0
   try
+    if let .nodeVm _ := deployment then
+      unless promises.contains .ecmascript && promises.contains .ecmascriptGlobal do
+        throw (IO.userError "node-isolated-vm requires ecmascript and ecmascript-global")
+      if flagged.allowCompilation || promises.contains .windowStartup || emptyMap then
+        throw (IO.userError "node-isolated-vm conflicts with --reference-string-compilation and browser settings")
+    if let .nodeNativeSource _ := deployment then
+      if promises.contains .ecmascriptGlobal then
+        throw (IO.userError "node-native-source conflicts with the isolated ecmascript-global realm")
+      if promises.contains .windowStartup then
+        throw (IO.userError "node-native-source conflicts with the window-startup promise")
     if let .standalone := deployment then
       unless host.entries.isEmpty do
         throw (IO.userError "standalone-ecmascript has writable globals and does not accept --host-promise")
       if emptyMap then throw (IO.userError "standalone-ecmascript does not assume a browser import map")
       if flagged.placementOnly then throw (IO.userError "standalone-ecmascript requires certified startup")
+    unless (CoreJS.HostPromise.globalAbsentRootKeys promises).isEmpty || promises.contains .ecmascriptGlobal do
+      throw (IO.userError "global-property-undefined requires --host-promise ecmascript-global")
+    if promises.contains .ecmascriptGlobal && !promises.contains .ecmascript then
+      throw (IO.userError "ecmascript-global requires --host-promise ecmascript")
+    if flagged.allowCompilation && !promises.contains .ecmascriptGlobal then
+      throw (IO.userError "--reference-string-compilation requires --host-promise ecmascript-global")
     if args.head? == some "--spec-config" then
       let (rawOptions, rest) ← IO.ofExcept (resolvedArgs {} args)
       let [entry, out] := rest | throw (IO.userError usage)

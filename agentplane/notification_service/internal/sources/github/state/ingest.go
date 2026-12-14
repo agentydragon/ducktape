@@ -49,8 +49,6 @@ type Projection struct {
 	HeadSHA *string
 	// Subjects are the subjects the event refers to, all in Repository.
 	Subjects []SubjectKey
-	// Revisions are the commits Subjects are seen at.
-	Revisions []githubmodel.HeadRevision
 	// CheckRun and CommitStatus are native facts extracted from complete webhook payloads. Incomplete payloads
 	// remain raw deliveries and do not claim normalized coverage.
 	CheckRun     *githubmodel.CheckRun
@@ -171,18 +169,20 @@ func ApplyNextTx(ctx context.Context, tx transaction.Tx) (*QueuedReceipt, error)
 	}
 	var position int64
 	var at time.Time
-	var raw []byte
+	var raw, fact []byte
 	var d Ingest
 	err := tx.QueryRowContext(ctx, `
-        SELECT w.delivery_position, w.projection, d.app_id, d.installation_id, d.event, d.action, d.received_at
+        SELECT w.delivery_position, w.projection, d.app_id, d.installation_id, d.event, d.action, d.received_at,
+            CASE WHEN d.event IN ('issue_comment', 'pull_request_review_comment') THEN d.fact END
         FROM (SELECT * FROM github_delivery_work ORDER BY delivery_position LIMIT 1) w
-        JOIN github_delivery d ON d.position = w.delivery_position`).Scan(&position, &raw, &d.AppID, &d.InstallationID, &d.Event, &d.Action, &at)
+        JOIN github_delivery d ON d.position = w.delivery_position`).Scan(&position, &raw, &d.AppID, &d.InstallationID, &d.Event, &d.Action, &at, &fact)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	d.Fact = fact
 	if err := json.Unmarshal(raw, &d.Projection); err != nil {
 		return nil, err
 	}
@@ -220,8 +220,10 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 			ON CONFLICT DO NOTHING`, key.RepositoryID, key.Kind, key.Key); err != nil {
 			return err
 		}
-		if _, err := AddRevisionsTx(ctx, tx, key, ingest.Revisions); err != nil {
-			return err
+		if ingest.HeadSHA != nil {
+			if _, err := AddRevisionTx(ctx, tx, key, *ingest.HeadSHA); err != nil {
+				return err
+			}
 		}
 	}
 	if err := invalidateChangedSubjects(ctx, tx, ingest); err != nil {
@@ -310,9 +312,19 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 			}
 		}
 	}
+	var covered *time.Time
+	switch githubmodel.EventName(ingest.Event) {
+	case githubmodel.EventIssueComment, githubmodel.EventPullRequestReviewComment:
+		var err error
+		covered, err = recordCommentWebhook(ctx, tx, ingest)
+		if err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `
-        UPDATE github_delivery SET head_sha = $2, commit_normalized = $3, pr_normalized = $4, pr_normalized_action = $5
-        WHERE position = $1`, position, ingest.HeadSHA, commitNormalized, prNormalized, prNormalizedAction); err != nil {
+        UPDATE github_delivery SET head_sha = $2, commit_normalized = $3, pr_normalized = $4, pr_normalized_action = $5,
+            comment_covered_through = $6
+        WHERE position = $1`, position, ingest.HeadSHA, commitNormalized, prNormalized, prNormalizedAction, covered); err != nil {
 		return err
 	}
 	for _, key := range ingest.Subjects {
@@ -355,5 +367,10 @@ func invalidateInstallation(ctx context.Context, tx transaction.Tx, appID, insta
 			return err
 		}
 	}
-	return nil
+	// Force a fresh read under the next valid grant, but keep the incremental
+	// cursor. Resetting it would replay older versions after retention expires.
+	_, err = tx.ExecContext(ctx, `UPDATE github_comment_refresh SET generation = generation + 1,
+		next_attempt = CASE WHEN error IS NOT NULL THEN next_attempt ELSE now() END,
+		claim = NULL, claim_until = NULL WHERE app_id = $1 AND installation_id = $2`, appID, installationID)
+	return err
 }

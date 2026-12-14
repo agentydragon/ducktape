@@ -9,12 +9,6 @@ import (
 	"github.com/google/go-github/v93/github"
 )
 
-// PullRequest pairs the observed state with the head repository. GitHub omits the latter for a deleted fork.
-type PullRequest struct {
-	githubmodel.PullRequestObservation
-	HeadRepository *githubmodel.Repository
-}
-
 // PullRequestState interprets GitHub's state and merged fields for both REST and webhooks.
 func PullRequestState(state string, merged bool) (githubmodel.PullRequestState, error) {
 	switch state {
@@ -34,54 +28,47 @@ func PullRequestState(state string, merged bool) (githubmodel.PullRequestState, 
 }
 
 // PullRequest reads a pull request as an installation.
-func (c *Client) PullRequest(ctx context.Context, repository string, number int, installationID int64) (PullRequest, error) {
+func (c *Client) PullRequest(ctx context.Context, repository string, number int, installationID int64) (githubmodel.PullRequestObservation, error) {
 	owner, name, err := splitRepository(repository)
 	if err != nil {
-		return PullRequest{}, err
+		return githubmodel.PullRequestObservation{}, err
 	}
 	pullRequest, err := callAsInstallation(ctx, c, installationID, false, func(ctx context.Context, client *github.Client) (*github.PullRequest, *github.Response, error) {
 		return client.PullRequests.Get(ctx, owner, name, number)
 	})
 	if err != nil {
-		return PullRequest{}, err
+		return githubmodel.PullRequestObservation{}, err
 	}
 	if pullRequest == nil || pullRequest.Number == nil {
-		return PullRequest{}, &InvalidResponseError{Reason: "pull request number is missing"}
+		return githubmodel.PullRequestObservation{}, &InvalidResponseError{Reason: "pull request number is missing"}
 	}
 	if *pullRequest.Number != number {
-		return PullRequest{}, &SourceChangedError{Reason: "GitHub pull request identity changed"}
+		return githubmodel.PullRequestObservation{}, &SourceChangedError{Reason: "GitHub pull request identity changed"}
 	}
 	if pullRequest.State == nil {
-		return PullRequest{}, &InvalidResponseError{Reason: "pull request state is missing"}
+		return githubmodel.PullRequestObservation{}, &InvalidResponseError{Reason: "pull request state is missing"}
 	}
 	if pullRequest.Merged == nil {
-		return PullRequest{}, &InvalidResponseError{Reason: "pull request merged state is missing"}
+		return githubmodel.PullRequestObservation{}, &InvalidResponseError{Reason: "pull request merged state is missing"}
 	}
 	state, err := PullRequestState(*pullRequest.State, *pullRequest.Merged)
 	if err != nil {
-		return PullRequest{}, err
+		return githubmodel.PullRequestObservation{}, err
 	}
 	base := pullRequest.GetBase()
 	head := pullRequest.GetHead()
 	if head.GetSHA() == "" {
-		return PullRequest{}, &InvalidResponseError{Reason: "pull request head is missing"}
+		return githubmodel.PullRequestObservation{}, &InvalidResponseError{Reason: "pull request head is missing"}
 	}
-	observation := PullRequest{PullRequestObservation: githubmodel.PullRequestObservation{
+	observation := githubmodel.PullRequestObservation{
 		HeadSHA: head.GetSHA(), BaseRef: base.GetRef(), State: state, Mergeability: githubmodel.MergeabilityUnknown,
-	}}
-	if head.Repo != nil {
-		fork, err := repositoryFrom(head.Repo)
-		if err != nil {
-			return PullRequest{}, err
-		}
-		observation.HeadRepository = &fork
 	}
 	if state != githubmodel.PullRequestOpen {
 		if base.GetRef() == "" {
-			return PullRequest{}, &InvalidResponseError{Reason: "pull request base ref is missing"}
+			return githubmodel.PullRequestObservation{}, &InvalidResponseError{Reason: "pull request base ref is missing"}
 		}
 		if base.SHA == nil || *base.SHA == "" {
-			return PullRequest{}, &InvalidResponseError{Reason: "pull request base sha is missing"}
+			return githubmodel.PullRequestObservation{}, &InvalidResponseError{Reason: "pull request base sha is missing"}
 		}
 		observation.BaseSHA = *base.SHA
 		if pullRequest.Mergeable != nil {
@@ -101,12 +88,12 @@ func (c *Client) PullRequest(ctx context.Context, repository string, number int,
 	if pullRequest.GetMergeable() && pullRequest.MergeCommitSHA != nil && githubmodel.IsCommitSHA(*pullRequest.MergeCommitSHA) {
 		testCommit, err = c.pullRequestTestCommit(ctx, owner, name, *pullRequest.MergeCommitSHA, installationID)
 		if err != nil {
-			return PullRequest{}, err
+			return githubmodel.PullRequestObservation{}, err
 		}
 	}
 	baseSHA, found, err := c.Branch(ctx, repository, observation.BaseRef, installationID)
 	if err != nil {
-		return PullRequest{}, err
+		return githubmodel.PullRequestObservation{}, err
 	}
 	if !found || !githubmodel.IsCommitSHA(baseSHA) {
 		return observation, nil

@@ -650,17 +650,8 @@ async def test_session_inventory_stale_phone(view: VisualPage, app: AgentplaneFi
     await view.capture()
 
 
+@DESKTOP_AND_MOBILE
 async def test_session_inventory_dropped(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.INVENTORY_STREAM_DROPPED)
-    await app.age_outage(90000)
-    await app.mount_thread(IDLE_THREAD)
-    await view.page.wait_for_selector('[data-connection="stale"]', state="attached")
-    await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
-    await view.capture()
-
-
-@MOBILE_ONLY
-async def test_session_inventory_dropped_phone(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.INVENTORY_STREAM_DROPPED)
     await app.age_outage(90000)
     await app.mount_thread(IDLE_THREAD)

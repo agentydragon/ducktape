@@ -114,8 +114,9 @@ partial def scan (s : Scan) (n : Node) : Except String Scan := do
       let mut s := { s with dependent := true }
       if let .literal lit := source then
         let some request := lit.string? | throw "expected a string literal"
-        let some span := lit.span | throw "missing dynamic import span"
-        s := { s with dynamicImports := s.dynamicImports.push (span.start, request) }
+        if request.startsWith "./" || request.startsWith "../" then
+          let some span := lit.span | throw "missing dynamic import span"
+          s := { s with dynamicImports := s.dynamicImports.push (span.start, request) }
       pure s
     | _ => pure s
   (children n).foldlM scan s

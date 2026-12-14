@@ -20,6 +20,7 @@ inductive ErrorKind where
   | syntax
   | range
   | uri
+  | eval
   deriving DecidableEq, Repr
 
 /-- The identity of a Symbol value (ECMA-262 § 6.1.5.1). A value and a property key share it. -/
@@ -33,6 +34,11 @@ inductive SymbolId where
   /-- A symbol `Symbol()` made: an uninspectable identity reserved by the object allocator. -/
   | fresh (identity : Addr)
   deriving DecidableEq, Hashable, Repr
+
+/-- Whether a program may use the symbol as a property key (`toKey`): a well-known symbol only if it is honored. -/
+def SymbolId.keyable : SymbolId → Bool
+  | .wellKnown sym => sym.honored
+  | _ => true
 
 inductive Val where
   | undef
@@ -126,6 +132,177 @@ structure GlobalEnv where
   object : Addr
   globalThis : Val
 
+/-! ## The machine stack
+
+What the frame-stack machine (`Machine.lean`) keeps of one function activation: its control and its frames. They
+are plain data, so a suspended activation can live in the heap. -/
+
+/-- How a statement ends, when it does not throw. -/
+inductive Flow where
+  | normal
+  | ret (v : Val)
+  | brk
+  | cont
+  | breakTo (label : Name)
+  | continueTo (label : Name)
+
+/-- What an assignment writes to. -/
+inductive Ref where
+  | name (x : Name)
+  /-- A name that an `import` binds. -/
+  | frozen (x : Name)
+  | prop (base key : Val)
+  /-- A super reference: the home object, its prototype when the reference was made (`none` for
+  null), the receiver and the raw key. -/
+  | superProp (home : Addr) (parent : Option Addr) (receiver key : Val)
+
+/-- A position in a synchronous iteration. -/
+inductive IteratorCursor where
+  | array (source : Addr) (index : Nat)
+  | object (receiver : Addr) (next : Val)
+
+namespace Machine
+
+/-- An evaluation context that waits for the control above it. -/
+inductive Frame where
+  -- expressions
+  | objectDone (a : Addr)
+  | arrayDone
+  | baseClassMembers (env : Env) (name : DisplayName) (self : Bool) (ctor : Func) (members : List ClassMember)
+      (c : Addr) (closed : Env)
+  | derivedParent (env : Env) (name : DisplayName) (self : Bool) (members : List ClassMember)
+      (ctor : Option (List Stmt × SuperCall × Func))
+  | derivedMembers (env : Env) (name : DisplayName) (self : Bool) (members : List ClassMember)
+      (ctor : Option (List Stmt × SuperCall × Func)) (c : Addr) (ctorEnv : Env)
+  | getBase (env : Env) (k : Expr)
+  | getKey (base : Val)
+  | superGetKey (env : Env)
+  | chainBase (env : Env) (steps : List (ChainStep Expr)) (superReceiver : Bool)
+  | chainGet (env : Env) (steps : List (ChainStep Expr)) (value : Val)
+  | chainCall (env : Env) (steps : List (ChainStep Expr)) (value receiver : Val)
+  | hasKey (env : Env) (o : Expr)
+  | hasBase (key : Val)
+  | deleteBase (env : Env) (k : Expr)
+  | deleteKey (base : Val)
+  | assignTarget (env : Env) (rhs : Expr)
+  | assignPut (env : Env) (r : Ref)
+  | assignOpTarget (env : Env) (op : BinOp) (rhs : Expr)
+  | assignOpRhs (env : Env) (r : Ref) (op : BinOp) (old : Val)
+  | assignLogicalTarget (env : Env) (op : LogOp) (rhs : Expr)
+  | updateTarget (env : Env) (inc pre : Bool)
+  | callCallee (env : Env) (args : List Expr)
+  | callArgs (callee this : Val)
+  | methodBase (env : Env) (k : Expr) (args : List Expr)
+  | methodKey (env : Env) (base : Val) (args : List Expr)
+  | superCallKey (env : Env) (args : List Expr)
+  | newCallee (env : Env) (args : List Expr)
+  | newArgs (callee : Val)
+  | primArgs (p : Prim)
+  | unaryOperand (op : UnOp)
+  | binaryLeft (env : Env) (op : BinOp) (b : Expr)
+  | binaryRight (op : BinOp) (x : Val)
+  | logicalLeft (env : Env) (op : LogOp) (b : Expr)
+  | condTest (env : Env) (t e : Expr)
+  | seqLeft (env : Env) (b : Expr)
+  -- argument lists and targets
+  | argHead (env : Env) (spread : Bool) (es : List Expr)
+  | argTail (vs : List Val)
+  | targetBase (env : Env) (k : Expr)
+  | targetKey (base : Val)
+  | targetSuperKey (env : Env)
+  -- object literals, class bodies and fields
+  | propsRest (env : Env) (a : Addr) (ps : List PropDef)
+  | propKey (env : Env) (a : Addr) (p : PropDef)
+  | propValue (a : Addr) (key : PropertyKey)
+  | propSpread (a : Addr) (excluded : List Name)
+  | propProto (a : Addr)
+  | memberKey (env : Env) (proto c : Addr) (m : ClassMember) (ms : List ClassMember)
+  | membersCons (field : Option (Bool × PropertyKey))
+  | fieldValue (env : Env) (a : Addr) (k : PropertyKey) (init : Expr) (rest : List (PropertyKey × Expr))
+  -- binding patterns
+  | bindPropKey (env : Env) (kind : DeclKind) (field : BindingPattern) (rest : List (Expr × BindingPattern))
+      (value : Val)
+  | bindPropsRest (env : Env) (kind : DeclKind) (rest : List (Expr × BindingPattern)) (value : Val)
+  /-- Catches a throw of an element's binding to close the iterator (`bindArrayElements`). -/
+  | bindElemGuard (env : Env) (kind : DeclKind) (elements : List (Option BindingPattern))
+      (cursor : Option IteratorCursor) (rest : Option BindingPattern)
+  | bindDefault (env : Env) (kind : DeclKind) (pattern : BindingPattern)
+  -- statements
+  | exprStmt
+  | declStmt (env : Env) (kind : DeclKind) (x : Name)
+  | bindStmt (env : Env) (kind : DeclKind) (pattern : BindingPattern)
+  | unitNormal
+  | retStmt
+  | iteTest (env : Env) (t e : Stmt)
+  | loopInit (env : Env) (init : List Stmt) (test update : Expr) (body : Stmt) (postTest : Bool)
+  | loopTest (env : Env) (fresh : List Name) (test update : Expr) (body : Stmt) (postTest : Bool)
+  | loopBody (env : Env) (fresh : List Name) (test update : Expr) (body : Stmt) (postTest : Bool)
+  | loopPostTest (env : Env) (fresh : List Name) (test update : Expr) (body : Stmt) (postTest : Bool)
+  | loopUpdate (env : Env) (fresh : List Name) (test update : Expr) (body : Stmt) (postTest : Bool)
+  | breakScope
+  | forOfSource (env : Env) (kind : DeclKind) (pattern : BindingPattern) (body : Stmt)
+  | forOfBound (env : Env) (body : Stmt)
+  /-- Catches a turn's completion and throw to close the iterator (`loopIterator`). -/
+  | forOfTurn (env : Env) (kind : DeclKind) (pattern : BindingPattern) (body : Stmt) (cursor : IteratorCursor)
+  | labelScope (label : Name)
+  | labelContinue (label : Name)
+  | throwStmt
+  /-- Catches a throw of the protected statement. -/
+  | catch (env : Env) (param : Option Name) (handler : Stmt)
+  /-- Catches every completion of the protected statement to run the finalizer. -/
+  | finally (env : Env) (finalizer : Stmt)
+  | afterFinally (body : Except Val Flow)
+  | stmtsRest (env : Env) (ss : List Stmt)
+
+/-- What a finished control hands to the frame below it. -/
+inductive Ret where
+  | val (v : Val)
+  | vals (vs : List Val)
+  | ref (r : Ref)
+  | unit
+  | flow (f : Flow)
+  | keys (ks : List (Bool × PropertyKey))
+  /-- An `await` paused the activation (only on a machine that suspends): the awaited value, and the frames that
+  wait for the value it resumes with. -/
+  | paused (value : Val) (frames : List Frame)
+
+/-- What the machine does next. -/
+inductive Control where
+  | expr (env : Env) (e : Expr)
+  /-- An argument or element list, spreads expanded: `vals`. -/
+  | args (env : Env) (es : List Expr)
+  | target (env : Env) (t : Target)
+  /-- The rest of an object literal's properties on the object at `a`: `unit`. -/
+  | props (env : Env) (a : Addr) (ps : List PropDef)
+  /-- The rest of a class body: the field keys, as `evalMembers`. -/
+  | members (env : Env) (proto c : Addr) (ms : List ClassMember)
+  /-- The rest of the fields to define on the object at `a`: `unit`. -/
+  | fields (env : Env) (a : Addr) (fs : List (PropertyKey × Expr))
+  /-- The rest of an optional chain, as `evalChain`. -/
+  | chain (env : Env) (steps : List (ChainStep Expr)) (value receiver : Val) (shorted : Bool)
+  | bind (env : Env) (kind : DeclKind) (pattern : BindingPattern) (value : Val)
+  /-- The rest of an object pattern's properties, read from `value`. -/
+  | bindProps (env : Env) (kind : DeclKind) (props : List (Expr × BindingPattern)) (value : Val)
+  /-- The rest of an array pattern's elements (`bindArrayElements`), then its rest element. -/
+  | bindElems (env : Env) (kind : DeclKind) (elements : List (Option BindingPattern))
+      (cursor : Option IteratorCursor) (rest : Option BindingPattern)
+  /-- An array pattern's rest element, after its elements (`bindArrayPattern`). -/
+  | bindRest (env : Env) (kind : DeclKind) (cursor : Option IteratorCursor) (rest : Option BindingPattern)
+  | stmt (env : Env) (s : Stmt)
+  | stmts (env : Env) (ss : List Stmt)
+  /-- A loop turn, as `loop`. -/
+  | loop (env : Env) (fresh : List Name) (test update : Expr) (body : Stmt) (postTest : Bool)
+  /-- The next turn of a `for … of` loop over `cursor`, as `loopIterator`. -/
+  | forOfNext (env : Env) (kind : DeclKind) (pattern : BindingPattern) (body : Stmt) (cursor : IteratorCursor)
+  /-- One turn of a `for … of` loop on `value`: its scope, binding and body. -/
+  | forOfTurn (env : Env) (kind : DeclKind) (pattern : BindingPattern) (body : Stmt) (value : Val)
+  | ret (r : Ret)
+  | raise (v : Val)
+
+abbrev Config := Control × List Frame
+
+end Machine
+
 /-- What a callable object runs. `fields` are the instance fields of a class constructor. -/
 inductive Code where
   /-- An implicit derived constructor forwards to its current internal prototype. -/
@@ -145,6 +322,9 @@ inductive Code where
   scope, after putting the awaited value in `target` (or throwing it when `rejected`), and settles `promise`, the
   async function's promise. Only a job calls it. -/
   | awaitResume (rest : List Stmt) (env : Env) (target : AwaitTarget) (promise : Addr) (rejected : Bool)
+  /-- A handler of an `await` on a machine that suspends: resuming runs `frames`, the paused activation of the async
+  function whose promise is `promise`, on the awaited value (or throws it when `rejected`). Only a job calls it. -/
+  | awaitContinuation (frames : List Machine.Frame) (promise : Addr) (rejected : Bool)
 
 /-- A PromiseCapability Record (ECMA-262 § 27.2.1.1). -/
 structure PromiseCapability where
@@ -232,7 +412,15 @@ structure ProxySlots where
   callable : Bool
   deriving DecidableEq
 
+/-- Private brand, preserved even when the iterator is exhausted or its
+prototype is changed. Array and Map value iterators both retain a source
+address and the next index. -/
+inductive ValueIteratorBrand where
+  | map | array
+  deriving DecidableEq
+
 structure MapValueCursor where
+  brand : ValueIteratorBrand
   source : Option Addr
   index : Nat := 0
   deriving DecidableEq
@@ -249,6 +437,9 @@ structure SuspendedStart where
 independent of it. -/
 inductive ObjKind where
   | ordinary
+  /-- CreateUnmappedArgumentsObject gives an ordinary object a [[ParameterMap]]
+  slot whose value is undefined. Its presence survives changes to properties. -/
+  | strictArguments
   /-- An array with its indexed properties and length stored in `props`. -/
   | array
   | integerView (view : IntegerView)
@@ -264,6 +455,11 @@ inductive ObjKind where
   | proxy (slots : ProxySlots)
   /-- A generator object suspended at its start. -/
   | generator (start : SuspendedStart)
+  /-- [[PromiseState]], [[PromiseResult]] and the pending reactions. -/
+  | promise (slot : PromiseSlot)
+  /-- [[BooleanData]], [[NumberData]] or [[StringData]] of a wrapper object. A String wrapper also keeps its
+  `"length"` and index properties in `props`. -/
+  | primitiveWrapper (data : Primitive)
   deriving DecidableEq
 
 structure Obj where
@@ -274,12 +470,14 @@ structure Obj where
   /-- [[Extensible]]. Whether the object is sealed or frozen follows from this and its descriptors
   (`Obj.testIntegrity`). -/
   extensible : Bool := true
-  /-- Internal Promise state, independent of ordinary properties. -/
-  promise : Option PromiseSlot := none
   /-- Once enumerated, record changes to the prototype, own keys or their enumerability. -/
   forInRevision : Option Nat := none
   /-- Revisions attached to a private `for-in` key table, in prototype-chain order. -/
   forInSnapshot : List Nat := []
+
+@[simp] def ObjKind.strictArguments? : ObjKind → Bool
+  | .strictArguments => true
+  | _ => false
 
 @[simp] def ObjKind.array? : ObjKind → Bool
   | .array => true
@@ -317,8 +515,13 @@ structure Obj where
   | .generator start => some start
   | _ => none
 
+@[simp] def ObjKind.promise? : ObjKind → Option PromiseSlot
+  | .promise slot => some slot
+  | _ => none
+
 /-! Slot views of `Obj.kind`. They are reducible, so a structure update that keeps `kind` keeps them by `rfl`. -/
 
+abbrev Obj.strictArguments (o : Obj) : Bool := o.kind.strictArguments?
 abbrev Obj.array (o : Obj) : Bool := o.kind.array?
 abbrev Obj.integerView (o : Obj) : Option IntegerView := o.kind.integerView?
 abbrev Obj.regexp (o : Obj) : Option RegExpData := o.kind.regexp?
@@ -328,6 +531,7 @@ abbrev Obj.mapData (o : Obj) : Option (List (SetKey × Val)) := o.kind.mapData?
 abbrev Obj.mapValueCursor (o : Obj) : Option MapValueCursor := o.kind.mapValueCursor?
 abbrev Obj.proxy (o : Obj) : Option ProxySlots := o.kind.proxy?
 abbrev Obj.generator (o : Obj) : Option SuspendedStart := o.kind.generator?
+abbrev Obj.promise (o : Obj) : Option PromiseSlot := o.kind.promise?
 
 inductive IntegrityLevel where
   | sealed
@@ -369,6 +573,28 @@ def Obj.withMapValueCursor (cursor : MapValueCursor) (o : Obj) : Obj :=
 @[simp] theorem Obj.withMapValueCursor_proxy (c : MapValueCursor) (o : Obj) :
     (o.withMapValueCursor c).proxy = o.proxy := by
   unfold Obj.withMapValueCursor; split <;> simp_all
+
+/-- Update the slot of an object that is already a Promise; any other object is left alone. -/
+def Obj.mapPromise (f : PromiseSlot → PromiseSlot) (o : Obj) : Obj :=
+  match o.kind with
+  | .promise slot => { o with kind := .promise (f slot) }
+  | _ => o
+
+@[simp] theorem Obj.mapPromise_proto (f : PromiseSlot → PromiseSlot) (o : Obj) :
+    (o.mapPromise f).proto = o.proto := by
+  unfold Obj.mapPromise; split <;> rfl
+
+@[simp] theorem Obj.mapPromise_props (f : PromiseSlot → PromiseSlot) (o : Obj) :
+    (o.mapPromise f).props = o.props := by
+  unfold Obj.mapPromise; split <;> rfl
+
+@[simp] theorem Obj.mapPromise_integerView (f : PromiseSlot → PromiseSlot) (o : Obj) :
+    (o.mapPromise f).integerView = o.integerView := by
+  unfold Obj.mapPromise; split <;> simp_all
+
+@[simp] theorem Obj.mapPromise_proxy (f : PromiseSlot → PromiseSlot) (o : Obj) :
+    (o.mapPromise f).proxy = o.proxy := by
+  unfold Obj.mapPromise; split <;> simp_all
 
 def Obj.forInShape (o : Obj) : List (PropertyKey × Bool) :=
   o.props.map fun (key, property) => (key, property.enumerable)

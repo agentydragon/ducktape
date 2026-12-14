@@ -66,3 +66,27 @@ func TestIdleRepairWakesWorkersOnlyForNewDeadlines(t *testing.T) {
 	check("idle PR", true, pulls)
 	check("already scheduled PR", false, pulls)
 }
+
+func TestAccessWatchWakesOnlyTheBoundRepository(t *testing.T) {
+	g := newGitHubFixture(t)
+	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
+	fork := g.fork(42)
+	grant := g.grant(t, g.installation+1, fork)
+
+	// A separate subscription follows the contributor repository directly.
+	other := g
+	other.repository, other.installation = fork.ID, grant.InstallationID
+	source := other.source(githubmodel.CommitSubject{SHA: commitA})
+	source.Repository = fork.Name
+	direct := other.followIn(t, "direct", source, "commit")
+	observe := testwakeups.ObserveKeys(t, g.db, g.databaseURL, wakeup.SubscriptionChannel, pr.SessionID, direct.SessionID)
+	for _, query := range []string{
+		`UPDATE github_repository_access SET checked_at = now() WHERE app_id = $1 AND installation_id = $2`,
+		`UPDATE github_installation SET generation = generation + 1 WHERE app_id = $1 AND installation_id = $2`,
+	} {
+		woken := observe(func() { postgres.Exec(t, g.db, query, g.app, grant.InstallationID) })
+		if woken[pr.SessionID] || !woken[direct.SessionID] {
+			t.Errorf("%s woke %v, want only the direct subscription", query, woken)
+		}
+	}
+}

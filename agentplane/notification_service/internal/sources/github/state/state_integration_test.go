@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -156,7 +155,6 @@ func TestFreshRefreshesSkipTheGitHubLock(t *testing.T) {
 	base := g.validate(t, g.access())
 	checks := CommitRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: subject, Event: githubmodel.EventCheckRun}
 	reviews := ReviewRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: subject}
-	fences := []AccessFence{base}
 
 	for _, key := range []RefreshKey{checks, reviews} {
 		if lease, err := g.state.Acquire(ctx, key); err != nil || lease != nil {
@@ -171,21 +169,21 @@ func TestFreshRefreshesSkipTheGitHubLock(t *testing.T) {
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: strings.Repeat("b", 40),
 		State: githubmodel.PullRequestClosed, Mergeability: githubmodel.MergeabilityUnknown,
 	}
-	if err := g.state.CompleteSubject(ctx, *prLease, fences, SubjectObservation{PullRequest: &pr}); err != nil {
+	if err := g.state.CompleteSubject(ctx, *prLease, base, SubjectObservation{PullRequest: &pr}); err != nil {
 		t.Fatal(err)
 	}
 	checkLease, err := g.state.Acquire(ctx, checks)
 	if err != nil || checkLease == nil {
 		t.Fatalf("check lease = %v, %v", checkLease, err)
 	}
-	if err := g.state.CompleteCheckRuns(ctx, *checkLease, fences, nil); err != nil {
+	if err := g.state.CompleteCheckRuns(ctx, *checkLease, base, nil); err != nil {
 		t.Fatal(err)
 	}
 	reviewLease, err := g.state.Acquire(ctx, reviews)
 	if err != nil || reviewLease == nil {
 		t.Fatalf("review lease = %v, %v", reviewLease, err)
 	}
-	if err := g.state.CompleteReviews(ctx, *reviewLease, fences, nil); err != nil {
+	if err := g.state.CompleteReviews(ctx, *reviewLease, base, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -265,12 +263,12 @@ func TestSubjectRefreshIsNotRecordedUnderAGrantThatMovedOn(t *testing.T) {
 	g.invalidateInstallation(t)
 
 	// The subject's lease died with the installation's event, and the fence it read under is no longer good.
-	requireDeferred(t, g.state.CompleteSubject(t.Context(), *lease, []AccessFence{base}, SubjectObservation{}))
+	requireDeferred(t, g.state.CompleteSubject(t.Context(), *lease, base, SubjectObservation{}))
 	lease, err = g.state.Acquire(t.Context(), subject)
 	if err != nil || lease == nil {
 		t.Fatalf("lease = %v, %v", lease, err)
 	}
-	requireDeferred(t, g.state.CompleteSubject(t.Context(), *lease, []AccessFence{base}, SubjectObservation{Revisions: []githubmodel.HeadRevision{{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA}}}))
+	requireDeferred(t, g.state.CompleteSubject(t.Context(), *lease, base, SubjectObservation{PullRequest: &githubmodel.PullRequestObservation{HeadSHA: commitA}}))
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_subject_revision WHERE repository_id = $1`, g.repository); got != 0 {
 		t.Errorf("%d revisions recorded under a stale fence, want none", got)
 	}
@@ -289,7 +287,7 @@ func TestPullRequestObservationMayAdvanceItsSubjectGeneration(t *testing.T) {
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: strings.Repeat("b", 40),
 		State: githubmodel.PullRequestClosed, Mergeability: githubmodel.MergeabilityUnknown,
 	}
-	if err := g.state.CompleteSubject(t.Context(), *refresh, []AccessFence{base}, SubjectObservation{
+	if err := g.state.CompleteSubject(t.Context(), *refresh, base, SubjectObservation{
 		PullRequest: &observation,
 	}); err != nil {
 		t.Fatalf("completing a changed pull request observation: %v", err)
@@ -343,7 +341,7 @@ func TestSharedFailureFieldsAreConstrained(t *testing.T) {
 	}
 }
 
-func TestStatusNamesTheGrantsAHeadInAForkAdds(t *testing.T) {
+func TestStatusReportsOnlyTheBoundRepositoryAccess(t *testing.T) {
 	g := newFixture(t)
 	subject := g.subject(t, 7)
 	status := g.status(t, subject)
@@ -356,9 +354,6 @@ func TestStatusNamesTheGrantsAHeadInAForkAdds(t *testing.T) {
 
 	forkRepository := g.fork(1000)
 	fork := g.grant(t, g.installation+1, forkRepository)
-	// A grant on a repository that holds no revision of the subject is not the subject's.
-	g.grant(t, g.installation+2, g.fork(2000))
-	g.addRevisions(t, subject, githubmodel.HeadRevision{Repository: forkRepository, SHA: commitA})
 	g.validate(t, g.access())
 	forkLease, err := g.state.Acquire(t.Context(), fork)
 	if err != nil || forkLease == nil {
@@ -366,19 +361,12 @@ func TestStatusNamesTheGrantsAHeadInAForkAdds(t *testing.T) {
 	}
 
 	status = g.status(t, subject)
-	var keys []AccessKey
-	for _, access := range status.Access {
-		keys = append(keys, access.Key)
+	if len(status.Access) != 1 || status.Access[0].Key != g.access() {
+		t.Fatalf("grants = %+v, want only the bound repository", status.Access)
 	}
-	if want := []AccessKey{g.access(), fork}; !slices.Equal(keys, want) {
-		t.Fatalf("grants = %+v, want %+v in repository order", keys, want)
-	}
-	base, forked := status.Access[0], status.Access[1]
+	base := status.Access[0]
 	if !base.CurrentlyValid || base.CheckedAt == nil || base.ValidUntil == nil || base.LastSuccessAt == nil {
 		t.Errorf("validated grant reads as %+v", base)
-	}
-	if forked.CurrentlyValid || forked.RefreshingUntil == nil {
-		t.Errorf("grant being refreshed reads as %+v, want it leased and not valid", forked)
 	}
 
 	// A subject's failure is projected with when it will be tried again, and ends with the next success.
@@ -430,4 +418,112 @@ func TestAccessRequiresCurrentInstallationGeneration(t *testing.T) {
 	}
 	invalidate()
 	requireDeferred(t, g.state.CompleteAccess(t.Context(), *lease, nil))
+}
+
+func TestCommentRefreshFencesChangedAccessAndParents(t *testing.T) {
+	g := newFixture(t)
+	ctx := t.Context()
+	subject := g.subject(t, 7)
+	fence := g.validate(t, g.access())
+	key := CommentRefreshKey{
+		ReviewRefreshKey: ReviewRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: subject},
+		Event:            githubmodel.EventIssueComment,
+	}
+	if claim, err := g.state.Acquire(ctx, key); claim != nil || err != nil {
+		t.Fatalf("missing parent: %v, %v", claim, err)
+	}
+	parent, err := g.state.Acquire(ctx, subject)
+	if err != nil || parent == nil {
+		t.Fatalf("subject lease: %v, %v", parent, err)
+	}
+	pr := githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: strings.Repeat("b", 40), State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown}
+	if err := g.state.CompleteSubject(ctx, *parent, fence, SubjectObservation{PullRequest: &pr}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := g.state.Acquire(ctx, key)
+	if err != nil || first == nil {
+		t.Fatalf("comment lease: %v, %v", first, err)
+	}
+	requireDeferredAcquire(t, g, key)
+	key.Event = githubmodel.EventPullRequestReviewComment
+	other, err := g.state.Acquire(ctx, key)
+	if err != nil || other == nil {
+		t.Fatalf("independent inline lease: %v, %v", other, err)
+	}
+	at := time.Now().UTC()
+	comments := []githubmodel.CommentObservation{{ID: 1, CreatedAt: at, UpdatedAt: at, Body: "feedback"}}
+	postgres.Exec(t, g.db, `UPDATE github_subject SET generation = generation + 1`)
+	_, err = g.state.CompleteComments(ctx, *first, fence, time.Time{}, comments)
+	requireDeferred(t, err)
+	postgres.Exec(t, g.db, `UPDATE github_comment_refresh SET last_success_at = now() WHERE event='issue_comment'`)
+	g.invalidateInstallation(t)
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_comment_refresh WHERE event='issue_comment'
+        AND last_success_at IS NOT NULL AND next_attempt <= now() AND claim IS NULL`); got != 1 {
+		t.Fatal("installation change must revoke the lease and schedule a read without losing the comment cursor")
+	}
+	_, err = g.state.CompleteComments(ctx, *other, fence, time.Time{}, comments)
+	requireDeferred(t, err)
+	if n := postgres.Count(t, g.db, `SELECT count(*) FROM github_comment_event`); n != 0 {
+		t.Fatalf("stale refreshes stored %d comments", n)
+	}
+}
+
+func TestAPIWaitFollowsLeaseTakeoverAndBudgetScope(t *testing.T) {
+	g := newFixture(t)
+	ctx := t.Context()
+	acquire := func() RefreshLease {
+		t.Helper()
+		held, err := g.state.Acquire(ctx, g.access())
+		if err != nil || held == nil {
+			t.Fatalf("acquire access = %v, %v", held, err)
+		}
+		return *held
+	}
+	deferScope := func(held RefreshLease, installation int64) {
+		t.Helper()
+		if err := g.state.ReleaseDeferred(ctx, held, &RefreshDeferredError{budgetInstallation: &installation}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkWait := func(held RefreshLease, installation int64, want bool) {
+		t.Helper()
+		wait, err := g.state.FinishAPIWait(ctx, held, installation)
+		if err != nil || (wait > 0) != want {
+			t.Fatalf("installation %d wait = %v, %v, want sample = %v", installation, wait, err, want)
+		}
+	}
+
+	deferScope(acquire(), 0)
+	old := acquire()
+	checkWait(old, g.installation, false)
+	postgres.Exec(t, g.db, "UPDATE github_repository_access SET claim_until = now() - interval '1 second'")
+	current := acquire()
+	deferScope(old, g.installation)
+	checkWait(old, 0, false)
+	checkWait(current, 0, true)
+	checkWait(current, 0, false)
+	deferScope(current, g.installation)
+	next := acquire()
+	checkWait(next, 0, false)
+	checkWait(next, g.installation, true)
+}
+
+func TestAPIWaitDoesNotSpanSuccessByOlderWriter(t *testing.T) {
+	g := newFixture(t)
+	ctx := t.Context()
+	postgres.Exec(t, g.db, `UPDATE github_repository_access
+		SET api_wait_since = now() - interval '2 hours', last_success_at = now() - interval '1 hour'`)
+	held, err := g.state.Acquire(ctx, g.access())
+	if err != nil || held == nil {
+		t.Fatalf("acquire = %v, %v", held, err)
+	}
+	if wait, err := g.state.FinishAPIWait(ctx, *held, g.installation); err != nil || wait != 0 {
+		t.Fatalf("wait after a newer success = %v, %v", wait, err)
+	}
+	if err := g.state.ReleaseDeferred(ctx, *held, &RefreshDeferredError{budgetInstallation: &g.installation}); err != nil {
+		t.Fatal(err)
+	}
+	if count := postgres.Count(t, g.db, "SELECT count(*) FROM github_repository_access WHERE api_wait_since > last_success_at"); count != 1 {
+		t.Fatal("first denial after a newer success did not start a new wait")
+	}
 }

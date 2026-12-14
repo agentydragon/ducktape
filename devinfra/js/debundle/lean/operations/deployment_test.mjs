@@ -62,10 +62,12 @@ function split(deployment, flags = [], sourceText = entry) {
   return { status: run.status, verdict: JSON.parse(run.stdout), out, source };
 }
 
-test("Window startup models primitive logging; a preloaded replacement can throw in both entries", () => {
+test("Window startup preserves argument order and local effects across the split", () => {
   const program = `const marker = 7;
     let index = 0;
-    export const result = console.log(marker, ++index, ++index) === undefined;`;
+    export let observed;
+    function record(value, first, second) { observed = [value, first, second]; }
+    export const result = record(marker, ++index, ++index) === undefined;`;
   const { status, verdict, out, source } = split(first, [], program);
   assert.equal(status, 0, JSON.stringify(verdict));
   assert.equal(verdict.mode, "certified-startup");
@@ -75,59 +77,32 @@ test("Window startup models primitive logging; a preloaded replacement can throw
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.equal(verdict.hostPromises, undefined);
-  assert.equal(verdict.certificateStartup.modeledConsoleLog, "primitive-output-then-undefined");
+  assert.ok(existsSync(path.join(out, "marker.mjs")));
   const original = observeModule(source);
-  assert.deepEqual(original, { output: "7 1 2\n", exports: { result: true } });
+  assert.deepEqual(original, { output: "", exports: { observed: [7, 1, 2], result: true } });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+});
 
-  const preload = path.join(path.dirname(source), "replace-log.mjs");
-  writeFileSync(preload, "console.log = () => { throw new RangeError(); };");
-  for (const file of [source, path.join(out, "entry.mjs")]) {
-    assert.deepEqual(observeModule(file, preload), { output: "", error: "RangeError" });
+test("neither a Window deployment nor its startup identities supply a console", () => {
+  for (const [deployment, flags, world] of [
+    [first, [], "deployment"],
+    [undefined, ["--host-promise", "window-startup"], "reference"],
+  ]) {
+    for (const [receiver, missing] of [
+      ["console", { kind: "binding", name: "console" }],
+      ["window.console", { kind: "property", receiver: "window", key: "console" }],
+    ]) {
+      const { status, verdict, out } = split(deployment, flags, `const marker = 7; ${receiver}.log(marker);`);
+      assert.equal(status, 1, JSON.stringify(verdict));
+      assert.equal(verdict.status, "rejected");
+      assert.equal(verdict.reference.world, world);
+      assert.equal(verdict.reference.end, "stopped");
+      assert.deepEqual(verdict.reference.unansweredHostRef, missing);
+      assert.equal(verdict.certificateStartup, undefined);
+      assert.equal(existsSync(out), false);
+    }
   }
 });
-
-test("Window identities alone do not supply the primitive logger", () => {
-  const { status, verdict, out } = split(
-    undefined,
-    ["--host-promise", "window-startup"],
-    "const marker = 7; console.log(marker);"
-  );
-  assert.equal(status, 1, JSON.stringify(verdict));
-  assert.equal(verdict.reference.world, "reference");
-  assert.equal(verdict.reference.end, "stopped");
-  assert.match(verdict.reference.reason, /console\.log/);
-  assert.equal(verdict.certificateStartup, undefined);
-  assert.equal(existsSync(out), false);
-});
-
-test("a throwing replacement cannot inherit Window logging behavior", () => {
-  const program = `const marker = 7;
-    console.log = () => { throw new RangeError(); };
-    console.log(marker);`;
-  const { status, verdict, out, source } = split(first, [], program);
-  assert.deepEqual(observeModule(source), { output: "", error: "RangeError" });
-  assert.equal(status, 1, JSON.stringify(verdict));
-  assert.equal(verdict.reference.end, "stopped");
-  assert.equal(verdict.reference.reason, "an object is written to a property of host value console");
-  assert.equal(verdict.certificateStartup, undefined);
-  assert.equal(existsSync(out), false);
-});
-
-for (const [call, reason] of [
-  ["console.log(marker)", "console.log requires primitive arguments"],
-  ['console.log("%s", 1)', "console.log with a format string"],
-  ["(0, console.log)(1)", "unimplemented host function console.log"],
-]) {
-  test("Window stops at " + call, () => {
-    const { status, verdict, out } = split(first, [], `const marker = [1]; ${call}; export { marker };`);
-    assert.equal(status, 1, JSON.stringify(verdict));
-    assert.equal(verdict.reference.end, "stopped");
-    assert.equal(verdict.reference.reason, reason);
-    assert.equal(verdict.certificateStartup, undefined);
-    assert.equal(existsSync(out), false);
-  });
-}
 
 test("the same bundle completes in two configured Windows", () => {
   for (const deployment of [first, second]) {
@@ -141,6 +116,20 @@ test("the same bundle completes in two configured Windows", () => {
     assert.deepEqual(verdict.deployment, deployment);
     assert.equal(verdict.hostPromises, undefined);
     assert.ok(existsSync(path.join(out, "marker.mjs")));
+  }
+});
+
+test("the bare global object cannot replace Window aliases, even in dead code", () => {
+  for (const flags of [
+    ["--host-promise", "ecmascript-global"],
+    ["--host-promise", "window-startup", "--host-promise", "ecmascript-global"],
+    ["--reference-string-compilation", "--host-promise", "ecmascript-global", "--host-promise", "ecmascript"],
+  ]) {
+    const { status, verdict, out } = split(first, flags, "const marker = 1; export { marker };");
+    assert.equal(status, 1);
+    assert.match(verdict.reason, /ecmascript-global.*(Window deployment|window-startup)/);
+    assert.equal(verdict.reference, undefined);
+    assert.equal(existsSync(out), false);
   }
 });
 
@@ -430,6 +419,7 @@ test("invalid and unknown deployment fields are refused before publication", () 
       { ...first, features: { openFilePicker: false, windowPresence: { showOpenFilePicker: true } } },
       /features\.windowPresence\.showOpenFilePicker/,
     ],
+    [{ ...first, features: { stringCompilation: true } }, /features\.stringCompilation/],
     [{ ...first, now: [123] }, /deployment\.now/],
   ]) {
     const { status, verdict, out } = split(deployment);
@@ -512,15 +502,6 @@ test("host promises cannot override deployment observations, even before a probe
   const probe = 'const marker = 1; if (typeof Worker !== "undefined") throw 1; export { marker };';
   const dead = "const marker = 1; export { marker };";
   for (const [deployment, flags, program, reason] of [
-    [first, ["--host-promise", "typeof-undefined:console"], dead, /contradicts deployment: typeof console/],
-    [first, ["--host-promise", "window-property-undefined:console"], dead, /contradicts deployment: window\.console/],
-    [
-      { ...first, features: { windowPresence: { console: false } } },
-      [],
-      dead,
-      /console: present in the Window profile/,
-    ],
-    [{ ...first, startup: { undefinedGlobals: ["console"] } }, [], dead, /console has a non-undefined startup binding/],
     [second, worker, probe, /typeof Worker/],
     [second, ["--placement-only", ...worker], dead, /typeof Worker/],
     [second, ["--host-promise", "window-property-undefined:devicePixelRatio"], dead, /window\.devicePixelRatio/],
@@ -543,5 +524,54 @@ test("host promises cannot override deployment observations, even before a probe
     assert.equal(status, 0, JSON.stringify(verdict));
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     assert.ok(verdict.hostPromises.some(({ id }) => id === worker[1]));
+  }
+});
+
+function compile(stringCompilation, body) {
+  const features = stringCompilation ? { stringCompilation } : {};
+  return split(
+    { version: 1, profile: "window", features },
+    ["--host-promise", "ecmascript"],
+    `const marker = 7;\nconst F = Function;\n${body}`
+  );
+}
+
+test("a Window that allows string compilation runs closed Function bodies against the Window", () => {
+  const { status, verdict } = compile(
+    "allowed",
+    `const read = F("return this");
+    const owner = { read };
+    const first = new F("");
+    if (read() !== window || owner.read() !== owner || first === new F("") || first() !== undefined) throw 1;
+    export const allowsEval = typeof first === "function";`
+  );
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("a Window that blocks string compilation throws a catchable error before any function exists", () => {
+  const { status, verdict } = compile(
+    "blocked",
+    `let allowsEval = true;
+    try { new F(""); } catch (_) { allowsEval = false; }
+    if (allowsEval) throw 1;
+    export { allowsEval };`
+  );
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "normal");
+});
+
+test("string compilation stops startup when it is undeclared or outside the modeled cases", () => {
+  for (const [policy, body, reason] of [
+    [undefined, 'try { new F(""); } catch (_) {}', /unimplemented host constructor %Function%/],
+    ["allowed", 'F("return 1");', /unimplemented host function %Function%/],
+    ["blocked", "try { F({ toString() { return ''; } }); } catch (_) {}", /coerces a non-string argument/],
+  ]) {
+    const { status, verdict, out } = compile(policy, body);
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.equal(verdict.reference.end, "stopped");
+    assert.match(verdict.reference.reason, reason);
+    assert.equal(existsSync(out), false);
   }
 });

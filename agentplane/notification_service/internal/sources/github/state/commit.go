@@ -26,19 +26,6 @@ type CommitRefreshKey struct {
 	Event          githubmodel.EventName
 }
 
-// InstallationFor selects the same grant for the API read and the stored facts.
-// The base uses the subscription's installation. Fork grants arrive in installation order.
-func (k CommitRefreshKey) InstallationFor(repositoryID int64, fences []AccessFence) (int64, bool) {
-	for _, fence := range fences {
-		key := fence.Key
-		if key.AppID == k.AppID && key.RepositoryID == repositoryID &&
-			(repositoryID != k.Subject.RepositoryID || key.InstallationID == k.InstallationID) {
-			return key.InstallationID, true
-		}
-	}
-	return 0, false
-}
-
 func (k CommitRefreshKey) refresh() (lease.Table, []any) {
 	return commitRefresh, []any{k.AppID, k.InstallationID, k.Subject.RepositoryID, "pull_request", k.Subject.Key, string(k.Event)}
 }
@@ -61,39 +48,6 @@ func (k CommitRefreshKey) validate() error {
 		return model.Invalid("commit observation refresh event must be check_run or status")
 	}
 	return nil
-}
-
-// CommitTargets returns only repositories that hold the current PR head SHA. Historical head revisions are
-// retained for delayed webhook matching, but are not polled as part of current commit observation recovery.
-func (g *State) CommitTargets(ctx context.Context, subject SubjectKey) ([]githubmodel.HeadRevision, error) {
-	return commitTargets(ctx, g.db, subject)
-}
-
-func commitTargets(ctx context.Context, q Querier, subject SubjectKey) ([]githubmodel.HeadRevision, error) {
-	if subject.Kind != "pull_request" || subject.RepositoryID <= 0 {
-		return nil, model.Invalid("commit observation targets need a pull request subject")
-	}
-	rows, err := q.QueryContext(ctx, `
-		SELECT DISTINCT r.head_repository_id, h.full_name, r.sha
-		FROM github_pull_request p
-		JOIN github_subject_revision r ON r.repository_id = p.repository_id AND r.kind = 'pull_request'
-			AND r.subject_key = p.number::text AND r.sha = p.head_sha
-		JOIN github_repository h ON h.repository_id = r.head_repository_id
-		WHERE p.repository_id = $1 AND p.number = $2
-		ORDER BY r.head_repository_id, r.sha`, subject.RepositoryID, subject.Key)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var targets []githubmodel.HeadRevision
-	for rows.Next() {
-		var target githubmodel.HeadRevision
-		if err := rows.Scan(&target.Repository.ID, &target.Repository.Name, &target.SHA); err != nil {
-			return nil, err
-		}
-		targets = append(targets, target)
-	}
-	return targets, rows.Err()
 }
 
 type githubCheckRunEventPayload struct {
@@ -230,11 +184,9 @@ func invalidateGitHubCommitForRevision(ctx context.Context, tx transaction.Tx, a
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE github_commit_refresh c
 		SET generation = generation + 1, claim = NULL, claim_until = NULL
-		WHERE c.app_id = $1 AND c.event = $4 AND c.claim IS NOT NULL AND EXISTS (
-			SELECT 1 FROM github_subject_revision r JOIN github_pull_request p
-				ON p.repository_id = r.repository_id AND p.number::text = r.subject_key
-			WHERE r.repository_id = c.repository_id AND r.kind = c.subject_kind AND r.subject_key = c.subject_key
-				AND r.head_repository_id = $2 AND r.sha = $3 AND p.head_sha = $3)`,
+		WHERE c.app_id = $1 AND c.repository_id = $2 AND c.event = $4 AND c.claim IS NOT NULL AND EXISTS (
+			SELECT 1 FROM github_pull_request p
+			WHERE p.repository_id = c.repository_id AND p.number::text = c.subject_key AND p.head_sha = $3)`,
 		appID, repositoryID, sha, string(event))
 	return err
 }

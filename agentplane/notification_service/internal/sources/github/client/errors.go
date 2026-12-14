@@ -26,7 +26,7 @@ func (e *AccessError) Error() string {
 }
 
 // NotInstalledError is the App's installation lookup returning 404 for a repository. It is an AccessError for
-// errors.As, and a caller may tolerate it where the repository is optional, such as a pull request's fork.
+// errors.As.
 type NotInstalledError struct {
 	AccessError
 }

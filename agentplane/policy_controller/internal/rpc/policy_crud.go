@@ -170,7 +170,11 @@ func createPolicy[O policyObject](ctx context.Context, s *Service, kind identity
 }
 
 func (s *Service) UpdatePolicySet(ctx context.Context, request *policypb.UpdatePolicySetRequest) (*policypb.UpdatePolicySetResponse, error) {
-	desired, err := s.policySetSpec(request.GetName(), request.GetSpec())
+	name, err := s.recordName(ctx, identitystore.Set, request.GetName(), request.GetRecordUid())
+	if err != nil {
+		return nil, err
+	}
+	desired, err := s.policySetSpec(name, request.GetSpec())
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +198,11 @@ func (s *Service) UpdatePolicySet(ctx context.Context, request *policypb.UpdateP
 }
 
 func (s *Service) UpdatePolicyBinding(ctx context.Context, request *policypb.UpdatePolicyBindingRequest) (*policypb.UpdatePolicyBindingResponse, error) {
-	desired, err := s.policyBindingSpec(request.GetName(), request.GetSpec())
+	name, err := s.recordName(ctx, identitystore.Binding, request.GetName(), request.GetRecordUid())
+	if err != nil {
+		return nil, err
+	}
+	desired, err := s.policyBindingSpec(name, request.GetSpec())
 	if err != nil {
 		return nil, err
 	}
@@ -460,9 +468,29 @@ func parseRecordUID(raw string) (uuid.UUID, error) {
 	return uid, nil
 }
 
+// recordName resolves omitted names by kind and UID. The transaction then
+// rechecks the UID before changing the record, just as for a named request.
+func (s *Service) recordName(ctx context.Context, kind identitystore.PolicyKind, name, raw string) (string, error) {
+	if name != "" {
+		return name, nil
+	}
+	if s.policies == nil {
+		return "", errPolicyDatabaseRequired
+	}
+	if _, err := parseRecordUID(raw); err != nil {
+		return "", err
+	}
+	record, err := s.policies.ReferencedSet(ctx, kind, raw)
+	return record.Name, policyError(ctx, err)
+}
+
 func (s *Service) deletePolicy(ctx context.Context, kind identitystore.PolicyKind, name, recordUID string) error {
 	if s.policies == nil {
 		return errPolicyDatabaseRequired
+	}
+	name, err := s.recordName(ctx, kind, name, recordUID)
+	if err != nil {
+		return err
 	}
 	if err := checkedPolicyName(name); err != nil {
 		return err
@@ -523,13 +551,10 @@ func validateBindingSpec(spec policyapi.PolicyBindingSpec) error {
 }
 
 func validateSubject(subject policyapi.Subject) error {
-	if subject.Identity == nil && subject.Namespace != "" && subject.Name != "" {
-		return nil
-	}
 	if subject.Identity != nil && subject.Identity.Name != "" && subject.Namespace == "" && subject.Name == "" {
 		return nil
 	}
-	return status.Error(codes.InvalidArgument, "subject must name one Identity or one ServiceAccount")
+	return status.Error(codes.InvalidArgument, "PolicyBinding subject must name only an Identity")
 }
 
 func validateRules(rules []policyapi.Rule) error {

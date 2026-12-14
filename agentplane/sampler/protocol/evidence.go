@@ -60,7 +60,7 @@ type ProviderEvidence interface {
 	Kind() eventpb.ExecutionProgress_Kind
 }
 
-// WireBytes are raw transport bytes, base64 in JSON so split UTF-8 sequences survive.
+// WireBytes holds one raw provider read. The journal stores these bytes as application/octet-stream.
 type WireBytes struct {
 	Bytes []byte `json:"bytes"`
 }

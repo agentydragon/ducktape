@@ -17,11 +17,13 @@ const tests = {
     return [id.name, init.left.value, init.operator, init.right.value];
   },
   semver: ({ semver }) => [semver.satisfies("1.2.3", "^1.0.0"), semver.satisfies("2.0.0", "^1.0.0")],
-  zod: ({ z }) => {
-    const schema = z.object({ name: z.string() });
-    return [schema.parse({ name: "sample" }), schema.safeParse({ name: 1 }).success];
-  },
+  zod: zodSmoke,
 };
+
+export function zodSmoke({ z }) {
+  const schema = z.object({ name: z.string() });
+  return [schema.parse({ name: "sample" }), schema.safeParse({ name: 1 }).success];
+}
 
 export async function smoke(name, modulePath) {
   try {

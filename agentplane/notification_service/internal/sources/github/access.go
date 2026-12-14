@@ -2,8 +2,6 @@ package github
 
 import (
 	"context"
-	"errors"
-	"log/slog"
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
@@ -24,29 +22,6 @@ func (p *Provider) access(ctx context.Context, repository string) (githubstate.A
 	return githubstate.AccessKey{AppID: p.appID, InstallationID: installation, RepositoryID: read.ID}, nil
 }
 
-type forkGrant struct {
-	access githubstate.AccessKey
-	name   string
-}
-
-// forkAccess is the App's access to the repository a pull request's head is in, or nil while the App is not
-// installed there: an installation on the base repository does not extend to a fork, so a fork the App cannot see
-// is left out, not an error. A suspended installation is an error.
-func (p *Provider) forkAccess(ctx context.Context, fork githubmodel.Repository) (*forkGrant, error) {
-	access, err := p.access(ctx, fork.Name)
-	var notInstalled *client.NotInstalledError
-	switch {
-	case errors.As(err, &notInstalled):
-		slog.WarnContext(ctx, "pull request fork is not covered", "fork", fork.Name)
-		return nil, nil
-	case err != nil:
-		return nil, err
-	case access.RepositoryID != fork.ID:
-		return nil, &client.SourceChangedError{Reason: "GitHub fork repository identity changed"}
-	}
-	return &forkGrant{access: access, name: fork.Name}, nil
-}
-
 // Authorize checks that the App can read the source, and returns the access it reads the source under: the
 // installation that covers the source's repository. It fails with the client's typed errors.
 func (p *Provider) Authorize(ctx context.Context, source githubmodel.Source) (githubstate.AccessKey, error) {
@@ -54,8 +29,7 @@ func (p *Provider) Authorize(ctx context.Context, source githubmodel.Source) (gi
 	if err != nil {
 		return githubstate.AccessKey{}, err
 	}
-	// Authorization checks the fork too, but never persists a grant or observation.
-	if _, _, err := p.readSubject(ctx, source.Repository, source.Subject, access); err != nil {
+	if _, err := p.readSubject(ctx, source.Repository, source.Subject, access); err != nil {
 		return githubstate.AccessKey{}, err
 	}
 	return access, nil
@@ -69,7 +43,7 @@ func (p *Provider) refreshAccess(ctx context.Context, key githubstate.AccessKey)
 		return githubstate.AccessFence{}, err
 	}
 	if lease != nil {
-		name, err := p.readAccess(p.budgetOperation(ctx), key)
+		name, err := p.readAccess(p.budgetOperation(ctx, *lease), key)
 		if err != nil {
 			return githubstate.AccessFence{}, p.refreshFailed(ctx, *lease, err)
 		}

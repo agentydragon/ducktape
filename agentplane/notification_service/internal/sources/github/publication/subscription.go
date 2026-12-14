@@ -46,7 +46,7 @@ func InitializeSubscriptionTx(ctx context.Context, tx transaction.Tx, id uuid.UU
 	if kind != "pull_request" {
 		return nil
 	}
-	if err := snapshotGitHubCommitObservations(ctx, tx, id, appID, installationID, repositoryID, kind, key, source); err != nil {
+	if err := snapshotGitHubCommitObservations(ctx, tx, id, appID, installationID, repositoryID, key, source); err != nil {
 		return err
 	}
 	return snapshotGitHubPRState(ctx, tx, id, appID, installationID, repositoryID, key, source)
@@ -62,10 +62,10 @@ const snapshotAccess = `
 // snapshotGitHubCommitObservations stores the current native state for current PR-head revisions at the
 // subscription's immutable creation boundary. New transitions have larger sequences and remain replayable.
 func snapshotGitHubCommitObservations(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, appID, installationID int64,
-	repositoryID int64, kind, key string, source githubmodel.Source,
+	repositoryID int64, key string, source githubmodel.Source,
 ) error {
 	selection := source.CommitObservationSelection()
-	args := githubfilters.Args{subscriptionID, appID, repositoryID, kind, key, installationID}
+	args := githubfilters.Args{subscriptionID, appID, repositoryID, key, installationID}
 	selected := args.CommitObservationClause("c", selection)
 	if selected == "" {
 		return nil
@@ -85,11 +85,9 @@ func snapshotGitHubCommitObservations(ctx context.Context, tx transaction.Tx, su
 				ORDER BY c.provider_id DESC
 			) AS attempt
 			FROM github_commit_current c
-			JOIN github_pull_request p ON p.repository_id = $3 AND p.number::text = $5 AND p.head_sha = c.head_sha
-			JOIN github_subject_revision r ON r.repository_id = $3 AND r.kind = $4 AND r.subject_key = $5
-				AND r.head_repository_id = c.repository_id AND r.sha = p.head_sha
+			JOIN github_pull_request p ON p.repository_id = $3 AND p.number::text = $4 AND p.head_sha = c.head_sha
 			`+snapshotAccess+`
-			WHERE c.app_id = $2 AND (c.repository_id != $3 OR c.installation_id = $6)
+			WHERE c.app_id = $2 AND c.repository_id = $3 AND c.installation_id = $5
 		) c
 		-- Apply the completed filter after choosing the newest attempt, so a rerun hides its old result.
 		WHERE c.attempt = 1 AND `+selected+`

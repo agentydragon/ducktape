@@ -901,8 +901,8 @@ fi
 func TestTerminalProgressFitsAndAligns(t *testing.T) {
 	var out bytes.Buffer
 	report := newReport(&out, &out, true, false, false)
-	report.addGitInventory(gitInventory{kind: gitWorktrees, total: 2})
-	report.addGitInventory(gitInventory{kind: gitBranches, total: 6})
+	report.addInventory(gitWorktrees, 2)
+	report.addInventory(gitBranches, 6)
 	report.gitInspected(gitFinding{kind: gitWorktrees, item: "a", verdict: candidate})
 	report.gitFinished(gitOutcome{kind: gitWorktrees, item: "a", status: removed})
 	for _, prune := range []bool{false, true} {
@@ -1020,7 +1020,7 @@ func TestProgressBarFitsWhenFatesRoundToFractionalCells(t *testing.T) {
 
 func TestInlineProgressViewResizesAndClearsWithBubbleTea(t *testing.T) {
 	report := newReport(io.Discard, io.Discard, false, false, false)
-	report.addGitInventory(gitInventory{kind: gitWorktrees, total: 2})
+	report.addInventory(gitWorktrees, 2)
 	report.gitInspected(gitFinding{kind: gitWorktrees, verdict: keep})
 	model := progressModel{frame: report.progressFrame("Workspace cleanup"), width: 80}
 	report.gitInspected(gitFinding{kind: gitWorktrees, verdict: candidate})
@@ -1067,7 +1067,7 @@ func TestProgressReportsActivePhaseBeforeInventory(t *testing.T) {
 
 func TestProgressActivityKeepsTableInPlace(t *testing.T) {
 	report := newReport(io.Discard, io.Discard, false, false, false)
-	report.addGitInventory(gitInventory{kind: gitBranches, total: 6})
+	report.addInventory(gitBranches, 6)
 	report.addInventory(repoCacheEntries, 9)
 	for _, width := range []int{30, 100} {
 		report.checkingPRs = 0

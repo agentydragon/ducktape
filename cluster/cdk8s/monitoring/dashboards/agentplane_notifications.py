@@ -10,6 +10,13 @@ _WEBHOOK = f"{_GITHUB}_webhook"
 _QUEUE = f"{_GITHUB}_receipt_queue"
 _PUBLICATION = f"{_QUEUE}_publication_seconds"
 _RECONCILIATION = "notification_github_subscription_reconciliation"
+_PR_API = f"{_GITHUB}_pr_"
+_PR_API_REQUESTS = f"{_PR_API}api_requests_total"
+_PR_API_RATE_LIMITS = f"{_PR_API}api_rate_limits_total"
+_PR_API_WAIT = f"{_PR_API}api_wait_seconds"
+_PR_REFRESH_OUTSTANDING = f"{_PR_API}refresh_outstanding"
+_PR_REFRESH_OLDEST_SUCCESS = f"{_PR_API}refresh_oldest_success_seconds"
+_PR_REFRESH_WITHOUT_SUCCESS = f"{_PR_API}refresh_without_success"
 _SHADOW = f"{_GITHUB}_shadow_pages_total"
 _ATTEMPTS = f"sum(increase({_WEBHOOK}_attempts_total{{{_JOB}}}[5m]))"
 _REFUSALS = f'sum(increase({_WEBHOOK}_failures_total{{{_JOB},reason=~"ingress_busy|admission_timeout"}}[5m]))'
@@ -37,7 +44,7 @@ def build_dashboard() -> dashboard.Dashboard:
     result = AgentplaneDashboard(
         "GitHub notifications",
         "agentplane-notifications",
-        "Follow GitHub deliveries through webhook admission, PostgreSQL, subscription wakeups and mailbox writes in staging.",
+        "Follow GitHub API budget decisions, refresh age, webhook admission, PostgreSQL, subscription wakeups and mailbox writes in staging.",
         "github",
         crosshair=True,
     )
@@ -266,5 +273,60 @@ def build_dashboard() -> dashboard.Dashboard:
         "short",
         "Estimated counts of completed queued receipts above each threshold. A receipt over 30 seconds counts in all three lines.",
         *[(_slower_than(seconds), f"Over {seconds} s") for seconds in (1, 10, 30)],
+    )
+    for decision_index, (outcome, label) in enumerate(
+        (
+            ("admitted", "Admitted requests"),
+            ("local_pacing", "Local pacing deferrals"),
+            ("github_backoff", "GitHub backoff deferrals"),
+        )
+    ):
+        for scope_index, (scope, scope_label) in enumerate((("app", "App"), ("installation", "Installation"))):
+            number = 24 + 2 * decision_index + scope_index
+            result.chart(
+                number,
+                f"Pull request API · {label} · {scope_label}",
+                "reqps",
+                f"Five-minute {label.lower()} rates for the {scope_label.lower()} scope, summed across replicas by resource.",
+                (
+                    f'sum by (resource) (rate({_PR_API_REQUESTS}{{{_JOB},scope="{scope}",outcome="{outcome}"}}[5m]))',
+                    "{{resource}}",
+                ),
+            )
+    result.chart(
+        30,
+        "GitHub rate-limit responses · 5 min",
+        "short",
+        "Actual GitHub responses that start or extend a provider block, summed across replicas by resource and scope. Includes responses with zero remaining quota. Local pacing decisions are not counted here.",
+        (f"sum by (resource, scope) (increase({_PR_API_RATE_LIMITS}{{{_JOB}}}[5m]))", "{{resource}} · {{scope}}"),
+    )
+    for offset, percentile in enumerate((50, 95, 99)):
+        result.chart(
+            31 + offset,
+            f"Pull request API budget wait · p{percentile}",
+            "s",
+            f"Five-minute p{percentile} of elapsed time from the first deferred request until a later admission for the shared refresh, including retries. Histogram bucket rates are summed across replicas before computing each percentile.",
+            (_quantile(_PR_API_WAIT, "resource", percentile=percentile), "{{resource}}"),
+        )
+    result.chart(
+        34,
+        "Pull request refresh work outstanding",
+        "short",
+        "Active selected refresh resources that are due, in flight or stale, grouped by resource. Replicas sample the same database, so the dashboard takes their maximum.",
+        (f"max by (resource) ({_PR_REFRESH_OUTSTANDING}{{{_JOB}}})", "{{resource}}"),
+    )
+    result.chart(
+        35,
+        "Age of oldest successful pull request refresh",
+        "s",
+        "Age of the oldest retained successful refresh across active selected resources, by resource. Replicas sample the same database, so the dashboard takes their maximum.",
+        (f"max by (resource) ({_PR_REFRESH_OLDEST_SUCCESS}{{{_JOB}}})", "{{resource}}"),
+    )
+    result.chart(
+        36,
+        "Pull request refreshes without a success",
+        "short",
+        "Active selected refresh resources with no retained successful refresh or with their last success invalidated, by resource. Replicas sample the same database, so the dashboard takes their maximum.",
+        (f"max by (resource) ({_PR_REFRESH_WITHOUT_SUCCESS}{{{_JOB}}})", "{{resource}}"),
     )
     return result.build()

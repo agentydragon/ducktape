@@ -92,7 +92,7 @@ with the value iteration kind. This model does not yet create key or entry itera
 def mapValues (receiver : Val) : M W Val := do
   let _ ← readMap receiver
   let .obj source := receiver | unknown "Map.values requires a modeled receiver"
-  let iterator ← alloc { proto := some mapIteratorProto, props := [], kind := .mapValueCursor ⟨some source, 0⟩ }
+  let iterator ← alloc { proto := some mapIteratorProto, props := [], kind := .mapValueCursor ⟨.map, some source, 0⟩ }
   pure (.obj iterator)
 
 def iteratorResult (value : Val) (done : Bool) : M W Val := do
@@ -100,16 +100,39 @@ def iteratorResult (value : Val) (done : Bool) : M W Val := do
     ("value", .data value true true true), ("done", .data (.bool done) true true true)] }
   pure (.obj result)
 
-/-- Resume the modeled [Map Iterator](https://tc39.es/ecma262/#sec-%mapiteratorprototype%.next).
-The model represents the iterator's suspended execution with a cursor. -/
-def mapIteratorNext (receiver : Val) : M W Val := do
-  let .obj a := receiver | throwErr .type "incompatible Map iterator receiver"
+/-- CreateArrayIterator for a saved Array.prototype.values. The source is
+live: reading or snapshotting elements here would miss later mutations. -/
+def arrayValues (receiver : Val) : M W Val := do
+  let .obj source := receiver | unknown "Array.values requires a modeled receiver"
+  let iterator ← alloc { proto := some arrayIteratorProto, props := [], kind := .mapValueCursor ⟨.array, some source, 0⟩ }
+  pure (.obj iterator)
+
+/-- Only answer array steps with an own length and an own data element.
+A hole can read a prototype getter, and an accessor can reenter the iterator. -/
+def valueAtCursor (brand : ValueIteratorBrand) (source : Addr) (index : Nat) : M W (Option Val) := do
+  match brand with
+  | .map =>
+    let entries ← readMap (.obj source)
+    return entries[index]?.map Prod.snd
+  | .array =>
+    let obj ← getNonProxyObj source
+    let some (.data (.num length) ..) := obj.props.lookup (.str "length")
+      | unknown "Array iterator needs a numeric length"
+    if !obj.array then return ← unknown "Array iterator needs an array"
+    if !(Float.ofNat (index + 1) ≤ length) then return none
+    let some (.data value ..) := obj.props.lookup (.str (toString index))
+      | unknown "Array iterator needs an own data element"
+    return some value
+
+/-- Resume a value iterator. Exhaustion permanently drops the source. -/
+def valueIteratorNext (brand : ValueIteratorBrand) (receiver : Val) : M W Val := do
+  let .obj a := receiver | throwErr .type "incompatible iterator receiver"
   let obj ← getNonProxyObj a
-  let some cursor := obj.mapValueCursor | throwErr .type "incompatible Map iterator receiver"
+  let some cursor := obj.mapValueCursor | throwErr .type "incompatible iterator receiver"
+  if cursor.brand ≠ brand then return ← throwErr .type "incompatible iterator receiver"
   let some source := cursor.source | iteratorResult .undef true
-  let entries ← readMap (.obj source)
-  match entries[cursor.index]? with
-  | some (_, value) =>
+  match ← valueAtCursor brand source cursor.index with
+  | some value =>
     modifyObj a (Obj.withMapValueCursor {cursor with index := cursor.index + 1})
     iteratorResult value false
   | none =>
@@ -155,10 +178,29 @@ def weakSetHas (receiver value : Val) : M W Val :=
   | .host _ => unknown "cannot determine the WeakSet brand of a host value"
   | _ => throwErr .type "incompatible WeakSet receiver"
 
+/-- [WeakSet.prototype.add](https://tc39.es/ecma262/#sec-weakset.prototype.add) checks the brand,
+then [CanBeHeldWeakly](https://tc39.es/ecma262/#sec-canbeheldweakly). Symbols that can be held
+weakly are not modeled keys. -/
+def weakSetAdd (receiver value : Val) : M W Val :=
+  match receiver with
+  | .obj address => do
+    let some keys := (← getNonProxyObj address).weakSetData | throwErr .type "incompatible WeakSet receiver"
+    match value with
+    | .obj key =>
+      if keys.contains key then pure receiver
+      else do
+        writeObj address fun o => {o with kind := .weakSet (keys ++ [key])}
+        pure receiver
+    | .symbol (.registered _) => throwErr .type "invalid value used in weak set"
+    | .host _ | .error .. | .symbol _ => unknown "WeakSet.add requires a represented key"
+    | _ => throwErr .type "invalid value used in weak set"
+  | .host _ => unknown "cannot determine the WeakSet brand of a host value"
+  | _ => throwErr .type "incompatible WeakSet receiver"
+
 /-- Synchronous methods of the modeled collections, identified by the function
 value read from the heap, independent of the property used to reach it. -/
 inductive CollectionCall where
-  | setAdd | setHas | setSize | mapHas | mapGet | mapSet | weakSetHas
+  | setAdd | setHas | setSize | mapHas | mapGet | mapSet | weakSetHas | weakSetAdd
 
 /-- Opaque host receivers and unrepresented Set additions go to the world.
 The operations themselves check collection brands and supported keys. -/
@@ -175,6 +217,7 @@ def CollectionCall.local? (name : String) (receiver : Val) (args : List Val) : O
     | "Map.prototype.get" => return .mapGet
     | "Map.prototype.set" => return .mapSet
     | "WeakSet.prototype.has" => return .weakSetHas
+    | "WeakSet.prototype.add" => return .weakSetAdd
     | _ => none
 
 def CollectionCall.run (op : CollectionCall) (receiver : Val) (args : List Val) : M W Val :=
@@ -186,6 +229,7 @@ def CollectionCall.run (op : CollectionCall) (receiver : Val) (args : List Val) 
   | .mapGet => CoreJS.mapGet receiver (args.headD .undef)
   | .mapSet => CoreJS.mapSet receiver (args.headD .undef) (args[1]?.getD .undef)
   | .weakSetHas => CoreJS.weakSetHas receiver (args.headD .undef)
+  | .weakSetAdd => CoreJS.weakSetAdd receiver (args.headD .undef)
 
 /-- A nullish input skips the adder lookup. Otherwise validate it before reading the iterable. -/
 def guardCollectionInput (kind : CollectionKind) (method : String) (iterable : Val)

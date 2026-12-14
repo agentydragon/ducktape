@@ -76,7 +76,11 @@ func TestWakeEnvironmentAppliesRequesterPolicyAtExpectedGeneration(t *testing.T)
 	}{
 		"execution Identity": {
 			request: func(execution auth.Identity) *environmentpb.WakeEnvironmentRequest {
-				return wakeRequest(4, identityRequester(execution.Name, execution.UID))
+				return &environmentpb.WakeEnvironmentRequest{
+					Environment:            &environmentpb.EnvironmentSelector{Uid: testSandboxUID},
+					ExpectedWakeGeneration: 4,
+					Requester:              &environmentpb.WakeEnvironmentRequest_RequesterIdentity{RequesterIdentity: &environmentpb.IdentitySelector{Uid: execution.UID}},
+				}
 			},
 			state: environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED, generationAfter: 5,
 		},

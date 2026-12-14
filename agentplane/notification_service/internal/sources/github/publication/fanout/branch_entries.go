@@ -14,17 +14,7 @@ import (
 // A branch-head observation is a current-state snapshot, not a reconstructed GitHub push. Per-subscription
 // checkpoints let an idle follower converge, while the stable version makes mailbox retries idempotent.
 func (r *Recording) readBranchHead(ctx context.Context, tx transaction.Tx) (page, error) {
-	subscriptionID, subject, fences := r.SubscriptionID, r.Subject, r.Fences
-	var appID int64
-	for _, fence := range fences {
-		if fence.Key.RepositoryID == subject.RepositoryID {
-			appID = fence.Key.AppID
-			break
-		}
-	}
-	if appID == 0 {
-		return page{}, errors.New("branch observation requires its repository access fence")
-	}
+	subscriptionID, subject, appID := r.SubscriptionID, r.Subject, r.Fence.Key.AppID
 	var version int64
 	var repository, branch string
 	var head, previous sql.NullString

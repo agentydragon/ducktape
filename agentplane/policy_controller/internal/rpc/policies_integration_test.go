@@ -166,6 +166,30 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	check(changed.GetPolicySet(), replacement)
 }
 
+func TestPolicyBindingRejectsServiceAccountWrites(t *testing.T) {
+	f := openPolicyFixture(t)
+	ctx := testContext(t)
+	if _, err := f.operator.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: "agent", Description: "bound"}); err != nil {
+		t.Fatal(err)
+	}
+	request := &policypb.CreatePolicyBindingRequest{Name: "standing", Spec: &resourcepb.PolicyBindingSpec{
+		Subject: &resourcepb.Subject{Namespace: "agents", Name: "agent"}, PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}},
+	}}
+	_, err := f.provider.CreatePolicyBinding(ctx, request)
+	wantCode(t, "ServiceAccount subject", err, codes.InvalidArgument)
+	legacy := request.Spec.Subject
+	request.Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent"}}
+	created, err := f.provider.CreatePolicyBinding(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Spec.Subject = legacy
+	_, err = f.provider.UpdatePolicyBinding(ctx, &policypb.UpdatePolicyBindingRequest{
+		Name: request.Name, RecordUid: created.GetBinding().GetIdentity().GetUid(), Spec: request.Spec,
+	})
+	wantCode(t, "retarget to ServiceAccount", err, codes.InvalidArgument)
+}
+
 func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := testContext(t)
@@ -227,14 +251,14 @@ func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
 	}
 	request.Spec.PolicySetRefs = []*resourcepb.SetReference{{Name: "other"}}
 	changed, err := f.provider.UpdatePolicyBinding(ctx, &policypb.UpdatePolicyBindingRequest{
-		Name: request.Name, RecordUid: uid, Spec: request.Spec,
+		RecordUid: uid, Spec: request.Spec,
 	})
 	if err != nil || changed.GetBinding().GetIdentity().GetUid() != uid || changed.GetBinding().GetGeneration() != 2 {
 		t.Fatalf("binding update = %v, %v", changed, err)
 	}
 	_, err = f.sandboxController.ReportPolicyBindingCondition(ctx, report)
 	wantCode(t, "stale reader generation", err, codes.Aborted)
-	if _, err := f.provider.DeletePolicyBinding(ctx, &policypb.DeletePolicyBindingRequest{Name: request.Name, RecordUid: uid}); err != nil {
+	if _, err := f.provider.DeletePolicyBinding(ctx, &policypb.DeletePolicyBindingRequest{RecordUid: uid}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -285,7 +309,7 @@ func TestGrantAndIdentityDeletionFenceAcrossReplicas(t *testing.T) {
 
 func TestLauncherBindingReplayUsesPinnedReferences(t *testing.T) {
 	stored := policyapi.PolicyBindingSpec{
-		Subject:       policyapi.Subject{Namespace: "agents", Name: "launcher"},
+		Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "launcher", UID: uuid.NewString()}},
 		PolicySetRefs: []policyapi.SetReference{{Name: "target.launcher", UID: uuid.NewString()}},
 	}
 	previous := stored.DeepCopy()
@@ -298,17 +322,31 @@ func TestLauncherBindingReplayUsesPinnedReferences(t *testing.T) {
 	}
 }
 
+func (f policyFixture) launcherIdentity(t *testing.T, name string) string {
+	t.Helper()
+	result, err := f.operator.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: name, Description: "launch"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result.GetIdentity().GetIdentity().GetUid()
+}
+
 func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 	sandbox := &sandboxRecord{namespace: policyNS, name: "target", uid: uuid.NewString()}
 	f := openPolicyFixture(t, sandbox)
 	ctx := testContext(t)
 	request := &policypb.PutSandboxLauncherGrantRequest{
 		SandboxName: sandbox.name, SandboxUid: sandbox.uid,
-		Subject: &resourcepb.Subject{Namespace: "agents", Name: "launcher"}, Grants: []string{"run_arbitrary_action"},
+		Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "launcher"}}, IdentityUid: f.launcherIdentity(t, "launcher"), Grants: []string{"run_arbitrary_action"},
 	}
 	_, err := f.actions.PutSandboxLauncherGrant(ctx, request)
 	wantCode(t, "unsupported launcher grant", err, codes.InvalidArgument)
 	request.Grants = []string{"submit_input", "send_message", "create_session"}
+	legacy := proto.CloneOf(request)
+	legacy.Subject = &resourcepb.Subject{Namespace: "agents", Name: "launcher"}
+	legacy.IdentityUid = ""
+	_, err = f.actions.PutSandboxLauncherGrant(ctx, legacy)
+	wantCode(t, "ServiceAccount launcher", err, codes.InvalidArgument)
 	if _, err := f.actions.PutSandboxLauncherGrant(ctx, request); err != nil {
 		t.Fatal(err)
 	}
@@ -318,12 +356,13 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 		t.Fatalf("launcher rules = %v, %v", current, err)
 	}
 	retry, err := f.provider.GetPolicyBinding(ctx, &policypb.GetPolicyBindingRequest{Name: "target.launcher"})
-	if err != nil || retry.GetBinding().GetSpec().GetSubject().GetName() != "launcher" {
+	if err != nil || retry.GetBinding().GetSpec().GetSubject().GetIdentity().GetName() != "launcher" || retry.GetBinding().GetSubjectIdentityUid() != request.IdentityUid {
 		t.Fatalf("launcher binding = %v, %v", retry, err)
 	}
 	// Neither a changed principal nor a subset of the original operations is a replay.
 	changed := proto.CloneOf(request)
-	changed.Subject.Name = "other"
+	changed.Subject.Identity.Name = "other"
+	changed.IdentityUid = f.launcherIdentity(t, "other")
 	_, err = f.actions.PutSandboxLauncherGrant(ctx, changed)
 	wantCode(t, "different launcher", err, codes.AlreadyExists)
 	changed = proto.CloneOf(request)
@@ -612,15 +651,8 @@ func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
 	sandbox := &sandboxRecord{namespace: policyNS, name: "target", uid: uuid.NewString(), identity: "child"}
 	f := openPolicyFixture(t, sandbox)
 	ctx := testContext(t)
-	create := func(name string) string {
-		result, err := f.operator.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: name, Description: "launch"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return result.GetIdentity().GetIdentity().GetUid()
-	}
-	req := &policypb.PutSandboxLauncherGrantRequest{SandboxName: sandbox.name, SandboxUid: sandbox.uid, Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "parent"}}, IdentityUid: create("parent"), ExecutionIdentityUid: uuid.NewString(), Grants: []string{"session_control", "session_create"}}
-	child := create("child")
+	req := &policypb.PutSandboxLauncherGrantRequest{SandboxName: sandbox.name, SandboxUid: sandbox.uid, Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "parent"}}, IdentityUid: f.launcherIdentity(t, "parent"), ExecutionIdentityUid: uuid.NewString(), Grants: []string{"session_control", "session_create"}}
+	child := f.launcherIdentity(t, "child")
 	_, err := f.actions.PutSandboxLauncherGrant(ctx, req)
 	wantCode(t, "wrong execution Identity", err, codes.NotFound)
 	req.ExecutionIdentityUid = child

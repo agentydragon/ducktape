@@ -25,6 +25,11 @@ from external_secrets_crds.io.external_secrets import ExternalSecretSpecTargetCr
 from pydantic import BaseModel, ConfigDict, Field
 from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpecArtifacts
 from tofu_controller.io.fluxcd.contrib.infra import (
+    TerraformSpecRunnerPodTemplateSpecAffinity,
+    TerraformSpecRunnerPodTemplateSpecAffinityNodeAffinity as RunnerNodeAffinity,
+    TerraformSpecRunnerPodTemplateSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecution as RunnerNodeSelector,
+    TerraformSpecRunnerPodTemplateSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTerms as RunnerNodeSelectorTerm,
+    TerraformSpecRunnerPodTemplateSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions as RunnerNodeSelectorRequirement,
     TerraformSpecRunnerPodTemplateSpecVolumeMounts,
     TerraformSpecRunnerPodTemplateSpecVolumes,
     TerraformSpecRunnerPodTemplateSpecVolumesConfigMap,
@@ -112,8 +117,24 @@ def chart(app: App, module: ArtifactGeneratorSpecArtifacts, agentplane_ssh_publi
         auto_apply=False,
         # Secret-bearing attributes come from Secrets, so the plan masks them.
         store_readable_plan=TerraformSpecStoreReadablePlan.HUMAN,
-        # Only home LAN nodes can reach the switch.
-        node_selector=node_scheduling.HOME_LAN_NODE_SELECTOR,
+        # Both home nodes reach the switch, but they have different topology zones.
+        affinity=TerraformSpecRunnerPodTemplateSpecAffinity(
+            node_affinity=RunnerNodeAffinity(
+                required_during_scheduling_ignored_during_execution=RunnerNodeSelector(
+                    node_selector_terms=[
+                        RunnerNodeSelectorTerm(
+                            match_expressions=[
+                                RunnerNodeSelectorRequirement(
+                                    key=node_scheduling.ZONE_LABEL,
+                                    operator="In",
+                                    values=[node_scheduling.HOME_LAN_ZONE, "atlas"],
+                                )
+                            ]
+                        )
+                    ]
+                )
+            )
+        ),
         volumes=[
             TerraformSpecRunnerPodTemplateSpecVolumes(
                 name="cluster-ca", config_map=TerraformSpecRunnerPodTemplateSpecVolumesConfigMap(name=cluster_ca.BUNDLE)

@@ -1,9 +1,10 @@
 # Storage representations, content sharing and compression
 
-**Unscheduled design follow-up, requested 2026-11-12.** Reduce the physical cost of retaining
+**Storage design follow-up, requested 2026-11-12.** Reduce the physical cost of retaining
 Agentplane activity, including the several representations of the same content in central sampler,
-History and hosted harnesses. This plan records measured targets and design requirements; it does
-not select a shared storage service or authorize a data reset.
+History and hosted harnesses. The broader content ownership and sharing work remains a design
+follow-up. The historical HTTP body migration and ongoing WAL investigation below are active work.
+This plan does not select a shared storage service or authorize a data reset.
 
 Coordinate durable content ownership with the
 [authored-conversation design](task_dag.md#agent_authored_conversations_design--conversations-agents-act-on-through-tools).
@@ -114,23 +115,135 @@ storage code it would retire. Keeping the stopgap is an available outcome.
 
 ## Design work
 
+The [architecture review](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
+leaves long-term journal ownership open. The append experiment preserves today's event contract.
+
+### Avoid writing History events twice
+
+[Append](../history_service/internal/storage/store.go) inserts each event, then
+[seals the tail](../history_service/internal/storage/pack.go) by writing a compressed block and
+deleting its input rows. Start with `BOUNDARY_RECORD`. It carries most of the sampler evidence
+and is outside the native delta kinds that History settles.
+
+1. Under the existing Session lock, validate source, duplicate bytes and cursor order as today.
+   Combine the eligible persisted tail with the new frames of that kind in cursor order. Keep
+   actual cursors and sizes since other kinds can be interleaved. Check repeats within the same
+   append against the pending frames too.
+2. Insert complete, beneficial blocks directly in the current format. Delete only the old rows
+   they consumed. Persist new leftovers, oversized frames and poor compression candidates as
+   ordinary rows. A size comparison for unwritten rows needs an estimate of PostgreSQL compression.
+   Check that estimate against real table sizes. Never wait for another RPC to fill a block.
+3. Keep settlement, cursor advancement and notification in the append transaction. Test a partial
+   tail spanning batches, conflicting replay, a failed commit and a lost acknowledgement. Verify
+   filtered reads inside a block and the rebuilt Thread. Compare WAL per event, relation bytes,
+   lock time and append latency on identical input before extending to other kinds.
+
+### Make raw HTTP capture optional
+
+The [Sampler capture settings](../sampler/README.md#provider-http-diagnostics) and
+[History retention window](../history_service/README.md#runner-ingress) apply across provider
+APIs. Native harness frames, request recipes and provider-side `store` are separate decisions.
+Check release after handoff and the seven-day window on new staging traffic before each
+historical maintenance run.
+
+For normal production, propose **release after export** in the sampler and **none** in History.
+When both choices are explicit, the deployment can skip capture at the source and save both
+the temporary write and the transfer. Pin that choice for the attempt. An unreachable History
+never implies a discard decision. With export disabled, choose local capture or no capture
+explicitly. There is no handoff to wait for.
+
+For time-limited debugging, pair **release after export** with a **duration**. History becomes
+the only place to inspect the exchange after handoff. Its time limit applies to its own copy.
+The sampler can hold pending bytes longer during an outage, or keep them indefinitely if
+configured to do so. These two settings alone cannot guarantee a deletion deadline across
+both stores.
+
+If History is restored behind the released prefix, replay the immutable events and report
+unavailable diagnostics explicitly. A missing body must never cause a provider or tool call
+to run again. Define backup retention and check expiry on restore. A change of destination
+cannot inherit another receiver's acknowledgement.
+
+#### Complete the historical HTTP body migration
+
+The remaining work covers old inline `provider_wire/received` fragments in both journals.
+Keep the capture, handoff and retention settings for new traffic in service. Deployment alone
+does not start a rewrite.
+
+1. **Verify handoff after Identity retirement.** Normal export delegates to the Session's
+   execution Identity. A retired Identity can no longer authorize a push. For maintenance,
+   deploy a read-only History lookup authenticated as Sampler. Match the recorded writer,
+   Session, journal source, executor and original Identity including UIDs. A missing or mismatched
+   binding must leave the bytes in Sampler. Prove that a same-name successor cannot write as
+   the original Identity and that the lookup cannot bind a writer, reopen a seal or advance a
+   cursor.
+2. **Canary one idle Session with a retired Identity.** Follow the
+   [guarded cleanup procedure](../httpbody/maintenance/README.md). Preview both stores. Verify
+   that Sampler releases only the prefix acknowledged by the live receiver, even if a restored
+   History has fallen behind the local checkpoint. Check History expiry independently. Compare
+   cursors, non-HTTP events, body metadata and SHA-256 digests before and after each run.
+   Repeat both previews.
+3. **Budget each expansion.** Compare compressed bytes rewritten and saved with WAL generated,
+   vacuum progress and actual free space. Allow for live traffic, scheduled backups, archive
+   replication and placement on each disk. Review backup coverage and restore options. Pace
+   bounded batches and recheck cumulative usage between them. The guard limits immediate
+   pressure but cannot reserve space for future writes.
+4. **Finish both journals.** Drain pending exports and investigate every malformed, oversized,
+   changed, busy or otherwise skipped range. Collect missing handoffs separately from successful
+   scans. History applies the current retention window from each original capture. Repeat the
+   full scan once the last inline capture has aged out of the seven-day staging window.
+5. **Prove completion before removing readers.** Independently audit ordinary rows and packed
+   blocks in both journals. Require zero legacy inline bodies, pending legacy exports and
+   unresolved skips. Verify detached formats separately. Check supported rollback images and
+   restores. Keep a compatible restore image for older backups until they expire.
+6. **Remove the temporary paths.** Delete both prune commands, the maintenance RPC and client,
+   Job renderer, publisher, guards, legacy converters and readers, and their dedicated tests
+   and documentation. Remove obsolete database support with forward migrations. Preserve
+   current capture and compression, delegated export, handoff acknowledgements, digest reads,
+   replay and History expiry. Remove this checklist when retirement is complete.
+
+#### Measure steady-state WAL production
+
+Compare ordinary traffic over multiple checkpoints, excluding migration runs. Record
+`pg_stat_wal` deltas and group `pg_stat_statements` WAL by database, operation and relation.
+Check counter resets and statement evictions. Report WAL per hour and per event, including
+the share outside tracked statements. Compare full-page images, table and TOAST growth,
+archive compression and replication.
+
+Use the largest contributors to choose the next write-path experiment. Compare identical
+workloads for WAL, stored bytes, append latency, recovery and replay before rollout.
+
+#### Rollout checks
+
+- Exercise both sampler choices with all three History policies. Include lost acknowledgements,
+  concurrent exporters, partial batches, restart, expiry during an active Session, an outage
+  longer than the retention period, independent restores and deletion. Verify each store separately.
+- Cover the [shared transport](../sampler/internal/providerio/http.go), [overlapping reads](../sampler/internal/providerio/sse.go)
+  and each adapter's HTTP error handling. Use a marker unique to the raw exchange, such as an
+  SSE comment or unrecognized error field. Only authorized diagnostic reads in stores that still
+  retain the body may return it. Check parsed events, intent results, projections, traces and
+  proxy logs for extra copies. Exclude credentials and authentication headers in every mode.
+- With no raw bytes available, verify context reconstruction, signed or encrypted items, partial
+  tool calls, compaction, aggregate usage and crash recovery. Preserve effect outcomes, progress
+  and source links. Exercise malformed streams and incomplete SSE tails.
+- Check the [evidence contract](../sampler/SPEC.md#evidence-and-continuation) across a
+  rolling deployment. Verify binary and older JSON records, pending bytes and oldest
+  pending age, handoff after a restart, and expiry during continued use.
+
 ### Remove redundant response capture
 
 Trace [transport capture](../sampler/protocol/evidence.go),
 [provider evidence](../sampler/internal/sessionstore/provider_evidence.go), provider stream readers and the
 [final intent audit](../sampler/internal/sessionstore/intents.go). Decide which representation each
-consumer actually needs. Prefer one retained stream with references from the completed operation
-over another full `events` array. Keep final response content only where it supplies information
-that cannot be referenced or derived from retained items. A 2026-11-12 staging sample found 17
+consumer actually needs. Reference retained native items from the completed operation.
+Keep final response content only where it supplies information that cannot be referenced
+or derived from retained items. A 2026-11-12 staging sample found 17
 OpenAI responses retaining 370 KB of `instructions` and 151 KB of `tools`, which request profiles
 already represent.
 
-Separate optional raw transport diagnostics from data required for recovery or acknowledged
-history. Use existing typed configuration for capture/retention policy, considering per-Session
-capture when needed. Preserve malformed/partial-response diagnosis and the existing rule that
-failed evidence persistence stops processing. Each stream event and wire chunk is persisted by its
-own `ResponseEvidence.Record` transaction before the stream advances (`EvidenceSink`); batching
-those writes changes that rule. An unknown provider outcome must not trigger replay.
+Preserve the rule that failed persistence of required evidence stops processing.
+[RecordBatch](../sampler/internal/sessionstore/provider_evidence.go)
+commits ordered evidence and its derived observations together. An unknown provider outcome
+must not trigger replay.
 
 The bounded source probe found a narrower first change: successful sampling and compaction audits
 copy `Response.Events` into both `sampler_intent.result` and result-phase boundary evidence. No
@@ -146,13 +259,50 @@ compaction and continuation passed for OpenAI and Anthropic.
 See the [staging cutover evidence](https://github.com/agentydragon/ducktape/blob/9860064cb82ba09a55442f3af8e7a9d8e629412a/agentplane/debug/2026_11_12_sampler_audit_dedup.md)
 and the [current Sampler and History baselines](../postgres/migrate/README.md#sampler-and-history-baselines).
 
-Raw wire capture remains a separate policy decision because the SPEC promises received bytes,
-including incomplete SSE tails. The other response representations remain to be addressed.
+**TODO** After limited retention is in use, measure the space taken by `sampler_http_body` and
+`session_http_body`. If it remains substantial, compare per-fragment zstd with
+compressing bounded groups of fragments from the same HTTP response. Check the cost of reading
+one fragment, releasing an acknowledged prefix and expiring old fragments independently.
+
+A successful Responses call can carry the same `usage.attribution.items` breakdown
+in the wire stream, parsed terminal event, sampling
+result boundary and `sampler_intent.result_json`. The [context budget](../sampler/providers/responses/responses.go)
+uses `usage.total_tokens`. [Codex](https://github.com/openai/codex/blob/9596d6e4c133bab37753d10b1595fc7c8d772d38/codex-rs/core/src/client.rs#L3193-L3204)
+requests `x-codex-exclude: tools,usage.attribution` to omit echoed tools and detailed attribution.
+The pinned [CLIProxyAPI header builder](https://github.com/agentydragon/CLIProxyAPI/blob/4122f254516d2acfa56f044bfc45f6a1eb44ebfd/internal/runtime/executor/codex_executor_request.go#L513-L583)
+does not forward that header by default. Verify the upstream request and returned fields on
+each route, including that aggregate usage survives. A server that ignores exclusions must
+still work without storing the breakdown in each audit.
 
 `FollowEvents` and History export expose the result boundary records unchanged, so the new summary
 shape is an externally visible evidence-contract change even without a serving decoder for its
 `events` field. Preserve the correlated provider boundaries and source links used by partial-item
 reconciliation, and cover both export and direct event reads in the consumer checks.
+
+### Can we send less context on each Responses call?
+
+The sampler [stores references](../sampler/internal/sessionstore/provider_request.go) to shared
+items and a request profile. It [posts](../sampler/providers/responses/provider.go) the full
+active context over HTTP. Measure request bytes separately from retained evidence. Asking the
+provider to store a response does not by itself shorten the next request or remove a local copy.
+
+**TODO — provider storage deferred.** Keep sending `store: false`. Revisit the
+[per-route opt-in](https://github.com/agentydragon/ducktape/pull/24504) when the subscription
+route supports stored Responses end to end. Confirm the deployment permits provider retention
+of earlier turns before opting in.
+
+The subscription route has two constraints. The pinned CLIProxyAPI Codex
+[translator](https://github.com/agentydragon/CLIProxyAPI/blob/4122f254516d2acfa56f044bfc45f6a1eb44ebfd/internal/translator/codex/openai/responses/codex_openai-responses_request.go#L31-L32)
+sets `store` to false and its [HTTP stream executor](https://github.com/agentydragon/CLIProxyAPI/blob/4122f254516d2acfa56f044bfc45f6a1eb44ebfd/internal/runtime/executor/codex_executor_stream.go#L73)
+removes `previous_response_id`. The proxy's [WebSocket handler](https://github.com/agentydragon/CLIProxyAPI/blob/4122f254516d2acfa56f044bfc45f6a1eb44ebfd/sdk/api/handlers/openai/openai_responses_websocket_requests.go#L121-L147)
+can forward incremental input on a compatible connection. Today [LLM ingress](../llm_ingress/internal/server/server.go)
+removes `Upgrade`. Verify support through ingress and LiteLLM, including authorization and usage
+attribution for each turn, before relying on that path.
+
+Test a tool round trip using only the new items and the last response ID. Compare the input
+actually forwarded upstream, returned usage detail and retained bytes with a full replay.
+Keep enough local state to send a complete request after a reconnect, compaction or route change.
+Only retry an outstanding call if its outcome is known to permit replay.
 
 ### Share bodies across events and projections
 
@@ -161,6 +311,10 @@ Inventory the paths from native harness/provider observations to semantic comple
 Distinguish observation identity, body identity, derived display state and provider continuation
 state. Store immutable body content once where ownership permits, with references from its
 observations and views. Equal outputs from distinct calls share bytes without merging call identity.
+
+One candidate is the `enabled_tools` catalog in `javascript/send` records. Compare exact catalog
+bytes within a Session and count the compressed catalog, references and indexes in the cost.
+Reconstruct the original event byte for byte, even when a later call changes one tool.
 
 Evaluate content addressing at useful boundaries: whole provider items/messages, content blocks,
 message text and tool-output bodies. Keep tool-call arguments and signed reasoning blocks together
@@ -217,8 +371,8 @@ required current value before that target expires. Subscription/inbox lifetimes 
 
 ## Suggested order
 
-1. Review a concrete retention/reference design for sampler response evidence and remove redundant
-   aggregate stream capture. This can land independently of the conversation redesign.
+1. Verify handoff and expiry on new traffic before scheduling any historical rewrite. Review
+   redundant parsed response evidence independently of the conversation redesign.
 2. Prototype shared message/tool-output bodies across History's native, semantic and projected
    representations; measure savings and specify their owner and read/retention behavior.
 3. Evaluate projection key/chunk/revision compaction and webhook storage independently, using the

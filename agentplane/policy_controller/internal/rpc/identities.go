@@ -67,13 +67,13 @@ func (s *Service) GetIdentity(ctx context.Context, request *policypb.GetIdentity
 }
 
 func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteIdentityRequest) (*policypb.DeleteIdentityResponse, error) {
-	if request.GetNamespace() == "" || request.GetName() == "" || request.GetUid() == "" {
-		return nil, status.Error(codes.InvalidArgument, "Identity namespace, name, and UID are required")
+	if request.GetUid() == "" {
+		return nil, status.Error(codes.InvalidArgument, "Identity UID is required")
 	}
-	if request.GetNamespace() != s.namespace {
+	if request.GetNamespace() != "" && request.GetNamespace() != s.namespace {
 		return nil, status.Error(codes.NotFound, "Identity not found")
 	}
-	identity, err := s.getIdentity(ctx, request.GetName(), errIdentityNotFound)
+	identity, err := s.mutationIdentity(ctx, request.GetName(), request.GetUid())
 	if err != nil {
 		return nil, err
 	}
@@ -177,14 +177,28 @@ func (s *Service) getIdentity(ctx context.Context, name string, missing error) (
 	return identity, nil
 }
 
+// Named requests retain their existing stale-name errors. Each mutation still
+// checks the requested UID at the write, including after a name is reused.
+func (s *Service) mutationIdentity(ctx context.Context, name, raw string) (identitystore.Record, error) {
+	if name != "" {
+		return s.getIdentity(ctx, name, errIdentityNotFound)
+	}
+	uid, err := parseRecordUID(raw)
+	if err != nil {
+		return identitystore.Record{}, err
+	}
+	record, err := s.policies.GetByUID(ctx, uid)
+	return record, policyError(ctx, err)
+}
+
 func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *policypb.GrantIdentityPolicyBindingRequest) (*policypb.GrantIdentityPolicyBindingResponse, error) {
-	if request.GetIdentityName() == "" || request.GetIdentityUid() == "" {
-		return nil, status.Error(codes.InvalidArgument, "Identity name and UID are required")
+	if request.GetIdentityUid() == "" {
+		return nil, status.Error(codes.InvalidArgument, "Identity UID is required")
 	}
 	if len(request.GetPolicySets()) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "at least one PolicySet is required")
 	}
-	identity, err := s.getIdentity(ctx, request.GetIdentityName(), errIdentityNotFound)
+	identity, err := s.mutationIdentity(ctx, request.GetIdentityName(), request.GetIdentityUid())
 	if err != nil {
 		return nil, err
 	}
@@ -197,6 +211,7 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 	}
 	unkeyed := proto.CloneOf(request)
 	unkeyed.IdempotencyKey = ""
+	unkeyed.IdentityName = identity.Name
 	record, err := idempotencyRecord(request.GetIdempotencyKey(), unkeyed)
 	if err != nil {
 		return nil, err
@@ -233,10 +248,10 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 }
 
 func (s *Service) RevokeIdentityPolicyBinding(ctx context.Context, request *policypb.RevokeIdentityPolicyBindingRequest) (*policypb.RevokeIdentityPolicyBindingResponse, error) {
-	if request.GetIdentityName() == "" || request.GetIdentityUid() == "" || request.GetBindingName() == "" || request.GetBindingUid() == "" {
-		return nil, status.Error(codes.InvalidArgument, "Identity and PolicyBinding names and UIDs are required")
+	if request.GetIdentityUid() == "" || request.GetBindingUid() == "" {
+		return nil, status.Error(codes.InvalidArgument, "Identity and PolicyBinding UIDs are required")
 	}
-	identity, err := s.getIdentity(ctx, request.GetIdentityName(), errIdentityNotFound)
+	identity, err := s.mutationIdentity(ctx, request.GetIdentityName(), request.GetIdentityUid())
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +259,11 @@ func (s *Service) RevokeIdentityPolicyBinding(ctx context.Context, request *poli
 	if uid != request.GetIdentityUid() {
 		return nil, status.Error(codes.NotFound, "Identity not found")
 	}
-	binding, err := s.getBinding(ctx, request.GetBindingName())
+	name, err := s.recordName(ctx, identitystore.Binding, request.GetBindingName(), request.GetBindingUid())
+	if err != nil {
+		return nil, err
+	}
+	binding, err := s.getBinding(ctx, name)
 	if err != nil {
 		return nil, err
 	}

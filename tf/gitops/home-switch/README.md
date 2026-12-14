@@ -36,8 +36,8 @@ Scrapes sample the latest reported batch; collection outages can leave gaps and
 cannot reconstruct every batch's loss or RTT. The cumulative failed-test count
 preserves the failure total across missed scrapes unless the probe resets.
 
-tofu-controller plans it every 15 minutes, from a runner pod pinned to the home LAN node
-(`topology.kubernetes.io/zone: home-lan`), but unlike the other `tf/gitops` modules applies only a
+tofu-controller plans it every 15 minutes, from a runner pod on either `optiplex` or `wyrm2`
+(`topology.kubernetes.io/zone: home-lan` or `atlas`), but unlike the other `tf/gitops` modules applies only a
 plan a person approves ([Approving a plan](#approving-a-plan)); the CR is generated in
 `cluster/cdk8s/monitoring/home_switch.py`. RouterOS accounts:
 

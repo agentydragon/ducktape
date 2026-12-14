@@ -207,6 +207,12 @@ func githubStatusView(status *githubstate.Status) (*notificationspb.GitHubStatus
 	if view.Reviews, err = refreshStatusView(status.Reviews); err != nil {
 		return nil, err
 	}
+	if view.IssueComments, err = refreshStatusView(status.IssueComments); err != nil {
+		return nil, err
+	}
+	if view.ReviewComments, err = refreshStatusView(status.ReviewComments); err != nil {
+		return nil, err
+	}
 	for _, access := range status.Access {
 		seen, err := observe(access.LastSuccessAt, access.Failure)
 		if err != nil {

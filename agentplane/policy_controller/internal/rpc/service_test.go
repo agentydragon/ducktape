@@ -374,6 +374,22 @@ func operatorBinding(sandboxUID string) *policyapi.PolicyBinding {
 	return operator
 }
 
+func TestRevokeSandboxGrantByUID(t *testing.T) {
+	seed := operatorBinding("sandbox-uid")
+	api, _ := fixture(t, testSandbox("worker", "sandbox-uid"), testIdentity("agent-worker"), seed)
+	req := &policypb.RevokeSandboxPolicyBindingRequest{SandboxUid: "other-uid", BindingUid: string(seed.UID)}
+	if _, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), req); status.Code(err) != codes.Aborted {
+		t.Fatalf("wrong owner: %v", err)
+	}
+	req.SandboxUid = "sandbox-uid"
+	if _, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), req); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), req); status.Code(err) != codes.NotFound {
+		t.Fatalf("deleted binding: %v", err)
+	}
+}
+
 func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 	controller := true
 	for _, test := range []struct {
@@ -883,6 +899,7 @@ func TestRevokeIdentityPolicyBindingChecksIncarnations(t *testing.T) {
 		t.Fatalf("stale binding: %v", err)
 	}
 	request.BindingUid = grant.Binding.Identity.Uid
+	request.BindingName, request.IdentityName = "", ""
 	if _, err := api["app"].RevokeIdentityPolicyBinding(testContext(t), request); err != nil {
 		t.Fatal(err)
 	}
@@ -977,6 +994,7 @@ func TestGrantIdentityPolicyBindingIdempotencyKeyAnswersRetriesWithTheFirstBindi
 	if err != nil {
 		t.Fatal(err)
 	}
+	keyed.IdentityName = ""
 	retried, err := api["app"].GrantIdentityPolicyBinding(testContext(t), keyed)
 	if err != nil {
 		t.Fatalf("identical retry: %v", err)
@@ -1064,7 +1082,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	standingWriter := forCaller(peertls.CrossplaneProviderAgentplaneURI)
 	identity := &identitypb.Identity{Name: subject.Name, Uid: subject.UID}
 	spec := &policypb.EnsureWorkloadRegistrationRequest{Owner: &policypb.WorkloadRegistrationOwner{
-		Namespace: sandbox.namespace, Name: sandbox.name, SandboxUid: oldUID, Subject: identity,
+		Namespace: sandbox.namespace, Name: sandbox.name, SandboxUid: oldUID, Subject: &identitypb.Identity{Uid: identity.Uid},
 	}}
 	_, err = provisioner.EnsureWorkloadRegistration(ctx, spec)
 	wantCode(t, "replaced Sandbox cannot register", err, codes.NotFound)

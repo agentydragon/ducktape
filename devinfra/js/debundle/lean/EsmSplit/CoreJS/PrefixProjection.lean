@@ -11,6 +11,7 @@ public import EsmSplit.CoreJS.LinkedCells
 public import EsmSplit.CoreJS.LinkedPivotReads
 public import EsmSplit.CoreJS.Move
 public import EsmSplit.CoreJS.PropertyReadFootprint
+public import EsmSplit.CoreJS.ReadyCompletion
 public import EsmSplit.CoreJS.RecordOrigin
 public import EsmSplit.CoreJS.SetConstructorFrame
 public import EsmSplit.CoreJS.StringInitializer
@@ -492,7 +493,10 @@ private def cooked? (p : Facts) (env : Env) : (raw : List PropDef) → Option (C
     let key ← leaf? p env k
     let ⟨.str (.text text), ⟨keyValue⟩⟩ ← found? (some key.value) | none
     let value ← leaf? p env v
-    let tail ← cooked? p env raw
+    -- An unchanged allocation-only suffix needs no string projection.
+    -- Keep its actual key conversions (including arithmetic) and fuel cost.
+    let tail ← cooked? p env raw <|>
+      if h : allocOnlyProps raw = true then some ⟨raw, h, fun _ _ _ _ _ _ _ => rfl⟩ else none
     if keyAlloc : key.literal.propertyKey = true then
       return ⟨.init key.literal value.literal :: tail.fields, by
           simp only [allocOnlyProps, keyAlloc, value.allocs, tail.allocs, Bool.true_and], by
@@ -688,7 +692,8 @@ private def numeric? (p : Facts) (env : Env) : (e : Expr) → Option (Numeric p 
             rw [ha, pure_bind]
             rcases b.evaluates (w := w) n with hf | hy
             · rw [hf]; exact Or.inl rfl
-            rw [hy, pure_bind, binop_numericResult hb w.hostObject]; exact Or.inr rfl⟩
+            rw [hy, pure_bind, applyBinary, if_neg (by exact Bool.false_ne_true), binop_numericResult hb w.hostObject]
+            exact Or.inr rfl⟩
     | _ =>
       none
   | _ => none
@@ -1705,6 +1710,138 @@ private def normalize (allowed : Nat → Bool) (factory : Option FactoryBinding)
         | _ => rfl⟩⟩
 
 
+/-- Exact budgets of the *original* units. Projection can make a spread either
+cheaper or more expensive. Only use it later, to compare completed states. -/
+private def ExprDepth (p : Facts) (env : Env) (e : Expr) (depth : Nat) : Prop :=
+  ∀ {w} n (s : State w), Holds p s → Sized s →
+    if depth ≤ n then ∃ v t, evalExpr n env e s = .ok v t ∧ Sized t ∧ Extends s t
+    else evalExpr n env e s = .fuel
+
+private def denseExprDepth? (p : Facts) (env : Env) :
+    (e : Expr) → Option ((d : Nat) × PLift (ExprDepth p env e d))
+  | .arr es => do
+    let a ← stringArguments? p env es
+    return ⟨a.depth + 1, ⟨by
+      intro w n s hs sized
+      rw [evalStringArray a s hs n]
+      split
+      · obtain ⟨addr, t, allocated, ht, _⟩ := total_alloc (arrayObject (a.values.map Val.str)) s sized
+        refine ⟨.obj addr, t, ?_, ht, (alloc_ok allocated).2⟩
+        change (alloc _ >>= fun x => pure (Val.obj x)) s = _
+        rw [M.bind_apply, allocated]
+        rfl
+      · rfl⟩⟩
+  | .str _ | .num _ => some ⟨1, ⟨by
+      intro w n s _ hs
+      cases n with
+      | zero => rfl
+      | succ n => exact ⟨_, s, rfl, hs, Extends.refl s⟩⟩⟩
+  | _ => none
+
+private def UnitDepth (p : Facts) (u : LinkedUnit) (depth : Nat) : Prop :=
+  ∀ {w} n (s : State w), Holds p s → Sized s →
+    if depth ≤ n then ∃ f t, execStmt n u.env u.stmt s = .ok f t
+    else execStmt n u.env u.stmt s = .fuel
+
+private def denseUnitDepth? (p : Facts) :
+    (u : LinkedUnit) → Option ((d : Nat) × PLift (UnitDepth p u d))
+  | (_, .decl .const x e, env) => do
+    let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
+    let ⟨d, ⟨eval⟩⟩ ← denseExprDepth? p env e
+    return ⟨d + 1, ⟨by
+      intro w n s hs sized
+      cases n with
+      | zero => rfl
+      | succ n =>
+        have h := eval n s hs sized
+        simp only [Nat.add_le_add_iff_right, LinkedUnit.env, LinkedUnit.stmt]
+        split at h
+        · rename_i enough
+          simp only [enough, ↓reduceIte]
+          obtain ⟨v, t, run, ht, keep⟩ := h
+          obtain ⟨f, u, done, _⟩ := decl_finish (kind := .const) (x := x) run ht keep ⟨c, lk, nofun⟩
+          exact ⟨f, u, done⟩
+        · rename_i short
+          simp only [short, ↓reduceIte, execDecl, M.bind_apply, h]⟩⟩
+  | (_, .expr e, env) => do
+    let ⟨d, ⟨eval⟩⟩ ← denseExprDepth? p env e
+    return ⟨d + 1, ⟨by
+      intro w n s hs sized
+      cases n with
+      | zero => rfl
+      | succ n =>
+        have h := eval n s hs sized
+        simp only [Nat.add_le_add_iff_right, LinkedUnit.env, LinkedUnit.stmt]
+        split at h
+        · rename_i enough
+          obtain ⟨v, t, run, _⟩ := h
+          simp only [enough, ↓reduceIte]
+          exact ⟨.normal, t, by simp only [execStmt, M.bind_apply, run]; rfl⟩
+        · rename_i short
+          simp only [short, ↓reduceIte, execStmt, M.bind_apply, h]⟩⟩
+  | _ => none
+
+private def Depth (p : Facts) (ready : State World.probe) (us : List LinkedUnit) (d : Nat) : Prop :=
+  ∀ {w} n (s : State w), Holds p s → s.heap.size = ready.heap.size → s.cells.size = ready.cells.size →
+    if d ≤ n then ∃ t, runUnits n us s = .ok () t else runUnits n us s = .fuel
+
+private def depth? (ready : State World.probe) (p : Facts) :
+    (us : List LinkedUnit) → Option ((d : Nat) × PLift (Depth p ready us d))
+  | [] => some ⟨0, ⟨by
+      intro w n s _ _ _
+      simp only [Nat.zero_le, ↓reduceIte]; exact ⟨s, rfl⟩⟩⟩
+  | u :: us => do
+    let ⟨d, ⟨first⟩⟩ ← denseUnitDepth? p u
+    let a := step p {} u
+    let ⟨k, ⟨tail⟩⟩ ← depth? ready a.after us
+    if rows : u.id + 1 < ready.heap.size ∧ u.id + 1 < ready.cells.size then
+      return ⟨max d k, ⟨by
+        intro w n s hs hh hc
+        let active := {s with region := u.id + 1}
+        have sz : Sized active := by
+          exact ⟨by simp [active, hh, rows.1], by simp [active, hc, rows.2], Nat.succ_ne_zero _⟩
+        have run := first n active (hs.region _) sz
+        obtain ⟨id, st, env⟩ := u
+        simp only [Nat.max_le]
+        split at run
+        · rename_i enough
+          obtain ⟨f, t, ran⟩ := run
+          have post := (a.post n _ _ f rfl (hs.region _) ran).region 0
+          have one : runUnit n env id st s = .ok f {t with region := 0} := runUnit_of ran
+          have single : runUnits n [(id, st, env)] s = .ok () {t with region := 0} := by
+            simp only [runUnits, M.bind_apply, one]; rfl
+          obtain ⟨heap, cells⟩ := runUnits_preservesRegionCounts single
+          simp only [enough, true_and, runUnits, M.bind_apply, one]
+          exact tail n _ post (heap.trans hh) (cells.trans hc)
+        · rename_i short
+          simp only [short, false_and, ↓reduceIte, runUnits, runUnit, inRegion, M.bind_apply, modifyState,
+            LinkedUnit.env, LinkedUnit.stmt, active, LinkedUnit.id] at run ⊢
+          rw [run]⟩⟩
+    else none
+
+open LinkedBehavior in
+/-- Check a closed schedule containing a native spread declaration and certify
+its exact completion threshold in every admitted world. -/
+def denseDepth? (promises : List HostPromise) (ready : State World.probe) (us : List LinkedUnit) :
+    Option ((d : Nat) × PLift (∀ w, HostPromise.Worlds promises w → ∀ display n,
+      if d ≤ n then ∃ t, runUnits n us (linkState w display ready) = .ok () t
+      else runUnits n us (linkState w display ready) = .fuel)) := do
+  guard (promises.contains .nativeArrayIteration && us.any fun u => match u.stmt with
+    | .decl .const _ e => variableSpread e
+    | _ => false)
+  let ⟨native⟩ ← nativeArrayIteration? ready
+  if offered : HostPromise.nativeArrayIteration ∈ promises then
+    let p : Facts := { live := fun c => (ready.cellAt c).isSome, immutable := fun _ => false,
+                       nativeIteration := true }
+    let ⟨d, ⟨proof⟩⟩ ← depth? ready p us
+    return ⟨d, ⟨by
+      intro w hw display n
+      exact proof n _ ⟨fun _ h => h, by simp [p], by simp [RootFacts, p], by simp [p],
+        fun _ => by
+          obtain ⟨⟨obj, source, ordinary, method⟩, ⟨iter, proto, noProxy, next⟩⟩ := native
+          exact ⟨⟨⟨obj, source, ordinary, method⟩, ⟨iter, proto, noProxy, next⟩⟩, hw _ offered⟩⟩ rfl rfl⟩⟩
+  else none
+
 private def absentKeys (promises : List HostPromise) (s : State World.probe) : List String :=
   promises.filterMap fun
     | .objectPrototypeOwnAbsent k => do
@@ -1776,5 +1913,68 @@ def prepare (recordPivots : Std.HashSet Nat) (ready : State World.probe)
         runUnits n result (LinkedBehavior.linkState w display ready) = .ok () final) :=
   let ⟨result, ⟨proof⟩⟩ := prepareExact recordPivots ready units
   ⟨result, ⟨fun w display n _ => by rw [proof w display n]⟩⟩
+
+/-- A dense array can read immutable numeric cells established by the prefix.
+Keep each argument slot and its fuel cost. Exclude both exchanging regions:
+neither declaration may be the supplier, including through an import alias. -/
+private def scalarArgs? (p : Facts) (env : Env) (r q : Nat) :
+    (es : List Expr) → Option (CookedArgs p env es)
+  | [] => some ⟨[], rfl, fun _ _ _ => rfl⟩
+  | .var x :: es => do
+    let c ← env.vars.lookup x
+    guard (c.region != r && c.region != q && p.immutable c)
+    let num ← numeric? p env (.var x)
+    if allocs : num.closed.allocOnly = true then
+      let tail ← scalarArgs? p env r q es
+      return tail.cons rfl allocs num.same
+    else none
+  | e :: es => do
+    guard e.isLiteral
+    if allocs : e.allocOnly = true then
+      let tail ← scalarArgs? p env r q es
+      return tail.cons (Expr.argument_of_allocOnly allocs) allocs (fun _ _ _ => rfl)
+    else none
+
+/-- Only the successful branch of the unchanged prefix needs a fact set.
+Use the existing cell transfer, including its invalidations. -/
+private def afterPrefix (p : Facts) : (pre : List LinkedUnit) →
+    (q : Facts) × PLift (∀ {w} n (s t : State w), Holds p s → runUnits n pre s = .ok () t → Holds q t)
+  | [] => ⟨p, ⟨by intro w n s t hs run; cases run; exact hs⟩⟩
+  | (id, st, env) :: rest =>
+    let first := step p {} (id, st, env)
+    let ⟨q, ⟨ih⟩⟩ := afterPrefix first.after rest
+    ⟨q, ⟨by
+      intro w n s t hs run
+      obtain ⟨f, mid, done, later⟩ := bind_ok run
+      obtain ⟨active, exec, rfl⟩ := runUnit_ok done
+      exact ih n _ t ((first.post n _ _ f rfl (hs.region _) exec).region 0) later⟩⟩
+
+open LinkedBehavior in
+/-- Substitute an array only at the end of this specific linked prefix.
+Abrupt prefixes agree without needing any initialization premise. -/
+def scalarArrayAfter? (ready : State World.probe) (pre : List LinkedUnit) (other : Nat) :
+    (u : LinkedUnit) → Option ((v : LinkedUnit) × PLift (∀ w display n,
+      runUnits n (pre ++ [u]) (linkState w display ready) =
+        runUnits n (pre ++ [v]) (linkState w display ready)))
+  | (id, .decl .const name (.arr es), env) => do
+    let p : Facts := { live := fun c => (ready.cellAt c).isSome,
+                       immutable := fun c => (ready.cellAt c).any (!·.mutable) }
+    let ⟨q, ⟨post⟩⟩ := afterPrefix p pre
+    let args ← scalarArgs? q env (id + 1) (other + 1) es
+    return ⟨(id, .decl .const name (.arr args.elems), env), ⟨by
+      intro w display n
+      have initial : Holds p (linkState w display ready) :=
+        ⟨fun _ h => h, by simp [p], by simp [RootFacts, p], by simp [p], by simp [p]⟩
+      simp only [runUnits_append, M.bind_apply]
+      cases run : runUnits n pre (linkState w display ready) with
+      | ok _ s =>
+        have hs := post n _ s initial run
+        cases n with
+        | zero => rfl
+        | succ n =>
+          simp only [runUnits, runUnit, inRegion, M.bind_apply, modifyState, execDecl,
+            args.array (hs.region (id + 1)) n]
+      | _ => rfl⟩⟩
+  | _ => none
 
 end CoreJS.PrefixProjection
