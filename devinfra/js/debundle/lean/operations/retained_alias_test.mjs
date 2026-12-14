@@ -76,3 +76,30 @@ test("propagating the callback failure prevents publication", () => {
   const { verdict } = split([batch, rename], 1, true);
   assert.equal(verdict.reference.end, "threw");
 });
+
+test("a true-only recording misses a changed write on the retained false delivery", async () => {
+  const { out } = split([batch, rename], 0);
+  async function record(replacement) {
+    const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "delivery-"));
+    cpSync(out, dir, { recursive: true });
+    const writer = path.join(dir, "writer.mjs");
+    const text = readFileSync(writer, "utf8");
+    assert.match(text, /setLive\(next\);/);
+    writeFileSync(writer, text.replace("setLive(next);", replacement));
+    const api = await import(pathToFileURL(path.join(dir, source)));
+    const { host } = await import(pathToFileURL(path.join(dir, "host.mjs")));
+    const startup = { events: [...host.events], current: api.current, result: api.result, seen: api.seen };
+    assert.equal(host.retained(false), false);
+    return { startup, later: api.current };
+  }
+
+  const original = await record("setLive(next);");
+  const dropped = await record("");
+  assert.deepEqual(dropped.startup.events, original.startup.events);
+  assert.equal(dropped.startup.current, false);
+  assert.equal(original.startup.current, true);
+  const forced = await record("setLive(true);");
+  assert.deepEqual(forced.startup, original.startup);
+  assert.equal(original.later, false);
+  assert.equal(forced.later, true);
+});

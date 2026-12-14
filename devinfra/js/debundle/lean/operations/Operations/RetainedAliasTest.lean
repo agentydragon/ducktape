@@ -79,6 +79,22 @@ private def checkCut (state : GraphState) (ordered : OrderedLinks state.installe
       checkDelivery state.installed display propagate
       checkDelivery state.layout.installed display propagate
 
+-- Both edits preserve the thrown delivery. Forcing true also preserves
+-- every observation on the first delivery, but loses the later false write.
+private def rejectEdits (input : GraphInput) (state : GraphState)
+    (printed : EsmSplit.ModuleFiles.Readback) : IO Unit := do
+  let file := "writer.mjs"
+  let text ← IO.FS.readFile (printed.directory / file)
+  for replacement in ["", "setLive(true);"] do
+    let changed := text.replace "setLive(next);" replacement
+    if changed == text then throw (IO.userError s!"missing writer call: {text}")
+    let parsed ← IO.ofExcept (NativeJs.resolveSource changed)
+    let tree := { printed with files := printed.files.insert file parsed.program }
+    let wrong := GraphRealization.decode input state tree
+    if (ConstructedOutput.checkDecodedOutput wrong state.checked.program).isOk ||
+        (state.checkInstallation wrong).isOk then
+      throw (IO.userError s!"accepted writer edit: {replacement}")
+
 private def emit (input : GraphInput) (state : GraphState)
     (ordered : OrderedLinks state.installed state.layout.installed) : IO Unit := do
   let .isTrue empty := (inferInstance : Decidable (state.promises = []))
@@ -107,6 +123,7 @@ private def emit (input : GraphInput) (state : GraphState)
       let actual := GraphRealization.decode input state printed
       let ⟨decoded⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual checked.program)
       let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
+      rejectEdits input state printed
       match normal : runProgram (host false) state.startupDisplay 100 state.installed with
       | .ok () final =>
         have allowed : HostPromise.Worlds state.promises (host false) := by
