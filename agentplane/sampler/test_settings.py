@@ -122,6 +122,27 @@ def test_http_body_capture_requires_explicit_opt_out() -> None:
         Settings.model_validate({**settings_data(), "keep_http_bodies_after_export": "false"})
 
 
+def test_http_body_gc_controls_are_optional_and_bounded() -> None:
+    defaults = Settings(**settings_data()).model_dump(mode="json", exclude_none=True)
+    assert "http_body_gc_batch_size" not in defaults
+    assert "http_body_gc_interval_s" not in defaults
+
+    controls = {"http_body_gc_batch_size": 64, "http_body_gc_interval_s": 60}
+    configured = Settings.model_validate({**settings_data(), **controls})
+    assert configured.model_dump(include=set(controls)) == controls
+    for invalid in (
+        {"http_body_gc_batch_size": 0},
+        {"http_body_gc_batch_size": 4097},
+        {"http_body_gc_batch_size": 1.5},
+        {"http_body_gc_interval_s": 0},
+        {"http_body_gc_interval_s": 86401},
+        {"http_body_gc_interval_s": 1.5},
+        {"http_body_gc_interval_s": float("nan")},
+    ):
+        with pytest.raises(ValidationError):
+            Settings.model_validate({**settings_data(), **invalid})
+
+
 def test_journal_paging_only_emitted_when_configured() -> None:
     paging = {"history_export_page_entries": 64, "history_export_pages_per_turn": 4, "follow_events_page_entries": 32}
     assert Settings(**settings_data()).model_dump(include=set(paging)) == {}

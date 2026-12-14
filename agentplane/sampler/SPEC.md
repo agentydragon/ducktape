@@ -981,10 +981,12 @@ request recipe and parsed observations regardless of byte availability.
 
 A validated `http_body_handoff` acknowledgement from the configured destination permits deletion
 through its cursor, including on reconnect. Each deletion batch is bounded by
-`history_export_page_entries`. Pending fragments survive an interrupted cleanup and the startup
-scan retries them even if another exporter has completed the snapshot. A receiver without handoff
-support cannot accept detached entries. Restoring History behind a released cursor can recover
-the journal references without their diagnostic bytes.
+`http_body_gc_batch_size`, which falls back to `history_export_page_entries`. Pending fragments
+survive an interrupted cleanup and the startup scan retries them even if another exporter has
+completed the snapshot. When release is configured, `http_body_gc_interval_s` periodically rescans
+the same pending export queue in case a notification was missed. Validated acknowledgements still
+drive deletion. A receiver without handoff support cannot accept detached entries. Restoring
+History behind a released cursor can recover the journal references without their diagnostic bytes.
 
 The durable local export checkpoint records a completed snapshot, not an intermediate data ACK.
 It advances monotonically to the announced snapshot's cursor only after History covers that cursor
