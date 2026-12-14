@@ -456,6 +456,18 @@ private def terminalExportTest : IO Unit := do
       throw (IO.userError refusal.reason)
   | _, _, _ => throw (IO.userError "expected a linked terminal call and entry exports")
 
+-- A diagnostic cannot supply a certificate for a different world, bound
+-- or display, even with the same original and promise profile.
+example {p ps} (link : CheckedLink p World.probe []) (base other : World)
+    (display otherDisplay : Display) :
+    Except String (PLift (StartupCompletes ps p display (ReferenceRun.select link ps base).1 referenceFuel)) := by
+  let w := (ReferenceRun.select link ps base).1
+  let cert := (ReferenceRun.of link ps base display).certificate
+  fail_if_success have : Except String (PLift (StartupCompletes ps p display other referenceFuel)) := cert
+  fail_if_success have : Except String (PLift (StartupCompletes ps p display w 0)) := cert
+  fail_if_success have : Except String (PLift (StartupCompletes ps p otherDisplay w referenceFuel)) := cert
+  exact cert
+
 /-- The two independently valid splits compute the same result but put
 different literals in the worker. Only one is the certified installation. -/
 private def graphReadbackTest : IO Unit := do
