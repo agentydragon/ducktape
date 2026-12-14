@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.CellFootprint
 public import EsmSplit.CoreJS.IndepSwap
 public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.LinkedPivotReads
 
 public section
 
@@ -124,6 +125,23 @@ theorem independent {id j : Nat} {env other : Env} {name : DisplayName} {site : 
   exact ⟨first.commutes second sep.2.2 ca cb, second.commutes first sep.2.2.symm cb ca,
     first.total, second.total, first.keeps ca, second.keeps cb⟩
 
+
+/-- The linked binding and the whole closure object survive every successful
+path through the prefix. Isolation covers indirect access through captures. -/
+theorem calleeAfterPrefix {src fn : Addr} {pre : List LinkedUnit} {n : Nat}
+    {s t : State w} (same : fn.region = src.region) (nonzero : src.region ≠ 0)
+    (access : Access [] (Outside src.region) s)
+    (safe : ∀ u ∈ pre, IsolatedUnit src.region u)
+    (run : runUnits n pre s = .ok () t) :
+    t.cellAt src = s.cellAt src ∧ t.objAt fn = s.objAt fn := by
+  induction pre generalizing s with
+  | nil => cases run; exact ⟨rfl, rfl⟩
+  | cons u rest ih =>
+    obtain ⟨_, mid, step, tail⟩ := bind_ok run
+    obtain ⟨next, heap, cells⟩ := isolated_rows nonzero (safe u List.mem_cons_self) access step
+    obtain ⟨cell, obj⟩ := ih next (fun v hv => safe v (List.mem_cons_of_mem _ hv)) tail
+    rw [cell, obj]
+    simp only [State.cellAt, State.objAt, same, cells, heap, and_self]
 
 /-- At the head of the executable schedule, linking supplies the actual callee.
 Do not reuse this snapshot past a prefix that could replace the binding. -/
