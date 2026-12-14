@@ -288,6 +288,11 @@ a visible gap in the transcript, or let the operator choose? This remains open.
 
 ### UI, replication and optional components
 
+An operator app outage should leave unrelated work running. App components can share
+a process with control plane services where that fits. For example, serving the frontend
+from an existing service need not make Session execution depend on serving web requests.
+When comparing deployments, identify what else would restart if that process crashed.
+
 - [ ] **Frontend.** _Inventoried._ The static web frontend ships separately from the integration API. Which browser state is disposable, and should the frontend be served by the app binary or deployed separately?
 - [ ] **Agent CLI.** _Inventoried._ The CLI calls backend services directly. Which local configuration does it need, and which operations must work with the integration app absent?
 - [ ] **Electric.** _Inventoried._ The replication service reads History's PostgreSQL projections and keeps a local shape cache for browser sync. Should browser delivery be independently deployable, and which state can be regenerated after a restart?
