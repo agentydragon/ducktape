@@ -191,7 +191,7 @@ account for assignments to imported bindings (`Target.frozen`).
 -/
 
 /-- A module of a plan as a module of the model. -/
-def moduleOf (ss : List Stmt) (B : EsmSplit.UnitSummaries) (P : EsmSplit.ModulePlan) (m : EsmSplit.Module) :
+def moduleOf (ss : List Stmt) (B : EsmSplit.UnitSummaries) (P : EsmSplit.ModulePlan) (m : EsmSplit.PlannedModule) :
     Module
     where
   name := m.name
@@ -213,7 +213,7 @@ def indexedNumbered (source : List (Nat × Stmt)) (id : Nat) : Option (Nat × St
 plan still retains selectors for non-executable metadata, so its exports and
 authored ownership are derived from the full bundle. -/
 def moduleOfIndexed (source : List (Nat × Stmt)) (B : EsmSplit.UnitSummaries) (P : EsmSplit.ModulePlan)
-    (m : EsmSplit.Module) : Module
+    (m : EsmSplit.PlannedModule) : Module
     where
   name := m.name
   imports :=
@@ -665,11 +665,11 @@ theorem scope_lookup_decl (hfp : FootprintsOfSyntax ss B)
     exact ⟨p, hp, rfl⟩
 
 /-- A generated import names the export of its intended local binding. -/
-theorem moduleOf_exports (md : EsmSplit.Module) {x : Name} (hexp : md.exportsLocal B x = true)
+theorem moduleOf_exports (md : EsmSplit.PlannedModule) {x : Name} (hexp : md.exportsLocal B x = true)
     (hnd : (md.publicNames B).Nodup) :
     (moduleOf ss B P md).exports.lookup (EsmSplit.exportNameFor (md.namedExports B) x) =
       some x := by
-  unfold EsmSplit.Module.publicNames at hnd
+  unfold EsmSplit.PlannedModule.publicNames at hnd
   obtain ⟨hpub, hglue, hdis⟩ := List.nodup_append.1 hnd
   have hsub :
     ((EsmSplit.localExports (md.published B)).map Prod.fst).Sublist
@@ -683,7 +683,7 @@ theorem moduleOf_exports (md : EsmSplit.Module) {x : Name} (hexp : md.exportsLoc
       | none => exact .cons key ih
       | some name => exact .cons_cons key ih
   have hkeys : ((md.namedExports B).map Prod.fst).Nodup := by
-    simp only [EsmSplit.Module.namedExports, EsmSplit.Module.namedExportsFrom, List.map_append]
+    simp only [EsmSplit.PlannedModule.namedExports, EsmSplit.PlannedModule.namedExportsFrom, List.map_append]
     refine List.nodup_append.2 ⟨hglue, hsub.nodup hpub, ?_⟩
     rintro k hk _ hw rfl
     exact hdis k (hsub.subset hw) k hk rfl
@@ -824,7 +824,7 @@ representation does not itself represent non-executable export units. -/
 theorem split_import_original_cell {ss : List Stmt} {B : EsmSplit.UnitSummaries} {S : EsmSplit.ModuleAssignment}
     {P : EsmSplit.ModulePlan} (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
     {frames : List (Nat × List (Name × Addr))}
-    (hF : FramesOf ((List.range ss.length).zip ss) frames) {md : EsmSplit.Module}
+    (hF : FramesOf ((List.range ss.length).zip ss) frames) {md : EsmSplit.PlannedModule}
     (hmd : md ∈ P.mods) {e : String × List Name} (he : e ∈ md.imports) {u : Name} (hu : u ∈ e.2) :
     ∃ owner j a,
       P.find e.1 = some owner ∧
@@ -877,7 +877,7 @@ cell, even when they occur in different modules. -/
 theorem split_import_alias {ss : List Stmt} {B : EsmSplit.UnitSummaries} {S : EsmSplit.ModuleAssignment}
     {P : EsmSplit.ModulePlan} (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
     {frames : List (Nat × List (Name × Addr))}
-    (hF : FramesOf ((List.range ss.length).zip ss) frames) {m₁ m₂ : EsmSplit.Module}
+    (hF : FramesOf ((List.range ss.length).zip ss) frames) {m₁ m₂ : EsmSplit.PlannedModule}
     (hm₁ : m₁ ∈ P.mods) (hm₂ : m₂ ∈ P.mods) {e₁ e₂ : String × List Name} (he₁ : e₁ ∈ m₁.imports)
     (he₂ : e₂ ∈ m₂.imports) {u : Name} (hu₁ : u ∈ e₁.2) (hu₂ : u ∈ e₂.2) :
     ∃ a,
@@ -915,7 +915,7 @@ theorem split_units_agree {ss : List Stmt} {B : EsmSplit.UnitSummaries} {S : Esm
     show p ∈ (List.range ss.length).zip ss ↔ _
     rw [← filterMap_numbered_range, mem_numbered, List.mem_range]
   have hbody :
-    ∀ (md : EsmSplit.Module) p,
+    ∀ (md : EsmSplit.PlannedModule) p,
       p ∈ (moduleOf ss B P md).body ↔ p.1 ∈ md.stmts ∧ ss[p.1]? = some p.2 :=
     fun _ _ => mem_numbered ss
   have henv_decl :
@@ -936,7 +936,7 @@ theorem split_units_agree {ss : List Stmt} {B : EsmSplit.UnitSummaries} {S : Esm
     Option.ne_none_iff_exists'.1 fun hnone =>
       (lookup_none_iff_not_mem_keys.mp hnone) ((frame_keys hfp hF).2 ⟨hj, hx⟩)
   have hin :
-    ∀ (md : EsmSplit.Module) {j},
+    ∀ (md : EsmSplit.PlannedModule) {j},
       j ∈ md.stmts → j < ss.length → ∃ p ∈ (moduleOf ss B P md).body, p.1 = j :=
     fun md j hj hjn => ⟨(j, ss[j]), (hbody md _).2 ⟨hj, by simp [hjn]⟩, rfl⟩
   -- an import of the split finds the binding of the statement that declares the name

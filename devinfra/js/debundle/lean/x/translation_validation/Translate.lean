@@ -668,7 +668,7 @@ def translate (bundle : TranslateInput.Bundle) (outJ certJ : Json) : Except Stri
     let _ ← resolveIn infos index entryIdx z
   let extraExports := infos[entryIdx]!.exports.size - bundle.exports.size
   -- 4. the plan, in the bundle's names
-  let mut planMods : Array EsmSplit.Module := #[]
+  let mut planMods : Array EsmSplit.PlannedModule := #[]
   for mi in [0:mods.size] do
     let mj := mods[mi]!
     let stmts :=

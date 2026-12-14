@@ -52,7 +52,7 @@ private def exportList (pairs : List (String × String)) : List ModuleItem :=
       specifiers := pairs.toArray.map fun (published, localName) =>
         { local_ := .identifier (identifier localName), exported := moduleName published } }]
 
-private def glueImports (exportsByModule : Std.HashMap ModName (List (Name × Name))) (m : Module) :=
+private def glueImports (exportsByModule : Std.HashMap ModName (List (Name × Name))) (m : PlannedModule) :=
   m.imports.map fun (src, names) =>
     let exports := exportsByModule.getD src []
     importDecl (relativeUrlSpecifier m.name src)
@@ -71,7 +71,8 @@ private def rebase (fromFile file : String) (item : ModuleItem) : Except String 
   | _ => pure item
 
 private def moduleProgram (asts : Array TopLevel) (imports : List (Nat × Option Span × ImportDeclaration))
-    (B : UnitSummaries) (P : ModulePlan) (exportsByModule : Std.HashMap ModName (List (Name × Name))) (m : Module)
+    (B : UnitSummaries) (P : ModulePlan) (exportsByModule : Std.HashMap ModName (List (Name × Name)))
+    (m : PlannedModule)
     (hashbang : Option String) (fromFile : String) : Except String Program := do
   let held := Std.HashSet.ofList m.stmts
   let elsewhere := imports.filter fun (i, _) => !held.contains i

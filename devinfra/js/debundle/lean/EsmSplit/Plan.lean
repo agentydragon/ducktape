@@ -44,7 +44,7 @@ def ModuleAssignment.claimants (S : ModuleAssignment) (i : Nat) : List ModName :
 
 /-! ## ModulePlan: the split program -/
 
-structure Module where
+structure PlannedModule where
   name : ModName
   /-- statement ids, in the order they appear in the module body -/
   stmts : List Nat
@@ -57,10 +57,10 @@ structure Module where
 
 structure ModulePlan where
   entry : ModName
-  mods : List Module
+  mods : List PlannedModule
   deriving Repr
 
-def ModulePlan.find (P : ModulePlan) (m : ModName) : Option Module :=
+def ModulePlan.find (P : ModulePlan) (m : ModName) : Option PlannedModule :=
   P.mods.find? (·.name == m)
 
 def ModulePlan.visit (P : ModulePlan) :
@@ -76,32 +76,32 @@ def ModulePlan.execOrder (P : ModulePlan) : List Nat :=
 
 /-! ## Name resolution through imports -/
 
-def Module.declares (B : UnitSummaries) (m : Module) (u : Name) : Bool :=
+def PlannedModule.declares (B : UnitSummaries) (m : PlannedModule) (u : Name) : Bool :=
   m.stmts.any fun i => (B.stmt i).defs.contains u
 
 /-- What the `export` statements among a module's statements publish. -/
-def Module.publishedFrom (arr : Array UnitSummary) (m : Module) : List (Name × Option Name) :=
+def PlannedModule.publishedFrom (arr : Array UnitSummary) (m : PlannedModule) : List (Name × Option Name) :=
   m.stmts.flatMap fun i => (arr.getD i default).exports
 
-def Module.published (B : UnitSummaries) (m : Module) : List (Name × Option Name) :=
+def PlannedModule.published (B : UnitSummaries) (m : PlannedModule) : List (Name × Option Name) :=
   m.publishedFrom B.toArray
 
 /-- Every name the module exports: by its own `export` statements, then by its glue. -/
-def Module.publicNames (B : UnitSummaries) (m : Module) : List Name :=
+def PlannedModule.publicNames (B : UnitSummaries) (m : PlannedModule) : List Name :=
   (m.published B).map (·.1) ++ m.exports.map (·.1)
 
 /-- The public name and local binding for each export backed by a binding. -/
 def localExports (published : List (Name × Option Name)) : List (Name × Name) :=
   published.filterMap fun (pub, loc) => loc.map (pub, ·)
 
-def Module.namedExportsFrom (arr : Array UnitSummary) (m : Module) : List (Name × Name) :=
+def PlannedModule.namedExportsFrom (arr : Array UnitSummary) (m : PlannedModule) : List (Name × Name) :=
   m.exports ++ localExports (m.publishedFrom arr)
 
-def Module.namedExports (B : UnitSummaries) (m : Module) : List (Name × Name) :=
+def PlannedModule.namedExports (B : UnitSummaries) (m : PlannedModule) : List (Name × Name) :=
   m.namedExportsFrom B.toArray
 
 /-- The module publishes its binding `u`, possibly under another name. -/
-def Module.exportsLocal (B : UnitSummaries) (m : Module) (u : Name) : Bool :=
+def PlannedModule.exportsLocal (B : UnitSummaries) (m : PlannedModule) (u : Name) : Bool :=
   (m.namedExports B).any (·.2 == u)
 
 /-- The public name an importer asks for. Multiple exports of one binding use the first. -/
@@ -134,7 +134,7 @@ def ModulePlan.declaredIn (B : UnitSummaries) (P : ModulePlan) (u : Name) : Bind
 
 /-- What `u` means inside module `m`: its own declaration; else the `import` that names it,
 provided that module exports a declaration of it; else a global. -/
-def ModulePlan.resolve (B : UnitSummaries) (P : ModulePlan) (m : Module) (u : Name) : Binding :=
+def ModulePlan.resolve (B : UnitSummaries) (P : ModulePlan) (m : PlannedModule) (u : Name) : Binding :=
   if m.declares B u then .declared m.name
   else
     match m.imports.find? (·.2.contains u) with

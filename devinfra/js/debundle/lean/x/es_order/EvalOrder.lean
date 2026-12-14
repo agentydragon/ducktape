@@ -24,7 +24,7 @@ private def graphOrder (j : Lean.Json) : IO (List String) := do
         let imports ←
           (← IO.ofExcept v.getArr?).toList.mapM fun x => do
               pure ((← IO.ofExcept x.getStr?), ([] : List Name))
-        pure ({ name, stmts := [], imports, exports := [] } : Module)
+        pure ({ name, stmts := [], imports, exports := [] } : PlannedModule)
   return ({ entry, mods := modules } : ModulePlan).evalOrder
 
 def main (args : List String) : IO Unit := do

@@ -78,11 +78,11 @@ theorem permutesB_iff (n : Nat) (ord : List Nat) :
   simp only [List.all_eq_true, decide_eq_true_eq, ← Std.TreeSet.mem_iff_contains, mem_foldl_insert,
     Std.TreeSet.not_mem_emptyc, false_or, not_false_eq_true, implies_true, and_true, and_assoc]
 
-/-! ## Module tables
+/-! ## PlannedModule tables
 
 `Hygienic` and `Linkable` ask, for each name a statement mentions or a module imports, what the
-module declares, exports (`Module.exportsLocal`) and imports. Scanning the module for each answer is quadratic in its size.
-`Module.tab` answers all three with lookups. -/
+module declares, exports (`PlannedModule.exportsLocal`) and imports. Scanning the module for each answer is quadratic
+in its size. `PlannedModule.tab` answers all three with lookups. -/
 
 structure ModTab where
   declared : NameSet
@@ -90,7 +90,7 @@ structure ModTab where
   /-- the module that the first `import` listing the name comes from -/
   importedFrom : Std.TreeMap Name ModName
 
-def Module.tab (arr : Array UnitSummary) (m : Module) : ModTab where
+def PlannedModule.tab (arr : Array UnitSummary) (m : PlannedModule) : ModTab where
   declared := m.stmts.foldl (fun acc i => (arr.getD i default).defs.foldl (·.insert ·) acc) ∅
   exported := ((m.namedExportsFrom arr).map (·.2)).foldl (·.insert ·) ∅
   importedFrom := m.imports.foldr (fun e acc => e.2.foldr (fun u acc => acc.insert u e.1) acc) ∅
@@ -113,19 +113,19 @@ theorem mem_foldl_decl (arr : Array UnitSummary) :
       · exact Or.inl (Or.inr h)
       · exact Or.inr ⟨j, hj, h⟩
 
-theorem Module.tab_declared (B : UnitSummaries) (m : Module) (u : Name) :
+theorem PlannedModule.tab_declared (B : UnitSummaries) (m : PlannedModule) (u : Name) :
     (m.tab B.toArray).declared.contains u = m.declares B u := by
   rw [Bool.eq_iff_iff, ← Std.TreeSet.mem_iff_contains]
-  simp only [Module.tab]
+  simp only [PlannedModule.tab]
   rw [mem_foldl_decl]
-  simp only [Std.TreeSet.not_mem_emptyc, false_or, Module.declares, List.any_eq_true,
+  simp only [Std.TreeSet.not_mem_emptyc, false_or, PlannedModule.declares, List.any_eq_true,
     List.contains_iff_mem, UnitSummaries.toArray_getD]
 
-theorem Module.tab_exported (B : UnitSummaries) (m : Module) (u : Name) :
+theorem PlannedModule.tab_exported (B : UnitSummaries) (m : PlannedModule) (u : Name) :
     (m.tab B.toArray).exported.contains u = m.exportsLocal B u := by
   rw [Bool.eq_iff_iff, ← Std.TreeSet.mem_iff_contains]
-  simp only [Module.tab, mem_foldl_insert, Std.TreeSet.not_mem_emptyc, false_or,
-    Module.exportsLocal, Module.namedExports, List.any_eq_true, List.mem_map, beq_iff_eq]
+  simp only [PlannedModule.tab, mem_foldl_insert, Std.TreeSet.not_mem_emptyc, false_or,
+    PlannedModule.exportsLocal, PlannedModule.namedExports, List.any_eq_true, List.mem_map, beq_iff_eq]
 
 theorem foldr_insert_get (src : ModName) :
     ∀ (names : List Name) (acc : Std.TreeMap Name ModName) (u : Name),
@@ -139,9 +139,9 @@ theorem foldr_insert_get (src : ModName) :
     · have hc : compare d u ≠ .eq := fun e => h (compare_eq_iff_eq.1 e)
       simp [hc, Ne.symm h]
 
-theorem Module.tab_importedFrom (arr : Array UnitSummary) (m : Module) (u : Name) :
+theorem PlannedModule.tab_importedFrom (arr : Array UnitSummary) (m : PlannedModule) (u : Name) :
     (m.tab arr).importedFrom[u]? = (m.imports.find? (·.2.contains u)).map (·.1) := by
-  simp only [Module.tab]
+  simp only [PlannedModule.tab]
   induction m.imports with
   | nil => simp
   | cons e rest ih =>
@@ -153,15 +153,15 @@ theorem Module.tab_importedFrom (arr : Array UnitSummary) (m : Module) (u : Name
 
 /-! ## Hygienic and Linkable, with tables -/
 
-def ModulePlan.tabs (arr : Array UnitSummary) (P : ModulePlan) : List (Module × ModTab) :=
+def ModulePlan.tabs (arr : Array UnitSummary) (P : ModulePlan) : List (PlannedModule × ModTab) :=
   P.mods.map fun m => (m, m.tab arr)
 
 /-- The table of the first module with each name (`ModulePlan.find`). -/
-def tabsByName (ts : List (Module × ModTab)) : Std.TreeMap ModName ModTab :=
+def tabsByName (ts : List (PlannedModule × ModTab)) : Std.TreeMap ModName ModTab :=
   ts.foldr (fun e acc => acc.insert e.1.name e.2) ∅
 
 theorem tabsByName_get :
-    ∀ (ts : List (Module × ModTab)) (src : ModName),
+    ∀ (ts : List (PlannedModule × ModTab)) (src : ModName),
       (tabsByName ts)[src]? = (ts.find? (·.1.name == src)).map (·.2)
   | [], src => by simp [tabsByName]
   | e :: rest, src => by
@@ -179,7 +179,7 @@ theorem ModulePlan.tabsByName_get (B : UnitSummaries) (P : ModulePlan) (src : Mo
   simp [Function.comp_def, Option.map_map]
 
 /-- `ModulePlan.resolve`, with the tables. -/
-def resolveT (byName : Std.TreeMap ModName ModTab) (m : Module) (t : ModTab) (u : Name) : Binding :=
+def resolveT (byName : Std.TreeMap ModName ModTab) (m : PlannedModule) (t : ModTab) (u : Name) : Binding :=
   if t.declared.contains u then .declared m.name
   else
     match t.importedFrom[u]? with
@@ -190,7 +190,7 @@ def resolveT (byName : Std.TreeMap ModName ModTab) (m : Module) (t : ModTab) (u 
       else .unbound
 
 /-- `ModulePlan.declaredIn`, with the tables. -/
-def declaredInT (ts : List (Module × ModTab)) (u : Name) : Binding :=
+def declaredInT (ts : List (PlannedModule × ModTab)) (u : Name) : Binding :=
   match ts.find? (·.2.declared.contains u) with
   | some e => .declared e.1.name
   | none => .global
@@ -198,17 +198,17 @@ def declaredInT (ts : List (Module × ModTab)) (u : Name) : Binding :=
 theorem declaredInT_eq (B : UnitSummaries) (P : ModulePlan) (u : Name) :
     declaredInT (P.tabs B.toArray) u = P.declaredIn B u := by
   simp only [declaredInT, ModulePlan.tabs, ModulePlan.declaredIn, List.find?_map, Function.comp_def,
-    Module.tab_declared]
+    PlannedModule.tab_declared]
   cases P.mods.find? (·.declares B u) <;> simp
 
-theorem any_tab (B : UnitSummaries) (u : Name) (o : Option Module) :
+theorem any_tab (B : UnitSummaries) (u : Name) (o : Option PlannedModule) :
     (o.map (·.tab B.toArray)).any (fun s => s.declared.contains u && s.exported.contains u) =
       (o.any (·.declares B u) && o.any (·.exportsLocal B u)) := by
-  cases o <;> simp [Module.tab_declared, Module.tab_exported]
+  cases o <;> simp [PlannedModule.tab_declared, PlannedModule.tab_exported]
 
-theorem resolveT_eq (B : UnitSummaries) (P : ModulePlan) (m : Module) (u : Name) :
+theorem resolveT_eq (B : UnitSummaries) (P : ModulePlan) (m : PlannedModule) (u : Name) :
     resolveT (tabsByName (P.tabs B.toArray)) m (m.tab B.toArray) u = P.resolve B m u := by
-  simp only [resolveT, ModulePlan.resolve, Module.tab_declared, Module.tab_importedFrom]
+  simp only [resolveT, ModulePlan.resolve, PlannedModule.tab_declared, PlannedModule.tab_importedFrom]
   by_cases hd : m.declares B u = true
   · simp [hd]
   · simp only [hd, Bool.false_eq_true, ↓reduceIte]
@@ -243,7 +243,7 @@ theorem ModulePlan.hygienicB_iff (B : UnitSummaries) (P : ModulePlan) :
     rw [resolveT_eq]; exact h m' hm' i hi u hu
 
 /-- `Linkable` for one module, with the tables. -/
-def linkModB (byName : Std.TreeMap ModName ModTab) (m : Module) (t : ModTab) : Bool :=
+def linkModB (byName : Std.TreeMap ModName ModTab) (m : PlannedModule) (t : ModTab) : Bool :=
   m.imports.all
       (fun i =>
         i.1 != m.name && (byName[i.1]?).isSome &&
@@ -254,7 +254,7 @@ def linkModB (byName : Std.TreeMap ModName ModTab) (m : Module) (t : ModTab) : B
     m.imports.all (fun i => i.2.all fun u => !t.declared.contains u) &&
     m.exports.all fun e => t.declared.contains e.2
 
-theorem linkModB_iff (B : UnitSummaries) (P : ModulePlan) (m : Module) :
+theorem linkModB_iff (B : UnitSummaries) (P : ModulePlan) (m : PlannedModule) :
     linkModB (tabsByName (P.tabs B.toArray)) m (m.tab B.toArray) = true ↔
       ((∀ e ∈ m.imports,
           e.1 ≠ m.name ∧
@@ -265,8 +265,8 @@ theorem linkModB_iff (B : UnitSummaries) (P : ModulePlan) (m : Module) :
         (∀ e ∈ m.imports, ∀ u ∈ e.2, m.declares B u = false) ∧
         (∀ e ∈ m.exports, m.declares B e.2 = true)) := by
   simp only [linkModB, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq, nodupB_iff,
-    ModulePlan.tabsByName_get, Option.isSome_map, Module.tab_declared, ModulePlan.declaresIn, ModulePlan.exportsName,
-    Bool.not_eq_true', any_tab, and_assoc]
+    ModulePlan.tabsByName_get, Option.isSome_map, PlannedModule.tab_declared, ModulePlan.declaresIn,
+    ModulePlan.exportsName, Bool.not_eq_true', any_tab, and_assoc]
 
 def ModulePlan.linkableB (arr : Array UnitSummary) (P : ModulePlan) : Bool :=
   let ts := P.tabs arr
@@ -335,8 +335,8 @@ def ModulePlan.exportsUniqueB (arr : Array UnitSummary) (P : ModulePlan) : Bool 
 
 theorem ModulePlan.exportsUniqueB_iff (B : UnitSummaries) (P : ModulePlan) :
     P.exportsUniqueB B.toArray = true ↔ ExportsUnique B P := by
-  simp only [ModulePlan.exportsUniqueB, ExportsUnique, List.all_eq_true, nodupB_iff, Module.publicNames,
-    Module.published]
+  simp only [ModulePlan.exportsUniqueB, ExportsUnique, List.all_eq_true, nodupB_iff, PlannedModule.publicNames,
+    PlannedModule.published]
 
 /-! ## OrderOk, with tables built once -/
 

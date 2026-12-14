@@ -92,7 +92,7 @@ def ModuleAssignment.picked (S : ModuleAssignment) (unitCount : Nat) : List (Mod
 
 /-- Attach glue based on the actual named imports, then add import-only orphan
 edges. The returned map records the consumed local names used for glue. -/
-def finishPlan (B : UnitSummaries) (S : ModuleAssignment) (base : List Module) (rank : ModName → Nat) :
+def finishPlan (B : UnitSummaries) (S : ModuleAssignment) (base : List PlannedModule) (rank : ModName → Nat) :
     ModulePlan × Std.TreeMap ModName (List Name) :=
   -- a module exports exactly the names other modules import from it
   let imported : Std.TreeMap ModName (List Name) :=
@@ -174,7 +174,7 @@ def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) : ModulePlan ×
       if ordered && m == S.entry then
         leading m (S.order.filter fun o => o != m && stmtsOf.contains o)
       else named m
-  let base : List Module :=
+  let base : List PlannedModule :=
     S.modules.map fun (m, _) =>
       { name := m, stmts := stmtsOf.getD m [], imports := imports m, exports := [] }
   finishPlan B S base rank
