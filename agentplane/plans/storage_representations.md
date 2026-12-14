@@ -257,6 +257,11 @@ the identical wrapper and frame on read. Keep unrecognized or fragmented wrapper
 Version the encoding, bound both decoded sizes and deploy readers first. Measure each journal
 separately because History groups by kind and the sampler packs consecutive events.
 
+**TODO** After limited retention is in use, measure the space taken by `sampler_http_body` and
+`session_http_body`. If it remains substantial, compare per-row PostgreSQL compression with
+compressing bounded groups of fragments from the same HTTP response. Check the cost of reading
+one fragment, releasing an acknowledged prefix and expiring old fragments independently.
+
 A successful Responses call can carry the same `usage.attribution.items` breakdown
 in the wire stream, parsed terminal event, sampling
 result boundary and `sampler_intent.result_json`. The [context budget](../sampler/providers/responses/responses.go)
