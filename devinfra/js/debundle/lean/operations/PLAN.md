@@ -36,7 +36,7 @@ an Acorn statement or edit its emitted imports to exercise that rule.
 - [x] The [object spread fixture](../integration/library_splits/zod_object_spread_test.mjs) replaced the last caller of `object-spread-sites`. The parser no longer collects those ranges.
 - [x] [Labeled loop tests](../translation/corejs_ast_lowering_test.mjs) compare switch and loop exits with Node and check the cause of a lowering refusal inside the loop. These replace the Acorn excerpt and its parser mode.
 - [x] [Bounds cache writes and reentry](../integration/excalidraw/bounds_cache_write_test.mjs) use a small field helper and classes in place of numbered editor statements.
-- [x] [Rough.js heritage](../integration/excalidraw/roughjs_heritage_test.mjs) uses small class definitions independent of the package.
+- [x] Class heritage tests use small class definitions independent of the package.
 
 ## Next milestone
 
@@ -143,9 +143,8 @@ passed. These tests ask different questions:
   the final certificate and logs counts. Readback checks imports
   independently: two bare Acorn imports can disappear without changing
   evaluation order or the sampled Node results.
-- **Excalidraw v0.18.1.** The [font split](../integration/excalidraw/operations_font_subset.mjs)
-  checks 19 declarations from seven sources and compares actual Wasm output
-  for two glyph sets. The editor preview runs in Chromium. The [publication
+- **Excalidraw v0.18.1.** Chromium loads the split editor preview, draws a
+  rectangle and checks that Undo is enabled. The [publication
   verdict](https://app.buildbuddy.io/invocation/3795bae1-d8fb-45ad-9bd1-61578951295d)
   is **rejected**: the final layout proves `up-to-stop`. The passing test
   checks the refusal and absence of output. On the [planning baseline](https://app.buildbuddy.io/invocation/48a5c02c-e39f-44d4-a2b6-dd3968ae1435),
@@ -299,7 +298,7 @@ Rerun the [unchanged workloads](#test-inputs) after each model change.
 For Zod and Lodash keep the full bundles, original one-group moves,
 entry-loaded splits and API checks. Require normal certificates. Reduce
 the next unsupported operation to a small native comparison. Do the same
-for static graphs (I10–I12), the font split and editor (I4–I9, I13).
+for static graphs (I10–I12) and the full editor (I4–I9, I13).
 Moving a stop or drawing on a preview does not retire it.
 
 **Proof search and premises.** [Individual exchanges](../EsmSplit/CoreJS/LinkedPivotCertificate.lean)
