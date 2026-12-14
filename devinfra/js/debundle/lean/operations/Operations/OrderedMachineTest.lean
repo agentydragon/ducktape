@@ -1,5 +1,6 @@
 module
 
+import Operations.MachineStartup
 import Operations.OrderedMachine
 import Operations.Reference
 import Operations.SuspendExchange
@@ -94,7 +95,7 @@ private def checkRun {p : Program} {w : World} {d : Display}
     throw (IO.userError "a budget stop or missing continuation counted as completion")
   return ⟨cells, resolved, paused, hit, live, result, promise, saved, .num expected, answer, success⟩
 
-private def check (source : String) (outputDir : System.FilePath) (reject exchange : Bool) : IO Unit := do
+private def check (source : String) (outputDir : System.FilePath) (reject exchange twice : Bool) : IO Unit := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program
     (some parsed.writtenImports.toList))
@@ -122,6 +123,15 @@ private def check (source : String) (outputDir : System.FilePath) (reject exchan
         | throw (IO.userError "the non-suspending machine did not stop")
       unless reason == stopped && reason.contains "await" && !reference.certificate.isOk do
         throw (IO.userError "unexpected reference certificate or stop")
+      have observed := HostPremises.ecmascript.satisfied_specialize ECMAScriptStartup.world
+      let src ← IO.ofExcept (MachineStartup.produce [.ecmascript] graph.installed next.startupDisplay 256 observed)
+      let .error "machine evaluation exhausted" := MachineStartup.produce [.ecmascript] graph.installed next.startupDisplay 8 observed
+        | throw (IO.userError "expected insufficient machine fuel")
+      let .error why := MachineStartup.produce [.ecmascript] graph.installed next.startupDisplay 256
+          (({} : HostPremises).satisfied_specialize ECMAScriptStartup.world)
+        | throw (IO.userError "accepted a world missing the ECMAScript promises")
+      unless why.contains "do not establish" do
+        throw (IO.userError s!"expected world admission refusal, got {why}")
       let checked := next.checked
       let mut parts : List EsmSplit.ModuleFiles.OutputPart := []
       for part in checked.parts do
@@ -137,9 +147,30 @@ private def check (source : String) (outputDir : System.FilePath) (reject exchan
           IO.ofExcept (ConstructedOutput.checkNoWrittenImports printed.writtenImports)
           unless printed.files.size > 1 do
             throw (IO.userError "expected a physical split")
+          let staged ← IO.ofExcept (MachineStartup.stage (n := 248) initialized log printed 2 src)
+          have _both := staged.both
           let actual := GraphRealization.decode input next printed
-          let ⟨decoded⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual checked.program)
-          if exchange then
+          have decoded : actual = .ok checked.program := staged.decoded
+          if twice then
+            let .fuel := Machine.drainJobs 256 1 src.evaluated
+              | throw (IO.userError "a single job should not finish both awaits")
+            let cells ← IO.ofExcept (EntryExports.resolve graph.entry staged.target.linked.linked)
+            let some progress := cells.lookup "progress" | throw (IO.userError "missing progress")
+            let .ok (.num 14) _ := readCell progress staged.target.final
+              | throw (IO.userError "the second resumption did not update progress")
+            -- A second accepted split has the same behavior, but the first
+            -- split's physical files must not certify its different owner.
+            let other := { move with target := "alternate.mjs" }
+            match alternate : applyKeepGoing step (graph, #[]) [.move other, .rename rename] with
+            | ((different, _), failures) =>
+              unless failures.isEmpty do throw (IO.userError "alternate split refused")
+              let otherSrc ← IO.ofExcept (MachineStartup.produce [.ecmascript] graph.installed
+                different.startupDisplay 256 observed)
+              let .error "output filenames differ from the constructed modules" :=
+                  MachineStartup.stage (n := 248) initialized alternate printed 2 otherSrc
+                | throw (IO.userError "expected refusal of the stale physical readback")
+              pure (.ok ())
+          else if exchange then
             let .isTrue strength := (inferInstance : Decidable (next.layout.strength = .allOutcomes))
               | throw (IO.userError "expected all-outcomes layout")
             let c ← IO.ofExcept (SuspendExchange.check graph.installed next.layout.installed 2)
@@ -186,4 +217,4 @@ private def check (source : String) (outputDir : System.FilePath) (reject exchan
 public def main (args : List String) : IO Unit := do
   let [entry, output, path, layout] := args
     | throw (IO.userError "expected entry, output, await path, layout")
-  check (← IO.FS.readFile entry) output (path == "reject") (layout == "exchange")
+  check (← IO.FS.readFile entry) output (path == "reject") (layout == "exchange") (path == "twice")

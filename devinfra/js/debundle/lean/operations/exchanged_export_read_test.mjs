@@ -414,3 +414,50 @@ test("the suspended exchange refuses to hide a temporal dead zone", async () => 
   assert.match(emitted.stderr, /missing all-outcomes move/);
   assert.equal(existsSync(out), false);
 });
+
+test("an exchanged startup drains two successive expression awaits", async () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-twice-"));
+  const entry = path.join(root, "entry.mjs");
+  const operations = path.join(root, "operations.json");
+  const out = path.join(root, "out");
+  writeFileSync(
+    entry,
+    `
+    const left = 3;
+    const right = 4;
+    export var progress;
+    async function start() {
+      progress = left + (await Promise.resolve(right));
+      progress = progress * (await Promise.resolve(2));
+      return progress + 1;
+    }
+    export const finished = start();`
+  );
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      graphReadbackTraceMove,
+      { op: "rename", module: "entry.mjs", binding: "start", to: "renamedStart" },
+    ])
+  );
+  const stock = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
+    encoding: "utf8",
+  });
+  assert.ifError(stock.error);
+  assert.equal(stock.status, 1, stock.stdout + stock.stderr);
+  const verdict = JSON.parse(stock.stdout);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.status, "rejected");
+  assert.equal(verdict.reference.end, "stopped");
+  assert.match(verdict.reference.reason, /await outside a top-level await statement/);
+  assert.equal(existsSync(out), false);
+
+  const emitted = spawnSync(process.env.MACHINE_EMITTER, [entry, out, "twice", "exchange"], { encoding: "utf8" });
+  assert.ifError(emitted.error);
+  assert.equal(emitted.status, 0, emitted.stdout + emitted.stderr);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const api = await import(pathToFileURL(file));
+    assert.equal(await api.finished, 15);
+    assert.equal(api.progress, 14);
+  }
+});

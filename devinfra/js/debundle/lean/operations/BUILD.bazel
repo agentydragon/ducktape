@@ -2048,6 +2048,7 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_graph_realization",
+        ":operations_machine_startup",
         ":operations_ordered_machine",
         ":operations_reference",
         ":operations_suspend_exchange",
