@@ -184,7 +184,7 @@ private theorem PrototypePath.transfer {cells A} {s t : State W} (hs : Access ce
   | inherited ho hk hproto _ ih =>
     exact .inherited ((same _ ha).symm.trans ho) hk hproto (ih (hs.prototype ha ho hproto))
 
-private theorem ownProperty_nodes {o : Obj} {key p node}
+theorem ownProperty_nodes {o : Obj} {key p node}
     (found : o.props.lookup key = some p) (edge : node ∈ p.nodes) : node ∈ o.nodes := by
   apply List.mem_append_left
   apply List.mem_append_left
@@ -381,7 +381,7 @@ theorem reachFrame_defaultProxyTarget {r R cells A} (away : Away r R A)
       | exact reachFrame_pure r R cells A proxy.target target
       | exact reachFrame_unknown r R cells A _ _
 
-theorem reachFrame_hasProp {r R cells A} (away : Away r R A) (key base : Val)
+theorem reachFrame_hasProp {r R cells A} (away : Away r R A) (root : A (.obj objectProto)) (key base : Val)
     (hb : SafeVal A base) : ReachFrame G r R cells A (SafeVal A) (hasProp key base : M W Val) := by
   cases base <;> simp only [hasProp] <;>
     try
@@ -399,7 +399,7 @@ theorem reachFrame_hasProp {r R cells A} (away : Away r R A) (key base : Val)
     intro k _
     cases k with
     | str text => exact reachFrame_observeHostIn r R cells A name text
-    | _ => exact reachFrame_unknown r R cells A _ _
+    | _ => exact reachFrame_hasHostSymbol away root name _
 
 theorem reachFrame_checkArrayIteratorNext {r R cells A} (away : Away r R A)
     (root : A (.obj arrayIteratorProto)) :
@@ -462,12 +462,12 @@ theorem reachFrame_readDenseArray {r R cells A α} (away : Away r R A)
   · exact reachFrame_unknown r R cells A _ _
 
 /-- Test an inherited or own property without exposing the protected region. -/
-theorem perform_has {r R cells A} (away : Away r R A) (call : Call W)
+theorem perform_has {r R cells A} (away : Away r R A) (root : A (.obj objectProto)) (call : Call W)
     (construct : Val → List Val → M W Val) (code : Nat) (key base : WVal) :
     ReachFrame G r R cells A (fun _ => True) (perform call construct code cells (.has key base)) :=
   (reachFrame_fromW r R cells A key).bind fun k _ =>
     (reachFrame_fromW r R cells A base).bind fun o ho =>
-      (reachFrame_hasProp away k o ho).bind fun result safe =>
+      (reachFrame_hasProp away root k o ho).bind fun result safe =>
         (reachFrame_toW r R cells A result safe).bind fun w _ =>
           reachFrame_pure r R cells A (Told.value w) trivial
 

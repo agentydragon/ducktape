@@ -120,7 +120,7 @@ def step (services : Services Input) (fn : String) (self : Primitive)
 
 inductive Call where
   | object | bind | typedArrayBase | objectIs | encodeURIComponent | localeUpperCase
-  | proxy | assign | setForEach | apply | mapValues | mapNext | iterator | dateNow | arraySort
+  | proxy | assign | setForEach | apply | mapValues | mapNext | arrayValues | arrayNext | iterator | dateNow | arraySort
 
 /-- Resolve the calls owned by this dispatcher before inspecting the receiver
 or arguments. Other families supply their own identity lookup. -/
@@ -135,6 +135,8 @@ def call? : String → Option Call
   | Object.assignHandle => some .assign
   | IntrinsicName.setPrototypeForEach => some .setForEach
   | Function.prototypeApplyHandle => some .apply
+  | "Array.prototype.values" => some .arrayValues
+  | "ArrayIterator.prototype.next" => some .arrayNext
   | Collection.mapPrototypeValuesHandle => some .mapValues
   | Collection.mapIteratorPrototypeNextHandle => some .mapNext
   | Iterator.prototypeIteratorHandle => some .iterator
@@ -159,6 +161,7 @@ def errorConstructor (config : Config) (name : String) : Option HostValue := do
   (NativeErrorKind.all.find? (·.name == name)).map fun k => .identity k.identity
 
 def hostRef (config : Config) : HostRef → State → Option (HostValue × State)
+  | .property "Array.prototype.values" "call", s => some (.identity IntrinsicName.functionCall, s)
   | .property owner key, s =>
     let value := (referenceMathMember? owner key).orElse fun _ =>
       (s.finalizationRegistries.ref owner key).orElse fun _ => TypedArrays.read s.memory owner key
@@ -286,6 +289,8 @@ def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : 
       (BoundFunctions.identities s.boundFunctions).contains name
     return continueWith .apply s (ApplyArrayLike.start hostCallable target
       (args.headD (.prim .undef)) (args[1]?.getD (.prim .undef)))
+  | some .arrayValues, receiver, _, false => return request s (.prim .arrayValues [receiver])
+  | some .arrayNext, receiver, _, false => return request s (.prim .arrayIteratorNext [receiver])
   | some .mapValues, receiver, _, false => return request s (.prim .mapValues [receiver])
   | some .mapNext, receiver, _, false => return request s (.prim .mapIteratorNext [receiver])
   | some .iterator, receiver, _, false => return ⟨.done receiver, s, none⟩

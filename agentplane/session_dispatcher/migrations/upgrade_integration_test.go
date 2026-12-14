@@ -1,9 +1,11 @@
 package migrations
 
 import (
+	"context"
 	"database/sql"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -32,7 +34,7 @@ func TestStagingUpgrade(t *testing.T) {
 	if postgres.Count(t, db, `SELECT count(*) FROM historical_thread_watch_version WHERE version=97`) != 1 {
 		t.Fatal("watch watermark changed")
 	}
-	if postgres.Count(t, db, `SELECT count(*) FROM runner_gateway_dispatcher_goose_version WHERE version_id>0 AND is_applied`) != 33 {
+	if postgres.Count(t, db, `SELECT count(*) FROM runner_gateway_dispatcher_goose_version WHERE version_id>0 AND is_applied`) != 34 {
 		t.Fatal("unexpected history")
 	}
 }
@@ -300,5 +302,53 @@ func TestMailboxContentUpgrade(t *testing.T) {
 	postgres.Exec(t, db, "DELETE FROM session WHERE session_id='recipient'")
 	if postgres.Count(t, db, "SELECT count(*) FROM mailbox_content") != 0 {
 		t.Fatal("session deletion left mailbox content behind")
+	}
+}
+
+// The first recipient disappears while a new delivery is still uncommitted.
+// Cleanup must wait and then see the new reference in a fresh snapshot.
+func TestMailboxRetentionDuringAppend(t *testing.T) {
+	db := openMigrationDatabase(t)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, db, `
+		INSERT INTO session (session_id, sandbox_name, sandbox_uid, spec, created_at, updated_at, state_value)
+		SELECT id, 'sandbox', gen_random_uuid(), '', now(), now(), 1 FROM (VALUES ('old'), ('new')) s(id);
+		INSERT INTO session_mailbox (session_id) SELECT session_id FROM session`)
+	const appendEvent = `INSERT INTO mailbox_entry (session_id, cursor, kind, provider, source_event_key, subscription_ids, payload)
+		VALUES ($1, 1, 1, 'github', 'shared', '{}', 'original')`
+	postgres.Exec(t, db, appendEvent, "old")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	writer, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback()
+	if _, err := writer.ExecContext(ctx, appendEvent, "new"); err != nil {
+		t.Fatal(err)
+	}
+	cleaner, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleaner.Close()
+	blocker := postgres.BackendPID(t, ctx, writer)
+	waiter := postgres.BackendPID(t, ctx, cleaner)
+	done := make(chan error, 1)
+	go func() {
+		_, err := cleaner.ExecContext(ctx, "DELETE FROM session WHERE session_id='old'")
+		done <- err
+	}()
+	postgres.WaitForBlocker(t, ctx, db, waiter, blocker)
+	if err := writer.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, "SELECT count(*) FROM mailbox_entry WHERE session_id='new' AND payload='original'") != 1 {
+		t.Fatal("retention lost the concurrent delivery")
 	}
 }

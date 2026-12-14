@@ -30,6 +30,32 @@ namespace CoreJS
 
 variable {W : World}
 
+/-- [Object(value)](https://tc39.es/ecma262/#sec-object-value) only needs
+the argument's identity when it is already an object. Recognize callable
+intrinsics and non-proxy heap functions from their internal slots. Do not
+infer object identity from a host-provided typeof string. -/
+def objectIdentityEligible (s : State W) : Val → Bool
+  | .host name => intrinsicType? name == some .function
+  | .obj a => (s.objAt a).any fun o => o.proxy.isNone && o.code.isSome
+  | _ => false
+
+def objectIdentity (arg : Val) : M W Val := fun s =>
+  if objectIdentityEligible s arg then .ok arg s
+  else .unknown (.model "Object requires a known callable object") s
+
+/-- [Object.prototype.toString](https://tc39.es/ecma262/#sec-object.prototype.tostring)
+first computes a builtin tag, then reads @@toStringTag. Only use the measured
+Function tag when the current lookup cannot reach a descriptor or proxy. -/
+def weakMapToStringEligible (s : State W) (this : Val) (args : List Val) : Bool :=
+  match this, args with
+  | .host name, [] =>
+    (W.hostObject name).any (·.builtinFunctionTag) && weakMapTag? s name == some false
+  | _, _ => false
+
+def weakMapToString (this : Val) (args : List Val) : M W Val := fun s =>
+  if weakMapToStringEligible s this args then .ok (.str "[object Function]") s
+  else .unknown (.model "Object.prototype.toString needs a verified builtin tag and absent @@toStringTag") s
+
 def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
   if let some key := name.dropPrefix? "get TypedArray.prototype." then
     integerViewGetter key.toString this
@@ -59,6 +85,8 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == IntrinsicName.array then constructArray args
   else if name == Array.isArrayHandle then arrayIsArray (args.headD .undef)
   else if name == IntrinsicName.regExp then constructRegExp args
+  else if name == IntrinsicName.object then objectIdentity (args.headD .undef)
+  else if name == Object.prototypeToStringHandle then weakMapToString this args
   else if name == Object.createHandle then objectCreate args
   else if name == Object.freezeHandle then objectFreeze (args.headD .undef)
   else if let some call := IntegrityCall.ofIntrinsic? name then integrityCall call (args.headD .undef)
@@ -79,7 +107,9 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     ((OwnKeyKind.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
     name.startsWith "get TypedArray.prototype." ||
     regexpWordReplaceEligible state name this args ||
-    (worldArgs name this args).isSome
+    (if name == IntrinsicName.object then objectIdentityEligible state (args.headD .undef)
+     else if name == Object.prototypeToStringHandle then weakMapToStringEligible state this args
+     else (worldArgs name this args).isSome)
 
 /-- Construct the intrinsic Array or a supported collection as its own new
 target. `%Array%.prototype` and the collection constructors' `prototype`
@@ -127,7 +157,7 @@ def PromiseSlot.react (reaction : PromiseReaction) : PromiseSlot → PromiseSlot
 /-- FulfillPromise or RejectPromise (§ 27.2.1.4, § 27.2.1.7) of a promise that `pending` says is pending with
 `reactions`: record the result, then TriggerPromiseReactions (§ 27.2.1.8) enqueues one job for each reaction. -/
 def settlePending (promise : Addr) (reactions : List PromiseReaction) (reject : Bool) (value : Val) : M W Unit := do
-  modifyObj promise fun o => { o with promise := some (if reject then .rejected value else .fulfilled value) }
+  modifyObj promise (Obj.mapPromise fun _ => if reject then .rejected value else .fulfilled value)
   enqueueJobs (reactions.map (·.job (if reject then .reject else .fulfill) value))
 
 /-- A `then` handler (§ 27.2.5.4 steps 3–4): kept when callable, else empty. -/
@@ -139,7 +169,7 @@ def promiseHandler (v : Val) : M W (Option Val) := do
 settled one enqueues its job now. -/
 def performPromiseThen (promise : Addr) (reaction : PromiseReaction) : M W Unit := do
   match (← getNonProxyObj promise).promise with
-  | some (.pending _) => modifyObj promise fun o => { o with promise := o.promise.map (PromiseSlot.react reaction) }
+  | some (.pending _) => modifyObj promise (Obj.mapPromise (PromiseSlot.react reaction))
   | some (.fulfilled value) => enqueueJobs [reaction.job .fulfill value]
   | some (.rejected reason) => enqueueJobs [reaction.job .reject reason]
   | none => unknown "PerformPromiseThen requires a modeled Promise"
@@ -217,7 +247,9 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .sparseArray holes =>
     .obj <$> alloc (sparseArrayObject holes args)
   | .mapValues => mapValues (arg 0)
-  | .mapIteratorNext => mapIteratorNext (arg 0)
+  | .mapIteratorNext => valueIteratorNext .map (arg 0)
+  | .arrayValues => arrayValues (arg 0)
+  | .arrayIteratorNext => valueIteratorNext .array (arg 0)
   | .allocatePromise => .obj <$> alloc (Promise.pendingObject promiseProto)
   | .isPromise => do
     match arg 0 with

@@ -54,6 +54,7 @@ js_test(
     name = "initializer_effects_test",
     data = [
         "check_move.mjs",
+        "exchange_checks.mjs",
         "fixtures/array_spread/advance.json",
         "fixtures/array_spread/advance.mjs",
         "fixtures/array_spread/entry.mjs",
@@ -181,6 +182,36 @@ js_test(
     name = "certified_startup_test",
     data = ["//devinfra/js/debundle/lean:operations"],
     entry_point = "certified_startup_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+lean_library(
+    name = "operations_literal_host_crossing",
+    testonly = True,
+    srcs = ["Operations/LiteralHostCrossing.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+    ],
+)
+
+lean_proof_test(
+    name = "literal_host_crossing_axioms_test",
+    modules = ["Operations.LiteralHostCrossing"],
+    required_theorems = ["EsmSplit.Approaches.Operations.LiteralHostCrossing.notAllOutcomes"],
+    deps = [":operations_literal_host_crossing"],
+)
+
+js_test(
+    name = "literal_host_crossing_test",
+    data = [
+        "check_move.mjs",
+        "exchange_checks.mjs",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "literal_host_crossing_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
@@ -931,6 +962,16 @@ js_test(
 )
 
 js_test(
+    name = "strict_arguments_test",
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "strict_arguments_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "object_freeze_test",
     data = [
         "//devinfra/js/debundle/lean:observe_module",
@@ -957,6 +998,16 @@ js_test(
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "object_has_own_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "object_identity_test",
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "object_identity_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
@@ -2013,6 +2064,7 @@ lean_library(
         ":operations_unit_trace",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_native_source",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean:module_files",
@@ -2030,8 +2082,16 @@ lean_library(
         ":operations_unit_trace",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_prefix_projection",
         "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
     ],
+)
+
+lean_proof_test(
+    name = "dense_reference_axioms_test",
+    modules = ["Operations.Reference"],
+    required_theorems = ["EsmSplit.Approaches.Operations.nativeIteration_sealed"],
+    deps = [":operations_reference"],
 )
 
 executable_test(
@@ -2137,17 +2197,36 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "operations_graph_retained_reply_readback",
+    srcs = ["Operations/GraphRetainedReplyReadback.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_retained_reply",
+        ":operations_graph_trace",
+    ],
+)
+
 lean_proof_test(
     name = "operations_graph_retained_reply_axioms_test",
-    modules = ["Operations.GraphRetainedReply"],
+    modules = [
+        "Operations.Graph",
+        "Operations.GraphRetainedReply",
+        "Operations.GraphRetainedReplyReadback",
+    ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphState.apply_batch_frame",
+        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_baseline",
+        "EsmSplit.Approaches.Operations.GraphState.init_promises",
         "EsmSplit.Approaches.Operations.GraphState.apply_retainedReplies",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_retainedReplies",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_twoPrefixReplies",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_successfulReplyPrefix",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_retainedReplies",
+        "EsmSplit.Approaches.Operations.GraphState.Readback.retainedReplies",
+        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_batchReadback_retainedReplies",
     ],
-    deps = [":operations_graph_retained_reply"],
+    deps = [":operations_graph_retained_reply_readback"],
 )
 
 executable_test(
@@ -2155,10 +2234,14 @@ executable_test(
     src = "Operations/GraphRetainedReplyTest.lean",
     module_system = True,
     deps = [
-        ":operations_graph_retained_reply",
+        ":operations_graph_realization",
+        ":operations_graph_retained_reply_readback",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -2168,10 +2251,14 @@ test_runner(
     src = "Operations/GraphRetainedReplyTest.lean",
     module_system = True,
     deps = [
-        ":operations_graph_retained_reply",
+        ":operations_graph_realization",
+        ":operations_graph_retained_reply_readback",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )

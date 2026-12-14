@@ -317,7 +317,7 @@ def strictArgumentsObject (vs : List Val) : Obj :=
   let indices :=
     vs.zipIdx.map fun (v, i) => (PropertyKey.str (toString i), Property.data v true true true)
   let poison := Val.host IntrinsicName.throwTypeError
-  { proto := some objectProto,
+  { proto := some objectProto, kind := .strictArguments,
     props :=
       indices ++
         [(PropertyKey.str "length", Property.data (.num (Float.ofNat vs.length)) true false true),
@@ -768,7 +768,7 @@ def awaitedPromise (value : Val) : M W Addr := do
     if standardPromise (← getNonProxyObj a) (← getNonProxyObj promiseProto) then pure a
     else unknown "await of an object other than an intrinsic Promise requires thenable semantics"
   | .host _ | .error .. => unknown "await of an opaque value requires thenable semantics"
-  | _ => alloc { proto := some promiseProto, props := [], promise := some (.fulfilled value) }
+  | _ => alloc { proto := some promiseProto, props := [], kind := .promise (.fulfilled value) }
 
 /-- A handler that resumes `rest` in `env` once the awaited promise settles. -/
 def awaitHandler (rest : List Stmt) (env : Env) (target : AwaitTarget) (promise : Addr) (rejected : Bool) : Obj :=

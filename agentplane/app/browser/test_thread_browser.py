@@ -304,6 +304,18 @@ async def install_cache_probe(page: Page) -> None:
     )
 
 
+async def _reload_from_checkpoint(page: Page, thread: str) -> None:
+    checkpoint = await page.wait_for_function("thread => window.cacheProbe.checkpoint(thread)", arg=thread)
+    position = await checkpoint.json_value()
+    async with page.expect_request(f"**/threads/{thread}/sync/entities?*") as log:
+        await page.reload(wait_until="domcontentloaded")
+    request = await log.value
+    assert request.method == "GET"
+    query = parse_qs(urlsplit(request.url).query)
+    assert query["handle"] == [position["handle"]]
+    assert query["offset"] == [position["offset"]]
+
+
 @pytest.mark.parametrize("missing", ["oldest", "interior", "legacy"])
 async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Navigation, missing: str) -> None:
     await install_cache_probe(page)
@@ -330,9 +342,8 @@ async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Na
     )
     if missing == "legacy":
         # The fresh checkpoint must replace the old entry despite the compare-and-swap guard.
-        await page.wait_for_function("thread => window.cacheProbe.repaired(thread)", arg=thread)
         requests.clear()
-        await page.reload(wait_until="domcontentloaded")
+        await _reload_from_checkpoint(page, thread)
         await tail.wait_for(state="visible")
         assert not any(
             request.method == "POST"
@@ -367,7 +378,9 @@ async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(page: Pag
     thread = threads[0]
     tail = page.get_by_text("Thread 0 message 129", exact=True)
     # Drop one complete revision while leaving its row in the saved window.
-    await page.evaluate("item => window.cacheProbe.dropBody(item)", "test-navigation-item-128")
+    await page.evaluate(
+        "args => window.cacheProbe.dropBody(args)", {"thread": str(thread), "item": "test-navigation-item-128"}
+    )
     requests: list[Request] = []
 
     def record(request: Request) -> None:
@@ -382,11 +395,7 @@ async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(page: Pag
 
     await route_once(page, f"**/threads/{thread}/sync/entities?*", hold_log)
     try:
-        async with page.expect_request(f"**/threads/{thread}/sync/entities?*") as log:
-            await page.reload(wait_until="domcontentloaded")
-        query = parse_qs(urlsplit((await log.value).url).query)
-        assert query["handle"]
-        assert query["offset"][0] not in {"now", "-1"}
+        await _reload_from_checkpoint(page, str(thread))
         await expect(tail).to_be_visible()
         await expect(page.get_by_text("Thread 0 message 128", exact=True)).to_be_visible()
         assert not any(request.method == "POST" and "/sync/entities?" in request.url for request in requests)

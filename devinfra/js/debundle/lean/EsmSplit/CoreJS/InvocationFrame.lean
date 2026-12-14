@@ -147,7 +147,7 @@ private theorem reachFrame_startGenerator {r R cells A} (away : Away r R A)
     refine (reachFrame_alloc _ ?_ outside).bind fun a fresh => reachFrame_pure r R cells A _ (safeVal_obj.2 fresh)
     intro node mem
     simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy, Obj.generator,
-      ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, SuspendedStart.nodes, List.mem_append, List.mem_flatMap,
+      ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?, SuspendedStart.nodes, List.mem_append, List.mem_flatMap,
       Option.toList_some, Option.toList_none, List.mem_cons, List.not_mem_nil,
       List.flatMap_cons, List.flatMap_nil, List.append_nil, List.map_cons, List.map_nil] at mem
     rcases mem with (protoNode | absurd) | absurd | calleeNode | thisNode | ⟨arg, argMem, argNode⟩
@@ -172,8 +172,13 @@ private theorem hostAnswers_put {r R A} (away : Away r R A)
     (regexpRoot : A (.obj regexpProto)) (s : State W) (H : Array Obj) (C : Array Binding)
     (name : String) (this : Val) (args : List Val) (safe : ∀ v ∈ args, SafeVal A v) :
     hostAnswers (s.put r H C) name this args = hostAnswers s name this args := by
+  have head : SafeVal A (args.headD .undef) := by
+    cases args with
+    | nil => simp [SafeVal, Val.nodes]
+    | cons arg _ => exact safe arg (by simp)
   unfold hostAnswers
-  rw [regexpWordReplaceEligible_put away regexpRoot s H C name this args safe]
+  rw [objectIdentityEligible_put away s H C _ head, regexpWordReplaceEligible_put away regexpRoot s H C name this args safe,
+    weakMapToStringEligible_put (away.region (.obj regexpProto) regexpRoot)]
 
 private def hostWorldCall {W : World}
     (converse : Nat → List (Option Addr) → Told → M W Val) (name : String) (this : Val) (args : List Val) :

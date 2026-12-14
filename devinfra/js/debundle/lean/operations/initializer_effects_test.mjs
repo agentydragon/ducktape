@@ -5,7 +5,8 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { certifyMove, previewAfterRefusal, strictRefusal } from "./check_move.mjs";
+import { certifyMove, previewAfterRefusal, stageMove, strictRefusal } from "./check_move.mjs";
+import { certify, certifyWindow, windowFlags } from "./exchange_checks.mjs";
 
 const enumInitializer = 'var Kind = (e => (e.enumMember = "hook", e))(Kind || {});';
 const installEnumSetter = 'Object.defineProperty(Object.prototype, "enumMember", { set(v) { console.log(v); } });';
@@ -178,8 +179,12 @@ test("public-field installation must precede an observable record initializer", 
   // Moving the declarations together keeps the actual field installation
   // and the record initializer in source order.
   const ordered = split("ordered", [0, 1, 2, 3, 4]);
-  // The reference world has no globalThis; Window also stops at the callback write.
-  previewAfterRefusal(ordered.args, { level: "all-outcomes", stop: "globalThis" });
+  // Window stops at the callback write. Only the native preload below installs
+  // the prototype proxy that observes the ordering.
+  previewAfterRefusal([...windowFlags(ordered.out), ...ordered.args], {
+    level: "all-outcomes",
+    reason: "an object is written to a property of host value window",
+  });
   assert.deepEqual(observeModule(path.join(ordered.out, "entry.mjs"), host), before);
 
   const early = split("early", [0, 1, 2, 4]);
@@ -328,14 +333,15 @@ function checkAcceptedEnum(name, promises, expected) {
     path.join(fixture, "operations.json"),
     path.join(dir, out),
   ];
-  // The per-key promises justify the pivot, not an exact exchange or ambient intrinsics.
-  const accepted = previewAfterRefusal(args("accepted", promises), {
+  // Window can log, and the ambient Object reads need ECMAScript. The
+  // per-key promises still do not justify crossing a possibly stopping call.
+  const keys = [...promises, "ecmascript"];
+  const accepted = previewAfterRefusal([...windowFlags(path.join(dir, "accepted")), ...args("accepted", keys)], {
     level: "up-to-stop",
-    stop: name === "ordinary_enum" ? "Object" : "console",
   });
   assert.deepEqual(
-    accepted.hostPromises.map((p) => p.id),
-    promises
+    accepted.hostPromises.filter((p) => p.impliedBy === null).map((p) => p.id),
+    keys
   );
   assert.deepEqual(observeModule(entry), expected);
   assert.deepEqual(observeModule(path.join(dir, "accepted", "entry.mjs")), expected);
@@ -439,6 +445,54 @@ test("promises on the prototype do not protect the enum cell from an earlier wri
   assert.deepEqual(result.after, { output: "own\nbefore\n", exports: {} });
 });
 
+test("an immediate logger callback can observe the TDZ before a dense spread", () => {
+  const log = "console.log(() => copy);";
+  const declarations = 'const values = ["x"]; const copy = [...values];';
+  const result = checkReordering({
+    source: [log, declarations].join("\n"),
+    candidate: [declarations, log].join("\n"),
+    setup: "const print = console.log; console.log = read => print(read()[0]);",
+    units: [1, 2],
+    promises: ["native-array-iteration"],
+  });
+  assert.deepEqual(result.before, { output: "", error: "ReferenceError" });
+  assert.deepEqual(result.after, { output: "x\n", exports: {} });
+});
+
+test("a saved array iterator reads live values and stays exhausted", () => {
+  const { entry, operation, out } = stageMove(
+    `const items = ["a", "b"];
+    const values = Array.prototype[Symbol.iterator];
+    const cursor = values.call(items);
+    const first = cursor.next().value;
+    items[1] = "changed";
+    const second = cursor.next().value;
+    const done = cursor.next().done;
+    items[2] = "later";
+    const stillDone = cursor.next().done;
+    if (first !== "a" || second !== "changed" || !done || !stillDone) throw 1;
+    export { first, second, done, stillDone };`,
+    [0]
+  );
+  certifyWindow(entry, operation, out, ["--host-promise", "ecmascript"]);
+  const expected = { output: "", exports: { first: "a", second: "changed", done: true, stillDone: true } };
+  assert.deepEqual(observeModule(entry), expected);
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
+});
+
+test("a materialized array iterator cannot silently skip a getter", () => {
+  const { entry, operation, out } = stageMove(
+    `const items = ["a"];
+    const cursor = Array.prototype[Symbol.iterator].call(items);
+    Object.defineProperty(items, "0", { get() { throw new RangeError(); } });
+    cursor.next();`,
+    [0]
+  );
+  const refused = strictRefusal([...windowFlags(out), "--host-promise", "ecmascript", entry, operation, out]);
+  assert.equal(refused.reference.reason, "Array iterator needs an own data element");
+  assert.deepEqual(observeModule(entry), { output: "", error: "RangeError" });
+});
+
 test("extract a dense extension table spread with the iterator patch still ahead of it", () => {
   const fixture = path.join(import.meta.dirname, "fixtures", "array_spread");
   const entry = path.join(fixture, "entry.mjs");
@@ -448,13 +502,16 @@ test("extract a dense extension table spread with the iterator patch still ahead
     const log = path.join(dir, name + ".json");
     const out = path.join(dir, name);
     writeFileSync(log, JSON.stringify(operations));
-    return { out, args: ["--host-promise", "ecmascript", entry, log, out] };
+    return { out, log, args: ["--host-promise", "ecmascript", entry, log, out] };
   }
 
-  // Window can log but cannot yet materialize the iterator returned by original.call(this).
   const accepted = split("ordered");
-  const preview = previewAfterRefusal(accepted.args, { level: "all-outcomes", stop: "console" });
-  assert.deepEqual(preview.modules.toSorted(), ["entry.mjs", "extensions.mjs", "formats.mjs", "iterator.mjs"]);
+  // Without Window the reference realm still lacks console.
+  const noConsole = strictRefusal(accepted.args);
+  assert.equal(noConsole.guarantee, "all-outcomes");
+  assert.equal(noConsole.reference.reason, "unsupported host reference console");
+  const verdict = certifyWindow(entry, accepted.log, accepted.out, ["--host-promise", "ecmascript"]);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "extensions.mjs", "formats.mjs", "iterator.mjs"]);
   const before = observeModule(entry);
   assert.deepEqual(before, {
     output: "iterate extensions\n",
@@ -503,14 +560,7 @@ test("an array expression that writes a nested member cannot be crossed by its r
   assert.deepEqual(result.after, { output: "", exports: { formats: ["before"] } });
 });
 
-// Projection can flatten dense spreads with sufficient fuel. That alone does
-// not establish equal outcomes at smaller budgets, even after a normal startup.
-function previewSpread(entry, operations, out, stop) {
-  previewAfterRefusal(["--host-promise", "native-array-iteration", entry, operations, out], {
-    level: "up-to-stop",
-    stop,
-  });
-}
+const nativeIteration = ["--host-promise", "native-array-iteration"];
 
 test("advance two dense string-array spread initializers under native array iteration", () => {
   const fixture = path.join(import.meta.dirname, "fixtures", "array_spread");
@@ -520,7 +570,7 @@ test("advance two dense string-array spread initializers under native array iter
   const out = path.join(dir, "split");
   const refused = strictRefusal(["--host-promise", "ecmascript", entry, operations, out]);
   assert.ok(refused.refusal.scheduleFailure);
-  previewSpread(entry, operations, out);
+  certify(entry, operations, out, nativeIteration);
   const expected = {
     output: "",
     exports: {
@@ -542,7 +592,8 @@ test("advance a dense spread whose producer runs after an opaque prefix", () => 
   const out = path.join(dir, "split");
   const refused = strictRefusal(["--host-promise", "ecmascript", entry, operations, out]);
   assert.ok(refused.refusal.scheduleFailure);
-  previewSpread(entry, operations, out, "console");
+  // A normal Window log cannot establish an exact swap for all admitted worlds.
+  previewAfterRefusal([...windowFlags(out), ...nativeIteration, entry, operations, out], { level: "up-to-stop" });
   const expected = { output: "initialize\n", exports: { prefixes: ["date:", "name:", "path:", "type:"] } };
   assert.deepEqual(observeModule(entry), expected);
   assert.deepEqual(observeModule(path.join(out, path.basename(entry))), expected);
@@ -557,7 +608,7 @@ test("advance an empty spread above the depth needed to allocate the copy", () =
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "early.mjs", units: [0, 2] }]));
   const refused = strictRefusal([entry, operations, out]);
   assert.ok(refused.refusal.scheduleFailure);
-  previewSpread(entry, operations, out);
+  certify(entry, operations, out, nativeIteration);
   const expected = { output: "", exports: { copy: [] } };
   assert.deepEqual(observeModule(entry), expected);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
@@ -575,7 +626,7 @@ test("advance two native spreads that finish before their flattened literal", ()
   const visible = "export { combined };";
   writeFileSync(entry, [...declarations, '["retained"];', spread, visible].join("\n"));
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "combined.mjs", units: [0, 1, 3] }]));
-  previewSpread(entry, operations, out);
+  certify(entry, operations, out, nativeIteration);
   const expected = { output: "", exports: { combined: [...first, ...second] } };
   assert.deepEqual(observeModule(entry), expected);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
@@ -610,6 +661,7 @@ for (const [name, mutation, spreadUnit] of [
     };`,
     4,
   ],
+  ["aliased index assignment", 'const alias = extensions; alias[0] = "other";', 3],
   ["intervening index assignment", 'extensions[0] = "other";', 2],
   ["indirect array mutation", `function mutate(xs) { xs[0] = "other"; } mutate(extensions);`, 3],
   ["intervening index accessor", `Object.defineProperty(extensions, "0", { get() { return "other"; } });`, 2],

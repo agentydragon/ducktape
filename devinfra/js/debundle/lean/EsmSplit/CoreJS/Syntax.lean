@@ -236,6 +236,8 @@ inductive Prim where
   | dynamicImport (target : String)
   | mapValues
   | mapIteratorNext
+  | arrayValues
+  | arrayIteratorNext
   /-- Allocate an intrinsic Promise before invoking its executor. -/
   | allocatePromise
   | isPromise

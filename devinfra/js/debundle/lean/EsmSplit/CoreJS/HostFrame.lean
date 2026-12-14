@@ -120,7 +120,7 @@ theorem constructedArray_nodes {A : HeapNode → Prop} (root : A (.obj arrayProt
     (length : Nat) (values : List Val) (safe : ∀ v ∈ values, SafeVal A v) :
     ∀ node ∈ (constructedArrayObject length values).nodes, A node := by
   intro node hn
-  simp only [constructedArrayObject, Obj.nodes, Obj.internalNodes, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, List.nil_append, List.mem_append, List.mem_flatMap,
+  simp only [constructedArrayObject, Obj.nodes, Obj.internalNodes, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?, List.nil_append, List.mem_append, List.mem_flatMap,
     List.mem_map, Option.toList_some, List.mem_singleton, Option.toList_none,
     List.flatMap_nil, List.mem_nil_iff, or_false] at hn
   rcases hn with hroot | ⟨p, hmem, hnode⟩
@@ -257,15 +257,14 @@ theorem reachFrame_mapSet {r R cells A} (away : Away r R A)
           · exact Or.inr (safeEntry.1 node keyEdge)
           · exact Or.inr (safeEntry.2 node valueEdge)
         · left
-          simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy, Obj.generator,
-            ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, List.mem_append,
+          simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy, Obj.generator, Obj.promise,
+            ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?, List.mem_append,
             Option.toList_some, Option.toList_none, List.flatMap_cons, List.flatMap_nil, List.append_nil,
             List.not_mem_nil, false_or] at mem
           simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
-          rcases mem with old | new | promise
+          rcases mem with old | new
           · exact Or.inl old
           · exact (map new).elim
-          · exact Or.inr (Or.inl (Or.inl (Or.inl (Or.inr promise))))
   case host => exact reachFrame_unknown r R cells A _ _
   all_goals exact reachFrame_typeError _
 
@@ -333,14 +332,13 @@ private theorem reachFrame_setAdd {r R cells A} (away : Away r R A) (receiver va
             · obtain rfl := List.mem_singleton.1 last
               exact Or.inr (setKey_safe valueSafe found node edge)
           · left
-            simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy, Obj.generator,
-              ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, List.mem_append,
+            simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy, Obj.generator, Obj.promise,
+              ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?, List.mem_append,
               Option.toList_some, Option.toList_none, List.flatMap_cons, List.flatMap_nil, List.append_nil] at mem
             simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
-            rcases mem with old | new | promise
+            rcases mem with old | new
             · exact Or.inl old
             · exact (set new).elim
-            · exact Or.inr (Or.inl (Or.inl (Or.inl (Or.inr promise))))
     · exact reachFrame_unknown r R cells A _ _
   case host => exact reachFrame_unknown r R cells A _ _
   all_goals exact reachFrame_typeError _
@@ -516,6 +514,81 @@ theorem reachFrame_collectionCall (r R cells A) (op : CollectionCall) (this : Va
       | cons v tail => exact safe v (by simp)
   · exact reachFrame_weakSetHas away this _ safeThis
 
+theorem functionTag?_put {r : Nat} (outside : 0 ≠ r) (s : State W)
+    (H : Array Obj) (C : Array Binding) (name : String) :
+    functionTag? (s.put r H C) name = functionTag? s name := by
+  simp [functionTag?, State.objAt_put, functionProto, objectProto, outside]
+
+theorem weakMapTag?_put {r : Nat} (outside : 0 ≠ r) (s : State W)
+    (H : Array Obj) (C : Array Binding) (name : String) :
+    weakMapTag? (s.put r H C) name = weakMapTag? s name := by
+  simp only [weakMapTag?, functionTag?_put outside]
+
+theorem reachFrame_hasHostSymbol {r R cells A} (away : Away r R A) (root : A (.obj objectProto))
+    (name : String) (key : PropertyKey) :
+    ReachFrame G r R cells A (SafeVal A) (hasHostSymbol name key : M W Val) := by
+  have outside : 0 ≠ r := away.region (.obj objectProto) root
+  unfold hasHostSymbol
+  constructor
+  · intro s H C _ _
+    rw [functionTag?_put outside]
+    split <;> rfl
+  · intro s _ _
+    split <;> exact Preserves.refl r R s
+  · intro s hs _
+    split
+    · exact ⟨by simp [SafeVal, Val.nodes], hs⟩
+    · exact hs
+
+/-- Reachable arguments keep their callable evidence when replacing
+an unrelated region, including the choice to leave a call to the world. -/
+theorem objectIdentityEligible_put {r R A} (away : Away r R A) (s : State W)
+    (H : Array Obj) (C : Array Binding) (arg : Val) (safe : SafeVal A arg) :
+    objectIdentityEligible (s.put r H C) arg = objectIdentityEligible s arg := by
+  cases arg with
+  | obj a =>
+    have ne : a.region ≠ r := by
+      simpa [HeapNode.addr] using away.region (.obj a) (safeVal_obj.mp safe)
+    simp [objectIdentityEligible, State.objAt_put, ne]
+  | _ => rfl
+
+theorem reachFrame_objectIdentity {r R cells A} (away : Away r R A) (arg : Val)
+    (safe : SafeVal A arg) :
+    ReachFrame G r R cells A (SafeVal A) (objectIdentity arg : M W Val) := by
+  unfold objectIdentity
+  constructor
+  · intro s H C _ _
+    rw [objectIdentityEligible_put away s H C arg safe]
+    split <;> rfl
+  · intro s _ _
+    split <;> exact Preserves.refl r R s
+  · intro s hs _
+    split
+    · exact ⟨safe, hs⟩
+    · exact hs
+
+theorem weakMapToStringEligible_put {r : Nat} (outside : 0 ≠ r) (s : State W)
+    (H : Array Obj) (C : Array Binding) (this : Val) (args : List Val) :
+    weakMapToStringEligible (s.put r H C) this args = weakMapToStringEligible s this args := by
+  unfold weakMapToStringEligible
+  split
+  · rw [weakMapTag?_put outside]
+  · rfl
+
+theorem reachFrame_weakMapToString {r R cells A} (outside : 0 ≠ r) (this : Val) (args : List Val) :
+    ReachFrame G r R cells A (SafeVal A) (weakMapToString this args : M W Val) := by
+  unfold weakMapToString
+  constructor
+  · intro s H C _ _
+    rw [weakMapToStringEligible_put outside]
+    split <;> rfl
+  · intro s _ _
+    split <;> exact Preserves.refl r R s
+  · intro s hs _
+    split
+    · exact ⟨by simp [SafeVal, Val.nodes], hs⟩
+    · exact hs
+
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
     (forward : ∀ {a}, A (.obj a) → ReachFrame G r R cells A (fun b => A (.obj b))
       (defaultProxyTarget a "ownKeys" : M W Addr))
@@ -531,12 +604,14 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
       ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s, fun _ hs _ =>
         ⟨by simp [SafeVal, Val.nodes], hs⟩⟩
   · rw [ite_eq_right isThrowTypeError]
-    split
-    · unfold symbolCreate
+    by_cases isSymbol : name == IntrinsicName.symbol
+    · rw [ite_eq_left isSymbol]
+      unfold symbolCreate
       split
       · exact reachFrame_allocSymbol outside
       · exact (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind fun _ _ =>
           reachFrame_allocSymbol outside
+    rw [ite_eq_right isSymbol]
     split
     · exact reachFrame_symbolFor r R cells A _
     split
@@ -553,6 +628,13 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
       | cons a rest => exact safe a (by simp)
     split
     · exact reachFrame_constructRegExp regexpRoot (fun o hs => reachFrame_alloc o hs outside) args
+    split
+    · apply reachFrame_objectIdentity away
+      cases args with
+      | nil => simp [SafeVal, Val.nodes]
+      | cons a rest => exact safe a (by simp)
+    split
+    · exact reachFrame_weakMapToString (away.region (.obj arrayProto) arrayRoot) this args
     split
     · apply reachFrame_objectCreate args _ outside
       cases args with

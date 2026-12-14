@@ -89,6 +89,28 @@ theorem Obj.mapEntry_nodes {o : Obj} {entries : List (SetKey × Val)} {entry : S
     List.flatMap_nil, List.append_nil]
   exact Or.inr (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_flatMap.2 ⟨entry, mem, List.mem_append.2 edge⟩))))))
 
+theorem Obj.promise_nodes {o : Obj} {slot : PromiseSlot} (found : o.promise = some slot) {node : HeapNode}
+    (mem : node ∈ slot.nodes) : node ∈ o.nodes := by
+  simp only [Obj.nodes, Obj.internalNodes, List.mem_append, found, Option.toList_some, List.flatMap_cons,
+    List.flatMap_nil, List.append_nil]
+  exact Or.inr (Or.inl (Or.inl (Or.inl (Or.inr mem))))
+
+/-- Updating a Promise's slot adds only the new slot's edges. -/
+theorem Obj.mapPromise_nodes {f : PromiseSlot → PromiseSlot} {o : Obj} {node : HeapNode}
+    (h : node ∈ (o.mapPromise f).nodes) :
+    node ∈ o.nodes ∨ ∃ slot, o.promise = some slot ∧ node ∈ (f slot).nodes := by
+  unfold Obj.mapPromise at h
+  split at h
+  case h_1 slot kind =>
+    simp only [Obj.nodes, Obj.internalNodes, List.mem_append, Obj.setData, Obj.mapData, Obj.promise,
+      Obj.mapValueCursor, Obj.proxy, Obj.generator, ObjKind.setData?, ObjKind.mapData?, ObjKind.promise?,
+      ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?, Option.toList_some, Option.toList_none,
+      List.flatMap_cons, List.flatMap_nil, List.append_nil, List.nil_append] at h
+    rcases h with (old | promise)
+    · exact Or.inl (by simp only [Obj.nodes, List.mem_append]; exact Or.inl old)
+    · exact Or.inr ⟨slot, by simp [Obj.promise, kind], promise⟩
+  case h_2 => exact Or.inl h
+
 /-- Test capture cells in place. Opaque hoists often share long capture lists. -/
 def Code.allNodes (code : Code) (p : HeapNode → Bool) : Bool :=
   match code with

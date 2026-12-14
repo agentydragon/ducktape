@@ -232,7 +232,15 @@ structure ProxySlots where
   callable : Bool
   deriving DecidableEq
 
+/-- Private brand, preserved even when the iterator is exhausted or its
+prototype is changed. Array and Map value iterators both retain a source
+address and the next index. -/
+inductive ValueIteratorBrand where
+  | map | array
+  deriving DecidableEq
+
 structure MapValueCursor where
+  brand : ValueIteratorBrand
   source : Option Addr
   index : Nat := 0
   deriving DecidableEq
@@ -249,6 +257,9 @@ structure SuspendedStart where
 independent of it. -/
 inductive ObjKind where
   | ordinary
+  /-- CreateUnmappedArgumentsObject gives an ordinary object a [[ParameterMap]]
+  slot whose value is undefined. Its presence survives changes to properties. -/
+  | strictArguments
   /-- An array with its indexed properties and length stored in `props`. -/
   | array
   | integerView (view : IntegerView)
@@ -264,6 +275,8 @@ inductive ObjKind where
   | proxy (slots : ProxySlots)
   /-- A generator object suspended at its start. -/
   | generator (start : SuspendedStart)
+  /-- [[PromiseState]], [[PromiseResult]] and the pending reactions. -/
+  | promise (slot : PromiseSlot)
   deriving DecidableEq
 
 structure Obj where
@@ -274,12 +287,14 @@ structure Obj where
   /-- [[Extensible]]. Whether the object is sealed or frozen follows from this and its descriptors
   (`Obj.testIntegrity`). -/
   extensible : Bool := true
-  /-- Internal Promise state, independent of ordinary properties. -/
-  promise : Option PromiseSlot := none
   /-- Once enumerated, record changes to the prototype, own keys or their enumerability. -/
   forInRevision : Option Nat := none
   /-- Revisions attached to a private `for-in` key table, in prototype-chain order. -/
   forInSnapshot : List Nat := []
+
+@[simp] def ObjKind.strictArguments? : ObjKind → Bool
+  | .strictArguments => true
+  | _ => false
 
 @[simp] def ObjKind.array? : ObjKind → Bool
   | .array => true
@@ -317,8 +332,13 @@ structure Obj where
   | .generator start => some start
   | _ => none
 
+@[simp] def ObjKind.promise? : ObjKind → Option PromiseSlot
+  | .promise slot => some slot
+  | _ => none
+
 /-! Slot views of `Obj.kind`. They are reducible, so a structure update that keeps `kind` keeps them by `rfl`. -/
 
+abbrev Obj.strictArguments (o : Obj) : Bool := o.kind.strictArguments?
 abbrev Obj.array (o : Obj) : Bool := o.kind.array?
 abbrev Obj.integerView (o : Obj) : Option IntegerView := o.kind.integerView?
 abbrev Obj.regexp (o : Obj) : Option RegExpData := o.kind.regexp?
@@ -328,6 +348,7 @@ abbrev Obj.mapData (o : Obj) : Option (List (SetKey × Val)) := o.kind.mapData?
 abbrev Obj.mapValueCursor (o : Obj) : Option MapValueCursor := o.kind.mapValueCursor?
 abbrev Obj.proxy (o : Obj) : Option ProxySlots := o.kind.proxy?
 abbrev Obj.generator (o : Obj) : Option SuspendedStart := o.kind.generator?
+abbrev Obj.promise (o : Obj) : Option PromiseSlot := o.kind.promise?
 
 inductive IntegrityLevel where
   | sealed
@@ -369,6 +390,28 @@ def Obj.withMapValueCursor (cursor : MapValueCursor) (o : Obj) : Obj :=
 @[simp] theorem Obj.withMapValueCursor_proxy (c : MapValueCursor) (o : Obj) :
     (o.withMapValueCursor c).proxy = o.proxy := by
   unfold Obj.withMapValueCursor; split <;> simp_all
+
+/-- Update the slot of an object that is already a Promise; any other object is left alone. -/
+def Obj.mapPromise (f : PromiseSlot → PromiseSlot) (o : Obj) : Obj :=
+  match o.kind with
+  | .promise slot => { o with kind := .promise (f slot) }
+  | _ => o
+
+@[simp] theorem Obj.mapPromise_proto (f : PromiseSlot → PromiseSlot) (o : Obj) :
+    (o.mapPromise f).proto = o.proto := by
+  unfold Obj.mapPromise; split <;> rfl
+
+@[simp] theorem Obj.mapPromise_props (f : PromiseSlot → PromiseSlot) (o : Obj) :
+    (o.mapPromise f).props = o.props := by
+  unfold Obj.mapPromise; split <;> rfl
+
+@[simp] theorem Obj.mapPromise_integerView (f : PromiseSlot → PromiseSlot) (o : Obj) :
+    (o.mapPromise f).integerView = o.integerView := by
+  unfold Obj.mapPromise; split <;> simp_all
+
+@[simp] theorem Obj.mapPromise_proxy (f : PromiseSlot → PromiseSlot) (o : Obj) :
+    (o.mapPromise f).proxy = o.proxy := by
+  unfold Obj.mapPromise; split <;> simp_all
 
 def Obj.forInShape (o : Obj) : List (PropertyKey × Bool) :=
   o.props.map fun (key, property) => (key, property.enumerable)
