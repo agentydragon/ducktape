@@ -2851,7 +2851,9 @@ lean_proof_test(
     name = "recursive_source_axioms_test",
     modules = ["Operations.RecursiveSource"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.RecursiveSource.call_le",
         "EsmSplit.Approaches.Operations.RecursiveSource.call_stock",
+        "EsmSplit.Approaches.Operations.RecursiveSource.site_frame",
         "EsmSplit.Approaches.Operations.RecursiveSource.intrinsic",
         "EsmSplit.Approaches.Operations.RecursiveSource.run_stock",
     ],
