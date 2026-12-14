@@ -30,10 +30,13 @@ func (a *commands) resumeEnvironmentCommand() *cobra.Command {
 	var resumeToken string
 	resume := a.environmentCommand(func(ctx context.Context, client environmentpb.EnvironmentServiceClient, args []string) error {
 		target := exactTarget(args)
-		response, err := client.ResumeEnvironment(ctx, &environmentpb.ResumeEnvironmentRequest{
-			Target:      target,
-			ResumeToken: resumeToken,
-		})
+		request := &environmentpb.ResumeEnvironmentRequest{ResumeToken: resumeToken}
+		if target.GetName() == "" {
+			request.Environment = &environmentpb.EnvironmentSelector{Uid: target.GetUid()}
+		} else {
+			request.Target = target
+		}
+		response, err := client.ResumeEnvironment(ctx, request)
 		if err != nil {
 			return resumeFailure(ctx, err)
 		}
@@ -115,7 +118,7 @@ func (a *commands) listEnvironmentsCommand() *cobra.Command {
 		Short: "List one page of usable existing environments",
 		Long: `Lists current Sandboxes bound to the authenticated Identity. Follow the returned continuation using
 --after with the same Identity. An empty list can mean the target is outside this Identity's view.
-Use the name and UID from a result to refresh the same Sandbox with environments get.`,
+Refresh the same Sandbox with environments get --uid UID.`,
 		Args: cobra.NoArgs,
 		RunE: a.environmentCommand(func(ctx context.Context, client environmentpb.EnvironmentServiceClient, _ []string) error {
 			if limit < 1 || limit > maxEnvironmentPage {
@@ -180,7 +183,13 @@ func matchesExactTarget(actual, requested *identitypb.EnvironmentTarget) bool {
 }
 
 func ReadExact(ctx context.Context, client environmentpb.EnvironmentServiceClient, target *identitypb.EnvironmentTarget) (*environmentpb.EnvironmentDescriptor, error) {
-	response, err := client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: target})
+	request := &environmentpb.GetEnvironmentRequest{}
+	if target.GetName() == "" && target.GetNamespace() == "" {
+		request.Environment = &environmentpb.EnvironmentSelector{Uid: target.GetUid()}
+	} else {
+		request.Target = target
+	}
+	response, err := client.GetEnvironment(ctx, request)
 	if err != nil {
 		return nil, invocation.GRPCFailure(ctx, err)
 	}

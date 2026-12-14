@@ -44,8 +44,12 @@ func (f *environmentFixture) GetEnvironment(
 	if f.getErr != nil {
 		return nil, f.getErr
 	}
+	target := request.GetTarget()
+	if sel := request.GetEnvironment(); sel != nil {
+		target = &identitypb.EnvironmentTarget{Namespace: "team", Name: "box", Uid: sel.Uid}
+	}
 	descriptor := &environmentpb.EnvironmentDescriptor{
-		Target: request.GetTarget(),
+		Target: target,
 		ObservedState: &environmentpb.EnvironmentObservedState{
 			Readiness: &environmentpb.Readiness{State: environmentpb.ReadinessState_READINESS_STATE_NOT_READY},
 		},
@@ -135,6 +139,14 @@ func TestEnvironmentResumeUsesExactTargetAndToken(t *testing.T) {
 	}
 	if !strings.Contains(stdout, `"outcome":"RESUME_OUTCOME_REQUESTED"`) || strings.Contains(stdout, "ready") {
 		t.Fatalf("resume response conflated acceptance and readiness: %q", stdout)
+	}
+}
+
+func TestEnvironmentReadByUID(t *testing.T) {
+	fixture := &environmentFixture{}
+	code, stdout, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), "environments", "get", "--uid", "sandbox-uid-1")
+	if code != 0 || !strings.Contains(stdout, "team/box uid=sandbox-uid-1") {
+		t.Fatalf("get by UID: exit %d output %q stderr %q", code, stdout, stderr)
 	}
 }
 
