@@ -187,11 +187,18 @@ private def nodeSourceFields : List (String × Json) :=
    ("receiver", .str CoreJS.NativeSource.Receiver.hasOwnProperty.identity),
    ("source", .str CoreJS.NativeSource.Receiver.hasOwnProperty.source)]
 
-/-- The JSON key selects a candidate receiver. The whole observation
-must still match its canonical record before installing any evidence. -/
+/-- Only the isolated VM accepts additional callable observations. WeakMap
+keeps its existing tagLookup and weakMapToString records. -/
+private def vmCallables : List (String × CoreJS.NativeSource.Receiver) :=
+  [("create", .create), ("map", .map), ("set", .set)]
+
 private def optionalNodeSources (isolated : Bool) : List (String × CoreJS.NativeSource.Receiver) :=
   [("weakMapSource", .weakMap)] ++
-    (if isolated then [("definePropertySource", .defineProperty), ("createSource", .create)] else [])
+    (if isolated then (("defineProperty", .defineProperty) :: vmCallables).map
+      fun (key, r) => (key ++ "Source", r) else [])
+
+private def optionalNodeTags (isolated : Bool) : List (String × CoreJS.NativeSource.Receiver) :=
+  ("defineProperty", .defineProperty) :: (if isolated then vmCallables else [])
 
 /-- Optional observations apply only within the selected Node realm. -/
 private def nodeJson (observations : NodeObservations) (isolated : Bool) : Json :=
@@ -212,14 +219,12 @@ private def nodeJson (observations : NodeObservations) (isolated : Bool) : Json 
       let tag := lookup CoreJS.CollectionKind.weakMap.identity CoreJS.WellKnownSymbol.toStringTag.description false
       ("tagLookup", Json.mkObj tag) :: fields
     else fields
-  let methodTag := fun (fields : List (String × Json)) (key receiver : String) (measurement : Option MethodTag) =>
-    if let some method := measurement then
-      let tag := lookup receiver CoreJS.WellKnownSymbol.toStringTag.description method.own
+  let fields := (optionalNodeTags isolated).foldl (fun fields (key, receiver) =>
+    if let some method := observations.tags.lookup receiver then
+      let tag := lookup receiver.identity CoreJS.WellKnownSymbol.toStringTag.description method.own
       let tag := if method.ordinaryCallable then ("ordinaryCallable", Json.bool true) :: tag else tag
-      (key, Json.mkObj tag) :: fields
-    else fields
-  let fields := methodTag fields "definePropertyTag" CoreJS.Object.definePropertyHandle observations.definePropertyTag
-  let fields := if isolated then methodTag fields "createTag" CoreJS.Object.createHandle observations.createTag else fields
+      (key ++ "Tag", Json.mkObj tag) :: fields
+    else fields) fields
   let fields := if observations.inheritedCall then
       let method := lookup CoreJS.Object.prototypeToStringHandle "call" false
       ("inheritedCall", Json.mkObj (("value", .str CoreJS.IntrinsicName.functionCall) :: method)) :: fields
@@ -243,8 +248,8 @@ private def Deployment.parse (json : Json) : Except String Deployment := do
     let isolated := name == "node-isolated-vm"
     let observations : NodeObservations := {
       weakMapTag := (json.getObjVal? "tagLookup").isOk
-      definePropertyTag := methodTag "definePropertyTag"
-      createTag := if isolated then methodTag "createTag" else none
+      tags := (optionalNodeTags isolated).filterMap fun (key, receiver) =>
+        (methodTag (key ++ "Tag")).map (receiver, ·)
       inheritedCall := (json.getObjVal? "inheritedCall").isOk
       weakMapToString := (json.getObjVal? "weakMapToString").isOk
       extraSources := (optionalNodeSources isolated).filterMap fun (key, receiver) =>

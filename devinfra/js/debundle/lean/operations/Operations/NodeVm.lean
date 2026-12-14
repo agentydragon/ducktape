@@ -15,8 +15,7 @@ structure MethodTag where
 
 structure NodeObservations where
   weakMapTag : Bool
-  definePropertyTag : Option MethodTag
-  createTag : Option MethodTag
+  tags : List (NativeSource.Receiver × MethodTag)
   inheritedCall : Bool
   weakMapToString : Bool
   extraSources : List NativeSource.Receiver
@@ -24,16 +23,15 @@ structure NodeObservations where
 def NodeObservations.sources (o : NodeObservations) : List NativeSource.Receiver :=
   .hasOwnProperty :: o.extraSources
 
+def installTags (base : World) (tags : List (NativeSource.Receiver × MethodTag)) : World :=
+  tags.foldl (fun w (r, tag) =>
+    NativeSource.withFunctionTag w r.identity tag.own tag.ordinaryCallable) base
+
 /-- Tag and inherited method observations refine independent operations on the
 same host state. No tag observation authorizes a source or a method lookup. -/
 def NodeObservations.install (o : NodeObservations) (base : World) : World :=
   let tagged := if o.weakMapTag then NativeSource.withWeakMapTag base o.weakMapToString else base
-  let tagged := if let some method := o.definePropertyTag then
-      NativeSource.withFunctionTag tagged Object.definePropertyHandle method.own method.ordinaryCallable
-    else tagged
-  let tagged := if let some method := o.createTag then
-      NativeSource.withFunctionTag tagged Object.createHandle method.own method.ordinaryCallable
-    else tagged
+  let tagged := installTags tagged o.tags
   { base with
     hostObject := tagged.hostObject
     hostRef := if o.inheritedCall then (NativeSource.withToStringCall base).hostRef else base.hostRef }

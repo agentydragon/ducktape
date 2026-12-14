@@ -15,6 +15,8 @@ measurement is for one intrinsic. Never synthesize source from a name. -/
 inductive Receiver where
   | hasOwnProperty
   | weakMap
+  | map
+  | set
   | defineProperty
   | create
   deriving DecidableEq
@@ -22,12 +24,16 @@ inductive Receiver where
 def Receiver.identity : Receiver → String
   | .hasOwnProperty => IntrinsicName.objectHasOwnProperty
   | .weakMap => CollectionKind.weakMap.identity
+  | .map => CollectionKind.map.identity
+  | .set => CollectionKind.set.identity
   | .defineProperty => Object.definePropertyHandle
   | .create => Object.createHandle
 
 def Receiver.source : Receiver → String
   | .hasOwnProperty => "function hasOwnProperty() { [native code] }"
   | .weakMap => "function WeakMap() { [native code] }"
+  | .map => "function Map() { [native code] }"
+  | .set => "function Set() { [native code] }"
   | .defineProperty => "function defineProperty() { [native code] }"
   | .create => "function create() { [native code] }"
 
@@ -128,6 +134,9 @@ theorem recognizes_iff (observed : Receiver) (msg : Told) :
     rintro rfl
     exact different _ _ rfl
 
+theorem Receiver.identity_injective {a b : Receiver} (same : a.identity = b.identity) : a = b := by
+  cases a <;> cases b <;> first | rfl | exact absurd same (by decide)
+
 /-- The same request cannot select two different measurements, even if
 the observations are reordered. Each receiver has a distinct intrinsic handle. -/
 theorem classify_iff (observed : List Receiver) (msg : Told) (r : Receiver) :
@@ -147,7 +156,7 @@ theorem classify_iff (observed : List Receiver) (msg : Told) (r : Receiver) :
       · intro ⟨_, other⟩
         have same := request.symm.trans other
         simp only [Told.host.injEq, WVal.host.injEq, true_and, and_true] at same
-        cases first <;> cases r <;> first | rfl | exact absurd same (by decide)
+        exact Receiver.identity_injective same
     · simp only [hit, ih]
       constructor
       · exact fun ⟨mem, request⟩ => ⟨Or.inr mem, request⟩

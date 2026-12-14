@@ -1644,7 +1644,7 @@ test("matching endpoint source strings cannot validate a changed create identity
 function constructorProbe(name) {
   return input(`
     const inspect = Function.prototype.toString;
-    const saved = Object(${name});
+    const saved = Object(globalThis.${name});
     if (Symbol.toStringTag in saved) throw 1;
     if (Object.prototype.toString.call(saved) !== "[object Function]") throw 2;
     export const source = inspect.call(saved);
@@ -1660,4 +1660,139 @@ test("a measured WeakMap constructor cannot answer the Map tag or source probes"
   assert.equal(move(file, profile, 1, vmFlags).verdict.reference.reason, "a symbol property of host value %Map%");
   const source = input("const inspect = Function.prototype.toString; inspect.call(Map);");
   assert.equal(move(source, profile, 1, vmFlags).verdict.reference.reason, unsupported);
+});
+
+function observeConstructors(names) {
+  return (context, previous) => {
+    const vm = observeNodeVm(context, previous?.vm);
+    const methods = toStringCall(context, previous?.methods);
+    const root = runInContext("this", context);
+    const constructors = {};
+    const deployment = { ...vm.deployment, inheritedCall: methods.deployment.inheritedCall };
+    for (const name of names) {
+      const fn = Reflect.getOwnPropertyDescriptor(root, name)?.value;
+      assert.ok(typeof fn === "function" && (!previous || fn === previous.constructors[name]), "changed constructor");
+      assert.ok(!isProxy(fn) && !Array.isArray(fn) && !isArgumentsObject(fn));
+      assert.ok(Reflect.getOwnPropertyDescriptor(fn, Symbol.toStringTag) === undefined);
+      constructors[name] = fn;
+      const field = name[0].toLowerCase() + name.slice(1);
+      const receiver = `%${name}%`;
+      deployment[field + "Tag"] = {
+        receiver,
+        key: "Symbol.toStringTag",
+        prototype: "%Function.prototype%",
+        own: false,
+        ordinaryCallable: true,
+      };
+      deployment[field + "Source"] = measuredSource(vm.native, receiver, fn);
+    }
+    return { vm, methods, constructors, deployment };
+  };
+}
+
+test("isolated collection constructors require their own measured tag and source", async () => {
+  for (const name of ["Map", "Set"]) {
+    const file = constructorProbe(name);
+    const observe = observeConstructors([name]);
+    const { api, observations } = await entryGraph(file, { observe });
+    const profile = observations.deployment;
+    const { entry, verdict } = move(file, profile, 0, vmFlags);
+    assert.deepEqual(verdict.deployment, profile);
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    const installed = await entryGraph(entry, { observe });
+    assert.ok(installed.modules.has("inspect.mjs"));
+    assert.equal(installed.api.source, api.source);
+    assert.deepEqual(installed.observations.deployment, profile);
+    const field = name.toLowerCase();
+    const source = input(`const inspect = Function.prototype.toString; export const result = inspect.call(${name});`);
+    const tag = input(`const ctor = ${name}; export const result = Symbol.toStringTag in ctor;`);
+    const sourceOnly = { ...observations.vm.deployment, [field + "Source"]: profile[field + "Source"] };
+    const tagOnly = { ...observations.vm.deployment, [field + "Tag"]: profile[field + "Tag"] };
+    const sourceMove = move(source, sourceOnly, 0, vmFlags);
+    const tagMove = move(tag, tagOnly, 0, vmFlags);
+    assert.equal((await entryGraph(sourceMove.entry, { observe })).api.result, api.source);
+    assert.equal((await entryGraph(tagMove.entry, { observe })).api.result, false);
+    assert.equal(move(source, tagOnly, 1, vmFlags).verdict.reference.reason, unsupported);
+    assert.equal(
+      move(tag, sourceOnly, 1, vmFlags).verdict.reference.reason,
+      `a symbol property of host value %${name}%`
+    );
+  }
+});
+
+test("equal constructor source in a second realm cannot establish the original identity", () => {
+  const observe = observeConstructors(["Map", "Set"]);
+  const context = createContext({});
+  const original = observe(context);
+  const foreign = observe(createContext({}));
+  assert.deepEqual(original.deployment, foreign.deployment);
+  context.Map = foreign.constructors.Map;
+  assert.throws(() => observe(context, original), /changed constructor/);
+});
+
+test("each constructor observation has one operation and one exact identity", () => {
+  const { deployment: profile } = observeConstructors(["Map", "Set"])(createContext({}));
+  const probe = constructorProbe("Map");
+  for (const [field, reason] of [
+    ["mapTag", "a symbol property of host value %Map%"],
+    ["mapSource", unsupported],
+    ["inheritedCall", "unsupported host reference Object.prototype.toString.call"],
+  ]) {
+    const incomplete = { ...profile };
+    delete incomplete[field];
+    assert.equal(move(probe, incomplete, 1, vmFlags).verdict.reference.reason, reason);
+  }
+  const presence = { ...profile, mapTag: { ...profile.mapTag } };
+  delete presence.mapTag.ordinaryCallable;
+  assert.equal(move(probe, presence, 1, vmFlags).verdict.reference.reason, unsupportedTagCall);
+  for (const changed of [
+    { mapTag: profile.setTag },
+    { mapTag: { ...profile.mapTag, key: "Symbol.iterator" } },
+    { mapSource: profile.setSource },
+    { mapSource: { ...profile.mapSource, source: profile.setSource.source } },
+    { mapSource: { ...profile.mapSource, arguments: [1] } },
+  ]) {
+    assert.equal(move(probe, { ...profile, ...changed }, 1, vmFlags).verdict.reference, undefined);
+  }
+  for (const field of ["mapTag", "mapSource"]) {
+    assert.equal(move(probe, { ...deployment, [field]: profile[field] }, 1).verdict.reference, undefined);
+  }
+  const other = observeConstructors(["WeakSet"])(createContext({})).deployment;
+  for (const field of ["weakSetTag", "weakSetSource"]) {
+    assert.equal(move(probe, { ...profile, [field]: other[field] }, 1, vmFlags).verdict.reference, undefined);
+  }
+  for (const expr of ["ctor[Symbol.toStringTag]", "Symbol.iterator in ctor"]) {
+    const file = input(`const ctor = Map; ${expr};`);
+    assert.equal(move(file, profile, 1, vmFlags).verdict.reference.reason, "a symbol property of host value %Map%");
+  }
+});
+
+test("saved constructor aliases keep their source while live tags and methods change", async () => {
+  const observe = observeConstructors(["Map", "Set"]);
+  const file = input(`
+    const inspect = Function.prototype.toString;
+    let current = Map;
+    const saved = current;
+    current = Set;
+    const key = Symbol.toStringTag;
+    Object.defineProperties(Function.prototype, { [key]: { configurable: true, get() { throw 37; } } });
+    if (!(key in saved) || !(key in current)) throw 1;
+    export const source = inspect.call(saved);
+    delete Function.prototype[key];
+    if (key in saved || Object.prototype.toString.call(current) !== "[object Function]") throw 2;
+    if (inspect.call(current) === source || saved !== Map) throw 3;
+  `);
+  const { api, observations } = await entryGraph(file, { observe });
+  const { entry } = move(file, observations.deployment, 0, vmFlags);
+  assert.equal((await entryGraph(entry, { observe })).api.source, api.source);
+  for (const owner of ["Function.prototype", "Object.prototype"]) {
+    const changed = input(`
+      const saved = Map;
+      const key = Symbol.toStringTag;
+      Object.defineProperties(${owner}, { [key]: { configurable: true, get() { throw 37; } } });
+      Object.prototype.toString.call(saved);
+    `);
+    await assert.rejects(entryGraph(changed), (error) => error === 37);
+    assert.equal(move(changed, observations.deployment, 1, vmFlags).verdict.reference.reason, unsupportedTagCall);
+  }
 });

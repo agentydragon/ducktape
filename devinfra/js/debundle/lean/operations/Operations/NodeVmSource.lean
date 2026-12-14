@@ -9,6 +9,27 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS
 
+/-- Adding any number of other observations leaves an unmeasured receiver
+unchanged, even if two measured functions have the same prototype. -/
+theorem installTags_frame (base : World) (tags : List (NativeSource.Receiver × MethodTag))
+    (r : NativeSource.Receiver) (absent : ∀ t, (r, t) ∉ tags) :
+    (installTags base tags).hostObject r.identity = base.hostObject r.identity := by
+  induction tags generalizing base with
+  | nil => rfl
+  | cons pair rest ih =>
+    obtain ⟨other, tag⟩ := pair
+    have different : r.identity ≠ other.identity := by
+      intro same
+      have eq := NativeSource.Receiver.identity_injective same
+      exact absent tag (by simp [eq])
+    let next := NativeSource.withFunctionTag base other.identity tag.own tag.ordinaryCallable
+    change (installTags next rest).hostObject r.identity = _
+    rw [ih next (fun t mem => absent t (List.mem_cons_of_mem _ mem))]
+    apply Classical.byContradiction
+    intro changed
+    exact different (NativeSource.withFunctionTag_changed (base := base) (name := r.identity)
+      (receiver := other.identity) (own := tag.own) (builtin := tag.ordinaryCallable) changed).1
+
 /-- Evaluating the original source method for any measured receiver in
 the VM returns its own string and leaves the next unobserved request to
 the same isolated reference state. This includes Function compilation,
