@@ -842,7 +842,10 @@ Trace a [hosted Session](session_environment_model.md#session-relationships) acr
 replacement. What still identifies its host, where does its harness storage live, and which
 object enforces workload isolation and the single acting Identity?
 
-**Preferred storage unit:** one harness storage object per Environment that hosts Sessions.
+**Decided, 2026-12-14.** Manage workspace and harness storage independently. An operator
+can delete a workspace and attach a fresh one while retaining the native Session stores.
+
+**Preferred grouping:** one harness storage object per Environment that hosts Sessions.
 One Codex app-server already serves multiple Sessions there. A single PVC could hold both
 its database and the Claude Code data for all hosted Sessions. Each harness keeps its own
 files, but the operator manages their storage together, separately from the workspace.
@@ -851,7 +854,7 @@ Keeping either store alone should not [block Identity deletion](identity_ownersh
 **Replace the workspace while keeping harness storage.** An operator wants to reclaim
 disk space by deleting a large shared workspace, then resume the same hosted Sessions
 with a fresh workspace. This gives the Codex and Claude Code stores a reason to outlive
-both compute and workspace files. Would separate objects help express those lifetimes?
+both compute and workspace files.
 How would each resumed Session learn that files it remembers may no longer exist?
 Attaching a different existing workspace would be a useful option later, but has no
 immediate use case. A fresh workspace requires neither moving nor forking an existing one.
@@ -1025,11 +1028,16 @@ receive input independently. Harness placement and process diagnostics remain op
 
 #### Could an Action box be an execution-only Environment?
 
-**Operator direction, 2026-12-11.** Use one Environment model for Sandbox Pods created by
-Actions and for Environments that can host Sessions. An Action box should be able to run a
+**Operator direction, clarified 2026-12-14.** Action boxes and Session hosts should use
+the same type of compute resource and the same mechanism for binding that resource to
+an acting Identity. A disposable Action box needs neither persistent store. It can run a
 command and be disposed of without acquiring a harness, a Session journal or a dependency
 on History. Keep approval and the Action outcome with Actions. The API, storage layout and
 migration are still open.
+
+**Working preference.** When the last compute and storage resources are gone, avoid
+keeping an empty Environment just to hold a name and configuration. Revisit this if
+something needs to address the same target across replacement of all those resources.
 
 Today `sandbox/create` starts a plain Pod from an offered template for the requesting Identity.
 `sandbox/exec` runs a bounded script through Kubernetes `pods/exec`. Actions checks its box labels
