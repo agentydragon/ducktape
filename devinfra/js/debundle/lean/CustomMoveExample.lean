@@ -38,7 +38,7 @@ theorem extra_sound (W : World) : MovesSound W statements extra := by
   obtain ⟨rfl, rfl⟩ := allowed
   exact ⟨literal_steps_commute fuel 1 0 _ false true, literal_steps_commute fuel 0 1 _ true false⟩
 
-theorem swapped {W : World} {B : EsmSplit.Bundle} {S : EsmSplit.ModuleAssignment} {P : EsmSplit.ModulePlan}
+theorem swapped {W : World} {B : EsmSplit.UnitSummaries} {S : EsmSplit.ModuleAssignment} {P : EsmSplit.ModulePlan}
     (valid : EsmSplit.Valid B S P) (fp : FootprintsOfSyntax statements B)
     (order : P.execOrder = [1, 0]) (fuel : Nat) (state : State W) :
     runProgram W display fuel (.single statements) = .ok () state ↔

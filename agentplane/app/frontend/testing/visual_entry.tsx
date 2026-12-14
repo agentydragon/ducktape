@@ -2878,7 +2878,12 @@ routes.unshift(
     /^\/upstream\/policy\/v1\/identity-uids\/([^/]+)$/,
     (match, query) => deleteIdentity(decodeURIComponent(match[1]!), query.get("validateOnly") === "true"),
   ],
-  ["GET", /^\/upstream\/dispatcher\/v1\/sessions$/, () => Response.json({ sessions: [] })],
+  [
+    "GET",
+    /^\/upstream\/dispatcher\/v1\/sessions$/,
+    () =>
+      Response.json({ sessions: [...unrecordedSessions.values()].map((session) => toJson(SessionSchema, session)) }),
+  ],
   [
     "GET",
     /^\/upstream\/policy\/v1\/policy-sets:watch$/,

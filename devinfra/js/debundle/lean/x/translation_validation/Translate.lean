@@ -668,7 +668,7 @@ def translate (bundle : TranslateInput.Bundle) (outJ certJ : Json) : Except Stri
     let _ ← resolveIn infos index entryIdx z
   let extraExports := infos[entryIdx]!.exports.size - bundle.exports.size
   -- 4. the plan, in the bundle's names
-  let mut planMods : Array EsmSplit.Module := #[]
+  let mut planMods : Array EsmSplit.PlannedModule := #[]
   for mi in [0:mods.size] do
     let mj := mods[mi]!
     let stmts :=
@@ -708,7 +708,7 @@ def translate (bundle : TranslateInput.Bundle) (outJ certJ : Json) : Except Stri
       extraExports := extraExports }
 
 /-- The bundle as the checker sees it: one statement per unit, footprints from `Effects`. -/
-def bundleOfFootprints (fps : Array Lower.Footprint) : Bundle :=
+def bundleOfFootprints (fps : Array Lower.Footprint) : UnitSummaries :=
   fps.toList.map fun f =>
     { src := "", defs := f.defs, writes := f.writes, assigns := f.assigns, deps := f.deps,
       eager := f.eager, lazy := f.lazy, hoisted := f.hoisted, effect := f.effect }

@@ -192,11 +192,13 @@ separate namespace. Both identities survive printing and reparsing. -/
 private def siteHooks (unit : Nat) (parts : Std.HashMap Nat Nat) (scripts : Std.HashSet (Nat × Nat)) :
     ESTree.Map.Hooks (StateM Numbering) where
   function f := do
-    unless f.opaqueCaptures.isSome do return f
+    unless f.opaqueCaptures.isSome do return { f with site := none }
     let fallback := (← get).callable
     modify fun s => { s with callable := fallback + 1 }
-    let part := ((f.span.map (·.start)).bind (parts[·]?)).getD fallback
-    return { f with site := some { unit, part, scripted := scripts.contains (unit, part) } }
+    let ordinal := f.span.bind fun span => parts[span.start]?
+    let part := ordinal.getD fallback
+    let ranged := ordinal.isSome && f.span.any fun span => span.start < span.stop
+    return { f with site := some { unit, part, scripted := scripts.contains (unit, part), ranged } }
   taggedQuasi q := do
     let t : TemplateSite := ⟨unit, (← get).templates.size, q.quasis⟩
     modify fun s => { s with templates := s.templates.push t }
@@ -218,6 +220,14 @@ private def numberSites (unit : Nat) (scripts : Std.HashSet (Nat × Nat)) (s : E
 private def numberDefaultSites (unit : Nat) (scripts : Std.HashSet (Nat × Nat)) (d : ESTree.DefaultExport) :
     ESTree.DefaultExport × Numbering :=
   (ESTree.Map.defaultExport (sitesOf unit scripts (.moduleItem (.exportDefault d))) d).run {}
+
+/-- Recover the operations decoder's callable coordinates on the syntax
+it numbers, before lowering. Only the syntax is needed for source slices. -/
+def numberedSyntax (unit : Nat) : ESTree.ModuleItem → ESTree.Node
+  | .statement s => .stmt (numberSites unit {} s).1
+  | .exportNamed { declaration := some d, .. } => .stmt (numberSites unit {} (.declaration d)).1
+  | .exportDefault d => .moduleItem (.exportDefault (numberDefaultSites unit {} d).1)
+  | item => .ofModuleItem item
 
 private structure Parsed (nodeCount : Nat) where
   imports : List Import
@@ -761,7 +771,7 @@ private def readProviders (format : BodyFormat) (profile : HostProfile)
 
 private def readSplit (format : BodyFormat) (profile : HostProfile) (files : ESTree.Files)
     (P : EsmSplit.ModulePlan) (providers : List String) {nodeCount : Nat} (original : Parsed nodeCount)
-    (originalSyntax : Std.HashMap Nat ESTree.ModuleItem) (m : EsmSplit.Module) (base : Nat := 0)
+    (originalSyntax : Std.HashMap Nat ESTree.ModuleItem) (m : EsmSplit.PlannedModule) (base : Nat := 0)
     (provider : Option String := none) : Except StructuralRefusal (Module × List TemplateSite) := do
   let some file := files.get? m.name | throw (.unclassified s!"missing output module {m.name}")
   let nodes ← (ESTreeUnits.nodes file).mapError StructuralRefusal.unclassified
@@ -779,7 +789,7 @@ private def readSplit (format : BodyFormat) (profile : HostProfile) (files : EST
           original.imports.any
             (fun i => i.source == req.source && req.names.all i.names.contains) do
         throw (.unclassified s!"unexpected provider import from {req.source}")
-  let exportsOf (md : EsmSplit.Module) :=
+  let exportsOf (md : EsmSplit.PlannedModule) :=
     md.exports ++ (if md.name == P.entry then original.exports else [])
   let expectedGlue : List Import :=
     m.imports.map fun (source, names) =>

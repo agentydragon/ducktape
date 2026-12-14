@@ -11,7 +11,7 @@ private def statements (name : String) : List Stmt :=
   [.decl .let_ "value" (.bool false), .funDecl RetainedCallback.reader,
    .decl .const "result" (.call (.host name) [.var "read"])]
 
-private def bundle : EsmSplit.Bundle :=
+private def bundle : EsmSplit.UnitSummaries :=
   [{ src := "", defs := ["value"], effect := true },
    { src := "", defs := ["read"], lazy := ["value"] },
    { src := "", defs := ["result"], eager := ["read"], effect := true }]

@@ -1,5 +1,6 @@
 import { begin, register, confirm } from "./host.mjs";
 
+export const marker = true;
 let live = false;
 function setLive(next) {
   live = next;

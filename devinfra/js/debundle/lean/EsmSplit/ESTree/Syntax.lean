@@ -167,6 +167,8 @@ structure CallableSite where
   unit : Nat
   part : Nat
   scripted : Bool
+  /-- The ordinal came from unique source ranges, not traversal fallback. -/
+  ranged : Bool := false
   deriving BEq, Hashable
 
 /-- An identifier or a string literal naming an import, an export or an import attribute. -/

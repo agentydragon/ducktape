@@ -52,7 +52,7 @@ private def exportList (pairs : List (String × String)) : List ModuleItem :=
       specifiers := pairs.toArray.map fun (published, localName) =>
         { local_ := .identifier (identifier localName), exported := moduleName published } }]
 
-private def glueImports (exportsByModule : Std.HashMap ModName (List (Name × Name))) (m : Module) :=
+private def glueImports (exportsByModule : Std.HashMap ModName (List (Name × Name))) (m : PlannedModule) :=
   m.imports.map fun (src, names) =>
     let exports := exportsByModule.getD src []
     importDecl (relativeUrlSpecifier m.name src)
@@ -70,8 +70,9 @@ private def rebase (fromFile file : String) (item : ModuleItem) : Except String 
   | .exportNamed e@{ source := some s, .. } => return .exportNamed { e with source := some (← request s fromFile file) }
   | _ => pure item
 
-private def moduleProgram (asts : Array TopLevel) (imports : List (Nat × Option Span × ImportDeclaration)) (B : Bundle)
-    (P : ModulePlan) (exportsByModule : Std.HashMap ModName (List (Name × Name))) (m : Module)
+private def moduleProgram (asts : Array TopLevel) (imports : List (Nat × Option Span × ImportDeclaration))
+    (B : UnitSummaries) (P : ModulePlan) (exportsByModule : Std.HashMap ModName (List (Name × Name)))
+    (m : PlannedModule)
     (hashbang : Option String) (fromFile : String) : Except String Program := do
   let held := Std.HashSet.ofList m.stmts
   let elsewhere := imports.filter fun (i, _) => !held.contains i
@@ -104,7 +105,7 @@ private def hashbangOf (source : String) : Option String :=
     some (source.takeWhile fun c => !['\n', '\r', '\u2028', '\u2029'].contains c).toString
   else none
 
-def programs (asts : Array TopLevel) (B : Bundle) (P : ModulePlan) (source : String)
+def programs (asts : Array TopLevel) (B : UnitSummaries) (P : ModulePlan) (source : String)
     (fromFile : String := "bundle.mjs") : Except String Files := do
   let imports :=
     asts.toList.zipIdx.filterMap fun (s, i) =>

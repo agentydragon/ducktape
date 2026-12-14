@@ -32,13 +32,12 @@ variable {W : World}
 
 /-- An ordinary [Object(value)](https://tc39.es/ecma262/#sec-object-value)
 call on an object returns it unchanged via [ToObject](https://tc39.es/ecma262/#sec-toobject).
-All arguments have already run. No conversion hooks, getters or prototype
-lookups occur. In addition to the callable cases, recognize live ordinary
-objects and strict arguments by kind. Construction has a separate dispatcher. -/
+All arguments have already run. No conversion hooks, getters, proxy traps or
+prototype lookups occur, so every live heap object qualifies, whatever its
+kind. Construction has a separate dispatcher. -/
 def objectIdentityEligible (s : State W) : Val → Bool
   | .host name => knownHostFunction W name
-  | .obj a => (s.objAt a).any fun o =>
-      o.proxy.isNone && (o.code.isSome || o.kind == .ordinary || o.strictArguments)
+  | .obj a => (s.objAt a).isSome
   | _ => false
 
 def objectIdentity (arg : Val) : M W Val := fun s =>

@@ -416,7 +416,7 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment
     src := ""
     lazy := part.original.exports.map Prod.snd
     exports := part.original.exports.map fun (pub, loc) => (pub, some loc) }
-  let bundle : EsmSplit.Bundle := summaries.toList ++ [publicRow]
+  let bundle : EsmSplit.UnitSummaries := summaries.toList ++ [publicRow]
   let spec := { spec with modules := spec.modules.map fun (owner, units) =>
     (owner, if owner == spec.entry then units ++ [interface] else units) }
   let plan := EsmSplit.mkPlan bundle spec

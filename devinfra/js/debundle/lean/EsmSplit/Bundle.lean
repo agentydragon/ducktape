@@ -73,18 +73,18 @@ structure UnitSummary where
 def UnitSummary.binds (s : UnitSummary) : List Name :=
   s.defs ++ s.writes
 
-abbrev Bundle :=
+abbrev UnitSummaries :=
   List UnitSummary
 
-def Bundle.stmt (B : Bundle) (i : Nat) : UnitSummary :=
+def UnitSummaries.stmt (B : UnitSummaries) (i : Nat) : UnitSummary :=
   B[i]?.getD default
 
 /-- Loops over statements look them up in this array, not in the list. -/
-theorem Bundle.toArray_getD (B : Bundle) (i : Nat) : B.toArray.getD i default = B.stmt i := by
-  simp [Bundle.stmt, Array.getD_eq_getD_getElem?]
+theorem UnitSummaries.toArray_getD (B : UnitSummaries) (i : Nat) : B.toArray.getD i default = B.stmt i := by
+  simp [UnitSummaries.stmt, Array.getD_eq_getD_getElem?]
 
 /-- Statements that declare `u`. -/
-def Bundle.declarers (B : Bundle) (u : Name) : List UnitSummary :=
+def UnitSummaries.declarers (B : UnitSummaries) (u : Name) : List UnitSummary :=
   B.filter (·.defs.contains u)
 
 /-! ## The read closure
@@ -94,11 +94,11 @@ names. So what a statement may read is its `eager` and `deps` names plus, transi
 declarations of those names mention. -/
 
 /-- A set of names (as a predicate) is closed: a name in it brings in everything its declarations mention. -/
-def Bundle.Closed (B : Bundle) (P : Name → Prop) : Prop :=
+def UnitSummaries.Closed (B : UnitSummaries) (P : Name → Prop) : Prop :=
   ∀ u, P u → ∀ s ∈ B.declarers u, ∀ w ∈ s.eager ++ s.lazy, P w
 
 /-- `u ↦ everything the declarations of `u` mention`, built in one pass. -/
-def Bundle.index (B : Bundle) : Index :=
+def UnitSummaries.index (B : UnitSummaries) : Index :=
   B.foldl
     (fun idx s =>
       s.defs.foldl (fun idx d => idx.insert d (idx.getD d [] ++ (s.eager ++ s.lazy))) idx)
@@ -149,10 +149,10 @@ private theorem foldl_stmts :
       · subst hs'; exact Or.inl (Or.inr h)
       · exact Or.inr ⟨s', hs', h⟩
 
-theorem Bundle.mem_index (B : Bundle) (u w : Name) :
+theorem UnitSummaries.mem_index (B : UnitSummaries) (u w : Name) :
     w ∈ B.index.getD u [] ↔ ∃ s ∈ B.declarers u, w ∈ s.eager ++ s.lazy := by
-  simp only [Bundle.index, foldl_stmts, Std.TreeMap.getD_emptyc, List.not_mem_nil, false_or,
-    Bundle.declarers, List.mem_filter, List.contains_iff_mem]
+  simp only [UnitSummaries.index, foldl_stmts, Std.TreeMap.getD_emptyc, List.not_mem_nil, false_or,
+    UnitSummaries.declarers, List.mem_filter, List.contains_iff_mem]
   constructor
   · rintro ⟨s, hs, hu, hw⟩; exact ⟨s, ⟨hs, hu⟩, hw⟩
   · rintro ⟨s, ⟨hs, hu⟩, hw⟩; exact ⟨s, hs, hu, hw⟩
@@ -169,7 +169,7 @@ theorem mem_insert_iff {α : Type} [Ord α] [Std.TransOrd α] [Std.LawfulEqOrd �
     · exact Or.inr h
 
 /-- Everything reachable from `work` through the index, added to `seen`.
-`none` if `fuel` ran out with work left; `Bundle.fuel` is more than any run needs. -/
+`none` if `fuel` ran out with work left; `UnitSummaries.fuel` is more than any run needs. -/
 def closeFrom (idx : Index) : Nat → List Name → NameSet → Option NameSet
   | 0, work, seen => if work.isEmpty then some seen else none
   | _ + 1, [], seen => some seen
@@ -252,13 +252,13 @@ theorem closeFrom_spec (idx : Index) :
             · exact hw x (List.mem_cons_of_mem _ hx)
 
 /-- More fuel than `closeFrom` can use: one step per name pushed, and each declared name pushes at most once. -/
-def Bundle.fuel (B : Bundle) : Nat :=
+def UnitSummaries.fuel (B : UnitSummaries) : Nat :=
   1 +
     (B.map fun s => (s.defs.length + 1) * (s.eager.length + s.lazy.length + 1) + s.deps.length).sum
 
 /-- Everything running statement `i` may read, given the index of `B`. A hoisted declaration reads nothing when run.
 `none` if the fuel ran out. -/
-def Bundle.readsSet (B : Bundle) (idx : Index) (i : Nat) : Option NameSet :=
+def UnitSummaries.readsSet (B : UnitSummaries) (idx : Index) (i : Nat) : Option NameSet :=
   let s := B.stmt i
   if s.hoisted then some ∅ else closeFrom idx B.fuel (s.eager ++ s.deps) ∅
 
@@ -267,81 +267,81 @@ def readsSetWith (arr : Array UnitSummary) (idx : Index) (fuel : Nat) (i : Nat) 
   let s := arr.getD i default
   if s.hoisted then some ∅ else closeFrom idx fuel (s.eager ++ s.deps) ∅
 
-theorem readsSetWith_eq (B : Bundle) (idx : Index) (i : Nat) :
+theorem readsSetWith_eq (B : UnitSummaries) (idx : Index) (i : Nat) :
     readsSetWith B.toArray idx B.fuel i = B.readsSet idx i := by
-  simp only [readsSetWith, Bundle.readsSet, Bundle.toArray_getD]
+  simp only [readsSetWith, UnitSummaries.readsSet, UnitSummaries.toArray_getD]
 
 /-- The reads of `i` (empty if the fuel ran out, which `ReadsClosed` rejects). Recomputes the index; checks use `readsSetWith`. -/
-def Bundle.readsOf (B : Bundle) (i : Nat) : NameSet :=
+def UnitSummaries.readsOf (B : UnitSummaries) (i : Nat) : NameSet :=
   (B.readsSet B.index i).getD ∅
 
-def Bundle.reads (B : Bundle) (i : Nat) : List Name :=
+def UnitSummaries.reads (B : UnitSummaries) (i : Nat) : List Name :=
   (B.readsOf i).toList
 
-theorem Bundle.mem_reads (B : Bundle) (i : Nat) (x : Name) : x ∈ B.reads i ↔ x ∈ B.readsOf i :=
+theorem UnitSummaries.mem_reads (B : UnitSummaries) (i : Nat) (x : Name) : x ∈ B.reads i ↔ x ∈ B.readsOf i :=
   Std.TreeSet.mem_toList
 
 /-- The closure ran to completion for every statement. Everything else about `reads` is a theorem. -/
-def Bundle.ReadsDefined (B : Bundle) (arr : Array UnitSummary) (idx : Index) (fuel : Nat) : Prop :=
+def UnitSummaries.ReadsDefined (B : UnitSummaries) (arr : Array UnitSummary) (idx : Index) (fuel : Nat) : Prop :=
   ∀ i ∈ List.range B.length, (readsSetWith arr idx fuel i).isSome = true
 
-def ReadsClosed (B : Bundle) : Prop :=
+def ReadsClosed (B : UnitSummaries) : Prop :=
   B.ReadsDefined B.toArray B.index B.fuel
 
-instance (B : Bundle) (arr : Array UnitSummary) (idx : Index) (fuel : Nat) :
+instance (B : UnitSummaries) (arr : Array UnitSummary) (idx : Index) (fuel : Nat) :
     Decidable (B.ReadsDefined arr idx fuel) := by
-  unfold Bundle.ReadsDefined; infer_instance
+  unfold UnitSummaries.ReadsDefined; infer_instance
 
-instance (B : Bundle) : Decidable (ReadsClosed B) := by
+instance (B : UnitSummaries) : Decidable (ReadsClosed B) := by
   unfold ReadsClosed; infer_instance
 
 section reads
 
-variable {B : Bundle} {i : Nat}
+variable {B : UnitSummaries} {i : Nat}
 
-theorem Bundle.reads_super (hc : (B.readsSet B.index i).isSome = true)
+theorem UnitSummaries.reads_super (hc : (B.readsSet B.index i).isSome = true)
     (hh : (B.stmt i).hoisted = false) :
     ∀ w ∈ (B.stmt i).eager ++ (B.stmt i).deps, w ∈ B.reads i := by
   intro w hw
   obtain ⟨R, hR⟩ := Option.isSome_iff_exists.1 hc
-  simp only [Bundle.readsSet, hh, Bool.false_eq_true, ↓reduceIte] at hR
+  simp only [UnitSummaries.readsSet, hh, Bool.false_eq_true, ↓reduceIte] at hR
   have := (closeFrom_spec _ _ _ _ _ hR).2.1 w hw
-  rw [Bundle.mem_reads]
-  simpa [Bundle.readsOf, Bundle.readsSet, hh, hR] using this
+  rw [UnitSummaries.mem_reads]
+  simpa [UnitSummaries.readsOf, UnitSummaries.readsSet, hh, hR] using this
 
-theorem Bundle.reads_closed (hc : (B.readsSet B.index i).isSome = true) :
+theorem UnitSummaries.reads_closed (hc : (B.readsSet B.index i).isSome = true) :
     B.Closed (· ∈ B.reads i) := by
   obtain ⟨R, hR⟩ := Option.isSome_iff_exists.1 hc
   intro u hu s hs w hw
   have hmem : ∀ x, x ∈ B.reads i ↔ x ∈ R := fun x => by
-    rw [Bundle.mem_reads]; simp [Bundle.readsOf, hR]
+    rw [UnitSummaries.mem_reads]; simp [UnitSummaries.readsOf, hR]
   rw [hmem] at hu ⊢
   by_cases hh : (B.stmt i).hoisted = true
-  · simp [Bundle.readsSet, hh] at hR
+  · simp [UnitSummaries.readsSet, hh] at hR
     subst hR; exact absurd hu (Std.TreeSet.not_mem_emptyc)
-  · simp only [Bundle.readsSet, hh, Bool.false_eq_true, ↓reduceIte] at hR
+  · simp only [UnitSummaries.readsSet, hh, Bool.false_eq_true, ↓reduceIte] at hR
     refine (closeFrom_spec _ _ _ _ _ hR).2.2.1 (fun v hv => ?_) u hu w ?_
     · simp at hv
     · exact (B.mem_index u w).2 ⟨s, hs, hw⟩
 
-theorem Bundle.reads_least {P : Name → Prop} (hP : B.Closed P)
+theorem UnitSummaries.reads_least {P : Name → Prop} (hP : B.Closed P)
     (h : (B.stmt i).hoisted = false → ∀ w ∈ (B.stmt i).eager ++ (B.stmt i).deps, P w) :
     ∀ w ∈ B.reads i, P w := by
   intro w hw
-  rw [Bundle.mem_reads] at hw
+  rw [UnitSummaries.mem_reads] at hw
   by_cases hs : (B.readsSet B.index i).isSome = true
   · obtain ⟨R, hR⟩ := Option.isSome_iff_exists.1 hs
-    have hw' : w ∈ R := by simpa [Bundle.readsOf, hR] using hw
+    have hw' : w ∈ R := by simpa [UnitSummaries.readsOf, hR] using hw
     by_cases hh : (B.stmt i).hoisted = true
-    · simp [Bundle.readsSet, hh] at hR; subst hR; exact absurd hw' Std.TreeSet.not_mem_emptyc
-    · simp only [Bundle.readsSet, hh, Bool.false_eq_true, ↓reduceIte] at hR
+    · simp [UnitSummaries.readsSet, hh] at hR; subst hR; exact absurd hw' Std.TreeSet.not_mem_emptyc
+    · simp only [UnitSummaries.readsSet, hh, Bool.false_eq_true, ↓reduceIte] at hR
       have hh' : (B.stmt i).hoisted = false := by simpa using hh
       refine (closeFrom_spec _ _ _ _ _ hR).2.2.2 P ?_ (fun x hx => by simp at hx) (h hh') w hw'
       intro u hu v hv
       obtain ⟨s, hs, hv'⟩ := (B.mem_index u v).1 hv
       exact hP u hu s hs v hv'
   · have : B.readsSet B.index i = none := by simpa using hs
-    simp [Bundle.readsOf, this] at hw
+    simp [UnitSummaries.readsOf, this] at hw
 
 end reads
 
@@ -350,7 +350,7 @@ end reads
 /-- Statements `i` and `j` must keep their relative order if they conflict:
 both have effects, one reads a name the other binds (declares or assigns), or both bind the same name.
 A hoisted declaration is available from the start, so nobody waits for it, and running it changes nothing. -/
-def Bundle.conflict (B : Bundle) (i j : Nat) : Bool :=
+def UnitSummaries.conflict (B : UnitSummaries) (i j : Nat) : Bool :=
   let a := B.stmt i
   let b := B.stmt j
   (a.effect && b.effect) || (!b.hoisted && b.binds.any (B.readsOf i).contains) ||
@@ -358,52 +358,52 @@ def Bundle.conflict (B : Bundle) (i j : Nat) : Bool :=
     (!a.hoisted && !b.hoisted && a.binds.any b.binds.contains)
 
 /-- Conflict is independent of argument order, including for hoisted declarations. -/
-theorem Bundle.conflict_symm (B : Bundle) (i j : Nat) : B.conflict i j = B.conflict j i := by
+theorem UnitSummaries.conflict_symm (B : UnitSummaries) (i j : Nat) : B.conflict i j = B.conflict j i := by
   have overlap_symm (xs ys : List Name) : xs.any ys.contains = ys.any xs.contains := by
     apply Bool.eq_iff_iff.mpr
     simp only [List.any_eq_true, List.contains_iff_mem]
     constructor <;> rintro ⟨x, hx, hy⟩ <;> exact ⟨x, hy, hx⟩
-  simp only [Bundle.conflict, overlap_symm, Bool.and_comm, Bool.and_assoc, Bool.or_comm,
+  simp only [UnitSummaries.conflict, overlap_symm, Bool.and_comm, Bool.and_assoc, Bool.or_comm,
     Bool.or_left_comm, Bool.or_assoc]
 
 /-- Statements and read sets of all statements, as arrays, for the checks that look them up many times. -/
-def Bundle.readsTab (B : Bundle) : Array NameSet :=
+def UnitSummaries.readsTab (B : UnitSummaries) : Array NameSet :=
   let arr := B.toArray
   let idx := B.index
   let fuel := B.fuel
   ((List.range B.length).map fun i => (readsSetWith arr idx fuel i).getD ∅).toArray
 
 /-- `conflict` with the statements and read sets looked up in tables built once. -/
-def Bundle.conflictT (arr : Array UnitSummary) (tab : Array NameSet) (i j : Nat) : Bool :=
+def UnitSummaries.conflictT (arr : Array UnitSummary) (tab : Array NameSet) (i j : Nat) : Bool :=
   let a := arr.getD i default
   let b := arr.getD j default
   (a.effect && b.effect) || (!b.hoisted && b.binds.any (tab.getD i ∅).contains) ||
     (!a.hoisted && a.binds.any (tab.getD j ∅).contains) ||
     (!a.hoisted && !b.hoisted && a.binds.any b.binds.contains)
 
-theorem Bundle.readsTab_getD (B : Bundle) (i : Nat) : B.readsTab.getD i ∅ = B.readsOf i := by
+theorem UnitSummaries.readsTab_getD (B : UnitSummaries) (i : Nat) : B.readsTab.getD i ∅ = B.readsOf i := by
   by_cases hi : i < B.length
-  · simp [Bundle.readsTab, Bundle.readsOf, hi, readsSetWith_eq]
+  · simp [UnitSummaries.readsTab, UnitSummaries.readsOf, hi, readsSetWith_eq]
   · have h1 : B.stmt i = default := by
-      simp [Bundle.stmt, List.getElem?_eq_none (Nat.le_of_not_lt hi)]
+      simp [UnitSummaries.stmt, List.getElem?_eq_none (Nat.le_of_not_lt hi)]
     have h2 : B.readsOf i = ∅ := by
       have : B.readsSet B.index i = some ∅ := by
         have hh : (default : UnitSummary).hoisted = false := rfl
         have he : (default : UnitSummary).eager = [] := rfl
         have hd : (default : UnitSummary).deps = [] := rfl
         cases hf : B.fuel with
-        | zero => simp [Bundle.readsSet, h1, hh, he, hd, hf, closeFrom]
-        | succ n => simp [Bundle.readsSet, h1, hh, he, hd, hf, closeFrom]
-      simp [Bundle.readsOf, this]
-    rw [h2]; simp [Bundle.readsTab, hi]
+        | zero => simp [UnitSummaries.readsSet, h1, hh, he, hd, hf, closeFrom]
+        | succ n => simp [UnitSummaries.readsSet, h1, hh, he, hd, hf, closeFrom]
+      simp [UnitSummaries.readsOf, this]
+    rw [h2]; simp [UnitSummaries.readsTab, hi]
 
-theorem Bundle.conflictT_eq (B : Bundle) (i j : Nat) :
-    Bundle.conflictT B.toArray B.readsTab i j = B.conflict i j := by
-  simp only [Bundle.conflictT, Bundle.conflict, Bundle.toArray_getD, Bundle.readsTab_getD]
+theorem UnitSummaries.conflictT_eq (B : UnitSummaries) (i j : Nat) :
+    UnitSummaries.conflictT B.toArray B.readsTab i j = B.conflict i j := by
+  simp only [UnitSummaries.conflictT, UnitSummaries.conflict, UnitSummaries.toArray_getD, UnitSummaries.readsTab_getD]
 
 /-! ## One flat scope: no two statements declare the same name -/
 
-def UniqueDefs (B : Bundle) : Prop :=
+def UniqueDefs (B : UnitSummaries) : Prop :=
   B.Pairwise fun a b => ∀ u ∈ a.defs, u ∉ b.defs
 
 /-- All names declared by `L`, if no two statements of `L` declare the same name. -/
@@ -477,7 +477,7 @@ private theorem uniqueDefsOf_complete :
     refine ⟨s.defs.foldl (·.insert ·) seen0, ?_⟩
     simp only [uniqueDefsOf, h0, Option.bind_some, this, Bool.false_eq_true, ↓reduceIte]
 
-theorem uniqueDefsOf_iff (B : Bundle) : (uniqueDefsOf B).isSome = true ↔ UniqueDefs B := by
+theorem uniqueDefsOf_iff (B : UnitSummaries) : (uniqueDefsOf B).isSome = true ↔ UniqueDefs B := by
   constructor
   · intro h
     obtain ⟨seen, hs⟩ := Option.isSome_iff_exists.1 h
@@ -486,7 +486,7 @@ theorem uniqueDefsOf_iff (B : Bundle) : (uniqueDefsOf B).isSome = true ↔ Uniqu
     obtain ⟨seen, hs⟩ := uniqueDefsOf_complete B h
     simp [hs]
 
-instance (B : Bundle) : Decidable (UniqueDefs B) :=
+instance (B : UnitSummaries) : Decidable (UniqueDefs B) :=
   decidable_of_iff _ (uniqueDefsOf_iff B)
 
 end EsmSplit

@@ -237,7 +237,7 @@ private theorem runUnits_move_inert (fuel : Nat) (pivot : LinkedUnit)
 /-- The two actual links for an authored plan start from the same ready state.
 The candidate units retain their plan execution order and their free names
 resolve to the source bundle's live cells. -/
-theorem planned_linked_pair {ss : List Stmt} {bundle : EsmSplit.Bundle} {spec : EsmSplit.ModuleAssignment}
+theorem planned_linked_pair {ss : List Stmt} {bundle : EsmSplit.UnitSummaries} {spec : EsmSplit.ModuleAssignment}
     (valid : EsmSplit.Valid bundle spec (EsmSplit.mkPlan bundle spec))
     (footprints : FootprintsOfSyntax ss bundle) (w : World) (display : Display)
     (before : CheckedLink (Program.single ss) w display) :
@@ -316,7 +316,7 @@ theorem planned_linked_pair {ss : List Stmt} {bundle : EsmSplit.Bundle} {spec : 
 function statement keeps its identity and exact code, its declaration cell is
 the original live cell, and its free-name capture resolves to the same
 addresses in both links. No execution-order premise is needed. -/
-theorem planned_function {ss : List Stmt} {bundle : EsmSplit.Bundle} {spec : EsmSplit.ModuleAssignment}
+theorem planned_function {ss : List Stmt} {bundle : EsmSplit.UnitSummaries} {spec : EsmSplit.ModuleAssignment}
     (valid : EsmSplit.Valid bundle spec (EsmSplit.mkPlan bundle spec))
     (footprints : FootprintsOfSyntax ss bundle) (w : World)
     (before : CheckedLink (Program.single ss) w display) {unitId : Nat} {f : Func}
@@ -426,7 +426,7 @@ primitive const, actual source and planned links preserve every bounded result.
 The function closes over a different earlier const. One checked link of the
 actual source is transported to every world; the candidate link, original
 function cell and captured live address are derived from the plan's frames. -/
-theorem planned_independent_primitive_closure_crossing {ss : List Stmt} {bundle : EsmSplit.Bundle}
+theorem planned_independent_primitive_closure_crossing {ss : List Stmt} {bundle : EsmSplit.UnitSummaries}
     {spec : EsmSplit.ModuleAssignment} (valid : EsmSplit.Valid bundle spec (EsmSplit.mkPlan bundle spec))
     (footprints : FootprintsOfSyntax ss bundle)
     (sourceLink : CheckedLink (Program.single ss) World.probe []) (preOrder suffix : List Nat)

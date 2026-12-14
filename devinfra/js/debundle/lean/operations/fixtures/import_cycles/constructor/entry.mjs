@@ -1,7 +1,8 @@
+import { log } from "./log.mjs";
 function make() {
   return new Point();
 }
 var Point = function () {};
 const point = make();
-console.log(point instanceof Point);
+log.push(point instanceof Point ? "true" : "false");
 export { make, Point, point };

@@ -8,7 +8,7 @@ public import EsmSplit.CoreJS.JSString
 # CoreJS: the syntax of a core fragment of JavaScript
 
 Strict-mode module code: closures, objects with prototypes and accessors, base and derived classes, exceptions.
-`model/to_core.mjs` produces these trees from acorn's ESTree and refuses the rest of the language.
+[`FromESTree.lean`](FromESTree.lean) produces these trees from the annotated ESTree and refuses the rest of the language.
 What the front end rewrites, so that one construct here has one rule:
 
 - `while (c) s` is `for (; c; ) s`;
@@ -397,14 +397,17 @@ inductive ClassMember where
 /-- `self`: a named function expression, whose body sees its own name. -/
 inductive Func where
   | mk (name : DisplayName) (kind : FuncKind) (self : Bool) (params : List Name) (body : List Stmt)
+    (site : Option (Nat × Nat) := none)
     /-- Raw argument slots and the observable arity. The body starts by initializing
   the named parameters in a lexical scope around the original function body. -/
   |
   withDefaults (name : DisplayName) (kind : FuncKind) (self : Bool) (params : List Name) (arity : Nat)
     (body : List Stmt)
+    (site : Option (Nat × Nat) := none)
   |
   withRest (name : DisplayName) (kind : FuncKind) (self : Bool) (fixed : List Name) (rest : Name)
     (body : List Stmt)
+    (site : Option (Nat × Nat) := none)
     /-- Deferred code: creation captures `free` cells, and `invocation` says what a call does. `code` is the
   containing source unit's stable ID; `part` identifies a lexical function within it. -/
   |
@@ -459,6 +462,13 @@ def opaqueNames (decls : List (Name × DeclKind)) (funs : List OpaqueHoist) (fre
     List Name :=
   decls.map (·.1) ++ (funs.map (·.1) ++ free)
 
+/-- Original unit and lexical callable ordinal, when linked from a ranged ordinary
+function. This identifies the syntax, not an allocation or a source string.
+Deferred invocation IDs may use fallback numbering and are deliberately separate. -/
+def Func.sourceSite : Func → Option (Nat × Nat)
+  | .mk _ _ _ _ _ site | .withDefaults _ _ _ _ _ _ site | .withRest _ _ _ _ _ _ site => site
+  | .opaque .. => none
+
 def Func.display : Func → DisplayName
   | .mk n .. | .withDefaults n .. | .withRest n .. | .opaque n .. => n
 
@@ -474,19 +484,19 @@ def Func.self : Func → Bool
 
 /-- Modeled parameter bindings; an opaque invocation receives raw arguments instead. -/
 def Func.params : Func → List Name
-  | .mk _ _ _ ps _ | .withDefaults _ _ _ ps _ _ => ps
-  | .withRest _ _ _ fixed rest _ => fixed ++ [rest]
+  | .mk _ _ _ ps _ _ | .withDefaults _ _ _ ps _ _ _ => ps
+  | .withRest _ _ _ fixed rest _ _ => fixed ++ [rest]
   | .opaque .. => []
 
 def Func.length : Func → Nat
-  | .mk _ _ _ ps _ => ps.length
-  | .withDefaults _ _ _ _ arity _ => arity
-  | .withRest _ _ _ fixed _ _ => fixed.length
+  | .mk _ _ _ ps _ _ => ps.length
+  | .withDefaults _ _ _ _ arity _ _ => arity
+  | .withRest _ _ _ fixed _ _ _ => fixed.length
   | .opaque _ _ _ n .. => n
 
 /-- Modeled statements; opaque functions dispatch to the world before this accessor is used. -/
 def Func.body : Func → List Stmt
-  | .mk _ _ _ _ b | .withDefaults _ _ _ _ _ b | .withRest _ _ _ _ _ b => b
+  | .mk _ _ _ _ b _ | .withDefaults _ _ _ _ _ b _ | .withRest _ _ _ _ _ b _ => b
   | .opaque .. => []
 
 def Func.opaqueBody : Func → Option (Nat × Nat × List Name × Invocation)
@@ -679,11 +689,11 @@ def freeSuperArgs : SuperCall → List Name
 /-- The prefix, super arguments and remaining body share the constructor's scope.
 The forwarding form checks the fresh arguments object's intrinsic iterator. -/
 def derivedCtorFree : Option (List Stmt × SuperCall × Func) → List Name
-  | some (before, args, .mk _ _ _ params body) |
-    some (before, args, .withDefaults _ _ _ params _ body) =>
+  | some (before, args, .mk _ _ _ params body _) |
+    some (before, args, .withDefaults _ _ _ params _ body _) =>
     freeFunctionNames ("arguments" :: derivedReceiverName :: newTargetName :: params)
       (before ++ body) (freeStmts before ++ freeSuperArgs args ++ freeStmts body)
-  | some (before, args, .withRest _ _ _ fixed rest body) =>
+  | some (before, args, .withRest _ _ _ fixed rest body _) =>
     freeFunctionNames ("arguments" :: derivedReceiverName :: newTargetName :: fixed ++ [rest])
       (before ++ body) (freeStmts before ++ freeSuperArgs args ++ freeStmts body)
   | some (before, args, .opaque ..) =>
@@ -692,10 +702,10 @@ def derivedCtorFree : Option (List Stmt × SuperCall × Func) → List Name
 /-- The names of the scope around a function that its code can mean. -/
 def Func.free : Func → List Name
   | .opaque name _ self _ _ _ free _ => free.filter fun x => !(self && x == name.spelling)
-  | .mk name kind self params body | .withDefaults name kind self params _ body =>
+  | .mk name kind self params body _ | .withDefaults name kind self params _ body _ =>
     freeFunctionNames (if self then name.spelling :: params else params) body
       ((freeStmts body).filter fun x => kind.isArrow || (x != newTargetName && x != "arguments"))
-  | .withRest name kind self fixed rest body =>
+  | .withRest name kind self fixed rest body _ =>
     freeFunctionNames ((if self then name.spelling :: fixed else fixed) ++ [rest]) body
       ((freeStmts body).filter fun x => kind.isArrow || (x != newTargetName && x != "arguments"))
 def BindingPattern.free : BindingPattern → List Name

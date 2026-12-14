@@ -1,8 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Decode
 public import EsmSplit.CoreJS.Eval
-public import EsmSplit.CoreJS.Fragment
 public import EsmSplit.CoreJS.FromESTree
 public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
@@ -13,14 +11,12 @@ public section
 /-!
 # CoreJS: the `corejs` executable
 
-`corejs programs.jsonl [--fuel N]` runs each line, a program as `to_core.mjs` writes it, and prints one line for it:
+`corejs --ast dumps.jsonl` runs annotated ESTree dumps and prints one line for each:
 `{"out": […], "end": "normal" | "throw" | "unknown" | "fuel" | "malformed", "detail": …, "region": …, "order": […],
 "world": …, "left": …, "hostLeft": …, "state": …}`. `out` has one entry for each `console.log`. `detail` describes a thrown value as
 `differential.mjs` describes Node's, or says which unknown code the run reached; `region` is 1 + the identity of the
 statement it ended in; `order` is the order in which the modules run; `state` is a hash of every object and binding
-of the final state, with its address.
-
-`corejs --ast dumps.jsonl` runs the same interpreter on annotated ESTree dumps. Each line is an entry module,
+of the final state, with its address. Each line is an entry module,
 optionally with `"entry"`, its filename (default `main`), and `"providers"`: its relative dependencies by
 resolved filename, which may import the entry back. The entry point in
 `CoreJSMain.lean` lowers them through `LinkedInput.program`, the lowering that certification uses.
@@ -47,7 +43,7 @@ The runner applies the standard ECMAScript host premises before replaying record
 known built-in references to their modeled identities; other host reads and calls still use the recording.
 
 `corejs --host-names` prints the members the model gives the host's prototypes, and the host functions it asks the
-world about. `corejs --footprints` checks footprints against a program (`checkFootprints`).
+world about.
 -/
 
 open Lean (Json)
@@ -597,8 +593,7 @@ private def runAndReport (evaluator : Evaluator) (fuel : Nat) (program : Program
   | .fuel => finish (initialState W 0 []) "fuel" ""
   | .violated promise => finish (initialState W 0 []) "violated" promise
 
-def runLine (fuel : Nat) (line : String)
-    (decode : Json → Scripts → Except String Program := fun j _ => Decode.program j)
+def runLine (fuel : Nat) (line : String) (decode : Json → Scripts → Except String Program)
     (runtime : Option World := none) (evaluator : Evaluator := .bigStep) : String :=
   let malformed (msg : String) :=
     let state := initialState (replay [] []) 0 []
@@ -625,49 +620,7 @@ def runLine (fuel : Nat) (line : String)
 def strings (names : List String) : Json :=
   Json.arr (names.toArray.map Json.str)
 
-/-- **`FootprintsOfSyntax`, checked** (`Split.lean`): for the statement with identity `i`, the footprint on line `i`
-names as `defs` what the statement declares (`Stmt.bindings`), and every name the statement mentions
-(`Stmt.free`) is among its `defs`, `eager` or `lazy`. A line without a statement (an `export { … }`, which the model
-keeps as the module's exports) has to declare nothing. One line of JSON: the counts, and the first few failures. -/
-def checkFootprints (program : Program) (lines : List String) : Except String String := do
-  let body := program.modules.flatMap (·.body)
-  let names (j : Json) (k : String) : Except String (List String) := do
-    (← j.getObjVal? k >>= Json.getArr?).toList.mapM Json.getStr?
-  let mut checked := 0
-  let mut opaques : Nat := 0
-  let mut problems : Array String := #[]
-  let mut failed := 0
-  for (line, i) in lines.zipIdx do
-    let fp ← Json.parse line
-    let defs ← names fp "defs"
-    let known := defs ++ (← names fp "eager") ++ (← names fp "lazy")
-    let found : Option String :=
-      match body.lookup i with
-      | none =>
-        if defs.isEmpty then none else some s!"declares {defs} and has no statement in the model"
-      | some s =>
-        let declared := s.bindings.map (·.1)
-        if !(defs.all declared.contains && declared.all defs.contains) then
-          some s!"the footprint declares {defs}, the statement {declared}"
-        else
-          match s.free.filter (!known.contains ·) with
-          | [] => none
-          | missing => some s!"mentions {missing.eraseDups}, which the footprint does not list"
-    checked := checked + 1
-    if let some (.opaque ..) := body.lookup i then
-      opaques := opaques + 1
-    if let some why := found then
-      failed := failed + 1
-      if problems.size < 20 then
-        problems := problems.push s!"{i}: {why}"
-  if body.any (·.1 ≥ lines.length) then
-    throw "a statement has no footprint"
-  pure
-      (Json.mkObj
-          [("checked", checked), ("opaque", opaques), ("failed", failed),
-            ("problems", Json.arr (problems.map Json.str))]).compress
-
-def main (args : List String) (evaluator : Evaluator := .bigStep) : IO UInt32 := do
+def main (args : List String) : IO UInt32 := do
   match args with
   | ["--host-names"] =>
     let ownStringNames (o : Obj) := strings (o.props.filterMap fun (k, _) => k.string?)
@@ -694,28 +647,11 @@ def main (args : List String) (evaluator : Evaluator := .bigStep) : IO UInt32 :=
                     ("Number.prototype", strings numberProtoNames),
                     ("Boolean.prototype", strings booleanProtoNames)]),
               ("methods", strings (paths worldMethodNames)),
-              ("functions", strings (hostFunctions ++ paths hostNamespaces)),
-              ("globals", strings (hostFunctions ++ hostNamespaces.map (·.1)).eraseDups)]).compress
-    pure 0
-  | ["--footprints", programFile, footprintsFile] =>
-    let lines := ((← IO.FS.readFile footprintsFile).splitOn "\n").filter (· != "")
-    match
-      Json.parse (← IO.FS.readFile programFile) >>= Decode.program >>=
-        (checkFootprints · lines) with
-    | .ok report =>
-      IO.println report;
-      pure 0
-    | .error msg =>
-      IO.eprintln msg;
-      pure 1
-  | [file] | [file, "--fuel", _] =>
-    let fuel := (args[2]?.bind String.toNat?).getD 100000
-    for line in (← IO.FS.lines file) do
-      IO.println (runLine fuel line (evaluator := evaluator))
+              ("functions", strings (hostFunctions ++ paths hostNamespaces))]).compress
     pure 0
   | _ =>
     IO.eprintln
-        "usage: corejs [--machine] programs.jsonl [--fuel N] | corejs [--machine] --ast dumps.jsonl | corejs --host-names | corejs --footprints program.json footprints.jsonl"
+        "usage: corejs [--machine] (--ast | --ast-ecmascript) dumps.jsonl | corejs --host-names"
     pure 2
 
 end CoreJS

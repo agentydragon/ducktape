@@ -30,13 +30,12 @@ function invokeExport(file) {
   return run.stdout;
 }
 
-function compareClosures(fixture, expectedOutput, logsAtStartup = false) {
+function compareClosures(fixture, expectedOutput) {
   const root = path.join(import.meta.dirname, "fixtures", fixture);
   const source = path.join(root, "entry.mjs");
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, fixture + "-")), "out");
   const operations = path.join(root, "operations.json");
-  if (logsAtStartup) previewAfterStop(source, operations, out, "console", "all-outcomes");
-  else certify(source, operations, out);
+  certify(source, operations, out);
   const entry = path.join(out, "entry.mjs");
   assert.deepEqual(namedImports(entry), [["./multiply.mjs", ["mul"]]]);
   assert.deepEqual(namedImports(path.join(out, "multiply.mjs")), [["./base.mjs", ["scale"]]]);
@@ -46,6 +45,33 @@ function compareClosures(fixture, expectedOutput, logsAtStartup = false) {
 
 test("move a const arrow and call it after module evaluation", () => {
   compareClosures("arrow_closure", '["mul",30]\n');
+});
+
+test("a moved factory keeps distinct source text on closures with equal lowered bodies", async () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "factory-sites-"));
+  const entry = path.join(root, "entry.mjs");
+  const recipe = path.join(root, "move.json");
+  const out = path.join(root, "out");
+  const sources = ["function(){/*left*/return 1}", "function(){/*right*/return 1}"];
+  writeFileSync(
+    entry,
+    `export {}; function factory(){return [${sources.join(", ")}]} export const result = factory();`
+  );
+  writeFileSync(recipe, JSON.stringify([{ source: "entry.mjs", target: "pair.mjs", units: [1] }]));
+  const verdict = certify(entry, recipe, out);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "pair.mjs"]);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const { result } = await import(pathToFileURL(file));
+    assert.notEqual(result[0], result[1]);
+    assert.deepEqual(
+      result.map((fn) => fn()),
+      [1, 1]
+    );
+    assert.deepEqual(
+      result.map((fn) => Function.prototype.toString.call(fn)),
+      sources
+    );
+  }
 });
 
 test("a moved loader exposes partial exports during reentry and retries after a throw", async () => {
@@ -166,8 +192,10 @@ for (const interaction of ["alias(4);", "register(alias);"]) {
   });
 }
 
-test("move a function declaration whose first call precedes it in the source", () => {
-  compareClosures("hoisted_function", '42\n["mul",30]\n', true);
+test("move a function declaration whose first call precedes it in the source", async () => {
+  compareClosures("hoisted_function", '["mul",30]\n');
+  const { startup } = await import(path.join(import.meta.dirname, "fixtures", "hoisted_function", "entry.mjs"));
+  assert.equal(startup, 42);
 });
 
 test("retain a function with a deferred body and link its moved capture", () => {

@@ -31,7 +31,7 @@ theorem sameUnits_capture {left right : List LinkedUnit} (same : SameUnits left 
 
 /-- Valid source footprints and the authored plan imply equal original unit
 identities and equal name resolution at each ordered use. -/
-theorem planned_scopes (ss : List Stmt) (bundle : EsmSplit.Bundle) (spec : EsmSplit.ModuleAssignment)
+theorem planned_scopes (ss : List Stmt) (bundle : EsmSplit.UnitSummaries) (spec : EsmSplit.ModuleAssignment)
     (valid : EsmSplit.Valid bundle spec (EsmSplit.mkPlan bundle spec))
     (footprints : FootprintsOfSyntax ss bundle)
     (ordered : OrderKept ss (EsmSplit.mkPlan bundle spec)) :
@@ -154,7 +154,7 @@ theorem matching_link {source candidate : Program} {w : World}
 
 /-- The authored source/spec checks imply the actual links agree, and hence
 every bounded result agrees, including throws, unknowns and fuel exhaustion. -/
-theorem planned_link (ss : List Stmt) (bundle : EsmSplit.Bundle) (spec : EsmSplit.ModuleAssignment)
+theorem planned_link (ss : List Stmt) (bundle : EsmSplit.UnitSummaries) (spec : EsmSplit.ModuleAssignment)
     (valid : EsmSplit.Valid bundle spec (EsmSplit.mkPlan bundle spec))
     (footprints : FootprintsOfSyntax ss bundle)
     (ordered : OrderKept ss (EsmSplit.mkPlan bundle spec)) (w : World) (display : Display)
@@ -177,7 +177,7 @@ theorem planned_link (ss : List Stmt) (bundle : EsmSplit.Bundle) (spec : EsmSpli
 /-- Full bounded modeled outcomes, without running or comparing a candidate.
 The only hypotheses are source footprints and the actual authored plan's
 static validity and execution order. -/
-theorem planned_runs (ss : List Stmt) (bundle : EsmSplit.Bundle) (spec : EsmSplit.ModuleAssignment)
+theorem planned_runs (ss : List Stmt) (bundle : EsmSplit.UnitSummaries) (spec : EsmSplit.ModuleAssignment)
     (valid : EsmSplit.Valid bundle spec (EsmSplit.mkPlan bundle spec))
     (footprints : FootprintsOfSyntax ss bundle)
     (ordered : OrderKept ss (EsmSplit.mkPlan bundle spec)) (w : World) (display : Display) (fuel : Nat) :
@@ -190,7 +190,7 @@ theorem planned_runs (ss : List Stmt) (bundle : EsmSplit.Bundle) (spec : EsmSpli
 /-- Source export metadata and the original entry name do not affect the
 modeled execution result. The separate entry-export obligation must still be
 established for the split. -/
-theorem planned_runs_with_exports (ss : List Stmt) (bundle : EsmSplit.Bundle) (spec : EsmSplit.ModuleAssignment)
+theorem planned_runs_with_exports (ss : List Stmt) (bundle : EsmSplit.UnitSummaries) (spec : EsmSplit.ModuleAssignment)
     (valid : EsmSplit.Valid bundle spec (EsmSplit.mkPlan bundle spec))
     (footprints : FootprintsOfSyntax ss bundle)
     (ordered : OrderKept ss (EsmSplit.mkPlan bundle spec)) (name : String)
