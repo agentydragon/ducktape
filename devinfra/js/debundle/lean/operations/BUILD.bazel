@@ -1993,7 +1993,10 @@ lean_library(
     testonly = True,
     srcs = ["Operations/GraphReadbackContinuation.lean"],
     module_system = True,
-    deps = [":operations_graph_readback_rejection"],
+    deps = [
+        ":operations_graph_readback_rejection",
+        "//devinfra/js/debundle/lean:corejs_frame",
+    ],
 )
 
 lean_proof_test(
@@ -2002,6 +2005,8 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.ReactionTrace.resolveReturn_success",
         "EsmSplit.Approaches.Operations.ReactionTrace.resume_staged_eq",
+        "EsmSplit.Approaches.Operations.ReactionTrace.step_resolver",
+        "EsmSplit.Approaches.Operations.ReactionTrace.steps_cons_success",
     ],
     deps = [":operations_graph_readback_continuation"],
 )

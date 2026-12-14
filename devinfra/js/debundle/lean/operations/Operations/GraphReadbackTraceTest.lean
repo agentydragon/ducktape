@@ -34,14 +34,21 @@ private def replaceJobHead {w : World} (state : State w) (job : Job) : Option (S
 private def replaceObject {w : World} (state : State w) (address : Addr) (object : Obj) : State w :=
   { state with heap := state.heap.modify address.region (·.set! address.index object) }
 
-private def expectUnsupportedControl {w : World} (expected : String) (jobs : Array Job)
-    (result : Res w (Addr × Val)) : IO Unit := do
+/-- Refuse only at invocation, after the real capture and resolver checks. -/
+private def refuseBody {w : World} (state : State w) (handler : Addr) : IO (State w) := do
+  let some obj := state.objAt handler | throw (IO.userError "missing test handler")
+  let some (.closure _ env fields) := obj.code | throw (IO.userError "expected a test closure")
+  let blocked := Func.opaque (.fixed "blocked") .normal false 1 0 0 [] (.refused "unsupported body")
+  return replaceObject state handler { obj with code := some (.closure blocked env fields) }
+
+private def expectUnsupportedControl {w : World} {α : Type} (expected : String) (jobs : Array Job)
+    (result : Res w α) : IO Unit := do
   match result with
   | .unknown (.model why) state =>
     unless why == expected && state.jobs == jobs do
       throw (IO.userError s!"negative control refused incorrectly: {why}")
   | .unknown why _ => throw (IO.userError s!"negative control stopped for a non-model reason: {why}")
-  | .ok _ _ => throw (IO.userError "negative control unexpectedly executed the queued then job")
+  | .ok _ _ => throw (IO.userError "negative control unexpectedly succeeded")
   | .throw _ _ => throw (IO.userError "negative control unexpectedly threw")
   | .fuel => throw (IO.userError "negative control exhausted fuel")
   | .violated promise => throw (IO.userError s!"negative control violated {promise}")
@@ -149,9 +156,23 @@ private def checkStagedThenStep
   | .violated promise => throw (IO.userError s!"the traced then step violated {promise}")
 
 private def checkRejectionResult {w : World} (side : String)
-    (expected : ThenRejection.Observation) (result : Res w ThenRejection.Observation) : IO Unit := do
+    (cells : ThenRejection.Cells) (listener : PromiseReaction) (added : Addr)
+    (atThrow : Array Job) (expected : ThenRejection.Observation)
+    (result : Res w (ThenRejection.Observation × State w)) : IO Unit := do
   match result with
-  | .ok observation state =>
+  | .ok (observation, thrown) state =>
+    unless thrown.jobs == atThrow &&
+        (thrown.objAt expected.promise).bind Obj.promise == some (.pending [listener]) do
+      throw (IO.userError s!"{side}: the new job must precede rejection")
+    let .ok (.num 3) _ := readCell cells.progress thrown
+      | throw (IO.userError s!"{side}: missing progress at throw")
+    let .ok (.num 43) _ := readCell cells.written thrown
+      | throw (IO.userError s!"{side}: missing write at throw")
+    for snapshot in [thrown, state] do
+      let .ok (.obj promise) _ := readCell cells.added snapshot
+        | throw (IO.userError s!"{side}: the handler did not publish the new promise")
+      unless promise == added && (snapshot.objAt promise).bind Obj.promise == some (.pending []) do
+        throw (IO.userError s!"{side}: added promise changed or settled early")
     unless observation == expected && state.jobs == expected.pending do
       throw (IO.userError s!"{side}: wrong live writes, reason, derived promise or pending FIFO")
     unless (state.objAt expected.promise).bind Obj.promise == some (.rejected expected.reason) do
@@ -164,12 +185,13 @@ private def checkRejectionResult {w : World} (side : String)
 private structure ReactionPromises where
   derived : Addr
   waiting : Addr
+  added : Addr
   observed : Addr
 
 private def checkContinuation {w : World} (side : String) (cells : ThenRejection.Cells)
-    (promises : ReactionPromises) (listener : Job)
+    (promises : ReactionPromises) (added listener : Job)
     (result : Res w (List (Val × State w))) : IO Unit := do
-  let checkState (state : State w) (progress : Float) (jobs : Array Job) (last : PromiseSlot) := do
+  let checkState (state : State w) (progress : Float) (jobs : Array Job) (newSlot last : PromiseSlot) := do
     let .ok (.num current) _ := readCell cells.progress state
       | throw (IO.userError s!"{side}: missing public progress")
     let .ok (.num 43) _ := readCell cells.written state
@@ -179,14 +201,16 @@ private def checkContinuation {w : World} (side : String) (cells : ThenRejection
     let slot (a : Addr) := (state.objAt a).bind Obj.promise
     unless slot promises.derived == some (.rejected (.num 43)) &&
         slot promises.waiting == some (.fulfilled .undef) &&
+        slot promises.added == some newSlot &&
         slot promises.observed == some last do
       throw (IO.userError s!"{side}: wrong promise settlement after {progress}")
   match result with
-  | .ok [(.undef, first), (.num 43, second)] final =>
-    checkState first 34 #[listener] (.pending [])
-    checkState second 345 #[] (.fulfilled (.num 43))
-    checkState final 345 #[] (.fulfilled (.num 43))
-  | .ok _ _ => throw (IO.userError s!"{side}: expected undefined then 43")
+  | .ok [(.undef, first), (.num 345, second), (.num 43, third)] final =>
+    checkState first 34 #[added, listener] (.pending []) (.pending [])
+    checkState second 345 #[listener] (.fulfilled (.num 345)) (.pending [])
+    checkState third 3456 #[] (.fulfilled (.num 345)) (.fulfilled (.num 43))
+    checkState final 3456 #[] (.fulfilled (.num 345)) (.fulfilled (.num 43))
+  | .ok _ _ => throw (IO.userError s!"{side}: expected undefined, 345, then 43")
   | .throw _ _ => throw (IO.userError s!"{side}: escaped throw in continuation")
   | .unknown why _ => throw (IO.userError s!"{side}: unsupported continuation: {why}")
   | .fuel => throw (IO.userError s!"{side}: exhausted continuation fuel")
@@ -202,7 +226,7 @@ private def checkStagedRejection
     (installation : (actual >>= (LinkedInput.installTemplates · templates)) = .ok installed)
     (progressReadback : StartupTraceReadback installed display fuel module "progress"
       cells.progress final (.ok ()) (readCell cells.progress final)) : IO Unit := do
-  let [.reaction .fulfill (some cap) (some (.obj _)) (.num 2), waiting] := final.jobs.toList
+  let [.reaction .fulfill (some cap) (some (.obj thrower)) (.num 2), waiting] := final.jobs.toList
     | throw (IO.userError "expected a fulfilled head with argument 2 and one waiting job")
   let .reaction .fulfill (some waitingCap) (some (.obj waiter)) .undef := waiting
     | throw (IO.userError "the independent waiting reaction was lost")
@@ -220,43 +244,58 @@ private def checkStagedRejection
       derived != next && cap.promise == .obj derived && listener.onRejected.isSome &&
       (listener.capability.map (·.promise)) == some (.obj next) do
     throw (IO.userError "the reaction chain does not match the exported promises")
-  let expected : ThenRejection.Observation := {
-    promise := derived, reason := .num 43, progress := .num 3, written := .num 43
-    pending := #[waiting, listener.job .reject (.num 43)] }
+  let .ok .undef _ := readCell cells.added final
+    | throw (IO.userError "the new promise already existed at startup")
+  let .ok (.obj append) _ := readCell cells.append final
+    | throw (IO.userError "missing exported append handler")
   have equal := ThenRejection.staged_eq valid cells sourceRun installation progressReadback
   let original := ThenRejection.run world valid cells display fuel source
-  checkRejectionResult "source" expected original
+  let .ok (_, thrown) afterThrow := original
+    | throw (IO.userError "the enqueuing handler did not reject")
+  let .ok (.obj added) _ := readCell cells.added thrown
+    | throw (IO.userError "missing the new promise at throw")
+  let [_, .reaction .fulfill (some addedCap) _ _] := thrown.jobs.toList
+    | throw (IO.userError "the handler did not enqueue a fulfilled reaction")
+  unless added != derived && added != waitingPromise && added != next &&
+      addedCap.promise == .obj added && valid thrown added addedCap do
+    throw (IO.userError "the new capability does not resolve its own exported promise")
+  let addedJob := Job.reaction .fulfill (some addedCap) (some (.obj append)) (.num 5)
+  let listenerJob := listener.job .reject (.num 43)
+  let expected : ThenRejection.Observation := {
+    promise := derived, reason := .num 43, progress := .num 3, written := .num 43
+    pending := #[waiting, addedJob, listenerJob] }
+  let check := fun side => checkRejectionResult side cells listener added #[waiting, addedJob] expected
+  check "source" original
   match decoded : ThenRejection.staged world valid cells display fuel actual templates with
   | .error why => throw (IO.userError s!"could not install staged program: {why}")
   | .ok result =>
     have _samePostState : result = original := Except.ok.inj (decoded.symm.trans equal)
-    checkRejectionResult "installed" expected result
+    check "installed" result
 
   let some (.obj listenerHandler) := listener.onRejected
     | throw (IO.userError "the rejection listener lost its closure")
-  let listenerJob := listener.job .reject expected.reason
   let capture := fun (s : State world) (h : Addr) =>
-    (h == waiter || h == listenerHandler) && validThenHandler h cells.progress s h
-  let jobs := [waiting, listenerJob]
-  let promises : ReactionPromises := ⟨derived, waitingPromise, next⟩
+    (h == waiter || h == append || h == listenerHandler) && validThenHandler h cells.progress s h
+  let jobs := [waiting, addedJob, listenerJob]
+  let promises : ReactionPromises := ⟨derived, waitingPromise, added, next⟩
   let continueTrace := ReactionTrace.resume fuel valid capture jobs
   have transported := ReactionTrace.resume_staged_eq valid cells sourceRun installation progressReadback capture jobs
   let originalTrace := continueTrace original
-  checkContinuation "source" cells promises listenerJob originalTrace
+  checkContinuation "source" cells promises addedJob listenerJob originalTrace
   match decoded : continueTrace <$> ThenRejection.staged world valid cells display fuel actual templates with
   | .error why => throw (IO.userError s!"staged continuation installation failed: {why}")
   | .ok result =>
     have _sameStates : result = originalTrace := Except.ok.inj (decoded.symm.trans transported)
-    checkContinuation "installed" cells promises listenerJob result
+    checkContinuation "installed" cells promises addedJob listenerJob result
 
   -- Challenge the post-rejection FIFO without using any control to construct the positive trace.
-  let .ok _ afterThrow := original | throw (IO.userError "missing rejection state")
   for a in [waitingPromise, next] do
     unless (afterThrow.objAt a).bind Obj.promise == some (.pending []) do
       throw (IO.userError "a continuation promise settled before its job")
-  let .unknown (.model "unexpected FIFO head") _ :=
-      ReactionTrace.steps fuel valid capture [listenerJob, waiting] afterThrow
-    | throw (IO.userError "expected rejection of the reversed job order")
+  for (queue, remaining) in [(#[addedJob, waiting, listenerJob], #[addedJob, waiting, listenerJob]),
+      (#[waiting, listenerJob, addedJob], #[listenerJob, addedJob])] do
+    expectUnsupportedControl "unexpected FIFO head" remaining
+      (ReactionTrace.steps fuel valid capture jobs { afterThrow with jobs := queue })
   let badCap := { waitingCap with resolve := cap.resolve }
   let badJob := Job.reaction .fulfill (some badCap) (some (.obj waiter)) .undef
   let some badQueue := replaceJobHead afterThrow badJob
@@ -264,12 +303,34 @@ private def checkStagedRejection
   let .unknown (.model "the then reaction capability has malformed resolving functions") _ :=
       ReactionTrace.step fuel valid capture badJob badQueue
     | throw (IO.userError "accepted another promise's resolving function")
-  let .ok [(_, afterWait), _] _ := originalTrace
+  let .ok [(_, afterWait), (_, afterAdded), _] _ := originalTrace
     | throw (IO.userError "missing intermediate state")
+
+  -- Match the altered record so the capability check itself must refuse it.
+  for malformed in [{ addedCap with resolve := waitingCap.resolve },
+      { addedCap with reject := cap.reject }] do
+    let job := Job.reaction .fulfill (some malformed) (some (.obj append)) (.num 5)
+    let some changed := replaceJobHead afterWait job | throw (IO.userError "missing added job")
+    expectUnsupportedControl "the then reaction capability has malformed resolving functions"
+      changed.jobs (ReactionTrace.step fuel valid capture job changed)
+
+  let some obj := afterWait.objAt append | throw (IO.userError "missing append")
+  let some (.closure fn env fields) := obj.code | throw (IO.userError "expected append closure")
+  let wrongEnv := { env with vars := ("progress", cells.written) :: env.vars }
+  let wrongCapture := replaceObject afterWait append { obj with code := some (.closure fn wrongEnv fields) }
+  expectUnsupportedControl "the then reaction handler does not retain the traced public-cell capture"
+    afterWait.jobs (ReactionTrace.step fuel valid capture addedJob wrongCapture)
+  let refused := "deferred function blocked: unsupported body"
+  let blockedThrow ← refuseBody final thrower
+  expectUnsupportedControl refused #[waiting] (continueTrace (ThenRejection.step fuel valid cells blockedThrow))
+  let blockedAppend ← refuseBody afterThrow append
+  expectUnsupportedControl refused #[listenerJob] (ReactionTrace.steps fuel valid capture jobs blockedAppend)
+  let .fuel := ReactionTrace.steps 0 valid capture [addedJob, listenerJob] afterWait
+    | throw (IO.userError "exhausted added job became a successful continuation")
   let .unknown (.model "the then reaction handler does not retain the traced public-cell capture") _ :=
-      ReactionTrace.step fuel valid (validThenHandler listenerHandler cells.written) listenerJob afterWait
+      ReactionTrace.step fuel valid (validThenHandler listenerHandler cells.written) listenerJob afterAdded
     | throw (IO.userError "accepted a different public cell for the listener capture")
-  let .fuel := ReactionTrace.step 0 valid capture listenerJob afterWait
+  let .fuel := ReactionTrace.step 0 valid capture listenerJob afterAdded
     | throw (IO.userError "listener fuel exhaustion became a successful settlement")
 
   -- Point the checker at a different real promise. Do not change the job,
@@ -328,11 +389,14 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false) : IO Unit 
       (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) promises
     | throw (IO.userError "could not establish the ECMAScript host promise")
   let reaction := if rejectHandler then
-      "export let written = 0; export const derived = Promise.resolve(right).then(n => { " ++
-        "progress = progress + n; written = left + progress; throw written; }); " ++
+      "export let written = 0; export let added; " ++
+        "export function append(digit) { progress = progress * 10 + digit; return progress; } " ++
+        "export const derived = Promise.resolve(right).then(n => { " ++
+        "progress = progress + n; written = left + progress; " ++
+        "added = Promise.resolve(5).then(append); throw written; }); " ++
         "export const waiting = Promise.resolve().then(() => { progress = progress * 10 + 4; }); " ++
         "export const observed = derived.then(undefined, reason => { " ++
-        "progress = progress * 10 + 5; return reason; }); "
+        "progress = progress * 10 + 6; return reason; }); "
     else "Promise.resolve().then(() => { progress = progress + 1; }); "
   let sourceText :=
     "const left = 40; const right = 2; let progress = 0; progress = progress + 1; " ++
@@ -470,6 +534,8 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false) : IO Unit 
                               return addr
                           let written ← publicCell "written"
                           let derived ← publicCell "derived"
+                          let added ← publicCell "added"
+                          let append ← publicCell "append"
                           let waitingCell ← publicCell "waiting"
                           let observed ← publicCell "observed"
                           checkStagedRejection
@@ -477,7 +543,7 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false) : IO Unit 
                             (actual := staged.actual) (templates := next.templates)
                             (display := next.startupDisplay) (fuel := fuel)
                             (module := sourceModule.name) (final := final)
-                            validCapabilityFor ⟨progressAddr, written, derived⟩ waitingCell observed
+                            validCapabilityFor ⟨progressAddr, written, derived, added, append⟩ waitingCell observed
                             sourceNormal installedProof progressReadback
                         else
                           checkStagedThenStep
