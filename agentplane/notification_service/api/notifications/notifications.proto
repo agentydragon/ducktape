@@ -302,6 +302,9 @@ message GitHubStatus {
   GitHubRefreshStatus commit_statuses = 4;
   // Current review refresh state for this pull request and installation.
   GitHubRefreshStatus reviews = 5;
+  // Conversation comments and inline review comments have separate API reads and backoff.
+  GitHubRefreshStatus issue_comments = 6;
+  GitHubRefreshStatus review_comments = 7;
 }
 
 // The refresh state of one category of current GitHub observations.
