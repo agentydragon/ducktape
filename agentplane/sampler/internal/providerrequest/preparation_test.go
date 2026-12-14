@@ -44,6 +44,10 @@ func TestPreparationFreezesAuthoredPrefixAcrossRequests(t *testing.T) {
 					t.Fatal(err)
 				}
 				retained.Instructions = firstInstructions
+				if config.Responses.Dialect == responses.DialectStandard {
+					retained.Tools[0].Description = "original tool description"
+					retained.Tools[0].Parameters = json.RawMessage(`{"type":"object","properties":{"legacy":{"type":"string"}}}`)
+				}
 				first.ProfileID, _, err = responses.StoreRequest(memory, retained)
 				if err != nil {
 					t.Fatal(err)

@@ -144,16 +144,30 @@ async def _wait_until_idle_suspended_without_pod(
 
 @asynccontextmanager
 async def _environment_grant(
-    cluster: Cluster, *, name: str, target: identity_pb2.EnvironmentTarget, identity_name: str, operation: str
+    cluster: Cluster,
+    *,
+    name: str,
+    target: identity_pb2.EnvironmentTarget,
+    identity_name: str,
+    operation: str,
+    create_uid: str | None = None,
 ) -> AsyncIterator[None]:
     """Grant one operation on the fixture's exact Environment to its bound Identity."""
-    rules = [
+    rules: list[dict[str, Any]] = [
         {
             "type": "environment",
             "operations": [operation],
             "environments": [{"sandbox": {"name": target.name, "uid": target.uid}, "boundIdentity": {"self": True}}],
         }
     ]
+    if create_uid is not None:
+        rules.append(
+            {
+                "type": "session_access",
+                "operations": ["create"],
+                "targetIdentity": {"name": identity_name, "uid": create_uid},
+            }
+        )
     async with PolicyObjects(cluster=cluster) as policies:
         await policies.create_set(name, rules)
         binding = await policies.create_identity_binding(name, identity_name=identity_name, policy_sets=[name])
@@ -181,14 +195,7 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
     harness = session_pb2.HARNESS_CODEX
     model_name = (await models_offered_for(client, [harness]))[harness]
     agent = await Agent.create(
-        client,
-        dispatcher,
-        sandbox=target.name,
-        sandbox_uid=target.uid,
-        identity_name=view.identity_name,
-        harness=harness,
-        model=model_name,
-        cwd=WORKING_DIRECTORY,
+        client, dispatcher, sandbox=view, harness=harness, model=model_name, cwd=WORKING_DIRECTORY
     )
     model = scripted.model(old_pod.name, harness)
     # A token is a generation precondition, not authority. Even the operator's current token
@@ -324,14 +331,7 @@ async def an_identity_creates_a_native_session_only_with_an_explicit_binding_gra
     harness = session_pb2.HARNESS_CODEX
     model_name = (await models_offered_for(client, [harness]))[harness]
     agent = await Agent.create(
-        client,
-        dispatcher,
-        sandbox=target.name,
-        sandbox_uid=target.uid,
-        identity_name=view.identity_name,
-        harness=harness,
-        model=model_name,
-        cwd=WORKING_DIRECTORY,
+        client, dispatcher, sandbox=view, harness=harness, model=model_name, cwd=WORKING_DIRECTORY
     )
     model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
     session_id = str(uuid4())
@@ -369,7 +369,12 @@ async def an_identity_creates_a_native_session_only_with_an_explicit_binding_gra
     denied = await create()
     assert denied["error"]["code"] == "PERMISSION_DENIED", denied
     async with _environment_grant(
-        cluster, name=f"{target.name}-bind", target=target, identity_name=view.identity_name, operation="bind_session"
+        cluster,
+        name=f"{target.name}-bind",
+        target=target,
+        identity_name=view.identity_name,
+        operation="bind_session",
+        create_uid=identity.uid,
     ):
         created = await create()
         assert "error" not in created, created
@@ -460,9 +465,7 @@ class _ResumeRun:
         agent = await Agent.create(
             self.client,
             self.dispatcher,
-            sandbox=self.view.target.name,
-            sandbox_uid=self.view.target.uid,
-            identity_name=self.view.identity_name,
+            sandbox=self.view,
             harness=harness,
             model=(await models_offered_for(self.client, [harness]))[harness],
             cwd=cwd,

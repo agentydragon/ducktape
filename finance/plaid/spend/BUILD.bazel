@@ -1,6 +1,4 @@
-load("@aspect_rules_py//py:defs.bzl", "py_image_layer", aspect_py_binary = "py_binary")
-load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
-load("//devinfra/oci:py_image.bzl", "py_image_entrypoint", "py_image_env")
+load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 load("//testing:postgres_exec_properties.bzl", "POSTGRES_IMAGE_EXEC_PROPERTIES")
 
@@ -101,15 +99,27 @@ py_library(
         ":portfolio",
         ":portfolio_models",
         ":reconciliation_views",
-        ":rules",
         ":statement_queries",
+        ":statement_views",
         ":sustainability",
         ":transaction_views",
         "//finance/plaid/db:models",
         "@pypi//anyio",
         "@pypi//asyncpg",
-        "@pypi//babel",
         "@pypi//sqlalchemy",
+    ],
+)
+
+py_library(
+    name = "statement_views",
+    srcs = ["statement_views.py"],
+    visibility = ["//finance/plaid/spend/testing:__pkg__"],
+    deps = [
+        ":allowance",
+        ":configuration",
+        ":models",
+        ":rules",
+        "@pypi//babel",
     ],
 )
 
@@ -197,7 +207,7 @@ py_test(
 py_test(
     name = "test_allowance",
     srcs = ["test_allowance.py"],
-    data = ["one-off-configuration.yaml"],
+    data = ["example-spend-policy.yaml"],
     deps = [
         ":allowance",
         ":configuration",
@@ -230,9 +240,8 @@ py_test(
         ":settings",
         ":sustainability",
         "//:conftest",
-        "//util:oidc_login",
+        "//testing:oidc_session",
         "@pypi//httpx",
-        "@pypi//itsdangerous",
         "@pypi//pydantic",
         "@pypi//pytest_bazel",
     ],
@@ -259,6 +268,7 @@ py_test(
         ":sustainability",
         ":transaction_views",
         "//:conftest",
+        "//finance/plaid/spend/testing:portfolio_rows",
         "@pypi//asyncpg",
         "@pypi//httpx",
         "@pypi//pytest",
@@ -279,7 +289,7 @@ py_test(
         ":portfolio",
         ":portfolio_models",
         "//:conftest",
-        "//finance/plaid/db:models",
+        "//finance/plaid/spend/testing:portfolio_rows",
         "@pypi//cryptography",
         "@pypi//httpx",
         "@pypi//pydantic",
@@ -331,35 +341,14 @@ genrule(
     visibility = ["//finance/plaid/spend/ui:__pkg__"],
 )
 
-aspect_py_binary(
-    name = "server_bin",
-    data = ["//finance/plaid/spend/ui:bundle"],
-    main = "app.py",
-    deps = [":app"],
-)
-
-py_image_layer(
-    name = "server_layers",
-    binary = ":server_bin",
-    group = "1000",
-    owner = "1000",
-)
-
-oci_image(
+py_oci_image(
     name = "server_image",
-    base = "@debian_trixie_slim_linux_amd64",
-    entrypoint = py_image_entrypoint("server_bin"),
-    env = py_image_env(binary_name = "server_bin"),
-    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
-    tars = [":server_layers"],
-    user = "1000:1000",
+    binary_name = "server_bin",
+    data = ["//finance/plaid/spend/ui:bundle"],
+    layer_name = "server_layers",
+    local_repo = "plaid-spend",
+    module = "app",
     visibility = ["//visibility:public"],
-)
-
-oci_load(
-    name = "server_load",
-    image = ":server_image",
-    repo_tags = ["plaid-spend:latest"],
 )
 
 py_library(
@@ -452,7 +441,7 @@ py_test(
         ":conftest",
         ":portfolio_queries",
         "//:conftest",
-        "//finance/plaid/db:models",
+        "//finance/plaid/spend/testing:portfolio_rows",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
     ],

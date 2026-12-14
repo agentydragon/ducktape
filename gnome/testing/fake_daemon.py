@@ -1,7 +1,6 @@
 """Control and lifetime of the GJS view-service fake used by extension tests."""
 
 import re
-import shlex
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -13,20 +12,13 @@ from gnome.testing.session import GnomeSession, exec_output, wait_until
 @dataclass(frozen=True)
 class FakeDaemon:
     session: GnomeSession
-    destination: str
-    object_path: str
+    address: str | None = None
 
     def call(self, method: str, *args: str) -> bytes:
-        return self.session.dbus_call(self.destination, self.object_path, method, *args)
+        return self.session.dbus_call(self.session.fake_destination, method, *args, address=self.address)
 
     def is_running(self) -> bool:
-        return bool(
-            self.session.exec(
-                f"gdbus introspect --session --dest {shlex.quote(self.destination)} "
-                f"--object-path {shlex.quote(self.object_path)}"
-            ).exit_code
-            == 0
-        )
+        return self.session.control_available(self.session.fake_destination, address=self.address)
 
     def counters(self) -> tuple[int, int, int]:
         output = self.call("GetCounters")
@@ -50,7 +42,9 @@ def _cleanup(daemon: FakeDaemon, pid: int) -> list[Exception]:
         )
         if result.exit_code != 0:
             raise RuntimeError(f"fake daemon cleanup failed: {exec_output(result)}")
-        wait_until(lambda: not daemon.is_running(), f"fake D-Bus service {daemon.destination} did not stop")
+        wait_until(
+            lambda: not daemon.is_running(), f"fake D-Bus service {daemon.session.fake_destination} did not stop"
+        )
     except Exception as error:
         errors.append(error)
     try:
@@ -65,8 +59,8 @@ def _cleanup(daemon: FakeDaemon, pid: int) -> list[Exception]:
 
 
 @contextmanager
-def fake_daemon(session: GnomeSession, *, destination: str, object_path: str) -> Iterator[FakeDaemon]:
-    daemon = FakeDaemon(session, destination=destination, object_path=object_path)
+def fake_daemon(session: GnomeSession) -> Iterator[FakeDaemon]:
+    daemon = FakeDaemon(session)
     result = session.exec("gjs -m /fake-daemon.js >/tmp/fake-daemon.log 2>&1 & printf '%s' $!")
     stdout, stderr = exec_output(result)
     if result.exit_code != 0:
@@ -74,7 +68,7 @@ def fake_daemon(session: GnomeSession, *, destination: str, object_path: str) ->
     pid = int(stdout)
     failure: BaseException | None = None
     try:
-        wait_until(daemon.is_running, f"fake D-Bus service {destination} did not start")
+        wait_until(daemon.is_running, f"fake D-Bus service {session.fake_destination} did not start")
         yield daemon
     except BaseException as error:
         failure = error

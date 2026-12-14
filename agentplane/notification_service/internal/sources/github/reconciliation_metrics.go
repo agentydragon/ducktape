@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -15,24 +16,51 @@ import (
 const (
 	reconciliationMeterName = "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github"
 
+	apiWaitMetric                  = "agentplane_notifications_github_pr_api_wait_seconds"
+	apiRequestsMetric              = "agentplane_notifications_github_pr_api_requests_total"
+	apiRateLimitsMetric            = "agentplane_notifications_github_pr_api_rate_limits_total"
+	commentRepairsMetric           = "notification.github.comment.repaired"
 	reconciliationAttemptsMetric   = "notification.github.subscription.reconciliation.attempts"
 	reconciliationCompletedMetric  = "notification.github.subscription.reconciliation.completed"
 	reconciliationDurationMetric   = "notification.github.subscription.reconciliation.duration"
 	reconciliationStartDelayMetric = "notification.github.subscription.reconciliation.start_delay"
 )
 
+var prRefreshResources = [...]string{
+	"access", "pull_request", "check_run", "status", "pull_request_review", "issue_comment", "pull_request_review_comment",
+}
+
 // reconciliationMetrics records due GitHub subscription reads, not webhook arrivals or branch-head observations.
-// Its only metric attribute has a fixed outcome set; repository and subscription details stay out of dimensions.
+// Only bounded categories are attributes. Repository, installation and subscription IDs stay out of dimensions.
 type reconciliationMetrics struct {
-	attempts   metric.Int64Counter
-	completed  metric.Int64Counter
-	duration   metric.Float64Histogram
-	startDelay metric.Float64Histogram
+	apiWait        metric.Float64Histogram
+	apiRequests    metric.Int64Counter
+	apiRateLimits  metric.Int64Counter
+	commentRepairs metric.Int64Counter
+	attempts       metric.Int64Counter
+	completed      metric.Int64Counter
+	duration       metric.Float64Histogram
+	startDelay     metric.Float64Histogram
 }
 
 func newReconciliationMetrics(meter metric.Meter) (*reconciliationMetrics, error) {
 	metrics := &reconciliationMetrics{}
 	var err error
+	if metrics.apiWait, err = meter.Float64Histogram(apiWaitMetric,
+		metric.WithDescription("Elapsed time from first PR API budget deferral to readmission of that shared resource and scope."),
+		metric.WithUnit("s"),
+		metric.WithExplicitBucketBoundaries(.1, .25, .5, 1, 2, 5, 10, 15, 30, 45, 60, 75, 90, 105, 120, 180, 300, 600, 900, 1800, 3600),
+	); err != nil {
+		return nil, err
+	}
+	if metrics.apiRequests, err = meter.Int64Counter(apiRequestsMetric,
+		metric.WithDescription("GitHub PR repair HTTP request budget decisions, including token mints and pagination")); err != nil {
+		return nil, err
+	}
+	if metrics.apiRateLimits, err = meter.Int64Counter(apiRateLimitsMetric,
+		metric.WithDescription("GitHub PR repair responses signalling rate limits or exhausted quota")); err != nil {
+		return nil, err
+	}
 	if metrics.attempts, err = meter.Int64Counter(
 		reconciliationAttemptsMetric,
 		metric.WithDescription("Number of due GitHub subscription reconciliation attempts started."),
@@ -61,11 +89,43 @@ func newReconciliationMetrics(meter metric.Meter) (*reconciliationMetrics, error
 	); err != nil {
 		return nil, err
 	}
+	if metrics.commentRepairs, err = meter.Int64Counter(
+		commentRepairsMetric,
+		metric.WithDescription("PR comment versions first observed by a successful REST refresh."),
+		metric.WithUnit("{comment}"),
+	); err != nil {
+		return nil, err
+	}
+	// Baseline rare deferrals and rate limits before the first request. Only
+	// repository access also uses the App's installation discovery budget.
+	for _, resource := range prRefreshResources {
+		metrics.baseline(resource, "installation")
+	}
+	metrics.baseline("access", "app")
 	return metrics, nil
 }
 
 func newDefaultReconciliationMetrics() (*reconciliationMetrics, error) {
 	return newReconciliationMetrics(otel.Meter(reconciliationMeterName))
+}
+
+func (m *reconciliationMetrics) baseline(resource, scope string) {
+	ctx := context.Background()
+	m.apiRateLimits.Add(ctx, 0, metric.WithAttributes(attribute.String("resource", resource), attribute.String("scope", scope)))
+	for _, decision := range []state.APIRequestDecision{state.APIAdmitted, state.APILocalPacing, state.APIGitHubBackoff} {
+		m.apiRequests.Add(ctx, 0, requestLabels(resource, scope, decision))
+	}
+}
+
+func requestLabels(resource, scope string, decision state.APIRequestDecision) metric.MeasurementOption {
+	return metric.WithAttributes(attribute.String("resource", resource), attribute.String("scope", scope), attribute.String("outcome", string(decision)))
+}
+
+func budgetScope(installationID int64) string {
+	if installationID == 0 {
+		return "app"
+	}
+	return "installation"
 }
 
 func (m *reconciliationMetrics) attempt(ctx context.Context, started time.Time, scheduledAt *time.Time) {
@@ -90,6 +150,12 @@ func (m *reconciliationMetrics) finish(ctx context.Context, started time.Time, o
 	}
 	m.completed.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", outcome)))
 	m.duration.Record(ctx, time.Since(started).Seconds())
+}
+
+func (m *reconciliationMetrics) comments(ctx context.Context, event string, count int64) {
+	if m != nil {
+		m.commentRepairs.Add(ctx, count, metric.WithAttributes(attribute.String("event", event)))
+	}
 }
 
 func reconciliationOutcome(ctx context.Context, err error) string {

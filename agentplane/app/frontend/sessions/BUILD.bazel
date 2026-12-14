@@ -1,21 +1,13 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//agentplane/app/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 
 package(default_visibility = ["//agentplane/app:__subpackages__"])
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = glob(
-        [
-            "*.ts",
-            "*.tsx",
-            "**/*.ts",
-            "**/*.tsx",
-        ],
-        allow_empty = True,
-    ),
     visibility = ["//agentplane/app/frontend:__pkg__"],
 )
 
@@ -538,11 +530,8 @@ agentplane_vitest_test(
         ":thread_delivery",
         ":thread_sync",
         "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
         "//:node_modules/react",
-        "//:node_modules/react-dom",
         "//:node_modules/react-router",
         "//:node_modules/vitest",
         "//agentplane/app:app_service_pb",
@@ -553,8 +542,8 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/sessions/testing:entity",
         "//agentplane/app/frontend/sessions/testing:model_catalog",
         "//agentplane/app/frontend/sessions/testing:state",
-        "//agentplane/app/frontend/shell:topbar",
         "//agentplane/app/frontend/testing:sandbox",
+        "//agentplane/app/frontend/testing:topbar",
         "//agentplane/app/frontend/testing:watch",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/environments/v1:environment_service_pb",
@@ -566,6 +555,7 @@ agentplane_vitest_test(
         "//agentplane/proto:event_pb",
         "//agentplane/proto:session_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//util/frontend:react_test_utils",
         "//util/frontend/transcript:retained_disclosures",
     ],
 )
@@ -1167,6 +1157,7 @@ ts_library(
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/app:app_service_pb",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:session_dispatcher_client",
         "//agentplane/proto:identity_pb",
         "//agentplane/proto:session_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",

@@ -27,6 +27,4 @@ layouts in Node. Each layout publishes the original functions and gives
 the same direct and location results. A wrong-cell control retains the
 public namespace and changes the scanner's position calculation.
 
-```sh
-bbr test //devinfra/js/debundle/lean/integration/library_splits:acorn_line_info --test_output=all
-```
+Historical experiment. The standalone test has been retired.

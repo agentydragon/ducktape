@@ -8,7 +8,9 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 const fixture = path.join(import.meta.dirname, "fixtures", "new_target");
 
 function move(source, operations, out, expectedExit) {
-  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", source, operations, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", source, operations, out], {
+    encoding: "utf8",
+  });
   assert.ifError(run.error);
   assert.equal(run.status, expectedExit, run.stdout + run.stderr);
   return JSON.parse(run.stdout);
@@ -20,6 +22,8 @@ function splitAndObserve(operations) {
   writeFileSync(log, JSON.stringify(operations));
   const out = path.join(root, "out");
   const verdict = move(path.join(fixture, "entry.mjs"), log, out, 0);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
   return { modules: verdict.modules.toSorted(), observed: observeModule(path.join(out, "consumer.mjs")) };
 }

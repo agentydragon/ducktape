@@ -1,6 +1,11 @@
-import Operations.Graph
-import EsmSplit.CoreJS.Run
-import EsmSplit.ModuleFiles
+module
+
+public import Operations.Graph
+public import EsmSplit.CoreJS.Run
+public import EsmSplit.ModuleFiles
+
+public section
+
 
 /-! Run the program the operations CLI checks in concrete worlds and report how
 it ends. `probe FILE...` lowers every module (as `--lower-all`);
@@ -125,3 +130,5 @@ end GuaranteeAudit
 
 def main (args : List String) : IO UInt32 :=
   GuaranteeAudit.main args
+
+end

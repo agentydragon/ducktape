@@ -39,7 +39,7 @@ _RUNNER_TOKEN_SECRET = "haku-gitlab-runner"
 # haku's Forgejo login, which jobs push the `haku/*` images to the Forgejo registry with.
 _FORGEJO_SECRET = "haku-forgejo-git"
 # The job Pods, which the egress relay admits.
-JOB_PODS = Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", _JOB_ACCOUNT),))
+JOB_PODS = Pods.for_app(namespace=NAMESPACE, name=_JOB_ACCOUNT)
 _GITLAB_URL = f"http://{WEB.authority}"
 # Paths haku-state's CI scripts read.
 _CA_DIR = "/egress-proxy-ca"

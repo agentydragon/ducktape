@@ -1,14 +1,10 @@
 """Smoke-check the assets packaged with the Spend service."""
 
-import base64
-import json
-import time
 from datetime import UTC, date, datetime
 from typing import cast
 
 import httpx
 import pytest_bazel
-from itsdangerous import TimestampSigner
 from pydantic import SecretStr
 
 from finance.plaid.spend.allowance import EstimatePeriodId, Period, PeriodId, TransactionPeriodId
@@ -26,7 +22,7 @@ from finance.plaid.spend.pace_history_models import PaceHistory
 from finance.plaid.spend.service import SpendService
 from finance.plaid.spend.settings import SpendSettings
 from finance.plaid.spend.sustainability import SustainabilityDashboard, SustainabilityView, disabled_view
-from util.oidc_login import LoginSession
+from testing.oidc_session import login_cookie
 
 
 def test_ui_bundle() -> None:
@@ -104,13 +100,8 @@ async def test_one_api_route_accepts_bearer_or_signed_session() -> None:
     app = create_app(settings, service=cast(SpendService, reader))
     app.state.principal_resolver = _Resolver()
     config = _web_login_config(settings)
-    payload = LoginSession(
-        issuer=config.issuer, subject="example-user", username="example-user", expires_at=time.time() + 600
-    ).model_dump()
-    signed = TimestampSigner(config.session_secret.get_secret_value()).sign(
-        base64.b64encode(json.dumps({"user": payload}).encode())
-    )
-    cookie = {"Cookie": f"{config.session_cookie_name}={signed.decode()}"}
+    signed = login_cookie(config.session_secret, issuer=config.issuer, subject="example-user", username="example-user")
+    cookie = {"Cookie": f"{config.session_cookie_name}={signed}"}
     paths = (
         "/api/v2/view",
         "/api/v1/configuration",

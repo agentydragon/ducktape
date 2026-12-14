@@ -47,7 +47,6 @@ py_test(
         ":platform_routes",
         ":resources",
         ":settings",
-        ":sidecar_config",
         "//:conftest",
         "//agentplane:subjects",
         "//agentplane/egress/api/rules:egress_rules_pb2",

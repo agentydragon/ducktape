@@ -32,6 +32,7 @@ py_library(
         "//cluster/cdk8s:api_resource",
         "//cluster/cdk8s:config_format",
         "//cluster/cdk8s:disruption_budget",
+        "//cluster/cdk8s:external_creds",
         "//cluster/cdk8s:gateway",
         "//cluster/cdk8s:node_scheduling",
         "//cluster/cdk8s:pod_policy",
@@ -138,14 +139,6 @@ py_library(
         "//cluster/cdk8s/providers/cilium:network_policy",
         "@pypi//cdk8s",
         "@pypi//constructs",
-    ],
-)
-
-py_library(
-    name = "forgejo_tea",
-    srcs = ["forgejo_tea.py"],
-    deps = [
-        "//cluster/cdk8s:manifest_roots",
     ],
 )
 

@@ -16,6 +16,13 @@ import (
 // the row may be refreshed again. An error that is none of the client's typed failures is returned as it is, and
 // the lease runs out.
 func (p *Provider) refreshFailed(ctx context.Context, lease githubstate.RefreshLease, cause error) error {
+	var deferred *githubstate.RefreshDeferredError
+	if errors.As(cause, &deferred) {
+		if err := p.state.ReleaseDeferred(ctx, lease, deferred); err != nil {
+			return err
+		}
+		return deferred
+	}
 	failure, ok := classify(cause)
 	if !ok {
 		return cause

@@ -62,8 +62,7 @@ func TestReadsReturnTheirResources(t *testing.T) {
 		}
 	}
 	pullRequest, err := client.PullRequest(ctx, "owner/repo", 7, installationID)
-	if err != nil || pullRequest.HeadSHA != fixture.SHA || pullRequest.HeadRepository == nil ||
-		*pullRequest.HeadRepository != (githubmodel.Repository{ID: 200, Name: "fork/repo"}) || pullRequest.BaseRef != "main" ||
+	if err != nil || pullRequest.HeadSHA != fixture.SHA || pullRequest.BaseRef != "main" ||
 		pullRequest.BaseSHA != fixture.BaseSHA || pullRequest.State != githubmodel.PullRequestOpen ||
 		pullRequest.Mergeability != githubmodel.Mergeable || pullRequest.MergeCommit == nil ||
 		*pullRequest.MergeCommit != (githubmodel.MergeCommit{SHA: fixture.MergeCommitSHA, BaseSHA: fixture.BaseSHA, HeadSHA: fixture.SHA}) {
@@ -123,7 +122,7 @@ func TestPullRequestReportsLifecycleAndMergeabilityStates(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if observation.HeadSHA != fixture.SHA || observation.HeadRepository != nil || observation.BaseRef != "main" ||
+			if observation.HeadSHA != fixture.SHA || observation.BaseRef != "main" ||
 				observation.State != test.wantState || observation.Mergeability != test.wantMergeable {
 				t.Errorf("PullRequest = %+v", observation)
 			}

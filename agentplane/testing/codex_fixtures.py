@@ -2,16 +2,14 @@
 
 import asyncio
 import os
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
-from uuid import uuid4
 
 import pytest
 from python.runfiles import Runfiles
 
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
-from testing.postgres import create_temporary_database
 from util.db_url import render_postgresql_url
 
 
@@ -22,9 +20,8 @@ class ExecutorServer:
 
 
 @pytest.fixture
-def database_url(postgres_admin_url: str) -> Iterator[str]:
-    with create_temporary_database(postgres_admin_url, "agentplane_test_" + uuid4().hex) as url:
-        yield render_postgresql_url(url, "postgresql+asyncpg")
+def database_url(empty_postgres_url: str) -> str:
+    return render_postgresql_url(empty_postgres_url, "postgresql+asyncpg")
 
 
 @pytest.fixture

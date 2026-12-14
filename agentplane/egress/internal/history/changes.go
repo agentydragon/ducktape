@@ -64,6 +64,7 @@ type subjectKey struct {
 	namespace       string
 	name            string
 	identity        string
+	identityUID     string
 	unauthenticated bool
 }
 
@@ -102,6 +103,7 @@ type notifiedSubject struct {
 	Namespace       string   `json:"namespace,omitempty"`
 	Name            string   `json:"name,omitempty"`
 	Identity        string   `json:"identity,omitempty"`
+	IdentityUID     string   `json:"identity_uid,omitempty"`
 	Unauthenticated bool     `json:"unauthenticated,omitempty"`
 	EventIDs        []string `json:"event_ids"`
 }
@@ -170,6 +172,9 @@ func (c *Changes) Follow(ctx context.Context, subject decision.Subject, changed 
 
 func (c *Changes) subscribe(ctx context.Context, subject decision.Subject) (*changeSubscription, error) {
 	key := keyOf(subject)
+	if key.identityUID != "" {
+		key.identity = ""
+	}
 	for {
 		c.mu.Lock()
 		state := c.listener
@@ -303,6 +308,24 @@ func (c *Changes) broadcast(state *listenerState, changes map[subjectKey][]uuid.
 		return
 	}
 	for key, eventIDs := range changes {
+		if key.identity != "" {
+			// Old writers only send names. Wake UID watches too; the window
+			// checks the stored UID before delivering any decision.
+			if key.identityUID == "" {
+				for target, subscribers := range state.bySubject {
+					if target.identityUID != "" {
+						for sub := range subscribers {
+							c.enqueueLocked(state, sub, changeEvent{eventIDs: eventIDs})
+						}
+					}
+				}
+			} else {
+				for sub := range state.bySubject[subjectKey{identityUID: key.identityUID}] {
+					c.enqueueLocked(state, sub, changeEvent{eventIDs: eventIDs})
+				}
+			}
+			key.identityUID = ""
+		}
 		for subscription := range state.bySubject[key] {
 			c.enqueueLocked(state, subscription, changeEvent{eventIDs: eventIDs})
 		}
@@ -363,7 +386,7 @@ func keyOf(subject decision.Subject) subjectKey {
 	case decision.ServiceAccount:
 		return subjectKey{namespace: subject.Namespace, name: subject.Name}
 	case decision.Identity:
-		return subjectKey{identity: subject.Name}
+		return subjectKey{identity: subject.Name, identityUID: subject.UID}
 	default:
 		panic(fmt.Sprintf("unknown decision subject %T", subject))
 	}
@@ -371,7 +394,7 @@ func keyOf(subject decision.Subject) subjectKey {
 
 func keyFromNotification(change notifiedSubject) subjectKey {
 	return subjectKey{
-		namespace: change.Namespace, name: change.Name, identity: change.Identity, unauthenticated: change.Unauthenticated,
+		namespace: change.Namespace, name: change.Name, identity: change.Identity, identityUID: change.IdentityUID, unauthenticated: change.Unauthenticated,
 	}
 }
 
@@ -460,7 +483,10 @@ func notificationPayloads(records []decision.Record) []string {
 		if keys[i].name != keys[j].name {
 			return keys[i].name < keys[j].name
 		}
-		return keys[i].identity < keys[j].identity
+		if keys[i].identity != keys[j].identity {
+			return keys[i].identity < keys[j].identity
+		}
+		return keys[i].identityUID < keys[j].identityUID
 	})
 
 	groups := make([]notifiedSubject, 0, len(records))
@@ -469,7 +495,7 @@ func notificationPayloads(records []decision.Record) []string {
 		for len(eventIDs) > 0 {
 			count := min(len(eventIDs), 150)
 			group := notifiedSubject{
-				Namespace: key.namespace, Name: key.name, Identity: key.identity, Unauthenticated: key.unauthenticated,
+				Namespace: key.namespace, Name: key.name, Identity: key.identity, IdentityUID: key.identityUID, Unauthenticated: key.unauthenticated,
 				EventIDs: eventIDs[:count],
 			}
 			candidate := changeNotification{BatchID: batchID, Subjects: []notifiedSubject{group}}

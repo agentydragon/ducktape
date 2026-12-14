@@ -27,11 +27,11 @@ import {
   type TraceSearchSettings,
 } from "../../app_service_pb";
 import { TEST_REASONING_EFFORTS, testModelCatalog } from "./testing/model_catalog";
-import { MantineProvider } from "@mantine/core";
 import { act, type JSX } from "react";
-import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanupMounted, mountReact, renderWithMantine } from "../../../../util/frontend/testing/react";
+import { mountWithTopbar } from "../testing/topbar";
 
 import { CommandSchema, Operation, type Command } from "../../../proto/command_pb";
 import { EventEntrySchema, type EventEntry } from "../../../proto/event_log_pb";
@@ -41,6 +41,7 @@ import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import {
   ListSessionDispatchesResponseSchema,
   DeliveryState,
+  type Dispatch,
   SessionSchema,
   SessionStatus_Materialization,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
@@ -48,7 +49,6 @@ import type * as SandboxClientModule from "../sandboxes/client";
 import { LANGFUSE_SEARCH_SETTINGS } from "../observability/langfuse_search_fixture";
 import * as appConfigClient from "../app_config/client";
 import {
-  type CommandSubmission,
   dispatchFromJson,
   submitInput,
   changeModel,
@@ -86,7 +86,6 @@ import {
   type ThreadViewInit,
 } from "./testing/state";
 import { ThreadSyncContext, type ThreadState, type ThreadSync } from "./thread_sync";
-import { TopbarContext } from "../shell/topbar";
 import { reconnected, serveEventStreams, ServedWatch, stubWatchFetch } from "../testing/watch";
 
 const COMMAND_TARGET = { sandbox: THREAD.summary.sandbox!.name, sandboxUid: "20000000-0000-4000-8000-000000000001" };
@@ -109,12 +108,6 @@ vi.mock("../sandboxes/client", async (importOriginal) => ({
   resumeSandbox: vi.fn(),
 }));
 
-const mounted: Array<{
-  root: ReturnType<typeof createRoot>;
-  container: HTMLDivElement;
-  topbarTitle?: HTMLDivElement;
-  topbarActions?: HTMLDivElement;
-}> = [];
 let favicon: HTMLLinkElement;
 
 // What the sandbox inventory stream reports -- nothing at all while `sandboxes` is null -- and
@@ -348,10 +341,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  for (const { root, container } of mounted.splice(0)) {
-    await act(async () => root.unmount());
-    container.remove();
-  }
+  await cleanupMounted();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -359,24 +349,6 @@ afterEach(async () => {
   favicon.remove();
   document.title = "Agentplane";
 });
-
-async function render(state: ThreadState = threadState()): Promise<HTMLDivElement> {
-  const container = document.createElement("div");
-  document.body.append(container);
-  // The real shell topbar (app.tsx) isn't mounted here, so ThreadPage's title/menu need
-  // somewhere to portal into. Left unattached until after the initial render: createRoot's first
-  // commit clears container's pre-existing children, which would tear these back out.
-  const topbarTitle = document.createElement("div");
-  const topbarActions = document.createElement("div");
-  const root = createRoot(container);
-  mounted.push({ root, container, topbarTitle, topbarActions });
-  await act(async () => {
-    const content = page(state, topbarTitle, topbarActions);
-    root.render(<TestLiveProviders>{content}</TestLiveProviders>);
-  });
-  container.append(topbarTitle, topbarActions);
-  return container;
-}
 
 it("offers a Grafana trace link from the thread menu when configured", async () => {
   const link = menuItem(await threadMenuItems(), "Find Thread traces in Grafana");
@@ -466,31 +438,17 @@ function WaitForThreadsSnapshot({ children }: { children: JSX.Element }): JSX.El
   return live.snapshot ? children : null;
 }
 
-async function renderAfterThreadsSnapshot(state: ThreadState = threadState()): Promise<HTMLDivElement> {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const topbarTitle = document.createElement("div");
-  const topbarActions = document.createElement("div");
-  const root = createRoot(container);
-  mounted.push({ root, container, topbarTitle, topbarActions });
-  await act(async () => {
-    const content = page(state, topbarTitle, topbarActions);
-    root.render(
-      <TestLiveProviders>
-        <WaitForThreadsSnapshot>{content}</WaitForThreadsSnapshot>
-      </TestLiveProviders>
-    );
-  });
-  container.append(topbarTitle, topbarActions);
-  return container;
-}
-
 function page(
-  state: ThreadState,
-  topbarTitle: HTMLDivElement,
-  topbarActions: HTMLDivElement,
-  mountKey?: string,
-  threadId = THREAD.metadata.threadId
+  state: ThreadState = threadState(),
+  {
+    mountKey,
+    threadId = THREAD.metadata.threadId,
+    afterThreadsSnapshot = false,
+  }: {
+    mountKey?: string;
+    threadId?: string;
+    afterThreadsSnapshot?: boolean;
+  } = {}
 ): JSX.Element {
   const sync: ThreadSync = {
     Thread: ({ children }) => <>{children}</>,
@@ -499,26 +457,24 @@ function page(
       state.window?.rows.filter((row) => row.entity.case === "command" && ids.includes(row.entityId)) ?? [],
     usePayload: () => ({ body: null, error: null, retry: () => {} }),
   };
+  const content = (
+    <ThreadSyncContext.Provider value={sync}>
+      <ThreadPage key={mountKey} threadId={threadId} />
+    </ThreadSyncContext.Provider>
+  );
   return (
-    <MantineProvider env="test">
-      <ThreadSyncContext.Provider value={sync}>
-        <TopbarContext.Provider value={{ title: topbarTitle, actions: topbarActions }}>
-          <ThreadPage key={mountKey} threadId={threadId} />
-        </TopbarContext.Provider>
-      </ThreadSyncContext.Provider>
-    </MantineProvider>
+    <TestLiveProviders>
+      {afterThreadsSnapshot ? <WaitForThreadsSnapshot>{content}</WaitForThreadsSnapshot> : content}
+    </TestLiveProviders>
   );
 }
 
-async function rerender(container: HTMLDivElement, state: ThreadState): Promise<void> {
-  const current = mounted.find((entry) => entry.container === container);
-  const topbarTitle = current?.topbarTitle;
-  const topbarActions = current?.topbarActions;
-  if (!current || !topbarTitle || !topbarActions) throw new Error("Missing mounted thread page");
-  await act(async () =>
-    current.root.render(<TestLiveProviders>{page(state, topbarTitle, topbarActions)}</TestLiveProviders>)
-  );
-  container.append(topbarTitle, topbarActions);
+async function render(state?: ThreadState): Promise<HTMLDivElement> {
+  return (await mountWithTopbar(page(state))).container;
+}
+
+async function renderAfterThreadsSnapshot(state?: ThreadState): Promise<HTMLDivElement> {
+  return (await mountWithTopbar(page(state, { afterThreadsSnapshot: true }))).container;
 }
 
 function composer(container: HTMLDivElement): HTMLTextAreaElement {
@@ -872,8 +828,24 @@ it("sends the draft on Enter and clears it", async () => {
   expect(container.querySelector('[aria-label="Pending commands"]')).toBeNull();
 });
 
-it("queues a message through the Dispatcher for a fresh suspended Sandbox with wake-on-message", async () => {
-  sandboxes = [changedSandbox(inventorySandbox("suspended", true), { observedState: { suspendedBy: "Requested" } })];
+function stoppedThread(): ThreadState {
+  return threadState({ rows: [viewState({ harness: "stopped", status: ThreadFeedStatus.ENDED })] });
+}
+
+function sessionDuringSetup(): typeof sharedThread {
+  return {
+    summary: { attached: { setupState: SetupState.SUCCEEDED, harnessState: HarnessState.RUNNING } },
+    session: observedHostedSession(THREAD.metadata.threadId, {
+      setup: SetupState.RUNNING,
+      harnessState: HarnessAttachment_State.DETACHED,
+    }),
+  };
+}
+
+function renderSuspendedThread({ wakeOnSend }: { wakeOnSend: boolean }): Promise<HTMLDivElement> {
+  sandboxes = [
+    changedSandbox(inventorySandbox("suspended", wakeOnSend), { observedState: { suspendedBy: "Requested" } }),
+  ];
   sharedThread = {
     session: environmentDownSession(THREAD.metadata.threadId),
     summary: {
@@ -885,8 +857,11 @@ it("queues a message through the Dispatcher for a fresh suspended Sandbox with w
       },
     },
   };
-  const sealedThread = threadState({ rows: [viewState({ harness: "stopped", status: ThreadFeedStatus.ENDED })] });
-  const container = await render(sealedThread);
+  return render(stoppedThread());
+}
+
+it("queues a message through the Dispatcher for a fresh suspended Sandbox with wake-on-message", async () => {
+  const container = await renderSuspendedThread({ wakeOnSend: true });
   const field = composer(container);
   expect(field.disabled).toBe(false);
   expect(button(container, "Send").disabled).toBe(true);
@@ -906,20 +881,7 @@ it("queues a message through the Dispatcher for a fresh suspended Sandbox with w
 
 it("allows drafting and offers resume for a fresh suspended Sandbox without wake-on-message", async () => {
   vi.mocked(resumeSandbox).mockResolvedValue(undefined);
-  sandboxes = [changedSandbox(inventorySandbox("suspended", false), { observedState: { suspendedBy: "Requested" } })];
-  sharedThread = {
-    session: environmentDownSession(THREAD.metadata.threadId),
-    summary: {
-      feedStatus: FeedStatus.ENDED,
-      attached: {
-        harnessState: HarnessState.STOPPED,
-        setupState: SetupState.SUCCEEDED,
-        launchOutcome: LaunchOutcome.STARTED,
-      },
-    },
-  };
-  const sealedThread = threadState({ rows: [viewState({ harness: "stopped", status: ThreadFeedStatus.ENDED })] });
-  const container = await render(sealedThread);
+  const container = await renderSuspendedThread({ wakeOnSend: false });
   const field = composer(container);
   expect(field.disabled).toBe(false);
   expect(field.placeholder).toBe(
@@ -935,6 +897,16 @@ it("allows drafting and offers resume for a fresh suspended Sandbox without wake
     expect.objectContaining({ name: THREAD.summary.sandbox!.name, uid: "20000000-0000-4000-8000-000000000001" })
   );
 });
+
+async function expectDraftRetained(container: HTMLDivElement): Promise<void> {
+  const field = composer(container);
+  expect(field.disabled).toBe(false);
+  const draft = "Do not send";
+  await type(field, draft);
+  await press(field, {});
+  expect(composer(container).value).toBe(draft);
+  expect(new LocalCommands(THREAD.metadata.threadId).getSnapshot().commands).toEqual([]);
+}
 
 it.each([SetupState.FAILED, SetupState.INTERRUPTED])(
   "does not send input when the observed Session setup is %s",
@@ -954,11 +926,7 @@ it.each([SetupState.FAILED, SetupState.INTERRUPTED])(
         },
       },
     };
-    const sealedThread = threadState({ rows: [viewState({ harness: "stopped", status: ThreadFeedStatus.ENDED })] });
-    const container = await render(sealedThread);
-    expect(composer(container).disabled).toBe(false);
-    await type(composer(container), "Do not send");
-    await press(composer(container), {});
+    await expectDraftRetained(await render(stoppedThread()));
     expect(submitInput).not.toHaveBeenCalled();
   }
 );
@@ -969,20 +937,14 @@ it.each<[string, Inventory, boolean]>([
 ])("does not submit through %s inventory", async (_name, inventory, fresh) => {
   sandboxes = inventory;
   inventoryFresh = fresh;
-  const container = await render();
-  expect(composer(container).disabled).toBe(false);
-  await type(composer(container), "Do not send");
-  await press(composer(container), {});
+  await expectDraftRetained(await render());
   expect(submitInput).not.toHaveBeenCalled();
 });
 
 it("blocks sending on an archived Thread when its suspended Sandbox would wake on message", async () => {
   sandboxes = [inventorySandbox("suspended", true)];
   sharedThread = { metadata: { archived: true } };
-  const container = await render();
-  expect(composer(container).disabled).toBe(false);
-  await type(composer(container), "Do not send");
-  await press(composer(container), {});
+  await expectDraftRetained(await render());
   expect(submitInput).not.toHaveBeenCalled();
 });
 
@@ -1043,8 +1005,7 @@ it.each([
   ],
 ] as const)("sends input to %s without an explicit resume action", async (_name, snapshot) => {
   sharedThread = snapshot;
-  const dormant = threadState({ rows: [viewState({ harness: "stopped", status: ThreadFeedStatus.ENDED })] });
-  const container = await render(dormant);
+  const container = await render(stoppedThread());
   expect(composer(container).disabled).toBe(false);
   expect(document.body.textContent).not.toContain("Resume harness");
   expect(container.querySelector(".agentplane-thread-status-indicator")?.getAttribute("aria-label")).toBe(
@@ -1057,16 +1018,8 @@ it.each([
 });
 
 it("queues input while one-shot setup runs", async () => {
-  sharedThread = {
-    summary: { attached: { setupState: SetupState.SUCCEEDED, harnessState: HarnessState.RUNNING } },
-    session: observedHostedSession(THREAD.metadata.threadId, {
-      setup: SetupState.RUNNING,
-      harnessState: HarnessAttachment_State.DETACHED,
-    }),
-  };
-  const container = await render(
-    threadState({ rows: [viewState({ harness: "stopped", status: ThreadFeedStatus.ENDED })] })
-  );
+  sharedThread = sessionDuringSetup();
+  const container = await render(stoppedThread());
   expect(composer(container).disabled).toBe(false);
   await type(composer(container), "Continue after setup");
   await press(composer(container), {});
@@ -1077,10 +1030,7 @@ it.each([
   ["a failed Thread operation", threadState({ rows: [viewState({ status: ThreadFeedStatus.FAILED })] })],
   ["failed Thread synchronization", threadState({ windowError: "shape unavailable" })],
 ] as const)("allows drafting but blocks sending during %s", async (_label, state) => {
-  const container = await render(state);
-  expect(composer(container).disabled).toBe(false);
-  await type(composer(container), "Do not submit");
-  await press(composer(container), {});
+  await expectDraftRetained(await render(state));
   expect(submitInput).not.toHaveBeenCalled();
 });
 
@@ -1127,8 +1077,8 @@ it("lists the thread's Sandbox and harness in the More menu", async () => {
 it("reads the Sandbox for the topbar and the composer from the one inventory stream", async () => {
   sandboxes = [changedSandbox(inventorySandbox("suspended", true), { observedState: { suspendedBy: "Requested" } })];
   sharedThread = { session: environmentDownSession(THREAD.metadata.threadId) };
-  const container = await render();
-  const indicator = mounted.at(-1)?.topbarTitle?.querySelector(".agentplane-thread-status-indicator");
+  const { container, title } = await mountWithTopbar(page());
+  const indicator = title.querySelector(".agentplane-thread-status-indicator");
   expect(indicator?.getAttribute("data-status")).toBe("suspended");
   expect(composer(container).placeholder).toMatch(/^Sandbox is suspended \(on request\)\./);
 });
@@ -1280,17 +1230,8 @@ function matching(text: string | RegExp): unknown {
 }
 
 it("keeps one sandbox inventory stream mounted across thread route remounts", async () => {
-  const container = await render();
-  const current = mounted.find((entry) => entry.container === container);
-  const topbarTitle = current?.topbarTitle;
-  const topbarActions = current?.topbarActions;
-  if (!current || !topbarTitle || !topbarActions) throw new Error("Missing mounted thread page");
-
-  await act(async () => {
-    current.root.render(
-      <TestLiveProviders>{page(threadState(), topbarTitle, topbarActions, "next-thread")}</TestLiveProviders>
-    );
-  });
+  const view = await mountWithTopbar(page());
+  await view.rerender(page(threadState(), { mountKey: "next-thread" }));
 
   expect(eventStreamUrls.filter((url) => url === "/upstream/environments/v1/environments:watch")).toHaveLength(1);
 });
@@ -1402,19 +1343,8 @@ it.each(["running", "dormant", "setup", "suspended", "waking"])(
   async (state) => {
     if (state === "suspended") sandboxes = [inventorySandbox("suspended", true)];
     if (state === "waking") sandboxes = [waking];
-    if (state === "setup")
-      sharedThread = {
-        summary: { attached: { setupState: SetupState.SUCCEEDED, harnessState: HarnessState.RUNNING } },
-        session: observedHostedSession(THREAD.metadata.threadId, {
-          setup: SetupState.RUNNING,
-          harnessState: HarnessAttachment_State.DETACHED,
-        }),
-      };
-    const container = await render(
-      state === "running"
-        ? threadState()
-        : threadState({ rows: [viewState({ harness: "stopped", status: ThreadFeedStatus.ENDED })] })
-    );
+    if (state === "setup") sharedThread = sessionDuringSetup();
+    const { container, rerender } = await mountWithTopbar(page(state === "running" ? threadState() : stoppedThread()));
     expect(container.querySelector<HTMLInputElement>('input[aria-label="Model"]')?.disabled).toBe(false);
     const picker = container.querySelector<HTMLInputElement>('input[aria-label="Reasoning effort"]');
     expect(picker?.disabled).toBe(false);
@@ -1430,7 +1360,7 @@ it.each(["running", "dormant", "setup", "suspended", "waking"])(
       value: expect.objectContaining({ effort: "high" }),
     });
     expect(picker?.value).toBe("low");
-    await rerender(container, threadState({ rows: [viewState()] }));
+    await rerender(page(threadState({ rows: [viewState()] })));
     expect(picker?.value).toBe("low");
   }
 );
@@ -1471,21 +1401,18 @@ function admission(value: Command): EventEntry {
   });
 }
 
-async function admit(_threadId: string, commandId: string, text: string): Promise<CommandSubmission> {
+async function admit(_threadId: string, commandId: string, text: string): Promise<Dispatch> {
   const command = create(CommandSchema, {
     commandId,
     operation: { case: "submitInput", value: { text } },
   });
-  return {
-    kind: "dispatch",
-    dispatch: dispatchFromJson({
-      commandId,
-      sessionId: THREAD.metadata.threadId,
-      ...COMMAND_TARGET,
-      state: "DELIVERY_STATE_RUNNER_ADMITTED",
-      admission: toJson(EventEntrySchema, admission(command)),
-    }),
-  };
+  return dispatchFromJson({
+    commandId,
+    sessionId: THREAD.metadata.threadId,
+    ...COMMAND_TARGET,
+    state: "DELIVERY_STATE_RUNNER_ADMITTED",
+    admission: toJson(EventEntrySchema, admission(command)),
+  });
 }
 
 function sentIds(): string[] {
@@ -1560,9 +1487,8 @@ it.each([
 ])("shows a queued Dispatcher receipt for %s without offering a retry", async (reason, expectedLabel) => {
   const queued = message("queued-by-dispatcher");
   new LocalCommands(THREAD.metadata.threadId).remember(queued);
-  vi.mocked(submitInput).mockResolvedValue({
-    kind: "dispatch",
-    dispatch: dispatchFromJson({
+  vi.mocked(submitInput).mockResolvedValue(
+    dispatchFromJson({
       commandId: queued.commandId,
       sessionId: THREAD.metadata.threadId,
       ...COMMAND_TARGET,
@@ -1570,8 +1496,8 @@ it.each([
       reason,
       updatedAt: "2026-10-14T12:00:00Z",
       admission: null,
-    }),
-  });
+    })
+  );
   const container = await render();
   const row = pendingRow(container, queued.commandId);
   expect(row.querySelector('[data-stage="queued"]')).not.toBeNull();
@@ -1596,7 +1522,7 @@ it("shows the cause when a send-triggered Sandbox wake misses its deadline", asy
     updatedAt: "2026-10-14T12:00:00Z",
     admission: null,
   });
-  vi.mocked(submitInput).mockResolvedValue({ kind: "dispatch", dispatch });
+  vi.mocked(submitInput).mockResolvedValue(dispatch);
 
   const container = await render();
   const row = pendingRow(container, failed.commandId);
@@ -1654,15 +1580,15 @@ function selectedWorksetWatch(previous?: ServedWatch): Promise<ServedWatch> {
 }
 
 it("keeps the draft picker open when History arrives", async () => {
-  const container = await render({ window: null, error: null });
+  const { container, rerender } = await mountWithTopbar(page({ window: null, error: null }));
   await act(async () => button(container, "Drafts").click());
   expect(button(container, "Drafts").getAttribute("aria-expanded")).toBe("true");
-  await rerender(container, threadState());
+  await rerender(page());
   expect(button(container, "Drafts").getAttribute("aria-expanded")).toBe("true");
 });
 
 it("shows Dispatcher delivery before History materializes and keeps one watch when History arrives", async () => {
-  const container = await render({ window: null, error: null });
+  const { container, rerender } = await mountWithTopbar(page({ window: null, error: null }));
   const watch = await selectedWorksetWatch();
   await act(async () =>
     watch.send({
@@ -1681,7 +1607,7 @@ it("shows Dispatcher delivery before History materializes and keeps one watch wh
   );
   expect(container.textContent).toContain("Loading thread…");
   expect(container.textContent).toContain("Queued in Dispatcher · waiting for runner");
-  await rerender(container, threadState());
+  await rerender(page());
   expect(container.textContent).toContain("Queued in Dispatcher · waiting for runner");
   expect(dispatchWatches.filter(({ url }) => url.searchParams.has("worksetSessionId"))).toEqual([watch]);
 });
@@ -1691,21 +1617,16 @@ it("discards the old workset when a Session becomes unavailable and is selected 
     const view = useDispatchWorkset(sessionId);
     return <span>{view.snapshot?.recentIssues[0]?.reason ?? "no current workset"}</span>;
   }
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  mounted.push({ root, container });
-  const select = (sessionId: string | null) => act(async () => root.render(<WorksetProbe sessionId={sessionId} />));
-  await select(THREAD.metadata.threadId);
+  const { container, rerender } = await mountReact(<WorksetProbe sessionId={THREAD.metadata.threadId} />);
   const first = await selectedWorksetWatch();
   await showIssues(first, issueReceipt("same-session", "1", "First workset"));
   expect(container.textContent).toBe("First workset");
 
-  await select(null);
+  await rerender(<WorksetProbe sessionId={null} />);
   expect(first.signal?.aborted).toBe(true);
   expect(container.textContent).toBe("no current workset");
   sendWorksetOnOpen = false;
-  await select(THREAD.metadata.threadId);
+  await rerender(<WorksetProbe sessionId={THREAD.metadata.threadId} />);
   const next = await selectedWorksetWatch(first);
   expect(next.url.searchParams.has("resumeToken")).toBe(false);
   expect(container.textContent).toBe("no current workset");
@@ -1720,11 +1641,7 @@ it("expires the connection that supplied transfer evidence immediately on clean 
     connection = view.connection;
     return <span>{view.stale ? "stale" : "current"}</span>;
   }
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  mounted.push({ root, container });
-  await act(async () => root.render(<WorksetProbe />));
+  const { container } = await mountReact(<WorksetProbe />);
   const first = await selectedWorksetWatch();
   const signal = await vi.waitFor(() => {
     if (!connection) throw new Error("Waiting for the first workset");
@@ -1858,7 +1775,7 @@ it("keeps one History bubble for an unresolved receipt across dismissal and a ne
     value: { operation: Operation.SUBMIT_INPUT, outcome: ThreadCommandOutcome.PENDING },
   });
   input.entityId = "projected-unknown";
-  const container = await render({ window: null, error: null });
+  const { container, rerender } = await mountWithTopbar(page({ window: null, error: null }));
   const watch = await selectedWorksetWatch();
   const issue = {
     ...issueReceipt(input.entityId, "32", "Runner outcome could not be confirmed"),
@@ -1868,7 +1785,7 @@ it("keeps one History bubble for an unresolved receipt across dismissal and a ne
   };
   await showIssues(watch, issue);
   expect((await openDeliveryDetails(pendingRow(container, input.entityId))).textContent).toContain(issue.reason);
-  await rerender(container, threadState({ rows: [viewState(), input] }));
+  await rerender(page(threadState({ rows: [viewState(), input] })));
   const rows = () => container.querySelectorAll(`[data-command-id="${input.entityId}"]`);
   expect(rows()).toHaveLength(1);
   expect(rows()[0].textContent).toContain("Outcome unknown");
@@ -2350,7 +2267,7 @@ it("replaces a queued Dispatcher receipt with the failure its stream reports", a
     "sandbox_not_ready",
     "2026-10-17T12:26:30Z"
   );
-  vi.mocked(submitInput).mockResolvedValue({ kind: "dispatch", dispatch: queued });
+  vi.mocked(submitInput).mockResolvedValue(queued);
 
   const container = await render();
   expect(progressLabel(container, waiting.commandId)).toBe("Sandbox is not ready; message is queued");
@@ -2377,7 +2294,7 @@ it("follows the dispatches of queued commands only until they settle", async () 
     "sandbox_not_ready",
     "2026-10-17T12:26:30Z"
   );
-  vi.mocked(submitInput).mockResolvedValue({ kind: "dispatch", dispatch: queued });
+  vi.mocked(submitInput).mockResolvedValue(queued);
 
   await render();
   const watch = await openedWatch();
@@ -2392,15 +2309,14 @@ it("follows the dispatches of queued commands only until they settle", async () 
 it("keeps a missing Dispatcher receipt unconfirmed, as after Sandbox deletion", async () => {
   const waiting = message("row-deleted-with-sandbox");
   new LocalCommands(THREAD.metadata.threadId).remember(waiting);
-  vi.mocked(submitInput).mockResolvedValue({
-    kind: "dispatch",
-    dispatch: dispatchReceipt(
+  vi.mocked(submitInput).mockResolvedValue(
+    dispatchReceipt(
       waiting.commandId,
       "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
       "sandbox_not_ready",
       "2026-10-17T12:26:30Z"
-    ),
-  });
+    )
+  );
 
   const container = await render();
   await sendDispatches([]);
@@ -2577,20 +2493,13 @@ it("does not retry an old Session after leaving while its recovery read is pendi
       finishRecovery = () => resolve(null);
     })
   );
-  const container = await render();
+  const view = await mountWithTopbar(page());
   const call = vi.mocked(getDispatch).mock.calls[0];
   expect(call).toEqual([THREAD.metadata.threadId, command.commandId, expect.any(AbortSignal)]);
-  const view = mounted.find((entry) => entry.container === container)!;
   vi.mocked(getThread).mockImplementation(async (threadId) =>
     threadView({ metadata: { ...THREAD.metadata, threadId } })
   );
-  await act(async () =>
-    view.root.render(
-      <TestLiveProviders>
-        {page(threadState(), view.topbarTitle!, view.topbarActions!, undefined, "other-session")}
-      </TestLiveProviders>
-    )
-  );
+  await view.rerender(page(threadState(), { threadId: "other-session" }));
   expect(call[2]?.aborted).toBe(true);
   await act(async () => finishRecovery());
   expect(submitInput).not.toHaveBeenCalled();
@@ -2605,7 +2514,7 @@ it("moves a local control into chronological history once projected and retains 
       operation: { case: "changeModel", value: { model: "next-model" } },
     })
   );
-  const container = await render();
+  const { container, rerender } = await mountWithTopbar(page());
   const local = pendingRow(container, "inline-model");
   expect(local.closest('[aria-label="Thread history"]')).not.toBeNull();
   expect(local.querySelector('[data-stage="local"]')).not.toBeNull();
@@ -2622,7 +2531,7 @@ it("moves a local control into chronological history once projected and retains 
   });
   projected.entityId = "inline-model";
   projected.cursor = 2n;
-  await rerender(container, threadState({ rows: [viewState(), projected] }));
+  await rerender(page(threadState({ rows: [viewState(), projected] })));
   expect(container.querySelectorAll('[data-command-id="inline-model"]')).toHaveLength(1);
   const settled = pendingRow(container, "inline-model");
   expect(settled).not.toBeNull();
@@ -2811,30 +2720,22 @@ async function renderHistory(
   loading: ReadonlySet<string> = new Set(),
   onInputEchoLoaded?: (commandId: string) => void
 ): Promise<HTMLElement[]> {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  mounted.push({ root, container });
-  await act(async () =>
-    root.render(
-      <MantineProvider env="test">
-        <ThreadSyncContext.Provider value={serving(new Map(Object.entries(bodies)), new Map(), loading)}>
-          <RetainedDisclosureProvider>
-            {historyRows(segments).map((row) => (
-              <section key={rowKey(row)}>
-                <HistoryRowView
-                  threadId="test-thread"
-                  row={row}
-                  live={() => live}
-                  inputEchoes={inputEchoes}
-                  onInputEchoLoaded={onInputEchoLoaded}
-                />
-              </section>
-            ))}
-          </RetainedDisclosureProvider>
-        </ThreadSyncContext.Provider>
-      </MantineProvider>
-    )
+  const container = await renderWithMantine(
+    <ThreadSyncContext.Provider value={serving(new Map(Object.entries(bodies)), new Map(), loading)}>
+      <RetainedDisclosureProvider>
+        {historyRows(segments).map((row) => (
+          <section key={rowKey(row)}>
+            <HistoryRowView
+              threadId="test-thread"
+              row={row}
+              live={() => live}
+              inputEchoes={inputEchoes}
+              onInputEchoLoaded={onInputEchoLoaded}
+            />
+          </section>
+        ))}
+      </RetainedDisclosureProvider>
+    </ThreadSyncContext.Provider>
   );
   return [...container.querySelectorAll("section")];
 }

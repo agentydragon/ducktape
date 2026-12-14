@@ -18,7 +18,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -27,20 +26,17 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"gopkg.in/yaml.v3"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 const (
@@ -77,8 +73,8 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 	}}})
 	binding, err := policy.Manager().CreatePolicyBinding(t.Context(), &policypb.CreatePolicyBindingRequest{
 		Name: bindingName, Spec: &resourcepb.PolicyBindingSpec{
-			Subject:    &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: identity.Name}},
-			PolicySets: []string{setName},
+			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: identity.Name}},
+			PolicySetRefs: []*resourcepb.SetReference{{Name: setName}},
 		},
 	})
 	if err != nil {
@@ -95,19 +91,8 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 	}}})
 	policy.GrantIdentityPolicy(t, identity, "workload-access")
 
-	credentialID := "0123456789abcdef0123456789abcdef"
-	workload := workloadid.ID{Namespace: noKubeWorkloadNamespace, Name: "actions-caller", CredentialID: credentialID}
-	workloadURI, err := workload.URI()
-	if err != nil {
-		t.Fatal(err)
-	}
-	policy.RegisterWorkload(t, &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: workload.Namespace, Name: workload.Name},
-		Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{
-			Name: identity.Name, UID: types.UID(identity.UID),
-		}}},
-		Status: workloadapi.WorkloadCredentialStatus{CredentialID: credentialID, URI: workloadURI},
-	})
+	workload := workloadid.ID{Namespace: noKubeWorkloadNamespace, Name: "actions-caller", CredentialID: "0123456789abcdef0123456789abcdef"}
+	workloadURI := policy.RegisterStandingWorkload(t, identity, workload)
 
 	serving := ca.IssueWithUsage(t, peertls.ActionsURI, x509.ExtKeyUsageServerAuth)
 	var echoCalls atomic.Int32
@@ -124,60 +109,16 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
 	}
 
-	ctx, cancel := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- run(ctx, c) }()
-	var runErr error
-	joined := false
-	stop := func() error {
-		cancel()
-		if !joined {
-			select {
-			case runErr = <-served:
-				joined = true
-			case <-time.After(noKubeCallDeadline):
-				runErr = errors.New("Actions did not stop after cancellation")
-				joined = true
-			}
+	server := grpcserver.StartService(t, noKubeCallDeadline, func(ctx context.Context) error { return run(ctx, c) })
+	defer func() {
+		if err := server.Stop(); !errors.Is(err, context.Canceled) {
+			t.Errorf("service stopped with %v, want context cancellation", err)
 		}
-		return runErr
-	}
-	t.Cleanup(func() {
-		if err := stop(); !errors.Is(err, context.Canceled) {
-			t.Errorf("Actions stopped with %v during cleanup, want context cancellation", err)
-		}
-	})
+	}()
 
-	caller := ca.Issue(t, workloadURI)
-	callerCredentials, err := caller.ClientCredentials(peertls.ActionsURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	connection, err := grpc.NewClient(bound.Addr().String(), grpc.WithTransportCredentials(callerCredentials))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = connection.Close() })
+	connection := ca.Connect(t, bound.Addr().String(), workloadURI, peertls.ActionsURI)
 
-	deadline := time.Now().Add(noKubeCallDeadline)
-	for {
-		select {
-		case runErr = <-served:
-			joined = true
-			t.Fatalf("Actions exited before becoming ready: %v", runErr)
-		default:
-		}
-		probeCtx, stopProbe := context.WithTimeout(t.Context(), time.Second)
-		response, probeErr := healthpb.NewHealthClient(connection).Check(probeCtx, &healthpb.HealthCheckRequest{})
-		stopProbe()
-		if probeErr == nil && response.GetStatus() == healthpb.HealthCheckResponse_SERVING {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("Actions did not become ready without Kubernetes: %v", probeErr)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	server.WaitServing(t, connection)
 
 	callCtx, stopCall := context.WithTimeout(t.Context(), noKubeCallDeadline)
 	defer stopCall()
@@ -238,29 +179,17 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 		t.Fatalf("echo calls = %d, want one approved execution", count)
 	}
 
-	foreignWorkload := workloadid.ID{Namespace: "unserved-namespace", Name: "actions-caller", CredentialID: credentialID}
+	foreignWorkload := workload
+	foreignWorkload.Namespace = "unserved-namespace"
 	foreignURI, err := foreignWorkload.URI()
 	if err != nil {
 		t.Fatal(err)
 	}
-	foreign := ca.Issue(t, foreignURI)
-	foreignCredentials, err := foreign.ClientCredentials(peertls.ActionsURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	foreignConnection, err := grpc.NewClient(bound.Addr().String(), grpc.WithTransportCredentials(foreignCredentials))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer foreignConnection.Close()
+	foreignConnection := ca.Connect(t, bound.Addr().String(), foreignURI, peertls.ActionsURI)
 	if _, err := action_servicepb.NewActionServiceClient(foreignConnection).GetActionPolicy(
 		callCtx, &action_servicepb.GetActionPolicyRequest{},
 	); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("out-of-scope workload call = %v, want UNAUTHENTICATED", err)
-	}
-
-	if err := stop(); !errors.Is(err, context.Canceled) {
-		t.Fatalf("Actions stopped with %v, want context cancellation", err)
 	}
 }
 

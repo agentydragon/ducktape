@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
@@ -30,12 +29,14 @@ var _ sources.Provider = (*Provider)(nil)
 // under a lease that an invalidating event or a takeover cancels, so that however many subscriptions need an
 // answer, GitHub is asked once.
 type Provider struct {
-	client                *client.Client
-	fanout                *fanout.Coordinator
-	state                 *githubstate.State
-	appID                 int64
-	metrics               *reconciliationMetrics
-	branchRefreshInterval time.Duration
+	client           *client.Client
+	fanout           *fanout.Coordinator
+	state            *githubstate.State
+	appID            int64
+	metrics          *reconciliationMetrics
+	prRepairInterval time.Duration
+	prRequestSpacing time.Duration
+	prRequestBurst   int
 }
 
 func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedState *githubstate.State, settings settings.Settings) (*Provider, error) {
@@ -45,8 +46,10 @@ func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedS
 	}
 	return &Provider{
 		client: client, fanout: coordinator, state: sharedState, appID: settings.AppID,
-		metrics:               metrics,
-		branchRefreshInterval: time.Duration(settings.FreshnessSeconds) * time.Second,
+		metrics:          metrics,
+		prRepairInterval: settings.PRRepairInterval(),
+		prRequestSpacing: time.Hour / time.Duration(settings.PRAPIRequestsPerHour),
+		prRequestBurst:   settings.PRAPIRequestBurst,
 	}, nil
 }
 
@@ -55,21 +58,9 @@ func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedS
 // now, the source is deferred, and the cause shows on the shared row that failed rather than on the subscription.
 func (p *Provider) Process(ctx context.Context, claim subscriptionstore.Claim, due subscriptionstore.DueSubscription) (result error) {
 	started := time.Now()
-	if p.metrics != nil {
-		p.metrics.attempt(ctx, started, due.NextSourceCheckAt)
-	}
+	p.metrics.attempt(ctx, started, due.NextSourceCheckAt)
 	defer func() {
-		outcome := reconciliationOutcome(ctx, result)
-		if p.metrics != nil {
-			p.metrics.finish(ctx, started, outcome)
-		}
-		if outcome == "error" {
-			slog.WarnContext(ctx, "GitHub subscription reconciliation failed",
-				"outcome", outcome,
-				"error_type", fmt.Sprintf("%T", result),
-				"duration_seconds", time.Since(started).Seconds(),
-			)
-		}
+		p.metrics.finish(ctx, started, reconciliationOutcome(ctx, result))
 	}()
 
 	source, sourceOK := due.Source.(sourceadapter.GitHubSource)
@@ -89,11 +80,15 @@ func (p *Provider) Process(ctx context.Context, claim subscriptionstore.Claim, d
 }
 
 func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim, due subscriptionstore.DueSubscription, source githubmodel.Source, binding githubstate.AccessKey) error {
-	base, err := p.refreshAccess(ctx, binding)
+	subject, err := githubstate.NewSubjectKey(binding.RepositoryID, source.Subject)
 	if err != nil {
 		return err
 	}
-	subject, err := githubstate.NewSubjectKey(binding.RepositoryID, source.Subject)
+	prDelay := p.prRepairDelay(subject)
+	if prDelay > 0 {
+		ctx = context.WithValue(ctx, prRequestBudgetKey{}, true)
+	}
+	base, err := p.refreshAccess(ctx, binding)
 	if err != nil {
 		return err
 	}
@@ -107,44 +102,20 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 	if state.LastSuccessAt == nil {
 		return &githubstate.RefreshDeferredError{Until: time.Now()}
 	}
-	var retryAt *time.Time
-
-	// A commit of the subject in another repository is owed only under that repository's current grant.
-	grants, err := p.state.RevisionGrants(ctx, binding.AppID, subject)
-	if err != nil {
-		return err
-	}
-	fences := []githubstate.AccessFence{base}
-	for _, grant := range grants {
-		fence, err := p.refreshAccess(ctx, grant)
-		var deferred *githubstate.RefreshDeferredError
-		if errors.As(err, &deferred) {
-			// The page is made again once the grant may be refreshed.
-			retryAt = earlierRetryAt(retryAt, &deferred.Until)
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		fences = append(fences, fence)
-	}
-	repairAt, err := p.earliestFenceExpiry(ctx, fences)
-	if err != nil {
-		return err
-	}
-	retryAt = earlierRetryAt(retryAt, state.RetryAt)
+	retryAt := nextRepair(state.RetryAt, state.LastSuccessAt, prDelay)
 	if source.BranchHeadObservationsSelected() {
 		// Freshness alone is a cache bound. Schedule another source pass so a missing webhook cannot leave
 		// an active branch subscription idle forever. Shared subject leases coalesce overlapping followers.
-		nextBranchRefresh := state.LastSuccessAt.Add(p.branchRefreshInterval)
+		nextBranchRefresh := state.LastSuccessAt.Add(p.state.Freshness())
 		retryAt = earlierRetryAt(retryAt, &nextBranchRefresh)
 	}
+	observations := source.CommitObservationSelection()
 	for _, selection := range []struct {
 		event    githubmodel.EventName
 		selected bool
 	}{
-		{githubmodel.EventCheckRun, source.CheckRunObservationsSelected()},
-		{githubmodel.EventStatus, source.CommitStatusObservationsSelected()},
+		{githubmodel.EventCheckRun, observations.CheckRuns},
+		{githubmodel.EventStatus, observations.CommitStatuses},
 	} {
 		if !selection.selected {
 			continue
@@ -152,7 +123,7 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 		key := githubstate.CommitRefreshKey{
 			AppID: p.appID, InstallationID: base.Key.InstallationID, Subject: subject, Event: selection.event,
 		}
-		resourceRetry, err := p.refreshCommitResource(ctx, key, fences)
+		resourceRetry, err := p.refreshCommitResource(ctx, key, base)
 		if err != nil {
 			return err
 		}
@@ -167,27 +138,35 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 		retryAt = earlierRetryAt(retryAt, reviewRetry)
 	}
 
+	for _, event := range source.CommentEvents() {
+		commentRetry, err := p.refreshComments(ctx, subject, base, event)
+		if err != nil {
+			return err
+		}
+		retryAt = earlierRetryAt(retryAt, commentRetry)
+	}
+
+	filters := source.Filters()
 	deliveries, err := p.fanout.Deliveries(ctx, fanout.Match{
-		SubscriptionID: due.ID, AppID: binding.AppID, Subject: subject,
-		Filters: source.Filters(), Fences: fences,
-		ObserveCheckRuns:      source.CheckRunObservationsSelected(),
-		ObserveCommitStatuses: source.CommitStatusObservationsSelected(),
+		SubscriptionID: due.ID, Subject: subject,
+		Filters: filters, Fence: base,
+		Observations: observations,
 	})
 	if err != nil {
 		return err
 	}
 	return p.fanout.Record(ctx, claim, fanout.Recording{
 		SubscriptionID: due.ID, Version: due.Version, Generation: due.Generation,
-		Matched: deliveries, More: len(deliveries) == fanout.DeliveryPageSize,
-		Fences: fences, Subject: subject, SubjectGeneration: state.Generation, RepairAt: repairAt, RetryAt: retryAt,
+		Filters: filters, Matched: deliveries, More: len(deliveries) == fanout.DeliveryPageSize,
+		Fence: base, Subject: subject, SubjectGeneration: state.Generation, RetryAt: retryAt,
 	})
 }
 
 // Each selected PR resource contributes its own retry deadline to reconciliation.
-func (p *Provider) refreshResource(ctx context.Context, key githubstate.ResourceKey, refresh func(githubstate.RefreshLease) error) (*time.Time, error) {
+func (p *Provider) refreshResource(ctx context.Context, key githubstate.ResourceKey, subject githubstate.SubjectKey, refresh func(context.Context, githubstate.RefreshLease) error) (*time.Time, error) {
 	lease, err := p.state.Acquire(ctx, key)
 	if err == nil && lease != nil {
-		err = refresh(*lease)
+		err = refresh(p.budgetOperation(ctx, *lease), *lease)
 	}
 	var deferred *githubstate.RefreshDeferredError
 	if errors.As(err, &deferred) {
@@ -200,21 +179,10 @@ func (p *Provider) refreshResource(ctx context.Context, key githubstate.Resource
 	if err != nil || status == nil {
 		return nil, err
 	}
-	return status.RetryAt, nil
-}
-
-func (p *Provider) earliestFenceExpiry(ctx context.Context, fences []githubstate.AccessFence) (time.Time, error) {
-	var earliest time.Time
-	for _, fence := range fences {
-		validUntil, err := p.state.ValidUntil(ctx, fence.Key)
-		if err != nil {
-			return time.Time{}, err
-		}
-		if earliest.IsZero() || validUntil.Before(earliest) {
-			earliest = validUntil
-		}
+	if status.Failure != nil {
+		return status.RetryAt, nil
 	}
-	return earliest, nil
+	return nextRepair(status.RetryAt, status.LastSuccessAt, p.prRepairDelay(subject)), nil
 }
 
 func earlierRetryAt(a, b *time.Time) *time.Time {

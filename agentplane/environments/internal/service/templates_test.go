@@ -23,11 +23,13 @@ const templateWriter = peertls.AppURI
 func serveTemplates(t *testing.T) environmentpb.EnvironmentServiceClient {
 	t.Helper()
 	objects := baseReader(t)
-	service := newService(t, newPolicy(t, objects), objects, runtimeconfig.Catalog{}, Options{
+	service := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{
 		Claims: sandboxclaims.Disabled(), TemplateWriters: sets.New(templateWriter),
 		ServiceManagers: sets.New(peertls.ActionsURI),
 	})
-	methods, err := WithTemplateWriters(fixtureMethods(t), []string{templateWriter})
+	callers := fixtureCallers()
+	callers.TemplateWriters = []string{templateWriter}
+	methods, err := callers.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

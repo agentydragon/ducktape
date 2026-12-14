@@ -1,3 +1,5 @@
+module
+
 import Operations.SelectorOutput
 import Operations.SelectorSpecTree
 import NativeJs.Parser
@@ -5,6 +7,7 @@ import Hash.Sha256.Fast
 import Hash.Sha256.Hex
 import Selector.Export
 import Lean.Data.Json
+
 
 open Lean (Json)
 open EsmSplit.Approaches.Operations.AuthoredSpec
@@ -154,7 +157,7 @@ private def run (args : List String) : IO Unit := do
       compareRows chunk expectedRows actualRows
       IO.println s!"{chunk}: {expectedRows.size} selector outcomes match; both resolvers refuse placement"
 
-def main (args : List String) : IO UInt32 := do
+public def main (args : List String) : IO UInt32 := do
   try
     run args
     return 0
@@ -164,5 +167,5 @@ def main (args : List String) : IO UInt32 := do
 
 end EsmSplit.Approaches.Operations.SelectorCorpusOracleTest
 
-def main (args : List String) : IO UInt32 :=
+public def main (args : List String) : IO UInt32 :=
   EsmSplit.Approaches.Operations.SelectorCorpusOracleTest.main args

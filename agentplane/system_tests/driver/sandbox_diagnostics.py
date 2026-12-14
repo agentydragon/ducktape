@@ -10,8 +10,7 @@ from uuid import uuid4
 from python.runfiles import Runfiles
 
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment_records import DATABASE, records_query
-from agentplane.system_tests.driver.fixture_database import POSTGRES, psql
+from agentplane.system_tests.driver.environment_records import records_command
 from agentplane.system_tests.driver.host_command import run_host_command
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER
 from agentplane.system_tests.driver.tracing import tracer
@@ -154,7 +153,7 @@ async def capture_cleanup_diagnostics(
 
         persist()
         commands = {
-            "sandbox_record": ("exec", POSTGRES, "--", *psql(DATABASE, records_query(cluster.namespace, name))),
+            "sandbox_record": records_command(cluster.namespace, name),
             "pod": ("get", "pod", name, "-o", "json"),
             "environment_runtime_log": (
                 "logs",

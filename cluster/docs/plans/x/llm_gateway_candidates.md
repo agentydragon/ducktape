@@ -18,7 +18,7 @@ The score rows reproduce the Must and Should items from [llm_gateway_replacement
 | LiteLLM, stay on current           | Evaluated at the deployed 1.103.0 [L1]; upstream 1.106.3 was released 2026-10-24 [L6] | MIT outside the separately licensed enterprise directory [L5]                             | Active; repository pushed 2026-10-24 [L7]              |
 | Higress, additional candidate      | v2.2.5, released 2026-10-04 [I1]                                                      | Apache-2.0 [I4]                                                                           | Active; repository pushed 2026-10-22 [I5]              |
 
-The LiteLLM row is deliberately scored at the deployment pin in the fixed plan. The newer upstream release is recorded as maintenance context, not treated as an automatic upgrade.
+The LiteLLM row uses the October deployment pin. The newer upstream release is recorded as maintenance context.
 
 ## API and upstream compatibility
 
@@ -219,7 +219,7 @@ Gateway model-list handlers and schemas used in the compatibility table were che
 - [L1] LiteLLM v1.103.0 release: <https://github.com/BerriAI/litellm/releases/tag/v1.103.0>
 - [L2] LiteLLM proxy API, providers, streaming, health, and metrics documentation: <https://docs.litellm.ai/docs/>
 - [L3] LiteLLM Langfuse integration documentation: <https://docs.litellm.ai/docs/observability/langfuse>
-- [L4] Current checked-in routes, tracing settings, Crossplane keys, and BuildBuddy sync in the fixed replacement plan: [llm_gateway_replacement.md](llm_gateway_replacement.md), [proxy.py](../../../cdk8s/litellm/proxy.py), [Crossplane key definitions](../../../cdk8s/litellm/crossplane_keys.py), [BuildBuddy sync](../../../cdk8s/litellm/buildbuddy_crossplane.py)
+- [L4] The [October route roster](https://github.com/agentydragon/ducktape/blob/dde6abdbaa5d51a9688a378d6c7827193287b69f/model_catalog/catalog.py), [tracing settings](https://github.com/agentydragon/ducktape/blob/dde6abdbaa5d51a9688a378d6c7827193287b69f/cluster/cdk8s/litellm/config.py), [key definitions](https://github.com/agentydragon/ducktape/blob/dde6abdbaa5d51a9688a378d6c7827193287b69f/cluster/cdk8s/litellm/crossplane_keys.py) and [BuildBuddy sync](https://github.com/agentydragon/ducktape/blob/dde6abdbaa5d51a9688a378d6c7827193287b69f/tf/gitops/litellm-buildbuddy-sync/main.tf) used in this comparison. See L9 and L10 for the exporter change and runtime check.
 - [L5] LiteLLM core and enterprise license boundary: <https://github.com/BerriAI/litellm/blob/v1.103.0/LICENSE>
 - [L6] LiteLLM v1.106.3 latest release: <https://github.com/BerriAI/litellm/releases/tag/v1.106.3>
 - [L7] LiteLLM main-branch commit history: <https://github.com/BerriAI/litellm/commits/main/>
@@ -241,7 +241,7 @@ Gateway model-list handlers and schemas used in the compatibility table were che
 - [G3] Anthropic Claude Apps Gateway AWS model and upstream configuration: <https://github.com/anthropics/claude-code/blob/v2.1.310/examples/gateway/aws/gateway.yaml.example>
 - [G4] Anthropic Claude Gateway GCP deployment example: <https://github.com/anthropics/claude-code/blob/v2.1.310/examples/gateway/gcp/README.md>
 - [G5] Anthropic Claude Gateway GCP model and upstream configuration: <https://github.com/anthropics/claude-code/blob/v2.1.310/examples/gateway/gcp/gateway.yaml.example>
-- [G6] This repository's Claude Code gateway wrapper and model discovery setting: [gateway.nix](../../../../nix/home/claude_code/gateway.nix)
+- [G6] Claude Code gateway wrapper and model discovery setting at the time of the comparison.
 - [G7] Anthropic Claude Apps Gateway overview, supported upstreams, and per-deployment `GET /protocol` reference: <https://code.claude.com/docs/en/claude-apps-gateway>
 - [G8] Anthropic Claude Apps Gateway configuration: model catalog served at `/v1/models` and managed model access: <https://code.claude.com/docs/en/claude-apps-gateway-config#models>
 - [G9] Anthropic Claude Code gateway compatibility guide: Messages paths and `/v1/models` discovery request and response shape: <https://code.claude.com/docs/en/llm-gateway-protocol#model-discovery>
@@ -309,7 +309,7 @@ Gateway model-list handlers and schemas used in the compatibility table were che
 [L1]: https://github.com/BerriAI/litellm/releases/tag/v1.103.0
 [L2]: https://docs.litellm.ai/docs/
 [L3]: https://docs.litellm.ai/docs/observability/langfuse
-[L4]: llm_gateway_replacement.md
+[L4]: https://github.com/agentydragon/ducktape/blob/dde6abdbaa5d51a9688a378d6c7827193287b69f/cluster/docs/plans/x/llm_gateway_replacement.md
 [L5]: https://github.com/BerriAI/litellm/blob/v1.103.0/LICENSE
 [L6]: https://github.com/BerriAI/litellm/releases/tag/v1.106.3
 [L7]: https://github.com/BerriAI/litellm/commits/main/
@@ -328,7 +328,7 @@ Gateway model-list handlers and schemas used in the compatibility table were che
 [G3]: https://github.com/anthropics/claude-code/blob/v2.1.310/examples/gateway/aws/gateway.yaml.example
 [G4]: https://github.com/anthropics/claude-code/blob/v2.1.310/examples/gateway/gcp/README.md
 [G5]: https://github.com/anthropics/claude-code/blob/v2.1.310/examples/gateway/gcp/gateway.yaml.example
-[G6]: ../../../../nix/home/claude_code/gateway.nix
+[G6]: https://github.com/agentydragon/ducktape/blob/dde6abdbaa5d51a9688a378d6c7827193287b69f/nix/home/claude_code/gateway.nix
 [G7]: https://code.claude.com/docs/en/claude-apps-gateway
 [G8]: https://code.claude.com/docs/en/claude-apps-gateway-config#models
 [G9]: https://code.claude.com/docs/en/llm-gateway-protocol#model-discovery

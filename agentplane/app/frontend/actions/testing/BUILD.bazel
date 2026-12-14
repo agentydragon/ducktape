@@ -1,6 +1,7 @@
 load("//agentplane/app/frontend:visual_tests.bzl", "agentplane_visual_bundle")
 load("//agentplane/app/frontend/actions:visual_groups.bzl", "visual_group_bundles")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/python:defs.bzl", "py_library")
 
 package(
@@ -45,17 +46,8 @@ ts_library(
     ],
 )
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = [
-        "action_presentations_visual.tsx",
-        "card_visual.tsx",
-        "harness.tsx",
-        "operation_presentation_visual.tsx",
-        "proto_fixtures.ts",
-        "visual_fixtures.ts",
-        "visual_harness.tsx",
-    ],
     visibility = ["//agentplane/app/frontend:__pkg__"],
 )
 

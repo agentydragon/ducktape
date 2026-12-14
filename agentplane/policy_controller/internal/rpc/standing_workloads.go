@@ -41,7 +41,7 @@ func isStandingRegistrationOwnedBy(record *workloadapi.WorkloadCredential, uid s
 	return record.Labels[standingOwnerLabel] == uid &&
 		record.Labels[requester.UnownedLabel] == "true" && len(record.OwnerReferences) == 0 &&
 		record.Spec.Binding == nil && record.Spec.Pod == nil && record.Status.AcceptedBinding == nil &&
-		record.Spec.Subject.Identity != nil && record.Spec.Subject.Identity.UID == ""
+		record.Spec.Subject.Identity != nil
 }
 
 func (s *Service) EnsureStandingWorkloadRegistration(ctx context.Context, request *policypb.EnsureStandingWorkloadRegistrationRequest) (*policypb.EnsureStandingWorkloadRegistrationResponse, error) {
@@ -54,34 +54,25 @@ func (s *Service) EnsureStandingWorkloadRegistration(ctx context.Context, reques
 	if len(validation.IsDNS1123Subdomain(subject)) != 0 {
 		return nil, status.Error(codes.InvalidArgument, "standing registration requires a valid Identity name")
 	}
-	records, err := s.workloadRecords(ctx)
+	if uid := request.GetRecordUid(); uid != "" && !validRegistrationUID(uid) {
+		return nil, status.Error(codes.InvalidArgument, "invalid registration UID")
+	}
+	if !validRegistrationUID(request.GetIdentityUid()) {
+		return nil, status.Error(codes.InvalidArgument, "exact Identity UID is required")
+	}
+	records, err := openPostgresRegistrations(ctx, s.policies)
 	if err != nil {
 		return nil, unavailable(ctx, err)
 	}
 	record, err := records.Get(ctx, key)
-	if apierrors.IsNotFound(err) {
-		_, found, err := s.identities.GetIdentityUID(ctx, subject)
-		if err != nil {
-			return nil, unavailable(ctx, err)
-		}
-		if !found {
-			return nil, status.Error(codes.FailedPrecondition, "standing workload Identity is not live")
-		}
-		record = &workloadapi.WorkloadCredential{
-			ObjectMeta: metav1.ObjectMeta{
-				Namespace: key.Namespace, Name: key.Name,
-				Labels: map[string]string{standingOwnerLabel: owner.GetDeclarationUid(), requester.UnownedLabel: "true"},
-			},
-			Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subject}}},
-		}
-		if err := records.Create(ctx, record); apierrors.IsAlreadyExists(err) {
-			return nil, status.Error(codes.Aborted, "registration appeared; reconcile again")
-		} else if err != nil {
-			return nil, unavailable(ctx, err)
-		}
-	} else if err != nil {
+	missing := apierrors.IsNotFound(err)
+	if err != nil && !missing {
 		return nil, unavailable(ctx, err)
-	} else {
+	}
+	if request.GetRecordUid() != "" && (missing || string(record.UID) != request.GetRecordUid()) {
+		return nil, status.Error(codes.Aborted, "standing registration was removed or replaced")
+	}
+	if !missing {
 		if !isStandingRegistrationOwnedBy(record, owner.GetDeclarationUid()) {
 			return nil, status.Error(codes.AlreadyExists, "registration belongs to another writer or declaration")
 		}
@@ -92,7 +83,32 @@ func (s *Service) EnsureStandingWorkloadRegistration(ctx context.Context, reques
 			return nil, status.Error(codes.FailedPrecondition, "revoke the exact standing registration before retargeting")
 		}
 	}
-	return &policypb.EnsureStandingWorkloadRegistrationResponse{Registration: identity(record.ObjectMeta)}, nil
+	uid, found, err := s.GetIdentityUID(ctx, subject)
+	if err != nil {
+		return nil, unavailable(ctx, err)
+	}
+	if !found || request.GetIdentityUid() != uid {
+		return nil, status.Error(codes.FailedPrecondition, "standing workload Identity is missing or was replaced")
+	}
+	if missing {
+		record = &workloadapi.WorkloadCredential{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: key.Namespace, Name: key.Name,
+				Labels: map[string]string{standingOwnerLabel: owner.GetDeclarationUid(), requester.UnownedLabel: "true"},
+			},
+			Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subject, UID: types.UID(uid)}}},
+		}
+		if err := records.Create(ctx, record); apierrors.IsAlreadyExists(err) {
+			return nil, status.Error(codes.Aborted, "registration appeared; reconcile again")
+		} else if err != nil {
+			return nil, unavailable(ctx, err)
+		}
+	} else if pin := record.Spec.Subject.Identity.UID; pin == "" {
+		return nil, status.Error(codes.FailedPrecondition, "standing registration has no Identity UID pin; revoke and recreate it")
+	} else if string(pin) != uid {
+		return nil, status.Error(codes.FailedPrecondition, "revoke the exact standing registration before retargeting")
+	}
+	return &policypb.EnsureStandingWorkloadRegistrationResponse{Registration: identity(record.ObjectMeta), IdentityUid: uid}, nil
 }
 
 func (s *Service) RevokeStandingWorkloadRegistration(ctx context.Context, request *policypb.RevokeStandingWorkloadRegistrationRequest) (*policypb.RevokeStandingWorkloadRegistrationResponse, error) {
@@ -145,7 +161,7 @@ func (s *Service) GetStandingWorkloadRegistration(ctx context.Context, owner *po
 		return nil, status.Error(codes.NotFound, "standing workload registration not found for this declaration")
 	}
 	return &policypb.StandingWorkloadRegistrationView{
-		Registration: identity(record.ObjectMeta), IdentityName: record.Spec.Subject.Identity.Name,
+		Registration: identity(record.ObjectMeta), IdentityName: record.Spec.Subject.Identity.Name, IdentityUid: string(record.Spec.Subject.Identity.UID),
 		Ready: record.DeletionTimestamp.IsZero() && record.Status.ObservedGeneration == record.Generation &&
 			meta.IsStatusConditionTrue(record.Status.Conditions, workloadapi.ConditionReady),
 	}, nil

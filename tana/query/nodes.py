@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
-from tana.domain.nodes import MIN_TUPLE_CHILDREN, BaseNode, TupleNode
+from tana.domain.nodes import MIN_TUPLE_CHILDREN, Node
 from tana.domain.system_nodes import MEDIA_KEY_ID, MIME_TYPE_KEY_ID
 from tana.domain.types import NodeId
 
@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from tana.graph.graph import TanaGraph
 
 
-def get_tuple_value(node: BaseNode, key: NodeId | str, store: TanaGraph) -> BaseNode | None:
+def get_tuple_value(node: Node, key: NodeId | str, store: TanaGraph) -> Node | None:
     """Return the first value node from a tuple keyed by `key`.
 
     Supports two shapes:
@@ -30,11 +30,11 @@ def get_tuple_value(node: BaseNode, key: NodeId | str, store: TanaGraph) -> Base
     return None
 
 
-def get_field_values(node: BaseNode, field_name: str, store: TanaGraph) -> Iterator[str]:
+def get_field_values(node: Node, field_name: str, store: TanaGraph) -> Iterator[str]:
     """Get all values for a field as a list of strings."""
     for child in store.child_nodes(node):
         if (
-            isinstance(child, TupleNode)
+            child.is_tuple
             and len(child.children) >= MIN_TUPLE_CHILDREN
             and (key_node := store.get(child.children[0]))
             and key_node.name == field_name
@@ -44,9 +44,9 @@ def get_field_values(node: BaseNode, field_name: str, store: TanaGraph) -> Itera
                     yield value_node.name
 
 
-def is_in_deleted_nodes(node: BaseNode, store: TanaGraph) -> bool:
+def is_in_deleted_nodes(node: Node, store: TanaGraph) -> bool:
     """Check if a node has 'Deleted Nodes' in its ancestor chain."""
-    current: BaseNode | None = node
+    current: Node | None = node
     visited = set()
 
     while current:
@@ -65,7 +65,7 @@ def is_in_deleted_nodes(node: BaseNode, store: TanaGraph) -> bool:
     return False
 
 
-def _metadata_value(node: BaseNode, key: NodeId, store: TanaGraph) -> str | None:
+def _metadata_value(node: Node, key: NodeId, store: TanaGraph) -> str | None:
     """Name of the first value keyed by `key` in the node's metanode."""
     if node.props.meta_node_id and (metanode := store.get(node.props.meta_node_id)):
         val_node = get_tuple_value(metanode, key, store)
@@ -73,11 +73,11 @@ def _metadata_value(node: BaseNode, key: NodeId, store: TanaGraph) -> str | None
     return None
 
 
-def get_image_url(node: BaseNode, store: TanaGraph) -> str | None:
+def get_image_url(node: Node, store: TanaGraph) -> str | None:
     """Extract image URL from a visual node's metadata."""
     return _metadata_value(node, MEDIA_KEY_ID, store)
 
 
-def get_mime_type(node: BaseNode, store: TanaGraph) -> str | None:
+def get_mime_type(node: Node, store: TanaGraph) -> str | None:
     """Extract MIME type from a node's metadata (e.g. "image/png")."""
     return _metadata_value(node, MIME_TYPE_KEY_ID, store)

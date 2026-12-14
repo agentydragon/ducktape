@@ -18,7 +18,6 @@ from datetime import date
 import pytest
 import pytest_bazel
 
-from finance.augur.study.trinity.evidence_snapshot import snapshot_evidence
 from finance.augur.study.trinity.replay import (
     EVIDENCE,
     HORIZON_MONTHS,
@@ -28,6 +27,7 @@ from finance.augur.study.trinity.replay import (
     Replay,
     sample_replay,
 )
+from finance.scraper.http_fetch import write_sources
 
 # Rates 9% and up are 0% success on both sides for every allocation, so they discriminate
 # nothing while costing a simulation each.
@@ -50,7 +50,7 @@ def replay(tmp_path_factory: pytest.TempPathFactory) -> Replay:
     """One sample for the whole module: every test below differs only in the portfolio."""
 
     directory = tmp_path_factory.mktemp("trinity_evidence")
-    asyncio.run(snapshot_evidence(directory, EVIDENCE))
+    asyncio.run(write_sources(directory, EVIDENCE))
     return sample_replay(directory)
 
 

@@ -200,7 +200,10 @@ async def test_viewer_task_cancellation_finishes_unverified_transition(tmp_path:
     async with admitted_viewer(browser) as (_, active):
         active.cancel()
         await asyncio.wait_for(transition_started.wait(), timeout=2)
+        active.cancel()
+        await asyncio.sleep(0)
         assert not active.done()
+        assert browser.viewer_connected
         release_transition.set()
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(active, timeout=2)
@@ -229,8 +232,9 @@ async def test_disconnect_callback_keeps_data_plane_fenced_until_quiescent(tmp_p
     assert not browser.viewer_connected
 
 
-async def test_failed_disconnect_callback_stops_browser_before_reopening_admission(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("stop_fails", [False, True])
+async def test_failed_disconnect_callback_keeps_browser_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, stop_fails: bool
 ) -> None:
     async def on_disconnect() -> None:
         raise RuntimeError("sensitive upstream error")
@@ -240,14 +244,21 @@ async def test_failed_disconnect_callback_stops_browser_before_reopening_admissi
 
     def stop_blocking() -> None:
         stopped.set()
+        if stop_fails:
+            raise RuntimeError("sensitive teardown error")
 
     monkeypatch.setattr(browser, "_stop_blocking", stop_blocking)
 
     async with admitted_viewer(browser) as (viewer, active):
         viewer.disconnected.set()
-        await asyncio.wait_for(active, timeout=2)
+        if stop_fails:
+            with pytest.raises(RuntimeError, match="sensitive teardown error"):
+                await asyncio.wait_for(active, timeout=2)
+        else:
+            await asyncio.wait_for(active, timeout=2)
+            assert browser._state == "stopped"
     assert stopped.is_set()
-    assert browser._state == "stopped"
+    assert "sensitive" not in caplog.text
     with pytest.raises(RuntimeError, match="not running"):
         browser.run_sync(lambda _: None)
     retry = FakeWebSocket()

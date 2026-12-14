@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"net"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
@@ -25,6 +26,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
+	"github.com/agentydragon/ducktape/agentplane/servicecmd"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/wake"
@@ -84,6 +86,15 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	}
 	defer db.Close()
 	queueStore := store.NewStore(db, c.QueueCap)
+	if c.SubscriptionCutoverBefore != "" {
+		before, err := time.Parse(time.RFC3339, c.SubscriptionCutoverBefore)
+		if err != nil || before.After(time.Now()) || c.SubscriptionLimits == nil {
+			return errors.New("subscription_cutover_before requires a past RFC3339 timestamp and subscription_limits")
+		}
+		if err := queueStore.AnnounceSubscriptionCutover(ctx, before, store.ServiceCaller{SPIFFEID: peertls.SessionsURI}); err != nil {
+			return fmt.Errorf("announce subscription cutover: %w", err)
+		}
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, *c.PolicyService, identitycache.StandardGrace)
@@ -145,8 +156,30 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 
 	runtime := &dispatcher.SessionDeliveryRouter{Host: host, Store: queueStore, Target: c.CentralSampler}
 
+	// Dispatcher admission owns this policy view independently of the Environments process.
+	sessionRules := sessionaccess.NewIndex()
+	dispatchEnvironmentRules := access.NewIndex()
+	dispatchPolicyHealth := watchhealth.New()
+	dispatchPolicyWatches := reader.NewWatches(dispatchPolicyHealth)
+	policyWatches, err := reader.WatchPolicy(dispatchPolicyWatches, policyClient, c.PolicyNamespace, identities)
+	if err != nil {
+		return fmt.Errorf("configure Dispatcher policy watches: %w", err)
+	}
+	reader.WatchRules(policyWatches, sessionRules)
+	reader.WatchRulesAndReport(policyWatches, dispatchEnvironmentRules, access.Ready)
+	dispatchSendRules := inboxaccess.NewRules()
+	reader.WatchRulesAndReport(policyWatches, dispatchSendRules, sendRulesReady)
+	go dispatchPolicyWatches.Run(ctx)
+	defer dispatchPolicyHealth.MarkDraining()
+	dispatchPolicyReady := func() error {
+		if !dispatchPolicyHealth.Available() {
+			return errors.New("Dispatcher environment policy state is unavailable")
+		}
+		return nil
+	}
 	ready := make(chan struct{})
 	worker := &dispatcher.DeliveryWorker{
+		SessionRules: sessionRules, PolicyReady: dispatchPolicyReady,
 		Store: queueStore, Catalog: catalog, Wake: wakeManager,
 		Delivery: runtime, Hub: hub, Ready: ready, Claims: claims,
 	}
@@ -166,30 +199,12 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	// Dispatcher admission owns this policy view independently of the Environments process.
-	dispatchEnvironmentRules := access.NewIndex()
-	dispatchPolicyHealth := watchhealth.New()
-	dispatchPolicyWatches := reader.NewWatches(dispatchPolicyHealth)
-	policyWatches, err := reader.WatchPolicy(dispatchPolicyWatches, policyClient, c.PolicyNamespace, identities)
-	if err != nil {
-		return fmt.Errorf("configure Dispatcher policy watches: %w", err)
-	}
-	reader.WatchRulesAndReport(policyWatches, dispatchEnvironmentRules, access.Ready)
-	dispatchSendRules := inboxaccess.NewRules()
-	reader.WatchRulesAndReport(policyWatches, dispatchSendRules, sendRulesReady)
-	go dispatchPolicyWatches.Run(ctx)
-	defer dispatchPolicyHealth.MarkDraining()
-	dispatchPolicyReady := func() error {
-		if !dispatchPolicyHealth.Available() {
-			return errors.New("Dispatcher environment policy state is unavailable")
-		}
-		return nil
-	}
 	service := &dispatcher.Service{
 		Store: queueStore, DispatcherServices: sets.New(c.DispatcherServiceCallers...),
-		Sandboxes:        catalog,
-		EnvironmentRules: dispatchEnvironmentRules, PolicyReady: dispatchPolicyReady,
+		Sandboxes:    catalog,
+		SessionRules: sessionRules, EnvironmentRules: dispatchEnvironmentRules, PolicyReady: dispatchPolicyReady,
 		CentralTarget: c.CentralSampler, Hub: hub, WatchLease: time.Duration(c.WatchLeaseSeconds) * time.Second,
+		SubscriptionLimits:    c.SubscriptionLimits,
 		MailboxLimits:         store.MailboxLimits{MessageBodyBytes: c.MailboxMessageBodyBytes, UnacknowledgedMessagesPerSender: c.MailboxMessagesPerSender},
 		MailboxNoticeDebounce: noticeDebounce,
 		SendRules:             dispatchSendRules,
@@ -199,15 +214,22 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	if err != nil {
 		return err
 	}
-	// Only the app may close or reopen a Session's admission.
-	admissionRule, err := auth.Services([]string{peertls.AppURI})
+	appOnly, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
 		return err
 	}
-	dispatcherMethods := dispatcher.Methods(dispatcherRule)
+	closeRule, err := auth.AnySubject(dispatcherSVIDs).AllowServiceCallers([]string{peertls.AppURI})
+	if err != nil {
+		return err
+	}
+	providers, err := auth.Services([]string{peertls.NotificationsURI})
+	if err != nil {
+		return err
+	}
 	methods := auth.HealthMethods()
-	maps.Copy(methods, dispatcherMethods)
-	maps.Copy(methods, dispatcher.AdmissionMethods(admissionRule))
+	maps.Copy(methods, dispatcher.ProviderMethods(providers))
+	maps.Copy(methods, dispatcher.Methods(dispatcherRule))
+	maps.Copy(methods, dispatcher.AdmissionMethods(appOnly, closeRule))
 
 	if c.DispatcherServiceDelegation != nil {
 		methods, err = methods.WithServiceDelegation(c.DispatcherServiceDelegation.Methods, c.DispatcherServiceDelegation.Actors, identities)
@@ -237,17 +259,11 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	healthpb.RegisterHealthServer(server, healthServer)
 	go func() { reportUnexpected(ctx, failed, "gRPC listener", server.Serve(rpcListener)) }()
 
-	var result error
-	select {
-	case err := <-failed:
-		result = err
-	case <-ctx.Done():
-		result = ctx.Err()
-	}
+	result := graceful.Wait(ctx, failed)
 	stopGate() // first, so a late SERVING cannot overwrite the shutdown status
 	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	cancel()
-	closing, release := context.WithTimeout(context.Background(), 5*time.Second)
+	closing, release := graceful.DrainContext(context.Background())
 	defer release()
 	graceful.Stop(closing, server)
 	return result
@@ -256,28 +272,9 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 // Main loads deployment settings, runs migrations and serves until ctx is canceled.
 // Its return value preserves the command's configuration and runtime exit codes.
 func Main(ctx context.Context, args []string) int {
-	if handled, err := migrate.RunOnly(ctx, args, dispatcherDatabaseURLEnv, migrations.Up); handled {
-		if err != nil {
-			slog.Error("Runner Gateway migration failed", "error", err)
-			return 1
-		}
-		return 0
-	}
-	c, err := loadConfig()
-	if err != nil {
-		slog.Error("invalid Runner Gateway configuration", "error", err)
-		return 2
-	}
-	shutdownTracing, err := observability.Init(ctx, "runner-gateway")
-	if err != nil {
-		slog.Error("Runner Gateway tracing setup failed", "error", err)
-		return 1
-	}
-	err = run(ctx, c)
-	shutdownTracing()
-	if err != nil && !errors.Is(err, context.Canceled) {
-		slog.Error("Runner Gateway stopped", "error", err)
-		return 1
-	}
-	return 0
+	return servicecmd.Command[config]{
+		Name: "Runner Gateway", TelemetryName: "runner-gateway",
+		DatabaseURLEnv: dispatcherDatabaseURLEnv, Up: migrations.Up,
+		Load: loadConfig, Run: run,
+	}.Execute(ctx, args)
 }

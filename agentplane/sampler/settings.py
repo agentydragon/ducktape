@@ -289,6 +289,34 @@ class Settings(BaseModel):
     code_mode_host: Path
     executor_codex: str
     logs: Path
+    keep_http_bodies_after_export: bool | None = Field(
+        default=None,
+        strict=True,
+        exclude_if=lambda value: value is None,
+        description="Keep raw provider bodies locally. False releases them on History handoff or skips capture without export.",
+    )
+    http_body_gc_batch_size: int | None = Field(
+        default=None,
+        strict=True,
+        ge=1,
+        le=4096,
+        exclude_if=lambda value: value is None,
+        description="Maximum sampler HTTP body rows deleted per transaction. Defaults to history_export_page_entries.",
+    )
+    http_body_gc_interval_s: int | None = Field(
+        default=None,
+        strict=True,
+        ge=1,
+        le=86400,
+        exclude_if=lambda value: value is None,
+        description="Periodically rescan pending History exports for a missed notification while body release is enabled.",
+    )
+    omit_http_body_capture: bool = Field(
+        default=False,
+        strict=True,
+        exclude_if=lambda value: not value,
+        description="Skip raw capture when both the sampler and History explicitly discard bodies.",
+    )
     history_target: str | None = None
     history_token_file: Path | None = None
     gateway_target: str | None = None
@@ -554,6 +582,8 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def paired_service_credentials(self) -> Self:
+        if self.omit_http_body_capture and self.keep_http_bodies_after_export is not False:
+            raise ValueError("omit_http_body_capture requires keep_http_bodies_after_export=false")
         for target, token, tls in (
             (self.history_target, self.history_token_file, self.history_tls),
             (self.gateway_target, self.gateway_token_file, self.gateway_tls),

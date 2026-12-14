@@ -1,5 +1,8 @@
+module
+
 import Operations.SelectorOutput
 import NativeJs.Parser
+
 
 open Lean (Json)
 open EsmSplit.Approaches.Operations.AuthoredSpec
@@ -36,7 +39,29 @@ private def statementClaim (source : String) : SourceMatch := {
   kind := .claimStatement true none none
 }
 
-def main : IO Unit := do
+private def pairing : IO Unit := do
+  let candidates (value : Nat) := do
+    let input ← mkInput "const a = 5; const b = 9;" #[
+      moduleSpec "part" { sourceMatches := #[sourceBinding s!"const selected = {value};" "selected"] }]
+    let #[chunk] ← IO.ofExcept (generate #[input]) | throw (IO.userError "expected one chunk")
+    let #[candidate] := chunk.entities | throw (IO.userError "expected one candidate")
+    let (#[entity], #[result]) ← IO.ofExcept (settleWithEntities chunk) |
+      throw (IO.userError "expected one settled group")
+    pure (candidate, entity, result)
+  let (a, ea, ra) ← candidates 5
+  let (b, eb, rb) ← candidates 9
+  let first ← IO.ofExcept (projectAll [a] [ea] [ra])
+  let second ← IO.ofExcept (projectAll [b] [eb] [rb])
+  check (first.val.map (·.binding) == [some "a"] && second.val.map (·.binding) == [some "b"])
+    "expected distinct declaration witnesses"
+  check (!(projectAll [a] [ea] [rb]).isOk) "accepted the other candidate's result"
+  check (!(projectAll [a] [eb] [rb]).isOk) "accepted the other entity with its own result"
+  check (!(projectAll [a] [ea] []).isOk) "dropped a missing decision group"
+  check (!(projectAll [a] [{ ea with exports := #[] }] [ra]).isOk) "truncated decisions"
+  check (!(projectAll [a] [{ ea with exports := #["changed"] }] [ra]).isOk) "changed alias"
+
+public def main : IO Unit := do
+  pairing
   -- Rust's selector_outcomes_test.rs uses a resolved source match plus a later
   -- name pin as the duplicate-claim witness. This exercises the same exact
   -- binding collision across separate logical owners and distinct `var`

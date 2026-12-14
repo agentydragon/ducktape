@@ -46,13 +46,12 @@ from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, IngressRule, NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 NAME = "app"
 _APP_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-app"
-_LABELS = {"app.kubernetes.io/name": NAME}
 
 
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(128)
@@ -61,9 +60,7 @@ _DEFAULT_MEMORY_LIMIT = Size.mebibytes(512)
 
 def service(namespace: str) -> ServiceRef:
     """The app's Service in one environment's namespace."""
-    return ServiceRef(
-        name=NAME, port=Port(name="http", number=8080), pods=Pods(namespace=namespace, labels=tuple(_LABELS.items()))
-    )
+    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="http", number=8080))
 
 
 def oidc_secret(namespace: str) -> SecretRef:

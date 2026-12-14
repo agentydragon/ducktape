@@ -221,6 +221,23 @@ def expand_expression(expression: str, variables: dict[str, str], from_ms: int, 
     return expanded
 
 
+def expand_postgres_sql(sql: str, dashboard: dict[str, Any]) -> str:
+    """Use Grafana's sqlstring quoting for single, explicit custom choices only."""
+    choices = {
+        variable["name"]: variable.get("current", {}).get("value")
+        for variable in dashboard.get("templating", {}).get("list", [])
+        if variable.get("type") == "custom" and not variable.get("multi") and not variable.get("includeAll")
+    }
+
+    def quote(match: re.Match[str]) -> str:
+        value = choices.get(match[1])
+        if not isinstance(value, str) or value == "$__all":
+            raise VerificationError(f"expected one current custom value for {match[0]}")
+        return "'" + value.replace("'", "''") + "'"
+
+    return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*):sqlstring\}", quote, sql)
+
+
 def has_unresolved_sql_variable(sql: str) -> bool:
     without_macros = UNRESOLVED_MACRO.sub("", sql)
     return bool(UNRESOLVED_VARIABLE.search(without_macros) or re.search(r"\$\{[^}]+\}", without_macros))
@@ -381,12 +398,16 @@ def query_panels(
             query_target = copy.deepcopy(target)
             expression = target.get("expr")
             raw_sql = target.get("rawSql")
-            if datasource["type"] == "grafana-clickhouse-datasource" and isinstance(raw_sql, str):
-                # The ClickHouse backend expands its own $__ macros, unlike PromQL.
-                # Dashboard variables require plugin-specific quoting; reject them
-                # until we can reproduce Grafana's interpolation faithfully.
-                if has_unresolved_sql_variable(raw_sql):
-                    raise VerificationError(f"unresolved Grafana variable in ClickHouse SQL: {raw_sql}")
+            sql_target = isinstance(raw_sql, str) and datasource["type"] in {
+                "grafana-clickhouse-datasource",
+                "grafana-postgresql-datasource",
+            }
+            if sql_target:
+                # Grafana expands the time macros in the datasource backend.
+                if datasource["type"] == "grafana-postgresql-datasource":
+                    query_target["rawSql"] = expand_postgres_sql(raw_sql, dashboard)
+                if has_unresolved_sql_variable(query_target["rawSql"]):
+                    raise VerificationError(f"unresolved Grafana variable in {datasource['name']} SQL: {raw_sql}")
             elif isinstance(expression, str):
                 query_target["expr"] = expand_expression(expression, variables, from_ms, to_ms)
             else:
@@ -396,7 +417,12 @@ def query_panels(
             query_target.setdefault("intervalMs", 15000)
             query_target.setdefault("maxDataPoints", 1000)
             body = {"queries": [query_target], "from": str(from_ms), "to": str(to_ms)}
-            response = api.client.post("/api/ds/query", json=body)
+            try:
+                response = api.client.post("/api/ds/query", json=body)
+            except httpx.TimeoutException as exc:
+                raise VerificationError(
+                    f"{panel_name(panel)} target {query_target['refId']} timed out querying {datasource['name']}"
+                ) from exc
             try:
                 response_body = response.json()
             except ValueError:
@@ -409,7 +435,7 @@ def query_panels(
             result = response_body.get("results", {}).get(query_target["refId"], {})
             if result.get("error"):
                 raise VerificationError(f"{panel_name(panel)} target error: {result['error']}")
-            if datasource["type"] == "grafana-clickhouse-datasource":
+            if sql_target:
                 frames = result.get("frames", [])
                 executed_queries = [
                     frame.get("schema", {}).get("meta", {}).get("executedQueryString") for frame in frames

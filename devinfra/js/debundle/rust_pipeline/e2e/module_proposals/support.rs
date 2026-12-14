@@ -1,8 +1,6 @@
-use debundle_e2e_graph_support::json_node_declaring;
 use debundle_e2e_support::{
     debundle_fixture_output, process, run_debundle, runner_path, tree_spec_args,
 };
-use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -29,13 +27,6 @@ pub(super) fn restore_tree(root: &Path, files: &std::collections::BTreeMap<PathB
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, bytes).unwrap();
     }
-}
-
-pub(super) fn unit_id_for_binding(graph: &Value, binding: &str) -> String {
-    json_node_declaring(graph, binding)["id"]
-        .as_str()
-        .unwrap()
-        .to_owned()
 }
 
 pub(super) fn graph_args(root: &Path, input_flag: &str, input: &Path) -> Vec<String> {

@@ -1,6 +1,10 @@
-import { create, fromJson, toJson, toJsonString, type JsonValue } from "@bufbuild/protobuf";
+import { create, fromJson, toJson, toJsonString, type JsonValue, type MessageShape } from "@bufbuild/protobuf";
 
-import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
+import {
+  DISPATCHER_BASE,
+  dispatcherSessionPath,
+  sessionDispatcherClient,
+} from "../transport/session_dispatcher_client";
 import { displayableError, fetchJson, fetchWithLogin, HttpError } from "../transport/client";
 import { TurnStatusSchema } from "../../../proto/event_pb";
 import { type ExactEnvironment, Harness, HarnessSchema } from "../../../proto/session_pb";
@@ -36,23 +40,15 @@ import {
 import {
   BatchGetDispatchesResponseSchema,
   type BatchGetDispatchesResponse_Result,
-  ChangeModelRequestSchema,
-  ChangeModelResponseSchema,
-  ChangeReasoningEffortRequestSchema,
-  ChangeReasoningEffortResponseSchema,
   DeliveryState,
   DispatchSchema,
+  SessionDispatcher,
   GetDispatchResponseSchema,
   ListSessionDispatchesResponseSchema,
   ListSessionDispatchesResponse_Coverage,
   type ListSessionDispatchesResponse,
-  InterruptTurnRequestSchema,
-  InterruptTurnResponseSchema,
-  SubmitInputRequestSchema,
-  SubmitInputResponseSchema,
   type Dispatch,
   type Session,
-  ListHistoricalThreadsResponseSchema,
   ArchiveHistoricalThreadResponseSchema,
   UnarchiveHistoricalThreadResponseSchema,
   type HistoricalThread,
@@ -224,8 +220,6 @@ export async function threadNativeFrames(
 /** An explicit Dispatcher rejection of this request, not a durable admission receipt. */
 export class CommandSubmissionRefused extends Error {}
 
-export type CommandSubmission = { kind: "dispatch"; dispatch: Dispatch };
-
 const deliveryStateNumbers = new Set(
   Object.values(DeliveryState).filter((value) => typeof value === "number") as number[]
 );
@@ -286,9 +280,17 @@ export function savedInterruptResultFromJson(value: unknown): Dispatch {
   return decodeDispatchFromJson(value, false);
 }
 
+type CommandMethod = (typeof SessionDispatcher.method)[
+  "submitInput" | "changeModel" | "changeReasoningEffort" | "interruptTurn"];
+
 /** A timeout, lost response, stale destination, or missing Sandbox does not prove an earlier
  * attempt was never admitted. Only invariant/auth rejections are known refusals. */
-async function dispatcherCommand(path: string, body: string): Promise<JsonValue> {
+async function dispatcherCommand(
+  method: CommandMethod,
+  request: MessageShape<CommandMethod["input"]>
+): Promise<Dispatch> {
+  const path = `/sessions/${encodeURIComponent(request.sessionId)}:${method.localName}`;
+  const body = facadeBody(toJson(method.input, request), "sessionId");
   let response: Response;
   try {
     response = await sessionDispatcherClient.post(path, body);
@@ -305,7 +307,8 @@ async function dispatcherCommand(path: string, body: string): Promise<JsonValue>
     throw new Error(`Command admission unconfirmed: ${error.message}`);
   }
   if (value === null) throw new Error("Command receipt could not be verified: empty Dispatcher response");
-  return value;
+  const receipt = fromJson(method.output, normalizeDispatchResponseJson(value));
+  return confirmedDispatch(receipt.dispatch, request.sessionId, request.commandId);
 }
 
 function confirmedDispatch(dispatch: Dispatch | undefined, threadId: string, commandId: string): Dispatch {
@@ -327,13 +330,10 @@ export async function listSessionDispatches(
 ): Promise<ListSessionDispatchesResponse> {
   const query = new URLSearchParams({ limit: String(limit) });
   if (pageToken) query.set("pageToken", pageToken);
-  const json = await fetchJson(
-    `/upstream/dispatcher/v1/sessions/${encodeURIComponent(sessionId)}/dispatches?${query}`,
-    {
-      signal,
-      headers: { Accept: "application/json" },
-    }
-  );
+  const json = await fetchJson(`${dispatcherSessionPath(sessionId)}/dispatches?${query}`, {
+    signal,
+    headers: { Accept: "application/json" },
+  });
   const page = fromJson(ListSessionDispatchesResponseSchema, json, { ignoreUnknownFields: true });
   const ids = new Set(page.dispatches.map((row) => row.commandId));
   if (
@@ -360,10 +360,11 @@ export async function batchGetDispatches(
   for (const id of ids) query.append("commandIds", id);
   let value: JsonValue;
   try {
-    value = await fetchJson(
-      `/upstream/dispatcher/v1/sessions/${encodeURIComponent(sessionId)}/dispatches:batchGet?${query}`,
-      { signal, cache: "no-store", headers: { Accept: "application/json" } }
-    );
+    value = await fetchJson(`${dispatcherSessionPath(sessionId)}/dispatches:batchGet?${query}`, {
+      signal,
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
   } catch (error) {
     // Large originals can exceed the aggregate transport limit. Split the read without changing its order.
     if (ids.length < 2 || !(error instanceof HttpError) || error.code !== 8) throw error;
@@ -390,7 +391,7 @@ export async function batchGetDispatches(
 /** A missing current receipt leaves any earlier submission unconfirmed. */
 export function getDispatch(threadId: string, commandId: string, signal?: AbortSignal): Promise<Dispatch | null> {
   return fetchProto(
-    `/upstream/dispatcher/v1/dispatches/${encodeURIComponent(commandId)}`,
+    `${DISPATCHER_BASE}/dispatches/${encodeURIComponent(commandId)}`,
     (value) =>
       confirmedDispatch(
         fromJson(GetDispatchResponseSchema, normalizeDispatchResponseJson(value)).dispatch,
@@ -402,64 +403,24 @@ export function getDispatch(threadId: string, commandId: string, signal?: AbortS
   );
 }
 
-export async function submitInput(threadId: string, commandId: string, text: string): Promise<CommandSubmission> {
-  const request = create(SubmitInputRequestSchema, {
-    sessionId: threadId,
-    commandId,
-    text,
-  });
-  const value = await dispatcherCommand(
-    `/sessions/${encodeURIComponent(threadId)}:submitInput`,
-    facadeBody(toJson(SubmitInputRequestSchema, request), "sessionId")
-  );
-  const response = fromJson(SubmitInputResponseSchema, normalizeDispatchResponseJson(value));
-  return { kind: "dispatch", dispatch: confirmedDispatch(response.dispatch, threadId, commandId) };
+export async function submitInput(threadId: string, commandId: string, text: string): Promise<Dispatch> {
+  const method = SessionDispatcher.method.submitInput;
+  return dispatcherCommand(method, create(method.input, { sessionId: threadId, commandId, text }));
 }
 
-export async function changeModel(threadId: string, commandId: string, model: string): Promise<CommandSubmission> {
-  const request = create(ChangeModelRequestSchema, {
-    sessionId: threadId,
-    commandId,
-    model,
-  });
-  const value = await dispatcherCommand(
-    `/sessions/${encodeURIComponent(threadId)}:changeModel`,
-    facadeBody(toJson(ChangeModelRequestSchema, request), "sessionId")
-  );
-  const response = fromJson(ChangeModelResponseSchema, normalizeDispatchResponseJson(value));
-  return { kind: "dispatch", dispatch: confirmedDispatch(response.dispatch, threadId, commandId) };
+export async function changeModel(threadId: string, commandId: string, model: string): Promise<Dispatch> {
+  const method = SessionDispatcher.method.changeModel;
+  return dispatcherCommand(method, create(method.input, { sessionId: threadId, commandId, model }));
 }
 
-export async function changeReasoningEffort(
-  threadId: string,
-  commandId: string,
-  effort: string
-): Promise<CommandSubmission> {
-  const request = create(ChangeReasoningEffortRequestSchema, {
-    sessionId: threadId,
-    commandId,
-    effort,
-  });
-  const value = await dispatcherCommand(
-    `/sessions/${encodeURIComponent(threadId)}:changeReasoningEffort`,
-    facadeBody(toJson(ChangeReasoningEffortRequestSchema, request), "sessionId")
-  );
-  const response = fromJson(ChangeReasoningEffortResponseSchema, normalizeDispatchResponseJson(value));
-  return { kind: "dispatch", dispatch: confirmedDispatch(response.dispatch, threadId, commandId) };
+export async function changeReasoningEffort(threadId: string, commandId: string, effort: string): Promise<Dispatch> {
+  const method = SessionDispatcher.method.changeReasoningEffort;
+  return dispatcherCommand(method, create(method.input, { sessionId: threadId, commandId, effort }));
 }
 
-export async function interruptTurn(threadId: string, commandId: string, turnId: string): Promise<CommandSubmission> {
-  const request = create(InterruptTurnRequestSchema, {
-    sessionId: threadId,
-    commandId,
-    turnId,
-  });
-  const value = await dispatcherCommand(
-    `/sessions/${encodeURIComponent(threadId)}:interruptTurn`,
-    facadeBody(toJson(InterruptTurnRequestSchema, request), "sessionId")
-  );
-  const response = fromJson(InterruptTurnResponseSchema, normalizeDispatchResponseJson(value));
-  return { kind: "dispatch", dispatch: confirmedDispatch(response.dispatch, threadId, commandId) };
+export async function interruptTurn(threadId: string, commandId: string, turnId: string): Promise<Dispatch> {
+  const method = SessionDispatcher.method.interruptTurn;
+  return dispatcherCommand(method, create(method.input, { sessionId: threadId, commandId, turnId }));
 }
 
 /** Closes or reopens the Session's admission. Closing stops its current turn and holds queued commands. */
@@ -618,30 +579,6 @@ export async function listThreadMetadata(signal?: AbortSignal): Promise<Map<stri
     tokens.add(token);
   }
   return metadata;
-}
-
-/** Read the historical Thread catalog, including unarchived entries. */
-export async function listHistoricalThreads(signal?: AbortSignal): Promise<Map<string, HistoricalThread>> {
-  const historical = new Map<string, HistoricalThread>();
-  const tokens = new Set<string>();
-  let token = "";
-  for (;;) {
-    const query = new URLSearchParams({ limit: "100" });
-    if (token) query.set("page_token", token);
-    const page = await fetchProto(
-      `/upstream/dispatcher/v1/historicalThreads?${query}`,
-      (json) => fromJson(ListHistoricalThreadsResponseSchema, json),
-      "Historical Thread list",
-      signal
-    );
-    if (!page) throw new Error("Historical Thread list was not found");
-    for (const row of page.threads) historical.set(row.sessionId, row);
-    if (!page.nextPageToken) break;
-    if (tokens.has(page.nextPageToken)) throw new Error("Historical Thread page token did not advance");
-    token = page.nextPageToken;
-    tokens.add(token);
-  }
-  return historical;
 }
 
 export function selectThreadWindow(

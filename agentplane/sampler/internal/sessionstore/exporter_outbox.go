@@ -15,7 +15,7 @@ func (s *Store) ExportSnapshot(ctx context.Context, sessionID string) (historyex
 	if err != nil {
 		return historyexport.Snapshot{}, err
 	}
-	return historyexport.Snapshot{Description: description, Cursor: session.Cursor}, nil
+	return historyexport.Snapshot{Description: description, SourceID: session.SourceID, Cursor: session.Cursor}, nil
 }
 
 func (s *Store) CurrentCursor(ctx context.Context, sessionID string) (uint64, error) {

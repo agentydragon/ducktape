@@ -29,7 +29,12 @@ const (
 	testNamespace  = "test-issuance"
 	testIssuer     = "test-workload-issuer"
 	subjectAccount = "test-agent"
+	subjectUID     = "00000000-0000-4000-8000-0000000000a1"
 )
+
+func requestedIdentity() requester.Identity {
+	return requester.Identity{Name: subjectAccount, UID: types.UID(subjectUID)}
+}
 
 // world is one test's registrations, its Certificates and Secrets, and the issuer over them. The
 // test plays cert-manager.
@@ -207,12 +212,11 @@ func (w *world) leaf(t *testing.T, name string) *x509.Certificate {
 	return parsed
 }
 
-// subjectView holds only subjectAccount, which the tests' requests name without pinning a UID; the issuer never reads
-// Identities.
+// subjectView is the Identity lookup available to the resolver; the issuer never reads Identities.
 type subjectView struct{}
 
 func (subjectView) GetIdentityUID(_ context.Context, name string) (string, bool, error) {
-	return "00000000-0000-4000-8000-0000000000a1", name == subjectAccount, nil
+	return subjectUID, name == subjectAccount, nil
 }
 
 func (w *world) resolver(t *testing.T) *resolver.Resolver {
@@ -230,7 +234,7 @@ func (w *world) resolver(t *testing.T) *resolver.Resolver {
 func TestARequestIsIssued(t *testing.T) {
 	w := newWorld(t)
 	requests := w.requester()
-	request := requester.Request{Owner: owner("test-issued"), Subject: requester.Identity{Name: subjectAccount}}
+	request := requester.Request{Owner: owner("test-issued"), Subject: requestedIdentity()}
 	if _, err := requests.Ensure(t.Context(), request); err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +269,7 @@ func TestAFreshIDOnlyWhenTheBindingChanges(t *testing.T) {
 	w := newWorld(t)
 	requests := w.requester()
 	resolves := w.resolver(t)
-	request := requester.Request{Owner: owner("test-rotation"), Subject: requester.Identity{Name: subjectAccount}}
+	request := requester.Request{Owner: owner("test-rotation"), Subject: requestedIdentity()}
 	if _, err := requests.Ensure(ctx, request); err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +342,7 @@ func TestAnOwnerlessBoxKeepsItsMountedSecretUntilTheBindingChanges(t *testing.T)
 	resolves := w.resolver(t)
 	request := requester.Request{
 		Owner:   requester.Owner{Namespace: testNamespace, Name: "test-ownerless-box", Holder: requester.Unowned{Labels: map[string]string{"test-caller": "first"}}},
-		Subject: requester.Identity{Name: subjectAccount},
+		Subject: requestedIdentity(),
 	}
 	if _, err := requests.Ensure(ctx, request); err != nil {
 		t.Fatal(err)
@@ -411,7 +415,7 @@ func TestAStandingWorkloadKeepsItsCredential(t *testing.T) {
 	w := newWorld(t)
 	record := &workloadapi.WorkloadCredential{
 		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "test-standing"},
-		Spec:       workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subjectAccount}}},
+		Spec:       workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subjectAccount, UID: types.UID(subjectUID)}}},
 	}
 	if err := w.records.Create(ctx, record); err != nil {
 		t.Fatal(err)
@@ -438,7 +442,7 @@ func TestRevokingDeletesTheRecordAndItsSecret(t *testing.T) {
 	ctx := t.Context()
 	w := newWorld(t)
 	requests := w.requester()
-	request := requester.Request{Owner: owner("test-revoked"), Subject: requester.Identity{Name: subjectAccount}}
+	request := requester.Request{Owner: owner("test-revoked"), Subject: requestedIdentity()}
 	if _, err := requests.Ensure(ctx, request); err != nil {
 		t.Fatal(err)
 	}
@@ -471,7 +475,7 @@ func TestSweepingKeepsACertificateItDidNotIssue(t *testing.T) {
 	ctx := t.Context()
 	w := newWorld(t)
 	requests := w.requester()
-	request := requester.Request{Owner: owner("test-swept"), Subject: requester.Identity{Name: subjectAccount}}
+	request := requester.Request{Owner: owner("test-swept"), Subject: requestedIdentity()}
 	if _, err := requests.Ensure(ctx, request); err != nil {
 		t.Fatal(err)
 	}

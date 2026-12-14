@@ -1,7 +1,10 @@
+module
+
 import Operations.Deployment
 import Operations.DeploymentStartup
 import Operations.Graph
 import Operations.GraphTrace
+import Operations.Reference
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.LinkedBehavior
 import EsmSplit.CoreJS.LinkedInput
@@ -9,6 +12,7 @@ import EsmSplit.CoreJS.OpenCall
 import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.ESTree.Node
 import NativeJs.Input
+
 
 open CoreJS CoreJS.LinkedBehavior ESTree
 
@@ -101,7 +105,7 @@ private def scheduleTest : IO Unit := do
   let exchanged := split [second, first]
   let .ok (.exchanged _ proof none) := checkMoveSchedule [] source exchanged true
     | throw (IO.userError "expected an exact exchange of the independent initializers")
-  if exactRun : proof.strength = .runs then
+  if exactRun : proof.strength = .allOutcomes then
     match normal : runProgram World.probe [] 16 source with
     | .ok () final =>
       have _matched : StartupMatch source exchanged World.probe [] 16 final := by
@@ -130,6 +134,83 @@ private def scheduleTest : IO Unit := do
   refuse retargeted (.scopeBinding 2 3 "a")
   if (checkMoveSchedule [] source retargeted true).isOk then
     throw (IO.userError "allowing exchanges admitted a changed capture")
+
+private def throwTest : IO Unit := do
+  let a : Nat × CoreJS.Stmt := (0, .decl .const "a" (.num 7))
+  let b : Nat × CoreJS.Stmt := (1, .decl .const "b" (.num 8))
+  let write (n : Float) : CoreJS.Stmt := .expr (.assign (.var "progress") (.num n))
+  let tail : List (Nat × CoreJS.Stmt) :=
+    [(2, .decl .let_ "progress" (.num 0)), (3, .decl .const "token" (.obj [])),
+     (4, write 1), (5, .throw (.var "token")), (6, write 2)]
+  let names := [("progress", "progress"), ("token", "token")]
+  let source : CoreJS.Program := ⟨"entry", [⟨"entry", [], a :: b :: tail, names⟩]⟩
+  let candidate : CoreJS.Program := ⟨"entry", [
+    ⟨"entry", [⟨"first", []⟩], a :: tail, names⟩, ⟨"first", [], [b], []⟩]⟩
+  let .ok (.exchanged _ proof none) := checkMoveSchedule [] source candidate true
+    | throw (IO.userError "expected an exchange before the throw")
+  let original ← IO.ofExcept (checkLink source)
+  match trace : traceUnits 32 0 (unitsOf original.linked) original.ready with
+  | .stopped _ _ _ (.threw value) =>
+    if exactRun : proof.strength = .allOutcomes then
+      have runs : Strength.Holds .allOutcomes (HostPromise.Worlds []) source candidate := exactRun ▸ proof.holds
+      have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
+      have _transfer := certifiedThrow runs admitted original trace
+      pure ()
+    else throw (IO.userError "the throwing exchange lost equal runs")
+    let .obj token := value | throw (IO.userError "expected a thrown object")
+    for p in [source, candidate] do
+      let .throw (.obj thrown) s := runProgram World.probe [] 32 p
+        | throw (IO.userError "expected an uncaught object")
+      let some cells := exports World.probe p | throw (IO.userError "missing exports")
+      let read := fun name => (cells.lookup name >>= s.cellAt).bind CoreJS.Binding.value
+      unless thrown == token && read "token" == some (.obj thrown) && read "progress" == some (.num 1) do
+        throw (IO.userError "throw changed identity or ran the wrong writes")
+  | _ => throw (IO.userError "expected a throwing source trace")
+
+/-- Exchange the first two units. The last binding aliases the first
+only on normal completion. Retargeting its export would mask the failed
+initialization on a throw, even though both values agree on success. -/
+private def endingReadTest (raises : Bool) : IO Unit := do
+  let a : Nat × CoreJS.Stmt := (0, .decl .const "a" (.num 1))
+  let b : Nat × CoreJS.Stmt := (1, .decl .const "b" (.num 2))
+  let branch : CoreJS.Stmt := if raises then .throw (.var "a") else .expr (.var "a")
+  let tail : List (Nat × CoreJS.Stmt) := [(2, branch), (3, .decl .const "late" (.var "a"))]
+  let names := [("early", "a"), ("late", "late")]
+  let source : CoreJS.Program := ⟨"entry", [⟨"entry", [], a :: b :: tail, names⟩]⟩
+  let split := fun exports => CoreJS.Program.mk "entry" [
+    ⟨"entry", [⟨"first", []⟩], a :: tail, exports⟩, ⟨"first", [], [b], []⟩]
+  let candidate := split names
+  let checked ← IO.ofExcept ((checkMoveSchedule [] source candidate true).mapError (·.reason))
+  unless checked matches .exchanged .. do throw (IO.userError "expected a real exchange")
+  let original ← IO.ofExcept (checkLink source)
+  if exactRun : checked.proof.strength = .allOutcomes then
+    have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
+    match trace : traceUnits 32 0 (unitsOf original.linked) original.ready with
+    | .normal _ final =>
+      have _transfer := checked.startupTraceRead exactRun admitted original
+        (fuel := 32) (final := final) (ending := .ok ()) ⟨_, trace⟩
+      if raises then throw (IO.userError "source lost the throw")
+    | .stopped _ final _ (.threw value) =>
+      have _transfer := checked.startupTraceRead exactRun admitted original
+        (fuel := 32) (final := final) (ending := .error value) ⟨_, _, trace⟩
+      unless raises do throw (IO.userError "unexpected source throw")
+    | _ => throw (IO.userError "source stopped")
+  else throw (IO.userError "lost exact exchange evidence")
+  for p in [source, candidate] do
+    let some cells := exports World.probe p | throw (IO.userError "missing exports")
+    let some early := cells.lookup "early" | throw (IO.userError "missing early binding")
+    let some late := cells.lookup "late" | throw (IO.userError "missing late binding")
+    if early == late then throw (IO.userError "aliased the export cells")
+    let final ← match runProgram World.probe [] 32 p with
+      | .throw (.num 1) s => if raises then pure s else throw (IO.userError "unexpected throw")
+      | .ok () s => if raises then throw (IO.userError "missing throw") else pure s
+      | _ => throw (IO.userError "wrong ending")
+    unless readCell early final matches .ok (.num 1) _ do throw (IO.userError "missing early value")
+    if raises then
+      unless readCell late final matches .throw .. do throw (IO.userError "late binding initialized")
+    else unless readCell late final matches .ok (.num 1) _ do throw (IO.userError "missing late value")
+  if (checkMoveSchedule [] source (split [("early", "a"), ("late", "a")]) true).isOk then
+    throw (IO.userError "accepted the early cell for the late export")
 
 private def publicationTest : IO Unit := do
   let name := "main.js"
@@ -302,6 +383,43 @@ private def terminalExportTest : IO Unit := do
       throw (IO.userError refusal.reason)
   | _, _, _ => throw (IO.userError "expected a linked terminal call and entry exports")
 
+-- A diagnostic cannot supply a certificate for a different world, bound
+-- or display, even with the same original and promise profile.
+example {p ps} (link : CheckedLink p World.probe []) (base other : World)
+    (display otherDisplay : Display) :
+    Except String (PLift (StartupCompletes ps p display (ReferenceRun.select link ps base).1 referenceFuel)) := by
+  let w := (ReferenceRun.select link ps base).1
+  let cert := (ReferenceRun.of link ps base display).certificate
+  fail_if_success have : Except String (PLift (StartupCompletes ps p display other referenceFuel)) := cert
+  fail_if_success have : Except String (PLift (StartupCompletes ps p display w 0)) := cert
+  fail_if_success have : Except String (PLift (StartupCompletes ps p otherDisplay w referenceFuel)) := cert
+  exact cert
+
+/-- The two independently valid splits compute the same result but put
+different literals in the worker. Only one is the certified installation. -/
+private def graphReadbackTest : IO Unit := do
+  let graph ← parseGraph "const left = 40; const right = 2; export const answer = left + right;"
+  let split (unit : Nat) : IO GraphState := do
+    let .ok next := graph.apply (.move ⟨graph.entry, "part.mjs", [unit], .exact []⟩) [] |
+      throw (IO.userError "expected an independent literal move")
+    return next
+  let exchanged ← split 1
+  let ordered ← split 0
+  if exchanged.layout.proof matches .ordered _ then
+    throw (IO.userError "expected an exchange, not ordered links")
+  let raw : Except String CoreJS.Program := .ok exchanged.checked.program
+  let ⟨installed⟩ ← IO.ofExcept (exchanged.checkInstallation raw)
+  if exactRun : exchanged.layout.strength = .allOutcomes then
+    let .ok link := checkLink exchanged.installed | throw (IO.userError "link failed")
+    let ⟨completed⟩ ← IO.ofExcept (ReferenceRun.of link exchanged.promises (display := exchanged.startupDisplay)).certificate
+    have matched := completed.transfer exchanged.layout.holds exactRun
+    have checked := exchanged.readback (placementOnly := false) (actual := raw) rfl installed (fun _ => matched)
+    have _startup := checked.startup rfl _ installed
+    pure ()
+  else throw (IO.userError "expected exact startup evidence")
+  if (exchanged.checkInstallation (.ok ordered.checked.program)).isOk then
+    throw (IO.userError "readback accepted another valid graph with the same exports")
+
 /-- A refused batch has already planned its first move. Neither it nor a
 trailing stale request contributes a level. Moving the second literal
 instead of the first gives equal runs by exchange, without ordered links. -/
@@ -318,7 +436,7 @@ private def keepGoingTest : IO Unit := do
       have _replay := applyKeepGoing_replay run
       let [first, last] := refused | throw (IO.userError "expected two refusals")
       unless first.operation == 1 && first.refusal.implicated == some [2] && last.operation == 3 &&
-          acceptedNumbers ops.length refused == [2] && levels.toList == [some (.runs, [move])] do
+          acceptedNumbers ops.length refused == [2] && levels.toList == [some (.allOutcomes, [move])] do
         throw (IO.userError "the failed batch leaked into the accepted steps")
       if ordered : (next.layout.proof matches .ordered _) = true then
         unless unit == 0 do throw (IO.userError "the exchange gained ordered evidence")
@@ -356,13 +474,17 @@ private def checkedLayoutTest : IO Unit := do
     | ((next, levels), refused) =>
       let [failure] := refused | throw (IO.userError "expected just the middle refusal")
       unless failure.operation == 2 && failure.refusal.reason.contains "dependency import order" &&
-          levels.toList == [some (.runs, [tag]), some (.runs, [site])] do
+          levels.toList == [some (.allOutcomes, [tag]), some (.allOutcomes, [site])] do
         throw (IO.userError failure.refusal.reason)
       let .isTrue ordered := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
         | throw (IO.userError "the retained steps lost their ordered schedule")
       have _layout := GraphState.applyKeepGoing_checkedLayout initialized run ordered World.probe []
       let raw := next.checked.program
       let output ← IO.ofExcept (LinkedInput.installTemplates raw next.templates)
+      discard <| IO.ofExcept (next.checkInstallation (.ok raw))
+      let stripped := { next with templates := [] }
+      if (stripped.checkInstallation (.ok raw)).isOk then
+        throw (IO.userError "accepted a tagged graph without its template provider")
       unless (raw.find templateProviderName).isNone && (output.find templateProviderName).isSome &&
           (raw.find tag.target).isSome && (raw.find site.target).isSome && (raw.find bad.target).isNone &&
           (SyntaxMatch.programEq output next.layout.installed).isSome do
@@ -391,13 +513,17 @@ private def checkedLayoutTest : IO Unit := do
 
 end EsmSplit.Approaches.Operations
 
-def main : IO Unit := do
+public def main : IO Unit := do
   EsmSplit.Approaches.Operations.test
   EsmSplit.Approaches.Operations.scheduleTest
+  EsmSplit.Approaches.Operations.throwTest
+  EsmSplit.Approaches.Operations.endingReadTest false
+  EsmSplit.Approaches.Operations.endingReadTest true
   EsmSplit.Approaches.Operations.publicationTest
   EsmSplit.Approaches.Operations.hostApplyTest
   EsmSplit.Approaches.Operations.orderedGraphTest
   EsmSplit.Approaches.Operations.reachedCallTest
   EsmSplit.Approaches.Operations.terminalExportTest
+  EsmSplit.Approaches.Operations.graphReadbackTest
   EsmSplit.Approaches.Operations.keepGoingTest
   EsmSplit.Approaches.Operations.checkedLayoutTest

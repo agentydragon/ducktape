@@ -1,5 +1,6 @@
 load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 
 package(
     default_testonly = True,
@@ -10,13 +11,9 @@ exports_files(["index.html"])
 
 TSCONFIG = "//devinfra/claude/session_export/frontend:tsconfig"
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
     testonly = False,
-    srcs = glob([
-        "*.ts",
-        "*.tsx",
-    ]),
 )
 
 ts_library(

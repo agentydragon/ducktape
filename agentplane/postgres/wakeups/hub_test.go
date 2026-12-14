@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/lib/pq"
 )
@@ -227,8 +228,8 @@ func TestPingSucceedsOnALiveConnectionAndFailsOnceTheHubIsClosed(t *testing.T) {
 func TestListeningFailsWhenTheDatabaseCannotBeReached(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	// Port 1 refuses connections.
-	if _, err := Listen(ctx, "postgres://test-user@127.0.0.1:1/test-database?sslmode=disable&connect_timeout=1", "test_wakeups_a"); err == nil {
+	dsn := "postgres://test-user@" + listenertest.RefusingAddress(t) + "/test-database?sslmode=disable&connect_timeout=1"
+	if _, err := Listen(ctx, dsn, "test_wakeups_a"); err == nil {
 		t.Fatal("listening succeeded without a database")
 	}
 }
@@ -318,10 +319,7 @@ func TestPayloadSubscriptionHandsOffEveryDistinctCommittedKey(t *testing.T) {
 }
 
 func TestListenStartupCanBeCanceledDuringHandshake(t *testing.T) {
-	blackhole, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	blackhole := listenertest.Loopback(t)
 	defer blackhole.Close()
 	accepted := make(chan net.Conn, 1)
 	go func() {

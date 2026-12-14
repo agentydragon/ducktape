@@ -14,8 +14,9 @@ import numpy as np
 import pytest
 import pytest_bazel
 
+from finance.augur.synthetic_months import month_sequence
 from finance.augur.x.models.equity_fit import RateBetaFit, fit_log_returns, fit_rate_beta
-from finance.augur.x.models.synthetic_rates import months, ou_path
+from finance.augur.x.models.synthetic_rates import ou_path
 from finance.evidence.loading import MonthlyLevel
 
 
@@ -24,7 +25,7 @@ def _geometric_path(
 ) -> list[MonthlyLevel]:
     rng = np.random.default_rng(seed)
     levels = initial * np.exp(np.cumsum(np.concatenate([[0.0], mu + sigma * rng.standard_normal(count - 1)])))
-    return [MonthlyLevel(month=m, value=float(v)) for m, v in zip(months(count), levels, strict=True)]
+    return [MonthlyLevel(month=m, value=float(v)) for m, v in zip(month_sequence(count), levels, strict=True)]
 
 
 def _fit_from_monthly_levels(*, equity_levels: list[MonthlyLevel], short_rate: list[MonthlyLevel]) -> RateBetaFit:
@@ -101,7 +102,7 @@ def test_rate_beta_skips_the_transition_across_a_missing_month() -> None:
     monthly beta sample. Consecutive months on each side remain usable.
     """
 
-    all_months = months(500)
+    all_months = month_sequence(500)
     rng = np.random.default_rng(27)
     rate_values = np.cumsum(rng.normal(0.0, 0.002, len(all_months))) + 0.04
     beta = -1.7
@@ -125,7 +126,7 @@ def test_rate_beta_skips_the_transition_across_a_missing_month() -> None:
 
 
 def test_rate_beta_rejects_invalid_aligned_inputs() -> None:
-    axis = months(300)
+    axis = month_sequence(300)
     values = np.ones(300)
     with pytest.raises(ValueError, match="match the monthly axis"):
         fit_rate_beta(months=axis, equity_levels=values[:-1], short_rate=values)

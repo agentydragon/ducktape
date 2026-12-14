@@ -100,6 +100,59 @@ theorem certifiedStartup {worlds : World → Prop} {before after w display fuel 
   | throw _ _ | unknown _ _ | fuel | violated _ =>
     simp [runProgram, M.bind_apply, linked] at candidate
 
+private theorem runUnits_throw_iff {w fuel units s value final} (start : Nat) :
+    runUnits (W := w) fuel units s = .throw value final ↔
+      ∃ count unit, traceUnits fuel start units s = .stopped count final unit (.threw value) := by
+  induction units generalizing start s with
+  | nil =>
+    change Res.ok () s = Res.throw value final ↔ _
+    simp [traceUnits]
+  | cons unit rest ih =>
+    obtain ⟨id, stmt, env⟩ := unit
+    cases step : runUnit (W := w) fuel env id stmt s with
+    | ok flow t =>
+      simpa only [runUnits, M.bind_apply, traceUnits, LinkedUnit.env, LinkedUnit.id,
+        LinkedUnit.stmt, step] using ih (s := t) (start + 1)
+    | throw _ _ | unknown _ _ | fuel | violated _ =>
+      simp [runUnits, M.bind_apply, traceUnits, LinkedUnit.env, LinkedUnit.id,
+        LinkedUnit.stmt, step, and_comm]
+
+/-- Transfer a linked initializer's throw at the same bound, preserving
+the thrown value and state. The candidate cannot have thrown while linking:
+that would also throw at zero fuel, before either schedule can execute. -/
+theorem certifiedThrow {worlds : World → Prop} {before after w display fuel value final count unit}
+    (runs : ScheduleEquivalent .allOutcomes worlds before after) (admitted : worlds w)
+    (source : CheckedLink before w display)
+    (trace : traceUnits fuel 0 (unitsOf source.linked) source.ready = .stopped count final unit (.threw value)) :
+    runProgram w display fuel after = .throw value final ∧
+      ∃ candidate : CheckedLink after w display, ∃ position failed,
+        traceUnits fuel 0 (unitsOf candidate.linked) candidate.ready =
+          .stopped position final failed (.threw value) := by
+  have thrown : runProgram w display fuel after = .throw value final := by
+    rw [← runs w admitted display fuel, run_after_link fuel source]
+    exact (runUnits_throw_iff 0).mpr ⟨count, unit, trace⟩
+  refine ⟨thrown, ?_⟩
+  cases linked : link after (initialState w after.regions display) with
+  | ok modules ready =>
+    let candidate : CheckedLink after w display := ⟨modules, ready, linked⟩
+    refine ⟨candidate, (runUnits_throw_iff 0).mp ?_⟩
+    rwa [← run_after_link fuel candidate]
+  | throw v s =>
+    have zero := runs w admitted display 0
+    rw [run_after_link 0 source] at zero
+    simp only [runProgram, M.bind_apply, linked] at zero
+    cases units : unitsOf source.linked with
+    | nil => rw [units] at zero; cases zero
+    | cons u us =>
+      obtain ⟨id, stmt, env⟩ := u
+      rw [units] at zero
+      have exhausted : runUnits 0 ((id, stmt, env) :: us) source.ready = .fuel := by
+        simp [runUnits, runUnit, inRegion, execStmt, M.bind_apply, modifyState, outOfFuel]
+      rw [exhausted] at zero
+      cases zero
+  | unknown _ _ | fuel | violated _ =>
+    simp [runProgram, M.bind_apply, linked] at thrown
+
 end EsmSplit.Approaches.Operations
 
 end

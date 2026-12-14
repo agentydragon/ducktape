@@ -10,7 +10,6 @@ import (
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
-	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -246,8 +245,10 @@ func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestinat
 	if err != nil {
 		return err
 	}
-	conn, err := grpc.NewClient(destination.target, grpc.WithTransportCredentials(creds), grpc.WithNoProxy(),
-		grpc.WithDisableRetry(), observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption())
+	conn, err := grpc.NewClient(destination.target, observability.GRPCClientOptions(creds,
+		grpc.WithNoProxy(),
+		grpc.WithDisableRetry(),
+	)...)
 	if err != nil {
 		return err
 	}

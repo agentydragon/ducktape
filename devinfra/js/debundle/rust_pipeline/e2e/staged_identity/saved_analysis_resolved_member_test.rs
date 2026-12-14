@@ -18,7 +18,8 @@ export { first, second };
 "#;
     let mut options = native_member_fixture();
     options.source = SOURCE;
-    options.native_operation_inputs[0].1[0].audited_source_sha256 = source_sha256(SOURCE);
+    options.entry_analysis_mut().native_operation_inputs[0].audited_source_sha256 =
+        source_sha256(SOURCE);
     options.logical_modules.extend([
         logical_module(
             "values/chosen",
@@ -190,7 +191,7 @@ fn resolved_member_layout_edits_keep_analysis_identity() {
 #[test]
 fn native_source_match_notes_keep_analysis_identity() {
     let mut opts = native_member_fixture();
-    opts.native_operation_inputs[0].1[0].selector = serde_yaml::from_str(
+    opts.entry_analysis_mut().native_operation_inputs[0].selector = serde_yaml::from_str(
         "source_match:\n  match: 'var alias = Symbol(1);'\n  bindings: [alias]\n  note: Original selector rationale.\n",
     ).unwrap();
     let (staged, _fixture) = staged(opts);

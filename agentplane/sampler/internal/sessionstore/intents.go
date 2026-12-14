@@ -18,10 +18,6 @@ import (
 )
 
 func (s *Store) Begin(ctx context.Context, owner Owner, request IntentPayload, preparation *providerrequest.Preparation, policy *ProviderAttemptPolicy) (string, []byte, error) {
-	return s.begin(ctx, owner, request, requestPreparationFor(preparation), policy)
-}
-
-func (s *Store) begin(ctx context.Context, owner Owner, request IntentPayload, prepare requestPreparation, policy *ProviderAttemptPolicy) (string, []byte, error) {
 	kind := request.Kind
 	if !kind.valid() || kind == PendingIntentCompaction {
 		return "", nil, protocol.ErrInvalid
@@ -47,7 +43,7 @@ func (s *Store) begin(ctx context.Context, owner Owner, request IntentPayload, p
 		if err != nil {
 			return err
 		}
-		prepared, err = s.beginIntent(ctx, tx, owner, conversation, session, id, request, prepare, policy)
+		prepared, err = s.beginIntent(ctx, tx, owner, conversation, session, id, request, preparation, policy)
 		return err
 	})
 	if err != nil {
@@ -69,13 +65,13 @@ func checkIntentStart(ctx context.Context, tx *sql.Tx, owner Owner, conversation
 // Fresh attempts pin their source after preparation. Ordinary retries instead
 // reuse the frozen request from the predecessor, including its original source.
 func (request *IntentPayload) prepareForInsert(ctx context.Context, tx *sql.Tx, conversation *Conversation,
-	prepare requestPreparation, policy *ProviderAttemptPolicy,
+	preparation *providerrequest.Preparation, policy *ProviderAttemptPolicy,
 ) (string, error) {
 	if request.ProviderRequest != nil {
-		if prepare == nil || request.API != conversation.API {
+		if preparation == nil || request.API != conversation.API {
 			return "", protocol.ErrInvalid
 		}
-		prepared, err := prepare(ctx, tx, newContentDB(ctx, tx), conversation, *request.ProviderRequest)
+		prepared, err := prepareProviderRequest(ctx, tx, conversation, *request.ProviderRequest, *preparation)
 		if err != nil {
 			return "", err
 		}
@@ -92,9 +88,9 @@ func (request *IntentPayload) prepareForInsert(ctx context.Context, tx *sql.Tx, 
 }
 
 func (s *Store) beginIntent(ctx context.Context, tx *sql.Tx, owner Owner, conversation *Conversation, session *Session,
-	id string, request IntentPayload, prepare requestPreparation, policy *ProviderAttemptPolicy,
+	id string, request IntentPayload, preparation *providerrequest.Preparation, policy *ProviderAttemptPolicy,
 ) (*ProviderRequest, error) {
-	requestWire, err := request.prepareForInsert(ctx, tx, conversation, prepare, policy)
+	requestWire, err := request.prepareForInsert(ctx, tx, conversation, preparation, policy)
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +127,7 @@ func (s *Store) publishIntent(ctx context.Context, tx *sql.Tx, conversation *Con
 }
 
 func (s *Store) Finish(ctx context.Context, owner Owner, intentID string, result any, records []json.RawMessage, contextTokens *int) error {
-	return s.finish(ctx, owner, intentID, result, contextTokens, nil, func(c *Conversation) error {
+	return s.finish(ctx, owner, intentID, result, contextTokens, nil, nil, func(c *Conversation) error {
 		return c.appendProviderRecords(records, intentID)
 	})
 }
@@ -151,13 +147,17 @@ type cellResult struct {
 }
 
 func (s *Store) FinishTool(ctx context.Context, owner Owner, intentID string, call protocol.ToolInvocation, result ToolResult) error {
+	return s.finishTool(ctx, owner, intentID, call, result, nil)
+}
+
+func (s *Store) finishTool(ctx context.Context, owner Owner, intentID string, call protocol.ToolInvocation, result ToolResult, tool *toolSettlement) error {
 	evidence := cellResult{CallID: call.CallID, ToolResult: result}
-	return s.finish(ctx, owner, intentID, evidence, nil, nil, func(c *Conversation) error {
+	return s.finish(ctx, owner, intentID, evidence, nil, nil, tool, func(c *Conversation) error {
 		return c.appendToolResult(call, result.Output, protocol.RecordOrigin{Kind: protocol.RecordOriginToolResult, SourceID: intentID})
 	})
 }
 
-func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result any, contextTokens *int, sampling *samplingSettlement, appendResult func(*Conversation) error) error {
+func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result any, contextTokens *int, sampling *samplingSettlement, tool *toolSettlement, appendResult func(*Conversation) error) error {
 	resultWire, err := marshal(result)
 	if err != nil {
 		return err
@@ -171,6 +171,8 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 		var kind PendingIntentKind
 		if sampling != nil {
 			kind = PendingIntentSampling
+		} else if tool != nil {
+			kind = PendingIntentCell
 		}
 		if !pendingMatches(conversation.Pending, intentID, kind) {
 			return protocol.ErrPrecondition
@@ -182,7 +184,7 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 		if intent.ConversationID != owner.ConversationID || intent.Generation != owner.Generation {
 			return &LostOwnershipError{Reason: "intent belongs to another owner generation"}
 		}
-		if sampling != nil && intent.Kind != IntentSampling {
+		if sampling != nil && intent.Kind != IntentSampling || tool != nil && intent.Kind != IntentCell {
 			return protocol.ErrPrecondition
 		}
 		if intent.Kind == IntentSampling || intent.Kind == IntentCompaction {
@@ -215,7 +217,12 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 			conversation.ContextTokens = contextTokens
 		}
 		conversation.Pending = nil
-		if err := s.publishSettlement(ctx, tx, owner, conversation, session, sampling); err != nil {
+		if tool != nil {
+			err = s.publishToolSettlement(ctx, tx, owner, conversation, session, tool)
+		} else {
+			err = s.publishSettlement(ctx, tx, owner, conversation, session, sampling)
+		}
+		if err != nil {
 			return err
 		}
 		settled = conversation
@@ -224,12 +231,8 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 		}
 		return nil
 	})
-	// Without source writes, reloading from storage drops record origins.
-	// Keep that behavior during a rollback of the record format.
-	if err == nil && s.contextSourceWrites {
-		if checkpoint := turnCheckpoint(ctx); checkpoint != nil {
-			checkpoint.Store(settled)
-		}
+	if err == nil {
+		s.publishTurnCheckpoint(ctx, settled, "settlement")
 	}
 	return err
 }
@@ -308,10 +311,6 @@ func (s *Store) Reject(ctx context.Context, owner Owner, intentID string, failur
 }
 
 func (s *Store) BeginCompaction(ctx context.Context, owner Owner, request IntentPayload, original protocol.Context, preparation *providerrequest.Preparation, policy ProviderAttemptPolicy) (string, []byte, error) {
-	return s.beginCompaction(ctx, owner, request, original, requestPreparationFor(preparation), policy)
-}
-
-func (s *Store) beginCompaction(ctx context.Context, owner Owner, request IntentPayload, original protocol.Context, prepare requestPreparation, policy ProviderAttemptPolicy) (string, []byte, error) {
 	if request.Kind != PendingIntentCompaction || policy.validate() != nil {
 		return "", nil, protocol.ErrInvalid
 	}
@@ -343,7 +342,7 @@ func (s *Store) beginCompaction(ctx context.Context, owner Owner, request Intent
 		if blocking {
 			return &protocol.UnknownEffectError{Reason: "unresolved execution work blocks compaction"}
 		}
-		requestWire, err := request.prepareForInsert(ctx, tx, conversation, prepare, &policy)
+		requestWire, err := request.prepareForInsert(ctx, tx, conversation, preparation, &policy)
 		if err != nil {
 			return err
 		}

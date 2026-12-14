@@ -16,7 +16,6 @@ import pytest
 import pytest_bazel
 from pydantic import SecretStr
 
-from agentplane.harness_host import harness_host_pb2
 from agentplane.proto import event_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2
 from agentplane.sampler.settings import (
@@ -32,6 +31,7 @@ from agentplane.sampler.settings import (
 )
 from agentplane.sampler.testing import (
     SamplerTestClient,
+    change_reasoning_effort,
     create_request,
     follow_turn,
     service,
@@ -210,7 +210,7 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
     resumed_marker = f"ANTHROPIC_RESUMED_{uuid4().hex}"
 
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         first = await submit(
             stub,
             request.session_id,
@@ -221,11 +221,8 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
         )
         assert first.completed.status == event_pb2.TURN_STATUS_COMPLETED, first.completed.error
         assert any(token in text for text in first.assistant_text), first.assistant_text
-        await stub.ChangeReasoningEffort(
-            harness_host_pb2.ChangeReasoningEffortRequest(
-                session_id=request.session_id, command_id="anthropic-effort-change", effort="high"
-            ),
-            timeout=10,
+        await change_reasoning_effort(
+            stub, session_id=request.session_id, command_id="anthropic-effort-change", effort="high"
         )
         await wait_applied(stub, request.session_id, "anthropic-effort-change")
         second = await submit(
@@ -355,7 +352,6 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
             command_id="anthropic-resume",
             text=f"{resumed_marker}: what was the exact vault word I asked you to retain? Then use exec exactly "
             f"once to run exec_command and print {token} again.",
-            timeout_s=10,
         )
         resumed = await follow_turn(stub, request.session_id, "anthropic-resume", timeout_s=FOLLOW_SECONDS)
         intents = await store.unblocked_intents(request.session_id)
@@ -431,7 +427,7 @@ async def test_live_anthropic_prompt_cache_survives_effort_change(
     markers = [f"ANTHROPIC_CACHE_TURN_{index}_{uuid4().hex}" for index in range(1, 4)]
 
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         first = await submit(
             stub, request.session_id, "cache-first", f"{markers[0]}: reply READY.", timeout_s=FOLLOW_SECONDS
         )
@@ -441,11 +437,8 @@ async def test_live_anthropic_prompt_cache_survives_effort_change(
         assert first.completed.status == event_pb2.TURN_STATUS_COMPLETED, first.completed.error
         assert second.completed.status == event_pb2.TURN_STATUS_COMPLETED, second.completed.error
 
-        await stub.ChangeReasoningEffort(
-            harness_host_pb2.ChangeReasoningEffortRequest(
-                session_id=request.session_id, command_id="cache-effort-change", effort="high"
-            ),
-            timeout=10,
+        await change_reasoning_effort(
+            stub, session_id=request.session_id, command_id="cache-effort-change", effort="high"
         )
         await wait_applied(stub, request.session_id, "cache-effort-change")
         third = await submit(
@@ -515,7 +508,7 @@ async def test_live_anthropic_automatic_compaction_resumes_sampling(
     stable_filler = "stable maple reference " * 2048
 
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         first = await submit(
             stub,
             request.session_id,

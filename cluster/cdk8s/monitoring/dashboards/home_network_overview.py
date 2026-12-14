@@ -1,17 +1,22 @@
 """Home network overview dashboard."""
 
-from grafana_foundation_sdk.models import common, dashboard, logs, loki, statetimeline
+from grafana_foundation_sdk.cog.variants import Dataquery
+from grafana_foundation_sdk.models import common, dashboard, logs, loki
 
 from cluster.cdk8s.monitoring.dashboards.foundation import (
     HeaderLink,
     field_override,
-    gateway_error_queries,
     line_style,
     loki_datasource,
     mimir,
     mimir_query,
-    stat_options,
+)
+from cluster.cdk8s.monitoring.dashboards.home_network import (
+    gateway_error_queries,
+    link_timeline,
+    stat_panel,
     up_down_fields,
+    uptime_fields,
 )
 
 _SMOKEPING_SELECTOR = 'job="monitoring/smokeping",target=~"gateway|ovh-ns104952"'
@@ -76,13 +81,25 @@ def _traffic_fields() -> dashboard.FieldConfigSource:
     )
 
 
-def _timeline_options() -> statetimeline.Options:
-    return statetimeline.Options(
-        per_page=None,
-        show_value=common.VisibilityMode.NEVER,
-        row_height=0.8,
-        tooltip=common.VizTooltipOptions(sort=common.SortOrder.NONE),
+def _warning_fields(
+    threshold: float, *, unit: str | None = None, decimals: int | None = None
+) -> dashboard.FieldConfigSource:
+    return dashboard.FieldConfigSource(
+        defaults=dashboard.FieldConfig(
+            unit=unit,
+            decimals=decimals,
+            thresholds=dashboard.ThresholdsConfig(
+                steps=[dashboard.Threshold(color="green"), dashboard.Threshold(value=threshold, color="orange")]
+            ),
+        )
     )
+
+
+def _optics_queries(metric: str, legend: str) -> list[Dataquery]:
+    return [
+        mimir_query(metric, legend=legend).build(),
+        mimir_query(f"{metric}_threshold", legend="{{level}} ({{bound}})", ref_id="B").build(),
+    ]
 
 
 def _optics_fields(unit: str = "dBm") -> dashboard.FieldConfigSource:
@@ -175,17 +192,6 @@ def _probe_episode_starts() -> str:
     )
 
 
-def _uptime_fields() -> dashboard.FieldConfigSource:
-    return dashboard.FieldConfigSource(
-        defaults=dashboard.FieldConfig(
-            unit="s",
-            thresholds=dashboard.ThresholdsConfig(
-                steps=[dashboard.Threshold(color="orange"), dashboard.Threshold(value=3600, color="green")]
-            ),
-        )
-    )
-
-
 def _host_probe_rate(metric: str, source_matcher: str) -> str:
     return f'sum by (target) (rate({metric}{{job="monitoring/smokeping",{source_matcher}}}[5m]))'
 
@@ -213,124 +219,74 @@ def build_dashboard() -> dashboard.Dashboard:
         schema_version=41,
         panels=[
             dashboard.RowPanel(title="Right now", grid_pos=dashboard.GridPos(h=1, w=24), id_val=1),
-            dashboard.Panel(
-                type_val="stat",
-                id_val=2,
-                targets=[
-                    mimir_query(
-                        'min(kube_node_status_condition{condition="Ready",status="true",node=~"wyrm2|optiplex"})',
-                        legend="",
-                    ).build()
-                ],
-                title="Home seen from OVH",
+            stat_panel(
+                2,
+                "Home seen from OVH",
+                mimir_query(
+                    'min(kube_node_status_condition{condition="Ready",status="true",node=~"wyrm2|optiplex"})', legend=""
+                ),
                 description="Both home nodes report Ready to the API server in OVH. Computed by kube-state-metrics in OVH, so this goes Down live during a home outage, unlike the series scraped at home.",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=4, w=4, y=1),
-                options=stat_options(common.BigValueColorMode.BACKGROUND),
                 field_config=up_down_fields(),
             ),
-            dashboard.Panel(
-                type_val="stat",
-                id_val=3,
-                targets=[mimir_query("att_gateway_wan_up", legend="").build()],
-                title="WAN",
+            stat_panel(
+                3,
+                "WAN",
+                mimir_query("att_gateway_wan_up", legend=""),
                 description="The gateway's WAN link (broadband status page).",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=4, w=4, x=4, y=1),
-                options=stat_options(common.BigValueColorMode.BACKGROUND),
                 field_config=up_down_fields(),
             ),
-            dashboard.Panel(
-                type_val="stat",
-                id_val=4,
-                targets=[mimir_query("att_gateway_optical_up", legend="").build()],
-                title="Fiber",
+            stat_panel(
+                4,
+                "Fiber",
+                mimir_query("att_gateway_optical_up", legend=""),
                 description="The gateway's optical link (fiber status page).",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=4, w=4, x=8, y=1),
-                options=stat_options(common.BigValueColorMode.BACKGROUND),
                 field_config=up_down_fields(),
             ),
-            dashboard.Panel(
-                type_val="stat",
-                id_val=5,
-                targets=[mimir_query("att_gateway_uptime_seconds", legend="").build()],
-                title="Gateway uptime",
+            stat_panel(
+                5,
+                "Gateway uptime",
+                mimir_query("att_gateway_uptime_seconds", legend=""),
                 description="Time since the gateway last booted.",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=4, w=4, x=12, y=1),
-                options=stat_options(common.BigValueColorMode.BACKGROUND),
-                field_config=_uptime_fields(),
+                field_config=uptime_fields(),
             ),
-            dashboard.Panel(
-                type_val="stat",
-                id_val=6,
-                targets=[mimir_query("resets((max(att_gateway_uptime_seconds))[7d:1m])", legend="").instant().build()],
-                title="Gateway reboots (7d)",
+            stat_panel(
+                6,
+                "Gateway reboots (7d)",
+                mimir_query("resets((max(att_gateway_uptime_seconds))[7d:1m])", legend="").instant(),
                 description="Observed decreases in the gateway's uptime in the last 7 days, sampled each minute. Gaps can hide reboots.",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=4, w=4, x=16, y=1),
-                options=stat_options(common.BigValueColorMode.BACKGROUND),
-                field_config=dashboard.FieldConfigSource(
-                    defaults=dashboard.FieldConfig(
-                        decimals=0,
-                        thresholds=dashboard.ThresholdsConfig(
-                            steps=[dashboard.Threshold(color="green"), dashboard.Threshold(value=1, color="orange")]
-                        ),
-                    )
-                ),
+                field_config=_warning_fields(1, decimals=0),
             ),
-            dashboard.Panel(
-                type_val="stat",
-                id_val=7,
-                targets=[
-                    mimir_query(
-                        f"max(max by (node) ({_ALLOY_DELAY} * on (pod) group_left (node) {_HOME_ALLOY_PODS}))",
-                        legend="",
-                    ).build()
-                ],
-                title="Home metrics backlog",
-                description="Largest delay between the newest sample a home Alloy has collected and the newest it has delivered to Mimir. Grows while home is cut off, drains after it reconnects.",
-                datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=4, w=4, x=20, y=1),
-                options=stat_options(common.BigValueColorMode.BACKGROUND),
-                field_config=dashboard.FieldConfigSource(
-                    defaults=dashboard.FieldConfig(
-                        unit="s",
-                        thresholds=dashboard.ThresholdsConfig(
-                            steps=[dashboard.Threshold(color="green"), dashboard.Threshold(value=300, color="orange")]
-                        ),
-                    )
+            stat_panel(
+                7,
+                "Home metrics backlog",
+                mimir_query(
+                    f"max(max by (node) ({_ALLOY_DELAY} * on (pod) group_left (node) {_HOME_ALLOY_PODS}))", legend=""
                 ),
+                description="Largest delay between the newest sample a home Alloy has collected and the newest it has delivered to Mimir. Grows while home is cut off, drains after it reconnects.",
+                grid_pos=dashboard.GridPos(h=4, w=4, x=20, y=1),
+                field_config=_warning_fields(300, unit="s"),
             ),
             dashboard.RowPanel(title="Connectivity", grid_pos=dashboard.GridPos(h=1, w=24, y=5), id_val=8),
-            dashboard.Panel(
-                type_val="state-timeline",
-                id_val=9,
-                targets=[
-                    mimir_query(expr, legend=legend, ref_id=chr(ord("A") + index)).build()
-                    for index, (expr, legend) in enumerate(
-                        (
-                            ("min(att_gateway_wan_up)", "Gateway WAN"),
-                            ("min(att_gateway_optical_up)", "Gateway fiber"),
-                            ("min(att_gateway_scrape_success)", "Gateway status pages readable"),
-                            (
-                                'max by (node) (kube_node_status_condition{condition="Ready",status="true",node=~"wyrm2|optiplex"})',
-                                "{{node}} Ready (seen from OVH)",
-                            ),
-                            (
-                                'up{job="kubelet",metrics_path="/metrics",node=~"wyrm2|optiplex"}',
-                                "{{node}} kubelet scraped",
-                            ),
-                        )
-                    )
-                ],
-                title="Home connectivity timeline",
+            link_timeline(
+                9,
+                "Home connectivity timeline",
+                (
+                    ("min(att_gateway_wan_up)", "Gateway WAN"),
+                    ("min(att_gateway_optical_up)", "Gateway fiber"),
+                    ("min(att_gateway_scrape_success)", "Gateway status pages readable"),
+                    (
+                        'max by (node) (kube_node_status_condition{condition="Ready",status="true",node=~"wyrm2|optiplex"})',
+                        "{{node}} Ready (seen from OVH)",
+                    ),
+                    ('up{job="kubelet",metrics_path="/metrics",node=~"wyrm2|optiplex"}', "{{node}} kubelet scraped"),
+                ),
                 description="Each row is one link or node over time. Gateway link queries combine exporter pod identities so replacements do not add rows; overlapping reports show Down if either reports Down. A blank stretch means Mimir has no samples for it: home was unreachable and the data was not (or not yet) replayed from a home buffer. The OVH-side Ready rows go Down during an outage; the rows scraped at home show what home itself saw once their buffer is replayed.",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=8, w=24, y=6),
-                options=_timeline_options(),
-                field_config=up_down_fields(timeline=True),
             ),
             dashboard.Panel(
                 type_val="timeseries",
@@ -530,12 +486,7 @@ def build_dashboard() -> dashboard.Dashboard:
             dashboard.Panel(
                 type_val="timeseries",
                 id_val=13,
-                targets=[
-                    mimir_query("att_gateway_optical_rx_power_dbm", legend="Rx power").build(),
-                    mimir_query(
-                        "att_gateway_optical_rx_power_dbm_threshold", legend="{{level}} ({{bound}})", ref_id="B"
-                    ).build(),
-                ],
+                targets=_optics_queries("att_gateway_optical_rx_power_dbm", "Rx power"),
                 title="Fiber Rx power",
                 description="Optical power the gateway receives from the fiber, against the gateway's own warning and alarm bounds. A slow drift toward the low bound points at the fiber or a connector.",
                 datasource=mimir(),
@@ -545,12 +496,7 @@ def build_dashboard() -> dashboard.Dashboard:
             dashboard.Panel(
                 type_val="timeseries",
                 id_val=14,
-                targets=[
-                    mimir_query("att_gateway_optical_tx_power_dbm", legend="Tx power").build(),
-                    mimir_query(
-                        "att_gateway_optical_tx_power_dbm_threshold", legend="{{level}} ({{bound}})", ref_id="B"
-                    ).build(),
-                ],
+                targets=_optics_queries("att_gateway_optical_tx_power_dbm", "Tx power"),
                 title="Fiber Tx power",
                 description="Optical power the gateway transmits, against its warning and alarm bounds.",
                 datasource=mimir(),
@@ -560,12 +506,7 @@ def build_dashboard() -> dashboard.Dashboard:
             dashboard.Panel(
                 type_val="timeseries",
                 id_val=15,
-                targets=[
-                    mimir_query("att_gateway_optical_temperature_celsius", legend="Temperature").build(),
-                    mimir_query(
-                        "att_gateway_optical_temperature_celsius_threshold", legend="{{level}} ({{bound}})", ref_id="B"
-                    ).build(),
-                ],
+                targets=_optics_queries("att_gateway_optical_temperature_celsius", "Temperature"),
                 title="Optics temperature",
                 description="Temperature of the gateway's optical module, against its warning and alarm bounds.",
                 datasource=mimir(),
@@ -592,16 +533,12 @@ def build_dashboard() -> dashboard.Dashboard:
                 grid_pos=dashboard.GridPos(h=8, w=6, x=6, y=79),
                 field_config=_line_fields(),
             ),
-            dashboard.Panel(
-                type_val="state-timeline",
-                id_val=18,
-                targets=[mimir_query("att_gateway_lan_port_up", legend="Port {{port}}").build()],
-                title="Gateway LAN ports",
+            link_timeline(
+                18,
+                "Gateway LAN ports",
+                [("att_gateway_lan_port_up", "Port {{port}}")],
                 description="Link state of each gateway LAN port. Port 1 is the uplink to the home switch.",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=8, w=6, x=12, y=79),
-                options=_timeline_options(),
-                field_config=up_down_fields(timeline=True),
             ),
             dashboard.Panel(
                 type_val="timeseries",
@@ -629,105 +566,65 @@ def build_dashboard() -> dashboard.Dashboard:
                 grid_pos=dashboard.GridPos(h=6, y=87),
                 field_config=_line_fields(),
             ),
-            dashboard.Panel(
-                type_val="stat",
-                id_val=21,
-                targets=[mimir_query("att_gateway_speedtest_throughput_bps", legend="{{direction}}").build()],
-                title="Speed test throughput",
+            stat_panel(
+                21,
+                "Speed test throughput",
+                mimir_query("att_gateway_speedtest_throughput_bps", legend="{{direction}}"),
                 description="Result of the gateway's latest successful speed test to AT&T, protocol overhead included.",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=6, w=4, x=12, y=87),
-                options=stat_options(common.BigValueColorMode.NONE),
+                color_mode=common.BigValueColorMode.NONE,
                 field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="bps")),
             ),
-            dashboard.Panel(
-                type_val="stat",
-                id_val=22,
-                targets=[mimir_query("att_gateway_speedtest_latency_seconds", legend="{{direction}}").build()],
-                title="Speed test latency",
+            stat_panel(
+                22,
+                "Speed test latency",
+                mimir_query("att_gateway_speedtest_latency_seconds", legend="{{direction}}"),
                 description="Average round-trip latency during the latest successful speed test.",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=6, w=4, x=16, y=87),
-                options=stat_options(common.BigValueColorMode.NONE),
+                color_mode=common.BigValueColorMode.NONE,
                 field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="s")),
             ),
-            dashboard.Panel(
-                type_val="stat",
-                id_val=23,
-                targets=[
-                    mimir_query(
-                        "att_gateway_speedtest_completed_timestamp_seconds * 1000", legend="{{direction}}"
-                    ).build()
-                ],
-                title="Speed test ran",
+            stat_panel(
+                23,
+                "Speed test ran",
+                mimir_query("att_gateway_speedtest_completed_timestamp_seconds * 1000", legend="{{direction}}"),
                 description="When the latest successful speed test in each direction completed.",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=6, w=4, x=20, y=87),
-                options=stat_options(common.BigValueColorMode.NONE),
+                color_mode=common.BigValueColorMode.NONE,
                 field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="dateTimeFromNow")),
             ),
             dashboard.RowPanel(title="Switch (CRS310)", grid_pos=dashboard.GridPos(h=1, w=24, y=93), id_val=24),
-            dashboard.Panel(
-                type_val="stat",
-                id_val=25,
-                targets=[
-                    mimir_query(
-                        f"(max(mktxp_system_uptime{{{_SWITCH}}}) > bool 0) or on () vector(0)", legend=""
-                    ).build()
-                ],
-                title="Switch reachable",
+            stat_panel(
+                25,
+                "Switch reachable",
+                mimir_query(f"(max(mktxp_system_uptime{{{_SWITCH}}}) > bool 0) or on () vector(0)", legend=""),
                 description="The switch answers the exporter's API queries. mktxp keeps serving its own metrics while the switch is unreachable, so this checks for switch data rather than the scrape.",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=4, w=6, y=94),
-                options=stat_options(common.BigValueColorMode.BACKGROUND),
                 field_config=up_down_fields(),
             ),
-            dashboard.Panel(
-                type_val="stat",
-                id_val=26,
-                targets=[mimir_query(f"max(mktxp_system_uptime{{{_SWITCH}}})", legend="").build()],
-                title="Switch uptime",
+            stat_panel(
+                26,
+                "Switch uptime",
+                mimir_query(f"max(mktxp_system_uptime{{{_SWITCH}}})", legend=""),
                 description="Time since the switch last booted.",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=4, w=6, x=6, y=94),
-                options=stat_options(common.BigValueColorMode.BACKGROUND),
-                field_config=_uptime_fields(),
+                field_config=uptime_fields(),
             ),
-            dashboard.Panel(
-                type_val="stat",
-                id_val=27,
-                targets=[mimir_query(f"max(mktxp_system_cpu_load{{{_SWITCH}}})", legend="").build()],
-                title="Switch CPU load",
+            stat_panel(
+                27,
+                "Switch CPU load",
+                mimir_query(f"max(mktxp_system_cpu_load{{{_SWITCH}}})", legend=""),
                 description="",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=4, w=6, x=12, y=94),
-                options=stat_options(common.BigValueColorMode.BACKGROUND),
-                field_config=dashboard.FieldConfigSource(
-                    defaults=dashboard.FieldConfig(
-                        unit="percent",
-                        thresholds=dashboard.ThresholdsConfig(
-                            steps=[dashboard.Threshold(color="green"), dashboard.Threshold(value=80, color="orange")]
-                        ),
-                    )
-                ),
+                field_config=_warning_fields(80, unit="percent"),
             ),
-            dashboard.Panel(
-                type_val="stat",
-                id_val=28,
-                targets=[mimir_query(f"max(mktxp_system_cpu_temperature{{{_SWITCH}}})", legend="").build()],
-                title="Switch CPU temperature",
+            stat_panel(
+                28,
+                "Switch CPU temperature",
+                mimir_query(f"max(mktxp_system_cpu_temperature{{{_SWITCH}}})", legend=""),
                 description="",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=4, w=6, x=18, y=94),
-                options=stat_options(common.BigValueColorMode.BACKGROUND),
-                field_config=dashboard.FieldConfigSource(
-                    defaults=dashboard.FieldConfig(
-                        unit="celsius",
-                        thresholds=dashboard.ThresholdsConfig(
-                            steps=[dashboard.Threshold(color="green"), dashboard.Threshold(value=70, color="orange")]
-                        ),
-                    )
-                ),
+                field_config=_warning_fields(70, unit="celsius"),
             ),
             dashboard.Panel(
                 type_val="timeseries",
@@ -767,20 +664,12 @@ def build_dashboard() -> dashboard.Dashboard:
                 grid_pos=dashboard.GridPos(h=8, w=6, x=18, y=98),
                 field_config=_line_fields(),
             ),
-            dashboard.Panel(
-                type_val="state-timeline",
-                id_val=32,
-                targets=[
-                    mimir_query(
-                        f'max by (name) (mktxp_interface_running{{{_SWITCH},name=~"ether.*|sfp.*"}})', legend="{{name}}"
-                    ).build()
-                ],
-                title="Switch port links",
+            link_timeline(
+                32,
+                "Switch port links",
+                [(f'max by (name) (mktxp_interface_running{{{_SWITCH},name=~"ether.*|sfp.*"}})', "{{name}}")],
                 description="Link state of each switch port.",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=8, y=106),
-                options=_timeline_options(),
-                field_config=up_down_fields(timeline=True),
             ),
             dashboard.Panel(
                 type_val="timeseries",

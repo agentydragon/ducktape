@@ -6,15 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
@@ -23,7 +21,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 // providerTimeout bounds the decision provider at admission: a GitHub lookup that has not answered
@@ -132,25 +129,14 @@ func submission(request *action_servicepb.SubmitActionRequestRequest) (store.Act
 }
 
 func (s *Service) executionProfile(definition catalog.ActionDefinition, requestedID *string) (*executionprofile.Profile, error) {
-	if definition.AllowedProfiles == nil {
-		if requestedID != nil {
-			return nil, invalidRequest("this Action does not accept an execution profile")
-		}
+	id, err := executionprofile.SelectID(definition.AllowedProfiles, requestedID)
+	if err != nil {
+		return nil, invalidRequest("%s", err)
+	}
+	if id == nil {
 		return nil, nil
 	}
-	if requestedID == nil {
-		if len(definition.AllowedProfiles) != 1 {
-			return nil, invalidRequest("choose an execution_profile_id from: %s", strings.Join(definition.AllowedProfiles, ", "))
-		}
-		requestedID = &definition.AllowedProfiles[0]
-	}
-	if *requestedID == "" {
-		return nil, invalidRequest("execution_profile_id must not be empty")
-	}
-	if !slices.Contains(definition.AllowedProfiles, *requestedID) {
-		return nil, invalidRequest("execution profile is not allowed for this Action; choose from: %s", strings.Join(definition.AllowedProfiles, ", "))
-	}
-	profile, found := s.catalog.Profile(*requestedID)
+	profile, found := s.catalog.Profile(*id)
 	if !found {
 		return nil, status.Error(codes.Unavailable, "the selected execution profile is no longer configured")
 	}
@@ -187,7 +173,7 @@ func policySubject(owner store.Owner) reader.Subject {
 	case store.CallerPrincipal:
 		return reader.ServiceAccount{Namespace: owner.Account.Namespace, Name: owner.Account.Name}
 	case store.IdentityPrincipal:
-		return reader.Identity{Name: owner.Identity.Name, UID: types.UID(owner.Identity.UID)}
+		return reader.Identity(owner.Identity)
 	default:
 		panic(fmt.Sprintf("unknown owner %T", owner))
 	}

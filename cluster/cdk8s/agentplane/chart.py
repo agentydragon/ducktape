@@ -33,6 +33,7 @@ from cluster.cdk8s.agentplane import (
     environment_service,
     environment_vm,
     frontend,
+    guest_contract,
     history_service,
     launcher_relay,
     llm_ingress,
@@ -196,7 +197,7 @@ def environment_chart(
             data=environment_guest.guest_config_data(
                 env,
                 gateway=launcher_relay.GUEST_GATEWAY,
-                block_devices=("/dev/disk/by-id/virtio-workspace",),
+                guest_contract=guest_contract.KUBEVIRT,
                 codex_config_values=PRODUCTION_CONFIG,
             ),
         )

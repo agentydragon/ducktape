@@ -6,9 +6,10 @@ from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitorSpecEnd
 
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
-_PODS = Pods(namespace="test-namespace", labels=(("app.kubernetes.io/name", "test-app"),))
 # A Helm chart's shape: Service port 80 in front of Pods listening on 8080.
-_SERVICE = ServiceRef(name="test-app", port=Port(name="http", number=80), pods=_PODS, target_port=8080)
+_SERVICE = ServiceRef.for_app(
+    namespace="test-namespace", name="test-app", port=Port(name="http", number=80), target_port=8080
+)
 
 
 def test_client_addresses_dial_the_service_port() -> None:

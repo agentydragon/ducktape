@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Runtime.Web.Startup
+public import EsmSplit.CoreJS.Runtime.Web.Window.Bindings
 public import EsmSplit.CoreJS.Runtime.Web.Window.Environment
 public import EsmSplit.CoreJS.Runtime.Web.Window.Premises
 public import Lean.Data.Json
@@ -90,10 +91,10 @@ private def parsePresence (json : Json) : Except String (List (String × Bool)) 
     let present ← value.getBool?.mapError fun error => s!"{name}: {error}"
     return (name, present)
 
-private def parseWindowPresence (json : Json) : Except String (List (String × Bool)) := do
+private def parseProfilePresence (owner : String) (json : Json) : Except String (List (String × Bool)) := do
   let members ← parsePresence json
   for (name, present) in members do
-    let known := (HostPremises.windowStartup.refs.lookup (.property "window" name)).isSome
+    let known := (HostPremises.windowStartup.refs.lookup (.property owner name)).isSome
     if known && !present then throw s!"{name}: present in the Window profile"
   return members
 
@@ -113,8 +114,15 @@ private def parseClipboard (json : Json) : Except String ClipboardFeatures := do
     item := ← optionalField path json "item" Json.getBool?
     toBlob := ← optionalField path json "toBlob" Json.getBool? }
 
+private def parseStringCompilation (json : Json) : Except String Startup.StringCompilation := do
+  match ← json.getStr? with
+  | "allowed" => pure .allowed
+  | "blocked" => pure .blocked
+  | other => throw s!"expected \"allowed\" or \"blocked\", got {repr other}"
+
 private def parseFeatures (json : Json) : Except String WindowEnvironment := do
-  checkFields "features" ["workerType", "clipboard", "topLevel", "windowPresence", "openFilePicker", "outsideEvent"] json
+  checkFields "features" ["workerType", "clipboard", "topLevel", "windowPresence", "openFilePicker", "outsideEvent",
+    "stringCompilation"] json
   let workerType ← optionalField "features" json "workerType" fun value => do
     let text ← value.getStr?
     let some tag := TypeofTag.ofText? text | throw s!"invalid ECMAScript typeof result {repr text}"
@@ -123,12 +131,15 @@ private def parseFeatures (json : Json) : Except String WindowEnvironment := do
   let topLevel ← optionalField "features" json "topLevel" Json.getBool?
   let openFilePicker ← optionalField "features" json "openFilePicker" Json.getBool?
   let outsideEvent ← optionalField "features" json "outsideEvent" Json.getBool?
-  let presence ← optionalField "features" json "windowPresence" parseWindowPresence
+  let presence ← optionalField "features" json "windowPresence" (parseProfilePresence "window")
   if topLevel.isSome && (presence.getD []).lookup "top" == some false then
     throw "features.windowPresence.top: present when features.topLevel is specified"
   if let (some picker, some present) := (openFilePicker, (presence.getD []).lookup "showOpenFilePicker") then
     unless picker == present do
       throw "features.windowPresence.showOpenFilePicker: conflicts with features.openFilePicker"
+  if let (some item, some present) := (clipboard.bind (·.item), (presence.getD []).lookup "ClipboardItem") then
+    unless item == present do
+      throw "features.windowPresence.ClipboardItem: conflicts with features.clipboard.item"
   return {
     workerType := workerType
     clipboard
@@ -142,12 +153,16 @@ private def parseDom (window : WindowEnvironment) (json : Json) : Except String 
   let interfaces ← optionalField "dom" json "windowInterfaces" fun value => do
     (← value.getArr?).toList.mapM Json.getStr?
   let interfaces := interfaces.getD []
+  let features := window.specialize World.probe
   for name in interfaces do
-    if window.windowPresence.lookup name == some false then
-      throw s!"dom.windowInterfaces: {name} conflicts with features.windowPresence"
+    if let some (false, _) := features.hostIn "window" name features.init then
+      throw s!"dom.windowInterfaces: {name} conflicts with features.windowPresence or a feature probe"
+    if let some tag := window.premises.typeofBindings.lookup name then
+      unless tag == .function do
+        throw s!"dom.windowInterfaces: {name} conflicts with the declared global type"
     if HostPremises.windowStartup.typeofIdentities.lookup name == some .object then
       throw s!"dom.windowInterfaces: {name} is an object in the Window profile"
-  let document ← optionalField "dom" json "documentPresence" parsePresence
+  let document ← optionalField "dom" json "documentPresence" (parseProfilePresence "document")
   let inlineStyle ← optionalField "dom" json "inlineStylePresence" parsePresence
   let nativeReplaceChildren ← optionalField "dom" json "nativeReplaceChildren" Json.getBool?
   return {
@@ -213,8 +228,8 @@ private def parseExpandos (root : Option String) (json : Json) : Except String (
   for item in ← json.getArr? do
     checkFields "startup.expandos[]" ["owner", "key", "kind"] item
     let owner ← item.getObjValAs? String "owner"
-    unless owner == "document" || (owner == "root" && root.isSome) do
-      throw "an expando owner must be the document or the declared root"
+    unless owner == "window" || owner == "document" || (owner == "root" && root.isSome) do
+      throw "an expando owner must be the Window, the document or the declared root"
     let key ← item.getObjValAs? String "key"
     unless key.startsWith "_" && key != "__proto__" do
       throw "expected an application expando key beginning with _"
@@ -228,7 +243,8 @@ private def parseExpandos (root : Option String) (json : Json) : Except String (
     expandos := ⟨owner, key, kind⟩ :: expandos
   return expandos.reverse
 
-private def parseStartup (dom : DOM.Features) (json : Json) : Except String (Startup.Config × StartupReplay) := do
+private def parseStartup (window : WindowEnvironment) (dom : DOM.Features) (json : Json) :
+    Except String (Startup.Config × StartupReplay) := do
   let path := "startup"
   checkFields path ["random", "now", "numberFormatting", "arraySorts", "rootId", "windowStrings", "windowUndefined",
     "undefinedGlobals", "expandos", "errorRealm", "recordListenerArguments", "numericTupleSort"] json
@@ -240,7 +256,17 @@ private def parseStartup (dom : DOM.Features) (json : Json) : Except String (Sta
   let windowStrings ← optionalField path json "windowStrings" fun value => do
     (← value.getObj?).toList.mapM fun (key, value) => do
       return (("window", key), Primitive.str (← value.getStr?))
+  -- A negative 'in' rules out inherited values too. An undefined read
+  -- alone is consistent with either presence or absence.
+  let features := window.specialize World.probe
+  for ((owner, key), _) in windowStrings.getD [] do
+    if let some (false, _) := features.hostIn owner key features.init then
+      throw s!"startup.windowStrings: {key} is absent from Window"
   let windowUndefined ← optionalField path json "windowUndefined" stringList
+  -- The direct host reference would otherwise mask the string value.
+  for key in windowUndefined.getD [] do
+    if ((windowStrings.getD []).lookup ("window", key)).isSome then
+      throw s!"startup.windowUndefined: {key} also has a value in startup.windowStrings"
   let undefinedGlobals ← optionalField path json "undefinedGlobals" stringList
   let expandos ← optionalField path json "expandos" (parseExpandos root)
   let recordListenerArguments ← optionalField path json "recordListenerArguments" Json.getBool?
@@ -251,6 +277,57 @@ private def parseStartup (dom : DOM.Features) (json : Json) : Except String (Sta
     readOnlyValues := windowStrings.getD [], undefinedGlobals := undefinedGlobals.getD []
     expandos := expandos.getD []
     recordListenerArguments := recordListenerArguments.getD false }, replay)
+
+/-- The Window profile supplies the standard modeled startup identities. Values
+for optional observations come from the deployment. -/
+@[expose] def WindowDeployment.world (deployment : WindowDeployment) : World :=
+  deployment.window.specialize (HostPremises.windowStartup.specialize (Startup.worldWith deployment.startup deployment.replay.services))
+
+/-- Compare the promised observations with the Window before applying them.
+An incompatible initial answer refutes a promise. Agreement or missing evidence
+does not establish stability: the promise remains an explicit assumption. -/
+def WindowDeployment.checkPromises (deployment : WindowDeployment) (facts : HostPremises) :
+    Except String Unit := do
+  let w := deployment.world
+  -- A promise is a stable read; an expando changes when written.
+  let expando := fun owner key => deployment.startup.expandos.any fun e => e.owner == owner && e.key == key
+  for (ref, _) in facts.refs do
+    match ref with
+    | .property owner key =>
+      if expando owner key then throw s!"host promise contradicts deployment: {owner}.{key} is an expando"
+    | .binding name =>
+      if expando "window" name then throw s!"host promise contradicts deployment: {name} is a Window expando"
+    | .importMeta _ => pure ()
+  for (name, _) in facts.typeofBindings do
+    if expando "window" name then throw s!"host promise contradicts deployment: typeof {name} reads a Window expando"
+  for (name, tag) in facts.typeofBindings do
+    let conflict := s!"host promise contradicts deployment: typeof {name}"
+    if let some (.ret (.str actual), _) := w.globalTypeof name w.init then
+      unless actual == JSString.text tag.text do throw conflict
+    if let some (value, _) := w.hostRef (.binding name) w.init then
+      if (value.typeof? w.hostTypeof).any (· != tag.text) then throw conflict
+  for (identity, tag) in facts.typeofIdentities do
+    if (w.hostTypeof identity).any (· != tag.text) then
+      throw s!"host promise contradicts deployment: typeof host value {identity}"
+  for (ref, expected) in facts.refs do
+    if let some (answer, _) := w.observeRef ref w.init then
+      let agrees := match answer with
+        | .inl actual => actual == expected
+        | .inr (.prim actual) => actual.val == expected.val
+        | _ => false
+      unless agrees do
+        let key := match ref with
+          | .binding name => name
+          | .property owner key => owner ++ "." ++ key
+          | .importMeta key => "import.meta." ++ key
+        throw s!"host promise contradicts deployment: {key}"
+    if let .binding name := ref then
+      if let some (.ret (.str actual), _) := w.globalTypeof name w.init then
+        if (expected.typeof? w.hostTypeof).any (fun tag => JSString.text tag != actual) then
+          throw s!"host promise contradicts deployment: typeof {name}"
+    if let .property owner key := ref then
+      if expected != .undef && (w.hostIn owner key w.init).map Prod.fst == some false then
+        throw s!"host promise contradicts deployment: {owner}.{key} is absent"
 
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom", "startup"] json
@@ -265,17 +342,53 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
     return ratio.toBits
   let navigator ← optionalField "deployment" json "navigator" parseNavigator
   let features ← optionalField "deployment" json "features" parseFeatures
+  let stringCompilation ← match json.getObjVal? "features" with
+    | .ok features => optionalField "features" features "stringCompilation" parseStringCompilation
+    | .error _ => pure none
   let window := { features.getD {} with origin, devicePixelRatioBits, navigator := navigator.getD {} }
   let dom ← optionalField "deployment" json "dom" (parseDom window)
   let dom := dom.getD {}
-  let startup ← optionalField "deployment" json "startup" (parseStartup dom)
+  let startup ← optionalField "deployment" json "startup" (parseStartup window dom)
   let (config, replay) := startup.getD ({dom}, {})
-  return {json, startup := config, replay, checkStartup := startup.isSome, window}
-
-/-- The Window profile supplies the standard modeled startup identities. Values
-for optional observations come from the deployment. -/
-@[expose] def WindowDeployment.world (deployment : WindowDeployment) : World :=
-  deployment.window.specialize (HostPremises.windowStartup.specialize (Startup.worldWith deployment.startup deployment.replay.services))
+  let config := {config with stringCompilation}
+  let deployment : WindowDeployment := {json, startup := config, replay, checkStartup := startup.isSome, window}
+  -- Check the composed world: profile, feature and DOM answers can mask
+  -- startup data even when the two startup maps are disjoint.
+  -- A Window expando is also a global property: a fixed observation of the
+  -- same name would not see a write.
+  for e in config.expandos do
+    if e.owner == "window" && ((window.windowPresence.lookup e.key).isSome ||
+        config.undefinedGlobals.contains e.key || (config.readOnlyRefs.lookup (.property "window" e.key)).isSome ||
+        (config.readOnlyValues.lookup ("window", e.key)).isSome) then
+      throw s!"startup.expandos: window.{e.key} is also a fixed Window observation"
+  let w := deployment.world
+  for (name, present) in window.windowPresence do
+    if !present then
+      if let some (value, _) := w.hostRef (.property "window" name) w.init then
+        unless value == .undef do
+          throw s!"features.windowPresence.{name}: conflicts with the deployed Window value"
+  for (ref, expected) in config.readOnlyRefs do
+    let .property _ key := ref | throw "expected a Window property"
+    unless (w.hostRef ref w.init).map Prod.fst == some expected do
+      throw s!"startup.windowUndefined: {key} conflicts with the deployed Window value"
+  for ((owner, key), expected) in config.readOnlyValues do
+    let observed := w.observeRef (.property owner key) w.init
+    unless observed.any (fun
+        | (.inr (.prim actual), _) => actual == expected
+        | _ => false) do
+      throw s!"startup.windowStrings: {key} conflicts with the deployed Window value"
+  -- A typeof-only observation need not supply a direct read. But it cannot
+  -- contradict a value already available in the initial Window world.
+  let initial := initialState deployment.world 1 []
+  for name in config.undefinedGlobals do
+    if let some tag := window.premises.typeofBindings.lookup name then
+      unless tag == .undefined do
+        throw s!"startup.undefinedGlobals: {name} conflicts with the declared global type"
+    match (Startup.Bindings.ambient []).read (callFn 0) ⟨[], .undef, none⟩ name initial with
+    | .ok .undef _ | .unknown (.unansweredHostRef _) _ => pure ()
+    | .ok _ _ => throw s!"startup.undefinedGlobals: {name} has a non-undefined startup binding"
+    | _ => throw s!"startup.undefinedGlobals: could not check {name}"
+  return deployment
 
 end EsmSplit.Approaches.Operations
 

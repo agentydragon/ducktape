@@ -9,7 +9,8 @@
 //! `cases/realizability/top_level_await_is_rejected`.
 
 use debundle_e2e_support::{
-    FixtureOpts, Member, assert_entry_output, binding_members, logical_module, run_fixture,
+    AdmissionCheck, FixtureOpts, Member, assert_entry_output, binding_members, logical_module,
+    run_fixture,
 };
 
 #[test]
@@ -51,7 +52,7 @@ export { A };
 "#,
             vec![logical_module("mod_x", &[Member::new("A")])],
         )
-        .with_admission_overrides(&["a1_eval"]),
+        .with_admission_overrides(&[AdmissionCheck::A1Eval]),
     );
     let notices: Vec<&str> = fixture
         .stderr
@@ -79,7 +80,7 @@ export { A };
 "#,
             vec![logical_module("mod_x", &[Member::new("A")])],
         )
-        .with_admission_overrides(&["a5_import_meta"]),
+        .with_admission_overrides(&[AdmissionCheck::A5ImportMeta]),
     );
     assert!(
         fixture

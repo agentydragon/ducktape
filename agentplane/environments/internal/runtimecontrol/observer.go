@@ -9,7 +9,6 @@ import (
 	"time"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
-	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -57,13 +56,10 @@ func (w RuntimeWatcher) Watch(
 		return fmt.Errorf("configure Environment Runtime transport: %w", err)
 	}
 	target := net.JoinHostPort(pod.Status.PodIP, strconv.Itoa(sandboxapi.EnvironmentRuntimeServicePort))
-	conn, err := grpc.NewClient(
-		target,
-		grpc.WithTransportCredentials(credentials),
+	conn, err := grpc.NewClient(target, observability.GRPCClientOptions(credentials,
 		grpc.WithNoProxy(),
 		grpc.WithDisableRetry(),
-		observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(),
-	)
+	)...)
 	if err != nil {
 		return fmt.Errorf("create Environment Runtime connection: %w", err)
 	}

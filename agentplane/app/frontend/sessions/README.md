@@ -23,10 +23,9 @@ Electric. `thread_cards.tsx` renders bodies and cards, while `thread_evidence.ts
 owns their lazy evidence paging. History rows, local commands, Thread
 status, title, chronological debug, Thread API calls, and the shell's shared Thread listing stream belong to this feature. The Session create/get/rejection and identity inventory helpers live in `session_client.ts`; the harness behavior and model catalog helpers live alongside the Thread UI because that UI owns their consumers. The sidebar shell lives in `../shell/`; HTTP transport lives in `../transport/`, and the Sandbox status model lives in `../sandboxes/sandbox_status.ts`. Generic transcript rendering lives in `util/frontend/transcript`.
 
-The Bazel targets live in `BUILD.bazel`. Import icons through [the shared UI module](../ui/icons.tsx). The feature
-extractions do not change the thread sync or scrolling contracts; see `../SPEC.md` for reader-facing scroll
-guarantees, `scrolling_verification.md` for engineering checks, and
-`../../../docs/thread_view_sync.md` for sync design.
+The Bazel targets live in `BUILD.bazel`. Import icons through [the shared UI module](../ui/icons.tsx).
+See the [scrolling guarantees](../SPEC.md#thread-history-scrolling),
+[verification guide](scrolling_verification.md) and [sync design](../../../docs/thread_view_sync.md).
 
 ## Disclosure layout ownership
 

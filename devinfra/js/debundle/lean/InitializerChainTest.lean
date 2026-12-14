@@ -39,7 +39,7 @@ public def main : IO Unit := do
   let some ⟨secondChecked⟩ := checkLinkedInitializer? secondPair ["entry.mjs"] 4 5 |
     throw (IO.userError "could not check the second extraction against the first")
   let _chain :=
-    ((InitializerChain.ofLayout (Strength.Holds.refl .runs (fun _ => True) original)).add firstChecked).add
+    ((InitializerChain.ofLayout (Strength.Holds.refl .allOutcomes (fun _ => True) original)).add firstChecked).add
       secondChecked
   let _exports : PreservesOriginalExports original final ["entry.mjs"] :=
     PreservesOriginalExports.trans firstChecked.originalExports secondChecked.originalExports firstPair.after

@@ -619,8 +619,8 @@ func TestRepackSplitBlockPreservesPendingSamplingProjection(t *testing.T) {
 	if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
 		t.Fatal(err)
 	}
-	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
-	intentID, _, err := store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
+	intentID, _, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,7 +9,6 @@ import pytest_bazel
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
-from testcontainers.postgres import PostgresContainer
 
 from testing.postgres import (
     DatabaseClones,
@@ -44,10 +43,11 @@ def test_database_names_are_safe_unique_and_deterministic() -> None:
 
 
 @pytest.fixture(scope="module")
-def admin_url(postgres_container: PostgresContainer) -> str:
+def admin_url(postgres_admin_url: str) -> str:
     return (
-        f"postgresql+psycopg://postgres:postgres@{postgres_container.get_container_host_ip()}"
-        f":{postgres_container.get_exposed_port(5432)}/postgres?application_name=postgres-template-helper"
+        make_url(postgres_admin_url)
+        .update_query_dict({"application_name": "postgres-template-helper"})
+        .render_as_string(hide_password=False)
     )
 
 

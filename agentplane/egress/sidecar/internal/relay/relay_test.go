@@ -10,7 +10,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 )
 
 const (
@@ -74,10 +74,7 @@ func startTestCentralProxy(t *testing.T) *testCentralProxy {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	proxy := &testCentralProxy{
 		listener:   tls.NewListener(listener, security),
 		client:     ca.IssueWithUsage(t, peer, x509.ExtKeyUsageClientAuth),
@@ -274,10 +271,7 @@ func testSidecarConfig(proxyAddress string, svid peertls.Config) config {
 
 func serveTestSidecar(t *testing.T, s *sidecar, middleware ...func(http.Handler) http.Handler) string {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	s.proxyListener = listener
 	handler := s.proxyHandler()
 	for _, wrap := range middleware {
@@ -449,11 +443,7 @@ func TestMTLSFailureRefusesWithoutSendingTheRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	clientCredentials := ca.IssueWithUsage(t, runtimeURI, x509.ExtKeyUsageClientAuth)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = listener.Close() })
+	listener := listenertest.Loopback(t)
 	accepted := make(chan []byte, 4)
 	go func() {
 		for {
@@ -536,15 +526,7 @@ func TestNewSidecarFailsClosedWhenMTLSFilesAreUnavailable(t *testing.T) {
 }
 
 func TestSidecarUnreachableCentralProxyRefuses(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
-	_, address := startTestSidecarWithState(t, startTestCentralProxy(t), net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	_, address := startTestSidecarWithState(t, startTestCentralProxy(t), listenertest.RefusingAddress(t))
 	got := getThroughSidecar(t, address, "/path", nil)
 	if got.status != http.StatusBadGateway || got.refusal != diagnostics.Encode(diagnostics.Refusal{Source: diagnostics.Sidecar, Reason: "proxy-unreachable"}) {
 		t.Fatalf("response = %+v", got)

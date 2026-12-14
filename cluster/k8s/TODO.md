@@ -163,12 +163,6 @@ on staying closed is closed. What's left is the gateway-layer belt-and-suspender
 The `cluster/generated/haku/workloads/` Flux pipe and the `haku-ui.allegedly.works`
 Authentik route work; these tighten them (operator-approved as follow-ups):
 
-- [ ] **Read-only deploy key for the `haku-state` GitRepository.** The pipe's
-      `GitRepository` reuses the r/w `haku-forgejo-git` Secret for basic auth
-      (Flux only pulls, but the cred is read/write — there's no separate read
-      principal on the repo). Mint a read-only Forgejo deploy key for `haku-state`
-      and point the GitRepository's `secretRef` at it instead.
-
 - [ ] **Bound tofu-state lock retries.** PostgreSQL keepalives
       (`cluster/cdk8s/tofu_state.py`) detect a dead runner's session in about
       two minutes. Consider a bounded Terraform `tfstate.lockTimeout` to reduce

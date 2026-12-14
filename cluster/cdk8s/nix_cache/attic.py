@@ -51,9 +51,7 @@ NAMESPACE = "nix-cache"
 HOSTNAME = "cache.allegedly.works"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/nix-cache"
 SERVICE = ServiceRef(
-    name=NAME,
-    port=Port(name="http", number=8080),
-    pods=Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", "attic-next"),)),
+    name=NAME, port=Port(name="http", number=8080), pods=Pods.for_app(namespace=NAMESPACE, name="attic-next")
 )
 DATABASE = cluster.PostgresRef.generated(name="attic-db", namespace=NAMESPACE)
 _GITHUB_PAT = SecretRef(namespace=NAMESPACE, name="github-secrets-sync-pat")
@@ -394,7 +392,7 @@ def _rotation(scope: Construct) -> None:
         ServiceAccount.from_service_account_name(scope, "notification-identity", _ROTATOR, namespace_name=NAMESPACE)
     )
     k8s.KubeServiceAccount(
-        scope, "external-creds-reader", metadata=k8s.ObjectMeta(name="external-creds-reader", namespace=NAMESPACE)
+        scope, external_creds.READER_NAME, metadata=k8s.ObjectMeta(name=external_creds.READER_NAME, namespace=NAMESPACE)
     )
     # The rotator's GitHub PAT, copied from the canonical external-creds source
     # (external_creds.py approves nix-cache as a consumer).

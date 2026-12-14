@@ -76,12 +76,13 @@ type recordingDispatcher struct {
 
 // namedEnvironment answers GetEnvironment with the Identity every Sandbox in the test acts as.
 type namedEnvironment struct {
+	target *identitypb.EnvironmentTarget
 	environmentpb.UnimplementedEnvironmentServiceServer
 	identity *identitypb.Identity
 }
 
 func (s namedEnvironment) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
-	return &environmentpb.EnvironmentDescriptor{Target: request.GetTarget(), IdentityName: proto.String(s.identity.GetName()), IdentityUid: proto.String(s.identity.GetUid())}, nil
+	return &environmentpb.EnvironmentDescriptor{Target: s.target, IdentityName: proto.String(s.identity.GetName()), IdentityUid: proto.String(s.identity.GetUid())}, nil
 }
 
 func (s *recordingDispatcher) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {
@@ -100,13 +101,13 @@ func (s *recordingDispatcher) SubmitInput(ctx context.Context, request *dispatch
 func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-delegation-policies"
-	policy := policyservicetesting.NewFromConfig(t, api.Config, policyNamespace, peertls.ActionsURI)
-	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, integrationNamespace, "test-delegating-identity")
+	policy := policyservicetesting.New(t, policyNamespace, peertls.ActionsURI)
+	owner := workloadauthtesting.NewWorkload(t, api, policy, integrationNamespace, "test-delegating-identity")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
-	other := workloadauthtesting.NewIdentityWorkload(t, api, policy, integrationNamespace, "test-other-identity")
+	other := workloadauthtesting.NewWorkload(t, api, policy, integrationNamespace, "test-other-identity")
 	inventory := identitySandboxes{}
 	environmentRules := access.NewIndex()
-	for _, workload := range []workloadauthtesting.IdentityWorkload{owner, other} {
+	for _, workload := range []workloadauthtesting.Workload{owner, other} {
 		sandbox := dispatcher.SandboxSnapshot{Name: workload.Sandbox.Name, Namespace: workload.Sandbox.Namespace, UID: string(workload.Sandbox.UID)}
 		identity := &identitypb.Identity{Name: workload.Identity.Name, Uid: string(workload.Identity.UID)}
 		environment := &environmentpb.EnvironmentDescriptor{
@@ -148,27 +149,21 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	server := grpc.NewServer(append(served.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	dispatcherpb.RegisterSessionDispatcherServer(server, recording)
 	serverAddr := grpcserver.Serve(t, server)
-	transport := func(serviceURI string) *peertls.ClientTLS {
-		t.Helper()
-		leaf := ca.Issue(t, serviceURI)
-		return &peertls.ClientTLS{
-			CAFile: leaf.CAFile, ServerURI: peertls.SessionDispatcherURI,
-			CertFile: leaf.CertFile, KeyFile: leaf.KeyFile, ClientURI: serviceURI,
-		}
-	}
-	connection, err := workloadgrpc.DialDelegated(serverAddr, "", 10*time.Second, transport(peertls.ActionsURI), workloadgrpc.ClientInterceptors{})
+	actionsTLS := ca.IssueClientTLS(t, peertls.ActionsURI, peertls.SessionDispatcherURI)
+	connection, err := workloadgrpc.DialDelegated(serverAddr, "", 10*time.Second, actionsTLS, workloadgrpc.ClientInterceptors{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = connection.Close() })
-	appConnection, err := bearer.Dial(serverAddr, "", 10*time.Second, transport(peertls.AppURI))
+	appTLS := ca.IssueClientTLS(t, peertls.AppURI, peertls.SessionDispatcherURI)
+	appConnection, err := bearer.Dial(serverAddr, "", 10*time.Second, appTLS)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = appConnection.Close() })
 	app := dispatcherpb.NewSessionDispatcherClient(appConnection)
 	environmentServer := grpc.NewServer()
-	environmentpb.RegisterEnvironmentServiceServer(environmentServer, namedEnvironment{identity: ownerIdentity})
+	environmentpb.RegisterEnvironmentServiceServer(environmentServer, namedEnvironment{identity: ownerIdentity, target: inventory[owner.Sandbox.Name].environment.GetTarget()})
 	executor, err := NewExecutor(serviceexec.Peers{Environment: environmentpb.NewEnvironmentServiceClient(grpcserver.ConnectInMemory(t, environmentServer)), Dispatcher: dispatcherpb.NewSessionDispatcherClient(connection)}, serviceexec.Peers{}, time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -213,7 +208,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	command := uuid.NewString()
 
 	submitted, request := run(contract.ActionSubmitInput, map[string]any{
-		"target": target, "session_id": owned, "command_id": command, "text": "Do the requested work.",
+		"session_id": owned, "command_id": command, "text": "Do the requested work.",
 	})
 	if submitted.State != store.ExecutionSucceeded {
 		t.Fatalf("submit_input for the Identity's Session: %+v", submitted)
@@ -269,9 +264,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		t.Fatalf("visible Session IDs = %v, final token = %v", visible, args["page_token"])
 	}
 
-	if refused, _ := run(contract.ActionSubmitInput, map[string]any{
-		"target": map[string]string{"namespace": foreignSandbox.Namespace, "name": foreignSandbox.Name, "uid": foreignSandbox.UID}, "session_id": foreign, "command_id": uuid.NewString(), "text": "foreign",
-	}); refused.State != store.ExecutionFailed || refused.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND {
+	if refused, _ := run(contract.ActionSubmitInput, map[string]any{"session_id": foreign, "command_id": uuid.NewString(), "text": "foreign"}); refused.State != store.ExecutionFailed || refused.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND {
 		t.Fatalf("submit_input for another Identity's Session: %+v", refused)
 	}
 	if refused, _ := run(contract.ActionCreateSession, map[string]any{

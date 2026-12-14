@@ -146,20 +146,20 @@ func rememberRegistrationURI(ctx context.Context, tx *sql.Tx, uri string, uid uu
 	return nil
 }
 
-// registrationSubjectColumns maps a name-following registration to a NULL pin.
-func registrationSubjectColumns(subject workloadapi.Subject) (string, uuid.NullUUID, error) {
+// registrationSubjectColumns projects a pinned Identity subject into the indexed columns.
+func registrationSubjectColumns(subject workloadapi.Subject) (string, uuid.UUID, error) {
 	if subject.Identity == nil || subject.Identity.Name == "" {
-		return "", uuid.NullUUID{}, errors.New("registration must name an Identity")
+		return "", uuid.Nil, errors.New("registration must name an Identity")
 	}
 	name := subject.Identity.Name
 	if subject.Identity.UID == "" {
-		return name, uuid.NullUUID{}, nil
+		return "", uuid.Nil, errors.New("registration must pin an Identity UID")
 	}
 	pin, err := uuid.Parse(string(subject.Identity.UID))
 	if err != nil || pin.String() != string(subject.Identity.UID) {
-		return "", uuid.NullUUID{}, errors.New("invalid workload registration subject UID")
+		return "", uuid.Nil, errors.New("invalid workload registration subject UID")
 	}
-	return name, uuid.NullUUID{UUID: pin, Valid: true}, nil
+	return name, pin, nil
 }
 
 func insertRegistration(ctx context.Context, tx *sql.Tx, record *workloadapi.WorkloadCredential) (RegistrationVersion, error) {
@@ -372,11 +372,18 @@ func requireRegistrationSubject(ctx context.Context, tx *sql.Tx, subject workloa
 	if subject.Identity == nil || subject.Identity.Name == "" {
 		return errors.New("registration must name an Identity")
 	}
+	if subject.Identity.UID == "" {
+		return errors.New("registration must pin an Identity UID")
+	}
+	uid, err := uuid.Parse(string(subject.Identity.UID))
+	if err != nil || uid.String() != string(subject.Identity.UID) {
+		return errors.New("invalid workload registration subject UID")
+	}
 	row, err := lock(ctx, tx, subject.Identity.Name)
 	if err != nil {
 		return err
 	}
-	if subject.Identity.UID != "" && row.UID.String() != string(subject.Identity.UID) {
+	if row.UID != uid {
 		return ErrChanged
 	}
 	return nil
@@ -391,8 +398,7 @@ func (e *WorkloadRegistrationReferencesError) Error() string {
 
 func refuseRegistrationReferences(ctx context.Context, tx *sql.Tx, name string, uid uuid.UUID) error {
 	names, err := postgres.QueryColumn[string](ctx, tx, `SELECT namespace || '/' || name FROM workload_registration
-		WHERE NOT revoked AND subject_identity_name = $1
-		AND (subject_identity_uid IS NULL OR subject_identity_uid = $2)
+		WHERE NOT revoked AND subject_identity_name = $1 AND subject_identity_uid = $2
 		ORDER BY namespace, name`, name, uid)
 	if err != nil {
 		return err

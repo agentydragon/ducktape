@@ -94,6 +94,24 @@ func createGitRepository(t *testing.T) string {
 	return root
 }
 
+func openFixtureRepository(t *testing.T, path string) gitRepository {
+	t.Helper()
+	repo, err := openGitRepository(t.Context(), path)
+	if err != nil {
+		t.Fatalf("open repository %q: %v", path, err)
+	}
+	return repo
+}
+
+func fixtureWorktrees(t *testing.T, repo gitRepository) []gitWorktree {
+	t.Helper()
+	trees, err := repo.worktrees(t.Context())
+	if err != nil {
+		t.Fatalf("list worktrees in %q: %v", repo.path, err)
+	}
+	return trees
+}
+
 func setFixtureDefault(t *testing.T, path string) {
 	t.Helper()
 	fixtureGit(t, path, "update-ref", "refs/remotes/origin/devel", "HEAD")

@@ -16,6 +16,7 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -37,7 +38,7 @@ func RequiredServicePeers(action string) serviceexec.ServicePeerRequirements {
 	case contract.ActionCreateSession:
 		return serviceexec.ServicePeerRequirements{Environment: true, Dispatcher: true, Identities: true}
 	case contract.ActionSubmitInput, contract.ActionInterruptTurn, contract.ActionChangeModel, contract.ActionChangeEffort:
-		return serviceexec.ServicePeerRequirements{Environment: true, Dispatcher: true}
+		return serviceexec.ServicePeerRequirements{Dispatcher: true}
 	case contract.ActionCancelInput, contract.ActionDispatcherSession, contract.ActionGetDispatch, contract.ActionListSessions:
 		return serviceexec.ServicePeerRequirements{Dispatcher: true}
 	}
@@ -58,25 +59,21 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		if !strings.HasPrefix(args.Spec.Cwd, "/") {
 			return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "spec.cwd must be an absolute path")
 		}
-		identity, err := sandboxIdentity(ctx, peers, request, args.Target)
+		identity, err := sandboxIdentity(ctx, peers, request, args.Target, args.ExecutionIdentity)
 		if err != nil {
 			return nil, err
 		}
+		target := &sessionpb.ExactEnvironment{Name: args.Target.Name, Uid: args.Target.UID}
 		request := &dispatcherpb.CreateSessionRequest{
 			SessionId:   args.SessionID.String(),
 			SetupScript: args.SetupScript,
 			Identity:    identity,
 			Spec: &sessionpb.SessionSpec{
+				Placement:       sessionplacement.ForHarness(harness, target),
 				Model:           args.Spec.Model,
 				Cwd:             strings.ReplaceAll(args.Spec.Cwd, "{session_id}", args.SessionID.String()),
 				ReasoningEffort: args.Spec.ReasoningEffort, Instructions: args.AdditionalInstructions,
 			},
-		}
-		target := &sessionpb.ExactEnvironment{Name: args.Target.Name, Uid: args.Target.UID}
-		if harness == sessionpb.Harness_HARNESS_CENTRAL_SAMPLER {
-			request.Spec.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: target}}}
-		} else {
-			request.Spec.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: target, Harness: harness}}}
 		}
 		response, err := peers.Dispatcher.CreateSession(ctx, request)
 		if err != nil {
@@ -88,11 +85,8 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		if err != nil {
 			return nil, err
 		}
-		if err := checkBrokeredTarget(ctx, peers, args.Target); err != nil {
-			return nil, err
-		}
 		response, err := peers.Dispatcher.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
-			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: args.Target.UID, Text: args.Text,
+			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), Text: args.Text,
 		})
 		if err != nil {
 			return nil, serviceexec.WriteFailure("Session Dispatcher", err)
@@ -148,11 +142,8 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		if err != nil {
 			return nil, err
 		}
-		if err := checkBrokeredTarget(ctx, peers, args.Target); err != nil {
-			return nil, err
-		}
 		response, err := peers.Dispatcher.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{
-			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: args.Target.UID, TurnId: args.TurnID,
+			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), TurnId: args.TurnID,
 		})
 		if err != nil {
 			return nil, serviceexec.WriteFailure("Session Dispatcher", err)
@@ -163,11 +154,8 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		if err != nil {
 			return nil, err
 		}
-		if err := checkBrokeredTarget(ctx, peers, args.Target); err != nil {
-			return nil, err
-		}
 		response, err := peers.Dispatcher.ChangeModel(ctx, &dispatcherpb.ChangeModelRequest{
-			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: args.Target.UID, Model: args.Model,
+			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), Model: args.Model,
 		})
 		if err != nil {
 			return nil, serviceexec.WriteFailure("Session Dispatcher", err)
@@ -178,11 +166,8 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		if err != nil {
 			return nil, err
 		}
-		if err := checkBrokeredTarget(ctx, peers, args.Target); err != nil {
-			return nil, err
-		}
 		response, err := peers.Dispatcher.ChangeReasoningEffort(ctx, &dispatcherpb.ChangeReasoningEffortRequest{
-			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: args.Target.UID, Effort: args.Effort,
+			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), Effort: args.Effort,
 		})
 		if err != nil {
 			return nil, serviceexec.WriteFailure("Session Dispatcher", err)
@@ -193,19 +178,14 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 	}
 }
 
-// checkBrokeredTarget rechecks the exact Environment before a direct Session command. The Dispatcher
-// independently fences the write on the expected UID.
-func checkBrokeredTarget(ctx context.Context, p serviceexec.SelectedPeers, target envcontract.TargetRef) error {
-	if !p.Service {
-		return nil
-	}
-	_, err := environments.Descriptor(ctx, p, target)
-	return err
-}
-
 // sandboxIdentity names the Identity the exact target Environment runs as. The Dispatcher rechecks
 // the binding and incarnation when committing a new Session.
-func sandboxIdentity(ctx context.Context, p serviceexec.SelectedPeers, request store.ExecutionRequest, target envcontract.TargetRef) (*identitypb.Identity, error) {
+func sandboxIdentity(ctx context.Context, p serviceexec.SelectedPeers, request store.ExecutionRequest, target envcontract.TargetRef, named *contract.ExecutionIdentity) (*identitypb.Identity, error) {
+	// Dispatcher validates the exact placement and execution Identity at commit.
+	// No additional Environment read grant is needed for an explicit pair.
+	if named != nil && !p.Service {
+		return &identitypb.Identity{Name: named.Name, Uid: named.UID.String()}, nil
+	}
 	descriptor, err := environments.Descriptor(ctx, p, target)
 	if err != nil {
 		return nil, err
@@ -233,8 +213,11 @@ func sandboxIdentity(ctx context.Context, p serviceexec.SelectedPeers, request s
 	}
 	identity := response.GetIdentity()
 	record := identity.GetIdentity()
-	if identity.GetDeletionTimestamp() != nil || record.GetName() != name || record.GetNamespace() != target.Namespace || record.GetUid() != descriptor.GetIdentityUid() {
+	if identity.GetDeletionTimestamp() != nil || record.GetName() != name || record.GetNamespace() != descriptor.GetTarget().GetNamespace() || record.GetUid() != descriptor.GetIdentityUid() {
 		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the target Environment has no live execution Identity")
+	}
+	if named != nil && (named.Name != "" && named.Name != name || named.UID.String() != record.GetUid()) {
+		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the target Environment does not run as the requested Identity")
 	}
 	return &identitypb.Identity{Name: name, Uid: record.GetUid()}, nil
 }

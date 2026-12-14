@@ -66,15 +66,15 @@ fn symbol_keyed_definition_relocates_before_a_primitive_marker() {
 #[test]
 fn private_facade_split_from_an_opaque_startup_call() {
     let source = "const facade = Object.freeze(Object.defineProperty({__proto__: null, callback: () => later}, Symbol.toStringTag, {value: 'Module'}));\nconst startup = new globalThis.Date();\nconst later = 42;\nconsole.log(facade.callback(), later);\n";
-    let mut split = FixtureOpts::new(
+    let split = FixtureOpts::new(
         source,
         vec![
             logical_module("state/facade", &[Member::new("facade")]),
             logical_module("startup", &[Member::new("startup")]),
             logical_module("state/later", &[Member::new("later")]),
         ],
-    );
-    split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     let fixture = run_fixture(split);
     assert_preserved_entry_output(&fixture, "42 42\n");
     assert_effect_verdict_pending(&fixture, "incomplete", "facade split from opaque startup");
@@ -109,24 +109,24 @@ fn freezing_an_earlier_statement_object_awaits_coverage() {
 #[test]
 fn accessor_descriptor_field_keeps_the_facade_conservative() {
     let source = "let later = 0;\nconst facade = Object.freeze(Object.defineProperty({__proto__: null, callback: () => later}, Symbol.toStringTag, {get value() { globalThis.observed = later; return 'Module'; }}));\nconst startup = new globalThis.Date();\nlater = 42;\nconsole.log(globalThis.observed, later);\n";
-    let mut colocated = FixtureOpts::new(
+    let colocated = FixtureOpts::new(
         source,
         vec![logical_module_with_anon(
             "state/all",
             &binding_members(["facade", "startup", "later"]),
             &["later = 42;"],
         )],
-    );
-    colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     assert_preserved_entry_output(&run_fixture(colocated), "0 42\n");
-    let mut split = FixtureOpts::new(
+    let split = FixtureOpts::new(
         source,
         vec![
             logical_module("state/facade", &[Member::new("facade")]),
             logical_module("startup", &[Member::new("startup")]),
             logical_module_with_anon("state/later", &[Member::new("later")], &["later = 42;"]),
         ],
-    );
-    split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     expect_atomic_conflict_rejection(split, &["state/facade", "state/later"], &[]);
 }

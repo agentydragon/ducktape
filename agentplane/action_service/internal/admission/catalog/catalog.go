@@ -18,7 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
+	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
 	"gopkg.in/yaml.v3"
 )
 
@@ -529,15 +529,9 @@ func newGroup(key string, s groupSettings, profiles map[string]executionprofile.
 			return nil, fmt.Errorf("direct_tools names hidden Action %s", tool)
 		}
 		// A direct MCP tool has no profile selector and only submits decided-only requests.
-		allowed := g.ActionProfileOverrides[tool]
-		profileID := s.Actions[tool].DirectToolProfileID
-		switch {
-		case profileID != nil && !slices.Contains(allowed, *profileID):
-			return nil, fmt.Errorf("direct_tool_profile_id for %s must be an allowed profile", tool)
-		case profileID == nil && len(allowed) > 1:
-			return nil, fmt.Errorf("direct tool %s requires direct_tool_profile_id", tool)
-		case profileID == nil && len(allowed) == 1:
-			profileID = &allowed[0]
+		profileID, err := executionprofile.SelectID(g.ActionProfileOverrides[tool], s.Actions[tool].DirectToolProfileID)
+		if err != nil {
+			return nil, fmt.Errorf("direct_tool_profile_id for %s: %w", tool, err)
 		}
 		g.DirectTools[tool] = profileID
 	}

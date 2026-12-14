@@ -52,7 +52,7 @@ private def exportList (pairs : List (String × String)) : List ModuleItem :=
       specifiers := pairs.toArray.map fun (published, localName) =>
         { local_ := .identifier (identifier localName), exported := moduleName published } }]
 
-private def glueImports (exportsByModule : Std.HashMap ModName (List (Name × Name))) (m : Module) :=
+private def glueImports (exportsByModule : Std.HashMap ModName (List (Name × Name))) (m : PlannedModule) :=
   m.imports.map fun (src, names) =>
     let exports := exportsByModule.getD src []
     importDecl (relativeUrlSpecifier m.name src)
@@ -70,8 +70,9 @@ private def rebase (fromFile file : String) (item : ModuleItem) : Except String 
   | .exportNamed e@{ source := some s, .. } => return .exportNamed { e with source := some (← request s fromFile file) }
   | _ => pure item
 
-private def moduleProgram (asts : Array TopLevel) (imports : List (Nat × Option Span × ImportDeclaration)) (B : Bundle)
-    (P : Plan) (exportsByModule : Std.HashMap ModName (List (Name × Name))) (m : Module)
+private def moduleProgram (asts : Array TopLevel) (imports : List (Nat × Option Span × ImportDeclaration))
+    (B : UnitSummaries) (P : ModulePlan) (exportsByModule : Std.HashMap ModName (List (Name × Name)))
+    (m : PlannedModule)
     (hashbang : Option String) (fromFile : String) : Except String Program := do
   let held := Std.HashSet.ofList m.stmts
   let elsewhere := imports.filter fun (i, _) => !held.contains i
@@ -104,7 +105,7 @@ private def hashbangOf (source : String) : Option String :=
     some (source.takeWhile fun c => !['\n', '\r', '\u2028', '\u2029'].contains c).toString
   else none
 
-def programs (asts : Array TopLevel) (B : Bundle) (P : Plan) (source : String)
+def programs (asts : Array TopLevel) (B : UnitSummaries) (P : ModulePlan) (source : String)
     (fromFile : String := "bundle.mjs") : Except String Files := do
   let imports :=
     asts.toList.zipIdx.filterMap fun (s, i) =>
@@ -165,16 +166,32 @@ private def sourceStatement (nodes : Array TopLevel) (origin : Option String) (i
   | .exportNamed _ => throw s!"source unit {id} has no declaration to emit"
   | _ => return ast
 
+@[expose] def displayIdentifier (display : String → String) (classSelf : Option ClassSelf.Binding)
+    (id : Identifier) : Identifier :=
+  if id.binding == some .module || ClassSelf.references classSelf id then
+    { id with name := display id.name }
+  else id
+
+/-- A capture list contains spellings, including those of enclosing
+locals. Only respell a capture backed by a reference to the displayed
+binding. A reference in a nested closure also captures it for its parents. -/
+private partial def capturesBinding (classSelf : Option ClassSelf.Binding) (name : String) (node : Node) : Bool :=
+  match node with
+  | .identifier id => !id.declares && id.name == name &&
+      (id.binding == some .module || ClassSelf.references classSelf id)
+  | _ => node.children.any (capturesBinding classSelf name)
+
 /-- Spell the module-scope bindings of a unit through `display`, with a class declaration's references to
 itself (`ESTree.ClassSelf`). -/
-private def displayItem (display : String → String) (item : ModuleItem) : ModuleItem :=
+def displayItem (display : String → String) (item : ModuleItem) : ModuleItem :=
   let classSelf := ClassSelf.ofItem item
+  let capture (f : Function) (name : String) :=
+    let shown := display name
+    if shown != name && capturesBinding classSelf name (.expr (.function_ f)) then shown else name
   Id.run <| ESTree.Map.moduleItem {
-    function := pure, taggedQuasi := pure
-    identifier := fun id =>
-      if id.binding == some .module || ClassSelf.references classSelf id then
-        { id with name := display id.name }
-      else id } item
+    function := fun f => pure { f with opaqueCaptures := f.opaqueCaptures.map (·.map (capture f)) }
+    taggedQuasi := pure
+    identifier := displayIdentifier display classSelf } item
 
 /-- `display` spells the bindings of the original module's lexical scope. A
 `worker` module was split from that module, so the names it exports to the

@@ -108,11 +108,8 @@ _DEMAND_FLOOR = f"({_DESIRED_REPLICAS} unless ({_REPORTING_WORKERS} == {_DESIRED
 _DEMAND_QUERY = (
     f"(clamp_min(({_OBSERVED_DEMAND}), scalar({_DEMAND_FLOOR})) and {_DESIRED_REPLICAS}) or {_DESIRED_REPLICAS}"
 )
-# Eight GiB suffices for the one test CI gates on this pool. During test_firecracker (commit
-# 0b00b93f0bc0a8043fb2afee0b59d653f35812b8, BuildBuddy invocation f6ad2fda-409c-446f-8ade-8ac18f5da377, 2026-11-10)
-# guest memory in use, MemTotal less MemAvailable, peaked at 2.8 GiB on both workers, sampled over the VM console
-# and not retained; that Ubuntu worker used 0.75 GiB when idle. test_firecracker reserves 6 GiB (its EstimatedMemory),
-# and the executor advertises 7 GiB (devinfra/buildbuddy/kvm/worker/executor.yaml), which leaves 1 GiB for the guest.
+# Both hardware suites request 5 GiB. The executor advertises 7 GiB and
+# limits paused runners to 2 GiB, leaving 1 GiB for the guest OS.
 _MEMORY = Size.gibibytes(8)
 _NESTED_VIRT_FEATURES = ("svm", "vmx")
 # Fresh-boot and workload evidence for this manual pin: devinfra/buildbuddy/kvm/x/nixos_worker_qualification/results.md.
@@ -146,7 +143,7 @@ def _shadow_scaling_rules() -> PrometheusRuleSpecGroups:
     # BuildBuddy parses the suite's EstimatedFreeDiskBytes=30GB as 30 GiB.
     fit = (
         f"({free('milli_cpu')} >= bool 4000)\n"
-        f"* ({free('ram_bytes')} >= bool {7 * 1024**3})\n"
+        f"* ({free('ram_bytes')} >= bool {5 * 1024**3})\n"
         f"* (min {per_pod} ({_fresh(fs)}) >= bool {30 * 1024**3})\n"
         f"* min {per_pod} ({per_check})\n"
         f"and (count {per_pod} ({per_check}) == 4)\n"

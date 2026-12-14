@@ -20,9 +20,13 @@ func (r *Reconciler) expandGrant(ctx context.Context, grant *policyapi.ServiceAc
 	}
 	var natives []native
 	missing := unavailableSets{reason: RoleSetUnavailable, kind: "KubernetesRoleSets"}
-	for _, name := range spec.RoleSets {
+	if len(spec.RoleSetRefs) == 0 {
+		return expansion{reason: RoleSetUnavailable, message: "missing RoleSet references"}, nil
+	}
+	for _, ref := range spec.RoleSetRefs {
+		name := ref.Name
 		var set policyapi.KubernetesRoleSet
-		record, err := r.Policies.Policy(ctx, identitystore.RoleSet, name)
+		record, err := r.Policies.ReferencedSet(ctx, identitystore.RoleSet, ref.UID)
 		if err == nil {
 			err = record.Decode(&set)
 		}
@@ -33,7 +37,7 @@ func (r *Reconciler) expandGrant(ctx context.Context, grant *policyapi.ServiceAc
 		if err != nil {
 			return expansion{}, err
 		}
-		if pins := spec.RoleSetUIDs; pins != nil && (pins[name] == "" || pins[name] != record.UID.String()) {
+		if record.Name != ref.Name || !policyapi.MatchesUID(ref.UID, record.UID.String()) {
 			missing.names = append(missing.names, name)
 			continue
 		}

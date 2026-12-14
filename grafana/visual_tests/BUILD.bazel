@@ -19,8 +19,12 @@ py_library(
     name = "visual_browser",
     srcs = ["visual_browser.py"],
     deps = [
+        ":visual_harness",
+        "//devinfra/testing:output_writer",
         "//testing/frontend_visual:capture",
+        "//testing/frontend_visual:context",
         "@pypi//playwright",
+        "@rules_python//python/runfiles",
     ],
 )
 

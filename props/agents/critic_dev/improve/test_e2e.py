@@ -64,7 +64,7 @@ print("Ready to begin.")
 def make_improvement_mock() -> CriticDevMock:
     """Create mock for improvement agent that creates files and terminates."""
 
-    @CriticDevMock.mock()
+    @CriticDevMock
     def mock(m: CriticDevMock) -> PlayGen:
         yield None  # First request
         # The image entrypoint initialized the aspect_rules_py venv. A bare
@@ -112,6 +112,7 @@ async def test_prompt_improve_e2e_creates_package(
             budget_usd=50.0,
             improvement_model=stack.model,
             critic_model=stack.model,
+            wait_for_exit=True,
             timeout_seconds=TEST_TIMEOUT_SECONDS,
         )
 

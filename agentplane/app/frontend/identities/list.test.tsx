@@ -26,7 +26,7 @@ const standingGrant = create(PolicyBindingSchema, {
   subjectIdentityUid: "uid-referenced-identity",
   spec: {
     subject: { identity: { name: "referenced-identity", uid: "uid-referenced-identity" } },
-    policySets: ["base"],
+    policySetRefs: [{ name: "base", uid: "base-uid" }],
   },
 });
 

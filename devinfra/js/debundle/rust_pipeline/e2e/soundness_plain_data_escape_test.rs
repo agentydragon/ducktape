@@ -1,7 +1,7 @@
 //! A returned object can be mutated through an alias before a later read.
 //! Classifying the original binding's member read as pure may reorder it.
 
-use debundle_e2e_graph_support::FixtureGraphExt;
+use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
 use debundle_e2e_support::*;
 
 #[test]
@@ -106,11 +106,7 @@ export { foo, getFoo, alias, result };
     ));
     assert_preserved_entry_output(&fixture, "1\n");
     let graph = fixture.dependency_graph();
-    let result = graph
-        .nodes
-        .iter()
-        .find(|node| node.declared_bindings.iter().any(|b| b.binding == "result"))
-        .expect("result source_unit");
+    let result = node_declaring(&graph, "result");
     let purity = serde_json::to_value(&result.purity).expect("serialize purity");
     assert_eq!(
         purity["kind"], "pure",

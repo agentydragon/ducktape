@@ -27,9 +27,8 @@ var (
 	ErrUnavailable = errors.New("workload credential lookup unavailable")
 )
 
-// Identity is an Identity in the policy namespace. A record naming the Identity's UID resolves only
-// to that incarnation, so its credential gains nothing from a same-named successor; a record naming
-// no UID (a standing record rendered from git) resolves to the live Identity of that name.
+// Identity is an exact Identity incarnation in the policy namespace. A workload registration must
+// name its UID, so its credential gains nothing from a same-named successor.
 type Identity struct {
 	Name string
 	UID  types.UID
@@ -169,6 +168,10 @@ func (r *Resolver) subject(ctx context.Context, record *workloadapi.WorkloadCred
 		return Identity{}, fmt.Errorf("%w: WorkloadCredential %s has no Identity subject", ErrRefused,
 			types.NamespacedName{Namespace: record.Namespace, Name: record.Name})
 	}
+	if named.UID == "" {
+		return Identity{}, fmt.Errorf("%w: WorkloadCredential %s has no Identity UID pin", ErrRefused,
+			types.NamespacedName{Namespace: record.Namespace, Name: record.Name})
+	}
 	uid, found, err := r.identities.GetIdentityUID(ctx, named.Name)
 	if err != nil {
 		return Identity{}, fmt.Errorf("%w: read Identity %q: %w", ErrUnavailable, named.Name, err)
@@ -176,8 +179,7 @@ func (r *Resolver) subject(ctx context.Context, record *workloadapi.WorkloadCred
 	if !found {
 		return Identity{}, fmt.Errorf("%w: subject Identity %q is gone or being deleted", ErrRefused, named.Name)
 	}
-	// Pinning the incarnation is the requester's choice (workloadapi.IdentitySubject).
-	if named.UID != "" && types.UID(uid) != named.UID {
+	if types.UID(uid) != named.UID {
 		return Identity{}, fmt.Errorf("%w: subject Identity %q is not the incarnation the record names", ErrRefused, named.Name)
 	}
 	return Identity{Name: named.Name, UID: types.UID(uid)}, nil

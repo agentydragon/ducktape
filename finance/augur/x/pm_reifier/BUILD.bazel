@@ -1,4 +1,4 @@
-load("//devinfra/python:defs.bzl", "py_binary", "py_library")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 # Only study/ and x/ may depend on this package: finance/augur/README.md § Stability tiers.
 package(default_visibility = [
@@ -38,4 +38,17 @@ py_binary(
     name = "backtest_statespace_bin",
     main_module = "finance.augur.x.pm_reifier.backtest_statespace",
     deps = [":backtest_statespace"],
+)
+
+py_test(
+    name = "test_backtest",
+    srcs = ["test_backtest.py"],
+    data = [":backtest_statespace_bin"],
+    deps = [
+        ":evidence_series",
+        "//:conftest",
+        "//finance/augur:conftest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
 )

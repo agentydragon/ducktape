@@ -58,3 +58,12 @@ items from it on demand, or could the two services share one retained copy?
 Decide whether to tell the agent when tools appear, disappear or change schema during a
 Session. Compare a concise delta on the next model request with an immediate notification.
 Avoid repeating unchanged snapshots after reconnects or waking idle agents for health noise.
+
+## Reuse the encoded Action catalog across Code Mode executions
+
+Cache `enabled_tools` per immutable catalog snapshot, caller visibility and enabled built-ins.
+Refresh on either Action group or execution profile changes. Keep authorization checks at
+submission and verify byte-for-byte wire and journal replay across updates and removals.
+A [synthetic 923,503-byte benchmark](https://app.buildbuddy.io/invocation/bf7a89b2-58ea-4a0d-8027-c1fbaa8a2bc2)
+reduced median preparation time from 43.7 ms to 12.0 ms with warm wire reuse and 3.5 ms with
+journal reuse too. Measure hit rate, retained memory and end-to-end latency under watch churn.

@@ -6,16 +6,20 @@ import (
 )
 
 type StandingWorkloadRegistrationParameters struct {
-	// IdentityName follows the live Identity of this name. Replacing the declared subject requires
-	// deleting this declaration, which revokes the old registration.
+	// IdentityName selects the Identity whose UID the provider resolves and pins. Replacing the
+	// declared subject requires deleting this declaration, which revokes the old registration.
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="replace this declaration to change the subject"
 	IdentityName string `json:"identityName"`
+	// IdentityUID optionally pins the Identity record incarnation. When omitted, the provider resolves
+	// IdentityName according to spec.referencePolicies.identity.resolve.
+	IdentityUID string `json:"identityUid,omitempty"`
 }
 
 type StandingWorkloadRegistrationSpec struct {
 	xpv2.ManagedResourceSpec `json:",inline"`
-	ForProvider              StandingWorkloadRegistrationParameters `json:"forProvider"`
+	ForProvider              StandingWorkloadRegistrationParameters         `json:"forProvider"`
+	ReferencePolicies        *StandingWorkloadRegistrationReferencePolicies `json:"referencePolicies,omitempty"`
 }
 
 type StandingWorkloadRegistrationStatus struct {

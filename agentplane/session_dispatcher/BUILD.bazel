@@ -1,10 +1,6 @@
 load("@rules_oci//oci:defs.bzl", "oci_image")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load(
-    "//agentplane/env/e2e/testing:exec_properties.bzl",
-    "NATIVE_RUNNER_DOCKER_ENV",
-    "NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES",
-)
+load("//agentplane/env/e2e:defs.bzl", "runtime_integration_test")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(default_visibility = ["//agentplane:__subpackages__"])
@@ -70,21 +66,11 @@ py_library(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_client",
     size = "medium",
     srcs = ["test_client.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: runner config selects the pinned native harness
-        "@claude_code_cli_linux_x64//:claude",  # keep: runner config selects the pinned native harness
-    ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
+    data = ["//agentplane/native:pinned_clis"],  # keep
     deps = [
         ":client",
         "//:conftest",
@@ -99,22 +85,11 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_grpc_native",
     size = "large",
     srcs = ["test_grpc_native.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: both pinned native harnesses
-        "@claude_code_cli_linux_x64//:claude",  # keep: both pinned native harnesses
-    ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        # keep: pinned native harness platforms
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
+    data = ["//agentplane/native:pinned_clis"],  # keep
     deps = [
         ":client",
         "//:conftest",
@@ -153,20 +128,10 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_gateway_continuity",
     size = "large",
     srcs = ["test_gateway_continuity.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",
-    ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
     deps = [
         ":client",
         "//:conftest",
@@ -176,6 +141,7 @@ py_test(
         "//agentplane/env/runtime/execution:executor_pb2",
         "//agentplane/env/runtime/execution:executor_pb2_grpc",
         "//agentplane/env/runtime/execution/testing:executor_companion",
+        "//agentplane/env/runtime/execution/testing:process_output",
         "//agentplane/environments/testing:environment_service_process",
         "//agentplane/grpc:calls",
         "//agentplane/history_service/testing:fixtures",

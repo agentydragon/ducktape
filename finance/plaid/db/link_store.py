@@ -18,6 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from finance.plaid.db import account_deletion
 from finance.plaid.db.errors import SyncAlreadyRunningError
 from finance.plaid.db.models import (
+    ACCOUNT_HISTORY_ROWS,
+    LIABILITY_SNAPSHOT_ROWS,
     AccountRow,
     BalanceSnapshotRow,
     HoldingCaptureAccountRow,
@@ -25,9 +27,6 @@ from finance.plaid.db.models import (
     HoldingSnapshotRow,
     InvestmentTransactionRow,
     ItemSyncQueueRow,
-    LiabilityCreditSnapshotRow,
-    LiabilityMortgageSnapshotRow,
-    LiabilityStudentSnapshotRow,
     LinkRow,
     PlaidApiEventRow,
     PlaidWebhookDeliveryRow,
@@ -194,15 +193,7 @@ class PlaidLinkStorage:
         async with self._session_factory() as session:
             security_ids_to_check = list((await session.execute(security_ids)).scalars())
             link_exists = bool(await session.scalar(select(exists().where(LinkRow.item_id == item_id))))
-            for row_type in (
-                LiabilityCreditSnapshotRow,
-                LiabilityMortgageSnapshotRow,
-                LiabilityStudentSnapshotRow,
-                HoldingSnapshotRow,
-                InvestmentTransactionRow,
-                TransactionRow,
-                BalanceSnapshotRow,
-            ):
+            for row_type in ACCOUNT_HISTORY_ROWS:
                 await session.execute(delete(row_type).where(row_type.item_id == item_id))
             capture_ids = select(HoldingCaptureRow.id).where(HoldingCaptureRow.item_id == item_id)
             await session.execute(
@@ -851,14 +842,9 @@ class PlaidLinkStorage:
     async def append_liability_snapshots(
         self, *, item_id: str, liabilities: PlaidLiabilities | dict[str, Any], captured_at: datetime
     ) -> None:
-        row_by_type = {
-            "credit": LiabilityCreditSnapshotRow,
-            "mortgage": LiabilityMortgageSnapshotRow,
-            "student": LiabilityStudentSnapshotRow,
-        }
         payload = _validated_payload(PlaidLiabilities, liabilities)
         async with self._session_factory() as session:
-            for key, row_type in row_by_type.items():
+            for key, row_type in LIABILITY_SNAPSHOT_ROWS:
                 for entry_value in getattr(payload, key) or []:
                     entry = _validated_payload(PlaidLiabilityEntry, entry_value)
                     session.add(

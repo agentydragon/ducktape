@@ -66,6 +66,21 @@ js_test(
 )
 
 js_binary(
+    name = "mapped_bindings",
+    data = [":parser"],
+    entry_point = "mapped_bindings.mjs",
+)
+
+js_test(
+    name = "mapped_bindings_test",
+    data = [
+        "mapped_bindings.mjs",
+        ":parser",
+    ],
+    entry_point = "mapped_bindings_test.mjs",
+)
+
+js_binary(
     name = "dump_ast",
     data = [":parser"],
     entry_point = "dump_ast.mjs",
@@ -80,7 +95,6 @@ js_library(
     srcs = ["parser.mjs"],
     visibility = [
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
-        "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
         "//devinfra/js/debundle/lean/lowering:__pkg__",
         "//devinfra/js/debundle/lean/model:__pkg__",
         "//devinfra/js/debundle/lean/native_js:__pkg__",

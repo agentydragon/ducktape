@@ -26,8 +26,25 @@ def _settings_source(*, sampler_service_actor: str | None = None) -> dict[str, A
             "tls": {"cert_file": "/test/history.crt", "key_file": "/test/history.key"},
             "auth": [{"mode": "spiffe", "ca_file": "/test/workload-ca.crt"}],
         },
-        "ingress": {"writer_namespaces": ["test-agentplane"], "sampler_service_actor": sampler_service_actor},
+        "ingress": {
+            "writer_namespaces": ["test-agentplane"],
+            "sampler_service_actor": sampler_service_actor,
+            "commit_entry_limit": 128,
+            "commit_byte_limit": 1 << 20,
+            "frame_queue_limit": 16,
+        },
     }
+
+
+@pytest.mark.parametrize("key", ["commit_entry_limit", "commit_byte_limit", "frame_queue_limit"])
+def test_ingress_limits_are_required_and_positive(key: str) -> None:
+    source = _settings_source()
+    del source["ingress"][key]
+    with pytest.raises(ValidationError, match=key):
+        Settings.model_validate(source)
+    source["ingress"][key] = 0
+    with pytest.raises(ValidationError, match=key):
+        Settings.model_validate(source)
 
 
 def test_policy_service_is_required() -> None:
@@ -90,6 +107,52 @@ def test_disabled_service_callers_are_absent_from_serialized_settings() -> None:
     assert "reader_service_callers" not in serialized
     assert "service_delegation" not in serialized
     assert "sampler_service_actor" not in serialized["ingress"]
+    assert "http_body_retention" not in serialized["ingress"]
+    assert "http_body_gc_batch_size" not in serialized["ingress"]
+    assert "http_body_gc_interval_s" not in serialized["ingress"]
+
+
+@pytest.mark.parametrize("value", ["none", "indefinite", "24h", "7d", "30m", "60s"])
+def test_http_body_retention_accepts_supported_values(value: str) -> None:
+    source = _settings_source()
+    source["ingress"]["http_body_retention"] = value
+    assert Settings.model_validate(source).ingress.http_body_retention == value
+
+
+@pytest.mark.parametrize("value", ["", "0s", "-1h", "1.5h", "1d2h", "1w", "9223372036854775807d"])
+def test_http_body_retention_rejects_invalid_values(value: str) -> None:
+    source = _settings_source()
+    source["ingress"]["http_body_retention"] = value
+    with pytest.raises(ValidationError):
+        Settings.model_validate(source)
+
+
+def test_http_body_gc_controls_are_optional_and_bounded() -> None:
+    source = _settings_source()
+    source["ingress"].update(http_body_gc_batch_size=64, http_body_gc_interval_s=1.5)
+    configured = Settings.model_validate(source)
+    assert configured.ingress.http_body_gc_batch_size == 64
+    assert configured.ingress.http_body_gc_interval_s == 1.5
+
+    for controls in (
+        {"http_body_gc_batch_size": 0},
+        {"http_body_gc_batch_size": 1001},
+        {"http_body_gc_interval_s": 0},
+        {"http_body_gc_interval_s": 0.0005},
+        {"http_body_gc_interval_s": float("nan")},
+        {"http_body_gc_interval_s": float("inf")},
+        {"http_body_gc_interval_s": 86401},
+    ):
+        invalid = _settings_source()
+        invalid["ingress"].update(controls)
+        with pytest.raises(ValidationError):
+            Settings.model_validate(invalid)
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), 1e100, 1e-10])
+def test_fold_interval_fits_time_duration(value: float) -> None:
+    with pytest.raises(ValidationError):
+        Settings.model_validate({**_settings_source(), "fold_interval_s": value})
 
 
 def test_policy_service_is_reached_as_history() -> None:

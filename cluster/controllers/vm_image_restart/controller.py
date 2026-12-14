@@ -19,6 +19,7 @@ from typing import Any, Literal, Protocol
 from kubernetes_asyncio import client, config
 from kubernetes_asyncio.client import ApiException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic.alias_generators import to_camel
 
 from cluster.controllers.vm_image_restart.kubernetes_watch import watch_kubevirt_resource
 from cluster.controllers.vm_image_restart.settings import Settings
@@ -38,16 +39,16 @@ logger = logging.getLogger(CONTROLLER)
 class RestartState(BaseModel):
     """Validated, persisted state for the one in-progress template rollout."""
 
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    model_config = ConfigDict(extra="forbid", populate_by_name=True, alias_generator=to_camel)
 
     generation: int = Field(ge=0)
     image: str = Field(min_length=1)
-    old_vmi_uid: str | None = Field(default=None, alias="oldVmiUid")
+    old_vmi_uid: str | None = None
     attempts: int = Field(default=0, ge=0, le=MAX_RESTART_ATTEMPTS)
     phase: Literal["Restarting", "Ready", "Failed"]
-    started_at: datetime = Field(alias="startedAt")
-    next_attempt_at: datetime = Field(alias="nextAttemptAt")
-    finished_at: datetime | None = Field(default=None, alias="finishedAt")
+    started_at: datetime
+    next_attempt_at: datetime
+    finished_at: datetime | None = None
     message: str
 
 

@@ -104,7 +104,7 @@ fn unauthorized_response() -> Response<Body> {
 }
 
 async fn metrics(State(service): State<Arc<ArchiveInputService>>) -> Response<String> {
-    wayback_cache::metrics_response(service.metrics().await)
+    wayback_cache::metrics_response(service.metrics())
 }
 
 fn into_axum_response(response: ArchiveResponse) -> Response<Body> {

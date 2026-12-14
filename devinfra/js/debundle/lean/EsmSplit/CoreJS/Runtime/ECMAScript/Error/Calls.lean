@@ -4,8 +4,8 @@ public import EsmSplit.CoreJS.Runtime
 
 public section
 
-/-! Calling the intrinsic Error with a string creates a fresh error with its
-own message. Stack traces and other properties require separate observations. -/
+/-! Calling or constructing the intrinsic Error with a string creates a fresh
+error. Stack traces and other properties require separate observations. -/
 
 open CoreJS
 
@@ -23,12 +23,18 @@ def identity? (name : String) : Option HostObjectIdentity := do
   let _ ← index? name
   return { identity := name }
 
-def call (messages : Array JSString) (message : JSString) : Request × Array JSString :=
-  (.done (.host s!"{instancePrefix}{messages.size}"), messages.push message)
+def lookup (instances : Array ErrorInstance) (owner : String) : Option ErrorInstance := do
+  instances[(← index? owner)]?
 
-def read (messages : Array JSString) (owner key : String) : Option WVal := do
-  guard (key == "message")
-  return .prim (.str (← messages[(← index? owner)]?))
+/-- Support only message forms that need no JavaScript coercion. Omitted and
+`undefined` messages leave lookup to the prototype; all other values and
+`options` remain unknown until their semantics are modeled. -/
+def create (instances : Array ErrorInstance) (args : List WVal) : Option (Request × Array ErrorInstance) := do
+  let message ← match args with
+    | [] | [.prim .undef] => some none
+    | [.prim (.str message)] => some (some message)
+    | _ => none
+  return (.done (.host s!"{instancePrefix}{instances.size}"), instances.push ⟨message⟩)
 
 end CoreJS.HostErrors
 

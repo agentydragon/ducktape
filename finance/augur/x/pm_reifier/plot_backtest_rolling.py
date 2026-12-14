@@ -3,7 +3,7 @@
 Calibration vs horizon: mean PIT and tail-escape as a function of months-ahead (do under-prediction
 and thin tails compound as the free-running cone advances?), plus per-horizon PIT histograms. Bands
 are origin-block bootstrap 95% CIs. Run in the uv env:
-  uv run --no-project --python 3.12 --with matplotlib --with numpy python augur/x/pm_reifier/plot_backtest_rolling.py
+  uv run --no-project --python 3.12 --with matplotlib --with numpy python finance/augur/x/pm_reifier/plot_backtest_rolling.py
 """
 
 from __future__ import annotations

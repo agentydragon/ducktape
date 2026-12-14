@@ -1,21 +1,29 @@
 package sessionstore
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
+	"iter"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
+)
+
+const (
+	livePartialTargetDivisor = 4
+	// Leave larger frames in the ordinary cut stream so related payloads
+	// have a wider compression window.
+	livePartialMaxFrame = eventcodec.GzipThreshold / 2
 )
 
 const insertJournalBlock = `INSERT INTO sampler_event_block(session_id,first_sequence,last_sequence,payload) VALUES($1,$2,$3,$4)`
 
-// Keep the small-tail guard in the same query as the bounded payload read. It
-// only skips decoding when stored lengths are exact: uncompressed rows below
-// eventcodec's gzip threshold. Unknown/compressed rows fall through to the
-// unchanged packer path.
+// Fetch payloads only when the combined tail might seal. The pending run
+// uses part of the entry and byte targets. A gap or possibly compressed
+// persisted row requires packing even below the remaining targets.
 const liveJournalTailQuery = `
 	WITH tail AS (
 		SELECT sequence,entry,octet_length(entry) AS stored_bytes FROM sampler_event
@@ -25,13 +33,14 @@ const liveJournalTailQuery = `
 		SELECT count(*) AS entry_count,min(sequence) AS first_sequence,max(sequence) AS last_sequence,
 			sum(stored_bytes+4) AS framed_bytes,
 			COALESCE(bool_and(CASE
-				WHEN stored_bytes >= 4096 THEN FALSE
-				ELSE substring(entry FROM 1 FOR 2) <> decode('1f8b','hex')
+				WHEN stored_bytes >= $8 THEN FALSE
+				ELSE substring(entry FROM 1 FOR octet_length($9::bytea)) <> $9
 			END),TRUE) AS known_small_raw
 		FROM tail
 	), guard AS (
 		SELECT CASE WHEN entry_count=0 THEN TRUE ELSE
 			entry_count < $6
+			AND last_sequence=$3
 			AND last_sequence::bigint-first_sequence::bigint+1=entry_count
 			AND framed_bytes < $5
 			AND known_small_raw
@@ -48,126 +57,197 @@ const liveJournalTailQuery = `
 		AND (bounded.cumulative_bytes<=$7 OR bounded.ordinal=1 OR bounded.cumulative_bytes-bounded.stored_bytes<$7)
 	ORDER BY bounded.sequence`
 
-type pendingJournalFrame struct {
-	sequence uint64
-	wire     []byte
-	frame    []byte
+func readLiveTail(ctx context.Context, q journalQueryer, sessionID string, through uint64, remainingBytes, remainingEntries int) ([]packingEntry, error) {
+	if through == 0 {
+		return nil, nil
+	}
+	rows, err := q.QueryContext(ctx, liveJournalTailQuery,
+		sessionID, earliestJournalBlockStart(through), through, eventblock.MaxEntries,
+		remainingBytes, remainingEntries, eventblock.MaxStoredBytes, eventcodec.GzipThreshold, []byte(eventcodec.GzipHeader))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var entries []packingEntry
+	for rows.Next() {
+		var entry packingEntry
+		if err := rows.Scan(&entry.sequence, &entry.standaloneWire); err != nil {
+			return nil, err
+		}
+		entries = append(entries, entry)
+	}
+	return entries, rows.Err()
 }
 
-// sealJournalTail evaluates only the bounded live tail. A tail remains in ordinary
-// rows until the profile seals it or a cursor gap ends its stream.
-func sealJournalTail(ctx context.Context, tx *sql.Tx, sessionID string, through uint64, profile eventblock.Profile) error {
+// A zero byte budget disables the small-tail guard when pending rows can
+// already seal a full or early block, or their stored lengths do not tell us
+// their framed size.
+func liveTailByteBudget(profile eventblock.Profile, pending [][]byte) int {
+	if len(pending) >= profile.TargetEntries {
+		return 0
+	}
+	remaining := profile.TargetBytes
+	canSealPartial := len(pending) >= livePartialEntryTarget(profile)
+	for _, wire := range pending {
+		if len(wire)+4 >= remaining || eventcodec.IsGzip(wire) {
+			return 0
+		}
+		remaining -= len(wire) + 4
+		canSealPartial = canSealPartial && len(wire) <= livePartialMaxFrame
+	}
+	if canSealPartial {
+		return 0
+	}
+	return remaining
+}
+
+func livePartialEntryTarget(profile eventblock.Profile) int {
+	return max(8, (profile.TargetEntries+livePartialTargetDivisor-1)/livePartialTargetDivisor)
+}
+
+// writeLiveJournalBlocks advances through the last installed block, inserting
+// any skipped pending rows before it.
+func (s *Store) writeLiveJournalBlocks(ctx context.Context, tx *sql.Tx, session *Session, through uint64, pending [][]byte) (uint64, error) {
+	start := time.Now()
+	defer func() { samplermetrics.Phase(ctx, "journal_seal", start) }()
+	profile := s.eventBlockProfile
 	if err := profile.Validate(); err != nil {
-		return err
+		return through, err
 	}
-	first := uint64(1)
-	if through >= eventblock.MaxEntries {
-		first = through - eventblock.MaxEntries + 1
+	remainingBytes := liveTailByteBudget(profile, pending)
+	tail, err := readLiveTail(ctx, tx, session.ID, through, remainingBytes, profile.TargetEntries-len(pending))
+	if err != nil || (len(tail) == 0 && remainingBytes > 0) {
+		return through, err
 	}
-	rows, err := tx.QueryContext(ctx, liveJournalTailQuery,
-		sessionID, first, through, eventblock.MaxEntries,
-		profile.TargetBytes, profile.TargetEntries, eventblock.MaxBytes+(64<<10))
-	if err != nil {
-		return err
+
+	entries := func(yield func(packingEntry) bool) {
+		for _, entry := range tail {
+			if !yield(entry) {
+				return
+			}
+		}
+		for i, wire := range pending {
+			if !yield(packingEntry{sequence: through + uint64(i) + 1, standaloneWire: wire}) {
+				return
+			}
+		}
 	}
-	var frames []pendingJournalFrame
-	for rows.Next() {
-		var frame pendingJournalFrame
-		if err := rows.Scan(&frame.sequence, &frame.wire); err != nil {
-			rows.Close()
+	written := through
+	err = s.packLiveJournal(entries, through, session.Cursor, func(source []packingEntry, payload []byte) error {
+		stored, comparable := standaloneBytes(source)
+		if payload == nil || !comparable || len(payload) >= stored {
+			return nil
+		}
+		first, last := source[0].sequence, source[len(source)-1].sequence
+		if first > written+1 {
+			if err := insertJournalRows(ctx, tx, session, written, pending[written-through:first-through-1]); err != nil {
+				return err
+			}
+		}
+		if err := insertLiveJournalBlock(ctx, tx, session.ID, through, source, payload); err != nil {
 			return err
 		}
-		frame.frame, err = eventcodec.UnpackPackableEntry(frame.wire)
+		written = max(written, last)
+		return nil
+	})
+	return written, err
+}
+
+// Keep one idle encoder per store. An overlapping flush can allocate its own
+// instead of waiting for another transaction's block writes.
+func (s *Store) packLiveJournal(entries iter.Seq[packingEntry], persistedThrough, through uint64, emit func([]packingEntry, []byte) error) error {
+	packer := s.idleJournalPacker.Swap(nil)
+	if packer == nil || packer.Profile() != s.eventBlockProfile {
+		var err error
+		packer, err = eventblock.NewPacker(s.eventBlockProfile)
 		if err != nil {
-			rows.Close()
-			return fmt.Errorf("unpack live event at cursor %d: %w", frame.sequence, err)
+			return err
 		}
-		frames = append(frames, frame)
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	if len(frames) == 0 {
+	defer s.idleJournalPacker.CompareAndSwap(nil, packer)
+
+	// Hold one bounded page of decoded frames plus the entry crossing the
+	// byte limit. Retain the unsealed suffix across pages.
+	var page []packingEntry
+	framedBytes := 0
+	packPage := func() error {
+		consumed := 0
+		if err := packJournal(page, packer, through, false, func(source []packingEntry, payload []byte) error {
+			consumed += len(source)
+			return emit(source, payload)
+		}); err != nil {
+			return err
+		}
+		n := copy(page, page[consumed:])
+		clear(page[n:])
+		page = page[:n]
+		framedBytes = 0
+		for _, entry := range page {
+			framedBytes += len(entry.frame) + 4
+		}
 		return nil
 	}
-	packer, err := eventblock.NewPacker(profile)
+	for entry := range entries {
+		var err error
+		entry.frame, err = eventcodec.UnpackPackableEntry(entry.standaloneWire)
+		if err != nil {
+			return fmt.Errorf("unpack live event at cursor %d: %w", entry.sequence, err)
+		}
+		page = append(page, entry)
+		framedBytes += len(entry.frame) + 4
+		if len(page) == eventblock.MaxEntries || framedBytes >= eventblock.MaxBytes {
+			if err := packPage(); err != nil {
+				return err
+			}
+		}
+	}
+	if err := packPage(); err != nil || len(page) == 0 {
+		return err
+	}
+
+	// The remaining page is the contiguous suffix left by the normal cuts.
+	// Prior rows can join it, but only new input qualifies it for an early seal.
+	firstPending := len(page)
+	for firstPending > 0 && page[firstPending-1].sequence > persistedThrough {
+		firstPending--
+	}
+	if len(page)-firstPending < livePartialEntryTarget(packer.Profile()) {
+		return nil
+	}
+	frames := make([][]byte, len(page))
+	for i, entry := range page {
+		if len(entry.frame) > livePartialMaxFrame {
+			return nil
+		}
+		frames[i] = entry.frame
+	}
+	payload, err := packer.Encode(frames)
 	if err != nil {
 		return err
 	}
-	for start := 0; start < len(frames); {
-		if !packableJournalFrame(frames[start]) {
-			start++
-			continue
-		}
-		end := start + 1
-		for end < len(frames) && packableJournalFrame(frames[end]) && frames[end].sequence == frames[end-1].sequence+1 {
-			end++
-		}
-		flushTail := end < len(frames)
-		stream := frames[start:end]
-		for offset := 0; offset < len(stream); {
-			wireFrames := make([][]byte, len(stream)-offset)
-			for i := range wireFrames {
-				wireFrames[i] = stream[offset+i].frame
-			}
-			cut := packer.Next(wireFrames, flushTail)
-			switch cut.Decision {
-			case eventblock.NeedMore:
-				offset = len(stream)
-			case eventblock.Standalone:
-				offset += cut.N
-			case eventblock.Seal:
-				selected := stream[offset : offset+cut.N]
-				payload, err := packer.Encode(wireFrames[:cut.N])
-				if err != nil {
-					return err
-				}
-				storedBytes := 0
-				for _, frame := range selected {
-					storedBytes += len(frame.wire)
-				}
-				if len(payload) < storedBytes {
-					if err := insertLiveJournalBlock(ctx, tx, sessionID, selected, payload); err != nil {
-						return err
-					}
-				}
-				offset += cut.N
-			default:
-				return fmt.Errorf("unknown event block decision %d", cut.Decision)
-			}
-		}
-		start = end
+	// The block must pay for itself from the ordinary writes it avoids now.
+	pendingStoredBytes, _ := standaloneBytes(page[firstPending:])
+	if len(payload)*2 >= pendingStoredBytes {
+		return nil
 	}
-	return nil
+	return emit(page, payload)
 }
 
-func packableJournalFrame(frame pendingJournalFrame) bool {
-	return len(frame.frame) > 0
-}
-
-func insertLiveJournalBlock(ctx context.Context, tx *sql.Tx, sessionID string, source []pendingJournalFrame, payload []byte) error {
+func insertLiveJournalBlock(ctx context.Context, tx *sql.Tx, sessionID string, through uint64, source []packingEntry, payload []byte) error {
 	first, last := source[0].sequence, source[len(source)-1].sequence
-	if uint64(len(source)) != last-first+1 {
-		return fmt.Errorf("noncontiguous live journal block %d–%d", first, last)
-	}
-	decoded, err := decodeAPBJournalBlock(payload, first, last)
-	if err != nil {
-		return fmt.Errorf("verify live event block %d–%d: %w", first, last, err)
-	}
-	for i, original := range source {
-		if !bytes.Equal(decoded[i], original.frame) {
-			return fmt.Errorf("live event block frame at cursor %d changed during encoding", original.sequence)
-		}
-	}
-	if _, err := tx.ExecContext(ctx, insertJournalBlock, sessionID, first, last, payload); err != nil {
+	if err := verifyJournalBlock(payload, first, last, source); err != nil {
 		return err
 	}
-	deleted, err := tx.ExecContext(ctx, `DELETE FROM sampler_event WHERE session_id=$1 AND sequence BETWEEN $2 AND $3`,
-		sessionID, first, last)
+	if first > through {
+		_, err := tx.ExecContext(ctx, insertJournalBlock, sessionID, first, last, payload)
+		return err
+	}
+	priorLast := min(last, through)
+	deleted, err := tx.ExecContext(ctx, `WITH installed AS (
+		`+insertJournalBlock+` RETURNING session_id,first_sequence
+	) DELETE FROM sampler_event e USING installed b
+	WHERE e.session_id=b.session_id AND e.sequence BETWEEN b.first_sequence AND $5`,
+		sessionID, first, last, payload, priorLast)
 	if err != nil {
 		return err
 	}
@@ -175,8 +255,8 @@ func insertLiveJournalBlock(ctx context.Context, tx *sql.Tx, sessionID string, s
 	if err != nil {
 		return err
 	}
-	if count != int64(len(source)) {
-		return fmt.Errorf("deleted %d live journal rows while sealing %d–%d", count, first, last)
+	if want := int64(priorLast - first + 1); count != want {
+		return fmt.Errorf("deleted %d live journal rows while sealing %d–%d, want %d", count, first, last, want)
 	}
 	return nil
 }

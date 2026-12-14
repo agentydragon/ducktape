@@ -1,39 +1,16 @@
-"""Settings for a generic Authentik-backed MCP OAuth facade.
-
-The facade fronts an upstream MCP server with an Authentik OAuth2 gate. The
-upstream can be either:
-
-- HTTP: a Streamable HTTP MCP server (e.g. an internal service reachable via
-  bearer-authenticated cluster DNS). The Tana facade is the canonical example.
-- Stdio: a subprocess that speaks MCP over stdin/stdout (e.g. a vendored
-  Node/Python CLI). The subprocess inherits the facade pod's environment, so
-  Secret-mounted env vars (e.g. an upstream MCP server's API key) reach the child unchanged.
-
-All fields load from `MCP_FACADE_*` env vars; nested fields use `__` as the
-delimiter (e.g. `MCP_FACADE_AUTH__OIDC_ISSUER`,
-`MCP_FACADE_UPSTREAM__KIND=stdio`). Non-secret structured config may instead live
-in a YAML file: point `MCP_FACADE_CONFIG_FILE` at it and put e.g. `facade_name`
-and the `tools` allowlist there as real YAML (a clean list, not a JSON-in-env
-string). Env still outranks the file, and secrets and `upstream` stay in env —
-keep the YAML and env fields disjoint so no single nested field is split across
-sources.
-"""
+"""Settings for the MCP OAuth facade. See README.md for deployment inputs."""
 
 from __future__ import annotations
 
-import os
 from typing import Annotated, Literal
 
 from pydantic import AnyHttpUrl, BaseModel, Field, model_validator
-from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict, YamlConfigSettingsSource
+from pydantic_settings import SettingsConfigDict
 
 from mcp_infra.authentik_auth.config import AuthentikAuthConfig
 from mcp_infra.persistence import FilePersistence, PersistenceConfig
+from util.yaml_file_settings import YamlFileSettings
 from x.mcp_oauth_facade.tool_filter import ToolFilter
-
-# YamlConfigSettingsSource loads yaml lazily inside pydantic-settings; gazelle
-# cannot see the dependency.
-# gazelle:include_dep @pypi//pyyaml
 
 
 class HttpUpstream(BaseModel):
@@ -89,13 +66,14 @@ class StaticBearerClientAuth(BaseModel):
     static_bearer: str = Field(description="Fixed bearer token required on every MCP request.")
 
 
-class FacadeSettings(BaseSettings):
+class FacadeSettings(YamlFileSettings):
     """Config for the MCP OAuth facade.
 
     Exactly one client-auth mode is required: `auth` (public Authentik OAuth) or
     `client_auth` (cluster-internal static bearer).
     """
 
+    config_file_env = "MCP_FACADE_CONFIG_FILE"
     model_config = SettingsConfigDict(env_prefix="MCP_FACADE_", env_nested_delimiter="__")
 
     auth: AuthentikAuthConfig | None = None
@@ -132,19 +110,3 @@ class FacadeSettings(BaseSettings):
         if (self.auth is None) == (self.client_auth is None):
             raise ValueError("set exactly one of `auth` (public Authentik OAuth) or `client_auth` (static bearer)")
         return self
-
-    @classmethod
-    def settings_customise_sources(
-        cls,
-        settings_cls: type[BaseSettings],
-        init_settings: PydanticBaseSettingsSource,
-        env_settings: PydanticBaseSettingsSource,
-        dotenv_settings: PydanticBaseSettingsSource,
-        file_secret_settings: PydanticBaseSettingsSource,
-    ) -> tuple[PydanticBaseSettingsSource, ...]:
-        """Insert an optional YAML file source (below env) when `MCP_FACADE_CONFIG_FILE` is set."""
-        sources: list[PydanticBaseSettingsSource] = [init_settings, env_settings, dotenv_settings]
-        if config_file := os.environ.get("MCP_FACADE_CONFIG_FILE"):
-            sources.append(YamlConfigSettingsSource(settings_cls, yaml_file=config_file))
-        sources.append(file_secret_settings)
-        return tuple(sources)

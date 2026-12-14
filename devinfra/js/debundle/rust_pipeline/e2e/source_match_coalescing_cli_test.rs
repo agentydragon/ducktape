@@ -109,17 +109,7 @@ fn unchanged_owner_refine_normalizes_only_requested_modules_and_preserves_emitte
     let yaml = serde_yaml::to_string(&first).unwrap();
     let fixture = GraphFixture::new(SOURCE, &[("owner.yaml", &yaml)]);
     let batch = fixture.modules.join("reviewed.json");
-    let unit = fixture
-        .dependency_graph()
-        .nodes
-        .into_iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|binding| binding.binding.as_ref() == "a")
-        })
-        .unwrap()
-        .id;
+    let unit = fixture.source_unit_for_binding("a");
     fs::write(
         &batch,
         serde_json::to_vec(&json!([{"unit_id": unit, "module": "owner"}])).unwrap(),

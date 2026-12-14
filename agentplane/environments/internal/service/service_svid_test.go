@@ -38,7 +38,7 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 	sandbox.Status.SuspendedBy = &idle
 	sandbox.Status.SuspendedAtWakeGeneration = proto.Int64(3)
 	objects := readerWithObjects(t, sandbox, executionAccountObject(sandbox.UID))
-	policy := newPolicy(t, objects)
+	policy := newPolicy(t)
 	agent := policy.CreateIdentityAndWait(t, "agent")
 	identities := policy.View()
 	lifecycleManager, err := resume.NewManager(lifecycle.Options{
@@ -55,7 +55,12 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := WithServiceCallers(Methods(nil), []string{readerID}, []string{managerID}, []string{launcherID}, []string{operatorID}, nil)
+	methods, err := Callers{
+		Readers:   []string{readerID},
+		Managers:  []string{managerID},
+		Launchers: []string{launcherID},
+		Operators: []string{operatorID},
+	}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +93,7 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 		t.Fatalf("service launcher acquired manager authority: %v", err)
 	}
 	launchRequest := &environmentpb.CreateEnvironmentRequest{
-		Name: "service-created", Template: "runner-vm", Identity: "agent",
+		Name: "service-created", Template: "runner-vm", Identity: "agent", IdentityUid: agent.UID,
 		LaunchOrigin: &environmentpb.EnvironmentLaunchOrigin{
 			CallerIdentity: &identitypb.Identity{Name: agent.Name, Uid: agent.UID}, ActionGroup: "group-a",
 		},
@@ -144,7 +149,7 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 	otherAccount.Name = other.Name
 	otherAccount.OwnerReferences[0].Name = other.Name
 	objects := readerWithObjects(t, current, executionAccountObject(current.UID), other, otherAccount)
-	policy := newPolicy(t, objects)
+	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, identityName)
 	otherIdentity := policy.CreateIdentityAndWait(t, otherName)
 	current.Spec.Identity.UID, other.Spec.Identity.UID = identity.UID, otherIdentity.UID
@@ -165,7 +170,7 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := WithServiceCallers(Methods(nil), []string{actionsID}, nil, nil, nil, nil)
+	methods, err := Callers{Readers: []string{actionsID}}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

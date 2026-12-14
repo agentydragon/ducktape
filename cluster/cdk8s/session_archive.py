@@ -60,10 +60,8 @@ CREDENTIALS = SecretGeneratorArgs(
     namespace=NAMESPACE,
     files=[f"{_CREDENTIALS_PATH.name}={CREDENTIALS_SOURCE}"],
 )
-_WEB = ServiceRef(
-    name=NAME, port=Port(name="http", number=8080), pods=Pods(NAMESPACE, (("app.kubernetes.io/name", NAME),))
-)
-IMPORTER = Pods(NAMESPACE, (("app.kubernetes.io/name", f"{NAME}-importer"),))
+_WEB = ServiceRef.for_app(namespace=NAMESPACE, name=NAME, port=Port(name="http", number=8080))
+IMPORTER = Pods.for_app(namespace=NAMESPACE, name=f"{NAME}-importer")
 _CLAUDE_ROOT = "/.claude"
 _CODEX_ROOT = "/.codex"
 _SOURCE_HOSTS = (

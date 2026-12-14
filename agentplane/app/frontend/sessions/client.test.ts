@@ -17,7 +17,6 @@ import {
   threadNativeFrames,
   threadObservations,
   listThreadMetadata,
-  listHistoricalThreads,
   selectThreadWindow,
 } from "./client";
 import {
@@ -116,23 +115,37 @@ it("filters Sandbox membership from Dispatcher Sessions", () => {
   expect(result.threads.map((thread) => thread.metadata.threadId)).toEqual(["thread-id"]);
 });
 
-it("reads App metadata without a Sandbox filter", async () => {
-  const requests: Request[] = [];
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    requests.push(new Request(input, init));
+it("reads every App metadata page without a Sandbox filter", async () => {
+  const requests: URL[] = [];
+  vi.stubGlobal("fetch", (input: URL) => {
+    requests.push(input);
     return Promise.resolve(
-      Response.json({
-        threads: [{ threadId: "thread-id", createdAt: "2026-01-01T00:00:00Z", name: "Generated name" }],
-      })
+      Response.json(
+        requests.length === 1
+          ? { threads: [{ threadId: "first", name: "Generated name" }], nextPageToken: "next+/=" }
+          : { threads: [{ threadId: "second" }] }
+      )
     );
   });
   const metadata = await listThreadMetadata();
-  expect(metadata.get("thread-id")?.name).toBe("Generated name");
-  expect(requests).toHaveLength(1);
-  const url = new URL(requests[0]!.url);
-  expect(url.pathname).toBe("/upstream/app/v1/threads");
-  expect(url.searchParams.get("sandbox_uid")).toBeNull();
-  expect(url.searchParams.get("limit")).toBe("200");
+  expect([...metadata.keys()]).toEqual(["first", "second"]);
+  expect(metadata.get("first")?.name).toBe("Generated name");
+  expect(requests).toHaveLength(2);
+  expect(requests[0]!.pathname).toBe("/upstream/app/v1/threads");
+  expect(requests[0]!.searchParams.get("sandbox_uid")).toBeNull();
+  expect(requests[0]!.searchParams.get("limit")).toBe("200");
+  expect(requests[1]!.searchParams.get("page_token")).toBe("next+/=");
+});
+
+it("rejects incomplete App metadata when page tokens cycle", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ threads: [{ threadId: "first" }], nextPageToken: "a" }))
+    .mockResolvedValueOnce(Response.json({ nextPageToken: "b" }))
+    .mockResolvedValueOnce(Response.json({ nextPageToken: "a" }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(listThreadMetadata()).rejects.toThrow("Thread metadata page token did not advance");
+  expect(fetch).toHaveBeenCalledTimes(3);
 });
 
 it.each([
@@ -241,26 +254,6 @@ it("includes historical archives in search, count and filtering while live Sessi
     metadata: { archived: false },
   });
   expect(liveWins.threads.find((thread) => thread.metadata.threadId === liveId)?.historical).toBeUndefined();
-});
-
-it("reads every historical catalog page", async () => {
-  const requests: Request[] = [];
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    const request = new Request(input, init);
-    requests.push(request);
-    const page =
-      requests.length === 1
-        ? { threads: [{ sessionId: "first", archived: true }], nextPageToken: "next" }
-        : { threads: [{ sessionId: "second", archived: false }] };
-    return Promise.resolve(Response.json(page));
-  });
-
-  const rows = await listHistoricalThreads();
-
-  expect([...rows.keys()]).toEqual(["first", "second"]);
-  expect(new URL(requests[0]!.url).pathname).toBe("/upstream/dispatcher/v1/historicalThreads");
-  expect(new URL(requests[0]!.url).searchParams.get("limit")).toBe("100");
-  expect(new URL(requests[1]!.url).searchParams.get("page_token")).toBe("next");
 });
 
 it.each(["before", "after"] as const)("preserves %s archive cursors above JS integer precision", async (direction) => {
@@ -556,6 +549,11 @@ it.each([
     fields: { effort: "high" },
     call: () => changeReasoningEffort("thread", input.commandId, "high"),
   },
+  {
+    operation: "interruptTurn",
+    fields: { turnId: "turn-id" },
+    call: () => interruptTurn("thread", input.commandId, "turn-id"),
+  },
 ])("uses the generated $operation route and preserves a queued Dispatch", async ({ operation, fields, call }) => {
   const requests: Request[] = [];
   vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
@@ -572,9 +570,7 @@ it.each([
     });
   });
   const result = await call();
-  expect(result.kind).toBe("dispatch");
-  if (result.kind !== "dispatch") throw new Error("Expected Dispatcher receipt");
-  expect(result.dispatch).toMatchObject({
+  expect(result).toMatchObject({
     commandId: input.commandId,
     sessionId: "thread",
     ...target,
@@ -582,38 +578,13 @@ it.each([
     reason: "sandbox_resuming",
     updatedAt: { seconds: BigInt(Date.parse("2026-10-14T12:00:00Z") / 1000), nanos: 0 },
   });
-  expect(result.dispatch.admission).toBeUndefined();
+  expect(result.admission).toBeUndefined();
   expect(requests).toHaveLength(1);
   expect(new URL(requests[0]!.url).pathname).toBe(`/upstream/dispatcher/v1/sessions/thread:${operation}`);
   expect(requests[0]!.method).toBe("POST");
   expect(await requests[0]!.json()).toEqual({
     commandId: input.commandId,
     ...fields,
-  });
-});
-
-it("returns a durable Dispatch for an interrupt", async () => {
-  const requests: Request[] = [];
-  vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
-    requests.push(new Request(url, init));
-    return Response.json({
-      dispatch: {
-        commandId: "interrupt-id",
-        sessionId: "thread",
-        ...target,
-        state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
-      },
-    });
-  });
-  const result = await interruptTurn("thread", "interrupt-id", "turn-id");
-  expect(result).toMatchObject({
-    kind: "dispatch",
-    dispatch: { state: DeliveryState.QUEUED_IN_DISPATCHER },
-  });
-  expect(new URL(requests[0]!.url).pathname).toBe("/upstream/dispatcher/v1/sessions/thread:interruptTurn");
-  expect(await requests[0]!.json()).toEqual({
-    commandId: "interrupt-id",
-    turnId: "turn-id",
   });
 });
 

@@ -129,11 +129,14 @@ func New(
 	if err != nil {
 		return nil, err
 	}
-	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(svids), c.ServiceReaders, c.ServiceManagers, c.ServiceLaunchers, c.ServiceOperators, c.WakeExecutors)
-	if err != nil {
-		return nil, err
-	}
-	methods, err = environmentservice.WithTemplateWriters(methods, c.TemplateWriters)
+	methods, err := environmentservice.Callers{
+		Readers:         c.ServiceReaders,
+		Managers:        c.ServiceManagers,
+		Launchers:       c.ServiceLaunchers,
+		Operators:       c.ServiceOperators,
+		WakeExecutors:   c.WakeExecutors,
+		TemplateWriters: c.TemplateWriters,
+	}.Methods(svids)
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +264,7 @@ func (s *Server) Start(ctx context.Context) error {
 	s.policyHealth.MarkDraining()
 	s.rpcHealth.Shutdown()
 	cancel()
-	closing, release := context.WithTimeout(context.Background(), 5*time.Second)
+	closing, release := graceful.DrainContext(context.Background())
 	defer release()
 	graceful.Stop(closing, s.server)
 	return err

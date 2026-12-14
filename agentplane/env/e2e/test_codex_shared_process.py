@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import socket
-from collections.abc import AsyncIterator
+from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -12,10 +13,9 @@ import pytest_bazel
 
 from agentplane.env.e2e.testing import events
 from agentplane.env.e2e.testing.driver import RunnerDriver, SessionFollow, SessionSealedError
-from agentplane.env.e2e.testing.gateway import Gateway, serve_gateway
+from agentplane.env.e2e.testing.gateway import Gateway
 from agentplane.env.e2e.testing.process import RunningRunner, kill_harness
 from agentplane.proto import event_pb2, session_pb2
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.testing.scripted_model import ModelRequest, ScriptedModel, ShellCall, Text
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
@@ -27,18 +27,13 @@ SESSION_IDS = ("shared-first", "shared-second")
 
 
 @pytest.fixture
-async def runner_gateway(sandbox: SandboxCluster, tmp_path: Path) -> AsyncIterator[Gateway]:
-    """Reoccupy the released default-loopback port before the production Runtime starts.
-
-    A port picked by bind-then-close is free for another listener before the Runtime binds it (CI failed with
-    `address already in use`). A Gateway on `127.0.0.1` fails here; `serve_gateway` uses a Sandbox-derived address.
-    """
-    async with serve_gateway(sandbox, tmp_path) as gateway:
-        _, port = gateway.target.rsplit(":", 1)
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as occupied:
-            occupied.bind(("127.0.0.1", int(port)))
-            occupied.listen()
-            yield gateway
+def runner_gateway(runner_gateway: Gateway) -> Iterator[Gateway]:
+    """Keep the Runtime's port busy on default loopback throughout startup and recovery."""
+    # A Runtime that goes back to 127.0.0.1 must collide. Let the OS pick the competing
+    # listener's port so the test itself can run when another service already owns 9090.
+    address, _ = runner_gateway.target.rsplit(":", 1)
+    with socket.create_server(("127.0.0.1", 0)) as occupied:
+        yield replace(runner_gateway, target=f"{address}:{occupied.getsockname()[1]}")
 
 
 async def _open(driver: RunnerDriver, spec: session_pb2.SessionSpec, workspace: Path) -> dict[str, SessionFollow]:

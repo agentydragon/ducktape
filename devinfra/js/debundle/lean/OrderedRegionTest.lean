@@ -15,7 +15,7 @@ private def statements : List Stmt :=
     .decl .const "read" (.func (.mk (.fixed "") .arrow false [] [.ret (.var "offset")])),
     .decl .const "result" (.call (.var "read") []), .decl .const "failure" (.get .null (.str "x"))]
 
-private def bundle : EsmSplit.Bundle :=
+private def bundle : EsmSplit.UnitSummaries :=
   [{ src := "", defs := ["base"], effect := true },
     { src := "", defs := ["offset"], eager := ["base"], effect := true },
     { src := "", defs := ["read"], eager := ["offset"], effect := true },
@@ -23,11 +23,11 @@ private def bundle : EsmSplit.Bundle :=
       exports := [("publicResult", some "result")], effect := true },
     { src := "", defs := ["failure"], effect := true }]
 
-private def spec : EsmSplit.Spec :=
+private def spec : EsmSplit.ModuleAssignment :=
   { entry := "entry.mjs"
     modules :=
-      [("part1.mjs", [.stmt 0, .stmt 1]), ("part2.mjs", [.stmt 2]),
-        ("entry.mjs", [.stmt 3, .stmt 4])]
+      [("part1.mjs", [0, 1]), ("part2.mjs", [2]),
+        ("entry.mjs", [3, 4])]
     order := ["part1.mjs", "part2.mjs"]
     sequential := true }
 
@@ -69,7 +69,7 @@ private def test : IO Unit := do
     readCell ⟨4, 0⟩ originalState | throw (IO.userError "closure did not initialize the result")
   unless value == -7 do
     throw (IO.userError "closure captured the wrong cell")
-  let reversed : EsmSplit.Spec := { spec with order := ["part2.mjs", "part1.mjs"] }
+  let reversed : EsmSplit.ModuleAssignment := { spec with order := ["part2.mjs", "part1.mjs"] }
   unless !decide (OrderKept statements (EsmSplit.mkPlan bundle reversed)) do
     throw (IO.userError "inverted authored order unexpectedly preserved source order")
 

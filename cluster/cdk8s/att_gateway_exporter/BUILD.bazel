@@ -53,6 +53,7 @@ grafana_dashboard(
     srcs = ["home_gateway.py"],
     deps = [
         "//cluster/cdk8s/monitoring/dashboards:foundation",
+        "//cluster/cdk8s/monitoring/dashboards:home_network",
         "@pypi//grafana_foundation_sdk",
     ],
 )

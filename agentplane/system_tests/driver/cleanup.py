@@ -7,6 +7,8 @@ from collections.abc import AsyncIterator, Awaitable
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 
+from util.async_cleanup import wait_until_done
+
 
 class CleanupError(RuntimeError):
     """Owned resources could not be released; further allocations are unsafe."""
@@ -69,27 +71,8 @@ class CleanupResult:
 async def finish_cleanup(work: Awaitable[object]) -> CleanupResult:
     """Finish cleanup despite caller cancellation and report both outcomes separately."""
 
-    async def run() -> None:
-        await work
-
-    closing = asyncio.create_task(run())
-    caller = asyncio.current_task()
-    observed_cancellations = caller.cancelling() if caller is not None else 0
-    cancellation: asyncio.CancelledError | None = None
-
-    while not closing.done():
-        try:
-            await asyncio.shield(closing)
-        except asyncio.CancelledError as error:
-            current_cancellations = caller.cancelling() if caller is not None else observed_cancellations
-            if current_cancellations > observed_cancellations:
-                cancellation = cancellation or error
-                observed_cancellations = current_cancellations
-            else:
-                # A cancelled cleanup task is a cleanup failure, not caller cancellation.
-                break
-        except BaseException:
-            break
+    closing = asyncio.ensure_future(work)
+    cancellation = await wait_until_done(closing)
 
     failure: BaseException | None = None
     try:

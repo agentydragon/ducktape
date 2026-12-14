@@ -12,8 +12,8 @@ import pytest_bazel
 
 from finance.evidence.markets import MarketEntry, Platform
 from finance.evidence.sources import EVIDENCE_SOURCES, EvidenceKind, EvidenceSource
-from finance.scraper.fetch import EVIDENCE_META_FILENAME, EvidenceManifest, commit_and_push, run_scrape, write_sources
-from finance.scraper.http_fetch import HttpGet, _ca_file
+from finance.scraper.fetch import EVIDENCE_META_FILENAME, EvidenceManifest, commit_and_push, run_scrape
+from finance.scraper.http_fetch import HttpGet, _ca_file, write_sources
 from finance.scraper.market_mirror import KALSHI_API, MANIFOLD_API
 
 SOURCE = EvidenceSource(
@@ -96,7 +96,7 @@ def test_ca_file_honors_ssl_cert_file(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _ca_file().endswith("cacert.pem")
 
 
-async def test_write_sources_reports_failed_sources_and_keeps_going(tmp_path: Path) -> None:
+async def test_failed_download_aborts_study_but_refreshes_healthy_mirror_sources(tmp_path: Path) -> None:
     other = EvidenceSource(
         kind=EvidenceKind.YAHOO, series_id="SPY", upstream_url="https://example.test/spy", output_filename="spy.json"
     )
@@ -106,10 +106,16 @@ async def test_write_sources_reports_failed_sources_and_keeps_going(tmp_path: Pa
             raise httpx.ConnectError("upstream down")
         return b"ok"
 
-    failed = await write_sources(tmp_path, [SOURCE, other], http_get=get)
+    with pytest.raises(httpx.ConnectError, match="upstream down"):
+        await write_sources(tmp_path, [other, SOURCE], get=get)
+    assert not (tmp_path / other.output_filename).exists()
+    assert not (tmp_path / SOURCE.output_filename).exists()
+
+    previous = tmp_path / SOURCE.output_filename
+    previous.write_bytes(b"last successful fetch")
+    failed = await write_sources(tmp_path, [other, SOURCE], get=get, allow_partial=True)
     assert failed == {SOURCE}
-    # The failed source wrote no file; the healthy one still did.
-    assert not (tmp_path / "fred_cpi_us.csv").exists()
+    assert previous.read_bytes() == b"last successful fetch"
     assert (tmp_path / "spy.json").read_bytes() == b"ok"
 
 
@@ -132,7 +138,7 @@ async def test_write_sources_fetches_concurrently(tmp_path: Path) -> None:
             await barrier.wait()
         return b"ok"
 
-    failed = await write_sources(tmp_path, sources, http_get=get)
+    failed = await write_sources(tmp_path, sources, get=get)
     assert failed == set()
     assert all((tmp_path / s.output_filename).read_bytes() == b"ok" for s in sources)
 
@@ -357,7 +363,7 @@ def test_every_declared_source_is_fetched_and_written_verbatim(tmp_path: Path) -
     async def fake_get(url: str, user_agent: str) -> bytes:
         return bodies[url]
 
-    asyncio.run(write_sources(tmp_path, EVIDENCE_SOURCES, http_get=fake_get))
+    asyncio.run(write_sources(tmp_path, EVIDENCE_SOURCES, get=fake_get))
 
     for source in EVIDENCE_SOURCES:
         assert (tmp_path / source.output_filename).read_bytes() == bodies[source.upstream_url]

@@ -21,7 +21,7 @@ from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.probes import TlsGrpcHealth
-from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
+from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
@@ -29,7 +29,6 @@ from cluster.cdk8s.settings_file import SettingsFile
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 _NAME = "llm-ingress"
 _IMAGE_NAME = "git.allegedly.works/ducktape-ci/agentplane-llm-ingress"
-_LABELS = {"app.kubernetes.io/name": _NAME}
 # The Codex catalog is its own ConfigMap, so a catalog edit does not change the settings file.
 _CODEX_CATALOG_PATH = PurePosixPath("/etc/agentplane-llm-ingress-codex/codex_models.json")
 
@@ -40,9 +39,7 @@ _DEFAULT_MEMORY_LIMIT = Size.mebibytes(512)
 
 def service(namespace: str) -> ServiceRef:
     """The LLM ingress in one environment's namespace."""
-    return ServiceRef(
-        name=_NAME, port=Port(name="rpc", number=8080), pods=Pods(namespace=namespace, labels=tuple(_LABELS.items()))
-    )
+    return ServiceRef.for_app(namespace=namespace, name=_NAME, port=Port(name="rpc", number=8080))
 
 
 def proxied_url(namespace: str) -> str:
@@ -168,9 +165,7 @@ class LlmIngress(Construct):
             endpoint_selector=self.service.pods.selector,
             ingress=[
                 # egress.py imports this module, so the proxy's Pods are named here.
-                IngressRule.from_endpoints(
-                    cilium.endpoint_labels(self.env.namespace, "egress"), ports=[self.service.pod_port]
-                ),
+                Pods.for_app(namespace=self.env.namespace, name="egress").admit(self.service.pod_port),
                 *(
                     [central_sampler.pods(self.env.namespace).admit(self.service.pod_port)]
                     if self.env.central_sampler is not None

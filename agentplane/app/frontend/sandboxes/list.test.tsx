@@ -162,6 +162,7 @@ it("pre-fills the preset's policy sets and inbox tags, hides picked sets, and se
       bootstrap: "mkdir -p /state/workspaces",
       wakeOnSend: false,
     }),
+    "picked",
     ["test-basic", "test-packages"]
   );
   expect(onOpen).toHaveBeenCalledExactlyOnceWith(CREATED.name);
@@ -182,7 +183,7 @@ it("allows an operator to remove the preset's policy set and sends an explicit e
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
   if (!button) throw new Error("Missing New sandbox button");
   await act(async () => button.click());
-  expect(post).toHaveBeenCalledWith(expect.anything(), []);
+  expect(post).toHaveBeenCalledWith(expect.anything(), expect.any(String), []);
 });
 
 it("lets an operator replace the preset template before creating the sandbox", async () => {
@@ -194,7 +195,11 @@ it("lets an operator replace the preset template before creating the sandbox", a
   if (!button) throw new Error("Missing New sandbox button");
   await act(async () => button.click());
 
-  expect(post).toHaveBeenCalledWith(expect.objectContaining({ template: "other-template" }), expect.anything());
+  expect(post).toHaveBeenCalledWith(
+    expect.objectContaining({ template: "other-template" }),
+    expect.any(String),
+    expect.anything()
+  );
 });
 
 it("keeps the creation form and reports rejection without navigating", async () => {
@@ -235,7 +240,11 @@ it("creates under the preset-derived placeholder when the name is left empty", a
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
   if (!button) throw new Error("Missing New sandbox button");
   await act(async () => button.click());
-  expect(post).toHaveBeenCalledWith(expect.objectContaining({ name: "test-preset-1" }), expect.anything());
+  expect(post).toHaveBeenCalledWith(
+    expect.objectContaining({ name: "test-preset-1" }),
+    expect.any(String),
+    expect.anything()
+  );
 });
 
 it("skips retained identities and occupied Sandbox names when launching with preset grants", async () => {
@@ -247,7 +256,7 @@ it("skips retained identities and occupied Sandbox names when launching with pre
   const launch = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED as never);
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
   await act(async () => button.click());
-  expect(launch).toHaveBeenCalledWith(expect.objectContaining({ name: "test-preset-3", identity: "test-preset-3" }), [
+  expect(launch).toHaveBeenCalledWith(expect.objectContaining({ name: "test-preset-3" }), "test-preset-3", [
     "test-basic",
   ]);
 });
@@ -263,7 +272,10 @@ it("allows explicitly choosing a retained identity with its current grants", asy
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
   await act(async () => button.click());
   expect(create).toHaveBeenCalledWith(
-    expect.objectContaining({ name: "test-preset-1", identity: "test-preset-1", identityUid: "test-preset-1" })
+    expect.objectContaining({
+      name: "test-preset-1",
+      actingIdentity: expect.objectContaining({ uid: "test-preset-1" }),
+    })
   );
 });
 
@@ -283,7 +295,7 @@ it("requires choosing an existing Identity again after its name is reused", asyn
   expect(button.disabled).toBe(false);
   await act(async () => button.click());
   expect(create).toHaveBeenCalledWith(
-    expect.objectContaining({ identity: "retained", identityUid: "replacement-uid" })
+    expect.objectContaining({ actingIdentity: expect.objectContaining({ uid: "replacement-uid" }) })
   );
 });
 
@@ -308,7 +320,11 @@ it("lets an operator opt a new Sandbox into wake on message", async () => {
   if (!button) throw new Error("Missing New sandbox button");
   await act(async () => button.click());
 
-  expect(post).toHaveBeenCalledWith(expect.objectContaining({ wakeOnSend: true }), expect.anything());
+  expect(post).toHaveBeenCalledWith(
+    expect.objectContaining({ wakeOnSend: true }),
+    expect.any(String),
+    expect.anything()
+  );
 });
 
 it("starts a new Sandbox with the app's wake and idle suspension defaults whatever the preset", async () => {
@@ -328,6 +344,7 @@ it("starts a new Sandbox with the app's wake and idle suspension defaults whatev
 
   expect(post).toHaveBeenCalledWith(
     expect.objectContaining({ wakeOnSend: true, idleSuspendAfter: expect.objectContaining({ seconds: 900n }) }),
+    expect.any(String),
     expect.anything()
   );
 });
@@ -387,6 +404,7 @@ it("sends the idle suspension time typed in minutes as seconds", async () => {
 
   expect(post).toHaveBeenCalledWith(
     expect.objectContaining({ idleSuspendAfter: expect.objectContaining({ seconds: 5400n }) }),
+    expect.any(String),
     expect.anything()
   );
 });

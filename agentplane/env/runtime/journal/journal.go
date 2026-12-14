@@ -263,6 +263,7 @@ func (j *Journal) Close() error {
 		return nil
 	}
 	j.closed = true
+	j.notifyLocked()
 	return errors.Join(j.conn.Close(), j.db.Close())
 }
 
@@ -354,6 +355,15 @@ func decodeEntry(payload []byte, sourceID string, cursor uint64) (*eventlogpb.Ev
 		return nil, errors.New("invalid stored Environment Runtime EventEntry origin or cursor")
 	}
 	return entry, nil
+}
+
+// ChangesSince signals a committed append, seal change, failure or close.
+// Subscribe before reading Since and SealState so a change between the read
+// and the wait cannot be missed. Recheck the journal after each wakeup.
+func (j *Journal) ChangesSince() <-chan struct{} {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.changed
 }
 
 func (j *Journal) WaitBeyond(ctx context.Context, cursor uint64) error {

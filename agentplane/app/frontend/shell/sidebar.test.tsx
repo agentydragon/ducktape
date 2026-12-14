@@ -12,11 +12,10 @@ import {
 } from "../../../environments/v1/environment_service_pb";
 
 import { changedSandbox, readySandbox, type SandboxChanges } from "../testing/sandbox";
-import { MantineProvider } from "@mantine/core";
 import { type JSX, act } from "react";
-import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 
 import { listThreadMetadata } from "../sessions/client";
 import { FeedStatus, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
@@ -49,12 +48,10 @@ const fetchMock = vi.hoisted(() => {
   return fetch;
 });
 
-let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
 afterEach(async () => {
-  await act(async () => root.unmount());
-  container.remove();
+  await cleanupMounted();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.clearAllMocks();
@@ -281,34 +278,27 @@ async function render(
     }
     throw new Error(`Unexpected request: ${request.method} ${url.pathname}`);
   });
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
   const onOpenSettings = vi.fn();
   const onClose = vi.fn();
-  await act(async () =>
-    root.render(
-      <ActionRenderingContext.Provider value={appActionRendering}>
-        <MantineProvider env="test">
-          <MemoryRouter initialEntries={[options.initialPath ?? "/"]}>
-            <RoutedThreadsLiveProvider>
-              <SandboxesLiveProvider>
-                <ConnectionIndicator />
-                <Sidebar
-                  settingsOpen={options.settingsOpen ?? false}
-                  onOpenSettings={onOpenSettings}
-                  open={options.open ?? false}
-                  onClose={onClose}
-                />
-                <Routes>
-                  <Route path="*" element={<LocationProbe />} />
-                </Routes>
-              </SandboxesLiveProvider>
-            </RoutedThreadsLiveProvider>
-          </MemoryRouter>
-        </MantineProvider>
-      </ActionRenderingContext.Provider>
-    )
+  container = await renderWithMantine(
+    <ActionRenderingContext.Provider value={appActionRendering}>
+      <MemoryRouter initialEntries={[options.initialPath ?? "/"]}>
+        <RoutedThreadsLiveProvider>
+          <SandboxesLiveProvider>
+            <ConnectionIndicator />
+            <Sidebar
+              settingsOpen={options.settingsOpen ?? false}
+              onOpenSettings={onOpenSettings}
+              open={options.open ?? false}
+              onClose={onClose}
+            />
+            <Routes>
+              <Route path="*" element={<LocationProbe />} />
+            </Routes>
+          </SandboxesLiveProvider>
+        </RoutedThreadsLiveProvider>
+      </MemoryRouter>
+    </ActionRenderingContext.Provider>
   );
   return {
     onOpenSettings,
@@ -933,8 +923,7 @@ it("persists the resized width across a remount", async () => {
   );
   expect(sidebarWidth()).toBe(256);
 
-  await act(async () => root.unmount());
-  container.remove();
+  await cleanupMounted();
   await render([], {});
   expect(sidebarWidth()).toBe(256);
 });
@@ -965,8 +954,7 @@ it("applies the open class only while open is true", async () => {
   await render([], {}, { open: false });
   expect(container.querySelector("nav.agentplane-sidebar")?.className).not.toContain("agentplane-sidebar-open");
 
-  await act(async () => root.unmount());
-  container.remove();
+  await cleanupMounted();
   await render([], {}, { open: true });
   expect(container.querySelector("nav.agentplane-sidebar")?.className).toContain("agentplane-sidebar-open");
 });
@@ -979,8 +967,7 @@ it("closes on its own close button regardless of width, but on Escape only at ph
   await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
   expect(desktopClose).toHaveBeenCalledOnce();
 
-  await act(async () => root.unmount());
-  container.remove();
+  await cleanupMounted();
   stubPhoneWidth(true);
   const { onClose: phoneClose } = await render([], {}, { open: true });
   await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
@@ -998,14 +985,12 @@ it("closes the phone-width overlay, but leaves the desktop column open, on openi
     await act(async () => row("First thread").click());
     expect(closeOnOpenThread).toHaveBeenCalledTimes(phone ? 1 : 0);
 
-    await act(async () => root.unmount());
-    container.remove();
+    await cleanupMounted();
     const { onClose: closeOnFooter } = await render([], {}, { open: true });
     await act(async () => footerButton("Sandboxes").click());
     expect(closeOnFooter).toHaveBeenCalledTimes(phone ? 1 : 0);
 
-    await act(async () => root.unmount());
-    container.remove();
+    await cleanupMounted();
   }
 });
 

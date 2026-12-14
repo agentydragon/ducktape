@@ -91,6 +91,13 @@ def fromWorld (s : State W) : HostResult → Res W Val
   | .error kind msg => .throw (.error kind msg) s
   | .unknown why => .unknown (.world why) s
 
+/-- A normal evaluator result from a host interaction requires a concrete
+`HostResult.ret` reply. Throws, engine errors, and declines remain distinct. -/
+theorem fromWorld_accepted_iff {s : State W} {result : HostResult} {value : Val} {next : State W} :
+    fromWorld s result = .ok value next ↔
+      ∃ reply, result = .ret reply ∧ value = reply.val ∧ next = s := by
+  cases result <;> simp [fromWorld, eq_comm]
+
 /-- What `new` of the host value `name` gives: the object the world made, which is a program object it was handed or
 made, a host value, or an engine error. -/
 def hostConstructed (name : String) : Val → M W Val
@@ -138,16 +145,17 @@ def toW (v : Val) : M W WVal :=
   | .undef => pure (.prim .undef)
   | .null => pure (.prim .null)
   | .bool b => pure (.prim (.bool b))
+  | .bigint n => pure (.prim (.bigint n))
   | .num n => pure (.prim (.num n))
   | .str x => pure (.prim (.str x))
-  | .wellKnownSymbol sym => unknown s!"{sym.description} crosses the opaque host boundary"
-  | .symbol _ => unknown "a fresh symbol crosses the opaque host boundary"
-  | .registeredSymbol _ => unknown "a registered symbol crosses the opaque host boundary"
+  | .symbol (.wellKnown sym) => unknown s!"{sym.description} crosses the opaque host boundary"
+  | .symbol (.fresh _) => unknown "a fresh symbol crosses the opaque host boundary"
+  | .symbol (.registered _) => unknown "a registered symbol crosses the opaque host boundary"
 
 /-- The value the world names. -/
 def fromW : WVal → M W Val
   | .prim p => pure p.val
-  | .wellKnownSymbol sym => pure (.wellKnownSymbol sym)
+  | .wellKnownSymbol sym => pure (.symbol (.wellKnown sym))
   | .handle k => fun s =>
     match s.world.handed[k]? with
     | some a => .ok (.obj a) s
@@ -155,19 +163,36 @@ def fromW : WVal → M W Val
   | .error kind msg => pure (.error kind msg)
   | .host name => pure (.host name)
 
-def readHostRef (ref : HostRef) : M W Val := fun s =>
-  match W.observeRef ref s.world.state with
-  | some (.inl value, state) => .ok value.val { s with world := { s.world with state } }
-  | some (.inr value, state) => fromW value { s with world := { s.world with state } }
-  | none => .unknown (.unansweredHostRef ref) s
+/-- Interpret an optional stateful world answer while keeping its state private. -/
+abbrev worldAnswer {α : Type} (observe : W.σ → Option (α × W.σ)) (decode : α → M W Val)
+    (missing : UnknownReason) : M W Val := fun s =>
+  match observe s.world.state with
+  | some (value, state) => decode value { s with world := { s.world with state } }
+  | none => .unknown missing s
+
+def readHostRef (ref : HostRef) : M W Val :=
+  let decode : HostValue ⊕ WVal → M W Val
+    | .inl value => pure value.val
+    | .inr value => fromW value
+  worldAnswer (W.observeRef ref) decode (.unansweredHostRef ref)
+
+/-- A successful ambient read has an actual legal observation reply. An
+unavailable reference cannot be accepted as a value. -/
+theorem readHostRef_success_has_reply {ref : HostRef} {s : State W} {value : Val} {next : State W}
+    (accepted : readHostRef ref s = .ok value next) :
+    ∃ answer state, W.RefReply ref s.world.state answer state := by
+  unfold readHostRef worldAnswer at accepted
+  cases observed : W.observeRef ref s.world.state with
+  | none => simp [observed] at accepted
+  | some answer =>
+    exact ⟨answer.1, answer.2, (World.observeRef_reply_iff W ref _ _ _).mp observed⟩
 
 /-- A world observation for `key in host`, available only for explicitly classified identities.
 `in` tests presence through the prototype chain without reading a property value. -/
 def observeHostIn (name key : String) : M W Val := fun s =>
   if W.hostInObject name then
-    match W.hostIn name key s.world.state with
-    | some (present, state) => .ok (.bool present) { s with world := { s.world with state } }
-    | none => unknown s!"unsupported host in {key} in {name}" s
+    worldAnswer (W.hostIn name key) (fun present => pure (.bool present))
+      (.model s!"unsupported host in {key} in {name}") s
   else
     unknown s!"unclassified host in {key} in {name}" s
 

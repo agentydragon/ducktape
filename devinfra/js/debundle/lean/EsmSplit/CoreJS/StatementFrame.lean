@@ -429,15 +429,14 @@ theorem execStmt_reachFrame_step {r R cells A n} (away : Away r R A)
     handler =>
     let next : Except Val Flow → M W Flow
       | .ok flow => pure flow
-      | .error v => do
-        let e ←
+      | .error value => do
+        let caught ←
           match param with
-          | some x =>
-            declare env [(x, { value := some v, mutable := true })]
-          | none =>
-            pure env
-        execStmt n e handler
-    have run : ReachFrame G r R cells A (FlowSafe A) (attempt (execStmt n env body) >>= next) := by
+          | some name => declare env [(name, { value := some value, mutable := true })]
+          | none => pure env
+        execStmt n caught handler
+    have run : ReachFrame G r R cells A (FlowSafe A)
+        (attempt (execStmt n env body) >>= next) := by
       apply (step env body h).attempt.bind
       intro result safe
       cases result with
@@ -455,26 +454,16 @@ theorem execStmt_reachFrame_step {r R cells A n} (away : Away r R A)
             rcases List.mem_singleton.mp hp with rfl
             exact safe node (by simpa [Binding.nodes] using hn)
           exact (reachFrame_declare away outside env _ h args).bind fun e he => step e handler he
-    refine Eq.mpr (congrArg (ReachFrame G r R cells A (FlowSafe A)) ?_) run
-    funext s
-    simp only [execStmt, attempt, M.bind_apply]
-    cases execStmt n env body s <;> rfl
+    rw [execStmt_tryCatch]
+    exact run
   | tryFinally body
     finalizer =>
-    let next (result : Except Val Flow) : M W Flow := do
-      match ← execStmt n env finalizer with
-      | .normal =>
-        match result with
-        | .ok flow =>
-          pure flow
-        | .error v =>
-          throwVal v
-      | jump =>
-        pure jump
-    have run : ReachFrame G r R cells A (FlowSafe A) (attempt (execStmt n env body) >>= next) := by
+    have run : ReachFrame G r R cells A (FlowSafe A)
+        ((attempt (execStmt n env body) : M W (Except Val Flow)) >>= finishFinally
+          (execStmt n env finalizer) (fun value => (throwVal value : M W Flow))) := by
       apply (step env body h).attempt.bind
       intro result safe
-      simp only [next]
+      simp only [finishFinally]
       apply (step env finalizer h).bind
       intro flow ended
       cases flow
@@ -483,10 +472,8 @@ theorem execStmt_reachFrame_step {r R cells A n} (away : Away r R A)
         | ok flow => exact reachFrame_pure r R cells A flow safe
         | error v => exact reachFrame_errorValue v safe
       all_goals exact reachFrame_pure r R cells A _ ended
-    refine Eq.mpr (congrArg (ReachFrame G r R cells A (FlowSafe A)) ?_) run
-    funext s
-    simp only [execStmt, attempt, M.bind_apply, next]
-    cases execStmt n env body s <;> rfl
+    rw [execStmt_tryFinally]
+    exact run
 
 end CoreJS
 

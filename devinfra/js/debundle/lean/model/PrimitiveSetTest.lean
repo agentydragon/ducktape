@@ -33,6 +33,24 @@ private def scenario : M World.probe (List Bool) := do
   let badReceiver := match branded with
     | .error (.error .type _) => true
     | _ => false
+  let objects ← newSet []
+  let key ← prim (callFn 30) .create [prototype]
+  let twin ← prim (callFn 30) .create [prototype]
+  let adder ← getProp (callFn 30) objects (.str "add")
+  let first ← callFn 30 adder objects [key]
+  let missed ← has objects twin
+  setProp (callFn 30) key (.str "changed") (.bool true)
+  let second ← callFn 30 adder objects [key]
+  let unchanged ← size objects 1
+  let rejected ← attempt (callFn 30 adder lookalike [key])
+  let badAdd := match rejected with
+    | .error (.error .type _) => true
+    | _ => false
+  let replacement ← getProp (callFn 30) objects (.str "has")
+  setProp (callFn 30) prototype (.str "add") replacement
+  let current ← getProp (callFn 30) objects (.str "add")
+  let replaced ← callFn 30 current objects [twin]
+  let saved ← callFn 30 adder objects [twin]
   let throwing : Obj :=
     { proto := some functionProto, props := [],
       code := some (.closure (.mk (.fixed "get") .method false [] [.throw (.str "unexpected add lookup")])
@@ -48,7 +66,10 @@ private def scenario : M World.probe (List Bool) := do
     !(← has editor (.str "changed")), ← size mixed 6, ← has mixed nan, ← has mixed negativeZero,
     ← has mixed (.num 0), ← has mixed (.bool false), ← has mixed (.str "0"),
     ← has mixed .null, ← has mixed .undef, badReceiver,
-    ← size empty 0, ← size nullSet 0, ← size undefinedSet 0]
+    ← size empty 0, ← size nullSet 0, ← size undefinedSet 0,
+    first == objects, !missed, second == objects, unchanged, badAdd,
+    current == replacement, replaced == .bool false, saved == objects,
+    ← has objects key, ← has objects twin, ← size objects 2]
 
 private def setStep (rest : List SetMethods.Pending) (next : SetMethods.Next) :
     Request × List SetMethods.Pending :=
@@ -60,8 +81,8 @@ private def traversalWorld : World where
   step := fun _ _ _ s => (.unknown "unexpected primitive host call", s)
   talk := fun
     | .host "Set.prototype.forEach" receiver args false, s => setStep s (SetMethods.start receiver args)
-    | .host "Set.prototype.add" (.handle _) [.handle _] false, s =>
-      (.unknown "the world received an object-valued Set.add key", s)
+    | .host "Set.prototype.add" (.handle _) [.host "opaque key"] false, s =>
+      (.unknown "the world received an opaque Set.add key", s)
     | .host name _ _ false, s => (.unknown s!"host function {name} is called", s)
     | result, pending :: rest => setStep rest (SetMethods.resume pending result)
     | _, [] => (.unknown "unexpected host result", [])
@@ -80,6 +101,7 @@ private def check (condition : Expr) (message : String) : Stmt :=
 private def checkTraversal : IO Unit := do
   let values := Expr.var "values"
   let receiver := Expr.var "receiver"
+  let inserted := Expr.var "inserted"
   let item := Expr.var "item"
   let duplicate := Expr.var "duplicate"
   let owner := Expr.var "owner"
@@ -95,12 +117,14 @@ private def checkTraversal : IO Unit := do
       (.expr (.callMethod (add owner (.str "during first")) (.str "add") [])) (.block []),
     .ite (.binary .strictEq item (.str "second"))
       (.expr (add (add owner (.str "during second")) (.str "during first"))) (.block []),
-    log item])
+    .ite (.binary .strictEq item inserted) (log (.str "inserted")) (log item)])
   let stop := Expr.func (.mk (.fixed "stop") .normal false ["item"] [log item, .throw (.str "callback")])
   let body : List Stmt := [
     .decl .const "values" (setExpr [.arr [.str "first"]]),
     .decl .const "receiver" (.obj []),
+    .decl .const "inserted" (.obj []),
     log (.binary .strictEq (add (add (add (add (add values negativeZero) nan) (.str "second")) (.num 0)) nan) values),
+    .expr (add (add values inserted) inserted),
     log (forEach values [callback, receiver]),
     log (.get values (.str "size")),
     .tryCatch (.expr (forEach values [stop])) (some "caught") (log (.var "caught")),
@@ -122,7 +146,7 @@ private def checkTraversalBoundaries : IO Unit := do
     | _ => throw (IO.userError "Set.forEach accepted an incompatible receiver or callback")
   let deleting := Expr.func (.mk (.fixed "remove") .normal false ["item", "duplicate", "set"]
     [.expr (.callMethod (.var "set") (.str "delete") [.var "item"])])
-  let unsupported := [(add empty (.obj []), UnknownReason.world "the world received an object-valued Set.add key"),
+  let unsupported := [(add empty (.host "opaque key"), UnknownReason.world "the world received an opaque Set.add key"),
     (forEach (setExpr [.arr [.num 1]]) [deleting], .world "host function Set.prototype.delete is called"),
     (forEach empty [.host "opaque callback"], .world "Set.forEach requires a modeled callback")]
   for (expr, expected) in unsupported do
@@ -143,7 +167,7 @@ def main : IO Unit := do
     newSet [array]
   let replacedIterator : M World.probe Val := do
     let array ← construct 30 (.host "%Array%") [.str "a", .str "b"]
-    setProp (callFn 30) array (.wellKnownSymbol .iterator) .undef
+    setProp (callFn 30) array (.symbol (.wellKnown .iterator)) .undef
     newSet [array]
   match replacedAdd state, replacedIterator state with
   | .unknown (.model "Set constructor requires the intrinsic Set.prototype.add") _,

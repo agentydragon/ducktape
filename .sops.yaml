@@ -806,18 +806,6 @@ creation_rules:
           - *rugged-agentydragon
           - *atlas-agentydragon
           - *iguana-agentydragon
-  # Haku Forgejo tea token (auto-rotated by forgejo-token-rotation). Decrypted
-  # by the Haku routine directly and also materialized as a k8s Secret for web
-  # bootstrap + the self-hosted worker.
-  - path_regex: secrets/haku-forgejo-tea-token\.yaml$
-    key_groups:
-      - age:
-          - *admin
-          - *haku
-          - *wyrm2-agentydragon
-          - *rugged-agentydragon
-          - *atlas-agentydragon
-          - *iguana-agentydragon
   # Tana's parked client key is retained for recovery; its Crossplane resource and
   # route are intentionally absent until Tana is re-enabled with a reviewed allowlist.
   - path_regex: secrets/litellm-tana-clients-key\.yaml$

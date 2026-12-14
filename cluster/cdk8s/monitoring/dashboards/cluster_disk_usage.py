@@ -3,18 +3,17 @@
 from grafana_foundation_sdk.models import bargauge, common, dashboard, piechart, stat, text
 
 from cluster.cdk8s.monitoring.dashboards.foundation import (
+    STORAGE_MACHINE_HELP,
     field_override,
-    hide_time,
     last_value,
     merged_table,
     mimir,
-    mimir_multi_variable,
     mimir_query,
     mimir_table_query,
-    series_options,
     storage_bar_fields,
     storage_bar_options,
-    storage_tier_variable,
+    storage_machine_variables,
+    storage_panel,
 )
 
 _MOUNT_MEDIA = '(topk by (node, device) (1, disk_usage:mount:info{node=~"$node"}) * on (node, device) group_left (media) disk_usage:filesystem:info{node=~"$node"})'
@@ -72,7 +71,8 @@ def build_dashboard() -> dashboard.Dashboard:
                 title="How to read this dashboard",
                 grid_pos=dashboard.GridPos(h=6, w=24),
                 options=text.Options(
-                    content="This dashboard covers **host ext4/XFS filesystems** only. Its filesystem totals and attribution do not include Piraeus LVM thin pools, diskful PV limits, or copy estimates; see the **Piraeus LVM storage** dashboard for those separate accounting layers.\n\nFilesystem use is size minus free bytes, deduplicated by node and device. The attribution view separates measured components, unattributed bytes, root-reserved free space, and available bytes. Repeated mounts can refer to one underlying device.\n\nThe Storage tier selector filters by node labels; Machine filters node-owned panels. This is node-level filtering. If a node later has both SSD and HDD, per-device media labels will be needed to separate those disks."
+                    content="This dashboard covers **host ext4/XFS filesystems** only. Its filesystem totals and attribution do not include Piraeus LVM thin pools, diskful PV limits, or copy estimates; see the **Piraeus LVM storage** dashboard for those separate accounting layers.\n\nFilesystem use is size minus free bytes, deduplicated by node and device. The attribution view separates measured components, unattributed bytes, root-reserved free space, and available bytes. Repeated mounts can refer to one underlying device.\n\n"
+                    + STORAGE_MACHINE_HELP
                 ),
             ),
             dashboard.Panel(
@@ -233,39 +233,23 @@ def build_dashboard() -> dashboard.Dashboard:
                     )
                 ),
             ),
-            dashboard.Panel(
-                type_val="table",
-                id_val=4,
-                targets=[
-                    mimir_table_query(f"sort_desc({_MOUNT_USED})", legend="{{node}} {{device}} {{mountpoint}}").build()
-                ],
-                title="Current host filesystem use by mount",
+            storage_panel(
+                4,
+                "Current host filesystem use by mount",
+                f"sort_desc({_MOUNT_USED})",
+                legend="{{node}} {{device}} {{mountpoint}}",
                 description="Per-mount ext4/XFS data used from deduplicated per-device filesystem recordings. Repeated mounts, including bind mounts, are shown as detail rows; dashboard totals count each device once.",
-                datasource=mimir(),
-                grid_pos=dashboard.GridPos(y=44),
-                transformations=[hide_time()],
-                field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="bytes")),
+                position=dashboard.GridPos(y=44),
+                table_view=True,
             ),
-            dashboard.Panel(
-                type_val="timeseries",
-                id_val=5,
-                targets=[mimir_query(f"topk(10, {_MOUNT_USED})", legend="{{node}} {{mountpoint}}").build()],
-                title="Largest host filesystem mounts over time",
+            storage_panel(
+                5,
+                "Largest host filesystem mounts over time",
+                f"topk(10, {_MOUNT_USED})",
+                legend="{{node}} {{mountpoint}}",
                 description="Top ten ext4/XFS mounts by data used, joined from deduplicated per-device filesystem recordings. Repeated mounts can show the same underlying device; they are detail series, not additive capacity.",
-                datasource=mimir(),
-                grid_pos=dashboard.GridPos(x=12, y=44),
-                options=series_options(sort=common.SortOrder.DESCENDING),
-                field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="bytes")),
+                position=dashboard.GridPos(x=12, y=44),
             ),
         ],
-        templating=dashboard.DashboardDashboardTemplating(
-            list_val=[
-                storage_tier_variable(),
-                mimir_multi_variable(
-                    name="node",
-                    label="Machine",
-                    query='label_values(kube_node_labels{label_storage_allegedly_works_tier=~"$storage_tier"}, node)',
-                ),
-            ]
-        ),
+        templating=dashboard.DashboardDashboardTemplating(list_val=storage_machine_variables()),
     )

@@ -13,7 +13,7 @@ from python.runfiles import Runfiles
 from sqlalchemy import Engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
-from testcontainers.postgres import PostgresContainer
+from testcontainers.community.postgres import PostgresContainer
 
 from openai_utils.model_metadata import MODEL_METADATA
 from props.config import CustomModelConfig, PropsConfig, UpstreamConfig
@@ -44,10 +44,13 @@ def postgres_base_config(postgres_container: PostgresContainer) -> DatabaseConfi
     Provides connection parameters for the containerized PostgreSQL instance.
     Agent containers reach postgres via host.docker.internal (same mapped port).
     """
-    host = postgres_container.get_container_host_ip()
-    port = int(postgres_container.get_exposed_port(5432))
-
-    return DatabaseConfig(host=host, port=port, database="postgres", user="postgres", password="postgres")
+    return DatabaseConfig(
+        host=postgres_container.get_container_host_ip(),
+        port=int(postgres_container.get_exposed_port(postgres_container.port)),
+        database=postgres_container.dbname,
+        user=postgres_container.username,
+        password=postgres_container.password,
+    )
 
 
 @pytest.fixture(scope="session")

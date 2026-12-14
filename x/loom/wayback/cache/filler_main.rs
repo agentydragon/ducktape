@@ -7,8 +7,8 @@ use axum::http::Response;
 use axum::{Router, routing::get};
 use log::info;
 use wayback_cache::{
-    AdaptiveLimiter, ArchiveFiller, ArchiveService, LimiterConfig, ReqwestIaClient,
-    archive_config_from_env, archive_store_from_config,
+    ArchiveFiller, ArchiveService, ReqwestIaClient, archive_config_from_env,
+    archive_store_from_config,
 };
 
 #[tokio::main]
@@ -17,18 +17,6 @@ async fn main() -> Result<()> {
     let config = archive_config_from_env()?;
     let settings = config.settings();
     let store = archive_store_from_config(&config).await?;
-    let replay_limiter = Arc::new(AdaptiveLimiter::new(LimiterConfig {
-        queue_wait: settings.queue_wait,
-        ..LimiterConfig::replay()
-    }));
-    let availability_limiter = Arc::new(AdaptiveLimiter::new(LimiterConfig {
-        queue_wait: settings.queue_wait,
-        ..LimiterConfig::availability()
-    }));
-    let cdx_limiter = Arc::new(AdaptiveLimiter::new(LimiterConfig {
-        queue_wait: settings.queue_wait,
-        ..LimiterConfig::cdx()
-    }));
     let service = Arc::new(
         ArchiveService::new(
             store.clone(),
@@ -38,7 +26,7 @@ async fn main() -> Result<()> {
                 settings.timeouts,
             )?),
         )
-        .with_endpoint_limiters(availability_limiter, cdx_limiter, replay_limiter)
+        .with_queue_wait(settings.queue_wait)
         .with_max_body_bytes(settings.max_body_bytes)
         .with_max_metadata_bytes(settings.max_metadata_bytes),
     );
@@ -63,5 +51,5 @@ async fn main() -> Result<()> {
 }
 
 async fn metrics(State(service): State<Arc<ArchiveService>>) -> Response<String> {
-    wayback_cache::metrics_response(service.metrics().await)
+    wayback_cache::metrics_response(service.metrics())
 }

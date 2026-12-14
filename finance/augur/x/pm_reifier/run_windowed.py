@@ -14,7 +14,7 @@ Two grounding changes over the dense one-shot run:
     funding history (openai_history.json) and emits future events per window. Markets evaluate on the
     event list (IPO by month, valuation at month, a tender by month).
 
-Reuses the reweight/_path harness from run_spike. Run: python3 augur/x/pm_reifier/run_windowed.py
+Reuses the reweight/_path harness from run_spike. Run: python3 finance/augur/x/pm_reifier/run_windowed.py
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ import datetime
 import json
 import math
 import time
-import urllib.error
 from concurrent.futures import ThreadPoolExecutor
 
 from run_spike import (
@@ -35,6 +34,7 @@ from run_spike import (
     _post,
     append_quota_log,
     max_monthly_log_jump,
+    post_with_backoff,
     quota,
     reweight,
 )
@@ -185,25 +185,6 @@ def _parse_window(content: str, start: int, k: int) -> dict | None:
     return {"months": out, "events": events}
 
 
-def _call(body: dict, tag: str, max_tries: int = 6) -> dict:
-    """_post with exponential backoff on transient failures: 429 rate limits and socket/connection errors."""
-    delay = 2.0
-    last: Exception = RuntimeError("unreachable")
-    for _ in range(max_tries):
-        try:
-            return _post(ENDPOINT, body, tag)
-        except RuntimeError as e:
-            s = str(e)
-            if "HTTP 429" not in s and "HTTP 5" not in s:  # retry 429 + any 5xx (incl. transient 503 DNS blips)
-                raise
-            last = e
-        except (TimeoutError, urllib.error.URLError) as e:
-            last = e
-        time.sleep(delay)
-        delay = min(delay * 2, 30)
-    raise last
-
-
 def pick_model() -> tuple[str, str]:
     """Probe candidates in preference order with the REAL generation params, backing off on 429."""
     for endpoint, model in CANDIDATES:
@@ -242,7 +223,7 @@ def _step(messages: list[dict], user: str, start: int, k: int, tag: str, usage: 
             "response_format": {"type": "json_object"},
             "messages": messages,
         }
-        resp = _call(body, f"{tag}_a{attempt}")
+        resp = post_with_backoff(ENDPOINT, body, f"{tag}_a{attempt}", max_tries=6)
         u = resp.get("usage", {})
         usage["prompt"] += u.get("prompt_tokens", 0)
         usage["completion"] += u.get("completion_tokens", 0)

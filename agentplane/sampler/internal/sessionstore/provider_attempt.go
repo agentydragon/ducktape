@@ -330,6 +330,15 @@ func (state *ProviderAdvanceState) read(ctx context.Context, tx *sql.Tx, owner O
 	if conversationID != owner.ConversationID {
 		return protocol.ErrPrecondition
 	}
+	return state.readLocked(ctx, tx, owner, sessionID, conversation, activeCommand, activeTurn, sessionBlocked)
+}
+
+// readLocked also serves tool settlement, which already holds both row locks
+// and must keep its result and the new dispatch in one pending journal batch.
+func (state *ProviderAdvanceState) readLocked(ctx context.Context, tx *sql.Tx, owner Owner, sessionID string, conversation *Conversation,
+	activeCommand, activeTurn sql.NullString, sessionBlocked bool,
+) error {
+	var err error
 	state.Attribution = providerAttribution(sessionID, activeTurn)
 	state.API, state.Stopped = conversation.API, conversation.Stopped
 	state.Pending = conversation.Pending

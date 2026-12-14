@@ -46,6 +46,11 @@ func (e *Executor) launch(ctx context.Context, caller store.Caller, args contrac
 	if err != nil {
 		return Launched{}, err
 	}
+	// Refuse before creating the execution Identity or Sandbox. A historical
+	// ServiceAccount caller can be attributed but cannot receive a new grant.
+	if len(args.LauncherGrants) != 0 && origin.GetCallerIdentity() == nil {
+		return Launched{}, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED, "launcher grants require an Identity caller")
+	}
 	origin.ActionGroup, origin.LauncherGrants = e.group, args.LauncherGrants
 	// A launch is three operations: the Identity the Sandbox acts as, its PolicySets bound to that
 	// Identity, then the Sandbox naming it. No environment operation creates an Identity.
@@ -55,8 +60,8 @@ func (e *Executor) launch(ctx context.Context, caller store.Caller, args contrac
 	}
 	request := &environmentpb.CreateEnvironmentRequest{
 		Name: args.Name, Template: args.Template, InboxTags: args.InboxTags,
-		Identity: identity.GetIdentity().GetName(), IdentityUid: identity.GetIdentity().GetUid(),
-		Bootstrap: args.Bootstrap, WakeOnSend: args.WakeOnSend,
+		ActingIdentity: &identitypb.IdentitySelector{Uid: identity.GetIdentity().GetUid()},
+		Bootstrap:      args.Bootstrap, WakeOnSend: args.WakeOnSend,
 		LaunchOrigin: origin,
 	}
 	if args.IdleSuspendAfterSeconds != nil {
@@ -76,14 +81,14 @@ func (e *Executor) launch(ctx context.Context, caller store.Caller, args contrac
 	if target.GetNamespace() != e.binding.Namespace || target.GetName() != args.Name || target.GetUid() == "" {
 		return Launched{}, fmt.Errorf("%w: EnvironmentService returned an invalid created target", worker.ErrOutcomeUnknown)
 	}
-	created, err := e.environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: target})
+	created, err := e.environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}})
 	switch {
-	case status.Code(err) == codes.NotFound || err == nil && deleting(created):
+	case status.Code(err) == codes.NotFound || err == nil && (deleting(created) || created.GetTarget().GetUid() != target.GetUid() || created.GetTarget().GetName() != target.GetName() || created.GetTarget().GetNamespace() != target.GetNamespace()):
 		return Launched{}, fmt.Errorf("%w: created Environment was replaced or deleted before launcher grants", worker.ErrOutcomeUnknown)
 	case err != nil:
 		return Launched{}, fmt.Errorf("%w: reading created Environment: %w", worker.ErrOutcomeUnknown, err)
 	}
-	if err := e.grant(ctx, caller, target, args.LauncherGrants); err != nil {
+	if err := e.grant(ctx, origin.GetCallerIdentity(), target, identity.GetIdentity().GetUid(), args.LauncherGrants); err != nil {
 		var refused *serviceexec.Refusal
 		if errors.As(err, &refused) {
 			refused.Message = fmt.Sprintf("Sandbox %q was launched, but its launcher grants were not written: %s", target.GetName(), refused.Message)
@@ -195,7 +200,7 @@ func (e *Executor) requireBindablePolicySets(ctx context.Context, names []string
 // deleteLaunchIdentity deletes exactly this launch's Identity incarnation through PolicyService, and by garbage
 // collection its binding, after the Sandbox was refused. A failure only leaves an unreferenced Identity behind.
 func (e *Executor) deleteLaunchIdentity(ctx context.Context, identity *policypb.PolicyResourceIdentity) {
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), e.readBudget)
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), e.cleanupBudget)
 	defer cancel()
 	// Another attempt at this launch can adopt this Identity and win creation before this refusal.
 	named, err := e.anyEnvironment(cleanup, func(environment *environmentpb.EnvironmentDescriptor) bool {
@@ -226,24 +231,16 @@ func launchError(err error) error {
 	return environmentError("EnvironmentService create", err)
 }
 
-// grant writes the launcher grants on target for caller, when there are any: a PolicySet of their rules and a
-// PolicyBinding of it to caller. The Sandbox owns both; an Identity caller also owns its binding by
-// label, which pins that incarnation and has PolicyService delete the binding with the Identity.
-func (e *Executor) grant(ctx context.Context, caller store.Caller, target *identitypb.EnvironmentTarget, grants []string) error {
+// The Sandbox owns both records. The caller UID also pins the binding to the
+// launcher incarnation so deleting the Identity revokes its grant.
+func (e *Executor) grant(ctx context.Context, caller *identitypb.Identity, target *identitypb.EnvironmentTarget, executionUID string, grants []string) error {
 	if len(grants) == 0 {
 		return nil
 	}
 	request := &policypb.PutSandboxLauncherGrantRequest{
-		SandboxName: target.GetName(), SandboxUid: target.GetUid(), Grants: grants,
-	}
-	switch caller := caller.(type) {
-	case store.ServiceAccountCaller:
-		request.Subject = &resourcepb.Subject{Namespace: caller.Account.Namespace, Name: caller.Account.Name}
-	case store.IdentityCaller:
-		request.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: caller.Identity.Name}}
-		request.IdentityUid = caller.Identity.UID
-	default:
-		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED, "launch caller is unknown")
+		SandboxName: target.GetName(), SandboxUid: target.GetUid(), Grants: grants, ExecutionIdentityUid: executionUID,
+		Subject:     &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: caller.GetName()}},
+		IdentityUid: caller.GetUid(),
 	}
 	if _, err := e.policy.PutSandboxLauncherGrant(ctx, request); err != nil {
 		return policyError("writing launcher grants for "+target.GetName(), err, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_LAUNCHER_GRANT_EXISTS)

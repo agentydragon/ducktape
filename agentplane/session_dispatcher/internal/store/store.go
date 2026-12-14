@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -90,11 +91,11 @@ type Attribution interface{ isAttribution() }
 // Caller is an admitted Dispatcher caller: a ServiceCaller or an IdentityCaller.
 type Caller interface{ isCaller() }
 
-// IdentityCaller is a call authorized as an Identity. It is never privileged: it owns the Sessions
-// whose execution identity is its Identity incarnation, name and UID, however the Identity was
-// proven.
+// IdentityCaller retains the authenticated actor even for operations on another Identity's Sessions.
+// AdditionalOwners is resolved for one operation, never persisted or taken from a request.
 type IdentityCaller struct {
-	Identity *identitypb.Identity
+	AdditionalOwners []*identitypb.Identity
+	Identity         *identitypb.Identity
 	// Proof is an IdentitySVID or an IdentityServiceDelegation.
 	Proof IdentityProof
 }
@@ -174,8 +175,17 @@ func OwnerScope(caller Caller, prefix string, next int) (string, []any) {
 	case ServiceCaller:
 		return "TRUE", nil
 	case IdentityCaller:
-		return fmt.Sprintf("(%[3]sexecution_identity_name=$%[1]d AND %[3]sexecution_identity_uid::text=$%[2]d)", next, next+1, prefix),
-			[]any{c.Identity.GetName(), c.Identity.GetUid()}
+		var terms []string
+		var args []any
+		for _, owner := range append([]*identitypb.Identity{c.Identity}, c.AdditionalOwners...) {
+			terms = append(terms, fmt.Sprintf("(%[3]sexecution_identity_name=$%[1]d AND %[3]sexecution_identity_uid::text=$%[2]d)", next, next+1, prefix))
+			args = append(args, owner.GetName(), owner.GetUid())
+			next += 2
+		}
+		if len(terms) == 1 {
+			return terms[0], args
+		}
+		return "(" + strings.Join(terms, " OR ") + ")", args
 	default:
 		panic(fmt.Sprintf("unknown Dispatcher caller %T", caller))
 	}
@@ -349,19 +359,22 @@ const dispatchColumns = `d.position, d.command_id, d.session_id, d.sandbox_name,
 	d.wake_from_incarnation, d.wake_requested_at, COALESCE(d.operation_value,0), d.command, COALESCE(d.state_value,0),
 	d.reason, d.admission, d.traceparent, d.created_at, d.updated_at,
 	d.delivery_blocker, d.wake_assessment, d.delivery_attempted,
-	d.actor_identity_name, d.actor_identity_uid, d.actor_identity_pod_name, d.actor_identity_pod_uid, d.service_attribution`
+	d.actor_identity_name, d.actor_identity_uid, d.actor_identity_pod_name, d.actor_identity_pod_uid,
+	d.service_spiffe_id, d.delegated_identity_name, d.delegated_identity_uid, d.action_request_id, d.action_execution_id`
 
 func scanDispatch(row interface{ Scan(...any) error }) (*Dispatch, error) {
 	d := &Dispatch{}
 	var incarnation, reason sql.NullString
 	var identityName, identityUID, identityPodName, identityPodUID sql.NullString
 	var wakeAt sql.NullTime
-	var commandBytes, admissionBytes, blockerBytes, wakeBytes, serviceBytes []byte
+	var commandBytes, admissionBytes, blockerBytes, wakeBytes []byte
+	var service serviceProof
 	err := row.Scan(&d.Position, &d.CommandID, &d.SessionID, &d.SandboxName, &d.SandboxUID,
 		&incarnation, &wakeAt, &d.Operation, &commandBytes, &d.State,
 		&reason, &admissionBytes, &d.Traceparent, &d.CreatedAt, &d.UpdatedAt,
 		&blockerBytes, &wakeBytes, &d.DeliveryAttempted,
-		&identityName, &identityUID, &identityPodName, &identityPodUID, &serviceBytes)
+		&identityName, &identityUID, &identityPodName, &identityPodUID,
+		&service.actor, &service.name, &service.uid, &service.requestID, &service.executionID)
 	if err != nil {
 		return nil, err
 	}
@@ -397,7 +410,7 @@ func scanDispatch(row interface{ Scan(...any) error }) (*Dispatch, error) {
 		return nil, err
 	}
 	// A legacy row attributed only through retired columns reads as unattributed.
-	d.Attribution, err = scanServiceAttribution(d.Attribution, serviceBytes)
+	d.Attribution, err = service.attribution(d.Attribution)
 	if err != nil {
 		return nil, err
 	}
@@ -486,21 +499,16 @@ func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, sessionID, sandbo
 	if err != nil {
 		return nil, err
 	}
-	attribution := callerAttribution(caller)
-	serviceBytes, err := serviceAttributionBytes(attribution)
-	if err != nil {
-		return nil, err
-	}
 	arguments = append([]any{
 		command.GetCommandId(), sessionID, sandboxName, sandboxUID, op, data, QueueState,
 		observability.Traceparent(ctx), wakeAssessment,
-	}, identityAttributionValues(attribution)...)
-	arguments = append(arguments, serviceBytes)
+	}, attributionValues(callerAttribution(caller))...)
 	result, err := scanDispatch(tx.QueryRowContext(ctx, `INSERT INTO dispatch AS d
 		(command_id,session_id,sandbox_name,sandbox_uid,operation_value,command,state_value,traceparent,
 		 created_at,updated_at,wake_assessment,
-		 actor_identity_name,actor_identity_uid,actor_identity_pod_name,actor_identity_pod_uid,service_attribution)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now(),now(),$9,$10,$11,$12,$13,$14) RETURNING `+dispatchColumns,
+		 actor_identity_name,actor_identity_uid,actor_identity_pod_name,actor_identity_pod_uid,
+		 service_spiffe_id,delegated_identity_name,delegated_identity_uid,action_request_id,action_execution_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now(),now(),$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING `+dispatchColumns,
 		arguments...))
 	if err != nil {
 		return nil, err
@@ -595,7 +603,8 @@ const sessionColumns = `session_id, sandbox_name, sandbox_uid::text, wake_from_i
 	spec, setup_script, COALESCE(state_value,0), reason, traceparent, created_at, updated_at,
 	delivery_blocker, wake_assessment, environment_deleted_at, execution_identity_name, execution_identity_uid::text,
 	creator_identity_name, creator_identity_uid, creator_identity_pod_name, creator_identity_pod_uid,
-	service_attribution, version, activity, COALESCE((sandbox_uid,activity_epoch) IN (SELECT sandbox_uid,stream_epoch FROM sandbox_activity_watch WHERE holder IS NOT NULL AND expires_at > clock_timestamp()) OR activity_epoch IN (SELECT stream_epoch FROM sandbox_activity_watch WHERE central_sampler AND holder IS NOT NULL AND expires_at > clock_timestamp()), false),
+	service_spiffe_id, delegated_identity_name, delegated_identity_uid, action_request_id, action_execution_id,
+	version, activity, COALESCE((sandbox_uid,activity_epoch) IN (SELECT sandbox_uid,stream_epoch FROM sandbox_activity_watch WHERE holder IS NOT NULL AND expires_at > clock_timestamp()) OR activity_epoch IN (SELECT stream_epoch FROM sandbox_activity_watch WHERE central_sampler AND holder IS NOT NULL AND expires_at > clock_timestamp()), false),
 	closed_at, archived_at`
 
 func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
@@ -604,11 +613,13 @@ func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	var wakeAt, environmentDeletedAt, closedAt, archivedAt sql.NullTime
 	var identityName, identityUID sql.NullString
 	var creatorIdentityName, creatorIdentityUID, creatorIdentityPodName, creatorIdentityPodUID sql.NullString
-	var spec, blockerBytes, wakeBytes, serviceBytes []byte
+	var spec, blockerBytes, wakeBytes []byte
+	var service serviceProof
 	err := row.Scan(&o.SessionID, &o.SandboxName, &o.SandboxUID, &incarnation, &wakeAt, &spec, &script, &o.State,
 		&reason, &o.Traceparent, &o.CreatedAt, &o.UpdatedAt, &blockerBytes, &wakeBytes, &environmentDeletedAt,
 		&identityName, &identityUID, &creatorIdentityName, &creatorIdentityUID, &creatorIdentityPodName, &creatorIdentityPodUID,
-		&serviceBytes, &o.Version, &o.Activity, &o.ActivityLive, &closedAt, &archivedAt)
+		&service.actor, &service.name, &service.uid, &service.requestID, &service.executionID,
+		&o.Version, &o.Activity, &o.ActivityLive, &closedAt, &archivedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -624,7 +635,7 @@ func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 		return nil, err
 	}
 	// A legacy Session attributed only through retired columns reads as unattributed.
-	o.Attribution, err = scanServiceAttribution(o.Attribution, serviceBytes)
+	o.Attribution, err = service.attribution(o.Attribution)
 	if err != nil {
 		return nil, err
 	}
@@ -792,20 +803,17 @@ func (s *Store) openSession(ctx context.Context, sessionID, sandboxName, sandbox
 				return err
 			}
 		}
-		attribution := callerAttribution(caller)
-		identityArgs := identityAttributionValues(attribution)
-		serviceBytes, err := serviceAttributionBytes(attribution)
-		if err != nil {
-			return err
-		}
+		arguments := append([]any{
+			sessionID, sandboxName, sandboxUID, data, setupScript, SessionWaitingState,
+			observability.Traceparent(ctx), wakeAssessment, execution.Identity.GetName(), execution.Identity.GetUid(),
+		}, attributionValues(callerAttribution(caller))...)
 		result, err = scanSession(tx.QueryRowContext(ctx, `INSERT INTO session
 			(session_id,sandbox_name,sandbox_uid,spec,setup_script,state_value,traceparent,created_at,updated_at,wake_assessment,
 			 execution_identity_name,execution_identity_uid,
-			 creator_identity_name,creator_identity_uid,creator_identity_pod_name,creator_identity_pod_uid,service_attribution)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,now(),now(),$8,$9,$10,$11,$12,$13,$14,$15) RETURNING `+sessionColumns,
-			sessionID, sandboxName, sandboxUID, data, setupScript, SessionWaitingState,
-			observability.Traceparent(ctx), wakeAssessment, execution.Identity.GetName(), execution.Identity.GetUid(),
-			identityArgs[0], identityArgs[1], identityArgs[2], identityArgs[3], serviceBytes))
+			 creator_identity_name,creator_identity_uid,creator_identity_pod_name,creator_identity_pod_uid,
+			 service_spiffe_id,delegated_identity_name,delegated_identity_uid,action_request_id,action_execution_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,now(),now(),$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING `+sessionColumns,
+			arguments...))
 		if threadIDConflict(err) {
 			return ErrThreadIDInUse
 		}

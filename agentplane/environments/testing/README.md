@@ -22,6 +22,11 @@ Controller manager and deployment wiring.
 
 ## Go clients
 
+Inside Environments, [`testscheme.New(t)`](testscheme/testscheme.go) registers Kubernetes built-ins, KubeVirt,
+Sandbox, policy and WorkloadCredential types. The [visibility rule](testscheme/BUILD.bazel) limits this helper
+to Environments tests. Registration lets a client handle Go objects even when the API server
+does not serve the corresponding resources.
+
 [`servicetest`](servicetest/) serves production handlers over TLS. Wrap the test run in
 [`RunTests`](servicetest/records.go) from `TestMain` and use `NewRecords(t)` for a private PostgreSQL clone.
 Both clients resolve Identities through the supplied PolicyService.

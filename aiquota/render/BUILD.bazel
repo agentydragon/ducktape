@@ -46,7 +46,6 @@ py_library(
 py_test(
     name = "test_tmux",
     srcs = ["test_tmux.py"],
-    data = ["//aiquota/testing:fixtures"],
     deps = [
         ":tmux_lib",
         ":view_model_lib",
@@ -55,7 +54,6 @@ py_test(
         "//aiquota/testing:quota_fixtures",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@rules_python//python/runfiles",
     ],
 )
 
@@ -64,7 +62,6 @@ py_test(
     srcs = ["test_human.py"],
     data = [
         "__snapshots__/test_human.ambr",
-        "//aiquota/testing:fixtures",
     ],
     uses_syrupy = True,
     deps = [
@@ -77,7 +74,6 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//syrupy",
-        "@rules_python//python/runfiles",
     ],
 )
 

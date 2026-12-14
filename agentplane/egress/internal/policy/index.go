@@ -62,12 +62,14 @@ func NewIndex() *Index {
 	}
 }
 
-// credentialFor requires the caller to hold mu. Empty UID is a legacy reference until the
-// PolicyService backfill and writer rollout finish. The zero UUID is explicitly unresolved.
+// credentialFor requires the caller to hold mu. A reference without a resolved UID never follows
+// the current credential with the same name.
 func (i *Index) credentialFor(ref *policyapi.CredentialRef) (resources.Credential, bool) {
+	if ref == nil || ref.Name == "" || ref.UID == "" || ref.UID == policyapi.UnresolvedCredentialUID {
+		return resources.Credential{}, false
+	}
 	credential, found := i.credentials[ref.Name]
-	return credential, found && ref.UID != policyapi.UnresolvedCredentialUID &&
-		(ref.UID == "" || ref.UID == credential.UID)
+	return credential, found && credential.UID != "" && credential.UID != policyapi.UnresolvedCredentialUID && ref.UID == credential.UID
 }
 
 func (i *Index) PutCredential(credential resources.Credential) {

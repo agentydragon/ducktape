@@ -26,8 +26,6 @@ _DRIVER_BINARY = "ducktape/agentplane/notification_service/testing/process_contr
 _MIGRATION_DATABASE_URL_ENV = "AGENTPLANE_NOTIFICATIONS_DATABASE_URL"
 _PROCESS_CONFIG_ENV = "DUCKTAPE_NOTIFICATION_PROCESS_CONFIG"
 PROCESS_NAMESPACE = "notification-process-test"
-PROCESS_WORKLOAD_NAME = "notification-process-owner"
-PROCESS_WORKLOAD_CREDENTIAL_ID = "0123456789abcdef0123456789abcdef"
 _STOP_GRACE_SECONDS = 10
 _DUMP_SECONDS = 5
 _STARTUP_SECONDS = 30
@@ -72,32 +70,22 @@ async def notification_process(
     server_cert, server_key = issue_workload_leaf(ca, NOTIFICATIONS_URI, work, dns_name="localhost")
     caller_directory = work / "caller"
     caller_directory.mkdir()
-    client_cert, client_key = issue_workload_leaf(
-        ca,
-        workload_uri(namespace, PROCESS_WORKLOAD_NAME, PROCESS_WORKLOAD_CREDENTIAL_ID),
-        caller_directory,
-        dns_name="localhost",
-    )
+    caller_uri = workload_uri(namespace, "notification-process-owner", uuid4().hex)
+    client_cert, client_key = issue_workload_leaf(ca, caller_uri, caller_directory, dns_name="localhost")
     server_key.chmod(0o600)
     client_key.chmod(0o600)
     client_ca = work / "client-ca.pem"
     client_ca.write_bytes(ca.cert_pem)
-    peer_token = work / "unused-peer-token"
-    peer_token.write_text("test-only unused peer token\n", encoding="utf-8")
-    peer_token.chmod(0o600)
-
     config_path = work / "process.json"
     config_path.write_text(
         json.dumps(
             {
                 "database_url": go_database_url,
                 "namespace": namespace,
-                "local_policy_service": True,
+                "local_workload_uri": caller_uri,
                 "server_cert_file": str(server_cert),
                 "server_key_file": str(server_key),
                 "client_ca_file": str(client_ca),
-                "peer_token_file": str(peer_token),
-                "seed_subscription": {},
             }
         ),
         encoding="utf-8",

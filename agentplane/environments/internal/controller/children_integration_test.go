@@ -184,14 +184,10 @@ func TestManagerCacheSyncNeedsOnlyGrantedSandboxWatchKinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	identityObjects, err := client.NewWithWatch(kube.Config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
 	rows, _ := recordstoretesting.Listening(t)
 	r := &Reconciler{
 		Claims: sandboxclaims.Disabled(),
-		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Identities: policyservicetesting.New(t, identityObjects, ns, peertls.SandboxControllerURI).View(),
+		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Identities: policyservicetesting.New(t, ns, peertls.SandboxControllerURI).View(),
 		States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: rows, Namespace: ns, Templates: testTemplates{},
 	}
 	if err := r.SetupWithManager(mgr); err != nil {
@@ -260,11 +256,7 @@ func startController(t *testing.T, ns string) controllerFixture {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	identityObjects, err := client.NewWithWatch(config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	policy := policyservicetesting.New(t, identityObjects, ns, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, ns, peertls.SandboxControllerURI)
 	rows, _ := recordstoretesting.Listening(t)
 	template, err := rows.CreateTemplate(ctx, "environment-runtime", &templatespec.SandboxTemplateSpec{
 		Pod: &corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: EnvironmentRuntimeContainer, Image: "example.invalid/runner:v1"}}}},

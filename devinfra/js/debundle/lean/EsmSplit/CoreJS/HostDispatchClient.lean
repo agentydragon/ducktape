@@ -184,8 +184,8 @@ theorem OpenCall.invoke_isArray {w : World} {c : OpenCall w} {s : State w} {a : 
   have native : callFn (n + 1) (.host Array.isArrayHandle) .undef [.obj a] s = .ok (.bool o.array) s := by
     change arrayIsArray (.obj a) s = _
     have get : getNonProxyObj a s = .ok o s := by simp [getNonProxyObj, atObj, ordinary]
-    simp only [arrayIsArray, M.bind_apply, inspectProxy, State.proxyOf, atObj, Option.bind_some,
-      ordinary, Option.map_none, Option.getD_none, get]
+    simp only [arrayIsArray, arrayBrand, M.bind_apply, inspectProxy, State.proxyOf, atObj,
+      Option.bind_some, ordinary, get]
     rfl
   simp only [OpenCall.invoke, callee, args, M.bind_apply, native]
 

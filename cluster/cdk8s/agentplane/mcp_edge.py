@@ -37,12 +37,11 @@ from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = "mcp-edge"
 DATABASE_URL_ENV = "AGENTPLANE_MCP_EDGE_DATABASE_URL"
-_LABELS = {"app.kubernetes.io/name": NAME}
 _IMAGE = "git.allegedly.works/ducktape-ci/agentplane-mcp-edge:unset"
 _SECRET_DIR = "/etc/agentplane-mcp"
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(128)
@@ -50,12 +49,12 @@ _DEFAULT_MEMORY_REQUEST = Size.mebibytes(128)
 
 def http_service(namespace: str) -> ServiceRef:
     """The HTTP listener: the facade, /mcp, OAuth, health and metrics."""
-    return ServiceRef(name=NAME, port=Port(name="http", number=8081), pods=Pods(namespace, tuple(_LABELS.items())))
+    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="http", number=8081))
 
 
 def tls_service(namespace: str) -> ServiceRef:
     """ConnectionService with an App service certificate and operator OIDC."""
-    return ServiceRef(name=NAME, port=Port(name="grpc-tls", number=8443), pods=Pods(namespace, tuple(_LABELS.items())))
+    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="grpc-tls", number=8443))
 
 
 class McpEdge(Construct):

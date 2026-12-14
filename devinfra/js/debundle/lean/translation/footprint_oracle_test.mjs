@@ -1,10 +1,12 @@
 // The footprint oracle: what its snapshot sees and does not see, what it refuses as input, how it compares with footprints,
 // and that it fails on a footprint that is wrong. None of it depends on the analysis being right or wrong today.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { checkProgram, compare, instrument, observe } from "./footprint_oracle.mjs";
+import { sweep } from "./footprint_oracle_sweep.mjs";
 
 /** What each unit of the program changed: `[changed, initialized]` per unit. */
 async function changes(source, options = {}) {
@@ -151,6 +153,43 @@ let t = 0;
   );
 }
 
+// ---- a successful child exit alone does not establish that any units were compared
+{
+  await assert.rejects(checkProgram("process.exit(0); const later = 1;", { runs: 1 }), /observed 0 of 2 units/);
+  await assert.rejects(observe("const x = 1;", { runs: 0 }), /positive integer/);
+  assert.match((await checkProgram("export {};")).invalid, /no units/);
+}
+
+// ---- only expected input refusals may be skipped
+{
+  for (const source of ["const x;", "await null;", "export default 1;"])
+    assert.match((await observe(source)).invalid, /cannot be run unit by unit/);
+
+  const bug = new TypeError("instrumentation failed");
+  const broken = {
+    toString: () => "let x = 1;",
+    slice() {
+      throw bug;
+    },
+  };
+  await assert.rejects(observe(broken), (error) => error === bug);
+  await assert.rejects(observe('process.kill(process.pid, "SIGTERM");'), /SIGTERM/);
+  await assert.rejects(observe("process.exit(1);"), /exit 1/);
+  await assert.rejects(observe('import "./absent.mjs"; const x = 1;'), /ERR_MODULE_NOT_FOUND/);
+  const corrupt = `import { writeFileSync } from "node:fs";
+    process.on("exit", () => writeFileSync(process.env.ORACLE_OUT, "{"));`;
+  await assert.rejects(observe(corrupt), SyntaxError);
+
+  // Reusing the directory must not let a stale report hide missing output.
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR ?? os.tmpdir(), "footprint_missing_"));
+  try {
+    await changes("let x = 1;", { dir });
+    await assert.rejects(observe('process.env.ORACLE_OUT += ".other";', { dir, runs: 1 }), { code: "ENOENT" });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // ---- the units are the front end's: a declarator is a unit, an export is its declaration, an import and an export list are none
 {
   const { units, names } = instrument(`
@@ -217,6 +256,8 @@ export { z as w };
       [5, "foreign-definition", "b"],
     ]
   );
+  assert.throws(() => compare(units, footprints, { units: [] }), /cannot compare/);
+  assert.throws(() => compare([], [], { units: [] }), /cannot compare/);
   // a name the unit declares or writes is fine, and so is a unit that is an effect and prints
   assert.deepEqual(compare(units.slice(0, 1), [fp(["a"], [], false)], { units: [report.units[0]] }), []);
   assert.deepEqual(compare([units[4]], [fp([], [], true)], { units: [report.units[4]] }), []);
@@ -263,5 +304,24 @@ const seen = a.n;
     ["crash"]
   );
   rmSync(dir, { recursive: true, force: true });
+}
+// A sweep needs a real comparison even when its input list is nonempty.
+{
+  const options = { jobs: 1, runs: 1 };
+  const refused = { name: "await", source: "await null;" };
+  const valid = { name: "declaration", source: "const x = 1;" };
+  await assert.rejects(sweep("empty", [], options), /no units compared/);
+  await assert.rejects(sweep("unsupported", [refused], options), /no units compared/);
+  await assert.rejects(sweep("disabled", [valid], { ...options, jobs: 0 }), /positive integer/);
+  const mixed = await sweep("mixed", [refused, valid], options);
+  assert.equal(mixed.valid, 1);
+  assert.equal(mixed.units, 1);
+  assert.deepEqual(Object.values(mixed.invalid), [1]);
+
+  const cli = path.join(import.meta.dirname, "footprint_oracle_sweep.mjs");
+  const empty = spawnSync(process.execPath, [cli, "--only", "absent"], { encoding: "utf8" });
+  assert.ifError(empty.error);
+  assert.equal(empty.status, 1);
+  assert.match(empty.stderr, /no footprint generators selected/);
 }
 console.log("footprint oracle ok");

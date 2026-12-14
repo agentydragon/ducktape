@@ -20,6 +20,21 @@ fixture runner in this directory: [`ErrorRealmTest.lean`](ErrorRealmTest.lean)
 for `model:error_realm_differential_test` and
 [`GlobalEnvTest.lean`](GlobalEnvTest.lean) for `model:global_env_differential_test`.
 
+[`model:writable_global_test`](writable_global_test.mjs) compares a saved
+`Uint8Array` with a fresh read after a callback replaces the global. Node and
+`corejs --ast-ecmascript` run the [same module](fixtures/writable_global/entry.mjs)
+in fresh realms. The test also checks both linked programs for an ordered
+Operations move, runs the emitted entry under Node, and checks that hoisting
+the fresh read ahead of the callback is refused. Reading the same output under
+the open-world profile must fail the CoreJS identity check.
+
+In this standalone profile, the four modeled integer typed-array names refer
+to writable data properties in a private object record. The profile assumes
+a fresh realm with no global object alias. It leaves `globalThis` unsupported.
+The Operations CLI uses world observations for these names by default.
+Its [standalone deployment](../operations/README.md#standalone-ecmascript-deployment)
+selects the same writable bindings for every module and for output readback.
+
 | Landed model feature                                              | Hand-written oracle                                                                                                                                                                                                                                                    | Generated execution                                                                                                                                  |
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Primitive expressions, conversions, assignments, evaluation order | [`cases.mjs`](cases.mjs): numbers, conversions, assignment targets, calls                                                                                                                                                                                              | Recursive expressions including negation; every unary, binary and logical operator in the frontend tables executes on generated operands.            |
@@ -47,7 +62,7 @@ reference (`Prim.wellKnownSymbol`).
 `Symbol.for` and `Symbol.keyFor` are writable members, so their reads are host observations
 (`%Symbol.for%`, `%Symbol.keyFor%`); the Node recording confirms them as
 `forRegistry` and `keyForRegistry`. Calls of those intrinsics follow ECMA-262. A registered symbol
-is a function of its string key (`Val.registeredSymbol`), because the GlobalSymbolRegistry is
+is a function of its string key (`SymbolId.registered`), because the GlobalSymbolRegistry is
 shared by every module and never drops an entry. A key that needs user code to become a string,
 such as an object, ends the run.
 
@@ -78,9 +93,10 @@ sources in strict and non-strict scripts as a reference. [Bzlmod](../../../../ba
 fetches one archive at a [pinned Test262 revision](https://github.com/tc39/test262/tree/a0d14da652463c0e3f2c8503d0f164a39ba6787d/test/built-ins/Proxy/get)
 and verifies its SHA-256 digest. The subset covers trap arguments and receiver,
 a thrown trap result, returned trap values, forwarding when `get` is absent, and getter receiver
-propagation through a proxy prototype. Its harness supplies only the two assertion methods the
-cases use. This is bounded positive conformance coverage, not a general Test262 runner; it does not
-cover other Proxy internal methods or script-global behavior.
+propagation through a proxy prototype. The shared minimal harness supplies `assert`,
+`assert.sameValue`, and `assert.throws` for the selected cases. This is bounded positive conformance
+coverage, not a general Test262 runner; it does not cover other Proxy internal methods or
+script-global behavior.
 
 [`reflect_get_differential_test`](BUILD.bazel) compares the model and Node for
 inherited getters, an explicit receiver, an omitted receiver versus explicit
@@ -97,8 +113,15 @@ prototype walk, including its target invariant check.
 The supported domain is modeled heap objects and their modeled prototypes,
 with property keys that convert without running JavaScript. Object keys that
 need `ToPrimitive`, and opaque host or engine-error targets, stop as unknown.
-Proxy internal methods used by `Reflect.ownKeys` and the Object descriptor
-reflection methods remain separate unsupported operations.
+`Reflect.ownKeys`, `Object.getOwnPropertyNames` and `Object.getOwnPropertySymbols`
+forward through one Proxy when `ownKeys` lookup returns null or undefined.
+An active trap runs with the handler as receiver and the target as its argument.
+CoreJS reads its array-like result in order, checking each key's type immediately
+and checking duplicates after the last read. It then checks required keys against
+the current target, including exact membership for frozen targets. Exceptions
+propagate from lookup, invocation and result reads. Object length coercions,
+lists over 1024 entries and invariants on nested Proxy, function or integer-view
+targets stop as unknown. See the [Node differential](proxy_own_keys_differential_test.mjs).
 
 Opaque scripts observe the requests `readVar`, `writeVar`, `initVar`, `get`, `set`,
 `delete`, `has`, `call`, `construct`, `newObject`, `newFunction` and `prim` through Node
@@ -193,3 +216,63 @@ receiver default, and Boolean `[[Set]]` result. It covers ordinary modeled
 property walks, modeled Proxy `[[Set]]` traps, and setter exceptions. Opaque
 targets and keys whose conversion would execute JavaScript remain outside this
 path.
+
+[`test262_proxy_set_test`](BUILD.bazel) reuses the pinned Test262 archive and the
+shared parser/model harness from the `[[Get]]` subset. Six cases check trap
+arguments and receiver, forwarding when `set` is absent, abrupt trap completion,
+Boolean `false` and `undefined` trap results through `Reflect.set`, and the
+permitted invariant branch for a configurable, non-writable target property.
+The rejecting invariant branch for a non-configurable, non-writable property
+remains outside this JavaScript-level subset: CoreJS cannot inspect the host
+`TypeError` value used by Test262's `assert.throws`. The existing
+[`proxy_set_test`](BUILD.bazel) checks that rejection directly in the model.
+The subset does not cover every falsey trap result or all descriptor invariant
+branches, and it is not general Test262 coverage.
+
+## Test262 execution
+
+The shared runner executes each selected case as strict code with
+`corejs --ast-ecmascript`. Ambient names resolve through the standalone ECMAScript
+world, which runs the modeled built-ins and rejects recordings. Node runs the
+strict and sloppy controls separately. [`ast_ecmascript_test`](BUILD.bazel)
+checks that only the ordinary `--ast` replay can satisfy a deliberately incorrect
+assertion using a recorded result, and that missing entropy stops execution
+even inside a catch clause.
+
+[`test262_string_codepoint_at_test`](BUILD.bazel) runs two pinned
+`String.prototype.codePointAt` cases through that path: `return-utf16-decode.js`
+checks valid surrogate-pair decoding, and `return-single-code-unit.js` checks
+ordinary code units plus isolated lead and trail surrogates. Node runs the same
+sources as an independent strict/sloppy reference. Object-valued index coercion
+remains unsupported.
+
+The shared runner labels parser/CoreJS `unknown` results and unrecorded host calls
+as `unsupported`; these still fail for every selected case. Node control failures
+and broken parser/CoreJS invocations are reported as `harness error`. If Node's
+strict and sloppy controls pass but CoreJS throws or returns another completion,
+the runner reports a `genuine mismatch`. The
+[`test262_conformance_diagnostics_test`](BUILD.bazel) checks these categories.
+
+[`test262_object_define_property_test`](BUILD.bazel) reuses the same pinned
+archive, parser, and minimal harness for four unmodified ordinary-object cases.
+They check configurable data-to-accessor and accessor-to-data changes, including
+the resulting default attributes, plus the permitted `set: undefined` and
+`get: undefined` updates on non-configurable accessors. Rejections that require
+Test262 to inspect a thrown engine `TypeError` remain outside this subset; the
+model still treats engine-error identity and properties as unknown.
+
+[`test262_object_integrity_test`](BUILD.bazel) runs eleven unmodified cases for
+`Object.{preventExtensions,seal,isExtensible,isSealed,isFrozen}` and
+`Reflect.{preventExtensions,isExtensible}` on ordinary objects and arrays. A
+non-extensible prototype still lets an instance gain its own property. Refused
+additions and deletions throw an engine `TypeError`, so
+[`object_integrity_test`](ObjectIntegrityTest.lean) checks them on the model
+directly, together with the primitive arguments.
+
+[`test262_catch_throw_test`](BUILD.bazel) runs three unmodified cases from the
+pinned Test262 archive. The optional-binding case checks that a throw from a
+bindingless catch propagates. `S12.14_A9_T1.js` checks that a caught primitive
+retains its value through loop and catch completion. `S12.14_A18_T6.js` checks
+that a caught ordinary object retains its properties and that mutation through
+the catch binding reaches the original object. The subset does not inspect
+engine-error properties or assert identity for an Error object.

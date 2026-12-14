@@ -62,7 +62,7 @@ structure InitializerChain (strength : Strength) (worlds : World → Prop)
     Ends w display source (.ok () final) ↔ EndsWithoutRows w display current rows (.ok () final)
   throws : ThrowEquivalent worlds source current
   stops : strength ≠ .endings → StopEquivalent worlds source current
-  exactResults : strength = .runs → ∀ w, worlds w → ∀ display result,
+  exactResults : strength = .allOutcomes → ∀ w, worlds w → ∀ display result,
     Ends w display source result ↔ EndsWithoutRows w display current rows result
 
 /-- Start without a projection, using the layout's existing world guard and
@@ -74,8 +74,8 @@ theorem InitializerChain.ofLayout {strength : Strength} {worlds : World → Prop
   throws := layout.preserves.2
   stops stopsKnown := by
     cases strength with
-    | runs => exact stopEquivalent_of_runs layout
-    | stops => exact layout.2
+    | allOutcomes => exact stopEquivalent_of_runs layout
+    | upToStop => exact layout.2
     | endings => exact False.elim (stopsKnown rfl)
   exactResults exactKnown w hw display result := by
     subst strength

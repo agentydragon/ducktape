@@ -131,8 +131,7 @@ func (s *Policy) AssessAutomaticWake(ctx context.Context, target *Target, caller
 	if err != nil {
 		return assessmentFromError(err), nil
 	}
-	result, _ := s.automaticWakeAssessment(ctx, view, caller)
-	return result, nil
+	return s.automaticWakeAssessment(ctx, view, caller), nil
 }
 
 func (s *Policy) applyResume(
@@ -148,20 +147,20 @@ func (s *Policy) applyResume(
 		if err != nil {
 			return assessmentFromError(err)
 		}
-		var eligibility *environmentlifecyclepb.ResumeEligibility
-		if !automatic {
-			eligibility, err = s.EligibilityFor(ctx, view, caller, operator)
+		reason := environmentlifecyclepb.WakeReason_WAKE_REASON_UNSPECIFIED
+		if automatic {
+			wake := s.automaticWakeAssessment(ctx, view, caller)
+			if wake.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_ELIGIBLE {
+				return wake
+			}
+			reason = wake.GetReason()
+		} else {
+			eligibility, err := s.EligibilityFor(ctx, view, caller, operator)
 			if err != nil {
 				return failureAssessment(codes.Unavailable, "caller or execution account state is unavailable", environmentlifecyclepb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE, view.Spec.WakeGeneration)
 			}
 			if eligibility.GetState() != environmentlifecyclepb.ResumeEligibilityState_RESUME_ELIGIBILITY_STATE_AVAILABLE {
 				return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, wakeReasonForEligibility(eligibility), view.Spec.WakeGeneration)
-			}
-		}
-		if automatic {
-			wakePolicy, permitted := s.automaticWakeAssessment(ctx, view, caller)
-			if !permitted {
-				return wakePolicy
 			}
 		}
 		if resumeToken != "" && resumeToken != NewResumeToken(target, view.Spec.WakeGeneration) {
@@ -195,36 +194,32 @@ func (s *Policy) applyResume(
 		if err != nil {
 			return unknownAssessment(view.Spec.WakeGeneration)
 		}
-		reason := environmentlifecyclepb.WakeReason_WAKE_REASON_UNSPECIFIED
-		if automatic && s.isWakeBroker(caller) && (eligibility == nil || eligibility.GetState() != environmentlifecyclepb.ResumeEligibilityState_RESUME_ELIGIBILITY_STATE_AVAILABLE) {
-			reason = environmentlifecyclepb.WakeReason_WAKE_REASON_ALLOWED_WAKE_BROKER
-		}
 		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED, reason, nextGeneration)
 	}
 	return failureAssessment(codes.Aborted, "Sandbox changed during all guarded resume attempts", environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED, -1)
 }
 
-func (s *Policy) automaticWakeAssessment(ctx context.Context, view *sandboxapi.Sandbox, caller WakeCaller) (*environmentlifecyclepb.WakeAssessment, bool) {
+func (s *Policy) automaticWakeAssessment(ctx context.Context, view *sandboxapi.Sandbox, caller WakeCaller) *environmentlifecyclepb.WakeAssessment {
 	generation := view.Spec.WakeGeneration
 	if stopping := stoppingAssessment(view); stopping != nil {
-		return stopping, false
+		return stopping
 	}
 	if view.StopRequested() {
-		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_OPERATOR_REQUESTED_STOP, generation), false
+		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_OPERATOR_REQUESTED_STOP, generation)
 	}
 	if !view.Spec.WakeOnSend {
-		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_AUTOMATIC_WAKE_DISABLED, environmentlifecyclepb.WakeReason_WAKE_REASON_RESUME_POLICY_DISABLED, generation), false
+		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_AUTOMATIC_WAKE_DISABLED, environmentlifecyclepb.WakeReason_WAKE_REASON_RESUME_POLICY_DISABLED, generation)
 	}
 	switch caller := caller.(type) {
 	case AccountWakeCaller:
-		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED, generation), false
+		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED, generation)
 	case IdentityWakeCaller:
 		return s.identityWakeAssessment(ctx, view, caller.Identity)
 	case ServiceWakeCaller:
 		if !s.wakeServices.Has(caller.SPIFFEID) {
-			return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED, generation), false
+			return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED, generation)
 		}
-		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_ELIGIBLE, environmentlifecyclepb.WakeReason_WAKE_REASON_ALLOWED_WAKE_BROKER, generation), true
+		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_ELIGIBLE, environmentlifecyclepb.WakeReason_WAKE_REASON_ALLOWED_WAKE_BROKER, generation)
 	default:
 		panic(fmt.Sprintf("unknown wake caller %T", caller))
 	}
@@ -252,24 +247,24 @@ func idleSuspensionAtCurrentGeneration(view *sandboxapi.Sandbox) bool {
 
 // identityWakeAssessment authorizes the Sandbox's currently bound Identity under the existing
 // resume-policy opt-in. It never resolves or falls back to the Sandbox's same-name ServiceAccount.
-func (s *Policy) identityWakeAssessment(ctx context.Context, view *sandboxapi.Sandbox, caller *identitypb.Identity) (*environmentlifecyclepb.WakeAssessment, bool) {
+func (s *Policy) identityWakeAssessment(ctx context.Context, view *sandboxapi.Sandbox, caller *identitypb.Identity) *environmentlifecyclepb.WakeAssessment {
 	generation := view.Spec.WakeGeneration
 	named, found, err := s.sandboxes.ExecutionIdentity(ctx, &sandboxreader.Identity{
 		Namespace: view.Namespace, Name: view.Name, Uid: string(view.UID),
 	})
 	if err != nil {
-		return failureAssessment(codes.Unavailable, "execution Identity state is unavailable", environmentlifecyclepb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE, generation), false
+		return failureAssessment(codes.Unavailable, "execution Identity state is unavailable", environmentlifecyclepb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE, generation)
 	}
 	switch {
 	case !found || named == nil || named.GetName() != caller.GetName():
 		// The Sandbox acts as no live Identity, or as another: the caller is not its execution principal.
-		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED, generation), false
+		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED, generation)
 	case named.GetUid() != caller.GetUid():
-		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_EXECUTION_ACCOUNT_CHANGED, generation), false
+		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_EXECUTION_ACCOUNT_CHANGED, generation)
 	case view.Spec.ResumePolicy == nil || !view.Spec.ResumePolicy.AllowOwnServiceAccount:
-		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_RESUME_POLICY_DISABLED, generation), false
+		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_RESUME_POLICY_DISABLED, generation)
 	}
-	return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_ELIGIBLE, environmentlifecyclepb.WakeReason_WAKE_REASON_UNSPECIFIED, generation), true
+	return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_ELIGIBLE, environmentlifecyclepb.WakeReason_WAKE_REASON_UNSPECIFIED, generation)
 }
 
 // EligibilityFor evaluates explicit authority against this current Sandbox view and live principals.
@@ -316,10 +311,10 @@ func (s *Policy) identityEligibility(ctx context.Context, view *sandboxapi.Sandb
 	if err := s.policyReady(); err != nil {
 		return nil, status.Error(codes.Unavailable, "environment policy is unavailable")
 	}
-	policyCaller := reader.Identity{Name: caller.GetName(), UID: types.UID(caller.GetUid())}
+	policyCaller := reader.Identity{Name: caller.GetName(), UID: caller.GetUid()}
 	environment := access.Environment{Name: view.Name, UID: view.UID}
 	if view.Spec.Identity != nil {
-		environment.Identity = &view.Spec.Identity.Name
+		environment.Identity = &reader.Identity{Name: view.Spec.Identity.Name, UID: view.Spec.Identity.UID}
 	}
 	grant := access.Evaluate(s.environmentRules, policyCaller, "resume", environment)
 	granted := grant != access.Denied
@@ -342,12 +337,6 @@ func (s *Policy) identityEligibility(ctx context.Context, view *sandboxapi.Sandb
 		return allowed(environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_ALLOWED_IDENTITY_GRANT), nil
 	}
 	return denied(environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_CALLER_NOT_EXECUTION_ACCOUNT), nil
-}
-
-// isWakeBroker reports whether caller is a configured automatic-wake broker.
-func (s *Policy) isWakeBroker(caller WakeCaller) bool {
-	service, ok := caller.(ServiceWakeCaller)
-	return ok && s.wakeServices.Has(service.SPIFFEID)
 }
 
 func (s *Policy) explicitOperator(ctx context.Context, caller WakeCaller) bool {
@@ -445,7 +434,32 @@ func (s *Policy) identityCanReadTarget(ctx context.Context, target *Target, call
 	if err != nil {
 		return false, status.Error(codes.Unavailable, "target Identity state is unavailable")
 	}
-	return found && bound != nil && bound.GetName() == caller.GetName() && bound.GetUid() == caller.GetUid(), nil
+	if !found {
+		return false, nil
+	}
+	return s.IdentityCanReadTarget(ctx, target, caller, bound)
+}
+
+// IdentityCanReadTarget checks discovery against the live binding of this exact target.
+func (s *Policy) IdentityCanReadTarget(ctx context.Context, target *Target, caller, bound *identitypb.Identity) (bool, error) {
+	if !validIdentity(caller) {
+		return false, nil
+	}
+	if bound != nil && bound.GetName() == caller.GetName() && bound.GetUid() == caller.GetUid() {
+		return true, nil
+	}
+	if s.environmentRules == nil || s.policyReady == nil || s.policyReady() != nil {
+		return false, nil
+	}
+	live, err := s.callerIdentityCurrent(ctx, caller)
+	if err != nil || !live {
+		return false, err
+	}
+	env := access.Environment{Name: target.Name, UID: types.UID(target.Uid)}
+	if bound != nil {
+		env.Identity = &reader.Identity{Name: bound.GetName(), UID: bound.GetUid()}
+	}
+	return access.Evaluate(s.environmentRules, reader.Identity{Name: caller.Name, UID: caller.Uid}, "read", env) != access.Denied, nil
 }
 
 // ReadTarget reads one exact live UID from the configured namespace without a cache.

@@ -18,7 +18,7 @@ from cluster.cdk8s.pod_policy import harden
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
 from cluster.cdk8s.secret_ref import SecretRef
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 from cluster.cdk8s.vpa_policy import ContainerPolicy
 from finance.plaid.spend.settings import SpendSettings
 from util.settings_contract import env_name
@@ -35,18 +35,13 @@ FINANCE_CONFIG_READER = "plaid-spend-finance-config-reader"
 _WEB_OIDC_CREDENTIALS = SecretRef(namespace=NAMESPACE, name="plaid-spend-web-oidc-config")
 _COINBASE_CREDENTIALS_NAME = "coinbase-api-credentials"
 _COINBASE_CREDENTIALS = SecretRef(namespace=NAMESPACE, name=_COINBASE_CREDENTIALS_NAME)
-_EXTERNAL_CREDS_READER = "external-creds-reader"
 _DB = db.SPEND
 _CONFIG_PATH = SpendSettings.model_fields["config_path"].default
 _DESKTOP_OIDC_ISSUER = "https://auth.allegedly.works/application/o/plaid-spend-desktop/"
 _DESKTOP_CLIENT_ID = "plaid-spend-desktop"
 _WEB_OIDC_ISSUER = "https://auth.allegedly.works/application/o/plaid-spend-web/"
 _WEB_PUBLIC_BASE_URL = f"https://{_HOST}"
-_WEB = ServiceRef(
-    name=_NAME,
-    port=Port(name="http", number=8080),
-    pods=Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", _NAME),)),
-)
+_WEB = ServiceRef.for_app(namespace=NAMESPACE, name=_NAME, port=Port(name="http", number=8080))
 _CONFIG = {
     env_name(SpendSettings, "config_path"): str(_CONFIG_PATH),
     "PLAID_SPEND_API_OIDC_ISSUER": _DESKTOP_OIDC_ISSUER,
@@ -61,8 +56,8 @@ _CONFIG = {
 def _coinbase_credentials(chart: Chart) -> None:
     ServiceAccount(
         chart,
-        "external-creds-reader",
-        metadata=ApiObjectMetadata(name=_EXTERNAL_CREDS_READER, namespace=NAMESPACE),
+        external_creds.READER_NAME,
+        metadata=ApiObjectMetadata(name=external_creds.READER_NAME, namespace=NAMESPACE),
         automount_token=False,
     )
     ExternalSecret(

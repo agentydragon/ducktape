@@ -262,6 +262,8 @@ func TestInvalidArgumentsAreRefusedBeforeTheCore(t *testing.T) {
 	request := `{"idempotency_key": "test-key", "title": "test title", "action": {"group": "test-mcp", "name": "alpha"}, ` +
 		`"arguments": {}`
 	for _, tc := range []struct{ name, tool, arguments string }{
+		{"retired policy account", "get_action_policy", `{"target":{"service_account":{"namespace":"agents","name":"old"}}}`},
+		{"unpinned policy identity", "get_action_policy", `{"target":{"identity":{"name":"agent"}}}`},
 		{"forged caller", "request_action", `{"request": ` + request + `, "caller_principal": "test-other"}}`},
 		{"negative wait", "request_action", `{"request": ` + request + `}, "wait": {"wait_seconds": -1}}`},
 		{"wait above the limit", "request_action", `{"request": ` + request + `}, "wait": {"wait_seconds": 31}}`},
@@ -513,5 +515,25 @@ func TestRequestActionWaitsForTheResultItsToolAnswered(t *testing.T) {
 		`"action": {"group": "test-mcp", "name": "alpha"}, "arguments": {}}, "wait": {"wait_seconds": 10}}`)
 	if result.IsError || text(t, result) != "test answer" {
 		t.Errorf("answer = %v (error %v), want the stored one", result.Content, result.IsError)
+	}
+}
+
+func TestReceiptRejectsOnlySelectedMalformedFields(t *testing.T) {
+	request := testRequest(pb.ActionState(999))
+	request.Id = "broken-id"
+	if _, err := receiptResult(request, []string{"version"}); err != nil {
+		t.Fatalf("version-only receipt: %v", err)
+	}
+	for _, tc := range []struct {
+		fields []string
+		want   string
+	}{
+		{[]string{"id", "state"}, "broken-id"},
+		{[]string{"state", "id"}, "ACTION_STATE_999"},
+	} {
+		result, err := receiptResult(request, tc.fields)
+		if result != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("fields %v: got %v, %v, want error naming %s", tc.fields, result, err, tc.want)
+		}
 	}
 }

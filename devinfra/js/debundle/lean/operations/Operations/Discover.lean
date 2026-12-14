@@ -1,5 +1,10 @@
-import Operations.Graph
-import EsmSplit.ModuleFiles
+module
+
+public import Operations.Graph
+public import EsmSplit.ModuleFiles
+
+public section
+
 
 open EsmSplit.ModuleFiles
 
@@ -12,9 +17,9 @@ stops it. With `standIns`, a dependency that no operation names as its source
 is summarized and uses a stand-in, with concrete rows for a recognized field helper. -/
 def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
     (standIns : Bool) (sources absentKeys : List String)
-    (emptyMap := false) (collectConstructorOffsets := false) :
+    (emptyMap := false) (collectConstructorOffsets := false) (profile : CoreJS.HostProfile := .openWorldReferences) :
     IO GraphInput := do
-  let mut result : GraphInput := { absentKeys, emptyMap }
+  let mut result : GraphInput := { absentKeys, emptyMap, profile }
   let mut seen := ({} : Std.HashSet String).insert entry.name
   let mut layer := #[entry]
   let mut pending := deps
@@ -66,3 +71,5 @@ def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
   return result
 
 end EsmSplit.Approaches.Operations
+
+end

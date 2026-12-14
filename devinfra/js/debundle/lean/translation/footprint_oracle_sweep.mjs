@@ -5,7 +5,7 @@
 // Prints per generator how many programs were valid inputs (they complete, are deterministic and patch nothing), how many
 // (unit, binding) changes the oracle saw, and the findings: `unwritten` is a wrong footprint, `unlisted` the same in the
 // `writes` of an effect unit, `global`, `printed` and `foreign-definition` as in `footprint_oracle.mjs`. `--keep DIR`
-// writes every program with a finding there, for reduction. Exits 1 if any program has a finding.
+// writes every program with a finding there, for reduction. Exits 1 on findings or an empty comparison set.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -19,6 +19,7 @@ const P3 = new Set(["templates", "callback", "ast", "full"]);
 
 /** Check `programs` (`{ name, source }`), `jobs` at a time; the tally of what the oracle saw. */
 export async function sweep(label, programs, { premises, runs, jobs, keep, timeoutMs }) {
+  if (!Number.isSafeInteger(jobs) || jobs <= 0) throw new Error("expected positive integer --jobs");
   const tally = {
     label,
     programs: programs.length,
@@ -46,7 +47,7 @@ export async function sweep(label, programs, { premises, runs, jobs, keep, timeo
           continue;
         }
         tally.valid++;
-        tally.units += result.units;
+        tally.units += result.footprints.length;
         tally.changed += result.changed;
         tally.tail += result.tail.length;
         if (result.patched.length > 0) tally.patchers++;
@@ -65,6 +66,9 @@ export async function sweep(label, programs, { premises, runs, jobs, keep, timeo
       }
     })
   );
+  // A lower crash is already a failing finding. Keep its diagnostic even if no comparisons finished.
+  if (!tally.units && !tally.findings.crash)
+    throw new Error(`${label}: no units compared across ${tally.programs} programs (${JSON.stringify(tally.invalid)})`);
   return tally;
 }
 
@@ -94,6 +98,8 @@ async function main() {
   const keep = option("keep", undefined);
   const only = option("only", undefined)?.split(",");
   const files = option("files", undefined)?.split(",");
+  const generators = files ? [] : GENERATORS.filter((g) => !only || only.includes(g.id));
+  if (!files && !generators.length) throw new Error("no footprint generators selected");
   const work = mkdtempSync(path.join(process.env.TMPDIR ?? os.tmpdir(), "footprint_sweep_"));
   let failed = false;
   try {
@@ -112,7 +118,7 @@ async function main() {
       print(tally);
       failed ||= Object.values(tally.findings).some((n) => n > 0);
     }
-    for (const gen of files ? [] : GENERATORS.filter((g) => !only || only.includes(g.id))) {
+    for (const gen of generators) {
       const dir = path.join(work, gen.id);
       mkdirSync(dir, { recursive: true });
       const produced = await gen.produce({ count: Math.min(samples, gen.maxCount ?? samples), seed, work: dir });

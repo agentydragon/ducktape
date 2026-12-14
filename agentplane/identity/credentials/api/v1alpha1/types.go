@@ -18,12 +18,10 @@ const (
 type IdentitySubject struct {
 	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name"`
-	// UID is the requester's choice to pin the Identity incarnation it resolved: a record naming it
-	// fails closed once that Identity is replaced by a same-named one. A record naming none follows
-	// the live Identity of its name, as a standing record rendered from git must, since git cannot
-	// know a UID (operator, 2026-11-10).
+	// UID is the exact Identity incarnation the workload acts as. A registration without it is invalid.
+	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:Format=uuid
-	UID types.UID `json:"uid,omitempty"`
+	UID types.UID `json:"uid"`
 }
 
 // Subject is the Identity a workload acts as.

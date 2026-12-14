@@ -58,7 +58,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 				SuspendedBy: &idle, SuspendedAtWakeGeneration: proto.Int64(3),
 			}
 			objects := readerWithObjects(t, sandbox)
-			policy := newPolicy(t, objects)
+			policy := newPolicy(t)
 			identity := policy.CreateIdentityAndWait(t, "test-owner")
 			sandbox.Spec.Identity.UID = identity.UID
 			objects.record(t, sandbox)
@@ -70,8 +70,9 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			}
 			rules.PutIdentity(caller)
 			if tc.grant {
+				const policySetUID = "00000000-0000-4000-8000-00000000000e"
 				rules.PutPolicySet(&policyapi.PolicySet{
-					ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: "test-resume"},
+					ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: "test-resume", UID: types.UID(policySetUID)},
 					Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
 						Type: "environment", Operations: []string{"resume"},
 						Environments: []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}}},
@@ -79,7 +80,10 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 				})
 				rules.PutBinding(&policyapi.PolicyBinding{
 					ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: "test-binding"},
-					Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name}}, PolicySets: []string{"test-resume"}},
+					Spec: policyapi.PolicyBindingSpec{
+						Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name, UID: caller.UID}},
+						PolicySetRefs: []policyapi.SetReference{{Name: "test-resume", UID: policySetUID}},
+					},
 				})
 			}
 			identities := policy.View()
@@ -95,7 +99,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			methods, err := WithServiceCallers(Methods(nil), nil, nil, nil, []string{peertls.ActionsURI}, nil)
+			methods, err := Callers{Operators: []string{peertls.ActionsURI}}.Methods(nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -153,13 +157,17 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 // must reach the handler over mTLS without acquiring one another's authority.
 func TestServiceManagerCreateAdmission(t *testing.T) {
 	objects := readerWithObjects(t)
-	policy := newPolicy(t, objects)
+	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, "owner")
 	service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
 		Claims:          sandboxclaims.Disabled(),
 		ServiceManagers: sets.New(peertls.AppURI), ServiceLaunchers: sets.New(peertls.ActionsURI),
 	})
-	methods, err := WithServiceCallers(Methods(nil), []string{peertls.NotificationsURI}, []string{peertls.AppURI}, []string{peertls.ActionsURI}, nil, nil)
+	methods, err := Callers{
+		Readers:   []string{peertls.NotificationsURI},
+		Managers:  []string{peertls.AppURI},
+		Launchers: []string{peertls.ActionsURI},
+	}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +191,7 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 		{name: "ungranted-direct", actor: peertls.CentralSamplerURI, code: codes.PermissionDenied},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			request := &environmentpb.CreateEnvironmentRequest{Name: tc.name, Template: "test", Identity: identity.Name}
+			request := &environmentpb.CreateEnvironmentRequest{Name: tc.name, Template: "test", Identity: identity.Name, IdentityUid: identity.UID}
 			if tc.origin {
 				request.LaunchOrigin = &environmentpb.EnvironmentLaunchOrigin{CallerIdentity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}, ActionGroup: "test"}
 			}

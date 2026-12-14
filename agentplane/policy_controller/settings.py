@@ -81,10 +81,7 @@ class Settings(BaseModel):
         default=None,
         min_length=1,
         exclude_if=lambda value: value is None,
-        description=(
-            "Namespace where ManagedServiceAccounts' ServiceAccounts are created; ServiceAccountGrants may name "
-            "accounts here as well as in subject_namespaces."
-        ),
+        description="Additional namespace whose standing ServiceAccounts a ServiceAccountGrant may name.",
     )
     metrics_bind_address: str = Field(default=":8080", min_length=1, description="Where Prometheus metrics are served.")
     health_probe_bind_address: str = Field(

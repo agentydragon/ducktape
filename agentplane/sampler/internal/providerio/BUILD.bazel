@@ -22,6 +22,7 @@ go_test(
     srcs = ["providerio_test.go"],
     embed = [":providerio"],
     deps = [
+        "//agentplane/proto:event_go_proto",
         "//agentplane/sampler/protocol",
         "//agentplane/testing/httptransport",
     ],

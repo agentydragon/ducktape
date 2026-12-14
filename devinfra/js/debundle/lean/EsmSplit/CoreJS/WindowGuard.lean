@@ -26,14 +26,14 @@ theorem probe_ok (obj : W.hostInObject "window" = true)
   obtain ⟨middle, lookup, answer⟩ := answers
   have read : readObservedRef (.binding "window") s =
       .ok (.host "window") { s with world := { s.world with state := middle } } := by
-    simp only [readObservedRef, M.bind_apply, readHostRef, World.observeRef, lookup]
+    simp only [readObservedRef, M.bind_apply, readHostRef, worldAnswer, World.observeRef, lookup]
     cases h : W.errorRealm.isSome <;> rfl
   change (do
     let base ← readObservedRef (.binding "window")
     hasProp (.str key) base) s = _
   rw [M.bind_apply, read]
   change observeHostIn "window" key { s with world := { s.world with state := middle } } = _
-  simp [observeHostIn, obj, answer]
+  simp [observeHostIn, obj, worldAnswer, answer, pure]
 
 private theorem step (obj : W.hostInObject "window" = true)
     (id : Nat) (key message : String) (env : Env) (s : State W) (reply : Bool) (finish : W.σ)

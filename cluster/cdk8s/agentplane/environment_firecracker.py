@@ -23,6 +23,7 @@ from agentplane.firecracker.config import Config
 from cluster.cdk8s.agentplane import platform_routes, sandbox_pod, template_storage, workload_routes
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.environment_guest import guest_config_data
+from cluster.cdk8s.agentplane.guest_contract import FIRECRACKER
 from cluster.cdk8s.config_format import json_config
 from cluster.cdk8s.providers.cilium.network_policy import Entity, IngressRule, NetworkPolicy
 from cluster.cdk8s.settings_file import SettingsFile
@@ -54,6 +55,8 @@ class EnvironmentFirecrackerTemplate(Construct):
         if resources is None:
             raise ValueError("Firecracker requires vm_resources")
         namespace = env.namespace
+        disks = FIRECRACKER["disks"]
+        runtime_tls = FIRECRACKER["environment_runtime_tls"]
         self.configuration = ConfigMap(
             self,
             "guest-config",
@@ -61,8 +64,8 @@ class EnvironmentFirecrackerTemplate(Construct):
             data=guest_config_data(
                 env,
                 gateway=GATEWAY,
-                workload_api_socket="unix:///run/agentplane/environment-runtime-tls/workload.sock",
-                block_devices=("/dev/vdd",),
+                guest_contract=FIRECRACKER,
+                workload_api_socket=f"unix://{runtime_tls['runtime_path']}/workload.sock",
                 session_reconcile_concurrency=session_reconcile_concurrency,
                 codex_readiness=codex_readiness,
                 codex_config_values=codex_config_values,
@@ -130,8 +133,8 @@ class EnvironmentFirecrackerTemplate(Construct):
             ),
             volume_mounts=[
                 wiring.mount,
-                k8s.VolumeMount(name="guest-config", mount_path="/run/agentplane/config", read_only=True),
-                k8s.VolumeMount(name="guest-trust", mount_path="/run/agentplane/trust", read_only=True),
+                k8s.VolumeMount(name="guest-config", mount_path=disks["config"]["mount"], read_only=True),
+                k8s.VolumeMount(name="guest-trust", mount_path=disks["egress_trust"]["mount"], read_only=True),
                 k8s.VolumeMount(name="tun", mount_path="/dev/net/tun"),
             ],
         )

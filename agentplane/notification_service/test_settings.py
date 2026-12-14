@@ -25,6 +25,9 @@ def static_values() -> dict[str, object]:
             "tls": {"cert_file": "/test/tls.crt", "key_file": "/test/tls.key"},
         },
         "namespace": "test",
+        "source_workers": 4,
+        "database_max_open": 16,
+        "database_max_idle": 8,
         "actions": {"url": "http://actions", "token_file": "/tokens/actions"},
         "session_dispatcher": {"target": "dispatcher:8080", "token_file": "/tokens/dispatcher"},
         "policy_service": policy_service_block(),
@@ -158,6 +161,28 @@ def test_generic_environment_does_not_override_static_values(monkeypatch: pytest
     assert not hasattr(settings, "database_url")
 
 
+def github_settings() -> dict[str, int | str]:
+    return {
+        "app_id": 42,
+        "pr_repair_interval_seconds": 600,
+        "pr_api_requests_per_hour": 3600,
+        "pr_api_request_burst": 32,
+        "wake_mode": "shadow",
+        "async_receipts": False,
+        "webhook_concurrency": 8,
+        "webhook_queue_size": 16,
+        "webhook_queue_wait_ms": 250,
+        "webhook_timeout_ms": 10000,
+    }
+
+
+def test_admission_and_pool_limits() -> None:
+    with pytest.raises(ValidationError, match="leave time for ingestion"):
+        GitHubSettings.model_validate({**github_settings(), "webhook_queue_wait_ms": 10000})
+    with pytest.raises(ValidationError, match="database_max_idle"):
+        Settings.model_validate({**static_values(), "database_max_open": 7})
+
+
 @pytest.mark.parametrize(
     "api_url",
     [
@@ -171,7 +196,7 @@ def test_generic_environment_does_not_override_static_values(monkeypatch: pytest
 def test_invalid_github_api_url(api_url: str) -> None:
     """The App JWT and installation tokens go here, so URL parts cannot be smuggled."""
     with pytest.raises(ValidationError):
-        GitHubSettings.model_validate({"app_id": 42, "api_url": api_url})
+        GitHubSettings.model_validate({**github_settings(), "api_url": api_url})
 
 
 def test_github_settings_are_static_and_credentials_are_outside_the_schema() -> None:
@@ -179,7 +204,7 @@ def test_github_settings_are_static_and_credentials_are_outside_the_schema() -> 
         {
             **static_values(),
             "github": {
-                "app_id": 42,
+                **github_settings(),
                 "api_url": "http://github.test/api/v3",
                 "request_timeout_s": 12,
                 "api_version": "2026-01-01",
@@ -192,9 +217,14 @@ def test_github_settings_are_static_and_credentials_are_outside_the_schema() -> 
     assert settings.github.api_version == date(2026, 1, 1)
 
     with pytest.raises(ValidationError, match="Extra inputs"):
-        GitHubSettings.model_validate({"app_id": 42, "private_key": "never-in-settings"})
+        GitHubSettings.model_validate({**github_settings(), "private_key": "never-in-settings"})
     with pytest.raises(ValidationError, match="Extra inputs"):
         Settings.model_validate({**settings.model_dump(), "database_url": "never-in-settings"})
+
+
+def test_pr_repair_interval_covers_cache_freshness() -> None:
+    with pytest.raises(ValidationError, match="must be at least freshness_seconds"):
+        GitHubSettings.model_validate({**github_settings(), "freshness_seconds": 900})
 
 
 def test_explicit_null_retention_differs_from_omission() -> None:

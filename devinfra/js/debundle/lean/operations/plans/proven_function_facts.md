@@ -51,9 +51,12 @@ can invoke an `Array.prototype.reduce` wrapper that replaces `W.createContext`.
 The original order throws `RangeError`. The advanced call creates the context
 before replacement. The literal's own writable `Provider` and `Consumer` slots
 bypass inherited setters, and the intact factory copies its captured tags into
-fresh objects. Moving a wrapper definition while leaving its call at 1529
-preserves the live method lookup and exception order in the checked slice.
-[Pinned factory and order test](../../integration/excalidraw/react_context_order_test.mjs)
+fresh objects.
+
+The [independent factory test](../factory_order_test.mjs) checks fresh linked
+objects and a live method lookup. A getter replaces the method through another
+alias. Moving the wrapper definition preserves the lookup. Advancing the call
+across the getter changes the result and can change which exception escapes.
 
 ## Design
 
@@ -66,13 +69,13 @@ other's region, `localWithObjects_inRegion_commute` transports both successful r
 including their results and final heap. Abrupt completion requires an additional argument.
 [Exchange proof](../../EsmSplit/CoreJS/Move.lean)
 
-The first JSX test exercises the actual production runtime and inner JSX call of editor unit 682.
+The JSX fixture isolates the prototype reads that make icon initialization order observable.
 Installing a throwing inherited `key` or `ref` getter before the call changes a successful
 result into a `RangeError`. The missing-property rule proves lookup on the live receiver
 and its null-terminated prototype. The component still needs proofs for the linked callee,
 the remaining operations in its body and the outer icon factory.
 [Lookup proofs](../../EsmSplit/CoreJS/PropertyReadFootprint.lean) ·
-[Pinned factory control](../../integration/excalidraw/icon_jsx_footprint_test.mjs)
+[JSX phase regression](../../integration/excalidraw/icon_jsx_footprint_test.mjs)
 
 ### 2. Function facts
 

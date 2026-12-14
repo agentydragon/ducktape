@@ -137,7 +137,7 @@ theorem declareTops_regions :
     · exact declareTops_regions rest htail q hq p hp
 
 /-- A name of the bundle's scope means the binding of the statement that declares it, in that statement's region. -/
-theorem bundleEnv_lookup {ss : List Stmt} {B : EsmSplit.Bundle}
+theorem bundleEnv_lookup {ss : List Stmt} {B : EsmSplit.UnitSummaries}
     {frames : List (Nat × List (Name × Addr))} (hfp : FootprintsOfSyntax ss B)
     (hF : FramesOf ((List.range ss.length).zip ss) frames)
     (hreg : ∀ q ∈ frames, ∀ p ∈ q.2, p.2.region = q.1 + 1) (hud : EsmSplit.UniqueDefs B) {z : Name}
@@ -164,7 +164,7 @@ theorem bundleEnv_lookup {ss : List Stmt} {B : EsmSplit.Bundle}
 
 section commute
 
-variable {ss : List Stmt} {B : EsmSplit.Bundle} {frames : List (Nat × List (Name × Addr))}
+variable {ss : List Stmt} {B : EsmSplit.UnitSummaries} {frames : List (Nat × List (Name × Addr))}
   (hfp : FootprintsOfSyntax ss B) (hF : FramesOf ((List.range ss.length).zip ss) frames)
   (hreg : ∀ q ∈ frames, ∀ p ∈ q.2, p.2.region = q.1 + 1) (hud : EsmSplit.UniqueDefs B)
 
@@ -271,7 +271,7 @@ theorem MovesSound.or {ss : List Stmt} {a b : Nat → Nat → Bool} (ha : MovesS
   · exact hb frames s s' hframes n i j hij h
 
 /-- Syntax-based commutation needs only the names and regions of linked frames. -/
-theorem mayMove_commutes {ss : List Stmt} {B : EsmSplit.Bundle} (hfp : FootprintsOfSyntax ss B)
+theorem mayMove_commutes {ss : List Stmt} {B : EsmSplit.UnitSummaries} (hfp : FootprintsOfSyntax ss B)
     (hud : EsmSplit.UniqueDefs B) (frames : List (Nat × List (Name × Addr)))
     (hF : FramesOf ((List.range ss.length).zip ss) frames)
     (hreg : ∀ q ∈ frames, ∀ p ∈ q.2, p.2.region = q.1 + 1) (n i j : Nat) (hij : i ≠ j)
@@ -296,7 +296,7 @@ theorem mayMove_commutes {ss : List Stmt} {B : EsmSplit.Bundle} (hfp : Footprint
       simpa only [unitStep, bundleUnit, ha, hb, Option.getD_some] using And.intro hab hba
 
 /-- The existing syntax-based relation supplies the semantic move contract. -/
-theorem mayMove_sound {ss : List Stmt} {B : EsmSplit.Bundle} (hfp : FootprintsOfSyntax ss B)
+theorem mayMove_sound {ss : List Stmt} {B : EsmSplit.UnitSummaries} (hfp : FootprintsOfSyntax ss B)
     (hud : EsmSplit.UniqueDefs B) : MovesSound W ss (MayMove ss) := by
   intro frames s s' hframes
   exact
@@ -337,7 +337,7 @@ theorem reorder_units_of_commute (n : Nat) (units : Nat → LinkedUnit) (allows 
   obtain ⟨hab, hba⟩ := hcomm i j hij hc
   exact img_comm hab hba X
 
-theorem reorder_units {ss : List Stmt} {B : EsmSplit.Bundle}
+theorem reorder_units {ss : List Stmt} {B : EsmSplit.UnitSummaries}
     {frames : List (Nat × List (Name × Addr))} (hfp : FootprintsOfSyntax ss B)
     (hF : FramesOf ((List.range ss.length).zip ss) frames)
     (hreg : ∀ q ∈ frames, ∀ p ∈ q.2, p.2.region = q.1 + 1) (hud : EsmSplit.UniqueDefs B) (n : Nat)
@@ -373,8 +373,8 @@ theorem Agree.refl (N : List Name) (env : Env) : Agree N env env :=
   ⟨rfl, rfl, fun _ _ => rfl⟩
 
 /-- A successful-run equivalence between the orders in the linked bundle scope also holds for the split program. -/
-theorem moves_preserve_run_of_order {W : World} {ss : List Stmt} {B : EsmSplit.Bundle}
-    {S : EsmSplit.Spec} {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P)
+theorem moves_preserve_run_of_order {W : World} {ss : List Stmt} {B : EsmSplit.UnitSummaries}
+    {S : EsmSplit.ModuleAssignment} {P : EsmSplit.ModulePlan} (hvalid : EsmSplit.Valid B S P)
     (hfp : FootprintsOfSyntax ss B) (n : Nat)
     (horder :
       ∀ frames (t t1 t2 : State W),
@@ -468,8 +468,8 @@ theorem moves_preserve_run_of_order {W : World} {ss : List Stmt} {B : EsmSplit.B
 /-- **A split that moves only units that commute ends well as its bundle does.** For a plan that `Valid` accepts,
 in which every pair of statements that runs out of the bundle's order is certified by a sound move relation, the split ends well in a
 state exactly when the bundle ends well in that state, for every bound on the depth and every world. -/
-theorem moves_preserve_run_of_sound {W : World} {ss : List Stmt} {B : EsmSplit.Bundle}
-    {S : EsmSplit.Spec} {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P)
+theorem moves_preserve_run_of_sound {W : World} {ss : List Stmt} {B : EsmSplit.UnitSummaries}
+    {S : EsmSplit.ModuleAssignment} {P : EsmSplit.ModulePlan} (hvalid : EsmSplit.Valid B S P)
     (hfp : FootprintsOfSyntax ss B) {allows : Nat → Nat → Bool} (hsound : MovesSound W ss allows)
     (hmove : P.execOrder.Pairwise fun a b => a < b ∨ allows a b = true) (n : Nat) (s : State W) :
     runProgram W display n (Program.single ss) = .ok () s ↔
@@ -481,8 +481,8 @@ theorem moves_preserve_run_of_sound {W : World} {ss : List Stmt} {B : EsmSplit.B
     s
 
 /-- The syntax-based move checker instantiates the semantic program-equivalence theorem. -/
-theorem moves_preserve_run {W : World} {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Spec}
-    {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
+theorem moves_preserve_run {W : World} {ss : List Stmt} {B : EsmSplit.UnitSummaries} {S : EsmSplit.ModuleAssignment}
+    {P : EsmSplit.ModulePlan} (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
     (hmove : P.execOrder.Pairwise fun a b => a < b ∨ MayMove ss a b = true) (n : Nat)
     (s : State W) :
     runProgram W display n (Program.single ss) = .ok () s ↔
@@ -490,8 +490,8 @@ theorem moves_preserve_run {W : World} {ss : List Stmt} {B : EsmSplit.Bundle} {S
   moves_preserve_run_of_sound hvalid hfp (mayMove_sound hfp hvalid.1) hmove n s
 
 /-- Any sound move relation can justify whole-program equivalence for successful executions. -/
-theorem moves_preserve_of_sound {W : World} {ss : List Stmt} {B : EsmSplit.Bundle}
-    {S : EsmSplit.Spec} {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P)
+theorem moves_preserve_of_sound {W : World} {ss : List Stmt} {B : EsmSplit.UnitSummaries}
+    {S : EsmSplit.ModuleAssignment} {P : EsmSplit.ModulePlan} (hvalid : EsmSplit.Valid B S P)
     (hfp : FootprintsOfSyntax ss B) {allows : Nat → Nat → Bool} (hsound : MovesSound W ss allows)
     (hmove : P.execOrder.Pairwise fun a b => a < b ∨ allows a b = true) (s : State W) :
     Ends W display (Program.single ss) (.ok () s) ↔ Ends W display (splitProgram ss B P) (.ok () s) :=
@@ -499,16 +499,16 @@ theorem moves_preserve_of_sound {W : World} {ss : List Stmt} {B : EsmSplit.Bundl
     fun ⟨n, h, hr⟩ => ⟨n, (moves_preserve_run_of_sound hvalid hfp hsound hmove n s).2 h, hr⟩⟩
 
 /-- **A split that moves only units that commute**: the bundle ends well in a state exactly when the split does. -/
-theorem moves_preserve {W : World} {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Spec}
-    {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
+theorem moves_preserve {W : World} {ss : List Stmt} {B : EsmSplit.UnitSummaries} {S : EsmSplit.ModuleAssignment}
+    {P : EsmSplit.ModulePlan} (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
     (hmove : P.execOrder.Pairwise fun a b => a < b ∨ MayMove ss a b = true) (s : State W) :
     Ends W display (Program.single ss) (.ok () s) ↔ Ends W display (splitProgram ss B P) (.ok () s) :=
   ⟨fun ⟨n, h, hr⟩ => ⟨n, (moves_preserve_run hvalid hfp hmove n s).1 h, hr⟩, fun ⟨n, h, hr⟩ =>
     ⟨n, (moves_preserve_run hvalid hfp hmove n s).2 h, hr⟩⟩
 
 /-- `moves_preserve` with the move condition checked by `movesOk`. -/
-theorem moves_preserve_of_movesOk {W : World} {ss : List Stmt} {B : EsmSplit.Bundle}
-    {S : EsmSplit.Spec} {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P)
+theorem moves_preserve_of_movesOk {W : World} {ss : List Stmt} {B : EsmSplit.UnitSummaries}
+    {S : EsmSplit.ModuleAssignment} {P : EsmSplit.ModulePlan} (hvalid : EsmSplit.Valid B S P)
     (hfp : FootprintsOfSyntax ss B) (hmove : movesOk ss.toArray P.execOrder = true) (s : State W) :
     Ends W display (Program.single ss) (.ok () s) ↔ Ends W display (splitProgram ss B P) (.ok () s) :=
   moves_preserve hvalid hfp ((movesOk_iff ss _).1 hmove) s

@@ -1,21 +1,16 @@
-# gazelle:exclude test_visual_rule_renderer.py
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 load("//agentplane/app/frontend:visual_tests.bzl", "agentplane_visual_bundle", "agentplane_visual_test")
 load("//agentplane/app/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+
+# gazelle:exclude test_visual_rule_renderer.py
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 
 package(default_visibility = ["//agentplane/app:__subpackages__"])
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = glob(
-        [
-            "*.ts",
-            "*.tsx",
-        ],
-        allow_empty = True,
-    ),
     visibility = ["//agentplane/app/frontend:__pkg__"],
 )
 
@@ -48,7 +43,6 @@ agentplane_vitest_test(
         "//:node_modules/react-dom",
         "//:node_modules/vitest",
         "//agentplane/app/frontend/transport:watch_stream",
-        "//agentplane/proto:identity_pb",
     ],
 )
 
@@ -57,7 +51,6 @@ agentplane_vitest_test(
     srcs = ["watch_reconnect.test.tsx"],
     deps = [
         ":watch",
-        "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/@types/react-dom",
@@ -65,7 +58,6 @@ agentplane_vitest_test(
         "//:node_modules/react-dom",
         "//:node_modules/vitest",
         "//agentplane/app/frontend/testing:watch",
-        "//agentplane/proto:identity_pb",
     ],
 )
 
@@ -74,6 +66,7 @@ ts_library(
     srcs = ["state.ts"],
     tsconfig = TSCONFIG,
     deps = [
+        ":metadata",
         "//agentplane/app/frontend/ui:status_mark",
         "//agentplane/policy/v1:policy_service_pb",
     ],
@@ -83,7 +76,7 @@ ts_library(
     name = "metadata",
     srcs = ["metadata.ts"],
     tsconfig = TSCONFIG,
-    deps = [],
+    deps = ["//agentplane/policy/v1:policy_service_pb"],
 )
 
 ts_library(
@@ -166,6 +159,7 @@ agentplane_vitest_test(
         ":state",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/vitest",
+        "//agentplane/policy/api/v1alpha1:policy_types_pb",
         "//agentplane/policy/v1:policy_service_pb",
     ],
 )
@@ -197,14 +191,12 @@ agentplane_vitest_test(
         ":metadata",
         ":table",
         "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
         "//:node_modules/react",
-        "//:node_modules/react-dom",
         "//:node_modules/react-router",
         "//:node_modules/vitest",
         "//agentplane/policy/v1:policy_service_pb",
+        "//util/frontend:react_test_utils",
     ],
 )
 
@@ -231,14 +223,12 @@ agentplane_vitest_test(
     deps = [
         ":effective_sets",
         "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
         "//:node_modules/react",
-        "//:node_modules/react-dom",
         "//:node_modules/react-router",
         "//:node_modules/vitest",
         "//agentplane/policy/v1:policy_service_pb",
+        "//util/frontend:react_test_utils",
     ],
 )
 

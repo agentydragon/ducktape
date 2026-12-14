@@ -12,20 +12,19 @@ from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy, deny_all_egress
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 
 NAME = "docs"
 URI = DOCS_URI
 _IMAGE = "mirror.gcr.io/nginxinc/nginx-unprivileged:1.31-alpine@sha256:c3bcf3d1a53a027bfa515b9fe4fbbe7bf6b791476a5af853de439ad494b145bd"
-_LABELS = (("app.kubernetes.io/name", NAME),)
 
 
 def http_service(namespace: str) -> ServiceRef:
-    return ServiceRef(name=NAME, port=Port(name="http", number=8080), pods=Pods(namespace, _LABELS))
+    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="http", number=8080))
 
 
 def tls_service(namespace: str) -> ServiceRef:
-    return ServiceRef(name=NAME, port=Port(name="https", number=8443), pods=Pods(namespace, _LABELS))
+    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="https", number=8443))
 
 
 # The public files are a ConfigMap, so a guide update rolls out with the manifests and doesn't

@@ -378,9 +378,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
             session_id=session_id,
             setup_script=request.setup_script,
         )
-        shell = await dispatcher.submit_input(
-            session_id, "shell-and-patch", sandbox.uid, "Write, patch and read the file."
-        )
+        shell = await dispatcher.submit_input(session_id, "shell-and-patch", "Write, patch and read the file.")
         await admitted(dispatcher, shell)
         code = (
             "text(await tools.apply_patch("
@@ -435,7 +433,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
 
         outage_command_id = str(uuid4())
         outage_prompt = "Complete this input while History is unavailable."
-        dispatch = await dispatcher.submit_input(session_id, outage_command_id, sandbox.uid, outage_prompt)
+        dispatch = await dispatcher.submit_input(session_id, outage_command_id, outage_prompt)
         assert dispatch.command_id == outage_command_id
         assert (await admitted(dispatcher, dispatch)).sandbox_uid == sandbox.uid
         outage_request = await endpoint.next()
@@ -487,7 +485,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
 
         next_command_id = str(uuid4())
         next_prompt = "Complete a fresh input after History recovery."
-        dispatch = await dispatcher.submit_input(session_id, next_command_id, sandbox.uid, next_prompt)
+        dispatch = await dispatcher.submit_input(session_id, next_command_id, next_prompt)
         assert dispatch.command_id == next_command_id
         assert (await admitted(dispatcher, dispatch)).sandbox_uid == sandbox.uid
         async with await endpoint.next() as exchange:
@@ -645,7 +643,10 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         )
         await manager.create_policy_binding(
             "parent-actions",
-            {"subject": {"identity": {"name": sandbox.execution_identity_name}}, "policySets": ["parent-actions"]},
+            {
+                "subject": {"identity": {"name": sandbox.execution_identity_name}},
+                "policySetRefs": [{"name": "parent-actions"}],
+            },
         )
 
         async def open_native(session_id: str, *, instructions: str = "") -> None:
@@ -694,7 +695,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             command = shlex.join(["env", f"AGENTPLANE_ACTIONS_URL={actions.origin}", str(actions.cli), *arguments])
             command_id = str(uuid4())
             prompt = f"Run this CLI command: {command_id}"
-            await stack.dispatcher.submit_input(parent, command_id, sandbox.uid, prompt)
+            await stack.dispatcher.submit_input(parent, command_id, prompt)
             while True:
                 async with await stack.endpoint.next() as exchange:
                     if prompt not in json.dumps(exchange.request.body["input"]):
@@ -777,18 +778,26 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             {
                 "rules": [
                     {
+                        "type": "session_access",
+                        "operations": ["create"],
+                        "targetIdentity": MessageToDict(sandbox.execution_identity),
+                    },
+                    {
                         "type": "environment",
                         "operations": ["bind_session"],
                         "environments": [
                             {"sandbox": {"name": sandbox.name, "uid": sandbox.uid}, "boundIdentity": {"self": True}}
                         ],
-                    }
+                    },
                 ]
             },
         )
         await manager.create_policy_binding(
             "bind-child",
-            {"subject": {"identity": {"name": sandbox.execution_identity_name}}, "policySets": ["bind-child"]},
+            {
+                "subject": {"identity": {"name": sandbox.execution_identity_name}},
+                "policySetRefs": [{"name": "bind-child"}],
+            },
         )
         async with asyncio.timeout(15):
             while True:
@@ -815,7 +824,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
 
                 expected_child = (child_input, answer, child == central)
                 child_submission = await succeeded(
-                    "sessions", "submit_input", target=target, session_id=child, command_id=command_id, text=child_input
+                    "sessions", "submit_input", session_id=child, command_id=command_id, text=child_input
                 )
                 assert child_submission["dispatch"]["session_id"] == child
                 waited = await succeeded(

@@ -15,14 +15,14 @@ import (
 	"testing"
 	"time"
 
-	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
-
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
+	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -83,9 +83,9 @@ func waitProviderAttemptStatus(t *testing.T, store *sessionstore.Store, kind ses
 	return id
 }
 
-func waitProviderCommandOutcome(t *testing.T, store *sessionstore.Store, sessionID, commandID string, want samplerpb.CommandOutcome) *samplerpb.GetCommandResponse {
+func waitProviderCommandOutcome(t *testing.T, store *sessionstore.Store, sessionID, commandID string, want samplerpb.CommandOutcome) *sampleradminpb.GetCommandResponse {
 	t.Helper()
-	var command *samplerpb.GetCommandResponse
+	var command *sampleradminpb.GetCommandResponse
 	eventually.Within(t, 10*time.Second, func() (bool, string) {
 		var err error
 		if command, err = store.GetCommand(t.Context(), sessionID, commandID); err != nil {
@@ -159,11 +159,11 @@ func waitProviderTaskReleased(t *testing.T, runtime *Runtime, sessionID string) 
 }
 
 func TestRuntimeSamplingRetriesFrozenBodyAfter429AndPartialStream(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	session := runtimetesting.OpenSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
 	const commandID = "sampling-retry-after-partial-stream"
 	const input = "original sampling input must appear once"
-	runtimetesting.AdmitInput(t, store, session.ID, commandID, input)
+	storetest.AdmitInput(t, store, session.ID, commandID, input)
 
 	requests := make(chan []byte, 3)
 	var count atomic.Int32
@@ -269,11 +269,11 @@ func TestRuntimeTerminalSamplingFailureLeavesNextInputUsable(t *testing.T) {
 		{name: "exhausted", status: http.StatusServiceUnavailable, attempts: 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store := runtimetesting.NewStore(t, integrationDatabase)
-			session := runtimetesting.OpenSessionForStore(t, store, "")
+			store := storetest.New(t, integrationDatabase)
+			session := storetest.OpenSession(t, store)
 			const failedCommandID = "permanent-sampling-failure"
 			const failedInput = "input whose provider route is rejected"
-			runtimetesting.AdmitInput(t, store, session.ID, failedCommandID, failedInput)
+			storetest.AdmitInput(t, store, session.ID, failedCommandID, failedInput)
 
 			requests := make(chan []byte, tc.attempts+1)
 			var count atomic.Int32
@@ -325,7 +325,7 @@ func TestRuntimeTerminalSamplingFailureLeavesNextInputUsable(t *testing.T) {
 
 			const nextCommandID = "input-after-permanent-sampling-failure"
 			const nextInput = "next accepted input remains usable"
-			runtimetesting.AdmitInput(t, store, session.ID, nextCommandID, nextInput)
+			storetest.AdmitInput(t, store, session.ID, nextCommandID, nextInput)
 			runtime.Wake(session.ID)
 			nextBody := receiveProviderRequest(t, requests)
 			if !strings.Contains(string(nextBody), nextInput) {
@@ -352,11 +352,11 @@ func TestRuntimeTerminalSamplingFailureLeavesNextInputUsable(t *testing.T) {
 }
 
 func TestRuntimeProviderBackoffReleasesPermitAndIgnoresRepeatedWake(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	waitingSession := runtimetesting.OpenSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	waitingSession := storetest.OpenSession(t, store)
 	const waitingCommandID = "provider-waiting-command"
 	const waitingInput = "provider attempt waiting for backoff"
-	runtimetesting.AdmitInput(t, store, waitingSession.ID, waitingCommandID, waitingInput)
+	storetest.AdmitInput(t, store, waitingSession.ID, waitingCommandID, waitingInput)
 
 	var requestCount atomic.Int32
 	firstRequest := make(chan []byte, 1)
@@ -414,9 +414,9 @@ func TestRuntimeProviderBackoffReleasesPermitAndIgnoresRepeatedWake(t *testing.T
 		t.Fatalf("repeated work wakes reserved provider backoff capacity: idle=%v permits=%d", waitingStillIdle, len(runtime.executing))
 	}
 
-	readySession := runtimetesting.OpenSessionForStore(t, store, "")
+	readySession := storetest.OpenSession(t, store)
 	const readyCommandID = "ready-session-command"
-	runtimetesting.AdmitInput(t, store, readySession.ID, readyCommandID, "separate ready Session input")
+	storetest.AdmitInput(t, store, readySession.ID, readyCommandID, "separate ready Session input")
 	runtime.Wake(readySession.ID)
 	var readyBody []byte
 	select {
@@ -456,9 +456,9 @@ func TestRuntimeProviderBackoffReleasesPermitAndIgnoresRepeatedWake(t *testing.T
 }
 
 func TestInterruptWakesInFlightProviderRequest(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	session := runtimetesting.OpenSessionForStore(t, store, "")
-	runtimetesting.AdmitInput(t, store, session.ID, "turn", "begin sampling")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
+	storetest.AdmitInput(t, store, session.ID, "turn", "begin sampling")
 	requested := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := io.Copy(io.Discard, r.Body); err != nil {
@@ -499,10 +499,10 @@ func TestInterruptWakesInFlightProviderRequest(t *testing.T) {
 }
 
 func TestRuntimeInterruptDuringProviderBackoffPreventsRetry(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	session := runtimetesting.OpenSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
 	const commandID = "interrupted-provider-turn"
-	runtimetesting.AdmitInput(t, store, session.ID, commandID, "provider request canceled by user")
+	storetest.AdmitInput(t, store, session.ID, commandID, "provider request canceled by user")
 	var requestCount atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := io.Copy(io.Discard, r.Body); err != nil {
@@ -550,11 +550,11 @@ func TestRuntimeInterruptDuringProviderBackoffPreventsRetry(t *testing.T) {
 }
 
 func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	session := runtimetesting.OpenSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
 	const commandID = "sampling-after-owner-loss"
 	const input = "continue after provider owner loss"
-	runtimetesting.AdmitInput(t, store, session.ID, commandID, input)
+	storetest.AdmitInput(t, store, session.ID, commandID, input)
 	manager, _ := newFakeCodeModeManager(t)
 	priorHostID := "00000000-0000-4000-8000-000000000001"
 	if manager.InstanceID() == priorHostID {
@@ -680,10 +680,10 @@ func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T
 }
 
 func TestRuntimeDrainDeadlineDuringProviderAttemptDoesNotSpendBudget(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	session := runtimetesting.OpenSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
 	const commandID = "sampling-across-drain"
-	runtimetesting.AdmitInput(t, store, session.ID, commandID, "continue across a sampler rollout")
+	storetest.AdmitInput(t, store, session.ID, commandID, "continue across a sampler rollout")
 	firstRequest := make(chan struct{})
 	var count atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

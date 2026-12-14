@@ -14,6 +14,7 @@ from starlette.websockets import WebSocket
 
 from attendant.runtime import Operation, Provider, Reply, SessionError, Tab, valid_target
 from platform_sessions.provider.interactive_browser import InteractiveBrowserRuntime
+from util.async_cleanup import wait_until_done
 
 logger = logging.getLogger(__name__)
 
@@ -140,13 +141,14 @@ class Host:
                 return callback(*args, **kwargs)
 
             task = asyncio.create_task(asyncio.to_thread(self.browser.run_sync, invoke, allow_during_viewer=True))
-            try:
-                return await asyncio.shield(task)
-            except asyncio.CancelledError:
-                # The browser callback still owns its tab until it returns.
+            # The callback owns its tab until it returns, even if the caller leaves.
+            cancellation = await wait_until_done(task)
+            if cancellation is not None:
                 with suppress(Exception):
-                    await task
-                raise
+                    task.result()
+                raise cancellation
+            try:
+                return task.result()
             except PlaywrightError, RuntimeError:
                 raise SessionError("upstream_error") from None
 

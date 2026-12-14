@@ -32,10 +32,8 @@ class Email:
 
     # Gmail metadata
     id: str
-    thread_id: str | None
     label_ids: list[str]
     internal_date: datetime
-    snippet: str | None
 
     raw_bytes: bytes
 
@@ -84,9 +82,7 @@ class Email:
         """Create Email from raw bytes and Gmail API metadata."""
         return cls(
             id=metadata.id,
-            thread_id=metadata.thread_id,
             label_ids=metadata.label_ids,
             internal_date=datetime.fromtimestamp(int(metadata.internal_date) / 1000, tz=UTC),
-            snippet=metadata.snippet,
             raw_bytes=raw_bytes,
         )

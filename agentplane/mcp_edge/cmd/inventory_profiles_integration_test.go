@@ -4,18 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
-	"time"
 
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	operatorpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/inventory"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	edgemigrations "github.com/agentydragon/ducktape/agentplane/mcp_edge/migrations"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -25,8 +21,7 @@ import (
 func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
 	upstream, _ := newOIDCUpstream(t)
-	policy := policyservice.NewAPIOnly(t, integrationDatabase.Clone(t), externalPolicyNamespace,
-		[]string{peertls.ActionsURI, peertls.MCPEdgeURI}, map[string]string{peertls.MCPEdgeURI: "connection"}, ca)
+	policy := externalPolicy(t, ca)
 	caller := policy.CreateIdentityAndWait(t, "inventory-caller")
 	foreign := policy.CreateIdentityAndWait(t, "inventory-foreign")
 	callerProfile := "caller-inventory"
@@ -40,7 +35,7 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 	policy.GrantIdentityPolicy(t, caller, "inventory")
 
 	environments, addEnvironment := inventory.Start(t, integrationDatabase.Clone(t), externalPolicyNamespace, policy.View(), ca)
-	actions := startActionsBinary(t, ca, policy.PeerFor(peertls.ActionsURI), integrationDatabase.Clone(t), "",
+	actions := startActionsBinary(t, ca, policy, "environments", "list",
 		func(settings map[string]any, leaf peertls.Config) {
 			settings["action_groups"] = map[string]any{"environments": map[string]any{
 				"title": "Environments", "description": "Read environment inventory",
@@ -51,53 +46,18 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 				callerProfile:  map[string]string{"mode": "caller_identity", "description": "Read caller-owned records"},
 				serviceProfile: map[string]string{"mode": "action_service", "description": "Read service inventory"},
 			}
-			peer := map[string]any{"target": environments, "request_timeout_s": 5, "tls": map[string]string{
-				"ca_file": ca.RootFile, "server_uri": peertls.SandboxControllerURI,
-				"cert_file": leaf.CertFile, "key_file": leaf.KeyFile, "client_uri": peertls.ActionsURI,
-			}}
-			settings["environment_service"] = peer
+			settings["environment_service"] = actionPeer(leaf, environments, peertls.SandboxControllerURI)
 			settings["operator_services"] = []string{peertls.AppURI}
 			settings["operator_oidc"] = map[string]string{
 				"issuer": upstream.server.URL, "audience": operatorAudience, "jwks_uri": upstream.server.URL + "/jwks",
 				"token_profile": "authentik",
 			}
 		})
-	reader := actionpb.NewActionServiceClient(dialSVID(t, actions.address, ca, peertls.NotificationsURI, peertls.ActionsURI))
-	waitActionGroupAvailable(t, actions, reader, "environments", "list")
 	operator := operatorpb.NewOperatorActionServiceClient(dialSVID(t, actions.address, ca, peertls.AppURI, peertls.ActionsURI))
-	edgeDB := integrationDatabase.Clone(t)
-	if err := migrate.Run(t.Context(), edgeDB, edgemigrations.Up); err != nil {
-		t.Fatal(err)
-	}
-	edgeURL, rpcAddress, _ := startEdge(t, ca, policy.PeerFor(peertls.MCPEdgeURI), edgeDB, actions.address, upstream)
-	session, _, token := connectExternal(t, ca, edgeURL, rpcAddress, upstream, caller)
-	t.Cleanup(func() {
-		if t.Failed() {
-			t.Log(actions.outputText())
-		}
-	})
-
-	// Wait for the Actions policy watch to observe the fixture grant before submitting.
+	session, _, token := connectExternal(t, ca, policy, actions.address, upstream, caller)
 	ctx, cancel := context.WithTimeout(t.Context(), callTimeout)
 	defer cancel()
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		view := callToolJSON(t, session, "get_action_policy", map[string]any{"include_fields": []string{"synced", "auto_approve_if"}})
-		rules, _ := view["auto_approve_if"].([]any)
-		if view["synced"] == true && len(rules) == 1 {
-			entry, _ := rules[0].(map[string]any)
-			rule, _ := entry["policy"].(map[string]any)
-			if rule["execution_profile_id"] == callerProfile {
-				break
-			}
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatalf("caller inventory policy was not ready: %v", view)
-		case <-ticker.C:
-		}
-	}
+	waitForAutoApproval(t, ctx, session, callerProfile)
 
 	submit := func(profile string) string {
 		t.Helper()
@@ -141,7 +101,7 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 	}
 	receipt := func(id string) *actionpb.ActionRequest {
 		t.Helper()
-		response, err := reader.GetActionRequest(t.Context(), &actionpb.GetActionRequestRequest{RequestId: id})
+		response, err := actions.reader.GetActionRequest(t.Context(), &actionpb.GetActionRequestRequest{RequestId: id})
 		if err != nil {
 			t.Fatal(err)
 		}

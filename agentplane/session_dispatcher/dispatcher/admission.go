@@ -11,23 +11,34 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// AdmissionMethods governs Session admission and the historical Thread catalog. They take their own rule,
-// so no caller admitted to the rest of the API gains them by the way.
-func AdmissionMethods(rule auth.Rule) auth.Methods {
+// AdmissionMethods restricts the historical Thread catalog and Session admission
+// to the app, except that an Identity with control access can also close a Session.
+func AdmissionMethods(appOnly, closeRule auth.Rule) auth.Methods {
 	return auth.Methods{
-		dispatcherpb.SessionDispatcher_ArchiveHistoricalThread_FullMethodName:   rule,
-		dispatcherpb.SessionDispatcher_UnarchiveHistoricalThread_FullMethodName: rule,
-		dispatcherpb.SessionDispatcher_ListHistoricalThreads_FullMethodName:     rule,
-		dispatcherpb.SessionDispatcher_WatchHistoricalThreads_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_CloseSession_FullMethodName:              rule,
-		dispatcherpb.SessionDispatcher_ReopenSession_FullMethodName:             rule,
-		dispatcherpb.SessionDispatcher_ArchiveSession_FullMethodName:            rule,
-		dispatcherpb.SessionDispatcher_UnarchiveSession_FullMethodName:          rule,
+		dispatcherpb.SessionDispatcher_ArchiveHistoricalThread_FullMethodName:   appOnly,
+		dispatcherpb.SessionDispatcher_UnarchiveHistoricalThread_FullMethodName: appOnly,
+		dispatcherpb.SessionDispatcher_ListHistoricalThreads_FullMethodName:     appOnly,
+		dispatcherpb.SessionDispatcher_WatchHistoricalThreads_FullMethodName:    appOnly,
+		dispatcherpb.SessionDispatcher_CloseSession_FullMethodName:              closeRule,
+		dispatcherpb.SessionDispatcher_ReopenSession_FullMethodName:             appOnly,
+		dispatcherpb.SessionDispatcher_ArchiveSession_FullMethodName:            appOnly,
+		dispatcherpb.SessionDispatcher_UnarchiveSession_FullMethodName:          appOnly,
 	}
 }
 
 func (s *Service) CloseSession(ctx context.Context, request *dispatcherpb.CloseSessionRequest) (*dispatcherpb.CloseSessionResponse, error) {
-	session, err := s.setAdmission(ctx, request.GetSessionId(), s.Store.CloseSession)
+	if err := required(request.GetSessionId()); err != nil {
+		return nil, err
+	}
+	caller, err := s.controlCaller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	row, err := s.Store.CloseSession(ctx, request.GetSessionId(), caller)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	session, err := DescribeSession(row)
 	if err != nil {
 		return nil, err
 	}

@@ -26,6 +26,7 @@ func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) error {
 	if err := apppb.RegisterAppServiceHandlerServer(context.Background(), sessionGateway, h); err != nil {
 		return fmt.Errorf("register generated Session gateway: %w", err)
 	}
+	server.RegisterRawRoute("POST /environment-uids/{sandbox_uid}/sessions", sessionGateway, false)
 	server.RegisterRawRoute("POST /sandboxes/{name}/sessions", sessionGateway, false)
 	return nil
 }

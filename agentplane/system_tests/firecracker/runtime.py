@@ -12,8 +12,7 @@ from kubernetes.utils.quantity import parse_quantity
 from tenacity import Retrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.system_tests.deployment.virtualization import RuntimeCapabilities
-from agentplane.system_tests.driver.environment_records import DATABASE, records_query
-from agentplane.system_tests.driver.fixture_database import POSTGRES, psql
+from agentplane.system_tests.driver.environment_records import records_command
 from agentplane.system_tests.k3s.baseline import K3s
 from agentplane.system_tests.vm import guest_logs
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -98,9 +97,7 @@ class FirecrackerGuestLifecycle:
         )
 
     def report(self, k3s: K3s, namespace: str) -> str:
-        records = k3s.kubectl(
-            "exec", "-n", namespace, POSTGRES, "--", *psql(DATABASE, records_query(namespace)), check=False
-        )
+        records = k3s.kubectl("-n", namespace, *records_command(namespace), check=False)
         return records + "\n" + k3s.kubectl("get", "pods,pvc", "-n", namespace, "-o", "yaml", check=False)
 
     def clean(self, k3s: K3s) -> None:

@@ -89,40 +89,10 @@ py_library(
 )
 
 py_test(
-    name = "test_errors",
-    srcs = ["test_errors.py"],
-    deps = [
-        ":conftest",
-        ":model",
-        "//:conftest",
-        "//openai_utils/testing:fixtures",
-        "@pypi//openai",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
     name = "test_model",
     srcs = ["test_model.py"],
     deps = [
         ":conftest",
-        ":model",
-        "//:conftest",
-        "@pypi//httpx2",
-        "@pypi//openai",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
-    name = "test_sdk_retry_policy",
-    srcs = ["test_sdk_retry_policy.py"],
-    deps = [
-        ":client_factory",
-        ":conftest",
-        ":errors",
         ":model",
         "//:conftest",
         "@pypi//httpx2",
@@ -174,7 +144,8 @@ live_openai_py_test(
         ":errors",
         ":model",
         "//:conftest",  # keep: macro rule — gazelle does not manage the conftest chain here
-        "//openai_utils/testing:fixtures",
+        "@pypi//httpx2",
+        "@pypi//openai",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],

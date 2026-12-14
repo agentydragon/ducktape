@@ -46,7 +46,7 @@ func View(index *informer.Index, subject reader.Subject, viewer Reader) *action_
 	case reader.ServiceAccount:
 		view.Subject = &identitypb.ServiceAccount{Namespace: subject.Namespace, Name: subject.Name}
 	case reader.Identity:
-		view.Identity = &identitypb.Identity{Name: subject.Name, Uid: string(subject.UID)}
+		view.Identity = &identitypb.Identity{Name: subject.Name, Uid: subject.UID}
 	default:
 		panic(fmt.Sprintf("unknown policy subject %T", subject))
 	}
@@ -100,21 +100,21 @@ func binding(bound reader.BindingResolution[policies.Policy], viewer Reader) *ac
 		}
 		return view
 	}
-	valid := map[string]reader.PolicySet[policies.Policy]{}
+	valid := map[policyapi.SetReference]reader.PolicySet[policies.Policy]{}
 	for _, set := range bound.Sets {
-		valid[set.Name] = set
+		valid[policyapi.SetReference{Name: set.Name, UID: set.UID}] = set
 	}
-	refused := map[string]reader.Refusal{}
+	refused := map[policyapi.SetReference]reader.Refusal{}
 	for _, refusal := range bound.Refused {
-		refused[refusal.Set] = refusal
+		refused[policyapi.SetReference{Name: refusal.Set, UID: refusal.UID}] = refusal
 	}
 	// Valid and refused sets in the binding's order.
-	for _, name := range bound.Binding.Spec.PolicySets {
-		if set, ok := valid[name]; ok {
-			view.PolicySets = append(view.PolicySets, &action_servicepb.ActionPolicySet{Name: name, Generation: set.Generation})
-		} else if refusal, ok := refused[name]; ok {
+	for _, ref := range bound.Binding.Spec.PolicySetRefs {
+		if set, ok := valid[ref]; ok {
+			view.PolicySets = append(view.PolicySets, &action_servicepb.ActionPolicySet{Name: ref.Name, Generation: set.Generation})
+		} else if refusal, ok := refused[ref]; ok {
 			view.PolicySets = append(view.PolicySets, &action_servicepb.ActionPolicySet{
-				Name: name, Generation: refusal.Generation, Refused: &refusal.Reason,
+				Name: ref.Name, Generation: refusal.Generation, Refused: &refusal.Reason,
 			})
 		}
 	}
@@ -132,6 +132,12 @@ func resolutionStatus(bound reader.BindingResolution[policies.Policy]) *action_s
 	result := &action_servicepb.ReadyCondition{
 		Status: action_servicepb.ConditionStatus_CONDITION_STATUS_TRUE,
 		Reason: "Applied", Message: fmt.Sprintf("Action rules: %d", bound.Rules()), ObservedGeneration: &generation,
+	}
+	if len(bound.Binding.Spec.PolicySetRefs) == 0 {
+		result.Status = action_servicepb.ConditionStatus_CONDITION_STATUS_FALSE
+		result.Reason = policyapi.PolicySetUnavailable
+		result.Message = "missing PolicySet references"
+		return result
 	}
 	if len(bound.Missing) == 0 && len(bound.Refused) == 0 {
 		return result

@@ -47,11 +47,10 @@ keys against the pinned ha-mcp's `ha_call_service` input schema.
 
 ## Executors that answer as MCP tools
 
-The [standalone MCP edge frontend](../mcp_edge/internal/mcpserver/results.go) renders outcomes per executor kind: it
-relays an MCP group's stored `CallToolResult`, and returns a Sandbox group's result object as
-structured content and one text block. Unifying the executors behind MCP, with the Sandbox executor
-answering as an MCP tool and storing a `CallToolResult` too, would leave one result shape and remove
-that dispatch.
+The MCP edge and sampler share an [Action result formatter](actionresult/results.go). It
+relays an MCP group's stored `CallToolResult` and wraps the JSON objects returned by the Sandbox
+and other service executors. If all executors store a `CallToolResult`, the formatter can drop
+its per-executor dispatch.
 
 ## Submit only if a policy decides
 

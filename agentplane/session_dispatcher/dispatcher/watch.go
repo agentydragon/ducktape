@@ -70,10 +70,11 @@ func dispatchFilter(filter *dispatcherpb.DispatchFilter) (*dispatcherpb.Dispatch
 
 func (s *Service) WatchDispatches(request *dispatcherpb.WatchDispatchesRequest, stream grpc.ServerStreamingServer[dispatcherpb.WatchDispatchesResponse]) error {
 	ctx := stream.Context()
-	caller, err := s.caller(ctx)
+	caller, err := s.readCaller(ctx)
 	if err != nil {
 		return err
 	}
+	stream = accessStream[dispatcherpb.WatchDispatchesResponse]{stream, s, caller}
 	if sessionID := request.GetWorksetSessionId(); sessionID != "" {
 		if request.GetFilter() != nil {
 			return status.Error(codes.InvalidArgument, "dispatch workset cannot be combined with a filter")

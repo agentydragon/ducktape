@@ -87,7 +87,7 @@ func (b *RecordingBackend) GetEnvironment(ctx context.Context, request *environm
 	b.GotGet = proto.CloneOf(request)
 	// The Sandbox acts as the delegating Identity.
 	descriptor := &environmentpb.EnvironmentDescriptor{
-		Target: proto.CloneOf(request.GetTarget()), IdentityName: proto.String("test-identity"),
+		Target: &identitypb.EnvironmentTarget{Namespace: CallerNamespace, Name: CallerName, Uid: request.GetEnvironment().GetUid()}, IdentityName: proto.String("test-identity"),
 	}
 	if b.Identity != nil || !b.Direct {
 		identity := b.recordedIdentity()
@@ -117,7 +117,7 @@ func (b *RecordingBackend) ResumeEnvironment(ctx context.Context, request *envir
 		return proto.CloneOf(b.ResumeResponse), nil
 	}
 	return &environmentpb.ResumeEnvironmentResponse{
-		Target:  proto.CloneOf(request.GetTarget()),
+		Target:  &identitypb.EnvironmentTarget{Namespace: CallerNamespace, Name: CallerName, Uid: request.GetEnvironment().GetUid()},
 		Outcome: environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED,
 	}, nil
 }
@@ -206,8 +206,8 @@ func (b *RecordingBackend) SubmitInput(ctx context.Context, request *dispatcherp
 	b.GotSubmit = proto.CloneOf(request)
 	return &dispatcherpb.SubmitInputResponse{Dispatch: &dispatcherpb.Dispatch{
 		CommandId: request.GetCommandId(), SessionId: request.GetSessionId(), Sandbox: "sandbox-one",
-		SandboxUid: request.GetExpectedSandboxUid(), Operation: commandpb.Operation_OPERATION_SUBMIT_INPUT,
-		State: dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER,
+		Operation: commandpb.Operation_OPERATION_SUBMIT_INPUT,
+		State:     dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER,
 	}}, nil
 }
 

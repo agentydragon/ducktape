@@ -5,7 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	"reflect"
+	"maps"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +20,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 )
 
 // golden.json is the fixed Go contract fixture for MCP tool calls and direct-tool listings.
@@ -68,15 +69,6 @@ type goldenExchange struct {
 	Response json.RawMessage `json:"response"`
 	Code     string          `json:"code"`
 	Message  string          `json:"message"`
-}
-
-func loadGolden(t *testing.T) goldenVectors {
-	t.Helper()
-	var vectors goldenVectors
-	if err := json.Unmarshal(goldenJSON, &vectors); err != nil {
-		t.Fatal(err)
-	}
-	return vectors
 }
 
 func (v goldenVectors) catalog(t *testing.T) *pb.ListActionGroupsResponse {
@@ -204,11 +196,7 @@ func decoded(t *testing.T, value any) map[string]any {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var fields map[string]any
-	if err := json.Unmarshal(encoded, &fields); err != nil {
-		t.Fatal(err)
-	}
-	return fields
+	return jsonassert.Decode[map[string]any](t, encoded)
 }
 
 // answerValue is the tool's payload apart from SDK framing: resultType is the SDK's result variant and server info
@@ -238,15 +226,14 @@ func answerValue(t *testing.T, answer any) map[string]any {
 
 // textValue keeps prose exact and compares a JSON document or embedded JSON as the values it encodes.
 func textValue(text string) any {
-	var whole any
-	if json.Unmarshal([]byte(text), &whole) == nil {
-		return whole
+	if json.Valid([]byte(text)) {
+		return json.RawMessage(text)
 	}
 	var words strings.Builder
 	quoted := []any{}
 	for i := 0; i < len(text); i++ {
 		if i > 0 && text[i-1] == ' ' && (text[i] == '{' || text[i] == '[') {
-			var value any
+			var value json.RawMessage
 			decoder := json.NewDecoder(strings.NewReader(text[i:]))
 			if decoder.Decode(&value) == nil {
 				quoted = append(quoted, value)
@@ -260,17 +247,15 @@ func textValue(text string) any {
 	return []any{words.String(), quoted}
 }
 
-func indented(t *testing.T, value any) string {
-	t.Helper()
-	encoded, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(encoded)
+func TestToolTextKeepsExactJSONNumbers(t *testing.T) {
+	const id = 9007199254740993
+	jsonassert.SameMarshaledValue(t, "entire value", textValue("9007199254740993"), uint64(id))
+	jsonassert.SameMarshaledValue(t, "embedded value", textValue(`read {"id":9007199254740993} next`),
+		[]any{"read <json> next", []map[string]uint64{{"id": id}}})
 }
 
 func TestToolCallsMatchTheGoMCPContract(t *testing.T) {
-	vectors := loadGolden(t)
+	vectors := jsonassert.Decode[goldenVectors](t, goldenJSON)
 	catalog := vectors.catalog(t)
 	for _, vector := range vectors.Calls {
 		t.Run(vector.Name, func(t *testing.T) {
@@ -286,21 +271,15 @@ func TestToolCallsMatchTheGoMCPContract(t *testing.T) {
 			if arrived() != len(vector.Core) {
 				t.Errorf("%d of the script's %d RPCs arrived", arrived(), len(vector.Core))
 			}
-			want := answerValue(t, vector.Result)
-			if got := answerValue(t, result); !reflect.DeepEqual(got, want) {
-				t.Errorf("answer =\n%s\nwant\n%s", indented(t, got), indented(t, want))
-			}
+			jsonassert.SameMarshaledValue(t, "answer", answerValue(t, result), answerValue(t, vector.Result))
 		})
 	}
 }
 
 func TestToolsAreListedAccordingToTheGoMCPContract(t *testing.T) {
-	vectors := loadGolden(t)
+	vectors := jsonassert.Decode[goldenVectors](t, goldenJSON)
 	catalog := vectors.catalog(t)
-	var generic []map[string]any
-	if err := json.Unmarshal(toolsJSON, &generic); err != nil {
-		t.Fatal(err)
-	}
+	generic := jsonassert.Decode[[]map[string]any](t, toolsJSON)
 	for _, listing := range vectors.DirectListings {
 		t.Run(fmt.Sprintf("direct wait %vs", listing.DirectWaitSeconds), func(t *testing.T) {
 			core, arrived := scriptedCore(t, catalog, listing.Core)
@@ -323,32 +302,24 @@ func TestToolsAreListedAccordingToTheGoMCPContract(t *testing.T) {
 			for _, definition := range generic {
 				want[definition["name"].(string)] = toolValue(t, definition)
 			}
-			direct := []any{}
-			for _, tool := range listing.Tools {
-				direct = append(direct, decoded(t, tool))
-			}
-			got, gotDirect := map[string]any{}, []any{}
+			got, gotDirect := map[string]any{}, []*mcp.Tool{}
 			for _, tool := range listed.Tools {
 				if strings.Contains(tool.Name, directSeparator) {
-					gotDirect = append(gotDirect, decoded(t, tool))
+					gotDirect = append(gotDirect, tool)
 				} else {
-					got[tool.Name] = decoded(t, tool)
+					got[tool.Name] = tool
 				}
 			}
-			if !reflect.DeepEqual(got, want) {
-				t.Errorf("generic tools =\n%s\nwant\n%s", indented(t, got), indented(t, want))
-			}
-			if !reflect.DeepEqual(gotDirect, direct) {
-				t.Errorf("direct tools =\n%s\nwant\n%s", indented(t, gotDirect), indented(t, direct))
-			}
+			jsonassert.SameMarshaledValue(t, "generic tools", got, want)
+			jsonassert.SameMarshaledValue(t, "direct tools", gotDirect, listing.Tools)
 		})
 	}
 }
 
 // toolValue reads static definitions through the SDK type so the expected wire form includes its false hint defaults.
-func toolValue(t *testing.T, tool any) map[string]any {
+func toolValue(t *testing.T, tool map[string]any) map[string]any {
 	t.Helper()
-	fields := decoded(t, tool)
+	fields := maps.Clone(tool)
 	if hints, ok := fields["annotations"]; ok {
 		encoded, err := json.Marshal(hints)
 		if err != nil {
@@ -358,13 +329,13 @@ func toolValue(t *testing.T, tool any) map[string]any {
 		if err := json.Unmarshal(encoded, &parsed); err != nil {
 			t.Fatal(err)
 		}
-		fields["annotations"] = decoded(t, parsed)
+		fields["annotations"] = parsed
 	}
 	return fields
 }
 
 func TestInstructionsNameTheConfiguredWaitLimit(t *testing.T) {
-	for _, vector := range loadGolden(t).Server.Instructions {
+	for _, vector := range jsonassert.Decode[goldenVectors](t, goldenJSON).Server.Instructions {
 		if got := instructions(vector.MaxWaitSeconds); got != vector.Text {
 			t.Errorf("instructions(%v) = %q, want %q", vector.MaxWaitSeconds, got, vector.Text)
 		}

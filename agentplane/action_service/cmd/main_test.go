@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,17 +20,17 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/dispatchtest"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	"github.com/agentydragon/ducktape/agentplane/action_service/testing/nettest"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/oauthprovider"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
-	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
@@ -78,11 +77,11 @@ func actionsPolicyForTest(t *testing.T, boxNamespaces ...string) *policyservice.
 	t.Helper()
 	if actionTestPolicy == nil {
 		if len(boxNamespaces) == 0 {
-			actionTestPolicy, _ = workloadauthtesting.PolicyWithWorkloadReader(
-				t, kube, policyNamespace, peertls.ActionsURI, peertls.ActionsURI, []string{readerAccount.Namespace},
+			actionTestPolicy = policyservice.NewWithWorkloadReader(
+				t, policyNamespace, peertls.ActionsURI, peertls.ActionsURI, []string{readerAccount.Namespace},
 			)
 		} else {
-			actionTestPolicy = policyservice.NewWithActionBoxes(t, kubeObjects(t), policyNamespace, []string{readerAccount.Namespace}, boxNamespaces)
+			actionTestPolicy = policyservice.NewWithActionBoxes(t, policyNamespace, []string{readerAccount.Namespace}, boxNamespaces)
 		}
 		t.Cleanup(func() { actionTestPolicy = nil })
 	}
@@ -109,8 +108,7 @@ type running struct {
 	stop func() error
 }
 
-// start serves groups over a database of its own, reading the policy objects of, and running the sandbox groups on,
-// the API server kubeConfig reaches.
+// start serves groups over a fresh database and runs sandbox groups on the API server kubeConfig reaches.
 func start(t *testing.T, kubeConfig *rest.Config, groups *catalog.Catalog) running {
 	t.Helper()
 	return startConfigured(t, kubeConfig, groups, func(*config, *deps) {})
@@ -128,7 +126,6 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 	c.ServiceReaders = []string{peertls.NotificationsURI}
 	c.CallerServiceAccountNamespaces = []string{readerAccount.Namespace}
 	c.PolicyNamespace = policyNamespace
-	// PolicyService reads the real API server even when kubeConfig is one the service itself cannot reach.
 	c.PolicyService = actionsPolicyForTest(t).Peer()
 	cluster := deps{Kube: kubeConfig}
 	configure(&c, &cluster)
@@ -138,23 +135,9 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- serve(ctx, c, cluster, rpcListener) }()
-	var result error
-	var stopped sync.Once
-	stop := func() error {
-		stopped.Do(func() {
-			cancel()
-			select {
-			case result = <-served:
-			case <-time.After(callDeadline):
-				result = errors.New("the service did not stop")
-			}
-		})
-		return result
-	}
-	t.Cleanup(func() { _ = stop() })
+	server := grpcserver.StartService(t, callDeadline, func(ctx context.Context) error {
+		return serve(ctx, c, cluster, rpcListener)
+	})
 	clientCredentials, err := (&peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.ActionsURI}).Credentials()
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +160,7 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 		ca: ca, reader: reader, health: healthpb.NewHealthClient(connection), actions: action_servicepb.NewActionServiceClient(connection),
 		operators: operator_action_servicepb.NewOperatorActionServiceClient(connection),
 		linkages:  linkage_servicepb.NewLinkageServiceClient(connection),
-		address:   rpcListener.Addr().String(), stop: stop,
+		address:   rpcListener.Addr().String(), stop: server.Stop,
 		Requests: dispatchtest.Requests{Store: store.New(db), Updates: updates},
 	}
 }
@@ -185,22 +168,13 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 // dialService connects to the service at address with creds until the test ends.
 func dialService(t *testing.T, address string, creds credentials.TransportCredentials) *grpc.ClientConn {
 	t.Helper()
-	connection, err := grpc.NewClient(address, grpc.WithNoProxy(), grpc.WithTransportCredentials(creds))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = connection.Close() })
-	return connection
+	return grpcserver.NewClient(t, address, grpc.WithNoProxy(), grpc.WithTransportCredentials(creds))
 }
 
 // dialServiceAs connects to the service at address with a certificate ca issues for the SPIFFE ID actor.
 func dialServiceAs(t *testing.T, address string, ca *transporttesting.CA, actor string) *grpc.ClientConn {
 	t.Helper()
-	creds, err := ca.Issue(t, actor).ClientCredentials(peertls.ActionsURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return dialService(t, address, creds)
+	return ca.Connect(t, address, actor, peertls.ActionsURI, grpc.WithNoProxy())
 }
 
 func checkHealth(t *testing.T, client healthpb.HealthClient, service string) (healthpb.HealthCheckResponse_ServingStatus, error) {
@@ -257,7 +231,7 @@ func TestTheServiceAnswersHealthAndStopsWhenTold(t *testing.T) {
 
 func startWithoutPolicyService(t *testing.T) running {
 	t.Helper()
-	target := nettest.RefusingAddress(t)
+	target := listenertest.RefusingAddress(t)
 	return startConfigured(t, kube.Config, &catalog.Catalog{}, func(c *config, _ *deps) {
 		c.PolicyService.Target = target
 	})
@@ -354,14 +328,12 @@ func TestTheServiceRunsASandboxGroupsActions(t *testing.T) {
 	}
 }
 
-// kubeObjects reads and writes the policy objects, Certificates and Secrets on the test API server.
+// kubeObjects accesses the resources needed for workload credential issuance.
 func kubeObjects(t *testing.T) client.WithWatch {
 	t.Helper()
 	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, policyapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			t.Fatal(err)
-		}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
 	}
 	objects, err := client.NewWithWatch(kube.Config, client.Options{Scheme: scheme})
 	if err != nil {
@@ -656,8 +628,8 @@ func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 		&policyapi.PolicyBinding{
 			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-policy-binding"},
 			Spec: policyapi.PolicyBindingSpec{
-				Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name}},
-				PolicySets: []string{"test-policy-set"},
+				Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name}},
+				PolicySetRefs: policyapi.RequestedSets([]string{"test-policy-set"}),
 			},
 		},
 	)

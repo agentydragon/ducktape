@@ -8,7 +8,9 @@ from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlparse
 
+import pytest
 import pytest_bazel
+import yaml
 from cdk8s import Chart
 from cdk8s_plus_34 import ConfigMap, EnvValue
 from more_itertools import one
@@ -27,15 +29,15 @@ from cluster.cdk8s.agentplane import (
     central_sampler_workload,
     history_service,
     llm_ingress,
+    mounted_settings,
     policy_controller,
     runner_gateway,
-    sandbox_controller,
     staging,
     workload_tls,
 )
 from cluster.cdk8s.agentplane.codex_models import codex_auto_compact_tokens
 from cluster.cdk8s.agentplane.model_selections import STAGING_APP_MODELS, chat_completions_id
-from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
+from cluster.cdk8s.testing.manifests import find_resource
 from model_catalog.catalog import OPENAI_API_ROUTES, Provider, TokenLimits
 
 
@@ -74,10 +76,14 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     database = env["AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL"]["valueFrom"]["secretKeyRef"]
     assert database == {"key": "uri", "name": "postgres-central-sampler"}
 
-    config = json.loads(
-        find_resource(staging_manifests, "ConfigMap", "central-sampler-settings")["data"]["settings.json"]
-    )
+    config = json.loads(mounted_settings.central_sampler_json(staging_manifests))
     assert "database_url" not in config
+    assert config["keep_http_bodies_after_export"] is False
+    assert config["http_body_gc_batch_size"] == 64
+    assert config["http_body_gc_interval_s"] == 60
+    assert config["history_export_page_entries"] == 512
+    assert config["history_export_pages_per_turn"] == 4
+    assert "omit_http_body_capture" not in config
     assert config["service_callers"] == [GATEWAY_SESSIONS_URI]
     assert "admin_service_callers" not in config
     assert config["health_listen"] == f"0.0.0.0:{central_sampler.HEALTH_PORT}"
@@ -148,7 +154,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert secret["secretName"] in excluded
     assert database["name"] not in excluded
 
-    gateway = config_map_yaml(staging_manifests, f"{runner_gateway.NAME}-settings", "settings.yaml")
+    gateway = mounted_settings.sessions(staging_manifests)
     target = gateway["central_sampler"]
     assert target["target"] == central_sampler.service(namespace).authority
     assert "token_file" not in target
@@ -156,10 +162,10 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert target["tls"]["client_uri"] == GATEWAY_SESSIONS_URI
     for field in ("cert_file", "key_file", "ca_file"):
         assert target["tls"][field] == gateway["gateway_tls"][field]
-    controller = config_map_yaml(staging_manifests, f"{sandbox_controller.NAME}-settings", "config.yaml")
+    controller = mounted_settings.environments(staging_manifests)
     assert controller["environment_service"]["runtime_proxy"]["executor_callers"] == serving_certificate["spec"]["uris"]
 
-    app_config = config_map_yaml(staging_manifests, "app-config", "config.yaml")
+    app_config = mounted_settings.app(staging_manifests)
     assert app_config["policy_service_target"] == policy_controller.tls_service(namespace).authority
     assert app_config["policy_service_tls"]["server_uri"] == POLICY_CONTROLLER_URI
     search = app_config["frontend_config"]["langfuse_search"]
@@ -176,9 +182,15 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
         "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid"
     )
 
-    history = config_map_yaml(staging_manifests, f"{history_service.NAME}-config", "config.yaml")
+    history = mounted_settings.history(staging_manifests)
+    assert history["ingress"]["commit_entry_limit"] == 512
+    assert history["ingress"]["commit_byte_limit"] == 4 << 20
+    assert history["ingress"]["frame_queue_limit"] == 16
+    assert history["ingress"]["http_body_retention"] == "7d"
+    assert history["ingress"]["http_body_gc_batch_size"] == 1000
+    assert history["ingress"]["http_body_gc_interval_s"] == 60
     assert serving_certificate["spec"]["uris"] == [history["ingress"]["sampler_service_actor"]]
-    llm = config_map_yaml(staging_manifests, "llm-ingress-settings", "settings.yaml")
+    llm = mounted_settings.llm_ingress(staging_manifests)
     assert llm["central_sampler_services"] == [serving_certificate["spec"]["uris"][0]]
     assert llm["central_sampler_identity_callers"] is True
     header = one(
@@ -257,6 +269,29 @@ def test_central_sampler_runtime_options_are_configured(scratch_chart: Chart) ->
     assert config["turn_timeout_seconds"] == 123
     assert config["provider_batch_events"] == 17
     assert config["provider_read_buffer_bytes"] == 8192
+
+
+@pytest.mark.parametrize("keep", [True, False])
+@pytest.mark.parametrize("retention", ["none", "7d", "indefinite"])
+def test_provider_http_body_retention(scratch_chart: Chart, keep: bool, retention: str) -> None:
+    sampler = staging.ENV.central_sampler
+    assert sampler is not None
+    env = replace(
+        staging.ENV,
+        central_sampler=replace(sampler, keep_http_bodies_after_export=keep),
+        history_http_body_retention=retention,
+    )
+    database_url = EnvValue.from_value("postgresql://test.invalid/fixture")
+    central_sampler_workload.CentralSampler(scratch_chart, "sampler", env, database_url=database_url)
+    history_service.HistoryService(
+        scratch_chart, "history", env, database_url=database_url, callers={}, delegation_actor=None
+    )
+    maps = {obj.name: obj.data for obj in scratch_chart.node.find_all() if isinstance(obj, ConfigMap)}
+    config = json.loads(maps["central-sampler-settings"]["settings.json"])
+    assert config["keep_http_bodies_after_export"] is keep
+    assert config.get("omit_http_body_capture", False) is (not keep and retention == "none")
+    history = yaml.safe_load(maps["history-service-config"]["config.yaml"])
+    assert history["ingress"]["http_body_retention"] == retention
 
 
 def test_staging_picker_and_presets_offer_models_the_harness_can_run() -> None:

@@ -137,16 +137,21 @@ func callerWakeDenied(assessment *environmentpb.WakeAssessment) bool {
 		assessment.GetReason() == environmentpb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED
 }
 
+// A replica's Sandbox inventory can lag the assessment already in PostgreSQL.
+// Only a newer generation permits retrying the wake or trying another caller.
+func uncertainWakePending(assessment *environmentpb.WakeAssessment, generation int64) bool {
+	return assessment.GetState() == environmentpb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN &&
+		(assessment.TargetGeneration == nil || generation <= assessment.GetTargetGeneration())
+}
+
 func wakeBlocksOther(assessment *environmentpb.WakeAssessment, generation int64) bool {
 	switch assessment.GetState() {
 	case environmentpb.WakeState_WAKE_STATE_REQUESTED:
 		return true
-	case environmentpb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN:
-		return assessment.TargetGeneration == nil || generation <= assessment.GetTargetGeneration()
 	case environmentpb.WakeState_WAKE_STATE_RATE_LIMITED:
 		return assessment.GetRetryAt() == nil || time.Now().Before(assessment.GetRetryAt().AsTime())
 	}
-	return false
+	return uncertainWakePending(assessment, generation)
 }
 
 func (w *DeliveryWorker) scheduleWakeRetry(key string, assessment *environmentpb.WakeAssessment) {
@@ -241,10 +246,7 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, sandbox S
 		return false, w.noteWaiting(ctx, work, owner, "automatic_wake_disabled")
 	}
 
-	if work.wakeAssessment.GetState() == environmentpb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN &&
-		(work.wakeAssessment.TargetGeneration == nil || work.wakeAssessment.GetTargetGeneration() == sandbox.WakeGeneration) {
-		// An uncertain patch reply is durable. Reassess only after the observed Sandbox generation
-		// changes; this leaves the same uncertain generation untouched for explicit reconciliation.
+	if uncertainWakePending(work.wakeAssessment, sandbox.WakeGeneration) {
 		if err := w.recordAssessment(ctx, work, owner, blocker, work.wakeAssessment); err != nil {
 			return false, err
 		}
@@ -394,19 +396,10 @@ func assessmentFor(
 	reason environmentpb.WakeReason,
 	errStatus *statuspb.Status,
 ) *environmentpb.WakeAssessment {
-	assessment := &environmentpb.WakeAssessment{
+	return preserveObservationTime(previous, &environmentpb.WakeAssessment{
 		State: state, Reason: reason, ObservedAt: timestamppb.Now(),
 		TargetGeneration: proto.Int64(sandbox.WakeGeneration), Error: errStatus,
-	}
-	if previous != nil {
-		old := proto.CloneOf(previous)
-		newValue := proto.CloneOf(assessment)
-		old.ObservedAt, newValue.ObservedAt = nil, nil
-		if proto.Equal(old, newValue) {
-			return previous
-		}
-	}
-	return assessment
+	})
 }
 
 func completeAssessmentObservation(sandbox SandboxSnapshot, assessment *environmentpb.WakeAssessment) *environmentpb.WakeAssessment {
@@ -426,18 +419,16 @@ func completeAssessmentObservation(sandbox SandboxSnapshot, assessment *environm
 	return result
 }
 
+// Reobserving the same decision must not publish a new receipt just because
+// the worker checked again. Compare all fields except the observation time.
 func preserveObservationTime(previous, current *environmentpb.WakeAssessment) *environmentpb.WakeAssessment {
-	if previous == nil || current == nil {
+	if previous == nil {
 		return current
 	}
 	old := proto.CloneOf(previous)
-	newValue := proto.CloneOf(current)
-	old.ObservedAt, newValue.ObservedAt = nil, nil
-	if proto.Equal(old, newValue) {
+	old.ObservedAt = current.ObservedAt
+	if proto.Equal(old, current) {
 		return previous
-	}
-	if current.GetObservedAt() == nil {
-		current.ObservedAt = timestamppb.Now()
 	}
 	return current
 }
@@ -452,7 +443,6 @@ func (w *DeliveryWorker) recordAssessment(
 	if assessment == nil {
 		assessment = &environmentpb.WakeAssessment{State: environmentpb.WakeState_WAKE_STATE_NOT_EVALUATED}
 	}
-	assessment = preserveObservationTime(work.wakeAssessment, assessment)
 	return w.Store.SetDeliveryAssessment(ctx, work.id, owner, work.session, blocker, assessment)
 }
 

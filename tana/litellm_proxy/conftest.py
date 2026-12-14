@@ -1,5 +1,9 @@
+from unittest.mock import MagicMock, create_autospec
+
 import litellm
 import pytest
+
+from tana.litellm_proxy.provider import _CredentialAwareChatClient
 
 
 @pytest.fixture
@@ -22,3 +26,10 @@ def unregistered_tana_provider(isolated_litellm_provider: None) -> None:
     litellm.provider_list = [provider for provider in litellm.provider_list if provider != "tana"]
     litellm._custom_providers = [provider for provider in litellm._custom_providers if provider != "tana"]
     litellm.model_list_set.discard("tana")
+
+
+@pytest.fixture
+def mock_tana_client(isolated_litellm_provider: None) -> MagicMock:
+    """Check calls against the handler's transport protocol, including its required refresh token."""
+    client: MagicMock = create_autospec(_CredentialAwareChatClient, instance=True, spec_set=True)
+    return client

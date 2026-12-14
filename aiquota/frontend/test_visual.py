@@ -12,7 +12,7 @@ import pytest_bazel
 from playwright.async_api import expect
 from python.runfiles import Runfiles
 
-from aiquota.testing.quota_fixtures import meter_quota_view
+from aiquota.testing.quota_fixtures import BANKED_RESET_CASES, meter_quota_view
 from testing.frontend_visual.capture import VisualHarness, VisualPage
 from testing.frontend_visual.viewports import Viewport
 
@@ -79,12 +79,7 @@ async def test_dashboard(
 
 @pytest.mark.parametrize(
     ("scene", "default_visible", "known"),
-    [
-        ("banked_resets_ordinary", False, True),
-        ("banked_resets_exhausted", True, True),
-        ("banked_resets_pending", False, True),
-        ("banked_resets_unknown", False, False),
-    ],
+    [(f"banked_resets_{scenario}", visible, known) for scenario, visible, known in BANKED_RESET_CASES],
 )
 @pytest.mark.parametrize(
     ("color_scheme", "viewport"), [*_DESKTOP_THEME_VIEWPORTS, pytest.param("dark", _NARROW_VIEWPORT, id="dark-narrow")]

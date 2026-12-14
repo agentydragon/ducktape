@@ -20,7 +20,6 @@ from agentplane.net.peertls.config import POLICY_CONTROLLER_URI
 from agentplane.proto import identity_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.testing.tls import make_ca
-from testing.postgres import DatabaseNames, create_temporary_database
 from util.net import listen_tcp
 
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
@@ -28,15 +27,15 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 
 async def test_go_app_serves_a_parent_owned_listener(
-    postgres_admin_url: str, database_names: DatabaseNames, sandbox: SandboxCluster, tmp_path: Path
+    empty_postgres_url: str, sandbox: SandboxCluster, tmp_path: Path
 ) -> None:
     # The normal serving path must migrate a fresh database before it reports readiness.
-    with create_temporary_database(postgres_admin_url, database_names()) as db_url, listen_tcp() as listener:
+    with listen_tcp() as listener:
         policy_ca = make_ca("unused Policy Service API test trust")
         policy_ca_file = tmp_path / "policy-service-ca.pem"
         policy_ca_file.write_bytes(policy_ca.cert_pem)
         config: dict[str, object] = {
-            "database_url": db_url,
+            "database_url": empty_postgres_url,
             "kubeconfig": str(sandbox.server.kubeconfig),
             "sandbox_namespace": sandbox.namespace,
             "policy_service_target": "127.0.0.1:1",
@@ -71,9 +70,7 @@ async def test_go_app_serves_environment_and_thread_views_from_generated_contrac
             elif frame.WhichOneof("frame") == "snapshot_complete":
                 break
     (target,) = [row.target for row in environments if row.target.name == "test-runner"]
-    environment_response = await http.get(
-        f"/upstream/environments/v1/environments/{target.namespace}/{target.name}", params={"target.uid": target.uid}
-    )
+    environment_response = await http.get(f"/upstream/environments/v1/environment-uids/{target.uid}")
     assert environment_response.status_code == 200, environment_response.text
     environment = ParseDict(environment_response.json(), environment_service_pb2.EnvironmentDescriptor())
     assert environment.target == target
@@ -104,18 +101,17 @@ async def test_unknown_history_session_returns_not_found(http: httpx.AsyncClient
 async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
     http: httpx.AsyncClient, sandbox: SandboxCluster, gateway_access: GatewayAccess
 ) -> None:
-    await gateway_access.policy_controller.create_identity("route-identity", "Environment API test identity")
+    record = await gateway_access.policy_controller.create_identity("route-identity", "Environment API test identity")
     response = await http.post(
         "/upstream/environments/v1/environments",
-        json={"name": "created", "template": "test-template", "identity": "route-identity"},
+        json={"name": "created", "template": "test-template", "actingIdentity": {"uid": record.identity.uid}},
     )
     assert response.status_code == 200, response.text
     assert response.json()["name"] == "created"
     assert response.json()["uid"]
     target = ParseDict(response.json(), identity_pb2.EnvironmentTarget())
-    route = f"/upstream/environments/v1/environments/{target.namespace}/{target.name}"
-    params = {"target.uid": target.uid}
-    created_response = await http.get(route, params=params)
+    route = f"/upstream/environments/v1/environment-uids/{target.uid}"
+    created_response = await http.get(route)
     assert created_response.status_code == 200, created_response.text
     created = ParseDict(created_response.json(), environment_service_pb2.EnvironmentDescriptor())
     assert created.target == target
@@ -128,48 +124,46 @@ async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
     assert created_response.json()["identityName"] == "route-identity"
     assert created.HasField("identity_name")
     assert created.identity_name == "route-identity"
+    assert created.identity_uid == record.identity.uid
 
-    missing = await http.get(
-        f"/upstream/environments/v1/environments/{target.namespace}/missing", params={"target.uid": "missing-uid"}
-    )
+    missing = await http.get(f"/upstream/environments/v1/environment-uids/{uuid4()}")
     assert missing.status_code == 404
 
     wake = await http.patch(
         f"{route}:wake-policy",
-        json=MessageToDict(environment_service_pb2.SetEnvironmentWakeOnSendRequest(target=target, wake_on_send=True)),
+        json=MessageToDict(environment_service_pb2.SetEnvironmentWakeOnSendRequest(wake_on_send=True)),
     )
     assert wake.status_code == 200, wake.text
     assert (
         ParseDict(
-            (await http.get(route, params=params)).json(), environment_service_pb2.EnvironmentDescriptor()
+            (await http.get(route)).json(), environment_service_pb2.EnvironmentDescriptor()
         ).configuration.wake_on_send
         is True
     )
-    stale = await http.delete(route, params={"target.uid": "stale-uid"})
+    stale = await http.delete(f"/upstream/environments/v1/environment-uids/{uuid4()}")
     assert stale.status_code == 404, stale.text
-    assert (await http.get(route, params=params)).status_code == 200
-    pending = await http.delete(route, params={"target.uid": target.uid})
+    assert (await http.get(route)).status_code == 200
+    pending = await http.delete(route)
     assert pending.status_code == 400, pending.text
     assert pending.json()["code"] == 9  # FailedPrecondition: controller has not reported a mode yet.
-    assert (await http.get(route, params=params)).status_code == 200
-    suspended = await http.post(
-        f"{route}:suspend", json=MessageToDict(environment_service_pb2.EnvironmentMutationRequest(target=target))
-    )
+    assert (await http.get(route)).status_code == 200
+    suspended = await http.post(f"{route}:suspend", json={})
     assert suspended.status_code == 200, suspended.text
     await sandbox.records.patch_status(
         target.namespace, target.name, {"operatingMode": sandbox_resource.OperatingMode.SUSPENDED.value}
     )
-    deleted = await http.delete(route, params={"target.uid": target.uid})
+    deleted = await http.delete(route)
     assert deleted.status_code == 200, deleted.text
     deleting = await sandbox.records.get(target.namespace, target.name)
     assert deleting is not None
     assert deleting["metadata"]["deletionTimestamp"]
     # The Sandbox Controller removes the record once teardown ends.
     await sandbox.records.remove(target.namespace, target.name, target.uid)
-    assert (await http.get(route, params=params)).status_code == 404
+    assert (await http.get(route)).status_code == 404
 
     invalid = await http.post(
-        "/upstream/environments/v1/environments", json={"name": "missing-template", "identity": "route-identity"}
+        "/upstream/environments/v1/environments",
+        json={"name": "missing-template", "actingIdentity": {"uid": record.identity.uid}},
     )
     assert invalid.status_code == 400
 

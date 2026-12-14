@@ -1,6 +1,8 @@
 module
 
 import EsmSplit.CoreJS.Runtime.Operators
+import EsmSplit.CoreJS.Runtime.Web.Startup
+import EsmSplit.CoreJS.Runtime.Web.Window.Bindings
 import EsmSplit.CoreJS.Runtime.Web.Window.Environment
 
 public section
@@ -10,6 +12,21 @@ private def read (world : World) (ref : HostRef) : Option HostValue :=
   (world.hostRef ref world.init).map Prod.fst
 
 def main : IO Unit := do
+  let world := Startup.world {
+    undefinedGlobals := ["missing"]
+    readOnlyRefs := [(.binding "present", .undef)] }
+  let s := { initialState world 1 [] with region := 1 }
+  let direct := fun (bindings : Startup.Bindings) name =>
+    bindings.read (callFn 10) ⟨[], .undef, none⟩ name
+  let .unknown (.unansweredHostRef (.binding "missing")) _ := direct (.ambient []) "missing" s |
+    throw (IO.userError "a typeof observation cannot establish absence")
+  let .ok .undef _ := direct (.ambient []) "present" s |
+    throw (IO.userError "lost explicit undefined from startup")
+  let .throw (.error .reference _) _ := direct (.complete ⟨[], globalObject, .obj globalObject⟩) "missing" s |
+    throw (IO.userError "complete record miss did not throw")
+  let .ok cell t := newCell ⟨none, true⟩ s | throw (IO.userError "cell allocation failed")
+  let .throw (.error .reference _) _ := direct (.ambient [("present", cell)]) "present" t |
+    throw (IO.userError "host answer shadowed an uninitialized declaration")
   let empty := ({} : WindowEnvironment).specialize World.probe
   unless (read empty (.binding "top")).isNone && (empty.globalTypeof "Worker" empty.init).isNone &&
       (empty.hostIn "navigator" "clipboard" empty.init).isNone &&

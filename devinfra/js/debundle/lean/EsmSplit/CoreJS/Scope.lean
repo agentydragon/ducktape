@@ -235,8 +235,10 @@ theorem makeClassMethod_agree {env env' : Env} {f : Func} (h : Agree f.free env 
     (makeClassMethod env home key affix f : M W Val) = makeClassMethod env' home key affix f := by
   cases key with
   | str => exact makeFunc_agree (h.withHome (some home)) _
-  | wellKnownSymbol => exact makeFunc_agree (h.withHome (some home)) _
-  | symbol | registeredSymbol => rfl
+  | symbol id =>
+    cases id with
+    | wellKnown => exact makeFunc_agree (h.withHome (some home)) _
+    | registered | fresh => rfl
 
 theorem boundCells_agree (s : State W) {env env' : Env} {names : List Name}
     (h : ∀ x ∈ names, env.vars.lookup x = env'.vars.lookup x) :

@@ -5,6 +5,7 @@ syntax = "proto3";
 package agentplane.runner_gateway.dispatcher;
 
 import "agentplane/harness_host/harness_host.proto";
+import "agentplane/notification_service/api/notifications/notifications.proto";
 import "agentplane/proto/command.proto";
 import "agentplane/proto/event_log.proto";
 import "agentplane/proto/identity.proto";
@@ -20,6 +21,18 @@ import "google/protobuf/empty.proto";
 // idempotency key across all of them: a retry of the same operation and payload answers with the same
 // `Dispatch`, and the same ID under another operation or payload fails `ALREADY_EXISTS`.
 service SessionDispatcher {
+  // The destination Session determines ownership. Source authorization happens
+  // asynchronously at the provider. A successful create can still be pending.
+  rpc CreateSubscription(agentplane.notification_service.CreateSubscriptionRequest) returns (MailboxSubscription) {}
+  rpc ListSubscriptions(ListSubscriptionsRequest) returns (ListSubscriptionsResponse) {}
+  rpc GetSubscription(SubscriptionRef) returns (MailboxSubscription) {}
+  rpc RenewSubscription(RenewSubscriptionRequest) returns (MailboxSubscription) {}
+  rpc CancelSubscription(SubscriptionRef) returns (MailboxSubscription) {}
+  // Start at zero for current state. Apply upserts by ID through caught_up,
+  // then follow changes. Intermediate states can coalesce. Resume after the
+  // last version received on lease expiry (EOF) or transport failure.
+  rpc WatchSubscriptions(ListSubscriptionsRequest) returns (stream WatchSubscriptionsResponse) {}
+
   rpc SubmitInput(SubmitInputRequest) returns (SubmitInputResponse) {
     option (google.api.http) = {post: "/v1/sessions/{session_id}:submitInput" body: "*"};
   }
@@ -33,7 +46,7 @@ service SessionDispatcher {
   rpc InterruptTurn(InterruptTurnRequest) returns (InterruptTurnResponse) {
     option (google.api.http) = {post: "/v1/sessions/{session_id}:interruptTurn" body: "*"};
   }
-  // Closes the Session's admission, for the app only (any other caller is refused). A closed Session
+  // The app or an Identity with control access can close admission. A closed Session
   // refuses new commands, mailbox appends and mailbox acknowledgements with `FAILED_PRECONDITION`, and
   // holds every command already queued: delivery skips it, each queued dispatch carries the
   // `SESSION_CLOSED` delivery blocker, and no wake is requested. The Dispatcher also interrupts the
@@ -49,7 +62,7 @@ service SessionDispatcher {
     option (google.api.http) = {post: "/v1/sessions/{session_id}:reopen" body: "*"};
   }
   // Archive atomically closes admission and marks the Session archived. Unarchive leaves it closed.
-  // Reopen refuses an archived Session. These operations have the same service-only access as CloseSession.
+  // Only the app may archive or unarchive. Reopen refuses an archived Session.
   rpc ArchiveSession(ArchiveSessionRequest) returns (ArchiveSessionResponse) {
     option (google.api.http) = {post: "/v1/sessions/{session_id}:archive" body: "*"};
   }
@@ -119,6 +132,14 @@ service SessionDispatcher {
   rpc CancelDispatch(CancelDispatchRequest) returns (CancelDispatchResponse) {
     option (google.api.http) = {post: "/v1/dispatches/{command_id}:cancel" body: "*"};
   }
+  // Notification Service only. Each provider scans its pending and accepted subscriptions.
+  rpc ListProviderSubscriptions(ListProviderSubscriptionsRequest) returns (ListProviderSubscriptionsResponse) {}
+  // First decision wins. A retry returns the recorded decision and its original mailbox cursor.
+  rpc DecideProviderSubscription(DecideProviderSubscriptionRequest) returns (DecideProviderSubscriptionResponse) {}
+  // Commit all eligible deliveries together. ALREADY_EXISTS for conflicting bytes in any
+  // destination rolls the entire batch back. Retry lost replies with the same key and payload.
+  rpc DeliverProviderObservation(DeliverProviderObservationRequest) returns (DeliverProviderObservationResponse) {}
+
   // Session mailbox. Reads, watches and acknowledgements use ListSessions' retained owner scope.
   // Event appends are for Dispatcher service callers (the Notification Service) and carry the provenance
   // they verified. A Session created before mailboxes has none: every call fails `FAILED_PRECONDITION`.
@@ -146,6 +167,7 @@ service SessionDispatcher {
   // Appends a provider event. A replay of the same `provider` and `source_event_key` with the same
   // payload answers with the existing entry, its `subscription_ids` united with the replay's; another
   // payload under that key fails `ALREADY_EXISTS`. For Dispatcher service callers.
+  // A closed Session or missing mailbox returns FAILED_PRECONDITION with a MailboxAppendRefusal detail.
   rpc AppendMailboxEvent(AppendMailboxEventRequest) returns (AppendMailboxEventResponse) {}
   // Appends a direct message. A retry under the same sender and `idempotency_key` with the same
   // body answers with the existing entry; other content fails `ALREADY_EXISTS`. A sender with too
@@ -204,8 +226,8 @@ message SubmitInputRequest {
   reserved 3;
   reserved "sandbox", "sandbox_uid";
   string text = 4;
-  // Optional authorization precondition for brokers whose grant is scoped to one incarnation.
-  string expected_sandbox_uid = 5;
+  reserved 5;
+  reserved "expected_sandbox_uid";
 }
 
 message SubmitInputResponse {
@@ -218,7 +240,8 @@ message ChangeModelRequest {
   reserved 3;
   reserved "sandbox", "sandbox_uid";
   string model = 4;
-  string expected_sandbox_uid = 5;
+  reserved 5;
+  reserved "expected_sandbox_uid";
 }
 
 message ChangeModelResponse {
@@ -231,7 +254,8 @@ message ChangeReasoningEffortRequest {
   reserved 3;
   reserved "sandbox", "sandbox_uid";
   string effort = 4;
-  string expected_sandbox_uid = 5;
+  reserved 5;
+  reserved "expected_sandbox_uid";
 }
 
 message ChangeReasoningEffortResponse {
@@ -244,7 +268,8 @@ message InterruptTurnRequest {
   reserved 3;
   reserved "sandbox", "sandbox_uid";
   string turn_id = 4;
-  string expected_sandbox_uid = 5;
+  reserved 5;
+  reserved "expected_sandbox_uid";
 }
 
 message InterruptTurnResponse {
@@ -599,6 +624,81 @@ message WatchHistoricalThreadsResponse {
   string resume_token = 3;
 }
 
+// A provider must verify access for this exact Identity, including Action request ownership,
+// before accepting or exposing any source data. A transient failure leaves the decision pending.
+message ProviderSubscription {
+  string subscription_id = 1;
+  agentplane.proto.Identity identity = 2;
+  // Serialized agentplane.notification_service.Source. Dispatcher does not interpret provider filters.
+  bytes source_spec = 3;
+  google.protobuf.Timestamp created_at = 4;
+  google.protobuf.Timestamp expires_at = 5;
+  // False means pending. Rejected, expired and cancelled subscriptions are omitted.
+  bool accepted = 6;
+}
+
+message ListProviderSubscriptionsRequest {
+  string provider = 1; // github or actions
+  // Exclusive UUID. Each page reads current state. Restart scans from the beginning
+  // to find new subscriptions whose random UUID sorts before the continuation.
+  string after_id = 2;
+  uint32 limit = 3; // 1-100, default 100
+}
+
+message ListProviderSubscriptionsResponse {
+  repeated ProviderSubscription subscriptions = 1;
+  string next_after_id = 2; // Empty on the last page.
+}
+
+message DecideProviderSubscriptionRequest {
+  string subscription_id = 1;
+  optional bool accepted = 2; // Required, including on rejection.
+  string detail = 3; // Initial state on acceptance, required safe explanation on rejection.
+}
+
+message DecideProviderSubscriptionResponse {
+  bool accepted = 1;
+  string detail = 2;
+  int64 cursor = 3;
+}
+
+message DeliverProviderObservationRequest {
+  string provider = 1; // github or actions
+  string source_event_key = 2; // Stable within provider. The subscription-decision: prefix is reserved.
+  bytes payload = 3;
+  repeated string subscription_ids = 4; // 1-100 distinct UUIDs. Dispatcher resolves the destinations.
+}
+
+message ProviderDelivery {
+  string subscription_id = 1;
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_DELIVERED = 1; // Includes previously committed deliveries.
+    OUTCOME_NOT_FOUND = 2; // Includes subscriptions assigned to another provider.
+    OUTCOME_PENDING = 3;
+    OUTCOME_REJECTED = 4;
+    OUTCOME_CANCELLED = 5; // Includes cancellation on Session close.
+    OUTCOME_EXPIRED = 6;
+    OUTCOME_BEFORE_DECISION = 7; // This inbox already recorded the event before accepting this watch.
+  }
+  Outcome outcome = 2;
+  int64 cursor = 3; // Original or new inbox cursor for DELIVERED only.
+}
+
+message DeliverProviderObservationResponse {
+  repeated ProviderDelivery deliveries = 1; // One result per subscription, in request order.
+}
+
+// Attached to AppendMailboxEvent failures so clients can distinguish refusals without parsing status text.
+message MailboxAppendRefusal {
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    REASON_SESSION_CLOSED = 1;
+    REASON_NO_MAILBOX = 2;
+  }
+  Reason reason = 1;
+}
+
 message Mailbox {
   string session_id = 1;
   string mailbox_id = 2;
@@ -765,4 +865,47 @@ message MailboxSentMessage {
   bool covered = 5;
   // The Session acknowledged its mailbox through the message.
   bool acknowledged = 6;
+}
+
+message MailboxSubscription {
+  string subscription_id = 1;
+  string session_id = 2;
+  agentplane.notification_service.Source source = 3;
+  string idempotency_key = 4;
+  int64 version = 5;
+  // Eligibility ends at this instant, without a separate watch update.
+  google.protobuf.Timestamp expires_at = 6;
+  bool cancelled = 7;
+  // Absent until the provider decides. The cursor points to its explanation.
+  optional bool accepted = 8;
+  optional int64 decision_cursor = 9;
+}
+
+message SubscriptionRef {
+  string session_id = 1;
+  string subscription_id = 2;
+}
+
+message RenewSubscriptionRequest {
+  SubscriptionRef subscription = 1;
+  int64 version = 2;
+  // From the time of renewal, 1 to 30 days. Defaults to 7.
+  optional int32 lifetime_days = 3;
+}
+
+message ListSubscriptionsRequest {
+  string session_id = 1;
+  // Exclusive. Pages hold at most 128 current records in increasing version order.
+  int64 after_version = 2;
+}
+
+message ListSubscriptionsResponse {
+  repeated MailboxSubscription subscriptions = 1;
+}
+
+message WatchSubscriptionsResponse {
+  oneof frame {
+    MailboxSubscription upsert = 1;
+    CaughtUp caught_up = 2;
+  }
 }

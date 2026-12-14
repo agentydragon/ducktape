@@ -130,11 +130,7 @@ from cluster.cdk8s.clickhouse import (
 )
 from cluster.cdk8s.cnpg import operator
 from cluster.cdk8s.dcgm_exporter import exporter as dcgm_exporter_exporter
-from cluster.cdk8s.external_secrets import (
-    config as external_secrets_config,
-    flux_kustomizations as external_secrets_flux_kustomizations,
-    operator as external_secrets_operator,
-)
+from cluster.cdk8s.external_secrets import config as external_secrets_config, operator as external_secrets_operator
 from cluster.cdk8s.fleet_rules import add_fleet_rules
 from cluster.cdk8s.forgejo import (
     app as forgejo_app,
@@ -173,7 +169,6 @@ from cluster.cdk8s.grocy import app as grocy_app, mcp as grocy_mcp, user_perms a
 from cluster.cdk8s.haku import (
     charts as haku_charts,
     flux_kustomizations as haku_flux_kustomizations,
-    forgejo_tea as haku_forgejo_tea,
     mailbox as haku_mailbox,
     namespace as haku_namespace,
     rbac as haku_rbac,
@@ -213,7 +208,6 @@ from cluster.cdk8s.monitoring import (
     alloy_otlp_bearer_token,
     cilium_monitoring,
     flux_annotations,
-    flux_kustomizations as monitoring_flux_kustomizations,
     gateway_probe,
     grafana_helmrepository,
     grafana_instance,
@@ -254,7 +248,6 @@ from cluster.cdk8s.seaweedfs import (
 )
 from cluster.cdk8s.snapshot_controller import flux_kustomizations as snapshot_controller_flux_kustomizations
 from cluster.cdk8s.ssh_mcp import backend as ssh_mcp_backend, config as ssh_mcp_config, generation as ssh_mcp_generation
-from cluster.cdk8s.sshpiper_crds import flux_kustomizations as sshpiper_crds_flux_kustomizations
 from cluster.cdk8s.study_casino import app as study_casino_app
 from cluster.scripts import nebula_mesh
 from devinfra.bazel.workspace import get_build_workspace_directory
@@ -294,7 +287,7 @@ def generate_manifests(root: Path) -> None:
     tana_mcp.write_manifests(root)
     parked_augur_evidence.write_manifests(root)
     ducktape_flux.write_manifests(root)
-    flux_sources.write_manifests(root)
+    upstream = flux_sources.write_manifests(root)
 
     flux_output = root / f"{HAND_WRITTEN_ROOT}/flux"
     flux_output.mkdir(parents=True, exist_ok=True)
@@ -321,7 +314,14 @@ def generate_manifests(root: Path) -> None:
         ),
     )
     artifact_generators_factory(flux_chart)
-    external_secrets_crds_kustomization = external_secrets_flux_kustomizations.external_secrets_crds(flux_chart)
+    external_secrets_crds_kustomization = flux_sources.crds(
+        flux_chart,
+        "external-secrets-crds",
+        upstream.external_secrets,
+        path="./deploy/crds",
+        interval="1h",
+        timeout="2m",
+    )
     flux_image_automation_ghcr_artifact = artifact("flux-image-automation-ghcr", flux_image_automation_ghcr.OUTPUT_DIR)
     flux_image_automation_ghcr_kustomization = flux.flux_kustomization(
         flux_chart,
@@ -382,7 +382,15 @@ def generate_manifests(root: Path) -> None:
     crossplane_kustomization = crossplane.crossplane(
         flux_chart, write_directory(root, crossplane_artifact, crossplane.chart), kyverno_kustomization
     )
-    monitoring_crds_kustomization = monitoring_flux_kustomizations.monitoring_crds(flux_chart)
+    monitoring_crds_kustomization = flux_sources.crds(
+        flux_chart,
+        "monitoring-crds",
+        upstream.prometheus_operator,
+        # Match the description-bearing CRDs installed by kube-prometheus-stack.
+        path="./example/prometheus-operator-crd-full",
+        interval="1h",
+        timeout="5m",
+    )
     grafana_helmrepository_artifact = artifact("grafana-helmrepository", grafana_helmrepository.OUTPUT_DIR)
     flux.flux_kustomization(
         flux_chart,
@@ -414,12 +422,28 @@ def generate_manifests(root: Path) -> None:
     flux.flux_kustomization(
         flux_chart, reflector.NAME, write_directory(root, reflector_artifact, reflector.chart), timeout="5m"
     )
-    snapshot_controller_flux_kustomizations.snapshot_controller_crds(flux_chart)
+    flux_sources.crds(
+        flux_chart,
+        "snapshot-controller-crds",
+        upstream.snapshotter,
+        path="./client/config/crd",
+        interval="1h",
+        timeout="2m",
+    )
     piraeus_operator_artifact = artifact("piraeus-operator", piraeus.OPERATOR_OUTPUT_DIR)
     piraeus_operator_kustomization = piraeus.operator_kustomization(
         flux_chart, write_directory(root, piraeus_operator_artifact, piraeus.operator_chart)
     )
-    sshpiper_crds_flux_kustomizations.sshpiper_crds(flux_chart)
+    # Keep the Pipe CRD until a cluster-wide inventory confirms no other Pipe resources need it.
+    flux_sources.crds(
+        flux_chart,
+        "sshpiper-crds",
+        upstream.sshpiper,
+        path="./plugin/kubernetes",
+        interval="10m",
+        timeout="2m",
+        description="The upstream sshpiper Pipe CRD; pruning is disabled to protect any remaining Pipe resources.",
+    )
     talos_cloud_controller_manager_artifact = artifact(
         "talos-cloud-controller-manager", talos_cloud_controller_manager.OUTPUT_DIR
     )
@@ -651,22 +675,8 @@ def generate_manifests(root: Path) -> None:
         suspend=False,
         timeout="5m",
     )
-    snapshot_controller_flux_kustomizations.snapshot_controller(flux_chart)
-    haku_forgejo_tea_artifact = artifact(haku_forgejo_tea.NAME, haku_forgejo_tea.OUTPUT_DIR)
-    flux.flux_kustomization(
-        flux_chart,
-        haku_forgejo_tea.NAME,
-        write_directory(root, haku_forgejo_tea_artifact, siblings=["haku-forgejo-tea.sops.yaml"]),
-        timeout="5m",
-        depends_on=[
-            # haku-sandbox ns the secret lives in
-            flux.flux_kustomization_depends_on(haku_rbac_kustomization)
-        ],
-        description=(
-            "Forgejo API token Reflector mirrors into haku-ci's KEDA scaler. "
-            "Split out of haku/managed-agent so haku-ci doesn't depend on the "
-            "(parked) worker."
-        ),
+    snapshot_controller_flux_kustomizations.snapshot_controller(
+        flux_chart, upstream.snapshotter, version=flux_sources.SNAPSHOTTER_VERSION
     )
     claude_rbac_app = App()
     claude_rbac_chart = agent_rbac_base.chart(claude_rbac_app)
@@ -749,7 +759,7 @@ def generate_manifests(root: Path) -> None:
     crossplane_opentofu_provider_artifact = artifact(
         crossplane.OPENTOFU_PROVIDER_KUSTOMIZATION_NAME, crossplane.OPENTOFU_PROVIDER_OUTPUT_DIR
     )
-    crossplane_opentofu_provider_kustomization = crossplane.opentofu_provider(
+    crossplane_opentofu_provider_kustomization = crossplane.provider_kustomization(
         flux_chart,
         write_directory(
             root,
@@ -777,7 +787,8 @@ def generate_manifests(root: Path) -> None:
                 ),
             ),
         ),
-        crossplane_kustomization,
+        depends_on=(crossplane_kustomization,),
+        description="Install the OpenTofu provider after Crossplane core; its Workspace resources reconcile separately.",
     )
     clickhouse_artifact = artifact("clickhouse", clickhouse_installation.OUTPUT_DIR)
     clickhouse_kustomization = clickhouse_installation.clickhouse(
@@ -900,7 +911,11 @@ def generate_manifests(root: Path) -> None:
             root,
             external_creds_artifact,
             external_creds.chart,
-            siblings=[credential.secret_file for credential in external_creds.CREDENTIALS],
+            siblings=[
+                *[credential.secret_file for credential in external_creds.CREDENTIALS],
+                "postscanmail-namespace.yaml",
+                "postscanmail-api-key.sops.yaml",
+            ],
         ),
         retry_interval=None,
         wait=None,
@@ -1609,12 +1624,12 @@ def generate_manifests(root: Path) -> None:
     crossplane_litellm_provider_artifact = artifact(
         crossplane.LITELLM_PROVIDER_KUSTOMIZATION_NAME, crossplane.LITELLM_PROVIDER_OUTPUT_DIR
     )
-    crossplane_provider_kustomization = crossplane.litellm_provider(
+    crossplane_litellm_provider_kustomization = crossplane.provider_kustomization(
         flux_chart,
         write_directory(root, crossplane_litellm_provider_artifact, crossplane.litellm_provider_chart),
-        crossplane_kustomization,
-        external_secrets_operator_kustomization,
-        forgejo_images_kustomization,
+        depends_on=(crossplane_kustomization, external_secrets_operator_kustomization, forgejo_images_kustomization),
+        extra_health_check_exprs=(crossplane.FORGEJO_PULL_SECRET_HEALTH,),
+        description="Install the LiteLLM Upjet provider after Crossplane core; LiteLLM resources reconcile separately.",
     )
     forgejo_images_workspace_artifact = artifact(forgejo_images.WORKSPACE_NAME, forgejo_images.WORKSPACE_DIR)
     opentofu.workspace_kustomization(
@@ -2310,25 +2325,28 @@ def generate_manifests(root: Path) -> None:
                 "litellm-atlas-inference-atlas-key.sops.yaml",
             ],
         ),
-        crossplane_provider_kustomization,
+        crossplane_litellm_provider_kustomization,
         litellm_kustomization,
     )
     buildbuddy_provider_artifact = artifact(
         buildbuddy_provider.NAME, buildbuddy_provider.OUTPUT_DIR, buildbuddy_provider.PINS_DIR
     )
-    buildbuddy_provider_kustomization = buildbuddy_provider.resources(
+    buildbuddy_provider_kustomization = crossplane.provider_kustomization(
         flux_chart,
         write_directory(root, buildbuddy_provider_artifact, buildbuddy_provider.chart, include_copied_components=True),
-        crossplane_provider_kustomization,
-        litellm_kustomization,
-        cert_manager_environment_kustomization,
+        depends_on=(
+            crossplane_litellm_provider_kustomization,
+            litellm_kustomization,
+            cert_manager_environment_kustomization,
+        ),
+        description="Install the BuildBuddy provider after Crossplane and its registry credentials are ready.",
     )
     crossplane_provider_agentplane_artifact = artifact(
         crossplane_provider_agentplane.NAME,
         crossplane_provider_agentplane.OUTPUT_DIR,
         crossplane_provider_agentplane.PINS_DIR,
     )
-    crossplane_provider_agentplane_kustomization = crossplane_provider_agentplane.resources(
+    crossplane_provider_agentplane_kustomization = crossplane.provider_kustomization(
         flux_chart,
         write_directory(
             root,
@@ -2336,8 +2354,8 @@ def generate_manifests(root: Path) -> None:
             crossplane_provider_agentplane.chart,
             include_copied_components=True,
         ),
-        crossplane_provider_kustomization,
-        cert_manager_environment_kustomization,
+        depends_on=(crossplane_litellm_provider_kustomization, cert_manager_environment_kustomization),
+        description="Install the Agentplane Identity provider after Crossplane, its registry credentials and the workload CA.",
     )
     litellm_buildbuddy_crossplane_artifact = artifact(
         litellm_buildbuddy_crossplane.NAME, litellm_buildbuddy_crossplane.OUTPUT_DIR
@@ -2597,7 +2615,6 @@ def generate_manifests(root: Path) -> None:
             grocy_vallejo_user_perms_artifact,
             haku_console_artifact,
             haku_mailbox_artifact,
-            haku_forgejo_tea_artifact,
             haku_ui_image_webhook_artifact,
             haku_workloads_artifact,
             haku_workspaces_app_artifact,

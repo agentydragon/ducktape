@@ -44,12 +44,12 @@ var defaultRunners sync.Map
 
 // defaultRunnerOf is the workload a test's ingresses push as, an Identity of defaultPolicyOf(t): one per test, so that
 // the ingresses a test serves in turn (as restarted processes) see the same writer.
-func defaultRunnerOf(t *testing.T) workloadauthtesting.IdentityWorkload {
+func defaultRunnerOf(t *testing.T) workloadauthtesting.Workload {
 	t.Helper()
 	if runner, ok := defaultRunners.Load(t); ok {
-		return runner.(workloadauthtesting.IdentityWorkload)
+		return runner.(workloadauthtesting.Workload)
 	}
-	runner := workloadauthtesting.NewIdentityWorkload(t, kube, defaultPolicyOf(t), testNamespace, "history-default-runner-"+uuid.NewString()[:8])
+	runner := workloadauthtesting.NewWorkload(t, kube, defaultPolicyOf(t), testNamespace, "history-default-runner-"+uuid.NewString()[:8])
 	defaultRunners.Store(t, runner)
 	t.Cleanup(func() { defaultRunners.Delete(t) })
 	return runner
@@ -58,7 +58,7 @@ func defaultRunnerOf(t *testing.T) workloadauthtesting.IdentityWorkload {
 // defaultPolicyOf is the PolicyService of test t over testPolicyNamespace.
 func defaultPolicyOf(t *testing.T) *policyservice.Fixture {
 	t.Helper()
-	return policyservice.ForTest(t, kube.Config, testPolicyNamespace, transport.SessionsURI)
+	return policyservice.ForTest(t, testPolicyNamespace, transport.SessionsURI)
 }
 
 func useAPIServer(server *kubeapiserver.Server) error {
@@ -91,7 +91,7 @@ func serveIngress(t *testing.T, service *Service) testIngress {
 func newService(t *testing.T, silenceLimit time.Duration) (*Service, *sql.DB) {
 	t.Helper()
 	db := postgres.Open(t, integrationDatabase.URL)
-	return &Service{History: storage.NewStore(db, storage.Options{SettleDeltas: true}), SilenceLimit: silenceLimit}, db
+	return &Service{CommitEntryLimit: 128, CommitByteLimit: 1 << 20, FrameQueueLimit: 16, History: storage.NewStore(db, storage.Options{SettleDeltas: true}), SilenceLimit: silenceLimit}, db
 }
 
 // call is a journal writer's Push call: frames go out as the test sends them, and acknowledgements are read back.
@@ -435,8 +435,8 @@ func TestOutOfOrderAndConflictingPushesAreRefused(t *testing.T) {
 func TestASessionTakesPushesOnlyFromItsFirstWriter(t *testing.T) {
 	service, _ := newService(t, testSilenceLimit)
 	policy := defaultPolicyOf(t)
-	firstWorkload := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "first-writer-"+uuid.NewString()[:8])
-	otherWorkload := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "other-writer-"+uuid.NewString()[:8])
+	firstWorkload := workloadauthtesting.NewWorkload(t, kube, policy, testNamespace, "first-writer-"+uuid.NewString()[:8])
+	otherWorkload := workloadauthtesting.NewWorkload(t, kube, policy, testNamespace, "other-writer-"+uuid.NewString()[:8])
 	connect := serveSVIDIngress(t, service, testNamespace, policy)
 	ingress, sessionID := connect(firstWorkload.URI), uuid.New()
 	first := ingress.open(t, "")

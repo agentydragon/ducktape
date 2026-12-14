@@ -31,7 +31,7 @@ async def test_grader_sleep_wake_cycle(e2e_stack, test_snapshot, all_files_scope
     first_done = asyncio.Event()
     second_done = asyncio.Event()
 
-    @GraderMock.mock()
+    @GraderMock
     def mock(m: GraderMock) -> PlayGen:
         yield None
         for issue, credit, done in (("issue-1", 0.1, first_done), ("issue-2", 0.2, second_done)):

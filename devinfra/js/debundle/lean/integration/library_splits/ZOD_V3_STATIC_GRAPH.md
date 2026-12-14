@@ -7,7 +7,7 @@ source SHA-256
 The CLI receives that file byte-for-byte as shipped, with no flattening or
 rewriting. The other nine original modules are fixed.
 
-The [authored placement](zod_v3_static_graph/split.json) moves rows `#0` and
+The [authored placement](https://github.com/agentydragon/ducktape/blob/ce8264ba/devinfra/js/debundle/lean/integration/library_splits/zod_v3_static_graph/split.json) moves rows `#0` and
 `#1` (the two static imports) and `#2` (the private `const errorMap`
 implementation) to the sibling `v3/locales/en-error-map.mjs`. Row `#3`,
 `export default errorMap`, stays in `v3/locales/en.js`. The reference tree
@@ -37,7 +37,7 @@ The reference tree replaces the locale's two outgoing edges with one to
 `locales/en-error-map.mjs`, which has the locale's old edges. The original
 and reference graphs are synchronous and acyclic. Node uses ordinary ESM
 resolution in isolated local trees. Each tree has the same upstream root and
-`v3/` package metadata and the same [application consumer](zod_v3_static_graph/consumer.mjs)
+`v3/` package metadata and the same [application consumer](https://github.com/agentydragon/ducktape/blob/ce8264ba/devinfra/js/debundle/lean/integration/library_splits/zod_v3_static_graph/consumer.mjs)
 outside the package. It imports only `zod/v3`. Zod's shipped schema, error
 configuration, and parse modules exercise the error map through their original
 imports. The test covers that finite route and its observed behavior under Node;
@@ -65,9 +65,7 @@ error-map override and restore, and valid parse result.
 
 The fixture runs the original package and manually staged reference in Node.
 
-```sh
-bbr test //devinfra/js/debundle/lean/integration/library_splits:zod_v3_static_graph_test --test_output=all
-```
+Historical experiment. The standalone test has been retired.
 
 ## Historical linked diagnostics
 

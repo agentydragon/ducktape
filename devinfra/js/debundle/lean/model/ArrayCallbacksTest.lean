@@ -80,20 +80,46 @@ private def scenario : M world (List Bool) := do
     (← getProp call mapped (.str "2")) == receiver, (← getProp call filtered (.str "length")) == .num 1,
     (← getProp call filtered (.str "0")) == .num 30, reduced == .num 42, visited == .undef] ++ (← predicates)
 
+private def borrowed (name : String) (abrupt : Bool) : M world String := do
+  let eval := evalExpr 500 ⟨[], .undef, none⟩
+  let call := callFn 500
+  let method ← getProp call (← eval (.arr [])) (.str name)
+  let index := Func.mk (.fixed "") .method false [] [.throw (.str "index")]
+  let receiver ← eval (.obj [.getter (.str "0") index])
+  let convert := Expr.func (.mk (.fixed "valueOf") .method false [] [
+    .expr (.assign (.member .this (.str "seen")) (.bool true)),
+    if abrupt then .throw .this else .ret (.num 4294967296)])
+  let length ← eval (.obj [.init (.str "valueOf") convert])
+  setProp call receiver (.str "length") length
+  let result ← attempt (call method receiver [.null])
+  unless (← getProp call length (.str "seen")) == .bool true do return "skipped conversion"
+  match result with
+  | .error (.error .type _) => return "TypeError"
+  | .error value => return if value == length then "length" else "unexpected throw"
+  | .ok _ => return "unexpected return"
+
 def main : IO Unit := do
   let initial := initialState world 1 []
   match scenario initial with
   | .ok results _ => for result in results do IO.println (toString result)
   | .unknown reason _ => throw (IO.userError reason.message)
   | _ => throw (IO.userError "array callback traversal did not return")
+  let eval := evalExpr 500 ⟨[], .undef, none⟩
   for name in ["some", "every"] do
-    let eval := evalExpr 500 ⟨[], .undef, none⟩
     let fail := Expr.func (.mk (.fixed "fail") .method false ["item"] [.throw (.var "item")])
     match eval (.callMethod (.arr [.str "sentinel"]) (.str name) [fail]) initial with
     | .throw (.str "sentinel") _ => IO.println "sentinel"
     | _ => throw (IO.userError s!"{name} lost the callback exception")
-    match eval (.callMethod (.arr []) (.str name) [.null]) initial with
-    | .unknown .. => pure ()
-    | _ => throw (IO.userError s!"{name} accepted a non-callable predicate")
+  for name in ["some", "every", "map", "filter", "forEach", "reduce"] do
+    for args in [[], [Expr.null], [.obj []]] do
+      match eval (.callMethod (.arr []) (.str name) args) initial with
+      | .throw (.error .type _) _ => IO.println "TypeError"
+      | _ => throw (IO.userError s!"{name} did not throw for a non-callable callback")
+
+    for abrupt in [true, false] do
+      match borrowed name abrupt initial with
+      | .ok result _ => IO.println result
+      | .unknown reason _ => throw (IO.userError reason.message)
+      | _ => throw (IO.userError s!"{name} failed during length conversion")
 
 end

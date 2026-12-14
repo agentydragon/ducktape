@@ -1,6 +1,7 @@
 module
 
 import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Runtime.Web.Window.Bindings
 
 public section
 
@@ -32,8 +33,8 @@ private def outcome (m : M World.probe Val) : M World.probe String := do
   | .error e =>
     pure (showVal e)
 
-private def read (name : Name) : M World.probe Val := do
-  readGlobal call name (← resolveGlobal env global name)
+private def read (name : Name) : M World.probe Val :=
+  (Startup.Bindings.complete global).read call env name
 
 private def write (name : Name) (v : Val) : M World.probe Val := do
   let ref ← resolveGlobal env global name
@@ -62,6 +63,7 @@ private def scenario : M World.probe (List String) := do
   let g ← outcome (typeofGlobal call "tdz" (← resolveGlobal env global "tdz"))
   let h ← outcome (write "constant" (.str "new"))
   let i ← outcome (read "missing")
+  let present ← outcome (read "presentUndefined")
   let j ←
     outcome (typeofGlobal call "presentUndefined" (← resolveGlobal env global "presentUndefined"))
   let del ← deleteGlobal "mutable" (← resolveGlobal env global "mutable")
@@ -76,11 +78,36 @@ private def scenario : M World.probe (List String) := do
     [.ret (.assign (.member .this (.str "service")) (.obj []))])
   let replacement ← call replace (.obj globalObject) []
   let fresh ← read "service"
-  pure [a, b, c, d, e, f, g, h, i, j, toString del, k, l,
-    toString (saved == original), toString (saved == fresh), toString (fresh == replacement)]
+  -- A setter can replace the binding even though the assignment throws.
+  let setter ← makeFunc env (.mk (.fixed "set") .method false ["value"]
+    [.expr (.assign (.member .this (.str "service")) (.var "value")), .throw (.str "changed")])
+  defineOwn globalObject (.str "install") { set := some setter, configurable := some true }
+  let next ← evalExpr 10 env (.obj [])
+  let completion ← attempt (write "install" next)
+  let after ← read "service"
+  -- Assignment shadows an inherited property on the global object. Deleting
+  -- the shadow must expose the prototype's current value.
+  let parent ← alloc { proto := none, props := [] }
+  createData parent (.str "inherited") (.str "parent")
+  writeObj globalObject fun o => { o with proto := some parent }
+  let inherited ← read "inherited"
+  let _ ← write "inherited" (.str "own")
+  let untouched ← getProp call (.obj parent) (.str "inherited")
+  setProp call (.obj parent) (.str "inherited") (.str "changed")
+  let shadow ← read "inherited"
+  let _ ← deleteGlobal "inherited" (← resolveGlobal env global "inherited")
+  let revealed ← read "inherited"
+  pure [a, b, c, d, e, f, g, h, i, present, j, toString del, k, l,
+    toString (saved == original), toString (saved == fresh), toString (fresh == replacement),
+    showVal inherited, showVal untouched, showVal shadow, showVal revealed,
+    (match completion with | .error v => showVal v | .ok _ => "returned"),
+    toString (fresh == after), toString (after == next)]
 
 def main : IO Unit := do
   let s := { initialState World.probe 1 [] with region := 1 }
+  let .unknown (.unansweredHostRef (.binding "missing")) _ :=
+      (Startup.Bindings.ambient []).read call env "missing" s
+    | throw (IO.userError "a missing host answer must not become a ReferenceError")
   match scenario s with
   | .ok values _ =>
     IO.println (String.intercalate "\n" values)

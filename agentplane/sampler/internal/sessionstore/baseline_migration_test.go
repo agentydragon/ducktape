@@ -23,8 +23,8 @@ func TestFreshSamplerBaseline(t *testing.T) {
 func TestProviderCommandIndexSupportsRecovery(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	admitProviderCommand(t, store, owner, session.ID, "index-migration-command", false)
-	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
-	if _, _, err := store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer()); err != nil {
+	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
+	if _, _, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer()); err != nil {
 		t.Fatal(err)
 	}
 	db := store.DB()

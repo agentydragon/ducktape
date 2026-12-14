@@ -666,11 +666,6 @@ spec:
       name: haku-mailbox
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/k8s/haku/forgejo-tea/**"
-          to: "@artifact/cluster/k8s/haku/forgejo-tea/"
-      name: haku-forgejo-tea
-      originRevision: "@repo"
-    - copy:
         - from: "@repo/cluster/generated/haku/ui-image-webhook/**"
           to: "@artifact/cluster/generated/haku/ui-image-webhook/"
       name: haku-ui-image-webhook

@@ -124,17 +124,17 @@ func TestPublishedDesiredCannotAdmitPriorRevision(t *testing.T) {
 		close(entered)
 		finished <- r.admitLifecycleEffect(t.Context(), old, func(context.Context) error { called <- struct{}{}; return nil })
 	}()
-	<-entered
+	waitSignal(t, entered, "prior revision admission did not start")
 	select {
 	case <-called:
 		t.Fatal("old effect ran during desired publication")
 	default:
 	}
 	close(store.release)
-	if err := <-published; err != nil {
+	if err := waitResult(t, published, "desired state publication"); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-finished; err != nil {
+	if err := waitResult(t, finished, "lifecycle effect admission"); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -159,7 +159,7 @@ func TestAcceptedNativeRegistrationRemainsInDrainAccounting(t *testing.T) {
 			return nil
 		})
 	}()
-	<-registered
+	waitSignal(t, registered, "native registration did not start")
 	count, err := r.admissionCount(t.Context())
 	if err != nil || count != 1 {
 		t.Fatalf("accepted registration count=%d err=%v", count, err)
@@ -172,7 +172,7 @@ func TestAcceptedNativeRegistrationRemainsInDrainAccounting(t *testing.T) {
 		t.Fatalf("draining registration count=%d err=%v", count, err)
 	}
 	close(release)
-	if err := <-finished; err != nil {
+	if err := waitResult(t, finished, "lifecycle effect admission"); err != nil {
 		t.Fatal(err)
 	}
 	count, err = r.admissionCount(t.Context())

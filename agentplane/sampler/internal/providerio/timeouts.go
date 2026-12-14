@@ -52,9 +52,9 @@ type idleClockPausedSink struct {
 	recording func() func()
 }
 
-func (s idleClockPausedSink) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord) error {
+func (s idleClockPausedSink) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
 	defer s.recording()()
-	return s.sink.RecordBatch(ctx, records)
+	return s.sink.RecordBatch(ctx, records, next)
 }
 
 // idleClock is a timer that can be paused. While running, deadline is when silence expires; while

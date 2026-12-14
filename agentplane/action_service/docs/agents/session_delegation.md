@@ -44,7 +44,7 @@ Start with `environments__list` (or `agentplane environments list`). Its MCP inp
 ```
 
 Under caller Identity authority, Environment discovery lists only current, non-deleting Sandboxes
-bound to your exact Identity. Follow each returned continuation with the same caller and profile.
+bound to your exact Identity or covered by an Environment `read` grant. Follow each returned continuation with the same caller and profile.
 An empty final page means you have exhausted that view. A known Sandbox may belong to another
 Identity. Identity descriptors return `identity_name` and omit `execution_account`.
 
@@ -65,8 +65,8 @@ Identity you queried before concluding that a Session, Environment or turn is mi
 If the task requires a target outside that view, inspect the live catalog for an Action offering
 service authority. Submit a separate request for the narrowest read that answers the question;
 include the target and the reason for wider access in its title or description. Use the identifiers
-its schema requires. For example, `orchestration_v1/read_turns`, where offered, needs the
-Session UUID and the correct Sandbox name and UID. Approval allows the Action to use its service
+its schema requires. For example, `history/read_turns` takes a Session UUID without a Sandbox
+lookup. Approval allows the Action to use its service
 principal; the backend still enforces that principal's grants and the request's target and filters.
 
 For a retained thread whose Session UUID you already have, first inspect
@@ -152,7 +152,10 @@ the operator before creating or submitting new work. An uncertain resume reply i
 refresh the same target and use only a fresh descriptor's token for another explicit request. Never
 replay an earlier input or execution request.
 
-`sessions__create` works only on an environment that runs as your own Identity; any other is refused.
+For `sessions__create` under caller authority, supply `execution_identity` (name and UID) when
+creating as another Identity. It defaults to your own. Require an explicit Session `create` grant
+even for self, and `bind_session` for placement. Discovery grants neither. To submit work to another
+Identity's Session you also need `control`.
 For a native Session, call `sessions__create` with `harness` and `model` from one returned `configurations` entry.
 For a central Session, use `HARNESS_CENTRAL_SAMPLER` and a configured central model name supplied by the
 operator. In either case, put a
@@ -179,7 +182,6 @@ Call `sessions__submit_input` to start the task explicitly with a separate input
 
 ```json
 {
-  "target": { "namespace": "<target.namespace>", "name": "<target.name>", "uid": "<target.uid>" },
   "session_id": "11111111-1111-4111-8111-111111111111",
   "command_id": "22222222-2222-4222-8222-222222222222",
   "text": "<your task>"
@@ -254,7 +256,7 @@ see `agentplane session-dispatcher --help`.
 - `sessions__cancel_input` cancels only the named input while its exact Dispatch is still queued,
   before delivery starts. It needs the Session and command IDs; it cannot undo delivered input.
 - `sessions__interrupt_turn` queues an interrupt for the exact active `turn_id` you observed. It
-  also needs the full target UID and a caller-minted command UUID. The Dispatch reports delivery;
+  also needs a caller-minted command UUID. The Dispatch reports delivery;
   interruption is not rollback of effects.
 - If creation's reply is uncertain, read `sessions__get_session` and `history__get_session_summary`
   with the same Session UUID. If input's reply is uncertain, read `sessions__get_dispatch` with the

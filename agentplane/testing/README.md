@@ -16,6 +16,7 @@ here or in the owning service's `testing/`.
 
 ## Python (`agentplane/testing/*.py`)
 
+- [`connect_proxy.py`](connect_proxy.py) accepts one exact CONNECT authority and forwards to a fixed loopback port. The proxy listener can require TLS.
 - [`postgres_url.py`](postgres_url.py) renders a SQLAlchemy test database URL for Go clients of the local PostgreSQL container.
 - [`go_process.py`](go_process.py) waits for gRPC `SERVING` or HTTP readiness. Shutdown expects exit 0 after
   `TERM` and dumps goroutines with `SIGQUIT` on overrun. For outages use `paused()` to resume the same process,
@@ -66,25 +67,36 @@ here or in the owning service's `testing/`.
   over PostgreSQL. Wrap the package's `TestMain` in `policyservice.RunTests` and tag its Bazel test
   `requires_docker`. Each fixture clones that database for its Identities, PolicySets and PolicyBindings.
   Use `SeedDatabasePolicySet` and `SeedDatabasePolicyBinding` to create policies through the manager RPCs.
-  The Kubernetes client supplied to `New` serves live native Kubernetes objects. Use
+  Keep Kubernetes clients with the tests that manage live resources. Use
   `ReadEnvironmentsFrom` to supply Sandbox checks; workload registrations live in PolicyService.
-  `ForTest` shares one fixture for the same test, config, namespace, and caller URI.
+  `ForTest` shares one fixture for the same test, namespace, and caller URI.
   Identity write helpers wait for all tracked views. Replacing an Identity deletes its current incarnation
   and creates another with a different UID, so a stream may see the name absent between the two writes.
-- [`wakeups`](wakeups/): LISTEN on PostgreSQL notification channels; `Observe` reports which channels a step woke.
-- [`listenertest`](listenertest/): hold a TCP listener and hand an independently owned `fd:` address to a service.
-- [`grpcserver`](grpcserver/): listeners/connections for test gRPC servers; `ServeRegistered`, `ConnectInMemory`.
+- [`wakeups`](wakeups/): `NewHub` owns a PostgreSQL listener for the test. `ListenWakeups` subscribes to individual channels. `Observe` and `ObserveKeys` check which channels or keys a committed step woke.
+- [`listenertest`](listenertest/): `Loopback` opens a local TCP listener and closes it at cleanup.
+  `InheritedTCP` hands a service an independently owned `fd:` address.
+  Use `RefusingAddress` when a dial must fail. It holds a bound port without listening until cleanup, so
+  another process cannot claim the port between setup and the dial.
+- [`grpcserver`](grpcserver/): `ServeRegistered` and `ConnectInMemory` for test peers. `NewClient` closes
+  the connection at test cleanup and leaves dial options to the caller. Use `StartService` for a
+  component’s own server loop. `WaitServing` probes health over the test client connection.
+  `RegisterHealthProbe` and `HealthCalls` exercise unary Check and streaming Watch through real interceptors.
+  `Wait` observes an independent exit and `Stop` requests cancellation first.
+- [`grpcstream`](grpcstream/): read a watch snapshot through `snapshot_complete`, check the next
+  upsert or frame, and require a clean end or a specific gRPC status. `Gateway` checks HTTP status and reads
+  one protobuf result per line through the HTTP facade.
 - [`grpcmethods`](grpcmethods/): call every RPC of a `grpc.ServiceDesc` by name to check `auth.Methods` caller
-  policy; `ServeTLS` + `Caller`/`AsCaller` per client cert; `WithActionDelegation` delegation envelope.
+  policy. `ServeTLS` issues client certs by URI. Use `AsCaller` for a fixed client or `Caller` to select
+  per call. `Connections` routes by the same selector for custom servers, with `""` for anonymous TLS.
+  `WithActionDelegation` adds the delegation envelope.
 - [`executor`](executor/): fake generated `executorpb` client with scripted streams (completed, failed, late, gated).
 - [`eventually`](eventually/): polling assertions `Eventually`, `Within`, `PathExists`.
 - [`httptransport`](httptransport/): `RoundTripperFunc`; `WatchStreams` to close selected watch response bodies.
 - [`configtest`](configtest/) isolates environment variables by prefix in `Load`. Use `WriteSettings` for a temporary
   settings file, `FileLoader` for per-case overrides and `WithoutKubernetes` to disable cluster discovery.
-- [`testscheme`](testscheme/): scheme with built-ins, KubeVirt and the Sandbox, policy and
-  WorkloadCredential Go types used by Environments tests. Registration in the scheme does not imply
-  that those Agentplane types are served as Kubernetes resources.
-- [`jsonassert`](jsonassert/): JSON equality without number rounding.
+- [`metrics`](metrics/) collects OpenTelemetry measurements with a manual reader. Use `New` for injected meters and `Global` for process-wide instruments.
+- [`jsonassert`](jsonassert/): `RequireEqual` preserves number spelling. `SameValue` compares numeric values exactly.
+  Use `SameMarshaledValue` for Go values and `Decode` to reshape fixtures without rounding large IDs.
 - [`yamltest`](yamltest/): `JSONInput`, normalize JSON so yaml.v3 sees code points, not surrogate pairs.
 
 ## Per-service helpers used across services
@@ -110,7 +122,8 @@ here or in the owning service's `testing/`.
     [Workload registration helpers](../policy_controller/testing/workload_registrations.py) request credentials
     through PolicyService and play cert-manager using a throwaway CA.
 - [Environments fixtures](../environments/testing/README.md) cover production Python-launched peers, Runtime proxy
-  readiness, Sandbox record writes, watch inventories, and Go clients with Actions or Dispatcher permissions.
+  readiness, Sandbox record writes, watch inventories and Go clients with Actions or Dispatcher permissions.
+  [`testscheme`](../environments/testing/README.md#go-clients) is private to Environments.
 - [`sidecar_process`](../egress/testing/sidecar_process.py) launches the Go egress sidecar with HTTP readiness.
 - `session_dispatcher/testing/`
   - [`dispatcher_process.py`](../session_dispatcher/testing/dispatcher_process.py): Sessions + its Environments peer against
@@ -125,17 +138,9 @@ here or in the owning service's `testing/`.
   - [`sandbox_namespace.py`](../sandboxes/testing/sandbox_namespace.py): one test's namespace and the objects Sandbox
     readers find there.
   - [`identity.py`](../sandboxes/testing/identity.py): `SandboxIdentity` (namespace, name, UID).
-- `env/e2e/testing/`: runner launch and drive. [`launches.py`](../env/e2e/testing/launches.py) +
-  [`config.py`](../env/e2e/testing/config.py) (pinned-binary config), [`fixtures.py`](../env/e2e/testing/fixtures.py)
-  (harness-parametrized `model`/`endpoint`/`spec`), [`process.py`](../env/e2e/testing/process.py) /
-  [`process_fixtures.py`](../env/e2e/testing/process_fixtures.py) (runner subprocess, pid1 container),
-  [`gateway.py`](../env/e2e/testing/gateway.py) (Runner control listener client),
-  [`driver.py`](../env/e2e/testing/driver.py), [`events.py`](../env/e2e/testing/events.py) (Event assertions),
-  [`history_ingress.py`](../env/e2e/testing/history_ingress.py),
-  [`model_config.py`](../env/e2e/testing/model_config.py),
-  [`runtime_with_history.py`](../env/e2e/testing/runtime_with_history.py),
-  [`failure_journal.py`](../env/e2e/testing/failure_journal.py) (runner evidence on failure),
-  [`claude_transcript.py`](../env/e2e/testing/claude_transcript.py).
+- [Runner fixtures](../env/e2e/README.md#test-infrastructure) cover direct control, Go History ingress,
+  scripted models, restart and failure evidence. For tests of the Runtime proxy, use the
+  [Environments path](../env/e2e/README.md#tests-through-environments).
 - [`env/runtime/execution/testing/executor_companion.py`](../env/runtime/execution/testing/executor_companion.py):
   execution backends of the Runtime companion container.
 - `native/testing/`, `native/{claude,codex}/testing/`: [`model_endpoint.py`](../native/testing/model_endpoint.py)
@@ -147,7 +152,8 @@ here or in the owning service's `testing/`.
 - [Action Service fixtures](../action_service/testing/README.md) cover execution results, recording peers and
   choosing the MCP server for linkage, harness or OAuth tests.
 - Go:
-  - [`net/peertls/testing`](../net/peertls/testing/): short-lived mTLS CAs and leaves; most Go services' tests.
+  - [`net/peertls/testing`](../net/peertls/testing/): use `CA.Connect` for a gRPC connection,
+    `CA.IssueClientTLS` for service client settings, or `ClientTLS` to reuse an existing certificate.
   - [`identity/auth/testing`](../identity/auth/testing/): live Sandbox workload credentials on an envtest API server.
   - [`identity/credentials/testing`](../identity/credentials/testing/): plays the workload-identity issuer and
     cert-manager for requesters' tests.

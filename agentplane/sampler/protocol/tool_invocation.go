@@ -1,7 +1,6 @@
 package protocol
 
 import (
-	"slices"
 	"strings"
 )
 
@@ -14,20 +13,6 @@ type ToolInvocation struct {
 	Name         string       `json:"name"`
 	Input        string       `json:"input"`
 	SourceRecord int          `json:"source_record,omitempty"`
-}
-
-func FindToolCall(calls []ToolInvocation, callID string) (ToolInvocation, error) {
-	for _, call := range calls {
-		if call.CallID == callID {
-			return call, nil
-		}
-	}
-	return ToolInvocation{}, ErrMissing
-}
-
-// DeleteAnsweredCalls filters a freshly decoded slice in place, preserving call order.
-func DeleteAnsweredCalls(calls []ToolInvocation, answered map[string]bool) []ToolInvocation {
-	return slices.DeleteFunc(calls, func(call ToolInvocation) bool { return answered[call.CallID] })
 }
 
 // MatchesRecord checks a result against its native call. A result without

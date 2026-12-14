@@ -25,8 +25,7 @@ func TestCloseWaitersDoNotCancelSharedCleanup(t *testing.T) {
 	r, _, finishSetup := lifecycleTestBlockedSetup(t)
 	waitContext, stopWaiting := context.WithCancel(context.Background())
 	defer stopWaiting()
-	first := make(chan error, 1)
-	go func() { first <- r.Close(waitContext) }()
+	first := closeAsync(waitContext, r)
 	waitLifecycle(t, r, func() bool {
 		return environmentDesired(r).Mode == lifecycle.Closing
 	}, "local shutdown intent")
@@ -85,8 +84,7 @@ func TestCloseReportsExitedLifecycleEngine(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("lifecycle engine did not report its watch failure")
 	}
-	closed := make(chan error, 1)
-	go func() { closed <- r.Close(ctx) }()
+	closed := closeAsync(ctx, r)
 	select {
 	case err := <-closed:
 		if !errors.Is(err, failure) {

@@ -162,7 +162,8 @@ theorem inert_getNonProxyObj (a : Addr) : Inert (getNonProxyObj a : M W Obj) := 
 theorem inert_lookupProp (a : Addr) (key : PropertyKey) : Inert (lookupProp a key : M W (Option Property)) := by
   intro s
   unfold lookupProp
-  cases proxyLookup s a key <;> cases hostConstructorLookup s a key <;> rfl
+  cases proxyLookup s a key <;> cases hostConstructorLookup s a key <;>
+    cases findProp s s.objectCount a key <;> rfl
 
 theorem inert_readVar (env : Env) (x : Name) : Inert (readVar env x : M W Val) := by
   unfold readVar
@@ -399,8 +400,10 @@ theorem makeClassMethod_keeps (env : Env) (home : Addr) (key : PropertyKey) (aff
     (makeClassMethod env home key affix f s).Keeps base := by
   cases key with
   | str => exact makeFunc_keeps _ f hb _
-  | wellKnownSymbol => exact makeFunc_keeps _ f hb _
-  | symbol | registeredSymbol => exact (inert_unknown _).keeps hb
+  | symbol id =>
+    cases id with
+    | wellKnown => exact makeFunc_keeps _ f hb _
+    | registered | fresh => exact (inert_unknown _).keeps hb
 
 /-- A property defined on an object that `base` does not have. -/
 theorem defineOwn_keeps (a : Addr) (k : PropertyKey) (d : Desc) {base s : State W}

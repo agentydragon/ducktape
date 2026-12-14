@@ -11,8 +11,7 @@ theorem World.StableRead.readObservedRef_eq_pure {w : World} {ref value} (h : w.
     (plain : modeledRealmAddr? value.val = none) : (readObservedRef ref : M w Val) = pure value.val := by
   have raw : (readHostRef ref : M w Val) = pure value.val := by
     funext s
-    simp only [readHostRef, World.observeRef, h]
-    rfl
+    simp only [readHostRef, worldAnswer, World.observeRef, h]
   have noFunction : (value.val == .host IntrinsicName.functionPrototypeToString) = false := by
     cases h : (value.val == .host IntrinsicName.functionPrototypeToString)
     · rfl
@@ -114,18 +113,18 @@ def registryExpr (d : StableIntrinsic) (text : JSString) : Expr :=
   .callMethod (.prim (.globalRef d.binding.name) []) (.str d.property.key) [.str text]
 
 theorem hostCall_symbolFor {w : World} (this : Val) (text : JSString) :
-    (hostCall IntrinsicName.symbolFor this [.str text] : M w Val) = pure (.registeredSymbol text) := by
+    (hostCall IntrinsicName.symbolFor this [.str text] : M w Val) = pure (.symbol (.registered text)) := by
   simp only [hostCall, symbolFor]
   rfl
 
 /-- Through a premised `Symbol.for`, a call with a string literal is the registered symbol for that string, with no
-effects: the registry is not state (`Val.registeredSymbol`). -/
+effects: the registry is not state (`SymbolId.registered`). -/
 theorem evalRegistry_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (route : d.dispatched = true)
     (owner : modeledRealmAddr? (.host d.binding.identity.handle) = none) (value : modeledRealmAddr? d.property.value.val = none)
     (registry : d.property.value = .identity IntrinsicName.symbolFor) (text : JSString)
     (env : Env) (n : Nat) :
-    evalExpr (W := w) (n + 3) env (d.registryExpr text) = pure (.registeredSymbol text) := by
+    evalExpr (W := w) (n + 3) env (d.registryExpr text) = pure (.symbol (.registered text)) := by
   have binding := hw.1.readObservedRef_eq_pure owner
   change
     (readObservedRef (.binding d.binding.name) >>= fun base =>
