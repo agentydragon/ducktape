@@ -1,6 +1,9 @@
 // The CoreJS model against Node: every program the front end accepts must print the same and end the same way in both.
 //
-//   node differential.mjs [--count N] [--seed S] [--show]
+//   node differential.mjs [--count N] [--seed S] [--show] [--machine]
+//
+// `--machine` also runs every program on the frame-stack machine (`corejs --machine`). Its report, state hash
+// included, must be the evaluator's.
 //
 // Sources of programs:
 //   - `cases.mjs`, written by hand;
@@ -80,6 +83,7 @@ const count = Math.floor((requestedCount * (shard + 1)) / shards) - seedOffset;
 const firstSeed = option("seed", 1) + seedOffset;
 if (process.env.TEST_SHARD_STATUS_FILE) writeFileSync(process.env.TEST_SHARD_STATUS_FILE, "");
 const show = process.argv.includes("--show");
+const machine = process.argv.includes("--machine");
 const here = path.dirname(fileURLToPath(import.meta.url));
 const built = (name) => path.join(here, "../.lake/build/bin", name);
 const corejs = process.env.COREJS ?? built("corejs");
@@ -335,20 +339,30 @@ async function runNode(jobs) {
 }
 
 let modelSeconds = 0;
-/** What `corejs` (with `args`) answers for each of `lines`, one call. */
-function runCorejs(args, lines, label) {
-  if (lines.length === 0) return [];
-  const input = path.join(work, "programs.jsonl");
-  writeFileSync(input, lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
-  checkpoint(`CoreJS batch: ${label}`);
+/** What `corejs` (with `args`) answers for each line of `input`, one call. */
+function corejsAnswers(args, input, count) {
   const started = Date.now();
   const model = spawnSync(corejs, [...args, input], { encoding: "utf8", maxBuffer: 1 << 28 });
   modelSeconds += (Date.now() - started) / 1000;
   checkpoint(`CoreJS returned: ${model.status}`);
   assert.equal(model.status, 0, `corejs failed: ${model.stderr}`);
   const answers = model.stdout.trimEnd().split("\n");
-  assert.equal(answers.length, lines.length, "corejs did not answer every program");
+  assert.equal(answers.length, count, "corejs did not answer every program");
   return answers.map((answer) => JSON.parse(answer));
+}
+/** What `corejs` (with `args`) answers for each of `lines`; with `--machine`, the machine's, once checked. */
+function runCorejs(args, lines, label) {
+  if (lines.length === 0) return [];
+  const input = path.join(work, "programs.jsonl");
+  writeFileSync(input, lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
+  checkpoint(`CoreJS batch: ${label}`);
+  const answers = corejsAnswers(args, input, lines.length);
+  if (!machine) return answers;
+  const machineAnswers = corejsAnswers(["--machine", ...args], input, lines.length);
+  machineAnswers.forEach((answer, i) =>
+    assert.deepEqual(answer, answers[i], `the machine and the evaluator differ on ${JSON.stringify(lines[i])}`)
+  );
+  return machineAnswers;
 }
 /**
  * Sets `job.result` to what the model does in the world `job.node` recorded, for all `jobs`. A job with `ast` lowers

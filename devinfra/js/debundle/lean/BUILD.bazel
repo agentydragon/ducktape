@@ -3799,6 +3799,13 @@ executable_test(
 )
 
 lean_library(
+    name = "corejs_machine",
+    srcs = ["EsmSplit/CoreJS/Machine.lean"],
+    module_system = True,
+    deps = [":corejs_eval"],
+)
+
+lean_library(
     name = "corejs_run",
     srcs = ["EsmSplit/CoreJS/Run.lean"],
     module_system = True,
@@ -3807,6 +3814,7 @@ lean_library(
         ":corejs_eval",
         ":corejs_fragment",
         ":corejs_from_estree",
+        ":corejs_machine",
         ":corejs_runtime_ecmascript_premises",
         ":estree_units",
     ],

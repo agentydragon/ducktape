@@ -4,6 +4,7 @@ public import EsmSplit.CoreJS.Decode
 public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.Fragment
 public import EsmSplit.CoreJS.FromESTree
+public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 public import EsmSplit.ESTreeUnits
 
@@ -576,10 +577,20 @@ def report {W : World} (order : List String) (s : State W) (world : Replay)
         ("hostLeft", world.hostScripts.length),
         ("handed", s.world.handed.size), ("state", toString (hash (showState s)))]).compress
 
-private def runAndReport (fuel : Nat) (program : Program) (W : World) (status : W.σ → Replay) : String :=
+/-- Which evaluator runs a program: `Eval.lean`'s, or the frame-stack machine (`Machine.lean`). -/
+inductive Evaluator where
+  | bigStep
+  | machine
+
+def Evaluator.runProgram : Evaluator → (W : World) → Display → Nat → Program → Res W Unit
+  | .bigStep => CoreJS.runProgram
+  | .machine => Machine.runProgram
+
+private def runAndReport (evaluator : Evaluator) (fuel : Nat) (program : Program) (W : World)
+    (status : W.σ → Replay) : String :=
   let order := program.evalOrder
   let finish (s : State W) := report order s (status s.world.state)
-  match runProgram W [] fuel program with
+  match evaluator.runProgram W [] fuel program with
   | .ok () s => finish s "normal" ""
   | .throw v s => finish s "throw" (describe s v)
   | .unknown why s => finish s "unknown" why.message
@@ -588,7 +599,7 @@ private def runAndReport (fuel : Nat) (program : Program) (W : World) (status : 
 
 def runLine (fuel : Nat) (line : String)
     (decode : Json → Scripts → Except String Program := fun j _ => Decode.program j)
-    (runtime : Option World := none) : String :=
+    (runtime : Option World := none) (evaluator : Evaluator := .bigStep) : String :=
   let malformed (msg : String) :=
     let state := initialState (replay [] []) 0 []
     report [] state state.world.state "malformed" msg
@@ -604,12 +615,12 @@ def runLine (fuel : Nat) (line : String)
     | some W =>
       if calls.isEmpty && scripts.isEmpty && refs.isEmpty && hostScripts.isEmpty &&
           hostTypes.isEmpty && hostInObjects.isEmpty && hostIn.isEmpty then
-        runAndReport fuel program (HostPremises.ecmascript.specialize W) (fun _ => { left := [] })
+        runAndReport evaluator fuel program (HostPremises.ecmascript.specialize W) (fun _ => { left := [] })
       else malformed "a standalone runtime cannot use a recording"
     | none =>
       let recorded := HostPremises.ecmascript.specialize
         (replay calls scripts refs hostScripts hostTypes hostInObjects hostIn)
-      runAndReport fuel program recorded (id (α := Replay))
+      runAndReport evaluator fuel program recorded (id (α := Replay))
 
 def strings (names : List String) : Json :=
   Json.arr (names.toArray.map Json.str)
@@ -656,7 +667,7 @@ def checkFootprints (program : Program) (lines : List String) : Except String St
           [("checked", checked), ("opaque", opaques), ("failed", failed),
             ("problems", Json.arr (problems.map Json.str))]).compress
 
-def main (args : List String) : IO UInt32 := do
+def main (args : List String) (evaluator : Evaluator := .bigStep) : IO UInt32 := do
   match args with
   | ["--host-names"] =>
     let ownStringNames (o : Obj) := strings (o.props.filterMap fun (k, _) => k.string?)
@@ -700,11 +711,11 @@ def main (args : List String) : IO UInt32 := do
   | [file] | [file, "--fuel", _] =>
     let fuel := (args[2]?.bind String.toNat?).getD 100000
     for line in (← IO.FS.lines file) do
-      IO.println (runLine fuel line)
+      IO.println (runLine fuel line (evaluator := evaluator))
     pure 0
   | _ =>
     IO.eprintln
-        "usage: corejs programs.jsonl [--fuel N] | corejs --ast dumps.jsonl | corejs --host-names | corejs --footprints program.json footprints.jsonl"
+        "usage: corejs [--machine] programs.jsonl [--fuel N] | corejs [--machine] --ast dumps.jsonl | corejs --host-names | corejs --footprints program.json footprints.jsonl"
     pure 2
 
 end CoreJS
