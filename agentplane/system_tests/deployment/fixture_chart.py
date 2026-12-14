@@ -360,6 +360,9 @@ def central_sampler_props(
     models: Sequence[Route], *, executor_reconnect_timeout_seconds: int | None = None
 ) -> CentralSamplerProps:
     return CentralSamplerProps(
+        keep_http_bodies_after_export=False,
+        http_body_gc_batch_size=64,
+        http_body_gc_interval_s=60,
         admin_service_callers=(GATEWAY_SESSIONS_URI,),
         actions=ActionsConfig(
             target=ACTIONS_SERVICE.authority,
@@ -453,6 +456,9 @@ def environment(
         runtime_catalog=runtime_catalog(routes),
         settle_deltas=True,
         central_sampler=central_sampler,
+        history_http_body_retention="7d" if central_sampler is not None else None,
+        history_http_body_gc_batch_size=1000 if central_sampler is not None else None,
+        history_http_body_gc_interval_s=60 if central_sampler is not None else None,
         llm_ingress=LlmIngressProps(
             litellm_key_secret_name=_LITELLM_KEY_SECRET, models=model_configs(routes), codex_routes=routes.codex
         ),

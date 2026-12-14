@@ -116,7 +116,6 @@ storage code it would retire. Keeping the stopgap is an available outcome.
 
 The [architecture review](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
 leaves long-term journal ownership open. The append experiment preserves today's event contract.
-Making HTTP capture optional changes that contract and needs a separate rollout.
 
 ### Avoid writing History events twice
 
@@ -140,18 +139,11 @@ and is outside the native delta kinds that History settles.
 
 ### Make raw HTTP capture optional
 
-**Proposal.** Give the sampler and History independent settings for raw HTTP request and response bodies.
-Each setting covers all routes for Responses (Lite and standard), Anthropic Messages and Chat
-Completions, including retries and supported compaction calls. These settings do not govern
-native harness frames, the rest of the Session journal or provider-side `store`.
-
-| Service | Setting              | Effect                                                                                                                              |
-| ------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Sampler | Keep after export    | Preserve a local diagnostic copy until purge or Session deletion, regardless of History's policy.                                   |
-| Sampler | Release after export | Keep pending bytes until History acknowledges them, then promptly delete the local copy.                                            |
-| History | None                 | Commit the event and the decision to discard the body without storing its bytes.                                                    |
-| History | Duration             | Set an absolute expiry from capture time. Skip already expired bodies, stop serving at expiry and reclaim space in bounded batches. |
-| History | Indefinite           | Keep the body until explicit purge or Session deletion.                                                                             |
+The [Sampler capture settings](../sampler/README.md#provider-http-diagnostics) and
+[History retention window](../history_service/README.md#runner-ingress) apply across provider
+APIs. Native harness frames, request recipes and provider-side `store` are separate decisions.
+For staging, first roll out readers and writers, then enable release after handoff and a
+seven-day window from capture. Verify new traffic before scheduling any historical work.
 
 For normal production, propose **release after export** in the sampler and **none** in History.
 When both choices are explicit, the deployment can skip capture at the source and save both
@@ -165,46 +157,31 @@ The sampler can hold pending bytes longer during an outage, or keep them indefin
 configured to do so. These two settings alone cannot guarantee a deletion deadline across
 both stores.
 
-#### What crosses the service boundary
+#### Deferred historical conversion
 
-Today the [request recipe](../sampler/internal/sessionstore/provider_request.go) reconstructs
-equivalent JSON from shared content. Keep it for continuation and inspection. Avoid introducing
-a full request snapshot per call. The existing duplication starts with raw response chunks
-recorded as `provider_wire/received` and copied to History in the journal.
+New `provider_wire/received` records contain binary HTTP reads. Enabling retention does
+not scan inline records. Plan a separate maintenance run for old ordinary rows, packed
+blocks and detached copies. Check disk and WAL archive headroom and physical replica lag.
+Start with a dry run, measure replacement bytes and WAL on a canary, and bound each
+resumable batch. Stop if archiving or replication falls behind.
 
-Store optional bytes separately from immutable events in each database. Keep a stable reference
-with the Session, attempt, direction, fragment order, capture time and digest. Transfer captured
-bytes alongside the referenced event. This lets each service remove its copy without rewriting
-a mixed compressed block, leaving cursor gaps or changing a replayed event. Preserve Session
-authorization for diagnostic reads. Distinguish never captured, incomplete, handed off,
-discarded and expired data. [FollowEvents](../sampler/api/sampler_admin.proto) should still
-serve the local journal during a History outage.
-
-#### When the sampler can release bytes
-
-1. Commit a pending body and its reference together in the sampler. Keep serving turns during
-   a History outage and retry export independently. Monitor pending bytes and oldest pending age.
-2. In [History append](../history_service/internal/storage/store.go), commit the reference and
-   either the body or the decision to discard it in the same transaction as cursor advancement.
-   Pin the decision on first acceptance. Replaying the same event cannot extend expiry or
-   resurrect discarded bytes. Reject conflicting content.
-3. Extend the [ingress contract](../history_service/api/ingress/session_ingress.proto) so the
-   intended destination confirms this guarantee for the acknowledged prefix. With release
-   enabled, record that progress durably and start bounded cleanup immediately. A lost reply
-   leaves bytes pending until reconnect confirms the committed prefix. A newer acknowledgement
-   can cover a concurrent exporter's writes. Never release on send or on an acknowledgement
-   from an older receiver that only promises journal delivery.
-4. Keep the [existing export checkpoint](../sampler/historyexport/exporter.go) for complete
-   snapshots. It advances only after the stream succeeds and the announced metadata is covered.
-   Waiting for that checkpoint alone can strand bodies during a long backlog. A restart between
-   acknowledgement and cleanup must resume cleanup without waiting for another model turn.
+- Release Sampler copies only after confirming handoff to the intended History destination.
+  Keep pending reads available for retry even for inactive Sessions.
+- In History, apply the current window from original capture time. Skip re-encoding expired
+  bytes. For a surviving JSON record, gather all fragments of one read in order, verify the
+  original digests, then decode its base64 once. A split inside the base64 string need not
+  become a storage boundary. Preserve cursor reads, source links and replay checks. Flag
+  incomplete or inconsistent records for review.
+- Verify both inventories, including skipped ranges. Once no legacy records depend on them,
+  remove temporary conversion tools, compatibility paths and obsolete schema. Keep a
+  compatible restore image for older backups.
 
 If History is restored behind the released prefix, replay the immutable events and report
 unavailable diagnostics explicitly. A missing body must never cause a provider or tool call
 to run again. Define backup retention and check expiry on restore. A change of destination
 cannot inherit another receiver's acknowledgement.
 
-#### Checks before enabling release
+#### Rollout checks
 
 - Exercise both sampler choices with all three History policies. Include lost acknowledgements,
   concurrent exporters, partial batches, restart, expiry during an active Session, an outage
@@ -217,9 +194,9 @@ cannot inherit another receiver's acknowledgement.
 - With no raw bytes available, verify context reconstruction, signed or encrypted items, partial
   tool calls, compaction, aggregate usage and crash recovery. Preserve effect outcomes, progress
   and source links. Exercise malformed streams and incomplete SSE tails.
-- Today's [evidence contract](../sampler/SPEC.md#evidence-and-continuation) promises received
-  bytes. Deploy readers and receivers that understand the new contract before changing writers.
-  Keep existing evidence readable. Any historical purge requires a separate decision.
+- Check the [evidence contract](../sampler/SPEC.md#evidence-and-continuation) across a
+  rolling deployment. Verify binary and older JSON records, pending bytes and oldest
+  pending age, handoff after a restart, and expiry during continued use.
 
 ### Remove redundant response capture
 
@@ -251,14 +228,8 @@ compaction and continuation passed for OpenAI and Anthropic.
 See the [staging cutover evidence](https://github.com/agentydragon/ducktape/blob/9860064cb82ba09a55442f3af8e7a9d8e629412a/agentplane/debug/2026_11_12_sampler_audit_dedup.md)
 and the [current Sampler and History baselines](../postgres/migrate/README.md#sampler-and-history-baselines).
 
-For historical or explicitly captured exchanges, test a lossless encoding for [wire bytes](../sampler/protocol/evidence.go).
-Recover the original bytes from canonical base64 wrappers before compressing a block. Restore
-the identical wrapper and frame on read. Keep unrecognized or fragmented wrappers verbatim.
-Version the encoding, bound both decoded sizes and deploy readers first. Measure each journal
-separately because History groups by kind and the sampler packs consecutive events.
-
 **TODO** After limited retention is in use, measure the space taken by `sampler_http_body` and
-`session_http_body`. If it remains substantial, compare per-row PostgreSQL compression with
+`session_http_body`. If it remains substantial, compare per-fragment zstd with
 compressing bounded groups of fragments from the same HTTP response. Check the cost of reading
 one fragment, releasing an acknowledged prefix and expiring old fragments independently.
 
@@ -369,8 +340,8 @@ required current value before that target expires. Subscription/inbox lifetimes 
 
 ## Suggested order
 
-1. Review a concrete retention/reference design for sampler response evidence and remove redundant
-   aggregate stream capture. This can land independently of the conversation redesign.
+1. Verify handoff and expiry on new traffic before scheduling any historical rewrite. Review
+   redundant parsed response evidence independently of the conversation redesign.
 2. Prototype shared message/tool-output bodies across History's native, semantic and projected
    representations; measure savings and specify their owner and read/retention behavior.
 3. Evaluate projection key/chunk/revision compaction and webhook storage independently, using the
