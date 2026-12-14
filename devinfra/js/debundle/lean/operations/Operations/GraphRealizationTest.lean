@@ -92,7 +92,40 @@ private def test (root : System.FilePath) : IO Unit := do
       unless why.contains "requested display" && !(← (root / "stale-spelling").pathExists) do
         throw (IO.userError s!"expected a display refusal before promotion, got {why}")
 
+private def nested (root : System.FilePath) (label params : String) : IO Unit := do
+  let target := "sub/factory.mjs"
+  let input ← IO.ofExcept (add {} entry
+    ("const seed = 7; function make(" ++ params ++ ") { return function () { return seed; }; } export const read = make();"))
+  let move : Operation := .move ⟨entry, target, [0, 1], .exact []⟩
+  let ops := [move, .rename ⟨target, "seed", "initial"⟩]
+  match start : GraphState.init [] entry input with
+  | .error why => throw (IO.userError why)
+  | .ok initial =>
+    match accepted : applyAll (fun s op => GraphState.apply s op []) initial ops with
+    | .error why => throw (IO.userError (toString why))
+    | .ok final =>
+      let ⟨tree, checked⟩ ← IO.ofExcept (← stage root label input initial final final)
+      have _realized : Realized input initial final ops tree := checked.down.strict start accepted
+      if !params.isEmpty then return
+      -- At the factory slot alone, even the unrenamed syntax restores
+      -- to the right identity. It must still fail the forward check.
+      let moved ← IO.ofExcept ((initial.apply move []).mapError (·.reason))
+      let ⟨stale, _⟩ ← IO.ofExcept (← stage root "before-rename" input initial moved moved)
+      let some file := stale.files.get? target | throw (IO.userError "missing moved factory")
+      let physical ← IO.ofExcept (ESTreeUnits.nodes file)
+      let logical ← IO.ofExcept (ESTreeUnits.nodes (restore final target file))
+      let .error why := locate initial final target physical logical
+          (CoreJS.LinkedInput.executableSlots physical) 1 1 |
+        throw (IO.userError "accepted stale nested capture")
+      unless why.contains "requested display" do throw (IO.userError why)
+
+private def suite (root : System.FilePath) : IO Unit := do
+  test root
+  nested root "nested" ""
+  -- Same spelling, but the nested function now captures a parameter.
+  nested root "shadow" "seed"
+
 end EsmSplit.Approaches.Operations.GraphRealization
 
 public def main : IO Unit :=
-  IO.FS.withTempDir EsmSplit.Approaches.Operations.GraphRealization.test
+  IO.FS.withTempDir EsmSplit.Approaches.Operations.GraphRealization.suite
