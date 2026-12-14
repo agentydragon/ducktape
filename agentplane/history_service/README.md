@@ -79,11 +79,10 @@ History committed the retention decision through the acknowledged cursor. Set
 minutes, hours or days such as `24h` or `7d`. Omission retains digest-bearing bodies indefinitely
 and leaves older boundaries without a digest inline. See the [sampler policy matrix](../sampler/README.md#provider-http-diagnostics).
 
-History stores each new detached fragment in its own zstd frame. For a complete canonical
-Sampler wrapper it compresses the binary bytes. Otherwise it compresses the fragment verbatim.
-Reads reconstruct the original payload and check the journal SHA-256. Follow uses the original
-byte count for pagination. A NULL count identifies an older uncompressed row. Adding the
-column leaves existing data in place.
+History stores each new detached fragment as one standard zstd frame. The `payload_format`
+column identifies `zstd` or the older uncompressed `identity` representation. History preserves
+the exact bytes and media type sent by Sampler. Reads verify the journal SHA-256. Follow uses
+the original byte count for pagination. Adding the columns leaves existing data in place.
 
 The first successful append fixes each fragment's deadline. A duration runs from the event's
 capture time. History discards bodies that arrive late or without a capture timestamp under a

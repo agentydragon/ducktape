@@ -1026,15 +1026,16 @@ func TestCentralSamplerHTTPBodiesRehydrateAndExpireWithoutChangingJournalReferen
 		t.Fatalf("retained HTTP bodies = %d, want 1", count)
 	}
 	var storedPayload []byte
+	var format httpbody.Format
 	var originalBytes int
-	if err := store.db.QueryRowContext(t.Context(), `SELECT payload, original_bytes FROM session_http_body WHERE session_id=$1 AND cursor=1`, sessionID).
-		Scan(&storedPayload, &originalBytes); err != nil {
+	if err := store.db.QueryRowContext(t.Context(), `SELECT payload, payload_format, original_bytes FROM session_http_body WHERE session_id=$1 AND cursor=1`, sessionID).
+		Scan(&storedPayload, &format, &originalBytes); err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Equal(storedPayload, payload) || len(storedPayload) >= len(payload) || originalBytes != len(payload) {
+	if format != httpbody.Zstd || bytes.Equal(storedPayload, payload) || len(storedPayload) >= len(payload) || originalBytes != len(payload) {
 		t.Fatalf("stored HTTP body is not compressed with its original size: stored=%d original_bytes=%d input=%d", len(storedPayload), originalBytes, len(payload))
 	}
-	decoded, err := httpbody.Decode(storedPayload, originalBytes)
+	decoded, err := httpbody.Decode(storedPayload, format, originalBytes)
 	if err != nil || !bytes.Equal(decoded, payload) {
 		t.Fatalf("stored canonical JSON body did not decode exactly: err=%v", err)
 	}
@@ -1055,12 +1056,13 @@ func TestCentralSamplerHTTPBodiesRehydrateAndExpireWithoutChangingJournalReferen
 		t.Fatalf("compressed body replay: %v", err)
 	}
 	var replayPayload []byte
+	var replayFormat httpbody.Format
 	var replayOriginalBytes int
-	if err := store.db.QueryRowContext(t.Context(), `SELECT payload, original_bytes FROM session_http_body WHERE session_id=$1 AND cursor=1`, sessionID).
-		Scan(&replayPayload, &replayOriginalBytes); err != nil {
+	if err := store.db.QueryRowContext(t.Context(), `SELECT payload, payload_format, original_bytes FROM session_http_body WHERE session_id=$1 AND cursor=1`, sessionID).
+		Scan(&replayPayload, &replayFormat, &replayOriginalBytes); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(replayPayload, storedPayload) || replayOriginalBytes != originalBytes {
+	if replayFormat != format || !bytes.Equal(replayPayload, storedPayload) || replayOriginalBytes != originalBytes {
 		t.Fatal("replay rewrote the compressed HTTP body")
 	}
 	if _, err := store.WithReadScope(OwnedByIdentity(Identity{Name: "other", UID: "other-uid"})).
@@ -1268,7 +1270,7 @@ func TestHTTPBodyFollowBudgetAndDigest(t *testing.T) {
 	second := samplerHTTPBodyEntry(2, body, true, time.Now())
 	appendEntries(t, store, id, first, second)
 	// Model a pre-codec row: its bytes are raw and original_bytes was not present.
-	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body SET payload=$3, original_bytes=NULL WHERE session_id=$1 AND cursor=$2`, id, 1, body); err != nil {
+	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body SET payload=$3, payload_format='identity', original_bytes=NULL WHERE session_id=$1 AND cursor=$2`, id, 1, body); err != nil {
 		t.Fatal(err)
 	}
 	page := followPage(t, store, id, 0)

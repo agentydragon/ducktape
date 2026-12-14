@@ -168,10 +168,10 @@ func (s *Store) storeHTTPBody(ctx context.Context, tx *sql.Tx, sessionID uuid.UU
 		return fmt.Errorf("encode retained HTTP body at %d: %w", entry.GetCursor(), err)
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO session_http_body
-		(session_id, cursor, payload, original_bytes, captured_at, expires_at)
-		SELECT $1, $2, $3, $4, $5::timestamptz, $6::timestamptz
+		(session_id, cursor, payload, original_bytes, captured_at, expires_at, payload_format)
+		SELECT $1, $2, $3, $4, $5::timestamptz, $6::timestamptz, $7
 		WHERE $6::timestamptz IS NULL OR $6::timestamptz > statement_timestamp()`,
-		sessionID, entry.GetCursor(), storedPayload, len(payload), captureTime, expiresAt)
+		sessionID, entry.GetCursor(), storedPayload, len(payload), captureTime, expiresAt, httpbody.Zstd)
 	return err
 }
 
@@ -218,7 +218,7 @@ func rehydrateHTTPBodies(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, e
 	if len(cursors) == 0 {
 		return nil
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT cursor, payload, COALESCE(original_bytes, 0) FROM session_http_body
+	rows, err := tx.QueryContext(ctx, `SELECT cursor, payload, payload_format, COALESCE(original_bytes, 0) FROM session_http_body
 		WHERE session_id=$1 AND cursor=ANY($2) AND (expires_at IS NULL OR expires_at > statement_timestamp())`,
 		sessionID, pq.Array(cursors))
 	if err != nil {
@@ -228,15 +228,16 @@ func rehydrateHTTPBodies(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, e
 	for rows.Next() {
 		var cursor uint64
 		var storedPayload []byte
+		var format httpbody.Format
 		var originalBytes int
-		if err := rows.Scan(&cursor, &storedPayload, &originalBytes); err != nil {
+		if err := rows.Scan(&cursor, &storedPayload, &format, &originalBytes); err != nil {
 			return err
 		}
 		boundary := byCursor[cursor]
 		if boundary == nil {
 			return fmt.Errorf("retained HTTP body has no journal reference at cursor %d", cursor)
 		}
-		payload, err := httpbody.Decode(storedPayload, originalBytes)
+		payload, err := httpbody.Decode(storedPayload, format, originalBytes)
 		if err != nil {
 			return fmt.Errorf("decode retained HTTP body at cursor %d: %w", cursor, err)
 		}
