@@ -322,6 +322,11 @@ a visible gap in the transcript, or let the operator choose? This remains open.
 
 ### UI, replication and optional components
 
+For smaller installations, consider shipping several components in one binary and
+letting operators disable unused ones in configuration. Check what a disabled component
+still costs. For example, can an installation that only hosts native Sessions start
+without the central sampler's database or provider credentials?
+
 An operator app outage should leave unrelated work running. App components can share
 a process with control plane services where that fits. For example, serving the frontend
 from an existing service need not make Session execution depend on serving web requests.
