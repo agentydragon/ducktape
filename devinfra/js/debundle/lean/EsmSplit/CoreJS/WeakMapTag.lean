@@ -13,7 +13,7 @@ An absent result excludes even accessors returning undefined at all three
 levels. No descriptor value is needed for a present result. -/
 @[expose] def FunctionTagResult (s : State W) (name : String) (present : Bool) : Prop :=
   ∃ host own fn root, W.hostObject name = some host ∧ host.identity = name ∧
-    host.htmlDda = false ∧ intrinsicType? name = some .function ∧ host.ownFunctionTag = some own ∧
+    host.htmlDda = false ∧ knownHostFunction W name = true ∧ host.ownFunctionTag = some own ∧
     s.objAt functionProto = some fn ∧ fn.proxy = none ∧ fn.proto = some objectProto ∧
     s.objAt objectProto = some root ∧ root.proxy = none ∧ root.proto = none ∧
     (present = false ↔ own = false ∧ fn.props.lookup (.symbol (.wellKnown .toStringTag)) = none ∧

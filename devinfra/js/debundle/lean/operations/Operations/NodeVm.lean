@@ -35,7 +35,7 @@ def withVmConstructors (base : World) (measured : List VmConstructor) : World :=
     hostTypeof := fun name =>
       if measured.any (fun c => c.identity == name) then some "function" else base.hostTypeof name
     hostObject := fun name =>
-      if measured.any (fun c => c.identity == name) then some { identity := name } else base.hostObject name }
+      if measured.any (fun c => c.identity == name) then some { identity := name, observedConstructor := true } else base.hostObject name }
 
 structure MethodTag where
   own : Bool

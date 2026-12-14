@@ -1935,3 +1935,27 @@ test("a changed constructor, getter or prototype cannot stand in for the measure
   assert.equal(api.changed, true);
   assert.equal(move(file, observations.deployment, 1, vmFlags).verdict.reference.end, "stopped");
 });
+
+test("Object returns the measured DataView constructor after evaluating all arguments", async () => {
+  const file = input(`
+    const saved = globalThis.DataView;
+    let effects = 0;
+    const converted = Object(saved, ++effects);
+    if (converted !== saved || converted !== globalThis.DataView || effects !== 1) throw 1;
+    export const kind = typeof converted;
+  `);
+  const { api, observations } = await entryGraph(file, { observe: observeDataView });
+  assert.equal(api.kind, "function");
+  const { entry, verdict } = move(file, observations.deployment, 0, vmFlags);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal((await entryGraph(entry, { observe: observeDataView })).api.kind, api.kind);
+  for (const [expr, reason] of [
+    ["Symbol.toStringTag in ctor", "a symbol property of host value %DataView%"],
+    ["Function.prototype.toString.call(ctor)", unsupported],
+    ["ctor()", "unimplemented host function %DataView%"],
+    ["new ctor()", "unimplemented host constructor %DataView%"],
+  ]) {
+    const file = input(`const ctor = Object(globalThis.DataView); ${expr};`);
+    assert.equal(move(file, observations.deployment, 1, vmFlags).verdict.reference.reason, reason);
+  }
+});

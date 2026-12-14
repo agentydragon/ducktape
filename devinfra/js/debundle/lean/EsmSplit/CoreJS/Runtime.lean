@@ -36,7 +36,7 @@ All arguments have already run. No conversion hooks, getters or prototype
 lookups occur. In addition to the callable cases, recognize live ordinary
 objects and strict arguments by kind. Construction has a separate dispatcher. -/
 def objectIdentityEligible (s : State W) : Val → Bool
-  | .host name => intrinsicType? name == some .function
+  | .host name => knownHostFunction W name
   | .obj a => (s.objAt a).any fun o =>
       o.proxy.isNone && (o.code.isSome || o.kind == .ordinary || o.strictArguments)
   | _ => false

@@ -125,6 +125,9 @@ structure HostObjectIdentity where
   effects before its Get of @@toStringTag. Presence alone cannot supply
   this observation. -/
   builtinFunctionTag : Bool := false
+  /-- Explicit original constructor identity, independent of any tag or
+  native source measurement. A typeof answer alone cannot set this. -/
+  observedConstructor : Bool := false
 
 /-- An allocated ordinary Error. Only an explicit string creates an own message. -/
 structure ErrorInstance where

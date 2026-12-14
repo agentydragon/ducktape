@@ -14,7 +14,7 @@ kind or the strict arguments slot. A primitive, dangling address or
 unclassified host handle cannot supply this evidence. -/
 theorem objectIdentityEligible_iff (s : State W) (arg : Val) :
     objectIdentityEligible s arg = true ↔
-      (∃ name, arg = .host name ∧ intrinsicType? name = some .function) ∨
+      (∃ name, arg = .host name ∧ knownHostFunction W name = true) ∨
       (∃ a o, arg = .obj a ∧ s.objAt a = some o ∧ o.proxy = none ∧
         ((o.code.isSome = true ∨ o.kind = .ordinary) ∨ o.strictArguments = true)) := by
   cases arg with
@@ -143,12 +143,22 @@ theorem object_defineProperty (s : State W) (n : Nat) (this : Val) (rest : List 
     simp [strictEq, known, classified]
     rfl
   · rw [callFn_object]
-    simp [objectIdentityEligible, known]
+    simp [objectIdentityEligible, knownHostFunction, known]
+
+/-- An explicitly identified host constructor is already an object.
+All argument evaluation precedes this call, which leaves the state intact. -/
+theorem callFn_object_observedConstructor (s : State W) (n : Nat) (this : Val) (rest : List Val)
+    {name : String} {host : HostObjectIdentity}
+    (found : W.hostObject name = some host) (original : host.identity = name)
+    (ordinary : host.htmlDda = false) (measured : host.observedConstructor = true) :
+    callFn (n + 1) (.host IntrinsicName.object) this (.host name :: rest) s = .ok (.host name) s := by
+  rw [callFn_object]
+  simp [objectIdentityEligible, knownHostFunction, found, original, ordinary, measured]
 
 /-- Even a world that reports "function" for an unclassified handle must
 still answer the Object call. Keep the receiver and all evaluated arguments. -/
 theorem callFn_object_unclassified (s : State W) (n : Nat) (this : Val) (rest : List Val)
-    {name : String} (unknown : intrinsicType? name = none) :
+    {name : String} (unknown : knownHostFunction W name = false) :
     callFn (n + 1) (.host IntrinsicName.object) this (.host name :: rest) s =
       (do
         let receiver ← toW this

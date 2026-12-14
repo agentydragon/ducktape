@@ -81,12 +81,19 @@ def observedHostProperty (owner key : String) : Bool :=
     (owner == IntrinsicName.symbol && (key == "for" || key == "keyFor")) ||
     ((hostNamespaces.lookup (if owner == IntrinsicName.math then "Math" else owner)).getD []).contains key
 
+/-- A constructor outside the static catalog needs a matching explicit
+identity. Neither an alias row nor an opaque typeof observation suffices. -/
+def knownHostFunction (w : World) (name : String) : Bool :=
+  intrinsicType? name == some .function ||
+    (w.hostObject name).any fun host =>
+      host.identity == name && !host.htmlDda && host.observedConstructor
+
 /-- OrdinaryHasProperty on an observed callable. Check the host's own
 descriptor and both live prototype objects. No Get of the tag occurs, so
 an accessor and a data property holding undefined both count as present. -/
 def functionTag? (s : State W) (name : String) : Option Bool := do
   let host ← W.hostObject name
-  guard (host.identity == name && !host.htmlDda && intrinsicType? name == some .function)
+  guard (host.identity == name && !host.htmlDda && knownHostFunction W name)
   let own ← host.ownFunctionTag
   let fn ← s.objAt functionProto
   let root ← s.objAt objectProto
