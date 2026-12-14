@@ -13,7 +13,7 @@ import (
 
 // Appender is the part of the Session Dispatcher's API a source uses to record an event.
 type Appender interface {
-	AppendMailboxEvent(ctx context.Context, in *dispatcherpb.AppendMailboxEventRequest, opts ...grpc.CallOption) (*dispatcherpb.AppendMailboxEventResponse, error)
+	AppendMailboxEntry(ctx context.Context, in *dispatcherpb.AppendMailboxEntryRequest, opts ...grpc.CallOption) (*dispatcherpb.AppendMailboxEntryResponse, error)
 }
 
 // Event is a provider event to record in one Session's mailbox.
@@ -30,12 +30,12 @@ type Event struct {
 
 // Append records the event in the Session's mailbox.
 func Append(ctx context.Context, appender Appender, sessionID string, event Event) error {
-	_, err := appender.AppendMailboxEvent(ctx, &dispatcherpb.AppendMailboxEventRequest{
+	_, err := appender.AppendMailboxEntry(ctx, &dispatcherpb.AppendMailboxEntryRequest{
 		SessionId: sessionID,
-		Event: &dispatcherpb.MailboxEvent{
+		Content: &dispatcherpb.AppendMailboxEntryRequest_Event{Event: &dispatcherpb.MailboxEvent{
 			Provider: event.Provider, SourceEventKey: event.SourceEventKey,
 			SubscriptionIds: []string{event.SubscriptionID.String()}, Payload: event.Payload,
-		},
+		}},
 	})
 	transaction.RecordRPCCode(ctx, transaction.RPCCodeFromGRPC(status.Code(err)))
 	return err

@@ -27,7 +27,7 @@ type mailboxServer struct {
 	status func(*dispatcherpb.GetMailboxStatusRequest) (*dispatcherpb.MailboxStatus, error)
 	read   func(*dispatcherpb.ReadMailboxRequest) (*dispatcherpb.ReadMailboxResponse, error)
 	ack    func(*dispatcherpb.AcknowledgeMailboxRequest) (*dispatcherpb.Mailbox, error)
-	send   func(*dispatcherpb.AppendMailboxMessageRequest) (*dispatcherpb.MailboxEntry, error)
+	send   func(*dispatcherpb.AppendMailboxEntryRequest) (*dispatcherpb.MailboxEntry, error)
 	lookup func(*dispatcherpb.GetMailboxMessageRequest) (*dispatcherpb.MailboxSentMessage, error)
 
 	unaryLog
@@ -47,9 +47,9 @@ func (s *mailboxServer) AcknowledgeMailbox(_ context.Context, request *dispatche
 	return &dispatcherpb.AcknowledgeMailboxResponse{Mailbox: mailbox}, err
 }
 
-func (s *mailboxServer) AppendMailboxMessage(_ context.Context, request *dispatcherpb.AppendMailboxMessageRequest) (*dispatcherpb.AppendMailboxMessageResponse, error) {
+func (s *mailboxServer) AppendMailboxEntry(_ context.Context, request *dispatcherpb.AppendMailboxEntryRequest) (*dispatcherpb.AppendMailboxEntryResponse, error) {
 	entry, err := s.send(request)
-	return &dispatcherpb.AppendMailboxMessageResponse{Entry: entry}, err
+	return &dispatcherpb.AppendMailboxEntryResponse{Entry: entry}, err
 }
 
 func (s *mailboxServer) GetMailboxMessage(_ context.Context, request *dispatcherpb.GetMailboxMessageRequest) (*dispatcherpb.GetMailboxMessageResponse, error) {
@@ -165,7 +165,7 @@ func acceptedEntry() *dispatcherpb.MailboxEntry {
 // messaging is a servicer whose send answers with entry, or fails with err.
 func messaging(entry *dispatcherpb.MailboxEntry, err error) *mailboxServer {
 	return &mailboxServer{
-		send: func(*dispatcherpb.AppendMailboxMessageRequest) (*dispatcherpb.MailboxEntry, error) { return entry, err },
+		send: func(*dispatcherpb.AppendMailboxEntryRequest) (*dispatcherpb.MailboxEntry, error) { return entry, err },
 	}
 }
 
@@ -176,15 +176,15 @@ func sendArgs(extra ...string) []string {
 func TestSendAMessageFromThisSession(t *testing.T) {
 	servicer := messaging(acceptedEntry(), nil)
 	code, stdout, stderr := invoke(serveMailbox(t, servicer), sendArgs("--body", "Please review the change.", "--json")...)
-	sent := received[*dispatcherpb.AppendMailboxMessageRequest](&servicer.unaryLog)
+	sent := received[*dispatcherpb.AppendMailboxEntryRequest](&servicer.unaryLog)
 	if code != 0 || len(sent) != 1 || decodeObject(t, stdout)["message"].(map[string]any)["messageId"] != sentMessageID {
 		t.Fatalf("exit %d, %d sends, stdout %q, stderr %q", code, len(sent), stdout, stderr)
 	}
-	want := &dispatcherpb.AppendMailboxMessageRequest{
+	want := &dispatcherpb.AppendMailboxEntryRequest{
 		SessionId: "test-recipient-session",
-		Message: &dispatcherpb.MailboxMessage{
+		Content: &dispatcherpb.AppendMailboxEntryRequest_Message{Message: &dispatcherpb.MailboxMessage{
 			IdempotencyKey: sent[0].GetMessage().GetIdempotencyKey(), Body: "Please review the change.", FromSession: proto.String("test-session"),
-		},
+		}},
 	}
 	if !proto.Equal(sent[0], want) {
 		t.Errorf("sent %v, want %v: addressed by Session ID, from AGENTPLANE_SESSION_ID, naming no sender", sent[0], want)
@@ -202,7 +202,7 @@ func TestSendTakesTheTextFromStdinAndItsOptionsFromFlags(t *testing.T) {
 	code := c.run(sendArgs("--body-file", "-", "--from-session", "test-flag-session", "--key", "test-key")...)
 	delete(env, "AGENTPLANE_SESSION_ID")
 	invoke(env, sendArgs("--body", "test body", "--key", "test-key-2")...)
-	sent := received[*dispatcherpb.AppendMailboxMessageRequest](&servicer.unaryLog)
+	sent := received[*dispatcherpb.AppendMailboxEntryRequest](&servicer.unaryLog)
 	if code != 0 || len(sent) != 2 {
 		t.Fatalf("exit %d, %d sends, stderr %q", code, len(sent), c.stderr.String())
 	}
@@ -234,7 +234,7 @@ func TestSendRefusesAMalformedCommandBeforeSending(t *testing.T) {
 			t.Errorf("%s: exit %d, stdout %q; want exit 2", name, code, stdout)
 		}
 	}
-	if sent := received[*dispatcherpb.AppendMailboxMessageRequest](&servicer.unaryLog); len(sent) != 0 {
+	if sent := received[*dispatcherpb.AppendMailboxEntryRequest](&servicer.unaryLog); len(sent) != 0 {
 		t.Errorf("%d sends, want none", len(sent))
 	}
 }

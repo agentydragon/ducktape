@@ -13,14 +13,14 @@ import (
 // Fake records the events appended to Session mailboxes and refuses them when told to.
 type Fake struct {
 	mu       sync.Mutex
-	appended []*dispatcherpb.AppendMailboxEventRequest
+	appended []*dispatcherpb.AppendMailboxEntryRequest
 	err      error
 	// AfterAppend, if set, runs after each accepted append, as if something the source depends on changed while it
 	// was appending a page.
 	AfterAppend func()
 }
 
-func (f *Fake) AppendMailboxEvent(_ context.Context, in *dispatcherpb.AppendMailboxEventRequest, _ ...grpc.CallOption) (*dispatcherpb.AppendMailboxEventResponse, error) {
+func (f *Fake) AppendMailboxEntry(_ context.Context, in *dispatcherpb.AppendMailboxEntryRequest, _ ...grpc.CallOption) (*dispatcherpb.AppendMailboxEntryResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
@@ -30,14 +30,14 @@ func (f *Fake) AppendMailboxEvent(_ context.Context, in *dispatcherpb.AppendMail
 	if f.AfterAppend != nil {
 		f.AfterAppend()
 	}
-	return &dispatcherpb.AppendMailboxEventResponse{}, nil
+	return &dispatcherpb.AppendMailboxEntryResponse{}, nil
 }
 
 // Requests are the appends accepted so far, in order.
-func (f *Fake) Requests() []*dispatcherpb.AppendMailboxEventRequest {
+func (f *Fake) Requests() []*dispatcherpb.AppendMailboxEntryRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]*dispatcherpb.AppendMailboxEventRequest(nil), f.appended...)
+	return append([]*dispatcherpb.AppendMailboxEntryRequest(nil), f.appended...)
 }
 
 // Fail makes every later append fail with err; nil makes them succeed again.
