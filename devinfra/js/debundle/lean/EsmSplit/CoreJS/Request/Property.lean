@@ -432,7 +432,12 @@ theorem reachFrame_readDenseArrayWith_result {r R cells A α} (away : Away r R A
       apply ReachFrame.mapM
       intro index _
       cases found : obj.props.lookup (.str (toString index)) with
-      | none => exact reachFrame_unknown r R cells A _ _
+      | none =>
+        apply (reachFrame_lookupProp away ha (.str (toString index))).bind
+        intro inherited _
+        cases inherited with
+        | none => exact framed .undef (by simp [SafeVal, Val.nodes])
+        | some _ => exact reachFrame_unknown r R cells A _ _
       | some property =>
         cases property with
         | data value writable enumerable configurable =>

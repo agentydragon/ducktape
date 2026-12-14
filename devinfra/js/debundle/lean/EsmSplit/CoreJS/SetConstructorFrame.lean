@@ -36,9 +36,15 @@ private theorem inert_setEntries (input : Val) : Inert (primitiveSetEntries inpu
         apply inert_bind (inert_lift _) fun indices => ?_
         apply inert_mapM
         intro index
-        split <;> try exact inert_unknown _
-        dsimp only
-        split <;> first | exact inert_pure _ | exact inert_unknown _
+        split
+        · dsimp only
+          split <;> first | exact inert_pure _ | exact inert_unknown _
+        · apply inert_bind (inert_lookupProp _ _) fun _ => ?_
+          split
+          · dsimp only
+            split <;> first | exact inert_pure _ | exact inert_unknown _
+          · exact inert_unknown _
+        · exact inert_unknown _
     · exact inert_unknown _
 
 /-- Successful construction with the actual intrinsic only reads the input,

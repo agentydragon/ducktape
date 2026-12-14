@@ -915,6 +915,24 @@ test("WeakSet.prototype.add inserts an object once and returns the set", () => {
   assert.equal(symbol.reference.end, "stopped", symbol.reason);
 });
 
+test("a Set built from an array with holes reads each hole as undefined", () => {
+  const body = `
+    const set = new Set([, -0, , 1]);
+    if (set.size !== 3 || !set.has(undefined) || !set.has(0) || !set.has(1)) throw 1;
+    const values = [];
+    set.forEach((value) => values.push(value));
+    if (values[0] !== undefined || !Object.is(values[1], 0) || values[2] !== 1) throw 2;
+  `;
+  runInNewContext(body);
+  const flags = ["--host-promise", "ecmascript"];
+  const verdict = run(exact + body, { flags, status: 0 });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  // The iterator reads a hole through the prototype chain, so an inherited index is not undefined.
+  const inherited = run(exact + 'Object.prototype[0] = "inherited"; new Set([, 1]);', { flags, status: 1 });
+  assert.equal(inherited.reference.end, "stopped");
+  assert.equal(inherited.reference.reason, "Set requires a dense array of primitive data");
+});
+
 test("integrity changes preserve WeakSet membership and distinguish writable properties", () => {
   const flags = ["--host-promise", "ecmascript", "--host-promise", "native-object-freeze"];
   const body = `
