@@ -173,6 +173,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 		sandbox.Status.Volumes.State != nil && sandbox.Status.Volumes.State.Layout.Type == templatespec.RawDiskImage {
 		return r.updateStatus(ctx, &sandbox, w, &unready{reason: "FirecrackerLauncherLost", message: "launcher Pod is missing; preserving the checkpoint for operator recovery", retryAfter: 5 * time.Second}, nil)
 	}
+	if changed, err := r.bindDefaults(ctx, &sandbox); changed || err != nil {
+		return ctrl.Result{}, err
+	}
 	// Nothing may start without a live Identity, so nothing needs a credential.
 	identityGate, err := r.identityGate(ctx, &sandbox, w)
 	if err != nil {

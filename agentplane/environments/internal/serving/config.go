@@ -15,18 +15,19 @@ import (
 
 // Config is opt-in until the accepting Controller image is pinned before deployment settings.
 type Config struct {
-	RPC                listener.Config               `mapstructure:"rpc"`
-	PolicyNamespace    string                        `mapstructure:"policy_namespace"`
-	ServiceReaders     []string                      `mapstructure:"service_readers"`
-	ServiceManagers    []string                      `mapstructure:"service_managers"`
-	ServiceLaunchers   []string                      `mapstructure:"service_launchers"`
-	ServiceOperators   []string                      `mapstructure:"service_operators"`
-	WakeServiceCallers []string                      `mapstructure:"wake_service_callers"`
-	WakeExecutors      []string                      `mapstructure:"wake_executors"`
-	ServiceDelegation  *auth.ServiceDelegationConfig `mapstructure:"service_delegation"`
-	ResourceMetrics    *resourcemetrics.Config       `mapstructure:"resource_metrics"`
-	RuntimeProxy       *RuntimeProxyConfig           `mapstructure:"runtime_proxy"`
-	RuntimeCatalog     runtimeconfig.Catalog         `mapstructure:"runtime_catalog"`
+	RPC                       listener.Config               `mapstructure:"rpc"`
+	PolicyNamespace           string                        `mapstructure:"policy_namespace"`
+	ServiceReaders            []string                      `mapstructure:"service_readers"`
+	ServiceManagers           []string                      `mapstructure:"service_managers"`
+	ServiceLaunchers          []string                      `mapstructure:"service_launchers"`
+	ServiceOperators          []string                      `mapstructure:"service_operators"`
+	WakeServiceCallers        []string                      `mapstructure:"wake_service_callers"`
+	WakeExecutors             []string                      `mapstructure:"wake_executors"`
+	ServiceDelegation         *auth.ServiceDelegationConfig `mapstructure:"service_delegation"`
+	ResourceMetrics           *resourcemetrics.Config       `mapstructure:"resource_metrics"`
+	RuntimeProxy              *RuntimeProxyConfig           `mapstructure:"runtime_proxy"`
+	RuntimeCatalog            runtimeconfig.Catalog         `mapstructure:"runtime_catalog"`
+	IndependentVolumeDefaults bool                          `mapstructure:"independent_volume_defaults"`
 	// TemplateWriters read and write templates through the template RPCs; they need the record store.
 	TemplateWriters []string `mapstructure:"template_writers"`
 }

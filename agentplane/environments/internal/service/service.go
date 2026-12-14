@@ -88,7 +88,7 @@ func New(
 	}
 	return &Service{
 		namespace: namespace, objects: objects, identities: identities, claims: options.Claims, records: options.Records,
-		writes:         recordstore.Records{Objects: objects, Store: options.Records},
+		writes:         recordstore.Records{Objects: objects, Store: options.Records, IndependentVolumeDefaults: options.IndependentVolumeDefaults},
 		sandboxObjects: sandboxObjects, sandboxes: sandboxes, runtime: runtime,
 		lifecycle:              lifecycleManager,
 		runtimeDiagnostics:     options.RuntimeDiagnostics,
@@ -120,7 +120,8 @@ type Options struct {
 	ServiceManagers   sets.Set[string]
 	ServiceLaunchers  sets.Set[string]
 	// WakeExecutors may call WakeEnvironment for the requester a waiting delivery names.
-	WakeExecutors sets.Set[string]
+	WakeExecutors             sets.Set[string]
+	IndependentVolumeDefaults bool
 	// TemplateWriters may read and write templates.
 	TemplateWriters sets.Set[string]
 }

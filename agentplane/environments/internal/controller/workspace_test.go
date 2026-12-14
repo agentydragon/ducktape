@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -462,6 +463,44 @@ func TestRetainedClaimsMountAndSurviveTeardown(t *testing.T) {
 	for _, pvc := range []*corev1.PersistentVolumeClaim{state, workspace} {
 		if err := c.Get(t.Context(), types.NamespacedName{Namespace: namespace, Name: pvc.Name}, pvc); err != nil || !pvc.DeletionTimestamp.IsZero() {
 			t.Fatalf("retained claim %s: %v", pvc.Name, err)
+		}
+	}
+}
+
+func TestProvisionReservedVolumesBeforeLaunch(t *testing.T) {
+	template := workspaceTemplate("pod", templatespec.DirectoryTree)
+	r, c := newReconciler(t, true, template)
+	box := getSandbox(t, r)
+	box.Spec.HarnessStoreUID = uuid.NewString()
+	box.Spec.WorkspaceVolumeUID = uuid.NewString()
+	recordLegacySandbox(t, r, box)
+	for _, v := range []recordstore.Volume{
+		{UID: uuid.MustParse(box.Spec.HarnessStoreUID), Purpose: recordstore.HarnessStore, Layout: template.Spec.StateVolume.Layout, StorageClass: "ssd", CapacityBytes: 10 << 30},
+		{UID: uuid.MustParse(box.Spec.WorkspaceVolumeUID), Purpose: recordstore.Workspace, Layout: template.Spec.WorkspaceVolume.Layout, StorageClass: "hdd", CapacityBytes: 100 << 30},
+	} {
+		if _, err := r.Rows.CreateVolume(t.Context(), v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reconcileOnce(t, r)
+	b := getSandbox(t, r).Status.Volumes
+	if b == nil || b.State == nil || b.Workspace == nil || getPod(t, c) != nil {
+		t.Fatalf("before launch: %+v", b)
+	}
+	reconcileOnce(t, r)
+	pod := getPod(t, c)
+	if pod == nil {
+		t.Fatal(getSandbox(t, r).Status)
+	}
+	for name, class := range map[string]string{b.State.Name: "ssd", b.Workspace.Name: "hdd"} {
+		var pvc corev1.PersistentVolumeClaim
+		if err := c.Get(t.Context(), types.NamespacedName{Namespace: namespace, Name: name}, &pvc); err != nil {
+			t.Fatal(err)
+		}
+		if *pvc.Spec.StorageClassName != class || !slices.ContainsFunc(pod.Spec.Volumes, func(v corev1.Volume) bool {
+			return v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == name
+		}) {
+			t.Fatalf("attachment %s: %v", name, pvc.Spec)
 		}
 	}
 }

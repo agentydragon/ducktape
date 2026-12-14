@@ -7,6 +7,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 )
 
 func TestVolumeRetryCannotRebindRecreatedClaim(t *testing.T) {
@@ -122,5 +123,36 @@ func TestVolumeReservationsFollowSandboxLifetime(t *testing.T) {
 	}
 	if err := s.Create(ctx, another); !errors.Is(err, ErrVolumeConflict) {
 		t.Fatalf("attached during deletion: %v", err)
+	}
+}
+
+func TestDefaultVolumesReservedWithSandbox(t *testing.T) {
+	s := openMigrated(t)
+	ctx := t.Context()
+	spec := templateSpec("state")
+	spec.Pod = &corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "runner", VolumeMounts: []corev1.VolumeMount{{Name: "workspace", MountPath: "/workspace"}}}}}}
+	claim := func(class, size string) corev1.PersistentVolumeClaimSpec {
+		return corev1.PersistentVolumeClaimSpec{StorageClassName: &class, AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}, Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse(size)}}}
+	}
+	spec.StateVolume.Claim = claim("ssd", "10Gi")
+	spec.WorkspaceVolume = &templatespec.WorkspaceVolume{Name: "workspace", Layout: spec.StateVolume.Layout, Claim: claim("hdd", "100Gi")}
+	if _, err := s.CreateTemplate(ctx, testTemplate, spec, nil); err != nil {
+		t.Fatal(err)
+	}
+	box := testSandbox("defaults", "", testTemplate, "")
+	if err := s.create(ctx, box, true); err != nil {
+		t.Fatal(err)
+	}
+	got := get(t, s, box)
+	for _, want := range []Volume{
+		{UID: uuid.MustParse(got.Spec.HarnessStoreUID), Purpose: HarnessStore, Layout: spec.StateVolume.Layout, StorageClass: "ssd", CapacityBytes: 10 << 30},
+		{UID: uuid.MustParse(got.Spec.WorkspaceVolumeUID), Purpose: Workspace, Layout: spec.StateVolume.Layout, StorageClass: "hdd", CapacityBytes: 100 << 30},
+	} {
+		if v, pin, err := s.Volume(ctx, want.UID); err != nil || pin != nil || v != want {
+			t.Fatalf("default: %+v %v %v", v, pin, err)
+		}
+		if err := s.BeginVolumeDeletion(ctx, want.UID); !errors.Is(err, ErrVolumeConflict) {
+			t.Fatalf("reservation: %v", err)
+		}
 	}
 }

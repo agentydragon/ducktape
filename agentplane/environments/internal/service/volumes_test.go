@@ -91,3 +91,49 @@ func TestIndependentVolumeClasses(t *testing.T) {
 		t.Fatalf("remaining: %v %v", list, err)
 	}
 }
+
+type lostReply struct{ claimServer }
+
+func (c lostReply) Create(ctx context.Context, o client.Object, opts ...client.CreateOption) error {
+	if err := c.claimServer.Create(ctx, o, opts...); err != nil {
+		return err
+	}
+	return context.DeadlineExceeded
+}
+
+func TestVolumeRecoveryRequiresOriginalAllocation(t *testing.T) {
+	objects := baseReader(t)
+	rpc := serveDiscovery(t, objects.reading(lostReply{claimServer{objects.objects}}), runtimeconfig.Catalog{})
+	ctx := serviceContext(t, peertls.ActionsURI)
+	for _, foreign := range []bool{false, true} {
+		r := &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: "HarnessStore", Layout: "DirectoryTree", StorageClass: "ssd", CapacityBytes: 1 << 30}
+		if _, err := rpc.CreateVolume(ctx, r); status.Code(err) != codes.Unavailable {
+			t.Fatalf("lost response: %v", err)
+		}
+		var pvc corev1.PersistentVolumeClaim
+		if err := objects.objects.Get(ctx, client.ObjectKey{Namespace: discoveryNamespace, Name: "volume-" + r.Uid}, &pvc); err != nil {
+			t.Fatal(err)
+		}
+		if foreign {
+			pvc.Annotations = nil
+			if err := objects.objects.Update(ctx, &pvc); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := rpc.CreateVolume(ctx, r); status.Code(err) != codes.FailedPrecondition {
+				t.Fatalf("foreign claim: %v", err)
+			}
+			continue
+		}
+		got, err := rpc.CreateVolume(ctx, r)
+		if err != nil || got.ClaimUid != string(pvc.UID) {
+			t.Fatalf("recovery: %v %v", got, err)
+		}
+		if err := objects.objects.Delete(ctx, &pvc); err != nil {
+			t.Fatal(err)
+		}
+		got, err = rpc.CreateVolume(ctx, r)
+		if err != nil || got.BackingState != "Missing" || got.ClaimUid != string(pvc.UID) {
+			t.Fatalf("missing: %v %v", got, err)
+		}
+	}
+}

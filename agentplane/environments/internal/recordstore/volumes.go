@@ -6,8 +6,10 @@ import (
 	"errors"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
+	corev1 "k8s.io/api/core/v1"
 )
 
 type VolumePurpose string
@@ -34,8 +36,7 @@ type ClaimPin struct {
 }
 
 // CreateVolume accepts a stable caller-assigned UID so retries after a lost
-// response cannot allocate another Volume or change the original intent. Only the
-// caller that inserted the row may issue the initial PVC create.
+// response cannot allocate another Volume or change the original intent.
 func (s *Store) CreateVolume(ctx context.Context, v Volume) (bool, error) {
 	result, err := s.db.ExecContext(ctx, `INSERT INTO environment_volume (uid, purpose, layout, filesystem, storage_class, capacity_bytes)
 		VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (uid) DO NOTHING`, v.UID, v.Purpose, v.Layout.Type, v.Layout.Filesystem, v.StorageClass, v.CapacityBytes)
@@ -134,8 +135,8 @@ func (s *Store) VolumeIDs(ctx context.Context, after uuid.UUID, limit int) ([]uu
 
 // attachVolumes runs in the Sandbox insert transaction. Its row owns both
 // reservations until teardown removes it, including while suspended.
-func attachVolumes(ctx context.Context, tx *sql.Tx, sb *sandboxapi.Sandbox) error {
-	if sb.Spec.HarnessStoreUID == "" && sb.Spec.WorkspaceVolumeUID == "" {
+func attachVolumes(ctx context.Context, tx *sql.Tx, sb *sandboxapi.Sandbox, defaults bool) error {
+	if !defaults && sb.Spec.HarnessStoreUID == "" && sb.Spec.WorkspaceVolumeUID == "" {
 		return nil
 	}
 	tmpl, err := scanTemplate(tx.QueryRowContext(ctx, `SELECT name,uid,spec FROM environment_template WHERE name=$1 FOR SHARE`, sb.Spec.Template))
@@ -165,6 +166,22 @@ func attachVolumes(ctx context.Context, tx *sql.Tx, sb *sandboxapi.Sandbox) erro
 		}
 		return p, err
 	}
+	// Snapshot the two independent requests now, before a template edit or
+	// a controller restart. Only plain dynamically provisioned RWO is supported.
+	allocate := func(target *string, purpose VolumePurpose, layout templatespec.VolumeLayout, claim corev1.PersistentVolumeClaimSpec) error {
+		size, ok := claim.Resources.Requests.Storage().AsInt64()
+		if !ok || size <= 0 || claim.StorageClassName == nil || *claim.StorageClassName == "" ||
+			len(claim.AccessModes) != 1 || claim.AccessModes[0] != corev1.ReadWriteOnce ||
+			claim.Selector != nil || claim.VolumeName != "" || claim.DataSource != nil || claim.DataSourceRef != nil || claim.VolumeAttributesClassName != nil ||
+			len(claim.Resources.Requests) != 1 || len(claim.Resources.Limits) != 0 {
+			return ErrVolumeConflict
+		}
+		id := uuid.New()
+		_, err := tx.ExecContext(ctx, `INSERT INTO environment_volume (uid,sandbox_uid,purpose,layout,filesystem,storage_class,capacity_bytes)
+ VALUES ($1,$2,$3,$4,$5,$6,$7)`, id, sb.UID, purpose, layout.Type, layout.Filesystem, *claim.StorageClassName, size)
+		*target = id.String()
+		return err
+	}
 	bindings := &sandboxapi.SandboxVolumes{}
 	if raw := sb.Spec.HarnessStoreUID; raw != "" {
 		layout := tmpl.Spec.StateVolume.Layout
@@ -173,6 +190,11 @@ func attachVolumes(ctx context.Context, tx *sql.Tx, sb *sandboxapi.Sandbox) erro
 			return err
 		}
 		bindings.State = &sandboxapi.StateBinding{Name: pin.Name, UID: pin.UID, Layout: layout}
+	} else if defaults {
+		state := tmpl.Spec.StateVolume
+		if err := allocate(&sb.Spec.HarnessStoreUID, HarnessStore, state.Layout, state.Claim); err != nil {
+			return err
+		}
 	}
 	if raw := sb.Spec.WorkspaceVolumeUID; raw != "" {
 		w := tmpl.Spec.WorkspaceVolume
@@ -184,6 +206,10 @@ func attachVolumes(ctx context.Context, tx *sql.Tx, sb *sandboxapi.Sandbox) erro
 			return err
 		}
 		bindings.Workspace = &sandboxapi.WorkspaceBinding{Name: pin.Name, UID: pin.UID, Layout: w.Layout}
+	} else if w := tmpl.Spec.WorkspaceVolume; defaults && w != nil {
+		if err := allocate(&sb.Spec.WorkspaceVolumeUID, Workspace, w.Layout, w.Claim); err != nil {
+			return err
+		}
 	}
 	sb.Status.Volumes = bindings
 	object, err := record(sb)
@@ -192,4 +218,34 @@ func attachVolumes(ctx context.Context, tx *sql.Tx, sb *sandboxapi.Sandbox) erro
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE sandbox_record SET object=$2 WHERE uid=$1`, sb.UID, object)
 	return err
+}
+
+// EnsureClaim serializes provisioning with other attempts and deletion. The
+// provisioning ID survives rollback if Kubernetes accepted a create but its
+// reply or the pin commit was lost. Never call create after a pin exists.
+func (s *Store) EnsureClaim(ctx context.Context, id uuid.UUID, create func(uuid.UUID) (ClaimPin, error)) (*ClaimPin, error) {
+	var pin ClaimPin
+	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
+		var token uuid.NullUUID
+		if err := tx.QueryRowContext(ctx, `SELECT provision_id FROM environment_volume WHERE uid=$1 AND NOT retired AND NOT deleting FOR UPDATE`, id).Scan(&token); err != nil {
+			return err
+		}
+		err := tx.QueryRowContext(ctx, `SELECT namespace,name,claim_uid FROM environment_volume_kubernetes_claim WHERE volume_uid=$1`, id).Scan(&pin.Namespace, &pin.Name, &pin.UID)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if !token.Valid {
+			return ErrVolumeConflict
+		}
+		pin, err = create(token.UUID)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO environment_volume_kubernetes_claim (volume_uid,namespace,name,claim_uid) VALUES ($1,$2,$3,$4)`, id, pin.Namespace, pin.Name, pin.UID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &pin, nil
 }

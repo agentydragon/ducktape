@@ -94,10 +94,12 @@ and positive capacity in bytes. For example, a workspace can request HDD storage
 and a harness store SSD storage. Both request ReadWriteOnce. BlockFilesystem uses
 block mode; DirectoryTree and RawDiskImage use filesystem mode.
 
-Only the caller that inserts the Volume requests the PVC. Retry the same UUID and
-request to read the result. If the service loses the create response before recording
-the PVC UID, the record remains Provisioning and requires operator investigation.
-The service never adopts an unconfirmed claim by name. Get and List check pinned
+Retry the same UUID and request after a lost response. The service serializes
+attempts and records a random provisioning ID before creating the PVC. Until the
+PVC UID is pinned, a retry can recover a matching claim with that provisioning
+annotation. A name alone never establishes ownership. Unconfirmed creates from
+before this migration still require operator investigation. Once pinned, even
+a missing claim cannot be recreated by retrying. Get and List check pinned
 claims against Kubernetes; Bound does not verify the data inside the volume.
 
 Deletion uses the pinned UID as a precondition. Retry while the PVC is terminating.
@@ -108,7 +110,16 @@ Direct managers may set `workspace_volume_uid` and/or `harness_store_uid` on
 `CreateEnvironment` after every service and controller replica supports these fields.
 Each supplied Volume must have a pinned claim in the managed namespace and match
 the purpose and layout of its template slot. Its own storage class and size apply.
-An omitted slot keeps its template's claim lifecycle.
+With `environment_service.independent_volume_defaults` enabled, each omitted
+slot declared by the template gets a new retained Volume. The insert snapshots
+its layout, class and capacity. Templates must request dynamically provisioned
+ReadWriteOnce claims with an explicit class and positive byte size. The controller
+provisions and pins them before launch. If deletion interrupts provisioning,
+a manager can retry CreateVolume with the request returned by GetVolume.
+
+Enable this option only after upgrading every replica. It defaults off, leaving
+omitted slots on the existing template claim lifecycle. Changing it does not
+migrate existing Environments.
 
 The Sandbox insert reserves both requested Volumes atomically. Reservations are
 exclusive and immutable through suspension and teardown. Removing the Sandbox row

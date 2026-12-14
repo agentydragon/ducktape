@@ -5,6 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/volumebacking"
+	"github.com/google/uuid"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 
@@ -137,4 +141,50 @@ func checkAttachedClaim(pvc *corev1.PersistentVolumeClaim, uid string, layout te
 		return layoutMismatch("attached claim has the wrong volume mode")
 	}
 	return nil
+}
+
+// Bind newly reserved defaults before any workload can use them. A crash
+// between pinning a PVC and writing status replays the same pin.
+func (r *Reconciler) bindDefaults(ctx context.Context, sb *sandboxapi.Sandbox) (bool, error) {
+	bind := func(raw string, purpose recordstore.VolumePurpose) (recordstore.Volume, *recordstore.ClaimPin, error) {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return recordstore.Volume{}, nil, err
+		}
+		v, _, err := r.Rows.Volume(ctx, id)
+		if err != nil {
+			return v, nil, err
+		}
+		if v.Purpose != purpose {
+			return v, nil, recordstore.ErrVolumeConflict
+		}
+		pin, err := volumebacking.Provision(ctx, r.Rows, r.Objects, r.Client, sb.Namespace, v)
+		return v, pin, err
+	}
+	b := sb.Status.Volumes
+	if b == nil {
+		b = &sandboxapi.SandboxVolumes{}
+	}
+	changed := false
+	if raw := sb.Spec.HarnessStoreUID; raw != "" && b.State == nil {
+		v, pin, err := bind(raw, recordstore.HarnessStore)
+		if err != nil {
+			return false, err
+		}
+		b.State = &sandboxapi.StateBinding{Name: pin.Name, UID: pin.UID, Layout: v.Layout}
+		changed = true
+	}
+	if raw := sb.Spec.WorkspaceVolumeUID; raw != "" && b.Workspace == nil {
+		v, pin, err := bind(raw, recordstore.Workspace)
+		if err != nil {
+			return false, err
+		}
+		b.Workspace = &sandboxapi.WorkspaceBinding{Name: pin.Name, UID: pin.UID, Layout: v.Layout}
+		changed = true
+	}
+	if !changed {
+		return false, nil
+	}
+	sb.Status.Volumes = b
+	return true, r.Rows.WriteStatus(ctx, sb)
 }

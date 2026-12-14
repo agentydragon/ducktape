@@ -13,6 +13,7 @@ import (
 // kind. A write fails with the API server's error: Conflict when the record changed since the caller read it,
 // AlreadyExists when a create's name is taken.
 type Records struct {
+	IndependentVolumeDefaults bool
 	// Objects reads and writes the API server, uncached.
 	Objects client.Client
 	// Store holds the rows.
@@ -26,7 +27,7 @@ func (r Records) Reader() client.Reader {
 
 // Create records a new Sandbox with sandbox's name, labels, annotations and spec, and sets sandbox to the record.
 func (r Records) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	return apiError(sandbox, r.Store.Create(ctx, sandbox))
+	return apiError(sandbox, r.Store.create(ctx, sandbox, r.IndependentVolumeDefaults))
 }
 
 // WriteSpec applies change to the spec of sandbox as read, writes the spec over that record, and sets sandbox to the

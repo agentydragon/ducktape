@@ -16,7 +16,6 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -58,36 +57,25 @@ func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (
 	if len(validation.IsDNS1123Subdomain(v.StorageClass)) != 0 || v.CapacityBytes <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "storage class and positive capacity required")
 	}
-	mode := corev1.PersistentVolumeFilesystem
 	switch v.Layout.Type {
 	case templatespec.DirectoryTree:
 	case templatespec.RawDiskImage, templatespec.BlockFilesystem:
 		v.Layout.Filesystem = "ext4"
-		if v.Layout.Type == templatespec.BlockFilesystem {
-			mode = corev1.PersistentVolumeBlock
-		}
 	default:
 		return nil, status.Error(codes.InvalidArgument, "unsupported volume layout")
 	}
-	created, err := s.records.CreateVolume(ctx, v)
+	_, err = s.records.CreateVolume(ctx, v)
 	if errors.Is(err, recordstore.ErrVolumeConflict) {
 		return nil, status.Error(codes.AlreadyExists, "volume UID already used")
 	}
 	if err != nil {
 		return nil, status.Error(codes.Internal, "recording volume failed")
 	}
-	if created {
-		pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "volume-" + id.String(), Namespace: s.namespace}, Spec: corev1.PersistentVolumeClaimSpec{
-			StorageClassName: &v.StorageClass, VolumeMode: &mode, AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
-			Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: *resource.NewQuantity(v.CapacityBytes, resource.BinarySI)}},
-		}}
-		if err := s.objects.Create(ctx, pvc); err != nil {
-			return nil, status.Error(codes.Unavailable, "PVC creation unconfirmed; inspect the volume before retrying")
+	if _, err := volumebacking.Provision(ctx, s.records, s.objects, s.objects, s.namespace, v); err != nil {
+		if errors.Is(err, recordstore.ErrVolumeConflict) {
+			return nil, status.Error(codes.FailedPrecondition, "cannot establish volume claim ownership")
 		}
-		pin := recordstore.ClaimPin{Namespace: pvc.Namespace, Name: pvc.Name, UID: string(pvc.UID)}
-		if err := s.records.PinClaim(ctx, id, pin); err != nil {
-			return nil, status.Error(codes.Internal, "PVC created but pin unconfirmed")
-		}
+		return nil, status.Error(codes.Unavailable, "PVC provisioning unconfirmed; retry with the same volume UID")
 	}
 	return s.readVolume(ctx, id)
 }
