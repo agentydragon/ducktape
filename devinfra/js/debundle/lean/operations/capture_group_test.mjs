@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdtempSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { certifyMove, previewAfterRefusal, previewMove, refuseMove, stageMove, strictRefusal } from "./check_move.mjs";
-import { certifyWindow, windowFlags } from "./exchange_checks.mjs";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 
 // A moved function may capture a binding declared after it. The checker
@@ -49,25 +48,22 @@ for (const [label, input, units] of [
   });
 }
 
-// The array and closure exchange exactly. Only logging the array itself
-// stops the window reference, so the primitive log can certify startup.
 const gathered = 'var first = () => second(); var middle = [1]; var second = () => "v";';
 
 test("move a capturer that stays in order, gathered past an unrequested var", () => {
-  const { entry, operation, out } = stageMove(`${gathered} console.log(first(), middle);`, [0, 2]);
-  const verdict = previewAfterRefusal([...windowFlags(out), entry, operation, out], {
-    level: "all-outcomes",
-    reason: "console.log requires primitive arguments",
-  });
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
+  const { entry, operation, out } = stageMove(`${gathered} export const result = [first(), middle];`, [0, 2]);
+  certifyMove(entry, operation, out);
+  assert.ok(existsSync(path.join(out, "moved.mjs")));
+  const original = observeModule(entry);
+  assert.deepEqual(original, { output: "", exports: { result: ["v", [1]] } });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
 });
 
-test("certify the gathered var pair when the log receives only primitives", () => {
-  const { entry, operation, out } = stageMove(`${gathered} console.log(first(), middle[0]);`, [0, 2]);
-  certifyWindow(entry, operation, out);
+test("certify the gathered var pair with a local reader of the retained array", () => {
+  const { entry, operation, out } = stageMove(`${gathered} export const result = [first(), middle[0]];`, [0, 2]);
+  certifyMove(entry, operation, out);
   const original = observeModule(entry);
-  assert.deepEqual(original, { output: "v 1\n", exports: {} });
+  assert.deepEqual(original, { output: "", exports: { result: ["v", 1] } });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
 });
 
@@ -135,17 +131,18 @@ function dependentObservers(interaction) {
     "const inspect = (n) => apply(n) + offset();",
     "const wrap = (n) => inspect(n);",
     "const offset = () => 3;",
+    'export let trace = "";',
     interaction,
     "const apply = (n) => n * 2;",
-    "console.log(wrap(4));",
+    'trace += " " + wrap(4);',
   ].join("\n");
 }
 
 test("keep two deferred observers in order while advancing their captured initializer", () => {
-  const { entry, operation, out } = stageMove(dependentObservers('console.log("begin");'), [0, 1, 2, 4]);
-  previewAfterRefusal([...windowFlags(out), entry, operation, out], weakerLayout);
+  const { entry, operation, out } = stageMove(dependentObservers('trace += "begin";'), [0, 1, 2, 5]);
+  previewAfterRefusal([entry, operation, out], weakerLayout);
   const observed = observeModule(entry);
-  assert.deepEqual(observed, { output: "begin\n11\n", exports: {} });
+  assert.deepEqual(observed, { output: "", exports: { trace: "begin 11" } });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observed);
 });
 
@@ -155,7 +152,7 @@ for (const [label, interaction] of [
   ["an escape through a property", "globalThis.reader = wrap;"],
 ]) {
   test(`refuse to advance the initializer across ${label}`, () => {
-    const { entry, operation, out } = stageMove(dependentObservers(interaction), [0, 1, 2, 4]);
+    const { entry, operation, out } = stageMove(dependentObservers(interaction), [0, 1, 2, 5]);
     const verdict = strictRefusal([entry, operation, out]);
     assert.match(verdict.reason, /moved region/);
     if (interaction === "wrap(4);") assert.deepEqual(observeModule(entry), { output: "", error: "ReferenceError" });
@@ -169,12 +166,15 @@ const mixedCaptureOperations = path.join(mixedCaptureFixture, "operations.json")
 test("advance an initializer with deferred readers in the prefix and crossed window", () => {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "nested-captures-"));
   const out = path.join(root, "out");
-  previewAfterRefusal([...windowFlags(out), mixedCaptureEntry, mixedCaptureOperations, out], weakerLayout);
+  previewAfterRefusal([mixedCaptureEntry, mixedCaptureOperations, out], weakerLayout);
   const consumer = path.join(mixedCaptureFixture, "consumer.mjs");
   const emittedConsumer = path.join(out, "consumer.mjs");
   copyFileSync(consumer, emittedConsumer);
   const original = observeModule(consumer);
-  assert.deepEqual(original, { output: "begin\nmiddle\n16 8 helper\n", exports: {} });
+  assert.deepEqual(original, { output: "16 8 helper\n", exports: {} });
+  for (const entry of [mixedCaptureEntry, path.join(out, "entry.mjs")]) {
+    assert.deepEqual(observeModule(entry).exports, { trace: "begin middle" });
+  }
   assert.deepEqual(observeModule(emittedConsumer), original);
 });
 
@@ -182,14 +182,17 @@ for (const [label, interaction] of [
   ["an early call through the retained observer", "retained(4);"],
   ["an opaque hand-off of the prefix observer", "register(observer);"],
 ]) {
-  test(`refuse to advance an initializer across ${label}`, () => {
-    const input = readFileSync(mixedCaptureEntry, "utf8").replace('console.log("middle");', interaction);
+  test(`refuse to advance an initializer across ${label}`, async () => {
+    const middle =
+      interaction === "retained(4);"
+        ? "try { retained(4); } catch (error) { error.trace = trace; throw error; }"
+        : interaction;
+    const input = readFileSync(mixedCaptureEntry, "utf8").replace('trace += " middle";', middle);
     const [{ units }] = JSON.parse(readFileSync(mixedCaptureOperations, "utf8"));
     const { entry, operation, out } = stageMove(input, units);
     const verdict = strictRefusal([entry, operation, out]);
     assert.match(verdict.reason, /moved region/);
-    if (interaction === "retained(4);")
-      assert.deepEqual(observeModule(entry), { output: "begin\n", error: "TypeError" });
+    if (interaction === "retained(4);") await assert.rejects(import(entry), { name: "TypeError", trace: "begin" });
   });
 }
 

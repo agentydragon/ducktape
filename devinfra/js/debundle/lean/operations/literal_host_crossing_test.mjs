@@ -4,39 +4,55 @@ import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { stageMove, strictRefusal } from "./check_move.mjs";
-import { certifyWindow, windowFlags } from "./exchange_checks.mjs";
+import { certify } from "./exchange_checks.mjs";
 
-const log = 'console.log("x");';
 const tag = 'const tag = "y";';
-const source = [log, tag, "export { tag };"].join("\n");
+const source = [
+  "const events = {};",
+  "function record(value) { events.firstEvent = value; }",
+  'record("x");',
+  tag,
+  "export { events, tag };",
+].join("\n");
 
-test("a normal Window startup cannot certify advancing a literal across a logger", () => {
-  const { entry, operation, out } = stageMove(source, [1]);
-  const verdict = strictRefusal([...windowFlags(out), entry, operation, out]);
+test("an unanswered hook stops the literal crossing at different binding states", () => {
+  const { entry, operation, out } = stageMove(['hook("x");', tag, "export { tag };"].join("\n"), [1]);
+  const verdict = strictRefusal([entry, operation, out]);
+  assert.equal(verdict.reference.reason, "unsupported host reference hook");
+  assert.equal(verdict.guarantee, "up-to-stop");
+  assert.ok(verdict.allOutcomesFailure);
+});
+
+test("a normal startup cannot certify advancing a literal across an effectful call", () => {
+  const { entry, operation, out } = stageMove(source, [3]);
+  const verdict = strictRefusal([entry, operation, out]);
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.guarantee, "up-to-stop");
   assert.ok(verdict.allOutcomesFailure);
 });
 
-test("splitting at the logger preserves both normal startup and a throwing host", () => {
-  const { entry, operation, out } = stageMove(source, [0]);
-  const verdict = certifyWindow(entry, operation, out);
+test("splitting at the local write preserves both normal startup and a throwing setter", () => {
+  const { entry, operation, out } = stageMove(source, [0, 1, 2]);
+  const verdict = certify(entry, operation, out);
   assert.equal(verdict.hostPromises, undefined);
   const preload = path.join(path.dirname(entry), "throw.mjs");
-  writeFileSync(preload, "console.log = () => { throw new RangeError(); };");
+  writeFileSync(
+    preload,
+    'Object.defineProperty(Object.prototype, "firstEvent", { set() { throw new RangeError(); } });'
+  );
   for (const file of [entry, path.join(out, "entry.mjs")]) {
-    assert.deepEqual(observeModule(file), { output: "x\n", exports: { tag: "y" } });
+    assert.deepEqual(observeModule(file), { output: "", exports: { events: { firstEvent: "x" }, tag: "y" } });
     assert.deepEqual(observeModule(file, preload), { output: "", error: "RangeError" });
   }
 });
 
-test("a logger can call back before the literal binding is initialized", () => {
-  const call = "console.log(() => tag);";
+test("a hook can call back before the literal binding is initialized", () => {
+  const call = "hook(() => tag);";
   const { entry, operation, out } = stageMove([call, tag].join("\n"), [1]);
-  strictRefusal([...windowFlags(out), entry, operation, out]);
+  strictRefusal([entry, operation, out]);
   const preload = path.join(path.dirname(entry), "invoke.mjs");
   const reversed = path.join(path.dirname(entry), "reversed.mjs");
-  writeFileSync(preload, "const log = console.log; console.log = read => log(read());");
+  writeFileSync(preload, "globalThis.hook = read => console.log(read());");
   writeFileSync(reversed, [tag, call].join("\n"));
   assert.deepEqual(observeModule(entry, preload), { output: "", error: "ReferenceError" });
   assert.deepEqual(observeModule(reversed, preload), { output: "y\n", exports: {} });

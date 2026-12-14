@@ -48,7 +48,6 @@ def eventTargetKind (config : Config) : String → Option EventTarget.TargetKind
   | name => if (config.root.map Prod.snd) == some name then some .other else none
 
 inductive Frame where
-  | consoleLog
   | enqueueMicrotask (callback : WVal)
   | listenerKind (receiver : WVal) (args : List WVal)
   | optionKind (receiver : WVal) (args : List WVal) (kind : String)
@@ -112,10 +111,9 @@ def addListener (config : Config) (s : State) (receiver : WVal) (args : List WVa
   eventRequest s (step, listeners)
 
 inductive WindowCall where
-  | consoleLog | queueMicrotask | getElementById | addEventListener | removeEventListener
+  | queueMicrotask | getElementById | addEventListener | removeEventListener
 
 def windowCall? : String → Option WindowCall
-  | WebName.consoleLog => some .consoleLog
   | WebName.queueMicrotask => some .queueMicrotask
   | WebName.documentGetElementById => some .getElementById
   | WebName.eventTargetAdd => some .addEventListener
@@ -137,11 +135,6 @@ def start (config : Config) (msg : Told) (s : State) : Option Next := do
     return mutationObserverStep s next
   let .host name self args false := msg | none
   match ← windowCall? name, self, args with
-  | .consoleLog, .host "console", _ =>
-    -- Use the evaluator's trace and format checks. Do not inspect objects.
-    unless args.all (fun v => v matches .prim _) do
-      return ⟨.unknown "console.log requires primitive arguments", s, none⟩
-    return ⟨.prim .log args, s, some .consoleLog⟩
   | .queueMicrotask, .prim .undef, _ | .queueMicrotask, .host "window", _ =>
     let callback := args.headD (.prim .undef)
     return ⟨.prim .valueTypeof [callback], s, some (.enqueueMicrotask callback)⟩
@@ -164,7 +157,6 @@ def start (config : Config) (msg : Told) (s : State) : Option Next := do
 
 def resume (config : Config) (frame : Frame) (reply : Told) (s : State) : Next :=
   match frame, reply with
-  | .consoleLog, .value (.prim .undef) => ⟨.done (.prim .undef), s, none⟩
   | .enqueueMicrotask callback, .value (.prim (.str "function")) =>
     ⟨.done (.prim .undef), {s with calls := s.calls.push "queueMicrotask", microtasks := s.microtasks.push callback}, none⟩
   | .enqueueMicrotask _, .value (.prim (.str _)) => ⟨.throw (.error .type "queueMicrotask callback is not a function"), s, none⟩
