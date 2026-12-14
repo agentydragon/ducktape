@@ -120,6 +120,11 @@ service EnvironmentService {
       additional_bindings {patch: "/v1/environment-uids/{environment.uid}:identity" body: "*"}
     };
   }
+  // Direct Environment managers only. Each Volume has its own storage request.
+  rpc CreateVolume(CreateVolumeRequest) returns (Volume);
+  rpc GetVolume(GetVolumeRequest) returns (Volume);
+  rpc ListVolumes(ListVolumesRequest) returns (ListVolumesResponse);
+  rpc DeleteVolume(DeleteVolumeRequest) returns (google.protobuf.Empty);
   // The template CRUD is for template writers only: the services named in `template_writers`.
   rpc GetEnvironmentTemplate(GetEnvironmentTemplateRequest) returns (GetEnvironmentTemplateResponse);
   rpc CreateEnvironmentTemplate(CreateEnvironmentTemplateRequest) returns (CreateEnvironmentTemplateResponse);
@@ -625,3 +630,28 @@ message DeleteEnvironmentTemplateRequest {
   string uid = 2;
 }
 message DeleteEnvironmentTemplateResponse {}
+
+// Retry with the same UUID and identical request. The claim name is derived from the UUID.
+message CreateVolumeRequest {
+  string uid = 1;
+  string purpose = 2; // Workspace or HarnessStore
+  string layout = 3; // DirectoryTree, RawDiskImage or BlockFilesystem
+  string storage_class = 4;
+  int64 capacity_bytes = 5;
+}
+
+message Volume {
+  CreateVolumeRequest request = 1;
+  string namespace = 2;
+  string claim_name = 3;
+  string claim_uid = 4;
+  string backing_state = 5;
+}
+
+message GetVolumeRequest { string uid = 1; }
+message ListVolumesRequest { string after_uid = 1; }
+message ListVolumesResponse {
+  repeated Volume volumes = 1;
+  string next_after_uid = 2;
+}
+message DeleteVolumeRequest { string uid = 1; }

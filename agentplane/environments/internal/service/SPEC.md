@@ -86,6 +86,24 @@ current `spec.identity` name and UID checks as direct Identity calls. The dispat
 identity at Session admission. Discovery is not an authorization lease and is not a substitute for
 mutation-time checks.
 
+## Independent Volumes
+
+Direct service managers can create, get, list and delete Volumes without a Sandbox.
+Each create supplies a stable UUID, purpose, layout, explicit Kubernetes storage class
+and positive capacity in bytes. For example, a workspace can request HDD storage
+and a harness store SSD storage. Both request ReadWriteOnce. BlockFilesystem uses
+block mode; DirectoryTree and RawDiskImage use filesystem mode.
+
+Only the caller that inserts the Volume requests the PVC. Retry the same UUID and
+request to read the result. If the service loses the create response before recording
+the PVC UID, the record remains Provisioning and requires operator investigation.
+The service never adopts an unconfirmed claim by name. Get and List check pinned
+claims against Kubernetes; Bound does not verify the data inside the volume.
+
+Deletion uses the pinned UID as a precondition. Retry while the PVC is terminating.
+Once the PVC is confirmed absent the service retires the UUID, so a delayed create
+cannot recreate the storage. Existing Sandbox-owned claims are outside this API.
+
 ## Runtime diagnostics
 
 `GetRuntimeDiagnostics` is the App-only live diagnostic read described in the

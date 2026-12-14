@@ -41,9 +41,14 @@ func (c Checker) Check(ctx context.Context, uid uuid.UUID) (State, error) {
 	if pin == nil {
 		return Provisioning, nil
 	}
+	return CheckClaim(ctx, c.APIReader, *pin)
+}
+
+// CheckClaim reads the original claim through an uncached Kubernetes reader.
+func CheckClaim(ctx context.Context, reader client.Reader, pin recordstore.ClaimPin) (State, error) {
 	key := client.ObjectKey{Namespace: pin.Namespace, Name: pin.Name}
 	var pvc corev1.PersistentVolumeClaim
-	if err := c.APIReader.Get(ctx, key, &pvc); err != nil {
+	if err := reader.Get(ctx, key, &pvc); err != nil {
 		if apierrors.IsNotFound(err) {
 			return Missing, nil
 		}

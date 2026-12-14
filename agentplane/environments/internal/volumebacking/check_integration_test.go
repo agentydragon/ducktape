@@ -28,7 +28,7 @@ func TestCheckPinnedVolume(t *testing.T) {
 	ctx := t.Context()
 	s, _ := recordstoretesting.Listening(t)
 	v := recordstore.Volume{UID: uuid.New(), StorageClass: "piraeus-ssd-local", CapacityBytes: 10 << 30, Purpose: recordstore.HarnessStore, Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}}
-	if err := s.CreateVolume(ctx, v); err != nil {
+	if _, err := s.CreateVolume(ctx, v); err != nil {
 		t.Fatal(err)
 	}
 	k := fake.NewClientBuilder().Build()
