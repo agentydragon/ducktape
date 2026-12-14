@@ -250,6 +250,9 @@ class Environment:
     # Whether the History Service's writers remove an item's streamed delta entries once its
     # completion provably holds them (agentplane/history_service/README.md#delta-settlement).
     settle_deltas: bool
+    history_commit_entry_limit: int
+    history_commit_byte_limit: int
+    history_frame_queue_limit: int
     llm_ingress: LlmIngressProps
     egress: EgressProps
     app: AppProps | None

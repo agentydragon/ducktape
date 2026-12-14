@@ -26,8 +26,25 @@ def _settings_source(*, sampler_service_actor: str | None = None) -> dict[str, A
             "tls": {"cert_file": "/test/history.crt", "key_file": "/test/history.key"},
             "auth": [{"mode": "spiffe", "ca_file": "/test/workload-ca.crt"}],
         },
-        "ingress": {"writer_namespaces": ["test-agentplane"], "sampler_service_actor": sampler_service_actor},
+        "ingress": {
+            "writer_namespaces": ["test-agentplane"],
+            "sampler_service_actor": sampler_service_actor,
+            "commit_entry_limit": 128,
+            "commit_byte_limit": 1 << 20,
+            "frame_queue_limit": 16,
+        },
     }
+
+
+@pytest.mark.parametrize("key", ["commit_entry_limit", "commit_byte_limit", "frame_queue_limit"])
+def test_ingress_limits_are_required_and_positive(key: str) -> None:
+    source = _settings_source()
+    del source["ingress"][key]
+    with pytest.raises(ValidationError, match=key):
+        Settings.model_validate(source)
+    source["ingress"][key] = 0
+    with pytest.raises(ValidationError, match=key):
+        Settings.model_validate(source)
 
 
 def test_policy_service_is_required() -> None:

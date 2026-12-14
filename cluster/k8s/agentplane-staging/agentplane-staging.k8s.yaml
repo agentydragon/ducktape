@@ -4186,6 +4186,9 @@ data:
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/history-ingress
     ingress:
+      commit_entry_limit: 128
+      commit_byte_limit: 1048576
+      frame_queue_limit: 16
       event_block_writes: true
       writer_namespaces:
         - agentplane-staging

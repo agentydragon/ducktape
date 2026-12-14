@@ -181,6 +181,9 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     )
 
     history = mounted_settings.history(staging_manifests)
+    assert history["ingress"]["commit_entry_limit"] == 128
+    assert history["ingress"]["commit_byte_limit"] == 1 << 20
+    assert history["ingress"]["frame_queue_limit"] == 16
     assert history["ingress"]["http_body_retention"] == "7d"
     assert history["ingress"]["http_body_gc_batch_size"] == 1000
     assert history["ingress"]["http_body_gc_interval_s"] == 60
