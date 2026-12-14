@@ -45,7 +45,7 @@ structure Kept (rows : List Nat) (s t : State W) : Prop where
 
 variable {rows : List Nat}
 
-private theorem single (call : Nat → Call W) {id stmt env flow}
+theorem single (call : Nat → Call W) {id stmt env flow}
     (ok : independent rows (id, stmt, env))
     (ran : inRegion id (step call n env stmt) s = .ok flow t) : Kept rows s t := by
   cases stmt <;> simp only [independent, LinkedUnit.stmt, LinkedUnit.env, LinkedUnit.id,
