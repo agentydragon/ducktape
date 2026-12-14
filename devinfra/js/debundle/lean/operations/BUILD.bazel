@@ -549,10 +549,14 @@ js_test(
         "fixtures/exchanged_export_read/entry.mjs",
         "fixtures/exchanged_export_read/operations.json",
         "fixtures/exchanged_export_read/prefix.mjs",
+        ":ordered_machine_emitter",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "exchanged_export_read_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = {
+        "MACHINE_EMITTER": "$(rootpath :ordered_machine_emitter)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
 )
 
 js_test(
@@ -1910,6 +1914,31 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_ordered_machine",
+    testonly = True,
+    srcs = ["Operations/OrderedMachine.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_trace",
+        "//devinfra/js/debundle/lean:corejs_machine",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_ordered_machine_axioms_test",
+    modules = ["Operations.OrderedMachine"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.OrderedMachine.direct_same",
+        "EsmSplit.Approaches.Operations.OrderedMachine.filter_inert",
+        "EsmSplit.Approaches.Operations.OrderedMachine.observed_success",
+        "EsmSplit.Approaches.Operations.OrderedMachine.ordered",
+        "EsmSplit.Approaches.Operations.OrderedMachine.run_same",
+        "EsmSplit.Approaches.Operations.OrderedMachine.staged",
+    ],
+    deps = [":operations_ordered_machine"],
+)
+
+lean_library(
     name = "operations_ordered_publication",
     testonly = False,
     srcs = ["Operations/OrderedPublication.lean"],
@@ -1935,6 +1964,21 @@ lean_proof_test(
     deps = [
         ":operations_graph",
         ":operations_ordered_publication",
+    ],
+)
+
+test_runner(
+    name = "ordered_machine_emitter",
+    src = "Operations/OrderedMachineTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph_realization",
+        ":operations_ordered_machine",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+        "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
 

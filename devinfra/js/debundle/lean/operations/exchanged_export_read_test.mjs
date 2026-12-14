@@ -323,3 +323,67 @@ for (const completion of ["return", "throw"]) {
     );
   });
 }
+
+for (const reject of [false, true]) {
+  test(`ordered split resumes an expression await: ${reject ? "caught rejection" : "fulfillment"}`, async () => {
+    const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-resume-"));
+    const entry = path.join(root, "entry.mjs");
+    const operations = path.join(root, "operations.json");
+    const out = path.join(root, "out");
+    const expected = reject ? 38 : 49;
+    writeFileSync(
+      entry,
+      `
+      function tag(strings) { return 7; }
+      export var live;
+      async function start() {
+        live = 1;
+        try {
+          live = tag\`x\` + (await Promise.${reject ? "reject" : "resolve"}(2)) + late;
+        } catch (reason) {
+          live = late - reason;
+        }
+        return live + 1;
+      }
+      async function other() { return ${expected + 1}; }
+      export const result = start();
+      export const late = 40;
+      export const twin = ${expected};
+      export const decoy = other();`
+    );
+    writeFileSync(
+      operations,
+      JSON.stringify([
+        { source: "entry.mjs", target: "tag.mjs", units: [0], importOrder: [] },
+        { op: "rename", module: "entry.mjs", binding: "start", to: "renamedStart" },
+      ])
+    );
+    const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
+      encoding: "utf8",
+    });
+    assert.ifError(run.error);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    const verdict = JSON.parse(run.stdout);
+    assert.equal(verdict.mode, "certified-startup");
+    assert.equal(verdict.status, "rejected");
+    assert.equal(verdict.reference.end, "stopped");
+    assert.equal(verdict.reference.cause, "model");
+    assert.match(verdict.reference.reason, /await outside a top-level await statement needs a machine that suspends/);
+    assert.equal(existsSync(out), false);
+
+    // Publish only the staged files checked by the test-only suspending machine.
+    const emitted = spawnSync(process.env.MACHINE_EMITTER, [entry, out, reject ? "reject" : "fulfill"], {
+      encoding: "utf8",
+    });
+    assert.ifError(emitted.error);
+    assert.equal(emitted.status, 0, emitted.stdout + emitted.stderr);
+    for (const file of [entry, path.join(out, "entry.mjs")]) {
+      const api = await import(pathToFileURL(file));
+      assert.notEqual(api.result, api.decoy);
+      assert.equal(await api.result, expected + 1);
+      assert.equal(await api.decoy, expected + 1);
+      assert.equal(api.live, expected);
+      assert.equal(api.twin, api.live);
+    }
+  });
+}
