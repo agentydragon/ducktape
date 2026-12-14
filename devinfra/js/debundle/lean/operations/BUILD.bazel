@@ -116,6 +116,17 @@ js_test(
 )
 
 js_test(
+    name = "staged_registration_test",
+    data = [
+        "fixtures/staged_registration/entry.mjs",
+        "fixtures/staged_registration/host.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "staged_registration_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "closure_test",
     data = [
         "exchange_checks.mjs",
