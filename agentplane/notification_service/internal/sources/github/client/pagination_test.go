@@ -6,6 +6,9 @@ import (
 	"net/http"
 	"reflect"
 	"testing"
+	"time"
+
+	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
 
 	fixture "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing" // Shared fake API server; avoids colliding with Go testing.
 )
@@ -37,6 +40,14 @@ func TestPaginatedReadsReturnTypedFailureFromLaterPage(t *testing.T) {
 			firstPage: fmt.Sprintf(`{"state":"pending","sha":%q,"total_count":1,"statuses":[]}`, fixture.SHA),
 			read: func(ctx context.Context, c *Client) (any, error) {
 				return c.CommitStatuses(ctx, testRevision(fixture.SHA), installationID)
+			},
+		},
+		"inline comments": {
+			path:      "/repos/owner/repo/pulls/7/comments",
+			query:     "per_page=100",
+			firstPage: `[]`,
+			read: func(ctx context.Context, c *Client) (any, error) {
+				return c.PullRequestComments(ctx, "owner/repo", 7, installationID, githubmodel.EventPullRequestReviewComment, time.Time{})
 			},
 		},
 		"pull request reviews": {

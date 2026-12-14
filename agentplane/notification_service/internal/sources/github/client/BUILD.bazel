@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "check_runs.go",
         "client.go",
+        "comments.go",
         "commit_statuses.go",
         "errors.go",
         "pull_requests.go",
@@ -33,6 +34,7 @@ go_test(
         "check_runs_test.go",
         "client_fixture_test.go",
         "client_test.go",
+        "comments_test.go",
         "commit_statuses_test.go",
         "pagination_test.go",
         "ratelimit_test.go",
