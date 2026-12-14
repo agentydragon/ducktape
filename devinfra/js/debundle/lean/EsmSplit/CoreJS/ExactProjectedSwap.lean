@@ -1228,6 +1228,8 @@ private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
     (a b : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) :=
   checkLocalSwap ready pre a b <|>
+    checkScalarArray ready pre a b <|>
+    ((checkScalarArray ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
     trueWriteSwap? ready pre a b <|>
     CaughtAllocation.check? ready pre a b <|>
     varUndefinedCallSwap? ready pre a b <|>
