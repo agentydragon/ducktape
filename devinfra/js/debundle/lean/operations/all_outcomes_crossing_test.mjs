@@ -63,6 +63,28 @@ for (const [first, second, units] of [
   });
 }
 
+for (const [first, second, units] of [
+  [call, marker, [1, 2, 4]],
+  [marker, call, [0, 1, 2, 4]],
+]) {
+  test(`after a separate write, exchange ${second} before ${first}`, () => {
+    const source = [
+      "function make() { return 1; }",
+      "let count = 0;",
+      "count = 2;",
+      first,
+      second,
+      "export { count, retained, moved };",
+    ].join("\n");
+    const { entry, ops, out } = split(source, units);
+    const verdict = certify(entry, ops, out);
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
+    const original = observeModule(entry);
+    assert.deepEqual(original, { exports: { count: 2, retained: 1, moved: "marker" }, output: "" });
+    assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+  });
+}
+
 for (const [name, body, error] of [
   ["reads the marker", "return moved;", "ReferenceError"],
   ["throws before initialization", "throw new Error();", "Error"],
@@ -81,6 +103,24 @@ test("a replaced callee cannot use the hoisted function's return proof", () => {
   const { entry, ops, out } = split(source, [3]);
   assert.deepEqual(observeModule(entry), { output: "", error: "ReferenceError" });
   strictRefusal([entry, ops, out]);
+});
+
+test("one successful import cannot justify a conditional callee replacement", () => {
+  const source = [
+    "function make() { return 1; }",
+    'if (typeof replaceFactory !== "undefined") make = () => moved;',
+    call,
+    marker,
+    publish,
+  ].join("\n");
+  // Keep the conditional write with its binding. Only the call and marker exchange.
+  const { entry, ops, out } = split(source, [0, 1, 3]);
+  assert.deepEqual(observeModule(entry), { exports: { retained: 1, moved: "marker" }, output: "" });
+  const replace = path.join(path.dirname(entry), "replace.mjs");
+  writeFileSync(replace, "globalThis.replaceFactory = true;");
+  assert.deepEqual(observeModule(entry, replace), { output: "", error: "ReferenceError" });
+  const verdict = strictRefusal([entry, ops, out]);
+  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 2 and 3\b/);
 });
 
 test("a moved initializer cannot cross a write to a binding it reads", () => {

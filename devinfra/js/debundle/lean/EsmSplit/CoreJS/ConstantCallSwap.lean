@@ -2,8 +2,8 @@ module
 
 public import EsmSplit.CoreJS.CellFootprint
 public import EsmSplit.CoreJS.IndepSwap
-public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.LinkedPivotReads
+public import EsmSplit.CoreJS.LinkWorld
 
 public section
 
@@ -143,12 +143,28 @@ theorem calleeAfterPrefix {src fn : Addr} {pre : List LinkedUnit} {n : Nat}
     rw [cell, obj]
     simp only [State.cellAt, State.objAt, same, cells, heap, and_self]
 
-/-- At the head of the executable schedule, linking supplies the actual callee.
-Do not reuse this snapshot past a prefix that could replace the binding. -/
+private def stable? (ready : State World.probe) (pre : List LinkedUnit) (src fn : Addr) :
+    Option (PLift (∀ w display n t, runUnits n pre (linkState w display ready) = .ok () t →
+      t.cellAt src = ready.cellAt src ∧ t.objAt fn = ready.objAt fn)) := do
+  if empty : pre = [] then
+    return ⟨by
+      intro w display n t run
+      subst pre
+      cases run
+      exact ⟨rfl, rfl⟩⟩
+  if same : fn.region = src.region then
+    let ⟨nonzero, access, safe⟩ ← checkIsolated? ready src.region (PreparedUnit.ofUnits pre)
+    have isolated : ∀ u ∈ pre, IsolatedUnit src.region u := by
+      rwa [PreparedUnit.ofUnits_units] at safe
+    return ⟨fun _ _ _ _ run =>
+      calleeAfterPrefix same nonzero (CoreJS.LinkedBehavior.Access.linkState access) isolated run⟩
+  else none
+
+/-- Reuse the linked closure only with evidence for every state reaching the pair. -/
 def check? (ready : State World.probe) : (pre : List LinkedUnit) → (u v : LinkedUnit) →
     Option (PLift (∀ w display n, runUnits n (pre ++ [u, v]) (linkState w display ready) =
       runUnits n (pre ++ [v, u]) (linkState w display ready)))
-  | [], (i, .decl .const result (.call (.var f) []), env),
+  | pre, (i, .decl .const result (.call (.var f) []), env),
       (j, .decl .const label (.str marker), other) => do
     let some src := env.vars.lookup f | none
     let some dst := env.vars.lookup result | none
@@ -161,12 +177,18 @@ def check? (ready : State World.probe) : (pre : List LinkedUnit) → (u v : Link
         | some o =>
           match plain : o.proxy, code : o.code with
           | none, some (.closure (.mk _ .normal _ [] [.ret (.num _)] site) _ []) =>
+            let ⟨stable⟩ ← stable? ready pre src a
             return ⟨by
               intro w display n
               have h := independent (w := w) (id := i) (j := j) (fn := a) (site := site)
                 (writable := writable)
                 (marker := marker) linked.1 linked.2.1 linked.2.2.1 plain code linked.2.2.2 n
-              exact h.swap [] (linkState w display ready) ⟨binding, obj⟩⟩
+              simp only [runUnits_append, M.bind_apply]
+              cases run : runUnits n pre (linkState w display ready) with
+              | ok _ t =>
+                obtain ⟨cell, closure⟩ := stable w display n t run
+                exact h.swap [] t ⟨cell.trans binding, closure.trans obj⟩
+              | _ => rfl⟩
           | _, _ => none
         | none => none
       | _ => none
