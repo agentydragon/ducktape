@@ -31,8 +31,9 @@ private theorem nodeVm_binding (ps : List HostPromise) (o : NodeObservations) (n
     let facts := HostPromise.premisesFor ps
     (facts.specialize (nodeVmWorld ps o)).hostRef (.binding name) =
       (facts.specialize (referenceWorld ps none true)).hostRef (.binding name) := by
-  obtain ⟨_, _, inherited, _, _⟩ := o
-  cases inherited <;> rfl
+  simp only [HostPremises.specialize, nodeVmWorld, NodeObservations.world, NativeSource.world,
+    NodeObservations.install]
+  cases o.inheritedCall <;> rfl
 
 /-- At any linked prefix, including an abrupt exit, the initially missing
 prototype key is still absent. The ambient type probe leaves the whole
