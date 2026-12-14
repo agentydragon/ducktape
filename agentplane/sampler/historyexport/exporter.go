@@ -30,10 +30,14 @@ type Snapshot struct {
 	Cursor      uint64
 }
 
-// Outbox is the sampler's narrow durable boundary for exporting History.
-type Outbox interface {
+type samplerJournal interface {
 	ExportSnapshot(context.Context, string) (Snapshot, error)
 	CurrentCursor(context.Context, string) (uint64, error)
+}
+
+// Outbox is the sampler's narrow durable boundary for exporting History.
+type Outbox interface {
+	samplerJournal
 	Events(context.Context, string, uint64, int) ([]*eventlogpb.EventEntry, error)
 	Checkpoint(context.Context, string, string) (*uint64, error)
 	CommitCheckpoint(context.Context, string, string, uint64) error
@@ -101,20 +105,9 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 		}
 		callCtx, cancel := context.WithTimeout(ctx, paging.timeout())
 		err = func() error {
-			pushCtx, err := pushContext(callCtx, session.Description.GetAttached())
+			call, first, err := announceSampler(callCtx, history, session)
 			if err != nil {
 				return err
-			}
-			call, err := ingresspb.NewSessionJournalIngressClient(history).Push(pushCtx)
-			if err != nil {
-				return err
-			}
-			if err := call.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_SamplerAnnounce{SamplerAnnounce: &ingresspb.SamplerAnnouncement{Session: session.Description.GetAttached(), Executor: session.Description.GetExecutor()}}}); err != nil {
-				return err
-			}
-			first, err := call.Recv()
-			if err != nil {
-				return fmt.Errorf("History initial acknowledgement: %w", err)
 			}
 			if err := checkExportAcknowledgement(callCtx, outbox, sessionID, target, first, 0, session.Cursor); err != nil {
 				return err
@@ -230,19 +223,45 @@ func acknowledgeExportPage(ctx context.Context, outbox Outbox, sessionID, target
 	return after, nil
 }
 
-func checkExportAcknowledgement(ctx context.Context, outbox Outbox, sessionID, target string, ack *ingresspb.Acknowledgement, previous, journalCursor uint64) error {
+func announceSampler(ctx context.Context, history grpc.ClientConnInterface, session Snapshot) (grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb.Acknowledgement], *ingresspb.Acknowledgement, error) {
+	pushCtx, err := pushContext(ctx, session.Description.GetAttached())
+	if err != nil {
+		return nil, nil, err
+	}
+	call, err := ingresspb.NewSessionJournalIngressClient(history).Push(pushCtx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := call.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_SamplerAnnounce{SamplerAnnounce: &ingresspb.SamplerAnnouncement{Session: session.Description.GetAttached(), Executor: session.Description.GetExecutor()}}}); err != nil {
+		return nil, nil, err
+	}
+	first, err := call.Recv()
+	if err != nil {
+		return nil, nil, fmt.Errorf("History initial acknowledgement: %w", err)
+	}
+	return call, first, nil
+}
+
+func validateAcknowledgement(ctx context.Context, journal samplerJournal, sessionID string, ack *ingresspb.Acknowledgement, previous, journalCursor uint64) error {
 	if ack.GetSealed() || ack.GetCursor() < previous {
 		return errors.New("History acknowledgement conflicts with sampler journal")
 	}
 	if ack.GetCursor() > journalCursor {
 		// Another copier can export commits newer than this call's snapshot.
-		current, err := outbox.CurrentCursor(ctx, sessionID)
+		current, err := journal.CurrentCursor(ctx, sessionID)
 		if err != nil {
 			return err
 		}
 		if ack.GetCursor() > current {
 			return errors.New("History acknowledgement exceeds sampler journal")
 		}
+	}
+	return nil
+}
+
+func checkExportAcknowledgement(ctx context.Context, outbox Outbox, sessionID, target string, ack *ingresspb.Acknowledgement, previous, journalCursor uint64) error {
+	if err := validateAcknowledgement(ctx, outbox, sessionID, ack, previous, journalCursor); err != nil {
+		return err
 	}
 	// Only a receiver that commits a retention decision together with the
 	// cursor can release the body. The initial ACK also covers lost replies.
