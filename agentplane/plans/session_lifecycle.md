@@ -92,6 +92,10 @@ Three findings:
 
 ### One stored state; restartability derived
 
+For hosted Sessions, the table assumes today's Environment owns the harness store.
+If those lifetimes diverge, check whether the original harness state is still available.
+Releasing compute need not destroy it, and retaining workspace files alone cannot replace it.
+
 Make today's admission the user-facing lifecycle: **Open** and **Stopped** (today's `CLOSED`). Do not
 store "stopped and cannot continue" as its own state. Derive it from facts the Session already has
 ([`STYLE.md`](../../STYLE.md) § SQLAlchemy, "Store facts, derive state"):

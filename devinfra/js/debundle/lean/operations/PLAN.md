@@ -8,11 +8,13 @@ actually write. A re-export alone earns no credit for placing an implementation.
 
 ## Progress and next steps (2026-12-13)
 
-**D1 is open.** [Devel at 3e9e389949](https://github.com/agentydragon/ducktape/commit/3e9e389949b5036a94022d5d141bad0cec8eda2b)
-has two proofs about the decoded program after template installation.
-Both use the final accepted names.
+**D1 is open.** [Devel at a3777003ec](https://github.com/agentydragon/ducktape/commit/a3777003eceddc5f38869ee1abf19f0460ef63ad)
+checks the program decoded from staged files after template installation.
+The proofs use the final accepted names.
 
-- **Ordered batch.** [Retained replies](Operations/GraphRetainedReplyReadback.lean) require an accepted batch in a keep-going log, an ordered final layout, strict readback and a reached host registration. A [host throw](Operations/GraphRetainedReply.lean) retains reentrant effects and skips the suffix. A return resumes the suffix. The proof matches its normal or throwing outcome without assuming progress. [The example](Operations/GraphRetainedReplyTest.lean) keeps a batch and rename around a refusal. It uses a normal run for strict readback, checks both host replies and calls the same handle again. The [CLI](rename_binding_test.mjs) certifies a local registrar and a separate configured protocol. It refuses the batch with an unconfigured host.
+- **Ordered batch.** [Strict readback](Operations/GraphRetainedReplyReadback.lean) transfers replies at a reached registration for an accepted batch with an ordered final layout. The [example](Operations/GraphRetainedReplyTest.lean) keeps the batch and rename around a refusal. The [CLI](rename_binding_test.mjs) certifies a local registrar and a separate configured protocol. It refuses the batch with an unconfigured host.
+- **Exchange before registration.** [Reply transfer](Operations/GraphExchangeRetainedReply.lean) requires both programs to reach the same host request in exactly the same state. The [remaining units](../EsmSplit/CoreJS/Schedule.lean) must match in order, identity and statement, with scopes agreeing on free names. The [reply protocol](../EsmSplit/CoreJS/HostDispatchClient.lean) allows finite reentry through the same handle. A return assigns the result and resumes the suffix. Its normal or throwing outcome then matches in both programs. A host throw preserves the callback’s writes and skips the suffix.
+- **Retained handle.** The [decoded example](Operations/GraphExchangeRetainedReplyTest.lean) checks the two prefixes and reaches registration in both programs. The callback writes `live` before the host returns or throws. After normal startup, calling the handle again changes `live` while `seen` stays fixed. A separate mutation leaves the `true` reply’s history and output unchanged. A normal `false` reply exposes a different `branch` export. The schedule checker refuses the mutation.
 - **Exchange.** [Startup readback](Operations/GraphReadbackTrace.lean) uses the accepted keep-going log, an `all-outcomes` layout and a matching decode. Given a [source trace](Operations/GraphTrace.lean) in an admitted world, it needs no ordered tag. At the same fuel it preserves normal completion or the thrown value, the final state including queued jobs, and the public export address and read. Fuel exhaustion, `unknown` and promise violations supply no such trace.
 - **Exchange test.** [The staged exchange](Operations/GraphReadbackTraceTest.lean) accepts the move and rename while refusing a batch and a stale move. Both normal completion and `throw 42` leave `functionName = "renamedTag"`, `progress = 1` and one pending job. It rejects a same-valued substitute cell and a missing template registry. A separate zero-fuel control reports exhaustion. The [strict CLI](exchanged_export_read_test.mjs) publishes only the normal case. Node reads `progress = 2` after import. The throw leaves no certificate or output.
 - **Placement.** [Replay](Operations/PlacementIntent.lean) follows original ordinals through moves. [Selector coverage](Operations/SelectorCoverage.lean) and [readback](Operations/SelectorReadback.lean) connect retained owners to the decoded output. They cannot detect a selector file the loader never saw.
@@ -39,10 +41,11 @@ an Acorn statement or edit its emitted imports to exercise that rule.
 
 ## Next milestone
 
-**Connect host interactions and live reads on the same decoded exchange.**
-The ordered proof starts at a reached registration. The exchange proof
-starts with a synchronous ending. Neither establishes which requests the
-exchange makes or how every permitted continuation behaves.
+**Move an initializer across the host call.** The checked exchange swaps
+two initializers before registration. Moving one across registration can
+change both the state at the call and the remaining statements. Prove
+which differences are invisible to the host and every permitted continuation.
+Equal startup outcomes alone do not establish those premises.
 
 1. Split the writer and its mutable cell across owners. Exchange an initializer across a host call after an effectful prefix. Keep a public alias, a refused request and a rename. Replay the accepted IDs and derive the final display, installed programs and public cell identities from that log and one staged decode.
 2. Match each request and retained handle in both directions. For every permitted return, throw and reentry, follow the write through the continuation to the live export. Call the same handle again and read the live cell after its next write. Check that only the handled path reaches confirmation. Cover finite prefixes without assuming a completed startup.
@@ -57,14 +60,16 @@ distinguishes two otherwise identical synchronous views. The
 an empty queue for user throws and engine-error stops. An `unknown` stop
 has no such premise.
 
-[One FIFO step](../EsmSplit/CoreJS/AwaitFulfillment.lean) resumes a saved
-fulfillment handler for `await x;` with no result capability. It returns
-the body completion before settlement. The [exchange’s `.then` job](../EsmSplit/CoreJS/Runtime.lean)
-has a capability and blocks this step. [Two suspended calls](../debug/queued_reaction/QueuedReaction/Resume.lean)
-show that reversing the queue selects a different cell. Separately settling
-the first Boolean result with no registered reactions leaves the next job
-runnable. General settlement, reentry during resolution and host scheduling
-remain open.
+[The test-only `.then` step](Operations/GraphReadbackThenStep.lean) uses the
+same normal startup state on both sides of the decoded exchange. It checks
+the saved handler, its captured cell and the resolving functions. In the
+[regression](Operations/GraphReadbackTraceTest.lean), the handler advances
+`progress` from 1 to 2 and the derived promise fulfills with `undefined`.
+A changed resolver, handler or capture blocks the step, as does a rejection job.
+The [discarded await](../EsmSplit/CoreJS/AwaitFulfillment.lean) has no result
+capability. [Settling its outer promise](../debug/queued_reaction/QueuedReaction/Resume.lean)
+with a Boolean leaves the next job runnable.
+Neither case establishes general settlement, host scheduling or queue draining.
 
 ## Test inputs
 
@@ -100,7 +105,7 @@ passed. These tests ask different questions:
 
 ## The first theorem
 
-Prove [D1 in the design review](../plans/design_review.md#d-proof) for the CoreJS programs that Operations actually checks. Generalize the ordered move and rename above. Then move an independent initializer across a host call that can return or throw. The prefix may already have called the host.
+Prove [D1 in the design review](../plans/design_review.md#d-proof) for the CoreJS programs that Operations actually checks. Extend the exchange before registration to an initializer crossing a host call that can return or throw. The prefix may already have called the host.
 
 For every admissible environment, match the interaction trace in both directions. At each request, match the operation, receiver, arguments and observable identities. For **every** permitted reply, relate the continuations, including exceptions, callbacks and reentry. Match normal completion and uncaught throws, including their observable values, effects and live public bindings. Cover finite prefixes of ongoing interactions without assuming termination.
 
@@ -160,12 +165,17 @@ placement (Q1), reject ignored child imports (Q2) and exercise deployment
 forwarding through the real Bazel consumer (I1). Preserve original request
 IDs, actual checks and final imports in replayable receipts (Q4–Q9).
 
-**Retiring previews.** The [extension table](initializer_effects_test.mjs)
-now certifies with its iterator patch in place. Four guarded previews remain
-in that test. The [literal crossing](literal_host_crossing_test.mjs) shows why
-a normal Window run alone cannot justify an exchange. Only the
-[integration branch](../../docs/acceptance_gaps.md#review-candidates-and-diagnostics)
-certified Zod. The strict CLI still refused Lodash there.
+**Retiring previews.** The [four initializer previews](initializer_effects_test.mjs)
+each require a strict refusal. The [enum and spread witnesses](Operations/HostStopCrossing.lean)
+refute `all-outcomes` even with the promised absent keys or native iteration.
+The crossing tests stop at an unanswered hook. Separate splits record the
+calls locally and certify when they preserve the order. The ordered public-field case
+still stops at the callback write. Its Node controls show a live callback
+and why sampling before and after startup can miss a temporary setter.
+
+Only the [integration branch](../../docs/acceptance_gaps.md#review-candidates-and-diagnostics)
+certified Zod. Its measured Lodash run still stopped at a symbol property
+write on a `DataView`. Both API tests on devel use previews.
 
 Rerun the [unchanged workloads](#test-inputs) after each model change.
 For Zod and Lodash keep the full bundles, original one-group moves,

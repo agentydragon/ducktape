@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -435,12 +434,8 @@ func TestSamplerHTTPBodyHandoff(t *testing.T) {
 				}
 				// Force a raw read even for false + none to exercise a rolling
 				// deployment where the source still captures bytes.
-				wire := protocol.WireBytes{Bytes: []byte(": raw diagnostic only\n\n")}
+				wire := protocol.WireBytes{Bytes: []byte(": raw diagnostic only\x00\xff\n\n")}
 				if err := protocol.RecordProviderEvidence(ctx, sink, wire, false); err != nil {
-					t.Fatal(err)
-				}
-				want, err := json.Marshal(wire)
-				if err != nil {
 					t.Fatal(err)
 				}
 				check := func(where string, entries []*eventlogpb.EventEntry, retained bool) {
@@ -450,8 +445,11 @@ func TestSamplerHTTPBodyHandoff(t *testing.T) {
 						if b.GetBoundary() != "provider_wire" {
 							continue
 						}
+						if b.GetMediaType() != "application/octet-stream" {
+							t.Fatalf("%s received unexpected HTTP media type %q", where, b.GetMediaType())
+						}
 						if retained {
-							if !bytes.Equal(b.GetPayload(), want) {
+							if !bytes.Equal(b.GetPayload(), wire.Bytes) {
 								t.Fatalf("%s lost retained body", where)
 							}
 						} else if len(b.GetPayload()) != 0 || len(b.GetHttpBodySha256()) == 0 {

@@ -67,6 +67,9 @@ of a matcher bug — reduce the range/pattern and establish a supported control 
 - Keep source inspection, private framework state, unit numbers, exact diagnostics and startup
   trace replay out of smoke assertions. Use traces for diagnosis. Label placement previews
   explicitly; running one successfully does not establish certified publication.
+- Observe synthetic effects through local state or generic host interactions.
+  Add host semantics only for a demonstrated need (e.g. the unchanged ladder or
+  Excalidraw), never for incidental fixture APIs such as console logging.
 - Delete checks with no independent correctness claim. Avoid hashes of entire parser dumps:
   test the relevant syntax on a small input. An input digest can guard a workload whose
   move requests rely on a particular release.

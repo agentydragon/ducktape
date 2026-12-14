@@ -4191,6 +4191,9 @@ data:
         - agentplane-staging
       sampler_service_actor: spiffe://agentplane/central-sampler
       settle_deltas: true
+      http_body_retention: 7d
+      http_body_gc_batch_size: 1000
+      http_body_gc_interval_s: 60
     fold_concurrency: 4
     fold_page_size: 1000
     fold_interval_s: 2
@@ -4851,6 +4854,9 @@ data:
       "code_mode_host": "/usr/local/bin/codex-code-mode-host",
       "executor_codex": "codex",
       "logs": "/var/log/central-sampler",
+      "keep_http_bodies_after_export": false,
+      "http_body_gc_batch_size": 64,
+      "http_body_gc_interval_s": 60,
       "history_target": "history-service.agentplane-staging.svc.cluster.local:8080",
       "gateway_target": "environments.agentplane-staging.svc.cluster.local:8082",
       "direct_executor_insecure_localtest": false,
@@ -15169,17 +15175,6 @@ spec:
         type: cluster_role_binding
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: cluster-diagnostics
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    rules:
-      - clusterRole: cluster-diagnostics-reader
-        type: kubernetes_cluster_role_binding
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: coinbase
@@ -15193,26 +15188,6 @@ spec:
           kind: Role
           name: claude-ai-coinbase-reader
         type: role_binding
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: coinbase
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    rules:
-      - namespaces:
-          - agentplane-staging
-        role:
-          kind: Role
-          name: claude-ai-coinbase-reader
-        type: kubernetes_role_binding
-      - hosts:
-          - api.coinbase.com
-        methods:
-          - GET
-        type: egress
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -15244,21 +15219,6 @@ spec:
         type: role_binding
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: haku-sandbox-write
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    rules:
-      - namespaces:
-          - haku-sandbox
-        role:
-          kind: Role
-          name: haku-sandbox-admin
-        type: kubernetes_role_binding
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: ovh-billing
@@ -15272,32 +15232,6 @@ spec:
           kind: Role
           name: ovh-billing-reader
         type: role_binding
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: ovh-billing
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    rules:
-      - namespaces:
-          - agentplane-staging
-        role:
-          kind: Role
-          name: ovh-billing-reader
-        type: kubernetes_role_binding
-      - hosts:
-          - api.us.ovhcloud.com
-        methods:
-          - GET
-        paths:
-          - /1.0/auth/time
-          - /1.0/me/bill
-          - /1.0/me/bill/**
-          - /1.0/service
-          - /1.0/service/**
-        type: egress
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -15333,50 +15267,6 @@ spec:
           kind: Role
           name: plaid-finance-diagnostics-reader
         type: role_binding
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: plaid-diagnostics
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    rules:
-      - namespaces:
-          - plaid-mcp
-        role:
-          kind: Role
-          name: plaid-finance-diagnostics-reader
-        type: kubernetes_role_binding
-      - clusterInternal: true
-        credentialRef:
-          name: plaid-pgweb
-        hosts:
-          - plaid-pgweb.plaid-mcp.svc.cluster.local
-        methods:
-          - GET
-        paths:
-          - /api/connection
-          - /api/info
-          - /api/objects
-          - /api/query
-          - /api/schemas
-          - /api/tables/**
-        type: egress
-      - clusterInternal: true
-        credentialRef:
-          name: plaid-pgweb
-        hosts:
-          - plaid-pgweb.plaid-mcp.svc.cluster.local
-        methods:
-          - POST
-        paths:
-          - /api/query
-        type: egress
-  referencePolicies:
-    credentials:
-      plaid-pgweb:
-        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -15430,19 +15320,6 @@ spec:
         type: cluster_role_binding
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: public-inventory
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    rules:
-      - clusterRole: public-coder-agent-cluster-metadata-reader
-        type: kubernetes_cluster_role_binding
-      - clusterRole: public-coder-agent-node-reader
-        type: kubernetes_cluster_role_binding
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: sandbox-tool-config
@@ -15456,21 +15333,6 @@ spec:
           kind: Role
           name: agentplane-sandbox-tool-config-reader
         type: role_binding
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: sandbox-tool-config
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    rules:
-      - namespaces:
-          - agentplane-staging
-        role:
-          kind: Role
-          name: agentplane-sandbox-tool-config-reader
-        type: kubernetes_role_binding
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
@@ -15582,115 +15444,6 @@ spec:
         type: role_binding
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: shared-diagnostics
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    rules:
-      - namespaces:
-          - activitywatch
-          - agentplane-staging
-          - airlock
-          - authentik
-          - cert-manager
-          - cli-proxy-api
-          - clickhouse
-          - cnpg-system
-          - external-dns
-          - flux-system
-          - forgejo
-          - gatus
-          - grocy-sf
-          - grocy-vallejo
-          - ha-mcp
-          - haku-gitlab-ci
-          - kyverno
-          - litellm
-          - loki
-          - monitoring
-          - nix-cache
-          - node-feature-discovery
-          - nvidia-device-plugin
-          - oci-cache
-          - ollama
-          - piraeus-datastore
-          - proxmox-proxy
-          - study-casino
-          - tana-mcp
-        role:
-          kind: ClusterRole
-          name: agent-readable-namespace-logs
-        type: kubernetes_role_binding
-      - namespaces:
-          - activitywatch
-          - agent-sandbox-system
-          - agentplane-staging
-          - airlock
-          - authentik
-          - cert-manager
-          - cli-proxy-api
-          - clickhouse
-          - cnpg-system
-          - external-dns
-          - flux-system
-          - forgejo
-          - gatus
-          - grocy-sf
-          - grocy-vallejo
-          - ha-mcp
-          - haku-gitlab-ci
-          - kyverno
-          - litellm
-          - loki
-          - monitoring
-          - nix-cache
-          - node-feature-discovery
-          - nvidia-device-plugin
-          - oci-cache
-          - ollama
-          - piraeus-datastore
-          - proxmox-proxy
-          - public-coder-agent
-          - study-casino
-          - tana-mcp
-        role:
-          kind: ClusterRole
-          name: agent-readable-namespace-metadata
-        type: kubernetes_role_binding
-      - namespaces:
-          - clickhouse
-        role:
-          kind: Role
-          name: agent-clickhouse-diagnostics-reader
-        type: kubernetes_role_binding
-      - namespaces:
-          - haku-console
-        role:
-          kind: Role
-          name: agent-haku-console-metadata-reader
-        type: kubernetes_role_binding
-      - namespaces:
-          - public-coder-agent
-        role:
-          kind: Role
-          name: agent-public-coder-extended-diagnostics-reader
-        type: kubernetes_role_binding
-      - namespaces:
-          - ducktape-flux
-        role:
-          kind: Role
-          name: ducktape-flux-reader
-        type: kubernetes_role_binding
-      - namespaces:
-          - public-coder-agent
-        role:
-          kind: Role
-          name: public-coder-agent-reader
-        type: kubernetes_role_binding
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: spend-policy-config
@@ -15704,21 +15457,6 @@ spec:
           kind: Role
           name: plaid-spend-finance-config-reader
         type: role_binding
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: spend-policy-config
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    rules:
-      - namespaces:
-          - plaid-mcp
-        role:
-          kind: Role
-          name: plaid-spend-finance-config-reader
-        type: kubernetes_role_binding
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet

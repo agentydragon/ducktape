@@ -68,9 +68,10 @@ const (
 
 // Paging controls journal reads and the scheduling quantum independently.
 type Paging struct {
-	PageEntries  int
-	PagesPerTurn int
-	Timeout      time.Duration
+	PageEntries         int
+	PagesPerTurn        int
+	Timeout             time.Duration
+	PendingScanInterval time.Duration
 }
 
 func (p Paging) timeout() time.Duration {
@@ -270,24 +271,27 @@ func newExportQueue(config workqueue.TypedRateLimitingQueueConfig[string], expor
 	}
 }
 
-// scanPending enqueues pending Sessions after each outbox change until ctx ends. A failed scan
-// (a DB timeout or failover) is retried after a backoff rather than ending the export loop.
-func (q *exportQueue) scanPending(ctx context.Context, outbox Outbox, target string, changed <-chan struct{}) error {
+// scanPending enqueues pending Sessions after each outbox change and optional periodic rescan until
+// ctx ends. A failed scan (a DB timeout or failover) is retried after a backoff rather than ending
+// the export loop.
+func (q *exportQueue) scanPending(ctx context.Context, outbox Outbox, target string, changed <-chan struct{}, rescan <-chan time.Time) error {
 	const scanKey = "pending-scan"
 	for {
 		wake := changed
+		rescanWake := rescan
 		var retry <-chan time.Time
 		if err := q.enqueuePending(ctx, outbox, target); err == nil {
 			q.scanBackoff.Forget(scanKey)
 		} else if ctx.Err() == nil {
 			delay := q.scanBackoff.When(scanKey)
 			slog.Warn("History export pending-Session scan failed; retrying", "target", target, "error", err, "retry_in", delay)
-			wake, retry = nil, time.After(delay)
+			wake, rescanWake, retry = nil, nil, time.After(delay)
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-wake:
+		case <-rescanWake:
 		case <-retry:
 		}
 	}
@@ -346,6 +350,12 @@ func Run(ctx context.Context, outbox Outbox, target, tokenFile, outboxChannel st
 		return err
 	}
 	defer history.Close()
+	var rescan <-chan time.Time
+	if paging.PendingScanInterval > 0 {
+		ticker := time.NewTicker(paging.PendingScanInterval)
+		defer ticker.Stop()
+		rescan = ticker.C
+	}
 	queue := newExportQueue(workqueue.TypedRateLimitingQueueConfig[string]{}, func(ctx context.Context, sessionID string) (bool, error) {
 		return exportSession(ctx, outbox, sessionID, target, history, paging)
 	})
@@ -359,7 +369,7 @@ func Run(ctx context.Context, outbox Outbox, target, tokenFile, outboxChannel st
 	}
 	tasks.Go(func() error {
 		defer queue.queue.ShutDown()
-		return queue.scanPending(taskCtx, outbox, target, changed)
+		return queue.scanPending(taskCtx, outbox, target, changed, rescan)
 	})
 	return tasks.Wait()
 }

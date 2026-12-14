@@ -30,7 +30,7 @@ func TestSamplingRecoveryProjectionMatchesJournalAcrossOwnerChange(t *testing.T)
 		t.Fatal(err)
 	}
 	partialID := "indexed-partial-item"
-	largeFrame := bytes.Repeat([]byte("x"), BoundaryBytes)
+	largeFrame := bytes.Repeat([]byte("x"), BoundaryBytes+1)
 	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}).Record(t.Context(),
 		protocol.WireBytes{Bytes: largeFrame}, true,
 		&eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: partialID}}}); err != nil {

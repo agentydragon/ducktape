@@ -28,6 +28,7 @@ const (
 	defaultShutdownDrainSeconds                   = 40
 	defaultShutdownBudgetSeconds                  = 55
 	maxExecutorInitializeTimeoutSeconds           = int64((1<<63 - 1) / int64(time.Second))
+	maxHTTPBodyGCIntervalSeconds                  = 86400
 )
 
 // MaxProviderAttemptBudget is the maximum durable budget for one provider step.
@@ -123,6 +124,12 @@ func secondsTimeout(seconds *int, fallback int) time.Duration {
 }
 
 func (s Settings) Validate() error {
+	if n := s.HTTPBodyGCBatchSize; n != nil && (*n < 1 || *n > MaxJournalPageEntries) {
+		return invalidSetting("http_body_gc_batch_size", fmt.Sprintf("must be between 1 and %d", MaxJournalPageEntries))
+	}
+	if seconds := s.HTTPBodyGCIntervalSeconds; seconds != nil && (*seconds < 1 || *seconds > maxHTTPBodyGCIntervalSeconds) {
+		return invalidSetting("http_body_gc_interval_s", "must be between 1 and 86400 seconds")
+	}
 	if n := s.ProviderBatchEvents; n != nil && (*n < 1 || *n > 4096) {
 		return invalidSetting("provider_batch_events", "must be between 1 and 4096")
 	}

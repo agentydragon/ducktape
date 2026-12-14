@@ -926,7 +926,11 @@ usage. Credentials and authentication headers are excluded. Parsing buffers are 
 per response. When [HTTP capture](README.md#provider-http-diagnostics) is enabled, the sampler
 also records received bytes before parsing, including incomplete SSE tails. A provider attempt
 uses the same capture setting throughout the call. Errors retain status metadata without a second
-copy of the HTTP body.
+copy of the HTTP body. New `provider_wire/received` boundaries use `application/octet-stream`.
+Their payload is the original HTTP response read, including any incomplete UTF-8 sequence.
+Sampler hashes and exports those bytes directly. Older `application/json` boundaries still
+contain the original base64 wrapper. Detached rows use `payload_format` to distinguish standard
+zstd frames from older uncompressed rows. Reads check the original size and journal digest.
 Database operations are bounded by `database_operation_timeout_seconds` (or `rpc_timeout_seconds` when omitted) and the caller's earlier cancellation or
 deadline. Expiry does not establish the outcome of a dispatched effect.
 `executor_cleanup_timeout_seconds` bounds individual executor process and cell termination requests
@@ -948,7 +952,8 @@ transient event collections. `SamplerAdmin.FollowEvents` and History expose this
 Thread is a lossy display projection; it is not suitable for reconstructing provider continuation.
 Raw records use at most 1 MiB byte fragments with a shared record ID, zero-based fragment index
 and total count. When all fragments are available, concatenating their payloads in index order
-reconstructs the full UTF-8 JSON record. Derived Events reference every fragment sequence. Normalized display strings cap at
+reconstructs the exact payload described by `media_type`. Derived Events reference every fragment
+sequence. Normalized display strings cap at
 256 KiB with an explicit truncation marker. Exact full content remains in raw evidence and
 continuation. At startup and during periodic reconciliation, a replica queries pending commands
 for locally held lease tokens and scans pending work whose Session lease is unowned or expired.
@@ -976,10 +981,12 @@ request recipe and parsed observations regardless of byte availability.
 
 A validated `http_body_handoff` acknowledgement from the configured destination permits deletion
 through its cursor, including on reconnect. Each deletion batch is bounded by
-`history_export_page_entries`. Pending fragments survive an interrupted cleanup and the startup
-scan retries them even if another exporter has completed the snapshot. A receiver without handoff
-support cannot accept detached entries. Restoring History behind a released cursor can recover
-the journal references without their diagnostic bytes.
+`http_body_gc_batch_size`, which falls back to `history_export_page_entries`. Pending fragments
+survive an interrupted cleanup and the startup scan retries them even if another exporter has
+completed the snapshot. When release is configured, `http_body_gc_interval_s` periodically rescans
+the same pending export queue in case a notification was missed. Validated acknowledgements still
+drive deletion. A receiver without handoff support cannot accept detached entries. Restoring
+History behind a released cursor can recover the journal references without their diagnostic bytes.
 
 The durable local export checkpoint records a completed snapshot, not an intermediate data ACK.
 It advances monotonically to the announced snapshot's cursor only after History covers that cursor

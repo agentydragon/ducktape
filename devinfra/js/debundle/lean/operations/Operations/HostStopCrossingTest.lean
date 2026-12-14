@@ -23,8 +23,8 @@ private def checkSpread {w : World} (hw : HostPromise.Worlds [.nativeArrayIterat
     let linked ← IO.ofExcept (LinkedBehavior.checkLink p)
     let some ⟨_native⟩ := nativeArrayIteration? (linked.forWorld w []).ready
       | throw (IO.userError "missing native iterator or next descriptor")
-  let some ⟨_proof⟩ := HostStopCrossing.refute? hw .tdz a b "prefixes" 128
-    | throw (IO.userError "expected TDZ versus the spread object at console")
+  let some ⟨_proof⟩ := HostStopCrossing.refute? hw .tdz "hook" a b "prefixes" 128
+    | throw (IO.userError "expected TDZ versus the spread object at hook")
 
 public def main (args : List String) : IO Unit := do
   let kind :: entry :: log :: keys := args | throw (IO.userError "expected kind, entry and operations")
@@ -37,8 +37,8 @@ public def main (args : List String) : IO Unit := do
   match kind, keys with
   | "enum", _ =>
     let (a, b) ← programs (EnumCrossing.promises keys)
-    let some ⟨_proof⟩ := HostStopCrossing.refute? (EnumCrossing.admitted keys) .undefined a b "Kind" 128
-      | throw (IO.userError "expected undefined versus the enum object at console")
+    let some ⟨_proof⟩ := HostStopCrossing.refute? (EnumCrossing.admitted keys) .undefined "hook" a b "Kind" 128
+      | throw (IO.userError "expected undefined versus the enum object at hook")
   | "spread", [] =>
     let (a, b) ← programs [.nativeArrayIteration]
     checkSpread (nativeIteration_sealed ECMAScriptStartup.world) a b

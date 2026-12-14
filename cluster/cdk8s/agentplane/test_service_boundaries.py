@@ -34,9 +34,9 @@ def test_history_service_uses_sandbox_database(staging_manifests: list[dict[str,
     assert uri.username == database["spec"]["owner"]
 
 
-def test_deployments_have_no_sandbox_cr_grants(catalog_manifests: list[dict[str, Any]]) -> None:
-    rbac = Rbac(catalog_manifests)
-    for deployment in catalog_manifests:
+def test_deployments_have_no_sandbox_cr_grants(staging_manifests: list[dict[str, Any]]) -> None:
+    rbac = Rbac(staging_manifests)
+    for deployment in staging_manifests:
         if deployment["kind"] != "Deployment":
             continue
         namespace = deployment["metadata"]["namespace"]

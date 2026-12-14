@@ -5,39 +5,25 @@ import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { stageMove, strictRefusal } from "./check_move.mjs";
-import { certify, certifyWindow, windowFlags } from "./exchange_checks.mjs";
+import { certify } from "./exchange_checks.mjs";
 
 // Top-level statements that are neither declarations nor expression statements
 // stay in place while a neighbouring unit moves.
-for (const [kind, statement, mode, expected = { output: "", exports: { a: 2 } }] of [
-  [
-    "`switch`",
-    'switch (a) { case 2: console.log("two", a); break; default: console.log("other"); }',
-    "window",
-    { output: "two 2\n", exports: { a: 2 } },
-  ],
-  [
-    "labeled block",
-    'done: { if (a > 1) break done; console.log("unreached"); } console.log("after");',
-    "window",
-    { output: "after\n", exports: { a: 2 } },
-  ],
-  ["labeled loop", "outer: for (let i = 0; ; i++) { for (;;) { if (i < a) continue outer; break outer; } }"],
-  [
-    "`switch` with a lexical case declaration",
-    "switch (a) { case 2: let q = a + 1; console.log(q); }",
-    "window",
-    { output: "3\n", exports: { a: 2 } },
-  ],
-  ["empty and `debugger` statements", "; debugger;"],
+for (const [kind, statement, expected] of [
+  ["`switch`", 'switch (a) { case 2: trace.push("two", a); break; default: trace.push("other"); }', ["two", 2]],
+  ["labeled block", 'done: { if (a > 1) break done; trace.push("unreached"); } trace.push("after");', ["after"]],
+  ["labeled loop", "outer: for (let i = 0; ; i++) { for (;;) { if (i < a) continue outer; break outer; } }", []],
+  ["`switch` with a lexical case declaration", "switch (a) { case 2: let q = a + 1; trace.push(q); }", [3]],
+  ["empty and `debugger` statements", "; debugger;", []],
 ]) {
   test(`move a constant past a retained ${kind}`, () => {
-    const { entry, operation, out } = stageMove(`const a = 2; ${statement} export { a };`, [0]);
-    const verdict = mode === "window" ? certifyWindow(entry, operation, out) : certify(entry, operation, out);
+    const source = `const a = 2; const trace = []; ${statement} export { a, trace };`;
+    const { entry, operation, out } = stageMove(source, [0]);
+    const verdict = certify(entry, operation, out);
     assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
-    const original = observeModule(entry);
-    assert.deepEqual(original, expected);
-    assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+    for (const file of [entry, path.join(out, "entry.mjs")]) {
+      assert.deepEqual(observeModule(file), { output: "", exports: { a: 2, trace: expected } });
+    }
   });
 }
 
@@ -101,7 +87,7 @@ for (const [name, body, expected] of [
   test("lexical switch: " + name, () => {
     const source = `const a = 2; let result = 0; ${body} if (result !== ${expected}) throw 0; export { result };`;
     const { entry, operation, out } = stageMove(source, [0]);
-    certifyWindow(entry, operation, out);
+    certify(entry, operation, out);
     for (const file of [entry, path.join(out, "entry.mjs")]) {
       assert.deepEqual(observeModule(file), { output: "", exports: { result: expected } });
     }
@@ -116,7 +102,7 @@ for (const [name, statement, error] of [
 ]) {
   test("lexical switch throws: " + name, () => {
     const { entry, operation, out } = stageMove(`const a = 2; const q = 3; ${statement} export { a };`, [0]);
-    const verdict = strictRefusal([...windowFlags(out), entry, operation, out]);
+    const verdict = strictRefusal([entry, operation, out]);
     assert.equal(verdict.reference.cause, "engine-error");
     assert.equal(verdict.reference.position, 2);
     assert.deepEqual(observeModule(entry), { output: "", error });
@@ -131,7 +117,7 @@ for (const [name, clauses] of [
 ]) {
   test("lexical switch stays unsupported: " + name, () => {
     const { entry, operation, out } = stageMove(`const a = 2; switch (a) { ${clauses} } export { a };`, [0]);
-    const verdict = strictRefusal([...windowFlags(out), entry, operation, out]);
+    const verdict = strictRefusal([entry, operation, out]);
     assert.equal(verdict.reference.end, "stopped");
     assert.match(verdict.reference.reason, /opaque code/);
     assert.deepEqual(observeModule(entry), { output: "", exports: { a: 2 } });
@@ -146,7 +132,7 @@ test("refuse to move a reader before a lexical switch writes its input", () => {
     export { snapshot };
   `;
   const { entry, operation, out } = stageMove(source, [2]);
-  const verdict = strictRefusal([...windowFlags(out), entry, operation, out]);
+  const verdict = strictRefusal([entry, operation, out]);
   assert.match(verdict.reason, /cannot exchange units 1 and 2/);
   assert.deepEqual(observeModule(entry), { output: "", exports: { snapshot: [1] } });
 });
@@ -189,7 +175,7 @@ for (const [name, source, units, reason] of [
   ],
   [
     "an effect moved ahead of a retained `switch`",
-    'function log(x) { console.log(x); return x; } switch (1) { case 1: log("switch"); } const c = log(2); export { c };',
+    'function mark(x) { mark.last = x; return x; } switch (1) { case 1: mark("switch"); } const c = mark(2); export { c, mark };',
     [2],
     /cannot exchange units 1 and 2/,
   ],
@@ -197,13 +183,13 @@ for (const [name, source, units, reason] of [
   // without importing it back would change what the retained unit observes.
   [
     "a module with a direct `eval` in a `switch`",
-    'const a = 2; switch (1) { default: console.log(eval("a")); }',
+    'const a = 2; let result; switch (1) { default: result = eval("a"); } export { result };',
     [0],
     /direct `eval`/,
   ],
   [
     "a module with a direct `eval` in a retained declaration",
-    'const a = 2; const b = [eval("a")]; console.log(b[0]);',
+    'const a = 2; const b = [eval("a")]; export const result = b[0];',
     [0],
     /direct `eval`/,
   ],
@@ -220,7 +206,7 @@ test("refuse a graph module with a direct `eval` in a retained declaration", () 
   const entry = path.join(tmp, "entry.js");
   const ops = path.join(tmp, "operations.json");
   const out = path.join(tmp, "split");
-  writeFileSync(entry, 'import { result } from "./provider.js"; console.log(result);');
+  writeFileSync(entry, 'import { result } from "./provider.js"; export { result };');
   writeFileSync(path.join(tmp, "provider.js"), 'const peer = 7; const b = [eval("peer")]; export const result = b[0];');
   writeFileSync(ops, JSON.stringify([{ source: "provider.js", target: "seed.mjs", units: [0] }]));
   const verdict = strictRefusal([entry, ops, out]);

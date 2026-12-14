@@ -68,6 +68,9 @@ implied for its bound Identity, and explicit lifecycle control needs an explicit
 
 ## Changing an environment's identity
 
+Review [changing the Environment and its Sessions together](identity_ownership.md#changing-identity-together),
+including whether pausing the Environment is necessary or sufficient.
+
 Deployed: [Environments SPEC § Identity](../environments/SPEC.md#identity) (admission, credentials),
 [EnvironmentService SPEC](../environments/internal/service/SPEC.md#caller-and-object-authorization)
 (rebind) and [Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-binding) (retained Sessions).

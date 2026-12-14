@@ -1,17 +1,20 @@
 package storage
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/httpbody"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -1003,12 +1006,12 @@ func httpBodyCount(t *testing.T, store *Store, sessionID uuid.UUID) int {
 }
 
 func TestCentralSamplerHTTPBodiesRehydrateAndExpireWithoutChangingJournalReferences(t *testing.T) {
-	policy, err := ParseHTTPBodyRetention("indefinite")
+	policy, err := ParseHTTPBodyRetention("1h")
 	if err != nil {
 		t.Fatal(err)
 	}
 	store, sessionID, identity := samplerHTTPBodyStore(t, &policy)
-	payload := []byte(`{"type":"response.completed","output":[{"content":"retained exactly"}]}`)
+	payload := []byte(`{"bytes":"` + strings.Repeat("YWFh", 512) + `"}`)
 	original := samplerHTTPBodyEntry(1, payload, true, time.Now().UTC().Truncate(time.Millisecond))
 	if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{original}); err != nil {
 		t.Fatal(err)
@@ -1021,6 +1024,20 @@ func TestCentralSamplerHTTPBodiesRehydrateAndExpireWithoutChangingJournalReferen
 	}
 	if count := httpBodyCount(t, store, sessionID); count != 1 {
 		t.Fatalf("retained HTTP bodies = %d, want 1", count)
+	}
+	var storedPayload []byte
+	var format httpbody.Format
+	var originalBytes int
+	if err := store.db.QueryRowContext(t.Context(), `SELECT payload, payload_format, original_bytes FROM session_http_body WHERE session_id=$1 AND cursor=1`, sessionID).
+		Scan(&storedPayload, &format, &originalBytes); err != nil {
+		t.Fatal(err)
+	}
+	if format != httpbody.Zstd || bytes.Equal(storedPayload, payload) || len(storedPayload) >= len(payload) || originalBytes != len(payload) {
+		t.Fatalf("stored HTTP body is not compressed with its original size: stored=%d original_bytes=%d input=%d", len(storedPayload), originalBytes, len(payload))
+	}
+	decoded, err := httpbody.Decode(storedPayload, format, originalBytes)
+	if err != nil || !bytes.Equal(decoded, payload) {
+		t.Fatalf("stored canonical JSON body did not decode exactly: err=%v", err)
 	}
 
 	reader := store.WithReadScope(OwnedByIdentity(identity))
@@ -1035,13 +1052,47 @@ func TestCentralSamplerHTTPBodiesRehydrateAndExpireWithoutChangingJournalReferen
 	if err != nil || len(sequences.Reads) != 1 || !proto.Equal(sequences.Reads[0].NextEntry, original) {
 		t.Fatalf("sequence read = %+v, err=%v; want rehydrated entry", sequences, err)
 	}
+	if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{original}); err != nil {
+		t.Fatalf("compressed body replay: %v", err)
+	}
+	var replayPayload []byte
+	var replayFormat httpbody.Format
+	var replayOriginalBytes int
+	if err := store.db.QueryRowContext(t.Context(), `SELECT payload, payload_format, original_bytes FROM session_http_body WHERE session_id=$1 AND cursor=1`, sessionID).
+		Scan(&replayPayload, &replayFormat, &replayOriginalBytes); err != nil {
+		t.Fatal(err)
+	}
+	if replayFormat != format || !bytes.Equal(replayPayload, storedPayload) || replayOriginalBytes != originalBytes {
+		t.Fatal("replay rewrote the compressed HTTP body")
+	}
 	if _, err := store.WithReadScope(OwnedByIdentity(Identity{Name: "other", UID: "other-uid"})).
 		ReadPage(t.Context(), sessionID, 0, 10); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unauthorized body read returned %v, want ErrNotFound", err)
 	}
+	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body SET payload='bad' WHERE session_id=$1 AND cursor=1`, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reader.ReadPage(t.Context(), sessionID, 0, 10); err == nil {
+		t.Fatal("read a malformed compressed HTTP body")
+	}
+	wrongPayload := bytes.Clone(payload)
+	wrongPayload[len(`{"bytes":"`)] = 'x'
+	wrongStoredPayload, err := httpbody.Encode(wrongPayload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body SET payload=$3 WHERE session_id=$1 AND cursor=$2`, sessionID, 1, wrongStoredPayload); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reader.ReadPage(t.Context(), sessionID, 0, 10); err == nil {
+		t.Fatal("read compressed HTTP body whose content disagrees with its journal digest")
+	}
+	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body SET payload=$3 WHERE session_id=$1 AND cursor=$2`, sessionID, 1, storedPayload); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body
-		SET captured_at=statement_timestamp()-interval '2 seconds', expires_at=statement_timestamp()-interval '1 second'
+		SET captured_at=statement_timestamp()-interval '2 hours'
 		WHERE session_id=$1 AND cursor=1`, sessionID); err != nil {
 		t.Fatal(err)
 	}
@@ -1177,7 +1228,7 @@ func TestHTTPBodyCleanupDeletesBoundedExpiredBatchesOnly(t *testing.T) {
 		}
 	}
 	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body
-		SET captured_at=statement_timestamp()-interval '2 seconds', expires_at=statement_timestamp()-interval '1 second'
+		SET captured_at=statement_timestamp()-interval '2 hours'
 		WHERE session_id=$1`, sessionID); err != nil {
 		t.Fatal(err)
 	}
@@ -1218,6 +1269,10 @@ func TestHTTPBodyFollowBudgetAndDigest(t *testing.T) {
 	first := samplerHTTPBodyEntry(1, body, true, time.Now())
 	second := samplerHTTPBodyEntry(2, body, true, time.Now())
 	appendEntries(t, store, id, first, second)
+	// Model a pre-codec row: its bytes are raw and original_bytes was not present.
+	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body SET payload=$3, payload_format='identity', original_bytes=NULL WHERE session_id=$1 AND cursor=$2`, id, 1, body); err != nil {
+		t.Fatal(err)
+	}
 	page := followPage(t, store, id, 0)
 	if page.ThroughCursor != 1 || len(page.Entries) != 1 || !proto.Equal(page.Entries[0], first) {
 		t.Fatalf("hydrated Follow budget returned %d entries through %d", len(page.Entries), page.ThroughCursor)
@@ -1234,5 +1289,71 @@ func TestHTTPBodyFollowBudgetAndDigest(t *testing.T) {
 	}
 	if len(fold.Entries) != 2 || len(fold.Entries[0].GetEvent().GetBoundaryRecord().GetPayload()) != 0 {
 		t.Fatal("fold should read both references without loading diagnostic copies")
+	}
+}
+
+func TestHTTPBodyRetentionAppliesToSurvivingCopies(t *testing.T) {
+	ctx := t.Context()
+	long := HTTPBodyRetentionPolicy{Retain: true, ExpiresAfter: 14 * 24 * time.Hour}
+	short := HTTPBodyRetentionPolicy{Retain: true, ExpiresAfter: 7 * 24 * time.Hour}
+	forever := HTTPBodyRetentionPolicy{Retain: true}
+	none := HTTPBodyRetentionPolicy{}
+	store, id, identity := samplerHTTPBodyStore(t, &long)
+	captured := time.Now().Add(-10 * 24 * time.Hour)
+	entry := samplerHTTPBodyEntry(1, []byte(`{"bytes":"YQ=="}`), true, captured)
+	appendEntries(t, store, id, entry)
+
+	// Reopen the same database as a separate read store for each configuration.
+	check := func(policy *HTTPBodyRetentionPolicy, visible bool) {
+		t.Helper()
+		reader := NewStore(store.db, Options{HTTPBodyRetention: policy}).WithReadScope(OwnedByIdentity(identity))
+		want := entry
+		if !visible {
+			want = proto.CloneOf(entry)
+			want.GetEvent().GetBoundaryRecord().Payload = nil
+		}
+		assertEntries(t, readPage(t, reader, id, 0, 1).GetEntries(), want)
+		assertEntries(t, followPage(t, reader, id, 0).Entries, want)
+		result, err := reader.ReadSequences(ctx, id, []uint64{1}, 1)
+		if err != nil || len(result.Reads) != 1 || !proto.Equal(result.Reads[0].NextEntry, want) {
+			t.Fatalf("sequence visibility = %v, want visible=%v, err=%v", result, visible, err)
+		}
+	}
+	check(&long, true)
+	check(&short, false)
+	check(&none, false)
+	check(&forever, true)
+	// A lengthened window must also override an already elapsed original
+	// deadline, right up until a cleanup transaction actually removes the row.
+	if _, err := store.db.ExecContext(ctx, `UPDATE session_http_body SET expires_at=captured_at + interval '1 day' WHERE session_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	check(nil, false)
+	check(&long, true)
+	for _, policy := range []*HTTPBodyRetentionPolicy{&forever, &long} {
+		worker := NewStore(store.db, Options{HTTPBodyRetention: policy})
+		if deleted, err := worker.DeleteExpiredHTTPBodies(ctx, 10); err != nil || deleted != 0 {
+			t.Fatalf("extended policy removed a surviving copy: deleted=%d err=%v", deleted, err)
+		}
+	}
+	worker := NewStore(store.db, Options{HTTPBodyRetention: &short})
+	if deleted, err := worker.DeleteExpiredHTTPBodies(ctx, 10); err != nil || deleted != 1 {
+		t.Fatalf("shortened policy deleted=%d err=%v", deleted, err)
+	}
+	appendEntries(t, store, id, entry)
+	check(&forever, false)
+}
+
+func TestNoHTTPBodyRetentionClearsDetachedCopiesOnly(t *testing.T) {
+	store, id, _ := samplerHTTPBodyStore(t, nil)
+	inline := samplerHTTPBodyEntry(1, []byte("inline"), false, time.Now())
+	detached := samplerHTTPBodyEntry(2, []byte("detached"), true, time.Now())
+	appendEntries(t, store, id, inline, detached)
+	worker := NewStore(store.db, Options{HTTPBodyRetention: &HTTPBodyRetentionPolicy{}})
+	if deleted, err := worker.DeleteExpiredHTTPBodies(t.Context(), 1); err != nil || deleted != 1 {
+		t.Fatalf("none deleted=%d err=%v", deleted, err)
+	}
+	if !proto.Equal(storedHTTPBodyReference(t, store, id, 1), inline) {
+		t.Fatal("expiry changed legacy inline evidence")
 	}
 }

@@ -79,15 +79,29 @@ History committed the retention decision through the acknowledged cursor. Set
 minutes, hours or days such as `24h` or `7d`. Omission retains digest-bearing bodies indefinitely
 and leaves older boundaries without a digest inline. See the [sampler policy matrix](../sampler/README.md#provider-http-diagnostics).
 
-The first successful append fixes each fragment's deadline. A duration runs from the event's
-capture time. History discards bodies that arrive late or without a capture timestamp under a
-timed policy. With `none`, it always discards the body. The cursor and SHA-256 reference remain
-available in both cases. A policy change leaves existing rows and deadlines intact.
+History stores each new detached fragment as one standard zstd frame. The `payload_format`
+column identifies `zstd` or the older uncompressed `identity` representation. History preserves
+the exact bytes and media type sent by Sampler. Reads verify the journal SHA-256. Follow uses
+the original byte count for pagination. Adding the columns leaves existing data in place.
 
-Reads exclude expired bodies immediately. The cleanup worker deletes at most `fold_page_size`
-expired rows per transaction and waits `fold_interval_s` between scans when caught up.
-It resumes on restart even if the policy has changed. A backlog or outage can delay physical
-deletion. PostgreSQL vacuum makes freed space reusable. Backups keep their own retention period.
+An explicit policy applies to **all surviving detached bodies**. The duration runs from
+the original event capture time. For example, changing `14d` to `7d` hides a ten-day-old
+body as soon as the reader picks up the new config. The next cleanup passes remove it.
+Lengthening the window can make a still-present copy visible again. Neither replay nor a
+longer window recovers a deleted copy. During a rolling change, old replicas can still
+apply their previous window until they stop.
+
+`none` hides and removes detached bodies. `indefinite` keeps surviving copies. Omitting
+the setting preserves deadlines recorded at initial acceptance and keeps new digest-bearing
+copies indefinitely. Under a timed policy, History skips already expired or undated bodies
+on arrival. Their cursor and SHA-256 reference still commit. No policy scans or rewrites
+existing inline journals.
+
+The cleanup worker deletes up to `ingress.http_body_gc_batch_size` expired rows per transaction.
+It drains full batches continuously, then waits `ingress.http_body_gc_interval_s` between scans.
+The defaults are `fold_page_size` and `fold_interval_s`, respectively. The worker resumes on
+restart even if the policy has changed. A backlog or outage can delay physical deletion.
+PostgreSQL vacuum makes freed space reusable. Backups keep their own retention period.
 
 An admitted Push stream does not retain writer authority for its lifetime. Before binding or
 reopening a journal, each durable entry batch or attached-snapshot write, and the final seal write,

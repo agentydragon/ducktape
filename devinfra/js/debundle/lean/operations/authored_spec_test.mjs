@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
@@ -33,10 +33,9 @@ function run(name, { entry = source, flags = [], selectorFlags = [] } = {}) {
   return { out, status: result.status, verdict: JSON.parse(result.stdout) };
 }
 
-// Run the untouched logging fixture in a Window with the modeled primitive logger.
-const logger = path.join(tmp, "authored-console.json");
-writeFileSync(logger, JSON.stringify({ version: 1, profile: "window" }));
-const logging = ["--deployment", logger];
+// Deployment checks and the model-stop control keep all moved declarations in order.
+const fixture = readFileSync(source, "utf8");
+const declarations = fixture.replace('record("start");', "");
 
 function certified({ status, verdict }, expected = 0) {
   assert.equal(status, expected, JSON.stringify(verdict));
@@ -46,8 +45,8 @@ function certified({ status, verdict }, expected = 0) {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 }
 
-// Moving text/describe hoists label past console.log("start"). Even a normal
-// deployment run cannot upgrade this exchange from up-to-stop.
+// Moving text/describe hoists label past record("start"). Even a normal
+// reference run cannot upgrade this exchange from up-to-stop.
 function refusedExchange({ status, verdict, out }) {
   assert.equal(status, 1, JSON.stringify(verdict));
   assert.equal(verdict.mode, "certified-startup");
@@ -63,14 +62,14 @@ function refusedExchange({ status, verdict, out }) {
 function observe(entry) {
   const probe = `
     const api = await import(process.argv[1]);
-    console.log(JSON.stringify({ keys: Object.keys(api), description: api.describe(), width: api.width }));
+    console.log(JSON.stringify({ keys: Object.keys(api), description: api.describe(), width: api.width, events: api.events }));
   `;
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", probe, pathToFileURL(entry).href], {
     encoding: "utf8",
   });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
-  return result.stdout;
+  return JSON.parse(result.stdout);
 }
 
 function tree(dir, prefix = "") {
@@ -194,9 +193,9 @@ import_order: {main: [right]}
 });
 
 test("the full authored layout is a preview in both batch and sequential order", () => {
-  refusedExchange(run("authored", { flags: logging }));
-  refusedExchange(run("authored-sequential", { flags: logging, selectorFlags: ["--sequential"] }));
-  const flags = [...logging, "--placement-only"];
+  refusedExchange(run("authored"));
+  refusedExchange(run("authored-sequential", { selectorFlags: ["--sequential"] }));
+  const flags = ["--placement-only"];
   const { out, status, verdict } = run("authored-preview", { flags });
   const sequential = run("sequential-preview", { flags, selectorFlags: ["--sequential"] });
   assert.equal(status, 0, JSON.stringify(verdict));
@@ -225,7 +224,7 @@ test("the full authored layout is a preview in both batch and sequential order",
     ]
   );
 
-  assert.equal(observe(path.join(out, "main.js")), observe(source));
+  assert.deepEqual(observe(path.join(out, "main.js")), observe(source));
 });
 
 test("an atomic rename collision reports the refusal without claiming the planned edits", () => {
@@ -241,10 +240,10 @@ test("an atomic rename collision reports the refusal without claiming the planne
 });
 
 test("authored keep-going certifies the accepted edits and reports a refused rename", () => {
-  const flags = [...logging, "--keep-going"];
+  const flags = ["--keep-going"];
   const partial = run("keep-going", { flags, selectorFlags: ["--exclude", "main::text/describe"] });
   certified(partial, 2);
-  assert.equal(observe(path.join(partial.out, "main.js")), observe(source));
+  assert.deepEqual(observe(path.join(partial.out, "main.js")), observe(source));
 
   const denied = run("keep-full", { flags });
   refusedExchange(denied);
@@ -262,13 +261,12 @@ test("authored keep-going certifies the accepted edits and reports a refused ren
     ["geometry/size", "geometry/area", "text/describe"]
   );
   assert.ok(existsSync(path.join(preview.out, "main/geometry/size.mjs")));
-  assert.equal(observe(path.join(preview.out, "main.js")), observe(source));
+  assert.deepEqual(observe(path.join(preview.out, "main.js")), observe(source));
 });
 
 test("a string read implies Window presence, but an undefined read does not", () => {
   const deployment = path.join(tmp, "presence.json");
   const entry = path.join(tmp, "main.js");
-  const declarations = readFileSync(source, "utf8").replace('console.log("start");', "");
   const check = (name, mode, startup, expected) => {
     const features = { windowPresence: { mode } };
     writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", features, startup }));
@@ -294,7 +292,6 @@ test("a string read implies Window presence, but an undefined read does not", ()
 test("a Window startup property cannot be both a string and undefined", () => {
   const deployment = path.join(tmp, "deployment.json");
   const entry = path.join(tmp, "main.js");
-  const declarations = readFileSync(source, "utf8").replace('console.log("start");', "");
   const check = (name, startup, expected) => {
     writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup }));
     writeFileSync(entry, declarations + `if (window.mode !== ${expected}) throw 1;`);
@@ -319,7 +316,7 @@ test("a Window startup property cannot be both a string and undefined", () => {
 test("Window profile and feature values cannot silently mask startup data", () => {
   const deployment = path.join(tmp, "masked.json");
   const entry = path.join(tmp, "main.js");
-  writeFileSync(entry, readFileSync(source, "utf8").replace('console.log("start");', ""));
+  writeFileSync(entry, declarations);
   const check = (name, startup) => {
     const features = { outsideEvent: true };
     writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", features, startup }));
@@ -340,7 +337,7 @@ test("Window profile and feature values cannot silently mask startup data", () =
 test("typeof-only startup evidence cannot override a known global binding", () => {
   const deployment = path.join(tmp, "binding.json");
   const entry = path.join(tmp, "main.js");
-  writeFileSync(entry, readFileSync(source, "utf8").replace('console.log("start");', ""));
+  writeFileSync(entry, declarations);
   const check = (name) => {
     const startup = { undefinedGlobals: [name] };
     writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup }));
@@ -357,7 +354,6 @@ test("typeof-only startup evidence cannot override a known global binding", () =
 test("a model stop blocks certified publication after a rename collision", () => {
   const entry = path.join(tmp, "main.js");
   // Keep the moved declarations in order and stop in the retained entry.
-  const declarations = readFileSync(source, "utf8").replace('console.log("start");', "");
   writeFileSync(entry, declarations + "\nconst items = [1]; items.length = 0;");
   const { out, status, verdict } = run("stopped", { entry, flags: ["--keep-going"] });
   assert.equal(status, 1, JSON.stringify(verdict));
@@ -374,16 +370,22 @@ test("a model stop blocks certified publication after a rename collision", () =>
 
 test("sequential authored steps publish the same modules as one batch", () => {
   const selectorFlags = ["--exclude", "main::text/describe"];
-  const batch = run("batch", { flags: logging, selectorFlags });
-  const sequential = run("sequential", { flags: logging, selectorFlags: [...selectorFlags, "--sequential"] });
+  const batch = run("batch", { selectorFlags });
+  const sequential = run("sequential", { selectorFlags: [...selectorFlags, "--sequential"] });
   const original = observe(source);
+  assert.deepEqual(original, {
+    keys: ["describe", "events", "width"],
+    description: "area: 42",
+    width: 6,
+    events: "start",
+  });
   for (const result of [batch, sequential]) {
     certified(result);
     assert.deepEqual(
       result.verdict.moves.map(({ owner }) => owner),
       ["geometry/size", "geometry/area"]
     );
-    assert.equal(observe(path.join(result.out, "main.js")), original);
+    assert.deepEqual(observe(path.join(result.out, "main.js")), original);
   }
   assert.deepEqual(tree(sequential.out), tree(batch.out));
 });
@@ -404,16 +406,27 @@ test("a move that needs an excluded authored owner is refused", () => {
 test("authored chunk imports preserve provider order and refuse missing or reordered providers", async () => {
   const dir = path.join(tmp, "chunk-imports");
   mkdirSync(path.join(dir, "lib"), { recursive: true });
-  copyFileSync(source, path.join(dir, "lib/input.js"));
-  writeFileSync(path.join(dir, "before.js"), 'console.log("before");\n');
+  // Both chunks append to the same state without importing each other.
+  writeFileSync(
+    path.join(dir, "events.js"),
+    'let order = ""; export function mark(name) { order += name; return order; }'
+  );
+  writeFileSync(path.join(dir, "before.js"), 'import { mark } from "./events.js"; mark("before:");');
+  const providerSource = fixture.replace('record("start");', 'record(mark("start"));');
+  writeFileSync(path.join(dir, "lib/input.js"), 'import { mark } from "../events.js";\n' + providerSource);
   const entry = path.join(dir, "main.js");
-  writeFileSync(entry, 'import "./before.js";\nimport { describe } from "./lib/input.js";\nexport { describe };\n');
+  const first = 'import "./before.js";';
+  const second = 'import { describe, events } from "./lib/input.js";';
+  const expose = "export { describe, events };";
+  writeFileSync(entry, [first, second, expose].join("\n"));
+  const reversed = path.join(dir, "reversed.js");
+  writeFileSync(reversed, [second, first, expose].join("\n"));
   const specModules = path.join(import.meta.dirname, "fixtures/resolved/modules");
   const before = { chunk: "before" };
   const providerOwner = { chunk: "provider", module: "text/describe" };
   const provider = { chunk: "provider" };
 
-  function runChunk(name, imports, { flags = logging, selectorFlags = [] } = {}) {
+  function runChunk(name, imports, { flags = [], selectorFlags = [] } = {}) {
     const spec = path.join(dir, `${name}.yaml`);
     writeFileSync(
       spec,
@@ -445,21 +458,25 @@ test("authored chunk imports preserve provider order and refuse missing or reord
     return { out, status: result.status, verdict: JSON.parse(result.stdout) };
   }
 
+  // The provider records the prefix it saw when it initialized.
   const original = observe(entry);
+  assert.deepEqual(original, { keys: ["describe", "events"], description: "area: 42", events: "before:start" });
+  assert.deepEqual(observe(reversed), { ...original, events: "start" });
   const area = { chunk: "provider", module: "geometry/area" };
   const strict = runChunk("ordered-area", [before, area, provider], {
     selectorFlags: ["--exclude", "provider::text/describe"],
   });
   certified(strict);
   assert.ok(strict.verdict.moves.some(({ owner, chunk }) => owner === "geometry/area" && chunk === "provider"));
-  assert.equal(observe(path.join(strict.out, "main.js")), original);
+  assert.deepEqual(observe(path.join(strict.out, "main.js")), original);
 
   const ordered = [before, providerOwner, provider];
   refusedExchange(runChunk("ordered", ordered));
-  const accepted = runChunk("ordered-preview", ordered, { flags: [...logging, "--placement-only"] });
+  const accepted = runChunk("ordered-preview", ordered, { flags: ["--placement-only"] });
   assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
   assert.equal(accepted.verdict.mode, "placement-only");
   assert.equal(accepted.verdict.certificateStartup, undefined);
+  assert.deepEqual(observe(path.join(accepted.out, "main.js")), original);
   const emitted = readFileSync(path.join(accepted.out, "main.js"), "utf8");
   assert.deepEqual(
     [...emitted.matchAll(/^import .*?["'](.+?)["']/gm)].map((match) => match[1]),
@@ -485,7 +502,6 @@ test("authored chunk imports preserve provider order and refuse missing or reord
 test("authored startup reconciles ambient promises with represented Window values", () => {
   const deployment = path.join(tmp, "promises.json");
   const entry = path.join(tmp, "main.js");
-  const declarations = readFileSync(source, "utf8").replace('console.log("start");', "");
   const check = (name, startup, promise, checkValue) => {
     writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup }));
     writeFileSync(entry, declarations + checkValue);
@@ -518,7 +534,6 @@ test("authored startup reconciles ambient promises with represented Window value
 test("a written document expando supersedes its initial absence, even after writing undefined", () => {
   const deployment = path.join(tmp, "expando.json");
   const entry = path.join(tmp, "main.js");
-  const declarations = readFileSync(source, "utf8").replace('console.log("start");', "");
   const expandos = [
     { owner: "document", key: "_x", kind: "primitive" },
     { owner: "document", key: "_obj", kind: "handle" },

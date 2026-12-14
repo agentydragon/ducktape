@@ -3060,16 +3060,13 @@ until it exists and is authorized again; a same-name replacement acts as the nam
 as the old incarnation. Operator-only access to a Session whose Identity is gone stays distinct from
 a live Identity whose Session has no Environment.
 
-**Rebind boundary to review:** #15445 serializes an `EnvironmentService` identity change with
-Dispatcher Session admission, but a direct Kubernetes `Sandbox.spec.identity` edit bypasses that
-guard. Delivery and wake reject a mismatch, which can strand an existing Session. The service
-rechecks the chosen Identity's UID before patching a name-only reference; deletion and same-name
-recreation after that read can make the patch name the replacement. Decide whether those outcomes
-are acceptable under the existing name-based and fail-closed contract or whether direct writers and
-replacement need a stronger coordination boundary. Recommendation: retain that contract until the
-tradeoff is reviewed, rather than silently choosing UID-bound Sandbox references. Cover bypass,
-replacement between the final read and patch, accepted work and recovery in
-`SESSION_IDENTITY_ENFORCEMENT`; do not assume a Kubernetes/PostgreSQL transaction.
+**Rebind boundary to review:** [Changing Identity together](identity_ownership.md#changing-identity-together)
+asks whether to support swaps at all. Compare splitting two Sessions that share an Identity
+with moving an entire Environment and its Sessions together. Today
+[`SetIdentity`](../environments/internal/service/management/access.go) writes the name and UID
+on a stopped Sandbox; retained Sessions keep their previous UID and can lose access.
+Cover concurrent attachment and wake, same-name replacement, accepted work and recovery after
+a partial change in `SESSION_IDENTITY_ENFORCEMENT`.
 
 **Exit:** reviewed examples for a central Session with zero Environments naming an existing
 Identity, two same-Identity Sessions sharing an Environment, a permission request for that Identity,
@@ -3220,11 +3217,13 @@ The options:
 - **Keep it per Session.** This is the current choice.
 - **Make it per (Session, attached Sandbox).** This only means something once attachments can change
   after creation.
+- **Initialize once per workspace.** [Workspace setup](session_environment_model.md#owner-unavailability)
+  may have to wait for compute with an Identity authorized to clone the repository.
 - **Drop it.** Removing it deletes the field from both `CreateSession`s, the Dispatcher record and
   every input. It also removes the Runtime setup job, four journal events, the sampler's setup path and
-  block, and the App's setup UI. Clones would move to Sandbox bootstrap, giving one checkout shared by
-  all Sessions, or to the agent's first turn. That loses isolated per-Session checkouts on shared
-  Sandboxes and the structured never-replayed failure.
+  block, and the App's setup UI. Consider dropping Environment initialization scripts too.
+  Instructions could ask each Session to clone into its own directory on the first turn.
+  Compare that with today's behavior of blocking work when setup fails.
 
 **Earlier operator lean, 2026-11-04:** the current Session `setup_script` may belong to the
 Environment instead. Compare Environment creation/bootstrap, an explicitly scoped attachment or
@@ -4229,9 +4228,10 @@ UID). Not decided; the claim code stays and its `identity_claims` settings stay 
 database, and behind the same service, so that invariants spanning them can be checked in one
 transaction instead of straddling authorities. Seams seen so far:
 
-- Session deletion vs provider subscriptions: the Dispatcher owns the inbox and Notification Service
-  owns subscriptions. Decide how explicit Session deletion retires those subscriptions
-  (`SESSION_AND_INBOX_LIFETIME`).
+- Dispatcher owns Session admission and the inbox; Notifications owns subscriptions. Use
+  [cancellation on close](#session_close_subscriptions--cancel-subscriptions-on-close) to compare
+  a shared transaction with a durable handoff. A quick reopen must preserve new subscriptions.
+  Decide separately what a Session purge removes (`SESSION_AND_INBOX_LIFETIME`).
 - Teardown order across Identity, Sandbox and Session (`IDENTITY_OWNERSHIP_DESIGN`). Review
   [claims across the three databases](service_and_storage_boundaries.md#when-is-a-distributed-identity-claim-worth-keeping),
   including whether closed Sessions need a blocking claim or only historical attribution.

@@ -173,8 +173,19 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	}
 	defer hub.Close()
 
-	// The read store never appends, so it settles nothing.
-	history := storage.NewStore(readDB, storage.Options{})
+	ingressOptions := storage.Options{
+		SettleDeltas:         c.Ingress.SettleDeltas,
+		HTTPBodySamplerActor: c.Ingress.SamplerServiceActor,
+	}
+	if c.Ingress.HTTPBodyRetention != nil {
+		policy, err := storage.ParseHTTPBodyRetention(*c.Ingress.HTTPBodyRetention)
+		if err != nil {
+			return fmt.Errorf("configure History HTTP body retention: %w", err)
+		}
+		ingressOptions.HTTPBodyRetention = &policy
+	}
+	// Readers apply the same capture-time window as the ingress cleanup worker.
+	history := storage.NewStore(readDB, storage.Options{HTTPBodyRetention: ingressOptions.HTTPBodyRetention})
 	service := rpc.NewService(rpc.Options{
 		Access:         resolve,
 		Reader:         &reads.Reader{DB: readDB, History: history, NativeFrameReadBatchSize: c.NativeFrameReadBatchSize},
@@ -233,17 +244,6 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	stopGate := identitycache.GateHealth(ctx, healthServer, identities.WaitCurrent)
 	defer stopGate()
 	healthpb.RegisterHealthServer(server, healthServer)
-	ingressOptions := storage.Options{
-		SettleDeltas:         c.Ingress.SettleDeltas,
-		HTTPBodySamplerActor: c.Ingress.SamplerServiceActor,
-	}
-	if c.Ingress.HTTPBodyRetention != nil {
-		policy, err := storage.ParseHTTPBodyRetention(*c.Ingress.HTTPBodyRetention)
-		if err != nil {
-			return fmt.Errorf("configure History HTTP body retention: %w", err)
-		}
-		ingressOptions.HTTPBodyRetention = &policy
-	}
 	if c.Ingress.EventBlockWrites {
 		ingressOptions.EventPackers, err = c.Ingress.packers()
 		if err != nil {
@@ -268,7 +268,11 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	expiryDone := make(chan struct{})
 	go func() {
 		defer close(expiryDone)
-		ingressHistory.RunHTTPBodyExpiry(foldContext, seconds(c.FoldIntervalSeconds), c.FoldPageSize)
+		ingressHistory.RunHTTPBodyExpiry(
+			foldContext,
+			c.Ingress.httpBodyGCInterval(c.FoldIntervalSeconds),
+			c.Ingress.httpBodyGCBatchSize(c.FoldPageSize),
+		)
 	}()
 	folded := make(chan struct{})
 	go func() {

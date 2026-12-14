@@ -168,7 +168,7 @@ async def _wait_for_executor_dispatch_after(
             if not event.HasField("boundary_record"):
                 continue
             boundary = event.boundary_record
-            if boundary.fragment_count != 1:
+            if boundary.boundary not in {"javascript", "tool", "executor"} or boundary.fragment_count != 1:
                 continue
             payload = json.loads(boundary.payload)
             if boundary.boundary == "javascript" and boundary.direction == "send":
@@ -272,7 +272,7 @@ async def _wait_for_failed_proxy_resume(
                 if not event.HasField("boundary_record"):
                     continue
                 boundary = event.boundary_record
-                if boundary.fragment_count != 1:
+                if boundary.boundary not in {"cell", "executor"} or boundary.fragment_count != 1:
                     continue
                 payload = json.loads(boundary.payload)
                 if boundary.boundary == "cell" and boundary.direction == "result":

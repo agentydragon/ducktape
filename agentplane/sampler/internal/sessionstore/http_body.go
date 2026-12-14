@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/httpbody"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 )
@@ -27,7 +28,7 @@ func (s *Store) attachHTTPBodies(ctx context.Context, id string, entries []*even
 	if len(references) == 0 {
 		return nil
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT sequence,payload FROM sampler_http_body
+	rows, err := s.db.QueryContext(ctx, `SELECT sequence,payload,payload_format,COALESCE(original_bytes,0) FROM sampler_http_body
 		WHERE session_id=$1 AND sequence BETWEEN $2 AND $3`, id, entries[0].GetCursor(), entries[len(entries)-1].GetCursor())
 	if err != nil {
 		return err
@@ -35,11 +36,17 @@ func (s *Store) attachHTTPBodies(ctx context.Context, id string, entries []*even
 	defer rows.Close()
 	for rows.Next() {
 		var sequence uint64
-		var payload []byte
-		if err := rows.Scan(&sequence, &payload); err != nil {
+		var stored []byte
+		var format httpbody.Format
+		var originalBytes int
+		if err := rows.Scan(&sequence, &stored, &format, &originalBytes); err != nil {
 			return err
 		}
 		boundary := references[sequence]
+		payload, err := httpbody.Decode(stored, format, originalBytes)
+		if err != nil {
+			return fmt.Errorf("decode HTTP body at cursor %d: %w", sequence, err)
+		}
 		digest := sha256.Sum256(payload)
 		if !bytes.Equal(boundary.GetHttpBodySha256(), digest[:]) {
 			return fmt.Errorf("HTTP body digest mismatch at cursor %d", sequence)

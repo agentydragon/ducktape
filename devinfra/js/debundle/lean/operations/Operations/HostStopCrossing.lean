@@ -38,12 +38,12 @@ theorem notAllOutcomes {ps : List HostPromise} {w : World} {a b : Program}
 /-- A failed search makes no claim. Success refutes the full schedule
 equivalence, independently of which exchanges the producer can prove. -/
 def refute? {ps : List HostPromise} {w : World} (hw : HostPromise.Worlds ps w)
-    (initial : Initial) (a b : Program) (exportName : String) (fuel : Nat) :
+    (initial : Initial) (binding : String) (a b : Program) (exportName : String) (fuel : Nat) :
     Option (PLift (¬ ScheduleEquivalent .allOutcomes (HostPromise.Worlds ps) a b)) := do
   let cell ← (← exports w a).lookup exportName
   guard ((← exports w b).lookup exportName == some cell)
-  if before : stoppedBinding initial "console" cell (runProgram w [] fuel a) = some false then
-    if after : stoppedBinding initial "console" cell (runProgram w [] fuel b) = some true then
+  if before : stoppedBinding initial binding cell (runProgram w [] fuel a) = some false then
+    if after : stoppedBinding initial binding cell (runProgram w [] fuel b) = some true then
       return ⟨notAllOutcomes hw before after⟩
   none
 

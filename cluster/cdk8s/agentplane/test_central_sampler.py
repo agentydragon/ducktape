@@ -78,7 +78,9 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
 
     config = json.loads(mounted_settings.central_sampler_json(staging_manifests))
     assert "database_url" not in config
-    assert "keep_http_bodies_after_export" not in config
+    assert config["keep_http_bodies_after_export"] is False
+    assert config["http_body_gc_batch_size"] == 64
+    assert config["http_body_gc_interval_s"] == 60
     assert "omit_http_body_capture" not in config
     assert config["service_callers"] == [GATEWAY_SESSIONS_URI]
     assert "admin_service_callers" not in config
@@ -179,7 +181,9 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     )
 
     history = mounted_settings.history(staging_manifests)
-    assert "http_body_retention" not in history["ingress"]
+    assert history["ingress"]["http_body_retention"] == "7d"
+    assert history["ingress"]["http_body_gc_batch_size"] == 1000
+    assert history["ingress"]["http_body_gc_interval_s"] == 60
     assert serving_certificate["spec"]["uris"] == [history["ingress"]["sampler_service_actor"]]
     llm = mounted_settings.llm_ingress(staging_manifests)
     assert llm["central_sampler_services"] == [serving_certificate["spec"]["uris"][0]]
