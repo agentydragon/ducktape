@@ -5710,6 +5710,9 @@ data:
         "chatgpt-sub/oai-responses/gpt-6.2-astra": {
           "connection": "llm-ingress",
           "provider_model": "chatgpt-sub/oai-responses/gpt-6.2-astra",
+          "extra_headers": {
+            "x-codex-exclude": "tools,usage.attribution"
+          },
           "auto_compact_tokens": 244800,
           "api": "responses",
           "responses": {
@@ -5728,6 +5731,9 @@ data:
         "chatgpt-sub/oai-responses/gpt-6-luna": {
           "connection": "llm-ingress",
           "provider_model": "chatgpt-sub/oai-responses/gpt-6-luna",
+          "extra_headers": {
+            "x-codex-exclude": "tools,usage.attribution"
+          },
           "auto_compact_tokens": 244800,
           "api": "responses",
           "responses": {
@@ -5746,6 +5752,9 @@ data:
         "chatgpt-sub/oai-responses/gpt-6.2-sol": {
           "connection": "llm-ingress",
           "provider_model": "chatgpt-sub/oai-responses/gpt-6.2-sol",
+          "extra_headers": {
+            "x-codex-exclude": "tools,usage.attribution"
+          },
           "auto_compact_tokens": 450000,
           "api": "responses",
           "responses": {
@@ -5764,6 +5773,9 @@ data:
         "chatgpt-sub/oai-responses/gpt-6.1-terra": {
           "connection": "llm-ingress",
           "provider_model": "chatgpt-sub/oai-responses/gpt-6.1-terra",
+          "extra_headers": {
+            "x-codex-exclude": "tools,usage.attribution"
+          },
           "auto_compact_tokens": 450000,
           "api": "responses",
           "responses": {
@@ -5782,6 +5794,9 @@ data:
         "chatgpt-sub/oai-responses/gpt-6.3-astra": {
           "connection": "llm-ingress",
           "provider_model": "chatgpt-sub/oai-responses/gpt-6.3-astra",
+          "extra_headers": {
+            "x-codex-exclude": "tools,usage.attribution"
+          },
           "auto_compact_tokens": 244800,
           "api": "responses",
           "responses": {
@@ -5800,6 +5815,9 @@ data:
         "openai/oai-responses/gpt-6.2-astra": {
           "connection": "llm-ingress",
           "provider_model": "openai/oai-responses/gpt-6.2-astra",
+          "extra_headers": {
+            "x-codex-exclude": "tools,usage.attribution"
+          },
           "auto_compact_tokens": 829800,
           "api": "responses",
           "responses": {
@@ -5818,6 +5836,9 @@ data:
         "openai/oai-responses/gpt-6.2-sol": {
           "connection": "llm-ingress",
           "provider_model": "openai/oai-responses/gpt-6.2-sol",
+          "extra_headers": {
+            "x-codex-exclude": "tools,usage.attribution"
+          },
           "auto_compact_tokens": 829800,
           "api": "responses",
           "responses": {
@@ -5836,6 +5857,9 @@ data:
         "openai/oai-responses/gpt-6.1-terra": {
           "connection": "llm-ingress",
           "provider_model": "openai/oai-responses/gpt-6.1-terra",
+          "extra_headers": {
+            "x-codex-exclude": "tools,usage.attribution"
+          },
           "auto_compact_tokens": 829800,
           "api": "responses",
           "responses": {
@@ -5855,6 +5879,9 @@ data:
         "openai/oai-responses/gpt-6-luna": {
           "connection": "llm-ingress",
           "provider_model": "openai/oai-responses/gpt-6-luna",
+          "extra_headers": {
+            "x-codex-exclude": "tools,usage.attribution"
+          },
           "auto_compact_tokens": 829800,
           "api": "responses",
           "responses": {

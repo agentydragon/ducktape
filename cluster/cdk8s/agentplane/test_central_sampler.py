@@ -94,6 +94,11 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
         "client_ca_file": workload_tls.TRUST_BUNDLE_FILE,
     }
     assert config["platform_instructions"]
+    assert {route: model["extra_headers"] for route, model in config["models"].items() if "extra_headers" in model} == {
+        route.id: {"x-codex-exclude": "tools,usage.attribution"}
+        for route in STAGING_APP_MODELS.central_sampler
+        if route.upstream.provider in (Provider.CHATGPT, Provider.OPENAI)
+    }
     chat_models = [model for model in config["models"].values() if model["api"] == "chat_completions"]
     assert chat_models
     assert all("chat_compaction" in model for model in chat_models)

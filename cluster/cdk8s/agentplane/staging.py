@@ -821,6 +821,11 @@ def environment() -> Environment:
                         provider_model=route.id,
                         response_header_timeout_seconds=360 if route == TABBYAPI_QWEN_STOCK else None,
                         api="responses",
+                        extra_headers=(
+                            {"x-codex-exclude": "tools,usage.attribution"}
+                            if route.upstream.provider in (Provider.CHATGPT, Provider.OPENAI)
+                            else {}
+                        ),
                         auto_compact_tokens=(
                             OPENAI_API_AUTO_COMPACT_TOKENS
                             if route.upstream.provider == Provider.OPENAI
