@@ -4,6 +4,7 @@ import Operations.GraphRealization
 import Operations.PrefixOutcomes
 import Operations.ProtocolBranching
 import Operations.ReentryPaths
+import Operations.ReentryTree
 import Operations.RegistrationCut
 import Operations.RetainedAlias
 import Operations.ReplyEffects
@@ -78,13 +79,13 @@ private def checkFiles (state : GraphState) {actual : Except String Program}
 
 private def stage (text : String) (world : World)
     (inspect : (state : GraphState) → {actual : Except String Program} →
-      state.Readback false actual → IO Unit) : IO Unit := do
+      state.Readback false actual → IO Unit) (units : List Nat := [1, 2]) : IO Unit := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource text)
   let entry := "entry.mjs"
   let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program (some parsed.writtenImports.toList))
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] entry input)
-  let ops := [Operation.move ⟨entry, "callback.mjs", [1, 2], .exact []⟩,
+  let ops := [Operation.move ⟨entry, "callback.mjs", units, .exact []⟩,
     .rename ⟨"callback.mjs", "receive", "deliver"⟩]
   let state ← IO.ofExcept ((applyAll (·.apply · []) graph ops).mapError toString)
   unless state.startupDisplay.any (fun (_, name) => name == "deliver") do
@@ -557,6 +558,87 @@ def exercise (substitute : Bool) : IO Unit := do
 
 end CallbackPaths
 
+namespace Repeated
+
+open ReentryTree
+
+private def plan : Tree :=
+  .fork (.call true (.fork (.leaf .closed) (.call false (.fork (.leaf .done) (.leaf .pending)))))
+    (.call false (.call true (.leaf .done)))
+
+private def host (drift : Bool) : TreePrefix.Host where
+  resolve := (driver .none).resolve
+  talk := fun path msg s =>
+    let ask := fun arg => (CoreJS.Request.call (.handle 0) (.prim .undef) [.prim (.bool arg)], s ++ [event arg])
+    let pending := path == (Route.mk [true, false] .pending).path
+    match msg, s with
+    | .host "register" (.prim .undef) [.handle 0] false, [] =>
+      ask (path.head? == some (.returned (.bool true)))
+    | .host "adjust" (.prim .undef) [.prim (.bool v)] false, _ =>
+      -- The second delivery overwrites this write. Each run still
+      -- reports the correct result and ends with the right live value.
+      let wrong := drift && s == ["call true"] && path == (Route.mk [true, false] .done).path
+      (.done (.prim (.bool (if wrong then !v else v))), s)
+    | .threw (.prim (.str "delivery")), ["call true"] =>
+      if path == (Route.mk [true] .closed).path then (.throw (.prim (.str "closed")), s ++ ["closed"])
+      else ask false
+    | .value (.prim (.bool false)), ["call false"] => ask true
+    | .value (.prim (.bool false)), ["call true", "call false"]
+    | .threw (.prim (.str "delivery")), ["call false", "call true"] =>
+      if pending then (.unknown "pending", s ++ ["pending"])
+      else (.done (.prim (.bool true)), s ++ ["done"])
+    | _, _ => (.unknown "unexpected reentry", s)
+
+def exercise : IO Unit := do
+  let text := "export const marker = true; export let stamp = null; export let live = null; " ++
+    "function receive(next) { live = next; stamp = adjust(next); if (next) throw 'delivery'; return next; } " ++
+    "const saved = register; export const result = saved(receive); export const seen = live; " ++
+    "export { live as current };"
+  let ok := host false
+  let approved := ok.world (Route.mk [true, false] .done).path
+  stage text approved (units := [1, 2, 3]) fun state _ files => do
+    let d := state.startupDisplay
+    let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
+    let cut ← IO.ofExcept (ExchangeCut.check pair 3)
+    let reached ← reachRegistration state.installed (w := approved) (display := d)
+    let count := (executableUnits pair.before).length - reached.suffix.length - 1
+    match found : state.before.modules.find? (·.name == state.entry) with
+    | none => throw (IO.userError "missing entry")
+    | some original =>
+      match resolved : EntryExports.resolve original.name pair.before.linked with
+      | .error why => throw (IO.userError why)
+      | .ok cells =>
+        let some live := cells.lookup "live" | throw (IO.userError "no live export")
+        let some stamp := cells.lookup "stamp" | throw (IO.userError "no stamp")
+        let some seen := cells.lookup "seen" | throw (IO.userError "no snapshot")
+        let k : ReentryPaths.Contract := ⟨reached.address, 0, live⟩
+        let ⟨alias⟩ ← IO.ofExcept (ReentryPaths.aliases k cells)
+        let inspect := fun h => ReentryTree.check cut h d 96 count k plan
+        let ⟨covered⟩ ← IO.ofExcept (inspect ok)
+        let _installed := covered.installed files files.installed pair (List.mem_of_find?_eq_some found)
+          resolved alias
+        let bad := host true
+        for route in plan.routes do
+          let _ ← IO.ofExcept (ReentryTree.runRoute cut bad d 96 count k route)
+          let some last := route.args.getLast? | throw (IO.userError "no delivery")
+          for h in [ok, bad] do
+            for p in [state.installed, state.layout.installed] do
+              let w := h.world route.path
+              let final ← match route.stop, runProgram w d 100 p with
+                | .closed, .throw (.str "closed") t => pure t
+                | .pending, .unknown (.world "pending") t => pure t
+                | .done, .ok () t => pure t
+                | _, _ => throw (IO.userError "wrong end of conversation")
+              let written : Option Binding := some ⟨some (.bool last), true⟩
+              let captured := if route.stop == .done then some (.bool last) else none
+              unless final.cellAt stamp == written && final.cellAt live == written &&
+                  final.cellAt seen == some ⟨captured, false⟩ do
+                throw (IO.userError "lost delivery or ran skipped suffix")
+        unless inspect bad matches .error "different callback write" do
+          throw (IO.userError "accepted a future-dependent earlier write")
+
+end Repeated
+
 public def main : IO Unit := do
   exercise false
   exercise true
@@ -568,3 +650,4 @@ public def main : IO Unit := do
   Deep.exercise true
   CallbackPaths.exercise false
   CallbackPaths.exercise true
+  Repeated.exercise

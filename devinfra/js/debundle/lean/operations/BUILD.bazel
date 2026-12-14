@@ -3114,6 +3114,7 @@ executable_test(
         ":operations_prefix_outcomes",
         ":operations_protocol_branching",
         ":operations_reentry_paths",
+        ":operations_reentry_tree",
         ":operations_registration_cut",
         ":operations_reply_effects",
         ":operations_reply_tree",
