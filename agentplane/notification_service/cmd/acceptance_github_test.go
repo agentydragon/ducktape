@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
@@ -38,10 +39,12 @@ const (
 )
 
 const (
-	acceptancePRPath       = "/repos/owner/repo/pulls/7"
-	acceptanceReviewsPath  = "/repos/owner/repo/pulls/7/reviews"
-	acceptanceChecksPath   = "/repos/owner/repo/commits/" + fixture.SHA + "/check-runs"
-	acceptanceStatusesPath = "/repos/owner/repo/commits/" + fixture.SHA + "/status"
+	acceptancePRPath           = "/repos/owner/repo/pulls/7"
+	acceptanceConversationPath = "/repos/owner/repo/issues/7/comments"
+	acceptanceInlinePath       = "/repos/owner/repo/pulls/7/comments"
+	acceptanceReviewsPath      = "/repos/owner/repo/pulls/7/reviews"
+	acceptanceChecksPath       = "/repos/owner/repo/commits/" + fixture.SHA + "/check-runs"
+	acceptanceStatusesPath     = "/repos/owner/repo/commits/" + fixture.SHA + "/status"
 )
 
 func acceptanceOpenPullRequest() string {
@@ -123,7 +126,7 @@ func hasGitHubBaseline(subscription map[string]any) bool {
 	if !ok {
 		return false
 	}
-	for _, field := range []string{"subject", "checkRuns", "commitStatuses", "reviews"} {
+	for _, field := range []string{"subject", "checkRuns", "commitStatuses", "reviews", "issueComments", "reviewComments"} {
 		status, ok := github[field].(map[string]any)
 		if !ok || status["lastSuccessAt"] == nil {
 			return false
@@ -144,6 +147,7 @@ func queueGitHubAcceptanceCatchup(t *testing.T, service running, subscriptionID 
 		{`UPDATE github_subject SET last_success_at = now() - interval '11 minutes', next_attempt = NULL, claim = NULL, claim_until = NULL WHERE repository_id = 100 AND kind = 'pull_request' AND subject_key = '7'`, nil},
 		{`UPDATE github_commit_refresh SET last_success_at = now() - interval '11 minutes', next_attempt = NULL, claim = NULL, claim_until = NULL WHERE app_id = 42 AND repository_id = 100 AND subject_kind = 'pull_request' AND subject_key = '7'`, nil},
 		{`UPDATE github_review_refresh SET last_success_at = now() - interval '11 minutes', next_attempt = NULL, claim = NULL, claim_until = NULL WHERE app_id = 42 AND repository_id = 100 AND subject_kind = 'pull_request' AND subject_key = '7'`, nil},
+		{`UPDATE github_comment_refresh SET last_success_at = now() - interval '11 minutes', next_attempt = NULL, claim = NULL, claim_until = NULL WHERE app_id = 42 AND repository_id = 100 AND subject_key = '7'`, nil},
 		{`UPDATE subscription SET next_attempt = now() WHERE id = $1`, []any{subscriptionID}},
 	} {
 		result, err := service.db.ExecContext(t.Context(), statement.query, statement.args...)
@@ -237,7 +241,7 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 	if receipts != 0 {
 		t.Fatalf("baseline has %d webhook receipts, want none", receipts)
 	}
-	for _, path := range []string{acceptancePRPath, acceptanceChecksPath, acceptanceStatusesPath, acceptanceReviewsPath} {
+	for _, path := range []string{acceptancePRPath, acceptanceChecksPath, acceptanceStatusesPath, acceptanceReviewsPath, acceptanceConversationPath, acceptanceInlinePath} {
 		if count := api.Count(path); count == 0 {
 			t.Errorf("baseline did not read %s", path)
 		}
@@ -250,14 +254,25 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 	api.Respond(acceptanceChecksPath, http.StatusOK, nil, acceptanceCheckRuns())
 	api.Respond(acceptanceStatusesPath, http.StatusOK, nil, acceptanceCommitStatuses)
 	api.Respond(acceptanceReviewsPath, http.StatusOK, nil, acceptanceReviews)
+	// Exercise a timestamp that rounds up if a writer skips microsecond normalization.
+	stamp := time.Now().UTC().Truncate(time.Microsecond).Add(999 * time.Nanosecond).Format(time.RFC3339Nano)
+	conversation := map[string]any{"id": 61, "body": "Please explain", "created_at": stamp, "updated_at": stamp}
+	inline := map[string]any{"id": 62, "body": "Fix this line", "path": "main.go", "line": 4, "created_at": stamp, "updated_at": stamp}
+	for path, comment := range map[string]map[string]any{acceptanceConversationPath: conversation, acceptanceInlinePath: inline} {
+		raw, err := json.Marshal([]any{comment})
+		if err != nil {
+			t.Fatal(err)
+		}
+		api.Respond(path, http.StatusOK, nil, string(raw))
+	}
 	queueGitHubAcceptanceCatchup(t, service, subscriptionID)
 
 	// Startup must discover the recorded catch-up job without a new webhook, database notification or worker wake.
 	service = restart(t, tune)
 	var recovered []mailboxtesting.Entry
-	eventually.Eventually(t, "four current GitHub facts read by the restarted source worker", func() bool {
+	eventually.Eventually(t, "six current GitHub facts read by the restarted source worker", func() bool {
 		recovered = mailboxEvents(t, dispatcher)
-		return len(recovered) == 4
+		return len(recovered) == 6
 	})
 	var recoveredReceipts int
 	if err := service.db.QueryRowContext(t.Context(), `SELECT count(*) FROM github_delivery WHERE app_id = 42`).Scan(&recoveredReceipts); err != nil {
@@ -271,8 +286,11 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 	status, statusPresent := facts["status"]
 	review, reviewPresent := facts["pull_request_review"]
 	lifecycle, lifecyclePresent := facts["pull_request"]
-	if len(facts) != 4 || !checkPresent || !statusPresent || !reviewPresent || !lifecyclePresent {
-		t.Fatalf("recovered fact categories = %v, want check-run, status, review and lifecycle", facts)
+	if facts["issue_comment"]["body"] != conversation["body"] || facts["pull_request_review_comment"]["path"] != inline["path"] {
+		t.Errorf("recovered comments = %v, %v", facts["issue_comment"], facts["pull_request_review_comment"])
+	}
+	if len(facts) != 6 || !checkPresent || !statusPresent || !reviewPresent || !lifecyclePresent {
+		t.Fatalf("recovered fact categories = %v, want check-run, status, review, lifecycle and both comment categories", facts)
 	}
 	if checkRun["id"] != float64(31) || checkRun["status"] != "completed" || checkRun["conclusion"] != "success" || checkRun["headSha"] != acceptanceHeadSHA {
 		t.Errorf("recovered check-run = %v", checkRun)
@@ -312,7 +330,9 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 		"head": map[string]any{"sha": acceptanceHeadSHA}, "base": map[string]any{"ref": "main"},
 	}}
 	for event, details := range map[string]map[string]any{
-		"check_run": checkWebhook, "status": statusWebhook, "pull_request_review": reviewWebhook, "pull_request": lifecycleWebhook,
+		"issue_comment":               {"action": "created", "issue": map[string]any{"number": acceptancePullRequest, "pull_request": map[string]any{}}, "comment": conversation},
+		"pull_request_review_comment": {"action": "created", "pull_request": reviewWebhook["pull_request"], "comment": inline},
+		"check_run":                   checkWebhook, "status": statusWebhook, "pull_request_review": reviewWebhook, "pull_request": lifecycleWebhook,
 	} {
 		payload := make(map[string]any, len(webhookBase)+len(details))
 		for key, value := range webhookBase {
@@ -337,8 +357,8 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 	if err := service.db.QueryRowContext(t.Context(), `SELECT count(*) FROM github_delivery WHERE app_id = 42`).Scan(&deliveries); err != nil {
 		t.Fatal(err)
 	}
-	if deliveries != 4 {
-		t.Errorf("accepted late webhook receipts = %d, want four", deliveries)
+	if deliveries != 6 {
+		t.Errorf("accepted late webhook receipts = %d, want six", deliveries)
 	}
 
 	// Queue another explicit catch-up while stopped. Startup reads unchanged current state;
@@ -348,7 +368,7 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 		t.Fatalf("the post-webhook service stopped with %v, want cancellation", err)
 	}
 	counts := map[string]int{}
-	for _, path := range []string{acceptancePRPath, acceptanceChecksPath, acceptanceStatusesPath, acceptanceReviewsPath} {
+	for _, path := range []string{acceptancePRPath, acceptanceChecksPath, acceptanceStatusesPath, acceptanceReviewsPath, acceptanceConversationPath, acceptanceInlinePath} {
 		counts[path] = api.Count(path)
 	}
 	queueGitHubAcceptanceCatchup(t, service, subscriptionID)

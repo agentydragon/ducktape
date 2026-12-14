@@ -15,6 +15,7 @@ import (
 const (
 	reconciliationMeterName = "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github"
 
+	commentRepairsMetric           = "notification.github.comment.repaired"
 	reconciliationAttemptsMetric   = "notification.github.subscription.reconciliation.attempts"
 	reconciliationCompletedMetric  = "notification.github.subscription.reconciliation.completed"
 	reconciliationDurationMetric   = "notification.github.subscription.reconciliation.duration"
@@ -22,12 +23,13 @@ const (
 )
 
 // reconciliationMetrics records due GitHub subscription reads, not webhook arrivals or branch-head observations.
-// Its only metric attribute has a fixed outcome set; repository and subscription details stay out of dimensions.
+// Only bounded outcomes and comment categories are attributes. Repository and subscription IDs stay out of dimensions.
 type reconciliationMetrics struct {
-	attempts   metric.Int64Counter
-	completed  metric.Int64Counter
-	duration   metric.Float64Histogram
-	startDelay metric.Float64Histogram
+	commentRepairs metric.Int64Counter
+	attempts       metric.Int64Counter
+	completed      metric.Int64Counter
+	duration       metric.Float64Histogram
+	startDelay     metric.Float64Histogram
 }
 
 func newReconciliationMetrics(meter metric.Meter) (*reconciliationMetrics, error) {
@@ -61,6 +63,13 @@ func newReconciliationMetrics(meter metric.Meter) (*reconciliationMetrics, error
 	); err != nil {
 		return nil, err
 	}
+	if metrics.commentRepairs, err = meter.Int64Counter(
+		commentRepairsMetric,
+		metric.WithDescription("PR comment versions first observed by a successful REST refresh."),
+		metric.WithUnit("{comment}"),
+	); err != nil {
+		return nil, err
+	}
 	return metrics, nil
 }
 
@@ -90,6 +99,12 @@ func (m *reconciliationMetrics) finish(ctx context.Context, started time.Time, o
 	}
 	m.completed.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", outcome)))
 	m.duration.Record(ctx, time.Since(started).Seconds())
+}
+
+func (m *reconciliationMetrics) comments(ctx context.Context, event string, count int64) {
+	if m != nil {
+		m.commentRepairs.Add(ctx, count, metric.WithAttributes(attribute.String("event", event)))
+	}
 }
 
 func reconciliationOutcome(ctx context.Context, err error) string {

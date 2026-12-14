@@ -270,6 +270,20 @@ starts its own repair interval. Followers of the same PR share a jitter of up to
 must be at least that long. See the [settings](internal/sources/github/settings/settings.go)
 for bounds and the [deployment](../../cluster/cdk8s/agentplane/notifications.py) for staging values.
 
+A default or `--feedback` PR watch adds one paginated conversation read and one inline comment read
+per refresh, shared by followers of the same PR and installation. Each list has its own lease,
+diagnostics and backoff. The first read starts with the oldest active follower. Subsequent reads
+overlap the previous success by one configured repair interval. The counter
+`notification.github.comment.repaired` counts comment versions first discovered by polling, grouped
+by `event` (`issue_comment` or `pull_request_review_comment`). A late webhook can still arrive, so this
+count alone cannot establish how many deliveries GitHub lost.
+
+**Rolling out comment repair.** Deploy the migration 48 writer to every Notification replica before
+starting a binary with migration 49. The first release records webhook versions and can deliver
+recovered observations. Migration 49 starts existing PR watches at activation, skipping the period
+when an older writer could have delivered a comment without recording its version. New watches
+start at creation. To stop polling, roll back to the migration 48 writer with the schema in place.
+
 Ordinary and periodic PR reconciliation share `github.pr_api_requests_per_hour` and
 `github.pr_api_request_burst` across replicas per installation. App-authenticated installation
 lookups have a separate App budget. Token mints and subsequent pages count against their scope.

@@ -138,6 +138,14 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 		retryAt = earlierRetryAt(retryAt, reviewRetry)
 	}
 
+	for _, event := range source.CommentEvents() {
+		commentRetry, err := p.refreshComments(ctx, subject, base, event)
+		if err != nil {
+			return err
+		}
+		retryAt = earlierRetryAt(retryAt, commentRetry)
+	}
+
 	filters := source.Filters()
 	deliveries, err := p.fanout.Deliveries(ctx, fanout.Match{
 		SubscriptionID: due.ID, Subject: subject,
