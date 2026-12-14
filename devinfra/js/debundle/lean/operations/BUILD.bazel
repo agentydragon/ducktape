@@ -1062,6 +1062,13 @@ js_test(
 )
 
 js_test(
+    name = "fresh_global_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "fresh_global_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "host_profile_test",
     data = [
         "fixtures/host_profile/consumer.mjs",
@@ -2233,6 +2240,27 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_fresh_global",
+    testonly = False,
+    srcs = ["Operations/FreshGlobal.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_host_promise"],
+)
+
+lean_proof_test(
+    name = "fresh_global_axioms_test",
+    modules = ["Operations.FreshGlobal"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.FreshGlobal.absent_integrity",
+        "EsmSplit.Approaches.Operations.FreshGlobal.compile_requires_isolation",
+        "EsmSplit.Approaches.Operations.FreshGlobal.handle_readback",
+        "EsmSplit.Approaches.Operations.FreshGlobal.initial_absence",
+        "EsmSplit.Approaches.Operations.FreshGlobal.specialize_slot",
+    ],
+    deps = [":operations_fresh_global"],
+)
+
+lean_library(
     name = "operations_main",
     testonly = False,
     srcs = ["Operations/Main.lean"],
@@ -2242,6 +2270,7 @@ lean_library(
         ":operations_deployment_startup",
         ":operations_discover",
         ":operations_frame_map",
+        ":operations_fresh_global",
         ":operations_graph",
         ":operations_graph_trace",
         ":operations_move",

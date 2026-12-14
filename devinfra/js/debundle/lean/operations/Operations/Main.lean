@@ -7,6 +7,7 @@ public import Operations.Discover
 public import Operations.Graph
 public import Operations.GraphTrace
 public import Operations.FrameMap
+public import Operations.FreshGlobal
 public import Operations.Move
 public import Operations.OrderedDelivery
 public import Operations.Reference
@@ -177,7 +178,7 @@ private structure NodeObservations where
 /-- A deployment chooses both the reference world and how to lower ambient
 names. The default and Window retain open-world binding observations. -/
 private inductive Deployment where
-  | reference (errorRealm : Option CoreJS.ErrorRealmSnapshot) (allowCompilation : Bool)
+  | reference (errorRealm : Option CoreJS.ErrorRealmSnapshot) (allowCompilation : Bool) (freshGlobals absentGlobals : List String)
   | standalone
   | nodeNativeSource (observations : NodeObservations)
   | window (configured : WindowDeployment)
@@ -260,7 +261,10 @@ private def Deployment.world (d : Deployment) (ps : List CoreJS.HostPromise) : C
     let base := if observations.inheritedCall then CoreJS.NativeSource.withToStringCall base else base
     let base := CoreJS.NativeSource.world base .hasOwnProperty
     if observations.weakMapSource then CoreJS.NativeSource.world base .weakMap else base
-  | .reference errorRealm allowCompilation => referenceWorld ps errorRealm allowCompilation
+  | .reference errorRealm allowCompilation keys absent =>
+    let base := referenceWorld ps errorRealm allowCompilation
+    if keys.isEmpty && absent.isEmpty then base
+    else FreshGlobal.without (FreshGlobal.world base keys) absent
   | .standalone => referenceWorld []
 
 private def Deployment.json? : Deployment → Option Json
@@ -831,7 +835,8 @@ private def usage : String :=
     "--spec-config CONFIG.yaml --modules-root DIR " ++
     "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
     "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
-      "--deployment FILE.json, --callback-registration FILE.json, --reference-error-realm node|standard, --reference-string-compilation, " ++
+      "--deployment FILE.json, --callback-registration FILE.json, --reference-fresh-global KEY, " ++
+      "--reference-absent-global NAME, --reference-error-realm node|standard, --reference-string-compilation, " ++
       "--max-import-depth N, --reference-budget-ms N and --report-exchanges"
 
 /-- The verdict field listing every host promise in force: the given ones and what they imply. -/
@@ -851,6 +856,8 @@ private structure Flags where
   renames : Option Bool := none
   host : CoreJS.HostPromises := {}
   deployment : Option System.FilePath := none
+  freshGlobals : List String := []
+  absentGlobals : List String := []
   errorRealm : Option CoreJS.ErrorRealmSnapshot := none
   allowCompilation : Bool := false
   callback : Option System.FilePath := none
@@ -878,6 +885,14 @@ private partial def flags (acc : Flags) : List String → Except String (Flags �
   | "--reference-string-compilation" :: rest => do
     if acc.allowCompilation then throw "--reference-string-compilation can be specified only once"
     flags { acc with allowCompilation := true } rest
+  | "--reference-absent-global" :: name :: rest => do
+    unless FreshGlobal.optionalHost name do throw "expected an optional host global name"
+    if acc.absentGlobals.contains name then throw "duplicate absent global name"
+    flags { acc with absentGlobals := acc.absentGlobals ++ [name] } rest
+  | "--reference-fresh-global" :: key :: rest => do
+    unless FreshGlobal.eligible key do throw "expected a private fresh global name"
+    if acc.freshGlobals.contains key then throw "duplicate fresh global name"
+    flags { acc with freshGlobals := acc.freshGlobals ++ [key] } rest
   | "--reference-error-realm" :: name :: rest => do
     if acc.errorRealm.isSome then throw "--reference-error-realm can be specified only once"
     let snapshot ← match name with
@@ -947,7 +962,7 @@ def main (args : List String) : IO UInt32 := do
     return 1
   let deployment ← try
     match flagged.deployment with
-    | none => pure (Deployment.reference flagged.errorRealm flagged.allowCompilation)
+    | none => pure (Deployment.reference flagged.errorRealm flagged.allowCompilation flagged.freshGlobals flagged.absentGlobals)
     | some file =>
       let json ← readJson file
       let deployment ← IO.ofExcept ((Deployment.parse json).mapError fun error => s!"{file}: {error}")
@@ -960,6 +975,11 @@ def main (args : List String) : IO UInt32 := do
     catch e =>
       IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
       return 1
+  unless flagged.freshGlobals.isEmpty && flagged.absentGlobals.isEmpty do
+    if flagged.deployment.isSome || flagged.callback.isSome || !FreshGlobal.compatible
+        flagged.host.given (flagged.freshGlobals ++ flagged.absentGlobals) flagged.allowCompilation then
+      IO.println (verdict "rejected" [("reason", .str "global observations require an isolated reference world")]).compress
+      return 1
   let { keepGoing, host, emptyMap, .. } := flagged
   let standIns := flagged.placementOnly && flagged.standIns
   let frameMap ← IO.mkRef (none : Option Json)
@@ -970,6 +990,10 @@ def main (args : List String) : IO UInt32 := do
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
+    let fields := if flagged.absentGlobals.isEmpty then fields else
+        fields ++ [("referenceAbsentGlobals", Lean.toJson flagged.absentGlobals)]
+    let fields := if flagged.freshGlobals.isEmpty then fields else
+        fields ++ [("referenceFreshGlobals", Lean.toJson flagged.freshGlobals)]
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
     let fields := fields ++ callback.toList.map fun spec => ("callbackRegistration", Lean.toJson spec)
     let fields := if flagged.allowCompilation then
