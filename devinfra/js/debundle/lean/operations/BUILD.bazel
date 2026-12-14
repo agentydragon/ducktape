@@ -1112,6 +1112,13 @@ js_test(
 )
 
 js_test(
+    name = "reference_object_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "reference_object_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "math_member_test",
     data = [
         "fixtures/math_member/consumer.mjs",
