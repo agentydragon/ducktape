@@ -168,7 +168,8 @@ IDs, actual checks and final imports in replayable receipts (Q4–Q9).
 **Retiring previews.** The [four initializer previews](initializer_effects_test.mjs)
 each require a strict refusal. The [enum and spread witnesses](Operations/HostStopCrossing.lean)
 refute `all-outcomes` even with the promised absent keys or native iteration.
-Keeping the log first certifies under Window. The ordered public-field case
+The crossing tests stop at an unanswered hook. Separate splits record the
+calls locally and certify when they preserve the order. The ordered public-field case
 still stops at the callback write. Its Node controls show a live callback
 and why sampling before and after startup can miss a temporary setter.
 

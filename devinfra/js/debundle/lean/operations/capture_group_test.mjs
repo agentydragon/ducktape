@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdtempSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { certifyMove, previewAfterRefusal, previewMove, refuseMove, stageMove, strictRefusal } from "./check_move.mjs";
@@ -48,19 +48,12 @@ for (const [label, input, units] of [
   });
 }
 
-// The array and closure exchange exactly. An optional ambient callback
-// still needs an answer before the checker can certify startup.
 const gathered = 'var first = () => second(); var middle = [1]; var second = () => "v";';
 
 test("move a capturer that stays in order, gathered past an unrequested var", () => {
-  const input = `${gathered} export const result = [first(), middle];
-    if (typeof onResult === "function") onResult(result);`;
-  const { entry, operation, out } = stageMove(input, [0, 2]);
-  const verdict = previewAfterRefusal([entry, operation, out], {
-    level: "all-outcomes",
-    reason: "typeof onResult",
-  });
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
+  const { entry, operation, out } = stageMove(`${gathered} export const result = [first(), middle];`, [0, 2]);
+  certifyMove(entry, operation, out);
+  assert.ok(existsSync(path.join(out, "moved.mjs")));
   const original = observeModule(entry);
   assert.deepEqual(original, { output: "", exports: { result: ["v", [1]] } });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
