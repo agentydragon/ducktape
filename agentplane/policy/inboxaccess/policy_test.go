@@ -33,12 +33,12 @@ func sendRule(targets policyapi.SandboxTargets) policyapi.Rule {
 func policyOf(rules ...policyapi.Rule) *reader.Index[Rule] {
 	policy := NewRules()
 	policy.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "test-set"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "test-set", UID: "set-uid"},
 		Spec:       policyapi.PolicySetSpec{Rules: rules},
 	})
 	policy.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "test-binding"},
-		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Namespace: sender.Namespace, Name: sender.Name}, PolicySets: []string{"test-set"}},
+		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Namespace: sender.Namespace, Name: sender.Name}, PolicySetRefs: []policyapi.SetReference{{Name: "test-set", UID: "set-uid"}}},
 	})
 	return policy
 }
@@ -112,12 +112,12 @@ func TestARuleThisServiceCannotEnforceIsRefused(t *testing.T) {
 func TestABindingNamingAnIdentityLetsItsLiveIncarnationSend(t *testing.T) {
 	policy := NewRules()
 	policy.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "test-set"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "test-set", UID: "set-uid"},
 		Spec:       policyapi.PolicySetSpec{Rules: []policyapi.Rule{sendRule(policyapi.SandboxTargets{AllSandboxes: true})}},
 	})
 	policy.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "test-binding"},
-		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "test-agent"}}, PolicySets: []string{"test-set"}},
+		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "test-agent", UID: currentUID}}, PolicySetRefs: []policyapi.SetReference{{Name: "test-set", UID: "set-uid"}}},
 	})
 	policy.PutIdentity(auth.Identity{Name: "test-agent", UID: currentUID})
 	if !Permits(policy, reader.Identity{Name: "test-agent", UID: currentUID}, recipient()) {

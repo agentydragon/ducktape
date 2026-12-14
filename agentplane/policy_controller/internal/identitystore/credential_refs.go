@@ -15,7 +15,7 @@ func (p *PolicyTx) PinPolicySetCredentials(spec, previous *policyapi.PolicySetSp
 	prior := make(map[string]map[string]struct{})
 	if previous != nil {
 		for _, rule := range previous.Rules {
-			if ref := rule.CredentialRef; ref != nil && ref.UID != "" {
+			if ref := rule.CredentialRef; ref != nil {
 				if prior[ref.Name] == nil {
 					prior[ref.Name] = make(map[string]struct{})
 				}
@@ -31,7 +31,7 @@ func (p *PolicyTx) PinPolicySetCredentials(spec, previous *policyapi.PolicySetSp
 		}
 		pins := prior[ref.Name]
 		if ref.UID == "" {
-			if len(pins) > 1 {
+			if _, missing := pins[""]; missing || len(pins) > 1 {
 				return fmt.Errorf("%w: supply an explicit UID for %q", ErrCredentialReference, ref.Name)
 			}
 			for uid := range pins {

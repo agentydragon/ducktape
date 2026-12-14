@@ -16,7 +16,7 @@ abstract state and ask what survives reordering.
     (`B.reads j`, in that order);
   - a statement with effects also reads and changes the world.
 * The state is the value of every name plus the world.
-* Running `j` binds the names it declares and the names it assigns (`Stmt.binds`) to its value.
+* Running `j` binds the names it declares and the names it assigns (`UnitSummary.binds`) to its value.
   A hoisted declaration is already bound; it does nothing.
 
 `exec_reorder`: any order that keeps every conflicting pair in its original order
@@ -40,7 +40,7 @@ structure St (V W : Type) where
   world : W
 
 /-- Run statement `j`. -/
-def Bundle.step (B : Bundle) (M : Meaning V W) (j : Nat) (s : St V W) : St V W :=
+def UnitSummaries.step (B : UnitSummaries) (M : Meaning V W) (j : Nat) (s : St V W) : St V W :=
   if (B.stmt j).hoisted then s
   else
     let args := (B.reads j).map s.env
@@ -52,21 +52,21 @@ def Bundle.step (B : Bundle) (M : Meaning V W) (j : Nat) (s : St V W) : St V W :
       { env := fun u => if (B.stmt j).binds.contains u then v else s.env u, world := s.world }
 
 /-- Run statements in the given order. -/
-def Bundle.exec (B : Bundle) (M : Meaning V W) (s : St V W) (ord : List Nat) : St V W :=
+def UnitSummaries.exec (B : UnitSummaries) (M : Meaning V W) (s : St V W) (ord : List Nat) : St V W :=
   ord.foldl (fun s j => B.step M j s) s
 
-theorem Bundle.step_hoisted (B : Bundle) (M : Meaning V W) {j : Nat} (h : (B.stmt j).hoisted = true)
-    (s : St V W) : B.step M j s = s := by simp [Bundle.step, h]
+theorem UnitSummaries.step_hoisted (B : UnitSummaries) (M : Meaning V W) {j : Nat} (h : (B.stmt j).hoisted = true)
+    (s : St V W) : B.step M j s = s := by simp [UnitSummaries.step, h]
 
 /-- Two statements that do not conflict can run in either order. -/
-theorem Bundle.step_comm (B : Bundle) (M : Meaning V W) {i j : Nat} (h : B.conflict i j = false)
+theorem UnitSummaries.step_comm (B : UnitSummaries) (M : Meaning V W) {i j : Nat} (h : B.conflict i j = false)
     (s : St V W) : B.step M j (B.step M i s) = B.step M i (B.step M j s) := by
   by_cases ha : (B.stmt i).hoisted = true
   · rw [B.step_hoisted M ha, B.step_hoisted M ha]
   by_cases hb : (B.stmt j).hoisted = true
   · rw [B.step_hoisted M hb, B.step_hoisted M hb]
   simp only [Bool.not_eq_true] at ha hb
-  simp [Bundle.conflict, ha, hb, List.any_eq_false] at h
+  simp [UnitSummaries.conflict, ha, hb, List.any_eq_false] at h
   obtain ⟨⟨⟨hE, hR1⟩, hR2⟩, hW⟩ := h
   have ej :
     ∀ (f : Name → V) (x : V),
@@ -102,7 +102,7 @@ theorem Bundle.step_comm (B : Bundle) (M : Meaning V W) {i j : Nat} (h : B.confl
   by_cases hei : (B.stmt i).effect = true <;> by_cases hej : (B.stmt j).effect = true
   · exact absurd ⟨hei, hej⟩ hnot
   all_goals
-    simp only [Bundle.step, ha, hb, hei, hej, Bool.false_eq_true, ↓reduceIte, ej, ei]
+    simp only [UnitSummaries.step, ha, hb, hei, hej, Bool.false_eq_true, ↓reduceIte, ej, ei]
     congr 1
     exact env_comm _ _ _
 
@@ -180,7 +180,7 @@ theorem foldl_reorder {α : Type} (f : Nat → α → α) (conflict : Nat → Na
 once and keeps every conflicting pair in its original order. The final state (the value of every
 name, and the world) is the same as when running them in bundle order, whatever the statements
 mean. -/
-theorem Bundle.exec_reorder (B : Bundle) (M : Meaning V W) (s0 : St V W) :
+theorem UnitSummaries.exec_reorder (B : UnitSummaries) (M : Meaning V W) (s0 : St V W) :
     ∀ (n : Nat) (ord : List Nat),
       ord.Nodup →
         (∀ x, x ∈ ord ↔ x < n) →

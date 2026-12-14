@@ -1,6 +1,7 @@
 package contentdb
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -19,27 +20,39 @@ import (
 // Bound database work even for long, image-heavy contexts.
 const batchSize = 256
 
-// ContentReferences resolves the children of a stored content row.
+// ContentReferences resolves the children of a stored content row. The payload
+// is borrowed and must remain immutable.
 type ContentReferences func(content.ContentKind, json.RawMessage) ([]content.ContentID, error)
 
 // Store provides transaction-scoped access to content and immutable context chains.
 // The caller owns tx and decides whether the work commits or rolls back.
 type Store struct {
+	Reader
+	pending map[content.ContentID]content.StoredContent
+}
+
+// Reader resolves content and validates context chains within one transaction.
+type Reader struct {
 	ctx        context.Context
 	tx         *sql.Tx
 	references ContentReferences
 	cache      map[content.ContentID]content.StoredContent
-	pending    map[content.ContentID]content.StoredContent
+	previous   *WorkingSet
+	reusedRows int
+	retain     bool
 }
 
 var _ content.ReadWriter = (*Store)(nil)
 
 func New(ctx context.Context, tx *sql.Tx, references ContentReferences) *Store {
 	return &Store{
-		ctx: ctx, tx: tx, references: references,
-		cache:   map[content.ContentID]content.StoredContent{},
+		Reader:  newReader(ctx, tx, references),
 		pending: map[content.ContentID]content.StoredContent{},
 	}
+}
+
+func newReader(ctx context.Context, tx *sql.Tx, references ContentReferences) Reader {
+	return Reader{ctx: ctx, tx: tx, references: references, cache: map[content.ContentID]content.StoredContent{}}
 }
 
 func (s *Store) PutContent(kind content.ContentKind, payload json.RawMessage) (content.ContentID, error) {
@@ -52,8 +65,16 @@ func (s *Store) PutContent(kind content.ContentKind, payload json.RawMessage) (c
 	return stored.ID, nil
 }
 
-func (s *Store) GetContent(id content.ContentID) (content.StoredContent, error) {
-	if stored, ok := s.cache[id]; ok {
+func (s *Reader) GetContent(id content.ContentID) (content.StoredContent, error) {
+	stored, err := s.getContent(id)
+	if s.retain {
+		stored.Payload = bytes.Clone(stored.Payload)
+	}
+	return stored, err
+}
+
+func (s *Reader) getContent(id content.ContentID) (content.StoredContent, error) {
+	if stored, ok := s.lookupContent(id); ok {
 		return stored, nil
 	}
 	stored := content.StoredContent{ID: id}
@@ -66,7 +87,7 @@ func (s *Store) GetContent(id content.ContentID) (content.StoredContent, error) 
 	return stored, nil
 }
 
-func (s *Store) cacheVerified(stored content.StoredContent) error {
+func (s *Reader) cacheVerified(stored content.StoredContent) error {
 	if err := content.VerifyContent(stored); err != nil {
 		return err
 	}
@@ -76,7 +97,7 @@ func (s *Store) cacheVerified(stored content.StoredContent) error {
 
 // Prefetch resolves each breadth in batches so reading a long context does not
 // make a database roundtrip per block.
-func (s *Store) Prefetch(ids []content.ContentID) error {
+func (s *Reader) Prefetch(ids []content.ContentID) error {
 	seen := map[content.ContentID]bool{}
 	for len(ids) > 0 {
 		level := make([]content.ContentID, 0, len(ids))
@@ -87,7 +108,7 @@ func (s *Store) Prefetch(ids []content.ContentID) error {
 			}
 			seen[id] = true
 			level = append(level, id)
-			if _, ok := s.cache[id]; !ok {
+			if _, ok := s.lookupContent(id); !ok {
 				missing = append(missing, id)
 			}
 		}
@@ -112,7 +133,7 @@ func (s *Store) Prefetch(ids []content.ContentID) error {
 	return nil
 }
 
-func (s *Store) fetchBatch(ids []content.ContentID) error {
+func (s *Reader) fetchBatch(ids []content.ContentID) error {
 	rows, err := s.tx.QueryContext(s.ctx, `SELECT id,kind,payload FROM sampler_content WHERE id=ANY($1::text[])`, pq.Array(ids))
 	if err != nil {
 		return err
@@ -263,7 +284,7 @@ func (s *Store) AppendContextIDs(api protocol.APIStyle, root string, prefixCount
 	return s.insertContext(api, prefixCount, contextChain(api, root, suffix), suffix)
 }
 
-func (s *Store) LoadContext(id string) ([]content.ContentID, error) {
+func (s *Reader) LoadContext(id string) ([]content.ContentID, error) {
 	if id == "" {
 		return nil, nil
 	}
@@ -299,7 +320,7 @@ func (s *Store) LoadContext(id string) ([]content.ContentID, error) {
 	return ids, nil
 }
 
-func (s *Store) ContextExtends(current, base string) (bool, error) {
+func (s *Reader) ContextExtends(current, base string) (bool, error) {
 	if current == base {
 		return true, nil
 	}
@@ -314,7 +335,7 @@ func (s *Store) ContextExtends(current, base string) (bool, error) {
 	return found, err
 }
 
-func (s *Store) ContextItemCount(id string) (int, error) {
+func (s *Reader) ContextItemCount(id string) (int, error) {
 	var count int
 	err := s.tx.QueryRowContext(s.ctx, `SELECT item_count FROM sampler_context WHERE id=$1`, id).Scan(&count)
 	return count, err

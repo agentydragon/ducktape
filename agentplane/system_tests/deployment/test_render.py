@@ -76,6 +76,14 @@ def _is_vm_template(doc: dict[str, Any]) -> bool:
     return doc["kind"] == "EnvironmentTemplate" and "vm" in doc["spec"]["forProvider"]
 
 
+def test_fixture_policy_sets_only_grant_identity_rules(mcp_fixture: rendered_fixture.RenderedFixture) -> None:
+    policies = [obj for obj in mcp_fixture.objects if obj["kind"] == "PolicySet"]
+    assert policies
+    for policy in policies:
+        for rule in policy["spec"]["forProvider"]["rules"]:
+            assert not rule["type"].startswith("kubernetes_"), policy["metadata"]["name"]
+
+
 def test_fixture_grants_no_tokenreviews(mcp_fixture: rendered_fixture.RenderedFixture) -> None:
     docs = mcp_fixture.objects
     for doc in docs:
@@ -835,6 +843,10 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     )
     assert database_env["valueFrom"]["secretKeyRef"]["name"] == "postgres-central-sampler"
     settings = CentralSamplerSettings.model_validate_json(mounted_settings.central_sampler_json(docs))
+    assert settings.keep_http_bodies_after_export is False
+    assert settings.http_body_gc_batch_size == 64
+    assert settings.http_body_gc_interval_s == 60
+    assert not settings.omit_http_body_capture
     assert settings.executor_reconnect_timeout_seconds is None
     assert settings.health_listen == f"0.0.0.0:{container_ports['health']}"
     assert settings.actions is not None
@@ -900,6 +912,9 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     assert history_config["migration_timeout_s"] == 600
     assert history_config["fold_concurrency"] == 4
     assert history_config["native_frame_read_batch_size"] == 200
+    assert history_config["ingress"]["http_body_retention"] == "7d"
+    assert history_config["ingress"]["http_body_gc_batch_size"] == 1000
+    assert history_config["ingress"]["http_body_gc_interval_s"] == 60
     assert "database_url" not in history_config
     assert "log_levels" not in history_config
     assert sampler_certificate["uris"] == [history_config["ingress"]["sampler_service_actor"]]

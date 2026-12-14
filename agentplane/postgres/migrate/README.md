@@ -25,9 +25,11 @@ false until the service can handle requests. An init container or completed migr
 the schema authority; the database's own Goose history is.
 
 The same binary accepts `--migrate-only`, with the service's database URL environment variable.
-Call `RunOnly` using the signal-aware startup context before loading serving-only settings. This
-mode uses the identical `Run` and migration provider, then exits; fixtures can prepare database
-templates without starting a service. It is not an extra deployment step or separate image.
+[servicecmd.Command](../../servicecmd/command.go) calls `RunOnly` before loading serving settings
+or starting telemetry. Its `Run` callback still migrates on normal startup. Binaries with custom
+commands call `RunOnly` directly with their signal-aware context. History Service also reads
+its configured migration timeout. Fixtures can prepare databases with the same binary and
+migration provider used in production.
 
 ## Schema changes and baselines
 

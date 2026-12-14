@@ -102,7 +102,9 @@ service AppService {
   // Dispatcher, which owns durable admission, delivery, and opening status.
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse) {
     option (google.api.http) = {
-      post: "/sandboxes/{name}/sessions"
+      post: "/environment-uids/{sandbox_uid}/sessions"
+      // Deprecated: use the UID path and identity_uid.
+      additional_bindings {post: "/sandboxes/{name}/sessions" body: "*" response_body: "session"}
       body: "*"
       response_body: "session"
     };
@@ -304,7 +306,7 @@ message WatchThreadMetadataResponse {
 }
 
 message CreateSessionRequest {
-  string name = 1;
+  string name = 1 [deprecated = true];
   // Caller-minted UUID; reconcile an uncertain outcome with this identity, never a fresh opening.
   string session_id = 2;
   string sandbox_uid = 3;
@@ -314,9 +316,9 @@ message CreateSessionRequest {
   google.protobuf.Struct spec = 4;
   // Omitted selects the preset; null clears it; a string (including empty) replaces it.
   google.protobuf.Value setup_script = 5;
-  // The Identity the browser showed for the Sandbox (Sandbox.spec.identity). The app rejects a different current
-  // name, resolves its live UID from PolicyService, and forwards the exact (name, uid) to the Dispatcher.
-  string identity_name = 6;
+  string identity_name = 6 [deprecated = true];
+  // Expected Sandbox binding, confirmed against PolicyService before opening a Thread.
+  string identity_uid = 7;
 }
 
 message CreateSessionResponse {

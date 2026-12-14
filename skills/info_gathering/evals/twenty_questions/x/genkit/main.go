@@ -1,7 +1,7 @@
 // Package main implements the Twenty Questions game using Firebase Genkit (Go).
 //
 // Two LLM agents play 20 Questions: a guesser asks yes/no questions, and a
-// simulator answers via Genkit tool calls (answer/correct_answer). Supports
+// simulator answers via Genkit tool calls (answer/correct_answer/invalid_input). Supports
 // OpenAI and Anthropic models via Genkit plugins.
 package main
 
@@ -11,8 +11,10 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,8 +24,8 @@ import (
 	oai "github.com/firebase/genkit/go/plugins/compat_oai/openai"
 )
 
-// The Bazel binary target injects runfiles paths for these prompt templates.
-var firstUserMessageRlocation, scratchSystemNoteRlocation, simRlocation string
+// The Bazel binary target injects runfiles paths for the game catalog and templates.
+var variantsRlocation, firstUserMessageRlocation, scratchSystemNoteRlocation, simRlocation string
 
 func mustJSON(v any) []byte {
 	b, err := json.Marshal(v)
@@ -42,7 +44,12 @@ func mustJSONIndent(v any) []byte {
 }
 
 func main() {
-	variant := flag.String("variant", "", "Game variant: states or wide")
+	var variants map[string]Variant
+	if err := json.Unmarshal([]byte(loadRunfile(variantsRlocation)), &variants); err != nil {
+		log.Fatalf("Invalid game variants: %v", err)
+	}
+	choices := strings.Join(slices.Sorted(maps.Keys(variants)), ", ")
+	variant := flag.String("variant", "", "Game variant: "+choices)
 	model := flag.String("model", "", "Model name (default depends on -api)")
 	api := flag.String("api", "openai", "API provider: openai or anthropic")
 	outputDir := flag.String("output-dir", "eval_results", "Output directory")
@@ -50,8 +57,9 @@ func main() {
 	scratchImage := flag.String("scratch-image", "alpine:latest", "Docker image for scratch container")
 	flag.Parse()
 
-	if *variant == "" {
-		log.Fatal("--variant is required (states or wide)")
+	v, ok := variants[*variant]
+	if !ok {
+		log.Fatalf("--variant must be one of %s, got %q", choices, *variant)
 	}
 
 	if *model == "" {
@@ -63,12 +71,7 @@ func main() {
 		}
 	}
 
-	v, err := getVariant(*variant)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	summary, err := runGame(*model, *api, v, *outputDir, *scratch, *scratchImage)
+	summary, err := runGame(*model, *api, *variant, v, *outputDir, *scratch, *scratchImage)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -78,31 +81,9 @@ func main() {
 
 // Variant defines a game configuration.
 type Variant struct {
-	Name              string
-	DomainDescription string
-	Secret            string
-	TurnLimit         int
-}
-
-func getVariant(name string) (Variant, error) {
-	switch name {
-	case "states":
-		return Variant{
-			Name:              "states",
-			DomainDescription: "a US state",
-			Secret:            "New Mexico",
-			TurnLimit:         20,
-		}, nil
-	case "wide":
-		return Variant{
-			Name:              "wide",
-			DomainDescription: "a thing — could be anything: object, place, concept, activity, anything",
-			Secret:            "a sourdough starter",
-			TurnLimit:         25,
-		}, nil
-	default:
-		return Variant{}, fmt.Errorf("unknown variant: %s (choose 'states' or 'wide')", name)
-	}
+	DomainDescription string `json:"domain_description"`
+	Secret            string `json:"secret"`
+	TurnLimit         int    `json:"turn_limit"`
 }
 
 // LogEntry records a single turn in the game.
@@ -149,9 +130,9 @@ func genkitModelName(api, model string) string {
 	}
 }
 
-func runGame(modelName, api string, v Variant, outputDir string, scratchEnabled bool, scratchImage string) (*RunSummary, error) {
+func runGame(modelName, api, variantName string, v Variant, outputDir string, scratchEnabled bool, scratchImage string) (*RunSummary, error) {
 	ctx := context.Background()
-	evalName := fmt.Sprintf("20q_genkit_%s", v.Name)
+	evalName := "20q_genkit_" + variantName
 
 	if err := os.MkdirAll(outputDir, 0o755); err != nil {
 		return nil, err
@@ -210,7 +191,7 @@ func runGame(modelName, api string, v Variant, outputDir string, scratchEnabled 
 	simSystem := loadSimPrompt(v)
 
 	// Build the agent system prompt (with scratch note if enabled).
-	agentSystem := buildAgentSystem(v, scratchEnabled)
+	agentSystem := buildAgentSystem(scratchEnabled)
 
 	// Run the game loop.
 	result, turns, invalidInputCount, err := runGameLoop(ctx, g, fullModelName, v, simSystem, agentSystem, callsFile, scratch)
@@ -272,10 +253,10 @@ func loadScratchSystemNote() string {
 }
 
 // TODO: The Python implementations load SKILL.md and wrap it in XML tags via
-// shared/prompts.py build_guesser_system. This Go version uses a simplified
+// ../../prompts.py build_guesser_system. This Go version uses a simplified
 // inline prompt since it doesn't load SKILL.md yet. Align with the canonical
 // SKILL.md content if this becomes a maintained eval target.
-func buildAgentSystem(_ Variant, scratchEnabled bool) string {
+func buildAgentSystem(scratchEnabled bool) string {
 	base := "You are playing 20 Questions as the guesser. " +
 		"Ask strategic yes/no questions to narrow down the answer. " +
 		"Think about what categories and properties can efficiently divide " +

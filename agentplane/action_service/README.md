@@ -277,7 +277,7 @@ settings. See the edge's [Go OAuth configuration](../mcp_edge/cmd/config.go), th
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `list_actions`               | Compact `{group, name, available, allowed_profiles}` entries; optional group filter, `limit` (default 30, max 100), keyset `after`/`next_after`.                      |
 | `get_action_group`           | One group's availability, MCP connection state and per-tool schema warnings.                                                                                          |
-| `get_action_policy`          | The effective policy of a `target`: `"self"` (default) or a named Sandbox or ServiceAccount; its bindings, the sets that resolved, and the auto-approval list.        |
+| `get_action_policy`          | The effective policy of a `target`: `"self"` (default) or an Identity by UID; its bindings, the sets that resolved, and the auto-approval list.                       |
 | `get_action`                 | One definition by group/name, including accepted profile IDs and schema-validation status. `include_fields` selects `input_schema` and `description`.                 |
 | `list_execution_profiles`    | Configured profile IDs and non-secret descriptions.                                                                                                                   |
 | `get_execution_profile`      | One configured profile's ID, mode and description.                                                                                                                    |

@@ -5,10 +5,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { acorn, dump as dumpSource, eslintScope } from "../frontend/parser.mjs";
 import { dumpParsed } from "../frontend/annotated_estree.mjs";
-import { coreFromParsed } from "../model/to_core.mjs";
 import { bundleFromParsed } from "./frontend.mjs";
 import { parseModule } from "../frontend/scope_metadata.mjs";
-import { coreOf } from "./split_dump.mjs";
 
 const dir = process.env.TEST_TMPDIR;
 function file(name, contents) {
@@ -17,14 +15,9 @@ function file(name, contents) {
   return dest;
 }
 
-function reference(source) {
-  const { ids, tokens, exports } = coreOf(source);
-  return { entry: "main", modules: [{ name: "main", imports: [], ids, tokens, exports }] };
-}
-
-function run(programs, ast) {
-  const input = file(ast ? "asts.jsonl" : "programs.jsonl", programs.map((p) => JSON.stringify(p)).join("\n") + "\n");
-  return execFileSync(process.env.COREJS, [...(ast ? ["--ast"] : []), input], { encoding: "utf8" })
+function run(programs) {
+  const input = file("asts.jsonl", programs.map((p) => JSON.stringify(p)).join("\n") + "\n");
+  return execFileSync(process.env.COREJS, ["--ast", input], { encoding: "utf8" })
     .trim()
     .split("\n")
     .map((line) => JSON.parse(line));
@@ -33,7 +26,7 @@ function run(programs, ast) {
 // Census counts concrete refusals even if structural mode could retain the unit.
 const concreteCensusSource = `import { imported } from "./provider.mjs";
   const a = 1, b = imported;
-  ${Array.from({ length: 25 }, (_, i) => `const f${i} = 2 ** 3;`).join("\n")}
+  ${Array.from({ length: 25 }, (_, i) => `const f${i} = [, ...[2]];`).join("\n")}
   const date = new Date();
   export { a };`;
 const concretePath = file(
@@ -192,8 +185,7 @@ for (let seed = 0; seed < 48; seed++) {
   sources.push(`export ${["var", "let", "const"][seed % 3]} ${group.join(", ")}; throw part1;`);
   sources.push(`${declarations.join("\n")} export { ${last} as result }; throw ${last};`);
 }
-const actual = run(sources.map(dumpSource), true);
-assert.deepEqual(actual, run(sources.map(reference), false));
+const actual = run(sources.map(dumpSource));
 for (const [i, source] of sources.entries()) {
   assert.deepEqual(
     [actual[i].end, actual[i].detail],
@@ -206,7 +198,7 @@ for (const [i, source] of sources.entries()) {
 const unarySources = ["-binding", "-true", "-Infinity", "+1", "~1"].map(
   (e) => `const binding = 1, value = ${e}; throw value;`
 );
-const unary = run(unarySources.map(dumpSource), true);
+const unary = run(unarySources.map(dumpSource));
 for (const [i, source] of unarySources.entries()) {
   assert.deepEqual(
     [unary[i].end, unary[i].detail],
@@ -244,8 +236,7 @@ const labelSources = [
   }; } }; } outer: for (const x of iter("o")) { for (const y of iter("i")) { break outer; } } throw trace;`,
 ];
 const labels = run(
-  labelSources.map((source) => ({ ...dumpSource(source), symbolConstructor: true, iteratorSymbol: true })),
-  true
+  labelSources.map((source) => ({ ...dumpSource(source), symbolConstructor: true, iteratorSymbol: true }))
 );
 for (const [i, source] of labelSources.entries()) {
   assert.deepEqual(
@@ -259,7 +250,7 @@ for (const [i, source] of labelSources.entries()) {
 // evaluations of the same site share one object; different sites stay distinct.
 const taggedSource =
   "const tag = x => x; const site = () => tag`same`; throw site() === site() && site() !== tag`same`;";
-const [tagged] = run([dumpSource(taggedSource)], true);
+const [tagged] = run([dumpSource(taggedSource)]);
 assert.deepEqual(
   [tagged.end, tagged.detail],
   await nodeOutcome(`data:text/javascript,${encodeURIComponent(taggedSource)}`)
@@ -280,7 +271,7 @@ const namedClassSource = `
   };
   console.log(C.self === C, C.fromArrow() === C, C.rejectsWrite(), new C().self() === C, Named, C.name);
 `;
-const [namedClass] = run([dumpSource(namedClassSource)], true);
+const [namedClass] = run([dumpSource(namedClassSource)]);
 const namedClassNode = spawnSync(process.execPath, ["--input-type=module", "-e", namedClassSource], {
   encoding: "utf8",
 });
@@ -324,10 +315,7 @@ const hostSources = [
   'try { missing = 1; } catch (e) { console.log("assignment"); } missing;',
 ];
 // Node's ambient Symbol stays the intrinsic constructor throughout these runs.
-const host = run(
-  hostSources.map((source) => ({ ...dumpSource(source), symbolConstructor: true })),
-  true
-);
+const host = run(hostSources.map((source) => ({ ...dumpSource(source), symbolConstructor: true })));
 for (const [i, source] of hostSources.entries()) {
   const printed = spawnSync(process.execPath, ["--input-type=module", "-e", source], { encoding: "utf8" });
   assert.deepEqual(host[i].out, printed.stdout.split("\n").slice(0, -1), source);
@@ -390,10 +378,7 @@ const optionalComputedSources = [
    try { base?.["value"]; } catch (error) { trace += error === 9 ? "t" : "x"; }
    console.log(trace);`,
 ];
-const optionalComputed = run(
-  optionalComputedSources.map((source) => dumpSource(source)),
-  true
-);
+const optionalComputed = run(optionalComputedSources.map((source) => dumpSource(source)));
 for (const [i, source] of optionalComputedSources.entries()) {
   const node = spawnSync(process.execPath, ["--input-type=module", "-e", source], { encoding: "utf8" });
   assert.equal(node.status, 0, node.stderr);
@@ -410,10 +395,7 @@ const continuationSources = [
   'const base = { value: null }; base?.["value"].next;',
   'const base = null; (base?.["value"]).next;',
 ];
-const continuations = run(
-  continuationSources.map((source) => dumpSource(source)),
-  true
-);
+const continuations = run(continuationSources.map((source) => dumpSource(source)));
 for (const [i, source] of continuationSources.entries()) {
   const [end, detail] = await nodeOutcome(`data:text/javascript,${encodeURIComponent(source)}#continuation-${i}`);
   assert.equal(continuations[i].end, end, source);
@@ -490,10 +472,7 @@ const optionalTailSources = [
    try { receiver()?.method(argument()); } catch (error) { trace += error === 9 ? "t" : "x"; }
    console.log(trace);`,
 ];
-const optionalTail = run(
-  optionalTailSources.map((source) => dumpSource(source)),
-  true
-);
+const optionalTail = run(optionalTailSources.map((source) => dumpSource(source)));
 for (const [i, source] of optionalTailSources.entries()) {
   const node = spawnSync(process.execPath, ["--input-type=module", "-e", source], { encoding: "utf8" });
   assert.equal(node.status, 0, node.stderr);
@@ -531,7 +510,7 @@ const optionalCallback = `
   let f = value;
   console.log(f?.((f = null, argument())), trace, f);
 `;
-const [callbackResult] = run([dumpSource(optionalCallback)], true);
+const [callbackResult] = run([dumpSource(optionalCallback)]);
 const callbackNode = execFileSync(process.execPath, ["--input-type=module", "-e", optionalCallback], {
   encoding: "utf8",
 });
@@ -542,7 +521,7 @@ for (const [source, error, out] of [
   ['const n = false; n?.(console.log("argument"));', "TypeError", ["argument"]],
   ['n?.(console.log("argument")); let n;', "ReferenceError", []],
 ]) {
-  const [result] = run([dumpSource(source)], true);
+  const [result] = run([dumpSource(source)]);
   const node = spawnSync(process.execPath, ["--input-type=module", "-e", source], { encoding: "utf8" });
   assert.equal(node.status, 1, source);
   assert.match(node.stderr, new RegExp(error + ":"));
@@ -577,7 +556,7 @@ const objectRestSource = `
   try { copy(null); } catch { console.log("null throws"); }
   try { copy(); } catch { console.log("undefined throws"); }
 `;
-const [objectRest] = run([{ ...dumpSource(objectRestSource), symbolConstructor: true, iteratorSymbol: true }], true);
+const [objectRest] = run([{ ...dumpSource(objectRestSource), symbolConstructor: true, iteratorSymbol: true }]);
 const objectRestNode = spawnSync(process.execPath, ["--input-type=module", "-e", objectRestSource], {
   encoding: "utf8",
 });
@@ -614,10 +593,9 @@ const objectRestDeclarationSource = `
     "hidden" in rest, "inherited" in rest);
   try { icon(() => null); } catch (err) { console.log("null source throws"); }
 `;
-const [objectRestDeclaration] = run(
-  [{ ...dumpSource(objectRestDeclarationSource), symbolConstructor: true, iteratorSymbol: true }],
-  true
-);
+const [objectRestDeclaration] = run([
+  { ...dumpSource(objectRestDeclarationSource), symbolConstructor: true, iteratorSymbol: true },
+]);
 const objectRestDeclarationNode = spawnSync(
   process.execPath,
   ["--input-type=module", "-e", objectRestDeclarationSource],
@@ -636,7 +614,7 @@ const computedRestSource = `
   }
   unpack("selected");
 `;
-const [computedRest] = run([dumpSource(computedRestSource, { includeOpaqueCaptures: true })], true);
+const [computedRest] = run([dumpSource(computedRestSource, { includeOpaqueCaptures: true })]);
 assert.equal(computedRest.end, "unknown");
 assert.match(computedRest.detail, /unsupported computed object rest exclusion/);
 
@@ -664,10 +642,7 @@ const forInSources = [
    }
    console.log(first());`,
 ];
-const forIn = run(
-  forInSources.map((source) => dumpSource(source, { includeOpaqueCaptures: true })),
-  true
-);
+const forIn = run(forInSources.map((source) => dumpSource(source, { includeOpaqueCaptures: true })));
 for (const [i, source] of forInSources.entries()) {
   const node = spawnSync(process.execPath, ["--input-type=module", "-e", source], { encoding: "utf8" });
   assert.equal(node.status, 0, node.stderr);
@@ -692,10 +667,7 @@ const changedForInSources = [
   console.log("after loop");
 `
 );
-for (const result of run(
-  changedForInSources.map((source) => dumpSource(source)),
-  true
-)) {
+for (const result of run(changedForInSources.map((source) => dumpSource(source)))) {
   assert.equal(result.end, "unknown");
   assert.match(result.detail, /for-in enumeration changed before the next key/);
   assert.deepEqual(result.out, ["before a", "after a"]);
@@ -729,8 +701,7 @@ const restArraySources = [
    console.log(answer, body, trace);`,
 ];
 const restArray = run(
-  restArraySources.map((source) => ({ ...dumpSource(source), symbolConstructor: true, iteratorSymbol: true })),
-  true
+  restArraySources.map((source) => ({ ...dumpSource(source), symbolConstructor: true, iteratorSymbol: true }))
 );
 for (const [i, source] of restArraySources.entries()) {
   const printed = spawnSync(process.execPath, ["--input-type=module", "-e", source], { encoding: "utf8" });
@@ -746,19 +717,16 @@ for (const [i, source] of restArraySources.entries()) {
 const scriptedSource =
   'const f = (callback = () => "param") => { const inside = () => "body"; return callback() + ":" + inside(); }; throw f();';
 const scripted = dumpSource(scriptedSource, { includeOpaqueCaptures: true });
-const [withoutScripts, withScripts] = run(
-  [
-    scripted,
-    {
-      ...scripted,
-      scripts: [
-        { code: 0, part: 2, steps: [["done", ["s", "first"]]] },
-        { code: 0, part: 3, steps: [["done", ["s", "second"]]] },
-      ],
-    },
-  ],
-  true
-);
+const [withoutScripts, withScripts] = run([
+  scripted,
+  {
+    ...scripted,
+    scripts: [
+      { code: 0, part: 2, steps: [["done", ["s", "first"]]] },
+      { code: 0, part: 3, steps: [["done", ["s", "second"]]] },
+    ],
+  },
+]);
 assert.deepEqual(
   [withoutScripts.end, withoutScripts.detail],
   await nodeOutcome(`data:text/javascript,${encodeURIComponent(scriptedSource)}`)
@@ -775,8 +743,7 @@ const guardedResults = run(
   guardedScripts.map(({ source, part }) => ({
     ...dumpSource(source, { includeOpaqueCaptures: true }),
     scripts: [{ code: 0, part, steps: [] }],
-  })),
-  true
+  }))
 );
 for (const [i, { source, reason }] of guardedScripts.entries()) {
   assert.equal(guardedResults[i].end, "malformed", source);
@@ -798,7 +765,7 @@ const sparseSource = `
   Object.setPrototypeOf(sparse, parent);
   console.log(0 in sparse, sparse[0], 2 in sparse);
 `;
-const [sparse] = run([dumpSource(sparseSource)], true);
+const [sparse] = run([dumpSource(sparseSource)]);
 const sparseNode = spawnSync(process.execPath, ["--input-type=module", "-e", sparseSource], { encoding: "utf8" });
 assert.equal(sparseNode.status, 0, sparseNode.stderr);
 assert.deepEqual([sparse.end, sparse.detail, sparse.out], ["normal", "", sparseNode.stdout.trimEnd().split("\n")]);
@@ -808,7 +775,7 @@ for (const source of [
   "const value = [, ...[1]];",
   "const undefined = 1; const value = [, undefined];",
 ]) {
-  const [refusal] = run([dumpSource(source)], true);
+  const [refusal] = run([dumpSource(source)]);
   assert.equal(refusal.end, "malformed");
   assert.match(refusal.detail, /unsupported array hole/);
 }
@@ -834,7 +801,7 @@ const duplicateSource = `
   record.pair = "updated";
   console.log(getterOrder, copy.first, copy.after, copy.replaced, record.winner, record.pair, record.saved);
 `;
-const [duplicate] = run([dumpSource(duplicateSource)], true);
+const [duplicate] = run([dumpSource(duplicateSource)]);
 const duplicateNode = spawnSync(process.execPath, ["--input-type=module", "-e", duplicateSource], {
   encoding: "utf8",
 });
@@ -880,7 +847,7 @@ const computedSource = `
     box[Symbol.iterator](), Box.prototype[Symbol.iterator].name
   );
 `;
-const [computed] = run([{ ...dumpSource(computedSource), symbolConstructor: true, iteratorSymbol: true }], true);
+const [computed] = run([{ ...dumpSource(computedSource), symbolConstructor: true, iteratorSymbol: true }]);
 const computedNode = spawnSync(process.execPath, ["--input-type=module", "-e", computedSource], {
   encoding: "utf8",
 });
@@ -900,7 +867,7 @@ const coercionSource = `
   const record = { [key]: "value" };
   console.log(record.dynamic);
 `;
-const [coercion] = run([dumpSource(coercionSource)], true);
+const [coercion] = run([dumpSource(coercionSource)]);
 assert.deepEqual([coercion.end, coercion.detail], ["unknown", "an object is converted to a primitive"]);
 const coercionNode = spawnSync(process.execPath, ["--input-type=module", "-e", coercionSource], {
   encoding: "utf8",
@@ -916,16 +883,13 @@ const cycleFiles = {
 const cycleDir = path.join(dir, "cycle");
 mkdirSync(cycleDir, { recursive: true });
 for (const [name, text] of Object.entries(cycleFiles)) writeFileSync(path.join(cycleDir, name), text);
-const [cycle] = run(
-  [
-    {
-      ...dumpSource(cycleFiles["main.mjs"]),
-      entry: "main.mjs",
-      providers: { "reader.mjs": dumpSource(cycleFiles["reader.mjs"]) },
-    },
-  ],
-  true
-);
+const [cycle] = run([
+  {
+    ...dumpSource(cycleFiles["main.mjs"]),
+    entry: "main.mjs",
+    providers: { "reader.mjs": dumpSource(cycleFiles["reader.mjs"]) },
+  },
+]);
 const cycleNode = spawnSync(process.execPath, [path.join(cycleDir, "main.mjs")], { encoding: "utf8" });
 assert.equal(cycleNode.status, 0, cycleNode.stderr);
 assert.deepEqual([cycle.end, cycle.out], ["normal", cycleNode.stdout.split("\n").slice(0, -1)]);
@@ -945,10 +909,9 @@ const frozenFiles = {
 const frozenDir = path.join(dir, "frozen");
 mkdirSync(frozenDir, { recursive: true });
 for (const [name, text] of Object.entries(frozenFiles)) writeFileSync(path.join(frozenDir, name), text);
-const [frozen] = run(
-  [{ ...dumpSource(frozenFiles["main.mjs"]), providers: { "m.mjs": dumpSource(frozenFiles["m.mjs"]) } }],
-  true
-);
+const [frozen] = run([
+  { ...dumpSource(frozenFiles["main.mjs"]), providers: { "m.mjs": dumpSource(frozenFiles["m.mjs"]) } },
+]);
 const frozenNode = spawnSync(process.execPath, [path.join(frozenDir, "main.mjs")], { encoding: "utf8" });
 assert.equal(frozenNode.status, 0, frozenNode.stderr);
 assert.deepEqual([frozen.end, frozen.out], ["normal", frozenNode.stdout.split("\n").slice(0, -1)]);
@@ -973,7 +936,7 @@ const providers = Object.fromEntries(
     .filter(([name]) => name !== "main.mjs")
     .map(([name, text]) => [name, dumpSource(text)])
 );
-const [defaults] = run([{ ...dumpSource(defaultFiles["main.mjs"]), providers }], true);
+const [defaults] = run([{ ...dumpSource(defaultFiles["main.mjs"]), providers }]);
 assert.deepEqual(
   [defaults.end, defaults.detail],
   await nodeOutcome(pathToFileURL(path.join(defaultDir, "main.mjs")).href)
@@ -987,7 +950,7 @@ const blockSource = [
   'let i = 0; while (i < 3) { i++; if (i === 2) continue; console.log("loop", i); }',
   'switch (i) { case 3: console.log("three"); break; default: console.log("other"); }',
 ].join("\n");
-const [blocks] = run([dumpSource(blockSource)], true);
+const [blocks] = run([dumpSource(blockSource)]);
 const blocksNode = spawnSync(process.execPath, ["--input-type=module", "-e", blockSource], { encoding: "utf8" });
 assert.equal(blocksNode.status, 0, blocksNode.stderr);
 assert.deepEqual([blocks.end, blocks.detail, blocks.out], ["normal", "", blocksNode.stdout.split("\n").slice(0, -1)]);
@@ -999,12 +962,12 @@ const program = dumpSource(source);
 assert.equal(program.type, "Program");
 assert.equal(program.body.length, 1);
 assert.equal(program.body[0].declarations.length, 2);
-const [fromBody, legacyOnly] = run([{ ...program, statements: [] }, { statements: [] }], true);
-assert.deepEqual(fromBody, run([reference(source)], false)[0]);
+const [fromBody, legacyOnly] = run([{ ...program, statements: [] }, { statements: [] }]);
+assert.deepEqual([fromBody.end, fromBody.out], ["normal", []]);
 assert.equal(legacyOnly.end, "malformed");
 
-// Gaps in executable bodies still have source ordinals. Vary the width of an
-// exported list before a destructuring and an opaque closure so their IDs move.
+// Vary the width of an exported list before a destructuring and an opaque
+// closure; the dump keeps their scope annotations.
 for (let width = 1; width <= 6; width++) {
   const names = Array.from({ length: width }, (_, i) => `n${i}`);
   const code = `import {bag} from "./dep.mjs";
@@ -1014,25 +977,13 @@ for (let width = 1; width <= 6; width++) {
   const parsed = parseModule(code, acorn.parse, eslintScope);
   const dump = dumpParsed(parsed);
   const tree = bundleFromParsed(parsed);
-  const core = coreFromParsed(parsed, { external: true });
-  const bindings = [...names, "x", "read"];
   assert.equal(dump.body.length, 6);
-  assert.equal(core.numbered, width + 7);
   const declarators = dump.body[1].declaration.declarations;
   assert.deepEqual(
     declarators.map((d) => d.id.type),
     [...names.map(() => "Identifier"), "ObjectPattern", "Identifier"]
   );
   assert.deepEqual(tree.program, dump);
-  assert.deepEqual(
-    core.exports.map(([name]) => name),
-    [...bindings, "renamed"]
-  );
-  assert.deepEqual(core.ids, [...bindings.map((_, i) => i + 1), width + 6]);
-  assert.deepEqual(
-    core.opaque.map((o) => o.id),
-    [width + 1, width + 2]
-  );
   const destructuring = declarators[width];
   assert.equal(destructuring.init.k, "V");
   assert.equal(destructuring.id.properties[0].value.right.k, "T");
@@ -1040,8 +991,4 @@ for (let width = 1; width <= 6; width++) {
   assert.equal(closure.body.left.k, "T");
   assert.equal(closure.body.right.k, "L");
   assert.equal(closure.body.right.b, closure.params[0].properties[0].value.b);
-  // Linked programs take their IDs from the caller's compact table (imports are linked separately).
-  const ids = Array.from({ length: width + 5 }, (_, i) => 100 + 2 * i);
-  const linked = coreFromParsed(parsed, { ids });
-  assert.deepEqual(linked.ids, [...ids.slice(0, bindings.length), ids.at(-1)]);
 }

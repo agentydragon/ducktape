@@ -68,15 +68,27 @@ def integerIndex (key : PropertyKey) : Option (Option Nat) := do
   let i := n.toUInt64.toNat
   return if Float.ofNat i == n then some i else none
 
-/-- A terminal lookup result, including a missing integer-indexed property. -/
-def propertyAt (s : State W) (o : Obj) (key : PropertyKey) : Option (Option Property) :=
+/-- A terminal prototype-walk result. A missing backing store is not a
+JavaScript property miss: the world could not supply the value. -/
+inductive PropertyResult where
+  | known (descriptor : Option Property)
+  | missingBacking
+
+/-- [TypedArray [[GetOwnProperty]]](https://tc39.es/ecma262/#sec-typedarray-getownproperty).
+Invalid indices terminate the walk without asking for bytes. An in-bounds
+index requires evidence for that particular view in the current world. -/
+def propertyAt (s : State W) (o : Obj) (key : PropertyKey) : Option PropertyResult :=
   match o.props.lookup key with
-  | some p => some (some p)
+  | some p => some (.known (some p))
   | none =>
     match o.integerView, integerIndex key with
     | some view, some index =>
-      some (index.filter (· < view.length) |>.map fun i =>
-        .data (.num (W.integerElement view.backing i s.world.state)) true true true)
+      match index.filter (· < view.length) with
+      | none => some (.known none)
+      | some i =>
+        match W.integerElement view i s.world.state with
+        | none => some .missingBacking
+        | some value => some (.known (some (.data (.num value) true true true)))
     | _, _ => none
 
 def findOnPrototype (s : State W) (test : Addr → Obj → Option α) : Nat → Addr → Option α
@@ -90,15 +102,8 @@ def findOnPrototype (s : State W) (test : Addr → Obj → Option α) : Nat → 
       | none => o.proto.bind (findOnPrototype s test steps)
 
 /-- The first property named `k` on `a` and its prototypes. `steps` bounds the walk: a chain has no cycle, so the count of objects is enough. -/
-def findProp (s : State W) : Nat → Addr → PropertyKey → Option Property
-  | 0, _, _ => none
-  | steps + 1, a, k =>
-    match s.objAt a with
-    | none => none
-    | some o =>
-      match propertyAt s o k with
-      | some p => p
-      | none => o.proto.bind fun parent => findProp s steps parent k
+def findProp (s : State W) (steps : Nat) (a : Addr) (key : PropertyKey) : PropertyResult :=
+  (findOnPrototype s (fun _ o => propertyAt s o key) steps a).getD (.known none)
 
 def State.objectCount (s : State W) : Nat :=
   s.heap.foldl (· + ·.size) 0
@@ -133,7 +138,9 @@ def lookupProp (a : Addr) (k : PropertyKey) : M W (Option Property) := fun s =>
   | some _ => unknown "unsupported Proxy property operation" s
   | none =>
     if hostConstructorLookup s a k then unknown "property lookup reaches a host constructor" s
-    else .ok (findProp s s.objectCount a k) s
+    else match findProp s s.objectCount a k with
+      | .known p => .ok p s
+      | .missingBacking => worldUnknown "missing typed-array backing" s
 
 /-- Forward one internal method when GetMethod can be resolved without a
 callback. An accessor with a getter or an active trap needs full dispatch. -/
@@ -146,13 +153,14 @@ def defaultProxyTarget (a : Addr) (method : String) : M W Addr := do
       pure proxy.target
     | _ => unknown s!"unsupported Proxy {method} trap"
 
-/-- Preserve symbol identities. Other supported keys use `ToString`. -/
+/-- Preserve symbol identities. Other supported keys use `ToString`. A well-known symbol that some modeled
+operation would ignore (`SymbolId.keyable`) stops. -/
 def toKey (k : Val) : M W PropertyKey :=
   lift
     (match k with
-    | .wellKnownSymbol sym => .ok (.wellKnownSymbol sym)
-    | .symbol identity => .ok (.symbol identity)
-    | .registeredSymbol key => .ok (.registeredSymbol key)
+    | .symbol id =>
+      if id.keyable then .ok (.symbol id)
+      else .error (.unknown "a well-known symbol no modeled operation honors, as a property key")
     | k => do
       match (← toStr k).toString? with
       | some name => .ok (.str name)
@@ -267,14 +275,14 @@ def defineOwnProps (growth : Option Nat) (o : Obj) (k : PropertyKey) (p : Proper
 properties use the same descriptor rules as other objects. -/
 def ownIndexWrite (o : Obj) (k : PropertyKey) : Option (Option Nat) :=
   if o.integerView.isSome && (integerIndex k).isSome then none
-  else if o.array && !o.frozen && (k.string?.bind arrayIndex?).isSome then arrayIndexWrite o k
+  else if o.array && o.extensible && (k.string?.bind arrayIndex?).isSome then arrayIndexWrite o k
   else some none
 
 /-- `DefinePropertyOrThrow` on the object at `a`. -/
 def defineOwn (a : Addr) (k : PropertyKey) (d : Desc) : M W Unit := do
   let original ← getNonProxyObj a
-  if original.frozen && (original.props.lookup k).isNone then
-    throwErr .type "cannot add property to a frozen object"
+  if !original.extensible && (original.props.lookup k).isNone then
+    throwErr .type "cannot add property to a non-extensible object"
   else if original.array && k == .str "length" && d.value.isSome then
     unknown "array length value is changed"
   else
@@ -300,7 +308,7 @@ abbrev Call (W : World) :=
 /-- String own properties are `length` and canonical indices into its UTF-16 code units.
 An indexed property exists even when its value is an isolated surrogate. -/
 def stringOwn (s : JSString) : PropertyKey → Option (Except Abort Val)
-  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => none
+  | .symbol _ => none
   | .str k =>
     if k == "length" then some (.ok (.num (Float.ofNat s.length)))
     else do
@@ -324,15 +332,17 @@ abbrev getOrdinaryFromWith {m : Type → Type} [Monad m] (sync : {α : Type} →
 
 def PropertyKey.val : PropertyKey → Val
   | .str name => .str name
-  | .wellKnownSymbol sym => .wellKnownSymbol sym
-  | .symbol address => .symbol address
-  | .registeredSymbol name => .registeredSymbol name
+  | .symbol id => .symbol id
 
 /-- Low-level own descriptor read. Also used after an effectful Proxy
 lookup has already selected the target; never dispatch a second time. -/
 def readOwnProperty (a : Addr) (k : PropertyKey) : M W (Option Property) := do
   let o ← getNonProxyObj a
-  return (propertyAt (← getState) o k).join
+  fun s =>
+    match propertyAt s o k with
+    | none => .ok none s
+    | some (.known p) => .ok p s
+    | some .missingBacking => worldUnknown "missing typed-array backing" s
 
 /-- Synchronous [[GetOwnProperty]] for an already converted key. Forward
 one default Proxy method; effectful lookup and active traps stop here. -/
@@ -459,7 +469,7 @@ def setOnReceiverOutcome (receiver : Val) (k : PropertyKey) (v : Val) : M W SetO
       return .rejected s!"cannot assign to read only property {k}"
     | some _ => defineOwn r k { value := some v }
     | none =>
-      if obj.frozen then return .rejected "cannot add property to a frozen object"
+      if !obj.extensible then return .rejected "cannot add property to a non-extensible object"
       defineOwn r k
         { value := some v, writable := some true, enumerable := some true, configurable := some true }
     return .applied
@@ -666,7 +676,7 @@ def deleteProp (base key : Val) : M W Val := do
       throwErr .type s!"cannot delete property {k}"
     else
       pure (.bool true)
-  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
+  | .bigint _ | .num _ | .bool _ | .symbol _ =>
     unknown "a property of a primitive is deleted"
   | .error .. =>
     unknown "a property of an engine error"
@@ -696,18 +706,29 @@ def setModeledPrototype (target : Addr) (parent : Option Addr) : M W Val := do
   let object ← getNonProxyObj target
   if object.proto == parent then
     pure (.obj target)
-  else if object.frozen then
-    throwErr .type "cannot change the prototype of a frozen object"
+  else if !object.extensible then
+    throwErr .type "cannot change the prototype of a non-extensible object"
   else if ← walkPrototype target parent then
     throwErr .type "cyclic __proto__ value"
   else
     writeObj target fun o => { o with proto := parent }
     pure (.obj target)
 
+/-- The initial Set prototype records its members but has no deployment
+evidence for their creation order. Reject a key snapshot even through an
+alias. A for-in level with no enumerable strings only contributes shadowing,
+which does not depend on the order of its keys. -/
+def getForKeyOrder (a : Addr) (forInLoop : Bool := false) : M W Obj := do
+  let o ← getNonProxyObj a
+  if a == collectionProto .set &&
+      (!forInLoop || o.props.any fun (key, prop) => key.string?.isSome && prop.enumerable) then
+    unknown "Set.prototype own-key order is not modeled"
+  else pure o
+
 /-- Low-level [[OwnPropertyKeys]] for non-Proxy objects. -/
 def ownKeys : Val → M W (List PropertyKey)
   | .obj a => do
-    pure (← getNonProxyObj a).orderedOwnKeys
+    pure (← getForKeyOrder a).orderedOwnKeys
   | _ => unknown "the own keys of a value that is not an object of the program"
 
 /-- Copy enumerable own properties in key order. A getter can delete or redefine later keys,
@@ -734,20 +755,20 @@ def readProxyKeys (call : Call W) (source : Addr) : Nat → Nat → M W (List Pr
   | 0, _ => pure []
   | remaining + 1, index => do
     let value ← getFrom call source (.obj source) (.str (toString index))
-    unless value matches .str _ | .symbol _ | .wellKnownSymbol _ | .registeredSymbol _ do
+    unless value matches .str _ | .symbol _ do
       throwErr .type "Proxy ownKeys must return only strings and symbols"
     let key ← toKey value
     return key :: (← readProxyKeys call source remaining (index + 1))
 
-/-- The modeled non-extensible objects are frozen. For ordinary objects
-and arrays, props includes even non-enumerable keys such as array length. -/
+/-- The [[OwnPropertyKeys]] invariants (§10.5.11). For ordinary objects and arrays, props includes even
+non-enumerable keys such as array length. -/
 def checkProxyKeys (target : Obj) (keys : List PropertyKey) : Except Abort (List PropertyKey) := do
   if target.integerView.isSome || target.code.isSome then
     throw (.unknown "unsupported Proxy ownKeys target")
   for (key, desc) in target.props do
-    if (target.frozen || !desc.configurable) && !keys.contains key then
+    if (!target.extensible || !desc.configurable) && !keys.contains key then
       throw (.error .type "Proxy ownKeys omitted a required target key")
-  if target.frozen && keys.length != target.props.length then
+  if !target.extensible && keys.length != target.props.length then
     throw (.error .type "Proxy ownKeys added a key to a non-extensible target")
   return keys
 
@@ -775,7 +796,7 @@ def copySpread (call : Call W) (target : Addr) (excluded : List Name) : Val → 
   | .obj source => do
     let keys ← ownKeys (.obj source)
     copySpreadKeys call target source (keys.filter fun k => !k.string?.any excluded.contains)
-  | .undef | .null | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure ()
+  | .undef | .null | .bigint _ | .num _ | .bool _ | .symbol _ => pure ()
   | .str s => do
     for (unit, i) in s.units.zipIdx.filter (fun item => !excluded.contains (toString item.2)) do
       createData target (toString i) (.str (JSString.ofUnits [unit]))
@@ -783,7 +804,7 @@ def copySpread (call : Call W) (target : Addr) (excluded : List Name) : Val → 
   | .error .. => unknown "object spread inspects an engine error"
 
 def proxyObject (target handler : Addr) (callable : Bool) : Obj :=
-  { proto := none, props := [], proxy := some ⟨target, handler, callable⟩ }
+  { proto := none, props := [], kind := .proxy ⟨target, handler, callable⟩ }
 
 /-- A handler can itself be a Proxy. Check the address without reading any
 properties: GetMethod runs only when a trap is needed. -/
@@ -820,7 +841,7 @@ from methods and accessors. An accessor holds `undefined` for a missing half.
 JavaScript reflection only sees the receiver's public properties. -/
 def privateSlot (call : Call W) (op : PrivateOp) (table receiver value setter : Val) : M W Val := do
   let table ← requireObj "private name table" table
-  let key := PropertyKey.symbol (← requireObj "private member receiver" receiver)
+  let key := PropertyKey.symbol (.fresh (← requireObj "private member receiver" receiver))
   let present ← lookupProp table key
   match op, present with
   | .get, some (.data v ..) =>

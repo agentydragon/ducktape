@@ -51,7 +51,7 @@ func TestNothingIsAdmittedOrResolvedWhileAKindFails(t *testing.T) {
 	f.seed(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.policy, Name: "test-identity-grant"},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: bound.Name}}, PolicySets: []string{"test-set"},
+			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: bound.Name}}, PolicySetRefs: policyapi.RequestedSets([]string{"test-set"}),
 		},
 	})
 	f.start()
@@ -83,7 +83,7 @@ func TestAnIdentityIsAdmittedWhileABindingNamesItsIncarnation(t *testing.T) {
 	binding := &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.policy, Name: "test-identity-grant"},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: bound.Name}}, PolicySets: []string{"test-other-readers"},
+			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: bound.Name}}, PolicySetRefs: policyapi.RequestedSets([]string{"test-other-readers"}),
 		},
 	}
 	f.seed(binding)

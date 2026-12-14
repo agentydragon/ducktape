@@ -2,9 +2,11 @@
 
 For new Identity launches, request `session_read`, `session_control` (includes read), or
 `session_create` in `launcher_grants`. These issue [Session access](../../policy/sessionaccess/README.md)
-for every Session of the launched Identity, pinned by UID. Creation also grants `bind_session` on
+for every Session of the launched Identity, pinned by UID. Creation also grants `read` and `bind_session` on
 the exact launched Environment. Use the caller Identity profile with `sessions` and `history`.
 Inbox delivery remains a separate `send_message` grant. No past launcher approvals are converted.
+Hiding a broker Action also removes it from `launcher_grants` for new launch requests.
+Already-admitted launches retain their original grant vocabulary for execution and recovery.
 
 ## The contract
 
@@ -20,11 +22,11 @@ for new work. Caller profiles forward the caller Identity and Action provenance.
 **Launcher grants.** A launch names what its caller may then do to the new Sandbox without asking
 again: `send_message` to its Session inboxes, and any of this group's Actions that take the Sandbox.
 The executor requests the grants from PolicyService, which persists a PolicySet and a PolicyBinding
-named `<sandbox>.launcher` in its database with the Sandbox as owner. An Identity launcher's binding
-also carries the `identity-uid` label, pinning its UID. A same-named replacement inherits neither that
-grant nor the launch receipt. The binding's subject is `ExecutionRequest.caller`, the authenticated
-ServiceAccount or Identity incarnation that submitted the launch. Approving a launch also approves
-its requested grants.
+named `<sandbox>.launcher` in its database with the Sandbox as owner. Launcher grants require an
+authenticated Identity caller. The executor checks this before creating any launch resources.
+The binding pins the caller's UID with the `identity-uid` label. A same-named replacement
+inherits neither that grant nor the launch receipt. Approving a launch also approves its
+requested grants.
 
 After EnvironmentService reports that the exact Sandbox is gone, the Policy Controller removes its
 launcher PolicySet and PolicyBinding from the database. Deleting the launcher Identity removes its

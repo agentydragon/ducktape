@@ -130,11 +130,7 @@ from cluster.cdk8s.clickhouse import (
 )
 from cluster.cdk8s.cnpg import operator
 from cluster.cdk8s.dcgm_exporter import exporter as dcgm_exporter_exporter
-from cluster.cdk8s.external_secrets import (
-    config as external_secrets_config,
-    flux_kustomizations as external_secrets_flux_kustomizations,
-    operator as external_secrets_operator,
-)
+from cluster.cdk8s.external_secrets import config as external_secrets_config, operator as external_secrets_operator
 from cluster.cdk8s.fleet_rules import add_fleet_rules
 from cluster.cdk8s.forgejo import (
     app as forgejo_app,
@@ -212,7 +208,6 @@ from cluster.cdk8s.monitoring import (
     alloy_otlp_bearer_token,
     cilium_monitoring,
     flux_annotations,
-    flux_kustomizations as monitoring_flux_kustomizations,
     gateway_probe,
     grafana_helmrepository,
     grafana_instance,
@@ -253,7 +248,6 @@ from cluster.cdk8s.seaweedfs import (
 )
 from cluster.cdk8s.snapshot_controller import flux_kustomizations as snapshot_controller_flux_kustomizations
 from cluster.cdk8s.ssh_mcp import backend as ssh_mcp_backend, config as ssh_mcp_config, generation as ssh_mcp_generation
-from cluster.cdk8s.sshpiper_crds import flux_kustomizations as sshpiper_crds_flux_kustomizations
 from cluster.cdk8s.study_casino import app as study_casino_app
 from cluster.scripts import nebula_mesh
 from devinfra.bazel.workspace import get_build_workspace_directory
@@ -293,7 +287,7 @@ def generate_manifests(root: Path) -> None:
     tana_mcp.write_manifests(root)
     parked_augur_evidence.write_manifests(root)
     ducktape_flux.write_manifests(root)
-    flux_sources.write_manifests(root)
+    upstream = flux_sources.write_manifests(root)
 
     flux_output = root / f"{HAND_WRITTEN_ROOT}/flux"
     flux_output.mkdir(parents=True, exist_ok=True)
@@ -320,7 +314,14 @@ def generate_manifests(root: Path) -> None:
         ),
     )
     artifact_generators_factory(flux_chart)
-    external_secrets_crds_kustomization = external_secrets_flux_kustomizations.external_secrets_crds(flux_chart)
+    external_secrets_crds_kustomization = flux_sources.crds(
+        flux_chart,
+        "external-secrets-crds",
+        upstream.external_secrets,
+        path="./deploy/crds",
+        interval="1h",
+        timeout="2m",
+    )
     flux_image_automation_ghcr_artifact = artifact("flux-image-automation-ghcr", flux_image_automation_ghcr.OUTPUT_DIR)
     flux_image_automation_ghcr_kustomization = flux.flux_kustomization(
         flux_chart,
@@ -381,7 +382,15 @@ def generate_manifests(root: Path) -> None:
     crossplane_kustomization = crossplane.crossplane(
         flux_chart, write_directory(root, crossplane_artifact, crossplane.chart), kyverno_kustomization
     )
-    monitoring_crds_kustomization = monitoring_flux_kustomizations.monitoring_crds(flux_chart)
+    monitoring_crds_kustomization = flux_sources.crds(
+        flux_chart,
+        "monitoring-crds",
+        upstream.prometheus_operator,
+        # Match the description-bearing CRDs installed by kube-prometheus-stack.
+        path="./example/prometheus-operator-crd-full",
+        interval="1h",
+        timeout="5m",
+    )
     grafana_helmrepository_artifact = artifact("grafana-helmrepository", grafana_helmrepository.OUTPUT_DIR)
     flux.flux_kustomization(
         flux_chart,
@@ -413,12 +422,28 @@ def generate_manifests(root: Path) -> None:
     flux.flux_kustomization(
         flux_chart, reflector.NAME, write_directory(root, reflector_artifact, reflector.chart), timeout="5m"
     )
-    snapshot_controller_flux_kustomizations.snapshot_controller_crds(flux_chart)
+    flux_sources.crds(
+        flux_chart,
+        "snapshot-controller-crds",
+        upstream.snapshotter,
+        path="./client/config/crd",
+        interval="1h",
+        timeout="2m",
+    )
     piraeus_operator_artifact = artifact("piraeus-operator", piraeus.OPERATOR_OUTPUT_DIR)
     piraeus_operator_kustomization = piraeus.operator_kustomization(
         flux_chart, write_directory(root, piraeus_operator_artifact, piraeus.operator_chart)
     )
-    sshpiper_crds_flux_kustomizations.sshpiper_crds(flux_chart)
+    # Keep the Pipe CRD until a cluster-wide inventory confirms no other Pipe resources need it.
+    flux_sources.crds(
+        flux_chart,
+        "sshpiper-crds",
+        upstream.sshpiper,
+        path="./plugin/kubernetes",
+        interval="10m",
+        timeout="2m",
+        description="The upstream sshpiper Pipe CRD; pruning is disabled to protect any remaining Pipe resources.",
+    )
     talos_cloud_controller_manager_artifact = artifact(
         "talos-cloud-controller-manager", talos_cloud_controller_manager.OUTPUT_DIR
     )
@@ -650,7 +675,9 @@ def generate_manifests(root: Path) -> None:
         suspend=False,
         timeout="5m",
     )
-    snapshot_controller_flux_kustomizations.snapshot_controller(flux_chart)
+    snapshot_controller_flux_kustomizations.snapshot_controller(
+        flux_chart, upstream.snapshotter, version=flux_sources.SNAPSHOTTER_VERSION
+    )
     claude_rbac_app = App()
     claude_rbac_chart = agent_rbac_base.chart(claude_rbac_app)
     claude_rbac_artifact = artifact("claude-rbac", agent_rbac_base.OUTPUT_DIR)
@@ -884,7 +911,11 @@ def generate_manifests(root: Path) -> None:
             root,
             external_creds_artifact,
             external_creds.chart,
-            siblings=[credential.secret_file for credential in external_creds.CREDENTIALS],
+            siblings=[
+                *[credential.secret_file for credential in external_creds.CREDENTIALS],
+                "postscanmail-namespace.yaml",
+                "postscanmail-api-key.sops.yaml",
+            ],
         ),
         retry_interval=None,
         wait=None,

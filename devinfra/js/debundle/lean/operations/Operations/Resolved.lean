@@ -37,64 +37,22 @@ structure Move where
   unless the spec authored `imports:` (`authored`). -/
   derived : List String
   authored : Bool
-  /-- For a phased owner, the physical modules and the owner's units in each. -/
-  fragments : List StartupPhase := []
-
-def Move.targetOf (move : Move) (unit : Nat) : String :=
-  ((move.fragments.find? fun phase => phase.units.contains unit).map (·.target)).getD move.operation.target
-
-private def phaseJson (phase : StartupPhase) : Json :=
-  Json.mkObj [("target", .str phase.target), ("units", Lean.toJson phase.units)]
 
 def Move.toJson (move : Move) : Json :=
   let op := move.operation
-  Json.mkObj ([
+  Json.mkObj [
     ("chunk", .str move.chunk), ("owner", .str move.owner), ("source", .str op.source),
     ("target", .str op.target), ("units", Lean.toJson op.units), ("importOrder", Lean.toJson op.importOrder.order),
     ("members", Json.mkObj (move.members.map fun (unit, names) =>
-      (toString unit, Json.mkObj (names.map fun (source, readable) => (source, .str readable)))))] ++
-    if move.fragments.isEmpty then [] else [("fragments", .arr (move.fragments.map phaseJson).toArray)])
-
-structure StartupInterval where
-  first : Nat
-  last : Nat
-
-def StartupInterval.contains (interval : StartupInterval) (unit : Nat) : Bool :=
-  interval.first ≤ unit && unit ≤ interval.last
-
-structure StartupPlan where
-  source : String
-  phases : List StartupPhase
-  retained : Option StartupInterval
-  originalPathUnits : List Nat
-  bindings : List (String × StartupInterval)
-  retainedReaders : List (Nat × Nat × List String)
+      (toString unit, Json.mkObj (names.map fun (source, readable) => (source, .str readable)))))]
 
 /-- The moves of one step (`stepOrder`), checked together, and the chunk's import list after them. -/
 structure Step where
   moves : List Move
   imports : List (String × List String)
-  phases : Option StartupPlan := none
 
 def Step.operation (step : Step) : Operation :=
-  match step.phases with
-  | some plan => .phases plan.source plan.phases
-  | none => .batch (step.moves.map (·.operation)) step.imports
-
-private def StartupInterval.toJson (span : StartupInterval) : Json :=
-  Json.mkObj [("first", Lean.toJson span.first), ("last", Lean.toJson span.last)]
-
-def StartupPlan.toJson (plan : StartupPlan) : Json :=
-  let bindings := plan.bindings.map fun (binding, span) =>
-    Json.mkObj [("binding", .str binding), ("interval", span.toJson)]
-  let readers := plan.retainedReaders.map fun (declaration, reader, bindings) =>
-    Json.mkObj [("declaration", Lean.toJson declaration), ("reader", Lean.toJson reader),
-      ("bindings", Lean.toJson bindings)]
-  Json.mkObj ([
-    ("source", .str plan.source), ("phases", .arr (plan.phases.map phaseJson).toArray),
-    ("originalPathUnits", Lean.toJson plan.originalPathUnits),
-    ("bindingGroups", Lean.toJson bindings), ("retainedReaders", Lean.toJson readers)] ++
-    plan.retained.toList.map fun span => ("retained", span.toJson))
+  .batch (step.moves.map (·.operation)) step.imports
 
 def Step.toJson (step : Step) : Json :=
   match step.moves with
@@ -118,10 +76,10 @@ def Rename.toJson (rename : Rename) : Json :=
 binding in the move's target. A member already spelled as its readable name
 needs none. -/
 def renames (moves : List Move) : List Rename :=
-  moves.flatMap fun move => move.members.flatMap fun (unit, names) => names.filterMap fun (binding, readable) =>
+  moves.flatMap fun move => move.members.flatMap fun (_, names) => names.filterMap fun (binding, readable) =>
     if binding == readable then none
     else some { chunk := move.chunk, owner := move.owner,
-                operation := { module := move.targetOf unit, binding, to := readable } }
+                operation := { module := move.operation.target, binding, to := readable } }
 
 /-- The source bindings claiming each readable name in a chunk, in reverse rename order. -/
 abbrev RenameClaims := Std.HashMap (String × String) (List String)
@@ -144,7 +102,6 @@ structure ChunkPlacement where
   chunk : String
   file : String
   placement : Placement
-  sourceOrder : Bool := false
 
 structure ChunkModule where
   chunk : String
@@ -160,158 +117,6 @@ private def directory (file : String) : String :=
 /-- Output route of an owner within the named source chunk. -/
 def moduleTarget (file chunk owner : String) : String :=
   directory file ++ chunk ++ "/" ++ owner ++ ".mjs"
-
-private def coverUnit (span : StartupInterval) (unit : Nat) : StartupInterval :=
-  ⟨min span.first unit, max span.last unit⟩
-
-/-- Storage and all code that rebinds it share a module. With an exact schedule,
-each such group also contains the executable units between its endpoints. -/
-private def bindingGroups (summaries : Array EsmSplit.Stmt) :
-    Array StartupInterval × List (String × StartupInterval) := Id.run do
-  let mut spans : Std.HashMap String StartupInterval := {}
-  for (summary, unit) in summaries.toList.zipIdx do
-    for name in summary.defs do
-      spans := spans.alter name (fun span => some (coverUnit (span.getD ⟨unit, unit⟩) unit))
-  for (summary, unit) in summaries.toList.zipIdx do
-    for name in summary.assigns do
-      spans := spans.alter name (Option.map (coverUnit · unit))
-  let bindings := spans.toList.filter (fun (_, span) => span.first < span.last)
-  let intervals := bindings.map (·.2)
-  let mut groups : Array StartupInterval := #[]
-  for interval in intervals.mergeSort (fun a b => a.first ≤ b.first) do
-    if let some prior := groups.back? then
-      if interval.first ≤ prior.last then
-        groups := groups.set! (groups.size - 1) (coverUnit prior interval.last)
-        continue
-    groups := groups.push interval
-  return (groups, bindings.mergeSort (fun a b => a.1 ≤ b.1))
-
-/-- Close a continuous region over co-location groups and directed dependencies.
-Only newly covered units enter the worklist. -/
-private def closeInterval (seed : StartupInterval) (groups : Std.HashMap Nat StartupInterval)
-    (dependencies : Array (List Nat)) : StartupInterval × List (Nat × Nat) := Id.run do
-  let mut span := seed
-  let mut extensions := []
-  let mut pending := List.range' span.first (span.last - span.first + 1)
-  while let unit :: rest := pending do
-    pending := rest
-    let ends := (groups[unit]?.toList.flatMap fun group => [group.first, group.last])
-    let mut expanded := ends.foldl coverUnit span
-    for dependency in dependencies[unit]! do
-      unless expanded.contains dependency do
-        extensions := (unit, dependency) :: extensions
-        expanded := coverUnit expanded dependency
-    if expanded.first < span.first then
-      pending := List.range' expanded.first (span.first - expanded.first) ++ pending
-    if span.last < expanded.last then
-      pending := List.range' (span.last + 1) (expanded.last - span.last) ++ pending
-    span := expanded
-  return (span, extensions.reverse)
-
-/-- When a moved unit reads a private cell, move its producer with the prefix.
-When the producer has to stay at the original URL, keep its readers there too. -/
-private def privateDependencies (summaries : Array EsmSplit.Stmt) (publicLocals : List String) :
-    Array (List Nat) × Array (List Nat) := Id.run do
-  let declared := EsmSplit.Bundle.declIdx summaries.toList
-  let publicSet := Std.HashSet.ofList publicLocals
-  let producers := summaries.map fun row =>
-    ((row.eager ++ row.lazy).filter (!publicSet.contains ·)).flatMap (declared.getD · []) |>.eraseDups
-  let mut readers : Array (List Nat) := Array.replicate summaries.size []
-  for (sites, reader) in producers.toList.zipIdx do
-    for site in sites do
-      readers := readers.modify site (reader :: ·)
-  return (producers, readers)
-
-/-- Infer the phase boundaries from the exact executable order and the original
-module's binding and location constraints. The graph checks the resulting plan. -/
-private def phaseStep (chunk file : String) (executable : List Nat)
-    (summaries : Array EsmSplit.Stmt) (publicLocals : List String) (pinned : List Nat)
-    (ownership : EsmSplit.ResolvedOwnership) (selected : List (String × List Nat))
-    (members : Array (List (String × String))) : Except String (Option Step) := do
-  let context := s!"--source-order {chunk}"
-  let some first := executable.head? | return none
-  let executableSet := Std.HashSet.ofList executable
-  for (owner, units) in selected do
-    unless units.all executableSet.contains do
-      throw s!"{context}: owner `{owner}` claims a non-executable source unit"
-  let requested := selected.flatMap (·.2)
-  if requested.isEmpty then return none
-  let (groups, bindings) := bindingGroups summaries
-  let mut groupOf : Std.HashMap Nat StartupInterval := {}
-  for group in groups do
-    for unit in [group.first:group.last + 1] do
-      groupOf := groupOf.insert unit group
-  let (producers, readers) := privateDependencies summaries publicLocals
-  let (movedPrefix, _) := closeInterval ⟨first, requested.foldl max first⟩ groupOf producers
-  let retainedPlan := if pinned.any movedPrefix.contains then
-    pinned.head?.map fun first =>
-      closeInterval ⟨first, pinned.foldl max first⟩ groupOf readers
-    else none
-  let retained := retainedPlan.map (·.1)
-  let inRetained := fun unit => retained.any (·.contains unit)
-  let moved := if retained.isSome then executable.filter (!inRetained ·)
-    else executable.takeWhile movedPrefix.contains
-  if moved.isEmpty then throw s!"{context}: the original-path constraints retain the entire executable body"
-  let ownerOf := fun unit => ownership.units[unit]?.bind (·.owner)
-  -- A binding group already wholly within one owner uses that owner's fragment.
-  let mut mixedGroups : Std.HashSet Nat := {}
-  for unit in moved do
-    if let some group := groupOf[unit]? then
-      if ownerOf unit != ownerOf group.first then
-        mixedGroups := mixedGroups.insert group.first
-  let selectedOwners := Std.HashSet.ofList (selected.map (·.1))
-  let mut runs : Array ((Option String × Option Nat × Bool) × Array Nat) := #[]
-  for unit in moved do
-    let owner := ownerOf unit
-    if let some name := owner then
-      unless selectedOwners.contains name do
-        throw s!"{context}: startup phases would move unit {unit} of excluded owner `{name}`"
-    let range := (groupOf[unit]?.map (·.first)).filter mixedGroups.contains
-    let afterRetained := retained.any (fun interval => unit > interval.last)
-    let key := (if range.isSome then none else owner, range, afterRetained)
-    match runs.back? with
-    | some (previous, units) =>
-      if previous == key then runs := runs.set! (runs.size - 1) (key, units.push unit)
-      else runs := runs.push (key, #[unit])
-    | none => runs := runs.push (key, #[unit])
-  let mut named : Std.HashSet String := {}
-  let phases := runs.toList.map fun ((owner, _, _), units) => (owner, units.toList)
-  let mut physical : Array StartupPhase := #[]
-  for (owner, units) in phases do
-    let generated := s!"__startup/phase_{units.head!}"
-    let mut path := generated
-    if let some name := owner then
-      unless named.contains name do
-        path := name
-        named := named.insert name
-    physical := physical.push { target := moduleTarget file chunk path, units }
-  let movedOwners := selected.map fun (owner, units) => (owner, units.filter (!inRetained ·))
-  let moves ← (movedOwners.filter (!·.2.isEmpty)).mapM fun (owner, units) => do
-    let owned := Std.HashSet.ofList units
-    let fragments := physical.toList.filterMap fun phase =>
-      let selected := phase.units.filter owned.contains
-      if selected.isEmpty then none else some { phase with units := selected }
-    let some first := fragments.head? | throw s!"{context}: no phase for owner `{owner}`"
-    return {
-      chunk
-      owner
-      fragments
-      derived := []
-      authored := false
-      operation := { source := file, target := first.target, units, importOrder := .declared [] }
-      members := units.filterMap fun unit =>
-        let names := members[unit]!
-        if names.isEmpty then none else some (unit, names) }
-  let retainedReaders := ((retainedPlan.map (·.2)).getD []).map fun (declaration, reader) =>
-    let used := summaries[reader]!.eager ++ summaries[reader]!.lazy
-    (declaration, reader, (used.filter summaries[declaration]!.defs.contains).eraseDups)
-  return some { moves, imports := [], phases := some {
-    source := file
-    phases := physical.toList
-    retained
-    originalPathUnits := pinned
-    bindings
-    retainedReaders } }
 
 /-- The steps of owners `[0, n)` in `import_order`, where owner `k` reads `reads k`: the
 strongly connected components of the reads, so only owners in an import cycle move together.
@@ -334,9 +139,8 @@ private def importPath (chunk file : String) (chunkModules : List ChunkModule) (
     return module
 
 /-- Convert each `(chunk ID, graph module path, export)` in order and pass
-each step to `accept`, which returns its refusal, or `none` once applied. The
-second argument, when given, is the step's refusal already known: `accept`
-records it without checking. `excluded` lists
+each step to `accept`, which returns its refusal, or `none` once applied. Even when a cycle fails on its first
+move, retry each singleton to obtain its own refusal evidence. `excluded` lists
 `(chunk ID, owner)` pairs whose units stay in their chunk. A step that `accept`
 does not apply leaves its owners' units in the chunk too, so the rest of the
 chunk converts exactly as with those owners in `excluded`. Targets are
@@ -352,7 +156,7 @@ Each target declares an import list (README § Import order): the spec's
   its last owner first, so each step's owners evaluate in `import_order`. -/
 def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
     (chunkModules : List ChunkModule) (excluded : List ChunkOwner)
-    (accept : Step → Option Refusal → StateT σ (Except String) (Option Refusal)) :
+    (accept : Step → StateT σ (Except String) (Option Refusal)) :
     StateT σ (Except String) Unit := do
   for excludedOwner in excluded do
     unless chunks.any fun chunkPlacement =>
@@ -370,12 +174,12 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
     let base := GraphUnitId.ofNat <| (input.files.extract 0 index).foldl (· + ·.1.nodes.size) 0
     let spec ← (resolvedOwnershipSpec placement.ownership chunk file module.nodes.size).mapError
       EsmSplit.PlacementError.display
-    let orderedRows ← (graphUnitsToFileOrdinals base module.nodes.size original.body).mapError fun why =>
+    let rows ← (graphUnitsToFileOrdinals base module.nodes.size original.body).mapError fun why =>
       s!"chunk {chunk}: {why}"
-    let rows := Std.HashMap.ofList orderedRows
+    let rows := Std.HashMap.ofList rows
     let summaries := module.nodes.mapIdx fun i node =>
       (rows[FileUnitOrdinal.ofNat i]?.map (summarizeUnit [] node)).getD default
-    let declared := EsmSplit.Bundle.declIdx summaries.toList
+    let declared := EsmSplit.UnitSummaries.declIdx summaries.toList
     let members ← placement.members.mapIdxM fun i names => do
       for (source, _) in names do
         unless summaries[i]!.defs.contains source do
@@ -386,21 +190,13 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
     let authored := placement.imports
     let order := placement.ownership.owners.filter fun owner =>
       !excluded.contains { chunk, owner }
-    let selectedOf (owner : String) : List Nat :=
-      ((spec.modules.lookup (owner ++ ".mjs")).getD []).filterMap fun
-        | .stmt i => some i
-        | .name _ => none
-    if chunkPlacement.sourceOrder then
-      if let some step ← phaseStep chunk file (orderedRows.map (·.1.toNat)) summaries
-          (original.exports.map Prod.snd) (input.originalPathUnits module orderedRows)
-          placement.ownership (order.map fun owner => (owner, selectedOf owner)) members then
-        let _ ← accept step none
-      continue
     let chunkImports ← placement.chunkImports.mapM (m := Except String) fun entries =>
       entries.mapM (importPath chunk file chunkModules)
     if order.isEmpty then
       if let some requests := chunkImports then
-        let _ ← accept { moves := [], imports := [(file, requests)] } none
+        let _ ← accept { moves := [], imports := [(file, requests)] }
+    let selectedOf (owner : String) : List Nat :=
+      (spec.modules.lookup (owner ++ ".mjs")).getD []
     let ownerOf : Std.HashMap Nat Nat := Std.HashMap.ofList <|
       order.zipIdx.flatMap fun (owner, k) => (selectedOf owner).map (·, k)
     let target (k : Nat) := moduleTarget file chunk order[k]!
@@ -423,10 +219,6 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
       -- A refused step of several owners is retried one owner at a time, in `import_order`:
       -- an owner may still read a later one through a name the chunk already exports.
       let mut whole := false
-      -- The group's first move refused while planning: its owner, planned alone from the
-      -- same state, is refused the same way. Owners that read it still need a check: the
-      -- chunk may export what they read.
-      let mut known : Option Refusal := none
       for (attempt, i) in (group :: if group.length > 1 then group.map ([·]) else []).zipIdx do
         if whole then break
         let present (k : Nat) := attempt.contains k || moved.any (·.contains k)
@@ -461,11 +253,10 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
           | some last => (last :: step.dropLast).map target
           | none => []
         let imports := redeclared.map (fun (k, list) => (target k, list)) ++ [(file, chunkImports.getD chunkList)]
-        let refusal ← accept { moves := moves.toList, imports } (if i == 1 then known else none)
+        let refusal ← accept { moves := moves.toList, imports }
         let accepted := refusal.isNone
         if i == 0 then
           whole := accepted
-          known := refusal.filter fun r => r.planned && r.implicated == some [1]
         if accepted then
           moved := steps
           for (k, chain, derived) in declared do
@@ -504,10 +295,7 @@ def explain (chunks : List ChunkPlacement) (moves : List Move) (progress : Progr
           | none => .owned owner
       | none => .unclaimed
     for (reader, readers) in edge.readers do
-      let move := moves.find? fun move =>
-        if move.fragments.isEmpty then move.operation.target == reader
-        else move.fragments.any fun phase =>
-          phase.target == reader && readers.any fun unit => phase.units.contains unit.toNat
+      let move := moves.find? (·.operation.target == reader)
       let label := (move.map fun m => s!"{m.chunk}::{m.owner}").getD reader
       let name := (readable.map fun r => s!"`{edge.binding}` ({r})").getD s!"`{edge.binding}`"
       let sentence := s!"{name}, unit {declaring.toNat}, {standing.describe}"
@@ -551,7 +339,7 @@ def Step.hint (step : Step) (refusal : Refusal) : Refusal :=
 /-- Every converted step, each as if all earlier ones were applied. -/
 def steps (input : GraphInput) (chunks : List ChunkPlacement) (chunkModules : List ChunkModule)
     (excluded : List ChunkOwner) : Except String (List Step) := do
-  let ((), result) ← (convert input chunks chunkModules excluded fun step _ => do
+  let ((), result) ← (convert input chunks chunkModules excluded fun step => do
     modify (·.push step)
     return none).run #[]
   return result.toList
@@ -567,6 +355,33 @@ def Step.batch (steps : List Step) : Operation :=
     | none => move.operation
   let targets := moves.map (·.target)
   .batch moves (imports.filter fun (m, _) => !targets.contains m)
+
+/-- Ask the phase planner for an exact schedule using the existing physical
+owners. In particular, never split an owner, move an unclaimed interval, or
+drop a selected unit to make a schedule fit. Only import lists are inferred.
+The caller checks the resulting batch again, including its selector readback. -/
+def sourceOrder? (initial : GraphState) (existing : List String) (chunks : List ChunkPlacement)
+    (steps : List Step) : Option Step := do
+  guard (chunks.all fun c => c.placement.imports.isEmpty && c.placement.chunkImports.isNone)
+  let moves := steps.flatMap (·.moves)
+  guard (!moves.isEmpty)
+  let mut state := initial
+  for source in (moves.map (·.operation.source)).eraseDups do
+    let phases := moves.filterMap fun m =>
+      if m.operation.source == source then
+        some ({ target := m.operation.target, units := m.operation.units } : StartupPhase)
+      else none
+    let sorted := phases.mergeSort fun a b => a.units.headD 0 ≤ b.units.headD 0
+    let next ← (state.extractPhases existing source sorted).toOption
+    state := next.val
+  let lists := state.parts.toList.flatMap (·.declared.toList)
+  let orders := Std.HashMap.ofList lists
+  let targets := Std.HashSet.ofList (moves.map (·.operation.target))
+  let planned ← moves.mapM fun move => do
+    let order ← orders[move.operation.target]?
+    return { move with derived := order, operation := { move.operation with importOrder := .declared order } }
+  let imports := lists.filter fun (name, _) => !targets.contains name
+  return { moves := planned, imports }
 
 end EsmSplit.Approaches.Operations.Resolved
 

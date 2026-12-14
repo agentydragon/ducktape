@@ -13,6 +13,7 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -58,7 +59,7 @@ func (s *served) bind(t *testing.T, rules ...policyapi.Rule) {
 	subject := reader.Identity(s.caller.Identity)
 	s.removeCallerBinding(t)
 	s.namespace.identities.SeedDatabasePolicyBinding(t, testPolicyBinder, policyapi.PolicyBindingSpec{
-		Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: subject.Name}}, PolicySets: []string{"test-set"},
+		Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: subject.Name}}, PolicySetRefs: policyapi.RequestedSets([]string{"test-set"}),
 	})
 	if err := wait.PollUntilContextTimeout(t.Context(), 20*time.Millisecond, callDeadline, true, func(context.Context) (bool, error) {
 		bindings := s.index.ResolveBindings(subject)
@@ -446,7 +447,7 @@ func TestASubmittedRequestIsWatchedUntilItFinishesOrTheClientsDeadline(t *testin
 	if frame, err := pendingWatch.Recv(); err != nil || frame.GetActionRequest().GetState() != pending {
 		t.Errorf("first frame %v, %v; want the pending receipt", frame, err)
 	}
-	wantEnd(t, "a watch past the client's deadline", pendingWatch, codes.DeadlineExceeded)
+	grpcstream.WantEnd(t, "a watch past the client's deadline", pendingWatch, codes.DeadlineExceeded)
 }
 
 func TestTheHTTPFacadeSubmits(t *testing.T) {

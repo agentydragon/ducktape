@@ -24,7 +24,7 @@ func TestSharedFailuresAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testin
 		t.Fatal(err)
 	}
 
-	listed, err := g.ListSubscriptions(t.Context(), g.incarnation(), nil)
+	listed, err := g.ListSubscriptions(t.Context(), g.owner, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,6 +51,24 @@ func TestSharedFailuresAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testin
 	if entries := g.entries(t, g.sessionID); len(entries) != 0 {
 		t.Errorf("entries %+v, want an untouched mailbox", entries)
 	}
+}
+
+func TestSubscriptionWritesReturnCurrentGitHubStatus(t *testing.T) {
+	g := newGitHubFixture(t)
+	source := g.source(githubmodel.PullRequestSubject{Number: 7})
+	sub := g.follow(t, source, "follow")
+	g.validate(t, g.access())
+	want := g.get(t, sub.ID).SourceStatus
+	renewed := g.renew(t, sub.ID, 1, 30)
+	requireEqual(t, renewed.SourceStatus, want)
+	replay, err := g.Subscribe(t.Context(), g.owner, g.creation(source, "follow"), sourceadapter.GitHubAuthorization{Access: g.access()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireEqual(t, replay, renewed)
+	cancelled := g.cancel(t, sub.ID)
+	requireEqual(t, cancelled.SourceStatus, want)
+	requireEqual(t, g.cancel(t, sub.ID), cancelled)
 }
 
 func TestRepositoryRenamePreservesSubscriptionSource(t *testing.T) {

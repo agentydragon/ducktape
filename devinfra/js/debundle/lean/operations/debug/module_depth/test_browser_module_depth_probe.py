@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 import pytest_bazel
-from playwright.async_api import Error, Playwright
+from playwright.async_api import Playwright, TimeoutError as PlaywrightTimeoutError
 from starlette.applications import Starlette
 from starlette.staticfiles import StaticFiles
 
@@ -71,7 +71,7 @@ async def load(playwright_driver: Playwright, directory: Path) -> dict[str, obje
                 timeout=300_000,
                 polling=500,
             )
-        except Error as timeout:
+        except PlaywrightTimeoutError as timeout:
             return {"loaded": False, "error": f"no result: {str(timeout).splitlines()[0]}"}
         result = await page.evaluate("globalThis.depthResult ?? null")
         if result is None:

@@ -86,6 +86,7 @@ class GitHubRetentionSettings(BaseModel):
 
 
 class GitHubSettings(GitHubRetentionSettings):
+    async_receipts: bool
     wake_mode: Literal["app", "shadow", "targeted"]
     api_url: HttpEndpointUrl = Field(
         default=AnyHttpUrl("https://api.github.com"),
@@ -162,6 +163,8 @@ class Settings(BaseModel):
     config_file_env: ClassVar[str] = "AGENTPLANE_NOTIFICATIONS_CONFIG_FILE"
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
     namespace: str = Field(description="Workload credential, Identity and destination Sandbox namespace.")
+    discover_dispatcher_watches: bool = Field(default=False, exclude_if=lambda value: not value)
+    dispatcher_subscriptions: bool = Field(default=False, exclude_if=lambda value: not value)
     source_workers: int = Field(ge=1, le=256)
     database_max_open: int = Field(ge=1, le=1024)
     database_max_idle: int = Field(ge=0, le=1024)

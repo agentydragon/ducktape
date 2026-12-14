@@ -56,33 +56,6 @@ class PolicyClient:
             policy_service_pb2.DeleteEgressCredentialRequest(name=name, record_uid=record_uid),
         )
 
-    async def create_managed_service_account(
-        self, name: str, spec: Mapping[str, Any], *, idempotency_key: str = ""
-    ) -> policy_service_pb2.ManagedServiceAccount:
-        request = policy_service_pb2.CreateManagedServiceAccountRequest(name=name, idempotency_key=idempotency_key)
-        # A standing account has no spec fields, but the RPC requires the spec message.
-        request.spec.SetInParent()
-        ParseDict(dict(spec), request.spec)
-        response = await call_unary(self._service.CreateManagedServiceAccount, request, timeout_s=self._timeout_s)
-        return response.record
-
-    async def get_managed_service_account(
-        self, name: str, *, create_idempotency_key: str = ""
-    ) -> policy_service_pb2.ManagedServiceAccount | None:
-        response = await self._allow_missing(
-            self._service.GetManagedServiceAccount,
-            policy_service_pb2.GetManagedServiceAccountRequest(
-                name=name, create_idempotency_key=create_idempotency_key
-            ),
-        )
-        return response.record if response is not None else None
-
-    async def delete_managed_service_account(self, name: str, *, record_uid: str) -> None:
-        await self._allow_missing(
-            self._service.DeleteManagedServiceAccount,
-            policy_service_pb2.DeleteManagedServiceAccountRequest(name=name, record_uid=record_uid),
-        )
-
     async def create_policy_set(
         self, name: str, spec: Mapping[str, Any], *, idempotency_key: str = ""
     ) -> policy_service_pb2.PolicySet:
@@ -242,11 +215,13 @@ class PolicyClient:
         )
 
     async def ensure_standing_registration(
-        self, owner: policy_service_pb2.StandingWorkloadRegistration, *, identity_name: str
+        self, owner: policy_service_pb2.StandingWorkloadRegistration, *, identity_name: str, identity_uid: str
     ) -> policy_service_pb2.PolicyResourceIdentity:
         response = await call_unary(
             self._service.EnsureStandingWorkloadRegistration,
-            policy_service_pb2.EnsureStandingWorkloadRegistrationRequest(owner=owner, identity_name=identity_name),
+            policy_service_pb2.EnsureStandingWorkloadRegistrationRequest(
+                owner=owner, identity_name=identity_name, identity_uid=identity_uid
+            ),
             timeout_s=self._timeout_s,
         )
         return response.registration

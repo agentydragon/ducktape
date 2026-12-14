@@ -35,7 +35,10 @@ function binding(name: string, subject: string): PolicyBinding {
   return create(PolicyBindingSchema, {
     identity: { namespace: "fake-policies", name, uid: `uid-${name}` },
     subjectIdentityUid: `uid-${subject}`,
-    spec: { subject: { identity: { name: subject, uid: `uid-${subject}` } }, policySets: ["fake-base"] },
+    spec: {
+      subject: { identity: { name: subject, uid: `uid-${subject}` } },
+      policySetRefs: [{ name: "fake-base", uid: "fake-base-uid" }],
+    },
   });
 }
 
@@ -100,7 +103,10 @@ it("shows the identity's watched policy sets and links to full bindings", async 
   const grants = [binding("fake-agent-base", "fake-agent")];
   mocks.identities.mockReturnValue({ identities: [subject], error: null });
   mocks.resources.mockReturnValue({
-    resources: { bindings: grants, sets: [create(PolicySetSchema, { identity: { name: "fake-base" } })] },
+    resources: {
+      bindings: grants,
+      sets: [create(PolicySetSchema, { identity: { name: "fake-base", uid: "fake-base-uid" } })],
+    },
     error: null,
   });
   await render("fake-agent");

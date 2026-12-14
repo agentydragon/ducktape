@@ -85,11 +85,7 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		body, err := io.ReadAll(io.LimitReader(response.Body, 1024*1024))
-		if err != nil {
-			return nil, providerio.ProviderTransportError(ctx, err)
-		}
-		return nil, providerio.ProviderStatusError(response, "provider", map[string]any{"http_status": response.StatusCode, "body": string(body)})
+		return nil, providerio.ProviderStatusError(ctx, response, "provider", "x-request-id", 1<<20)
 	}
 	return readStream(ctx, response.Body, evidence, compaction, hooks)
 }

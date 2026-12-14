@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/actions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
@@ -282,7 +283,7 @@ type actionTurn struct {
 
 func (s *codeModeActionService) openTurn(t *testing.T, client *actions.Client, commandID string) actionTurn {
 	t.Helper()
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	session, err := store.GetSessionForConversation(t.Context(), owner)
 	if err != nil {
 		t.Fatal(err)
@@ -314,7 +315,7 @@ func TestCodeModeActionsRunWithoutExecutorAndPersistTerminalReceipts(t *testing.
 			}
 			assertActionDelegateOutcome(t, turn.peer, 1, terminal)
 			assertActionReceiptEvents(t, turn.store, turn.session.ID, terminal)
-			runtimetesting.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
+			storetest.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
 			assertActionAttribution(t, service, turn.session)
 
 			service.mu.Lock()
@@ -462,7 +463,7 @@ func TestCodeModePendingActionWatchDoesNotBlockCellNotification(t *testing.T) {
 	close(service.releaseWatch)
 	assertActionDelegateOutcome(t, turn.peer, 10, pb.ActionState_ACTION_STATE_SUCCEEDED)
 	assertActionAttribution(t, service, turn.session)
-	runtimetesting.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
 }
 
 func TestCodeModeUncertainSubmitRecoversExactIdempotencyKey(t *testing.T) {
@@ -474,7 +475,7 @@ func TestCodeModeUncertainSubmitRecoversExactIdempotencyKey(t *testing.T) {
 	assertActionDelegateOutcome(t, turn.peer, 20, pb.ActionState_ACTION_STATE_SUCCEEDED)
 	assertActionAttribution(t, service, turn.session)
 	service.recoveredSubmission(t)
-	runtimetesting.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
 }
 
 func (s *codeModeActionService) recoveredSubmission(t *testing.T) *pb.SubmitActionRequestRequest {

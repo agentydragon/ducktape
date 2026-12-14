@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resourcemetrics"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
@@ -19,7 +21,6 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
-	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -124,103 +125,21 @@ type Options struct {
 	TemplateWriters sets.Set[string]
 }
 
-// Methods admits workload SVID Identities to inventory and resume; direct service roles are
-// granted separately. Component-only rules have no workload resolver.
-func Methods(resolver *auth.SVIDResolver) auth.Methods {
-	rule, err := auth.Services(nil)
-	if err != nil {
-		panic(err) // An empty allowlist is always valid.
-	}
-	diagnostics, err := auth.Services([]string{peertls.AppURI})
-	if err != nil {
-		panic(err)
-	}
-	identityRead := rule
-	if resolver != nil {
-		identityRead = auth.AnySubject(resolver)
-	}
-	return auth.Methods{
-		environmentpb.EnvironmentService_GetEnvironmentResources_FullMethodName:              diagnostics,
-		environmentpb.EnvironmentService_BatchGetEnvironmentResourceSummaries_FullMethodName: diagnostics,
-		environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName:                diagnostics,
-		environmentpb.EnvironmentService_ListEnvironmentTemplates_FullMethodName:             rule,
-		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName:                    rule,
-		environmentpb.EnvironmentService_ListEnvironments_FullMethodName:                     identityRead,
-		environmentpb.EnvironmentService_WatchEnvironments_FullMethodName:                    identityRead,
-		environmentpb.EnvironmentService_GetEnvironment_FullMethodName:                       identityRead,
-		environmentpb.EnvironmentService_GetEnvironmentByName_FullMethodName:                 identityRead,
-		environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName:         rule,
-		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName:                     identityRead,
-		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName:                    identityRead,
-		environmentpb.EnvironmentService_WakeEnvironment_FullMethodName:                      rule,
-		environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName:                   rule,
-		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName:                    rule,
-		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName:             rule,
-		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName:            rule,
-		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName:               rule,
-		environmentpb.EnvironmentService_GetEnvironmentTemplate_FullMethodName:               rule,
-		environmentpb.EnvironmentService_CreateEnvironmentTemplate_FullMethodName:            rule,
-		environmentpb.EnvironmentService_UpdateEnvironmentTemplate_FullMethodName:            rule,
-		environmentpb.EnvironmentService_DeleteEnvironmentTemplate_FullMethodName:            rule,
-	}
-}
-
-// WithServiceCallers adds the EnvironmentService's independent direct component roles. A service
-// allowlist only admits the certificate at the RPC boundary; handlers still check the matching
-// role before returning inventory or making a mutation.
-func WithServiceCallers(
-	methods auth.Methods,
-	readers, managers, launchers, operators, wakeExecutors []string,
-) (auth.Methods, error) {
-	var err error
-	templateCallers := append(slices.Clone(managers), launchers...)
-	templateCallers = slices.Compact(slices.Sorted(slices.Values(templateCallers)))
-	methods, err = methods.WithServiceCallers([]string{
-		environmentpb.EnvironmentService_ListEnvironments_FullMethodName,
-		environmentpb.EnvironmentService_WatchEnvironments_FullMethodName,
-		environmentpb.EnvironmentService_GetEnvironment_FullMethodName,
-		environmentpb.EnvironmentService_GetEnvironmentByName_FullMethodName,
-		environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName,
-		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName,
-	}, readers)
-	if err != nil {
-		return nil, err
-	}
-	methods, err = methods.WithServiceCallers([]string{
-		environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName,
-		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName,
-		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName,
-		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName,
-		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName,
-	}, managers)
-	if err != nil {
-		return nil, err
-	}
-	methods, err = methods.WithServiceCallers([]string{
-		environmentpb.EnvironmentService_ListEnvironmentTemplates_FullMethodName,
-		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName,
-	}, templateCallers)
-	if err != nil {
-		return nil, err
-	}
-	methods, err = methods.WithServiceCallers([]string{
-		environmentpb.EnvironmentService_WakeEnvironment_FullMethodName,
-	}, wakeExecutors)
-	if err != nil {
-		return nil, err
-	}
-	return methods.WithServiceCallers([]string{
-		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName,
-	}, operators)
-}
-
 // ResumeEnvironment rechecks lifecycle authority and requests desired running state.
 // Acceptance does not imply readiness and never starts a Session or replays execution.
 func (s *Service) ResumeEnvironment(ctx context.Context, request *environmentpb.ResumeEnvironmentRequest) (*environmentpb.ResumeEnvironmentResponse, error) {
-	if target := request.GetTarget(); target != nil && target.GetNamespace() == "" {
-		request = proto.CloneOf(request)
-		request.Target.Namespace = s.namespace
+	if request.GetTarget().GetName() == "" {
+		if err := s.lifecycle.CheckResumeCaller(ctx); err != nil {
+			return nil, err
+		}
 	}
+	target, err := s.requestTarget(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	request = proto.CloneOf(request)
+	request.Environment = nil
+	request.Target = target
 	return s.lifecycle.ResumeEnvironment(ctx, request)
 }
 
@@ -234,6 +153,23 @@ func (s *Service) WakeEnvironment(ctx context.Context, request *environmentpb.Wa
 	executor, direct := admission.(auth.ServiceAdmission)
 	if !direct || !s.wakeExecutors.Has(executor.Caller.SPIFFEID) {
 		return nil, status.Error(codes.PermissionDenied, "caller is not a wake executor")
+	}
+	request = proto.CloneOf(request)
+	target, err := s.requestTarget(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	request.Environment = nil
+	request.Target = target
+	if selector := request.GetRequesterIdentity(); selector != nil {
+		request.Requester = &environmentpb.WakeEnvironmentRequest_Identity{Identity: &identitypb.Identity{Uid: selector.GetUid()}}
+	}
+	if identity := request.GetIdentity(); identity != nil && identity.Name == "" {
+		name, err := s.identityName(identity.Uid)
+		if err != nil {
+			return nil, err
+		}
+		identity.Name = name
 	}
 	return s.lifecycle.WakeEnvironment(ctx, request)
 }
@@ -281,16 +217,12 @@ func (caller environmentCaller) valid() bool {
 
 func (caller environmentCaller) isIdentity() bool { return caller.identity != nil }
 
-func identityMatches(left *auth.Identity, right *identitypb.Identity) bool {
-	return left != nil && right != nil && left.Name == right.GetName() && left.UID == right.GetUid()
-}
-
-func (s *Service) ownsSandbox(ctx context.Context, identity *auth.Identity, target *sandboxreader.Identity) (bool, error) {
-	acting, found, err := s.sandboxes.ExecutionIdentity(ctx, target)
+func (s *Service) canReadSandbox(ctx context.Context, identity *auth.Identity, target *sandboxreader.Identity) (bool, error) {
+	bound, found, err := s.sandboxes.ExecutionIdentity(ctx, target)
 	if err != nil || !found {
 		return false, err
 	}
-	return identityMatches(identity, acting), nil
+	return s.lifecycle.CanRead(ctx, &identitypb.EnvironmentTarget{Namespace: target.Namespace, Name: target.Name, Uid: target.Uid}, &identitypb.Identity{Name: identity.Name, Uid: identity.UID}, bound)
 }
 
 // broadReader applies only to direct credentials; delegated actors never lend their grants to a caller.
@@ -327,7 +259,7 @@ func (s *Service) ListEnvironments(ctx context.Context, request *environmentpb.L
 	return s.listIdentityEnvironments(ctx, request, identity)
 }
 
-// listIdentityEnvironments filters against the Sandbox's current named Identity and then fences
+// listIdentityEnvironments filters by self or explicit read access and then fences
 // every descriptor against the exact Sandbox UID and Identity UID again after projection. The
 // page token is only a lexical cursor; it cannot select or expose a Sandbox outside this Identity's
 // live binding.
@@ -346,16 +278,16 @@ func (s *Service) listIdentityEnvironments(
 	response := &environmentpb.ListEnvironmentsResponse{Items: []*environmentpb.EnvironmentDescriptor{}}
 	for i := range list.Items {
 		object := &list.Items[i]
-		if object.Name <= request.GetPageToken() || deleting(object) || object.Spec.Identity == nil || object.Spec.Identity.Name != caller.identity.Name {
+		if object.Name <= request.GetPageToken() || deleting(object) {
 			continue
 		}
 		target := &sandboxreader.Identity{Namespace: object.Namespace, Name: object.Name, Uid: string(object.UID)}
-		owned, err := s.ownsSandbox(ctx, caller.identity, target)
+		readable, err := s.canReadSandbox(ctx, caller.identity, target)
 		if err != nil {
 			slog.ErrorContext(ctx, "Environment inventory acting Identity read failed", "error", err)
 			return nil, status.Error(codes.Unavailable, "Sandbox Identity is unavailable")
 		}
-		if !owned {
+		if !readable {
 			continue
 		}
 		if len(response.Items) == int(request.GetLimit()) {
@@ -460,12 +392,9 @@ func (s *Service) getEnvironment(
 	request *environmentpb.GetEnvironmentRequest,
 	identity environmentCaller,
 ) (*environmentpb.EnvironmentDescriptor, string, error) {
-	target := request.GetTarget()
-	if target.GetName() == "" || target.GetUid() == "" {
-		return nil, "", status.Error(codes.InvalidArgument, "environment name and UID are required")
-	}
-	if target.GetNamespace() != "" && target.GetNamespace() != s.namespace {
-		return nil, "", status.Error(codes.NotFound, "environment not found")
+	target, err := s.requestTarget(ctx, request)
+	if err != nil {
+		return nil, "", err
 	}
 	return s.readEnvironment(ctx, target.GetName(), target.GetUid(), identity)
 }
@@ -492,12 +421,12 @@ func (s *Service) readEnvironment(ctx context.Context, name, expectedUID string,
 		if identity.identity == nil {
 			return nil, "", status.Error(codes.NotFound, "environment not found")
 		}
-		owned, err := s.ownsSandbox(ctx, identity.identity, view.Identity)
+		readable, err := s.canReadSandbox(ctx, identity.identity, view.Identity)
 		if err != nil {
 			slog.ErrorContext(ctx, "Environment discovery owner read failed", "error", err)
 			return nil, "", status.Error(codes.Unavailable, "Sandbox Identity is unavailable")
 		}
-		if !owned {
+		if !readable {
 			return nil, "", status.Error(codes.NotFound, "environment not found")
 		}
 	}
@@ -561,11 +490,11 @@ func (s *Service) revalidateDescriptor(
 		if caller.identity == nil {
 			return false, nil
 		}
-		owned, err := s.ownsSandbox(ctx, caller.identity, current.Identity)
+		readable, err := s.canReadSandbox(ctx, caller.identity, current.Identity)
 		if err != nil {
 			return false, err
 		}
-		if !owned {
+		if !readable {
 			return false, nil
 		}
 	}
@@ -715,3 +644,45 @@ func stringsOrEmpty(values []string) []string {
 }
 
 var _ environmentpb.EnvironmentServiceServer = (*Service)(nil)
+
+// exactTarget fills omitted routing fields. The operation still checks the UID
+// against the live object, including when a caller supplied the name.
+func (s *Service) exactTarget(ctx context.Context, target *identitypb.EnvironmentTarget) (*identitypb.EnvironmentTarget, error) {
+	if target.GetUid() == "" {
+		return nil, status.Error(codes.InvalidArgument, "environment UID is required")
+	}
+	if target.GetNamespace() != "" && target.GetNamespace() != s.namespace {
+		return nil, status.Error(codes.NotFound, "environment not found")
+	}
+	name := target.GetName()
+	if name == "" {
+		if _, err := uuid.Parse(target.GetUid()); err != nil {
+			return nil, status.Error(codes.InvalidArgument, "invalid environment UID")
+		}
+		var err error
+		name, err = s.records.NameByUID(ctx, s.namespace, target.GetUid())
+		if apierrors.IsNotFound(err) {
+			return nil, status.Error(codes.NotFound, "environment not found")
+		}
+		if err != nil {
+			return nil, status.Error(codes.Unavailable, "environment lookup failed")
+		}
+	}
+	return &identitypb.EnvironmentTarget{Namespace: s.namespace, Name: name, Uid: target.GetUid()}, nil
+}
+
+type environmentRequest interface {
+	GetTarget() *identitypb.EnvironmentTarget
+	GetEnvironment() *environmentpb.EnvironmentSelector
+}
+
+func (s *Service) requestTarget(ctx context.Context, request environmentRequest) (*identitypb.EnvironmentTarget, error) {
+	target := request.GetTarget()
+	if selector := request.GetEnvironment(); selector != nil {
+		if target != nil {
+			return nil, status.Error(codes.InvalidArgument, "supply only one Environment selector")
+		}
+		target = &identitypb.EnvironmentTarget{Uid: selector.GetUid()}
+	}
+	return s.exactTarget(ctx, target)
+}

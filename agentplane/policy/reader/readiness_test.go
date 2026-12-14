@@ -9,6 +9,9 @@ import (
 )
 
 func TestTheConditionNamesWhatIsUnavailable(t *testing.T) {
+	if missing := judge(testCondition, Resolution[[]string]{}); missing.Status != metav1.ConditionFalse || missing.Reason != policyapi.PolicySetUnavailable {
+		t.Errorf("a binding without references: %+v", missing)
+	}
 	refused := judge(testCondition, Resolution[[]string]{
 		Sets:    []PolicySet[[]string]{{Name: "test-early"}},
 		Missing: []string{"test-late"}, Refused: []Refusal{{Set: "test-broken", Reason: "test reason"}},

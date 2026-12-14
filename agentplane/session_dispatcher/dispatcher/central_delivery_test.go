@@ -17,6 +17,7 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
@@ -174,15 +175,14 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement, useSVID bool) 
 	sampler := &deliveryHost{t: t, requests: make(chan proto.Message, 1)}
 	selected := proxy
 	env := &sessionpb.ExactEnvironment{Name: sandbox.Name, Uid: sandbox.UID}
-	spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{}}
+	harness := sessionpb.Harness_HARNESS_CODEX
 	if kind == placement.CentralSampler {
 		// Logical admission does not need an execution Pod.
 		sandbox.Incarnation, sandbox.Blocker = "", "sandbox_suspended"
-		spec.Placement.Kind = &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: env}}
+		harness = sessionpb.Harness_HARNESS_CENTRAL_SAMPLER
 		selected = sampler
-	} else {
-		spec.Placement.Kind = &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: env, Harness: sessionpb.Harness_HARNESS_CODEX}}
 	}
+	spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, env)}
 	host := &HarnessHostClient{Namespace: sandbox.Namespace, Timeout: time.Second}
 	central := &CentralTarget{}
 	if useSVID {

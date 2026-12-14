@@ -8,6 +8,7 @@ import (
 	pb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	execfake "github.com/agentydragon/ducktape/agentplane/testing/executor"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
@@ -30,7 +31,7 @@ func TestSilentSetupCompletesAfterLongReadTimeout(t *testing.T) {
 			return client.ReadProcess(ctx, r)
 		},
 	}
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	e := newFakeExecutor(t, store, owner, fake)
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()

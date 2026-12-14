@@ -188,17 +188,111 @@ when the shared host exits.
 TODO: Evaluate a stronger kernel-enforced isolation boundary for cells or Sessions if aggregate
 container limits stop meeting the production resource contract.
 
+## Provider HTTP diagnostics
+
+The sampler reconstructs requests from the saved context and request recipe. It captures raw
+response reads by default, including HTTP error bodies and incomplete streams. These diagnostics
+are optional for Responses, Chat Completions and Anthropic Messages, including retries and
+compaction. Parsed provider events, model context, usage and tool outcomes remain available.
+
+| Sampler `keep_http_bodies_after_export` | History `ingress.http_body_retention` | Where new response bodies remain                                                                    |
+| --------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `true` or omitted                       | `indefinite` or omitted               | Both databases                                                                                      |
+| `true` or omitted                       | `none` or a duration                  | Sampler keeps its copy. History discards its copy or expires it after the duration.                 |
+| `false`                                 | `indefinite` or omitted               | Only History after acknowledgement                                                                  |
+| `false`                                 | A duration such as `24h` or `7d`      | Only History after acknowledgement, until the duration elapses from capture                         |
+| `false`                                 | `none`                                | Neither. The deployment sets `omit_http_body_capture: true` to skip the initial write and transfer. |
+
+New `provider_wire/received` records carry the bytes read from the HTTP response directly in
+the protobuf payload (`application/octet-stream`). Sampler splits reads over 1 MiB at byte
+boundaries. The digest covers each fragment’s original bytes. Older `application/json` records
+retain their base64 wrapper. Use the record’s `media_type` when inspecting mixed journals.
+
+Each new detached `payload` is a standard zstd frame. The `payload_format` column records
+`zstd` or `identity` for older uncompressed rows. Sampler bounds decompression by
+`original_bytes` and checks the digest before serving or exporting the fragment.
+
+Without a History target, `false` skips capture. With an independently configured target, set
+`omit_http_body_capture` only when History also discards bodies. An outage never disables capture.
+Pending bodies can outlive History's retention period while the sampler waits for handoff.
+`http_body_gc_batch_size` bounds each acknowledgement-driven deletion batch and defaults to
+`history_export_page_entries`. When body release is enabled, `http_body_gc_interval_s` also rescans
+the pending export queue for missed notifications. Deletion still requires a handoff acknowledgement.
+Changing the settings leaves existing inline evidence and backups intact. The separate
+[LLM ingress debug log](../llm_ingress/README.md) is governed by `log_llm_requests`.
+
+Deploy the updated readers and History ingress everywhere before enabling release or expiry.
+During rollback, drain pending rows in `sampler_http_body` against their original destination
+before disabling release. Keep readers that understand detached bodies while references exist.
+Changing the target cannot acknowledge the old target's pending rows. See the
+[evidence contract](SPEC.md#evidence-and-continuation) for replay and recovery.
+
+To check a backlog or verify that an old destination has drained, run this read-only query
+against the sampler database. It counts the stored fragment bytes, excluding table overhead.
+
+```sql
+SELECT destination, count(*) AS fragments, sum(octet_length(payload)) AS pending_bytes,
+       statement_timestamp() - min(queued_at) AS oldest_pending_age
+FROM sampler_http_body
+GROUP BY destination;
+```
+
+### Historical inline HTTP body cleanup
+
+Use the temporary `prune-http-bodies` maintenance command with the serving Sampler settings.
+It scans one Session or all retained Sessions, including inactive ones. It replaces legacy
+inline `provider_wire/received` payloads with SHA-256 digests of their original fragment bytes,
+including original JSON wrappers. Other journal fields, cursor ordering, and provider
+continuation are preserved. The command leaves detached bodies to normal acknowledgement-driven
+cleanup.
+
+```text
+central-sampler prune-http-bodies --config PATH --session ID --dry-run
+central-sampler prune-http-bodies --config PATH --session ID --apply --guard-file PATH
+central-sampler prune-http-bodies --config PATH --all --apply --guard-file PATH
+```
+
+Dry runs read the Sampler database only. Reported eligibility and payload byte savings use the
+local export checkpoint for the configured release destination. The estimates can differ from
+a live acknowledgement. Apply requires `keep_http_bodies_after_export: false`, a configured
+History target with verified History Ingress TLS, and a fresh
+[maintenance health file](../httpbody/maintenance/README.md). The pause file and source byte
+rate apply to both modes.
+
+Apply calls History's read-only `HTTPBodyMaintenance.GetHTTPBodyHandoff` as the configured
+Sampler service. The lookup checks the retained Session, source ID, executor and execution
+Identity, including UIDs. It works after the Identity retires. History returns only the durable
+prefix for that binding. Sampler checks the handoff flag, seal and cursor bounds before releasing
+bytes. Any newer fragments stay pending.
+
+Roll out History support before running Sampler maintenance. A missing RPC, mismatched binding
+or unavailable receiver leaves the bytes in Sampler. Never substitute the local checkpoint for
+this proof. The regular exporter still delegates to the live Identity and owns all uploads and
+checkpoint advancement.
+
+Apply changes one ordinary row or one APB block per transaction. It compresses replacements
+before taking the Session lock, then checks the original bytes under the lock. The scan restarts
+at the beginning on a new invocation and skips fragments already reduced to digests. Review the
+logs for pending fragments, oversized sources, blocks whose replacements could not fit the APB
+limit, and failed Sessions before declaring the cleanup complete. Compare `source_bytes` and
+`replacement_bytes` for the changed journal payloads. These byte counts exclude PostgreSQL
+table overhead, WAL, and filesystem reclamation.
+
 ## APB v1 journal repacking and verification
 
-Sampler stores a journal event as a standalone protobuf row until it can pack it into an APB v1
-block. For rows of at least 4 KiB, it tries gzip and keeps the result only if it saves space.
-The live APB writer unwraps those rows before compressing the framed protobuf bytes with zstd.
+Sampler compares each APB v1 block with its events' standalone encodings. For a protobuf of at
+least 4 KiB, the standalone encoding uses gzip when compression saves space. An APB block
+compresses the framed, unwrapped protobuf bytes with zstd.
 
-With `event_block_v2_writes` enabled, each append checks the bounded journal tail in the same
-transaction. It seals a contiguous run when the byte or entry target is reached, or a gap or
-unpackable frame ends the run. It writes the block only if it is smaller than the source rows.
-An event larger than the byte target can still fit; the hard limit is 8 MiB including framing.
-A partial tail can remain in standalone rows when a Session goes idle.
+With `event_block_v2_writes` enabled, each append combines pending events with the bounded
+persisted tail in the same transaction. It seals a contiguous run when the byte or entry target
+is reached, or a gap or unpackable frame ends the run. If the block is smaller than the
+standalone encoding, it writes the block directly and removes any rows the block replaces.
+A final partial run can seal early when it has at least eight new events and those events
+fill a quarter of the entry target. Every frame in the run must be at most 2 KiB. The block
+must use less than half the bytes needed for the new standalone encodings. Other events stay
+in standalone rows. An event larger than the byte target can still fit within the 8 MiB
+hard limit, including framing.
 
 The `compact-journal` command repacks retained rows and APB blocks with the configured profile.
 For each Session, it captures a fixed opening cursor and processes batches
@@ -227,9 +321,9 @@ on-disk block profile; none changes the event format or the cursor used to resum
 | `history_export_pages_per_turn` |      16 | Maximum pages before a worker yields the Session to the queue (positive integer).             |
 | `follow_events_page_entries`    |     256 | Maximum events fetched per admin stream read (1–4096). Each event is streamed separately.     |
 
-For example, 64 export entries × 4 pages keeps the existing 256-event ceiling per turn and
-reduces catch-up round trips. A larger page can retain more bytes in memory per active worker;
-the exporter reads available events immediately without waiting to fill a page. See the
+Staging configures 512 entries and four pages per turn, allowing up to 2,048 events before a
+worker yields the Session. A larger page can retain more bytes in memory per active worker; the
+exporter reads available events immediately without waiting to fill a page. See the
 [sequential read model](../debug/2026_11_25_postgres_event_compaction.md#sampler-sequential-read-model).
 
 Set the repack flags `--event-block-target-bytes`, `--event-block-target-entries` and

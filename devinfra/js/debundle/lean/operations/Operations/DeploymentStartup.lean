@@ -60,7 +60,7 @@ theorem deploymentFinal {worlds : World → Prop} {strength : Strength}
 same final state for both installed programs. Constructor receipts describe
 the two schedules separately. -/
 structure DeploymentStartup (promises : List HostPromise) (deployment : WindowDeployment)
-    (baseline raw : Program) (templates : List LinkedInput.TemplateSite) where
+    (baseline raw : Program) (templates : List LinkedInput.TemplateSite) (display : Display) where
   candidate : Program
   installed : LinkedInput.installTemplates raw templates = .ok candidate
   admitted : HostPromise.Worlds promises ((HostPromise.premisesFor promises).specialize deployment.world)
@@ -68,28 +68,28 @@ structure DeploymentStartup (promises : List HostPromise) (deployment : WindowDe
   collectionSites : Lean.Json
   observations : List (String × Lean.Json)
   completed : let w := (HostPromise.premisesFor promises).specialize deployment.world
-              ∃ final, runProgram w [] referenceFuel baseline = .ok () final ∧
-                runProgram w [] referenceFuel candidate = .ok () final ∧
+              ∃ final, runProgram w display referenceFuel baseline = .ok () final ∧
+                runProgram w display referenceFuel candidate = .ok () final ∧
                 observations = deployedObservations deployment promises final
 
 /-- Installing templates on the independent decode yields the very program
 whose run supplies the synchronous fields of the deployment report. -/
 @[expose]
-def DeploymentStartup.Verified (startup : DeploymentStartup ps d baseline program templates)
+def DeploymentStartup.Verified (startup : DeploymentStartup ps d baseline program templates display)
     (actual : Except String Program) : Prop :=
   (actual >>= (LinkedInput.installTemplates · templates)) = .ok startup.candidate ∧
     let w := (HostPromise.premisesFor ps).specialize d.world
-    ∃ final, runProgram w [] referenceFuel baseline = .ok () final ∧
-      runProgram w [] referenceFuel startup.candidate = .ok () final ∧
+    ∃ final, runProgram w display referenceFuel baseline = .ok () final ∧
+      runProgram w display referenceFuel startup.candidate = .ok () final ∧
       startup.observations = deployedObservations d ps final
 
-theorem DeploymentStartup.readback (startup : DeploymentStartup ps d baseline program templates)
+theorem DeploymentStartup.readback (startup : DeploymentStartup ps d baseline program templates display)
     {actual : Except String Program} (same : actual = .ok program) : startup.Verified actual := by
   refine ⟨?_, startup.completed⟩
   rw [same]
   exact startup.installed
 
-def DeploymentStartup.report (startup : DeploymentStartup ps d baseline raw templates)
+def DeploymentStartup.report (startup : DeploymentStartup ps d baseline raw templates display)
     {α : Type} (decode : α → Except String Program) (_ : ∃ files, startup.Verified (decode files)) : Lean.Json :=
   Lean.Json.mkObj ([("world", .str "deployment"), ("end", .str "normal"),
     ("units", Lean.toJson startup.units), ("candidateCertifiedNormal", .bool true),
@@ -112,7 +112,7 @@ placement. The separate exact candidate replay collects and compares its
 observable prefix and constructor sites. -/
 def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowDeployment) :
     Except String (DeploymentStartup state.promises deployment state.installed
-      state.checked.program state.templates) := do
+      state.checked.program state.templates state.startupDisplay) := do
   if state.parts.any (·.standIn) then
     throw "deployment startup requires a fully lowered graph"
   let premises := HostPromise.premisesFor state.promises
@@ -123,7 +123,7 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
       some ⟨by simp [world, HostPremises.specialize, h]⟩
     else none
   let original ← state.originalLink
-  let link := original.link.forWorld world []
+  let link := original.link.forWorld world state.startupDisplay
   let ⟨baseline, originalSites, ⟨originalRun⟩⟩ ← replayUnits referenceFuel step 0
     (unitsOf link.linked) link.ready #[]
   match trace : baseline with
@@ -138,7 +138,7 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
       let some ⟨same⟩ := SyntaxMatch.programEq candidate state.layout.installed |
         throw "published layout differs from the checked installed program"
       let split ← CoreJS.LinkedBehavior.checkLink candidate
-      let split := split.forWorld world []
+      let split := split.forWorld world state.startupDisplay
       let ⟨replay, candidateSites, ⟨candidateRun⟩⟩ ← replayUnits referenceFuel step 0 (unitsOf split.linked) split.ready #[]
       match outcome : replay with
       | .stopped _ _ unit stop => throw s!"candidate startup did not finish at unit {unit.id}: {traceStopText stop}"
@@ -165,11 +165,11 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
 
 /-- Keep the same wall-clock guard as the reference replay, including when
 both replays spend their fuel within a single deeply nested unit. -/
-def GraphState.boundedDeploymentStartup (s : GraphState) (d : WindowDeployment) (budgetMs : Nat) :
+def GraphState.boundedDeploymentStartup (s : GraphState) (d : WindowDeployment) (budgetMs : UInt32) :
     IO (DeploymentStartup s.promises d s.installed
-      s.checked.program s.templates) := do
+      s.checked.program s.templates s.startupDisplay) := do
   let run := Task.spawn (prio := .dedicated) fun _ => some (s.checkDeploymentStartup d)
-  let timer ← IO.asTask (prio := .dedicated) (IO.sleep budgetMs.toUInt32)
+  let timer ← IO.asTask (prio := .dedicated) (IO.sleep budgetMs)
   match ← IO.waitAny [run, timer.map fun _ => none] with
   | some finished => IO.ofExcept finished
   | none => throw (IO.userError "deployment startup exceeded its wall-clock budget")

@@ -16,7 +16,7 @@ class CriticDevMock(SubprocessExecMock):
     """Mock for critic-dev agents (optimizer, improver) with tool convenience methods.
 
     Example:
-        @CriticDevMock.mock()
+        @CriticDevMock
         def mock(m: CriticDevMock) -> PlayGen:
             yield None  # First request
             yield m.report_failure("Test complete")

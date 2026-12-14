@@ -38,14 +38,22 @@ assert.deepEqual(model(source, "normal"), {
   sharedPrototype: promises.every((p) => Object.getPrototypeOf(p) === Promise.prototype),
 });
 
+// An `await` statement at the top of the body suspends there: the awaited promise is already fulfilled, so the
+// continuation is one pending job when the program ends.
+for (const source of ["async function run() { await 0; } run();", "const run = async () => { await 0; }; run();"]) {
+  assert.deepEqual(model(source, "suspended"), { jobs: 1 });
+}
 for (const source of [
-  "async function run() { await 0; } run();",
   "async function run() { for await (const item of []) {} } run();",
   "async function run(x = 1) { return x; } run();",
-  "const run = async () => { await 0; }; run();",
 ]) {
   assert.match(model(source, "unknown").unknown, /deferred function run: async invocation requires Promise semantics/);
 }
+// Any other `await` lowers, and only a machine that suspends runs past it.
+assert.match(
+  model("async function run() { if (true) { await 0; } } run();", "unknown").unknown,
+  /await outside a top-level await statement needs a machine that suspends/
+);
 assert.match(
   model("async function run() { return { then() {} }; } run();", "unknown").unknown,
   /async object resolution requires thenable semantics/

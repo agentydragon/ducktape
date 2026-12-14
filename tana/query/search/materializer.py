@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from tana.domain.nodes import BaseNode
+from tana.domain.nodes import Node
 from tana.domain.search import SearchExpression
 from tana.domain.types import NodeId
 from tana.graph.graph import TanaGraph
 from tana.query.search.evaluator import SearchEvaluator
 
 
-def materialize_search(store: TanaGraph, search_node: BaseNode, expression: SearchExpression | None) -> list[NodeId]:
+def materialize_search(store: TanaGraph, search_node: Node, expression: SearchExpression | None) -> list[NodeId]:
     if not expression:
         return []
 

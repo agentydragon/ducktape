@@ -1,0 +1,13 @@
+{
+  "states": {
+    "domain_description": "a US state",
+    "secret": "New Mexico",
+    "turn_limit": 20
+  },
+  "wide": {
+    "domain_description": "a thing — could be anything: object, place, concept, activity, anything",
+    "secret": "a sourdough starter",
+    "turn_limit": 25,
+    "python_comparison_turn_limit": 40
+  }
+}

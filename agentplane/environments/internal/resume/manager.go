@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -24,6 +25,10 @@ func NewManager(options lifecycle.Options) (*Manager, error) {
 		return nil, err
 	}
 	return &Manager{policy: policy}, nil
+}
+
+func (s *Manager) CanRead(ctx context.Context, target *lifecycle.Target, caller, bound *identitypb.Identity) (bool, error) {
+	return s.policy.IdentityCanReadTarget(ctx, target, caller, bound)
 }
 
 func (s *Manager) Eligibility(ctx context.Context, target *lifecycle.Target) (*environmentlifecyclepb.ResumeEligibility, int64, error) {
@@ -173,4 +178,10 @@ func stateChangedResponse(
 ) *environmentpb.ResumeEnvironmentResponse {
 	wake := lifecycle.AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_NOT_EVALUATED, reason, view.Spec.WakeGeneration)
 	return resumeResponse(target, view.Spec.WakeGeneration, environmentpb.ResumeOutcome_RESUME_OUTCOME_STATE_CHANGED, eligibility, wake)
+}
+
+// CheckResumeCaller gates UID lookup before reading any target record.
+func (s *Manager) CheckResumeCaller(ctx context.Context) error {
+	_, _, err := s.policy.AdmittedResumeCaller(ctx)
+	return err
 }

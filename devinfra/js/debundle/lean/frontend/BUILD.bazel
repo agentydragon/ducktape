@@ -66,6 +66,21 @@ js_test(
 )
 
 js_binary(
+    name = "mapped_bindings",
+    data = [":parser"],
+    entry_point = "mapped_bindings.mjs",
+)
+
+js_test(
+    name = "mapped_bindings_test",
+    data = [
+        "mapped_bindings.mjs",
+        ":parser",
+    ],
+    entry_point = "mapped_bindings_test.mjs",
+)
+
+js_binary(
     name = "dump_ast",
     data = [":parser"],
     entry_point = "dump_ast.mjs",

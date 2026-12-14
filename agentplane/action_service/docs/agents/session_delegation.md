@@ -44,7 +44,7 @@ Start with `environments__list` (or `agentplane environments list`). Its MCP inp
 ```
 
 Under caller Identity authority, Environment discovery lists only current, non-deleting Sandboxes
-bound to your exact Identity. Follow each returned continuation with the same caller and profile.
+bound to your exact Identity or covered by an Environment `read` grant. Follow each returned continuation with the same caller and profile.
 An empty final page means you have exhausted that view. A known Sandbox may belong to another
 Identity. Identity descriptors return `identity_name` and omit `execution_account`.
 
@@ -65,8 +65,8 @@ Identity you queried before concluding that a Session, Environment or turn is mi
 If the task requires a target outside that view, inspect the live catalog for an Action offering
 service authority. Submit a separate request for the narrowest read that answers the question;
 include the target and the reason for wider access in its title or description. Use the identifiers
-its schema requires. For example, `orchestration_v1/read_turns`, where offered, needs the
-Session UUID and the correct Sandbox name and UID. Approval allows the Action to use its service
+its schema requires. For example, `history/read_turns` takes a Session UUID without a Sandbox
+lookup. Approval allows the Action to use its service
 principal; the backend still enforces that principal's grants and the request's target and filters.
 
 For a retained thread whose Session UUID you already have, first inspect
@@ -152,7 +152,10 @@ the operator before creating or submitting new work. An uncertain resume reply i
 refresh the same target and use only a fresh descriptor's token for another explicit request. Never
 replay an earlier input or execution request.
 
-`sessions__create` works only on an environment that runs as your own Identity; any other is refused.
+For `sessions__create` under caller authority, supply `execution_identity` (name and UID) when
+creating as another Identity. It defaults to your own. Require an explicit Session `create` grant
+even for self, and `bind_session` for placement. Discovery grants neither. To submit work to another
+Identity's Session you also need `control`.
 For a native Session, call `sessions__create` with `harness` and `model` from one returned `configurations` entry.
 For a central Session, use `HARNESS_CENTRAL_SAMPLER` and a configured central model name supplied by the
 operator. In either case, put a

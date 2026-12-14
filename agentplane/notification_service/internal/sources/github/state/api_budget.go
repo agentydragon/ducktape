@@ -8,11 +8,20 @@ import (
 	"time"
 )
 
+// APIRequestDecision separates local pacing from a block signalled by GitHub.
+type APIRequestDecision string
+
+const (
+	APIAdmitted      APIRequestDecision = "admitted"
+	APILocalPacing   APIRequestDecision = "local_pacing"
+	APIGitHubBackoff APIRequestDecision = "github_backoff"
+)
+
 // TakeAPIRequest charges one HTTP request against a shared pacing budget. The request
 // clock advances by one request's worth of time for each charge. A fresh operation needs
 // at least one request's credit. A continuation may use future credit so a collection
 // larger than the burst can finish. GitHub's own backoff applies to both.
-func (g *State) TakeAPIRequest(ctx context.Context, appID, installationID int64, spacing time.Duration, burst int, continuation bool) error {
+func (g *State) TakeAPIRequest(ctx context.Context, appID, installationID int64, spacing time.Duration, burst int, continuation bool) (APIRequestDecision, error) {
 	var charged time.Time
 	credit := spacing * time.Duration(burst-1)
 	err := g.db.QueryRowContext(ctx, `
@@ -25,20 +34,28 @@ func (g *State) TakeAPIRequest(ctx context.Context, appID, installationID int64,
         RETURNING request_clock`, appID, installationID, spacing.Seconds(), credit.Seconds(), continuation).Scan(&charged)
 	if !errors.Is(err, sql.ErrNoRows) {
 		if err != nil {
-			return fmt.Errorf("charge GitHub PR API budget: %w", err)
+			return "", fmt.Errorf("charge GitHub PR API budget: %w", err)
 		}
-		return nil
+		return APIAdmitted, nil
 	}
 
+	// Classify the same snapshot that supplies the retry deadline. GitHub's
+	// explicit block takes precedence when both limits apply.
 	var retryAt time.Time
+	var blocked bool
 	err = g.db.QueryRowContext(ctx, `
-        SELECT greatest(blocked_until, CASE WHEN NOT $4 THEN request_clock - make_interval(secs => $3) END, clock_timestamp())
+        SELECT greatest(blocked_until, CASE WHEN NOT $4 THEN request_clock - make_interval(secs => $3) END, clock_timestamp()),
+               coalesce(blocked_until > clock_timestamp(), false)
         FROM github_pr_api_budget WHERE app_id = $1 AND installation_id = $2`,
-		appID, installationID, credit.Seconds(), continuation).Scan(&retryAt)
+		appID, installationID, credit.Seconds(), continuation).Scan(&retryAt, &blocked)
 	if err != nil {
-		return fmt.Errorf("read GitHub PR API budget deadline: %w", err)
+		return "", fmt.Errorf("read GitHub PR API budget deadline: %w", err)
 	}
-	return &RefreshDeferredError{Until: retryAt.UTC()}
+	decision := APILocalPacing
+	if blocked {
+		decision = APIGitHubBackoff
+	}
+	return decision, &RefreshDeferredError{Until: retryAt.UTC(), budgetInstallation: &installationID}
 }
 
 // BlockAPIRequests remembers a provider deadline across replicas, permission profiles and restarts.
@@ -55,8 +72,58 @@ func (g *State) BlockAPIRequests(ctx context.Context, appID, installationID int6
 	return nil
 }
 
-// Release frees a refresh lease whose API request was postponed, without recording a provider failure.
-func (g *State) Release(ctx context.Context, held RefreshLease) error {
-	table, _ := held.Key.refresh()
-	return table.Release(ctx, g.db, held.held)
+type apiWaits struct {
+	installation sql.NullTime
+	app          sql.NullTime
+}
+
+func apiWaitColumn(installationID int64) string {
+	if installationID == 0 {
+		return "app_api_wait_since"
+	}
+	return "api_wait_since"
+}
+
+// ReleaseDeferred starts the wait on the same write that releases the claim.
+// Repeated denials keep the first timestamp, even across replicas. During a
+// rolling upgrade an older writer can complete a refresh without clearing it.
+func (g *State) ReleaseDeferred(ctx context.Context, held RefreshLease, deferred *RefreshDeferredError) error {
+	if deferred.budgetInstallation == nil {
+		table, _ := held.Key.refresh()
+		return table.Release(ctx, g.db, held.held)
+	}
+	table, where, args := refreshWhere(held.Key)
+	column := apiWaitColumn(*deferred.budgetInstallation)
+	query := fmt.Sprintf(`UPDATE %[1]s SET claim = NULL, claim_until = least(claim_until, clock_timestamp()),
+		%[2]s = CASE WHEN %[2]s IS NULL OR %[2]s <= last_success_at THEN clock_timestamp() ELSE %[2]s END
+		WHERE %[3]s AND claim = $%[4]d`, table, column, where, len(args)+1)
+	_, err := g.db.ExecContext(ctx, query, append(args, held.held.Holder)...)
+	return err
+}
+
+// FinishAPIWait consumes the first deferral once, only if this lease still owns
+// it. The normal path without a previous denial needs no extra database call.
+func (g *State) FinishAPIWait(ctx context.Context, held RefreshLease, installationID int64) (time.Duration, error) {
+	since := held.waits.installation
+	if installationID == 0 {
+		since = held.waits.app
+	}
+	if !since.Valid {
+		return 0, nil
+	}
+	table, where, args := refreshWhere(held.Key)
+	column := apiWaitColumn(installationID)
+	query := fmt.Sprintf(`UPDATE %[1]s SET %[2]s = NULL WHERE %[3]s AND claim = $%[4]d
+		AND claim_until > clock_timestamp() AND %[2]s = $%[5]d
+		AND (last_success_at IS NULL OR last_success_at < %[2]s)
+		RETURNING statement_timestamp()`, table, column, where, len(args)+1, len(args)+2)
+	var admitted time.Time
+	err := g.db.QueryRowContext(ctx, query, append(args, held.held.Holder, since.Time)...).Scan(&admitted)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return admitted.Sub(since.Time), nil
 }

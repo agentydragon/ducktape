@@ -9,8 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Golden holds the retired Python service's accepted and rejected webhook vectors.
-// internal/subscriptionstore/golden.json was written by generate_golden.py at commit 180ae8a62d.
+// Golden holds webhook vectors from generate_golden.py at commit 180ae8a62d.
 type Golden struct {
 	Deliveries         []GoldenDelivery `json:"deliveries"`
 	RejectedDeliveries []struct {
@@ -43,11 +42,6 @@ type GoldenDelivery struct {
 			SubjectKey   string `json:"subject_key"`
 		} `json:"subjects"`
 		RepositoryName *string `json:"repository_name"`
-		Revisions      []struct {
-			RepositoryID   int64  `json:"repository_id"`
-			RepositoryName string `json:"repository_name"`
-			SHA            string `json:"sha"`
-		} `json:"revisions"`
 	} `json:"ingest"`
 }
 

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/envpolicy"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
 	"github.com/coder/websocket"
 )
@@ -84,35 +85,29 @@ type params struct {
 		Path    string          `json:"path"`
 		Sandbox json.RawMessage `json:"sandbox"`
 	} `json:"roots"`
-	ProcessID string            `json:"processId"`
-	Argv      []string          `json:"argv"`
-	Cwd       string            `json:"cwd"`
-	Env       map[string]string `json:"env"`
-	EnvPolicy *struct {
-		Inherit               string            `json:"inherit"`
-		IgnoreDefaultExcludes bool              `json:"ignoreDefaultExcludes"`
-		Exclude               []string          `json:"exclude"`
-		Set                   map[string]string `json:"set"`
-		IncludeOnly           []string          `json:"includeOnly"`
-	} `json:"envPolicy"`
-	TTY                   bool            `json:"tty"`
-	PipeStdin             bool            `json:"pipeStdin"`
-	Arg0                  *string         `json:"arg0"`
-	Sandbox               json.RawMessage `json:"sandbox"`
-	ManagedNetwork        json.RawMessage `json:"managedNetwork"`
-	NetworkProxy          json.RawMessage `json:"networkProxy"`
-	ShellSnapshot         json.RawMessage `json:"shellSnapshot"`
-	EnforceManagedNetwork bool            `json:"enforceManagedNetwork"`
-	AfterSeq              *uint64         `json:"afterSeq"`
-	MaxBytes              int             `json:"maxBytes"`
-	WaitMS                int             `json:"waitMs"`
-	Chunk                 []byte          `json:"chunk"`
-	WriteID               string          `json:"writeId"`
-	Signal                string          `json:"signal"`
-	Path                  string          `json:"path"`
-	HTTPRequestID         string          `json:"requestId"`
-	HTTPMethod            string          `json:"method"`
-	HTTPURL               string          `json:"url"`
+	ProcessID             string            `json:"processId"`
+	Argv                  []string          `json:"argv"`
+	Cwd                   string            `json:"cwd"`
+	Env                   map[string]string `json:"env"`
+	EnvPolicy             *envpolicy.Policy `json:"envPolicy"`
+	TTY                   bool              `json:"tty"`
+	PipeStdin             bool              `json:"pipeStdin"`
+	Arg0                  *string           `json:"arg0"`
+	Sandbox               json.RawMessage   `json:"sandbox"`
+	ManagedNetwork        json.RawMessage   `json:"managedNetwork"`
+	NetworkProxy          json.RawMessage   `json:"networkProxy"`
+	ShellSnapshot         json.RawMessage   `json:"shellSnapshot"`
+	EnforceManagedNetwork bool              `json:"enforceManagedNetwork"`
+	AfterSeq              *uint64           `json:"afterSeq"`
+	MaxBytes              int               `json:"maxBytes"`
+	WaitMS                int               `json:"waitMs"`
+	Chunk                 []byte            `json:"chunk"`
+	WriteID               string            `json:"writeId"`
+	Signal                string            `json:"signal"`
+	Path                  string            `json:"path"`
+	HTTPRequestID         string            `json:"requestId"`
+	HTTPMethod            string            `json:"method"`
+	HTTPURL               string            `json:"url"`
 	Headers               []struct {
 		Name        string  `json:"name"`
 		Value       string  `json:"value"`
@@ -400,11 +395,7 @@ func (h Handler) dispatch(ctx context.Context, s *native.Session, method string,
 	case "environment/status":
 		return map[string]any{"status": "ready"}, nil
 	case "process/start":
-		var policy *native.EnvPolicy
-		if p.EnvPolicy != nil {
-			policy = &native.EnvPolicy{Inherit: p.EnvPolicy.Inherit, IgnoreDefaultExcludes: p.EnvPolicy.IgnoreDefaultExcludes, Exclude: p.EnvPolicy.Exclude, Set: p.EnvPolicy.Set, IncludeOnly: p.EnvPolicy.IncludeOnly}
-		}
-		env, err := native.BuildEnvironment(policy, p.Env)
+		env, err := p.EnvPolicy.Build(p.Env)
 		if err != nil {
 			return nil, err
 		}

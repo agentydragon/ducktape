@@ -7,6 +7,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	model "github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -60,7 +61,18 @@ func MailboxFailure(ctx context.Context, err error) error {
 	switch status.Code(err) {
 	case codes.Canceled, codes.DeadlineExceeded, codes.Internal, codes.Unknown, codes.Unavailable:
 		return &ProviderError{Kind: model.FailureUnavailable, Message: "TransportError"}
-	default:
-		return &ProviderError{Kind: model.FailureProcessingError, Message: "MailboxError"}
+	case codes.FailedPrecondition:
+		for _, detail := range status.Convert(err).Details() {
+			if refusal, ok := detail.(*dispatcherpb.MailboxAppendRefusal); ok {
+				switch refusal.GetReason() {
+				case dispatcherpb.MailboxAppendRefusal_REASON_SESSION_CLOSED:
+					return &ProviderError{Kind: model.FailureProcessingError, Message: model.MailboxSessionClosed}
+				case dispatcherpb.MailboxAppendRefusal_REASON_NO_MAILBOX:
+					return &ProviderError{Kind: model.FailureProcessingError, Message: model.MailboxMissing}
+				}
+			}
+		}
 	}
+	// Older Dispatchers have no detail. Leave those refusals unclassified.
+	return &ProviderError{Kind: model.FailureProcessingError, Message: model.MailboxError}
 }

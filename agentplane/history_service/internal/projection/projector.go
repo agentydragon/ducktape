@@ -95,7 +95,7 @@ func (p *Projector) recordFailure(ctx context.Context, threadID uuid.UUID, lease
 }
 
 func (p *Projector) projectPrefix(ctx context.Context, threadID uuid.UUID, lease Lease, after uint64) (Progress, error) {
-	page, err := p.History.ReadPage(ctx, threadID, after, p.PageSize)
+	page, err := p.History.ReadFoldPage(ctx, threadID, after, p.PageSize)
 	if err != nil {
 		return Progress{}, err
 	}

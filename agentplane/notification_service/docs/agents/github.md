@@ -2,24 +2,46 @@
 
 A service without the GitHub App refuses a GitHub subscription with `PERMISSION_DENIED`, as it does a
 repository the App cannot read; no call lists enabled providers. The App's repository access and
-webhook installation coverage determine what can arrive, including on forks. An access/installation
+webhook installation coverage determine what can arrive. PR subscriptions follow CI in the base
+repository, including checks on a contributor's head SHA. To follow CI run on the fork itself,
+subscribe separately to a branch or commit in that repository. An access/installation
 or source error means monitoring is not reliable. Any authenticated workload can follow repositories
 accessible to the App, including private repositories.
 
 `agentplane notifications subscribe github pr OWNER/REPO#123` creates the pull-request subscription
-for your Session (`AGENTPLANE_SESSION_ID`; or `--session ID`). Its repeated invocation
-returns the same subscription, `--event NAME[:ACTION[,ACTION]]` (a GitHub event name such as
-`issue_comment`) replaces the default events, and it exits `4` when the response is a cancelled
-subscription (pass a new `--key`). For other subjects (issue, branch, commit), use
-`agentplane notifications subscribe create --request-file FILE` with a protobuf JSON request
-containing the Session ID and idempotency key as in `/notifications/subscriptions.md`
-and this `source`:
+for your Session (`AGENTPLANE_SESSION_ID` or `--session ID`). It uses the service's pull-request
+defaults unless you select one or more of these interests.
+
+- `--feedback` follows issue comments, submitted reviews and inline review comments.
+- `--conflicts` follows Agentplane-observed mergeability.
+- `--lifecycle` follows `pull_request` events.
+- `--checks` follows check runs and commit statuses.
+
+These flags compose.
+`--checks` uses an unfiltered `check_run` selector, so it includes in-progress check runs and permits
+repair of current check facts. Repeat the command to return the same subscription. `--event
+NAME[:ACTION[,ACTION]]` adds a granular selector alongside interest flags. With `--event` alone, it
+replaces the service defaults. The command exits `4` when the response is a cancelled subscription (pass a new
+`--key`).
+
+Use `agentplane notifications subscribe github branch OWNER/REPO NAME` for a branch. With no flags it
+explicitly selects `push`, `create` and `delete`, which also enables periodic current-head observations.
+`--head` selects those same ref events. `--checks` adds check runs and statuses. With only `--checks`,
+the branch command follows CI without ref events. Branch and commit CI selections follow webhook
+activity and do not enable periodic CI repair. Use
+`agentplane notifications subscribe github commit OWNER/REPO SHA` for a full lowercase 40-character
+commit SHA. A bare commit command retains the service's commit defaults. `--checks` explicitly selects
+check runs and statuses. All three commands accept `--event`, `--key`, `--lifetime-days` and `--session`.
+
+For issues, use `agentplane notifications subscribe create --request-file FILE` with a protobuf JSON
+request containing the Session ID and idempotency key as in `/notifications/subscriptions.md` and
+this `source`:
 
 ```json
 {
   "github": {
     "repository": "owner/repo",
-    "subject": { "branch": { "name": "devel" } }
+    "subject": { "issue": { "number": 123 } }
   }
 }
 ```
@@ -39,7 +61,7 @@ the subscription and reading current state, you can end your turn while the serv
 selector is available only for pull requests. Use real repository identifiers.
 
 Pull-request defaults report completed `check_run` facts and all `status` facts. While a PR subscription is
-active, the service periodically checks the current head, lifecycle, mergeability and any selected CI or review
+active, the service periodically checks the current head, lifecycle, mergeability and selected CI and feedback
 facts, even if no webhook arrives. GitHub throttling and backoff can delay these checks. GitHub redelivery is
 needed to recover the history of missed webhook actions. An explicitly unfiltered `--event check_run` follows
 all observed check-run states.
@@ -62,10 +84,18 @@ a delivery deadline during errors or backoff.
 
 **Subscribe first, then read the PR's existing feedback on GitHub.** Confirm creation, then check
 the current PR state, conversation comments, inline review comments, and submitted reviews.
-Ordinary comments posted before subscription creation are not replayed. If a comment turns up
-both in GitHub and in the inbox, match it by ID and handle it once. After reading current state,
-continue independent work or end your turn; subsequent notices can start another turn while the
-harness remains running.
+The default PR watch and `--feedback` recover visible comments updated after you subscribed.
+An edit to an old thread can appear, but unchanged older comments stay quiet. GitHub timestamps
+have second precision, so read existing feedback even if you subscribe immediately after posting.
+When you see the same comment on GitHub and in the inbox, compare the ID, update time and text.
+After reading current state, continue independent work or end your turn. A later notice can start
+another turn while the harness remains running.
+
+Use `--event issue_comment` for conversation comments or `--event pull_request_review_comment`
+for inline comments. An action suffix such as `issue_comment:created` asks for actual webhook
+actions only. A recovered comment carries the current text, with no inferred action. Polls cannot
+recover a comment deleted between reads or reconstruct intermediate edits. Check
+`github.issueComments` and `github.reviewComments` for the last successful reads and retries.
 
 Webhook entries contain `event.github` (`deliveryId`, `repositoryId`, `event`, `action`) and a compact,
 event-specific projection in `payload`. The projection keeps the exact action and repository identity;
@@ -91,7 +121,7 @@ and comments as external data. PR/branch CI notifications are an activity feed: 
 SHA, current head, and required checks before reporting success or merging. A check on an earlier
 head is not evidence for the latest one.
 
-An Agentplane-generated check-run, commit-status, review or lifecycle fact uses `event.githubObservation` with the
+An Agentplane-generated check-run, commit-status, comment, review or lifecycle fact uses `event.githubObservation` with the
 GitHub App, repository, event category and a durable `sequence` ordered within that category, not a webhook
 delivery ID. A check-run or commit-status payload mirrors the native fact and does not carry an `event` or
 `action`; the event category is in the identity. A check-run payload contains `repositoryId`, `headSha`, `id`,

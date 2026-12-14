@@ -15,7 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
@@ -38,24 +38,6 @@ func TestMain(m *testing.M) {
 	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &rpcIntegrationDatabase))
 }
 
-func newTestStore(t testing.TB) *sessionstore.Store {
-	t.Helper()
-	dsn := rpcIntegrationDatabase.Clone(t)
-	db := postgres.Open(t, dsn)
-	return sessionstore.New(db, 30*time.Second, nil)
-}
-
-func openStoreSession(t *testing.T, store *sessionstore.Store, request *sessionconfig.Configuration, ownerUID string, api protocol.APIStyle) (*sessionstore.Session, error) {
-	t.Helper()
-	testsupport.FillSessionConfigurationDefaults(request)
-	platformInstructions := "Fixture Agentplane platform guidance."
-	return store.CreateSession(t.Context(), request, ownerUID, api, &platformInstructions)
-}
-
-func providerAttemptTestPolicyPointer() *sessionstore.ProviderAttemptPolicy {
-	return &sessionstore.ProviderAttemptPolicy{Budget: 3, Lease: time.Minute}
-}
-
 func (s *requestReadStream) Context() context.Context { return s.ctx }
 
 func (s *requestReadStream) Send(response *sampleradminpb.ReadProviderRequestResponse) error {
@@ -64,13 +46,13 @@ func (s *requestReadStream) Send(response *sampleradminpb.ReadProviderRequestRes
 }
 
 func TestReadProviderRequestStreamsAuthorizedContentAndHidesCrossOwnerRequests(t *testing.T) {
-	store := newTestStore(t)
+	store := storetest.New(t, rpcIntegrationDatabase)
 	bodyText := strings.Repeat("provider request body ", maxProviderRequestBodyChunkSize/20+100)
 	launch := &sessionconfig.Configuration{
 		SessionId: uuid.NewString(),
 		Spec:      &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model", Instructions: bodyText},
 	}
-	session, err := openStoreSession(t, store, launch, peertls.SessionsURI, protocol.APIStyleResponses)
+	session, err := storetest.CreateSession(t, store, launch, peertls.SessionsURI, protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +76,7 @@ func TestReadProviderRequestStreamsAuthorizedContentAndHidesCrossOwnerRequests(t
 	// or malformed retained records that still contain credential headers.
 	intent.ProviderRequest.Headers["Authorization"] = "Bearer do-not-return"
 	intent.ProviderRequest.Headers["X-API-Key"] = "do-not-return"
-	requestID, wire, err := store.Begin(t.Context(), owner, intent, preparation, providerAttemptTestPolicyPointer())
+	requestID, wire, err := store.Begin(t.Context(), owner, intent, preparation, storetest.AttemptPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}

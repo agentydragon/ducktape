@@ -3,9 +3,18 @@ import type { JSX } from "react";
 import { z } from "zod";
 
 import { defineCallPreview, definePreview, type CallPreviewProps, type PreviewProps } from "../entry";
-import { expandsForRejectedArguments, type ActionPresentation } from "../presentation";
+import { expandsForRejectedArguments } from "../presentation";
 import { defineResultPreview, type ResultPreviewProps } from "../result_entry";
-import { EmailField, emptyArguments, gmail, GmailLink, idArguments, systemLabels, useGmailSummaries } from "./common";
+import {
+  type GmailRenderer,
+  EmailField,
+  settingsList,
+  gmail,
+  GmailLink,
+  idArguments,
+  systemLabels,
+  useGmailSummaries,
+} from "./common";
 
 const labelVisibility = z.enum(["labelShow", "labelShowIfUnread", "labelHide"]);
 const messageVisibility = z.enum(["show", "hide"]);
@@ -188,21 +197,11 @@ const labelsView = defineResultPreview(labelsResult, ({ result }) => (
   </Stack>
 ));
 
-export const labelRenderers: ReadonlyMap<string, ActionPresentation> = new Map<string, ActionPresentation>([
-  [
-    "labels_list",
-    {
-      fallbackLabel: "List Gmail labels",
-      pane: { collapsed: null },
-      details: { arguments: { schema: emptyArguments, render: () => null }, result: labelsView },
-      compactCardExpands: expandsForRejectedArguments(emptyArguments),
-      offersCardDecisionButtons: (args) => emptyArguments.safeParse(args).success,
-    },
-  ],
+export const labelRenderers: readonly GmailRenderer[] = [
+  ["labels_list", settingsList(labelsView)],
   [
     "labels_get",
     {
-      fallbackLabel: "Read Gmail label",
       pane: { collapsed: getLabelPreview, opened: getLabelPreview },
       call: getLabelCall,
       details: { arguments: getLabelPreview, result: defineResultPreview(labelResult, LabelCard) },
@@ -211,7 +210,6 @@ export const labelRenderers: ReadonlyMap<string, ActionPresentation> = new Map<s
   [
     "labels_create",
     {
-      fallbackLabel: "Create Gmail label",
       pane: { collapsed: createLabelPreview },
       details: {
         arguments: createLabelPreview,
@@ -229,7 +227,6 @@ export const labelRenderers: ReadonlyMap<string, ActionPresentation> = new Map<s
   [
     "labels_patch",
     {
-      fallbackLabel: "Update Gmail label",
       call: defineCallPreview(patchArguments, labelResult, PatchLabelCall),
       pane: { collapsed: patchLabelPreview, opened: patchLabelPreview },
       details: { arguments: patchLabelPreview, result: defineResultPreview(labelResult, LabelCard) },
@@ -238,9 +235,8 @@ export const labelRenderers: ReadonlyMap<string, ActionPresentation> = new Map<s
   [
     "labels_delete",
     {
-      fallbackLabel: "Delete Gmail label",
       pane: { collapsed: deleteLabelPreview, opened: deleteLabelPreview },
       details: { arguments: deleteLabelPreview, emptyResult: <Text size="sm">Label deleted.</Text> },
     },
   ],
-]);
+];

@@ -151,7 +151,7 @@ fn provider_reexport_backedge_declines_fresh_result_refinement() {
 
 fn assert_named_factory_cut(conditional_identity_helper: bool, write_second_metadata: bool) {
     let second_write = if write_second_metadata {
-        "second.displayName = 'second';\n"
+        "second.label = 'second';\n"
     } else {
         ""
     };
@@ -166,17 +166,14 @@ fn assert_named_factory_cut(conditional_identity_helper: bool, write_second_meta
         "return wrap(callback);"
     };
     let writes = if write_second_metadata {
-        vec![
-            "callback.displayName = 'callback';",
-            "second.displayName = 'second';",
-        ]
+        vec!["callback.label = 'callback';", "second.label = 'second';"]
     } else {
-        vec!["callback.displayName = 'callback';"]
+        vec!["callback.label = 'callback';"]
     };
     let source = format!(
         "import {{ factory, api }} from './peer.js';\n\
          function callback() {{ return 0; }}\n\
-         callback.displayName = 'callback';\n\
+         callback.label = 'callback';\n\
          const first = factory(() => later);\n\
          const second = factory(callback);\n\
          {second_write}\

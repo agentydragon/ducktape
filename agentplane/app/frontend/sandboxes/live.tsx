@@ -105,9 +105,7 @@ export function useEnvironmentWatch(target: EnvironmentTarget | undefined): {
   const identity = namespace && name && uid ? `${namespace}\0${name}\0${uid}` : null;
   const follow = useMemo(() => {
     if (identity === null) return null;
-    const url =
-      `/upstream/environments/v1/environments/${encodeURIComponent(namespace!)}/${encodeURIComponent(name!)}:watch` +
-      `?target.uid=${encodeURIComponent(uid!)}`;
+    const url = `/upstream/environments/v1/environment-uids/${encodeURIComponent(uid!)}:watch`;
     return (handlers: ValueWatchHandlers<EnvironmentDescriptor>) =>
       followWatch(url, {
         onOpen: handlers.onOpen,

@@ -12,7 +12,7 @@ function total(options) {
   return sum;
 }
 async function scaled(value) {
-  await null;
+  if (value) await null;
   return value * scale + offset;
 }
 function* steps(count) {

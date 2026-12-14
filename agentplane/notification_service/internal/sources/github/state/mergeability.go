@@ -17,27 +17,15 @@ import (
 // or an invalidating event obtains a new observation.
 var mergeabilityRetries = [...]time.Duration{5 * time.Second, 15 * time.Second, 45 * time.Second, time.Minute}
 
-// observePullRequest runs under the subject lease and access fences checked by CompleteSubject. Its event and
+// observePullRequest runs under the subject lease and access fence checked by CompleteSubject. Its event and
 // observation commit together; mailbox fan-out can retry independently without losing a transition.
-func observePullRequest(ctx context.Context, tx transaction.Tx, subject SubjectKey, fences []AccessFence, observation githubmodel.PullRequestObservation, at time.Time, changed *bool) error {
-	if subject.Kind != "pull_request" || len(fences) == 0 {
-		return errors.New("a pull request observation needs its subject and repository access fence")
+func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction.Tx, subject SubjectKey, access AccessKey, observation githubmodel.PullRequestObservation, at time.Time, changed *bool) error {
+	if subject.Kind != "pull_request" {
+		return errors.New("a pull request observation requires a pull request subject")
 	}
 	number, err := strconv.ParseInt(subject.Key, 10, 64)
 	if err != nil {
 		return err
-	}
-	var access AccessKey
-	foundAccess := false
-	for _, fence := range fences {
-		if fence.Key.RepositoryID == subject.RepositoryID {
-			access = fence.Key
-			foundAccess = true
-			break
-		}
-	}
-	if !foundAccess {
-		return errors.New("pull request observation access does not match its repository")
 	}
 	if err := observation.Validate(); err != nil {
 		return err
@@ -58,7 +46,7 @@ func observePullRequest(ctx context.Context, tx transaction.Tx, subject SubjectK
 		baseRef string
 	}
 	previousLifecycleFound := false
-	err = tx.QueryRowContext(ctx, `SELECT payload->>'state', payload->>'headSha', payload->>'baseRef'
+	err = tx.QueryRowContext(ctx, `SELECT pr_state, head_sha, base_ref
 		FROM github_pr_state_current WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3
 			AND pull_request_number = $4 AND event = 'pull_request' AND entity_id = $4`,
 		access.AppID, access.InstallationID, subject.RepositoryID, number).
@@ -132,15 +120,20 @@ func observePullRequest(ctx context.Context, tx transaction.Tx, subject SubjectK
 			return err
 		}
 	}
-	lifecycleChanged, err := observeGitHubPRLifecycle(ctx, tx, access.AppID, access.InstallationID,
+	lifecycle, err := observeGitHubPRLifecycle(ctx, tx, access.AppID, access.InstallationID,
 		subject.RepositoryID, githubmodel.PRLifecycleObservation{
 			PullRequestNumber: number, State: observation.State, HeadSHA: observation.HeadSHA,
 			BaseRef: observation.BaseRef, Action: lifecycleAction,
-		}, at)
+		}, at, 0)
 	if err != nil {
 		return err
 	}
-	*changed = *changed || lifecycleChanged
+	if lease.pendingThrough > 0 {
+		if err := lease.markPRPoll(ctx, tx, access.AppID, access.InstallationID, subject, githubmodel.EventPullRequest, []int64{number}); err != nil {
+			return err
+		}
+	}
+	*changed = *changed || lifecycle.changed
 	if recheckAt != nil {
 		_, err := tx.ExecContext(ctx, `UPDATE github_subject SET next_attempt = $4
 			WHERE repository_id = $1 AND kind = $2 AND subject_key = $3`,
@@ -205,7 +198,7 @@ func invalidateChangedSubjects(ctx context.Context, tx transaction.Tx, ingest In
 					}
 				}
 			}
-		case subject.Kind == "branch" && (ingest.Event == string(githubmodel.EventPush) || ingest.Event == string(githubmodel.EventCreate) || ingest.Event == string(githubmodel.EventDelete)):
+		case subject.Kind == "branch" && githubmodel.EventName(ingest.Event).IsRef():
 			// Ref events also invalidate the branch's own current-head read. Preserve an existing error
 			// backoff; periodic repair remains responsible for webhooks that never arrive.
 			if _, err := tx.ExecContext(ctx, `UPDATE github_subject SET generation = generation + 1, last_success_at = NULL,

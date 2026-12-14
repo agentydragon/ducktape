@@ -81,7 +81,13 @@ class HistoryService(Construct):
             writer_namespaces=frozenset((env.namespace,)),
             sampler_service_actor=CENTRAL_SAMPLER_URI,
             settle_deltas=env.settle_deltas,
+            commit_entry_limit=env.history_commit_entry_limit,
+            commit_byte_limit=env.history_commit_byte_limit,
+            frame_queue_limit=env.history_frame_queue_limit,
             event_block_writes=env.history_event_block_writes,
+            http_body_retention=env.history_http_body_retention,
+            http_body_gc_batch_size=env.history_http_body_gc_batch_size,
+            http_body_gc_interval_s=env.history_http_body_gc_interval_s,
         )
         service_delegation = (
             ServiceDelegation(actors=(ServiceDelegator(spiffe_id=ACTIONS_URI),), methods=_HISTORY_READ_METHODS)

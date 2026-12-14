@@ -242,6 +242,28 @@ async def test_sandbox_list_delete_shows_identity_cleanup(view: VisualPage, app:
     await view.capture(target=dialog)
 
 
+async def test_sandbox_delete_requires_closed_sessions(view: VisualPage, app: AgentplaneFixture) -> None:
+    session_id = "11454df8-b8fd-4d4f-b6ee-dbf0e1b25aa5"
+    await app.add_session(
+        {
+            "sessionId": session_id,
+            "placement": {
+                "centralSamplerV1": {
+                    "executorEnvironment": {"name": "suspended-sandbox", "uid": "0f9c1d2e-0000-4000-8000-00000000e5f6"}
+                }
+            },
+            "status": {"admission": "ADMISSION_OPEN"},
+        }
+    )
+    await app.mount_app("/sandboxes/suspended-sandbox")
+    await view.page.get_by_role("button", name="More Sandbox actions").click()
+    await view.page.get_by_role("menuitem", name="Delete").click()
+    dialog = view.page.get_by_role("dialog", name="Delete suspended-sandbox?")
+    await expect(dialog.get_by_role("link", name=session_id)).to_be_visible()
+    await expect(dialog.get_by_role("button", name="Delete", exact=True)).to_be_disabled()
+    await view.capture(target=dialog)
+
+
 async def test_sandbox_delete_refuses_referenced_identity_cleanup(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.bind_sandbox_identity("suspended-sandbox", "referenced-identity")
     await app.mount_app("/sandboxes/suspended-sandbox")

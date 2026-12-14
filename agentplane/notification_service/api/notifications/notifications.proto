@@ -160,7 +160,8 @@ message ActionsSource {
 // subscription was created are not delivered. A subscriber joining an already-conflicted pull request may receive
 // a snapshot of a cached current observation made before creation; this is not replay of transition history.
 message GitHubSource {
-  // `owner/name`, at most 200 characters.
+  // `owner/name`, at most 200 characters. All events and repairs stay in this repository.
+  // For a PR this is the base repository, even when the head comes from another repository.
   string repository = 1;
   GitHubSubject subject = 2;
   // Which events and actions to deliver, at most 32 filters. Empty selects the subject's defaults: an issue's
@@ -293,7 +294,7 @@ enum SourceFailureKind {
 // belongs here once, not copied into each subscription. A cancelled subscription can still show observations
 // kept for another subscriber.
 message GitHubStatus {
-  // The App, installation and repository grants that cover the subscription.
+  // The access observation for the subscription's bound App, installation and repository.
   repeated GitHubAccessStatus access = 1;
   GitHubSubjectStatus subject = 2;
   // Independent current check-run and commit-status refresh states for this subject and installation.
@@ -301,6 +302,9 @@ message GitHubStatus {
   GitHubRefreshStatus commit_statuses = 4;
   // Current review refresh state for this pull request and installation.
   GitHubRefreshStatus reviews = 5;
+  // Conversation comments and inline review comments have separate API reads and backoff.
+  GitHubRefreshStatus issue_comments = 6;
+  GitHubRefreshStatus review_comments = 7;
 }
 
 // The refresh state of one category of current GitHub observations.

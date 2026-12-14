@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -520,6 +521,91 @@ func TestAnthropicRetryableHTTPStatusesCarryRetryAfter(t *testing.T) {
 	var known *protocol.KnownFailureError
 	if !errors.As(err, &known) {
 		t.Fatalf("HTTP 400 error=%v, want a permanent provider rejection", err)
+	}
+}
+
+type observedProviderEvidence struct {
+	providertest.EvidenceRecorder
+	observations []*eventpb.Event
+	payloads     []protocol.ProviderEvidence
+}
+
+func (r *observedProviderEvidence) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
+	records = next.AppendTo(records)
+	for _, record := range records {
+		r.observations = append(r.observations, record.Observations...)
+		r.payloads = append(r.payloads, record.Payload)
+	}
+	return r.EvidenceRecorder.RecordBatch(ctx, records, nil)
+}
+
+func TestAnthropicCanOmitRawHTTPBodyCapture(t *testing.T) {
+	const stream = "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_capture\",\"role\":\"assistant\",\"content\":[],\"usage\":{\"input_tokens\":1}}}\n\n" +
+		"data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n" +
+		"data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"parsed\"}}\n\n" +
+		"data: {\"type\":\"content_block_stop\",\"index\":0}\n\n" +
+		"data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n" +
+		"data: {\"type\":\"message_stop\"}\n\n"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("content-type", "text/event-stream")
+		_, _ = io.WriteString(w, stream)
+	}))
+	defer server.Close()
+
+	recorder := &observedProviderEvidence{}
+	response, err := Sample(t.Context(), server.Client(), server.URL, "fixture-key", testConfig(), []byte(`{}`), recorder, false,
+		protocol.ProviderHooks{OmitHTTPBodyCapture: true})
+	if err != nil || response == nil {
+		t.Fatalf("response=%+v error=%v", response, err)
+	}
+	if !recorder.HeadRecorded || len(recorder.Wire) != 0 || recorder.SemanticProgress == 0 {
+		t.Fatalf("head=%t wire=%q semantic progress=%d", recorder.HeadRecorded, recorder.Wire, recorder.SemanticProgress)
+	}
+	if !strings.Contains(string(response.Message), "parsed") || !slices.ContainsFunc(recorder.observations, func(event *eventpb.Event) bool { return event.GetTextDelta().GetText() == "parsed" }) {
+		t.Fatalf("native response or observations were lost: response=%s observations=%v", response.Message, recorder.observations)
+	}
+	for _, payload := range recorder.payloads {
+		if _, ok := payload.(protocol.WireBytes); ok {
+			t.Fatal("raw provider bytes were persisted despite OmitHTTPBodyCapture")
+		}
+	}
+}
+
+func TestAnthropicHTTPErrorEvidenceDoesNotDuplicateBody(t *testing.T) {
+	const body = "malformed private provider diagnostic"
+	for _, omitCapture := range []bool{false, true} {
+		t.Run(map[bool]string{false: "capture", true: "omit_capture"}[omitCapture], func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("request-id", "req_anthropic_fixture")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, body)
+			}))
+			defer server.Close()
+
+			recorder := &providertest.EvidenceRecorder{}
+			_, err := Sample(t.Context(), server.Client(), server.URL, "fixture-key", testConfig(), []byte(`{}`), recorder, false,
+				protocol.ProviderHooks{OmitHTTPBodyCapture: omitCapture})
+			var known *protocol.KnownFailureError
+			if !errors.As(err, &known) {
+				t.Fatalf("HTTP 400 error=%v, want known provider failure", err)
+			}
+			encoded := string(wiretest.MustMarshalJSON(t, known.Evidence))
+			for _, expected := range []string{`"category":"provider_http_error"`, `"http_status":400`, `"provider_request_id":"req_anthropic_fixture"`} {
+				if !strings.Contains(encoded, expected) {
+					t.Fatalf("provider error evidence %s missing %s", encoded, expected)
+				}
+			}
+			if strings.Contains(encoded, body) || strings.Contains(encoded, `"body"`) {
+				t.Fatalf("provider error evidence duplicated raw response body: %s", encoded)
+			}
+			wantWire := body
+			if omitCapture {
+				wantWire = ""
+			}
+			if string(recorder.Wire) != wantWire || !recorder.HeadRecorded {
+				t.Fatalf("wire=%q head=%t, want wire=%q and durable response head", recorder.Wire, recorder.HeadRecorded, wantWire)
+			}
+		})
 	}
 }
 

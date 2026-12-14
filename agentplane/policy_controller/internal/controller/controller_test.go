@@ -2,6 +2,7 @@ package policycontroller
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -51,8 +52,9 @@ func newReconciler(t *testing.T, expiresAt *metav1.Time, clusterRoles ...string)
 		&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: subjectNamespace, Name: "test-account", UID: "uid-account"}},
 	}
 	store := openControllerStore(t)
-	insertPolicy(t, store, testPolicySet("test-diagnostics", []string{"test-team-a", "test-team-b"}, true))
-	binding := testPolicyBinding("test-grant", "test-account", "test-diagnostics")
+	set := testPolicySet("test-diagnostics", []string{"test-team-a", "test-team-b"}, true)
+	insertPolicy(t, store, set)
+	binding := testPolicyBinding("test-grant", "test-account", set)
 	binding.Spec.ExpiresAt = expiresAt
 	insertPolicy(t, store, binding)
 
@@ -352,11 +354,79 @@ func TestMissingRoleIsReportedAndLeftUnbound(t *testing.T) {
 	}
 }
 
+func TestMissingSetPinRevokesNativeGrants(t *testing.T) {
+	r, c := newReconciler(t, nil, namespaceReader, nodeReader)
+	reconcileOnce(t, r)
+	if got := nativeScopes(t, c); !maps.Equal(got, granted) {
+		t.Fatalf("initial natives = %v", got)
+	}
+	var binding policyapi.PolicyBinding
+	readStoredPolicy(t, r.Policies, grantRequest.Name, &binding)
+	binding.Spec.PolicySetRefs[0].UID = ""
+	updateStoredPolicy(t, r.Policies, &binding)
+	reconcileOnce(t, r)
+	if got := condition(t, r); got.Reason != policyapi.PolicySetUnavailable {
+		t.Fatalf("condition = %+v", got)
+	}
+	if got := nativeScopes(t, c); len(got) != 0 {
+		t.Fatalf("natives after pin removal = %v", got)
+	}
+}
+
+func TestLegacyMapAloneRevokesNativeGrants(t *testing.T) {
+	r, c := newReconciler(t, nil, namespaceReader, nodeReader)
+	reconcileOnce(t, r)
+	if got := nativeScopes(t, c); !maps.Equal(got, granted) {
+		t.Fatalf("initial natives = %v", got)
+	}
+
+	var set policyapi.PolicySet
+	readStoredPolicy(t, r.Policies, "test-diagnostics", &set)
+	record, err := r.Policies.Policy(context.Background(), identitystore.Binding, grantRequest.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(record.Object, &object); err != nil {
+		t.Fatal(err)
+	}
+	var spec map[string]json.RawMessage
+	if err := json.Unmarshal(object["spec"], &spec); err != nil {
+		t.Fatal(err)
+	}
+	delete(spec, "policySetRefs")
+	spec["policySets"], err = json.Marshal([]string{set.Name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec["policySetUids"], err = json.Marshal(map[string]string{set.Name: string(set.UID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	object["spec"], err = json.Marshal(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyOnly, err := json.Marshal(object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updateStoredPolicyJSON(t, r.Policies, identitystore.Binding, grantRequest.Name, legacyOnly)
+
+	reconcileOnce(t, r)
+	if got := condition(t, r); got.Reason != policyapi.PolicySetUnavailable {
+		t.Fatalf("condition = %+v", got)
+	}
+	if got := nativeScopes(t, c); len(got) != 0 {
+		t.Fatalf("legacy map granted access: %v", got)
+	}
+}
+
 func TestMissingSetIsReportedAndTheRestStillGrant(t *testing.T) {
 	r, c := newReconciler(t, nil, namespaceReader, nodeReader)
 	var binding policyapi.PolicyBinding
 	readStoredPolicy(t, r.Policies, grantRequest.Name, &binding)
-	binding.Spec.PolicySets = append([]string{"test-absent"}, binding.Spec.PolicySets...)
+	binding.Spec.PolicySetRefs = append([]policyapi.SetReference{{Name: "test-absent"}}, binding.Spec.PolicySetRefs...)
 	updateStoredPolicy(t, r.Policies, &binding)
 	reconcileOnce(t, r)
 	if got := condition(t, r); got.Reason != "PolicySetUnavailable" {
@@ -407,7 +477,7 @@ func TestIdentityBindingWithoutKubernetesRulesIsReady(t *testing.T) {
 			readStoredPolicy(t, r.Policies, grantRequest.Name, &binding)
 			binding.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "test-agent"}}
 			if missing {
-				binding.Spec.PolicySets = append(binding.Spec.PolicySets, "missing")
+				binding.Spec.PolicySetRefs = append(binding.Spec.PolicySetRefs, policyapi.SetReference{Name: "missing"})
 			}
 			updateStoredPolicy(t, r.Policies, &binding)
 			reconcileOnce(t, r)

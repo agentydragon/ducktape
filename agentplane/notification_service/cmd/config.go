@@ -21,13 +21,18 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 )
 
-const settingPrefix = "AGENTPLANE_NOTIFICATIONS_"
+const (
+	settingPrefix        = "AGENTPLANE_NOTIFICATIONS_"
+	databaseURLSecretEnv = settingPrefix + "DATABASE_URL"
+)
 
 // config is the Notification Service's deployment contract. Static settings come only from the YAML file named by
 // AGENTPLANE_NOTIFICATIONS_CONFIG_FILE. The database URL, GitHub private key and webhook secret are narrow runtime
 // Secret inputs read explicitly from their existing environment keys after static settings are decoded.
 type config struct {
-	DatabaseURL string `mapstructure:"-"`
+	DiscoverDispatcherWatches bool   `mapstructure:"discover_dispatcher_watches"`
+	DispatcherSubscriptions   bool   `mapstructure:"dispatcher_subscriptions"`
+	DatabaseURL               string `mapstructure:"-"`
 	// Namespace is the workload credential, Identity and destination Sandbox namespace.
 	Namespace       string `mapstructure:"namespace"`
 	SourceWorkers   int    `mapstructure:"source_workers"`
@@ -151,7 +156,7 @@ func loadConfig() (config, error) {
 		c.GitHub.Retention.PayloadHours = nil
 	}
 	// Only these runtime credentials are read from environment variables; static settings never consult the process environment.
-	c.DatabaseURL = os.Getenv(settingPrefix + "DATABASE_URL")
+	c.DatabaseURL = os.Getenv(databaseURLSecretEnv)
 	c.GitHub.PrivateKey = os.Getenv(settingPrefix + "GITHUB__PRIVATE_KEY")
 	c.GitHub.WebhookSecret = os.Getenv(settingPrefix + "GITHUB__WEBHOOK_SECRET")
 	if err := c.validate(); err != nil {

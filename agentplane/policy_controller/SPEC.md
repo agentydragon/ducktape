@@ -3,8 +3,7 @@
 Grants ServiceAccounts access by named, reusable sets, so a person chooses "basic cluster
 diagnostics" rather than hundreds of per-namespace RoleBindings. It owns `PolicyBinding` expiry for
 every rule type, and reads the Kubernetes rules of PostgreSQL `PolicySet` records,
-`ServiceAccountGrant` and
-`KubernetesRoleSet`, and of `ManagedServiceAccount`.
+`ServiceAccountGrant` and `KubernetesRoleSet`.
 
 ## Settings
 
@@ -25,7 +24,7 @@ mode these checks return `UNAVAILABLE` if it is not configured.
 PolicyBinding readers filter expired bindings at their deadline. The Policy Controller removes
 expired bindings and reconciles their native effects.
 
-For ManagedServiceAccount and ServiceAccountGrant the service records expiry in PostgreSQL in a
+For ServiceAccountGrant the service records expiry in PostgreSQL in a
 loop that does not wait for Kubernetes requests. In Kubernetes mode, the leader runs that loop. A successful Delete RPC also records intent to remove the exact UID.
 Pending removal reserves the name, excludes the record from new realization, and remains visible
 on Get as `removal_requested_at`. The same rules apply to explicit KubernetesRoleSet deletion.
@@ -44,20 +43,33 @@ An edit that omits a UID preserves the existing pin for that name. To adopt a re
 submit its UID explicitly. Retrying a keyed create returns the original record.
 
 A missing Identity rejects the write. A missing set gets the all-zero UUID and grants
-nothing, even if a set later appears under that name. This differs from an absent UID
-on a legacy record, which readers temporarily resolve by name.
+nothing, even if a set later appears under that name. A missing or empty stored UID
+also grants nothing. An unrelated edit cannot turn a missing pin into authority over a
+same-named replacement. Supply a live UID explicitly to repair the reference.
 
-Deploy readers before writers. Pause target deletion and name reuse during the overlap.
-Once all old writers have drained, backfill legacy records and verify that no references
-lack UIDs. Then remove name-only resolution and redundant stored names in follow-up
-changes. Names remain useful for input and display.
+Complete the [migration 20 backfill](README.md#policy-reference-uid-backfill) before
+rolling out readers that require pins. A matching ownership label cannot substitute
+for an Identity subject UID.
+
+PolicyBindings carry ordered `policySetRefs` and ServiceAccountGrants carry ordered
+`roleSetRefs`. Each entry pairs a display name with the exact target UID. Supply a
+name alone on creation to resolve it under the writer lock. On edit, an
+omitted UID preserves the previous pin for that name. Conflicting pins for the same
+name are invalid. A stored binding or grant without direct references grants
+nothing. Repair requires explicit UIDs.
+
+PolicyService uses field 5 for ordered references and reserves former fields 2
+and 4. Crossplane declarations can still specify names and lookup policy. Follow
+the [rollout checks](README.md#retiring-the-old-set-fields) before switching writers.
 
 ## Grants
 
 - A `PolicyBinding` in the controller's policy namespace grants by existing: creating one allows,
-  deleting one takes that back. It names one ServiceAccount, which must live in one of
-  the controller's subject namespaces, or one `Identity`, and `PolicySet` names in its own
-  namespace. An Identity binding selecting no Kubernetes rules reports `KubernetesReady=True`
+  deleting one takes that back. PolicyService requires one Identity subject on creates,
+  updates and launcher grants. It pins that Identity and the selected PolicySets in the
+  policy namespace by UID. Existing ServiceAccount bindings remain readable and continue
+  to reconcile until deleted or expired.
+  An Identity binding selecting no Kubernetes rules reports `KubernetesReady=True`
   with zero native bindings. Selecting Kubernetes rules for an Identity reports
   `SubjectNotServiceAccount`: an identity reaches Kubernetes only by acting as an account a
   `ServiceAccountGrant` provisions.
@@ -171,11 +183,11 @@ which denies the methods.
 references in order. The first nonempty group returns `FAILED_PRECONDITION` with
 `PreconditionFailure` details.
 
-| Blocking reference                                                          | Violation type                                      | Subject                                       |
-| --------------------------------------------------------------------------- | --------------------------------------------------- | --------------------------------------------- |
-| Claim on this UID                                                           | `SandboxClaim`, `SessionClaim` or `ConnectionClaim` | Claim key (first 100 ordered by kind and key) |
-| Unrevoked workload registration naming the Identity with no UID or this UID | `WorkloadCredential`                                | `namespace/name`                              |
-| PolicyBinding referencing this UID that the Identity does not own           | `PolicyBinding`                                     | Binding name                                  |
+| Blocking reference                                                | Violation type                                      | Subject                                       |
+| ----------------------------------------------------------------- | --------------------------------------------------- | --------------------------------------------- |
+| Claim on this UID                                                 | `SandboxClaim`, `SessionClaim` or `ConnectionClaim` | Claim key (first 100 ordered by kind and key) |
+| Unrevoked workload registration pinned to this UID                | `WorkloadCredential`                                | `namespace/name`                              |
+| PolicyBinding referencing this UID that the Identity does not own | `PolicyBinding`                                     | Binding name                                  |
 
 `validate_only` checks the same references without changing the catalog or reserving the result.
 On success a real delete removes the Identity's own grants and tombstones the Identity together.
@@ -183,7 +195,7 @@ A registration pinned to another UID does not block deletion.
 
 ## Kubernetes account intent
 
-PolicyService's Get/Create/Update/Delete methods for ManagedServiceAccount, ServiceAccountGrant and
+PolicyService's Get/Create/Update/Delete methods for ServiceAccountGrant and
 KubernetesRoleSet use PostgreSQL only. `reader_services` admits read callers and
 `policy_manager_services` admits mutations. Staging only authorizes the Crossplane provider SVID
 to manage this catalog. Creates can use a caller-scoped idempotency key; updates and deletion
@@ -197,20 +209,11 @@ ServiceAccount UID and labels grants by PostgreSQL record UID, subject UID and s
 do not block the remaining valid ones. A role set pending removal stops contributing to all
 grants; its record is retained until the worker completes a grant sweep without outstanding cleanup.
 
-A ManagedServiceAccount creates a ServiceAccount in the accounts namespace and records its UID.
-The worker also keeps an EgressCredential and a PolicySet named `k8s-account-<name>`. The
-credential uses the Kubernetes ServiceAccount source and a Bearer token target; the set has one
-cluster-internal egress rule for the local API server. Existing PolicyBindings can grant use of
-that set. The native effects are explicitly reconciled by the worker, without a Kubernetes
-ownerReference to database intent. A validating admission policy limits the controller's credential
-writes and prevents taking over a static or foreign credential. The worker never adopts a
-same-named ServiceAccount, EgressCredential or PolicySet belonging to another owner.
-
-On removal the worker withdraws the PolicySet and deletes the credential, ServiceAccount and
-controller-owned native bindings for that account incarnation. Revocation needs to remove the
-bindings: RBAC matches by name and impersonation does not require a ServiceAccount object.
-Per-grant cleanup is independent: a name-based ServiceAccountGrant can bind a later account of
-the same name if it still expresses active intent. No legacy owner references or UIDs are imported.
+The controller reads existing ServiceAccounts. The [standing account chart](../../cluster/cdk8s/agentplane/kubernetes_accounts.py)
+declares the ServiceAccount, EgressCredential, PolicySet and grant independently. Grant expiry
+removes the grant's native bindings and leaves the account intact. RBAC matches by name, so a
+live grant can bind a replacement ServiceAccount. Deleting an account alone does not revoke
+impersonation. Remove its grants and access to its credential when retiring the account.
 
 ## Workload credentials
 

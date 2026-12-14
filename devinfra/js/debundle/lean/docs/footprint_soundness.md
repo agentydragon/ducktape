@@ -12,7 +12,7 @@ accesses and updates attributed to its statements. Disjoint certified footprints
 then justify commutation, and commutation justifies a valid reordered split.
 
 The first implementation checks the actual summaries supplied by `Effects.footprints`
-after conversion to an `EsmSplit.Bundle`. It may reject a summary. Its theorem
+after conversion to `EsmSplit.UnitSummaries`. It may reject a summary. Its theorem
 says that every accepted summary covers the supported statement's behavior; it
 does not say that every invocation of Effects produces an acceptable summary.
 Overestimated reads, writes, or effects are conservative.
@@ -57,9 +57,8 @@ and justify commutation when writes are disjoint from the other operation's read
 and writes. Linking must connect distinct names to distinct concrete binding cells.
 
 The abstract/concrete connection for this fragment is `bindingAddresses env names`:
-an abstract binding name denotes the cell found by `env.vars.lookup`. The
-`BindingSummary.readCells` and `writeCells` predicates lift name sets through that
-lookup. `declareTops_bundleEnv_injective` proves that distinct names in the linked
+an abstract binding name denotes the cell found by `env.vars.lookup`.
+`declareTops_bundleEnv_injective` proves that distinct names in the linked
 bundle scope cannot alias a cell; it uses the actual allocation trace, including
 when the initial store is nonempty. Imported aliases are not assumed injective.
 
@@ -84,21 +83,15 @@ writes against `(B.stmt i).defs ++ (B.stmt i).writes`, and reject incorrect hois
 labels for active statements. Existing scope and `AssignsHome` checks remain
 necessary: moving an assignment must not turn its target into an immutable import.
 
-The executable path is `bindingCertificate` → `bindingMayMove` →
-`certifiedMovesOk`. The checker caches per-statement certificates and read sets.
-`bindingMayMove_sound` connects accepted summaries to semantic commutation using
-`Stmt.bindingFootprint` and `declareTops_bundleEnv_injective`;
-`moves_preserve_of_certifiedMovesOk` supplies the whole-program result.
-
 ## Current proof inventory
 
-| Rule family                                                                                         | Existing proof                                               | Remaining footprint obligation                                                   |
-| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| Inert statements, allocation-only declarations, and fixed-key field-free plain classes              | CoreJS locality and syntax-based commutation                 | Certifying the corresponding Effects output                                      |
-| Binding reads, initialization, assignment, sequencing, value operations and conditional expressions | `BindingFootprint`, `BindingMoves`, checked actual summaries | Producer completeness; abrupt-execution equivalence                              |
-| Opaque binding and own-key requests                                                                 | Reachability envelope and request framing                    | Analyzer-state correspondence, other requests, and whole-conversation invariants |
-| Objects, closures, control flow, classes                                                            | CoreJS semantics and selected locality results               | Soundness of the corresponding Effects summaries                                 |
-| Intrinsics and unknown-code fallback                                                                | Handwritten and generated regression coverage                | Per-rule semantic contracts and conservative fallback proofs                     |
+| Rule family                                                                                         | Existing proof                                     | Remaining footprint obligation                                                                |
+| --------------------------------------------------------------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Inert statements, allocation-only declarations, and fixed-key field-free plain classes              | CoreJS locality and syntax-based commutation       | Certifying the corresponding Effects output                                                   |
+| Binding reads, initialization, assignment, sequencing, value operations and conditional expressions | `CellFootprint`, `declareTops_bundleEnv_injective` | An executable checker on the graph route; producer completeness; abrupt-execution equivalence |
+| Opaque binding and own-key requests                                                                 | Reachability envelope and request framing          | Analyzer-state correspondence, other requests, and whole-conversation invariants              |
+| Objects, closures, control flow, classes                                                            | CoreJS semantics and selected locality results     | Soundness of the corresponding Effects summaries                                              |
+| Intrinsics and unknown-code fallback                                                                | Handwritten and generated regression coverage      | Per-rule semantic contracts and conservative fallback proofs                                  |
 
 The [`model` coverage matrix](../model/README.md) and
 [`effects` tests](../effects/README.md) describe executable evidence.

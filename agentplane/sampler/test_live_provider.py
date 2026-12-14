@@ -63,7 +63,7 @@ async def test_agent_runs_a_nested_command_and_continues(
     request.spec.model = model
     request.spec.reasoning_effort = EFFORT
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         first = await submit(
             stub,
             request.session_id,

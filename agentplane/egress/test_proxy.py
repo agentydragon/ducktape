@@ -461,14 +461,15 @@ async def seed(server: KubernetesApiServer, policy: PolicyController) -> SeededS
             },
         )
         await manager.create_policy_binding(
-            BINDING, {"subject": {"identity": {"name": SUBJECT_A}}, "policySets": [_CONTRACT_CREDENTIAL]}
+            BINDING, {"subject": {"identity": {"name": SUBJECT_A}}, "policySetRefs": [{"name": _CONTRACT_CREDENTIAL}]}
         )
         await manager.create_policy_set(
             "sandbox-b-private-policy",
             {"rules": [{"type": "egress", "hosts": [UPSTREAM_HOST], "paths": ["/private-b-only"]}]},
         )
         await manager.create_policy_binding(
-            BINDING_B, {"subject": {"identity": {"name": SUBJECT_B}}, "policySets": ["sandbox-b-private-policy"]}
+            BINDING_B,
+            {"subject": {"identity": {"name": SUBJECT_B}}, "policySetRefs": [{"name": "sandbox-b-private-policy"}]},
         )
     assert policy.sandbox_records is not None
     identity_uid = identities[SUBJECT_A].identity.uid
@@ -727,7 +728,7 @@ async def test_postgres_uses_secret_for_the_matching_role_and_database_through_s
                     },
                 )
                 await manager.create_policy_binding(
-                    binding, {"subject": {"identity": {"name": SUBJECT_A}}, "policySets": [policy_set]}
+                    binding, {"subject": {"identity": {"name": SUBJECT_A}}, "policySetRefs": [{"name": policy_set}]}
                 )
 
             client_ca = write_ca(egress.interception_ca, egress.tmp_path, "postgres-client")[0]

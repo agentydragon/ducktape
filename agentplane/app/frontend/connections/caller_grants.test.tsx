@@ -53,7 +53,10 @@ it("shows missing referenced sets", async () => {
   const binding = create(PolicyBindingSchema, {
     identity: { namespace: "policies", name: "grant", uid: "1" },
     subjectIdentityUid: "caller-uid",
-    spec: { subject: { identity: { name: "caller", uid: "caller-uid" } }, policySets: ["removed"] },
+    spec: {
+      subject: { identity: { name: "caller", uid: "caller-uid" } },
+      policySetRefs: [{ name: "removed", uid: "removed-uid" }],
+    },
   });
   watch.mockReturnValue({ resources: { bindings: [binding], sets: [] }, error: null });
   await render();
@@ -77,7 +80,10 @@ it("closes policy set details before Settings when Escape is pressed", async () 
   const binding = create(PolicyBindingSchema, {
     identity: { namespace: "policies", name: "grant", uid: "1" },
     subjectIdentityUid: "caller-uid",
-    spec: { subject: { identity: { name: "caller", uid: "caller-uid" } }, policySets: ["shared"] },
+    spec: {
+      subject: { identity: { name: "caller", uid: "caller-uid" } },
+      policySetRefs: [{ name: "shared", uid: "set-1" }],
+    },
     egressDiagnostics: {
       resolvedSets: [{ identity: policySet.identity, generation: 1n, ruleIndices: [0] }],
     },
