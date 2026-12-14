@@ -304,10 +304,15 @@ async def _probe(
     cwd: str,
     workspace_dir: str,
     marker: str,
+    *,
+    initialize: bool = False,
 ) -> dict:
     state = "/state/storage-systest-state"
     workspace = f"{workspace_dir}/storage-systest-workspace"
-    source = f'set -eu\ntest "$(cat {state})" = {shlex.quote(marker)}\nsha256sum {state}\n'
+    source = "set -eu\n"
+    if initialize:
+        source += f"echo {shlex.quote(marker)} > {state}\necho {shlex.quote(marker)} > {workspace}\nsync\n"
+    source += f'test "$(cat {state})" = {shlex.quote(marker)}\nsha256sum {state}\n'
     source += f'test "$(cat {workspace})" = {shlex.quote(marker)}\nsha256sum {workspace}\n'
     if workspace_dir == "/workspace":
         # The Pod image declares awk/coreutils, but not util-linux's findmnt.
@@ -618,12 +623,8 @@ async def retained_volumes_survive_environment_deletion(cluster: Cluster, templa
 
         first_uid = ""
         for suffix in ("original", "replacement"):
-            # Only the first Environment can write the markers.
-            bootstrap = (
-                f"set -eu\necho {marker} > /state/storage-systest-state\necho {marker} > /workspace/storage-systest-workspace\nsync\n"
-                if not first_uid
-                else "true\n"
-            )
+            # The harness store pins the bootstrap script. Only the first session writes data.
+            bootstrap = "true\n"
             target = await environment.create_environment(
                 environment_service_pb2.CreateEnvironmentRequest(
                     name=f"{name}-{suffix}",
@@ -641,7 +642,14 @@ async def retained_volumes_survive_environment_deletion(cluster: Cluster, templa
                 await _condition(environment, target, "Bootstrapped", check_boot=None)
                 await check_reservation(target.uid)
                 await _probe(
-                    platform, target.name, target.uid, identity_ref(identity), "/workspace", "/workspace", marker
+                    platform,
+                    target.name,
+                    target.uid,
+                    identity_ref(identity),
+                    "/workspace",
+                    "/workspace",
+                    marker,
+                    initialize=suffix == "original",
                 )
             finally:
                 await _cleanup(cluster, environment, target, [], case="retained")
