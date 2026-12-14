@@ -600,15 +600,15 @@ theorem reachFrame_objectIdentity {r R cells A} (away : Away r R A) (arg : Val)
 
 theorem weakMapToStringEligible_put {r : Nat} (outside : 0 ≠ r) (s : State W)
     (H : Array Obj) (C : Array Binding) (this : Val) (args : List Val) :
-    weakMapToStringEligible (s.put r H C) this args = weakMapToStringEligible s this args := by
-  unfold weakMapToStringEligible
+    callableToStringEligible (s.put r H C) this args = callableToStringEligible s this args := by
+  unfold callableToStringEligible
   split
-  · rw [weakMapTag?_put outside]
+  · rw [functionTag?_put outside]
   · rfl
 
 theorem reachFrame_weakMapToString {r R cells A} (outside : 0 ≠ r) (this : Val) (args : List Val) :
-    ReachFrame G r R cells A (SafeVal A) (weakMapToString this args : M W Val) := by
-  unfold weakMapToString
+    ReachFrame G r R cells A (SafeVal A) (callableToString this args : M W Val) := by
+  unfold callableToString
   constructor
   · intro s H C _ _
     rw [weakMapToStringEligible_put outside]

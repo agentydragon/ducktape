@@ -2274,6 +2274,7 @@ lean_library(
         ":operations_graph",
         ":operations_graph_trace",
         ":operations_move",
+        ":operations_node_vm",
         ":operations_ordered_delivery",
         ":operations_reference",
         ":operations_registration_config",
@@ -2316,6 +2317,35 @@ lean_proof_test(
     modules = ["Operations.Reference"],
     required_theorems = ["EsmSplit.Approaches.Operations.nativeIteration_sealed"],
     deps = [":operations_reference"],
+)
+
+lean_library(
+    name = "operations_node_vm",
+    testonly = False,
+    srcs = ["Operations/NodeVm.lean"],
+    module_system = True,
+    deps = [
+        ":operations_reference",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_native_source",
+    ],
+)
+
+lean_library(
+    name = "operations_node_vm_source",
+    testonly = True,
+    srcs = ["Operations/NodeVmSource.lean"],
+    module_system = True,
+    deps = [
+        ":operations_node_vm",
+        "//devinfra/js/debundle/lean:corejs_native_source_call",
+    ],
+)
+
+lean_proof_test(
+    name = "node_vm_source_axioms_test",
+    modules = ["Operations.NodeVmSource"],
+    required_theorems = ["EsmSplit.Approaches.Operations.nodeVm_source_then_request"],
+    deps = [":operations_node_vm_source"],
 )
 
 executable_test(
