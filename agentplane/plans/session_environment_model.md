@@ -699,6 +699,11 @@ configuration is corrected by a new Session UUID; a future edit-and-retry operat
 design. Retained rejected Sessions may leave unused records, indefinitely for central Sessions under
 the current lifetime direction.
 
+Today a hosted Session starts in an existing Environment. If its `setup_script` fails,
+keep the failure visible for later inspection, even if the harness never becomes ready.
+For example, show which Session attempted setup, the exit status and relevant output.
+This diagnostic requirement does not imply support for retrying setup in place.
+
 **Setup and environment wake are explicit policy questions:** the operator suspects today's
 Session `setup_script` belongs to the Environment instead. Decide its owner, possible attachment or
 workspace scope, explicit authority, readiness/failure and no-replay behavior under
