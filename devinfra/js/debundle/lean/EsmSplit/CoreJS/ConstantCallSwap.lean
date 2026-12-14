@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.CalleeReadPrefix
 public import EsmSplit.CoreJS.CellFootprint
 public import EsmSplit.CoreJS.IndepSwap
 public import EsmSplit.CoreJS.LinkedPivotReads
@@ -146,12 +147,8 @@ theorem calleeAfterPrefix {src fn : Addr} {pre : List LinkedUnit} {n : Nat}
 private def stable? (ready : State World.probe) (pre : List LinkedUnit) (src fn : Addr) :
     Option (PLift (∀ w display n t, runUnits n pre (linkState w display ready) = .ok () t →
       t.cellAt src = ready.cellAt src ∧ t.objAt fn = ready.objAt fn)) := do
-  if empty : pre = [] then
-    return ⟨by
-      intro w display n t run
-      subst pre
-      cases run
-      exact ⟨rfl, rfl⟩⟩
+  if framed : pre.all (CalleeReadPrefix.checkUnit src fn) then
+    return ⟨fun _ _ _ _ run => CalleeReadPrefix.preserves framed run⟩
   if same : fn.region = src.region then
     let ⟨nonzero, access, safe⟩ ← checkIsolated? ready src.region (PreparedUnit.ofUnits pre)
     have isolated : ∀ u ∈ pre, IsolatedUnit src.region u := by
