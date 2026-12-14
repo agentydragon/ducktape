@@ -157,23 +157,30 @@ theorem run_same {us vs : List LinkedUnit} (same : SameUnits us vs)
 def active {p : Program} {d : Display} (l : CheckedLink p w d) :=
   (unitsOf l.linked).filter fun u => !u.stmt.inert
 
-private theorem unique {p : Program} {d : Display} (l r : CheckedLink p w d) : l = r := by
+theorem unique {p : Program} {d : Display} (l r : CheckedLink p w d) : l = r := by
   obtain ⟨a, s, hl⟩ := l
   obtain ⟨b, t, hr⟩ := r
   obtain ⟨rfl, rfl⟩ := Res.ok.inj (hl.symm.trans hr)
   rfl
 
+theorem beforeDrain {p q : Program} {d : Display} (proof : OrderedLinks p q)
+    (l : CheckedLink p w d) (r : CheckedLink q w d)
+    (ok : compatible (active l) (active r) = true) (n : Nat) :
+    Machine.runUnits true (n+8) (unitsOf l.linked) l.ready =
+      Machine.runUnits true (n+8) (unitsOf r.linked) r.ready := by
+  obtain ⟨pair, ready, root, _, same, _⟩ := proof
+  rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)] at ok ⊢
+  have units := run_same (w := w) same ok n
+  simp only [CheckedLink.forWorld]
+  rw [← ready, filter_inert (n+6) (unitsOf pair.before.linked) (linkState w d pair.before.ready) root,
+    filter_inert (n+6) (unitsOf pair.after.linked) (linkState w d pair.before.ready) root, units]
+
 theorem ordered {p q : Program} {d : Display} (proof : OrderedLinks p q)
     (l : CheckedLink p w d) (r : CheckedLink q w d)
     (ok : compatible (active l) (active r) = true) (n : Nat) :
     Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q := by
-  obtain ⟨pair, ready, root, _, same, _⟩ := proof
-  rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)] at ok
-  have units := run_same (w := w) same ok n
-  simp only [Machine.runProgram, M.bind_apply, link_from_probe pair.before w d,
-    link_from_probe pair.after w d]
-  rw [← ready, filter_inert (n+6) (unitsOf pair.before.linked) (linkState w d pair.before.ready) root,
-    filter_inert (n+6) (unitsOf pair.after.linked) (linkState w d pair.before.ready) root, units]
+  have hit := beforeDrain proof l r ok n
+  simp only [Machine.runProgram, M.bind_apply, l.equation, r.equation, hit]
 
 /-- The graph supplies both checked starts, order and the export permutation.
 The extra executable check only inspects scopes and syntax. In particular
