@@ -352,6 +352,8 @@ run, set the image in the
 [`verify-journal` Job template](ops/verify-journal-job.yaml) to the deployed Sampler image.
 Verification inventories every owner and Session in one repeatable-read snapshot. It reports
 coverage gaps and rejects unsupported encodings, invalid records, overlaps and out-of-range entries.
+The direct, read-only two-database [`audit-journal` preview](docs/journal_audit.md) measures exact
+local/History duplicates and reports them as unprotected candidates; it never deletes rows.
 
 Before deploying this APB-only block reader, disable the old gzip block writer on every replica.
 Use the previous mixed-format image to repack and verify all retained journals, confirm zero legacy
