@@ -119,6 +119,14 @@ service SessionDispatcher {
   rpc CancelDispatch(CancelDispatchRequest) returns (CancelDispatchResponse) {
     option (google.api.http) = {post: "/v1/dispatches/{command_id}:cancel" body: "*"};
   }
+  // Notification Service only. Each provider scans its pending and accepted subscriptions.
+  rpc ListProviderSubscriptions(ListProviderSubscriptionsRequest) returns (ListProviderSubscriptionsResponse) {}
+  // First decision wins. A retry returns the recorded decision and its original mailbox cursor.
+  rpc DecideProviderSubscription(DecideProviderSubscriptionRequest) returns (DecideProviderSubscriptionResponse) {}
+  // Commit all eligible deliveries together. ALREADY_EXISTS for conflicting bytes in any
+  // destination rolls the entire batch back. Retry lost replies with the same key and payload.
+  rpc DeliverProviderObservation(DeliverProviderObservationRequest) returns (DeliverProviderObservationResponse) {}
+
   // Session mailbox. Reads, watches and acknowledgements use ListSessions' retained owner scope.
   // Event appends are for Dispatcher service callers (the Notification Service) and carry the provenance
   // they verified. A Session created before mailboxes has none: every call fails `FAILED_PRECONDITION`.
@@ -601,6 +609,71 @@ message WatchHistoricalThreadsResponse {
     google.protobuf.Empty reconnect_required = 4;
   }
   string resume_token = 3;
+}
+
+// A provider must verify access for this exact Identity, including Action request ownership,
+// before accepting or exposing any source data. A transient failure leaves the decision pending.
+message ProviderSubscription {
+  string subscription_id = 1;
+  agentplane.proto.Identity identity = 2;
+  // Serialized agentplane.notification_service.Source. Dispatcher does not interpret provider filters.
+  bytes source_spec = 3;
+  google.protobuf.Timestamp created_at = 4;
+  google.protobuf.Timestamp expires_at = 5;
+  // False means pending. Rejected, expired and cancelled subscriptions are omitted.
+  bool accepted = 6;
+}
+
+message ListProviderSubscriptionsRequest {
+  string provider = 1; // github or actions
+  // Exclusive UUID. Each page reads current state. Restart scans from the beginning
+  // to find new subscriptions whose random UUID sorts before the continuation.
+  string after_id = 2;
+  uint32 limit = 3; // 1-100, default 100
+}
+
+message ListProviderSubscriptionsResponse {
+  repeated ProviderSubscription subscriptions = 1;
+  string next_after_id = 2; // Empty on the last page.
+}
+
+message DecideProviderSubscriptionRequest {
+  string subscription_id = 1;
+  optional bool accepted = 2; // Required, including on rejection.
+  string detail = 3; // Initial state on acceptance, required safe explanation on rejection.
+}
+
+message DecideProviderSubscriptionResponse {
+  bool accepted = 1;
+  string detail = 2;
+  int64 cursor = 3;
+}
+
+message DeliverProviderObservationRequest {
+  string provider = 1; // github or actions
+  string source_event_key = 2; // Stable within provider. The subscription-decision: prefix is reserved.
+  bytes payload = 3;
+  repeated string subscription_ids = 4; // 1-100 distinct UUIDs. Dispatcher resolves the destinations.
+}
+
+message ProviderDelivery {
+  string subscription_id = 1;
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_DELIVERED = 1; // Includes previously committed deliveries.
+    OUTCOME_NOT_FOUND = 2; // Includes subscriptions assigned to another provider.
+    OUTCOME_PENDING = 3;
+    OUTCOME_REJECTED = 4;
+    OUTCOME_CANCELLED = 5; // Includes cancellation on Session close.
+    OUTCOME_EXPIRED = 6;
+    OUTCOME_BEFORE_DECISION = 7; // This inbox already recorded the event before accepting this watch.
+  }
+  Outcome outcome = 2;
+  int64 cursor = 3; // Original or new inbox cursor for DELIVERED only.
+}
+
+message DeliverProviderObservationResponse {
+  repeated ProviderDelivery deliveries = 1; // One result per subscription, in request order.
 }
 
 // Attached to AppendMailboxEvent failures so clients can distinguish refusals without parsing status text.
