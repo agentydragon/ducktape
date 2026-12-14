@@ -19338,6 +19338,115 @@ spec:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
+  name: agentplane-staging-postscanmail-read-reader
+  namespace: postscanmail-mcp
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - postscanmail-mcp-api-key
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-staging-postscanmail-read-reader
+  namespace: postscanmail-mcp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agentplane-staging-postscanmail-read-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: external-creds-reader
+    namespace: agentplane-staging-egress-credentials
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-agentplane-staging-postscanmail-read-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - agentplane-staging-egress-credentials
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: external-creds-reader
+      remoteNamespace: postscanmail-mcp
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: postscanmail-read
+  namespace: agentplane-staging-egress-credentials
+spec:
+  data:
+    - remoteRef:
+        key: postscanmail-mcp-api-key
+        property: POSTSCANMAIL_API_KEY
+      secretKey: POSTSCANMAIL_API_KEY
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-agentplane-staging-postscanmail-read-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Retain
+    name: postscanmail-read
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: EgressCredential
+metadata:
+  name: postscanmail-read
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    description: Read PostScan Mail items and automation rules using the account API key.
+    source:
+      secretRef:
+        key: POSTSCANMAIL_API_KEY
+        name: postscanmail-read
+    targets:
+      - header: x-api-key
+        method: wholeValue
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: postscanmail-read
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    rules:
+      - credentialRef:
+          name: postscanmail-read
+        hosts:
+          - api.postscanmail.com
+        methods:
+          - GET
+        paths:
+          - /api/account-docs/**
+        type: egress
+  referencePolicies:
+    credentials:
+      postscanmail-read:
+        resolve: Always
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
   name: agentplane-staging-grocy-sf-reader
   namespace: agents-infra
 rules:
