@@ -88,6 +88,12 @@ For now, leave accounting and quotas for model tokens, inference cost and networ
 out of scope. For RAM and disk capacity, assume that passing through the information
 Kubernetes already reports is sufficient. Revisit that assumption if a concrete gap arises.
 
+The sampler, History and Dispatcher are the most likely components to need more capacity.
+For a similar mix of Sessions, expect their workloads to grow roughly in proportion to
+one another. Test that assumption before using independent scaling to justify separate
+deployments. For example, more native Sessions could increase History and Dispatcher
+traffic without adding work for the central sampler.
+
 ## What the review can change
 
 Service count, which listeners and workers share a binary or deployment, and which records share
