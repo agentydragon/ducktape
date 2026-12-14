@@ -233,7 +233,10 @@ func announceSampler(ctx context.Context, history grpc.ClientConnInterface, sess
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := call.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_SamplerAnnounce{SamplerAnnounce: &ingresspb.SamplerAnnouncement{Session: session.Description.GetAttached(), Executor: session.Description.GetExecutor()}}}); err != nil {
+	announcement := &ingresspb.SamplerAnnouncement{Session: session.Description.GetAttached(), Executor: session.Description.GetExecutor()}
+	// An early rejection can close the send side before the announcement.
+	// gRPC reports EOF on Send and delivers the server's status on Recv.
+	if err := call.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_SamplerAnnounce{SamplerAnnounce: announcement}}); err != nil && !errors.Is(err, io.EOF) {
 		return nil, nil, err
 	}
 	first, err := call.Recv()
