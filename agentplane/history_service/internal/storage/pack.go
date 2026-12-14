@@ -12,14 +12,20 @@ import (
 	"github.com/lib/pq"
 )
 
-// Include the cursor and size bigint arrays and a fixed allowance for the row,
+const (
+	partialSealMinFreshFrames   = 8
+	partialSealMaxInputBytes    = 64 << 10
+	partialSealMaxBytesPerFresh = 384
+)
+
+// Include the cursor and size arrays and a fixed allowance for the row,
 // array headers and B-tree entries when comparing a block with ordinary rows.
 func estimatedBlockBytes(payload []byte, entries int) int64 {
 	return int64(len(payload) + 16*entries + 160)
 }
 
 // A nil payload denotes an ordinary row from an earlier commit. Read only
-// lengths until the packer has selected a complete, bounded block.
+// lengths until the packer has selected a bounded candidate.
 type tailFrame struct {
 	cursor       int64
 	size, stored int
@@ -80,14 +86,7 @@ func appendKind(ctx context.Context, tx *sql.Tx, id uuid.UUID, kind historypb.Ev
 			}
 			cut := p.NextSizes(sizes[:n], false)
 			if cut.Decision == eventblock.NeedMore {
-				for _, f := range tail {
-					if f.payload != nil {
-						if err := f.insert(ctx, tx, id, kind, true); err != nil {
-							return err
-						}
-					}
-				}
-				break
+				cut.N = n
 			}
 			if err := writeCut(ctx, tx, id, kind, p, tail[:cut.N], cut.Decision); err != nil {
 				return err
@@ -125,15 +124,32 @@ func writeCut(ctx context.Context, tx *sql.Tx, id uuid.UUID, kind historypb.Even
 	cursors := make([]int64, len(cut))
 	sizes := make([]int, len(cut))
 	var old int
-	var standalone int64
+	var standalone, freshBytes, oldBytes int64
 	for i, f := range cut {
 		cursors[i], sizes[i] = f.cursor, f.size
 		standalone += int64(f.stored)
 		if f.payload == nil {
 			old++
+			oldBytes += int64(f.size)
+		} else {
+			freshBytes += int64(f.size)
 		}
 	}
-	if decision == eventblock.Seal {
+	partial := decision == eventblock.NeedMore
+	maxBlockBytes := standalone
+	if partial {
+		maxBlockBytes = 0
+		fresh := len(cut) - old
+		// Charge the whole block to the new frames. Cap the average size
+		// to limit the storage cost of losing compression across appends.
+		// Bound speculative reads of old frames by the incoming wire size.
+		halfFull := len(cut)*2 >= p.Profile().TargetEntries
+		boundedInput := oldBytes <= freshBytes && oldBytes+freshBytes <= partialSealMaxInputBytes
+		if halfFull && fresh >= partialSealMinFreshFrames && boundedInput {
+			maxBlockBytes = min(freshBytes*3/4, int64(fresh)*partialSealMaxBytesPerFresh)
+		}
+	}
+	if decision != eventblock.Standalone && maxBlockBytes > 0 {
 		var frames [][]byte
 		if old > 0 {
 			var err error
@@ -152,7 +168,7 @@ func writeCut(ctx context.Context, tx *sql.Tx, id uuid.UUID, kind historypb.Even
 		if err != nil {
 			return err
 		}
-		if estimatedBlockBytes(block, len(cut)) < standalone {
+		if estimatedBlockBytes(block, len(cut)) < maxBlockBytes {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO session_event_block(session_id,first_cursor,last_cursor,kind,cursors,sizes,payload)
 				VALUES($1,$2,$3,$4,$5,$6,$7)`, id, cursors[0], cursors[len(cursors)-1], kind, pq.Array(cursors), pq.Array(sizes), block); err != nil {
 				return err
@@ -163,14 +179,14 @@ func writeCut(ctx context.Context, tx *sql.Tx, id uuid.UUID, kind historypb.Even
 			return err
 		}
 	}
-	// Never revisit an uneconomical group on a later append.
-	if old > 0 {
+	// Leave incomplete tails eligible for a later seal.
+	if old > 0 && !partial {
 		if _, err := tx.ExecContext(ctx, `UPDATE session_event SET compactable=false WHERE session_id=$1 AND cursor=ANY($2)`, id, pq.Array(cursors[:old])); err != nil {
 			return err
 		}
 	}
 	for _, f := range cut[old:] {
-		if err := f.insert(ctx, tx, id, kind, false); err != nil {
+		if err := f.insert(ctx, tx, id, kind, partial); err != nil {
 			return err
 		}
 	}

@@ -289,8 +289,11 @@ History records the settlement and skips writing the new deltas it covers.
 new frames. Complete groups that save space go straight into APB blocks. Only previously
 committed rows consumed by a block need deletion. The size comparison uses PostgreSQL’s stored
 size for existing rows and wire length for new ones, which can overestimate the cost of a
-TOAST-compressible row. Incomplete groups commit as ordinary rows immediately. A later append
-can still pack those rows, so small batches can generate more WAL per event.
+TOAST-compressible row. A partial group can also seal when the append contributes at least
+eight same-kind frames, the group has at least half the profile’s target entry count, and the
+whole block is small relative to those new frames. The partial seal caps wire data at 64 KiB and
+reads at most as many bytes from the tail as the append supplies.
+Other incomplete groups commit immediately as ordinary rows that a later append can pack.
 
 HTTP body storage, blocks, ordinary rows, settlements, the cursor and the notification all
 commit together. The change uses the existing block format and leaves historical repacking
