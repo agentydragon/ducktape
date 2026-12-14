@@ -449,6 +449,10 @@ These dependencies leave a choice on deletion: remove dependent records with the
 or require their removal first. Retaining evidence of earlier deliveries or grants is a
 separate question.
 
+**History** records work Agentplane executes. Those records can remain useful after
+execution ends. There is no expected use case for third parties to submit histories of
+work they execute outside Agentplane.
+
 ### Candidate rules
 
 - **Ownership: cascade, finished before the owner's delete completes.** Inside the delete
