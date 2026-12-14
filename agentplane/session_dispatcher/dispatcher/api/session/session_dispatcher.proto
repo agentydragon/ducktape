@@ -166,10 +166,6 @@ service SessionDispatcher {
   // `send_message` to the Session's Sandbox, else `PERMISSION_DENIED`. A Dispatcher service caller
   // names an already verified sender instead.
   rpc AppendMailboxEntry(AppendMailboxEntryRequest) returns (AppendMailboxEntryResponse) {}
-
-  // Retain the old method names during the Dispatcher and client rolls.
-  rpc AppendMailboxEvent(AppendMailboxEventRequest) returns (AppendMailboxEventResponse) {}
-  rpc AppendMailboxMessage(AppendMailboxMessageRequest) returns (AppendMailboxMessageResponse) {}
 }
 
 // Where a Dispatch is. The one vocabulary of every dispatch.
@@ -680,7 +676,7 @@ message DeliverProviderObservationResponse {
   repeated ProviderDelivery deliveries = 1; // One result per subscription, in request order.
 }
 
-// Attached to AppendMailboxEvent failures so clients can distinguish refusals without parsing status text.
+// Attached to AppendMailboxEntry failures so clients can distinguish refusals without parsing status text.
 message MailboxAppendRefusal {
   enum Reason {
     REASON_UNSPECIFIED = 0;
@@ -780,24 +776,6 @@ message AppendMailboxEntryRequest {
 }
 
 message AppendMailboxEntryResponse {
-  MailboxEntry entry = 1;
-}
-
-message AppendMailboxEventRequest {
-  string session_id = 1;
-  MailboxEvent event = 2;
-}
-
-message AppendMailboxEventResponse {
-  MailboxEntry entry = 1;
-}
-
-message AppendMailboxMessageRequest {
-  string session_id = 1;
-  MailboxMessage message = 2;
-}
-
-message AppendMailboxMessageResponse {
   MailboxEntry entry = 1;
 }
 
