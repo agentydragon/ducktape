@@ -712,7 +712,8 @@ Where callers need progress, expose it through the existing get/watch mechanisms
 
 ### Environment deletion and explicit Session deletion
 
-Explicit Session deletion is not implemented. The selected identity policy is that callers use
+The [explicit Session deletion policy](service_and_storage_boundaries.md#delete-one-session-by-id)
+is not implemented. The selected identity policy is that callers use
 globally unique Session UUIDs and do not deliberately reuse them; Dispatcher has no permanent UUID
 marker or cross-database uniqueness check after a future explicit deletion. History remains a
 separate store with its own retention and can reject conflicting attribution, but it is not a

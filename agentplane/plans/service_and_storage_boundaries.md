@@ -1338,17 +1338,19 @@ period or transfer of ownership is agreed.
 
 ### Delete one Session by ID
 
-Today this operation would reach across several owners, including a native harness's storage in
-its Sandbox or the central sampler's PostgreSQL database. If one owner is offline halfway through
-deletion, what can the operator rely on, and who finishes cleanup? Use that operation to judge
-whether grouping Session records would simplify their lifetime.
-[Dispatcher](../session_dispatcher/README.md) · [Notifications](../notification_service/README.md) · [Central sampler](../sampler/README.md)
+**Target for explicit Session deletion (2026-12-14).** Delete the Session's sampler state,
+inbox and subscriptions. While History records the Session's context updates, including
+full tool calls and results, delete that History too. A future [authored conversation](../x/authored_conversation/README.md)
+survives deletion of any participating Session, including the last one.
 
-A future Session might pick up an authored conversation after the Session that worked on it is
-deleted. That thread would likely be much smaller than a full transcript because it could omit
-routine tool calls and output. Its lifetime and whether raw History can be optional are open
-questions. Deletion of today's scattered Session records can be designed independently.
-[Authored conversations](../x/authored_conversation/README.md)
+Defer cleanup of individual Codex or Claude Code records on the Environment's persistent
+volume. Those local copies may remain after Session deletion. A later cleanup must preserve
+other Sessions' data on the same volume.
+
+If an owner responsible for required cleanup is offline halfway through deletion, what
+can the operator rely on, and who finishes cleanup? Use that operation to judge whether
+grouping Session records would simplify their lifetime.
+[Dispatcher](../session_dispatcher/README.md) · [Notifications](../notification_service/README.md) · [Central sampler](../sampler/README.md)
 
 ### Where does an egress credential get its value?
 
