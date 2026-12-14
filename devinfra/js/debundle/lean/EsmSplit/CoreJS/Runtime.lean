@@ -30,18 +30,20 @@ namespace CoreJS
 
 variable {W : World}
 
-/-- [Object(value)](https://tc39.es/ecma262/#sec-object-value) only needs
-the argument's identity when it is already an object. Recognize callable
-intrinsics and non-proxy heap functions from their internal slots. Do not
-infer object identity from a host-provided typeof string. -/
+/-- An ordinary [Object(value)](https://tc39.es/ecma262/#sec-object-value)
+call on an object returns it unchanged via [ToObject](https://tc39.es/ecma262/#sec-toobject).
+All arguments have already run. No conversion hooks, getters or prototype
+lookups occur. In addition to the callable cases, recognize live ordinary
+objects and strict arguments by kind. Construction has a separate dispatcher. -/
 def objectIdentityEligible (s : State W) : Val → Bool
   | .host name => intrinsicType? name == some .function
-  | .obj a => (s.objAt a).any fun o => o.proxy.isNone && o.code.isSome
+  | .obj a => (s.objAt a).any fun o =>
+      o.proxy.isNone && (o.code.isSome || o.kind == .ordinary || o.strictArguments)
   | _ => false
 
 def objectIdentity (arg : Val) : M W Val := fun s =>
   if objectIdentityEligible s arg then .ok arg s
-  else .unknown (.model "Object requires a known callable object") s
+  else .unknown (.model "Object requires a supported object identity") s
 
 /-- [Object.prototype.toString](https://tc39.es/ecma262/#sec-object.prototype.tostring)
 first computes a builtin tag, then reads @@toStringTag. Only use the measured

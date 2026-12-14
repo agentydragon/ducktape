@@ -1455,7 +1455,10 @@ lean_library(
     testonly = True,
     srcs = ["EsmSplit/CoreJS/ObjectIdentity.lean"],
     module_system = True,
-    deps = [":corejs_eval"],
+    deps = [
+        ":corejs_class_origin",
+        ":corejs_eval",
+    ],
 )
 
 lean_proof_test(

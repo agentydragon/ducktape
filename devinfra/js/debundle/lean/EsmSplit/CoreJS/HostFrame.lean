@@ -540,7 +540,7 @@ theorem reachFrame_hasHostSymbol {r R cells A} (away : Away r R A) (root : A (.o
     · exact ⟨by simp [SafeVal, Val.nodes], hs⟩
     · exact hs
 
-/-- Reachable arguments keep their callable evidence when replacing
+/-- Reachable arguments keep their identity evidence when replacing
 an unrelated region, including the choice to leave a call to the world. -/
 theorem objectIdentityEligible_put {r R A} (away : Away r R A) (s : State W)
     (H : Array Obj) (C : Array Binding) (arg : Val) (safe : SafeVal A arg) :
