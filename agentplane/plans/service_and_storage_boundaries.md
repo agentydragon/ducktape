@@ -76,6 +76,14 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
   much functionality to offer in that installation are open. Kubernetes-backed compute, GitOps
   declarations and grants into a target cluster each have their own reason to use Kubernetes.
 
+### Which resource limits matter for this review?
+
+For now, leave accounting and quotas for model tokens, inference cost and network bandwidth
+out of scope. Consider other limits primarily where they affect whether work can run.
+For example, Kubernetes may leave a Pod pending because no eligible node has enough RAM
+or the SSD capacity its volumes require. What can the agent and operator learn about the
+blocked start, and what happens to queued work if capacity never becomes available?
+
 ## What the review can change
 
 Service count, which listeners and workers share a binary or deployment, and which records share
