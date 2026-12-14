@@ -294,7 +294,10 @@ async def _replace_original_with_peer(
 
 
 async def _assert_running_identity_change_rejected(
-    environment: EnvironmentServiceClient, change: environments_pb.SetEnvironmentIdentityRequest, original_identity: str
+    environment: EnvironmentServiceClient,
+    target: identity_pb2.EnvironmentTarget,
+    change: environments_pb.SetEnvironmentIdentityRequest,
+    original_identity: str,
 ) -> None:
     last_unavailable: grpc.aio.AioRpcError | None = None
     try:
@@ -310,7 +313,7 @@ async def _assert_running_identity_change_rejected(
                 # A PolicyService outage can preempt the running-Sandbox admission check.
                 # Require the same running Sandbox and Identity before retrying the negative probe.
                 last_unavailable = error
-                sandbox = await environment.get_environment(change.target)
+                sandbox = await environment.get_environment(target)
                 assert sandbox.configuration.running
                 assert sandbox.identity_name == original_identity
                 await asyncio.sleep(0.25)
@@ -350,7 +353,7 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         identity = await identities.enter_async_context(scenario_identity(cluster, sandbox, policies))
         target_handle = await environment.create_environment(
             environments_pb.CreateEnvironmentRequest(
-                name=sandbox, template=POD_TEMPLATE, acting_identity=identity_pb2.IdentitySelector(uid=identity["uid"])
+                name=sandbox, template=POD_TEMPLATE, acting_identity_uid=identity["uid"]
             )
         )
         uid = target_handle.uid
@@ -636,10 +639,9 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                 scenario_identity(cluster, f"{sandbox}-next", policies)
             )
             change = environments_pb.SetEnvironmentIdentityRequest(
-                environment=environments_pb.EnvironmentSelector(uid=target_handle.uid),
-                acting_identity=identity_pb2.IdentitySelector(uid=next_identity["uid"]),
+                environment_uid=target_handle.uid, acting_identity_uid=next_identity["uid"]
             )
-            await _assert_running_identity_change_rejected(environment, change, identity["name"])
+            await _assert_running_identity_change_rejected(environment, target_handle, change, identity["name"])
             await environment.suspend_environment(target_handle)
             await environment.wait_for_environment(target_handle, is_stopped, timeout_s=BOUND_SECONDS)
             await environment.stub.SetEnvironmentIdentity(change, timeout=15)
@@ -749,7 +751,7 @@ async def _wakes_only_opted_in_sandbox(
         environments_pb.CreateEnvironmentRequest(
             name=sandbox,
             template=POD_TEMPLATE,
-            acting_identity=identity_pb2.IdentitySelector(uid=identity["uid"]),
+            acting_identity_uid=identity["uid"],
             wake_on_send=True,
             idle_suspend_after=Duration(seconds=60),
         )

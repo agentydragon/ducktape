@@ -229,7 +229,7 @@ function useEgressDecisions({ name, uid }: Pick<Identity, "name" | "uid">): {
   decisions: Decision[] | null;
   connection: StreamConnection;
 } {
-  const query = new URLSearchParams({ "filter.identitySelector.uid": uid }).toString();
+  const query = new URLSearchParams({ "filter.identityUid": uid }).toString();
   const follow = useMemo(
     () => (handlers: CollectionWatchHandlers<DeltaCollectionFrame<Decision>>) =>
       followWatch(`/upstream/egress/v1/decisions:watch?${query}`, {

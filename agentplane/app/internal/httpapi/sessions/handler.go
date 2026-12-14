@@ -110,9 +110,7 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 			return nil, status.Error(codes.InvalidArgument, "setup_script must be a string or null")
 		}
 	}
-	sandbox, err := h.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{
-		Uid: request.GetSandboxUid(),
-	}})
+	sandbox, err := h.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: request.GetSandboxUid()})
 	if err != nil {
 		return nil, sessionRPCError(err, "Environment service could not look up the Sandbox")
 	}

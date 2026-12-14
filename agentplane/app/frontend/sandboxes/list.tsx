@@ -190,7 +190,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
     if (identityChanged) return;
     const request = createProto(CreateEnvironmentRequestSchema, {
       name: sandboxName,
-      actingIdentity: selectedIdentityUid ? { uid: selectedIdentityUid } : undefined,
+      actingIdentityUid: selectedIdentityUid,
       template: form.template,
       inboxTags: form.inbox_tags,
       bootstrap: form.bootstrap,

@@ -33,7 +33,7 @@ func (f *environmentFixture) GetEnvironmentByName(
 	request *environmentpb.GetEnvironmentByNameRequest,
 ) (*environmentpb.EnvironmentDescriptor, error) {
 	return f.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
-		Environment: &environmentpb.EnvironmentSelector{Uid: "sandbox-uid-1"},
+		EnvironmentUid: "sandbox-uid-1",
 	})
 }
 
@@ -44,7 +44,7 @@ func (f *environmentFixture) GetEnvironment(
 	if f.getErr != nil {
 		return nil, f.getErr
 	}
-	target := &identitypb.EnvironmentTarget{Namespace: "agentplane-staging", Name: "sandbox-one", Uid: request.GetEnvironment().GetUid()}
+	target := &identitypb.EnvironmentTarget{Namespace: "agentplane-staging", Name: "sandbox-one", Uid: request.GetEnvironmentUid()}
 	descriptor := &environmentpb.EnvironmentDescriptor{
 		Target: target,
 		ObservedState: &environmentpb.EnvironmentObservedState{
@@ -63,7 +63,7 @@ func (f *environmentFixture) ResumeEnvironment(_ context.Context, request *envir
 		return nil, f.resumeErr
 	}
 	return &environmentpb.ResumeEnvironmentResponse{
-		Target:  &identitypb.EnvironmentTarget{Namespace: "agentplane-staging", Name: "sandbox-one", Uid: request.GetEnvironment().GetUid()},
+		Target:  &identitypb.EnvironmentTarget{Namespace: "agentplane-staging", Name: "sandbox-one", Uid: request.GetEnvironmentUid()},
 		Outcome: environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED,
 	}, nil
 }
@@ -138,7 +138,7 @@ func TestEnvironmentResumeUsesExactTargetAndToken(t *testing.T) {
 	}
 	request := onlyRequest[*environmentpb.ResumeEnvironmentRequest](t, &fixture.unaryLog)
 	if request.GetResumeToken() != "opaque-generation-bound-token" ||
-		request.GetEnvironment().GetUid() != "sandbox-uid-1" {
+		request.GetEnvironmentUid() != "sandbox-uid-1" {
 		t.Fatalf("ResumeEnvironment request=%v", request)
 	}
 	if !strings.Contains(stdout, `"outcome":"RESUME_OUTCOME_REQUESTED"`) || strings.Contains(stdout, "ready") {
@@ -161,8 +161,8 @@ func TestEnvironmentExactCommandsAcceptNameAndUID(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Fatalf("get without namespace: exit %d stderr %q", code, stderr)
 	}
-	get := onlyRequest[*environmentpb.GetEnvironmentRequest](t, &fixture.unaryLog).GetEnvironment()
-	if get.GetUid() != "sandbox-uid-1" {
+	get := onlyRequest[*environmentpb.GetEnvironmentRequest](t, &fixture.unaryLog).GetEnvironmentUid()
+	if get != "sandbox-uid-1" {
 		t.Fatalf("get target = %v; want name and UID", get)
 	}
 
@@ -171,7 +171,7 @@ func TestEnvironmentExactCommandsAcceptNameAndUID(t *testing.T) {
 		t.Fatalf("resume without namespace: exit %d stderr %q", code, stderr)
 	}
 	resume := onlyRequest[*environmentpb.ResumeEnvironmentRequest](t, &fixture.unaryLog)
-	if resume.GetEnvironment().GetUid() != "sandbox-uid-1" || resume.GetResumeToken() != "observed" {
+	if resume.GetEnvironmentUid() != "sandbox-uid-1" || resume.GetResumeToken() != "observed" {
 		t.Fatalf("resume request = %v; want name, UID and token", resume)
 	}
 }

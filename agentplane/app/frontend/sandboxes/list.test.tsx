@@ -274,7 +274,7 @@ it("allows explicitly choosing a retained identity with its current grants", asy
   expect(create).toHaveBeenCalledWith(
     expect.objectContaining({
       name: "test-preset-1",
-      actingIdentity: expect.objectContaining({ uid: "test-preset-1" }),
+      actingIdentityUid: "test-preset-1",
     })
   );
 });
@@ -294,9 +294,7 @@ it("requires choosing an existing Identity again after its name is reused", asyn
   await choose(container, "Identity name", "retained");
   expect(button.disabled).toBe(false);
   await act(async () => button.click());
-  expect(create).toHaveBeenCalledWith(
-    expect.objectContaining({ actingIdentity: expect.objectContaining({ uid: "replacement-uid" }) })
-  );
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ actingIdentityUid: "replacement-uid" }));
 });
 
 it("waits for the Sandbox inventory before launching with a suggested name", async () => {

@@ -36,7 +36,7 @@ func (a *commands) resumeEnvironmentCommand() *cobra.Command {
 				return err
 			}
 		}
-		request.Environment = &environmentpb.EnvironmentSelector{Uid: target.GetUid()}
+		request.EnvironmentUid = target.GetUid()
 		response, err := client.ResumeEnvironment(ctx, request)
 		if err != nil {
 			return resumeFailure(ctx, err)
@@ -184,7 +184,7 @@ func matchesExactTarget(actual, requested *identitypb.EnvironmentTarget) bool {
 }
 
 func ReadExact(ctx context.Context, client environmentpb.EnvironmentServiceClient, target *identitypb.EnvironmentTarget) (*environmentpb.EnvironmentDescriptor, error) {
-	request := &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: target.GetUid()}}
+	request := &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()}
 	response, err := client.GetEnvironment(ctx, request)
 	if err != nil {
 		return nil, invocation.GRPCFailure(ctx, err)

@@ -83,7 +83,7 @@ async def _sandbox_as(
 ) -> AsyncIterator[identity_pb2.EnvironmentTarget]:
     target = await environment.create_environment(
         environment_service_pb2.CreateEnvironmentRequest(
-            name=name, template=POD_TEMPLATE, acting_identity=identity_pb2.IdentitySelector(uid=identity.uid)
+            name=name, template=POD_TEMPLATE, acting_identity_uid=identity.uid
         )
     )
     try:

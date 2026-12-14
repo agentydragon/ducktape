@@ -7962,9 +7962,7 @@
     {
      "rpc": "GetActionPolicy",
      "request": {
-      "identitySelector": {
-       "uid": "00000000-0000-4000-8000-000000000123"
-      }
+      "identityUid": "00000000-0000-4000-8000-000000000123"
      },
      "response": {
       "actionPolicy": {

@@ -296,7 +296,7 @@ func (r *Reconciler) ownersLive(ctx context.Context, refs []metav1.OwnerReferenc
 // sandboxLive asks EnvironmentService whether the Sandbox incarnation ref names is recorded, a deleting one included.
 func (r *Reconciler) sandboxLive(ctx context.Context, ref metav1.OwnerReference) (bool, error) {
 	_, err := r.Environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
-		Environment: &environmentpb.EnvironmentSelector{Uid: string(ref.UID)},
+		EnvironmentUid: string(ref.UID),
 	})
 	if status.Code(err) == codes.NotFound {
 		return false, nil

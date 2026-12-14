@@ -55,7 +55,7 @@ it("launches through the operator APIs with the exact picked PolicySets and Iden
     template: "test-template",
     preset: "test-preset",
     inboxTags: ["test-group"],
-    actingIdentity: { uid: "identity-uid" },
+    actingIdentityUid: "identity-uid",
   });
 });
 
@@ -178,7 +178,7 @@ it("reads the current credential and patches an exact stopped Environment identi
   ]);
   expect(fetchMock.mock.calls[1]![1].method).toBe("PATCH");
   expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({
-    actingIdentity: { uid: "next-uid" },
+    actingIdentityUid: "next-uid",
   });
   expect(JSON.parse(fetchMock.mock.calls[2]![1].body)).toEqual({});
 });

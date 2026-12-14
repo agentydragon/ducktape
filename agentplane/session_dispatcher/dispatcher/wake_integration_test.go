@@ -26,12 +26,12 @@ func sameWakeCaller(got, want *environmentpb.WakeEnvironmentRequest) bool {
 }
 
 func identityRequester(identity *identitypb.Identity) *environmentpb.WakeEnvironmentRequest {
-	return &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_Identity{Identity: identity}}
+	return &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_RequesterIdentityUid{RequesterIdentityUid: identity.GetUid()}}
 }
 
 type testWake struct{}
 
-func (testWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
+func (testWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest, string) (*environmentlifecyclepb.WakeAssessment, error) {
 	return &environmentlifecyclepb.WakeAssessment{
 		State:      environmentlifecyclepb.WakeState_WAKE_STATE_NOT_NEEDED,
 		ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(0),
@@ -43,7 +43,7 @@ type scriptedWake struct {
 	callers     []*environmentpb.WakeEnvironmentRequest
 }
 
-func (w *scriptedWake) RequestWake(_ context.Context, request *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
+func (w *scriptedWake) RequestWake(_ context.Context, request *environmentpb.WakeEnvironmentRequest, _ string) (*environmentlifecyclepb.WakeAssessment, error) {
 	w.callers = append(w.callers, request)
 	if len(w.assessments) == 0 {
 		return nil, errors.New("unexpected lifecycle wake request")
@@ -273,8 +273,8 @@ func TestWorkerRetriesAuthorizedWakeAfterDenialUsingEffectiveCaller(t *testing.T
 		t.Fatalf("wake used callers %v, want retained effective caller %+v", wake.callers, fixture.wakeCaller)
 	}
 	for _, request := range wake.callers {
-		target := request.GetTarget()
-		if target.GetUid() != fixture.sandbox.UID || target.GetNamespace() != fixture.sandbox.Namespace || target.GetName() != fixture.sandbox.Name ||
+		target := request.GetEnvironmentUid()
+		if target != fixture.sandbox.UID ||
 			request.GetExpectedWakeGeneration() != fixture.sandbox.WakeGeneration {
 			t.Fatalf("wake used the wrong target or generation: %+v", request)
 		}
@@ -431,7 +431,7 @@ type cancelDuringWake struct {
 	calls      int
 }
 
-func (w *cancelDuringWake) RequestWake(ctx context.Context, _ *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
+func (w *cancelDuringWake) RequestWake(ctx context.Context, _ *environmentpb.WakeEnvironmentRequest, _ string) (*environmentlifecyclepb.WakeAssessment, error) {
 	w.calls++
 	if _, err := w.queueStore.CancelForCaller(ctx, w.commandID, testStoreCaller()); err != nil {
 		return nil, err
@@ -472,7 +472,7 @@ type changingWakeGrant struct {
 	callers []*environmentpb.WakeEnvironmentRequest
 }
 
-func (w *changingWakeGrant) RequestWake(ctx context.Context, request *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
+func (w *changingWakeGrant) RequestWake(ctx context.Context, request *environmentpb.WakeEnvironmentRequest, budgetName string) (*environmentlifecyclepb.WakeAssessment, error) {
 	w.callers = append(w.callers, request)
 	if sameWakeCaller(request, w.opener) {
 		if w.allowed {
@@ -481,7 +481,7 @@ func (w *changingWakeGrant) RequestWake(ctx context.Context, request *environmen
 		return &environmentlifecyclepb.WakeAssessment{State: environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED}, nil
 	}
 	w.allowed = true
-	return w.cancelDuringWake.RequestWake(ctx, request)
+	return w.cancelDuringWake.RequestWake(ctx, request, budgetName)
 }
 
 func TestNewSessionWakeGrantCannotBypassCancelledNotificationUncertainty(t *testing.T) {

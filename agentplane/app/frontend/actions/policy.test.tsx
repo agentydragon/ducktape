@@ -84,7 +84,7 @@ it("uses the generated watch and drops the old subject when the target changes",
     <ActionPolicyWatch subject={{ uid: "first", name: "old" }} fence="uid-1" />
   );
   const first = watch.calls[0]!;
-  expect(first.url).toContain("identitySelector.uid=first");
+  expect(first.url).toContain("identityUid=first");
   expect(first.url).not.toContain("identity.name");
   await act(async () =>
     first.handlers.onFrame({ actionPolicy: { identity: { uid: "first", name: "old" }, synced: true } })
@@ -121,14 +121,14 @@ it("requires the exact Identity on every frame and clears the previous incarnati
   const replacement = { ...original, uid: "second" };
   const { container, rerender } = await mountWithMantine(<ActionPolicyWatch subject={original} />);
   const first = watch.calls[0]!;
-  expect(first.url).toBe("/upstream/actions/v1/action-policy:watch?identitySelector.uid=first");
+  expect(first.url).toBe("/upstream/actions/v1/action-policy:watch?identityUid=first");
   await act(async () => first.handlers.onFrame({ actionPolicy: { identity: original, synced: true } }));
   expect(container.textContent).toContain("No auto-approval rules for this Identity.");
   await rerender(<ActionPolicyWatch subject={replacement} />);
   expect(first.stopped).toBe(true);
   expect(container.textContent).not.toContain("No auto-approval rules");
   const next = watch.calls[1]!;
-  expect(next.url).toContain("identitySelector.uid=second");
+  expect(next.url).toContain("identityUid=second");
   const invalidFrames: JsonValue[] = [
     { identity: original },
     { identity: { ...replacement, name: "foreign" } },
