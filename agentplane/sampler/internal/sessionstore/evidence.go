@@ -70,6 +70,20 @@ func (s *Store) recordEvidence(ctx context.Context, tx *sql.Tx, conversation *Co
 	return err
 }
 
+// boundaryPayload preserves arbitrary provider bytes, including partial UTF-8
+// sequences, directly in the protobuf bytes field. Other evidence stays JSON.
+func boundaryPayload(payload any) ([]byte, string, error) {
+	switch wire := payload.(type) {
+	case protocol.WireBytes:
+		return wire.Bytes, "application/octet-stream", nil
+	case *protocol.WireBytes:
+		return wire.Bytes, "application/octet-stream", nil
+	default:
+		encoded, err := marshal(payload)
+		return []byte(encoded), "application/json", err
+	}
+}
+
 func (s *Store) recordEvidenceWithSources(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session,
 	operationID string, kind eventpb.ExecutionProgress_Kind, phase eventpb.ExecutionProgress_Phase, payload any,
 ) ([]uint64, error) {
@@ -86,7 +100,7 @@ func (s *Store) recordEvidenceWithSources(ctx context.Context, tx *sql.Tx, conve
 		parent = *session.ActiveTurn
 	}
 
-	encoded, err := marshal(payload)
+	encoded, mediaType, err := boundaryPayload(payload)
 	if err != nil {
 		return nil, err
 	}
@@ -101,10 +115,10 @@ func (s *Store) recordEvidenceWithSources(ctx context.Context, tx *sql.Tx, conve
 		if end > len(encoded) {
 			end = len(encoded)
 		}
-		fragment := []byte(encoded[start:end])
+		fragment := encoded[start:end]
 		boundary := &eventpb.BoundaryRecord{
 			Boundary: boundaryName(kind.String(), "KIND_"), Direction: boundaryName(phase.String(), "PHASE_"), Payload: fragment,
-			MediaType: "application/json", CorrelationId: operationID, ParentId: parent,
+			MediaType: mediaType, CorrelationId: operationID, ParentId: parent,
 			RecordId: recordID, FragmentIndex: uint32(index), FragmentCount: uint32(count),
 		}
 		// Only raw provider reads are disposable. Parsed observations and request recipes
@@ -123,8 +137,8 @@ func (s *Store) recordEvidenceWithSources(ctx context.Context, tx *sql.Tx, conve
 			return nil, err
 		}
 		if boundary.HttpBodySha256 != nil {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_http_body(session_id,sequence,destination,payload,original_bytes)
-				VALUES($1,$2,$3,$4,$5)`, session.ID, entry.GetCursor(), s.httpBodyReleaseTarget, storedFragment, len(fragment)); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_http_body(session_id,sequence,destination,payload,payload_format,original_bytes)
+				VALUES($1,$2,$3,$4,$5,$6)`, session.ID, entry.GetCursor(), s.httpBodyReleaseTarget, storedFragment, httpbody.Zstd, len(fragment)); err != nil {
 				return nil, err
 			}
 		}

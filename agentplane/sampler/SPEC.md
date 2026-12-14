@@ -926,11 +926,11 @@ usage. Credentials and authentication headers are excluded. Parsing buffers are 
 per response. When [HTTP capture](README.md#provider-http-diagnostics) is enabled, the sampler
 also records received bytes before parsing, including incomplete SSE tails. A provider attempt
 uses the same capture setting throughout the call. Errors retain status metadata without a second
-copy of the HTTP body. Newly detached fragments are zstd-compressed in the sampler database with
-their original sizes recorded. Complete canonical `WireBytes` wrappers are compressed as decoded
-binary and rebuilt on read. Split or noncanonical fragments are compressed verbatim. Sampler reads
-and History export rehydrate exact bytes before digest validation. Rows from before this migration
-have a NULL size and remain uncompressed.
+copy of the HTTP body. New `provider_wire/received` boundaries use `application/octet-stream`.
+Their payload is the original HTTP response read, including any incomplete UTF-8 sequence.
+Sampler hashes and exports those bytes directly. Older `application/json` boundaries still
+contain the original base64 wrapper. Detached rows use `payload_format` to distinguish standard
+zstd frames from older uncompressed rows. Reads check the original size and journal digest.
 Database operations are bounded by `database_operation_timeout_seconds` (or `rpc_timeout_seconds` when omitted) and the caller's earlier cancellation or
 deadline. Expiry does not establish the outcome of a dispatched effect.
 `executor_cleanup_timeout_seconds` bounds individual executor process and cell termination requests
@@ -952,7 +952,8 @@ transient event collections. `SamplerAdmin.FollowEvents` and History expose this
 Thread is a lossy display projection; it is not suitable for reconstructing provider continuation.
 Raw records use at most 1 MiB byte fragments with a shared record ID, zero-based fragment index
 and total count. When all fragments are available, concatenating their payloads in index order
-reconstructs the full UTF-8 JSON record. Derived Events reference every fragment sequence. Normalized display strings cap at
+reconstructs the exact payload described by `media_type`. Derived Events reference every fragment
+sequence. Normalized display strings cap at
 256 KiB with an explicit truncation marker. Exact full content remains in raw evidence and
 continuation. At startup and during periodic reconciliation, a replica queries pending commands
 for locally held lease tokens and scans pending work whose Session lease is unowned or expired.
