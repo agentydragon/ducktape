@@ -133,3 +133,78 @@ test("strict startup refuses a move that crosses a live write and changes initia
   assert.equal(verdict.certificateStartup, undefined);
   assert.equal(existsSync(out), false);
 });
+
+const graphReadbackTraceSource =
+  "const left = 40; const right = 2; let progress = 0; progress = progress + 1; " +
+  "function tag(strings) { return 7; } " +
+  "Promise.resolve().then(() => { progress = progress + 1; }); export { progress }; " +
+  "export const functionName = tag.name; export const answer = left + right; " +
+  "export const decoy = left + right; export const tagged = tag`x`;";
+
+const graphReadbackTraceMove = {
+  source: "entry.mjs",
+  target: "right.mjs",
+  units: [1],
+  importOrder: [],
+};
+const graphReadbackTraceStaleMove = { ...graphReadbackTraceMove, target: "stale.mjs" };
+const graphReadbackTraceOperations = [
+  { op: "batch", moves: [graphReadbackTraceMove, graphReadbackTraceStaleMove] },
+  graphReadbackTraceMove,
+  graphReadbackTraceStaleMove,
+  { op: "rename", module: "entry.mjs", binding: "tag", to: "renamedTag" },
+];
+
+test("the strict CLI publishes only the normal staged graph from the readback trace case", async () => {
+  for (const ending of ["normal", "throw"]) {
+    const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "graph-readback-trace-cli-"));
+    const entry = path.join(root, "entry.mjs");
+    const operations = path.join(root, "operations.json");
+    const out = path.join(root, "out");
+    writeFileSync(entry, graphReadbackTraceSource + (ending === "throw" ? " throw answer;" : ""));
+    writeFileSync(operations, JSON.stringify(graphReadbackTraceOperations));
+
+    const run = spawnSync(
+      process.env.OPERATIONS,
+      ["--keep-going", "--host-promise", "ecmascript", entry, operations, out],
+      { encoding: "utf8" }
+    );
+    assert.ifError(run.error);
+    const verdict = JSON.parse(run.stdout);
+
+    if (ending === "throw") {
+      assert.equal(run.status, 1, run.stdout + run.stderr);
+      assert.equal(verdict.status, "rejected");
+      assert.equal(verdict.reference.end, "threw");
+      assert.equal(verdict.certificateStartup, undefined);
+      assert.equal(existsSync(out), false);
+      continue;
+    }
+
+    assert.equal(run.status, 2, run.stdout + run.stderr);
+    assert.equal(verdict.status, "partial");
+    assert.equal(verdict.reference.end, "normal");
+    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.deepEqual(verdict.accepted, [2, 4]);
+    assert.deepEqual(verdict.certificateStartup, {
+      end: "normal",
+      world: "reference",
+      candidateCertifiedNormal: true,
+    });
+    assert.ok(verdict.modules.includes("right.mjs"), JSON.stringify(verdict.modules));
+    assert.equal(existsSync(path.join(out, "entry.mjs")), true);
+    assert.equal(existsSync(path.join(out, "right.mjs")), true);
+
+    const emitted = await import(pathToFileURL(path.join(out, "entry.mjs")).href);
+    assert.deepEqual(
+      {
+        answer: emitted.answer,
+        decoy: emitted.decoy,
+        functionName: emitted.functionName,
+        progress: emitted.progress,
+        tagged: emitted.tagged,
+      },
+      { answer: 42, decoy: 42, functionName: "renamedTag", progress: 2, tagged: 7 }
+    );
+  }
+});

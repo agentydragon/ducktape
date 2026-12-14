@@ -16,7 +16,15 @@ private structure StagedGraphReadback (state : GraphState) where
   decoded : actual = .ok state.checked.program
   installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok state.layout.installed
 
-private def printGraph (input : GraphInput) (state : GraphState) (shouldThrow : Bool) : IO (StagedGraphReadback state) := do
+private structure GraphPublication (state : GraphState) where
+  staged : StagedGraphReadback state
+  result : Except String Unit
+  outputExists : Bool
+  entryExists : Bool
+  rightExists : Bool
+
+private def printGraph (input : GraphInput) (state : GraphState)
+    (check : StagedGraphReadback state → IO (Except String Unit)) : IO (GraphPublication state) := do
   let checked := state.checked
   let mut outputParts : List EsmSplit.ModuleFiles.OutputPart := []
   for part in checked.parts do
@@ -33,37 +41,27 @@ private def printGraph (input : GraphInput) (state : GraphState) (shouldThrow : 
     }]
   unless checked.parts.any (fun part => part.renames.contains ("tag", "renamedTag")) do
     throw (IO.userError "the staged output did not use the final accepted rename")
-  let some tmp ← IO.getEnv "TEST_TMPDIR" | throw (IO.userError "missing test directory")
-  let root := System.FilePath.mk tmp
-  let suffix := if shouldThrow then "throwing" else "normal"
-  let outputDir := root / s!"exchange-readback-{suffix}"
-  let workDir := root / s!"exchange-readback-work-{suffix}"
-  let expectedThrowRefusal := "throwing startup is not publication evidence"
-  let saved ← IO.mkRef (none : Option (StagedGraphReadback state))
-  let result ← EsmSplit.ModuleFiles.certifyOutput (α := StagedGraphReadback state)
-      outputParts outputDir workDir fun printed => do
-    IO.ofExcept (ConstructedOutput.checkNoWrittenImports printed.writtenImports)
-    unless printed.files.size == 2 && (printed.files.get? "entry.mjs").isSome &&
-        (printed.files.get? "worker.mjs").isSome do
-      throw (IO.userError "the checker did not parse the staged entry and worker modules")
-    let actual := GraphRealization.decode input state printed
-    let ⟨decoded⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual checked.program)
-    let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
-    let staged : StagedGraphReadback state := ⟨actual, decoded, installed⟩
-    saved.set (some staged)
-    if shouldThrow then return .error expectedThrowRefusal
-    return .ok staged
-  let some staged ← saved.get | throw (IO.userError "the staged output callback did not run")
-  if shouldThrow then
-    match result with
-    | .error why =>
-      unless why == expectedThrowRefusal do throw (IO.userError s!"unexpected throwing readback result: {why}")
-    | .ok _ => throw (IO.userError "throwing startup was incorrectly treated as publication evidence")
-  else
-    match result with
-    | .ok _ => pure ()
-    | .error why => throw (IO.userError s!"normal strict readback was rejected: {why}")
-  return staged
+  IO.FS.withTempDir fun root => do
+    let outputDir := root / "out"
+    let workDir := root / "work"
+    let saved ← IO.mkRef (none : Option (StagedGraphReadback state))
+    let result ← EsmSplit.ModuleFiles.certifyOutput (α := Unit)
+        outputParts outputDir workDir fun printed => do
+      IO.ofExcept (ConstructedOutput.checkNoWrittenImports printed.writtenImports)
+      unless printed.files.size == 2 && (printed.files.get? "entry.mjs").isSome &&
+          (printed.files.get? "right.mjs").isSome do
+        throw (IO.userError "the checker did not parse the staged entry and right modules")
+      let actual := GraphRealization.decode input state printed
+      let ⟨decoded⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual checked.program)
+      let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
+      let staged : StagedGraphReadback state := ⟨actual, decoded, installed⟩
+      saved.set (some staged)
+      check staged
+    let some staged ← saved.get | throw (IO.userError "the staged output callback did not run")
+    let outputExists ← outputDir.pathExists
+    let entryExists ← (outputDir / "entry.mjs").pathExists
+    let rightExists ← (outputDir / "right.mjs").pathExists
+    return ⟨staged, result, outputExists, entryExists, rightExists⟩
 
 private def checkEnding (shouldThrow : Bool) : IO Unit := do
   let promises := [HostPromise.ecmascript]
@@ -92,7 +90,9 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
       let some (rightUnit, _) := sourceModule.body.find? (fun (_, stmt) =>
         stmt.bindings.any (fun (name, _) => name == "right"))
         | throw (IO.userError "could not locate the independent right initializer")
-      let move : MoveOperation := ⟨graph.entry, "worker.mjs", [rightUnit], .exact []⟩
+      unless rightUnit == 1 do
+        throw (IO.userError "the strict CLI control expects the right initializer at unit 1")
+      let move : MoveOperation := ⟨graph.entry, "right.mjs", [rightUnit], .exact []⟩
       let stale := { move with target := "stale.mjs" }
       let rename : RenameOperation := ⟨graph.entry, "tag", "renamedTag"⟩
       let ops := [Operation.batch [move, stale] [], .move move, .move stale, .rename rename]
@@ -142,10 +142,122 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
                   let progressMember : ("progress", progressAddr) ∈ sourceCells := CoreJS.lookup_mem progressFound
                   let nameMember : ("functionName", nameAddr) ∈ sourceCells := CoreJS.lookup_mem nameFound
                   let fuel := 128
-                  let staged ← printGraph input next shouldThrow
                   let wrongCellCandidate : Program := { next.checked.program with modules := next.checked.program.modules.map fun m =>
                     { m with exports := m.exports.map fun (publicName, localName) =>
                       (publicName, if publicName == "answer" then "decoy" else localName) } }
+                  let publication ← match sourceTraceEq : traceUnits fuel 0 (unitsOf source.linked) source.ready with
+                    | .normal count final =>
+                      if shouldThrow then throw (IO.userError "expected the source to throw after its effectful prefix")
+                      let trace : StartupTrace source fuel final (.ok ()) := ⟨count, sourceTraceEq⟩
+                      let .ok () candidateFinal :=
+                          runProgram world next.startupDisplay fuel next.layout.installed
+                        | throw (IO.userError "the installed candidate did not complete")
+                      let .ok (.num 42) _ := readCell answerAddr candidateFinal
+                        | throw (IO.userError "the candidate lost the live answer cell")
+                      let .ok (.num 42) _ := readCell decoyAddr candidateFinal
+                        | throw (IO.userError "the candidate changed the equal-valued decoy cell")
+                      let .ok (.num 1) _ := readCell progressAddr candidateFinal
+                        | throw (IO.userError "the effectful prefix was not preserved")
+                      let .ok (.str "renamedTag") _ := readCell nameAddr candidateFinal
+                        | throw (IO.userError "the candidate did not use the final startup display")
+                      unless final.jobs.size == 1 && candidateFinal.jobs == final.jobs do
+                        throw (IO.userError "the synchronous readback did not preserve its one pending realm job")
+                      let sourceNormal := traceProgram_normal source sourceTraceEq
+                      let baseline := GraphState.applyKeepGoing_baseline run
+                      let promiseBaseline := (GraphState.applyKeepGoing_context run).2.trans
+                        (GraphState.init_promises initialized)
+                      let admittedNext : HostPromise.Worlds next.promises world := by
+                        rw [promiseBaseline]
+                        exact admitted
+                      have exactHolds := exactRun ▸ next.layout.holds
+                      have sourceHolds : Strength.Holds .allOutcomes (HostPromise.Worlds next.promises)
+                          graph.installed next.layout.installed := baseline ▸ exactHolds
+                      let matched0 := certifiedStartup sourceHolds admittedNext sourceNormal
+                      let matched : StartupMatch next.installed next.layout.installed world
+                          next.startupDisplay fuel final :=
+                        Eq.mp (congrArg (fun before => StartupMatch before next.layout.installed world
+                          next.startupDisplay fuel final) baseline.symm) matched0
+                      let startup : MatchedStartup next.promises next.installed next.layout.installed
+                          next.startupDisplay := ⟨world, fuel, final, admittedNext, matched⟩
+                      let stagedPublication ← printGraph input next fun staged => do
+                        let ⟨installedProof, _answerReadback⟩ := GraphState.applyKeepGoing_startupReadback
+                          initialized run exactRun staged.decoded admitted source trace
+                          (original := sourceModule) sourceMember (cells := sourceCells) resolved answerMember
+                        let ⟨_, _progressReadback⟩ := GraphState.applyKeepGoing_startupReadback
+                          initialized run exactRun staged.decoded admitted source trace
+                          (original := sourceModule) sourceMember (cells := sourceCells) resolved progressMember
+                        let ⟨_, _nameReadback⟩ := GraphState.applyKeepGoing_startupReadback
+                          initialized run exactRun staged.decoded admitted source trace
+                          (original := sourceModule) sourceMember (cells := sourceCells) resolved nameMember
+                        let _strictReadback := next.readback (placementOnly := false)
+                          staged.decoded installedProof (fun _ => startup)
+                        pure (.ok ())
+                      match stagedPublication.result with
+                      | .ok () =>
+                        unless stagedPublication.outputExists && stagedPublication.entryExists &&
+                            stagedPublication.rightExists do
+                          throw (IO.userError "strict normal readback did not emit the entry and right modules")
+                      | .error why => throw (IO.userError s!"strict normal readback was rejected: {why}")
+                      let .ok (.num 42) _ := readCell answerAddr final
+                        | throw (IO.userError "the source trace did not initialize its live answer")
+                      let .ok (.num 42) _ := readCell decoyAddr final
+                        | throw (IO.userError "the source trace lost the equal-valued decoy cell")
+                      let .ok (.num 1) _ := readCell progressAddr final
+                        | throw (IO.userError "the source trace lost its effectful prefix")
+                      let .ok (.str "renamedTag") _ := readCell nameAddr final
+                        | throw (IO.userError "the source trace did not use the final startup display")
+                      pure stagedPublication
+                    | .stopped _ final _ (.threw value) =>
+                      unless shouldThrow do throw (IO.userError "the control source unexpectedly threw")
+                      let trace : StartupTrace source fuel final (.error value) := ⟨_, _, sourceTraceEq⟩
+                      let .num 42 := value | throw (IO.userError "the source threw the wrong exported value")
+                      let .throw (.num 42) candidateFinal :=
+                          runProgram world next.startupDisplay fuel next.layout.installed
+                        | throw (IO.userError "the installed candidate did not preserve the throw")
+                      let .ok (.num 42) _ := readCell answerAddr candidateFinal
+                        | throw (IO.userError "the throwing candidate lost the live answer")
+                      let .ok (.num 42) _ := readCell decoyAddr candidateFinal
+                        | throw (IO.userError "the throwing candidate changed the equal-valued decoy cell")
+                      let .ok (.num 1) _ := readCell progressAddr candidateFinal
+                        | throw (IO.userError "the throwing candidate lost its effectful prefix")
+                      let .ok (.str "renamedTag") _ := readCell nameAddr candidateFinal
+                        | throw (IO.userError "the throwing candidate did not use the final startup display")
+                      unless final.jobs.size == 1 && candidateFinal.jobs == final.jobs do
+                        throw (IO.userError "the throwing readback did not preserve its one pending realm job")
+                      let .ok (.num 42) _ := readCell answerAddr final
+                        | throw (IO.userError "the source throw state lost its live answer")
+                      let .ok (.num 42) _ := readCell decoyAddr final
+                        | throw (IO.userError "the source throw lost the equal-valued decoy cell")
+                      let .ok (.num 1) _ := readCell progressAddr final
+                        | throw (IO.userError "the source throw state lost its effectful prefix")
+                      let .ok (.str "renamedTag") _ := readCell nameAddr final
+                        | throw (IO.userError "the source throw did not use the final startup display")
+                      let stagedPublication ← printGraph input next fun staged => do
+                        let _answerReadback := GraphState.applyKeepGoing_startupReadback
+                          initialized run exactRun staged.decoded admitted source trace
+                          (original := sourceModule) sourceMember (cells := sourceCells) resolved answerMember
+                        let _progressReadback := GraphState.applyKeepGoing_startupReadback
+                          initialized run exactRun staged.decoded admitted source trace
+                          (original := sourceModule) sourceMember (cells := sourceCells) resolved progressMember
+                        let _nameReadback := GraphState.applyKeepGoing_startupReadback
+                          initialized run exactRun staged.decoded admitted source trace
+                          (original := sourceModule) sourceMember (cells := sourceCells) resolved nameMember
+                        pure (.error s!"synchronous startup trace threw {reprStr value}")
+                      match stagedPublication.result with
+                      | .error why =>
+                        unless why == s!"synchronous startup trace threw {reprStr value}" do
+                          throw (IO.userError s!"unexpected strict refusal: {why}")
+                      | .ok _ => throw (IO.userError "strict publication accepted a throwing startup trace")
+                      unless !stagedPublication.outputExists do
+                        throw (IO.userError "a throwing startup trace left a published output directory")
+                      pure stagedPublication
+                    | .stopped _ _ _ .fuel =>
+                      throw (IO.userError "the ample-fuel startup unexpectedly exhausted fuel")
+                    | .stopped count _ _ (.unknown why) =>
+                      throw (IO.userError s!"startup hit unsupported model behavior after {count} units: {why}")
+                    | .stopped count _ _ (.violated promise) =>
+                      throw (IO.userError s!"startup violated {promise} after {count} units")
+                  let staged := publication.staged
                   if (ConstructedOutput.checkDecodedOutput staged.actual wrongCellCandidate).isOk then
                     throw (IO.userError "the staged readback accepted an equal-valued but different export cell")
                   if (next.checkInstallation (.ok wrongCellCandidate)).isOk then
@@ -156,99 +268,6 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
                   let stripped := { next with templates := [] }
                   if (stripped.checkInstallation staged.actual).isOk then
                     throw (IO.userError "readback accepted the staged source after its template registry was removed")
-                  match sourceTraceEq : traceUnits fuel 0 (unitsOf source.linked) source.ready with
-                  | .normal count final =>
-                    if shouldThrow then throw (IO.userError "expected the source to throw after its effectful prefix")
-                    let trace : StartupTrace source fuel final (.ok ()) := ⟨count, sourceTraceEq⟩
-                    let ⟨installedProof, _answerReadback⟩ := GraphState.applyKeepGoing_startupReadback
-                      initialized run exactRun staged.decoded admitted source trace
-                      (original := sourceModule) sourceMember (cells := sourceCells) resolved answerMember
-                    let ⟨_, _progressReadback⟩ := GraphState.applyKeepGoing_startupReadback
-                      initialized run exactRun staged.decoded admitted source trace
-                      (original := sourceModule) sourceMember (cells := sourceCells) resolved progressMember
-                    let ⟨_, _nameReadback⟩ := GraphState.applyKeepGoing_startupReadback
-                      initialized run exactRun staged.decoded admitted source trace
-                      (original := sourceModule) sourceMember (cells := sourceCells) resolved nameMember
-                    let .ok () candidateFinal :=
-                        runProgram world next.startupDisplay fuel next.layout.installed
-                      | throw (IO.userError "the installed candidate did not complete")
-                    let .ok (.num 42) _ := readCell answerAddr candidateFinal
-                      | throw (IO.userError "the candidate lost the live answer cell")
-                    let .ok (.num 42) _ := readCell decoyAddr candidateFinal
-                      | throw (IO.userError "the candidate changed the equal-valued decoy cell")
-                    let .ok (.num 1) _ := readCell progressAddr candidateFinal
-                      | throw (IO.userError "the effectful prefix was not preserved")
-                    let .ok (.str "renamedTag") _ := readCell nameAddr candidateFinal
-                      | throw (IO.userError "the candidate did not use the final startup display")
-                    unless final.jobs.size == 1 && candidateFinal.jobs == final.jobs do
-                      throw (IO.userError "the synchronous readback did not preserve its one pending realm job")
-                    let .ok (.num 42) _ := readCell answerAddr final
-                      | throw (IO.userError "the source trace did not initialize its live answer")
-                    let .ok (.num 42) _ := readCell decoyAddr final
-                      | throw (IO.userError "the source trace lost the equal-valued decoy cell")
-                    let .ok (.num 1) _ := readCell progressAddr final
-                      | throw (IO.userError "the source trace lost its effectful prefix")
-                    let .ok (.str "renamedTag") _ := readCell nameAddr final
-                      | throw (IO.userError "the source trace did not use the final startup display")
-                    let sourceNormal := traceProgram_normal source sourceTraceEq
-                    let baseline := GraphState.applyKeepGoing_baseline run
-                    let promiseBaseline := (GraphState.applyKeepGoing_context run).2.trans
-                      (GraphState.init_promises initialized)
-                    let admittedNext : HostPromise.Worlds next.promises world := by
-                      rw [promiseBaseline]
-                      exact admitted
-                    have exactHolds := exactRun ▸ next.layout.holds
-                    have sourceHolds : Strength.Holds .allOutcomes (HostPromise.Worlds next.promises)
-                        graph.installed next.layout.installed := baseline ▸ exactHolds
-                    let matched0 := certifiedStartup sourceHolds admittedNext sourceNormal
-                    let matched : StartupMatch next.installed next.layout.installed world
-                        next.startupDisplay fuel final :=
-                      Eq.mp (congrArg (fun before => StartupMatch before next.layout.installed world
-                        next.startupDisplay fuel final) baseline.symm) matched0
-                    let startup : MatchedStartup next.promises next.installed next.layout.installed
-                        next.startupDisplay := ⟨world, fuel, final, admittedNext, matched⟩
-                    let _strictReadback := next.readback (placementOnly := false)
-                      staged.decoded installedProof (fun _ => startup)
-                  | .stopped _ final _ (.threw value) =>
-                    unless shouldThrow do throw (IO.userError "the control source unexpectedly threw")
-                    let trace : StartupTrace source fuel final (.error value) := ⟨_, _, sourceTraceEq⟩
-                    have _readback := GraphState.applyKeepGoing_startupReadback
-                      initialized run exactRun staged.decoded admitted source trace
-                      (original := sourceModule) sourceMember (cells := sourceCells) resolved answerMember
-                    have _progressReadback := GraphState.applyKeepGoing_startupReadback
-                      initialized run exactRun staged.decoded admitted source trace
-                      (original := sourceModule) sourceMember (cells := sourceCells) resolved progressMember
-                    have _nameReadback := GraphState.applyKeepGoing_startupReadback
-                      initialized run exactRun staged.decoded admitted source trace
-                      (original := sourceModule) sourceMember (cells := sourceCells) resolved nameMember
-                    let .num 42 := value | throw (IO.userError "the source threw the wrong exported value")
-                    let .throw (.num 42) candidateFinal :=
-                        runProgram world next.startupDisplay fuel next.layout.installed
-                      | throw (IO.userError "the installed candidate did not preserve the throw")
-                    let .ok (.num 42) _ := readCell answerAddr candidateFinal
-                      | throw (IO.userError "the throwing candidate lost the live answer")
-                    let .ok (.num 42) _ := readCell decoyAddr candidateFinal
-                      | throw (IO.userError "the throwing candidate changed the equal-valued decoy cell")
-                    let .ok (.num 1) _ := readCell progressAddr candidateFinal
-                      | throw (IO.userError "the throwing candidate lost its effectful prefix")
-                    let .ok (.str "renamedTag") _ := readCell nameAddr candidateFinal
-                      | throw (IO.userError "the throwing candidate did not use the final startup display")
-                    unless final.jobs.size == 1 && candidateFinal.jobs == final.jobs do
-                      throw (IO.userError "the throwing readback did not preserve its one pending realm job")
-                    let .ok (.num 42) _ := readCell answerAddr final
-                      | throw (IO.userError "the source throw state lost its live answer")
-                    let .ok (.num 42) _ := readCell decoyAddr final
-                      | throw (IO.userError "the source throw lost the equal-valued decoy cell")
-                    let .ok (.num 1) _ := readCell progressAddr final
-                      | throw (IO.userError "the source throw state lost its effectful prefix")
-                    let .ok (.str "renamedTag") _ := readCell nameAddr final
-                      | throw (IO.userError "the source throw did not use the final startup display")
-                  | .stopped _ _ _ .fuel =>
-                    throw (IO.userError "the ample-fuel startup unexpectedly exhausted fuel")
-                  | .stopped count _ _ (.unknown why) =>
-                    throw (IO.userError s!"startup hit unsupported model behavior after {count} units: {why}")
-                  | .stopped count _ _ (.violated promise) =>
-                    throw (IO.userError s!"startup violated {promise} after {count} units")
 
 public def main : IO Unit := do
   checkEnding false
