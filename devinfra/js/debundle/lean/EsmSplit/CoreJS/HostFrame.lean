@@ -471,6 +471,38 @@ private theorem reachFrame_weakSetHas {r R cells A} (away : Away r R A) (receive
     · exact reachFrame_typeError _
   all_goals exact reachFrame_typeError _
 
+private theorem reachFrame_weakSetAdd {r R cells A} (away : Away r R A) (receiver value : Val)
+    (safe : SafeVal A receiver) :
+    ReachFrame G r R cells A (SafeVal A) (weakSetAdd receiver value : M W Val) := by
+  cases receiver <;> simp only [weakSetAdd]
+  case host => exact reachFrame_unknown r R cells A _ _
+  case obj address =>
+    apply (reachFrame_getNonProxyObj away (safeVal_obj.1 safe)).bind
+    intro obj _
+    split
+    · rename_i keys _
+      split
+      · rename_i key
+        split
+        · exact reachFrame_pure r R cells A _ safe
+        · apply (reachFrame_writeObj away address (safeVal_obj.1 safe)
+            (fun o => {o with kind := .weakSet (keys ++ [key])}) ?_).bind
+          · exact fun _ _ => reachFrame_pure r R cells A _ safe
+          · intro old node mem
+            left
+            -- Weak members are not edges: the new object's nodes are among the old ones.
+            simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy,
+              Obj.generator, Obj.promise, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?,
+              ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?, List.mem_append, Option.toList_none,
+              List.flatMap_nil, List.append_nil] at mem
+            simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
+            exact Or.inl mem
+      all_goals first
+        | exact reachFrame_unknown r R cells A _ _
+        | exact reachFrame_typeError _
+    · exact reachFrame_typeError _
+  all_goals exact reachFrame_typeError _
+
 theorem reachFrame_collectionCall (r R cells A) (op : CollectionCall) (this : Val) (args : List Val)
     (away : Away r R A) (safeThis : SafeVal A this) (safe : ∀ v ∈ args, SafeVal A v) :
     ReachFrame G r R cells A (SafeVal A) (op.run this args : M W Val) := by
@@ -513,6 +545,7 @@ theorem reachFrame_collectionCall (r R cells A) (op : CollectionCall) (this : Va
       | nil => simp [SafeVal, Val.nodes]
       | cons v tail => exact safe v (by simp)
   · exact reachFrame_weakSetHas away this _ safeThis
+  · exact reachFrame_weakSetAdd away this _ safeThis
 
 theorem functionTag?_put {r : Nat} (outside : 0 ≠ r) (s : State W)
     (H : Array Obj) (C : Array Binding) (name : String) :

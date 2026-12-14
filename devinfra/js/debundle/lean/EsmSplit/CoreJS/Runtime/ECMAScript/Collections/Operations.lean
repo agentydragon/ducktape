@@ -178,10 +178,29 @@ def weakSetHas (receiver value : Val) : M W Val :=
   | .host _ => unknown "cannot determine the WeakSet brand of a host value"
   | _ => throwErr .type "incompatible WeakSet receiver"
 
+/-- [WeakSet.prototype.add](https://tc39.es/ecma262/#sec-weakset.prototype.add) checks the brand,
+then [CanBeHeldWeakly](https://tc39.es/ecma262/#sec-canbeheldweakly). Symbols that can be held
+weakly are not modeled keys. -/
+def weakSetAdd (receiver value : Val) : M W Val :=
+  match receiver with
+  | .obj address => do
+    let some keys := (← getNonProxyObj address).weakSetData | throwErr .type "incompatible WeakSet receiver"
+    match value with
+    | .obj key =>
+      if keys.contains key then pure receiver
+      else do
+        writeObj address fun o => {o with kind := .weakSet (keys ++ [key])}
+        pure receiver
+    | .symbol (.registered _) => throwErr .type "invalid value used in weak set"
+    | .host _ | .error .. | .symbol _ => unknown "WeakSet.add requires a represented key"
+    | _ => throwErr .type "invalid value used in weak set"
+  | .host _ => unknown "cannot determine the WeakSet brand of a host value"
+  | _ => throwErr .type "incompatible WeakSet receiver"
+
 /-- Synchronous methods of the modeled collections, identified by the function
 value read from the heap, independent of the property used to reach it. -/
 inductive CollectionCall where
-  | setAdd | setHas | setSize | mapHas | mapGet | mapSet | weakSetHas
+  | setAdd | setHas | setSize | mapHas | mapGet | mapSet | weakSetHas | weakSetAdd
 
 /-- Opaque host receivers and unrepresented Set additions go to the world.
 The operations themselves check collection brands and supported keys. -/
@@ -198,6 +217,7 @@ def CollectionCall.local? (name : String) (receiver : Val) (args : List Val) : O
     | "Map.prototype.get" => return .mapGet
     | "Map.prototype.set" => return .mapSet
     | "WeakSet.prototype.has" => return .weakSetHas
+    | "WeakSet.prototype.add" => return .weakSetAdd
     | _ => none
 
 def CollectionCall.run (op : CollectionCall) (receiver : Val) (args : List Val) : M W Val :=
@@ -209,6 +229,7 @@ def CollectionCall.run (op : CollectionCall) (receiver : Val) (args : List Val) 
   | .mapGet => CoreJS.mapGet receiver (args.headD .undef)
   | .mapSet => CoreJS.mapSet receiver (args.headD .undef) (args[1]?.getD .undef)
   | .weakSetHas => CoreJS.weakSetHas receiver (args.headD .undef)
+  | .weakSetAdd => CoreJS.weakSetAdd receiver (args.headD .undef)
 
 /-- A nullish input skips the adder lookup. Otherwise validate it before reading the iterable. -/
 def guardCollectionInput (kind : CollectionKind) (method : String) (iterable : Val)
