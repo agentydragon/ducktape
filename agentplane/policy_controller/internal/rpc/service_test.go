@@ -883,6 +883,7 @@ func TestRevokeIdentityPolicyBindingChecksIncarnations(t *testing.T) {
 		t.Fatalf("stale binding: %v", err)
 	}
 	request.BindingUid = grant.Binding.Identity.Uid
+	request.BindingName, request.IdentityName = "", ""
 	if _, err := api["app"].RevokeIdentityPolicyBinding(testContext(t), request); err != nil {
 		t.Fatal(err)
 	}
@@ -977,6 +978,7 @@ func TestGrantIdentityPolicyBindingIdempotencyKeyAnswersRetriesWithTheFirstBindi
 	if err != nil {
 		t.Fatal(err)
 	}
+	keyed.IdentityName = ""
 	retried, err := api["app"].GrantIdentityPolicyBinding(testContext(t), keyed)
 	if err != nil {
 		t.Fatalf("identical retry: %v", err)

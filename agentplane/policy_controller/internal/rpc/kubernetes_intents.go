@@ -67,6 +67,10 @@ func removeKubernetesIntent[T any, O intentObject[T]](ctx context.Context, s *Se
 	if s.policies == nil {
 		return errPolicyDatabaseRequired
 	}
+	name, err := s.recordName(ctx, kind, name, uid)
+	if err != nil {
+		return err
+	}
 	if err := checkedPolicyName(name); err != nil {
 		return err
 	}
@@ -193,7 +197,11 @@ func (s *Service) CreateServiceAccountGrant(ctx context.Context, request *policy
 
 func (s *Service) UpdateServiceAccountGrant(ctx context.Context, request *policypb.UpdateServiceAccountGrantRequest) (*policypb.UpdateServiceAccountGrantResponse, error) {
 	spec := func(object *policyapi.ServiceAccountGrant) *policyapi.ServiceAccountGrantSpec { return &object.Spec }
-	desired, err := newKubernetesIntent[policyapi.ServiceAccountGrant](s, request.GetName(), request.GetSpec(), spec)
+	name, err := s.recordName(ctx, identitystore.Grant, request.GetName(), request.GetRecordUid())
+	if err != nil {
+		return nil, err
+	}
+	desired, err := newKubernetesIntent[policyapi.ServiceAccountGrant](s, name, request.GetSpec(), spec)
 	if err != nil {
 		return nil, err
 	}
@@ -248,7 +256,11 @@ func (s *Service) CreateKubernetesRoleSet(ctx context.Context, request *policypb
 
 func (s *Service) UpdateKubernetesRoleSet(ctx context.Context, request *policypb.UpdateKubernetesRoleSetRequest) (*policypb.UpdateKubernetesRoleSetResponse, error) {
 	spec := func(object *policyapi.KubernetesRoleSet) *policyapi.KubernetesRoleSetSpec { return &object.Spec }
-	desired, err := newKubernetesIntent[policyapi.KubernetesRoleSet](s, request.GetName(), request.GetSpec(), spec)
+	name, err := s.recordName(ctx, identitystore.RoleSet, request.GetName(), request.GetRecordUid())
+	if err != nil {
+		return nil, err
+	}
+	desired, err := newKubernetesIntent[policyapi.KubernetesRoleSet](s, name, request.GetSpec(), spec)
 	if err != nil {
 		return nil, err
 	}

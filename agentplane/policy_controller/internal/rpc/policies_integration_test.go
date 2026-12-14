@@ -251,14 +251,14 @@ func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
 	}
 	request.Spec.PolicySetRefs = []*resourcepb.SetReference{{Name: "other"}}
 	changed, err := f.provider.UpdatePolicyBinding(ctx, &policypb.UpdatePolicyBindingRequest{
-		Name: request.Name, RecordUid: uid, Spec: request.Spec,
+		RecordUid: uid, Spec: request.Spec,
 	})
 	if err != nil || changed.GetBinding().GetIdentity().GetUid() != uid || changed.GetBinding().GetGeneration() != 2 {
 		t.Fatalf("binding update = %v, %v", changed, err)
 	}
 	_, err = f.sandboxController.ReportPolicyBindingCondition(ctx, report)
 	wantCode(t, "stale reader generation", err, codes.Aborted)
-	if _, err := f.provider.DeletePolicyBinding(ctx, &policypb.DeletePolicyBindingRequest{Name: request.Name, RecordUid: uid}); err != nil {
+	if _, err := f.provider.DeletePolicyBinding(ctx, &policypb.DeletePolicyBindingRequest{RecordUid: uid}); err != nil {
 		t.Fatal(err)
 	}
 }
