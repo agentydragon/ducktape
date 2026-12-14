@@ -123,6 +123,7 @@ go_test(
         "//agentplane/httpbody",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
+        "//agentplane/postgres",
         "//agentplane/postgres/wakeups",
         "//agentplane/proto:command_go_proto",
         "//agentplane/proto:event_go_proto",

@@ -8,8 +8,10 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	postgresdb "github.com/agentydragon/ducktape/agentplane/postgres"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/lib/pq"
@@ -17,6 +19,130 @@ import (
 )
 
 func TestAuditJournalHistoryMatchesPackedPrefixWithoutWrites(t *testing.T) {
+	fixture := newJournalAuditFixture(t)
+	installJournalAuditWriteGuards(t, fixture.store.DB(), "sampler_event", "sampler_event_block", "sampler_export_checkpoint", "sampler_session", "sampler_conversation")
+	installJournalAuditWriteGuards(t, fixture.historyDB, "session_history", "session_event", "session_event_block")
+
+	// Start inside both sparse blocks. Their first cursors precede this page, and
+	// the two blocks have distinct event kinds.
+	pageTx := mustBeginReadOnly(t, fixture.historyDB)
+	pageEntries, _, blocksRead, _, overLimit, err := readAuditHistoryEntries(t.Context(), pageTx, fixture.session.ID, []int64{3, 4}, 1<<20)
+	_ = pageTx.Rollback()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if overLimit || blocksRead != 2 || !sameAuditEntry(fixture.entries[2], pageEntries[3]) || !sameAuditEntry(fixture.entries[3], pageEntries[4]) {
+		t.Fatalf("sparse History page: overLimit=%v blocksRead=%d entries=%v", overLimit, blocksRead, pageEntries)
+	}
+
+	localBefore := auditLocalStorageCounts(t, fixture.store.DB(), fixture.session.ID)
+	historyBefore := auditHistoryStorageCounts(t, fixture.historyDB, fixture.session.ID)
+	result, err := fixture.store.AuditJournalHistory(t.Context(), fixture.historyDB, JournalAuditOptions{
+		SessionID: fixture.session.ID, Destination: "history", RecentTail: 1,
+		MaxSessions: 1, MaxEntriesPerSession: 100, MaxEncodedBytesPerSession: 1 << 20,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Sessions) != 1 {
+		t.Fatalf("got %d audited Sessions, want 1", len(result.Sessions))
+	}
+	got := result.Sessions[0]
+	if !got.Quiescent || got.Cursor != 5 || got.Checkpoint != 4 || got.HistoryCursor != 5 ||
+		got.ExactMatchedThrough != 4 || got.ExactMatchedEntries != 4 || got.ExactMatchedRows != 1 || got.ExactMatchedBlocks != 1 ||
+		got.ExactMatchedEncodedBytes != int64(len(fixture.packedPayload)) || got.Blocker != "prefix_matched_unprotected" || got.HistoryProtection != "absent" {
+		t.Fatalf("unexpected audit session: %+v", got)
+	}
+	if got.ReclaimableEntries != 0 || got.ReclaimableRows != 0 || got.ReclaimableBlocks != 0 || got.ReclaimableEncodedBytes != 0 ||
+		result.Totals.ReclaimableEntries != 0 || result.Totals.ReclaimableRows != 0 || result.Totals.ReclaimableBlocks != 0 || result.Totals.ReclaimableEncodedBytes != 0 {
+		t.Fatalf("audit reported reclaimable data: session=%+v totals=%+v", got, result.Totals)
+	}
+	if localAfter := auditLocalStorageCounts(t, fixture.store.DB(), fixture.session.ID); localAfter != localBefore {
+		t.Fatalf("audit changed Sampler storage: before=%v after=%v", localBefore, localAfter)
+	}
+	if historyAfter := auditHistoryStorageCounts(t, fixture.historyDB, fixture.session.ID); historyAfter != historyBefore {
+		t.Fatalf("audit changed History storage: before=%v after=%v", historyBefore, historyAfter)
+	}
+}
+
+func TestAuditJournalHistoryBoundsAndStopsPrefix(t *testing.T) {
+	tests := []struct {
+		name           string
+		recentTail     uint64
+		maxEntries     int
+		maxBytes       int64
+		splitLocal     bool
+		historyCase    string
+		blocker        string
+		blockedAt      uint64
+		truncated      bool
+		matchedEntries int64
+		matchedThrough uint64
+		missing        int64
+		mismatched     int64
+	}{
+		{name: "entry cap does not split a physical block", recentTail: 1, maxEntries: 3, maxBytes: 1 << 20, blocker: "inspection_budget", blockedAt: 1, truncated: true},
+		{name: "byte cap stops before a physical block", recentTail: 1, maxEntries: 100, maxBytes: 1, blocker: "inspection_budget", blockedAt: 1, truncated: true},
+		{name: "recent tail crossing retains whole block", recentTail: 2, maxEntries: 100, maxBytes: 1 << 20, blocker: "recent_tail_block_boundary", blockedAt: 1},
+		{name: "missing History entry ends matched prefix", recentTail: 1, maxEntries: 100, maxBytes: 1 << 20, splitLocal: true, historyCase: "missing", blocker: "history_missing", blockedAt: 3, matchedEntries: 1, matchedThrough: 1, missing: 1},
+		{name: "mismatched History entry ends matched prefix", recentTail: 1, maxEntries: 100, maxBytes: 1 << 20, splitLocal: true, historyCase: "mismatched", blocker: "history_entry_mismatch", blockedAt: 4, matchedEntries: 1, matchedThrough: 1, mismatched: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newJournalAuditFixture(t)
+			if tt.splitLocal {
+				splitAuditLocalBlock(t, fixture)
+			}
+			switch tt.historyCase {
+			case "missing":
+				if _, err := fixture.historyDB.ExecContext(t.Context(), `DELETE FROM session_event_block WHERE session_id=$1 AND first_cursor=1`, fixture.session.ID); err != nil {
+					t.Fatal(err)
+				}
+				insertAuditHistoryBlock(t, fixture.historyDB, fixture.session.ID, fixture.entries[0])
+			case "mismatched":
+				if _, err := fixture.historyDB.ExecContext(t.Context(), `DELETE FROM session_event_block WHERE session_id=$1 AND first_cursor=2`, fixture.session.ID); err != nil {
+					t.Fatal(err)
+				}
+				changed := proto.CloneOf(fixture.entries[3])
+				changed.Origin.Sequence++
+				insertAuditHistoryBlock(t, fixture.historyDB, fixture.session.ID, fixture.entries[1], changed)
+			}
+			installJournalAuditWriteGuards(t, fixture.store.DB(), "sampler_event", "sampler_event_block", "sampler_export_checkpoint", "sampler_session", "sampler_conversation")
+			installJournalAuditWriteGuards(t, fixture.historyDB, "session_history", "session_event", "session_event_block")
+
+			result, err := fixture.store.AuditJournalHistory(t.Context(), fixture.historyDB, JournalAuditOptions{
+				SessionID: fixture.session.ID, Destination: "history", RecentTail: tt.recentTail,
+				MaxSessions: 1, MaxEntriesPerSession: tt.maxEntries, MaxEncodedBytesPerSession: tt.maxBytes,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Sessions) != 1 {
+				t.Fatalf("got %d audited Sessions, want 1", len(result.Sessions))
+			}
+			got := result.Sessions[0]
+			if got.Blocker != tt.blocker || got.BlockedAt != tt.blockedAt || got.InspectionTruncated != tt.truncated ||
+				got.ExactMatchedEntries != tt.matchedEntries || got.ExactMatchedThrough != tt.matchedThrough ||
+				got.HistoryMissingEntries != tt.missing || got.HistoryMismatchedEntries != tt.mismatched {
+				t.Fatalf("unexpected bounded audit: %+v", got)
+			}
+			if got.ReclaimableEntries != 0 || got.ReclaimableRows != 0 || got.ReclaimableBlocks != 0 || got.ReclaimableEncodedBytes != 0 {
+				t.Fatalf("bounded audit reported reclaimable data: %+v", got)
+			}
+		})
+	}
+}
+
+type journalAuditFixture struct {
+	store         *Store
+	session       *Session
+	historyDB     *sql.DB
+	entries       []*eventlogpb.EventEntry
+	packedPayload []byte
+}
+
+func newJournalAuditFixture(t *testing.T) journalAuditFixture {
+	t.Helper()
 	store := newTestStore(t)
 	session := openSessionForStore(t, store, "")
 	appendAuditEvents(t, store, session.ID,
@@ -47,48 +173,25 @@ func TestAuditJournalHistoryMatchesPackedPrefixWithoutWrites(t *testing.T) {
 	insertAuditHistorySession(t, historyDB, session, 5)
 	insertAuditHistoryBlock(t, historyDB, session.ID, entries[0], entries[2])
 	insertAuditHistoryBlock(t, historyDB, session.ID, entries[1], entries[3])
-	installJournalAuditWriteGuards(t, store.DB(), "sampler_event", "sampler_event_block", "sampler_export_checkpoint", "sampler_session", "sampler_conversation")
-	installJournalAuditWriteGuards(t, historyDB, "session_history", "session_event", "session_event_block")
+	return journalAuditFixture{store: store, session: session, historyDB: historyDB, entries: entries, packedPayload: packedPayload}
+}
 
-	// Start inside both sparse blocks. Their first cursors precede this page, and
-	// the two blocks have distinct event kinds.
-	pageTx := mustBeginReadOnly(t, historyDB)
-	pageEntries, _, blocksRead, _, overLimit, err := readAuditHistoryEntries(t.Context(), pageTx, session.ID, []int64{3, 4}, 1<<20)
-	_ = pageTx.Rollback()
+func splitAuditLocalBlock(t *testing.T, fixture journalAuditFixture) {
+	t.Helper()
+	if _, err := fixture.store.DB().ExecContext(t.Context(), `DELETE FROM sampler_event_block WHERE session_id=$1 AND first_sequence=1`, fixture.session.ID); err != nil {
+		t.Fatal(err)
+	}
+	row, err := eventcodec.Encode(marshalAuditEntry(t, fixture.entries[0]))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if overLimit || blocksRead != 2 || !sameAuditEntry(entries[2], pageEntries[3]) || !sameAuditEntry(entries[3], pageEntries[4]) {
-		t.Fatalf("sparse History page: overLimit=%v blocksRead=%d entries=%v", overLimit, blocksRead, pageEntries)
-	}
-
-	localBefore := auditLocalStorageCounts(t, store.DB(), session.ID)
-	historyBefore := auditHistoryStorageCounts(t, historyDB, session.ID)
-	result, err := store.AuditJournalHistory(t.Context(), historyDB, JournalAuditOptions{
-		SessionID: session.ID, Destination: "history", RecentTail: 1,
-		MaxSessions: 1, MaxEntriesPerSession: 100, MaxEncodedBytesPerSession: 1 << 20,
-	})
-	if err != nil {
+	if _, err := fixture.store.DB().ExecContext(t.Context(), `INSERT INTO sampler_event(session_id,sequence,entry) VALUES($1,1,$2)`, fixture.session.ID, row); err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Sessions) != 1 {
-		t.Fatalf("got %d audited Sessions, want 1", len(result.Sessions))
-	}
-	got := result.Sessions[0]
-	if !got.Quiescent || got.Cursor != 5 || got.Checkpoint != 4 || got.HistoryCursor != 5 ||
-		got.ExactMatchedThrough != 4 || got.ExactMatchedEntries != 4 || got.ExactMatchedRows != 1 || got.ExactMatchedBlocks != 1 ||
-		got.ExactMatchedEncodedBytes != int64(len(packedPayload)) || got.Blocker != "prefix_matched_unprotected" || got.HistoryProtection != "absent" {
-		t.Fatalf("unexpected audit session: %+v", got)
-	}
-	if got.ReclaimableEntries != 0 || got.ReclaimableRows != 0 || got.ReclaimableBlocks != 0 || got.ReclaimableEncodedBytes != 0 ||
-		result.Totals.ReclaimableEntries != 0 || result.Totals.ReclaimableRows != 0 || result.Totals.ReclaimableBlocks != 0 || result.Totals.ReclaimableEncodedBytes != 0 {
-		t.Fatalf("audit reported reclaimable data: session=%+v totals=%+v", got, result.Totals)
-	}
-	if localAfter := auditLocalStorageCounts(t, store.DB(), session.ID); localAfter != localBefore {
-		t.Fatalf("audit changed Sampler storage: before=%v after=%v", localBefore, localAfter)
-	}
-	if historyAfter := auditHistoryStorageCounts(t, historyDB, session.ID); historyAfter != historyBefore {
-		t.Fatalf("audit changed History storage: before=%v after=%v", historyBefore, historyAfter)
+	block := encodeAuditTestBlock(t, fixture.entries[1:4])
+	if _, err := fixture.store.DB().ExecContext(t.Context(), `INSERT INTO sampler_event_block(session_id,first_sequence,last_sequence,payload)
+		VALUES($1,2,4,$2)`, fixture.session.ID, block); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -233,7 +336,7 @@ func encodeAuditFrames(t *testing.T, frames [][]byte) []byte {
 
 func mustBeginReadOnly(t *testing.T, db *sql.DB) *sql.Tx {
 	t.Helper()
-	options := postgres.SnapshotOptions()
+	options := postgresdb.SnapshotOptions()
 	tx, err := db.BeginTx(t.Context(), &options)
 	if err != nil {
 		t.Fatal(err)
