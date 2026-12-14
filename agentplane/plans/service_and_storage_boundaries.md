@@ -315,8 +315,10 @@ to A and cancellation for B. If Dispatcher's reply is lost, retrying the observa
 leave one entry in A's inbox. The worker can share its view of the PR across authorized
 subscribers and track delivery progress separately.
 
-Delivery should work without a transaction spanning Dispatcher and the GitHub integration,
-even if they share a database. Dispatcher commits the inbox entry before confirming
+Keep staging's separate `session_dispatcher` and `notifications` databases on one
+CloudNativePG cluster. Other deployments can use separate clusters. Delivery requires
+no transaction spanning Dispatcher and the GitHub integration.
+Dispatcher commits the inbox entry before confirming
 delivery. The worker then advances its delivery checkpoint. If it crashes between those
 commits, it retries with the same observation key.
 
