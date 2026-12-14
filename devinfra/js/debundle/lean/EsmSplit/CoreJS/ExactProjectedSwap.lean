@@ -1116,6 +1116,28 @@ private def checkLocalSwap (ready : State World.probe) (pre : List LinkedUnit) (
         (localPivotOk_sound valid.2.2 n) nofun nofun⟩
   else none
 
+/-- A numeric supplier may be in another unit. Prove its reads against
+both actual prefixes; only exchange the resulting identical literal arrays.
+The prefix and the unprojected suffix are never evaluated by this check. -/
+def checkScalarArray (ready : State World.probe) (pre : List LinkedUnit) (array scalar : LinkedUnit) :
+    Option (PLift (EqualRuns ready (pre ++ [array, scalar]) (pre ++ [scalar, array]))) := do
+  let .decl .const _ (.num _) := scalar.stmt | none
+  let .decl .const _ (.arr es) := array.stmt | none
+  guard (es.any fun e => e matches .var _)
+  let ⟨left, ⟨before⟩⟩ ← PrefixProjection.scalarArrayAfter? ready pre scalar.id array
+  let ⟨right, ⟨after⟩⟩ ← PrefixProjection.scalarArrayAfter? ready (pre ++ [scalar]) scalar.id array
+  let ⟨same⟩ ← sameUnits? [left] [right]
+  let ⟨swapped⟩ ← checkLocalSwap ready pre left scalar
+  return ⟨by
+    have first : EqualRuns ready (pre ++ [array, scalar]) (pre ++ [left, scalar]) := by
+      simpa only [List.append_assoc, List.cons_append, List.nil_append] using
+        equalRuns_appendSuffix (suffix := [scalar]) before
+    intro w display n
+    refine (first w display n).trans ((swapped w display n).trans ?_)
+    rw [show pre ++ [scalar, left] = (pre ++ [scalar]) ++ [left] by simp,
+        show pre ++ [scalar, array] = (pre ++ [scalar]) ++ [array] by simp, after w display n]
+    simp only [runUnits_append, M.bind_apply, runUnits_same n same]⟩
+
 private structure Alias (ready : State World.probe) (u : LinkedUnit) where
   source : Addr
   uniform : Uniform ready u
