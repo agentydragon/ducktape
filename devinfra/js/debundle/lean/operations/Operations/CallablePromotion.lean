@@ -17,7 +17,7 @@ abbrev Entries := List Entry
 
 /-- Nested functions cost their full UTF-8 length again, even inside
 another charged slice. Reject the whole submission on overflow. -/
-def maxEntries := 128
+def maxEntries := 512
 def maxBytes := 1048576
 
 def bytes (entries : Entries) : Nat := (entries.map fun e => e.2.utf8ByteSize).sum
