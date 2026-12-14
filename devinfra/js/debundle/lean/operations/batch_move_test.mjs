@@ -239,6 +239,36 @@ test("startup phases infer both binding imports and effect-only predecessors", (
   assert.match(reversed.verdict.reason, /startup order.*entry\.mjs unit 2.*entry\.mjs unit 3/);
 });
 
+test("split a returning owner without running its middle dependency first", async () => {
+  const source = "catalog.mjs";
+  const input = path.join(tmp, source);
+  const start = 'export const state = { trace: "A" };';
+  const middle = 'export const item = { state, value: state.trace += "B" };';
+  const finish = 'export const result = item.state.trace += "A";';
+  writeFileSync(input, [start, middle, finish].join("\n"));
+  const opening = { target: "catalog.start.mjs", units: [0] };
+  const body = { target: "item.mjs", units: [1] };
+  const plan = (...phases) => [{ op: "phases", source, phases }];
+  const { out } = certified("returning", plan(opening, body), input);
+  const api = await import(path.join(out, source));
+  assert.equal(api.result, "ABA");
+  assert.equal(api.item.value, "AB");
+  assert.equal(api.item, (await import(path.join(out, body.target))).item);
+  assert.equal(api.state, (await import(path.join(out, opening.target))).state);
+  assert.equal(api.item.state, api.state);
+  for (const [label, steps] of [
+    ["early", [body]],
+    ["backwards", [body, opening]],
+  ]) {
+    const { status, verdict } = split(label, plan(...steps), input);
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.match(verdict.reason, /phases change startup order/);
+  }
+  const early = path.join(tmp, "early-read.mjs");
+  writeFileSync(early, [middle, start, finish].join("\n"));
+  await assert.rejects(import(early), { name: "ReferenceError" });
+});
+
 test("extracting a reader before its provider leaves the reader's phase missing an import", () => {
   const source = "pipeline.mjs";
   const input = path.join(tmp, source);
