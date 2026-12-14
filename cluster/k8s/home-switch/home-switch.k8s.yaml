@@ -67,14 +67,22 @@ spec:
   refreshBeforeApply: true
   runnerPodTemplate:
     spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: topology.kubernetes.io/zone
+                    operator: In
+                    values:
+                      - home-lan
+                      - atlas
       env:
         - name: PGPASSWORD
           valueFrom:
             secretKeyRef:
               key: password
               name: tofu-state-db-credentials
-      nodeSelector:
-        topology.kubernetes.io/zone: home-lan
       resources:
         requests:
           cpu: 250m
