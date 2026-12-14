@@ -5,6 +5,7 @@ import Operations.PrefixOutcomes
 import Operations.ProtocolBranching
 import Operations.RetainedAlias
 import Operations.ReplyEffects
+import Operations.ReplyTree
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink EsmSplit.Approaches.Operations
@@ -276,8 +277,96 @@ private def branching (mutated : Bool) : IO Unit := do
   stage text approval (alternatives mutated)
   stage text (eventWorld grant false false) fun state _ files => effects state files mutated
 
+private def token := Reply.returned (.str "token")
+private def accept := Reply.returned (.str "accepted")
+private def expired := Reply.raised (.str "expired")
+
+private def plan : ReplyTree.Plan where
+  first := ⟨"open", .undef, [.str "ticket"], [failure, token]⟩
+  next := fun v => ⟨"confirm", .undef, [v], [accept, expired]⟩
+  rootEvent := fun _ => "open"
+  childEvent := fun _ r => if r == accept then "accepted" else "expired"
+
+private inductive Fault where
+  | none | event | stop | drift
+  deriving DecidableEq
+
+private def driver (fault : Fault := .none) : ReplyTree.Driver where
+  resolve := fun
+    | .binding name, s => some (.identity name, s)
+    | _, _ => none
+  talk := fun (r, b) msg s => match msg, s with
+    | .host "open" (.prim .undef) [.prim (.str "ticket")] false, [] =>
+      if r == failure then (.throw (.prim (.str "offline")), ["open"])
+      else (.done (.prim (.str "token")), ["open"])
+    | .host "adjust" (.prim .undef) [.prim (.str "token")] false, ["open"] =>
+      -- Negative control only: same argument, but a side effect before
+      -- confirmation depends on the future reply.
+      let log := if fault == .drift && b == some expired then ["open", "drift"] else ["open"]
+      (.done (.prim (.str "token")), log)
+    | .host "confirm" (.prim .undef) [.prim (.str "token")] false, "open" :: _ =>
+      if b == some accept then (.done (.prim (.str "accepted")), s ++ ["accepted"])
+      else if fault == .stop then (.unknown "unanswered confirmation", s)
+      else (.throw (.prim (.str "expired")), s ++ [if fault == .event then "wrong" else "expired"])
+    | _, _ => (.unknown "unexpected interaction", s)
+
+private def tree (drift : Bool) : IO Unit := do
+  let middle := if drift then "live = adjust(token);" else "live = token;"
+  let text := "export const ticket = 'ticket'; export const idle = 'idle'; " ++
+    "function receive(value) { return value; } export let live = idle; " ++
+    "const start = open; const finish = confirm; const token = start(ticket); " ++
+    middle ++ " const answer = finish(live); live = receive(answer);"
+  let ok := driver .none
+  let approved := (token, some accept)
+  stage text (ok.world approved) fun state _ files => do
+    let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
+    let cut ← IO.ofExcept (ExchangeCut.check pair 2)
+    let d := state.startupDisplay
+    let inspect := fun h => ReplyTree.check cut h plan d 96 5 plan.paths
+    if drift then
+      let bad := driver .drift
+      -- Each independent run passes. Only the shared check sees drift.
+      for (r, b) in plan.paths do
+        let _ ← IO.ofExcept (ReplyTree.runPath cut bad plan d 96 5 r b)
+      unless inspect bad matches .error "siblings diverged before their choice" do
+        throw (IO.userError "unrelated prefix states passed")
+      return
+    let ⟨covered⟩ ← IO.ofExcept (inspect ok)
+    let _both := covered.installed files files.installed
+    let some cells := exports (ok.world approved) state.installed | throw (IO.userError "no exports")
+    let some live := cells.lookup "live" | throw (IO.userError "missing public cell")
+    for p in [state.installed, state.layout.installed] do
+      for path in plan.paths do
+        let w := ok.world path
+        match runProgram w d 100 p with
+        | .throw (.str "offline") s =>
+          unless path == (failure, none) && s.world.state == ["open"] &&
+              s.cellAt live == some ⟨some (.str "idle"), true⟩ do
+            throw (IO.userError "first throw ran the write")
+        | .throw (.str "expired") s =>
+          unless path == (token, some expired) && s.world.state == ["open", "expired"] &&
+              s.cellAt live == some ⟨some (.str "token"), true⟩ do
+            throw (IO.userError "second throw lost the first effect")
+        | .ok () s =>
+          unless path == approved && s.world.state == ["open", "accepted"] &&
+              s.cellAt live == some ⟨some (.str "accepted"), true⟩ do
+            throw (IO.userError "second return did not resume the suffix")
+        | _ => throw (IO.userError "unobserved leaf")
+    unless ReplyTree.check cut ok plan d 96 5 [(failure, none), approved] matches .error "incomplete tree" do
+      throw (IO.userError "dropped second choice passed")
+    let wrong := { plan with next := fun v => { plan.next v with arguments := [.str "other"] } }
+    unless ReplyTree.check cut ok wrong d 96 5 plan.paths matches .error "request mismatch" do
+      throw (IO.userError "wrong second argument passed")
+    for fault in [Fault.event, Fault.stop] do
+      let bad := driver fault
+      let _ ← IO.ofExcept (ReplyTree.runPath cut bad plan d 96 5 token (some accept))
+      if (inspect bad).isOk then throw (IO.userError "approval hid the other reply")
+    if (ReplyTree.check cut ok plan d 0 5 plan.paths).isOk then throw (IO.userError "exhaustion passed")
+
 public def main : IO Unit := do
   exercise false
   exercise true
   branching false
   branching true
+  tree false
+  tree true
