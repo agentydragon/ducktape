@@ -2953,6 +2953,28 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_source_replay_world",
+    testonly = True,
+    srcs = ["Operations/SourceReplayWorld.lean"],
+    module_system = True,
+    deps = [
+        ":operations_recursive_source",
+        "//devinfra/js/debundle/lean:hoisted_function_link",
+    ],
+)
+
+lean_proof_test(
+    name = "source_replay_world_axioms_test",
+    modules = ["Operations.SourceReplayWorld"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SourceReplayWorld.check",
+        "EsmSplit.Approaches.Operations.SourceReplayWorld.ordered",
+        "EsmSplit.Approaches.Operations.SourceReplayWorld.Certified.preserves",
+    ],
+    deps = [":operations_source_replay_world"],
+)
+
+lean_library(
     name = "operations_source_evidence_replay",
     testonly = True,
     srcs = ["Operations/SourceEvidenceReplay.lean"],
@@ -2969,6 +2991,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SourceEvidenceReplay.Checked.dispatch",
         "EsmSplit.Approaches.Operations.SourceEvidenceReplay.Checked.normal",
+        "EsmSplit.Approaches.Operations.SourceEvidenceReplay.advance_write",
         "EsmSplit.Approaches.Operations.SourceEvidenceReplay.isolated_frame",
     ],
     deps = [":operations_source_evidence_replay"],
@@ -2980,6 +3003,7 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_source_evidence_replay",
+        ":operations_source_replay_world",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
     ],

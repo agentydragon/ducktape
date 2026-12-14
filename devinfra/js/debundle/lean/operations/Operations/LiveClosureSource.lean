@@ -231,23 +231,23 @@ theorem callSite_stock {W : World} (n : Nat) (env : Env) (e : Expr) :
   cases e <;> rfl
 
 /-- Extend only the final call in a top-level const initializer. -/
-private def rhs {W : World} (call : Nat → Call W) : Nat → Env → Expr → M W Val
+@[expose] def rhs {W : World} (call : Nat → Call W) : Nat → Env → Expr → M W Val
   | n + 1, env, e => callSite (call n) n env e
   | 0, env, e => evalExpr 0 env e
 
-private def step {W : World} (call : Nat → Call W) : Nat → Env → CoreJS.Stmt → M W Flow
+@[expose] def step {W : World} (call : Nat → Call W) : Nat → Env → CoreJS.Stmt → M W Flow
   | n + 1, env, .decl .const name e => do
     initVar env name (← rhs call n env e)
     pure .normal
   | n, env, stmt => execStmt n env stmt
 
-private def units {W : World} (call : Nat → Call W) (fuel : Nat) : List LinkedUnit → M W Unit
+@[expose] def units {W : World} (call : Nat → Call W) (fuel : Nat) : List LinkedUnit → M W Unit
   | [] => pure ()
   | (id, stmt, env) :: rest => do
     let _ ← inRegion id (step call fuel env stmt)
     units call fuel rest
 
-def run {W : World} (call : Nat → Call W) (display : Display) (n : Nat) (p : Program) :
+@[expose] def run {W : World} (call : Nat → Call W) (display : Display) (n : Nat) (p : Program) :
     Res W Unit :=
   (do units call n (unitsOf (← link p))) (initialState W p.regions display)
 
