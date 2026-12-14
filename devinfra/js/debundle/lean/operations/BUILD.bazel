@@ -3114,11 +3114,37 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_source_read_frame",
+    testonly = True,
+    srcs = ["Operations/SourceReadFrame.lean"],
+    module_system = True,
+    deps = [
+        ":operations_source_allocation",
+        "//devinfra/js/debundle/lean:corejs_move_local",
+    ],
+)
+
+lean_proof_test(
+    name = "source_read_frame_axioms_test",
+    modules = ["Operations.SourceReadFrame"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SourceReadFrame.ReaderAt.call",
+        "EsmSplit.Approaches.Operations.SourceReadFrame.ReaderAt.carry",
+        "EsmSplit.Approaches.Operations.SourceReadFrame.preserves",
+        "EsmSplit.Approaches.Operations.SourceReadFrame.step_local",
+    ],
+    deps = [":operations_source_read_frame"],
+)
+
+lean_library(
     name = "operations_source_startup_origin",
     testonly = True,
     srcs = ["Operations/SourceStartupOrigin.lean"],
     module_system = True,
-    deps = [":operations_source_link_origin"],
+    deps = [
+        ":operations_source_link_origin",
+        ":operations_source_read_frame",
+    ],
 )
 
 lean_proof_test(
@@ -3129,6 +3155,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.created",
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.resume",
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.sourceValue",
+        "EsmSplit.Approaches.Operations.SourceStartupOrigin.carried?",
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.startup?",
     ],
     deps = [":operations_source_startup_origin"],
