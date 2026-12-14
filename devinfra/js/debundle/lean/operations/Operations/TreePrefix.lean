@@ -168,29 +168,29 @@ def runRoute (cut : ExchangeCut.Checked p q) (host : Host) (d : Display) (n coun
   let ⟨xs, ⟨ran⟩⟩ ← walk cut route c
   return ⟨xs, ⟨c, ran⟩⟩
 
-def compareRest (x : Trace) : (rest : List Trace) → Except String (PLift (∀ y ∈ rest, Agree x y))
+def compareRest {β : Type} {rel : β → β → Prop}
+    (compare : (x y : β) → Except String (PLift (rel x y)))
+    (x : β) : (rest : List β) → Except String (PLift (∀ y ∈ rest, rel x y))
   | [] => .ok ⟨by simp⟩
   | y :: ys => do
-    let ⟨first⟩ ← agree x y
-    let ⟨tail⟩ ← compareRest x ys
+    let ⟨first⟩ ← compare x y
+    let ⟨tail⟩ ← compareRest compare x ys
     return ⟨by
       intro z mem
       rcases List.mem_cons.mp mem with rfl | later
       · exact first
       · exact tail z later⟩
 
-def Covered (p q : Program) (host : Host) (d : Display) (n : Nat) (routes : List Route) : Prop :=
-  ∃ traces : List Trace, traces.Pairwise Agree ∧
-    ∀ route ∈ routes, ∃ xs ∈ traces, Valid p q host d n route xs
-
-def collect (cut : ExchangeCut.Checked p q) (host : Host) (d : Display) (n count : Nat) :
-    (routes : List Route) → Except String (Σ traces : List Trace, PLift (traces.Pairwise Agree ∧
-      ∀ route ∈ routes, ∃ xs ∈ traces, Valid p q host d n route xs))
+def collect {α β : Type} {rel : β → β → Prop} {valid : α → β → Prop}
+    (compare : (x y : β) → Except String (PLift (rel x y)))
+    (one : (r : α) → Except String (Σ x, PLift (valid r x))) :
+    (routes : List α) → Except String (Σ traces : List β, PLift (traces.Pairwise rel ∧
+      ∀ route ∈ routes, ∃ xs ∈ traces, valid route xs))
   | [] => .ok ⟨[], ⟨by simp⟩⟩
   | r :: rs => do
-    let ⟨x, ⟨ok⟩⟩ ← runRoute cut host d n count r
-    let ⟨xs, ⟨shared, all⟩⟩ ← collect cut host d n count rs
-    let ⟨same⟩ ← compareRest x xs
+    let ⟨x, ⟨ok⟩⟩ ← one r
+    let ⟨xs, ⟨shared, all⟩⟩ ← collect compare one rs
+    let ⟨same⟩ ← compareRest compare x xs
     return ⟨x :: xs, ⟨List.pairwise_cons.mpr ⟨same, shared⟩, by
       intro route mem
       rcases List.mem_cons.mp mem with rfl | later
@@ -198,11 +198,15 @@ def collect (cut : ExchangeCut.Checked p q) (host : Host) (d : Display) (n count
       · obtain ⟨y, member, valid⟩ := all route later
         exact ⟨y, List.mem_cons_of_mem _ member, valid⟩⟩⟩
 
+def Covered (p q : Program) (host : Host) (d : Display) (n : Nat) (routes : List Route) : Prop :=
+  ∃ traces : List Trace, traces.Pairwise Agree ∧
+    ∀ route ∈ routes, ∃ xs ∈ traces, Valid p q host d n route xs
+
 def check (cut : ExchangeCut.Checked p q) (host : Host) (d : Display) (n count : Nat)
     (tree : Tree) (cases : List (List Reply)) :
     Except String (PLift (Covered p q host d n tree.routes)) := do
   unless cases.Perm (tree.routes.map Route.replies) do throw "incomplete tree"
-  let ⟨traces, ⟨all⟩⟩ ← collect cut host d n count tree.routes
+  let ⟨traces, ⟨all⟩⟩ ← collect agree (runRoute cut host d n count) tree.routes
   return ⟨traces, all⟩
 
 theorem Covered.installed {state : GraphState} {actual : Except String Program} {routes : List Route}
