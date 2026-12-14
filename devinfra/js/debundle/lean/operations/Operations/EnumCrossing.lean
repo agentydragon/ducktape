@@ -13,8 +13,8 @@ def promises (keys : List String) : List HostPromise :=
   keys.map HostPromise.objectPrototypeOwnAbsent ++ [HostPromise.ecmascript]
 
 /-- Keep the ECMAScript operations (including defineProperty) and enforce
-every promised absence on the root. Window provides a normal startup sample,
-but console is not among the stable reads these promises require. -/
+every promised absence on the root. The promises do not require an
+answer to an arbitrary ambient binding lookup. -/
 def world (keys : List String) : World :=
   HostPremises.ecmascript.specialize {ECMAScriptStartup.world with
     absentRootKeys := keys.map fun k => (.str k, (HostPromise.objectPrototypeOwnAbsent k).id)}

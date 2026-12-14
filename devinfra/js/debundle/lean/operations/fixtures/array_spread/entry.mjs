@@ -1,8 +1,9 @@
 const extensions = ["png", "jpeg"];
+let iterations = 0;
 const original = Array.prototype[Symbol.iterator];
 Array.prototype[Symbol.iterator] = function () {
-  if (this === extensions) console.log("iterate extensions");
+  if (this === extensions) iterations++;
   return original.call(this);
 };
 const formats = [...extensions, "avif"];
-export { formats };
+export { formats, iterations };

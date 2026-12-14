@@ -1,5 +1,5 @@
 // Each host keeps the standard global bindings. It makes one evaluator step
-// observable, so moving the initializer ahead of the log reverses two events.
+// observable, so moving the initializer ahead of the hook reverses two events.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -11,8 +11,9 @@ import { certifyMove, previewAfterRefusal, stageMove, strictRefusal } from "./ch
 import { certify, certifyWindow, windowFlags } from "./exchange_checks.mjs";
 
 const enumInitializer = 'var Kind = (e => (e.enumMember = "hook", e))(Kind || {});';
-const installEnumSetter = 'Object.defineProperty(Object.prototype, "enumMember", { set(v) { console.log(v); } });';
-const logBefore = 'console.log("before");';
+const printHook = "globalThis.hook = (...args) => console.log(...args);";
+const installEnumSetter = 'Object.defineProperty(Object.prototype, "enumMember", { set(v) { hook(v); } });';
+const callBefore = 'hook("before");';
 
 const cases = [
   ["an enum IIFE writing its fresh object's first field", installEnumSetter, enumInitializer],
@@ -57,20 +58,16 @@ function checkReordering({ source, candidate, setup, units, promises = ["ecmascr
   const reordered = path.join(dir, "reordered.mjs");
   const log = path.join(dir, "operations.json");
   const out = path.join(dir, "out");
-  const preloads = [];
-  if (setup !== undefined) {
-    const host = path.join(dir, "host.mjs");
-    writeFileSync(host, setup);
-    preloads.push(host);
-  }
+  const host = path.join(dir, "host.mjs");
+  writeFileSync(host, [printHook, setup].join("\n"));
   writeFileSync(entry, source);
   writeFileSync(reordered, candidate);
   writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "early.mjs", units }]));
   const verdict = strictRefusal([...promises.flatMap((id) => ["--host-promise", id]), entry, log, out]);
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   return {
-    before: observeModule(entry, ...preloads),
-    after: observeModule(reordered, ...preloads),
+    before: observeModule(entry, host),
+    after: observeModule(reordered, host),
     verdict,
   };
 }
@@ -78,8 +75,8 @@ function checkReordering({ source, candidate, setup, units, promises = ["ecmascr
 for (const [name, setup, init] of cases) {
   test(`refuse moving ${name} past an observable call`, () => {
     const result = checkReordering({
-      source: [logBefore, init].join("\n"),
-      candidate: [init, logBefore].join("\n"),
+      source: [callBefore, init].join("\n"),
+      candidate: [init, callBefore].join("\n"),
       setup,
       units: [1],
     });
@@ -326,9 +323,9 @@ test("assigning a method to a fresh function can observe a later initializer", (
 test("each fresh enum key can encounter its own inherited descriptor", () => {
   const init = 'var Kind = (e => (e.first = "own", e.second = "hook", e))(Kind || {});';
   const result = checkReordering({
-    source: [logBefore, init].join("\n"),
-    candidate: [init, logBefore].join("\n"),
-    setup: 'Object.defineProperty(Object.prototype, "second", { set(v) { console.log(v); } });',
+    source: [callBefore, init].join("\n"),
+    candidate: [init, callBefore].join("\n"),
+    setup: 'Object.defineProperty(Object.prototype, "second", { set(v) { hook(v); } });',
     units: [1],
   });
   assert.deepEqual(result.before, { output: "before\nhook\n", exports: {} });
@@ -337,8 +334,8 @@ test("each fresh enum key can encounter its own inherited descriptor", () => {
 
 test("refuse advancing an enum IIFE that writes an inherited read-only property", () => {
   const result = checkReordering({
-    source: [logBefore, enumInitializer].join("\n"),
-    candidate: [enumInitializer, logBefore].join("\n"),
+    source: [callBefore, enumInitializer].join("\n"),
+    candidate: [enumInitializer, callBefore].join("\n"),
     setup: 'Object.defineProperty(Object.prototype, "enumMember", { value: "read-only" });',
     units: [1],
   });
@@ -351,10 +348,10 @@ test("refuse advancing an enum IIFE that writes an inherited read-only property"
 });
 
 test("refuse advancing an enum IIFE that reuses a truthy var binding", () => {
-  const existing = "Kind = { set enumMember(value) { console.log(value); } };";
+  const existing = "Kind = { set enumMember(value) { hook(value); } };";
   const result = checkReordering({
-    source: [existing, logBefore, enumInitializer].join("\n"),
-    candidate: [existing, enumInitializer, logBefore].join("\n"),
+    source: [existing, callBefore, enumInitializer].join("\n"),
+    candidate: [existing, enumInitializer, callBefore].join("\n"),
     units: [0, 2],
   });
   assert.deepEqual(result.before, { output: "before\nhook\n", exports: {} });
@@ -366,10 +363,10 @@ test("refuse advancing an enum IIFE that reuses a truthy var binding", () => {
 });
 
 test("refuse advancing an enum IIFE ahead of a bundle write to Object.prototype", () => {
-  const observeOwn = 'console.log(Object.hasOwn(Kind, "enumMember"));';
+  const observeOwn = 'hook(Object.hasOwn(Kind, "enumMember"));';
   const result = checkReordering({
-    source: [installEnumSetter, logBefore, enumInitializer, observeOwn].join("\n"),
-    candidate: [enumInitializer, installEnumSetter, logBefore, observeOwn].join("\n"),
+    source: [installEnumSetter, callBefore, enumInitializer, observeOwn].join("\n"),
+    candidate: [enumInitializer, installEnumSetter, callBefore, observeOwn].join("\n"),
     units: [2],
   });
   assert.deepEqual(result.before, { output: "before\nhook\nfalse\n", exports: {} });
@@ -387,15 +384,46 @@ function refuteEnumCrossing(entry, log, promises) {
   execFileSync(process.env.HOST_STOP_EVIDENCE, ["enum", entry, log, ...keys]);
 }
 
-test("a single enum write changes the exported binding at an unanswered log", () => {
+test("a single enum write changes the exported binding at an unanswered hook", () => {
   const { entry, operation } = stageMove(
-    'console.log("before"); var Kind = (r => (r.item = "a", r))(Kind || {}); export { Kind };',
+    'hook("before"); var Kind = (r => (r.item = "a", r))(Kind || {}); export { Kind };',
     [1]
   );
   refuteEnumCrossing(entry, operation, ["object-prototype-own-absent:item"]);
 });
 
-function checkEnumCrossing(name, promises, expected) {
+// The crossing control has an ambient hook. The strict alternative binds
+// the same calls locally and makes their arguments observable after import.
+function localEvents(entry, dir, operation, flags) {
+  const local = path.join(dir, path.basename(entry));
+  writeFileSync(
+    local,
+    ["export const events = [];", "function hook(...args) { events.push(args); }", readFileSync(entry, "utf8")].join(
+      "\n"
+    )
+  );
+  // Even when the reference can run the call, crossing it still requires
+  // all outcomes. Account for the two new declarations before the fixture.
+  const [request] = JSON.parse(readFileSync(operation, "utf8"));
+  const crossing = path.join(dir, "crossing.json");
+  const units = request.units.map((id) => id + 2);
+  writeFileSync(crossing, JSON.stringify([{ ...request, units }]));
+  const refused = strictRefusal([...flags, local, crossing, path.join(dir, "crossed")]);
+  assert.equal(refused.reference.end, "normal");
+  assert.equal(refused.guarantee, "up-to-stop");
+  assert.ok(refused.allOutcomesFailure);
+  return local;
+}
+
+function checkHookPreview(entry, dir, expected) {
+  const preload = path.join(dir, "observe.mjs");
+  writeFileSync(preload, printHook);
+  for (const file of [entry, path.join(dir, "preview", path.basename(entry))]) {
+    assert.deepEqual(observeModule(file, preload), expected);
+  }
+}
+
+function checkEnumCrossing(name, promises, observation, Kind) {
   const fixture = path.join(import.meta.dirname, "fixtures", name);
   const entry = path.join(fixture, "entry.mjs");
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "ordinary-enum-"));
@@ -405,17 +433,16 @@ function checkEnumCrossing(name, promises, expected) {
     path.join(fixture, "operations.json"),
     path.join(dir, out),
   ];
-  // Window can log, and the ambient Object reads need ECMAScript. The
-  // per-key promises still do not justify crossing a possibly stopping call.
+  // The per-key promises do not answer the hook lookup.
   const keys = [...promises, "ecmascript"];
   const operation = path.join(fixture, "operations.json");
   refuteEnumCrossing(entry, operation, promises);
   const [request] = JSON.parse(readFileSync(operation, "utf8"));
   const [initializer] = request.units;
-  const preview = previewAfterRefusal(
-    [...windowFlags(path.join(dir, "preview")), "--report-exchanges", ...args("preview", keys)],
-    { level: "up-to-stop" }
-  );
+  const preview = previewAfterRefusal(["--report-exchanges", ...args("preview", keys)], {
+    level: "up-to-stop",
+    stop: "hook",
+  });
   assert.ok(
     preview.allOutcomesFailure.exchangeInventory.refusals.some(
       ([before, after]) => before === initializer - 1 && after === initializer
@@ -425,15 +452,20 @@ function checkEnumCrossing(name, promises, expected) {
     preview.hostPromises.filter((p) => p.impliedBy === null).map((p) => p.id),
     keys
   );
-  assert.deepEqual(observeModule(entry), expected);
-  assert.deepEqual(observeModule(path.join(dir, "preview", "entry.mjs")), expected);
-  // Separate layout: extract the whole prefix through the enum. The log
-  // still runs before its initializer; this needs no per-key assumptions.
+  checkHookPreview(entry, dir, { output: `before\n${observation.join(" ")}\n`, exports: { Kind } });
+  const local = localEvents(
+    entry,
+    dir,
+    operation,
+    keys.flatMap((key) => ["--host-promise", key])
+  );
+  const expected = { output: "", exports: { events: [["before"], observation], Kind } };
+  assert.deepEqual(observeModule(local), expected);
   const ordered = path.join(dir, "ordered");
   const log = path.join(dir, "ordered.json");
-  const units = Array.from({ length: initializer + 1 }, (_, i) => i);
+  const units = Array.from({ length: initializer + 3 }, (_, i) => i);
   writeFileSync(log, JSON.stringify([{ ...request, units }]));
-  certifyWindow(entry, log, ordered, ["--host-promise", "ecmascript"]);
+  certify(local, log, ordered, ["--host-promise", "ecmascript"]);
   assert.deepEqual(observeModule(path.join(ordered, "entry.mjs")), expected);
   for (const key of promises) {
     const refused = strictRefusal(
@@ -446,21 +478,20 @@ function checkEnumCrossing(name, promises, expected) {
   }
 }
 
-test("ordinary enum: refute crossing the log under first-write promises and certify the ordered prefix", () => {
-  checkEnumCrossing("ordinary_enum", ordinaryEnumPromises, {
-    output: "before\nfirst,second,third true allowed\n",
-    exports: { Kind: { first: "one", second: "two", third: "three" } },
+test("ordinary enum: refute crossing the hook under first-write promises and certify a local ordered prefix", () => {
+  checkEnumCrossing("ordinary_enum", ordinaryEnumPromises, ["first,second,third", true, "allowed"], {
+    first: "one",
+    second: "two",
+    third: "three",
   });
 });
 
-test("numeric enum: refute crossing the log with every converted key promised and certify the ordered prefix", () => {
+test("numeric enum: refute crossing the hook with every converted key promised and certify a local ordered prefix", () => {
   checkEnumCrossing(
     "numeric_enum",
     ["low", "0", "description", "high", "4.5"].map((k) => `object-prototype-own-absent:${k}`),
-    {
-      output: "before\n0,low,description,high,4.5 true\n",
-      exports: { Kind: { 0: "low", low: 0, description: "example", high: 4.5, 4.5: "high" } },
-    }
+    ["0,low,description,high,4.5", true],
+    { 0: "low", low: 0, description: "example", high: 4.5, 4.5: "high" }
   );
 });
 
@@ -470,8 +501,8 @@ const reversePromise = "object-prototype-own-absent:4.5";
 
 test("a reverse setter observes the completed forward write", () => {
   const result = checkReordering({
-    source: [logBefore, numericInit].join("\n"),
-    candidate: [numericInit, logBefore].join("\n"),
+    source: [callBefore, numericInit].join("\n"),
+    candidate: [numericInit, callBefore].join("\n"),
     setup: 'Object.defineProperty(Object.prototype, "4.5", { set(name) { console.log(name, this[name]); } });',
     units: [1],
     promises: [forwardPromise],
@@ -483,8 +514,8 @@ test("a reverse setter observes the completed forward write", () => {
 
 test("a read-only forward key throws before the reverse write", () => {
   const result = checkReordering({
-    source: [logBefore, numericInit].join("\n"),
-    candidate: [numericInit, logBefore].join("\n"),
+    source: [callBefore, numericInit].join("\n"),
+    candidate: [numericInit, callBefore].join("\n"),
     setup: 'Object.defineProperty(Object.prototype, "high", { value: 1 });',
     units: [1],
     promises: [reversePromise],
@@ -495,10 +526,10 @@ test("a read-only forward key throws before the reverse write", () => {
 });
 
 test("a numeric enum requires a fresh receiver even with both prototype promises", () => {
-  const existing = 'Kind = { set "4.5"(name) { console.log(name, this[name]); } };';
+  const existing = 'Kind = { set "4.5"(name) { hook(name, this[name]); } };';
   const result = checkReordering({
-    source: [existing, logBefore, numericInit].join("\n"),
-    candidate: [existing, numericInit, logBefore].join("\n"),
+    source: [existing, callBefore, numericInit].join("\n"),
+    candidate: [existing, numericInit, callBefore].join("\n"),
     units: [0, 2],
     promises: [forwardPromise, reversePromise],
   });
@@ -514,8 +545,8 @@ for (const [name, assignments, keys] of [
   test(`refuse an ordinary enum with ${name}`, () => {
     const init = `var Kind = (r => (${assignments}, r))(Kind || {});`;
     checkReordering({
-      source: [logBefore, init].join("\n"),
-      candidate: [init, logBefore].join("\n"),
+      source: [callBefore, init].join("\n"),
+      candidate: [init, callBefore].join("\n"),
       units: [1],
       promises: keys.map((k) => `object-prototype-own-absent:${k}`),
     });
@@ -523,11 +554,11 @@ for (const [name, assignments, keys] of [
 }
 
 test("promises on the prototype do not protect the enum cell from an earlier write", () => {
-  const existing = "Kind = { set first(value) { console.log(value); } };";
+  const existing = "Kind = { set first(value) { hook(value); } };";
   const init = 'var Kind = (e => (e.first = "own", e.second = "two", e.third = "three", e))(Kind || {});';
   const result = checkReordering({
-    source: [existing, logBefore, init].join("\n"),
-    candidate: [existing, init, logBefore].join("\n"),
+    source: [existing, callBefore, init].join("\n"),
+    candidate: [existing, init, callBefore].join("\n"),
     units: [0, 2],
     promises: ordinaryEnumPromises,
   });
@@ -535,13 +566,13 @@ test("promises on the prototype do not protect the enum cell from an earlier wri
   assert.deepEqual(result.after, { output: "own\nbefore\n", exports: {} });
 });
 
-test("an immediate logger callback can observe the TDZ before a dense spread", () => {
-  const log = "console.log(() => copy);";
+test("an immediate hook callback can observe the TDZ before a dense spread", () => {
+  const call = "hook(() => copy);";
   const declarations = 'const values = ["x"]; const copy = [...values];';
   const result = checkReordering({
-    source: [log, declarations].join("\n"),
-    candidate: [declarations, log].join("\n"),
-    setup: "const print = console.log; console.log = read => print(read()[0]);",
+    source: [call, declarations].join("\n"),
+    candidate: [declarations, call].join("\n"),
+    setup: "globalThis.hook = read => console.log(read()[0]);",
     units: [1, 2],
     promises: ["native-array-iteration"],
   });
@@ -596,23 +627,22 @@ test("extract a dense extension table spread with the iterator patch still ahead
   }
 
   const accepted = split("ordered");
-  // Without Window the reference realm still lacks console.
-  const noConsole = strictRefusal(accepted.args);
-  assert.equal(noConsole.guarantee, "all-outcomes");
-  assert.equal(noConsole.reference.reason, "unsupported host reference console");
-  const verdict = certifyWindow(entry, accepted.log, accepted.out, ["--host-promise", "ecmascript"]);
+  const missing = strictRefusal([entry, accepted.log, accepted.out]);
+  assert.equal(missing.guarantee, "all-outcomes");
+  assert.equal(missing.reference.reason, "unsupported host reference Array");
+  const verdict = certify(entry, accepted.log, accepted.out, ["--host-promise", "ecmascript"]);
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "extensions.mjs", "formats.mjs", "iterator.mjs"]);
   const before = observeModule(entry);
   assert.deepEqual(before, {
-    output: "iterate extensions\n",
-    exports: { formats: ["png", "jpeg", "avif"] },
+    output: "",
+    exports: { iterations: 1, formats: ["png", "jpeg", "avif"] },
   });
   assert.deepEqual(observeModule(path.join(accepted.out, "entry.mjs")), before);
 
   operations[0].imports = { "entry.mjs": ["formats.mjs", "iterator.mjs", "extensions.mjs"] };
   operations[0].moves[2].importOrder = ["extensions.mjs"];
   const refused = strictRefusal(split("advanced").args);
-  assert.match(refused.refusal.scheduleFailure.exactExchange, /cannot exchange units 2 and 3/);
+  assert.match(refused.refusal.scheduleFailure.exactExchange, /cannot exchange units 3 and 4/);
 });
 
 test("an inert function declaration preserves facts for a later own member read", () => {
@@ -674,7 +704,7 @@ test("advance two dense string-array spread initializers under native array iter
   assert.deepEqual(observeModule(path.join(out, path.basename(entry))), expected);
 });
 
-test("dense spread: refute crossing the log and certify an ordered producer and consumer split", () => {
+test("dense spread: refute crossing the hook and certify an ordered producer and consumer split", () => {
   const fixture = path.join(import.meta.dirname, "fixtures", "array_spread");
   const entry = path.join(fixture, "reacquired.mjs");
   const operations = path.join(fixture, "reacquired.json");
@@ -683,30 +713,32 @@ test("dense spread: refute crossing the log and certify an ordered producer and 
   assert.ok(refused.refusal.scheduleFailure);
   execFileSync(process.env.HOST_STOP_EVIDENCE, ["spread", entry, operations]);
   const preview = path.join(dir, "preview");
-  const verdict = previewAfterRefusal([...windowFlags(preview), ...nativeIteration, entry, operations, preview], {
+  const verdict = previewAfterRefusal([...nativeIteration, entry, operations, preview], {
+    stop: "hook",
     level: "up-to-stop",
   });
   assert.deepEqual(
     verdict.hostPromises.map((p) => p.id),
     ["native-array-iteration"]
   );
-  const expected = { output: "initialize\n", exports: { prefixes: ["date:", "name:", "path:", "type:"] } };
-  assert.deepEqual(observeModule(entry), expected);
-  assert.deepEqual(observeModule(path.join(preview, path.basename(entry))), expected);
+  const prefixes = ["date:", "name:", "path:", "type:"];
+  checkHookPreview(entry, dir, { output: "initialize\n", exports: { prefixes } });
+  const local = localEvents(entry, dir, operations, nativeIteration);
+  const expected = { output: "", exports: { events: [["initialize"]], prefixes } };
+  assert.deepEqual(observeModule(local), expected);
 
-  // Keep the log with the producer. The spread imports terms, so neither
-  // declaration crosses the log and no iteration promise is needed.
+  // Keep the effect with the producer. The consumer imports terms.
   const ordered = path.join(dir, "ordered");
   const recipe = path.join(dir, "ordered.json");
   const source = path.basename(entry);
   writeFileSync(
     recipe,
     JSON.stringify([
-      { source, target: "terms.mjs", units: [0, 1] },
-      { source, target: "prefixes.mjs", units: [2], importOrder: ["terms.mjs"] },
+      { source, target: "terms.mjs", units: [0, 1, 2, 3] },
+      { source, target: "prefixes.mjs", units: [4], importOrder: ["terms.mjs"] },
     ])
   );
-  certifyWindow(entry, recipe, ordered);
+  certify(local, recipe, ordered);
   assert.deepEqual(observeModule(path.join(ordered, source)), expected);
 });
 
