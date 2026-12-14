@@ -203,9 +203,9 @@ type getActionPolicyInput struct {
 	IncludeFields []string     `json:"include_fields"`
 }
 
-// policyTarget is "self", or a named ServiceAccount.
+// policyTarget is self or an exact Identity incarnation.
 type policyTarget struct {
-	account *identitypb.ServiceAccount
+	identity *identitypb.Identity
 }
 
 func (t *policyTarget) UnmarshalJSON(data []byte) error {
@@ -213,15 +213,15 @@ func (t *policyTarget) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 	var named struct {
-		ServiceAccount struct {
-			Namespace string `json:"namespace"`
-			Name      string `json:"name"`
-		} `json:"service_account"`
+		Identity policyIdentity `json:"identity"`
 	}
 	if err := json.Unmarshal(data, &named); err != nil {
 		return err
 	}
-	t.account = &identitypb.ServiceAccount{Namespace: named.ServiceAccount.Namespace, Name: named.ServiceAccount.Name}
+	if named.Identity.Name == "" || named.Identity.UID == "" {
+		return fmt.Errorf("target must be self or an Identity with name and UID")
+	}
+	t.identity = &identitypb.Identity{Name: named.Identity.Name, Uid: named.Identity.UID}
 	return nil
 }
 
@@ -357,7 +357,7 @@ func (t *tools) getAction(ctx context.Context, input getActionInput) (*mcp.CallT
 }
 
 func (t *tools) getActionPolicy(ctx context.Context, input getActionPolicyInput) (*mcp.CallToolResult, error) {
-	response, err := t.core.GetActionPolicy(ctx, &pb.GetActionPolicyRequest{Subject: input.Target.account})
+	response, err := t.core.GetActionPolicy(ctx, &pb.GetActionPolicyRequest{Identity: input.Target.identity})
 	if err != nil {
 		return nil, err
 	}
