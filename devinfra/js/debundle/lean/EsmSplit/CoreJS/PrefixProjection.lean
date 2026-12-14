@@ -493,7 +493,10 @@ private def cooked? (p : Facts) (env : Env) : (raw : List PropDef) → Option (C
     let key ← leaf? p env k
     let ⟨.str (.text text), ⟨keyValue⟩⟩ ← found? (some key.value) | none
     let value ← leaf? p env v
-    let tail ← cooked? p env raw
+    -- An unchanged allocation-only suffix needs no string projection.
+    -- Keep its actual key conversions (including arithmetic) and fuel cost.
+    let tail ← cooked? p env raw <|>
+      if h : allocOnlyProps raw = true then some ⟨raw, h, fun _ _ _ _ _ _ _ => rfl⟩ else none
     if keyAlloc : key.literal.propertyKey = true then
       return ⟨.init key.literal value.literal :: tail.fields, by
           simp only [allocOnlyProps, keyAlloc, value.allocs, tail.allocs, Bool.true_and], by

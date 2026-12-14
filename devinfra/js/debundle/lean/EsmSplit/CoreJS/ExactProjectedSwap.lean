@@ -1319,6 +1319,26 @@ private def mayProjectClosed (u : LinkedUnit) : Bool :=
   | .decl .. => true
   | _ => false
 
+/-- A computed record may cross a literal write if the suppliers give
+the same projected keys on both sides. The independent-unit check still
+requires disjoint regions, writable targets and completion or exhaustion. -/
+private def checkKeyedWrite (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
+  let .decl _ _ value := a.stmt | none
+  let .decl _ _ (.obj ps) := b.stmt | none
+  guard (value.isLiteral && ps.any fun | .init (.var _) _ => true | _ => false)
+  let ⟨left, ⟨source⟩⟩ := PrefixProjection.prepareExact {b.id} ready (pre ++ [a, b])
+  let ⟨right, ⟨candidate⟩⟩ := PrefixProjection.prepareExact {b.id} ready (pre ++ [b, a])
+  let start := left.take pre.length
+  let [x, y] := left.drop pre.length | none
+  let ⟨before⟩ ← sameUnits? left (start ++ [x, y])
+  let ⟨after⟩ ← sameUnits? (start ++ [y, x]) right
+  let ⟨swap⟩ ← checkIndepSwap ready start x y
+  return ⟨by
+    intro w display n
+    rw [source w display n, candidate w display n, runUnits_same n before, swap w display n,
+      runUnits_same n after]⟩
+
 private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
     (a b : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) :=
@@ -1334,6 +1354,7 @@ private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
     ((varUndefinedCallSwap? ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
     checkAliasSwap ready pre a b <|>
     ((checkAliasSwap ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
+    checkKeyedWrite ready pre a b <|>
     (do
       guard (mayProjectClosed a && mayProjectClosed b)
       check {} ready (pre ++ [a, b]) (pre ++ [b, a]))
