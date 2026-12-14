@@ -84,6 +84,41 @@ theorem preserves (call : Nat → Call W) (ok : xs.all (independent rows))
     exact ⟨fun a m => (rest.cell a m).trans (first.cell a m),
       fun a m => (rest.obj a m).trans (first.obj a m), rest.display.trans first.display⟩
 
+/-- The exact code and environment live at the address stored in the
+reader's binding. The captured parameter is a separate mutable cell. -/
+structure ReaderAt (d : Shape) (env : Env) (binding addr param : Addr) (arg : Val)
+    (s : State W) : Prop where
+  bound : s.cellAt binding = some ⟨some (.obj addr), false⟩
+  live : Live s addr env d.child
+  capture : (captured env d.child).vars.lookup d.param = some param
+  value : s.cellAt param = some ⟨some arg, true⟩
+
+def footprint (binding addr param : Addr) : List Nat :=
+  [binding.region, addr.region, param.region, functionToString.region]
+
+variable {d : Shape} {env : Env} {binding addr param : Addr} {arg : Val}
+
+theorem ReaderAt.carry (before : ReaderAt d env binding addr param arg s)
+    (frame : Kept (footprint binding addr param) s t) :
+    ReaderAt d env binding addr param arg t := by
+  obtain ⟨o, found, plain, code⟩ := before.live
+  exact ⟨(frame.cell binding (by simp [footprint])).trans before.bound,
+    ⟨o, (frame.obj addr (by simp [footprint])).trans found, plain, code⟩, before.capture,
+    (frame.cell param (by simp [footprint])).trans before.value⟩
+
+/-- A zero-argument reader of a simple variable has no implicit frame
+when the body mentions neither arguments nor new.target. -/
+theorem ReaderAt.call (atRead : ReaderAt d env binding addr param arg s)
+    (args : (freeStmts d.child.body).contains "arguments" = false)
+    (target : (freeStmts d.child.body).contains newTargetName = false) (n : Nat) :
+    callFn (n + 4) (.obj addr) .undef [] s = .ok arg s := by
+  refine Live.call (display := d.inner) (x := d.param) (key := d.key)
+    atRead.live ?_ atRead.capture atRead.value n
+  change enterFunction d.child (captured env d.child) .undef [] .undef s = _
+  simp only [enterFunction, strictArgumentsBindings, newTargetBindings, args, target,
+    Bool.and_false, Bool.false_eq_true, ↓reduceIte, pure_bind]
+  rfl
+
 end EsmSplit.Approaches.Operations.SourceReadFrame
 
 end
