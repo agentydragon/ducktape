@@ -204,13 +204,17 @@ func inspectHTTPBodyPruneSource(batch repackStorage, next, opening uint64) ([][]
 		if entry.GetCursor() != cursor {
 			return nil, nil, fmt.Errorf("event at cursor %d contains cursor %d", cursor, entry.GetCursor())
 		}
-		record := entry.GetEvent().GetBoundaryRecord()
-		if record.GetBoundary() == "provider_wire" && record.GetDirection() == "received" &&
-			len(record.GetPayload()) != 0 && len(record.GetHttpBodySha256()) == 0 {
+		if isLegacyInlineProviderHTTPBody(entry) {
 			candidates = append(candidates, entry)
 		}
 	}
 	return frames, candidates, nil
+}
+
+func isLegacyInlineProviderHTTPBody(entry *eventlogpb.EventEntry) bool {
+	record := entry.GetEvent().GetBoundaryRecord()
+	return record.GetBoundary() == "provider_wire" && record.GetDirection() == "received" &&
+		len(record.GetPayload()) != 0 && len(record.GetHttpBodySha256()) == 0
 }
 
 func prepareHTTPBodyPrune(batch repackStorage, frames [][]byte, candidates []*eventlogpb.EventEntry, through uint64, packer *eventblock.Packer) (HTTPBodyPruneResult, []byte, error) {

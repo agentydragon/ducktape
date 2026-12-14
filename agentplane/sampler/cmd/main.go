@@ -254,6 +254,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "audit-journal" {
+		if err := runAuditJournal(ctx, os.Args[2:]); err != nil {
+			slog.Error("central sampler journal audit stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "monitor-http-body-prune" {
 		if err := maintenance.RunMonitor(ctx, os.Args[2:]); err != nil {
 			slog.Error("HTTP body cleanup monitor stopped", "error", err)
