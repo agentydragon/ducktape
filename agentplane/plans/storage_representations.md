@@ -117,13 +117,17 @@ storage code it would retire. Keeping the stopgap is an available outcome.
 
 The [architecture review](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
 leaves long-term journal ownership open. Direct packing preserves the event contract.
+The [Sampler retention proposal](sampler_journal_retention.md) describes what History would
+have to preserve before Sampler could reclaim an exported journal prefix.
 
 ### Avoid writing History events twice
 
 [History append](../history_service/internal/storage/store.go) now settles the pending batch
 against the durable prefix and [writes complete blocks directly](../history_service/internal/storage/pack.go)
-for every configured kind. Each append persists its own unfinished tail. A later append that
-completes a block still deletes the ordinary rows it consumes.
+for every configured kind. [History](https://github.com/agentydragon/ducktape/pull/24740)
+and [Sampler](https://github.com/agentydragon/ducktape/pull/24742) also seal profitable partial
+blocks at commit. History still writes an ordinary tail when there are too few entries or
+compression saves too little. A later seal deletes the ordinary rows it consumes.
 
 Measure WAL per event by append size and event kind across checkpoints. Compare table, index
 and TOAST growth, Session lock time and append latency. The estimate for unwritten rows uses
@@ -236,9 +240,9 @@ The 29-hour window includes scheduled backup and background maintenance.
   10.9 million ordinary event inserts and about as many deletes. The two HTTP-body insert statements
   generated 1.5 GiB combined. Evaluate body retention against its own footprint and handoff requirements.
 - The cluster recorded 8.1 million full-page images and 376 checkpoints, including 100 requested,
-  with `wal_compression=off`. Measure full-page image bytes and vacuum/maintenance work in the
-  28.8 GiB outside top-level statement attribution. Test `wal_compression=lz4` at matched traffic
-  if full-page images dominate. Compare CPU, commit latency, raw WAL and compressed archive bytes.
+  with `wal_compression=off`. The original counters cannot attribute the remaining 28.8 GiB.
+  [Later WAL samples](#separate-statement-wal-from-page-images) distinguish maintenance
+  and page images from statement accounting.
 
 **December 14 rollout.** Both staging replicas of
 [History](https://github.com/agentydragon/ducktape/pull/24696) and
@@ -257,6 +261,93 @@ Sampler. The respective aggregate cursors advanced by 300,439 and 329,611. The S
 export gap grew from 2,309 to 47,685 cursor positions. This short, busy interval measures
 observed write shapes and WAL cost. Repeat at comparable event volume, payload mix and checkpoint
 activity over a normal backup cycle to estimate the writer changes' effect on WAL.
+
+#### Identify the cost of short History appends
+
+On December 14 from 19:29:52 to 19:30:37 UTC, History advanced 3,967 cursors in
+556 appends. It inserted 3,786 ordinary rows. Packing deleted 3,463 rows in 119 calls,
+while settlement deleted 110. The 102 complete blocks sampled entirely within that
+window held 3,264 events. Their 5,211,109 bytes of protobufs compressed to 964,312
+payload bytes. A 32-entry boundary-record block spanned 82.7 cursor positions on
+average because kinds interleave. A 64-entry page can leave several incomplete tails.
+
+The [heartbeat change](https://github.com/agentydragon/ducktape/pull/24719) stopped a
+temporary empty receive queue from ending a Sampler transaction. [Explicit batches](https://github.com/agentydragon/ducktape/pull/24733)
+then let History advertise a transaction budget and acknowledge a bounded batch after commit.
+By the second sample, staging had the [deployment settings](https://github.com/agentydragon/ducktape/pull/24735),
+[runtime enforcement](https://github.com/agentydragon/ducktape/pull/24736) and both partial
+block writers. Both services ran revision `98c0920`. Sampler read at most
+64 entries per page. History accepted up to 128 entries or 1 MiB per transaction.
+
+| Staging counter delta, December 14 UTC             | 19:29:52–19:30:37 | 21:30:40–21:31:55 |
+| -------------------------------------------------- | ----------------: | ----------------: |
+| Aggregate History cursor advance                   |             3,967 |            29,000 |
+| Cursor advances per append                         |               7.1 |              14.3 |
+| Ordinary inserts / cursor advance                  |             95.4% |             44.2% |
+| Previously persisted rows deleted per packing call |              29.1 |              15.3 |
+
+Count appends by the statement that sets `session_history.source_id` and `last_cursor`.
+Count packing deletes by the cursor-array delete, excluding range settlement. The counters
+cover all History writers. The short intervals differ in traffic and payload mix, so they
+cannot isolate the effect of framing. In the second interval Sampler advanced 26,934 cursors
+and the aggregate export gap fell from 162 to 15. Ordinary inserts, block inserts and
+ordinary deletes together produced 59.2 MiB of statement WAL (2,141 bytes per History cursor
+advance). These three statements omit projection, body storage and maintenance.
+
+#### Separate statement WAL from page images
+
+In the second interval PostgreSQL generated 194.8 MiB of WAL with one requested checkpoint.
+Top-level statements accounted for 85.5%, including 107.0 MiB in History, 49.7 MiB in Sampler
+and 7.6 MiB in Notifications. There were no statement evictions or counter resets.
+The bounded `pg_waldump` scan of the corresponding flush positions decoded 193.8 MiB of
+records, including 84.5 MiB of full-page images (43.6%). Hint-bit records alone contained
+44.4 MiB of images. Record types overlap statement attribution. The WAL positions and
+statistics were read separately and the statistics can lag.
+
+Maintenance varies substantially between windows. In a 40-second sample starting at
+19:30 UTC, 19.1 MiB of 42.1 MiB fell outside statement counters. Visibility and hint-bit
+records on History's `session_http_body` accounted for 17.5 MiB of WAL as autovacuum finished
+at 19:30:06. In the preceding 256 MiB of WAL address space, vacuum pruning of `session_event`
+and hint images on its TOAST relation accounted for 20.9 MiB. These samples show why the
+unattributed share varies. They cannot retrospectively assign the earlier 4.20 GiB burst.
+
+#### Compare full batches with the same input
+
+A December 14 disposable PostgreSQL 18.6 experiment called the real History `Store.Append`
+with the same 4,096 events at each batch size. Each run used a new Session and began after
+a checkpoint. We measured the difference in WAL insert positions across appends, then read
+back every entry and replayed the last batch. Both checks passed in all runs. The order was
+64, 512, 512, 64, 64, 512. The table gives medians of three runs per size.
+
+| Input                                                                                                                   | WAL bytes at 64 | WAL bytes at 512 | Reduction |
+| ----------------------------------------------------------------------------------------------------------------------- | --------------: | ---------------: | --------: |
+| [Repeating payloads and order](https://app.buildbuddy.io/invocation/79df940f-be58-4414-9389-cd8fb94cedb7)               |       1,183,000 |          231,680 |     80.4% |
+| [High-entropy payloads and randomized order](https://app.buildbuddy.io/invocation/1539743d-25b7-4509-9408-979ee4dbf885) |      11,690,328 |        7,066,232 |     39.6% |
+
+The streams mixed native frames, progress and 3,840-byte provider boundary records in
+roughly 2:3:3 proportions. Both used 32-entry per-kind targets, a 2 MiB boundary target
+and 64 KiB for other kinds. The test used replica WAL level, full-page writes and no WAL
+compression. Staging uses logical WAL. This isolates the writer on full pages and excludes
+transport, projections and HTTP body handoff. A live exporter reads the available prefix
+without waiting to fill a page, so sparse Sessions may see little change.
+
+#### Sequence the staging experiments
+
+1. Increase Sampler pages and History's entry limit to 512 and History's byte limit to
+   4 MiB. The advertised wire budget reserves protobuf framing. Keep the queue at 16 and
+   HTTP body cleanup at 64 rows. Four pages per turn now permit up to 2,048 events,
+   so check lag for quieter Sessions alongside throughput for busy ones. Sampler reads
+   and attaches bodies to the page before splitting it into frames. The wire limit
+   therefore does not bound peak page memory.
+2. Once both services have rolled, repeat the counters above over multiple checkpoints.
+   Compare event mix and bytes per event, acknowledgement latency, Session lock waits,
+   exporter memory, pending HTTP bodies and the oldest unexported cursor. Revert the
+   deployment settings if tail latency, memory pressure or backlog regresses. Preserve
+   per-kind blocks and replay behavior.
+3. Trial LZ4 separately after the batching comparison. The running PostgreSQL 18 build
+   reports LZ4 support. Compare raw WAL per event, full-page image bytes, CPU,
+   commit latency, replication lag and archived bytes at the same checkpoint budget.
+   Return to `off` if raw WAL savings do not justify the CPU or latency cost.
 
 #### Compare WAL compression and checkpoint frequency
 
@@ -315,6 +406,14 @@ spanned about 24 timer periods and 9.85 GiB of WAL. A larger WAL budget can dela
 volume-triggered checkpoint but leaves the timer in effect. It also allows more WAL
 to accumulate locally and can increase crash recovery time. Neither setting reclaims
 journal space.
+
+**Keep the 1 GiB checkpoint budget during both trials.** Extending the log sample through
+21:26:16 UTC gives 29 starts, 11 from WAL volume and 18 from the timer. The 28 intervals
+spanned 129 minutes 27 seconds, about 26 timer periods. Only four intervals were shorter
+than four minutes. Recheck after batching and compression. If sustained load still forces
+frequent early checkpoints, test 4 GiB alone, comparing checkpoint distances, full-page
+image bytes and write latency. Check free space on both shared data/WAL volumes and recovery
+time before adopting it. The replication slot retention limit is a separate control.
 
 #### Verify archive recoverability
 
