@@ -171,12 +171,25 @@ private def sourceStatement (nodes : Array TopLevel) (origin : Option String) (i
     { id with name := display id.name }
   else id
 
+/-- A capture list contains spellings, including those of enclosing
+locals. Only respell a capture backed by a reference to the displayed
+binding. A reference in a nested closure also captures it for its parents. -/
+private partial def capturesBinding (classSelf : Option ClassSelf.Binding) (name : String) (node : Node) : Bool :=
+  match node with
+  | .identifier id => !id.declares && id.name == name &&
+      (id.binding == some .module || ClassSelf.references classSelf id)
+  | _ => node.children.any (capturesBinding classSelf name)
+
 /-- Spell the module-scope bindings of a unit through `display`, with a class declaration's references to
 itself (`ESTree.ClassSelf`). -/
 def displayItem (display : String → String) (item : ModuleItem) : ModuleItem :=
   let classSelf := ClassSelf.ofItem item
+  let capture (f : Function) (name : String) :=
+    let shown := display name
+    if shown != name && capturesBinding classSelf name (.expr (.function_ f)) then shown else name
   Id.run <| ESTree.Map.moduleItem {
-    function := pure, taggedQuasi := pure
+    function := fun f => pure { f with opaqueCaptures := f.opaqueCaptures.map (·.map (capture f)) }
+    taggedQuasi := pure
     identifier := displayIdentifier display classSelf } item
 
 /-- `display` spells the bindings of the original module's lexical scope. A

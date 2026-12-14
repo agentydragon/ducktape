@@ -28,6 +28,34 @@ test("renames follow moves, rewrite callable text and keep public names", () => 
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
 });
 
+test("moving a factory respells its nested capture and preserves its result", async () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "nested-capture-"));
+  const entry = path.join(root, "entry.mjs");
+  const reference = path.join(root, "respelled.mjs");
+  const ops = path.join(root, "operations.json");
+  const out = path.join(root, "out");
+  const target = "sub/factory.mjs";
+  const source = (name) =>
+    `const ${name} = 7; function make() { return function () { return ${name}; }; } export const read = make();`;
+  writeFileSync(entry, source("seed"));
+  writeFileSync(reference, source("initial"));
+  writeFileSync(
+    ops,
+    JSON.stringify([
+      { source: "entry.mjs", target, units: [0, 1] },
+      { op: "rename", module: target, binding: "seed", to: "initial" },
+    ])
+  );
+  const run = operations(entry, ops, out);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout).modules.toSorted(), ["entry.mjs", target]);
+  const { read: expected } = await import(reference);
+  const { read } = await import(path.join(out, "entry.mjs"));
+  assert.equal(expected(), 7);
+  assert.equal(read(), expected());
+  assert.equal(Function.prototype.toString.call(read), Function.prototype.toString.call(expected));
+});
+
 test("moving and renaming an initializer preserves the first throw in another deployment", () => {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "host-reply-"));
   const entry = path.join(root, "entry.mjs");
