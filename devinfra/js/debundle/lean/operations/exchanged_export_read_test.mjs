@@ -358,18 +358,25 @@ for (const reject of [false, true]) {
         { op: "rename", module: "entry.mjs", binding: "start", to: "renamedStart" },
       ])
     );
-    const run = spawnSync(
-      process.env.OPERATIONS,
-      ["--placement-only", "--host-promise", "ecmascript", entry, operations, out],
-      {
-        encoding: "utf8",
-      }
-    );
+    const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
+      encoding: "utf8",
+    });
     assert.ifError(run.error);
-    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
     const verdict = JSON.parse(run.stdout);
-    assert.equal(verdict.mode, "placement-only");
-    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "tag.mjs"]);
+    assert.equal(verdict.mode, "certified-startup");
+    assert.equal(verdict.status, "rejected");
+    assert.equal(verdict.reference.end, "stopped");
+    assert.equal(verdict.reference.cause, "model");
+    assert.match(verdict.reference.reason, /await outside a top-level await statement needs a machine that suspends/);
+    assert.equal(existsSync(out), false);
+
+    // Publish only the staged files checked by the test-only suspending machine.
+    const emitted = spawnSync(process.env.MACHINE_EMITTER, [entry, out, reject ? "reject" : "fulfill"], {
+      encoding: "utf8",
+    });
+    assert.ifError(emitted.error);
+    assert.equal(emitted.status, 0, emitted.stdout + emitted.stderr);
     for (const file of [entry, path.join(out, "entry.mjs")]) {
       const api = await import(pathToFileURL(file));
       assert.notEqual(api.result, api.decoy);

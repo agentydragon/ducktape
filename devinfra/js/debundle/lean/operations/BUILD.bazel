@@ -549,10 +549,14 @@ js_test(
         "fixtures/exchanged_export_read/entry.mjs",
         "fixtures/exchanged_export_read/operations.json",
         "fixtures/exchanged_export_read/prefix.mjs",
+        ":ordered_machine_emitter",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "exchanged_export_read_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = {
+        "MACHINE_EMITTER": "$(rootpath :ordered_machine_emitter)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
 )
 
 js_test(
@@ -1959,6 +1963,21 @@ lean_proof_test(
     deps = [
         ":operations_graph",
         ":operations_ordered_publication",
+    ],
+)
+
+test_runner(
+    name = "ordered_machine_emitter",
+    src = "Operations/OrderedMachineTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph_realization",
+        ":operations_ordered_machine",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+        "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
 
