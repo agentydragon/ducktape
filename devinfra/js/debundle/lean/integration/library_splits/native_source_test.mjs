@@ -1312,3 +1312,169 @@ test("restoring an aliased intrinsic cannot authorize a temporary same-named rep
     /written to a property of host value %Object%/
   );
 });
+
+// Only a fresh context may supply this observation. Check the actual
+// identifiers too. A script-level lexical need not be a global property.
+const loaderNames = ["exports", "module", "require"];
+
+function observeLoader(context, previous) {
+  const vm = observeNodeVm(context, previous);
+  const root = runInContext("this", context);
+  for (const name of loaderNames) {
+    assert.ok(!Reflect.has(root, name), `unexpected global property ${name}`);
+    assert.equal(runInContext(`"use strict"; typeof ${name}`, context), "undefined", name);
+  }
+  return {
+    ...vm,
+    flags: [...vmFlags, ...loaderNames.flatMap((name) => ["--host-promise", `typeof-undefined:${name}`])],
+  };
+}
+
+test("a missing global property cannot establish the ambient typeof observation", () => {
+  for (const setup of ["this.exports = {}", "Object.prototype.exports = {}"]) {
+    const context = createContext({});
+    runInContext(setup, context);
+    assert.throws(() => observeLoader(context), /unexpected global property exports/);
+    assert.equal(runInContext("typeof exports", context), "object");
+  }
+  const lexical = createContext({});
+  runInContext("let exports = 7", lexical);
+  assert.equal(Reflect.has(runInContext("this", lexical), "exports"), false);
+  assert.throws(() => observeLoader(lexical), /exports/);
+  const tdz = createContext({});
+  assert.throws(
+    () => runInContext("throw 1; let exports;", tdz),
+    (error) => error === 1
+  );
+  assert.throws(() => observeLoader(tdz), { name: "ReferenceError" });
+});
+
+test("checking the ambient loader does not execute an accessor that throws", () => {
+  const context = createContext({});
+  runInContext(
+    `
+    let reads = 0;
+    Object.defineProperty(Object.prototype, "exports", { get() { reads++; throw 37; } });
+  `,
+    context
+  );
+  assert.throws(() => observeLoader(context), /unexpected global property exports/);
+  assert.equal(runInContext("reads", context), 0);
+  assert.throws(
+    () => runInContext("typeof exports", context),
+    (error) => error === 37
+  );
+  assert.ok(runInContext("reads", context) > 0);
+});
+
+test("the isolated VM needs a separate observation for each ambient loader name", async () => {
+  const file = input(`
+    const inspect = () => [typeof exports, typeof module, typeof require];
+    export const result = inspect();
+    if (result[0] !== "undefined" || result[1] !== "undefined" || result[2] !== "undefined") throw 1;
+  `);
+  const { api, observations } = await entryGraph(file, { observe: observeLoader });
+  assert.deepEqual([...api.result], ["undefined", "undefined", "undefined"]);
+  const { flags, deployment } = observations;
+  const partial = [...vmFlags];
+  for (const name of loaderNames) {
+    const { verdict } = move(file, deployment, 1, [...partial, "--host-promise", `global-property-undefined:${name}`]);
+    assert.equal(verdict.reference.reason, `typeof ${name}`);
+    partial.push("--host-promise", `typeof-undefined:${name}`);
+  }
+  const { entry, verdict } = move(file, deployment, 0, flags);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const installed = await entryGraph(entry, { observe: observeLoader });
+  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.deepEqual([...installed.api.result], [...api.result]);
+});
+
+test("a loader type observation neither reads the value nor overrides a local binding", async () => {
+  const file = input(`
+    const inspect = (exports) => typeof exports;
+    export const result = inspect(7);
+    if (result !== "number") throw 1;
+  `);
+  const { api, observations } = await entryGraph(file, { observe: observeLoader });
+  const { deployment, flags } = observations;
+  const { entry } = move(file, deployment, 0, flags);
+  assert.equal(api.result, "number");
+  assert.equal((await entryGraph(entry, { observe: observeLoader })).api.result, api.result);
+  const direct = input("const read = () => exports; export const result = read();");
+  await assert.rejects(entryGraph(direct), { name: "ReferenceError" });
+  assert.deepEqual(move(direct, deployment, 1, flags).verdict.reference.unansweredHostRef, {
+    kind: "binding",
+    name: "exports",
+  });
+  const early = input("const marker = 1; export const result = typeof exports; let exports;");
+  await assert.rejects(entryGraph(early), { name: "ReferenceError" });
+  const refused = move(early, deployment, 1, flags).verdict;
+  assert.equal(refused.reference?.cause, "engine-error", refused.reason);
+});
+
+test("temporary inherited bindings invalidate an isolated type observation before deletion", async () => {
+  for (const [install, expected] of [
+    ["alias.exports = 7;", "number"],
+    ['Object.defineProperty(alias, "exports", { configurable: true, get() { throw 37; } });', 37],
+  ]) {
+    const file = input(`
+      const inspect = () => typeof exports;
+      function run(alias) {
+        ${install}
+        try { return inspect(); }
+        catch (error) { return error; }
+        finally { delete alias.exports; }
+      }
+      export const result = run(Object.prototype);
+    `);
+    const { api, observations } = await entryGraph(file, { observe: observeLoader });
+    assert.equal(api.result, expected);
+    const { verdict } = move(file, observations.deployment, 1, observations.flags);
+    assert.equal(verdict.reference?.cause, "promise-violated", verdict.reason);
+    assert.equal(verdict.reference.reason, "typeof-undefined:exports");
+  }
+});
+
+test("an isolated type observation leaves unrelated keys writable and the global object opaque", async () => {
+  const safe = input(`
+    const inspect = () => typeof exports;
+    Object.prototype.unrelated = 7;
+    export const result = inspect();
+    if (result !== "undefined" || ({}).unrelated !== 7) throw 1;
+  `);
+  const { api, observations } = await entryGraph(safe, { observe: observeLoader });
+  const { deployment, flags } = observations;
+  const { entry } = move(safe, deployment, 0, flags);
+  assert.equal((await entryGraph(entry, { observe: observeLoader })).api.result, api.result);
+  const write = input(`
+    const root = Function("return this")();
+    root.exports = 7;
+    export const result = typeof exports;
+    delete root.exports;
+  `);
+  assert.equal((await entryGraph(write, { observe: observeLoader })).api.result, "number");
+  assert.match(move(write, deployment, 1, flags).verdict.reference.reason, /host value globalThis is written/);
+  const read = input("const root = globalThis; export const result = root.exports;");
+  assert.deepEqual(move(read, deployment, 1, flags).verdict.reference.unansweredHostRef, {
+    kind: "property",
+    receiver: "globalThis",
+    key: "exports",
+  });
+});
+
+test("the guard follows the selected promise, including the fixed require promise", async () => {
+  const file = input(`
+    const owner = Object.prototype;
+    owner.require = 7;
+    export const result = ({}).require;
+    delete owner.require;
+  `);
+  const { api, observations } = await entryGraph(file, { observe: observeLoader });
+  assert.equal(api.result, 7);
+  const { entry } = move(file, observations.deployment, 0, vmFlags);
+  assert.equal((await entryGraph(entry, { observe: observeLoader })).api.result, api.result);
+  const id = "typeof-require-undefined";
+  const { verdict } = move(file, observations.deployment, 1, [...vmFlags, "--host-promise", id]);
+  assert.equal(verdict.reference?.cause, "promise-violated", verdict.reason);
+  assert.equal(verdict.reference.reason, id);
+});

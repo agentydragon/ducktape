@@ -314,6 +314,20 @@ included when measured in this same VM. For example, the constructor's
 that operation unsupported. The base record supplies neither. Declare a
 missing binding or property separately only with evidence for that exact read.
 
+For example, check `typeof exports` in the same fresh VM before selecting
+`--host-promise typeof-undefined:exports`. A global lexical binding can
+shadow an absent property. An inherited getter can throw or have effects.
+Check for own and inherited properties before probing the identifier, and
+check each loader name independently. The VM supplies no loader observations
+by default.
+
+For these explicit type promises the isolated VM also guards the named keys
+on `Object.prototype` during startup. Installing even a temporary inherited
+property stops the run. This conservative check still applies if a different
+binding would hide that property. Writes through the host global itself
+remain unsupported. The type promise grants neither a direct binding read
+nor a global property read.
+
 Only `node-isolated-vm` accepts the optional `definePropertySource` record.
 Measure it by applying the realm's original `Function.prototype.toString` to
 its own `Object.defineProperty` with no arguments. Verify both identities
