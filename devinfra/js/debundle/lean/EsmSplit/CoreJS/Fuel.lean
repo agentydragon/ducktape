@@ -766,6 +766,19 @@ private theorem activeProxyKeys_le {call call' : Call W} (h : Call.le call call'
   repeat' first | exact getFrom_le h _ _ _ | exact readProxyKeys_le h _ _ _ | mono_step
 
 omit ih in
+private theorem withArgumentsTag_le {call call' : Call W} (h : Call.le call call')
+    (callee this : Val) {fallback fallback' : M W Val} (regular : fallback ⊑ fallback') :
+    withArgumentsTag call callee this fallback ⊑ withArgumentsTag call' callee this fallback' := by
+  unfold withArgumentsTag
+  split
+  · refine M.le_bind (M.le_refl _) ?_
+    intro result
+    cases result with
+    | none => exact regular
+    | some a => exact M.le_bind (getFrom_le h a this _) fun _ => M.le_refl _
+  · exact regular
+
+omit ih in
 private theorem withKeyReflection_le {call call' : Call W} (h : Call.le call call')
     (callee target : Val) {fallback fallback' : M W Val} (regular : fallback ⊑ fallback') :
     withKeyReflection call callee target fallback ⊑ withKeyReflection call' callee target fallback' := by
@@ -818,7 +831,8 @@ theorem Mono.call_succ (callee this : Val) (args : List Val) :
           · subst name
             exact prim_le ih.callLe .getOwnPropertyDescriptor args
           simpa [callFn, reflectSet, reflectGet, special, define, read] using
-            withKeyReflection_le ih.callLe (.host name) (args.headD .undef) (regular (.host name))
+            withArgumentsTag_le ih.callLe (.host name) this
+              (withKeyReflection_le ih.callLe (.host name) (args.headD .undef) (regular (.host name)))
   | _ => exact regular _
 
 theorem Mono.construct_succ (target callee : Val) (args : List Val) :

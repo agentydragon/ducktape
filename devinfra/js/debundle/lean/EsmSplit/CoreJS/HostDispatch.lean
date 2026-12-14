@@ -33,7 +33,9 @@ theorem OpenCall.invoke_host (callee : c.callee = .host name) (args : c.args = [
     | some => simp [hostAnswers, h] at answers
   have regular : callFn (W := w) (n + 1) (.host name) .undef [.obj a] =
       dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) (.host name) .undef [.obj a] := by
-    simp [callFn, set, get, one, read, define, withKeyReflection, notKeys]
+    simp [callFn, set, get, one, read, define, withKeyReflection, notKeys, withArgumentsTag]
+    intro _
+    rfl
   rw [OpenCall.invoke, callee, args, regular]
   change (hostInvoke (fun run => run) (converse n) name .undef [.obj a] >>= c.resume) s = _
   simp only [hostInvoke, beq_eq_false_iff_ne.mpr descriptors, beq_eq_false_iff_ne.mpr own,

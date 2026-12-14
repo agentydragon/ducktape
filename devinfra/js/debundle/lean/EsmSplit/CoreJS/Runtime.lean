@@ -30,18 +30,43 @@ namespace CoreJS
 
 variable {W : World}
 
-/-- [Object(value)](https://tc39.es/ecma262/#sec-object-value) only needs
-the argument's identity when it is already an object. Recognize callable
-intrinsics and non-proxy heap functions from their internal slots. Do not
-infer object identity from a host-provided typeof string. -/
+/-- An ordinary [Object(value)](https://tc39.es/ecma262/#sec-object-value)
+call on an object returns it unchanged via [ToObject](https://tc39.es/ecma262/#sec-toobject).
+All arguments have already run. No conversion hooks, getters or prototype
+lookups occur. In addition to the callable cases, recognize live ordinary
+objects and strict arguments by kind. Construction has a separate dispatcher. -/
 def objectIdentityEligible (s : State W) : Val → Bool
   | .host name => intrinsicType? name == some .function
-  | .obj a => (s.objAt a).any fun o => o.proxy.isNone && o.code.isSome
+  | .obj a => (s.objAt a).any fun o =>
+      o.proxy.isNone && (o.code.isSome || o.kind == .ordinary || o.strictArguments)
   | _ => false
 
 def objectIdentity (arg : Val) : M W Val := fun s =>
   if objectIdentityEligible s arg then .ok arg s
-  else .unknown (.model "Object requires a known callable object") s
+  else .unknown (.model "Object requires a supported object identity") s
+
+/-- Only the internal [[ParameterMap]] slot identifies strict arguments.
+Neither an inherited slot nor a copy of all descriptors suffices. -/
+def strictArgumentsReceiver (s : State W) : Val → Option Addr
+  | .obj a => if (s.objAt a).any (·.strictArguments) then some a else none
+  | _ => none
+
+/-- Object.prototype.toString uses a string tag verbatim. It does not
+coerce other values. An opaque result can have an unknown type. -/
+def argumentsTagResult : Val → M W Val
+  | .str tag => pure (.str (("[object " : JSString) ++ tag ++ ("]" : JSString)))
+  | .host name => lift (inspectsHost name)
+  | _ => pure (.str "[object Arguments]")
+
+/-- [Object.prototype.toString](https://tc39.es/ecma262/#sec-object.prototype.tostring)
+reads @@toStringTag *after* determining the builtin tag. A getter can
+call back into the evaluator, mutate the receiver, throw or stop. -/
+def withArgumentsTag (call : Call W) (callee this : Val) (fallback : M W Val) : M W Val :=
+  if callee == .host Object.prototypeToStringHandle then
+    (fun s => .ok (strictArgumentsReceiver s this) s : M W (Option Addr)) >>= fun
+      | some a => getFrom call a this (.symbol (.wellKnown .toStringTag)) >>= argumentsTagResult
+      | none => fallback
+  else fallback
 
 /-- [Object.prototype.toString](https://tc39.es/ecma262/#sec-object.prototype.tostring)
 first computes a builtin tag, then reads @@toStringTag. Only use the measured
