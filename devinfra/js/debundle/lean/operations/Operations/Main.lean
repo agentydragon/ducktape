@@ -190,7 +190,7 @@ private def nodeSourceFields : List (String × Json) :=
 /-- Only the isolated VM accepts additional callable observations. WeakMap
 keeps its existing tagLookup and weakMapToString records. -/
 private def vmCallables : List (String × CoreJS.NativeSource.Receiver) :=
-  [("create", .create), ("map", .map), ("set", .set)]
+  [("create", .create), ("map", .map), ("set", .set), ("dataView", .dataView)]
 
 private def optionalNodeSources (isolated : Bool) : List (String × CoreJS.NativeSource.Receiver) :=
   [("weakMapSource", .weakMap)] ++
@@ -263,6 +263,9 @@ private def Deployment.parse (json : Json) : Except String Deployment := do
       weakMapToString := (json.getObjVal? "weakMapToString").isOk
       extraSources := (optionalNodeSources isolated).filterMap fun (key, receiver) =>
         if (json.getObjVal? key).isOk then some receiver else none }
+    if (observations.tags.lookup .dataView).isSome || observations.extraSources.contains .dataView then
+      unless observations.globals.contains .dataView do
+        throw "DataView observations require the measured globalConstructors.DataView property"
     if observations.weakMapToString && !observations.weakMapTag then
       throw "weakMapToString requires the constructor's tagLookup observation"
     if isolated then

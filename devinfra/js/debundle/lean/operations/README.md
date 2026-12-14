@@ -352,6 +352,13 @@ A bare identifier can resolve to a different binding. It grants neither
 construction nor access to storage. The VM rejects an absence promise for
 this standard global property.
 
+The original `Object` function returns this measured constructor unchanged.
+The separate optional `dataViewTag` and `dataViewSource` records both require
+`globalConstructors.DataView` from that same VM. They use the callable tag
+and native source schemas with receiver `%DataView%` and the zero-argument
+source `function DataView() { [native code] }`. The tag still requires a
+live prototype check. Neither record supplies a direct symbol read.
+
 Only `node-isolated-vm` accepts the optional `definePropertySource`,
 `createSource` and `createTag` records. For `definePropertySource`,
 measure the source by applying the realm's original `Function.prototype.toString` to

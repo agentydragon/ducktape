@@ -20,6 +20,7 @@ inductive Receiver where
   | set
   | defineProperty
   | create
+  | dataView
   deriving DecidableEq
 
 def Receiver.identity : Receiver → String
@@ -30,6 +31,7 @@ def Receiver.identity : Receiver → String
   | .set => CollectionKind.set.identity
   | .defineProperty => Object.definePropertyHandle
   | .create => Object.createHandle
+  | .dataView => IntrinsicName.ofPath "DataView"
 
 def Receiver.source : Receiver → String
   | .hasOwnProperty => "function hasOwnProperty() { [native code] }"
@@ -39,6 +41,7 @@ def Receiver.source : Receiver → String
   | .set => "function Set() { [native code] }"
   | .defineProperty => "function defineProperty() { [native code] }"
   | .create => "function create() { [native code] }"
+  | .dataView => "function DataView() { [native code] }"
 
 def recognizes (observed : Receiver) : Told → Bool
   | .host fn (.host receiver) [] false =>
