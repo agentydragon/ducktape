@@ -1,0 +1,20 @@
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
+
+package(default_testonly = True)
+
+lean_library(
+    name = "replay",
+    srcs = ["WindowClock/Replay.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean/operations:operations_deployment"],
+)
+
+lean_proof_test(
+    name = "replay_axioms_test",
+    modules = ["WindowClock.Replay"],
+    required_theorems = [
+        "WindowClock.clock",
+        "WindowClock.dispatch",
+    ],
+    deps = [":replay"],
+)
