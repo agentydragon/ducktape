@@ -35,10 +35,14 @@ func (s *Service) GetActionPolicy(ctx context.Context, request *action_servicepb
 		subject = reader.ServiceAccount{Namespace: account.GetNamespace(), Name: account.GetName()}
 	case identity != nil:
 		uid, err := uuid.Parse(identity.GetUid())
-		if len(validation.IsDNS1123Subdomain(identity.GetName())) != 0 || err != nil || uid == uuid.Nil || uid.String() != identity.GetUid() {
-			return nil, invalidRequest("identity must set a valid name and UID (canonical UUID)")
+		if (identity.GetName() != "" && len(validation.IsDNS1123Subdomain(identity.GetName())) != 0) || err != nil || uid == uuid.Nil || uid.String() != identity.GetUid() {
+			return nil, invalidRequest("identity needs a canonical UUID and any supplied name must be valid")
 		}
-		subject = reader.Identity{Name: identity.GetName(), UID: identity.GetUid()}
+		if identity.GetName() == "" {
+			subject = s.policy.Rules.IdentityByUID(identity.GetUid())
+		} else {
+			subject = reader.Identity{Name: identity.GetName(), UID: identity.GetUid()}
+		}
 	case subject == nil:
 		return nil, invalidRequest("an operator must name a ServiceAccount or Identity")
 	}

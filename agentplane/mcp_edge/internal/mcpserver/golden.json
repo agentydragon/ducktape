@@ -7948,12 +7948,7 @@
    "name": "exact Identity policy",
    "tool": "get_action_policy",
    "arguments": {
-    "target": {
-     "identity": {
-      "name": "test-other",
-      "uid": "00000000-0000-4000-8000-000000000123"
-     }
-    },
+    "target": "00000000-0000-4000-8000-000000000123",
     "include_fields": [
      "subject",
      "synced",
@@ -7968,7 +7963,6 @@
      "rpc": "GetActionPolicy",
      "request": {
       "identity": {
-       "name": "test-other",
        "uid": "00000000-0000-4000-8000-000000000123"
       }
      },

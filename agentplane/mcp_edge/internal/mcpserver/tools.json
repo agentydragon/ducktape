@@ -217,7 +217,7 @@
  {
   "name": "get_action_policy",
   "title": "Get Action Policy",
-  "description": "Read effective auto-approval rules for yourself (the default) or an exact Identity by name and UID. include_fields selects subject, synced, bindings and auto_approve_if, defaulting to subject/synced/bindings. Name auto_approve_if before request_action\nto inspect each rule's exact optional execution_profile_id selector and its other conditions. A rule\nwithout that selector matches only unprofiled submissions; a profiled request needs a rule with its\nexact profile ID to match. A request matching no auto-approval rule waits for an operator, and until\nsynced is true nothing auto-decides. A target the service does not watch reads as no bindings. This\nnever submits an Action and says nothing about past Decisions; read those with get_action_request.",
+  "description": "Read effective auto-approval rules for yourself (the default) or an Identity by UID. include_fields selects subject, synced, bindings and auto_approve_if, defaulting to subject/synced/bindings. Name auto_approve_if before request_action\nto inspect each rule's exact optional execution_profile_id selector and its other conditions. A rule\nwithout that selector matches only unprofiled submissions; a profiled request needs a rule with its\nexact profile ID to match. A request matching no auto-approval rule waits for an operator, and until\nsynced is true nothing auto-decides. A target the service does not watch reads as no bindings. This\nnever submits an Action and says nothing about past Decisions; read those with get_action_request.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -229,32 +229,9 @@
        "type": "string"
       },
       {
-       "additionalProperties": false,
-       "properties": {
-        "identity": {
-         "additionalProperties": false,
-         "description": "One Identity by name and exact incarnation UID.",
-         "properties": {
-          "name": {
-           "minLength": 1,
-           "type": "string"
-          },
-          "uid": {
-           "format": "uuid",
-           "type": "string"
-          }
-         },
-         "required": [
-          "name",
-          "uid"
-         ],
-         "type": "object"
-        }
-       },
-       "required": [
-        "identity"
-       ],
-       "type": "object"
+       "description": "Identity UID",
+       "format": "uuid",
+       "type": "string"
       }
      ],
      "default": "self"
