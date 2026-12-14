@@ -232,7 +232,15 @@ structure ProxySlots where
   callable : Bool
   deriving DecidableEq
 
+/-- Private brand, preserved even when the iterator is exhausted or its
+prototype is changed. Array and Map value iterators both retain a source
+address and the next index. -/
+inductive ValueIteratorBrand where
+  | map | array
+  deriving DecidableEq
+
 structure MapValueCursor where
+  brand : ValueIteratorBrand
   source : Option Addr
   index : Nat := 0
   deriving DecidableEq
