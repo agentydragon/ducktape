@@ -138,13 +138,13 @@ def MatchedStartup (ps : List HostPromise) (before after : Program) (display : D
   ∃ w n s, HostPromise.Worlds ps w ∧ StartupMatch before after w display n s
 
 /-- Use the witness from the reference run; no second execution is needed. -/
-theorem StartupCompletes.transfer {ps before after display} {strength : Strength}
-    (completed : StartupCompletes ps before display)
+theorem StartupCompletes.transfer {ps before after display w fuel} {strength : Strength}
+    (completed : StartupCompletes ps before display w fuel)
     (holds : strength.Holds (HostPromise.Worlds ps) before after)
     (exactRun : strength = .allOutcomes) : MatchedStartup ps before after display := by
-  obtain ⟨w, n, final, admitted, normal⟩ := completed
+  obtain ⟨admitted, final, normal⟩ := completed
   rw [exactRun] at holds
-  exact ⟨w, n, final, admitted, certifiedStartup holds admitted normal⟩
+  exact ⟨w, fuel, final, admitted, certifiedStartup holds admitted normal⟩
 
 /-- The file graph has no model-only template provider. Recreate it with the
 checked registry and compare the result to the actual target of the proof. -/
