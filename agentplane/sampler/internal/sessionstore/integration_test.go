@@ -2160,6 +2160,90 @@ func admitInput(t *testing.T, store *Store, sessionID, commandID, text string) {
 	}
 }
 
+// Make a transcript load observable without relying on query plans or timing.
+func TestCommandPollingAndCompletionSkipRetainedContext(t *testing.T) {
+	ctx := t.Context()
+	store, session, owner := claimedSession(t)
+	admitInput(t, store, session.ID, "turn", "start")
+	if _, err := store.NextCommand(ctx, owner, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, store.DB(), `UPDATE sampler_content SET payload=$2 WHERE id=(
+		SELECT c.content_id FROM sampler_context c JOIN sampler_conversation v ON v.transcript_context_id=c.id
+		WHERE v.id=$1)`, owner.ConversationID, []byte("unreadable"))
+	if _, err := store.Read(ctx, owner); err == nil {
+		t.Fatal("expected an unreadable transcript")
+	}
+	if err := store.CheckRecovery(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	if cmd, err := store.NextCommand(ctx, owner, session.ID); err != nil || cmd == nil || cmd.ID != "turn" {
+		t.Fatalf("active command=%v err=%v", cmd, err)
+	}
+	if err := store.FinishCommand(ctx, owner, session.ID, "turn", TurnDone); err != nil {
+		t.Fatal(err)
+	}
+	if cmd, err := store.NextCommand(ctx, owner, session.ID); err != nil || cmd != nil {
+		t.Fatalf("empty queue returned command=%v err=%v", cmd, err)
+	}
+	model := &commandpb.Command{CommandId: "model", Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: "fixture-model-2"}}}
+	if _, err := store.Admit(ctx, session.ID, model, "fixture-account", nil); err != nil {
+		t.Fatal(err)
+	}
+	if cmd, err := store.NextCommand(ctx, owner, session.ID); err != nil || cmd == nil || cmd.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED {
+		t.Fatalf("model change=%v err=%v", cmd, err)
+	}
+	admitInput(t, store, session.ID, "new-turn", "continue")
+	if _, err := store.NextCommand(ctx, owner, session.ID); err == nil {
+		t.Fatal("new input must load the retained transcript")
+	}
+	if cmd, err := store.GetCommand(ctx, session.ID, "new-turn"); err != nil || cmd.GetOutcome() != samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED {
+		t.Fatalf("failed context load consumed input: command=%v err=%v", cmd, err)
+	}
+}
+
+func TestFinishCommandPersistsPendingExecutorNotice(t *testing.T) {
+	ctx := t.Context()
+	store, session, owner := claimedSession(t)
+	admitInput(t, store, session.ID, "turn", "start")
+	if _, err := store.NextCommand(ctx, owner, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	before, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Executor recovery can queue a notice without a model call.
+	postgres.Exec(t, store.DB(), `INSERT INTO sampler_notification(conversation_id,call_id,cell_id,text)
+		VALUES($1,'','','executor replaced')`, owner.ConversationID)
+	if err := store.FinishCommand(ctx, owner, session.ID, "turn", TurnDone); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := after.Transcript.RecordCount(), before.Transcript.RecordCount()+1; got != want {
+		t.Fatalf("retained %d records after finishing with a notice, want %d", got, want)
+	}
+}
+
+func TestCommandTransactionsRequireTheOwnersSession(t *testing.T) {
+	ctx := t.Context()
+	store, _, owner := claimedSession(t)
+	other := openSessionForStore(t, store, "")
+	admitInput(t, store, other.ID, "turn", "start")
+	if _, err := store.NextCommand(ctx, owner, other.ID); !errors.Is(err, protocol.ErrMissing) {
+		t.Fatalf("NextCommand with another Session: %v", err)
+	}
+	if err := store.FinishCommand(ctx, owner, other.ID, "turn", TurnDone); !errors.Is(err, protocol.ErrMissing) {
+		t.Fatalf("FinishCommand with another Session: %v", err)
+	}
+	if err := store.FailExecution(ctx, owner, other.ID, nil, errors.New("test")); !errors.Is(err, protocol.ErrMissing) {
+		t.Fatalf("FailExecution with another Session: %v", err)
+	}
+}
+
 func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	admitInput(t, store, session.ID, "turn-1", "start")
