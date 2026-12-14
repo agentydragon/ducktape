@@ -23,7 +23,7 @@ namespace EsmSplit
 
 /-! ## Spec: what the user writes -/
 
-inductive Selector
+inductive UnitRef
   /-- the statement that declares this name -/
   | name (u : Name)
   /-- the statement at this position in the bundle (for statements that declare nothing) -/
@@ -32,7 +32,7 @@ inductive Selector
 
 structure Spec where
   entry : ModName
-  modules : List (ModName × List Selector)
+  modules : List (ModName × List UnitRef)
   /-- Import priority. When given, the entry imports every other module in this order and
   every module orders its imports by it. When empty, imports follow where each module's code
   first appeared in the bundle. -/
@@ -44,11 +44,11 @@ structure Spec where
   privateEntryBody : Bool := false
   deriving Repr
 
-def Selector.claims (B : Bundle) (i : Nat) : Selector → Bool
+def UnitRef.claims (B : Bundle) (i : Nat) : UnitRef → Bool
   | .name u => (B.stmt i).defs.contains u
   | .stmt k => k == i
 
-/-- Modules whose selectors pick statement `i`. A faithful spec has exactly one. -/
+/-- Modules whose unit refs pick statement `i`. A faithful spec has exactly one. -/
 def Spec.claimants (S : Spec) (B : Bundle) (i : Nat) : List ModName :=
   (S.modules.filter fun (_, sels) => sels.any (·.claims B i)).map (·.1)
 

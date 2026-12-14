@@ -98,7 +98,7 @@ def placement (program : Program) (operation : MoveOperation) : EsmSplit.Spec :=
     modules := (program.modules.map fun m =>
       let remaining := m.body.filterMap fun (id, _) =>
         if m.name == operation.source && operation.units.contains id then none
-        else some (Selector.stmt id)
+        else some (UnitRef.stmt id)
       (m.name, remaining)) ++ [(operation.target, operation.units.map .stmt)] }
 
 def MoveOperation.importPriority (operation : MoveOperation) (program : Program) (name : String) : List String :=

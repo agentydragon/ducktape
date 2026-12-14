@@ -34,8 +34,8 @@ def dedup {α : Type} [Ord α] (l : List α) : List α :=
 def Bundle.declIdx (B : Bundle) : Std.TreeMap Name (List Nat) :=
   B.zipIdx.foldl (fun m (s, i) => s.defs.foldl (fun m d => m.insert d (m.getD d [] ++ [i])) m) ∅
 
-/-- The statements a selector picks. -/
-def Selector.picks (decl : Std.TreeMap Name (List Nat)) (n : Nat) : Selector → List Nat
+/-- The statements a unit ref picks. -/
+def UnitRef.picks (decl : Std.TreeMap Name (List Nat)) (n : Nat) : UnitRef → List Nat
   | .name u => decl.getD u []
   | .stmt k => if k < n then [k] else []
 
@@ -99,7 +99,7 @@ def Spec.pickedWithIndex (S : Spec) (decl : Std.TreeMap Name (List Nat)) (unitCo
   S.modules.map fun (m, sels) =>
     (m, ((sels.flatMap (·.picks decl unitCount)).foldl (·.insert ·) (∅ : Std.TreeSet Nat)).toList)
 
-/-- For each entry of the spec, the statements its selectors pick, ascending. -/
+/-- For each entry of the spec, the statements its unit refs pick, ascending. -/
 def Spec.picked (S : Spec) (B : Bundle) : List (ModName × List Nat) :=
   S.pickedWithIndex B.declIdx B.length
 

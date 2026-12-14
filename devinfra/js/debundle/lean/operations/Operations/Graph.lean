@@ -509,7 +509,7 @@ private def GraphPart.moveAll (part : GraphPart) (requests : List MoveOperation)
       modules := (current.modules.map fun m =>
         (m.name, m.body.filterMap fun (id, _) =>
           if m.name == part.file.name && moved.contains (FileUnitOrdinal.ofNat id) then none
-          else some (Selector.stmt id))) ++
+          else some (UnitRef.stmt id))) ++
         requests.map fun r => (r.target, r.units.map .stmt) }
   let declared := requests.foldl (fun d r => d.insert r.target r.importOrder.order) part.declared
   let modules ← part.build spec (fun name => (declared[name]?).getD []) (fun _ => false) none

@@ -287,13 +287,13 @@ theorem Plan.linkableB_iff (B : Bundle) (P : Plan) :
 
 /-! ## Faithful, with tables -/
 
-def Selector.claimsT (arr : Array Stmt) (i : Nat) : Selector → Bool
+def UnitRef.claimsT (arr : Array Stmt) (i : Nat) : UnitRef → Bool
   | .name u => (arr.getD i default).defs.contains u
   | .stmt k => k == i
 
-theorem Selector.claimsT_eq (B : Bundle) (i : Nat) (sel : Selector) :
+theorem UnitRef.claimsT_eq (B : Bundle) (i : Nat) (sel : UnitRef) :
     sel.claimsT B.toArray i = sel.claims B i := by
-  cases sel <;> simp [Selector.claimsT, Selector.claims, Bundle.stmt]
+  cases sel <;> simp [UnitRef.claimsT, UnitRef.claims, Bundle.stmt]
 
 /-- `Spec.claimants`, reading statements from an array. -/
 def Spec.claimantsT (S : Spec) (arr : Array Stmt) (i : Nat) : List ModName :=
@@ -301,10 +301,10 @@ def Spec.claimantsT (S : Spec) (arr : Array Stmt) (i : Nat) : List ModName :=
 
 theorem Spec.claimantsT_eq (S : Spec) (B : Bundle) (i : Nat) :
     S.claimantsT B.toArray i = S.claimants B i := by
-  simp only [Spec.claimantsT, Spec.claimants, Selector.claimsT_eq]
+  simp only [Spec.claimantsT, Spec.claimants, UnitRef.claimsT_eq]
 
-/-- Index a module's statement selectors once; retain name selectors independently. -/
-def selectorIndex (sels : List Selector) : Std.TreeSet Nat × List Name :=
+/-- Index a module's statement refs once; retain name refs independently. -/
+def unitRefIndex (sels : List UnitRef) : Std.TreeSet Nat × List Name :=
   ((sels.filterMap fun s =>
           match s with
           | .stmt i => some i
@@ -318,10 +318,10 @@ def selectorIndex (sels : List Selector) : Std.TreeSet Nat × List Name :=
 def indexedClaims (arr : Array Stmt) (i : Nat) (idx : Std.TreeSet Nat × List Name) : Bool :=
   idx.1.contains i || idx.2.any fun u => (arr.getD i default).defs.contains u
 
-theorem indexedClaims_eq (arr : Array Stmt) (i : Nat) (sels : List Selector) :
-    indexedClaims arr i (selectorIndex sels) = sels.any (·.claimsT arr i) := by
+theorem indexedClaims_eq (arr : Array Stmt) (i : Nat) (sels : List UnitRef) :
+    indexedClaims arr i (unitRefIndex sels) = sels.any (·.claimsT arr i) := by
   apply Bool.eq_iff_iff.mpr
-  simp only [indexedClaims, selectorIndex, Bool.or_eq_true, ← Std.TreeSet.mem_iff_contains,
+  simp only [indexedClaims, unitRefIndex, Bool.or_eq_true, ← Std.TreeSet.mem_iff_contains,
     mem_foldl_insert, Std.TreeSet.not_mem_emptyc, false_or, List.any_eq_true, List.mem_filterMap]
   constructor
   · rintro (⟨s, hs, h⟩ | ⟨u, ⟨s, hs, h⟩, hu⟩)
@@ -330,17 +330,17 @@ theorem indexedClaims_eq (arr : Array Stmt) (i : Nat) (sels : List Selector) :
       | stmt k =>
         simp only [Option.some.injEq] at h
         subst k
-        exact ⟨.stmt i, hs, by simp [Selector.claimsT]⟩
+        exact ⟨.stmt i, hs, by simp [UnitRef.claimsT]⟩
     · cases s with
       | stmt k => simp at h
       | name v =>
         simp only [Option.some.injEq] at h
         subst v
-        exact ⟨.name u, hs, by simpa [Selector.claimsT] using hu⟩
+        exact ⟨.name u, hs, by simpa [UnitRef.claimsT] using hu⟩
   · rintro ⟨s, hs, h⟩
     cases s with
     | stmt k =>
-      left; exact ⟨.stmt k, hs, by simpa [Selector.claimsT, beq_iff_eq] using h⟩
+      left; exact ⟨.stmt k, hs, by simpa [UnitRef.claimsT, beq_iff_eq] using h⟩
     | name u =>
       right; exact ⟨u, ⟨.name u, hs, rfl⟩, h⟩
 
@@ -349,7 +349,7 @@ def indexedClaimants (mods : List (ModName × (Std.TreeSet Nat × List Name)))
   (mods.filter fun (_, idx) => indexedClaims arr i idx).map (·.1)
 
 theorem indexedClaimants_eq (S : Spec) (arr : Array Stmt) (i : Nat) :
-    indexedClaimants (S.modules.map fun (m, sels) => (m, selectorIndex sels)) arr i =
+    indexedClaimants (S.modules.map fun (m, sels) => (m, unitRefIndex sels)) arr i =
       S.claimantsT arr i := by
   unfold indexedClaimants Spec.claimantsT
   generalize S.modules = mods
@@ -384,31 +384,31 @@ theorem mem_foldl_allDefs :
 theorem Bundle.mem_allDefs (B : Bundle) (u : Name) : u ∈ B.allDefs ↔ ∃ s ∈ B, u ∈ s.defs := by
   simp only [Bundle.allDefs, mem_foldl_allDefs, Std.TreeSet.not_mem_emptyc, false_or]
 
-/-- Does the selector pick some statement of a bundle of `n` statements that declare `defs`? -/
-def Selector.picksSomeT (n : Nat) (defs : NameSet) : Selector → Bool
+/-- Does the ref pick some statement of a bundle of `n` statements that declare `defs`? -/
+def UnitRef.picksSomeT (n : Nat) (defs : NameSet) : UnitRef → Bool
   | .name u => defs.contains u
   | .stmt k => decide (k < n)
 
-theorem Selector.picksSomeT_iff (B : Bundle) (sel : Selector) :
+theorem UnitRef.picksSomeT_iff (B : Bundle) (sel : UnitRef) :
     sel.picksSomeT B.length B.allDefs = true ↔
       ∃ i ∈ List.range B.length, sel.claims B i = true := by
   cases sel with
   | name
     u =>
-    simp only [Selector.picksSomeT, ← Std.TreeSet.mem_iff_contains, Bundle.mem_allDefs,
-      Selector.claims, List.contains_iff_mem, List.mem_range, Bundle.stmt]
+    simp only [UnitRef.picksSomeT, ← Std.TreeSet.mem_iff_contains, Bundle.mem_allDefs,
+      UnitRef.claims, List.contains_iff_mem, List.mem_range, Bundle.stmt]
     constructor
     · rintro ⟨s, hs, hu⟩
       obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hs
       exact ⟨i, hi, by simpa [hi] using hu⟩
     · rintro ⟨i, hi, hu⟩
       exact ⟨B[i], List.getElem_mem hi, by simpa [hi] using hu⟩
-  | stmt k => simp [Selector.picksSomeT, Selector.claims]
+  | stmt k => simp [UnitRef.picksSomeT, UnitRef.claims]
 
 /-- `Faithful`, with the claimants of each statement computed once and statement sets for the modules. -/
 def faithfulB (B : Bundle) (arr : Array Stmt) (S : Spec) (P : Plan) : Bool :=
   let n := B.length
-  let indexed := S.modules.map fun (m, sels) => (m, selectorIndex sels)
+  let indexed := S.modules.map fun (m, sels) => (m, unitRefIndex sels)
   let cl : List (Nat × List ModName) :=
     (List.range n).map fun i => (i, indexedClaimants indexed arr i)
   let allDefs := B.allDefs
@@ -431,7 +431,7 @@ theorem faithfulB_iff (B : Bundle) (S : Spec) (P : Plan) :
     faithfulB B B.toArray S P = true ↔ Faithful B S P := by
   simp only [faithfulB, Faithful, Bool.and_eq_true, decide_eq_true_eq, nodupB_iff, List.all_eq_true,
     List.mem_map, beq_iff_eq, forall_exists_index, and_imp, forall_apply_eq_imp_iff₂,
-    indexedClaimants_eq, Spec.claimantsT_eq, Selector.picksSomeT_iff, and_assoc,
+    indexedClaimants_eq, Spec.claimantsT_eq, UnitRef.picksSomeT_iff, and_assoc,
     contains_foldl_insert, decide_eq_decide]
 
 /-! ## ExportsUnique, with a set -/
