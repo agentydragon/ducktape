@@ -1,9 +1,15 @@
 (() => {
   // Inspect the persisted checkpoint independently of the app's in-memory cache.
+  interface SavedRow {
+    entityIndex?: string;
+    item?: { textRef?: { ownerId: string; generation?: string; chunkCount: string } };
+  }
+
   interface WindowEntry {
     id: string;
     value: {
-      rows: [string, { entityIndex?: string; item?: unknown }][];
+      rows: [string, SavedRow][];
+      position: { handle: string; offset: string };
       lowest: string;
       highest?: string;
     };
@@ -58,17 +64,13 @@
     return entries.filter((entry) => entry.id.includes(thread) && entry.id.endsWith("window"));
   }
 
-  function corrupt({ thread, missing }: { thread: string; missing: "oldest" | "legacy" | "interior" }) {
+  function corrupt({ thread, missing }: { thread: string; missing: "legacy" | "interior" }) {
     return edit(async (store) => {
       const saved = await windows(store, thread);
       if (!saved.length) throw new Error("No saved window");
       for (const entry of saved) {
         const value = entry.value;
-        if (missing === "oldest") {
-          const oldest = value.rows.findIndex(([, row]) => (row.entityIndex ?? "0") === value.lowest);
-          if (oldest < 0) throw new Error("Missing lowest row before corruption");
-          value.rows.splice(oldest, 1);
-        } else if (missing === "legacy") {
+        if (missing === "legacy") {
           // A missing suffix looks contiguous if the upper boundary is inferred from surviving rows.
           if (value.highest == null) throw new Error("No upper boundary");
           const highest = BigInt(value.highest);
@@ -98,18 +100,28 @@
       corrupt,
       ready: (thread: string) =>
         inspect(async (store) => (await windows(store, thread)).some((e) => e.value.rows.length > 1)),
-      repaired: (thread: string) =>
-        inspect(async (store) => (await windows(store, thread)).some((e) => e.value.highest !== undefined)),
+      checkpoint: (thread: string) =>
+        inspect(
+          async (store) => (await windows(store, thread)).find((e) => e.value.highest !== undefined)?.value.position
+        ),
       populated: (count: number) =>
         inspect(async (store) => {
           const ids = await read(store.getAllKeys());
           return ids.length >= count && ids.some((id) => typeof id === "string" && id.endsWith("window"));
         }),
-      dropBody: (item: string) =>
+      dropBody: ({ thread, item }: { thread: string; item: string }) =>
         edit(async (entries, tx) => {
-          const ids = await read(entries.getAllKeys());
-          const id = ids.find((key) => typeof key === "string" && key.includes(JSON.stringify(item)));
-          if (id === undefined) throw new Error("No cached body for " + item);
+          const saved = await windows(entries, thread);
+          if (saved.length !== 1) throw new Error("Expected one saved window for " + thread);
+          const { id: windowId, value } = saved[0];
+          const ref = value.rows.find(([, row]) => row.item?.textRef?.ownerId === item)?.[1].item?.textRef;
+          if (!ref) throw new Error("No saved text reference for " + item);
+          // Body keys share the window's account, thread and epoch prefix.
+          const textField = 1; // THREAD_PAYLOAD_FIELD_TEXT
+          const id =
+            windowId.slice(0, -"window".length) +
+            JSON.stringify([textField, ref.ownerId, ref.generation ?? "0", ref.chunkCount]);
+          if ((await read(entries.getKey(id))) === undefined) throw new Error("Missing cached revision " + id);
           entries.delete(id);
           tx.objectStore("usage").delete(id);
         }),

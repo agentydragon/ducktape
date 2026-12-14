@@ -258,13 +258,19 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 			return err
 		}
 	}
-	if err := c.stream.Send(&session_ingresspb.Acknowledgement{Cursor: checkpoint.Cursor, Sealed: checkpoint.Seal != nil}); err != nil {
+	httpBodyHandoff := sampler != nil
+	if err := c.stream.Send(&session_ingresspb.Acknowledgement{
+		Cursor: checkpoint.Cursor, Sealed: checkpoint.Seal != nil, HttpBodyHandoff: httpBodyHandoff,
+	}); err != nil {
 		return err
 	}
 	if checkpoint.Seal != nil {
 		return nil
 	}
-	j := &journal{history: c.history, sessionID: sessionID, announce: announce, committed: checkpoint.Cursor, last: checkpoint.Cursor, revalidate: c.revalidateStream}
+	j := &journal{
+		history: c.history, sessionID: sessionID, announce: announce, committed: checkpoint.Cursor,
+		last: checkpoint.Cursor, revalidate: c.revalidateStream, httpBodyHandoff: httpBodyHandoff,
+	}
 	if err := j.commit(ctx); err != nil {
 		return err
 	}
@@ -292,7 +298,7 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 				}
 			} else if err := c.revalidateStream(ctx); err != nil {
 				return err
-			} else if err := c.acknowledge(j.committed, false); err != nil {
+			} else if err := c.acknowledge(j.committed, false, j.httpBodyHandoff); err != nil {
 				return err
 			}
 		case *session_ingresspb.PushFrame_Entry:
@@ -315,7 +321,7 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 			if err := j.seal(ctx, body.Sealed); err != nil {
 				return err
 			}
-			return c.acknowledge(j.committed, true)
+			return c.acknowledge(j.committed, true, j.httpBodyHandoff)
 		default:
 			return status.Error(codes.InvalidArgument, "unexpected frame")
 		}
@@ -326,11 +332,11 @@ func (c *pushCall) commitAndAcknowledge(ctx context.Context, j *journal) error {
 	if err := j.commit(ctx); err != nil {
 		return err
 	}
-	return c.acknowledge(j.committed, false)
+	return c.acknowledge(j.committed, false, j.httpBodyHandoff)
 }
 
-func (c *pushCall) acknowledge(cursor uint64, sealed bool) error {
-	return c.stream.Send(&session_ingresspb.Acknowledgement{Cursor: cursor, Sealed: sealed})
+func (c *pushCall) acknowledge(cursor uint64, sealed, httpBodyHandoff bool) error {
+	return c.stream.Send(&session_ingresspb.Acknowledgement{Cursor: cursor, Sealed: sealed, HttpBodyHandoff: httpBodyHandoff})
 }
 
 // failure answers a failed call. Refusals are already status errors; the message of any other error can carry
@@ -361,11 +367,12 @@ func (c *pushCall) failure(err error) error {
 
 // journal is one call's view of a Session: what it committed and what the writer may send next.
 type journal struct {
-	history    *storage.Store
-	sessionID  uuid.UUID
-	announce   *sessionpb.Attached
-	revalidate func(context.Context) error
-	committed  uint64
+	history         *storage.Store
+	sessionID       uuid.UUID
+	announce        *sessionpb.Attached
+	httpBodyHandoff bool
+	revalidate      func(context.Context) error
+	committed       uint64
 	// last is the cursor of the last entry this call carried, or the committed cursor before it carried any.
 	last uint64
 	// started is set by the call's first entry, which may start anywhere through one past the committed

@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { observeModule } from "../TestSupport/observe_module.mjs";
 
 const entry = `
   const marker = [1];
@@ -52,13 +53,56 @@ function split(deployment, flags = [], sourceText = entry) {
   const out = path.join(root, "out");
   writeFileSync(source, sourceText);
   writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "marker.mjs", units: [0] }]));
-  writeFileSync(config, JSON.stringify(deployment));
-  const run = spawnSync(process.env.OPERATIONS, [...flags, "--deployment", config, source, ops, out], {
+  if (deployment) writeFileSync(config, JSON.stringify(deployment));
+  const profile = deployment ? ["--deployment", config] : [];
+  const run = spawnSync(process.env.OPERATIONS, [...flags, ...profile, source, ops, out], {
     encoding: "utf8",
   });
   assert.ifError(run.error);
-  return { status: run.status, verdict: JSON.parse(run.stdout), out };
+  return { status: run.status, verdict: JSON.parse(run.stdout), out, source };
 }
+
+test("Window startup preserves argument order and local effects across the split", () => {
+  const program = `const marker = 7;
+    let index = 0;
+    export let observed;
+    function record(value, first, second) { observed = [value, first, second]; }
+    export const result = record(marker, ++index, ++index) === undefined;`;
+  const { status, verdict, out, source } = split(first, [], program);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.mode, "certified-startup");
+  assert.deepEqual(verdict.deployment, first);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.reference.world, "deployment");
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal(verdict.hostPromises, undefined);
+  assert.ok(existsSync(path.join(out, "marker.mjs")));
+  const original = observeModule(source);
+  assert.deepEqual(original, { output: "", exports: { observed: [7, 1, 2], result: true } });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+});
+
+test("neither a Window deployment nor its startup identities supply a console", () => {
+  for (const [deployment, flags, world] of [
+    [first, [], "deployment"],
+    [undefined, ["--host-promise", "window-startup"], "reference"],
+  ]) {
+    for (const [receiver, missing] of [
+      ["console", { kind: "binding", name: "console" }],
+      ["window.console", { kind: "property", receiver: "window", key: "console" }],
+    ]) {
+      const { status, verdict, out } = split(deployment, flags, `const marker = 7; ${receiver}.log(marker);`);
+      assert.equal(status, 1, JSON.stringify(verdict));
+      assert.equal(verdict.status, "rejected");
+      assert.equal(verdict.reference.world, world);
+      assert.equal(verdict.reference.end, "stopped");
+      assert.deepEqual(verdict.reference.unansweredHostRef, missing);
+      assert.equal(verdict.certificateStartup, undefined);
+      assert.equal(existsSync(out), false);
+    }
+  }
+});
 
 test("the same bundle completes in two configured Windows", () => {
   for (const deployment of [first, second]) {

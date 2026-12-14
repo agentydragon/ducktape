@@ -98,6 +98,10 @@ class CentralSampler(Construct):
             executor_codex="codex",
             logs=Path(_LOGS_PATH),
             history_target=self.history_ingress.authority,
+            keep_http_bodies_after_export=props.keep_http_bodies_after_export,
+            omit_http_body_capture=(
+                props.keep_http_bodies_after_export is False and env.history_http_body_retention == "none"
+            ),
             history_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=CENTRAL_SAMPLER_URI),
             gateway_target=environment_service.environments_service(namespace).authority,
             gateway_tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=CENTRAL_SAMPLER_URI),

@@ -75,10 +75,25 @@ final Boolean agrees.
 
 The checker derives the writer, argument and snapshot from the linked graph.
 Another function with an identical body cannot substitute for the named
-export. The option requires an atomic certified source log with no additional
+export. The option requires a certified source log with no additional
 host promises, error realm, browser import map assumption or deployment.
 It is unavailable for AST-only checks and authored placements. Without the
 option the default world stops at the unresolved `subscribe` binding.
+
+The default is an atomic log. To use `--keep-going`, pin the complete list of
+one-based accepted positions in the registration JSON, for example
+`"accepted": [1, 3]` for a move, a refused operation and a rename. The checker
+runs **all** requests and compares the actual positions before startup. The
+accepted operations must be one move followed by one rename. The CLI reports
+the refusals and exits 2 on successful partial publication; an ID mismatch
+or propagated throw exits 1 with no certificate or output directory.
+
+The [replay test](ordered_second_site_test.mjs) adds `"second": "confirm"`.
+On a caught TDZ error, the host acknowledges the same callback after the
+snapshot. Propagating the error preserves the write and skips both the
+snapshot and confirmation. The proof covers one renamed private scalar in
+one source part, a synchronous Boolean writer and a fixed host protocol;
+it does not authorize arbitrary callback batches or host responses.
 
 ## Standalone ECMAScript deployment
 
@@ -101,6 +116,137 @@ read such as `globalThis` stops startup. The CLI refuses extra fields,
 `--host-promise` (including stable ECMAScript reads), `--browser-empty-import-map`
 and `--placement-only` with this profile. Publication requires the usual
 all-outcomes proof and a normal startup certificate.
+
+## Pinned Node function source
+
+The default reference realm declines `Function.prototype.toString`. Its result
+for a builtin is implementation-defined. To use the base observation checked
+by the [isolated Node tests](../integration/library_splits/native_source_test.mjs),
+pass `--deployment deployment.json` with the exact record below.
+
+```json
+{
+  "version": 1,
+  "profile": "node-native-source",
+  "node": "22.23.5",
+  "callee": "%Function.prototype.toString%",
+  "receiver": "Object.prototype.hasOwnProperty",
+  "source": "function hasOwnProperty() { [native code] }"
+}
+```
+
+The [dispatcher](../EsmSplit/CoreJS/Runtime/ECMAScript/Function/NativeSource.lean)
+answers only an ordinary zero-argument call on those two intrinsic identities.
+A same-named function has a different identity. The record adds no binding
+observations or permission to compile strings. The example uses
+`--host-promise ecmascript` to resolve the original intrinsics. The CLI rejects
+a different record or a conflicting `window-startup` promise.
+
+The tests measure the call in separate fresh realms for the original and
+emitted entries. They check the own data descriptors and identities again
+after evaluation and compare the results. The CLI checks the supplied record
+against the pinned observation and reports it in the verdict. It does not run
+Node or validate other deployments.
+
+The optional `weakMapSource` field supplies a second measurement in the same
+realm. It applies only to the original WeakMap constructor.
+
+```json
+{
+  "callee": "%Function.prototype.toString%",
+  "receiver": "%WeakMap%",
+  "arguments": [],
+  "source": "function WeakMap() { [native code] }"
+}
+```
+
+The [evaluator proof](../EsmSplit/CoreJS/NativeSourceCall.lean) follows the
+saved method's heap object through dispatch and reply decoding. Calling the
+original method reads no `Symbol.toStringTag` getter. A replacement method
+runs its own code. Neither source record supplies a tag observation, and
+the tag observations below supply no constructor source.
+
+The record can also include this exact `tagLookup` field.
+
+```json
+{
+  "receiver": "%WeakMap%",
+  "key": "Symbol.toStringTag",
+  "prototype": "%Function.prototype%",
+  "own": false
+}
+```
+
+This asserts that the original WeakMap constructor has no own tag and
+inherits directly from the realm's Function prototype throughout startup.
+The Node tests check the constructor, symbol and prototype chain before
+and after evaluation. For `Symbol.toStringTag in WeakMap`, CoreJS checks
+the live Function and Object prototypes on every lookup. An inherited
+getter counts as present without running. A changed chain stops the check.
+The field supplies no answer for a direct symbol read or another receiver.
+
+The optional `definePropertyTag` field records the same kind of observation
+for the original `Object.defineProperty` method.
+
+```json
+{
+  "receiver": "%Object.defineProperty%",
+  "key": "Symbol.toStringTag",
+  "prototype": "%Function.prototype%",
+  "own": false
+}
+```
+
+The deployment must guarantee this direct prototype link and own descriptor
+presence throughout startup. A fresh Node realm has `own: false`. A realm
+configured with an own descriptor must report `own: true`, including for
+an accessor or a value of `undefined`. This field supplies no property value.
+For `Symbol.toStringTag in Object.defineProperty`, the evaluator checks the
+current Function and Object prototype links and descriptors without calling
+a getter. A direct tag read, a change to the observed host method or a
+different prototype chain remains unsupported. The method observation and
+the WeakMap observation are independent.
+
+The independent `inheritedCall` field records one other prototype link.
+
+```json
+{
+  "receiver": "Object.prototype.toString",
+  "key": "call",
+  "prototype": "%Function.prototype%",
+  "own": false,
+  "value": "Function.prototype.call"
+}
+```
+
+The original `Object.prototype.toString` must inherit directly from
+`Function.prototype` with no own `call` throughout startup. CoreJS resolves
+this read only while the live prototype has the original `call` data
+property. Deleting it, replacing it or installing a getter stops the read.
+This observation alone does not model the subsequent invocation of
+`Object.prototype.toString`.
+
+With `tagLookup`, the optional `weakMapToString` field records the result
+of a separate zero-argument call in a realm with no tag descriptor on
+the constructor or either prototype.
+
+```json
+{
+  "callee": "Object.prototype.toString",
+  "receiver": "%WeakMap%",
+  "arguments": [],
+  "result": "[object Function]"
+}
+```
+
+This supplies the builtin tag before the method reads `Symbol.toStringTag`.
+CoreJS rechecks the chain at the call. A descriptor on either prototype
+leaves the call to the world, even if a getter would return `undefined`.
+A changed parent, another receiver or an extra argument also falls outside
+this case. Direct symbol access on the constructor remains unsupported.
+The [lookup proof](../EsmSplit/CoreJS/WeakMapTag.lean) and
+[dispatch proof](../EsmSplit/CoreJS/WeakMapToString.lean) relate the
+guard to the actual inherited read and the ordinary evaluator call.
 
 ## Window deployment configuration
 
@@ -129,7 +275,11 @@ bb run //devinfra/js/debundle/lean:operations -- --deployment deployment.json en
 }
 ```
 
-Only `version` and `profile` are required. `origin` supplies the string read from `location.origin`. `devicePixelRatio` supplies a positive finite number for the viewport scale. `navigator.userAgent` and `navigator.platform` can be supplied independently. `features.workerType` supplies a standard ECMAScript `typeof` result for the ambient `Worker` binding. `features.clipboard` answers `"clipboard" in navigator`. A value of `true` also gives the clipboard a stable object identity. Omitted observations remain unanswered, and the configured profile supplies the shared Window startup identities. Unknown fields and mistyped values are refused before publication.
+Only `version` and `profile` are required. `origin` supplies the string read from `location.origin`. `devicePixelRatio` supplies a positive finite number for the viewport scale. `navigator.userAgent` and `navigator.platform` can be supplied independently. `features.workerType` supplies a standard ECMAScript `typeof` result for the ambient `Worker` binding. `features.clipboard` answers `"clipboard" in navigator`. A value of `true` also gives the clipboard a stable object identity. The profile supplies the shared Window startup identities. Omitted optional observations remain unanswered. Unknown fields and mistyped values are refused before publication.
+
+Neither the Window deployment nor `window-startup` supplies a `console` binding or a
+`window.console` property. An [unanswered lookup](deployment_test.mjs) stops certified startup
+before publication.
 
 For a fully lowered authored placement, a `startup` object also requires a deployment replay before publication. Supply the recorded `now`, `random` (16-digit binary64 hex strings), and `arraySorts` inputs used by the graph. Supply implementation-specific number spellings separately as `numberFormatting` entries with `bits`, `radix`, and `text`. The original and candidate must consume them exactly and complete normally with matching synchronous observations. Optional fields describe the HTML root, application reads and expandos, and the observed browser behavior; they do not select ECMAScript builtins. The dynamic import recorder observes the requested specifier at synchronous startup; loading and evaluating the async module are outside this checkpoint.
 
@@ -165,17 +315,17 @@ The fundamental object is a CoreJS state that is already known to preserve the
 baseline program semantics. Conceptually, it has this shape:
 
 ```text
-ProvenCoreJS {
-  state: CoreJS,
-  preservesBaseline: SemanticallyEquivalent(baseline, state)
+GraphState {
+  layout: CoreJS,
+  preservesBaseline: SemanticallyEquivalent(baseline, layout)
 }
 ```
 
 An operation consumes one proven state and can only produce another proven
-state:
+state (`GraphState.apply`):
 
 ```text
-applyChecked : ProvenCoreJS -> Operation -> CheckResult ProvenCoreJS
+apply : GraphState -> Operation -> CheckResult GraphState
 ```
 
 The checker must establish the preservation result for every accepted
@@ -575,8 +725,9 @@ exported to the units that read it. Modules are strict, so a function declared
 in a nested block stays block-scoped. The
 [control-flow move test](control_flow_move_test.mjs) covers each kind.
 
-A top-level `for`, `for…in`, `for…of`, `while` or `do…while` statement runs
-as one opaque unit, like a retained `if`, block or `try`. Each module-scoped
+CoreJS can execute a top-level block with direct `var` declarations whose
+targets are identifiers. This includes blocks used as branches of an `if`
+or the body of a `for` loop with a `var` header. Each module-scoped
 `var` such a statement declares, such as the loop counter of
 `for (var i = 0; …)`, is a cell of the module that holds the statement. A
 move keeps every writer of those cells with the statement, and other modules
@@ -585,7 +736,8 @@ together with its writers. If another unit also declares one of its `var`
 names, the module allows no moves. The [retained loop fixture](fixtures/retained_var_loop/) keeps a
 registration loop in the entry while its input string moves. Its consumer
 reads the loop's final counter and sees an entry-local writer advance it.
-The same fixture also moves the loop together with that writer. The
+The same fixture also moves the loop together with that writer. Both
+splits require certified startup and run the consumer in Node. The
 [opaque `var` fixture](fixtures/opaque_var_blocks/) does the same for `if`
 and `try`: it moves an `if` that declares `counter` with its writer, and
 keeps an `if` and a `try` that declare `scaled` and `parsed` while their
@@ -623,8 +775,9 @@ and the [hoisted function fixture](fixtures/hoisted_function/) call a returned
 function after initialization. The hoisted fixture also calls the function
 before its declaration in the original source.
 
-A function declaration whose body Lean keeps opaque (async, generator,
-destructuring parameters, or syntax outside concrete lowering) uses the same
+A function declaration whose body Lean keeps opaque (async with an `await`
+that is not a top-level statement, generator, destructuring parameters, or
+syntax outside concrete lowering) uses the same
 check, whether it moves or stays. Linking installs it without running the
 body, so a move never reorders effects. Lean compares the linked closure: the
 body's code identity (original unit and callable site) and the cells it
@@ -644,7 +797,10 @@ The consumer checks results, `AsyncFunction`/`GeneratorFunction` prototypes,
 Lean does not interpret an opaque body. If module evaluation calls a
 deferred body, both modeled runs stop with the same unknown result, which
 the guarantee does not cover; the Node tests check that
-call.
+call. A generator whose parameters are plain identifiers is the exception:
+calling it runs no code and makes a generator object suspended at its start,
+which keeps the callee, receiver and arguments. Resuming it (`next`, `return`
+or `throw`) stops.
 
 A `const` object literal whose properties are synchronous methods with literal
 string keys can move as one unit. Each method must lower to a concrete CoreJS
@@ -778,7 +934,7 @@ Giving an inline function its own export would add an ESM cell and
 change the closure's allocation region. The operations guarantee compares
 the full CoreJS heap and binding state.
 
-For a standalone input, losing an entry import can change when a provider
+Losing an entry import can change when a provider
 evaluates even if another module still imports it. If the first plan fails
 and retaining the old entry requests gives a different schedule, the checker
 tries that schedule too. A request with no remaining named imports becomes a
@@ -807,8 +963,9 @@ For a graph, a move can name any reachable original module or a module
 created earlier in the log. Its units use ordinals in the owner's original
 source file, including import and export slots. A statement keeps its ordinal
 even if it moves again. A moved declaration can import named or default
-bindings directly from the original providers under their original local names. For a standalone input, the
-first move still supplies the entry's logical output name.
+bindings directly from the original providers under their original local names. For an input without
+imports, the first operation's module is the entry's logical output name. An input that uses `import()` or
+`import.meta` must keep its file name.
 
 Each graph move links the complete reachable input and candidate, checks every
 original module's public names and live cells, and compares the schedule and
@@ -1280,7 +1437,7 @@ to `registry.make(seed)` and a read of `registry.current`. The host records
 the method lookup, receiver, argument and getter order. A retained block
 observes the two exports referencing the object allocated by the factory.
 
-A standalone move that extracts `export const first = …` and `export const second = …`
+A move that extracts `export const first = …` and `export const second = …`
 together with `first.current = first` can be refused when the generated entry
 cannot resolve both public names to their original cells. Declaring `first`
 and `second` locally and writing `export { first, second }` gives the checker
@@ -1351,8 +1508,10 @@ block and catch clause each write to a shadowing local of the same name.
 Here the CLI certifies startup. The original and emitted entries record
 `2` in the block, `5` in the catch, then `7` in both the finalizer and
 the callback. The [lexical block tests](lexical_block_test.mjs) also
-check the early read of an uninitialized local. Blocks that declare a
-module `var` or a block function still stop in these examples.
+check the early read of an uninitialized local. Nested `var` declarations
+and block functions still stop in these examples. In particular,
+`catch (x) { var x = 5; }` declares a module binding but writes to the
+catch parameter.
 
 The [refusal fixture](fixtures/hoisted_throw/) prints before evaluating
 `const broken = broken`. Extracting that initializer into the new module would
@@ -1477,6 +1636,10 @@ module, the unit's ordinal, its `position` in the linked schedule, and a typed
 - `fuel`: the unit ran out of the evaluation bound (100000). Fuel bounds each
   loop's turns and the call depth, so an endless loop or recursion stops here in
   about 0.1 s.
+- `engine-error`: an error the engine raised (a `TypeError` from calling a
+  non-function, say) went uncaught. CoreJS's message for it is model text, not
+  the engine's operand-specific one, so no certificate equates two such throws.
+  `end: threw` is left for values the program throws.
 
 When a host reference goes unanswered, `cause` stays `reference-world` and
 `reference.unansweredHostRef` identifies the request: a `binding` with a
@@ -1601,7 +1764,7 @@ call before relaxing today's stable-read premise.
 `%Symbol%.for` is writable, so `unreplaced-Symbol` premises both reads. What
 the intrinsic returns is ECMAScript's, not a premise: the GlobalSymbolRegistry
 holds one symbol per string for the whole agent, so CoreJS makes a registered
-symbol a function of its key (`Val.registeredSymbol`). `Symbol.for` reads and
+symbol a function of its key (`SymbolId.registered`). `Symbol.for` reads and
 writes no state, and which unit registers a key first is unobservable. The
 [symbol registry fixture](fixtures/symbol_registry/) moves two
 `Symbol.for("app.element")` declarations, together and the second alone, into
@@ -1713,9 +1876,7 @@ list can only choose among checked layouts.
 
 An omitted `importOrder` declares nothing: the target must have no
 dependencies when it is created, and later operations order its imports
-as before. On an import-free input, a log of single moves takes the
-standalone route, where `importOrder` must list exactly the target's
-dependencies, without bare entries.
+as before.
 
 The [lazy cycle fixtures](fixtures/lazy_cycles/) use lists to order an
 import cycle between moved modules. In `two_module`, `a.mjs` and `b.mjs`
@@ -1788,8 +1949,9 @@ is a change of presentation, and it is not refused because a name might be read
 [named rename fixture](fixtures/rename_named/) renames a function, a class, an
 arrow and an assigned function; its consumer sees the new `name`s. A
 function's source text shows the new spelling, like a rewritten `import()`
-specifier; CoreJS ends a run that calls `Function.prototype.toString` as
-`unknown`, outside the guarantee. A refusal names the operation. The check
+specifier. Calling `Function.prototype.toString` on a program function stops
+CoreJS with `unknown`, even with [pinned builtin observations](#pinned-node-function-source).
+A refusal names the operation. The check
 refuses a binding when:
 
 - it is not a module-scope declaration of the module, such as an import or a

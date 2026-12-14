@@ -20,6 +20,14 @@ namespace CoreJS
 @[match_pattern] abbrev Object.definePropertyHandle : String := IntrinsicName.objectDefineProperty
 @[match_pattern] abbrev Object.hasOwnHandle : String := "%Object.hasOwn%"
 @[match_pattern] abbrev Object.isHandle : String := "%Object.is%"
+@[match_pattern] abbrev Object.isExtensibleHandle : String := "%Object.isExtensible%"
+@[match_pattern] abbrev Object.isFrozenHandle : String := "%Object.isFrozen%"
+@[match_pattern] abbrev Object.isSealedHandle : String := "%Object.isSealed%"
+@[match_pattern] abbrev Object.preventExtensionsHandle : String := "%Object.preventExtensions%"
+@[match_pattern] abbrev Object.sealHandle : String := "%Object.seal%"
+
+def Object.prototypeToStringHandle : String :=
+  IntrinsicName.prototypeMethod "Object.prototype" "toString"
 
 def Object.prototypeHasOwnPropertyHandle : String :=
   IntrinsicName.prototypeMethod "Object.prototype" "hasOwnProperty"

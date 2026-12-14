@@ -22,6 +22,11 @@ def pins (modules : Array SelectorCandidates.ModuleSpec) : List Pin :=
 def Pin.binding (pin : Pin) := pin.member.binding.name
 def Pin.readable (pin : Pin) := pin.member.name.getD pin.binding
 
+def declaredNames (node : ESTree.TopLevel) : List String :=
+  match node.item with
+  | .import_ d => d.specifiers.toList.map Selector.Source.importName
+  | item => Lower.topDefs item
+
 /-- Read the split nodes used by the graph, independently of the candidate
 index. Keep every occurrence: two declarations of a single var binding
 do not identify a unique source unit. -/
@@ -29,10 +34,7 @@ def declarations (input : GraphInput) (file : String) : Std.HashMap String (List
   let some (source, _, _) := input.files.find? (·.1.name == file) | return {}
   let mut result : Std.HashMap String (List Nat) := {}
   for (node, i) in source.nodes.zipIdx do
-    let names := match node.item with
-      | .import_ d => d.specifiers.toList.map Selector.Source.importName
-      | item => Lower.topDefs item
-    for name in names do
+    for name in declaredNames node do
       result := result.insert name (i :: result.getD name [])
   return result
 
@@ -56,12 +58,12 @@ def targets (modules : Array SelectorCandidates.ModuleSpec) : List MatchTarget :
     let owner := m.canonicalPath.getD m.path
     m.spec.sourceMatches.toList.zipIdx.flatMap fun (pattern, i) =>
       match pattern.kind with
-      | .claimStatement .. => [⟨owner, i, none⟩]
+      | .claimStatement .. => [⟨owner, i, pattern.matchSource, none⟩]
       | .bindings bs => bs.toArray.toList.map fun b =>
         let pair := match b with
           | .local n => (n, n)
           | .detailed n alias => (n, alias.getD n)
-        ⟨owner, i, some pair⟩
+        ⟨owner, i, pattern.matchSource, some pair⟩
 
 def placed (chunk : ChunkPlacement) (hit : Matched) : Bool :=
   row chunk hit.ordinal == some (hit.ordinal, some hit.target.owner) &&
@@ -69,12 +71,32 @@ def placed (chunk : ChunkPlacement) (hit : Matched) : Bool :=
     | none => true
     | some (_, alias) => hit.binding.any fun n => (names chunk hit.ordinal).contains (n, alias)
 
+/-- Inspect the graph's actual split node, independently of selector
+placement. Anonymous claims still need a real ordinal and no binding. -/
+def sourceNode (input : GraphInput) (file : String) (ordinal : Nat) : Option ESTree.TopLevel := do
+  let (source, _, _) ← input.files.find? (·.1.name == file)
+  source.nodes[ordinal]?
+
+def witnesses (hit : Matched) (node : ESTree.TopLevel) : Bool :=
+  match hit.target.names, hit.binding with
+  | some _, some binding => (declaredNames node).contains binding
+  | none, none => true
+  | _, _ => false
+
+def witnessed (input : GraphInput) (file : String) (hit : Matched) :=
+  (sourceNode input file hit.ordinal).any (witnesses hit)
+
+def graphSource (input : GraphInput) (file : String) : Option String :=
+  (input.files.find? (·.1.name == file)).map (·.1.source)
+
 structure Checked (input : GraphInput) where
   chunk : ChunkPlacement
   modules : Array SelectorCandidates.ModuleSpec
-  hits : List Matched
-  complete : hits.map (·.target) = targets modules
-  structural : hits.all (placed chunk) = true
+  receipt : Receipt
+  origin : receipt.chunkId = chunk.chunk ∧ receipt.source = graphSource input chunk.file
+  complete : receipt.hits.map (·.target) = targets modules
+  structural : receipt.hits.all (placed chunk) = true
+  observed : receipt.hits.all (witnessed input chunk.file) = true
   index : Std.HashMap String (List Nat)
   indexed : index = declarations input chunk.file
   checked : (pins modules).all (atRow chunk index) = true
@@ -82,13 +104,19 @@ structure Checked (input : GraphInput) where
 /-- Run at the authored boundary, including for an excluded or refused owner.
 The resolver cannot redirect a name by changing both the rows and the log. -/
 def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec) (chunk : ChunkPlacement)
-    (hits : List Matched) : Except String (Checked input) := do
+    (receipt : Receipt) : Except String (Checked input) := do
+  let .isTrue origin := (inferInstance : Decidable
+    (receipt.chunkId = chunk.chunk ∧ receipt.source = graphSource input chunk.file)) |
+    throw s!"{chunk.chunk}: selector decisions belong to another source"
+  let hits := receipt.hits
   let index := declarations input chunk.file
   let direct := pins modules
   if h : direct.all (atRow chunk index) = true then
     if complete : hits.map (·.target) = targets modules then
       if placedAll : hits.all (placed chunk) = true then
-        return ⟨chunk, modules, hits, complete, placedAll, index, rfl, h⟩
+        if observed : hits.all (witnessed input chunk.file) = true then
+          return ⟨chunk, modules, receipt, origin, complete, placedAll, observed, index, rfl, h⟩
+        throw s!"{chunk.chunk}: structural decision lacks a matching source node"
       throw s!"{chunk.chunk}: resolved ownership or alias differs from structural decisions"
     throw s!"{chunk.chunk}: structural decisions differ from authored targets"
   let some pin := direct.find? (fun pin => !atRow chunk index pin) | throw "invalid direct selector"
@@ -101,10 +129,18 @@ def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec)
 variable {input : GraphInput}
 
 theorem Checked.matched (source : Checked input) {target : MatchTarget} (wanted : target ∈ targets source.modules) :
-    ∃ hit ∈ source.hits, hit.target = target ∧ placed source.chunk hit = true := by
+    ∃ hit ∈ source.receipt.hits, hit.target = target ∧ placed source.chunk hit = true := by
   rw [← source.complete] at wanted
   obtain ⟨hit, mem, eq⟩ := List.mem_map.mp wanted
   exact ⟨hit, mem, eq, List.all_eq_true.mp source.structural hit mem⟩
+
+theorem Checked.witness (source : Checked input) {hit : Matched} (mem : hit ∈ source.receipt.hits) :
+    ∃ node, sourceNode input source.chunk.file hit.ordinal = some node ∧ witnesses hit node = true := by
+  have ok := List.all_eq_true.mp source.observed hit mem
+  unfold witnessed at ok
+  cases eq : sourceNode input source.chunk.file hit.ordinal with
+  | none => simp [eq] at ok
+  | some node => exact ⟨node, rfl, by simpa [eq] using ok⟩
 
 theorem Checked.binding (source : Checked input) (pin : Pin) (direct : pin ∈ pins source.modules) :
     ∃ i, (declarations input source.chunk.file).getD pin.binding [] = [i] ∧

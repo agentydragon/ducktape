@@ -552,7 +552,7 @@ private theorem total_classFunction {proto c : Addr} {F : List String} (env : En
 
 theorem total_makeClassMethod {proto c : Addr} {F : List String} (env : Env) (home : Addr)
     (k : PropertyKey) (affix : String) (f : Func)
-    (h : (∃ name, k = .str name) ∨ ∃ sym, k = .wellKnownSymbol sym) :
+    (h : (∃ name, k = .str name) ∨ ∃ sym, k = .symbol (.wellKnown sym)) :
     TotalR (ClassInv proto c F) (fun v => ∃ a, v = .obj a)
       (makeClassMethod env home k affix f : M W Val) := by
   rcases h with ⟨name, rfl⟩ | ⟨sym, rfl⟩

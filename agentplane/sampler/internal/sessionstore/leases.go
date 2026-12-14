@@ -24,7 +24,7 @@ const sessionWork = `(ss.setup_state=$2
 		OR EXISTS(SELECT 1 FROM sampler_process proc WHERE proc.conversation_id=c.id AND proc.status NOT IN ('exited','exited_unread','abandoned'))
 		OR EXISTS(SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id=c.id AND intent.result_json IS NULL))`
 
-// PendingSessionIDs pages in ID order, after the given ID, through Sessions whose export to target is behind.
+// PendingSessionIDs includes outstanding handoffs even when a peer has completed the snapshot.
 func (s *Store) PendingSessionIDs(ctx context.Context, target, after string, limit int) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
@@ -33,8 +33,9 @@ func (s *Store) PendingSessionIDs(ctx context.Context, target, after string, lim
 	}
 	return postgres.QueryColumn[string](ctx, s.db, `SELECT ss.id FROM sampler_session ss
 		LEFT JOIN sampler_export_checkpoint cp ON cp.session_id=ss.id AND cp.destination=$1
-		WHERE ss.id>$2 AND (cp.cursor IS NULL OR cp.cursor<ss.cursor)
-		ORDER BY ss.id LIMIT $3`, target, after, limit)
+		WHERE ss.id>$2 AND (cp.cursor IS NULL OR cp.cursor<ss.cursor
+			OR ($4 AND EXISTS (SELECT 1 FROM sampler_http_body b WHERE b.session_id=ss.id AND b.destination=$1)))
+		ORDER BY ss.id LIMIT $3`, target, after, limit, target == s.httpBodyReleaseTarget && target != "")
 }
 
 // RecoverableSessions lists unowned Sessions with pending work. A blocked Session is included

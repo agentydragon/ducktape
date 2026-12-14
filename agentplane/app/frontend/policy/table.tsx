@@ -41,14 +41,12 @@ export function BindingsTable({
   policySets,
   onRevoke,
   canRevoke,
-  subjectKind,
 }: {
   bindings: PolicyBinding[];
   policySets: PolicySet[];
   onRevoke: ((binding: PolicyBinding) => void) | null;
   canRevoke?: (binding: PolicyBinding) => boolean;
   /** What the table's bindings name, for its empty state. */
-  subjectKind: "ServiceAccount" | "identity";
 }): JSX.Element {
   const [params] = useSearchParams();
   const selected = params.get("binding");
@@ -76,7 +74,7 @@ export function BindingsTable({
           <Table.Tr>
             <Table.Td colSpan={columns}>
               <Text size="sm" c="dimmed">
-                No binding names this {subjectKind}.
+                No binding names this identity.
               </Text>
             </Table.Td>
           </Table.Tr>

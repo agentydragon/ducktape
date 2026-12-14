@@ -1,5 +1,5 @@
-"""The SeaweedFS cluster on the OVH Kimsufi nodes: the `Seaweed` CR, its hourly
-replication-repair `AdminScript`, the PodDisruptionBudgets the operator CRD has no
+"""The SeaweedFS cluster on the OVH Kimsufi nodes: the `Seaweed` CR, its scheduled
+maintenance scripts, the PodDisruptionBudgets the operator CRD has no
 field for, and the `tenants` grant letting the `TENANTS` namespaces' S3 objects reference it.
 
 Replication "001" (1 copy on a different node, same rack) survives a single node loss.
@@ -90,7 +90,7 @@ from cluster.cdk8s import node_scheduling, piraeus_storage, stateful_infra
 from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.seaweedfs import filer_db, namespace, s3_config
-from cluster.cdk8s.seaweedfs.endpoints import CLUSTER_NAME
+from cluster.cdk8s.seaweedfs.endpoints import CLUSTER_NAME, FILER_LOG_PURGE
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/seaweedfs/cluster"
 # The operator's API group, which a ResourceReferenceGrant names on both sides.
@@ -553,22 +553,14 @@ def _tenants_grant(scope: Construct) -> None:
     )
 
 
-def chart(app: App) -> Chart:
-    chart = Chart(app, CLUSTER_NAME, disable_resource_name_hashes=True)
-    seaweed(chart)
+def _maintenance_script(chart: Chart, name: str, *, schedule: str, description: str, script: str) -> None:
     AdminScript(
         chart,
-        "replication-repair",
-        metadata=ApiObjectMetadata(
-            name="replication-repair",
-            namespace=namespace.NAME,
-            annotations={
-                "description": "Hourly copy-only repair of SeaweedFS volume replica placement, then disk-usage balance."
-            },
-        ),
+        name,
+        metadata=ApiObjectMetadata(name=name, namespace=namespace.NAME, annotations={"description": description}),
         spec=AdminScriptSpec(
             cluster_ref=AdminScriptSpecClusterRef(name=CLUSTER_NAME),
-            schedule="17 * * * *",
+            schedule=schedule,
             time_zone="Etc/UTC",
             suspend=False,
             concurrency_policy=AdminScriptSpecConcurrencyPolicy.FORBID,
@@ -585,21 +577,42 @@ def chart(app: App) -> Chart:
                 },
                 limits={"memory": AdminScriptSpecResourcesLimits.from_string("512Mi")},
             ),
-            # Keep the boolean value attached: `-doDelete false` parses as true. The CLI
-            # otherwise also deletes excess/misplaced replicas. Pruning after a node returns
-            # remains a deliberate operator action.
-            script=(
-                "lock\n"
-                "volume.fix.replication -apply -doDelete=false -maxParallelization=2"
-                " -maxParallelizationPerServer=1 -retry=5\n"
-                # Slot counts are deliberately overcommitted (maxVolumeCounts above), so the
-                # default slot-density balance can't see bytes. -byDiskUsage ranks servers by
-                # their reported filesystem use, and the default -maxDiskUsagePercent=90 skips
-                # full targets. That filesystem is the volume PVC, not the Piraeus thin pool.
-                "volume.balance -collection ALL_COLLECTIONS -byDiskUsage -apply -maxParallelization 1\n"
-                "unlock\n"
-            ),
+            script=script,
         ),
+    )
+
+
+def chart(app: App) -> Chart:
+    chart = Chart(app, CLUSTER_NAME, disable_resource_name_hashes=True)
+    seaweed(chart)
+    _maintenance_script(
+        chart,
+        "replication-repair",
+        schedule="17 * * * *",
+        description="Hourly copy-only repair of SeaweedFS volume replica placement, then disk-usage balance.",
+        # Keep the boolean value attached: `-doDelete false` parses as true. The CLI
+        # otherwise also deletes excess/misplaced replicas. Pruning after a node returns
+        # remains a deliberate operator action.
+        script=(
+            "lock\n"
+            "volume.fix.replication -apply -doDelete=false -maxParallelization=2"
+            " -maxParallelizationPerServer=1 -retry=5\n"
+            # Slot counts are deliberately overcommitted (maxVolumeCounts above), so the
+            # default slot-density balance can't see bytes. -byDiskUsage ranks servers by
+            # their reported filesystem use, and the default -maxDiskUsagePercent=90 skips
+            # full targets. That filesystem is the volume PVC, not the Piraeus thin pool.
+            "volume.balance -collection ALL_COLLECTIONS -byDiskUsage -apply -maxParallelization 1\n"
+            "unlock\n"
+        ),
+    )
+    # fs.log.purge selects whole UTC day directories by mtime. The operator runs
+    # weed shell against this cluster and the command discovers all its filers.
+    _maintenance_script(
+        chart,
+        FILER_LOG_PURGE,
+        schedule="47 4 * * *",
+        description="Expire filer metadata change logs older than 30 days.",
+        script="fs.log.purge -daysAgo=30 -v\n",
     )
     # The descheduler honors PDBs unconditionally, so these are the lever that stops it (and
     # `kubectl drain` / node-autoscaler) from breaking quorum via voluntary eviction -- the

@@ -546,7 +546,7 @@ it("uses the Sandbox's exact Identity UID for egress, even if its name has been 
   expect(egressWatches()[1]?.url.searchParams.get("filter.exactIdentity.uid")).toBe(replacedUid);
 });
 
-it("keeps the legacy ServiceAccount selector when no Identity is bound", async () => {
+it("skips both policy watches even with a legacy execution account when no Identity is bound", async () => {
   readySandbox.identityName = undefined;
   readySandbox.executionAccount = create(ServiceAccountIdentitySchema, {
     account: { namespace: "agentplane", name: "legacy-sandbox" },
@@ -555,14 +555,9 @@ it("keeps the legacy ServiceAccount selector when no Identity is bound", async (
   await render(async () => Response.json([]));
   await act(async () => tab("Identity").click());
 
-  expect(policyWatch.selector).toMatchObject({
-    case: "subject",
-    value: { namespace: "agentplane", name: "legacy-sandbox" },
-  });
-  expect(policyWatch.fence).toContain(readySandbox.target!.uid!);
-  const actionPolicy = watches.find((stream) => stream.url.pathname === ACTION_POLICY_WATCH)!;
-  expect(actionPolicy.url.searchParams.get("subject.name")).toBe("legacy-sandbox");
-  expect(container.textContent).toContain("No binding names this ServiceAccount.");
+  expect(policyWatch.selector).toBeUndefined();
+  expect(watches.some((stream) => stream.url.pathname === ACTION_POLICY_WATCH)).toBe(false);
+  expect(container.textContent).toContain("This Sandbox has no Identity for policy bindings.");
 });
 
 it("explains when the Sandbox has neither an Identity nor a legacy execution account", async () => {
@@ -573,9 +568,7 @@ it("explains when the Sandbox has neither an Identity nor a legacy execution acc
   await act(async () => tab("Identity").click());
 
   expect(policyWatch.selector).toBeUndefined();
-  expect(container.textContent).toContain(
-    "This Sandbox has no Identity or execution ServiceAccount for policy bindings."
-  );
+  expect(container.textContent).toContain("This Sandbox has no Identity for policy bindings.");
   expect(container.textContent).not.toContain("Grant policy sets");
 });
 

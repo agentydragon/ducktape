@@ -4,7 +4,7 @@ import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.ESTreeUnits
 import NativeJs.Input
-import Operations.Move
+import Operations.Graph
 import Operations.Reference
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit EsmSplit.Approaches.Operations
@@ -23,17 +23,17 @@ public def main (args : List String) : IO Unit := do
   let file :: out :: mutants := args | throw (IO.userError "expected source and output directory")
   let text ← IO.FS.readFile file
   let parsed ← IO.ofExcept (NativeJs.resolveSource text)
-  let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes parsed.program text)
-  let decoded ← IO.ofExcept (LinkedInput.decodeOperationsSourceNodes nodes "entry.mjs" []
-    (profile := .standaloneECMAScript))
-  let state ← IO.ofExcept (initialDecoded [] decoded)
-  let move (id : Nat) : MoveOperation := { source := "entry.mjs", target := "saved.mjs", units := [id] }
-  let moved ← IO.ofExcept (applyChecked state (move 0))
-  let .ordered _ := moved.proof | throw (IO.userError "lost ordered schedule evidence")
-  unless (moved.program.find "saved.mjs").map (fun m => m.body.map Prod.fst) == some [0] do
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let nodes := file.nodes
+  let input ← IO.ofExcept (({ profile := .standaloneECMAScript } : GraphInput).push file)
+  let state ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let move (id : Nat) : Operation := .move { source := "entry.mjs", target := "saved.mjs", units := [id] }
+  let moved ← IO.ofExcept ((state.apply (move 0) []).mapError (·.reason))
+  let .ordered _ := moved.layout.proof | throw (IO.userError "lost ordered schedule evidence")
+  unless (moved.checked.program.find "saved.mjs").map (fun m => m.body.map Prod.fst) == some [0] do
     throw (IO.userError "the saved constructor did not move")
   let files ← readOutput out
-  let check files profile := ConstructedOutput.checkConstructedOutput files moved.program profile
+  let check files profile := ConstructedOutput.checkConstructedOutput files moved.checked.program profile
     (some (.single "entry.mjs" nodes)) ["entry.mjs"]
   discard <| IO.ofExcept (check files .standaloneECMAScript)
   let .error "reread output differs from the constructed CoreJS program" := check files .openWorldReferences
@@ -42,11 +42,11 @@ public def main (args : List String) : IO Unit := do
     let .error "reread output differs from the constructed CoreJS program" :=
         check (← readOutput dir) .standaloneECMAScript
       | throw (IO.userError s!"expected a CoreJS identity mismatch for {dir}")
-  for program in [state.baseline, moved.program] do
+  for program in [state.installed, moved.layout.installed] do
     let link ← IO.ofExcept (checkLink program)
     let run := ReferenceRun.of link []
     discard <| IO.ofExcept run.certificate
-  let .error refusal := applyCheckedNaming state (move 4)
+  let .error refusal := state.apply (move 4) []
     | throw (IO.userError "accepted a fresh lookup ahead of the callback")
   let some failure := refusal.scheduleFailure | throw (IO.userError refusal.reason)
   unless failure.movedUnits.map (·.id) == [4] && failure.crossedUnits.any (·.id == 3) do

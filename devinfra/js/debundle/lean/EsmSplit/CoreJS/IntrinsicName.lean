@@ -27,7 +27,9 @@ def ofPath (path : String) : String := "%" ++ path ++ "%"
 @[match_pattern] abbrev math : String := "%Math%"
 @[match_pattern] abbrev reflect : String := "%Reflect%"
 @[match_pattern] abbrev reflectGet : String := "%Reflect.get%"
+@[match_pattern] abbrev reflectIsExtensible : String := "%Reflect.isExtensible%"
 @[match_pattern] abbrev reflectOwnKeys : String := "%Reflect.ownKeys%"
+@[match_pattern] abbrev reflectPreventExtensions : String := "%Reflect.preventExtensions%"
 @[match_pattern] abbrev reflectSet : String := "%Reflect.set%"
 
 -- These modeled identities retain the runtime's stable handle encoding.
@@ -70,6 +72,10 @@ def prototypeMethod : String → String → String
     | "substring" => stringPrototypeSubstring
     | key => s!"String.prototype.{key}"
   | owner => fun key => s!"{owner}.{key}"
+
+/-- `%GeneratorPrototype%.next`, `return` and `throw`, which resume a generator. -/
+def resumesGenerator (name : String) : Bool :=
+  ["next", "return", "throw"].any (prototypeMethod "Generator.prototype" · == name)
 
 end CoreJS.IntrinsicName
 

@@ -37,6 +37,7 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
 - Which live references should block Identity deletion? Which records can keep the old UID for attribution after revocation? [Identity claims](#when-is-a-distributed-identity-claim-worth-keeping)
 - How should one Environment model cover both Action-created Pods and hosted Sessions? Which parts need independent lifetimes, and which API admits commands? [Environment model](#what-is-an-environment-across-backends) · [Command authorization](#who-can-run-commands-in-an-environment)
 - What survives Session deletion or loss of its Environment? Which central Sessions can run with zero Environments? [Session deletion](#delete-one-session-by-id) · [Simplifications to review](#simplifications-to-review-next)
+- Which records let each harness resume, and who keeps the raw events after export? [History and sampler storage](#who-retains-raw-events-for-each-harness)
 - Where should the MCP listener, Action admission and Kubernetes grant workers run? Which components may act for an Identity, including the sampler? [MCP and Actions](#who-owns-an-action-submitted-through-an-mcp-connection) · [Grant reconciliation](#who-owns-requests-for-kubernetes-accounts-and-access) · [Delegation](#who-can-act-for-an-agentplane-identity-today)
 - Should execution profiles be a first-class authority context, orthogonal to Actions and Action Groups? Define how Actions constrain compatible profiles, how callers select among credentials, who owns profile lifecycle, how direct MCP tools participate, and which authorization basis applies. Preserve unprofiled Actions during migration; settle the rollout and pending-request details. [Action authority](#how-should-an-action-choose-its-authority)
 - Should Agentplane provision grants into an egress-owned store? How long may a disconnected enforcer rely on its last policy, and who terminates existing streams? [External access provisioning](#should-agentplane-provision-egress-access-the-way-it-provisions-access-to-kubernetes) · [Revocation policy](#how-should-capability-revocation-work-across-services)
@@ -241,7 +242,7 @@ database names. Sharing the cluster alone does not give two databases a common t
 - [ ] **MCP edge — `mcp_edge`.** _Discussed._ External Connections, enrollment and OAuth client, authorization and token records. Should the public listener and Connection authority share a process or database with Actions?
 - [ ] **Egress proxy — `egress`.** _Decision recorded._ Admission decision logs live here. Rules and grants come from policy, and upstream credential references resolve to secret material. Agentplane owns the [credential definitions](#where-does-an-egress-credential-get-its-value). The proxy writes and [serves its decision history](#what-happens-if-the-proxy-cannot-record-a-decision). [Proxy placement](#where-should-the-proxy-run)
 - [ ] **Sessions / Session Dispatcher — `session_dispatcher`.** _Discussed._ Session identity and placement, commands, delivery leases, mailbox and acknowledgements. Which of these must share the Session's creation and deletion transaction?
-- [ ] **Notifications — `notifications`.** _Inventoried._ Provider subscriptions, source receipts and checkpoints. Events are appended to Dispatcher, which owns the mailbox and schedules notices. What should happen to subscriptions on Session deletion?
+- [ ] **Notifications — `notifications`.** _Inventoried._ Provider subscriptions, source receipts and checkpoints. Dispatcher owns the mailbox and schedules notices. How should the two services coordinate [cancellation on Session close](session_lifecycle.md#2-what-does-stop-do-to-subscriptions)?
 - [ ] **History Service — `sandbox_service`.** _Discussed._ Retained events, settlements and derived Thread views. Which data needs durable retention, which can be rebuilt, and when should a deployment need History at all?
 - [ ] **Central sampler — `central_sampler`.** _Discussed._ Provider continuation, commands, leases and journal outbox. Which state must survive to resume sampling, and what belongs to the Session as a whole? Preserve the option to run native harnesses without the sampler.
 - [ ] **Integration app — `app`.** _Inventoried._ Thread titles and archive flags, operator browser sessions and UI acknowledgements. Launch presets come from app configuration. Which data is specific to the UI? If a backend needs a record, who should own it when the app is absent?
@@ -257,7 +258,47 @@ database names. Sharing the cluster alone does not give two databases a common t
 - [ ] **Agentplane Crossplane provider.** _Decision recorded._ Keep the Git-authored Identity declaration. The provider reconciles through the Identity API and reports status in Kubernetes. Which objects benefit from this optional writer, and which state does Agentplane need when it is absent?
 - [ ] **LLM ingress.** _Decision recorded._ Move inference handling into the central proxy. Which Identities may spend through the gateway is still open. [Decision and cutover](#should-llm-ingress-run-in-the-central-egress-proxy)
 
+### What should keep running during a service outage?
+
+Once Claude Code or Codex has accepted input, its harness runs the turn inside the
+Environment. Losing contact with Dispatcher or Environments alone should neither pause
+nor terminate that work. New input may have to wait. A proxy request can fail, History
+may miss events, or an Action to update a conversation may fail. The harness can keep
+working with the tools and services still available to it.
+
+**Operator direction, 2026-12-14.** An Actions outage should leave ordinary Session chat,
+direct shell execution and proxy egress working. If the central sampler later submits
+Environment commands through Actions, those commands will depend on Actions too.
+
+Today History serves two purposes: it supplies the Thread view users follow and records
+detailed harness traffic and sampler requests and responses. The goal is to make History
+optional by separating those purposes:
+
+- **Authored conversation (proposed).** Users and Sessions participate in a shared thread.
+  If the thread is unavailable, attempts to post or edit messages should fail visibly.
+  If Sessions use Actions for those writes, an Actions outage affects them too.
+- **Diagnostic recording.** A detailed transcript can show what the model saw before
+  requesting an Action, help diagnose sampler bugs and reveal patterns in provider cache
+  misses and Session costs. Keep the state required to resume and recover work available
+  even when recording is off.
+
+Disabling recording deliberately differs from losing it mid-turn. When recording was
+requested, should a failure stop the turn with an error, allow work to continue with
+a visible gap in the transcript, or let the operator choose? This remains open.
+
 ### UI, replication and optional components
+
+An operator app outage should leave unrelated work running. App components can share
+a process with control plane services where that fits. For example, serving the frontend
+from an existing service need not make Session execution depend on serving web requests.
+When comparing deployments, identify what else would restart if that process crashed.
+
+Prefer rolling out app changes independently. A shared rollout is acceptable if the
+affected services support multiple replicas and ongoing work continues without disruption.
+
+Test Session continuity by replacing a sampler replica several minutes into compaction.
+That attempt may fail once. Another replica should pick up the same Session and continue
+automatically, without requiring the user to resend input or restart the turn.
 
 - [ ] **Frontend.** _Inventoried._ The static web frontend ships separately from the integration API. Which browser state is disposable, and should the frontend be served by the app binary or deployed separately?
 - [ ] **Agent CLI.** _Inventoried._ The CLI calls backend services directly. Which local configuration does it need, and which operations must work with the integration app absent?
@@ -277,7 +318,72 @@ doc - deciding consistent policy / policies on how deletions should work with li
 why". Each delete path chose its own rule when it was built. This section sorts the links into four
 kinds and proposes one rule per kind. The rules remain open. The initial inventory was traced on `devel` at ba306a4d.
 
+### What should stop, and what should disappear?
+
+Start with the operator's goal for each resource. What harm would keeping the record cause
+once it can no longer authorize work or cause a controller to create anything? Conversely,
+what would we lose by erasing it? Use these cases to decide which operations to offer:
+
+- **Retire an Identity.** A closed Session may still need to show who ran it. Could we keep
+  the Identity readable by UID while refusing new binds and revoking existing access? Review
+  [which claims should still block retirement](#when-is-a-distributed-identity-claim-worth-keeping).
+- **Withdraw a Kubernetes grant.** Keep a record of who had access and when it ended.
+  Stop reconciling the grant as desired, remove its RoleBindings and ClusterRoleBindings,
+  and prevent a standing declaration from recreating them. If Kubernetes is unreachable,
+  distinguish a recorded withdrawal request from confirmed removal of the grant's effects.
+- **Retire a Sandbox.** Prevent wake and reprovisioning, stop compute and preserve undelivered
+  journals. Decide separately whether to keep the workspace for recovery or reclaim its storage.
+- **Close a Session.** The [decided policy](session_lifecycle.md#2-what-does-stop-do-to-subscriptions)
+  ends active subscriptions on close while preserving the Session, unread mail and underlying
+  Actions. On reopen, the agent gets one summary of any cancellations and chooses what to
+  follow again. Test the service boundary with a quick close and reopen while Notifications
+  is down: how does it learn about the close without cancelling subscriptions created afterward?
+  [Implementation is pending](task_dag.md#session_close_subscriptions--cancel-subscriptions-on-close).
+- **Purge Session data.** If the goal is to erase sensitive content or reclaim space, specify
+  which [stored copies](#which-records-can-stay-as-stubs-and-which-data-needs-a-real-delete)
+  must go, when, and what evidence of the Session can remain.
+
+For each case, state who can read the retained record, whether it can be reactivated and
+what proves the operation finished. If “archive” only hides an item from a list, it cannot
+promise that access or reconciliation has stopped.
+
+### When does deletion favor keeping records together?
+
+For each cascade option, name the intermediate state that would be unacceptable and who
+could observe it. If two changes must commit together, that favors having one service own
+both records in one database. Waiting for both deletions before returning success still
+allows other callers to see a partial result.
+
+For example, must a Sandbox and its launcher grant disappear together, or must the grant
+only stop authorizing new work when the Sandbox is retired? If authorization checks the
+target's live UID at that point, the binding could remain until a sweep removes it. If a
+caller can still exercise the grant, explain how to close that window. Compare the cost of
+coordinating separate services with moving the records into one transaction.
+
+### Should Agentplane support Kubernetes-style owner references?
+
+Should a caller be able to mark resources for cleanup together by recording an owner's UID
+on each dependent? Compare that option with defining cascades per resource kind. For example,
+could a coordinator Session own a temporary Sandbox it creates for a worker? What should happen
+if another Session starts using that Sandbox before the coordinator is deleted?
+
+For each proposed link, explain why the dependent should share the owner's lifetime, who can
+set or remove the link, and whether multiple owners are allowed. Decide separately whether the
+owner's deletion waits for cleanup or hands it off durably. For a Sandbox, either path must
+account for [what must stop before an Environment can go away](#what-must-stop-before-an-environment-can-go-away).
+
 ### Who controls the lifetime of a PolicyBinding?
+
+**Tentative operator preference (2026-12-13):** an Identity could own every PolicyBinding
+that names it as the subject, provided the relationship stays 1:N. The
+[binding schema](../policy/api/v1alpha1/types.go) gives each binding one subject, so several
+Identities cannot share a binding even when they share PolicySets. This proposal excludes
+ServiceAccount subjects.
+
+Deletion policy remains open. PolicyService could refuse Identity deletion while bindings
+exist or cascade to them. If cleanup must finish before deletion completes, compare a single
+transaction with a finalizer that waits for cleanup. A Sandbox could still trigger earlier
+revocation of a launcher grant.
 
 The [proposed PolicyBinding Actions](identity_ownership.md#proposed-policybinding-actions)
 need a rule for grants that link several records. For example, a launcher grant gives one
@@ -286,6 +392,36 @@ to the binding when the launcher Identity, worker Identity or Environment goes a
 link, decide whether deletion should block, remove the binding or leave it in place, and who
 can revoke it while all three records exist. Keep the choice of how to represent ownership
 open until those cases are settled.
+
+### Existing ownership mechanisms to review
+
+PolicyService already implements several lifetime rules for PostgreSQL records. Kubernetes
+does not collect these records, even when they carry Kubernetes-style owner references.
+
+- **Identity grants.** [Binding insertion](../policy_controller/internal/rpc/sandbox_bindings.go)
+  pins the subject in `identity_uid` and sets `identity_owned` when the
+  [identity-uid label](../policy/api/v1alpha1/metadata.go) matches. The
+  [store](../policy_controller/internal/identitystore/policies.go) distinguishes bindings that
+  block Identity deletion from owned bindings removed in the deletion transaction.
+- **Sandbox launcher grants.** The [writer](../policy_controller/internal/rpc/launcher.go)
+  puts a Sandbox owner reference on both the PolicySet and PolicyBinding. For an Identity
+  subject it **also** sets the ownership label on the binding. Deleting that Identity can
+  therefore remove the binding while the Sandbox and PolicySet remain. In the other direction,
+  the [owner sweep](../policy_controller/internal/controller/database.go) treats a deleting
+  Sandbox as live until its exact UID is gone. It retains a record if any recognized owner
+  is live and defers collection on lookup errors. It does not count the Identity label as an
+  owner reference.
+
+**Direction:** converge on one ownership model. Choose one authoritative way to express
+ownership and plan how to migrate existing records and retire competing sources of truth.
+Cleanup may still use a local transaction or a cross-service sweep. Both should derive the
+same decision from the same links.
+
+Test both deletion orders for the launcher grant: should losing **either** party
+end the grant, or should it survive until the **last** owner disappears? Simply moving the
+Identity label into the owner list could change that answer. Specify what happens to the
+remaining PolicySet, who can [revoke the binding](../policy_controller/internal/rpc/identities.go)
+while both parties exist, and how to keep a same-name replacement from inheriting a grant.
 
 ### Stuck Sessions and Sandboxes
 
@@ -300,7 +436,7 @@ progress, who can retry it and what the operator can safely do if that owner nev
 Use the [reachable Session states](session_lifecycle.md#reachable-states) to review which
 combinations should be allowed, which can be temporary and which must have a recovery path.
 For example, today a Session can be open after its required Environment has been deleted.
-[Whether to refuse deletion, confirm it or stop dependent Sessions](session_lifecycle.md#5-deleting-a-sandbox-with-open-sessions)
+[Whether to refuse deletion or stop dependent Sessions explicitly or by default](session_lifecycle.md#5-deleting-a-sandbox-with-open-sessions)
 is still open. Separately, decide [which cleanup belongs to each owner](#what-must-stop-before-an-environment-can-go-away).
 
 ### What each delete does today
@@ -342,6 +478,27 @@ is still open. Separately, decide [which cleanup belongs to each owner](#what-mu
    something. Nothing blocks on them and nothing deletes them. They keep the UID, or the name where
    [no UID is stored](#where-a-name-is-the-durable-reference).
 
+### Which records have independent utility?
+
+Operator direction, 2026-12-14:
+
+- **Inbox:** treat the inbox as part of one Session. Consider using the Session ID as
+  the inbox ID everywhere. Defer standalone or shared inboxes until several Sessions
+  actually need to receive messages jointly.
+- **Subscription:** require a delivery destination. [Subscriptions](../notification_service/docs/api.md)
+  already target a Session by ID. A stopped Session still has an inbox, even if it
+  cannot process a message immediately.
+- **Policy binding:** require a current subject. A binding has no independent use once
+  its subject is gone. A new Identity with the same name cannot inherit the binding.
+
+These dependencies leave a choice on deletion: remove dependent records with their target
+or require their removal first. Retaining evidence of earlier deliveries or grants is a
+separate question.
+
+**History** records work Agentplane executes. Those records can remain useful after
+execution ends. There is no expected use case for third parties to submit histories of
+work they execute outside Agentplane.
+
 ### Candidate rules
 
 - **Ownership: cascade, finished before the owner's delete completes.** Inside the delete
@@ -350,7 +507,7 @@ is still open. Separately, decide [which cleanup belongs to each owner](#what-mu
   delete records they never created, and a completed delete should leave nothing behind.
 - **Live use: one rule for every target, refuse or revoke.** Refuse names the users until they stop,
   as Identity claims do today. Revoke lets the delete proceed and holders fail closed on the dead
-  UID. A confirmed delete that stops its users first is refuse with an explicit cascade. Identity
+  UID. A service could refuse by default but allow an explicit cascade that stops users first. Identity
   deletion's choice is "Decide later"
   ([`RECORD_COLOCATION_DESIGN`](task_dag.md#record_colocation_design--which-records-share-a-database-or-service)).
   Why one rule: today a Sandbox delete leaves its Sessions open with nowhere to run, which neither
@@ -368,7 +525,8 @@ is still open. Separately, decide [which cleanup belongs to each owner](#what-mu
   offers, names what refuses it and what it would remove. The web UI shows that answer instead of
   its own checks, which
   [disagree with the server](identity_ownership.md#three-delete-checks-that-disagree). Why: the
-  record's owner is the only one that sees every link.
+  record's owner is the only one that sees every link. The frontend decides whether to ask for
+  confirmation. The service checks the requested operation against current links at deletion time.
 
 ### Should a deleted Identity stay readable as a deactivated record?
 
@@ -452,9 +610,11 @@ choice: the Dispatcher answers the append from the mailbox.
 
 ### Which records can stay as stubs, and which data needs a real delete?
 
-The operator, December 5: "well, for identities, deactivation is fine, they are small. but for
-things like session logs in central sampler or history, they would not be. so it's a whole
-thing - part of the thing how deletions should work".
+**Operator preference, December 13.** Prioritize reclaiming the gigabytes used by History
+and the central sampler. A full purge that removes the Session record itself is acceptable,
+as is retaining a small stub after removing its content. Neither option is required.
+For small records such as Sandboxes and Identities, soft deletion is an acceptable default
+where it simplifies the design. A separate purge for housekeeping is lower priority.
 
 Today on `devel` nothing deletes a Session's bulky data:
 
@@ -473,13 +633,20 @@ Today on `devel` nothing deletes a Session's bulky data:
 
 A candidate split, for review:
 
-- **Small records stay deactivated.** Identity, Environment and Session rows remain as the stubs
+- **Small records stay deactivated.** Identity and Environment rows remain as the stubs
   that attribution links resolve to: UID, name, owner, and creation and deactivation times.
-- **Bulky per-Session data gets a delete path and a retention rule.** That covers History journals
-  and projections, sampler journals and conversations, and mailbox contents. Options: removed by an
-  explicit Session delete, expired a set time after the Session stops, or kept until the operator
-  deletes it. The Session stub stays, so a link still shows the Session existed and can say its
-  content was removed.
+  Wherever names must be unique, enforce uniqueness only among live records in the same scope,
+  as [Identity already does](../policy_controller/internal/identitystore/migrations/00019_baseline.sql).
+  Reusing a name creates a new UID. Historical links still resolve to the old UID.
+- **Purge Session content to reclaim space.** Trace context items, tool outputs and provider
+  requests and responses kept for debugging through both stores, including journals, packed
+  blocks and derived views. Compare deleting the Session entirely, so old links return
+  “not found”, with keeping a stub that shows “content purged”. In either case, verify
+  that the underlying payloads are gone and measure space reclaimed in each store. Hiding
+  the transcript while keeping a full copy for replay would defeat the goal.
+- **Decide the trigger separately.** Compare explicit purge with expiry after a Session stops.
+  Decide separately how to retain mailbox entries and other records outside History and the
+  sampler. Closing a Session need not erase its content.
 - **Retention is separate from the link rules.** Deleting an Identity still never removes History,
   but History's own retention rule can.
 - **One owner finishes a delete** that spans services when another is down.
@@ -495,7 +662,7 @@ A candidate split, for review:
   [Delete one Session by ID](#delete-one-session-by-id)
 - Whether deactivated Identities become readable, and to whom.
   [Deactivated records](#should-a-deleted-identity-stay-readable-as-a-deactivated-record)
-- How long bulky per-Session data is kept, what deletes it, and what its stub shows afterwards.
+- How long to keep Session data, what triggers a purge and whether to retain a stub.
   [Stubs and bulky data](#which-records-can-stay-as-stubs-and-which-data-needs-a-real-delete)
 - Where a check that spans services runs: claims, a finalizer marker, or a foreign key in a shared
   database. [Identity claims](#when-is-a-distributed-identity-claim-worth-keeping)
@@ -564,6 +731,40 @@ need that operation? Similarly, readiness can be learned from a reconnecting run
 attachment facts must a replacement replica remember to avoid routing commands to a stale runtime?
 The answers inform the API, table layout and owning service.
 
+Prefer **Environment** in the design and phase out “Sandbox” as terminology permits.
+Compare today's running/suspended Environment with a durable **Workspace** (today a PVC)
+and an optional **compute instance** (a Pod, VM or Firecracker microVM). Could suspension
+mean that the Workspace exists and no compute instance is attached? Could an operator
+distinguish that from a requested instance that has not started yet?
+
+Trace a [hosted Session](session_environment_model.md#session-relationships) across compute
+replacement. What still identifies its host, where does its harness storage live, and which
+object enforces workload isolation and the single acting Identity?
+
+**Preferred storage unit:** one harness storage object per Environment that hosts Sessions.
+One Codex app-server already serves multiple Sessions there. A single PVC could hold both
+its database and the Claude Code data for all hosted Sessions. Each harness keeps its own
+files, but the operator manages their storage together, separately from the workspace.
+Keeping either store alone should not [block Identity deletion](identity_ownership.md#3-deleting-an-identity).
+
+**Replace the workspace while keeping harness storage.** An operator wants to reclaim
+disk space by deleting a large shared workspace, then resume the same hosted Sessions
+with a fresh workspace. This gives the Codex and Claude Code stores a reason to outlive
+both compute and workspace files. Would separate objects help express those lifetimes?
+How would each resumed Session learn that files it remembers may no longer exist?
+Attaching a different existing workspace would be a useful option later, but has no
+immediate use case. A fresh workspace requires neither moving nor forking an existing one.
+
+Defer tracking which Identity previously used a workspace. If operators need help avoiding
+accidental exposure of sensitive files, the app could show that information when attaching
+a workspace. Prior use would neither grant nor block attachment.
+
+Use [quiescence](#what-must-stop-before-an-environment-can-go-away) to test proposed object
+boundaries. For each part we could replace or delete independently, ask which work must stop
+and which obligations survive. Could a separate Session host record track responsibility for
+local journals until History acknowledges them, even after the Pod is gone? Compare that with
+tracking the same obligations on the Environment record.
+
 The Sandbox UID still fences Dispatcher placement and is retained in History. The controller seals
 Sessions and deletes workload resources by UID label before removing the Sandbox row; it does not
 rely on Kubernetes garbage collection. [Environments](../environments/README.md#design-notes)
@@ -592,6 +793,28 @@ resume to lifecycle operations; a later Git reconciliation should leave an opera
 Environment suspended. A successful resume request and an Environment ready for a Session are
 distinct observations regardless of backend.
 
+#### When does an Environment need running compute?
+
+Today an operator creates an Environment first and manages its lifecycle separately from
+the Sessions that use it. Explicit controls made the transitions easier to reason about.
+Keeping compute running with no active Sessions may be convenient, but the operator does
+not require it. Whether an Environment needs to exist before its first use is also open.
+
+**A workspace is useful without allocated compute.** An operator pauses work for a few
+days and releases the Environment's CPU and RAM. On return, they should be able to resume
+the same hosted Session with both their workspace edits and the Codex or Claude Code
+harness state intact. Both must survive compute removal, even if stored separately.
+
+Compare explicit control with creating an Environment on the first request to host a
+Session and releasing compute when the last Session closes or all Sessions go idle.
+How would an operator tell why compute stayed up, stopped or restarted, especially if new
+work arrived during shutdown?
+
+An [Action box](#could-an-action-box-be-an-execution-only-environment) could use the same
+provisioning path without ever hosting a Session. A build running there still needs compute
+even with zero Sessions. Conversely, a caller might finish with the box long before its
+Session closes. What signals that the caller is done, and who cleans up if it disappears?
+
 #### What must stop before an Environment can go away?
 
 **Open design question.** Why should deleting an Environment require one operation that
@@ -608,6 +831,7 @@ credentials, runtime attachment and provisioning. Test the split against three c
 - **Execution only.** Compare an [Action box](#could-an-action-box-be-an-execution-only-environment)
   with an Environment where a central Session runs commands while its harness lives elsewhere.
   Who stops new execution, accounts for outstanding commands and reports uncertain outcomes?
+  What evidence lets us skip Session quiescence even if an earlier Runtime hosted a harness?
   What happens to the central Session when it loses this executor?
 - **Hosted a harness.** Which local state must survive compute shutdown? Could the host hand
   off a sealed journal for independent delivery to History? What evidence would allow storage
@@ -641,6 +865,10 @@ Authorize the request using that Identity's current policy. For example, the run
 On rebind, refuse credentials from the previous binding; an old runtime must not acquire the
 new Identity's grants merely because the Environment UID stayed the same.
 
+Use [changing Identity together](identity_ownership.md#changing-identity-together) to test
+the boundary between Sessions and Environments. Which binding changes must commit together,
+and what must happen outside that transaction before work can use the new Identity?
+
 A replacement process qualifies as a successor when it proves possession of the private key
 for a valid SVID authorized by the Environment's current credential registration. Certificate
 renewal need not preserve the old certificate serial number. Two processes can both satisfy
@@ -665,7 +893,11 @@ A hosted harness runs the agent loop for a **Session**. For example, one Codex a
 host several Sessions, while Claude Code runs a process per Session. An execution backend runs
 commands and handles files in an **Environment**. Agentplane's native executor and upstream
 `codex exec-server` are implementations. A hosted Codex Session can use a separate executor.
-An external MCP agent can want a shell even though its conversation runs entirely elsewhere.
+
+An Environment can serve as an executor without ever hosting a harness. For example,
+the [central sampler](../sampler/SPEC.md) runs the Session loop and uses `exec_command`
+to run a command in the Environment's shell, such as Bash. An external MCP agent can
+also use a shell while its conversation runs elsewhere.
 [Session runtime model](session_runtime_model.md#role-boundaries-and-routing) · [Execution backends](../env/runtime/execution/README.md#backend-configuration)
 
 Runtime already distinguishes these. Dispatcher delivers Session commands through `HarnessHost`.
@@ -1019,6 +1251,35 @@ projections, including rollback images, have retired.
 
 ### When is a distributed Identity claim worth keeping?
 
+**Current mechanism.** [Staging](../../cluster/cdk8s/agentplane/service_database.py) puts
+Identities, Sandbox records and Sessions in three databases: `policy`, `environments` and
+`session_dispatcher`. A [claim](../policy_controller/SPEC.md#identity-claims) reserves an
+exact Identity UID against deletion. It neither grants privileges nor makes the claimant
+an owner of the Identity. Multiple claimants can use the same Identity.
+
+- [Environments](../environments/internal/service/management/access.go) creates the Sandbox
+  first to obtain its UID, then registers the claim. The [controller](../environments/internal/controller/identity_claim.go)
+  gates workload start on the claim. If registration fails, creation attempts to delete the Sandbox.
+- [Dispatcher](../session_dispatcher/dispatcher/session_claims.go) registers before committing
+  a Session and releases on a failed commit. Its [claim query](../session_dispatcher/internal/store/claims.go)
+  tests `environment_deleted_at IS NULL`, not `closed_at`. Closing a Session alone therefore
+  leaves its claim blocking Identity deletion. Both services periodically reconcile claims.
+
+**Open case: only closed Sessions remain.** Suppose the Sandbox has switched Identities
+and nothing else needs the old UID. Compare keeping a blocking claim until the last Session
+is purged, retaining a nonblocking record of the former claim by UID, and keeping just the
+UID on the Session. Could a [deactivated Identity](#should-a-deleted-identity-stay-readable-as-a-deactivated-record)
+remain readable for attribution while it cannot authenticate, receive grants or authorize
+work? Decide what a reopen would require and how to prevent a same-name replacement from
+inheriting the old relationship.
+
+**Placement and coordination.** Compare combining deployments, sharing a database across
+services, and moving just the binding and Identity under one transactional owner. Combining
+deployments alone does not make two database writes atomic. A foreign key alone cannot
+prevent setting `deleted_at` on a referenced row. For each option, show how a concurrent
+bind and deactivation are ordered. If the records stay separate, compare refusing deletion
+while claims exist with accepting deletion, fencing new binds and waiting on finalizers.
+
 If deletion blocks, put the authoritative facts that block it within reach of one transaction
 where practical. For a Session that might be its Identity UID and whether the Session is open.
 Its transcript can retain the UID as attribution without participating in the delete check.
@@ -1082,19 +1343,81 @@ transcript to share the database. Running components in one process is a further
 deployment cost and privileges.
 [Dispatcher Identity claims](../session_dispatcher/dispatcher/SPEC.md#identity-claims)
 
+### Who retains raw events for each harness?
+
+**Open for review.** A Session can be readable after its harness can no longer resume it.
+Decide separately what must survive to run the next turn, inspect an old exchange and rebuild a
+Thread view. [Supported harnesses](../proto/session.proto) · [Runtime recovery](../env/runtime/SPEC.md#durable-state-and-recovery) · [Sampler evidence and continuation](../sampler/SPEC.md#evidence-and-continuation)
+
+| Harness         | What resumes it today                                                                                                              | What reaches History                                                                                                                                                   |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code     | Claude's native Session files in the Sandbox and Runtime's local SQLite journal                                                    | Claude protocol frames and the observations derived from them                                                                                                          |
+| Codex           | Codex's native thread state in the Sandbox and Runtime's local SQLite journal                                                      | App-server requests, replies, notifications and derived observations                                                                                                   |
+| Central sampler | `central_sampler` stores provider-native context, frozen requests, command and effect outcomes, pending work and the event journal | The exported journal includes provider and tool evidence, progress and derived observations. Request bodies are reconstructed by the sampler from retained references. |
+
+Today [History](../history_service/README.md) stores received events, settlements and Thread
+projections in `sandbox_service`. Native Sessions do not need a sampler database. A projection
+can show a tool's output while omitting bytes needed to replay the exchange or continue the model.
+
+Consider **logical buckets by harness and purpose**. Keep a common Session cursor, authorization
+and read API. Allow Claude frames, Codex frames and sampler provider/tool evidence to use different
+encodings and lifetimes. Keep resumable state and rebuildable views separate from that evidence.
+These buckets could share a database. Within each store, prefer one lossless copy of each
+required body with references from distinct observations.
+
+**Proposed production policy for the central sampler.** Keep the native items and request
+settings needed to check and continue a thread, including opaque reasoning or compaction items.
+Keep effect outcomes and the source links needed for recovery and the Thread view. The Session
+must resume and remain readable even if no HTTP diagnostics survive.
+
+For raw HTTP bodies, [review two independent retention settings](storage_representations.md#make-raw-http-capture-optional)
+across all sampler APIs. The sampler can keep its copy or release it once History confirms
+handoff. History can discard the body at ingestion, retain it for a duration or keep it
+indefinitely. For example, after handoff only History might hold the raw response and the
+sampler would still have everything needed to run the next turn. Keep diagnostic bytes
+separate from the journal so expiry leaves cursors and source links intact.
+
+**The broader journal ownership question remains open.** Releasing HTTP bodies does not
+authorize deleting whole event blocks, parsed observations or native harness frames.
+For the rest of the journal, compare which outages each option lets an old read tolerate.
+
+- **Keep both copies.** The producer can serve old cursors and repopulate History independently
+  while it retains the journal. Price the extra writes, backups and coordinated deletion.
+- **History alone after export.** The sampler keeps unexported entries, a recent tail and anything
+  needed for recovery. Consider retiring older blocks only below a completed export checkpoint
+  for the intended destination. Decide how to serve old `FollowEvents` cursors, recover from a
+  History restore behind that checkpoint and handle a deployment with export disabled. A checkpoint
+  alone cannot prove the old bytes are dispensable.
+- **Producer owns raw events.** History keeps indexes and projections and fetches evidence from
+  the producer. How would an authorized reader inspect a native Session after the Sandbox and
+  its volume are gone, or a central Session during a sampler outage?
+
+Before choosing, walk each harness through a History outage during a turn, a crash between
+History commit and acknowledgement, independent restores, and [Session deletion](#delete-one-session-by-id).
+Check that the next input works, an uncertain effect never runs twice, old cursors return the
+promised evidence or an explicit removal, and purge reaches every retained copy. No retention
+period or transfer of ownership is agreed.
+
 ### Delete one Session by ID
 
-Today this operation would reach across several owners, including a native harness's storage in
-its Sandbox or the central sampler's PostgreSQL database. If one owner is offline halfway through
-deletion, what can the operator rely on, and who finishes cleanup? Use that operation to judge
-whether grouping Session records would simplify their lifetime.
-[Dispatcher](../session_dispatcher/README.md) · [Notifications](../notification_service/README.md) · [Central sampler](../sampler/README.md)
+**Target for explicit Session deletion (2026-12-14).** Delete the Session's sampler state,
+inbox and subscriptions. While History records the Session's context updates, including
+full tool calls and results, delete that History too. A future [authored conversation](../x/authored_conversation/README.md)
+survives deletion of any participating Session, including the last one.
 
-A future Session might pick up an authored conversation after the Session that worked on it is
-deleted. That thread would likely be much smaller than a full transcript because it could omit
-routine tool calls and output. Its lifetime and whether raw History can be optional are open
-questions. Deletion of today's scattered Session records can be designed independently.
-[Authored conversations](../x/authored_conversation/README.md)
+Defer cleanup of individual Codex or Claude Code records on the Environment's persistent
+volume. Those local copies may remain after Session deletion. A later cleanup must preserve
+other Sessions' data on the same volume.
+
+Once deletion starts, the Session can become inaccessible immediately. Removing a large
+Session's History and sampler state can take time even when both services are healthy.
+Allow that cleanup to run asynchronously and resume after an outage. Operators may find
+it useful to see when deletion starts and when all required cleanup finishes. That status
+would exclude deferred cleanup on the harness volume.
+
+Which service tracks unfinished work and retries it after recovery? Use that question
+to judge whether grouping Session records would simplify their lifetime.
+[Dispatcher](../session_dispatcher/README.md) · [Notifications](../notification_service/README.md) · [Central sampler](../sampler/README.md)
 
 ### Where does an egress credential get its value?
 

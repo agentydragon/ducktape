@@ -8,7 +8,7 @@ public import EsmSplit.CoreJS.EntryExports
 public import EsmSplit.CoreJS.LinkedInput
 public import EsmSplit.CoreJS.ModuleInput
 public import EsmSplit.CoreJS.ModuleLocation
-import EsmSplit.CoreJS.OpenCall
+public import EsmSplit.CoreJS.OpenCall
 import EsmSplit.CoreJS.Reachability
 public import EsmSplit.CoreJS.StandIn
 public import EsmSplit.ESTree.StandInSummary
@@ -1273,6 +1273,15 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
     (checkExactOrder request (state.together next.parts)).mapError Refusal.ofReason
     return next
 
+/-- A retained batch changes the checked layout while keeping the host
+promises and original program under which the graph was initialized. -/
+theorem GraphState.apply_batch_frame {state next : GraphState} {moves imports existing}
+    (accepted : state.apply (.batch moves imports) existing = .ok next) :
+    next.promises = state.promises ∧ next.installed = state.installed := by
+  simp only [GraphState.apply] at accepted
+  obtain ⟨parts, layout, checked, rfl⟩ := GraphState.batch_checked accepted
+  exact ⟨rfl, rfl⟩
+
 private theorem GraphState.apply_move {state next : GraphState} {request existing}
     (accepted : state.apply (.move request) existing = .ok next) :
     state.applyMove request existing = .ok next := by
@@ -1565,6 +1574,42 @@ private theorem GraphState.apply_installed {state next : GraphState} {op : Opera
         | split at result
     all_goals first | assumption | apply of_mapError_ok; assumption
 
+private theorem GraphState.apply_promises {state next : GraphState} {op : Operation} {existing : List String}
+    (accepted : state.apply op existing = .ok next) : next.promises = state.promises := by
+  cases op with
+  | rename _ =>
+    unfold GraphState.apply at accepted
+    have result := of_mapError_ok accepted
+    simp only [GraphState.rename, bind, Except.bind] at result
+    repeat' first | contradiction | split at result
+    cases result
+    rfl
+  | batch moves imports =>
+    obtain ⟨parts, layout, checked, rfl⟩ := batch_checked (moves := moves) (imports := imports)
+      (existing := existing) (state := state) accepted
+    rfl
+  | move =>
+    replace accepted := GraphState.apply_move accepted
+    simp only [GraphState.applyMove, bind, Except.bind, pure, Except.pure] at accepted
+    rcases preferRequests_checked accepted with accepted | accepted
+    all_goals repeat' first | contradiction | split at accepted
+    all_goals cases accepted
+    all_goals rfl
+  | phases =>
+    simp only [GraphState.apply, GraphState.extractPhases,
+      Except.mapError, Functor.map, Except.map, bind, Except.bind, pure, Except.pure] at accepted
+    repeat' first
+      | (cases accepted <;> rfl)
+      | split at accepted
+    all_goals try
+      cases accepted
+      rename_i result
+      repeat' first
+        | (cases result <;> rfl)
+        | contradiction
+        | split at result
+    all_goals first | rfl | assumption | apply of_mapError_ok; assumption
+
 theorem GraphState.orderedLinks (state : GraphState)
     (ordered : (state.layout.proof matches .ordered _) = true) :
     HoistedFunctionLink.OrderedLinks state.installed state.layout.installed := by
@@ -1581,6 +1626,27 @@ theorem GraphState.apply_orderedLinks {state next : GraphState} {op : Operation}
     HoistedFunctionLink.OrderedLinks state.installed next.layout.installed := by
   rw [← (GraphState.apply_installed accepted).1]
   exact next.orderedLinks ordered
+
+open CoreJS.HoistedFunctionLink in
+/-- After any number of checked direct initializer replies, the ordered result
+has the same live state and the same remaining executable units. The next
+call and the suffix need not have returned. -/
+theorem GraphState.apply_afterPrefix {state next : GraphState} {op : Operation} {existing : List String}
+    (accepted : state.apply op existing = .ok next)
+    (ordered : (next.layout.proof matches .ordered _) = true)
+    {w : World} {display : Display} {dispatch : Nat → Call w} {n : Nat}
+    {rest : List LinkedUnit} {s : State w}
+    (before : AfterPrefix state.installed display dispatch n rest s) :
+    AfterPrefix next.layout.installed display dispatch n rest s := by
+  obtain ⟨pair, ready, root, _, same, _⟩ := GraphState.apply_orderedLinks accepted ordered
+  induction before with
+  | start linked =>
+    have eq := linked.equation.symm.trans (link_from_probe pair.before w display)
+    simp only [Res.ok.injEq] at eq
+    rw [executableUnits, eq.1, OrderedRegion.sameUnits_capture same, eq.2, ready]
+    exact .start (pair.after.forWorld w display) (by rw [ready] at root; exact root)
+  | runUnit _ ran ih => exact ih.runUnit ran
+  | resume _ checked reply ih => exact ih.resume checked reply
 
 private theorem sameUnits_of_common {source left right : List LinkedUnit}
     (a : SameUnits source left) (b : SameUnits source right) : SameUnits left right := by
@@ -1664,6 +1730,22 @@ theorem applyAll_snoc {σ α : Type} {step : σ → α → Except Refusal σ}
   rw [List.zipIdx_append, List.foldlM_append, prior]
   simp [List.zipIdx_cons, accepted, Except.mapError, bind, Except.bind, pure, Except.pure]
 
+/-- A single accepted rename after a checked prefix changes only display metadata.
+Its promises and both installed programs remain those of the prefix state. -/
+theorem GraphState.applyAll_rename_frame {state next : GraphState} {op : RenameOperation}
+    {existing : List String}
+    (accepted : applyAll (·.apply · existing) state [.rename op] = .ok next) :
+    next.promises = state.promises ∧ next.installed = state.installed ∧
+      next.layout.installed = state.layout.installed := by
+  have applied : state.apply (.rename op) existing = .ok next := by
+    exact of_mapError_ok (by simpa [applyAll] using accepted)
+  unfold GraphState.apply at applied
+  have renamed := of_mapError_ok applied
+  dsimp only [GraphState.rename, bind, Except.bind] at renamed
+  repeat' first | contradiction | split at renamed
+  cases renamed
+  exact ⟨rfl, rfl, rfl⟩
+
 private theorem GraphState.applyAll_installed {state next : GraphState} {ops : List Operation}
     {existing : List String} (accepted : applyAll (·.apply · existing) state ops = .ok next) :
     next.installed = state.installed ∧ next.before = state.before ∧
@@ -1685,6 +1767,22 @@ private theorem GraphState.applyAll_installed {state next : GraphState} {ops : L
       refine ⟨base'.trans base, original'.trans original, install'.1 ∘ install.1, ?_,
         install'.2.2.trans install.2.2⟩
       rw [install'.2.1, install.2.1, List.flatMap_cons, List.append_assoc]
+
+private theorem GraphState.applyAll_promises {state next : GraphState} {ops : List Operation}
+    {existing : List String}
+    (accepted : applyAll (·.apply · existing) state ops = .ok next) :
+    next.promises = state.promises := by
+  unfold applyAll at accepted
+  generalize 0 = offset at accepted
+  induction ops generalizing state offset with
+  | nil => cases accepted; rfl
+  | cons op rest ih =>
+    rw [List.zipIdx_cons] at accepted
+    cases h : state.apply op existing with
+    | error => simp [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
+    | ok intermediate =>
+      simp only [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
+      exact (ih (offset + 1) accepted).trans (GraphState.apply_promises h)
 
 /-- Each check compares with the original installation. Only the last
 layout needs ordered evidence, even if an earlier step used an exchange. -/
@@ -1747,7 +1845,7 @@ def applyKeepGoing {σ α : Type} (step : σ → α → Except Refusal σ) (init
 
 /-- Select exactly the one-based positions reported by the request-file CLI.
 Identical requests may be refused and accepted at different positions. -/
-def acceptedOperations (ops : List α) (refused : List LogRefusal) : List α :=
+@[expose] def acceptedOperations (ops : List α) (refused : List LogRefusal) : List α :=
   (acceptedNumbers ops.length refused).filterMap fun n => ops[n - 1]?
 
 /-- Appending a refusal preserves the entire accumulated state, including
@@ -1877,6 +1975,26 @@ theorem GraphState.applyKeepGoing_accepted {state next : GraphState} {ops : List
       ((next, levels), refused)) :
     applyAll (·.apply · existing) state (acceptedOperations ops refused) = .ok next :=
   applyAll_accepted (applyKeepGoing_replay run)
+
+/-- The accepted subset keeps the original startup program, including across
+refusals and display-only operations. -/
+theorem GraphState.applyKeepGoing_baseline {state next : GraphState} {ops : List Operation}
+    {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
+    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused)) :
+    next.installed = state.installed :=
+  (applyAll_installed (applyKeepGoing_accepted run)).1
+
+/-- Accepted keep-going operations preserve the original module graph and
+promise profile required by exchange readback. -/
+theorem GraphState.applyKeepGoing_context {state next : GraphState} {ops : List Operation}
+    {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
+    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused)) :
+    next.before = state.before ∧ next.promises = state.promises := by
+  have accepted := applyKeepGoing_accepted run
+  obtain ⟨_, before, _⟩ := applyAll_installed accepted
+  exact ⟨before, applyAll_promises accepted⟩
 
 /-- Installation of the final raw graph follows from the accepted log,
 including exchanges, empty logs and a final display-only operation. -/
@@ -2032,6 +2150,15 @@ theorem GraphState.applyKeepGoing_checkedLayout {ps entry input} {state next : G
   exact ⟨(install.1 (init_installed initialized).1).1, pair.before.forWorld w display, pair.after.forWorld w display,
     congrArg (linkState w display) ready, OrderedRegion.sameUnits_capture same,
     publicCells (pair.before.forWorld w display) (pair.after.forWorld w display)⟩
+
+/-- Initialization records exactly the promise profile used to decode and
+check the graph. -/
+theorem GraphState.init_promises {ps entry input state}
+    (initialized : GraphState.init ps entry input = .ok state) : state.promises = ps := by
+  simp only [GraphState.init, bind, Except.bind] at initialized
+  repeat' first | contradiction | split at initialized
+  cases initialized
+  rfl
 
 /-- Observe a public binding in the state left by normal completion or
 an uncaught throw. The address distinguishes aliases from equal values.

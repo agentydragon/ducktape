@@ -14,7 +14,14 @@ import (
 	"k8s.io/client-go/util/workqueue"
 )
 
-type acknowledgementOutbox struct{ cursor uint64 }
+type acknowledgementOutbox struct {
+	cursor      uint64
+	acknowledge func(string, string, uint64) error
+}
+
+func (o acknowledgementOutbox) AcknowledgeHTTPBodies(_ context.Context, sessionID, target string, through uint64) error {
+	return o.acknowledge(sessionID, target, through)
+}
 
 func (o acknowledgementOutbox) ExportSnapshot(context.Context, string) (Snapshot, error) {
 	return Snapshot{Description: &sampleradminpb.GetSessionResponse{Attached: &sessionpb.Attached{}}, Cursor: o.cursor - 1}, nil
@@ -55,11 +62,35 @@ func TestAcknowledgementValidatesTheSessionJournal(t *testing.T) {
 		{"sealed", &ingresspb.Acknowledgement{Cursor: journalCursor, Sealed: true}, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			err := checkExportAcknowledgement(t.Context(), outbox, "session", test.ack, journalCursor, journalCursor)
+			err := checkExportAcknowledgement(t.Context(), outbox, "session", "target", test.ack, journalCursor, journalCursor)
 			if (err != nil) != test.invalid {
 				t.Fatalf("ack=%v err=%v invalid=%v", test.ack, err, test.invalid)
 			}
 		})
+	}
+}
+
+func TestOnlyValidatedHandoffReleasesHTTPBodies(t *testing.T) {
+	var released []uint64
+	outbox := acknowledgementOutbox{cursor: 8, acknowledge: func(sessionID, target string, through uint64) error {
+		if sessionID != "session" || target != "target" {
+			t.Fatalf("wrong handoff destination %s/%s", sessionID, target)
+		}
+		released = append(released, through)
+		return nil
+	}}
+	for _, ack := range []*ingresspb.Acknowledgement{
+		{Cursor: 6}, // A legacy receiver only acknowledges journal delivery.
+		{Cursor: 6, HttpBodyHandoff: true, Sealed: true},
+		{Cursor: 9, HttpBodyHandoff: true},
+		{Cursor: 4, HttpBodyHandoff: true},
+		{Cursor: 6, HttpBodyHandoff: true},
+		{Cursor: 8, HttpBodyHandoff: true}, // A concurrent export went beyond our snapshot.
+	} {
+		_ = checkExportAcknowledgement(t.Context(), outbox, "session", "target", ack, 5, 6)
+	}
+	if !slices.Equal(released, []uint64{6, 8}) {
+		t.Fatalf("released prefixes %v", released)
 	}
 }
 
@@ -122,6 +153,16 @@ func (o *flakyScanOutbox) PendingSessionIDs(context.Context, string, string, int
 	return []string{"pending-session"}, nil
 }
 
+type periodicScanOutbox struct {
+	acknowledgementOutbox
+	scans chan struct{}
+}
+
+func (o periodicScanOutbox) PendingSessionIDs(context.Context, string, string, int) ([]string, error) {
+	o.scans <- struct{}{}
+	return []string{"pending-session"}, nil
+}
+
 func TestPendingScanSurvivesTransientErrors(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -131,10 +172,41 @@ func TestPendingScanSurvivesTransientErrors(t *testing.T) {
 	})
 	defer queue.queue.ShutDown()
 	queue.scanBackoff = workqueue.NewTypedItemExponentialFailureRateLimiter[string](time.Millisecond, time.Millisecond)
-	if err := queue.scanPending(ctx, outbox, "history", make(chan struct{})); !errors.Is(err, context.Canceled) {
+	if err := queue.scanPending(ctx, outbox, "history", make(chan struct{}), nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("scanPending err=%v, expected context.Canceled", err)
 	}
 	if outbox.scans != 3 || queue.queue.Len() != 1 {
 		t.Fatalf("scans=%d queued=%d, expected 3 scans and the pending Session queued", outbox.scans, queue.queue.Len())
+	}
+}
+
+func TestPendingScanRepeatsOnPeriodicFallbackWithoutActivity(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	outbox := periodicScanOutbox{scans: make(chan struct{}, 2)}
+	ticks := make(chan time.Time, 1)
+	queue := newExportQueue(workqueue.TypedRateLimitingQueueConfig[string]{}, func(context.Context, string) (bool, error) {
+		return true, nil
+	})
+	defer queue.queue.ShutDown()
+	done := make(chan error, 1)
+	go func() { done <- queue.scanPending(ctx, outbox, "history", make(chan struct{}), ticks) }()
+
+	for scan := 0; scan < 2; scan++ {
+		if scan == 1 {
+			ticks <- time.Now()
+		}
+		select {
+		case <-outbox.scans:
+		case <-time.After(time.Second):
+			t.Fatalf("pending scan %d did not run", scan+1)
+		}
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("scanPending err=%v, expected context.Canceled", err)
+	}
+	if queue.queue.Len() != 1 {
+		t.Fatalf("periodic scan did not enqueue the pending Session: queue length=%d", queue.queue.Len())
 	}
 }

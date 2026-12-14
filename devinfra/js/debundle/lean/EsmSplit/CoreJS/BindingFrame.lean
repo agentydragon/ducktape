@@ -435,12 +435,10 @@ theorem reachFrame_enterBlock {r R cells A} (away : Away r R A)
 theorem literalArray_nodes {A : HeapNode → Prop} (root : A (.obj arrayProto)) (vs : List Val)
     (h : ∀ v ∈ vs, SafeVal A v) : ∀ node ∈ (arrayObject vs).nodes, A node := by
   intro node hn
-  simp only [arrayObject, Obj.nodes, Obj.internalNodes, List.nil_append, List.mem_append, List.mem_flatMap, List.mem_map,
-    Option.toList_some, List.mem_singleton, Option.toList_none, List.flatMap_nil, List.mem_nil_iff,
-    or_false] at hn
-  rcases hn with hroot | ⟨p, hmem, hnode⟩
-  · obtain ⟨_, rfl, rfl⟩ := hroot
-    exact root
+  simp only [arrayObject, Obj.array_nodes, List.mem_cons, List.mem_nil_iff, or_false,
+    List.mem_flatMap, List.mem_append, List.mem_map] at hn
+  rcases hn with rfl | ⟨p, hmem, hnode⟩
+  · exact root
   · rcases hmem with ⟨item, hitem, rfl⟩ | hlength
     · exact h item.1 (List.fst_mem_of_mem_zipIdx hitem) node hnode
     · subst p
@@ -483,16 +481,13 @@ private theorem strictArguments_nodes {A : HeapNode → Prop} (root : A (.obj ob
     (vs : List Val) (h : ∀ v ∈ vs, SafeVal A v) :
     ∀ node ∈ (strictArgumentsObject vs).nodes, A node := by
   intro node hn
-  simp only [strictArgumentsObject, Obj.nodes, Obj.internalNodes, List.nil_append, List.mem_append, List.mem_flatMap, List.mem_map,
-    Option.toList_some, List.mem_singleton, Option.toList_none, List.flatMap_nil, List.mem_nil_iff,
-    or_false] at hn
-  rcases hn with hroot | ⟨p, hmem, hnode⟩
-  · obtain ⟨_, rfl, rfl⟩ := hroot
-    exact root
+  simp only [strictArgumentsObject, Obj.strictArguments_nodes, List.mem_cons, List.mem_nil_iff, or_false,
+    List.mem_flatMap, List.mem_append, List.mem_map] at hn
+  rcases hn with rfl | ⟨p, hmem, hnode⟩
+  · exact root
   · rcases hmem with ⟨item, _, rfl⟩ | extras
     · exact h item.1 (List.fst_mem_of_mem_zipIdx (by assumption)) node hnode
-    · simp only [List.mem_cons, List.mem_nil_iff, or_false] at extras
-      rcases extras with rfl | rfl | rfl <;> cases hnode
+    · rcases extras with rfl | rfl | rfl <;> cases hnode
 
 theorem reachFrame_enterFunction {r R cells A} (away : Away r R A)
     (outside : ∀ a, Runs G r a.region → A (.cell a))

@@ -82,6 +82,7 @@ class HistoryService(Construct):
             sampler_service_actor=CENTRAL_SAMPLER_URI,
             settle_deltas=env.settle_deltas,
             event_block_writes=env.history_event_block_writes,
+            http_body_retention=env.history_http_body_retention,
         )
         service_delegation = (
             ServiceDelegation(actors=(ServiceDelegator(spiffe_id=ACTIONS_URI),), methods=_HISTORY_READ_METHODS)

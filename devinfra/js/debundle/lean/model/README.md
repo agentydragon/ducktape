@@ -62,7 +62,7 @@ reference (`Prim.wellKnownSymbol`).
 `Symbol.for` and `Symbol.keyFor` are writable members, so their reads are host observations
 (`%Symbol.for%`, `%Symbol.keyFor%`); the Node recording confirms them as
 `forRegistry` and `keyForRegistry`. Calls of those intrinsics follow ECMA-262. A registered symbol
-is a function of its string key (`Val.registeredSymbol`), because the GlobalSymbolRegistry is
+is a function of its string key (`SymbolId.registered`), because the GlobalSymbolRegistry is
 shared by every module and never drops an entry. A key that needs user code to become a string,
 such as an object, ends the run.
 
@@ -260,6 +260,14 @@ the resulting default attributes, plus the permitted `set: undefined` and
 `get: undefined` updates on non-configurable accessors. Rejections that require
 Test262 to inspect a thrown engine `TypeError` remain outside this subset; the
 model still treats engine-error identity and properties as unknown.
+
+[`test262_object_integrity_test`](BUILD.bazel) runs eleven unmodified cases for
+`Object.{preventExtensions,seal,isExtensible,isSealed,isFrozen}` and
+`Reflect.{preventExtensions,isExtensible}` on ordinary objects and arrays. A
+non-extensible prototype still lets an instance gain its own property. Refused
+additions and deletions throw an engine `TypeError`, so
+[`object_integrity_test`](ObjectIntegrityTest.lean) checks them on the model
+directly, together with the primitive arguments.
 
 [`test262_catch_throw_test`](BUILD.bazel) runs three unmodified cases from the
 pinned Test262 archive. The optional-binding case checks that a throw from a

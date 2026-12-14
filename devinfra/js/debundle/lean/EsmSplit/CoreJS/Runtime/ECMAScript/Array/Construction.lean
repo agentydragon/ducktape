@@ -15,7 +15,7 @@ variable {W : World}
 without creating an indexed property; all other arguments create dense data
 properties. Keeping length separate avoids allocating billions of holes. -/
 def constructedArrayObject (length : Nat) (values : List Val) : Obj :=
-  { proto := some arrayProto, array := true,
+  { proto := some arrayProto, kind := .array,
     props :=
       (values.zipIdx.map fun (v, i) =>
         (PropertyKey.str (toString i), Property.data v true true true)) ++
@@ -62,14 +62,14 @@ def templateArrayObject (values : List Val) (raw : Option Val) : Obj :=
   let length :=
     (PropertyKey.str "length", Property.data (.num (Float.ofNat values.length)) false false false)
   let extra := raw.toList.map fun v => (PropertyKey.str "raw", Property.data v false false false)
-  { proto := some arrayProto, array := true, extensible := false, props := items ++ [length] ++ extra }
+  { proto := some arrayProto, kind := .array, extensible := false, props := items ++ [length] ++ extra }
 
 /-- Array elisions increase length without defining the corresponding index. -/
 def sparseArrayObject (holes : List Nat) (values : List Val) : Obj :=
   let items :=
     (values.zipIdx.filter fun (_, i) => !(holes.contains i)).map fun (v, i) =>
       (PropertyKey.str (toString i), Property.data v true true true)
-  { proto := some arrayProto, array := true,
+  { proto := some arrayProto, kind := .array,
     props :=
       items ++
         [(PropertyKey.str "length",

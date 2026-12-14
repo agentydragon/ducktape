@@ -19,11 +19,11 @@ def regexpPrototype : Obj :=
     props :=
       [intrinsicLink "constructor" .regExp] ++ hostMembers "RegExp.prototype" ["exec"] ++ getters ++
         hostMembers "RegExp.prototype" ["compile", "toString", "test"] ++
-        [(.wellKnownSymbol .matchSymbol,
+        [(.symbol (.wellKnown .matchSymbol),
             .data (.host "RegExp.prototype[Symbol.match]") true false true),
-         (.wellKnownSymbol .replace,
+         (.symbol (.wellKnown .replace),
             .data (.host "RegExp.prototype[Symbol.replace]") true false true),
-         (.wellKnownSymbol .split, .data (.host regexpSplitHandle) true false true)] }
+         (.symbol (.wellKnown .split), .data (.host regexpSplitHandle) true false true)] }
 
 def regexpGetterObject (name : String) (getter : RegExpGetter) : Obj :=
   let label := "get " ++ name

@@ -204,7 +204,7 @@ split(
   { provider: "export const signed = Int32Array; export function replace() { Int32Array = Uint32Array; throw 19; }" }
 );
 
-assert.equal(split(source + "\nnew saved(-1);", { status: 1 }).reference.end, "threw");
+assert.equal(split(source + "\nnew saved(-1);", { status: 1 }).reference.cause, "engine-error");
 const unconfigured = split(source, { deployment: null, status: 1 });
 assert.equal(unconfigured.reference.end, "stopped");
 assert.deepEqual(unconfigured.reference.unansweredHostRef, { kind: "binding", name: "Uint8Array" });

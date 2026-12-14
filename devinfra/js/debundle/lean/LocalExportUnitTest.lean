@@ -1,28 +1,11 @@
 module
 
-import EsmSplit.CoreJS.InteriorExportNames
 import EsmSplit.LocalExportUnit
 import EsmSplit.Split
 
 public section
 
 open EsmSplit
-
-private def statements : List CoreJS.Stmt :=
-  ((List.range 16).map fun i => .decl .const s!"data{i}" (.str s!"value{i}")) ++
-    ((List.range 16).map fun i => .decl .const s!"reader{i}" (.var s!"data{i}"))
-
-private def row : LocalExportUnit :=
-  ⟨32, (List.range 16).map fun i => (s!"reader{i}", s!"reader{i}")⟩
-
-private def source : CoreJS.Module :=
-  ⟨"entry.mjs", [], (List.range 32).zip statements, row.names⟩
-
-/-- A terminal export list at ordinal 32 also satisfies the common source-row contract. -/
-example : CoreJS.InteriorExportNames.SourceRow source row := by
-  constructor
-  · rfl
-  · decide
 
 private def exportUnit : LocalExportUnit :=
   ⟨2, [("data0", "reader0")]⟩

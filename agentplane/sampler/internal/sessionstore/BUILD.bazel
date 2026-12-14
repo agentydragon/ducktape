@@ -15,6 +15,7 @@ go_library(
         "execution_context.go",
         "exporter_outbox.go",
         "host_status.go",
+        "http_body.go",
         "intents.go",
         "inventory_journal.go",
         "journal_batch.go",
@@ -45,6 +46,7 @@ go_library(
     deps = [
         "//agentplane/eventblock",
         "//agentplane/harness_host:harness_host_go_proto",
+        "//agentplane/httpbody",
         "//agentplane/postgres",
         "//agentplane/postgres/lease",
         "//agentplane/proto:command_go_proto",
@@ -112,6 +114,7 @@ go_test(
     deps = [
         "//agentplane/eventblock",
         "//agentplane/history_service/api/ingress:session_ingress_go_proto",
+        "//agentplane/httpbody",
         "//agentplane/identity/auth",
         "//agentplane/postgres/wakeups",
         "//agentplane/proto:command_go_proto",

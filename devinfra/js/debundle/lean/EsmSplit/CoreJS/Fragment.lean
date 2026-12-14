@@ -153,51 +153,51 @@ theorem Expr.argument_of_allocOnly {e : Expr} (h : e.allocOnly = true) :
 
 /-- Opaque method bodies stay deferred during plain class creation. -/
 theorem allocOnly_plainClass_opaqueMethod :
-    (Expr.cls (.fixed "Plain") true (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] none)
+    (Expr.cls (.fixed "Plain") true (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] .world)
           [.method false (.str "method")
-              (.opaque (.fixed "method") .method false 0 0 1 ["later"] none)]).allocOnly =
+              (.opaque (.fixed "method") .method false 0 0 1 ["later"] .world)]).allocOnly =
       true :=
   rfl
 
 theorem allocOnly_class_staticField_accepted :
-    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] none)
+    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] .world)
           [.field true (.str "field") .undef]).allocOnly =
       true :=
   rfl
 
 theorem allocOnly_class_staticField_effect_rejected :
-    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] none)
+    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] .world)
           [.field true (.str "field") (.call (.var "effect") [])]).allocOnly =
       false :=
   rfl
 
 theorem allocOnly_class_staticComputedField_rejected :
-    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] none)
+    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] .world)
           [.field true (.var "key") .undef]).allocOnly =
       false :=
   rfl
 
 theorem allocOnly_class_staticBlock_rejected :
-    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] none)
-          [.staticBlock (.opaque (.fixed "block") .arrow false 0 0 0 [] none)]).allocOnly =
+    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] .world)
+          [.staticBlock (.opaque (.fixed "block") .arrow false 0 0 0 [] .world)]).allocOnly =
       false :=
   rfl
 
 theorem allocOnly_class_instanceField_accepted :
-    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] none)
+    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] .world)
           [.field false (.str "field") (.call (.var "sideEffect") [])]).allocOnly =
       true :=
   rfl
 
 theorem allocOnly_class_instanceComputedField_rejected :
-    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] none)
+    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] .world)
           [.field false (.var "key") .undef]).allocOnly =
       false :=
   rfl
 
 theorem allocOnly_class_nonliteralKey_rejected :
-    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] none)
-          [.method false (.var "key") (.opaque (.fixed "method") .method false 0 0 1 [] none)]).allocOnly =
+    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] .world)
+          [.method false (.var "key") (.opaque (.fixed "method") .method false 0 0 1 [] .world)]).allocOnly =
       false :=
   rfl
 
@@ -229,7 +229,7 @@ def readsNowClassMembers : List ClassMember → List Name
 end
 
 example :
-    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] none)
+    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] .world)
           [.field false (.str "later") (.var "deferred"),
             .field true (.str "now") (.var "eager")]).readsNow =
       ["eager"] :=

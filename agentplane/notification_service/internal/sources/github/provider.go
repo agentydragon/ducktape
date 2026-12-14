@@ -159,9 +159,10 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 		retryAt = earlierRetryAt(retryAt, reviewRetry)
 	}
 
+	filters := source.Filters()
 	deliveries, err := p.fanout.Deliveries(ctx, fanout.Match{
 		SubscriptionID: due.ID, AppID: binding.AppID, Subject: subject,
-		Filters: source.Filters(), Fences: fences,
+		Filters: filters, Fences: fences,
 		Observations: observations,
 	})
 	if err != nil {
@@ -169,7 +170,7 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 	}
 	return p.fanout.Record(ctx, claim, fanout.Recording{
 		SubscriptionID: due.ID, Version: due.Version, Generation: due.Generation,
-		Matched: deliveries, More: len(deliveries) == fanout.DeliveryPageSize,
+		Filters: filters, Matched: deliveries, More: len(deliveries) == fanout.DeliveryPageSize,
 		Fences: fences, Subject: subject, SubjectGeneration: state.Generation, RetryAt: retryAt,
 	})
 }

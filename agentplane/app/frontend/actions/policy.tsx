@@ -27,7 +27,6 @@ export function ActionPolicySection({
       </Alert>
     );
   if (!policy) return <></>;
-  const kind = policy.identity ? "Identity" : "ServiceAccount";
   return (
     <Stack gap="md">
       {!policy.synced && (
@@ -38,7 +37,7 @@ export function ActionPolicySection({
       <Title order={5}>Action auto-approval</Title>
       {!policy.synced ? null : policy.autoApproveIf.length === 0 ? (
         <Text size="sm" c="dimmed">
-          No auto-approval rules for this {kind}.
+          No auto-approval rules for this Identity.
         </Text>
       ) : (
         <Table>
@@ -115,35 +114,26 @@ export function ActionPolicyWatch({
   subject,
   fence = "",
 }: {
-  subject: { namespace: string; name: string } | { name: string; uid: string } | null | undefined;
+  subject: { name: string; uid: string };
   fence?: string;
 }): JSX.Element | null {
-  const name = subject?.name ?? "";
-  const uid = subject && "uid" in subject ? subject.uid : "";
-  const namespace = subject && "namespace" in subject ? subject.namespace : "";
-  const key = name && (uid || namespace) ? JSON.stringify([fence, name, uid, namespace]) : null;
+  const { name, uid } = subject;
+  const key = name && uid ? JSON.stringify([fence, name, uid]) : null;
   const follow = useMemo(() => {
     if (!key) return null;
-    const params = new URLSearchParams(
-      uid ? { "identity.name": name, "identity.uid": uid } : { "subject.namespace": namespace, "subject.name": name }
-    );
+    const params = new URLSearchParams({ "identity.name": name, "identity.uid": uid });
     return (handlers: ValueWatchHandlers<CallerActionPolicy>) =>
       followWatch(`/upstream/actions/v1/action-policy:watch?${params}`, {
         onOpen: handlers.onOpen,
         onFrame: (result) => {
           const policy = fromJson(GetActionPolicyResponseSchema, result as JsonValue).actionPolicy;
-          if (
-            !policy ||
-            (uid
-              ? policy.subject || policy.identity?.uid !== uid || policy.identity.name !== name
-              : policy.identity || policy.subject?.namespace !== namespace || policy.subject.name !== name)
-          )
+          if (!policy || policy.subject || policy.identity?.uid !== uid || policy.identity.name !== name)
             throw new Error("Action Service returned a different subject");
           handlers.onValue(policy);
         },
         onConnection: handlers.onConnection,
       });
-  }, [key, name, namespace, uid]);
+  }, [key, name, uid]);
   const { value: policy, connection } = useWatchValue(follow, false, key);
   useOptionalStreamStatus(`Action policy for ${name}`, key ? connection : null);
   if (!key) return null;

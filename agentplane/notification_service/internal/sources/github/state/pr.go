@@ -97,13 +97,14 @@ type prObservation struct {
 // state changes. Descriptive URL/login and observed timestamps do not make an otherwise identical webhook and
 // REST observation distinct. Current payload is never rewritten under an existing event identity.
 func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, installationID, repositoryID int64,
-	pullRequestNumber, entityID int64, event githubmodel.EventName, payload any,
+	pullRequestNumber, entityID int64, event githubmodel.EventName, payload any, position int64,
 ) (prObservation, error) {
 	encoded, err := json.Marshal(payload)
 	if err != nil {
 		return prObservation{}, err
 	}
 	var sameState bool
+	var pollThrough int64
 	var previousState, previousAction string
 	switch event {
 	case githubmodel.EventPullRequest:
@@ -111,25 +112,25 @@ func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, install
 		if !ok {
 			return prObservation{}, errors.New("pull request lifecycle payload has the wrong type")
 		}
-		err = tx.QueryRowContext(ctx, `SELECT pr_state,
+		err = tx.QueryRowContext(ctx, `SELECT pr_state, poll_through_position,
 				pr_state = $7 AND head_sha = $8 AND base_ref = $9, COALESCE(action, '')
 			FROM github_pr_state_current WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3
 				AND pull_request_number = $4 AND event = $5 AND entity_id = $6`,
 			appID, installationID, repositoryID, pullRequestNumber, event, entityID,
 			string(lifecycle.State), lifecycle.HeadSHA, lifecycle.BaseRef).
-			Scan(&previousState, &sameState, &previousAction)
+			Scan(&previousState, &pollThrough, &sameState, &previousAction)
 	case githubmodel.EventPullRequestReview:
 		review, ok := payload.(githubPRStatePayload)
 		if !ok {
 			return prObservation{}, errors.New("pull request review payload has the wrong type")
 		}
-		err = tx.QueryRowContext(ctx, `SELECT review_state,
+		err = tx.QueryRowContext(ctx, `SELECT review_state, poll_through_position,
 				reviewer_id = $7 AND review_state = $8 AND commit_sha = $9, COALESCE(action, '')
 			FROM github_pr_state_current WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3
 				AND pull_request_number = $4 AND event = $5 AND entity_id = $6`,
 			appID, installationID, repositoryID, pullRequestNumber, event, entityID,
 			review.Reviewer.ID, string(review.State), review.CommitSHA).
-			Scan(&previousState, &sameState, &previousAction)
+			Scan(&previousState, &pollThrough, &sameState, &previousAction)
 	default:
 		return prObservation{}, errors.New("unsupported pull request observation event")
 	}
@@ -137,6 +138,11 @@ func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, install
 		return prObservation{}, err
 	}
 	found := err == nil
+	if found && position > 0 && position <= pollThrough && !sameState {
+		// The poll superseded this state. Leave its original action available
+		// to webhook subscribers since no transition represents it.
+		return prObservation{}, nil
+	}
 	if found && event == githubmodel.EventPullRequestReview && previousState == string(githubmodel.ReviewDismissed) &&
 		payload.(githubPRStatePayload).State != githubmodel.ReviewDismissed {
 		return prObservation{}, nil
@@ -168,7 +174,7 @@ func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, install
 }
 
 func observeGitHubPRReview(ctx context.Context, tx transaction.Tx, appID, installationID, repositoryID,
-	pullRequestNumber int64, review githubmodel.ReviewObservation, at time.Time,
+	pullRequestNumber int64, review githubmodel.ReviewObservation, at time.Time, position int64,
 ) (prObservation, error) {
 	var err error
 	review, err = githubmodel.NormalizeReview(review)
@@ -177,11 +183,11 @@ func observeGitHubPRReview(ctx context.Context, tx transaction.Tx, appID, instal
 	}
 	return observeGitHubPRState(ctx, tx, appID, installationID, repositoryID, pullRequestNumber,
 		review.ID, githubmodel.EventPullRequestReview,
-		githubPRStatePayload{PullRequestNumber: pullRequestNumber, ReviewObservation: review, ObservedAt: at})
+		githubPRStatePayload{PullRequestNumber: pullRequestNumber, ReviewObservation: review, ObservedAt: at}, position)
 }
 
 func observeGitHubPRLifecycle(ctx context.Context, tx transaction.Tx, appID, installationID, repositoryID int64,
-	observation githubmodel.PRLifecycleObservation, at time.Time,
+	observation githubmodel.PRLifecycleObservation, at time.Time, position int64,
 ) (prObservation, error) {
 	var err error
 	observation, err = githubmodel.NormalizePRLifecycle(observation)
@@ -190,7 +196,7 @@ func observeGitHubPRLifecycle(ctx context.Context, tx transaction.Tx, appID, ins
 	}
 	payload := githubPRLifecyclePayload{PRLifecycleObservation: observation, ObservedAt: at}
 	result, err := observeGitHubPRState(ctx, tx, appID, installationID, repositoryID, observation.PullRequestNumber,
-		observation.PullRequestNumber, githubmodel.EventPullRequest, payload)
+		observation.PullRequestNumber, githubmodel.EventPullRequest, payload, position)
 	if err != nil || !result.changed {
 		return result, err
 	}

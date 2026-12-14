@@ -88,6 +88,7 @@ ACTIVITYWATCH_READ_POLICY = "activitywatch-read"
 AIQUOTA_READ_POLICY = "aiquota-read"
 QUEST_SCHEDULER_READ_POLICY = "quest-scheduler-read"
 THRIVE_READ_POLICY = "thrive-read"
+POSTSCANMAIL_READ_POLICY = "postscanmail-read"
 PLAID_PGWEB_CREDENTIAL = "plaid-pgweb"
 PLAID_POSTGRES_READ_POLICY = "plaid-postgres-read"
 PLAID_POSTGRES_CA_COPY = "agentplane-plaid-postgres-ca"
@@ -147,6 +148,7 @@ def add_staging_egress_credentials(scope: Construct, *, namespace: str, credenti
         credentials=(FINANCE_AGENT_POLICY, HAKU_FINANCE_POLICY),
     )
     _google_readonly(construct, namespace=namespace)
+    _postscanmail_read(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _grocy_sf_readonly(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _home_assistant_readonly(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _activitywatch_read(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
@@ -185,6 +187,47 @@ _BASIC_PASSWORD = EgressCredentialSpecForProviderTargets(
 _BEARER = EgressCredentialSpecForProviderTargets(
     header="Authorization", method=EgressCredentialSpecForProviderTargetsMethod.SCHEME_TOKEN, scheme="Bearer"
 )
+
+
+def _postscanmail_read(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
+    source = _copy_secret(
+        scope,
+        POSTSCANMAIL_READ_POLICY,
+        reader=reader,
+        credentials_namespace=credentials_namespace,
+        source_namespace="postscanmail-mcp",
+        source="postscanmail-mcp-api-key",
+        key="POSTSCANMAIL_API_KEY",
+        target=POSTSCANMAIL_READ_POLICY,
+    )
+    _present(
+        scope,
+        POSTSCANMAIL_READ_POLICY,
+        namespace=namespace,
+        credential=POSTSCANMAIL_READ_POLICY,
+        description="Read PostScan Mail items and automation rules using the account API key.",
+        source=source,
+        targets=[
+            EgressCredentialSpecForProviderTargets(
+                header="x-api-key", method=EgressCredentialSpecForProviderTargetsMethod.WHOLE_VALUE
+            )
+        ],
+        rules=[
+            _rule(
+                POSTSCANMAIL_READ_POLICY,
+                "api.postscanmail.com",
+                method=PolicySetSpecForProviderRulesMethods.GET,
+                paths=["/api/account-docs/**"],
+            ),
+            # Item listings return signed URLs for the scanned content and cover image.
+            # These requests authenticate with the URL signature, not the API key.
+            Rule.egress(
+                hosts=["api.postscanmail.com"],
+                methods=[PolicySetSpecForProviderRulesMethods.GET],
+                paths=["/account-docs/v2/items/*/pdf-content", "/account-docs/v2/items/*/cover-image"],
+            ),
+        ],
+    )
 
 
 def _copy_secret(

@@ -119,7 +119,7 @@ def step (services : Services Input) (fn : String) (self : Primitive)
 
 inductive Call where
   | object | bind | typedArrayBase | objectIs | encodeURIComponent | localeUpperCase
-  | proxy | assign | setForEach | apply | mapValues | mapNext | iterator | dateNow | arraySort
+  | proxy | assign | setForEach | apply | mapValues | mapNext | arrayValues | arrayNext | iterator | dateNow | arraySort
 
 /-- Resolve the calls owned by this dispatcher before inspecting the receiver
 or arguments. Other families supply their own identity lookup. -/
@@ -134,6 +134,8 @@ def call? : String → Option Call
   | Object.assignHandle => some .assign
   | IntrinsicName.setPrototypeForEach => some .setForEach
   | Function.prototypeApplyHandle => some .apply
+  | "Array.prototype.values" => some .arrayValues
+  | "ArrayIterator.prototype.next" => some .arrayNext
   | Collection.mapPrototypeValuesHandle => some .mapValues
   | Collection.mapIteratorPrototypeNextHandle => some .mapNext
   | Iterator.prototypeIteratorHandle => some .iterator
@@ -146,7 +148,8 @@ def callable (name : String) : Bool :=
     name == Array.isArrayHandle || ArrayHostCalls.recognizes name ||
     name == IntrinsicName.stringFromCharCode || name == IntrinsicName.mathRandom ||
     name == IntrinsicName.numberPrototypeToString ||
-    name == RegExpTest.identity || name == regexpSplitHandle || PromiseSetup.recognizes name ||
+    name == RegExpTest.identity || name == RegExpMatch.execIdentity || name == regexpSplitHandle ||
+    PromiseSetup.recognizes name ||
     (numericOperation? name).isSome || (OwnEnumeration.kindFor name).isSome ||
     (NativeCalls.operation? name).isSome
 
@@ -155,6 +158,7 @@ def errorConstructor (config : Config) (name : String) : Option HostValue := do
   (NativeErrorKind.all.find? (·.name == name)).map fun k => .identity k.identity
 
 def hostRef (config : Config) : HostRef → State → Option (HostValue × State)
+  | .property "Array.prototype.values" "call", s => some (.identity IntrinsicName.functionCall, s)
   | .property owner key, s =>
     let value := (referenceMathMember? owner key).orElse fun _ =>
       (s.finalizationRegistries.ref owner key).orElse fun _ => TypedArrays.read s.memory owner key
@@ -178,8 +182,9 @@ def hostGetValue (owner key : String) (s : State) : Option (WVal × State) :=
    else BoundFunctions.read s.boundFunctions owner key
   ).map (·, s)
 
+/-- Every intrinsic with a known type is an ordinary object or function, never [[IsHTMLDDA]]. -/
 def hostObject (name : String) : Option HostObjectIdentity :=
-  if callable name || BoundFunctions.isIdentity name || name == "%BigInt%" || name == "Error.captureStackTrace" ||
+  if callable name || (intrinsicType? name).isSome || BoundFunctions.isIdentity name || name == "%BigInt%" || name == "Error.captureStackTrace" ||
       name == Array.prototypeAtHandle ||
       name == IntrinsicName.object || (CollectionKind.ofHostHandle? name).isSome ||
       FinalizationRegistry.isIdentity name || name == IntrinsicName.finalizationRegistry ||
@@ -231,6 +236,14 @@ private def bigIntCall (arg : WVal) : Request :=
 def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : Option Next := do
   let .host fn receiver args construct := msg | none
   if fn == Error.identity then return startError s receiver args construct
+  -- Return an engine error value, not a throw. A subclass can supply a
+  -- different prototype, and options or non-string messages can run code.
+  if fn == NativeErrorKind.type.identity && construct then
+    let .host target := receiver | return ⟨.unknown "TypeError requires its intrinsic new target", s, none⟩
+    unless target == fn do return ⟨.unknown "TypeError requires its intrinsic new target", s, none⟩
+    let [.prim (.str message)] := args | return ⟨.unknown "TypeError requires one string message", s, none⟩
+    let some text := message.toString? | return ⟨.unknown "TypeError requires a well-formed string", s, none⟩
+    return ⟨.done (.error .type text), s, none⟩
   if fn == "%BigInt%" then
     if construct then return ⟨.throw (.error .type "BigInt is not a constructor"), s, none⟩
     return ⟨bigIntCall (args.headD (.prim .undef)), s, none⟩
@@ -273,6 +286,8 @@ def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : 
       (BoundFunctions.identities s.boundFunctions).contains name
     return continueWith .apply s (ApplyArrayLike.start hostCallable target
       (args.headD (.prim .undef)) (args[1]?.getD (.prim .undef)))
+  | some .arrayValues, receiver, _, false => return request s (.prim .arrayValues [receiver])
+  | some .arrayNext, receiver, _, false => return request s (.prim .arrayIteratorNext [receiver])
   | some .mapValues, receiver, _, false => return request s (.prim .mapValues [receiver])
   | some .mapNext, receiver, _, false => return request s (.prim .mapIteratorNext [receiver])
   | some .iterator, receiver, _, false => return ⟨.done receiver, s, none⟩
@@ -286,6 +301,12 @@ def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : 
     if let some next := ArrayHostCalls.start fn self args then return continueWith .array s next
     return request s (← NativeCalls.request? fn self args)
   | _, _, _, _ => none
+
+/-- Only a subsequent JavaScript throw raises this exact value. -/
+theorem typeError_message (platform : String → Bool) (s : State) (text : String) :
+    startNative platform (.host NativeErrorKind.type.identity (.host NativeErrorKind.type.identity)
+        [.prim (.str (.text text))] true) s = some ⟨.done (.error .type text), s, none⟩ := by
+  rfl
 
 /-- Exact conversion through native dispatch, without a frame or host effects. -/
 theorem bigint_from_string (platform : String → Bool) (s : State) (receiver : WVal)

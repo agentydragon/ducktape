@@ -29,6 +29,11 @@ const source = `"use strict";
   caller.call("last");
   console.log(typeof bound, bound.name, bound.length, bound === another);
 
+  const arrow = ((a) => a).bind(null, 5);
+  const object = { name: "object", method(x, y) { return this.name + x + y; } };
+  const method = object.method.bind(object, 1);
+  console.log(arrow(), arrow.name + "!", arrow.length, method(2), method.name, method.length);
+
   Object.defineProperty(callback, "name", { value: 42 });
   Object.defineProperty(callback, "length", { value: 2.9 });
   const renamed = callback.bind(receiver, "first");
@@ -47,6 +52,7 @@ const source = `"use strict";
 const expected = [
   "true receiver first second last",
   "function bound callback 1 false",
+  "5 bound ! 0 object12 bound method 1",
   "bound ! 1 0 bound callback 1",
   "true",
   "true receiver first second again",
@@ -55,7 +61,11 @@ assert.deepEqual(native(source), expected);
 assert.deepEqual(model(source), { out: expected });
 
 for (const [fixture, output, refusal] of [
-  ["console.log(typeof (() => {}).bind(null));", ["function"], /requires an ordinary function with own prototype/],
+  [
+    "function f() {} delete f.length; console.log(f.bind(null).length);",
+    ["0"],
+    /requires an ordinary function with own name and length/,
+  ],
   [
     'function f() {} Object.defineProperty(f, "length", { value: 1 / 0 }); console.log(f.bind(null).length);',
     ["Infinity"],

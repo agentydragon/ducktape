@@ -11,7 +11,9 @@ its initial species. For the intrinsic constructor,
 [PromiseResolve](https://tc39.es/ecma262/#sec-promise-resolve) reads a branded
 Promise's constructor before allocation. The getter can reenter or throw.
 An exact match returns the input without touching then. New fulfillment
-accepts primitive values. Thenable assimilation and reaction jobs remain
+accepts primitive values. `then` registers its reactions on the heap Promise
+(`Prim.performPromiseThen`); settlement turns them into jobs on the realm's
+queue, which no synchronous run executes. Thenable assimilation remains
 outside this model. -/
 
 namespace CoreJS.PromiseSetup
@@ -32,8 +34,6 @@ inductive Pending where
 
 structure State where
   resolvers : List (String × (WVal × Bool)) := []
-  /-- Reaction registrations made during synchronous execution. -/
-  reactions : Array (WVal × WVal × WVal × WVal) := #[]
 
 abbrev Next := Request × Option Pending × State
 
@@ -66,6 +66,12 @@ def start (name : String) (receiver : WVal) (args : List WVal) (construct : Bool
     return (.prim (.settlePromise reject) [promise, arg], some .forward, s)
   | _, _, true => none
 
+/-- Reserve the resolving functions of `promise` (CreateResolvingFunctions, § 27.2.1.3). -/
+def State.resolving (s : State) (promise : WVal) : String × String × State :=
+  let resolve := s!"{resolverPrefix}{s.resolvers.length}"
+  let reject := s!"{resolverPrefix}{s.resolvers.length + 1}"
+  (resolve, reject, {s with resolvers := (resolve, promise, false) :: (reject, promise, true) :: s.resolvers})
+
 def resume (pending : Pending) (v : WVal) (s : State) : Next :=
   match pending with
   | .promiseType executor =>
@@ -74,10 +80,8 @@ def resume (pending : Pending) (v : WVal) (s : State) : Next :=
     | .prim (.str _) => (.throw (.error .type "Promise executor is not a function"), none, s)
     | _ => (.unknown "missing Promise executor type", none, s)
   | .promiseAllocate executor =>
-    let resolve := s!"{resolverPrefix}{s.resolvers.length}"
-    let reject := s!"{resolverPrefix}{s.resolvers.length + 1}"
-    (.call executor (.prim .undef) [.host resolve, .host reject], some (.promiseExecutor v),
-      {s with resolvers := (resolve, v, false) :: (reject, v, true) :: s.resolvers})
+    let (resolve, reject, s) := s.resolving v
+    (.call executor (.prim .undef) [.host resolve, .host reject], some (.promiseExecutor v), s)
   | .resolveBrand value =>
     match v with
     | .prim (.bool true) => (.get value (propertyKey "constructor"), some (.resolveConstructor value), s)
@@ -99,8 +103,10 @@ def resume (pending : Pending) (v : WVal) (s : State) : Next :=
     | .prim .undef | .host Promise.identity =>
       (.prim .allocatePromise [], some (.promiseReaction receiver fulfill reject), s)
     | _ => (.unknown "Promise.then requires the intrinsic species", none, s)
-  | .promiseReaction receiver fulfill reject =>
-    (.done v, none, {s with reactions := s.reactions.push (receiver, fulfill, reject, v)})
+  | .promiseReaction receiver onFulfilled onRejected =>
+    let (resolve, reject, s) := s.resolving v
+    (.prim .performPromiseThen [receiver, onFulfilled, onRejected, v, .host resolve, .host reject],
+      some (.promiseFinish v), s)
   | .promiseCatch receiver handler => (.call v receiver [.prim .undef, handler], some .forward, s)
   | .promiseStatic value reject => (.prim (.settlePromise reject) [v, value], some (.promiseFinish v), s)
   | .promiseExecutor promise | .promiseFinish promise => (.done promise, none, s)

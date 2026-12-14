@@ -156,6 +156,9 @@ func githubEventFamily(event string) transaction.EventFamily {
 func deliveryChanges(ingest githubstate.Ingest) publication.Changes {
 	event := githubmodel.EventName(ingest.Event)
 	changes := publication.Changes{All: facts.IsInstallationEvent(ingest.Event)}
+	if event.IsCI() {
+		changes.CIEvent = event
+	}
 	for _, key := range ingest.Subjects {
 		subject := publication.Subject(key)
 		changes.Subjects = append(changes.Subjects, subject)

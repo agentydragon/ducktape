@@ -1,13 +1,16 @@
 package ingress
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
@@ -163,10 +166,15 @@ const samplerExportPolicyNamespace = "test-sampler-export-policies"
 
 func newSamplerExportFixture(t *testing.T, plans ...*samplerExportPlan) samplerExportFixture {
 	t.Helper()
+	return newSamplerExportFixtureWithOptions(t, storage.Options{SettleDeltas: true}, plans...)
+}
+
+func newSamplerExportFixtureWithOptions(t *testing.T, options storage.Options, plans ...*samplerExportPlan) samplerExportFixture {
+	t.Helper()
 	ctx := t.Context()
 
 	historyDB := postgres.Open(t, integrationDatabase.Clone(t))
-	history := storage.NewStore(historyDB, storage.Options{SettleDeltas: true})
+	history := storage.NewStore(historyDB, options)
 
 	// The package fixture is migrated for History. Give Sampler its own clone and remove that clone's
 	// public schema so its clean-database migration does not mistake History relations for old Sampler data.
@@ -393,6 +401,92 @@ func assertSamplerPending(t *testing.T, f samplerExportFixture, sessionID string
 	}
 	if found != want {
 		t.Fatalf("session pending=%t, want %t; pending IDs %q", found, want, ids)
+	}
+}
+
+func TestSamplerHTTPBodyHandoff(t *testing.T) {
+	for _, policy := range []string{"none", "7d", "indefinite", ""} {
+		for _, keep := range []bool{false, true} {
+			t.Run(fmt.Sprintf("keep=%t/history=%s", keep, policy), func(t *testing.T) {
+				options := storage.Options{HTTPBodySamplerActor: transport.CentralSamplerURI}
+				if policy != "" {
+					retention, err := storage.ParseHTTPBodyRetention(policy)
+					if err != nil {
+						t.Fatal(err)
+					}
+					options.HTTPBodyRetention = &retention
+				}
+				delayed := newSamplerExportPlan(0, 0, false)
+				delayed.holdInitialAck = true
+				defer delayed.releaseAcknowledgement()
+				f := newSamplerExportFixtureWithOptions(t, options, delayed, newSamplerExportPlan(0, 0, false))
+				f.source = f.source.WithHTTPBodyPolicy(f.target, keep)
+				id := f.openSession(t)
+				ctx := t.Context()
+				scenario, err := f.source.StartRecoveryScenario(ctx, id, "handoff")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer scenario.Release(ctx)
+				_, sink, err := scenario.BeginSampling(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// Force a raw read even for false + none to exercise a rolling
+				// deployment where the source still captures bytes.
+				wire := protocol.WireBytes{Bytes: []byte(": raw diagnostic only\x00\xff\n\n")}
+				if err := protocol.RecordProviderEvidence(ctx, sink, wire, false); err != nil {
+					t.Fatal(err)
+				}
+				check := func(where string, entries []*eventlogpb.EventEntry, retained bool) {
+					t.Helper()
+					for _, entry := range entries {
+						b := entry.GetEvent().GetBoundaryRecord()
+						if b.GetBoundary() != "provider_wire" {
+							continue
+						}
+						if b.GetMediaType() != "application/octet-stream" {
+							t.Fatalf("%s received unexpected HTTP media type %q", where, b.GetMediaType())
+						}
+						if retained {
+							if !bytes.Equal(b.GetPayload(), wire.Bytes) {
+								t.Fatalf("%s lost retained body", where)
+							}
+						} else if len(b.GetPayload()) != 0 || len(b.GetHttpBodySha256()) == 0 {
+							t.Fatalf("%s did not retain just the reference", where)
+						}
+						return
+					}
+					t.Fatalf("%s lost wire record", where)
+				}
+				source := f.source.Outbox()
+				before, err := source.Events(ctx, id, 0, 100)
+				if err != nil {
+					t.Fatal(err)
+				}
+				check("pending sampler", before, true)
+				// Hold one exporter at the initial cursor until a peer has handed
+				// off the body. Its subsequent replay can carry just the digest.
+				delayedCtx, _ := samplerExportContext(t)
+				done := startSamplerExport(delayedCtx, f, id)
+				waitSamplerExportSignal(t, delayed.ackHeld, "the first exporter's initial ACK")
+				exportSamplerHistoryThrough(t, f, id, before[len(before)-1].GetCursor())
+				after, err := source.Events(ctx, id, 0, 100)
+				if err != nil {
+					t.Fatal(err)
+				}
+				check("acknowledged sampler", after, keep)
+				delayed.releaseAcknowledgement()
+				if err := samplerExportResult(t, done); err != nil || delayed.entriesReceived() == 0 {
+					t.Fatalf("concurrent replay sent %d entries, err=%v", delayed.entriesReceived(), err)
+				}
+				page, err := f.history.ReadPage(ctx, uuid.MustParse(id), 0, 100)
+				if err != nil {
+					t.Fatal(err)
+				}
+				check("History", page.GetEntries(), policy != "none")
+			})
+		}
 	}
 }
 

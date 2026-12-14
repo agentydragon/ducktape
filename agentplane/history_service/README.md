@@ -73,6 +73,36 @@ follows its commit. The ingress queues at most 16 decoded frames and commits at 
 or 1 MiB of serialized entries per transaction (one oversized entry forms its own transaction).
 A full queue applies backpressure to the stream.
 
+For authenticated central sampler pushes, `Acknowledgement.http_body_handoff` confirms that
+History committed the retention decision through the acknowledged cursor. Set
+`ingress.http_body_retention` to `none`, `indefinite`, or a positive integer duration in seconds,
+minutes, hours or days such as `24h` or `7d`. Omission retains digest-bearing bodies indefinitely
+and leaves older boundaries without a digest inline. See the [sampler policy matrix](../sampler/README.md#provider-http-diagnostics).
+
+History stores each new detached fragment as one standard zstd frame. The `payload_format`
+column identifies `zstd` or the older uncompressed `identity` representation. History preserves
+the exact bytes and media type sent by Sampler. Reads verify the journal SHA-256. Follow uses
+the original byte count for pagination. Adding the columns leaves existing data in place.
+
+An explicit policy applies to **all surviving detached bodies**. The duration runs from
+the original event capture time. For example, changing `14d` to `7d` hides a ten-day-old
+body as soon as the reader picks up the new config. The next cleanup passes remove it.
+Lengthening the window can make a still-present copy visible again. Neither replay nor a
+longer window recovers a deleted copy. During a rolling change, old replicas can still
+apply their previous window until they stop.
+
+`none` hides and removes detached bodies. `indefinite` keeps surviving copies. Omitting
+the setting preserves deadlines recorded at initial acceptance and keeps new digest-bearing
+copies indefinitely. Under a timed policy, History skips already expired or undated bodies
+on arrival. Their cursor and SHA-256 reference still commit. No policy scans or rewrites
+existing inline journals.
+
+The cleanup worker deletes up to `ingress.http_body_gc_batch_size` expired rows per transaction.
+It drains full batches continuously, then waits `ingress.http_body_gc_interval_s` between scans.
+The defaults are `fold_page_size` and `fold_interval_s`, respectively. The worker resumes on
+restart even if the policy has changed. A backlog or outage can delay physical deletion.
+PostgreSQL vacuum makes freed space reusable. Backups keep their own retention period.
+
 An admitted Push stream does not retain writer authority for its lifetime. Before binding or
 reopening a journal, each durable entry batch or attached-snapshot write, and the final seal write,
 History revalidates the original proof through shared workload authentication and requires the same

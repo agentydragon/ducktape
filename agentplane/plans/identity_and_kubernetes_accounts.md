@@ -12,7 +12,7 @@ The landed contracts are in the kind doc comments (`agentplane/policy/api/v1alph
 `PolicyService` Identity watches and deletes), the [egress SPEC](../egress/SPEC.md) § Decision
 (impersonation), [workload authentication](../docs/workload_authentication.md) (per-incarnation
 `WorkloadCredential`s) and [agent RBAC](../../cluster/docs/agent_rbac.md#kubernetes-accounts) (the
-accounts the catalog renders behind `Environment.identity_catalog`). What follows is what the
+accounts staging renders). What follows is what the
 cutover left open.
 
 ## Target: one identity, three credential forms
@@ -67,6 +67,9 @@ implied for its bound Identity, and explicit lifecycle control needs an explicit
   Identity's own SVID being allowed to create boxes directly.
 
 ## Changing an environment's identity
+
+Review [changing the Environment and its Sessions together](identity_ownership.md#changing-identity-together),
+including whether pausing the Environment is necessary or sufficient.
 
 Deployed: [Environments SPEC § Identity](../environments/SPEC.md#identity) (admission, credentials),
 [EnvironmentService SPEC](../environments/internal/service/SPEC.md#caller-and-object-authorization)

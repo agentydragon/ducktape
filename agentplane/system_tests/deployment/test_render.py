@@ -76,6 +76,14 @@ def _is_vm_template(doc: dict[str, Any]) -> bool:
     return doc["kind"] == "EnvironmentTemplate" and "vm" in doc["spec"]["forProvider"]
 
 
+def test_fixture_policy_sets_only_grant_identity_rules(mcp_fixture: rendered_fixture.RenderedFixture) -> None:
+    policies = [obj for obj in mcp_fixture.objects if obj["kind"] == "PolicySet"]
+    assert policies
+    for policy in policies:
+        for rule in policy["spec"]["forProvider"]["rules"]:
+            assert not rule["type"].startswith("kubernetes_"), policy["metadata"]["name"]
+
+
 def test_fixture_grants_no_tokenreviews(mcp_fixture: rendered_fixture.RenderedFixture) -> None:
     docs = mcp_fixture.objects
     for doc in docs:

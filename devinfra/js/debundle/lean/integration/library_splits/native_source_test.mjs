@@ -1,0 +1,850 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { entryGraph, nativeSource, toStringCall, weakMapTag } from "./entry_graph.mjs";
+
+const intrinsics = ["--host-promise", "ecmascript"];
+const probe = `
+  const inspect = Function.prototype.toString;
+  export const result = inspect.call(Object.prototype.hasOwnProperty);
+  if (result !== "function hasOwnProperty() { [native code] }") throw new Error("unexpected source");
+`;
+
+function input(source) {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "node-source-"));
+  const file = path.join(dir, "entry.mjs");
+  writeFileSync(file, source);
+  return file;
+}
+
+function move(file, deployment, expectedExit, promises = intrinsics) {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "native-move-"));
+  const out = path.join(dir, "out");
+  const moves = path.join(dir, "moves.json");
+  writeFileSync(moves, JSON.stringify([{ source: "entry.mjs", target: "inspect.mjs", units: [0] }]));
+  const flags = [...promises];
+  if (deployment) {
+    const config = path.join(dir, "profile.json");
+    writeFileSync(config, JSON.stringify(deployment));
+    flags.push("--deployment", config);
+  }
+  const run = spawnSync(process.env.OPERATIONS, [...flags, file, moves, out], { encoding: "utf8" });
+  assert.ifError(run.error);
+  assert.equal(run.status, expectedExit, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(existsSync(out), expectedExit === 0);
+  if (expectedExit !== 0) {
+    assert.equal(verdict.status, "rejected");
+    assert.equal(verdict.certificateStartup, undefined);
+  }
+  return { verdict, entry: path.join(out, "entry.mjs") };
+}
+
+const file = input(probe);
+const original = await entryGraph(file, { observe: nativeSource });
+const { deployment } = original.observations;
+const unsupported = "unimplemented host function %Function.prototype.toString%";
+
+test("a verified intrinsic source can start the moved program only in the explicit realm", async () => {
+  assert.equal(original.api.result, deployment.source);
+  const open = move(file, undefined, 1);
+  assert.equal(open.verdict.reference.reason, unsupported);
+  const { entry, verdict } = move(file, deployment, 0);
+  assert.deepEqual(verdict.deployment, deployment);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.world, "deployment");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const installed = await entryGraph(entry, { observe: nativeSource });
+  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.deepEqual(installed.observations.deployment, deployment);
+  assert.equal(installed.api.result, original.api.result);
+});
+
+test("profile mismatches fail before the reference run", () => {
+  for (const mismatch of [
+    { node: "0.0.0" },
+    { callee: "Object.prototype.toString" },
+    { receiver: "Object.prototype.valueOf" },
+    { source: deployment.source + " " },
+    { extra: true },
+  ]) {
+    const { verdict } = move(file, { ...deployment, ...mismatch }, 1);
+    assert.match(verdict.reason, /exact pinned Node/);
+    assert.equal(verdict.reference, undefined);
+  }
+  const { verdict } = move(file, deployment, 1, ["--host-promise", "window-startup"]);
+  assert.match(verdict.reason, /conflicts with the window-startup promise/);
+  assert.equal(verdict.reference, undefined);
+});
+
+test("the source observation alone supplies no bindings or string compilation", () => {
+  const missing = move(file, deployment, 1, []);
+  assert.deepEqual(missing.verdict.reference.unansweredHostRef, { kind: "binding", name: "Function" });
+  const compile = input('const make = Function; make("return this")();');
+  assert.equal(move(compile, deployment, 1).verdict.reference.reason, "unimplemented host function %Function%");
+});
+
+test("other builtins, program functions and extra arguments have no source observation", () => {
+  for (const args of [
+    "Object.prototype.valueOf",
+    "function hasOwnProperty() {}",
+    "Object.prototype.hasOwnProperty, 1",
+  ]) {
+    const source = input(`const inspect = Function.prototype.toString; export const result = inspect.call(${args});`);
+    const { verdict } = move(source, deployment, 1);
+    assert.equal(verdict.reference.reason, unsupported);
+  }
+});
+
+test("startup uses the current method and receiver, including after replacement", async () => {
+  const receiver = input(`
+    const inspect = Function.prototype.toString;
+    Object.prototype.hasOwnProperty = function hasOwnProperty() {};
+    export const result = inspect.call(Object.prototype.hasOwnProperty);
+  `);
+  await assert.rejects(entryGraph(receiver, { observe: nativeSource }), /changed intrinsic hasOwnProperty/);
+  assert.equal(move(receiver, deployment, 1).verdict.reference.reason, unsupported);
+  const method = input(`
+    const receiver = Object.prototype.hasOwnProperty;
+    Function.prototype.toString = function () { throw 7; };
+    Function.prototype.toString.call(receiver);
+  `);
+  await assert.rejects(entryGraph(method, { observe: nativeSource }), (value) => value === 7);
+  assert.equal(move(method, deployment, 1).verdict.reference.end, "threw");
+});
+
+test("restoring the builtin cannot validate a temporary JavaScript receiver", async () => {
+  const file = input(`
+    const inspect = Function.prototype.toString;
+    const saved = Object.prototype.hasOwnProperty;
+    Object.prototype.hasOwnProperty = function hasOwnProperty() { return 17; };
+    const current = Object.prototype.hasOwnProperty;
+    Object.prototype.hasOwnProperty = saved;
+    export const same = inspect.call(current) === inspect.call(saved);
+  `);
+  const observed = await entryGraph(file, { observe: nativeSource });
+  assert.equal(observed.api.same, false);
+  assert.deepEqual(observed.observations.deployment, deployment);
+  assert.equal(move(file, deployment, 1).verdict.reference.reason, unsupported);
+});
+
+test("realm validation never invokes a new getter or replaced source method", async () => {
+  const getter = input(`
+    Object.defineProperty(Object.prototype, "hasOwnProperty", { get() { throw new Error("getter called"); } });
+  `);
+  await assert.rejects(entryGraph(getter, { observe: nativeSource }), /expected own data property hasOwnProperty/);
+  const changed = input('Function.prototype.toString = function () { throw new Error("method called"); };');
+  await assert.rejects(entryGraph(changed, { observe: nativeSource }), /changed intrinsic toString/);
+});
+
+const tagSource = `
+  const ctor = WeakMap;
+  export const result = Symbol.toStringTag in Object(ctor);
+  if (result) throw 1;
+`;
+const tagFile = input(tagSource);
+const observed = await entryGraph(tagFile, { observe: weakMapTag });
+const tagged = observed.observations.deployment;
+const missingTag = "a symbol property of host value %WeakMap%";
+
+test("the measured constructor chain answers presence without authorizing a symbol read", async () => {
+  assert.equal(observed.api.result, false);
+  assert.equal(
+    Object.getOwnPropertyDescriptor(observed.observations.ctor.prototype, Symbol.toStringTag).value,
+    "WeakMap"
+  );
+  for (const profile of [undefined, deployment]) {
+    assert.equal(move(tagFile, profile, 1).verdict.reference.reason, missingTag);
+  }
+  const { entry, verdict } = move(tagFile, tagged, 0);
+  assert.deepEqual(verdict.deployment, tagged);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const installed = await entryGraph(entry, { observe: weakMapTag });
+  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.deepEqual(installed.observations.deployment, tagged);
+  assert.equal(installed.api.result, observed.api.result);
+  for (const [expression, expected, reason] of [
+    ["ctor[Symbol.toStringTag]", undefined, missingTag],
+    ["Symbol.iterator in ctor", false, missingTag],
+    ['Symbol("Symbol.toStringTag") in ctor', false, missingTag],
+    ['Symbol.for("Symbol.toStringTag") in ctor', false, missingTag],
+    ["Symbol.toStringTag in Map", false, "a symbol property of host value %Map%"],
+  ]) {
+    const file = input(`const ctor = WeakMap; export const result = ${expression};`);
+    assert.equal((await entryGraph(file)).api.result, expected);
+    assert.equal(move(file, tagged, 1).verdict.reference.reason, reason);
+  }
+});
+
+test("tag presence follows live prototype descriptors without calling an inherited getter", async () => {
+  for (const owner of ["Function.prototype", "Object.prototype"]) {
+    const file = input(`
+      const ctor = WeakMap;
+      const key = Symbol.toStringTag;
+      if (key in ctor) throw 1;
+      Object.defineProperties(${owner}, { [key]: { configurable: true, get() { throw 2; } } });
+      const present = key in ctor;
+      delete ${owner}[key];
+      if (!present || key in ctor) throw 3;
+      export { present };
+    `);
+    const before = await entryGraph(file, { observe: weakMapTag });
+    assert.equal(before.api.present, true);
+    const { entry, verdict } = move(file, tagged, 0);
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.equal((await entryGraph(entry, { observe: weakMapTag })).api.present, before.api.present);
+  }
+});
+
+test("a changed prototype link cannot reuse the observed negative answer", async () => {
+  const file = input(`
+    const ctor = WeakMap;
+    Object.setPrototypeOf(Function.prototype, { get [Symbol.toStringTag]() { throw 1; } });
+    export const present = Symbol.toStringTag in ctor;
+  `);
+  assert.equal((await entryGraph(file)).api.present, true);
+  await assert.rejects(entryGraph(file, { observe: weakMapTag }), /changed prototype chain/);
+  assert.equal(move(file, tagged, 1).verdict.reference.reason, missingTag);
+  for (const setup of [
+    "Object.setPrototypeOf(WeakMap, null);",
+    "Object.defineProperties(WeakMap, { [Symbol.toStringTag]: { get() { throw 1; } } });",
+  ]) {
+    const changed = input(`const ctor = WeakMap; ${setup} export const present = Symbol.toStringTag in ctor;`);
+    await assert.rejects(
+      entryGraph(changed, { observe: weakMapTag }),
+      /changed prototype chain|unexpected tag descriptor/
+    );
+    assert.equal(move(changed, tagged, 1).verdict.reference.reason, "host value %WeakMap% is inspected");
+  }
+  for (const setup of [
+    "Object.defineProperty(Object.prototype, Symbol.toStringTag, { get() { throw 1; } });",
+    "globalThis.WeakMap = function WeakMap() {};",
+  ]) {
+    await assert.rejects(
+      entryGraph(input(setup), { observe: weakMapTag }),
+      /unexpected tag descriptor|changed WeakMap/
+    );
+  }
+});
+
+test("a tag observation must identify the exact key, constructor and parent", () => {
+  for (const change of [
+    { receiver: "%Map%" },
+    { key: "Symbol.iterator" },
+    { prototype: "%WeakMap.prototype%" },
+    { own: true },
+  ]) {
+    const profile = { ...tagged, tagLookup: { ...tagged.tagLookup, ...change } };
+    const { verdict } = move(tagFile, profile, 1);
+    assert.equal(verdict.reference, undefined);
+    assert.match(verdict.reason, /exact pinned Node/);
+  }
+});
+
+// Supply the descriptor in the fresh realm before loading the entry. Inspect
+// only presence, never [[Get]], and recheck the receiver and links on exit.
+function observeDefineProperty(ownDescriptor) {
+  return (context, previous) => {
+    const native = nativeSource(context, previous?.native);
+    const fn = Reflect.getOwnPropertyDescriptor(native.object, "defineProperty")?.value;
+    assert.ok(typeof fn === "function" && (!previous || fn === previous.fn), "changed defineProperty");
+    const key = Symbol.toStringTag;
+    if (!previous && ownDescriptor) Object.defineProperty(fn, key, ownDescriptor);
+    const own = Reflect.getOwnPropertyDescriptor(fn, key) !== undefined;
+    assert.equal(own, Boolean(ownDescriptor), "changed own tag presence");
+    assert.ok(
+      Reflect.getPrototypeOf(fn) === native.functionProto &&
+        Reflect.getPrototypeOf(native.functionProto) === native.objectProto &&
+        Reflect.getPrototypeOf(native.objectProto) === null,
+      "changed callable prototype chain"
+    );
+    const definePropertyTag = {
+      receiver: "%Object.defineProperty%",
+      key: "Symbol.toStringTag",
+      prototype: "%Function.prototype%",
+      own,
+    };
+    return { native, fn, deployment: { ...native.deployment, definePropertyTag } };
+  };
+}
+
+function methodTagInput(expected) {
+  return input(`
+    const fn = Object(Object.defineProperty);
+    export const present = Symbol.toStringTag in fn;
+    if (present !== ${expected}) throw 1;
+  `);
+}
+const missingMethodTag = "a symbol property of host value %Object.defineProperty%";
+
+async function checkMethodTag(file, expected, ownDescriptor) {
+  const observe = observeDefineProperty(ownDescriptor);
+  const original = await entryGraph(file, { observe });
+  assert.equal(original.api.present, expected);
+  const profile = original.observations.deployment;
+  const { entry, verdict } = move(file, profile, 0);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(verdict.deployment, profile);
+  const installed = await entryGraph(entry, { observe });
+  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.deepEqual(installed.observations.deployment, profile);
+  assert.equal(installed.api.present, expected);
+  return profile;
+}
+
+test("an own tag counts even when undefined or a throwing accessor, without authorizing Get", async () => {
+  const read = input("const fn = Object.defineProperty; export const value = fn[Symbol.toStringTag];");
+  for (const descriptor of [
+    undefined,
+    { value: undefined },
+    {
+      get() {
+        throw 17;
+      },
+    },
+  ]) {
+    const profile = await checkMethodTag(methodTagInput(!!descriptor), !!descriptor, descriptor);
+    const actual = entryGraph(read, { observe: observeDefineProperty(descriptor) });
+    if (descriptor?.get) await assert.rejects(actual, (error) => error === 17);
+    else assert.equal((await actual).api.value, undefined);
+    assert.equal(move(read, profile, 1).verdict.reference.reason, missingMethodTag);
+  }
+});
+
+test("a converted method tracks live inherited tag descriptors through deletion", async () => {
+  for (const owner of ["Function.prototype", "Object.prototype"]) {
+    const file = input(`
+      const fn = Object(Object.defineProperty);
+      const key = Symbol.toStringTag;
+      if (key in fn) throw 1;
+      Object.defineProperties(${owner}, { [key]: { configurable: true, value: undefined } });
+      if (!(key in fn)) throw 2;
+      Object.defineProperties(${owner}, { [key]: { configurable: true, get() { throw 3; } } });
+      export const present = key in fn;
+      delete ${owner}[key];
+      if (!present || key in fn) throw 4;
+    `);
+    await checkMethodTag(file, true);
+  }
+});
+
+test("method tag presence requires the exact receiver, symbol and observed chain", async () => {
+  const observe = observeDefineProperty();
+  const methodTag = methodTagInput(false);
+  const profile = (await entryGraph(methodTag, { observe })).observations.deployment;
+  for (const other of [undefined, deployment, tagged]) {
+    assert.equal(move(methodTag, other, 1).verdict.reference.reason, missingMethodTag);
+  }
+  assert.equal(move(tagFile, profile, 1).verdict.reference.reason, missingTag);
+  // A deployment supplying the opposite own-presence fact cannot pass
+  // the program's startup assertion, even on an otherwise empty chain.
+  const opposite = { ...profile, definePropertyTag: { ...profile.definePropertyTag, own: true } };
+  assert.equal(move(methodTag, opposite, 1).verdict.reference.end, "threw");
+  for (const change of [
+    { receiver: "%Object.defineProperties%" },
+    { key: "Symbol.iterator" },
+    { prototype: "%Object.prototype%" },
+    { own: "false" },
+  ]) {
+    const invalid = { ...profile, definePropertyTag: { ...profile.definePropertyTag, ...change } };
+    const { verdict } = move(methodTag, invalid, 1);
+    assert.equal(verdict.reference, undefined);
+    assert.match(verdict.reason, /exact pinned Node/);
+  }
+  for (const key of ["Symbol.iterator", 'Symbol("Symbol.toStringTag")']) {
+    const file = input(`const fn = Object.defineProperty; export const present = ${key} in fn;`);
+    assert.equal((await entryGraph(file, { observe })).api.present, false);
+    assert.equal(move(file, profile, 1).verdict.reference.reason, missingMethodTag);
+  }
+  for (const [setup, reason] of [
+    ["Object.setPrototypeOf(Function.prototype, { get [Symbol.toStringTag]() { throw 1; } });", missingMethodTag],
+    ["Object.setPrototypeOf(fn, null);", "host value %Object.defineProperty% is inspected"],
+    [
+      "Object.defineProperties(fn, { [Symbol.toStringTag]: { value: undefined } });",
+      "host value %Object.defineProperty% is inspected",
+    ],
+  ]) {
+    const file = input(`const fn = Object.defineProperty; ${setup} export const present = Symbol.toStringTag in fn;`);
+    await assert.rejects(entryGraph(file, { observe }), /changed callable prototype chain|changed own tag presence/);
+    assert.equal(move(file, profile, 1).verdict.reference.reason, reason);
+  }
+});
+
+const callFile = input(`
+  const inspect = Object.prototype.toString;
+  export const result = inspect.call === Function.prototype.call;
+  if (!result) throw 1;
+`);
+const measured = await entryGraph(callFile, { observe: toStringCall });
+const withCall = measured.observations.deployment;
+const callOnly = { ...deployment, inheritedCall: withCall.inheritedCall };
+
+test("only the measured method inherits the verified call identity", async () => {
+  assert.equal(measured.api.result, true);
+  for (const profile of [undefined, deployment, tagged]) {
+    assert.deepEqual(move(callFile, profile, 1).verdict.reference.unansweredHostRef, {
+      kind: "property",
+      receiver: "Object.prototype.toString",
+      key: "call",
+    });
+  }
+  for (const profile of [callOnly, withCall]) {
+    const { entry, verdict } = move(callFile, profile, 0);
+    assert.deepEqual(verdict.deployment, profile);
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    const installed = await entryGraph(entry, { observe: toStringCall });
+    assert.ok(installed.modules.has("inspect.mjs"));
+    assert.equal(installed.api.result, true);
+    assert.deepEqual(installed.observations.deployment, withCall);
+  }
+  assert.equal(move(tagFile, callOnly, 1).verdict.reference.reason, missingTag);
+  for (const [method, key] of [
+    ["valueOf", "call"],
+    ["toString", "apply"],
+  ]) {
+    const file = input(`const inspect = Object.prototype.${method}; export const method = inspect.${key};`);
+    assert.deepEqual(move(file, withCall, 1).verdict.reference.unansweredHostRef, {
+      kind: "property",
+      receiver: `Object.prototype.${method}`,
+      key,
+    });
+  }
+});
+
+test("the measured property does not answer the call on WeakMap", async () => {
+  const file = input("const inspect = Object.prototype.toString; export const result = inspect.call(WeakMap);");
+  assert.equal((await entryGraph(file, { observe: toStringCall })).api.result, "[object Function]");
+  assert.equal(
+    move(file, withCall, 1).verdict.reference.reason,
+    "unimplemented host function Object.prototype.toString"
+  );
+});
+
+test("a live getter, replacement or deletion invalidates the observed call method", async () => {
+  for (const [setup, expected] of [
+    ["Function.prototype.call = function call() {};", false],
+    ["delete Function.prototype.call;", false],
+    ['Object.defineProperty(Function.prototype, "call", { get() { return original; } });', true],
+  ]) {
+    const file = input(`
+      const inspect = Object.prototype.toString;
+      const original = Function.prototype.call;
+      ${setup}
+      export const result = inspect.call === original;
+    `);
+    assert.equal((await entryGraph(file)).api.result, expected);
+    await assert.rejects(
+      entryGraph(file, { observe: toStringCall }),
+      /changed Function.prototype.call|expected data methods/
+    );
+    const { reference } = move(file, withCall, 1).verdict;
+    assert.equal(
+      reference.reason,
+      "cannot verify Object.prototype.toString.call after Function.prototype.call changed"
+    );
+  }
+});
+
+test("mutating the host method itself stops before a stale inherited lookup", async () => {
+  for (const [setup, refusal] of [
+    ["Object.setPrototypeOf(inspect, null);", /changed method prototype/],
+    ['Object.defineProperty(inspect, "call", { get() { return Function.prototype.call; } });', /own call property/],
+  ]) {
+    const file = input(`const inspect = Object.prototype.toString; ${setup} export const method = inspect.call;`);
+    await assert.rejects(entryGraph(file, { observe: toStringCall }), refusal);
+    const { reference } = move(file, withCall, 1).verdict;
+    assert.equal(reference.reason, "host value Object.prototype.toString is inspected");
+    assert.equal(reference.ordinal, 1);
+  }
+});
+
+test("the observer rejects a changed method or inheritance link without invoking getters", async () => {
+  for (const [setup, refusal] of [
+    ["Object.prototype.toString = function toString() {};", /changed Object.prototype.toString/],
+    ['Object.defineProperty(Object.prototype.toString, "call", { get() { throw 1; } });', /own call property/],
+    ['Object.defineProperty(Function.prototype, "call", { get() { throw 1; } });', /expected data methods/],
+    ['Object.defineProperty(Object.prototype, "toString", { get() { throw 1; } });', /expected data methods/],
+  ]) {
+    await assert.rejects(entryGraph(input(setup), { observe: toStringCall }), refusal);
+  }
+});
+
+test("only the exact inherited call observation is accepted", () => {
+  for (const change of [
+    { receiver: "Object.prototype.valueOf" },
+    { key: "apply" },
+    { value: "Function.prototype.apply" },
+    { prototype: "%Object.prototype%" },
+    { own: true },
+  ]) {
+    const profile = { ...withCall, inheritedCall: { ...withCall.inheritedCall, ...change } };
+    const { verdict } = move(callFile, profile, 1);
+    assert.equal(verdict.reference, undefined);
+    assert.match(verdict.reason, /exact pinned Node/);
+  }
+});
+
+// Validate the data methods and the tag-free chain before calling either
+// intrinsic. Repeat in the same realm after the module has run.
+function observeBuiltin(context, previous) {
+  const methods = toStringCall(context, previous?.methods);
+  const { ctor } = methods.tag;
+  assert.equal(Reflect.get(ctor, Symbol.toStringTag), undefined);
+  const weakMapToString = {
+    callee: "Object.prototype.toString",
+    receiver: "%WeakMap%",
+    arguments: [],
+    result: Reflect.apply(methods.method, ctor, []),
+  };
+  return { methods, deployment: { ...methods.deployment, weakMapToString } };
+}
+
+const builtinFile = input(`
+  const inspect = Object.prototype.toString;
+  export const result = inspect.call(WeakMap);
+  if (result !== "[object Function]") throw 1;
+`);
+const baseline = await entryGraph(builtinFile, { observe: observeBuiltin });
+const withBuiltin = baseline.observations.deployment;
+
+test("the measured zero-argument call survives a move and reads the live chain each time", async () => {
+  assert.equal(baseline.api.result, "[object Function]");
+  const restored = input(`
+    const inspect = Object.prototype.toString;
+    const key = Symbol.toStringTag;
+    Object.defineProperties(Function.prototype, { [key]: { configurable: true, get() { throw 2; } } });
+    if (!(key in WeakMap)) throw 3;
+    delete Function.prototype[key];
+    export const result = inspect.call(WeakMap);
+    if (result !== "[object Function]") throw 4;
+  `);
+  for (const file of [builtinFile, restored]) {
+    const original = await entryGraph(file, { observe: observeBuiltin });
+    const { entry, verdict } = move(file, withBuiltin, 0);
+    assert.deepEqual(verdict.deployment, withBuiltin);
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    const installed = await entryGraph(entry, { observe: observeBuiltin });
+    assert.ok(installed.modules.has("inspect.mjs"));
+    assert.deepEqual(installed.observations.deployment, withBuiltin);
+    assert.equal(installed.api.result, original.api.result);
+  }
+});
+
+test("the builtin observation is scoped to an exact invocation and requires the constructor link", () => {
+  for (const change of [
+    { callee: "%Function.prototype.toString%" },
+    { receiver: "%Map%" },
+    { arguments: [0] },
+    { result: "[object WeakMap]" },
+  ]) {
+    const profile = { ...withBuiltin, weakMapToString: { ...withBuiltin.weakMapToString, ...change } };
+    const { verdict } = move(builtinFile, profile, 1);
+    assert.equal(verdict.reference, undefined);
+    assert.match(verdict.reason, /exact pinned Node/);
+  }
+  const missing = { ...callOnly, weakMapToString: withBuiltin.weakMapToString };
+  assert.match(move(builtinFile, missing, 1).verdict.reason, /requires.*tagLookup/);
+  const noMethod = { ...tagged, weakMapToString: withBuiltin.weakMapToString };
+  assert.deepEqual(move(builtinFile, noMethod, 1).verdict.reference.unansweredHostRef, {
+    kind: "property",
+    receiver: "Object.prototype.toString",
+    key: "call",
+  });
+});
+
+test("replacing the method with a same-named function still runs its body", async () => {
+  const file = input(`
+    const ctor = WeakMap;
+    Object.prototype.toString = function toString() { throw 17; };
+    Object.prototype.toString.call(ctor);
+  `);
+  await assert.rejects(entryGraph(file), (value) => value === 17);
+  assert.equal(move(file, withBuiltin, 1).verdict.reference.end, "threw");
+});
+
+const unsupportedTagCall = "unimplemented host function Object.prototype.toString";
+
+test("matching the prototype and every own descriptor does not copy the arguments brand", async () => {
+  const file = input(`
+    const inspect = Object.prototype.toString;
+    function capture() { return arguments; }
+    const original = capture();
+    const copy = Object.create(Object.getPrototypeOf(original));
+    Object.defineProperties(copy, Object.getOwnPropertyDescriptors(original));
+    export const genuine = inspect.call(original);
+    export const imitation = inspect.call(copy);
+  `);
+  const { api } = await entryGraph(file, { observe: toStringCall });
+  assert.equal(api.genuine, "[object Arguments]");
+  assert.equal(api.imitation, "[object Object]");
+  // Reinstalling the strict callee's host accessors requires a separate capability.
+  assert.equal(move(file, callOnly, 1).verdict.reference.reason, "host value %ThrowTypeError% is inspected");
+});
+
+test("the verified call method supplies no tag for an unbranded receiver", async () => {
+  for (const [receiver, expected] of [
+    ["Object.create(original)", "[object Object]"],
+    ["new Proxy(original, {})", "[object Object]"],
+    ["Math", "[object Math]"],
+  ]) {
+    const file = input(`
+      const inspect = Object.prototype.toString;
+      function capture() { return arguments; }
+      const original = capture();
+      export const result = inspect.call(${receiver});
+    `);
+    assert.equal((await entryGraph(file, { observe: toStringCall })).api.result, expected);
+    assert.equal(move(file, callOnly, 1).verdict.reference.reason, unsupportedTagCall);
+  }
+});
+
+test("a saved method observes the original arguments through an Object alias", async () => {
+  const file = input(`
+    const inspect = Object.prototype.toString;
+    function capture() { return arguments; }
+    const original = capture();
+    const alias = Object(original);
+    export const result = inspect.call(alias);
+    if (result !== "[object Arguments]" || alias !== original) throw 1;
+  `);
+  const { api } = await entryGraph(file, { observe: toStringCall });
+  assert.equal(api.result, "[object Arguments]");
+  assert.equal(move(file, undefined, 1).verdict.reference.unansweredHostRef.key, "call");
+  const { entry, verdict } = move(file, callOnly, 0);
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const installed = await entryGraph(entry, { observe: toStringCall });
+  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.equal(installed.api.result, api.result);
+});
+
+test("a saved arguments tag method survives replacement and a changed prototype", async () => {
+  const file = input(`
+    const inspect = Object.prototype.toString;
+    function capture() { return arguments; }
+    const original = capture(1);
+    const alias = Object(original);
+    Object.setPrototypeOf(alias, null);
+    alias.toString = function toString() { return "replacement"; };
+    if (alias.toString() !== "replacement") throw 1;
+    export const result = inspect.call(alias);
+    if (result !== "[object Arguments]") throw 2;
+  `);
+  const { api } = await entryGraph(file, { observe: toStringCall });
+  assert.equal(api.result, "[object Arguments]");
+  const { entry, verdict } = move(file, callOnly, 0);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal((await entryGraph(entry, { observe: toStringCall })).api.result, api.result);
+});
+
+test("a tag getter can abort the saved call before publication", async () => {
+  const file = input(`
+    const inspect = Object.prototype.toString;
+    function capture() { return arguments; }
+    const value = capture();
+    Object.defineProperty(value, Symbol.toStringTag, { get() { throw 37; } });
+    inspect.call(value);
+  `);
+  await assert.rejects(entryGraph(file), (error) => error === 37);
+  assert.equal(move(file, callOnly, 1).verdict.reference.end, "threw");
+});
+
+test("method tag absence and a constructor's builtin result do not authorize the method call", async () => {
+  const file = input(`
+    const fn = Object(Object.defineProperty);
+    if (Symbol.toStringTag in fn) throw 1;
+    export const result = Object.prototype.toString.call(fn);
+  `);
+  const method = observeDefineProperty();
+  const { api, observations } = await entryGraph(file, {
+    observe: (context, previous) => ({
+      method: method(context, previous?.method),
+      builtin: observeBuiltin(context, previous?.builtin),
+    }),
+  });
+  assert.equal(api.result, "[object Function]");
+  const profile = { ...observations.builtin.deployment, ...observations.method.deployment };
+  assert.equal(move(file, profile, 1).verdict.reference.reason, unsupportedTagCall);
+});
+
+// The same getter observes a different receiver when read from a prototype.
+// A presence check does not run it. Returning undefined still has effects.
+function accessorCase(owner, expression) {
+  return input(`
+    const inspect = Object.prototype.toString;
+    const key = Symbol.toStringTag;
+    let reads = 0;
+    let receiver;
+    Object.defineProperties(${owner}, { [key]: { configurable: true, get() {
+      reads++;
+      receiver = this;
+      return undefined;
+    } } });
+    if (!(key in WeakMap) || reads !== 0) throw 1;
+    export const result = ${expression};
+    if (reads !== 1) throw 2;
+    delete ${owner}[key];
+    export const onConstructor = receiver === WeakMap;
+    export { reads };
+  `);
+}
+
+test("presence, a prototype read, direct access and the builtin's Get have distinct effects", async () => {
+  for (const owner of ["Function.prototype", "Object.prototype"]) {
+    for (const [expression, expected, onConstructor, stop] of [
+      ["Function.prototype[key]", undefined, false, null],
+      ["WeakMap[key]", undefined, true, missingTag],
+      ["inspect.call(WeakMap)", "[object Function]", true, unsupportedTagCall],
+    ]) {
+      const file = accessorCase(owner, expression);
+      const { api } = await entryGraph(file, { observe: observeBuiltin });
+      assert.deepEqual([api.result, api.onConstructor, api.reads], [expected, onConstructor, 1]);
+      if (stop) {
+        assert.equal(move(file, withBuiltin, 1).verdict.reference.reason, stop);
+      } else {
+        const { entry, verdict } = move(file, withBuiltin, 0);
+        assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+        const installed = await entryGraph(entry, { observe: observeBuiltin });
+        assert.deepEqual({ ...installed.api }, { ...api });
+      }
+    }
+  }
+});
+
+test("the zero-argument builtin reads a live tag and propagates an inherited throw", async () => {
+  for (const [descriptor, expected] of [
+    ['value: "Custom"', "[object Custom]"],
+    ['get() { return this === WeakMap ? "Constructor" : "Other"; }', "[object Constructor]"],
+    ["get() { throw 42; }", 42],
+  ]) {
+    const file = input(`
+      const inspect = Object.prototype.toString;
+      const key = Symbol.toStringTag;
+      if (key in WeakMap) throw 1;
+      Object.defineProperties(Function.prototype, { [key]: { configurable: true, ${descriptor} } });
+      export const result = inspect.call(WeakMap);
+      delete Function.prototype[key];
+    `);
+    if (expected === 42) await assert.rejects(entryGraph(file), (error) => error === 42);
+    else assert.equal((await entryGraph(file, { observe: observeBuiltin })).api.result, expected);
+    assert.equal(move(file, withBuiltin, 1).verdict.reference.reason, unsupportedTagCall);
+  }
+});
+
+test("matching native results for another receiver or an extra argument give no call evidence", async () => {
+  for (const args of ["Map", "function WeakMap() {}", "WeakMap, 0"]) {
+    const file = input(`const inspect = Object.prototype.toString; export const result = inspect.call(${args});`);
+    assert.equal((await entryGraph(file, { observe: observeBuiltin })).api.result, "[object Function]");
+    assert.equal(move(file, withBuiltin, 1).verdict.reference.reason, unsupportedTagCall);
+  }
+});
+
+test("a changed chain or an instance cannot use the constructor's builtin tag", async () => {
+  const changed = input(`
+    const inspect = Object.prototype.toString;
+    Object.setPrototypeOf(Function.prototype, { [Symbol.toStringTag]: "Other" });
+    export const result = inspect.call(WeakMap);
+  `);
+  const instance = input(
+    "const inspect = Object.prototype.toString; export const result = inspect.call(new WeakMap());"
+  );
+  for (const [file, expected] of [
+    [changed, "[object Other]"],
+    [instance, "[object WeakMap]"],
+  ]) {
+    assert.equal((await entryGraph(file)).api.result, expected);
+    assert.equal(move(file, withBuiltin, 1).verdict.reference.reason, unsupportedTagCall);
+  }
+});
+
+const constructorSource = input(`
+  const inspect = Function.prototype.toString;
+  export const result = inspect.call(WeakMap);
+  if (result !== "function WeakMap() { [native code] }") throw 1;
+`);
+
+test("neither another builtin's source nor the Function tag identifies the constructor source", async () => {
+  const original = await entryGraph(constructorSource, { observe: observeBuiltin });
+  const { tag } = original.observations.methods;
+  const measured = Reflect.apply(tag.native.method, tag.ctor, []);
+  assert.equal(original.api.result, measured);
+  assert.notEqual(measured, deployment.source);
+  for (const profile of [deployment, withBuiltin]) {
+    assert.equal(move(constructorSource, profile, 1).verdict.reference.reason, unsupported);
+  }
+});
+
+// Revalidate the constructor and source method before each observation.
+// Only pass the two native source records to Operations.
+function observeSources(context, previous) {
+  const tag = weakMapTag(context, previous?.tag);
+  const { native, ctor } = tag;
+  const weakMapSource = {
+    callee: native.deployment.callee,
+    receiver: "%WeakMap%",
+    arguments: [],
+    source: Reflect.apply(native.method, ctor, []),
+  };
+  return { tag, deployment: { ...native.deployment, weakMapSource } };
+}
+
+const sources = (await entryGraph(constructorSource, { observe: observeSources })).observations.deployment;
+
+test("both measured sources survive a move independently of tag lookup", async () => {
+  const saved = input(`
+    const inspect = Function.prototype.toString;
+    const key = Symbol.toStringTag;
+    Object.defineProperties(Function.prototype, { [key]: { configurable: true, get() { throw 1; } } });
+    Function.prototype.toString = function toString() { throw 2; };
+    export const result = inspect.call(WeakMap);
+    export const other = inspect.call(Object.prototype.hasOwnProperty);
+    Function.prototype.toString = inspect;
+    delete Function.prototype[key];
+    if (result !== "function WeakMap() { [native code] }" || other !== "function hasOwnProperty() { [native code] }") throw 3;
+  `);
+  for (const file of [constructorSource, saved]) {
+    const original = await entryGraph(file, { observe: observeSources });
+    const { entry, verdict } = move(file, sources, 0);
+    assert.deepEqual(verdict.deployment, sources);
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    const installed = await entryGraph(entry, { observe: observeSources });
+    assert.ok(installed.modules.has("inspect.mjs"));
+    assert.deepEqual(installed.observations.deployment, sources);
+    assert.deepEqual({ ...installed.api }, { ...original.api });
+  }
+  assert.equal(move(tagFile, sources, 1).verdict.reference.reason, missingTag);
+});
+
+test("a source record cannot be transferred to another request", async () => {
+  for (const change of [
+    { callee: "Object.prototype.toString" },
+    { receiver: "%Map%" },
+    { arguments: [1] },
+    { source: deployment.source },
+  ]) {
+    const profile = { ...sources, weakMapSource: { ...sources.weakMapSource, ...change } };
+    const { verdict } = move(constructorSource, profile, 1);
+    assert.equal(verdict.reference, undefined);
+    assert.match(verdict.reason, /exact pinned Node/);
+  }
+  for (const args of ["Map", "function WeakMap() {}", "WeakMap, 1"]) {
+    const file = input(`const inspect = Function.prototype.toString; export const result = inspect.call(${args});`);
+    const { api } = await entryGraph(file);
+    assert.equal(api.result === sources.weakMapSource.source, args === "WeakMap, 1");
+    assert.equal(move(file, sources, 1).verdict.reference.reason, unsupported);
+  }
+});
+
+test("an invocation through a replaced source method runs the replacement", async () => {
+  const file = input(`
+    const ctor = WeakMap;
+    Function.prototype.toString = function toString() { throw 17; };
+    Function.prototype.toString.call(ctor);
+  `);
+  await assert.rejects(entryGraph(file), (error) => error === 17);
+  assert.equal(move(file, sources, 1).verdict.reference.end, "threw");
+});

@@ -16,6 +16,7 @@ import (
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 )
@@ -29,6 +30,13 @@ type Source struct {
 
 func New(db *sql.DB, operationTimeout time.Duration) *Source {
 	return &Source{store: sessionstore.New(db, operationTimeout, nil)}
+}
+
+// WithHTTPBodyPolicy reopens the same database with the selected sampler setting.
+func (s *Source) WithHTTPBodyPolicy(target string, keep bool) *Source {
+	return &Source{store: sessionstore.New(s.store.DB(), 30*time.Second, &settings.Settings{
+		HistoryTarget: target, KeepHTTPBodiesAfterExport: &keep,
+	})}
 }
 
 func (s *Source) Outbox() historyexport.Outbox { return s.store }
