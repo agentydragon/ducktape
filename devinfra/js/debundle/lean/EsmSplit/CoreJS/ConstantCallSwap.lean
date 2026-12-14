@@ -14,10 +14,10 @@ variable {w : World}
 
 /-- The actual object, including the proxy check, determines dispatch.
 The body uses no parameters, implicit arguments, locals or captured values. -/
-theorem callResult {s : State w} {a : Addr} {o : Obj} {name : DisplayName}
+theorem callResult {s : State w} {a : Addr} {o : Obj} {name : DisplayName} {site : Option (Nat × Nat)}
     {self : Bool} {value : Float} {closed : Env}
     (found : s.objAt a = some o) (plain : o.proxy = none)
-    (code : o.code = some (.closure (.mk name .normal self [] [.ret (.num value)]) closed []))
+    (code : o.code = some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed []))
     (n : Nat) :
     callFn n (.obj a) .undef [] s = if n < 4 then .fuel else .ok (.num value) s := by
   cases n with
@@ -36,10 +36,11 @@ private def Writes (P : State w → Prop) (n : Nat) (u : LinkedUnit) (dst : Addr
   ∀ s, P s → unitStep n u s = if n < cost then .fuel else .ok .normal (put s dst v)
 
 private theorem callWrites {id : Nat} {env : Env} {x f : Name} {dst src a : Addr}
-    {writable : Bool} {o : Obj} {name : DisplayName} {self : Bool} {value : Float} {closed : Env}
+    {writable : Bool} {o : Obj} {name : DisplayName} {site : Option (Nat × Nat)}
+    {self : Bool} {value : Float} {closed : Env}
     (linked : env.vars.lookup f = some src) (target : env.vars.lookup x = some dst)
     (plain : o.proxy = none)
-    (code : o.code = some (.closure (.mk name .normal self [] [.ret (.num value)]) closed []))
+    (code : o.code = some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed []))
     (n : Nat) :
     Writes (fun s : State w => s.cellAt src = some ⟨some (.obj a), writable⟩ ∧ s.objAt a = some o)
       n (id, .decl .const x (.call (.var f) []), env) dst (.num value) 6 := by
@@ -103,13 +104,13 @@ private theorem markerWrites {id : Nat} {env : Env} {name : Name} {dst : Addr} {
 
 /-- The only reads are of the linked callee cell and its non-proxy closure.
 Neither result store can change either lookup, including on a second step. -/
-theorem independent {id j : Nat} {env other : Env} {name : DisplayName}
+theorem independent {id j : Nat} {env other : Env} {name : DisplayName} {site : Option (Nat × Nat)}
     {self writable : Bool} {value : Float} {closed : Env} {o : Obj} {fn src dst mark : Addr}
     {f result label : Name} {marker : JSString}
     (linked : env.vars.lookup f = some src) (target : env.vars.lookup result = some dst)
     (binding : other.vars.lookup label = some mark)
     (plain : o.proxy = none)
-    (code : o.code = some (.closure (.mk name .normal self [] [.ret (.num value)]) closed []))
+    (code : o.code = some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed []))
     (sep : src ≠ dst ∧ src ≠ mark ∧ dst ≠ mark) (n : Nat) :
     Indep (fun s : State w => s.cellAt src = some ⟨some (.obj fn), writable⟩ ∧ s.objAt fn = some o)
       n (id, .decl .const result (.call (.var f) []), env) (j, .decl .const label (.str marker), other) := by
@@ -141,10 +142,11 @@ def check? (ready : State World.probe) : (pre : List LinkedUnit) → (u v : Link
         match obj : ready.objAt a with
         | some o =>
           match plain : o.proxy, code : o.code with
-          | none, some (.closure (.mk _ .normal _ [] [.ret (.num _)]) _ []) =>
+          | none, some (.closure (.mk _ .normal _ [] [.ret (.num _)] site) _ []) =>
             return ⟨by
               intro w display n
-              have h := independent (w := w) (id := i) (j := j) (fn := a) (writable := writable)
+              have h := independent (w := w) (id := i) (j := j) (fn := a) (site := site)
+                (writable := writable)
                 (marker := marker) linked.1 linked.2.1 linked.2.2.1 plain code linked.2.2.2 n
               exact h.swap [] (linkState w display ready) ⟨binding, obj⟩⟩
           | _, _ => none
