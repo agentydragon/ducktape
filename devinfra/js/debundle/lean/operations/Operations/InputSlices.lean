@@ -32,6 +32,11 @@ private partial def inFunction (f : Func) : List Key :=
 private partial def inExpression : Expr → List Key
   | .func f => inFunction f
   | .arr xs => xs.flatMap inExpression
+  -- A data-property function can escape through an exported alias even
+  -- when startup never invokes it. Keep methods and accessors out.
+  | .obj props => props.flatMap fun
+    | .init (.str _) (.func f) => inFunction f
+    | _ => []
   | .call f args | .new f args => inExpression f ++ args.flatMap inExpression
   | .cond c t e => inExpression c ++ inExpression t ++ inExpression e
   | _ => []
