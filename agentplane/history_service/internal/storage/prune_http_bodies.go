@@ -11,7 +11,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance"
+	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance/progress"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -78,7 +78,7 @@ type httpBodyPruneRun struct {
 	before                    func(context.Context, int64) error
 	result                    HTTPBodyPruneResult
 	firstSkipped, lastSkipped uint64
-	progress                  *maintenance.ScanProgress
+	progress                  *progress.Scan
 	batchScannedBytes         int64
 }
 
@@ -114,7 +114,7 @@ func (s *Store) PruneLegacyHTTPBodies(ctx context.Context, sessionID uuid.UUID, 
 	if err != nil {
 		return run.result, fmt.Errorf("estimate History HTTP body scan work: %w", err)
 	}
-	run.progress = maintenance.StartScanProgress(ctx, "history-service", apply, sessionsAtOpen+cursorUnits, cursorUnits)
+	run.progress = progress.Start(ctx, "history-service", apply, sessionsAtOpen+cursorUnits, cursorUnits)
 	defer run.progress.Close(ctx)
 	for position := uint64(0); position < openingPosition; {
 		sessions, err := s.RecordedSessions(ctx, position, repackSessionPage)
@@ -133,14 +133,14 @@ func (s *Store) PruneLegacyHTTPBodies(ctx context.Context, sessionID uuid.UUID, 
 			switch err := run.session(ctx, session.SessionID); {
 			case errors.Is(err, ErrNotFound):
 				run.result.SkippedMissingSessions++
-				run.progress.FinishSession(maintenance.SessionSkipped)
+				run.progress.FinishSession(progress.SessionSkipped)
 			case err != nil:
-				run.progress.FinishSession(maintenance.SessionFailed)
+				run.progress.FinishSession(progress.SessionFailed)
 				return run.result, err
 			case run.result.Sessions == previousScans:
-				run.progress.FinishSession(maintenance.SessionSkipped)
+				run.progress.FinishSession(progress.SessionSkipped)
 			default:
-				run.progress.FinishSession(maintenance.SessionScanned)
+				run.progress.FinishSession(progress.SessionScanned)
 			}
 		}
 	}

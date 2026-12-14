@@ -21,6 +21,7 @@ go_library(
         "//agentplane/grpc/graceful",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/httpbody/maintenance",
+        "//agentplane/httpbody/maintenance/progress",
         "//agentplane/journalstats",
         "//agentplane/net/listener",
         "//agentplane/net/peertls",

@@ -98,8 +98,9 @@ A deadline can end a partially committed scan.
 
 Bulk commands log `HTTP cleanup progress` every 30 seconds, including during guard pauses,
 plus the opening estimate and final counters. `scanned_payload_bytes` counts payload bytes fetched
-by batches that advanced the scan. `payload_bytes_saved` is net of replacement payloads and
-represents an estimate in dry runs. The ETA uses opening Session cursor totals and measured
+by batches that advanced the scan. `scanned_payload_bytes_per_second` averages those bytes over
+the elapsed run time. `payload_bytes_saved` is net of replacement payloads and represents an
+estimate in dry runs. The ETA uses opening Session cursor totals and measured
 throughput. History estimates ordinary rows and blocks separately. Body sizes, packing, retries,
 guard pauses and new events can change the estimate. No ETA is shown until the scan has measured
 throughput, or once it has reached its opening estimate.
