@@ -42,6 +42,7 @@ message DecisionFilter {
     // Exact Identity UID; a supplied name must also match. Legacy decisions without a recorded UID are not included.
     agentplane.proto.Identity exact_identity = 4;
     agentplane.proto.IdentitySelector identity_selector = 5;
+    string identity_uid = 6;
   }
 }
 

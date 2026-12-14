@@ -317,6 +317,20 @@ func TestIdentityChangeRequiresManagerAndCurrentSandbox(t *testing.T) {
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), selected); err != nil {
 		t.Fatal(err)
 	}
+	direct := &environmentpb.SetEnvironmentIdentityRequest{EnvironmentUid: sandboxUID, ActingIdentityUid: proto.String(identity.UID)}
+	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), direct); err != nil {
+		t.Fatal(err)
+	}
+	for name, bad := range map[string]*environmentpb.SetEnvironmentIdentityRequest{
+		"mixed targets":    {EnvironmentUid: sandboxUID, Environment: selected.Environment},
+		"mixed identities": {EnvironmentUid: sandboxUID, ActingIdentity: selected.ActingIdentity, ActingIdentityUid: direct.ActingIdentityUid},
+		"empty binding":    {EnvironmentUid: sandboxUID, ActingIdentityUid: proto.String("")},
+		"unsafe downgrade": {Environment: selected.Environment, ActingIdentityUid: direct.ActingIdentityUid},
+	} {
+		if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), bad); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
 	selected.ActingIdentity.Uid = ""
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), selected); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("empty selector: %v", err)
