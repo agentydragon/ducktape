@@ -3059,6 +3059,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.RecursiveSource.call_frame",
         "EsmSplit.Approaches.Operations.RecursiveSource.call_le",
+        "EsmSplit.Approaches.Operations.RecursiveSource.call_return",
         "EsmSplit.Approaches.Operations.RecursiveSource.call_stock",
         "EsmSplit.Approaches.Operations.RecursiveSource.site_frame",
         "EsmSplit.Approaches.Operations.RecursiveSource.intrinsic",
@@ -3161,11 +3162,35 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_source_call_frame",
+    testonly = True,
+    srcs = ["Operations/SourceCallFrame.lean"],
+    module_system = True,
+    deps = [":operations_source_read_frame"],
+)
+
+lean_proof_test(
+    name = "source_call_frame_axioms_test",
+    modules = ["Operations.SourceCallFrame"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SourceCallFrame.confined",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.entry_local",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.method?",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.call?",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.prefix?",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.site?",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.step?",
+    ],
+    deps = [":operations_source_call_frame"],
+)
+
+lean_library(
     name = "operations_source_startup_origin",
     testonly = True,
     srcs = ["Operations/SourceStartupOrigin.lean"],
     module_system = True,
     deps = [
+        ":operations_source_call_frame",
         ":operations_source_link_origin",
         ":operations_source_read_frame",
     ],
@@ -4106,4 +4131,44 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.ArgumentSource.stock",
     ],
     deps = [":operations_argument_source"],
+)
+
+lean_library(
+    name = "operations_return_argument",
+    testonly = True,
+    srcs = ["Operations/ReturnArgument.lean"],
+    module_system = True,
+    deps = [":operations_argument_source"],
+)
+
+lean_proof_test(
+    name = "return_argument_axioms_test",
+    modules = ["Operations.ReturnArgument"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ArgumentSource.invokeWith_stock",
+        "EsmSplit.Approaches.Operations.ReturnArgument.call_stock",
+        "EsmSplit.Approaches.Operations.ReturnArgument.run_stock",
+        "EsmSplit.Approaches.Operations.ReturnArgument.site_stock",
+    ],
+    deps = [":operations_return_argument"],
+)
+
+test_runner(
+    name = "return_argument_runner",
+    src = "Operations/ReturnArgumentTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_return_argument",
+        ":operations_source_allocation",
+        ":operations_source_evidence_replay",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+js_test(
+    name = "return_argument_test",
+    data = [":return_argument_runner"],
+    entry_point = "return_argument_test.mjs",
+    env = {"RETURN_ARGUMENT_RUNNER": "$(rootpath :return_argument_runner)"},
 )
