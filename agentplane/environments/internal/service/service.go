@@ -153,12 +153,29 @@ func (s *Service) WakeEnvironment(ctx context.Context, request *environmentpb.Wa
 	if !direct || !s.wakeExecutors.Has(executor.Caller.SPIFFEID) {
 		return nil, status.Error(codes.PermissionDenied, "caller is not a wake executor")
 	}
+	request = proto.CloneOf(request)
+	if selector := request.GetEnvironment(); selector != nil {
+		if request.GetTarget() != nil {
+			return nil, status.Error(codes.InvalidArgument, "supply only one Environment selector")
+		}
+		request.Target = &identitypb.EnvironmentTarget{Uid: selector.GetUid()}
+		request.Environment = nil
+	}
 	target, err := s.exactTarget(ctx, request.GetTarget())
 	if err != nil {
 		return nil, err
 	}
-	request = proto.CloneOf(request)
 	request.Target = target
+	if selector := request.GetRequesterIdentity(); selector != nil {
+		request.Requester = &environmentpb.WakeEnvironmentRequest_Identity{Identity: &identitypb.Identity{Uid: selector.GetUid()}}
+	}
+	if identity := request.GetIdentity(); identity != nil && identity.Name == "" {
+		name, err := s.identityName(identity.Uid)
+		if err != nil {
+			return nil, err
+		}
+		identity.Name = name
+	}
 	return s.lifecycle.WakeEnvironment(ctx, request)
 }
 
