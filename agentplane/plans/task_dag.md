@@ -3986,6 +3986,41 @@ them. Do not invent UIDs for historical rows.
 - Remove mandatory sender Sandbox names as part of the
   [Identity subject audit](#identity_subject_audit--find-operations-that-assume-a-sandbox-caller).
 
+**Caller and rollout audit, 2026-12-14 (Ducktape base `1d0bfb5451`).** The production paths checked
+carry the Identity UID wherever a stored reference or service handoff must preserve an incarnation:
+
+- `CreateEnvironment` and `BindEnvironment` require `identity_uid`; an optional name is a checked
+  projection. `Sandbox.spec.identity` and Crossplane declarations keep names as authored inputs.
+  Environment records persist the acting UID, and `sandboxreader` resolves the spec name only to
+  confirm that the live UID still matches.
+- Delegated Identity messages and `WorkloadCredential` subjects carry name and UID. Their readers
+  resolve the name and reject a different live UID. `GetIdentity(name)` remains a lookup API, not a
+  reference that follows a replacement.
+- The browser Session form sends `identity_name` to the App as a user selection. The App compares
+  the live PolicyService UID with the Sandbox record's UID, then sends the complete pair to
+  Dispatcher. `/identities/:name` and `/sandboxes/:name` remain lookup/display routes; Identity
+  deletion targets the UID.
+- The Sandbox cleanup helper compares Session UIDs exactly. It uses the name only when a retained
+  Session has no UID, and labels that case unknown; a known prior same-name UID does not block the
+  current Identity. Never fill a missing historical UID from the current name. The related
+  [UI follow-up](identity_ownership.md#follow-ups) still needs the PolicyService dry-run before the
+  Sandbox dialog's optional Identity delete.
+
+The callers checked above use names for lookup, configuration and display. Two rollout checks remain.
+
+1. **P1, `IDENTITY_CROSSPLANE_PROVIDER`:** run its real PolicyService k3s acceptance. Apply and
+   reapply a declaration and confirm the reported UID stays stable; hold deletion while a claim
+   exists, then release the claim and confirm finalization. The provider's unit fake is not rollout
+   evidence.
+2. **P2, `IDENTITY_DB_CUTOVER`:** finish the remaining staging checks on the post-cutover Connection,
+   Sandbox credentials, standing callers and launch-to-Session path. Existing Environment schema 10
+   and Policy schema 23 postflight checks cover only the recorded rows and writers. Keep `8eb639d`
+   as the direct-reference rollback boundary until the supported-reader contract is confirmed.
+
+The `identity_ownership.md` unknown-UID UI behavior is an explicit legacy-data question, not a reason
+to resolve names to new UIDs. The mandatory mailbox Sandbox-name dependency remains with
+`IDENTITY_SUBJECT_AUDIT`.
+
 **Exit:** no stored reference or request between services identifies an Agentplane record by name;
 names remain in lookups, display copies and Git declarations.
 
@@ -3994,12 +4029,12 @@ names remain in lookups, display copies and Git declarations.
 **Wanted by the operator (2026-12-05), not decided:** "leave a todo to consider if we should
 likewise refuse or cascade or something on the deletion you quoted". PolicyService currently deletes
 a PolicySet, EgressCredential or KubernetesRoleSet without checking its referrers; it refuses only
-an owned EgressCredential. Bindings and grants now carry UID references as well as legacy name
-lists and UID maps, while credential rules carry UID pins. A UID-aware reader treats a deleted
-target as missing, and a same-name record does not satisfy that pin. Older name-based readers can
-still follow the compatibility representation. Keep deletion and name reuse paused during that
-client and rollback-image cutover. The delete policy for dangling UID references remains an open
-decision, with no recommendation yet:
+an owned EgressCredential. Bindings and grants store ordered `{name, uid}` references for sets; the
+name remains for authoring and diagnostics, and matching uses the UID. Migration 23 removed the
+parallel legacy name lists and UID maps; its 2026-12-12 postflight found no legacy fields or
+incompatible rows. A same-name record does not satisfy a dangling UID pin. Keep `8eb639d` as the
+documented direct-reference rollback boundary until supported readers are confirmed. The delete
+policy for a dangling UID reference remains an open decision, with no recommendation yet:
 
 - **Refuse:** the delete fails with `FAILED_PRECONDITION` naming the referrers. They live in the
   same PolicyService database, so one transaction checks them, with no claims. A Git commit removing
@@ -4007,9 +4042,9 @@ decision, with no recommendation yet:
 - **Cascade:** the delete removes the record from its referrers, or deletes them. Crossplane would
   restore a Git-declared referrer on its next reconcile.
 - **Allow:** the UID reference dangles. Recreating the record under the same name does not satisfy
-  the pin; each referrer must explicitly adopt the new UID. This behavior depends on the client
-  cutover above, so keep name-reuse operations paused until old readers and supported rollback
-  images are gone.
+  the pin; each referrer must explicitly adopt the new UID. The remaining gate is the supported
+  direct-reference writer/reader rollback contract, not migration of the retired name-list/map
+  representation.
 
 This is the Identity question in `RECORD_COLOCATION_DESIGN` applied to policy records; decide it
 alongside that and `SANDBOX_DELETE_OPEN_SESSIONS`, under the configuration-reference rule of
