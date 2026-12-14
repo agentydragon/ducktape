@@ -8,17 +8,15 @@ actually write. A re-export alone earns no credit for placing an implementation.
 
 ## Progress and next steps (2026-12-13)
 
-**D1 is open.** [Devel at a5f83e1d94](https://github.com/agentydragon/ducktape/commit/a5f83e1d9441c14100cebc2b9a7056ae73d9319b)
-connects one ordered move and rename to the emitted files. The proofs
-cover different parts of that claim.
+**D1 is open.** [Devel at 3e9e389949](https://github.com/agentydragon/ducktape/commit/3e9e389949b5036a94022d5d141bad0cec8eda2b)
+has two proofs about the decoded program after template installation.
+Both use the final accepted names.
 
-- **Ordered logs.** [Strict and keep-going replay](Operations/Graph.lean) recover the accepted state and, for an ordered final layout, the installed links and live export reads. [Placement replay](Operations/PlacementIntent.lean) follows original ordinals through moves. [Rename readback](Operations/Rename.lean) distinguishes different public cells with equal values.
-- **Authored specs.** [Selector coverage](Operations/SelectorCoverage.lean) accounts for requested owners, exclusions and refusals. [Selector readback](Operations/SelectorReadback.lean) ties retained moves to the decoded output used for startup. Neither detects a selector file the loader never saw.
-- **Host replies.** [Retained replies](Operations/GraphRetainedReply.lean) transfer a reached call and its continuation through strict logs and accepted subsets at one common display. Strict logs also have a two-request result (first throw skips the suffix) and finite successful prefixes. [Ordered publication](Operations/OrderedPublication.lean) relates output, host state and live reads at a return or throw. Progress remains open.
-- **Three calls.** The [prefix regression](Operations/GraphRetainedReplyTest.lean) rejects a changed third argument. A middle throw preserves the write and skips the last call. The [CLI test](graph_retained_reply_emitted_test.mjs) refuses the unresolved host without output. A separate local interaction certifies.
-- **One concrete protocol.** [Ordered delivery](Operations/OrderedDelivery.lean) and [confirmation](Operations/SecondSite.lean) cover one move and one private scalar rename, including [pinned keep-going replay](Operations/RegistrationConfig.lean). The callback writes before a TDZ failure. Catching it reaches the snapshot and second call. Propagating it retains the write but skips both and blocks publication. The [CLI regression](ordered_second_site_test.mjs) exercises the emitted entry.
-- **Later calls.** [CallbackStartup](Operations/CallbackStartup.lean) proves finite Boolean deliveries through the retained handle and a guarded string throw before assignment. [Node](display_move_test.mjs) checks identity, snapshots and live writes. The startup certificate itself ends at initialization.
-- **Exchanges.** With an exact check and an admitted source trace, [startupTraceRead](Operations/GraphTrace.lean) transfers the ending and subsequent reads. [Lean](Operations/ExchangedExportReadTest.lean) and [Node](exchanged_export_read_test.mjs) exercise an exchange. Exact equality alone does not supply the ordered tag.
+- **Ordered batch.** [Retained replies](Operations/GraphRetainedReplyReadback.lean) require an accepted batch in a keep-going log, an ordered final layout, strict readback and a reached host registration. A [host throw](Operations/GraphRetainedReply.lean) retains reentrant effects and skips the suffix. A return resumes the suffix. The proof matches its normal or throwing outcome without assuming progress. [The example](Operations/GraphRetainedReplyTest.lean) keeps a batch and rename around a refusal. It uses a normal run for strict readback, checks both host replies and calls the same handle again. The [CLI](rename_binding_test.mjs) certifies a local registrar and a separate configured protocol. It refuses the batch with an unconfigured host.
+- **Exchange.** [Startup readback](Operations/GraphReadbackTrace.lean) uses the accepted keep-going log, an `all-outcomes` layout and a matching decode. Given a [source trace](Operations/GraphTrace.lean) in an admitted world, it needs no ordered tag. At the same fuel it preserves normal completion or the thrown value, the final state including queued jobs, and the public export address and read. Fuel exhaustion, `unknown` and promise violations supply no such trace.
+- **Exchange test.** [The staged exchange](Operations/GraphReadbackTraceTest.lean) accepts the move and rename while refusing a batch and a stale move. Both normal completion and `throw 42` leave `functionName = "renamedTag"`, `progress = 1` and one pending job. It rejects a same-valued substitute cell and a missing template registry. A separate zero-fuel control reports exhaustion. The [strict CLI](exchanged_export_read_test.mjs) publishes only the normal case. Node reads `progress = 2` after import. The throw leaves no certificate or output.
+- **Placement.** [Replay](Operations/PlacementIntent.lean) follows original ordinals through moves. [Selector coverage](Operations/SelectorCoverage.lean) and [readback](Operations/SelectorReadback.lean) connect retained owners to the decoded output. They cannot detect a selector file the loader never saw.
+- **Later calls.** The [two-site protocol](Operations/SecondSite.lean) covers a caught or propagated callback failure. [CallbackStartup](Operations/CallbackStartup.lean) covers finite Boolean deliveries and a guarded string throw before assignment. The [Node control](display_move_test.mjs) checks identity, snapshots and live writes. The startup certificate ends at initialization.
 
 **Test cleanup.** Follow the [debundler testing policy](../../AGENTS.md#testing).
 Run the complete workload, require a real split reachable from the emitted
@@ -41,28 +39,32 @@ an Acorn statement or edit its emitted imports to exercise that rule.
 
 ## Next milestone
 
-**Extend the [two-site example](ordered_second_site_test.mjs) to a batch.**
-Split the writer and its mutable cell into separate owners. Keep a public
-alias, refuse an intervening request, then rename the private binding.
-Compare the keep-going result with strict replay of the accepted IDs.
+**Connect host interactions and live reads on the same decoded exchange.**
+The ordered proof starts at a reached registration. The exchange proof
+starts with a synchronous ending. Neither establishes which requests the
+exchange makes or how every permitted continuation behaves.
 
-1. Derive placement, the final display and public cell identities from that log. Require one checked graph and one staged decode, including restored names and installed templates. Reject a different valid split, a substituted registry or an equal-valued export wired to another cell.
-2. On that installed pair, prove the write survives both replies and only the handled path reaches confirmation. Follow the same handle through a later write and live entry read. Change just the continuation missed by a native run, then drop the write. Each mutation must fail its own check.
-3. Run the parsed fixture through the CLI and the published entry in Node. Audit the Lean axioms. Require no tree or certificate on refused publication. Then attempt an exchange after an effectful prefix.
+1. Split the writer and its mutable cell across owners. Exchange an initializer across a host call after an effectful prefix. Keep a public alias, a refused request and a rename. Replay the accepted IDs and derive the final display, installed programs and public cell identities from that log and one staged decode.
+2. Match each request and retained handle in both directions. For every permitted return, throw and reentry, follow the write through the continuation to the live export. Call the same handle again and read the live cell after its next write. Check that only the handled path reaches confirmation. Cover finite prefixes without assuming a completed startup.
+3. Change only a branch missed by one recording, then separately drop a write. Require each mutation to fail its own check. Exercise the published entry in Node, check refusals leave no output or certificate and audit the Lean axioms.
 
-This extends a fixed protocol toward [D1](#the-first-theorem). The general
-claim still needs every permitted reply, including reentry, on the same
-programs. A normal Window replay cannot establish that a logger always
-returns, never calls back or leaves promised properties intact.
+**Queued work.** The [job observer](../EsmSplit/CoreJS/JobObservation.lean)
+compares queue order and the heap reachable from jobs separately from the
+synchronous view. `all-outcomes` implies this stronger form of `up-to-stop`.
+[A captured write](../debug/queued_reaction/QueuedReaction/Witness.lean)
+distinguishes two otherwise identical synchronous views. The
+[production predicates](../EsmSplit/CoreJS/ThrowEquivalent.lean) still require
+an empty queue for user throws and engine-error stops. An `unknown` stop
+has no such premise.
 
-**Check pending work on both throw paths.** [#24460](https://github.com/agentydragon/ducktape/pull/24460)
-includes queued jobs in normal final states. The [observers](../EsmSplit/CoreJS/ThrowEquivalent.lean)
-require an empty queue for a user throw or engine-error stop.
-[#24499](https://github.com/agentydragon/ducktape/pull/24499) rechecks the
-[E3 countermodels](../../docs/acceptance_gaps.md#review-candidates-and-diagnostics)
-with that premise for synchronous throws. Next, compare queued jobs in FIFO order and include
-the heap they retain in `View`. Test both exits by changing only a cell
-reachable through a queued reaction. Running reactions needs a separate proof.
+[One FIFO step](../EsmSplit/CoreJS/AwaitFulfillment.lean) resumes a saved
+fulfillment handler for `await x;` with no result capability. It returns
+the body completion before settlement. The [exchange’s `.then` job](../EsmSplit/CoreJS/Runtime.lean)
+has a capability and blocks this step. [Two suspended calls](../debug/queued_reaction/QueuedReaction/Resume.lean)
+show that reversing the queue selects a different cell. Separately settling
+the first Boolean result with no registered reactions leaves the next job
+runnable. General settlement, reentry during resolution and host scheduling
+remain open.
 
 ## Test inputs
 
@@ -148,25 +150,22 @@ regressions. Close each ID with a test that fails on the documented bad
 case, a nearby valid control and the fixing commit. Use small fresh JS for
 language and checker features. Use complete inputs for package regressions.
 
-**Publication risks.** Track [P1 and P2](../../docs/acceptance_gaps.md#current-status).
-[#24449](https://github.com/agentydragon/ducktape/pull/24449) permits observable
-`.name` changes. [#24490](https://github.com/agentydragon/ducktape/pull/24490)
-merged after this checkpoint and uses the same accepted display for both
-programs. Test both directions of the startup flip. Separately, reserve
-lazy resource paths across query, fragment and encoded aliases. The old
-`part.json` divergence (P3) disappeared with the standalone route.
+**Publication risks.** The [P1 regression](rename_binding_test.mjs) now
+checks both directions of a startup change under accepted names. [P2](../../docs/acceptance_gaps.md#current-status)
+still needs lazy resource reservations across query, fragment and encoded
+aliases. The old `part.json` divergence (P3) disappeared with the standalone route.
 
 **Request integrity.** Compare declared and consumed selector files before
 placement (Q1), reject ignored child imports (Q2) and exercise deployment
 forwarding through the real Bazel consumer (I1). Preserve original request
 IDs, actual checks and final imports in replayable receipts (Q4–Q9).
 
-**Retiring previews.** [#24493](https://github.com/agentydragon/ducktape/pull/24493)
-added strict batch and phase tests with live reads.
-[#24494](https://github.com/agentydragon/ducktape/pull/24494) certifies
-reduced authored layouts. Its full-layout tests check refusal.
-[The literal crossing example](../../docs/acceptance_gaps.md#review-candidates-and-diagnostics)
-shows why a normal deployment run may coexist with different stopped states.
+**Retiring previews.** The [extension table](initializer_effects_test.mjs)
+now certifies with its iterator patch in place. Four guarded previews remain
+in that test. The [literal crossing](literal_host_crossing_test.mjs) shows why
+a normal Window run alone cannot justify an exchange. Only the
+[integration branch](../../docs/acceptance_gaps.md#review-candidates-and-diagnostics)
+certified Zod. The strict CLI still refused Lodash there.
 
 Rerun the [unchanged workloads](#test-inputs) after each model change.
 For Zod and Lodash keep the full bundles, original one-group moves,
@@ -175,13 +174,12 @@ the next unsupported operation to a small native comparison. Do the same
 for static graphs (I10–I12), the font split and editor (I4–I9, I13).
 Moving a stop or drawing on a preview does not retire it.
 
-**After the next milestone.** Carry the ordered result through a checked
-exchange. Try [individual exchanges before accepting a weaker rotation](../../docs/acceptance_gaps.md#review-candidates-and-diagnostics)
-(E4). Keep the strict refusal for both `endings` and `up-to-stop`, even
-when the reference run finishes normally.
-[Host admission](../EsmSplit/CoreJS/HostPromise.lean) lacks executable
-evidence for `native-array-iteration` and `object-prototype-own-absent:*`
-(E6). Test a later violation through an alias before admitting either.
+**Proof search and premises.** [Individual exchanges](../EsmSplit/CoreJS/LinkedPivotCertificate.lean)
+can recover `up-to-stop` before a group falls back to `endings` (E4).
+Keep both strict refusals. [Closed dense spreads](Operations/Reference.lean)
+can use sealed native iteration. [Observation tables](../EsmSplit/CoreJS/HostPromise.lean)
+alone cannot prove those seals or `object-prototype-own-absent:*` (E6).
+Test later violations through aliases.
 Track remaining model and frontend gaps (W3–W7, F4–F11)
 with native counterexamples. Preserve operation IDs and failed alternatives
 through retries and publication (Q3–Q9). Extend the axiom audit (E5) to
@@ -195,7 +193,13 @@ behavior controls (T1–T9). A Rust success cannot discharge a Lean obligation.
 
 ## Publication gates
 
-**At this checkpoint.** [Certified startup](README.md#certified-startup) requires `all-outcomes` and a normal modeled run by default. [Main](Operations/Main.lean) stages and rereads the files. [Readback](Operations/GraphTrace.lean) checks the decoded graph and reinstalled templates against the checked state. [Regressions](Operations/GraphTraceTest.lean) reject a different valid graph and a stripped registry. Parser correctness remains open. At this pin startup still uses the original spelling (P1).
+**At this checkpoint.** [Certified startup](README.md#certified-startup)
+requires `all-outcomes` and a normal [reference run](Operations/Reference.lean)
+in an admitted world. [Main](Operations/Main.lean) checks the staged decode
+and template installation in both modes. [Strict readback](Operations/GraphTrace.lean)
+also carries the normal startup witness under the accepted display.
+`--placement-only` can emit a preview without that witness. Neither mode
+proves parser correctness.
 
 **Target.** Keep the gate until D1 covers the accepted operations and installed output. Treat [recordings](../docs/lessons_learned.md#keep-recorded-startup-out-of-the-publication-proof) and `--placement-only` results as diagnostics. Report observed name reads separately from the normal-startup decision.
 
