@@ -98,8 +98,8 @@ func displayName(name string) (string, error) {
 }
 
 func parseIdentity(field string, identity *identitypb.Identity) (auth.Identity, error) {
-	if identity.GetName() == "" || identity.GetUid() == "" {
-		return auth.Identity{}, invalid("%s must set both name and UID", field)
+	if identity.GetUid() == "" {
+		return auth.Identity{}, invalid("%s must set a UID", field)
 	}
 	return auth.Identity{Name: identity.GetName(), UID: identity.GetUid()}, nil
 }
