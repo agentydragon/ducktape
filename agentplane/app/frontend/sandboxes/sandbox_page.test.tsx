@@ -310,7 +310,7 @@ async function render(
     const diagnostics = path.match(/^\/upstream\/environments\/v1\/environment-uids\/([^/]+):runtime-diagnostics$/);
     if (diagnostics)
       return runtimeDiagnostics(
-        create(EnvironmentTargetSchema, { ...readySandbox.target, uid: decodeURIComponent(diagnostics[1]) })
+        create(EnvironmentTargetSchema, { ...readySandbox.target!, uid: decodeURIComponent(diagnostics[1]) })
       );
     if (/^\/upstream\/environments\/v1\/environment-uids\/[^/]+:identity-record$/.test(path)) {
       return Promise.resolve(Response.json({}));

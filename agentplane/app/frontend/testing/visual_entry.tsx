@@ -127,7 +127,6 @@ import {
 import { DurationSchema, TimestampSchema, ValueSchema, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { SubjectSchema } from "../../../policy/api/v1alpha1/policy_types_pb";
 import {
-  EnvironmentTargetSchema,
   IdentitySchema as PrincipalIdentitySchema,
   ServiceAccountIdentitySchema,
   ServiceAccountSchema,
@@ -2606,7 +2605,7 @@ routes.unshift(
   [
     "GET",
     /^\/upstream\/dispatcher\/v1\/sessions\/([^/]+)\/mailbox\/status:watch$/,
-    (match, _query, signal) => {
+    (match, query, signal) => {
       const session = decodeURIComponent(match[1]!);
       if (mailboxStatusFixture(session) === undefined) return noMailbox();
       const unavailable = flags.has("notificationStatusUnavailable");
