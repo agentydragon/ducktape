@@ -1972,6 +1972,26 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_shared_prefix",
+    testonly = True,
+    srcs = ["Operations/SharedPrefix.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_constant_call_swap",
+        "//devinfra/js/debundle/lean:corejs_machine",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_shared_prefix_axioms_test",
+    modules = ["Operations.SharedPrefix"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SharedPrefix.direct",
+    ],
+    deps = [":operations_shared_prefix"],
+)
+
+lean_library(
     name = "operations_suspend_exchange",
     testonly = True,
     srcs = ["Operations/SuspendExchange.lean"],
