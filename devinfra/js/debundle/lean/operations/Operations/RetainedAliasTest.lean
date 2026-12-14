@@ -1,5 +1,6 @@
 module
 
+import Operations.ExchangeCut
 import Operations.GraphRealization
 import Operations.RegistrationCut
 import Operations.RetainedAlias
@@ -9,7 +10,7 @@ open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink EsmSplit.Approaches
 
 -- The host supplies the three bindings imported from host.mjs in Node.
 private def source :=
-  "let live = false; function setLive(next) { live = next; } " ++
+  "export const marker = true; let live = false; function setLive(next) { live = next; } " ++
   "function write(next) { setLive(next); if (next) throw 'delivery'; return next; } " ++
   "function receive(next) { return write(next); } " ++
   "begin(); const saved = register; export const result = saved(receive); " ++
@@ -58,7 +59,11 @@ private def checkDelivery (p : Program) (display : Display) (propagate : Bool) :
     unless t.cellAt seen == endState.cellAt seen do throw (IO.userError "snapshot changed")
   | _ => throw (IO.userError "lost write or retained delivery")
 
-private def checkCut (state : GraphState) (ordered : OrderedLinks state.installed state.layout.installed)
+private inductive Layout (state : GraphState) where
+  | ordered (proof : OrderedLinks state.installed state.layout.installed)
+  | exchanged (proof : ExchangeCut.Checked state.installed state.layout.installed)
+
+private def checkCut (state : GraphState) (layout : Layout state)
     {actual : Except String Program} (checked : state.Readback false actual) (propagate : Bool) : IO Unit := do
   let display := state.startupDisplay
   let reached ← reachRegistration state.installed (w := host propagate) (display := display)
@@ -73,19 +78,30 @@ private def checkCut (state : GraphState) (ordered : OrderedLinks state.installe
       let some live := cells.lookup "current" | throw (IO.userError "missing alias")
       let .isTrue binding := (inferInstance : Decidable (("current", live) ∈ cells))
         | throw (IO.userError "incorrect alias")
-      let _all := RetainedAlias.transfer checked checked.installed ordered pair
-        (List.mem_of_find?_eq_some found) resolved binding reached.hit reached.callee
-        reached.argument reached.route reached.allocated
+      match layout with
+      | .ordered ordered =>
+        let _all := RetainedAlias.transfer checked checked.installed ordered pair
+          (List.mem_of_find?_eq_some found) resolved binding reached.hit reached.callee
+          reached.argument reached.route reached.allocated
+        pure ()
+      | .exchanged proof =>
+        if outside : reached.site.id ∉ proof.left.map LinkedUnit.id then
+          let replies := proof.replies checked checked.installed outside reached.hit reached.callee
+            reached.argument reached.route reached.allocated
+          let _all := RetainedAlias.ofReplies checked checked.installed pair
+            (List.mem_of_find?_eq_some found) resolved binding replies
+          pure ()
+        else throw (IO.userError "registration inside exchanged prefix")
       checkDelivery state.installed display propagate
       checkDelivery state.layout.installed display propagate
 
--- Both edits preserve the thrown delivery. Forcing true also preserves
--- every observation on the first delivery, but loses the later false write.
+-- All edits preserve the thrown delivery. The last two preserve the
+-- startup observations but lose the later false write.
 private def rejectEdits (input : GraphInput) (state : GraphState)
     (printed : EsmSplit.ModuleFiles.Readback) : IO Unit := do
   let file := "writer.mjs"
   let text ← IO.FS.readFile (printed.directory / file)
-  for replacement in ["", "setLive(true);"] do
+  for replacement in ["", "setLive(true);", "if (next) setLive(next);"] do
     let changed := text.replace "setLive(next);" replacement
     if changed == text then throw (IO.userError s!"missing writer call: {text}")
     let parsed ← IO.ofExcept (NativeJs.resolveSource changed)
@@ -95,8 +111,23 @@ private def rejectEdits (input : GraphInput) (state : GraphState)
         (state.checkInstallation wrong).isOk then
       throw (IO.userError s!"accepted writer edit: {replacement}")
 
+-- The probe declines the first effect. A matching stop on both sides
+-- must not be mistaken for reaching the later registration.
+private def checkStopped (p : Program) (display : Display) : IO Unit := do
+  let .unknown reason _ := runProgram World.probe display 100 p
+    | throw (IO.userError "expected an unanswered earlier effect")
+  unless (toString reason).contains "begin" do throw (IO.userError s!"wrong stop: {reason}")
+  let refused ← try
+    let _ ← reachRegistration p (w := World.probe) (display := display)
+    pure false
+  catch err =>
+    pure (err.toString.contains "a unit before register(callback) did not complete")
+  unless refused do throw (IO.userError "expected a pre-registration stop")
+
 private def emit (input : GraphInput) (state : GraphState)
-    (ordered : OrderedLinks state.installed state.layout.installed) : IO Unit := do
+    (layout : Layout state) : IO Unit := do
+  let .isTrue strength := (inferInstance : Decidable (state.layout.strength = .allOutcomes))
+    | throw (IO.userError "lost exact placement")
   let .isTrue empty := (inferInstance : Decidable (state.promises = []))
     | throw (IO.userError "unexpected promises")
   let checked := state.checked
@@ -129,28 +160,32 @@ private def emit (input : GraphInput) (state : GraphState)
         have allowed : HostPromise.Worlds state.promises (host false) := by
           rw [empty]
           simp [HostPromise.Worlds]
-        have holds : ScheduleEquivalent .allOutcomes (HostPromise.Worlds state.promises)
-            state.installed state.layout.installed := fun w _ => ordered.equalRuns w
+        have holds : Strength.Holds .allOutcomes (HostPromise.Worlds state.promises)
+            state.installed state.layout.installed := strength ▸ state.layout.holds
         have startup : MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay :=
           ⟨_, _, final, allowed, certifiedStartup holds allowed normal⟩
         have files := state.readback (placementOnly := false) decoded installed (fun _ => startup)
-        checkCut state ordered files false
-        checkCut state ordered files true
+        checkCut state layout files false
+        checkCut state layout files true
+        checkStopped state.installed state.startupDisplay
+        checkStopped state.layout.installed state.startupDisplay
         pure (.ok ())
       | _ => throw (IO.userError "handled startup failed")
     IO.ofExcept result
 
-public def main : IO Unit := do
+private def exercise (exchange : Bool) : IO Unit := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let entry := "entry.mjs"
   let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program (some parsed.writtenImports.toList))
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] entry input)
+  -- Leaving marker at the entry exchanges the first two initializers.
+  let cell := if exchange then [1, 2] else [0, 1, 2]
   let batch : Operation := .batch [
-    ⟨entry, "cell.mjs", [0, 1], .exact []⟩,
-    ⟨entry, "writer.mjs", [2], .exact ["cell.mjs"]⟩,
-    ⟨entry, "callback.mjs", [3], .exact ["writer.mjs"]⟩] []
-  let detach : Operation := .move ⟨"cell.mjs", "detached.mjs", [1], .exact ["cell.mjs"]⟩
+    ⟨entry, "cell.mjs", cell, .exact []⟩,
+    ⟨entry, "writer.mjs", [3], .exact ["cell.mjs"]⟩,
+    ⟨entry, "callback.mjs", [4], .exact ["writer.mjs"]⟩] []
+  let detach : Operation := .move ⟨"cell.mjs", "detached.mjs", [2], .exact ["cell.mjs"]⟩
   let rename : Operation := .rename ⟨"callback.mjs", "receive", "deliver"⟩
   let ops := [batch, detach, rename]
   match run : applyKeepGoing (leveled (·.layout.strength) (·.apply · [])) (graph, #[]) ops with
@@ -158,8 +193,17 @@ public def main : IO Unit := do
     unless acceptedNumbers ops.length refused == [1, 3] && levels.size == 2 &&
         state.startupDisplay.any (fun (_, name) => name == "deliver") do
       throw (IO.userError s!"expected only setter detachment refused: {refused}")
-    if ordered : (state.layout.proof matches .ordered _) = true then
+    if exchange then
+      let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
+      let proof ← IO.ofExcept (ExchangeCut.check pair 2)
+      emit input state (.exchanged proof)
+    else if ordered : (state.layout.proof matches .ordered _) = true then
       have baseline := GraphState.applyKeepGoing_baseline run
       have links := GraphState.applyKeepGoing_orderedLinks run ordered
-      emit input state (Eq.mp (congrArg (fun p => OrderedLinks p state.layout.installed) baseline.symm) links)
+      emit input state (.ordered (Eq.mp (congrArg (fun p => OrderedLinks p state.layout.installed) baseline.symm) links))
     else throw (IO.userError "lost ordered schedule")
+
+
+public def main : IO Unit := do
+  exercise false
+  exercise true
