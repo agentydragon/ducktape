@@ -95,6 +95,7 @@ go_deps.archive_override(
         "//patches:upstream-timing.patch",
         "//patches:zstd-fixture.patch",
         "//patches:oidc-cookie-path.patch",
+        "//patches:codex-exclude.patch",
     ],
     path = "github.com/router-for-me/CLIProxyAPI/v8",
     sha256 = "c28b92b57a8f753011df467b0b291c9a413495ccbcfd4df24fa41a6a4c784c5e",

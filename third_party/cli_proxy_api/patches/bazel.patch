@@ -1,3 +1,21 @@
+diff --git a/internal/runtime/executor/BUILD.bazel b/internal/runtime/executor/BUILD.bazel
+--- a/internal/runtime/executor/BUILD.bazel
++++ b/internal/runtime/executor/BUILD.bazel
+@@ -1,2 +1,14 @@
++go_test(
++    name = "codex_exclude_test",
++    srcs = ["codex_executor_exclude_header_test.go"],
++    embed = [":executor"],
++    deps = [
++        "//sdk/cliproxy/auth",
++        "//sdk/cliproxy/executor",
++        "//sdk/translator",
++    ],
++    visibility = ["//visibility:public"],
++)
++
+ go_test(
+     name = "executor_test",
 diff --git a/internal/api/handlers/management/BUILD.bazel b/internal/api/handlers/management/BUILD.bazel
 --- a/internal/api/handlers/management/BUILD.bazel
 +++ b/internal/api/handlers/management/BUILD.bazel

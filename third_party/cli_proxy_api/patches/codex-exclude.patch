@@ -1,0 +1,147 @@
+diff --git a/internal/runtime/executor/codex_executor_request.go b/internal/runtime/executor/codex_executor_request.go
+--- a/internal/runtime/executor/codex_executor_request.go
++++ b/internal/runtime/executor/codex_executor_request.go
+@@ -536,6 +536,7 @@
+ 			attrs = auth.Attributes
+ 		}
+ 		util.ApplyCustomHeadersFromAttrs(r, attrs, ginHeaders)
++		applyCodexExcludeHeader(r, ginHeaders)
+ 		return
+ 	}
+ 
+@@ -580,6 +581,16 @@
+ 	}
+ 	util.ApplyCustomHeadersFromAttrs(r, attrs, ginHeaders)
+ 	applyCodexCloakingHeaders(r.Header, cfg, auth)
++	applyCodexExcludeHeader(r, ginHeaders)
++}
++
++// applyCodexExcludeHeader preserves the one client exclusion hint accepted by
++// the Responses HTTP endpoint. Other Codex endpoints do not receive it.
++func applyCodexExcludeHeader(r *http.Request, clientHeaders http.Header) {
++	if r == nil || r.URL == nil || !strings.HasSuffix(strings.TrimRight(r.URL.Path, "/"), "/responses") {
++		return
++	}
++	misc.EnsureHeader(r.Header, clientHeaders, "X-Codex-Exclude", "")
+ }
+ 
+ const codexRoutingHintHeader = "X-Codex-Routing-Hint"
+diff --git a/internal/runtime/executor/codex_executor_exclude_header_test.go b/internal/runtime/executor/codex_executor_exclude_header_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/runtime/executor/codex_executor_exclude_header_test.go
+@@ -0,0 +1,114 @@
++package executor
++
++import (
++	"context"
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"testing"
++
++	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
++	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
++	sdktranslator "github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
++)
++
++func TestApplyCodexHeadersPassesThroughExcludeOnlyForResponsesHTTP(t *testing.T) {
++	tests := []struct {
++		name       string
++		path       string
++		stream     bool
++		siwc       bool
++		clientExcl string
++		wantExcl   string
++	}{
++		{name: "non-streaming Responses", path: "/backend-api/codex/responses", clientExcl: "tools,usage.attribution", wantExcl: "tools,usage.attribution"},
++		{name: "streaming Responses", path: "/backend-api/codex/responses", stream: true, clientExcl: "tools,usage.attribution", wantExcl: "tools,usage.attribution"},
++		{name: "SIWC streaming Responses", path: "/backend-api/codex/responses", stream: true, siwc: true, clientExcl: "tools,usage.attribution", wantExcl: "tools,usage.attribution"},
++		{name: "absent client header", path: "/backend-api/codex/responses", stream: true},
++		{name: "compact endpoint", path: "/backend-api/codex/responses/compact", stream: true, clientExcl: "tools,usage.attribution"},
++		{name: "image endpoint", path: "/backend-api/codex/images/generations", stream: true, clientExcl: "tools,usage.attribution"},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			request, err := http.NewRequest(http.MethodPost, "https://chatgpt.com"+tt.path, nil)
++			if err != nil {
++				t.Fatal(err)
++			}
++			clientHeaders := make(http.Header)
++			if tt.clientExcl != "" {
++				clientHeaders.Set("X-Codex-Exclude", tt.clientExcl)
++			}
++			clientHeaders.Set("X-Other-Client-Metadata", "must-not-forward")
++
++			if tt.siwc {
++				applyCodexHeadersWithSIWC(request, nil, true, "fixture-token", tt.stream, nil, clientHeaders)
++			} else {
++				applyCodexHeaders(request, nil, "fixture-token", tt.stream, nil, clientHeaders)
++			}
++
++			if got := request.Header.Get("X-Codex-Exclude"); got != tt.wantExcl {
++				t.Errorf("X-Codex-Exclude = %q, want %q", got, tt.wantExcl)
++			}
++			if got := request.Header.Get("X-Other-Client-Metadata"); got != "" {
++				t.Errorf("unexpected forwarded client metadata: %q", got)
++			}
++		})
++	}
++}
++
++func TestCodexExecutorForwardsExcludeHeaderToResponsesHTTPUpstream(t *testing.T) {
++	const exclude = "tools,usage.attribution"
++	completed := `{"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}`
++	for _, streaming := range []bool{false, true} {
++		name := "non-streaming"
++		if streaming {
++			name = "streaming"
++		}
++		t.Run(name, func(t *testing.T) {
++			upstreamHeaders := make(chan http.Header, 1)
++			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++				upstreamHeaders <- r.Header.Clone()
++				w.Header().Set("Content-Type", "text/event-stream")
++				_, _ = io.WriteString(w, "data: "+completed+"\n\n")
++			}))
++			defer server.Close()
++
++			auth := &cliproxyauth.Auth{
++				Provider:   "codex",
++				Attributes: map[string]string{"base_url": server.URL},
++				Metadata:   map[string]any{"access_token": "fixture-token", "email": "fixture@example.com"},
++			}
++			req := cliproxyexecutor.Request{Model: "gpt-5.6-sol", Payload: []byte(`{"model":"gpt-5.6-sol","input":"hello"}`)}
++			opts := cliproxyexecutor.Options{
++				SourceFormat: sdktranslator.FormatOpenAIResponse,
++				Headers: http.Header{
++					"X-Codex-Exclude":         {exclude},
++					"X-Other-Client-Metadata": {"must-not-forward"},
++				},
++				Stream: streaming,
++			}
++			executor := NewCodexExecutor(nil)
++			if streaming {
++				result, err := executor.ExecuteStream(context.Background(), auth, req, opts)
++				if err != nil {
++					t.Fatal(err)
++				}
++				for chunk := range result.Chunks {
++					if chunk.Err != nil {
++						t.Fatal(chunk.Err)
++					}
++				}
++			} else if _, err := executor.Execute(context.Background(), auth, req, opts); err != nil {
++				t.Fatal(err)
++			}
++
++			gotHeaders := <-upstreamHeaders
++			if got := gotHeaders.Get("X-Codex-Exclude"); got != exclude {
++				t.Errorf("upstream X-Codex-Exclude = %q, want %q", got, exclude)
++			}
++			if got := gotHeaders.Get("X-Other-Client-Metadata"); got != "" {
++				t.Errorf("unexpected forwarded client metadata: %q", got)
++			}
++		})
++	}
++}

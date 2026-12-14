@@ -36,6 +36,9 @@ The deployment is described in <../../cluster/k8s/cli-proxy-api/README.md>.
   logs. The scoped cookies use the `__Secure-` prefix because `__Host-` requires `Path=/`.
   Management OIDC endpoints also expire any legacy root-scoped `__Host-` cookies they
   receive, using the original root path so browsers remove the matching entries.
+- `patches/codex-exclude.patch`: forwards a client's `X-Codex-Exclude` only to Codex
+  Responses HTTP requests, including streaming, while leaving absent headers and other
+  client metadata unchanged.
 
 Both source pins track forks because upstream has not merged OIDC support. Move the
 backend and UI pins to upstream once equivalent support is available. Remove `bundled-panel.patch` when the upstream panel has an equivalent
