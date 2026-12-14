@@ -55,7 +55,11 @@ func subscriptionResult(sub *store.Subscription, err error) (*dispatcherpb.Mailb
 	if err := proto.Unmarshal(sub.Source, source); err != nil {
 		return nil, status.Error(codes.Internal, "invalid stored subscription source")
 	}
-	return &dispatcherpb.MailboxSubscription{SessionId: sub.SessionID, SubscriptionId: sub.ID.String(), Source: source, IdempotencyKey: sub.Key, Version: sub.Version, ExpiresAt: timestamppb.New(sub.ExpiresAt), Cancelled: sub.Cancelled, Accepted: sub.Accepted, DecisionCursor: sub.DecisionCursor}, nil
+	return &dispatcherpb.MailboxSubscription{
+		SessionId: sub.SessionID, SubscriptionId: sub.ID.String(), Source: source,
+		IdempotencyKey: sub.Key, Version: sub.Version, ExpiresAt: timestamppb.New(sub.ExpiresAt),
+		Cancelled: sub.Cancelled, Accepted: sub.Accepted, DecisionCursor: sub.DecisionCursor,
+	}, nil
 }
 
 func subscriptionDays(days *int32) (int32, error) {
@@ -84,7 +88,11 @@ func (s *Service) CreateSubscription(ctx context.Context, r *notificationspb.Cre
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
-	return subscriptionResult(s.Store.CreateSubscription(ctx, r.SessionId, store.SubscriptionSpec{Key: r.IdempotencyKey, Days: days, Provider: provider, ProviderSPIFFEID: peertls.NotificationsURI, Source: data}, *s.SubscriptionLimits, owner))
+	spec := store.SubscriptionSpec{
+		Key: r.IdempotencyKey, Days: days, Provider: provider,
+		ProviderSPIFFEID: peertls.NotificationsURI, Source: data,
+	}
+	return subscriptionResult(s.Store.CreateSubscription(ctx, r.SessionId, spec, *s.SubscriptionLimits, owner))
 }
 
 func (s *Service) subscriptionTarget(ctx context.Context, r *dispatcherpb.SubscriptionRef) (store.IdentityCaller, uuid.UUID, error) {

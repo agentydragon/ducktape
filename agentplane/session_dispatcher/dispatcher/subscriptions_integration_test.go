@@ -26,7 +26,12 @@ func TestSubscriptionLifecycle(t *testing.T) {
 		}
 	}
 	client := peers.sameNamedIdentity
-	req := &notificationspb.CreateSubscriptionRequest{SessionId: "first", IdempotencyKey: "key", Source: &notificationspb.Source{Provider: &notificationspb.Source_Actions{Actions: &notificationspb.ActionsSource{RequestId: uuid.NewString()}}}}
+	req := &notificationspb.CreateSubscriptionRequest{
+		SessionId: "first", IdempotencyKey: "key",
+		Source: &notificationspb.Source{Provider: &notificationspb.Source_Actions{
+			Actions: &notificationspb.ActionsSource{RequestId: uuid.NewString()},
+		}},
+	}
 	if _, err := peers.otherIdentity.CreateSubscription(ctx, req); status.Code(err) != codes.NotFound {
 		t.Fatalf("stranger create: %v", err)
 	}
@@ -112,5 +117,47 @@ func TestSubscriptionLifecycle(t *testing.T) {
 	}
 	if _, err := client.CreateSubscription(ctx, retry); err != nil {
 		t.Fatalf("quota not released: %v", err)
+	}
+}
+
+func TestGitHubSubscriptionCreationKey(t *testing.T) {
+	db, _ := testStoreWithURL(t, 5)
+	peers := authorityClients(t, db, &authorityInventory{}, nil)
+	ctx := authoritySVIDContext(t)
+	if _, err := createSessionForCaller(db, ctx, "github", "sandbox", sandboxUID, &sessionpb.SessionSpec{}, nil, peers.owner, testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+	client := peers.sameNamedIdentity
+	gh := &notificationspb.GitHubSource{
+		Repository: "owner/repo",
+		Subject: &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_PullRequest{
+			PullRequest: &notificationspb.PullRequestSubject{Number: 42},
+		}},
+	}
+	req := &notificationspb.CreateSubscriptionRequest{
+		SessionId: "github", IdempotencyKey: "key",
+		Source: &notificationspb.Source{Provider: &notificationspb.Source_Github{Github: gh}},
+	}
+	gh.Events = []*notificationspb.GitHubEventFilter{{Event: notificationspb.GitHubEventName_GITHUB_EVENT_NAME_PUSH}}
+	if _, err := client.CreateSubscription(ctx, req); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("push on PR: %v", err)
+	}
+	filter := &notificationspb.GitHubEventFilter{
+		Event:   notificationspb.GitHubEventName_GITHUB_EVENT_NAME_ISSUE_COMMENT,
+		Actions: []string{"edited", "created", "created"},
+	}
+	gh.Events = []*notificationspb.GitHubEventFilter{filter, filter}
+	sub, err := client.CreateSubscription(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filter.Actions = []string{"created", "edited"}
+	gh.Events = []*notificationspb.GitHubEventFilter{filter}
+	if got, err := client.CreateSubscription(ctx, req); err != nil || !proto.Equal(got, sub) {
+		t.Fatalf("equivalent filters: %v %v", got, err)
+	}
+	gh.Subject.GetPullRequest().Number++
+	if _, err := client.CreateSubscription(ctx, req); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("different subject: %v", err)
 	}
 }
