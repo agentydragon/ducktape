@@ -209,7 +209,7 @@ test("the strict CLI publishes only the normal staged graph from the readback tr
   }
 });
 
-test("a throwing then handler rejects its derived promise behind an already queued job", async () => {
+test("a job queued before a throw runs after the waiting job and before the rejection listener", async () => {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reaction-rejection-"));
   const entry = path.join(root, "entry.mjs");
   const operations = path.join(root, "operations.json");
@@ -223,14 +223,20 @@ test("a throwing then handler rejects its derived promise behind an already queu
     progress = progress + 1;
     function tag(strings) { return 7; }
     export let written = 0;
+    export let added;
+    export function append(digit) {
+      progress = progress * 10 + digit;
+      return progress;
+    }
     export const derived = Promise.resolve(right).then(n => {
       progress = progress + n;
       written = left + progress;
+      added = Promise.resolve(5).then(append);
       throw written;
     });
     export const waiting = Promise.resolve().then(() => { progress = progress * 10 + 4; });
     export const observed = derived.then(undefined, reason => {
-      progress = progress * 10 + 5;
+      progress = progress * 10 + 6;
       return reason;
     });
     export { progress };
@@ -258,14 +264,12 @@ test("a throwing then handler rejects its derived promise behind an already queu
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "right.mjs"]);
   for (const file of [entry, path.join(out, "entry.mjs")]) {
     const api = await import(pathToFileURL(file));
-    assert.notStrictEqual(api.derived, api.waiting);
-    assert.notStrictEqual(api.waiting, api.observed);
-    assert.notStrictEqual(api.observed, api.derived);
+    assert.equal(new Set([api.derived, api.waiting, api.added, api.observed]).size, 4);
     await assert.rejects(api.derived, (reason) => reason === 43);
     assert.equal(await api.waiting, undefined);
+    assert.equal(await api.added, 345);
     assert.equal(api.written, 43);
     assert.equal(await api.observed, 43);
-    // The throwing job writes 3, then the waiting job appends 4 before the rejection listener appends 5.
-    assert.equal(api.progress, 345);
+    assert.equal(api.progress, 3456);
   }
 });
