@@ -1,6 +1,10 @@
 // The CoreJS model against Node: every program the front end accepts must print the same and end the same way in both.
 //
-//   node differential.mjs [--count N] [--seed S] [--show]
+//   node differential.mjs [--count N] [--seed S] [--show] [--machine | --suspend]
+//
+// `--machine` also runs every program on the frame-stack machine (`corejs --machine`). Its report, state hash
+// included, must be the evaluator's. `--suspend` runs every program on the machine that suspends at `await` and then
+// runs the queued jobs (`corejs --suspend`) instead of the evaluator.
 //
 // Sources of programs:
 //   - `cases.mjs`, written by hand;
@@ -42,9 +46,18 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { format } from "node:util";
 import { kindOf } from "../translation/testing/gen/core.mjs";
 import { FAMILY_SAMPLES, generateProgram, renderProgram } from "../translation/testing/gen/index.mjs";
-import { coreOf } from "../translation/split_dump.mjs";
-import { cases, inheritanceCases, inheritanceSplitCases, splitCases, bindingSplitCases } from "./cases.mjs";
 import {
+  cases,
+  inheritanceCases,
+  inheritanceSplitCases,
+  splitCases,
+  bindingSplitCases,
+  suspendCases,
+} from "./cases.mjs";
+import {
+  BINARY,
+  LOGICAL,
+  UNARY,
   generatedCases,
   generatedHeritageSplit,
   generatedInheritanceCases,
@@ -56,10 +69,23 @@ import {
 } from "./generate.mjs";
 import { checkCompletion, checkSliceStop } from "./differential_oracle.mjs";
 import { moduleCases } from "./module_cases.mjs";
-import { opaqueCases, inheritanceOpaqueCases, scriptsOf } from "./opaque_cases.mjs";
+import { bits, opaqueCases, inheritanceOpaqueCases, scriptsOf } from "./opaque_cases.mjs";
 import { hostRequestCases } from "./host_request_cases.mjs";
-import { BINARY, LOGICAL, UNARY, WELL_KNOWN_SYMBOLS, bits, HOST_GLOBALS, Refused, toCore } from "./to_core.mjs";
 import { acorn, dump, eslintScope } from "../frontend/parser.mjs";
+
+/** `WellKnownSymbol.all` of `Syntax.lean`, by member name. */
+const WELL_KNOWN_SYMBOLS = [
+  "iterator",
+  "asyncIterator",
+  "replace",
+  "toStringTag",
+  "hasInstance",
+  "toPrimitive",
+  "split",
+  "isConcatSpreadable",
+  "dispose",
+  "asyncDispose",
+];
 
 const option = (name, fallback) => {
   const i = process.argv.lastIndexOf(`--${name}`);
@@ -69,7 +95,6 @@ const bindingOnly = process.argv.includes("--bindings-only");
 const inheritanceOnly = process.argv.includes("--inheritance-only");
 assert(!(bindingOnly && inheritanceOnly), "select one differential suite");
 const broad = !bindingOnly && !inheritanceOnly;
-const selectedCases = bindingOnly ? [] : inheritanceOnly ? inheritanceCases : cases;
 const requestedCount = option("count", 40);
 const shards = Number(process.env.TEST_TOTAL_SHARDS ?? 1);
 const shard = Number(process.env.TEST_SHARD_INDEX ?? 0);
@@ -80,6 +105,16 @@ const count = Math.floor((requestedCount * (shard + 1)) / shards) - seedOffset;
 const firstSeed = option("seed", 1) + seedOffset;
 if (process.env.TEST_SHARD_STATUS_FILE) writeFileSync(process.env.TEST_SHARD_STATUS_FILE, "");
 const show = process.argv.includes("--show");
+const machine = process.argv.includes("--machine");
+const suspend = process.argv.includes("--suspend");
+assert(!(machine && suspend), "select one machine");
+const selectedCases = bindingOnly
+  ? []
+  : inheritanceOnly
+    ? inheritanceCases
+    : suspend
+      ? [...cases, ...suspendCases]
+      : cases;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const built = (name) => path.join(here, "../.lake/build/bin", name);
 const corejs = process.env.COREJS ?? built("corejs");
@@ -160,7 +195,7 @@ checkpoint("reading host names");
 const hostNames = spawnSync(corejs, ["--host-names"], { encoding: "utf8" });
 assert.equal(hostNames.status, 0, `corejs --host-names failed: ${hostNames.stderr}`);
 const host = JSON.parse(hostNames.stdout);
-const isPrimitive = (v) => v === null || ["undefined", "boolean", "number", "string"].includes(typeof v);
+const isPrimitive = (v) => v === null || ["undefined", "boolean", "number", "bigint", "string"].includes(typeof v);
 const isWellFormed = String.prototype.isWellFormed;
 const charCodeAt = String.prototype.charCodeAt;
 const symbolConstructor = Symbol;
@@ -202,6 +237,7 @@ const encode = (v) => {
   if (v === null) return ["n"];
   if (typeof v === "boolean") return ["b", v];
   if (typeof v === "number") return ["d", bits(v)];
+  if (typeof v === "bigint") return ["bi", `${v}`];
   if (Reflect.apply(isWellFormed, v, [])) return ["s", v];
   const units = [];
   for (let i = 0; i < v.length; i++) units[i] = Reflect.apply(charCodeAt, v, [i]);
@@ -334,25 +370,32 @@ async function runNode(jobs) {
 }
 
 let modelSeconds = 0;
-/** What `corejs` (with `args`) answers for each of `lines`, one call. */
-function runCorejs(args, lines, label) {
-  if (lines.length === 0) return [];
-  const input = path.join(work, "programs.jsonl");
-  writeFileSync(input, lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
-  checkpoint(`CoreJS batch: ${label}`);
+/** What `corejs` (with `args`) answers for each line of `input`, one call. */
+function corejsAnswers(args, input, count) {
   const started = Date.now();
   const model = spawnSync(corejs, [...args, input], { encoding: "utf8", maxBuffer: 1 << 28 });
   modelSeconds += (Date.now() - started) / 1000;
   checkpoint(`CoreJS returned: ${model.status}`);
   assert.equal(model.status, 0, `corejs failed: ${model.stderr}`);
   const answers = model.stdout.trimEnd().split("\n");
-  assert.equal(answers.length, lines.length, "corejs did not answer every program");
+  assert.equal(answers.length, count, "corejs did not answer every program");
   return answers.map((answer) => JSON.parse(answer));
 }
-/**
- * Sets `job.result` to what the model does in the world `job.node` recorded, for all `jobs`. A job with `ast` lowers
- * through the linked rules (`corejs --ast`); one with `program` is already CoreJS.
- */
+/** What `corejs` (with `args`) answers for each of `lines`; with `--machine`, the machine's, once checked. */
+function runCorejs(args, lines, label) {
+  if (lines.length === 0) return [];
+  const input = path.join(work, "asts.jsonl");
+  writeFileSync(input, lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
+  checkpoint(`CoreJS batch: ${label}`);
+  const answers = corejsAnswers(suspend ? ["--suspend", ...args] : args, input, lines.length);
+  if (!machine) return answers;
+  const machineAnswers = corejsAnswers(["--machine", ...args], input, lines.length);
+  machineAnswers.forEach((answer, i) =>
+    assert.deepEqual(answer, answers[i], `the machine and the evaluator differ on ${JSON.stringify(lines[i])}`)
+  );
+  return machineAnswers;
+}
+/** Sets `job.result` to what the model does in the world `job.node` recorded, for all `jobs` (`corejs --ast`). */
 function runModel(jobs) {
   const recorded = (input, { world, symbols, nativeMembers }) => ({
     ...input,
@@ -360,22 +403,13 @@ function runModel(jobs) {
     world,
     ...symbols,
   });
-  const lowered = jobs.filter((job) => job.ast);
-  const decoded = jobs.filter((job) => !job.ast);
-  const label = (batch) => batch.map((j) => j.label).join("; ");
-  const results = new Map();
-  runCorejs(
+  const results = runCorejs(
     ["--ast"],
-    lowered.map((job) => recorded(job.ast, job.node)),
-    label(lowered)
-  ).forEach((r, i) => results.set(lowered[i], r));
-  runCorejs(
-    [],
-    decoded.map((job) => recorded(job.program, job.node)),
-    label(decoded)
-  ).forEach((r, i) => results.set(decoded[i], r));
-  jobs.forEach((job) => {
-    job.result = results.get(job);
+    jobs.map((job) => recorded(job.ast, job.node)),
+    jobs.map((j) => j.label).join("; ")
+  );
+  jobs.forEach((job, i) => {
+    job.result = results[i];
     const { world, left, end } = job.result;
     if (world !== "") failures.push(`${job.label}: ${world}\n${show ? job.source : ""}`);
     else if (left !== 0 && (end === "normal" || end === "throw"))
@@ -473,7 +507,7 @@ function acceptUnits(generatedJobs) {
   );
 }
 
-// { label, source, entry, ast or program, node, result, expectEnd, set }: `ast` or `program` is what `corejs` reads
+// { label, source, entry, ast, node, result, expectEnd, set }: `ast` is what `corejs --ast` reads
 const jobs = [];
 if (broad) {
   // Release the previous program's callback while the next program is being recorded.
@@ -500,14 +534,6 @@ if (broad) {
     assert.deepEqual(asked(active), [["Math.abs", ["u"], [["d", bits(-11)]]]]);
   } finally {
     delete globalThis[releaseKey];
-  }
-
-  for (const source of [String.raw`"\ud800";`, String.raw`({ "\udfff": 1 });`, "`\udfff`;"]) {
-    assert.throws(
-      () => toCore(source),
-      (e) => e instanceof Refused && e.message.includes("isolated UTF-16 surrogate"),
-      JSON.stringify(source)
-    );
   }
 }
 for (const c of selectedCases) {
@@ -572,30 +598,6 @@ for (const c of !broad ? [] : [...moduleCases, ...linked]) {
     linked: linked.includes(c),
     expectedOutput: c.expectedOutput,
   });
-}
-// Body fallback must not hide eager class work or unsupported invocation/home-object semantics.
-if (!bindingOnly) {
-  for (const source of [
-    "class Box extends Base { constructor() { super(); } }",
-    "class Box extends Base { field = 1; }",
-    "class Box extends Base { static field = 1; }",
-    "class Box { constructor() { this.target = new.target; } }",
-    "class Box { [name]() { const [x] = []; } }",
-    "class Box { static { sideEffect(); } method() { const [x] = []; } }",
-    "class Box { method() { return super.value; } }",
-    "class Box { async method() { await value; } }",
-    "class Box { *method() { yield value; } }",
-  ]) {
-    const translated = coreOf(source);
-    assert.equal(translated.opaqueBodies.length, 0, `unsupported class gained body-only fallback: ${source}`);
-    assert.equal(translated.opaque.length, 1, `unsupported class must stay opaque: ${source}`);
-  }
-  for (const source of [
-    'class Box { method() { eval("value"); } }',
-    'class Box { method() { return import("./module.mjs"); } }',
-    "class Box { method() { return import.meta.url; } }",
-  ])
-    assert.throws(() => coreOf(source), Refused, `module-identity restriction disappeared: ${source}`);
 }
 
 const allOpaqueCases = bindingOnly
@@ -748,19 +750,6 @@ for (const job of jobs) {
   }
 }
 
-// Check source-unit and callable identities independently of split publication.
-for (const job of jobs.filter((j) => j.opaqueCase?.move && j.result.end !== "unknown" && sameRun(j.result, j.node))) {
-  const core = coreOf(job.source);
-  const { name, bodyParts } = job.opaqueCase;
-  const bodies = core.opaqueBodies.map(({ id, part }) => `${id}/${part}`);
-  if (bodyParts) {
-    assert.equal(core.opaque.length, 0, `opaque class case ${name}: class creation became an opaque statement`);
-    assert.deepEqual(bodies.sort(), [...bodyParts].sort(), `opaque class case ${name}: callable identities changed`);
-  } else {
-    assert(core.opaque.length > 0, `opaque statement case ${name}: no statement is opaque`);
-  }
-}
-
 // Opaque cases are expected to agree with Node on the original input.
 for (const job of jobs.filter((j) => j.opaqueCase))
   if (!job.node || !sameRun(job.result, job.node))
@@ -779,8 +768,6 @@ for (const job of jobs.filter((j) => j.hostRequestCase)) {
 
 // The members the model gives the host's prototypes are the ones this Node has, and the front end lets through the
 // globals the model has a rule for.
-if (!same([...host.globals].sort(), [...HOST_GLOBALS].sort()))
-  failures.push(`the front end lets through ${HOST_GLOBALS}, the model has rules for ${host.globals}`);
 const generator = function* () {};
 const asyncGenerator = async function* () {};
 const intrinsicPrototypes = {

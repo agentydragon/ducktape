@@ -2,7 +2,6 @@ package samplermetrics
 
 import (
 	"context"
-	"database/sql"
 	"math"
 	"strings"
 	"testing"
@@ -54,32 +53,6 @@ func TestDatabaseTransactionPhases(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatal(want)
-	}
-}
-
-func TestDatabasePoolMetricsSampleDBStats(t *testing.T) {
-	provider, reader := metrics.New(t)
-	stats := sql.DBStats{MaxOpenConnections: 16, OpenConnections: 12, InUse: 8, WaitCount: 4, WaitDuration: 3 * time.Second}
-	registration, err := RegisterDatabasePoolMetrics(provider.Meter("test"), func() sql.DBStats { return stats })
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer registration.Unregister()
-	got := metrics.Scalars(t, reader)
-	want := map[string]float64{
-		"sampler_database_connections_open":        12,
-		"sampler_database_connections_in_use":      8,
-		"sampler_database_connections_limit":       16,
-		"sampler_database_pool_waits_total":        4,
-		"sampler_database_pool_wait_seconds_total": 3,
-	}
-	if len(got) != len(want) {
-		t.Fatalf("pool metrics = %v, want %v", got, want)
-	}
-	for name, value := range want {
-		if got[name] != value {
-			t.Errorf("%s = %v, want %v", name, got[name], value)
-		}
 	}
 }
 
@@ -477,6 +450,42 @@ func TestTurnCheckpointLookups(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatal(want)
+	}
+}
+
+func TestProviderRenderCache(t *testing.T) {
+	reader, _ := testInstruments(t)
+	ctx := t.Context()
+	ProviderRenderCache(ctx, 0, 4, false, false)
+	ProviderRenderCache(ctx, 3, 1, true, false)
+	ProviderRenderCache(ctx, 4, 10, true, true)
+	ProviderRenderCache(ctx, 0, 2, true, false)
+
+	got := metrics.Collect(t, reader)
+	wantRows := map[string]int64{"working_set": 7, "database": 17}
+	for _, p := range got["sampler_provider_render_cache_rows_total"].Data.(metricdata.Sum[int64]).DataPoints {
+		labels := stringAttributes(p.Attributes.ToSlice())
+		source := labels["source"]
+		if len(labels) != 1 || wantRows[source] != p.Value {
+			t.Fatal(p)
+		}
+		delete(wantRows, source)
+	}
+	if len(wantRows) != 0 {
+		t.Fatal(wantRows)
+	}
+
+	wantRenders := map[string]int64{"cold/retained": 1, "hit/retained": 1, "hit/oversized": 1, "miss/retained": 1}
+	for _, p := range got["sampler_provider_render_cache_renders_total"].Data.(metricdata.Sum[int64]).DataPoints {
+		labels := stringAttributes(p.Attributes.ToSlice())
+		key := labels["reuse"] + "/" + labels["result"]
+		if len(labels) != 2 || wantRenders[key] != p.Value {
+			t.Fatal(p)
+		}
+		delete(wantRenders, key)
+	}
+	if len(wantRenders) != 0 {
+		t.Fatal(wantRenders)
 	}
 }
 

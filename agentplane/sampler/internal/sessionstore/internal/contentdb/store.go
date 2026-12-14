@@ -38,6 +38,7 @@ type Reader struct {
 	references ContentReferences
 	cache      map[content.ContentID]content.StoredContent
 	previous   *WorkingSet
+	reusedRows int
 	retain     bool
 }
 

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
@@ -99,6 +101,8 @@ type Service struct {
 	// Claims claims the Identity of every open Session at PolicyService; nil when `identity_claims` is disabled,
 	// in which case no claim call is made.
 	Claims *SessionClaims
+	// SubscriptionLimits is nil until providers can serve Dispatcher-owned watches.
+	SubscriptionLimits *store.SubscriptionLimits
 }
 
 func NewService(db *sql.DB, queueCap int) *Service {
@@ -123,6 +127,12 @@ const maxFilterCommands = 1000
 // serve an IdentityAdmission as an IdentityCaller, so the rule may admit Identity callers.
 func Methods(rule auth.Rule) auth.Methods {
 	return auth.Methods{
+		dispatcherpb.SessionDispatcher_CreateSubscription_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcher_GetSubscription_FullMethodName:       rule,
+		dispatcherpb.SessionDispatcher_ListSubscriptions_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcher_RenewSubscription_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcher_CancelSubscription_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcher_WatchSubscriptions_FullMethodName:    rule,
 		dispatcherpb.SessionDispatcher_SubmitInput_FullMethodName:           rule,
 		dispatcherpb.SessionDispatcher_ChangeModel_FullMethodName:           rule,
 		dispatcherpb.SessionDispatcher_ChangeReasoningEffort_FullMethodName: rule,
@@ -465,6 +475,7 @@ func (s *Service) ChangeReasoningEffort(ctx context.Context, request *dispatcher
 }
 
 func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.CreateSessionRequest) (response *dispatcherpb.CreateSessionResponse, resultErr error) {
+	request = proto.CloneOf(request)
 	target := sessionplacement.Target(request.GetSpec().GetPlacement())
 	ctx, span := observability.Start(
 		ctx, "Dispatcher CreateSession",
@@ -481,8 +492,8 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		return nil, err
 	}
 	named := request.GetIdentity()
-	if named.GetName() == "" || named.GetUid() == "" {
-		return nil, status.Error(codes.InvalidArgument, "identity (name and uid) is required")
+	if named.GetUid() == "" {
+		return nil, status.Error(codes.InvalidArgument, "identity UID is required")
 	}
 	caller, err := s.caller(ctx)
 	if err != nil {
@@ -494,6 +505,12 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	if err == nil {
 		if err := row.AuthorizeCreateRetry(caller); err != nil {
 			return nil, apiError(err)
+		}
+		if target != nil && target.Name == "" {
+			target.Name = row.SandboxName
+		}
+		if named.Name == "" {
+			named.Name = row.ExecutionIdentity.GetName()
 		}
 		sessionPlacement, err := placement.PlacementFromRequest(request)
 		if err != nil {
@@ -510,6 +527,25 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	}
 	if !errors.Is(err, store.ErrNotFound) {
 		return nil, apiError(err)
+	}
+	if target.GetName() == "" && target.GetUid() != "" {
+		catalog, ok := s.Sandboxes.(SandboxCatalog)
+		if !ok {
+			return nil, status.Error(codes.Unavailable, "sandbox catalog unavailable")
+		}
+		items, err := catalog.ListSandboxes(ctx)
+		if err != nil {
+			return nil, status.Error(codes.Unavailable, "sandbox inventory unavailable")
+		}
+		for _, item := range items {
+			if item.UID == target.Uid {
+				target.Name = item.Name
+				break
+			}
+		}
+		if target.Name == "" {
+			return nil, status.Error(codes.NotFound, "sandbox not found")
+		}
 	}
 	sessionPlacement, err := placement.PlacementFromRequest(request)
 	if err != nil {
@@ -551,6 +587,9 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 			return nil, status.Error(codes.FailedPrecondition, "sandbox execution identity is incomplete")
 		}
 		execution.Identity = identity
+	}
+	if named.Name == "" {
+		named.Name = execution.Identity.GetName()
 	}
 	if !store.SameIdentity(named, execution.Identity) {
 		return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Sandbox runs as")

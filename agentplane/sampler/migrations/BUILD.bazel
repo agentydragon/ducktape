@@ -3,7 +3,11 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "migrations",
     srcs = ["migrations.go"],
-    embedsrcs = ["schema/0047_baseline.sql"],
+    embedsrcs = [
+        "schema/0047_baseline.sql",
+        "schema/0048_http_body.sql",
+        "schema/0049_compressed_http_body.sql",
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/migrations",
     visibility = [
         "//agentplane/history_service/internal/ingress:__pkg__",  # sampler export integration test

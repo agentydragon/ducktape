@@ -116,6 +116,8 @@ class Notifications(Construct):
         settings_model = Settings(
             namespace=env.namespace,
             source_workers=4,
+            dispatcher_subscriptions=env.subscription_rollout == "dispatcher",
+            discover_dispatcher_watches=env.subscription_rollout != "legacy",
             database_max_open=16,
             database_max_idle=8,
             operator_reader_services=[APP_URI],
@@ -136,7 +138,7 @@ class Notifications(Construct):
                 pr_repair_interval_seconds=600,
                 pr_api_requests_per_hour=3600,
                 pr_api_request_burst=32,
-                wake_mode="shadow",
+                wake_mode="targeted",
                 async_receipts=True,
                 webhook_concurrency=8,
                 webhook_queue_size=16,

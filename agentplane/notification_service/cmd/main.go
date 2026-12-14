@@ -4,16 +4,11 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"net"
 	"net/http"
-	"os"
-	"os/signal"
 	"strconv"
-	"syscall"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
@@ -25,6 +20,7 @@ import (
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/actions"
@@ -44,6 +40,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
+	"github.com/agentydragon/ducktape/agentplane/servicecmd"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"go.opentelemetry.io/otel"
 	"google.golang.org/grpc"
@@ -52,7 +49,6 @@ import (
 )
 
 const (
-	migrationOnlyDatabaseURLEnv = "AGENTPLANE_NOTIFICATIONS_DATABASE_URL"
 	// readHeaderTimeout bounds a request's headers. There is no other server timeout: the operator's watches
 	// stream for their lease, and the webhook handler bounds itself.
 	readHeaderTimeout = 10 * time.Second
@@ -102,7 +98,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return fmt.Errorf("Notification Service PostgreSQL unavailable: %w", err)
 	}
 	defer db.Close()
-	poolMetrics, err := registerDatabasePoolMetrics(otel.Meter("agentplane/notification_service/database"), db.Stats)
+	poolMetrics, err := observability.RegisterDatabasePoolMetrics(otel.Meter("agentplane/notification_service/database"), "agentplane_notifications", db.Stats)
 	if err != nil {
 		return fmt.Errorf("initialize database pool metrics: %w", err)
 	}
@@ -118,6 +114,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return err
 	}
 	defer dispatcherConnection.Close()
+	dispatcher := dispatcherpb.NewSessionDispatcherClient(dispatcherConnection)
 	actionEndpoint, err := c.Actions.grpcEndpoint()
 	if err != nil {
 		return err
@@ -140,7 +137,18 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	}
 	defer retryMetrics.Unregister()
 	publisher := publication.Adapter{Mode: c.GitHub.WakeMode}
-	githubFanout := fanout.New(db, runner, subscriptions, dispatcherpb.NewSessionDispatcherClient(dispatcherConnection), publisher)
+	var delivery mailbox.Appender = dispatcher
+	var scans []string
+	if c.DispatcherSubscriptions {
+		if err := subscriptions.RetireLegacyWatches(ctx); err != nil {
+			return fmt.Errorf("retire legacy watches: %w", err)
+		}
+	}
+	if c.DiscoverDispatcherWatches || c.DispatcherSubscriptions {
+		delivery = mailbox.Observations{Client: dispatcher, Legacy: !c.DispatcherSubscriptions}
+		scans = []string{"actions", "github"}
+	}
+	githubFanout := fanout.New(db, runner, subscriptions, delivery, publisher)
 	receiptMetrics, err := githubFanout.RegisterReceiptMetrics(otel.Meter("agentplane/notification_service/github"))
 	if err != nil {
 		return fmt.Errorf("initialize GitHub receipt metrics: %w", err)
@@ -148,10 +156,18 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	defer receiptMetrics.Unregister()
 	actionsSource := &actions.Source{
 		Service: actionpb.NewActionServiceClient(actionsConnection), Store: subscriptions,
-		Mailbox: dispatcherpb.NewSessionDispatcherClient(dispatcherConnection),
+		Mailbox: delivery,
+	}
+	options := rpc.Options{
+		Store: subscriptions, Wakeups: hub,
+		// The Action Service source authorizes a subscription the same way it reads one.
+		Actions:                actionsSource,
+		Sessions:               dispatcher,
+		OperatorReaderServices: c.OperatorReaderServices,
+		RequestTimeout:         seconds(c.RequestTimeoutSeconds),
 	}
 	// Source processing is independent of mailbox delivery and the destination being online.
-	var githubAPI rpc.GitHub
+	maintenance := github.Maintenance{Fanout: githubFanout, Retention: c.GitHub.Retention}
 	providers := map[string]sources.Provider{"actions": actionsSource}
 	var webhookHandler http.Handler
 	if c.githubEnabled() {
@@ -169,18 +185,17 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		if err != nil {
 			return err
 		}
-		githubAPI, providers["github"] = provider, provider
+		prRefreshMetrics, err := provider.RegisterPRRefreshMetrics(otel.Meter("agentplane/notification_service/github"))
+		if err != nil {
+			return fmt.Errorf("initialize GitHub PR refresh metrics: %w", err)
+		}
+		defer prRefreshMetrics.Unregister()
+		options.GitHub = provider
+		providers["github"] = provider
+		maintenance.Provider = provider
 		webhookHandler = webhook.New(c.GitHub.Settings, c.GitHub.Retention, githubFanout)
 	}
 
-	options := rpc.Options{
-		Store: subscriptions, Wakeups: hub,
-		// The Action Service source authorizes a subscription the same way it reads one.
-		Actions: actionsSource, GitHub: githubAPI,
-		Sessions:               dispatcherpb.NewSessionDispatcherClient(dispatcherConnection),
-		OperatorReaderServices: c.OperatorReaderServices,
-		RequestTimeout:         seconds(c.RequestTimeoutSeconds),
-	}
 	// A worker that stops ends the process, so a ready replica's workers are running.
 	health := probes.New(db, hub)
 	methods := auth.HealthMethods()
@@ -200,6 +215,9 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	}
 	grpcServer := grpc.NewServer(serverOptions...)
 	notifications := rpc.NewNotifications(options)
+	if c.DispatcherSubscriptions {
+		notifications.UseDispatcher(dispatcher)
+	}
 	notificationspb.RegisterNotificationsServer(grpcServer, notifications)
 	healthpb.RegisterHealthServer(grpcServer, health)
 	routes := newRoutes(webhookHandler)
@@ -222,17 +240,14 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return err
 	}
 	defer unsubscribeReceipts()
-	maintenance := github.Maintenance{Fanout: githubFanout, Retention: c.GitHub.Retention}
-	if c.githubEnabled() {
-		maintenance.BranchRefreshInterval = time.Duration(c.GitHub.FreshnessSeconds) * time.Second
-		maintenance.PRRepairInterval = c.GitHub.PRRepairInterval()
-		maintenance.AppID = c.GitHub.AppID
-	}
-	failed := make(chan error, workers+4)
+	failed := make(chan error, workers+4+len(scans))
 	// The workers outlive the listeners, so a claim in progress is released before the database closes: the
 	// deferred cancel ends them, and the wait after it returns once they have released their claims.
 	workContext, stopWorkers := context.WithCancel(context.WithoutCancel(ctx))
-	running := runWorkers(workContext, workers+2, failed, func(ctx context.Context, index int) error {
+	running := runWorkers(workContext, workers+2+len(scans), failed, func(ctx context.Context, index int) error {
+		if index >= workers+2 {
+			return notifications.RunProvider(ctx, dispatcher, scans[index-workers-2])
+		}
 		if index == workers+1 {
 			return githubFanout.RunReceipts(ctx, receipts)
 		}
@@ -256,31 +271,9 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 }
 
 func main() {
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-	handled, err := migrate.RunOnly(ctx, os.Args[1:], migrationOnlyDatabaseURLEnv, migrations.Up)
-	if err != nil {
-		slog.Error("Notification Service migration failed", "error", err)
-		os.Exit(1)
-	}
-	if handled {
-		return
-	}
-	c, err := loadConfig()
-	if err != nil {
-		slog.Error("invalid Notification Service configuration", "error", err)
-		os.Exit(2)
-	}
-	shutdownTracing, err := observability.Init(ctx, "notification-service")
-	if err != nil {
-		slog.Error("Notification Service tracing setup failed", "error", err)
-		os.Exit(1)
-	}
-	err = run(ctx, c)
-	shutdownTracing()
-	if err != nil && !errors.Is(err, context.Canceled) {
-		slog.Error("Notification Service stopped", "error", err)
-		os.Exit(1)
-	}
+	servicecmd.Command[config]{
+		Name: "Notification Service", TelemetryName: "notification-service",
+		DatabaseURLEnv: databaseURLSecretEnv, Up: migrations.Up,
+		Load: loadConfig, Run: run,
+	}.Main()
 }

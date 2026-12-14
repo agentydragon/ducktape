@@ -37,6 +37,25 @@ boundary for an unbundled static graph exercised through its public entry.
 
 The source-file column counts JS, JSX, and TypeScript files (including TSX) in the listed release paths. It excludes declaration files, tests (including colocated `*.test.*`, `*.spec.*`, and `packages/utils/test-utils.ts`), mocks, snapshots, and benchmarks. These counts describe the upstream source tree. Tree-shaking and entry-point selection can omit some of those files from a particular bundle.
 
+## Strict checks on complete bundles
+
+All three tests passed in the [joint run](https://app.buildbuddy.io/invocation/80fa7160-9e84-4b28-b57c-87f8b55bd336).
+To repeat it:
+
+```sh
+p=//devinfra/js/debundle/lean/integration/library_splits
+bbr test --nocache_test_results --test_output=all \
+  "$p:operations_semver_test" "$p:operations_d3_shape_test" "$p:acorn_strict_layout_test"
+```
+
+The tests run the complete move requests through Operations, require certified
+startup and exercise the emitted entry against the original. They parse a snippet
+with [Acorn](acorn_strict_layout_test.mjs), check ranges with
+[SemVer](operations_ladder/semver.mjs), and draw a line with
+[D3 Shape](operations_ladder/d3_shape.mjs) using both authored and source-map
+derived moves. They report module counts. Use the [ownership audit](SOURCE_OWNERSHIP.md)
+for layout measurements. The results below are historical checkpoints.
+
 ## Operations CLI on two full package entries
 
 ### Before top-level `var` support
@@ -125,8 +144,8 @@ move request. No initializer or declaration kind changes.
 | semver units 0–2, the bundler helpers and constants wrapper | `export { require_constants };`     | 1,510 bytes |     2 |             3 |           299 ms | 283–395 ms |
 
 Using the same 12-run timing procedure above, all 24 splits succeeded. Node
-compared the full Unicode table with the original and verified that entry and
-worker shared one array. For semver, the emitted wrapper returned the same
+compared the full Unicode table with the original and verified that the entry
+and the extracted module shared one array. For semver, the emitted wrapper returned the same
 constants as the original and returned the same object on repeated calls.
 
 ### Full semver split
@@ -138,11 +157,6 @@ bundler runtime. Units 2–4 recover [`internal/constants.js`](https://github.co
 and [`internal/re.js`](https://github.com/npm/node-semver/blob/b37b033b585ad5e575afeccadb426ea41bc6cea4/internal/re.js).
 The regex module imports the other two. Moving it first would exchange the
 initialization calls at units 3 and 4, which the checker refuses.
-
-The [Node test](operations_ladder/semver_test.mjs) checks the package's public
-keys, range matching, and coercion on either side of the component length
-limit shared by constants and regex. It also checks that the emitted modules
-and public API share the constants and regex objects.
 
 The complete 70,852-byte input accepted both layouts at `d73adf069e`.
 All 24 timed runs passed the Node checks. Measurements use the same host and
@@ -158,7 +172,7 @@ All 24 timed runs passed the Node checks. Measurements use the same host and
 The [48-move request](operations_ladder/semver.json) places each bundled upstream file
 in its own module at the corresponding `.mjs` path, including `index.mjs`.
 Two generated helpers go into `runtime.mjs`. The public `entry.mjs` imports the
-workers in evaluation order and calls `require_index()` once for its default
+modules in evaluation order and calls `require_index()` once for its default
 export. The output keeps esbuild's CommonJS wrappers. The published package
 also contains `bin/semver.js`, `classes/index.js`, and `preload.js`, which the
 bundler never includes in this entry.
@@ -168,18 +182,6 @@ wrappers. Move both units into `classes/comparator.mjs` first, then move the
 range unit from there into `classes/range.mjs`. Both intermediate moves preserve
 the public entry's exports. Keeping a side-effect import when the last named
 reference moves preserves the registration order.
-
-The [Node test](operations_ladder/semver.mjs) obtains the expected upstream paths
-from esbuild's input metafile. It compares the full declaration syntax of each
-emitted wrapper with the bundle's wrapper for that path, as well as the helpers
-and entry call. It also exercises the Range–Comparator cycle and checks that
-the public API exposes the class objects from the reconstructed files.
-
-Both SemVer recipes require certified startup. The full replay checks all
-48 moves at `all-outcomes`, coverage of every move, normal reference startup
-over 50 units and the candidate certificate. The test loads only the entry
-in each fresh Node VM context. It compares the bytes reached by imports and
-uses those same module instances for the binding identity checks.
 
 The contexts start with standard ECMAScript intrinsics, native
 `Object.freeze` and no `process` binding. The CLI receives these assumptions
@@ -215,18 +217,6 @@ The dependency's `src/index.js` only re-exports `path` and contributes no
 statement to the bundle. The split retains the bundle's internal binding names
 and generates imports and exports between the recovered files.
 
-The [Node test](operations_ladder/d3_shape.mjs) checks the output paths
-against upstream and compares each file's statement syntax with the original
-bundle. Its consumers compare the split and unsplit public APIs on curves,
-symbols, arcs, links, and stacks. A drawing context also checks the receiver,
-arguments, and order of the calls made by a basis curve.
-
-The replay requires certified startup under the ECMAScript host promise.
-It checks all 52 moves at `all-outcomes`, normal reference execution of the
-151 units and the candidate's normal certificate. The reference realm
-supplies `Math.atan2`, `cos`, `sin` and `sqrt` by identity. Those member
-reads do not become stability assumptions for the move proof.
-
 The earlier CLI run took **1,407 ms median** (1,264–1,994 ms over 12 runs)
 on the same Ryzen 9 9950X3D using the timing procedure above. Each invocation
 read the bundle, checked the moves, and published all 53 modules to a fresh
@@ -242,7 +232,6 @@ bb run "$p:operations_ladder" -- "$PWD/d3-ladder-output" d3-shape
 
 | Input                                                                                  | Operations CLI result                                                                                                                                                                                                                    |
 | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Published font-subsetting entry, `dist/prod/subset-shared.chunk.js`                    | Seven moves recovered all seven TypeScript implementation files bundled into its shared chunk. The four original graph files keep their names.                                                                                           |
 | Published editor entry, `dist/prod/index.js`                                           | Moving the four declarations from `editor-jotai.ts` produced no files. Static graph discovery reached the bare import from `react` and requires a relative module request.                                                               |
 | [Ducktape browser demo](../../../excalidraw/app/main.js) bundling the published editor | Moving the renderer's `strokeEllipseWithRotation` helper (unit 1486) produced no files. The graph checker refused the 802,981-byte entry because it contains dynamic imports or `import.meta`. The first metadata use occurs in unit 23. |
 
@@ -251,34 +240,6 @@ browser workload and compare recovered paths against v0.18.1 upstream source.
 The [browser demo replay](https://github.com/agentydragon/ducktape/pull/21029)
 checks the unchanged nine-module static graph. Its first metadata expression
 is `import.meta.env`; the selected renderer helper contains no metadata read.
-
-### Font subsetting
-
-The four-file production graph is 1,827,315 bytes. Its largest chunk holds
-two embedded Wasm binaries, their bindings and lazy loaders, and the shared
-subsetting API. The [move list](../excalidraw/font_subset_operations.json)
-places all 19 declarations under their original `subset/` paths.
-Excalidraw publishes a source map for the development build. All seven embedded
-TypeScript sources match the v0.18.1 source tree byte for byte. The placement
-test aligns the two pinned builds by declaration order, kind, and references
-to module bindings, then checks the emitted syntax against the production
-declarations at each destination.
-
-The [Node consumer](../excalidraw/operations_font_subset.mjs) runs the
-real WOFF2 and HarfBuzz Wasm code on the package's 20,232-byte Assistant font.
-The split and original produce identical bytes for two different glyph sets.
-The subset for A and B is 980 bytes. The Node host supplies `window` and
-`document.currentScript` to select the bindings' browser branch.
-
-The font CLI run took **1.98 s median** (1.13–8.15 s over 12 fresh runs)
-on a Ryzen 9 9950X3D after one warm-up. Timing covers the CLI through
-publication and excludes the Node and placement checks. To run those checks
-and keep the verified files, supply a fresh output path:
-
-```sh
-p=//devinfra/js/debundle/lean/integration/excalidraw
-bb run "$p:operations_font_subset" -- "$PWD/excalidraw-font-output"
-```
 
 ## Historical placement results
 

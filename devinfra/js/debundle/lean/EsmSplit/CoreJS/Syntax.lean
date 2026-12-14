@@ -8,11 +8,11 @@ public import EsmSplit.CoreJS.JSString
 # CoreJS: the syntax of a core fragment of JavaScript
 
 Strict-mode module code: closures, objects with prototypes and accessors, base and derived classes, exceptions.
-`model/to_core.mjs` produces these trees from acorn's ESTree and refuses the rest of the language.
+[`FromESTree.lean`](FromESTree.lean) produces these trees from the annotated ESTree and refuses the rest of the language.
 What the front end rewrites, so that one construct here has one rule:
 
 - `while (c) s` is `for (; c; ) s`;
-- a template literal and `String(e)` are `+` over strings and `UnOp.toString`;
+- a template literal is `+` over strings and `UnOp.toString`; `String(e)` is `UnOp.string`;
 - `o.k` is `o["k"]`, and a declaration list is one declaration per name;
 - `try … catch … finally` is a `tryCatch` inside a `tryFinally`;
 - an assignment to a name that an `import` binds has the target `Target.frozen`: which declaration a name means is
@@ -64,6 +64,9 @@ inductive UnOp where
   | typeof
   | void
   | toString
+  /-- `String(value)` (ECMA-262 § 22.1.1.1): `ToString`, except that a symbol gives
+  `SymbolDescriptiveString` instead of throwing. -/
+  | string
   deriving DecidableEq, Repr
 
 inductive BinOp where
@@ -78,6 +81,8 @@ inductive BinOp where
   | shl
   | shr
   | ushr
+  /-- `**`. -/
+  | exp
   | eq
   | ne
   | strictEq
@@ -106,9 +111,10 @@ inductive RegExpGetter where
   | flag (letter : Char)
   deriving DecidableEq, Repr
 
-/-- The modeled well-known symbols, including explicit resource management's `dispose` and `asyncDispose`.
-A symbol joins only when every modeled operation that consults it does so; `Symbol.species` would
-need the Array and Promise methods to honor it. -/
+/-- The well-known symbols, including explicit resource management's `dispose` and `asyncDispose`.
+A symbol is honored (`all`) only when every modeled operation that consults it does so. The rest exist
+because intrinsics hold them (`Symbol.species`, `Array.prototype[Symbol.unscopables]`), but no program can
+use one as a key (`toKey`): `Symbol.species` would need the Array and Promise methods to honor it. -/
 inductive WellKnownSymbol where
   | iterator
   | asyncIterator
@@ -121,8 +127,13 @@ inductive WellKnownSymbol where
   | isConcatSpreadable
   | dispose
   | asyncDispose
+  | species
+  | unscopables
+  | matchAll
+  | search
   deriving DecidableEq, Hashable, Repr
 
+/-- The honored symbols. -/
 def WellKnownSymbol.all : List WellKnownSymbol :=
   [.iterator, .asyncIterator, .replace, .matchSymbol, .toStringTag, .hasInstance, .toPrimitive, .split, .isConcatSpreadable,
     .dispose, .asyncDispose]
@@ -139,6 +150,17 @@ def WellKnownSymbol.member : WellKnownSymbol → String
   | .isConcatSpreadable => "isConcatSpreadable"
   | .dispose => "dispose"
   | .asyncDispose => "asyncDispose"
+  | .species => "species"
+  | .unscopables => "unscopables"
+  | .matchAll => "matchAll"
+  | .search => "search"
+
+def WellKnownSymbol.honored (sym : WellKnownSymbol) : Bool :=
+  WellKnownSymbol.all.contains sym
+
+/-- Every well-known symbol, by its `Symbol` member name, honored or not. -/
+def WellKnownSymbol.ofSpecMember? (member : String) : Option WellKnownSymbol :=
+  (WellKnownSymbol.all ++ ([.species, .unscopables, .matchAll, .search] : List WellKnownSymbol)).find? (·.member == member)
 
 def WellKnownSymbol.description (sym : WellKnownSymbol) : String :=
   "Symbol." ++ sym.member
@@ -165,8 +187,18 @@ inductive PrivateOp where
   | has
   deriving DecidableEq, Repr
 
+/-- Where an `await` statement at the top level of an async function body puts the awaited value when the
+function resumes: nowhere (`await e;`), an assignment (`x = await e`) or a declaration (`const x = await e`). -/
+inductive AwaitTarget where
+  | discard
+  | assign (x : Name)
+  | declare (kind : DeclKind) (x : Name)
+  deriving DecidableEq, Repr
+
 /-- Primitive operations and opaque ambient references used by the interpreter. -/
 inductive Prim where
+  /-- A BigInt literal. -/
+  | bigint (n : Int)
   | regExpGet (getter : RegExpGetter)
   | globalTypeof (binding : String)
   | valueTypeof
@@ -221,15 +253,27 @@ inductive Prim where
   | dynamicImport (target : String)
   | mapValues
   | mapIteratorNext
+  | arrayValues
+  | arrayIteratorNext
   /-- Allocate an intrinsic Promise before invoking its executor. -/
   | allocatePromise
   | isPromise
   /-- Settle a pending Promise once. Object-valued resolutions require thenable semantics. -/
   | settlePromise (reject : Bool)
+  /-- `Promise.prototype.then`'s PerformPromiseThen: arguments are the promise, the two handlers, and the derived
+  promise's capability (promise, resolve, reject). Non-callable handlers become empty. -/
+  | performPromiseThen
   /-- A literal request the loader model cannot continue. With no `importer`, a native browser's
   empty import map guarantees rejection independently of the referrer. Both cases stop modeling
   at the call, before promise resolution or reactions. -/
   | unresolvedImport (importer : Option String) (specifier : String)
+  /-- An `await` statement of an async function body: its one argument reads the awaited value, which a
+  statement before it computed. Only the async function's own body runner (`runAsyncBody`) suspends here;
+  evaluating it anywhere else stops. -/
+  | await (target : AwaitTarget)
+  /-- An `await` expression anywhere else in an async function body, on its one argument. Only a machine that
+  suspends (`Machine.lean`) pauses here; evaluating it anywhere else stops. -/
+  | awaitValue
   deriving DecidableEq, Repr
 
 /-- `normal` can be called and constructed, `methods and arrows only called, `classCtor` only constructed. -/
@@ -281,6 +325,17 @@ inductive ChainStep (α : Type) where
   | get (key : α)
   | call (args : List α)
   | boundary
+
+/-- What calling deferred code (`Func.opaque`) does. -/
+inductive Invocation where
+  /-- The world runs it, given the callee, receiver and raw arguments. -/
+  | world
+  /-- Evaluation stops for `reason`. -/
+  | refused (reason : String)
+  /-- A generator whose parameters are plain identifiers, so binding them runs no code: the call makes a
+  generator object suspended at its start (GeneratorStart, ECMA-262 § 27.5.3.1). Resuming it stops. -/
+  | suspended
+  deriving DecidableEq, Repr
 
 mutual
 inductive Expr where
@@ -362,20 +417,22 @@ inductive ClassMember where
 /-- `self`: a named function expression, whose body sees its own name. -/
 inductive Func where
   | mk (name : DisplayName) (kind : FuncKind) (self : Bool) (params : List Name) (body : List Stmt)
+    (site : Option (Nat × Nat) := none)
     /-- Raw argument slots and the observable arity. The body starts by initializing
   the named parameters in a lexical scope around the original function body. -/
   |
   withDefaults (name : DisplayName) (kind : FuncKind) (self : Bool) (params : List Name) (arity : Nat)
     (body : List Stmt)
+    (site : Option (Nat × Nat) := none)
   |
   withRest (name : DisplayName) (kind : FuncKind) (self : Bool) (fixed : List Name) (rest : Name)
     (body : List Stmt)
-    /-- Deferred code: creation captures `free` cells. Invocation either refuses for the given
-  reason or gives the world the callee, receiver and raw arguments. `code` is the containing
-  source unit's stable ID; `part` identifies a lexical function within it. -/
+    (site : Option (Nat × Nat) := none)
+    /-- Deferred code: creation captures `free` cells, and `invocation` says what a call does. `code` is the
+  containing source unit's stable ID; `part` identifies a lexical function within it. -/
   |
   opaque (name : DisplayName) (kind : FuncKind) (self : Bool) (length code part : Nat) (free : List Name)
-    (refusal : Option String)
+    (invocation : Invocation)
 /-- A binding pattern initializes cells in its enclosing scope. Object properties
 evaluate their keys and bind their values from left to right. -/
 inductive BindingPattern where
@@ -425,6 +482,13 @@ def opaqueNames (decls : List (Name × DeclKind)) (funs : List OpaqueHoist) (fre
     List Name :=
   decls.map (·.1) ++ (funs.map (·.1) ++ free)
 
+/-- Original unit and lexical callable ordinal, when linked from a ranged ordinary
+function. This identifies the syntax, not an allocation or a source string.
+Deferred invocation IDs may use fallback numbering and are deliberately separate. -/
+def Func.sourceSite : Func → Option (Nat × Nat)
+  | .mk _ _ _ _ _ site | .withDefaults _ _ _ _ _ _ site | .withRest _ _ _ _ _ _ site => site
+  | .opaque .. => none
+
 def Func.display : Func → DisplayName
   | .mk n .. | .withDefaults n .. | .withRest n .. | .opaque n .. => n
 
@@ -440,23 +504,23 @@ def Func.self : Func → Bool
 
 /-- Modeled parameter bindings; an opaque invocation receives raw arguments instead. -/
 def Func.params : Func → List Name
-  | .mk _ _ _ ps _ | .withDefaults _ _ _ ps _ _ => ps
-  | .withRest _ _ _ fixed rest _ => fixed ++ [rest]
+  | .mk _ _ _ ps _ _ | .withDefaults _ _ _ ps _ _ _ => ps
+  | .withRest _ _ _ fixed rest _ _ => fixed ++ [rest]
   | .opaque .. => []
 
 def Func.length : Func → Nat
-  | .mk _ _ _ ps _ => ps.length
-  | .withDefaults _ _ _ _ arity _ => arity
-  | .withRest _ _ _ fixed _ _ => fixed.length
+  | .mk _ _ _ ps _ _ => ps.length
+  | .withDefaults _ _ _ _ arity _ _ => arity
+  | .withRest _ _ _ fixed _ _ _ => fixed.length
   | .opaque _ _ _ n .. => n
 
 /-- Modeled statements; opaque functions dispatch to the world before this accessor is used. -/
 def Func.body : Func → List Stmt
-  | .mk _ _ _ _ b | .withDefaults _ _ _ _ _ b | .withRest _ _ _ _ _ b => b
+  | .mk _ _ _ _ b _ | .withDefaults _ _ _ _ _ b _ | .withRest _ _ _ _ _ b _ => b
   | .opaque .. => []
 
-def Func.opaqueBody : Func → Option (Nat × Nat × List Name × Option String)
-  | .opaque _ _ _ _ code part free refusal => some (code, part, free, refusal)
+def Func.opaqueBody : Func → Option (Nat × Nat × List Name × Invocation)
+  | .opaque _ _ _ _ code part free invocation => some (code, part, free, invocation)
   | .mk .. | .withDefaults .. | .withRest .. => none
 
 /-! ## Modules -/
@@ -527,6 +591,7 @@ def Stmt.varNames : Stmt → List Name
   | .tryCatch body _ handler => body.varNames ++ handler.varNames
   | .tryFinally body finalizer => body.varNames ++ finalizer.varNames
   | .opaque _ decls _ _ _ => decls.filterMap fun (x, kind) => if kind == .var then some x else none
+  | .expr (.prim (.await (.declare .var x)) _) => [x]
   | _ => []
 def varNamesOf : List Stmt → List Name
   | [] => []
@@ -541,6 +606,8 @@ def lexDecls (ss : List Stmt) : List (Name × Bool) :=
     | .bind .let_ pattern _ => pattern.names.map (·, true)
     | .bind .const pattern _ => pattern.names.map (·, false)
     | .funDecl f => [(f.name, true)]
+    | .expr (.prim (.await (.declare .let_ x)) _) => [(x, true)]
+    | .expr (.prim (.await (.declare .const x)) _) => [(x, false)]
     | _ => []
 
 /-- The function declarations of a statement list: bound and initialized when the scope is entered. -/
@@ -645,11 +712,11 @@ def freeSuperArgs : SuperCall → List Name
 /-- The prefix, super arguments and remaining body share the constructor's scope.
 The forwarding form checks the fresh arguments object's intrinsic iterator. -/
 def derivedCtorFree : Option (List Stmt × SuperCall × Func) → List Name
-  | some (before, args, .mk _ _ _ params body) |
-    some (before, args, .withDefaults _ _ _ params _ body) =>
+  | some (before, args, .mk _ _ _ params body _) |
+    some (before, args, .withDefaults _ _ _ params _ body _) =>
     freeFunctionNames ("arguments" :: derivedReceiverName :: newTargetName :: params)
       (before ++ body) (freeStmts before ++ freeSuperArgs args ++ freeStmts body)
-  | some (before, args, .withRest _ _ _ fixed rest body) =>
+  | some (before, args, .withRest _ _ _ fixed rest body _) =>
     freeFunctionNames ("arguments" :: derivedReceiverName :: newTargetName :: fixed ++ [rest])
       (before ++ body) (freeStmts before ++ freeSuperArgs args ++ freeStmts body)
   | some (before, args, .opaque ..) =>
@@ -658,10 +725,10 @@ def derivedCtorFree : Option (List Stmt × SuperCall × Func) → List Name
 /-- The names of the scope around a function that its code can mean. -/
 def Func.free : Func → List Name
   | .opaque name _ self _ _ _ free _ => free.filter fun x => !(self && x == name.spelling)
-  | .mk name kind self params body | .withDefaults name kind self params _ body =>
+  | .mk name kind self params body _ | .withDefaults name kind self params _ body _ =>
     freeFunctionNames (if self then name.spelling :: params else params) body
       ((freeStmts body).filter fun x => kind.isArrow || (x != newTargetName && x != "arguments"))
-  | .withRest name kind self fixed rest body =>
+  | .withRest name kind self fixed rest body _ =>
     freeFunctionNames ((if self then name.spelling :: fixed else fixed) ++ [rest]) body
       ((freeStmts body).filter fun x => kind.isArrow || (x != newTargetName && x != "arguments"))
 def BindingPattern.free : BindingPattern → List Name

@@ -90,11 +90,7 @@ async def failed_bridge_state(
 async def _create(http: httpx.AsyncClient, spec: session_pb2.SessionSpec, sandbox: SandboxCluster) -> UUID:
     """Create a Session through the app, then wait for App metadata and History projection."""
     session = await Client(http).create_session(
-        sandbox.name,
-        uuid4(),
-        sandbox_uid=sandbox.uid,
-        identity_name=sandbox.execution_identity_name,
-        overrides=MessageToDict(spec),
+        uuid4(), sandbox_uid=sandbox.uid, identity_uid=sandbox.execution_identity_uid, overrides=MessageToDict(spec)
     )
     thread_id = UUID(session.session_id)
     async for attempt in AsyncRetrying(
@@ -278,7 +274,12 @@ async def _open_thread_with_seed(
     return thread_id
 
 
-@pytest.mark.parametrize("stop_mode", ["interrupt", "shutdown", "kill"])
+# Interrupt keeps the runner alive, shutdown restarts it, and kill loses the harness
+# without a clean turn completion. Exercise each at all three persistence boundaries.
+recovery_modes = pytest.mark.parametrize("stop_mode", ["interrupt", "shutdown", "kill"])
+
+
+@recovery_modes
 async def test_stream_recovery_reports_the_content_the_model_receives(
     http: httpx.AsyncClient,
     sandbox: SandboxCluster,
@@ -428,7 +429,7 @@ async def _wait_for_conversation_reconciliation(
     )
 
 
-@pytest.mark.parametrize("stop_mode", ["interrupt", "shutdown", "kill"])
+@recovery_modes
 async def test_tool_recovery_reports_context_without_repeating_side_effects(
     http: httpx.AsyncClient,
     sandbox: SandboxCluster,
@@ -514,7 +515,6 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
     # interrupted command. Preserve the observed output without presenting it as retained.
     if not codex and recovered_output and recovered.item.recovery != event_pb2.RECOVERY_DISPOSITION_ABSENT:
         assert any(output.contains(recovered_output) for output in request.tool_outputs)
-    assert marker.read_text().splitlines() == [token]
     await model.reply(request, Text("TOOL_RECOVERY_DONE"))
     await _stored_events(
         http,
@@ -527,7 +527,7 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
     assert marker.read_text().splitlines() == [token]
 
 
-@pytest.mark.parametrize("stop_mode", ["interrupt", "shutdown", "kill"])
+@recovery_modes
 async def test_resume_after_tool_completion_preserves_the_result_and_does_not_repeat_it(
     http: httpx.AsyncClient,
     sandbox: SandboxCluster,

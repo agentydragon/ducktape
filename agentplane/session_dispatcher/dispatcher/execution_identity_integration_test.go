@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -85,8 +86,8 @@ func serveIdentitySVIDsWithPolicy(
 		t.Fatal(err)
 	}
 	serverTLS.NextProtos = []string{"h2"}
-	queueStore := testStore(t, 10)
-	hub := testWatchHub(t, queueStore)
+	queueStore, databaseURL := testStoreWithURL(t, 10)
+	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	service := &Service{
 		Store:     queueStore,
 		Sandboxes: inventory, EnvironmentRules: rules, PolicyReady: policyReady, Hub: hub, WatchLease: 10 * time.Second,
@@ -110,11 +111,7 @@ func serveIdentitySVIDsWithPolicy(
 		if err != nil {
 			t.Fatal(err)
 		}
-		connection, err := grpc.NewClient(serverAddr, grpc.WithTransportCredentials(credentials.NewTLS(clientTLS)), grpc.WithNoProxy())
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = connection.Close() })
+		connection := grpcserver.NewClient(t, serverAddr, grpc.WithTransportCredentials(credentials.NewTLS(clientTLS)), grpc.WithNoProxy())
 		return dispatcherpb.NewSessionDispatcherClient(connection)
 	}
 	return queueStore, dial
@@ -122,11 +119,11 @@ func serveIdentitySVIDsWithPolicy(
 
 func TestSessionExecutesAsTheIdentityItsSandboxNamedAtCreation(t *testing.T) {
 	ctx := context.Background()
-	queueStore := testStore(t, 10)
+	queueStore, databaseURL := testStoreWithURL(t, 10)
 	named := &identitypb.Identity{Name: "named-identity", Uid: "00000000-0000-4000-8000-0000000090a1"}
 	snapshot := SandboxSnapshot{Name: caller.Name, Namespace: caller.Namespace, UID: identitySandboxUID}
 	inventory := &authorityInventory{sandbox: snapshot, identity: named}
-	hub := testWatchHub(t, queueStore)
+	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	client := authorityClients(t, queueStore, inventory, hub).component
 	open := func() string {
 		sessionID := uuid.NewString()

@@ -1,4 +1,4 @@
-"""SeaweedFS replication and S3 gateway PrometheusRules.
+"""SeaweedFS maintenance, replication and S3 gateway PrometheusRules.
 
 The seaweedfs-operator generates and owns ServiceMonitors for the Seaweed CR's components
 (including its internal S3 gateway) from `metricsPort` fields. Change those ports in
@@ -14,7 +14,7 @@ from python.runfiles import Runfiles
 
 from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
 from cluster.cdk8s.seaweedfs import namespace, public_s3
-from cluster.cdk8s.seaweedfs.endpoints import S3
+from cluster.cdk8s.seaweedfs.endpoints import FILER_LOG_PURGE, S3
 
 NAME = "seaweedfs-monitoring"
 _PROMQL_DIR = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/seaweedfs"
@@ -125,12 +125,33 @@ _S3_GATEWAY_METRICS_MISSING = [
 
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
+    purge_job = f'namespace="{namespace.NAME}",cronjob="{FILER_LOG_PURGE}"'
     PrometheusRule(
         chart,
         "seaweedfs-replication",
         metadata=ApiObjectMetadata(name="replication", namespace=namespace.NAME),
         spec=PrometheusRuleSpec(
             groups=[
+                group(
+                    "seaweedfs-maintenance",
+                    [
+                        Rule.alert(
+                            "SeaweedFSFilerLogPurgeOverdue",
+                            # Allow a new CronJob its first scheduled run. A missing CronJob
+                            # must still alert even when neither metric exists.
+                            f"time() - (max(kube_cronjob_status_last_successful_time{{{purge_job}}}) "
+                            f"or max(kube_cronjob_created{{{purge_job}}}) or vector(0)) > 36 * 3600",
+                            for_="1h",
+                            labels={"severity": "warning"},
+                            summary="SeaweedFS filer log retention is overdue",
+                            description=(
+                                f"Check the {FILER_LOG_PURGE} AdminScript, CronJob and Job logs in {namespace.NAME}. "
+                                "Verify filer connectivity and inspect /topics/.system/log before retrying. "
+                                "See cluster/docs/runbooks/seaweedfs_filer_logs.md."
+                            ),
+                        )
+                    ],
+                ),
                 group(
                     "seaweedfs-replication",
                     [
@@ -162,7 +183,7 @@ def chart(app: App) -> Chart:
                             ),
                         )
                     ],
-                )
+                ),
             ]
         ),
     )

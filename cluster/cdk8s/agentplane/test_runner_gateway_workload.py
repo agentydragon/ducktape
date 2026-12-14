@@ -163,6 +163,21 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
     assert history["reader_service_callers"] == [ACTIONS_URI, APP_URI]
 
 
+def test_subscription_rollout_keeps_announcement_separate(scratch_app: App) -> None:
+    with pytest.raises(ValueError, match="subscription notice"):
+        replace(staging.ENV, subscription_rollout="providers", subscription_cutover_before="2026-01-01T00:00:00Z")
+    env = replace(staging.ENV, subscription_rollout="providers")
+    chart = runner_gateway_workload.serving_chart(scratch_app, env=env)
+    config = one(
+        node
+        for node in chart.node.find_all()
+        if isinstance(node, ConfigMap) and node.name == f"{runner_gateway.NAME}-settings"
+    )
+    settings = yaml.safe_load(config.data["settings.yaml"])
+    assert settings["subscription_limits"] == {"active_per_session": 64, "sessions_per_identity": 64}
+    assert "subscription_cutover_before" not in settings
+
+
 @pytest.mark.parametrize("service_profile", [False, True])
 def test_dispatcher_component_role_for_a_service_profile(scratch_app: App, service_profile: bool) -> None:
     env = replace(

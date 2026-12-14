@@ -61,10 +61,5 @@ func Serve(t *testing.T, methods auth.Methods, register func(*grpc.Server)) *grp
 	server := grpc.NewServer(methods.ServerOptions(0)...)
 	register(server)
 	address := grpcserver.Serve(t, server)
-	connection, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = connection.Close() })
-	return connection
+	return grpcserver.NewClient(t, address, grpc.WithTransportCredentials(insecure.NewCredentials()))
 }

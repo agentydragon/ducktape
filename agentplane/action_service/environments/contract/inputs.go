@@ -16,8 +16,8 @@ const (
 )
 
 type TargetRef struct {
-	Namespace string `json:"namespace" jsonschema:"minLength=1,maxLength=63,pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"`
-	Name      string `json:"name" jsonschema:"minLength=1,maxLength=253"`
+	Namespace string `json:"namespace,omitempty" jsonschema:"minLength=1,maxLength=63,pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"`
+	Name      string `json:"name,omitempty" jsonschema:"minLength=1,maxLength=253"`
 	UID       string `json:"uid" jsonschema_description:"The exact Kubernetes Sandbox UID returned by environments__list or environments__get." jsonschema:"minLength=1"`
 }
 
@@ -51,12 +51,12 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 		return Inputs{}, err
 	}
 	if inputs.GetEnvironment, err = catalog.NewServiceInput[GetEnvironmentArgs](patternBudget, ActionGetEnvironment,
-		"Refresh one exact Environment and its current Session configuration. Use the namespace, name and UID from `environments__list`; a same-name replacement is a different target. Environment Service checks access for the selected authority. A not-found reply can mean the target is absent, replaced, or outside that authority’s visibility.",
+		"Refresh one exact Environment and its current Session configuration. Use the UID from `environments__list`; a same-name replacement is a different target. Environment Service checks access for the selected authority. A not-found reply can mean the target is absent, replaced, or outside that authority’s visibility.",
 		"Get environment", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
 	if inputs.ResumeEnvironment, err = catalog.NewServiceInput[ResumeEnvironmentArgs](patternBudget, ActionResumeEnvironment,
-		"Request resume of one exact Environment. Environment Service checks current lifecycle authority for the selected profile. Copy the complete target, including its immutable UID, and opaque `resume_token` from a fresh `environments__get`; the token binds this request to the observed Sandbox UID and wake generation. The backend rechecks current policy and state. `RESUME_OUTCOME_REQUESTED` means desired running state was accepted, not that the environment is ready or that prior commands ran. Read the target again with `environments__get` before issuing new work. If the reply is uncertain, refresh the same target and use only a fresh descriptor's token for another explicit request; never replay earlier task input or invent a generation.",
+		"Request resume of one exact Environment. Environment Service checks current lifecycle authority for the selected profile. Copy the target UID and opaque `resume_token` from a fresh `environments__get`; the token binds this request to the observed Sandbox UID and wake generation. The backend rechecks current policy and state. `RESUME_OUTCOME_REQUESTED` means desired running state was accepted, not that the environment is ready or that prior commands ran. Read the target again with `environments__get` before issuing new work. If the reply is uncertain, refresh the same target and use only a fresh descriptor's token for another explicit request; never replay earlier task input or invent a generation.",
 		"Resume environment", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}

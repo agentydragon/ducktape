@@ -56,17 +56,6 @@ func parseSessionID(sessionID string) (uuid.UUID, error) {
 	return parsed, nil
 }
 
-// snapshot runs f on one read-only snapshot, so what it reads agrees: the fold commits a Session's checkpoint
-// with the rows it covers.
-func snapshot(ctx context.Context, db *sql.DB, f func(*sql.Tx) error) error {
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	return f(tx)
-}
-
 func (r *Reader) requireSession(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) error {
 	predicate, scopeArgs := r.sessionPredicate("h", 2)
 	args := append([]any{sessionID}, scopeArgs...)

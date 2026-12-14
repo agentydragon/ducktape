@@ -74,40 +74,42 @@ async def wait_for_execution_progress(
 
 
 async def wait_for_turn_status(
-    deployed: CentralStack, session_id: str, turn_id: str, status: event_pb2.TurnStatus
-) -> None:
+    deployed: CentralStack, session_id: str, turn_id: str, status: event_pb2.TurnStatus, *, timeout_s: float = 60
+) -> int:
+    """Return the terminal event cursor so History checks can wait for this exact turn."""
     with tracer.start_as_current_span("system_test.sampler.turn"):
         events = deployed.sampler_admin.FollowEvents(
-            sampler_admin_pb2.FollowEventsRequest(session_id=session_id, follow=True), timeout=60
+            sampler_admin_pb2.FollowEventsRequest(session_id=session_id, follow=True), timeout=timeout_s
         )
         try:
+            frame: sampler_admin_pb2.FollowEventsResponse
             async for frame in events:
                 event = frame.entry.event
                 if event.HasField("turn_completed") and event.turn_completed.turn_id == turn_id:
                     assert event.turn_completed.status == status, event.turn_completed
-                    return
-            raise TimeoutError(f"History ended before turn {turn_id} completed")
+                    return frame.entry.cursor
+            raise TimeoutError(f"Sampler stream ended before turn {turn_id} completed")
         finally:
             events.cancel()
 
 
-async def wait_for_folded_turn(deployed: CentralStack, session_id: str, command_id: str) -> None:
+async def wait_for_folded_turn(
+    deployed: CentralStack, session_id: str, command_id: str, *, turn_timeout_s: float = 60
+) -> None:
     """Require the user-facing History projection to include a completed sampler turn."""
-    stream = deployed.sampler_admin.FollowEvents(
-        sampler_admin_pb2.FollowEventsRequest(session_id=session_id, follow=True), timeout=10
+    cursor = await wait_for_turn_status(
+        deployed, session_id, command_id, event_pb2.TURN_STATUS_COMPLETED, timeout_s=turn_timeout_s
     )
-    terminal = None
-    try:
-        async for frame in stream:
-            event = frame.entry.event
-            if event.HasField("turn_completed") and event.turn_completed.turn_id == command_id:
-                terminal = frame.entry
-                break
-    finally:
-        stream.cancel()
-    assert terminal is not None, f"sampler has no terminal event for {command_id}"
-    assert terminal.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED, terminal.event.turn_completed
-    async with asyncio.timeout(60), aclosing(deployed.history.watch_session_summaries()) as changes:
+    summary = await wait_for_history_fold(deployed, session_id, cursor)
+    assert summary.last_turn_status == event_pb2.TURN_STATUS_COMPLETED
+    assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE, summary
+
+
+async def wait_for_history_fold(
+    deployed: CentralStack, session_id: str, cursor: int, *, timeout_s: float = 60
+) -> history_service_pb2.SessionSummary:
+    """Wait for History to project at least the given sampler cursor."""
+    async with asyncio.timeout(timeout_s), aclosing(deployed.history.watch_session_summaries()) as changes:
         async for _ in changes:
             try:
                 summary = await deployed.history.get_session_summary(session_id)
@@ -115,11 +117,10 @@ async def wait_for_folded_turn(deployed: CentralStack, session_id: str, command_
                 if error.code == grpc.StatusCode.NOT_FOUND:
                     continue
                 raise
-            if summary.folded_through >= terminal.cursor:
-                assert summary.last_turn_status == event_pb2.TURN_STATUS_COMPLETED
-                assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE, summary
-                return
-    raise TimeoutError(f"History did not fold completed turn {command_id} through cursor {terminal.cursor}")
+            assert summary.feed_status != history_service_pb2.FEED_STATUS_FAILED, summary
+            if summary.folded_through >= cursor:
+                return summary
+    raise TimeoutError(f"History watch ended before folding {session_id=} through {cursor=}")
 
 
 async def assert_single_command_settlement(deployed: CentralStack, session_id: str, *command_ids: str) -> None:

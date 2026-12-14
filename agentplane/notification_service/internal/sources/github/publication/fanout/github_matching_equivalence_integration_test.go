@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	githubfilters "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/filters"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
@@ -19,22 +20,15 @@ import (
 // subject-first matcher. Compare complete Delivery values so position order, IDs and compact facts
 // all stay the same.
 func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Delivery, error) {
-	if len(match.Filters) == 0 || len(match.Fences) == 0 {
-		return nil, errors.New("a GitHub match needs filters and fences")
-	}
-	var args argList
-	accessible := make([]string, len(match.Fences))
-	for i, fence := range match.Fences {
-		accessible[i] = fmt.Sprintf("(d.repository_id = %s AND d.installation_id = %s)",
-			args.add(fence.Key.RepositoryID), args.add(fence.Key.InstallationID))
-	}
+	var args githubfilters.Args
+	access := match.Fence.Key
 	selected := make([]string, len(match.Filters))
 	for i, filter := range match.Filters {
-		selected[i] = "(d.event = " + args.add(string(filter.Event))
+		selected[i] = "(d.event = " + args.Add(string(filter.Event))
 		if filter.Actions != nil {
 			actions := make([]string, len(filter.Actions))
 			for j, action := range filter.Actions {
-				actions[j] = args.add(action)
+				actions[j] = args.Add(action)
 			}
 			selected[i] += " AND d.action IN (" + strings.Join(actions, ", ") + ")"
 		}
@@ -52,29 +46,30 @@ func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Deli
 		}
 		selected[i] += ")"
 	}
-	ci := make([]string, len(model.CIEvents()))
-	for i, event := range model.CIEvents() {
-		ci[i] = args.add(string(event))
+	ciEvents := model.CIEvents()
+	ci := make([]string, len(ciEvents))
+	for i, event := range ciEvents {
+		ci[i] = args.Add(string(event))
 	}
-	repository, kind, key := args.add(match.Subject.RepositoryID), args.add(match.Subject.Kind), args.add(match.Subject.Key)
+	repository, kind, key := args.Add(match.Subject.RepositoryID), args.Add(match.Subject.Kind), args.Add(match.Subject.Key)
 	about := "(d.event IN (" + strings.Join(ci, ", ") + `) AND EXISTS (
 		SELECT 1 FROM github_subject_revision r
 		WHERE r.repository_id = ` + repository + ` AND r.kind = ` + kind + ` AND r.subject_key = ` + key + `
-			AND r.head_repository_id = d.repository_id AND r.sha = d.head_sha))`
+			AND r.sha = d.head_sha))`
 	if match.Subject.Kind != "commit" {
 		about = `EXISTS (
 		SELECT 1 FROM github_delivery_subject ds
 		WHERE ds.delivery_position = d.position AND ds.repository_id = ` + repository + ` AND ds.kind = ` + kind + `
 			AND ds.subject_key = ` + key + `) OR ` + about
 	}
-	subscription := args.add(match.SubscriptionID)
+	subscription := args.Add(match.SubscriptionID)
 	excludeNormalizedCommit := ""
 	if match.Subject.Kind == "pull_request" {
 		var excluded []string
-		if match.ObserveCheckRuns {
+		if match.Observations.CheckRuns {
 			excluded = append(excluded, `(d.commit_normalized AND d.event = 'check_run')`)
 		}
-		if match.ObserveCommitStatuses {
+		if match.Observations.CommitStatuses {
 			excluded = append(excluded, `(d.commit_normalized AND d.event = 'status')`)
 		}
 		if len(excluded) > 0 {
@@ -84,9 +79,9 @@ func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Deli
 	rows, err := c.db.QueryContext(ctx, `
 		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.fact
 		FROM github_delivery d
-		WHERE d.app_id = `+args.add(match.AppID)+`
+		WHERE d.app_id = `+args.Add(access.AppID)+`
 			AND d.fact <> 'null'::jsonb
-			AND (`+strings.Join(accessible, " OR ")+`)
+			AND d.repository_id = `+args.Add(access.RepositoryID)+` AND d.installation_id = `+args.Add(access.InstallationID)+`
 			AND (`+strings.Join(selected, " OR ")+`)
 			AND (`+about+`)
 			`+excludeNormalizedCommit+`
@@ -155,21 +150,17 @@ func TestSubjectFirstDeliveryPagesMatchDeliveryFirstQuery(t *testing.T) {
 		model.EventFilter{Event: model.EventCheckRun, Actions: []string{"completed"}},
 	)
 	sub := g.follow(t, source, "subject-first-parity")
-	g.addRevisions(t, sub.Subject,
-		model.HeadRevision{Repository: model.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA},
-		model.HeadRevision{Repository: fork, SHA: commitB},
-	)
+	g.addRevision(t, sub.Subject, commitA)
+
+	g.validate(t, secondBaseGrant)
+	g.validate(t, forkGrant)
 
 	match := Match{
 		SubscriptionID: sub.ID,
-		AppID:          g.app,
 		Subject:        sub.Subject,
 		Filters:        sub.Source.Filters(),
-		Fences: []githubstate.AccessFence{
-			g.validate(t, g.access()),
-			g.validate(t, secondBaseGrant),
-			g.validate(t, forkGrant),
-		},
+		Observations:   sub.Source.CommitObservationSelection(),
+		Fence:          g.validate(t, g.access()),
 	}
 
 	// A growing population of receipts unrelated to the subject exercises the query at scale without a
@@ -219,15 +210,18 @@ func TestSubjectFirstDeliveryPagesMatchDeliveryFirstQuery(t *testing.T) {
 		pageSizes = append(pageSizes, len(got))
 		all = append(all, got...)
 		for _, delivery := range got {
+			if delivery.Position == forkPosition || delivery.Position == secondGrantPosition {
+				t.Fatalf("matched receipt %d outside the bound repository or installation", delivery.Position)
+			}
 			postgres.Exec(t, g.db, `INSERT INTO github_subscription_delivery (subscription_id, delivery_position) VALUES ($1, $2)`,
 				sub.ID, delivery.Position)
 		}
 	}
-	if len(all) != DeliveryPageSize+7 {
-		t.Fatalf("matched %d deliveries, want %d", len(all), DeliveryPageSize+7)
+	if len(all) != DeliveryPageSize+5 {
+		t.Fatalf("matched %d deliveries, want %d", len(all), DeliveryPageSize+5)
 	}
-	requireEqual(t, pageSizes, []int{DeliveryPageSize, 7})
-	for _, position := range []int64{overlapPosition, forkPosition, secondGrantPosition, rawPosition, rawOpenedPosition} {
+	requireEqual(t, pageSizes, []int{DeliveryPageSize, 5})
+	for _, position := range []int64{overlapPosition, rawPosition, rawOpenedPosition} {
 		count := 0
 		for _, delivery := range all {
 			if delivery.Position == position {
@@ -243,9 +237,7 @@ func TestSubjectFirstDeliveryPagesMatchDeliveryFirstQuery(t *testing.T) {
 func TestSubjectFirstDeliveryPagesPreserveCommitObservationSuppression(t *testing.T) {
 	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(model.PullRequestSubject{Number: 7}), "subject-first-observations")
-	g.addRevisions(t, sub.Subject, model.HeadRevision{
-		Repository: model.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA,
-	})
+	g.addRevision(t, sub.Subject, commitA)
 	rawCheck := g.deliver(t, "check_run", withAction("completed"), atCommit(commitA), labelled("raw check"))
 	generatedCheck := g.deliver(t, "check_run", withAction("completed"), atCommit(commitA), labelled("generated check"))
 	postgres.Exec(t, g.db, `UPDATE github_delivery SET commit_normalized = true WHERE app_id = $1 AND delivery_id = $2`,
@@ -256,13 +248,11 @@ func TestSubjectFirstDeliveryPagesPreserveCommitObservationSuppression(t *testin
 		g.app, generatedStatus.DeliveryID)
 
 	match := Match{
-		SubscriptionID:        sub.ID,
-		AppID:                 g.app,
-		Subject:               sub.Subject,
-		Filters:               sub.Source.Filters(),
-		ObserveCheckRuns:      sub.Source.CheckRunObservationsSelected(),
-		ObserveCommitStatuses: sub.Source.CommitStatusObservationsSelected(),
-		Fences:                []githubstate.AccessFence{g.validate(t, g.access())},
+		SubscriptionID: sub.ID,
+		Subject:        sub.Subject,
+		Filters:        sub.Source.Filters(),
+		Observations:   sub.Source.CommitObservationSelection(),
+		Fence:          g.validate(t, g.access()),
 	}
 	want, err := deliveryFirstPage(t.Context(), g.coordinator, match)
 	if err != nil {

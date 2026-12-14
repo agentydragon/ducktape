@@ -38,7 +38,7 @@ def main : IO Unit := do
     constructWeakMap [input]
   let replacedIterator : M World.probe Val := do
     let input ← construct 30 (.host "%Array%") []
-    setProp (callFn 30) input (.wellKnownSymbol .iterator) .undef
+    setProp (callFn 30) input (.symbol (.wellKnown .iterator)) .undef
     constructWeakMap [input]
   match populated state, replacedAdder state, replacedIterator state with
   | .unknown (.model "WeakMap requires an empty Array iterable") _,

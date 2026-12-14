@@ -1,7 +1,12 @@
 package policyservice
 
 import (
+	"encoding/json"
+	"errors"
 	"testing"
+
+	"github.com/google/uuid"
+	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
@@ -19,13 +24,46 @@ func encodeSpec(t *testing.T, spec any, wire proto.Message) {
 	}
 }
 
-// SeedDatabasePolicyBinding creates a standing binding through the policy manager.
+// SeedDatabasePolicyBinding creates Identity bindings through the policy manager.
+// ServiceAccount fixtures represent persisted records from before Identity-only admission.
 func (f *Fixture) SeedDatabasePolicyBinding(t *testing.T, name string, spec policyapi.PolicyBindingSpec) {
 	t.Helper()
+	if spec.Subject.Identity == nil && spec.Subject.Namespace != "" && spec.Subject.Name != "" {
+		f.seedLegacyBinding(t, name, spec)
+		return
+	}
 	wire := &resourcepb.PolicyBindingSpec{}
 	encodeSpec(t, spec, wire)
 	if _, err := f.manager.CreatePolicyBinding(t.Context(), &policypb.CreatePolicyBindingRequest{Name: name, Spec: wire}); err != nil {
 		t.Fatalf("create PolicyBinding %q: %v", name, err)
+	}
+}
+
+// Reader tests still need pre-upgrade records until ServiceAccount readers retire.
+func (f *Fixture) seedLegacyBinding(t *testing.T, name string, spec policyapi.PolicyBindingSpec) {
+	t.Helper()
+	uid := uuid.New()
+	binding := &policyapi.PolicyBinding{Spec: *spec.DeepCopy()}
+	binding.Name, binding.Namespace, binding.UID, binding.Generation = name, f.namespace, types.UID(uid.String()), 1
+	err := f.records.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
+		for i, ref := range binding.Spec.PolicySetRefs {
+			if ref.UID != "" {
+				continue
+			}
+			set, err := tx.Policy(identitystore.Set, ref.Name)
+			if err != nil && !errors.Is(err, identitystore.ErrPolicyNotFound) {
+				return err
+			}
+			binding.Spec.PolicySetRefs[i].UID = set.UID.String()
+		}
+		data, err := json.Marshal(binding)
+		if err != nil {
+			return err
+		}
+		return tx.Insert(&identitystore.PolicyRecord{Kind: identitystore.Binding, Name: name, UID: uid, Object: data})
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -82,7 +120,7 @@ func (f *Fixture) ReportBindingCondition(t *testing.T, name string, condition *r
 	}
 }
 
-// SeedPolicies creates policy records through the manager. The objects are only
+// SeedPolicies creates policy records for reader tests. The objects are only
 // typed spec builders; nothing is sent to Kubernetes.
 func (f *Fixture) SeedPolicies(t *testing.T, objects ...interface{ GetName() string }) {
 	t.Helper()

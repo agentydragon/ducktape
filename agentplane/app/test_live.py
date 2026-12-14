@@ -52,9 +52,13 @@ async def seeded(namespace: SandboxNamespace, policy_controllers: PolicyControll
         await manager.create_policy_set(
             "github", {"rules": [{"type": "egress", "hosts": ["api.github.com"], "methods": ["GET"]}]}
         )
-        for name, account in (("runner-1-picked", "runner-1"), ("elsewhere", "shelved")):
+        for name, subject in (("runner-1-picked", runner), ("elsewhere", shelved)):
             await manager.create_policy_binding(
-                name, {"subject": {"namespace": namespace.name, "name": account}, "policySets": ["github"]}
+                name,
+                {
+                    "subject": {"identity": {"name": subject.identity.name, "uid": subject.identity.uid}},
+                    "policySetRefs": [{"name": "github"}],
+                },
             )
 
 

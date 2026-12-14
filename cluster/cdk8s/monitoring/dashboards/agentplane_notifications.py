@@ -8,16 +8,30 @@ _JOB = 'job="agentplane/notifications"'
 _GITHUB = "agentplane_notifications_github"
 _WEBHOOK = f"{_GITHUB}_webhook"
 _QUEUE = f"{_GITHUB}_receipt_queue"
+_PUBLICATION = f"{_QUEUE}_publication_seconds"
 _RECONCILIATION = "notification_github_subscription_reconciliation"
+_PR_API = f"{_GITHUB}_pr_"
+_PR_API_REQUESTS = f"{_PR_API}api_requests_total"
+_PR_API_RATE_LIMITS = f"{_PR_API}api_rate_limits_total"
+_PR_API_WAIT = f"{_PR_API}api_wait_seconds"
+_PR_REFRESH_OUTSTANDING = f"{_PR_API}refresh_outstanding"
+_PR_REFRESH_OLDEST_SUCCESS = f"{_PR_API}refresh_oldest_success_seconds"
+_PR_REFRESH_WITHOUT_SUCCESS = f"{_PR_API}refresh_without_success"
 _SHADOW = f"{_GITHUB}_shadow_pages_total"
 _ATTEMPTS = f"sum(increase({_WEBHOOK}_attempts_total{{{_JOB}}}[5m]))"
 _REFUSALS = f'sum(increase({_WEBHOOK}_failures_total{{{_JOB},reason=~"ingress_busy|admission_timeout"}}[5m]))'
 _LIFETIME = "Totals across reporting processes since each started. Counts can fall when replicas restart or retire."
 
 
-def _p95(metric: str, group: str = "") -> str:
+def _quantile(metric: str, group: str = "", *, percentile: int = 95) -> str:
     labels = f"le, {group}" if group else "le"
-    return f"histogram_quantile(0.95, sum by ({labels}) (rate({metric}_bucket{{{_JOB}}}[5m])))"
+    return f"histogram_quantile({percentile / 100}, sum by ({labels}) (rate({metric}_bucket{{{_JOB}}}[5m])))"
+
+
+def _slower_than(seconds: int) -> str:
+    # Prometheus normalizes integer bucket labels to floats in newer versions.
+    bucket = f'{_JOB},le=~"{seconds}([.]0)?"'
+    return f"sum(increase({_PUBLICATION}_count{{{_JOB}}}[5m])) - sum(increase({_PUBLICATION}_bucket{{{bucket}}}[5m]))"
 
 
 def _pages(*, candidate: bool, matched: bool) -> str:
@@ -30,7 +44,7 @@ def build_dashboard() -> dashboard.Dashboard:
     result = AgentplaneDashboard(
         "GitHub notifications",
         "agentplane-notifications",
-        "Follow GitHub deliveries through webhook admission, PostgreSQL, subscription wakeups and mailbox writes in staging.",
+        "Follow GitHub API budget decisions, refresh age, webhook admission, PostgreSQL, subscription wakeups and mailbox writes in staging.",
         "github",
         crosshair=True,
     )
@@ -53,7 +67,7 @@ def build_dashboard() -> dashboard.Dashboard:
     result.summary(
         3,
         "GitHub lock wait · p95",
-        _p95(f"{_GITHUB}_lock_wait_seconds"),
+        _quantile(f"{_GITHUB}_lock_wait_seconds"),
         "Five-minute wait for the shared GitHub advisory lock across all operations, including failed attempts.",
         unit="s",
     )
@@ -115,14 +129,14 @@ def build_dashboard() -> dashboard.Dashboard:
             f"{title} by operation · p95",
             "s",
             f"{description} Five-minute windows.",
-            (_p95(f"{_GITHUB}_lock_{metric}_seconds", "operation"), "{{operation}}"),
+            (_quantile(f"{_GITHUB}_lock_{metric}_seconds", "operation"), "{{operation}}"),
         )
     result.chart(
         6,
         "GitHub transaction phases · p95",
         "s",
         "Five-minute phase durations across operations. Wake includes publishing changes to subscriptions. Percentiles cannot be added.",
-        (_p95(f"{_GITHUB}_phase_seconds", "phase"), "{{phase}}"),
+        (_quantile(f"{_GITHUB}_phase_seconds", "phase"), "{{phase}}"),
     )
     result.chart(
         7,
@@ -169,9 +183,9 @@ def build_dashboard() -> dashboard.Dashboard:
         "s",
         "Five-minute percentiles. Start delay runs from the scheduled attempt to the start of a GitHub read. "
         "Oldest overdue measures the oldest claimable subscription across sources at claim time.",
-        (_p95(f"{_RECONCILIATION}_start_delay"), "Start delay"),
-        (_p95(f"{_RECONCILIATION}_duration"), "Processing"),
-        (_p95("agentplane_notifications_worker_oldest_overdue_seconds"), "Oldest overdue"),
+        (_quantile(f"{_RECONCILIATION}_start_delay"), "Start delay"),
+        (_quantile(f"{_RECONCILIATION}_duration"), "Processing"),
+        (_quantile("agentplane_notifications_worker_oldest_overdue_seconds"), "Oldest overdue"),
     )
     result.chart(
         14,
@@ -244,5 +258,75 @@ def build_dashboard() -> dashboard.Dashboard:
         "Estimated failed worker attempts across replicas. Repeated failures can refer to the same receipt. "
         "Check the Notification Service logs for 'GitHub receipt processing failed'.",
         (f"sum(increase({_QUEUE}_failures_total{{{_JOB}}}[5m]))", "Failed attempts"),
+    )
+    result.chart(
+        22,
+        "Receipt to publication",
+        "s",
+        "Five-minute percentiles from the stored receipt timestamp through successful queued publication, including retries. "
+        "Excludes subsequent mailbox delivery. Check queue head age for work still pending.",
+        *[(_quantile(_PUBLICATION, percentile=p), f"p{p}") for p in (50, 95, 99)],
+    )
+    result.chart(
+        23,
+        "Slow receipt publications · 5 min",
+        "short",
+        "Estimated counts of completed queued receipts above each threshold. A receipt over 30 seconds counts in all three lines.",
+        *[(_slower_than(seconds), f"Over {seconds} s") for seconds in (1, 10, 30)],
+    )
+    for decision_index, (outcome, label) in enumerate(
+        (
+            ("admitted", "Admitted requests"),
+            ("local_pacing", "Local pacing deferrals"),
+            ("github_backoff", "GitHub backoff deferrals"),
+        )
+    ):
+        for scope_index, (scope, scope_label) in enumerate((("app", "App"), ("installation", "Installation"))):
+            number = 24 + 2 * decision_index + scope_index
+            result.chart(
+                number,
+                f"Pull request API · {label} · {scope_label}",
+                "reqps",
+                f"Five-minute {label.lower()} rates for the {scope_label.lower()} scope, summed across replicas by resource.",
+                (
+                    f'sum by (resource) (rate({_PR_API_REQUESTS}{{{_JOB},scope="{scope}",outcome="{outcome}"}}[5m]))',
+                    "{{resource}}",
+                ),
+            )
+    result.chart(
+        30,
+        "GitHub rate-limit responses · 5 min",
+        "short",
+        "Actual GitHub responses that start or extend a provider block, summed across replicas by resource and scope. Includes responses with zero remaining quota. Local pacing decisions are not counted here.",
+        (f"sum by (resource, scope) (increase({_PR_API_RATE_LIMITS}{{{_JOB}}}[5m]))", "{{resource}} · {{scope}}"),
+    )
+    for offset, percentile in enumerate((50, 95, 99)):
+        result.chart(
+            31 + offset,
+            f"Pull request API budget wait · p{percentile}",
+            "s",
+            f"Five-minute p{percentile} of elapsed time from the first deferred request until a later admission for the shared refresh, including retries. Histogram bucket rates are summed across replicas before computing each percentile.",
+            (_quantile(_PR_API_WAIT, "resource", percentile=percentile), "{{resource}}"),
+        )
+    result.chart(
+        34,
+        "Pull request refresh work outstanding",
+        "short",
+        "Active selected refresh resources that are due, in flight or stale, grouped by resource. Replicas sample the same database, so the dashboard takes their maximum.",
+        (f"max by (resource) ({_PR_REFRESH_OUTSTANDING}{{{_JOB}}})", "{{resource}}"),
+    )
+    result.chart(
+        35,
+        "Age of oldest successful pull request refresh",
+        "s",
+        "Age of the oldest retained successful refresh across active selected resources, by resource. Replicas sample the same database, so the dashboard takes their maximum.",
+        (f"max by (resource) ({_PR_REFRESH_OLDEST_SUCCESS}{{{_JOB}}})", "{{resource}}"),
+    )
+    result.chart(
+        36,
+        "Pull request refreshes without a success",
+        "short",
+        "Active selected refresh resources with no retained successful refresh or with their last success invalidated, by resource. Replicas sample the same database, so the dashboard takes their maximum.",
+        (f"max by (resource) ({_PR_REFRESH_WITHOUT_SUCCESS}{{{_JOB}}})", "{{resource}}"),
     )
     return result.build()

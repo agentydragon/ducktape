@@ -1,6 +1,7 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_binary")
 load("@rules_python//python:defs.bzl", "py_binary", "py_library")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//devinfra/python:defs.bzl", "py_test")
 load(":defs.bzl", "garble_binary", "plain_binary")
 
 exports_files(
@@ -57,9 +58,9 @@ go_binary(
     pure = "on",
 )
 
-sh_test(
+py_test(
     name = "test_gotypes",
-    srcs = ["test_scaffold_gotypes.sh"],
+    srcs = ["test_gotypes.py"],
     data = [
         ":build_v2_garbled",
         ":gotypes",
@@ -68,7 +69,11 @@ sh_test(
         "GOTYPES": "$(rlocationpath :gotypes)",
         "V2_GARBLED": "$(rlocationpath :build_v2_garbled)",
     },
-    use_bash_launcher = True,
+    deps = [
+        "//:conftest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
 )
 
 go_binary(
@@ -77,9 +82,9 @@ go_binary(
     pure = "on",
 )
 
-sh_test(
+py_test(
     name = "test_gosymtab",
-    srcs = ["test_scaffold_gosymtab.sh"],
+    srcs = ["test_gosymtab.py"],
     data = [
         ":build_v2_garbled",
         ":gosymtab",
@@ -93,7 +98,11 @@ sh_test(
         "GO_MOD": "$(rlocationpath //third_party:go.mod)",
         "V2_GARBLED": "$(rlocationpath :build_v2_garbled)",
     },
-    use_bash_launcher = True,
+    deps = [
+        "//:conftest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
 )
 
 sh_test(

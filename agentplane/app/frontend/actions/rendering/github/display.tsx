@@ -2,6 +2,7 @@ import { Stack, Text } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
 import { z } from "zod";
 
+import type { githubTitles } from "../../schemas/github/titles";
 import { definePreview, type PreviewProps } from "../entry";
 import {
   expandsForDetails,
@@ -51,11 +52,16 @@ export function RepoTarget({
   );
 }
 
-/** The compact card line of an Action on one repository: `owner/repo`. */
-export function RepoSlug({ args }: PreviewProps<RepoArgs>): JSX.Element {
+export function RepoSlug({
+  args,
+  number,
+  detail,
+}: PreviewProps<RepoArgs> & { number?: number; detail?: string }): JSX.Element {
   return (
-    <Text size="sm">
+    <Text size="sm" style={{ overflowWrap: "anywhere" }}>
       {args.owner}/{args.repo}
+      {number !== undefined && `#${number}`}
+      {detail !== undefined && ` · ${detail}`}
     </Text>
   );
 }
@@ -116,8 +122,9 @@ export function GitHubItem({
   );
 }
 
+export type GitHubRenderer = [keyof typeof githubTitles, ActionPresentation];
+
 export function githubPresentation<S extends z.ZodType>({
-  label,
   schema,
   request,
   compact,
@@ -127,7 +134,6 @@ export function githubPresentation<S extends z.ZodType>({
   result,
   outcome,
 }: {
-  label: string;
   schema: S;
   request?: (props: PreviewProps<z.infer<S>>) => ReactNode;
   compact?: (props: PreviewProps<z.infer<S>>) => ReactNode;
@@ -140,7 +146,6 @@ export function githubPresentation<S extends z.ZodType>({
   const preview = request ? definePreview(schema, request) : { schema, render: () => null };
   const compactPreview = compact ? definePreview(schema, compact) : null;
   return {
-    fallbackLabel: label,
     ...(outcome ? { outcome } : {}),
     pane: { collapsed: compactPreview, ...(!staticCard || hasFoldedArguments ? { opened: preview } : {}) },
     details: { arguments: preview, result },

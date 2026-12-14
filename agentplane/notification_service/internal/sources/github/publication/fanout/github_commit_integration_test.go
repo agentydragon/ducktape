@@ -57,11 +57,11 @@ func (g githubFixture) pollCommitObservations(t *testing.T, subject githubstate.
 	if err != nil || lease == nil {
 		t.Fatalf("%s refresh lease = %v, %v", event, lease, err)
 	}
-	fences := []githubstate.AccessFence{g.validate(t, g.access())}
+	fence := g.validate(t, g.access())
 	if event == githubmodel.EventCheckRun {
-		err = g.state.CompleteCheckRuns(t.Context(), *lease, fences, runs)
+		err = g.state.CompleteCheckRuns(t.Context(), *lease, fence, runs)
 	} else {
-		err = g.state.CompleteCommitStatuses(t.Context(), *lease, fences, statuses)
+		err = g.state.CompleteCommitStatuses(t.Context(), *lease, fence, statuses)
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -193,6 +193,34 @@ func TestGitHubCheckRunSnapshotUsesLatestAttemptPerAppOnCurrentHead(t *testing.T
 	}
 }
 
+func TestGitHubCheckRunSnapshotKeepsRunsWithoutAppIDsSeparate(t *testing.T) {
+	g := newGitHubFixture(t)
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "missing-check-app")
+	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
+	for _, run := range []githubmodel.CheckRun{
+		{RepositoryID: g.repository, HeadSHA: commitA, ID: 311, Name: "external", Status: githubmodel.CheckRunCompleted, Conclusion: new("success")},
+		{RepositoryID: g.repository, HeadSHA: commitA, ID: 312, Name: "external", Status: githubmodel.CheckRunCompleted, Conclusion: new("failure")},
+	} {
+		g.ingest(t, normalizedCheckRunDelivery(g, run))
+	}
+
+	late := g.followIn(t, "missing-check-app-late", sub.Source, "missing-check-app-late")
+	g.reconcileSubscription(t, late)
+	entries := commitObservationEntries(t, g.entries(t, late.SessionID))
+	if len(entries) != 2 {
+		t.Fatalf("checks without app IDs collapsed to %d entries, want two: %+v", len(entries), entries)
+	}
+	for _, entry := range entries {
+		var run githubmodel.CheckRun
+		if err := json.Unmarshal(entry.Payload, &run); err != nil {
+			t.Fatal(err)
+		}
+		if run.AppID != 0 {
+			t.Errorf("missing App ID became %d", run.AppID)
+		}
+	}
+}
+
 func TestGitHubCommitObservationSelectionAndActionFilters(t *testing.T) {
 	t.Run("default check runs only completed", func(t *testing.T) {
 		g := newGitHubFixture(t)
@@ -310,7 +338,7 @@ func TestGitHubCommitStatusIDsContextsAndCheckRunReruns(t *testing.T) {
 	g.pollCommitStatuses(t, subject, []githubmodel.CommitStatus{commitStatusObservation(g, commitA, 50, "ci/unit", githubmodel.CommitStatusError)})
 	var currentID int64
 	var currentState string
-	if err := g.db.QueryRowContext(t.Context(), `SELECT (payload->>'id')::bigint, payload->>'state' FROM github_commit_current
+	if err := g.db.QueryRowContext(t.Context(), `SELECT provider_id, commit_state FROM github_commit_current
 		WHERE app_id = $1 AND repository_id = $2 AND head_sha = $3 AND event = 'status' AND entity_key = 'ci/unit'`, g.app, g.repository, commitA).Scan(&currentID, &currentState); err != nil {
 		t.Fatal(err)
 	}
@@ -367,11 +395,10 @@ func TestGitHubCommitRefreshFencesAndCategoryIndependence(t *testing.T) {
 			} else {
 				g.ingest(t, normalizedCommitStatusDelivery(g, commitStatusObservation(g, commitA, 88, "ci/unit", githubmodel.CommitStatusSuccess)))
 			}
-			fences := []githubstate.AccessFence{fence}
 			if test.keyEvent == githubmodel.EventCheckRun {
-				err = g.state.CompleteCheckRuns(t.Context(), *lease, fences, []githubmodel.CheckRun{checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")})
+				err = g.state.CompleteCheckRuns(t.Context(), *lease, fence, []githubmodel.CheckRun{checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")})
 			} else {
-				err = g.state.CompleteCommitStatuses(t.Context(), *lease, fences, []githubmodel.CommitStatus{commitStatusObservation(g, commitA, 89, "ci/unit", githubmodel.CommitStatusSuccess)})
+				err = g.state.CompleteCommitStatuses(t.Context(), *lease, fence, []githubmodel.CommitStatus{commitStatusObservation(g, commitA, 89, "ci/unit", githubmodel.CommitStatusSuccess)})
 			}
 			var deferred *githubstate.RefreshDeferredError
 			if test.wantDeferred && !errors.As(err, &deferred) {
@@ -409,6 +436,9 @@ func TestGitHubCommitObservationRetentionKeepsCurrentAndMailboxCopies(t *testing
 	cutoff := time.Now().Add(-24 * time.Hour)
 	postgres.Exec(t, g.db, `UPDATE github_commit_event SET created_at = $2 WHERE app_id = $1`, g.app, cutoff.Add(-time.Hour))
 	postgres.Exec(t, g.db, `UPDATE github_commit_current SET payload = jsonb_set(payload, '{observedAt}', to_jsonb($2::timestamptz)) WHERE app_id = $1`, g.app, cutoff.Add(-time.Hour))
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current WHERE app_id = $1 AND observed_at = $2`, g.app, cutoff.Add(-time.Hour)); got != 2 {
+		t.Fatalf("typed current retention timestamps = %d, want two", got)
+	}
 	if err := g.coordinator.Cleanup(t.Context(), cutoff); err != nil {
 		t.Fatal(err)
 	}
@@ -443,12 +473,12 @@ func TestTypedCompletionRejectsAnotherResourceWithoutConsumingTheLease(t *testin
 	if err != nil || lease == nil {
 		t.Fatalf("check-run lease = %v, %v", lease, err)
 	}
-	fences := []githubstate.AccessFence{g.validate(t, g.access())}
+	fence := g.validate(t, g.access())
 	for name, complete := range map[string]func() error{
-		"commit statuses": func() error { return g.state.CompleteCommitStatuses(t.Context(), *lease, fences, nil) },
-		"reviews":         func() error { return g.state.CompleteReviews(t.Context(), *lease, fences, nil) },
+		"commit statuses": func() error { return g.state.CompleteCommitStatuses(t.Context(), *lease, fence, nil) },
+		"reviews":         func() error { return g.state.CompleteReviews(t.Context(), *lease, fence, nil) },
 		"subject": func() error {
-			return g.state.CompleteSubject(t.Context(), *lease, fences, githubstate.SubjectObservation{})
+			return g.state.CompleteSubject(t.Context(), *lease, fence, githubstate.SubjectObservation{})
 		},
 		"access": func() error { return g.state.CompleteAccess(t.Context(), *lease, nil) },
 	} {
@@ -456,9 +486,27 @@ func TestTypedCompletionRejectsAnotherResourceWithoutConsumingTheLease(t *testin
 			t.Errorf("%s completion accepted a check-run lease", name)
 		}
 	}
+	// A valid grant on another repository cannot expand this PR's CI scope.
+	unrelated := g.grant(t, g.installation+1, g.fork(1))
+
+	run := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
+	other := run
+	other.RepositoryID = unrelated.RepositoryID
+	if err := g.state.CompleteCheckRuns(t.Context(), *lease, g.validate(t, unrelated), []githubmodel.CheckRun{run}); err == nil {
+		t.Fatal("accepted a grant for another repository")
+	}
+	err = g.state.CompleteCheckRuns(t.Context(), *lease, fence, []githubmodel.CheckRun{run, other})
+	var deferred *githubstate.RefreshDeferredError
+	if !errors.As(err, &deferred) {
+		t.Fatalf("mixed batch error = %v, want deferred", err)
+	}
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_event WHERE app_id = $1`, g.app); got != 0 {
+		t.Fatalf("mixed batch committed %d events", got)
+	}
+
 	// Each rejected transaction must leave the original lease usable. A typed completion represents a read,
 	// so an empty result is valid without a separate nil-versus-empty marker.
-	if err := g.state.CompleteCheckRuns(t.Context(), *lease, fences, nil); err != nil {
+	if err := g.state.CompleteCheckRuns(t.Context(), *lease, fence, nil); err != nil {
 		t.Fatal(err)
 	}
 	state, err := g.state.ResourceStatus(t.Context(), key)
@@ -467,5 +515,120 @@ func TestTypedCompletionRejectsAnotherResourceWithoutConsumingTheLease(t *testin
 	}
 	if state == nil || state.LastSuccessAt == nil {
 		t.Error("empty check-run read did not settle the original lease")
+	}
+}
+
+func TestCommitObservationsContinueFromLegacyCurrentPayloads(t *testing.T) {
+	g := newGitHubFixture(t)
+	run := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
+	status := commitStatusObservation(g, commitA, 51, "ci/unit", githubmodel.CommitStatusSuccess)
+	g.ingest(t, normalizedCheckRunDelivery(g, run))
+	g.ingest(t, normalizedCommitStatusDelivery(g, status))
+	// Older current rows carry the aggregate field names. A retry must leave
+	// those rows and the original transition identities alone.
+	postgres.Exec(t, g.db, `UPDATE github_commit_current SET payload = CASE event
+		WHEN 'check_run' THEN (payload - 'appId') || jsonb_build_object('checkAppId', payload->'appId')
+		WHEN 'status' THEN (payload - 'context' - 'sha' - 'state') || jsonb_build_object(
+			'name', payload->'context', 'headSha', payload->'sha', 'status', payload->'state')
+		END WHERE app_id = $1`, g.app)
+	run.DetailsURL = "https://checks.example/changed"
+	g.ingest(t, normalizedCheckRunDelivery(g, run))
+	retry := status
+	retry.State = githubmodel.CommitStatusFailure
+	g.ingest(t, normalizedCommitStatusDelivery(g, retry))
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current
+		WHERE app_id = $1 AND (payload ? 'checkAppId' OR payload ? 'headSha' AND event = 'status')`, g.app); got != 2 {
+		t.Fatalf("unchanged legacy payloads = %d, want two", got)
+	}
+
+	// A changed conclusion on the same run and a new status ID with the same
+	// outcome are both transitions. A repeated status ID never is.
+	run.Conclusion = new("failure")
+	status.ID++
+	g.ingest(t, normalizedCheckRunDelivery(g, run))
+	g.ingest(t, normalizedCommitStatusDelivery(g, status))
+	if got := postgres.Count(t, g.db, "SELECT count(*) FROM github_commit_event WHERE app_id = $1", g.app); got != 4 {
+		t.Errorf("commit events = %d, want two initial facts and two transitions", got)
+	}
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current c
+		JOIN github_commit_event e ON e.sequence = c.last_sequence AND e.payload = c.payload
+		WHERE c.app_id = $1 AND ((c.event = 'check_run' AND c.check_conclusion = 'failure')
+			OR (c.event = 'status' AND c.provider_id = 52 AND c.commit_state = 'success'))`, g.app); got != 2 {
+		t.Errorf("current rows matching their new transitions = %d, want two", got)
+	}
+}
+
+func TestPollOvertakesQueuedCheckRun(t *testing.T) {
+	g := routedFixture(t, "targeted")
+	ctx := t.Context()
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "check")
+	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
+	started := now().Add(-time.Minute)
+	running := checkRunObservation(g, commitA, githubmodel.CheckRunInProgress, "")
+	running.StartedAt = &started
+	if ok, err := g.coordinator.Receive(ctx, normalizedCheckRunDelivery(g, running), true); !ok || err != nil {
+		t.Fatalf("receive: %v %v", ok, err)
+	}
+	completed := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
+	completed.StartedAt, completed.CompletedAt = &started, utc(now())
+	g.pollCheckRuns(t, sub.Subject, []githubmodel.CheckRun{completed})
+	if ok, err := g.coordinator.applyNext(ctx); !ok || err != nil {
+		t.Fatalf("apply: %v %v", ok, err)
+	}
+	var current string
+	if err := g.db.QueryRowContext(ctx, "SELECT check_status FROM github_commit_current WHERE app_id = $1 AND event='check_run'", g.app).Scan(&current); err != nil {
+		t.Fatal(err)
+	}
+	if current != "completed" {
+		t.Errorf("older queued webhook changed current state of the same attempt from completed to %s", current)
+	}
+	if ok, err := g.coordinator.Receive(ctx, normalizedCheckRunDelivery(g, completed), true); !ok || err != nil {
+		t.Fatalf("receive completion: %v %v", ok, err)
+	}
+	if ok, err := g.coordinator.applyNext(ctx); !ok || err != nil {
+		t.Fatalf("apply completion: %v %v", ok, err)
+	}
+	g.reconcileAll(t, sub)
+	if n := len(commitObservationEntries(t, g.entries(t, sub.SessionID))); n != 1 {
+		t.Errorf("got %d completion notifications for a single attempt", n)
+	}
+}
+
+func TestCheckPollOnlyCoversReturnedRunsQueuedBeforeTheRead(t *testing.T) {
+	g := routedFixture(t, "targeted")
+	ctx := t.Context()
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "checks")
+	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
+		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
+		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
+	})
+	queue := func(run githubmodel.CheckRun) {
+		t.Helper()
+		if ok, err := g.coordinator.Receive(ctx, normalizedCheckRunDelivery(g, run), true); err != nil || !ok {
+			t.Fatalf("queue = %v, %v", ok, err)
+		}
+	}
+	running := checkRunObservation(g, commitA, githubmodel.CheckRunInProgress, "")
+	other := running
+	other.ID++
+	queue(other)
+	key := githubstate.CommitRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: sub.Subject, Event: githubmodel.EventCheckRun}
+	lease, err := g.state.Acquire(ctx, key)
+	if err != nil || lease == nil {
+		t.Fatalf("lease = %v, %v", lease, err)
+	}
+	// A real rerun of the same ID can arrive during the API call.
+	queue(running)
+	completed := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
+	if err := g.state.CompleteCheckRuns(ctx, *lease, g.validate(t, g.access()), []githubmodel.CheckRun{completed}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if ok, err := g.coordinator.applyNext(ctx); err != nil || !ok {
+			t.Fatalf("apply = %v, %v", ok, err)
+		}
+	}
+	if n := postgres.Count(t, g.db, "SELECT count(*) FROM github_commit_current WHERE app_id=$1 AND check_status='in_progress'", g.app); n != 2 {
+		t.Errorf("in-progress checks = %d, want unpolled attempt and rerun", n)
 	}
 }

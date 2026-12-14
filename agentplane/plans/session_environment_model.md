@@ -40,9 +40,40 @@ Agentplane `Identity` ([Sessions, identities and environments](#sessions-identit
 identities may share a Kubernetes account and none is auto-provisioned. Sessions execute as an exact
 Identity incarnation ([current contract](identity_and_kubernetes_accounts.md#cutover)).
 
+## Session relationships
+
+A **Session** carries the ongoing sequence of model requests, responses, tool calls and
+context compactions. We deliberately avoid “agent” as a domain term because it has several
+meanings. There is no separate Agent object that owns this sequence.
+
+- **Identity.** At any instant a Session has at most one Identity and an Environment serves
+  at most one Identity. Many Sessions and Environments may share it. Whether either binding
+  can [change over time](identity_ownership.md#changing-identity-together) is a separate question.
+- **Central execution.** The target is many-to-many: a central Session can attach to zero
+  or more Environments, each usable by many Sessions. V1 requires one fixed executor.
+- **Hosted execution.** A Claude Code or Codex Session keeps one host Environment for life.
+  It resumes from the same harness storage there (for example, the Codex database in its
+  data directory or Claude Code's `.claude`). Replacing a Pod or restarting the harness
+  can preserve that Session. Additional executor attachments are a possible later extension.
+- **Inbox.** Each Session has its own inbox. A [subscription needs a destination](service_and_storage_boundaries.md#which-records-have-independent-utility)
+  even when the receiving Session has no attached Environment.
+- **Conversation.** An [authored conversation](../x/authored_conversation/README.md) is a
+  proposed thread that Sessions could read and write through message tools. Its authors
+  choose what to publish independently of each model's context window. The intended
+  relationship is many-to-many: a Session could participate in several conversations and
+  several Sessions could contribute to one. This is not a separate object in today's API.
+- **Workspace.** Sessions in one Environment intentionally share its workspace mount.
+  The Environment is today's workload isolation boundary. Separate Session IDs do not
+  isolate their actions or files. The [storage and compute review](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
+  considers whether the workspace needs its own lifecycle.
+
 <a id="central-session-environment-independence"></a>
 
 ## Central Session without a required executor environment
+
+Two intended uses need zero attachments: a central Session that only chats with the user,
+and one whose only tools submit Actions. An Action may itself need compute without the
+Session attaching to it. See [independent lifetimes](service_and_storage_boundaries.md#when-does-an-environment-need-running-compute).
 
 **Later work; not part of Central sampler V1.** V1 stores the sampler conversation centrally but
 requires one exact executor environment in `SessionSpec.placement.central_sampler_v1`. That
@@ -668,9 +699,20 @@ configuration is corrected by a new Session UUID; a future edit-and-retry operat
 design. Retained rejected Sessions may leave unused records, indefinitely for central Sessions under
 the current lifetime direction.
 
-**Setup and environment wake are explicit policy questions:** the operator suspects today's
-Session `setup_script` belongs to the Environment instead. Decide its owner, possible attachment or
-workspace scope, explicit authority, readiness/failure and no-replay behavior under
+Today a hosted Session starts in an existing Environment. If its `setup_script` fails,
+keep the failure visible for later inspection, even if the harness never becomes ready.
+For example, show which Session attempted setup, the exit status and relevant output.
+Users should be able to close or archive the failed Session and start a new one with
+corrected configuration. Do not offer an in-place retry of a failed setup script.
+
+**Setup remains open (2026-12-14).** Consider removing both Session setup and Environment
+initialization scripts. Instructions could tell the Session which repository to clone and
+how to prepare it. There is no current need for a script that runs on resume.
+
+If scripted workspace setup stays, prefer running it once when creating the workspace.
+The workspace may exist before any compute can act as an Identity authorized to clone
+a private repository. Could setup wait until the first mount with that authority?
+Compare the options for shared workspaces and delegated Sessions under
 [`SESSION_ENVIRONMENT_SETUP_DESIGN`](task_dag.md#session_environment_setup_design--choose-where-setup-belongs).
 A zero-Environment Session cannot run an Environment script; do not silently select a target or
 implicitly repeat setup on later attachments. Opening must not require wake for acknowledgement;
@@ -681,7 +723,19 @@ Where callers need progress, expose it through the existing get/watch mechanisms
 
 ### Environment deletion and explicit Session deletion
 
-Explicit Session deletion is not implemented. The selected identity policy is that callers use
+**Preferred app behavior (2026-12-14).** Block Environment deletion while any open Session
+is hosted there or attached to it. Ask the user to close hosted Sessions and either close
+or detach attached central sampler Sessions. Central V1 has a fixed executor, so detaching
+requires the planned attachment model. Whether the backend also enforces this check remains open.
+
+After deletion, keep the closed hosted Sessions and their History readable. Explain why they
+cannot reopen: deleting the Environment removed the volume containing their Codex or
+Claude Code harness state. Under the [planned storage model](service_and_storage_boundaries.md#what-is-an-environment-across-backends),
+releasing compute preserves that volume. Check [whether the harness store survives](session_lifecycle.md#one-stored-state-restartability-derived)
+when assessing restartability. A missing compute instance alone does not mean the Session is lost.
+
+The [explicit Session deletion policy](service_and_storage_boundaries.md#delete-one-session-by-id)
+is not implemented. The selected identity policy is that callers use
 globally unique Session UUIDs and do not deliberately reuse them; Dispatcher has no permanent UUID
 marker or cross-database uniqueness check after a future explicit deletion. History remains a
 separate store with its own retention and can reject conflicting attribution, but it is not a
@@ -716,6 +770,11 @@ Consumers depend on this: the app sends to eligible dormant Sessions, Actions do
 ### Required: unattended inbox notice can wake
 
 Notification Service already persists a notice’s stable command ID, submits it to Dispatcher, and lets Dispatcher own the delivery wait. When the target’s current wake-on-send policy and authorization allow it, queued notice delivery can trigger a wake. Preserve the capability for an inbox notice to wake its recipient without a human or the app; do not require every inbox message to wake unconditionally. The existing inbox entry, notice, Dispatcher receipt, wake request and agent acknowledgement are separate facts.
+
+For messages between Sessions, confirming that B's inbox stored A's message may suffice.
+At most, Agentplane could tell A that it sent B a notice whose range included the message.
+That status is optional and says nothing about whether B read or acted on the message.
+If A needs a positive acknowledgment, it should ask B to reply.
 
 ### A · Keep Dispatcher wake
 

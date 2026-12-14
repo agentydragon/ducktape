@@ -173,8 +173,21 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	}
 	defer hub.Close()
 
-	// The read store never appends, so it settles nothing.
-	history := storage.NewStore(readDB, storage.Options{})
+	ingressOptions := storage.Options{
+		SettleDeltas:         c.Ingress.SettleDeltas,
+		HTTPBodySamplerActor: c.Ingress.SamplerServiceActor,
+	}
+	if c.Ingress.HTTPBodyRetention != nil {
+		policy, err := storage.ParseHTTPBodyRetention(*c.Ingress.HTTPBodyRetention)
+		if err != nil {
+			return fmt.Errorf("configure History HTTP body retention: %w", err)
+		}
+		ingressOptions.HTTPBodyRetention = &policy
+	}
+	// Readers apply the same capture-time window as the ingress cleanup worker.
+	history := storage.NewStore(readDB, storage.Options{
+		HTTPBodyRetention: ingressOptions.HTTPBodyRetention, HTTPBodySamplerActor: c.Ingress.SamplerServiceActor,
+	})
 	service := rpc.NewService(rpc.Options{
 		Access:         resolve,
 		Reader:         &reads.Reader{DB: readDB, History: history, NativeFrameReadBatchSize: c.NativeFrameReadBatchSize},
@@ -207,6 +220,11 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	// Runner writes resolve a live workload SVID; central sampler writes use their exact service actor.
 	pushRule := auth.AnySubject(svids)
 	if c.Ingress.SamplerServiceActor != "" {
+		maintenance, err := auth.Services([]string{c.Ingress.SamplerServiceActor})
+		if err != nil {
+			return fmt.Errorf("configure HTTP body maintenance caller: %w", err)
+		}
+		methods[session_ingresspb.HTTPBodyMaintenance_GetHTTPBodyHandoff_FullMethodName] = maintenance
 		if pushRule, err = pushRule.AllowServiceCallers([]string{c.Ingress.SamplerServiceActor}); err != nil {
 			return fmt.Errorf("configure sampler service caller: %w", err)
 		}
@@ -233,15 +251,21 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	stopGate := identitycache.GateHealth(ctx, healthServer, identities.WaitCurrent)
 	defer stopGate()
 	healthpb.RegisterHealthServer(server, healthServer)
-	ingressOptions := storage.Options{SettleDeltas: c.Ingress.SettleDeltas}
 	if c.Ingress.EventBlockWrites {
 		ingressOptions.EventPackers, err = c.Ingress.packers()
 		if err != nil {
 			return fmt.Errorf("configure History event blocks: %w", err)
 		}
 	}
+	ingressHistory := storage.NewStore(ingressDB, ingressOptions)
+	session_ingresspb.RegisterHTTPBodyMaintenanceServer(server, &ingress.HTTPBodyMaintenance{
+		History: history, RequestTimeout: seconds(c.RequestTimeoutSeconds),
+	})
 	session_ingresspb.RegisterSessionJournalIngressServer(server, &ingress.Service{
-		History:             storage.NewStore(ingressDB, ingressOptions),
+		History:             ingressHistory,
+		CommitEntryLimit:    c.Ingress.CommitEntryLimit,
+		CommitByteLimit:     c.Ingress.CommitByteLimit,
+		FrameQueueLimit:     c.Ingress.FrameQueueLimit,
 		SamplerServiceActor: c.Ingress.SamplerServiceActor,
 		SilenceLimit:        ingressSilenceLimit,
 	})
@@ -252,6 +276,17 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	defer unsubscribe()
 	foldContext, stopFold := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopFold()
+	// Keep draining scheduled expiries even after a policy change. Share the
+	// fold worker's lifecycle and configured maintenance bounds.
+	expiryDone := make(chan struct{})
+	go func() {
+		defer close(expiryDone)
+		ingressHistory.RunHTTPBodyExpiry(
+			foldContext,
+			c.Ingress.httpBodyGCInterval(c.FoldIntervalSeconds),
+			c.Ingress.httpBodyGCBatchSize(c.FoldPageSize),
+		)
+	}()
 	folded := make(chan struct{})
 	go func() {
 		defer close(folded)
@@ -274,6 +309,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	defer release()
 	graceful.Stop(stopping, server)
 	<-folded
+	<-expiryDone
 	return result
 }
 
@@ -298,6 +334,13 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "settle-history" {
 		if err := runSettleHistory(ctx, os.Args[2:]); err != nil {
 			slog.Error("History settlement backfill stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "prune-http-bodies" {
+		if err := runPruneHTTPBodies(ctx, os.Args[2:]); err != nil {
+			slog.Error("History inline HTTP body cleanup stopped", "error", err)
 			os.Exit(1)
 		}
 		return

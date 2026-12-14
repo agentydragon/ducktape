@@ -121,6 +121,10 @@ private def probe (input : Json) : Except String Json := do
       throw "ran out of fuel"
     | .violated promise =>
       throw s!"violated {promise}"
+  else if mode == "suspended" then
+    match runProgram World.probe [] 100 program with
+    | .ok _ after => return Json.mkObj [("jobs", toJson after.jobs.size)]
+    | _ => throw "expected a normal end with pending jobs"
   else
     match runProgram World.probe [] 100 program with
     | .unknown msg _ =>

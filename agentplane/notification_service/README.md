@@ -57,6 +57,12 @@ observations and checkpoints to staging version 35. Before upgrading version 35 
 the repository and subscription tables and both delivery matching indexes. If that check fails,
 repair the incomplete schema before retrying. Roll back the service image with the schema in place. Mailbox event keys can outlive the observation tables, so never reset the version sequence.
 
+Before deploying [migration 47](migrations/notifications/00047_github_revision_key.sql), confirm all
+replicas run the image with [migration 46](migrations/notifications/00046_github_subject_commits.sql)
+or newer. Only those workers can read and write revisions using the subject repository alone and consume
+queued receipts without a second list of revisions. After migration 47, roll back at most to the migration
+46 image and keep the schema in place.
+
 Restore a backup only before admitting
 new writes, never over newly accepted work. Keep the Deployment stopped during restore, then verify
 readiness, authorization, new writes, expiry and replay deduplication. Staging
@@ -124,8 +130,9 @@ delivery-ID deduplication, including for active subscriptions.
 YAML `null` for infinite body retention. It cannot exceed fact retention, and null is valid only
 when fact retention is also infinite. Staging uses the three-day default. Zero stores no new raw
 body and begins expiring existing bodies on the next maintenance pass. Expiring a body preserves
-its receipt position, digest, identity, compact fact and subject links. Each pass expires up to 1000
-bodies without backfilling. Matching skips receipts that predate compact facts. Their `fact`
+its receipt position, digest, identity, compact fact and subject links.
+Each [maintenance pass](internal/sources/github/publication/fanout/retention.go)
+expires up to 1000 bodies without backfilling. Matching skips receipts that predate compact facts. Their `fact`
 column contains JSON null. The same body and fact retention settings apply to them.
 Fact cleanup skips receipts awaiting [publication](docs/transactions.md#github-receipt-and-publication).
 Once published, an expired receipt and its links are eligible for deletion even if a subscription
@@ -133,11 +140,14 @@ has yet to match it. Setting `fact_retention_hours: null` disables that cleanup 
 setting still applies independently. Neither setting deletes
 [Dispatcher mailbox entries](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
 
-The fact setting also deletes up to 1000 expired generated pull-request mergeability transitions,
-1000 generated CI transitions and 1000 generated review/lifecycle transitions per pass, including
-transitions not consumed by a mailbox. Current pull-request snapshots remain. Old CI heads without
-active PR followers are pruned in bounded batches. Current facts for an actively followed head
-remain. These settings do not enable the GitHub provider.
+Fact cleanup uses the same page size independently for receipts, mergeability transitions,
+CI transitions, review/lifecycle transitions and obsolete CI head facts. Unconsumed transitions
+can expire. Current PR snapshots and CI facts for actively followed heads remain.
+
+Each subscription can record a checkpoint for the same observation. Cleanup deletes up to one page of
+expired observation checkpoints per pass, only after their events are gone. Extra checkpoints
+can remain across passes without extending event retention. These settings do not enable the GitHub
+provider.
 
 For a rollback across the [hourly settings change](https://github.com/agentydragon/ducktape/pull/20054),
 omit both retention keys to use defaults with either binary. Older binaries reject hour keys and
@@ -149,11 +159,18 @@ publish a JSON-null payload.
 
 ### GitHub source work and mailbox delivery
 
-Receipts and subscription creation or renewal trigger GitHub work. Successful subscriptions go
-idle. `github.freshness_seconds` (default 600, range 60–3600) bounds observations and access checks
-reused by that work. Expiry alone schedules no repair. See
-[webhook troubleshooting](#github-webhook-troubleshooting) for redelivery and the
-[matching contract](docs/api.md#github-webhook-ingestion-and-matching) for catch-up and retries.
+Subscription creation, renewal and [publication](docs/transactions.md#github-wake-selection)
+can trigger a read. After a successful read, check
+[`next_source_check_at`](docs/api.md#current-source-processing-observations). A partial page
+continues immediately. A drained subscription goes idle only when it has no repair or retry due.
+
+- Active PR subscriptions keep a [periodic repair deadline](#periodic-pull-request-repair).
+- Branch subscriptions selecting `push`, `create` or `delete` schedule the next head check
+  `github.freshness_seconds` after the last successful read. This setting also bounds reuse of
+  observations and access checks (default 600 seconds, range 60–3600).
+- Branch and fixed-commit CI events still depend on webhooks. See the
+  [matching contract](docs/api.md#github-webhook-ingestion-and-matching) for catch-up limits
+  and [webhook troubleshooting](#github-webhook-troubleshooting) for redelivery.
 
 The service exports these reconciliation metrics through the shared OTLP metrics pipeline:
 
@@ -233,25 +250,81 @@ resource and ordinary webhook processing continue.
 See [current source-processing observations](docs/api.md#current-source-processing-observations)
 and the [agent GitHub guide](docs/agents/github.md#follow-github-activity) for review and lifecycle events.
 
+### Subscribing to a fork
+
+A PR subscription follows checks in the base repository, including checks that build a contributor's
+head SHA. To follow CI run by the contributor's repository, subscribe to that repository's branch or
+commit directly. It needs its own App coverage.
+
+- [ ] **Operator TODO** — Install the staging Notifications GitHub App (ID `5188971`) on
+      [agentydragon-agent/ducktape](https://github.com/agentydragon-agent/ducktape).
+      Select just this repository in the bot account. Verify that a direct branch or commit
+      subscription receives a check run on the fork.
+
 ### Periodic pull request repair
 
-Active PR subscriptions keep a durable source deadline at the earliest of the next repair, mergeability
-settling, and explicit resource retries. The next repair follows the last successful read by
-`github.pr_repair_interval_seconds` plus up to 20% jitter shared by followers of the same PR. Set the interval
-at or above `github.freshness_seconds`. Staging sets both to 600 seconds. Maintenance seeds up to 100 older idle
-PR subscriptions on startup and each minute, spreading their first deadlines over the interval.
+The [provider](internal/sources/github/provider.go) schedules the earliest of subject repair,
+selected resource repair, mergeability settling and explicit retries. Each successful read
+starts its own repair interval. Followers of the same PR share a jitter of up to 20% of
+`github.pr_repair_interval_seconds`. The interval defaults to `github.freshness_seconds` and
+must be at least that long. See the [settings](internal/sources/github/settings/settings.go)
+for bounds and the [deployment](../../cluster/cdk8s/agentplane/notifications.py) for staging values.
 
-Staging allots `github.pr_api_requests_per_hour` of 3,600 and `github.pr_api_request_burst` of 32 to each
-installation's PR reconciliation traffic across replicas. An App-authenticated installation lookup uses a
-separate App bucket. Token mints and subsequent pages count against their request scope. Once admitted, a
-leased multi-page read can consume future credit to finish its collection. GitHub's rate-limit reset and
-`Retry-After` suspend requests within that scope. Ordinary PR reconciliation and periodic repair share
-the pacing budget. The budget applies to worker reconciliation of PRs.
+A default or `--feedback` PR watch adds one paginated conversation read and one inline comment read
+per refresh, shared by followers of the same PR and installation. Each list has its own lease,
+diagnostics and backoff. The first read starts with the oldest active follower. Subsequent reads
+overlap the previous success by one configured repair interval. The counter
+`notification.github.comment.repaired` counts comment versions first discovered by polling, grouped
+by `event` (`issue_comment` or `pull_request_review_comment`). A late webhook can still arrive, so this
+count alone cannot establish how many deliveries GitHub lost.
 
-The added budget table and YAML keys support overlapping old and new replicas. An image rollback leaves the
-table in place. Check that webhook-triggered reconciliation still delivers and use a current image to resume
-periodic repair. The current image inherits the freshness setting for the repair interval when reading a
-settings file from before periodic repair.
+**Rolling out comment repair.** Deploy the migration 48 writer to every Notification replica before
+starting a binary with migration 49. The first release records webhook versions and can deliver
+recovered observations. Migration 49 starts existing PR watches at activation, skipping the period
+when an older writer could have delivered a comment without recording its version. New watches
+start at creation. To stop polling, roll back to the migration 48 writer with the schema in place.
+
+Ordinary and periodic PR reconciliation share `github.pr_api_requests_per_hour` and
+`github.pr_api_request_burst` across replicas per installation. App-authenticated installation
+lookups have a separate App budget. Token mints and subsequent pages count against their scope.
+An admitted multi-page read can borrow future credit to finish. GitHub's rate-limit reset and
+`Retry-After` suspend requests within that scope.
+
+The following gauges use one database snapshot per scrape. They count each resource selected
+by an active PR subscription once, even when multiple followers share it. Use `max by (resource)`
+across replicas. A failed snapshot omits the gauges.
+
+- `agentplane_notifications_github_pr_refresh_outstanding` counts missing, stale, failed and
+  in-flight refreshes. A stale cache can be waiting for its normal jittered repair deadline.
+- `agentplane_notifications_github_pr_refresh_oldest_success_seconds` reports the age of the
+  oldest retained success. It is absent for a resource with no retained successes.
+- `agentplane_notifications_github_pr_refresh_without_success` counts selected refreshes
+  with no retained success, including rows whose success was invalidated.
+
+A successful reconciliation can still reschedule individual resources. To diagnose slow repair,
+compare these counters by shared `resource` and budget `scope` (`installation` or `app`).
+
+- `agentplane_notifications_github_pr_api_requests_total` counts request attempts by `outcome`.
+  `admitted` charges the budget. `local_pacing` and `github_backoff` defer the request before
+  it reaches GitHub. An active GitHub block takes precedence when both limits apply.
+- `agentplane_notifications_github_pr_api_rate_limits_total` counts GitHub responses that
+  impose a block, including successful responses with no quota remaining. One such response
+  can defer many later requests.
+
+`agentplane_notifications_github_pr_api_wait_seconds` measures wall time from a shared
+resource's first budget deferral to its next admission in the same scope. The histogram
+groups completed waits by `resource`. It includes time between worker attempts, even across
+replicas or restarts. It omits requests admitted immediately and waits still in progress.
+A token mint or the first page can end the wait. Further pages do not add samples.
+
+Migration 50 adds nullable timestamps to the shared refresh rows. Leave them in place on
+rollback. During a mixed roll only upgraded replicas record waits.
+
+During a rolling upgrade, [maintenance](internal/sources/github/maintenance.go) seeds up to 100
+idle PR subscriptions per pass at startup and each minute, spreading first deadlines over the
+interval. On rollback leave the budget table in place and verify webhook-triggered delivery.
+A replica without periodic repair can leave subscriptions idle until an upgraded replica
+reschedules them.
 
 ### GitHub API transport overrides
 
@@ -268,17 +341,45 @@ not subscription-controlled destinations, and do not alter egress authorization.
 
 Open [GitHub notifications](https://grafana.allegedly.works/d/agentplane-notifications) in Grafana’s
 **Agentplane** folder to compare admission failures with database contention and worker activity.
-In shadow mode, check unpredicted nonempty pages before switching to targeted wakeups. Look for
-`GitHub shadow routing missed a nonempty page` in the service logs. The `raw` and `generated` counts
-distinguish matching deliveries from entries generated by state observations. Independent triggers
-can also schedule a read. Shadow and branch totals reset as replicas turn over.
+First distinguish requests waiting for a replica to read the body from committed receipts
+waiting for the worker. Only committed receipts survive a restart.
 
-The deployment sets `source_workers` (4), `database_max_open` (16) and `database_max_idle` (8)
-per replica. Workers, gRPC and webhook requests share the pool. Under `github`, `webhook_concurrency`
-(8) bounds buffered bodies through commit. Up to `webhook_queue_size` (16) additional requests wait
-up to `webhook_queue_wait_ms` (500) before a body read. The wait counts against `webhook_timeout_ms`
-(10000) from handler entry through commit. Set queue size to zero for immediate overflow rejection.
-Older configuration files omit the queue and keep immediate rejection.
+### HTTP admission and refusals
+
+Check the [staging settings](../../cluster/cdk8s/agentplane/notifications.py) per replica.
+Workers (`source_workers`), gRPC and webhooks share the database pool (`database_max_open`,
+`database_max_idle`). Under `github`, `webhook_concurrency` limits active requests through the
+response. Up to `webhook_queue_size` more can wait before a body read. A zero or omitted size
+rejects overflow immediately. The wait consumes up to `webhook_queue_wait_ms` of the total
+`webhook_timeout_ms` budget.
+
+Under `agentplane_notifications_github_webhook_`, compare `attempts_total` with `accepted_total`
+(outcomes `new`, `duplicate`, `ping`) and `failures_total` by reason. Short bursts can fall between
+samples of `active` and `waiting`. If a counter's first sample is already positive, an increase
+over the window can miss those failures. Check raw values, replica restarts and rejection logs.
+
+- Before body read, `ingress_busy` means no room to wait, `admission_timeout` means the wait or
+  request deadline expired, and `admission_cancelled` means the request was cancelled.
+- For body reads, distinguish `body_deadline_unavailable`, `body_timeout`, `body_unreadable` and
+  `body_too_large`.
+- Check `invalid_delivery_id`, `invalid_signature`, `unsupported_event`, `missing_repository` and
+  `payload_validation` against the [webhook contract](docs/api.md#github-webhook-ingestion-and-matching).
+  Only `payload_validation` includes a `problem` naming schema fields and array positions.
+- `payload_unreadable` indicates an internal decoding failure. `delivery_reused` means the event
+  or body conflicts with a retained delivery. For storage failures, distinguish `ingest_timeout`,
+  `ingest_unavailable` and `ingest_failed`.
+
+Search for `GitHub webhook rejected` with the HTTP status and fixed reason. The log omits
+`delivery_id` unless it parses as a UUID. Treat headers as untrusted even when the body signature
+passes. The log caps `event` at 64 characters and indicates truncation with `event_truncated`.
+Rejection logs omit the body, signature, secret and raw backend errors.
+
+GitHub does not automatically retry failed requests. A timeout can follow a successful commit.
+Redeliver the same ID from the App's Recent Deliveries or use the App delivery-attempt API with
+App authority. A retained receipt returns `duplicate: true` even after raw payload expiry.
+A new commit returns `duplicate: false`.
+
+### Durable receipt queue
 
 Roll out migration 40 and the receipt worker to **every replica** before enabling
 `github.async_receipts`. Omission keeps inline processing. The switch leaves admission limits
@@ -294,6 +395,10 @@ latency with `github.apply_receipt`. The queue metrics share the prefix
 - Sum rates of `enqueued_total` and `applied_total` across replicas to compare committed
   arrivals and completions. Inline processing normally leaves both flat. An inline writer
   joins an existing backlog to preserve order. Duplicates and empty polls count toward neither.
+- `publication_seconds` measures each queued receipt once, from the database receipt timestamp
+  through the worker observing a successful publication commit. It includes retries and excludes
+  subsequent mailbox delivery. Aggregate bucket rates across replicas before computing percentiles.
+  Pair this with `oldest_seconds` since a stalled receipt contributes no latency sample until it succeeds.
 - Sum increases in `failures_total` across replicas to count failed worker attempts.
   Repeated failures can all refer to the same receipt.
 
@@ -311,30 +416,46 @@ Redelivering a pending ID only confirms the duplicate. To roll back, first disab
 `async_receipts` on every replica and verify the queue drains before reverting to a
 binary without a worker. Leave the additive migration in place.
 
-Compare `agentplane_notifications_github_webhook_attempts_total` with `accepted_total` (outcomes
-`new`, `duplicate`, `ping`) and `failures_total` under the same prefix. The `active` and `waiting`
-series show occupancy. `ingress_busy` means queue overflow, `admission_timeout` means time ran out
-while waiting, and `admission_cancelled` means the caller disconnected while waiting. Check
-`body_timeout` and `ingest_timeout` separately for stalls after admission.
+### Dispatcher subscription cutover
 
-Webhook failures log a bounded event header, a parsed delivery UUID when valid, HTTP status, and a fixed reason.
-The `agentplane_notifications_github_webhook_failures_total` counter has only the fixed `reason` attribute.
-Failures before signature validation (including `body_too_large`, `body_timeout`, and `ingress_busy`) can carry
-untrusted headers. Backend errors use `ingest_unavailable` or `ingest_failed` without logging the payload or error text.
+Use the deployment's `subscription_rollout` setting in order. Each step requires a
+completed rollout. Do not switch existing watches in place.
 
-HTTP 400/401 rejection logs include a parsed delivery UUID (or null for a malformed/missing ID),
-a JSON-escaped event header capped at 64 characters, and a stable reason: `invalid_delivery_id`,
-`invalid_signature`, `unsupported_event`, `missing_repository`, `payload_validation`, or the
-fallback `invalid_delivery`. A payload validation log carries `problem`, which names the fields and array positions of the schema
-that failed and quotes nothing of the body. The raw payload, the signature and the secret are never logged. Event headers are untrusted labels,
-not evidence of signature verification. Rejections return generic HTTP responses and do not create durable receipts or mailbox entries.
+1. **legacy** (default). Deploy the Dispatcher, Notifications and CLI builds that understand
+   both modes. Verify every replica and rollback image before changing settings.
+2. **providers**. Dispatcher accepts new watches. Notifications scans both providers every
+   ten seconds. Existing clients and watches continue on their old path. Once all workers
+   have rolled, run a canary with `AGENTPLANE_SUBSCRIPTION_BACKEND=dispatcher` and
+   `AGENTPLANE_SESSION_ID` set. Follow a PR and an Action owned by that Identity. Verify
+   an acceptance before updates, denial of another Identity's Action, and no duplicates
+   after a worker restart. Close and reopen the canary Session and verify one cancellation
+   summary. Check that the legacy CLI still lists only its own watches.
+3. **dispatcher**. Drain legacy writers before starting this phase. Notifications
+   cancels legacy watches on startup. Roll all clients, including existing runner
+   processes: templates apply the backend variable only to newly started processes.
+   Verify the CLI can create, list, renew and cancel through the Sessions route and
+   the app can read the Session's watches. Use `--session` for another owned Session;
+   list pagination now uses the last version as `--after`.
+4. Once existing clients can resubscribe, set `subscription_cutover_before` to the fixed
+   RFC3339 cutover instant. Dispatcher sends one inbox event to each still-open Session
+   created before it. Reusing the same cutoff and event key is safe. Remove the setting
+   after rollout. Old entries remain readable; changes in the gap may require a fresh
+   source read.
 
-GitHub does not automatically retry failed webhook requests: failures/timeouts require redelivery.
-Durable recovery starts at the committed receipt, not at the start of the HTTP request.
-If GitHub reports a failed delivery, an App operator should inspect the webhook's Recent Deliveries
-in GitHub App settings and redeliver that delivery (or use GitHub's App delivery-attempt API
-with App authority). While its fact receipt is retained, a retry of an already committed delivery
-returns 202 with `duplicate: true`, even after its raw body expires;
-a retry of an uncommitted receipt returns 202 with `duplicate: false` after commit. Then check
-subscription/mailbox state separately: HTTP acceptance does not prove runner delivery or agent
-acknowledgement. Do not replay with a new delivery ID or assume GitHub retries automatically.
+During the canary, roll back clients before providers. After retiring old watches, keep
+provider support running and roll forward: returning to legacy mode cannot restore
+cancelled subscriptions. The Notification Service retains source checkpoints under a
+per-watch scheduling key. Dispatcher checks current eligibility at every delivery, even
+if the provider's two-minute scheduling lease has not expired.
+
+### Subscription delivery
+
+Check subscription and mailbox state separately. HTTP acceptance alone cannot confirm that a
+runner received the notification or an agent acknowledged it.
+
+Check for unpredicted nonempty pages before narrowing wakeups. In `shadow` mode the prediction
+tests subject and revision selection. In `targeted` mode it tests CI event selection and records
+`agentplane_notifications_github_event_shadow_pages_total`. Look for
+`GitHub shadow routing missed a nonempty page` in the service logs. The `raw` and `generated` counts
+distinguish matching deliveries from entries generated by state observations. Independent triggers
+can also schedule a read. Shadow and branch totals reset as replicas turn over.

@@ -67,21 +67,16 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 	if err := validateSubject(subject); err != nil {
 		return nil, err
 	}
-	var identityUID uuid.UUID
-	if subject.Identity != nil {
-		identityUID, err = uuid.Parse(request.GetIdentityUid())
-		if err != nil || identityUID == uuid.Nil {
-			return nil, status.Error(codes.InvalidArgument, "identity_uid is required for an Identity subject")
-		}
-		identity, err := s.getIdentity(ctx, subject.Identity.Name, errIdentityNotFound)
-		if err != nil {
-			return nil, err
-		}
-		if identity.UID != identityUID {
-			return nil, errIdentityNotFound
-		}
-	} else if request.GetIdentityUid() != "" {
-		return nil, status.Error(codes.InvalidArgument, "identity_uid requires an Identity subject")
+	identityUID, err := uuid.Parse(request.GetIdentityUid())
+	if err != nil || identityUID == uuid.Nil {
+		return nil, status.Error(codes.InvalidArgument, "identity_uid is required for an Identity subject")
+	}
+	identity, err := s.getIdentity(ctx, subject.Identity.Name, errIdentityNotFound)
+	if err != nil {
+		return nil, err
+	}
+	if identity.UID != identityUID {
+		return nil, errIdentityNotFound
 	}
 
 	meta := newPolicyMeta(s.namespace, request.GetSandboxName()+".launcher")
@@ -91,11 +86,9 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 	}}
 	set := &policyapi.PolicySet{ObjectMeta: meta, Spec: spec}
 	binding := &policyapi.PolicyBinding{ObjectMeta: *meta.DeepCopy(), Spec: policyapi.PolicyBindingSpec{
-		Subject: subject, PolicySets: []string{meta.Name},
+		Subject: subject, PolicySetRefs: []policyapi.SetReference{{Name: meta.Name}},
 	}}
-	if subject.Identity != nil {
-		binding.Labels = map[string]string{policyapi.IdentityUIDLabel: identityUID.String()}
-	}
+	binding.Labels = map[string]string{policyapi.IdentityUIDLabel: identityUID.String()}
 	if err := s.storeLauncherGrant(ctx, set, binding, ownerUID, identityUID); err != nil {
 		return nil, err
 	}
@@ -213,7 +206,7 @@ func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicyS
 			if err := pinBinding(tx, &binding.Spec, nil); err != nil {
 				return err
 			}
-			pin := uuid.NullUUID{UUID: identityUID, Valid: identityUID != uuid.Nil}
+			pin := uuid.NullUUID{UUID: identityUID, Valid: true}
 			if !launcherOwned(&stored, ownerUID) || record.IdentityUID != pin || !sameLauncherBinding(stored.Spec, binding.Spec) {
 				return identitystore.ErrPolicyExists
 			}
@@ -223,10 +216,7 @@ func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicyS
 	return policyError(ctx, err)
 }
 
-// A retry can cross the rollout that stops storing the name list and UID map.
-// Only the ordered pins identify the granted sets, including any replacements.
+// Only the ordered UID-pinned references identify the granted sets, including replacements.
 func sameLauncherBinding(a, b policyapi.PolicyBindingSpec) bool {
-	a.PolicySets, a.PolicySetUIDs = nil, nil
-	b.PolicySets, b.PolicySetUIDs = nil, nil
 	return reflect.DeepEqual(a, b)
 }

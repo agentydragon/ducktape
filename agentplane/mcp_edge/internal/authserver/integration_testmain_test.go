@@ -783,3 +783,13 @@ func TestBaselineKeepsOpaqueOAuthClientMetadata(t *testing.T) {
 		t.Fatal("retained metadata changed")
 	}
 }
+
+func (c *testIdentities) LookupUID(uid string) (workloadauth.Identity, bool, error) {
+	identities, _ := c.ConnectionIdentities()
+	for _, id := range identities {
+		if id.UID == uid {
+			return id, true, nil
+		}
+	}
+	return workloadauth.Identity{}, false, nil
+}

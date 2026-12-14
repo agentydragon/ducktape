@@ -7,7 +7,6 @@ go_library(
     srcs = [
         "config.go",
         "main.go",
-        "pool_metrics.go",
         "workers.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/notification_service/cmd",
@@ -22,6 +21,7 @@ go_library(
         "//agentplane/net/peertls",
         "//agentplane/notification_service:storage_go_proto",
         "//agentplane/notification_service/api/notifications:notifications_go_proto",
+        "//agentplane/notification_service/internal/mailbox",
         "//agentplane/notification_service/internal/rpc",
         "//agentplane/notification_service/internal/sources",
         "//agentplane/notification_service/internal/sources/actions",
@@ -44,10 +44,10 @@ go_library(
         "//agentplane/postgres/migrate",
         "//agentplane/postgres/probes",
         "//agentplane/postgres/wakeups",
+        "//agentplane/servicecmd",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "@com_github_lib_pq//:pq",
         "@io_opentelemetry_go_otel//:otel",
-        "@io_opentelemetry_go_otel_metric//:metric",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//credentials",
         "@org_golang_google_grpc//health/grpc_health_v1",
@@ -69,14 +69,10 @@ go_test(
     srcs = [
         "config_test.go",
         "docs_test.go",
-        "pool_metrics_test.go",
         "workers_test.go",
     ],
     embed = [":main_lib"],
-    deps = [
-        "//agentplane/testing/configtest",
-        "//agentplane/testing/metrics",
-    ],
+    deps = ["//agentplane/testing/configtest"],
 )
 
 go_test(

@@ -24,6 +24,7 @@ from tofu_controller.io.fluxcd.contrib.infra import (
     TerraformSpecBackendConfig,
     TerraformSpecRunnerPodTemplate,
     TerraformSpecRunnerPodTemplateSpec,
+    TerraformSpecRunnerPodTemplateSpecAffinity,
     TerraformSpecRunnerPodTemplateSpecEnv,
     TerraformSpecRunnerPodTemplateSpecEnvValueFrom,
     TerraformSpecRunnerPodTemplateSpecEnvValueFromSecretKeyRef,
@@ -88,6 +89,7 @@ def tofu_state_terraform(
     vars: Sequence[TerraformSpecVars] | None = None,
     env: Sequence[TerraformSpecRunnerPodTemplateSpecEnv] = (),
     node_selector: Mapping[str, str] | None = None,
+    affinity: TerraformSpecRunnerPodTemplateSpecAffinity | None = None,
     volumes: Sequence[TerraformSpecRunnerPodTemplateSpecVolumes] = (),
     volume_mounts: Sequence[TerraformSpecRunnerPodTemplateSpecVolumeMounts] = (),
 ) -> Terraform:
@@ -119,6 +121,7 @@ def tofu_state_terraform(
                 spec=TerraformSpecRunnerPodTemplateSpec(
                     env=[secret_env("PGPASSWORD", tofu_state.STATE_PASSWORD), *env],
                     node_selector=node_selector,
+                    affinity=affinity,
                     resources=_RUNNER_RESOURCES,
                     volumes=list(volumes) or None,
                     volume_mounts=list(volume_mounts) or None,
@@ -137,6 +140,7 @@ def gitops_terraform(
     store_readable_plan: TerraformSpecStoreReadablePlan | None = None,
     auto_apply: bool = True,
     node_selector: Mapping[str, str] | None = None,
+    affinity: TerraformSpecRunnerPodTemplateSpecAffinity | None = None,
     volumes: Sequence[TerraformSpecRunnerPodTemplateSpecVolumes] = (),
     volume_mounts: Sequence[TerraformSpecRunnerPodTemplateSpecVolumeMounts] = (),
 ) -> Terraform:
@@ -154,9 +158,9 @@ def gitops_terraform(
     for modules whose providers mark every secret-bearing attribute `Sensitive`, which
     the plan masks.
 
-    `node_selector` pins the runner pod, for a module whose provider reaches something only
-    some nodes can (a device on the home LAN). `volumes` and `volume_mounts` add files to the
-    runner pod, such as a CA bundle a provider verifies against.
+    `node_selector` and `affinity` constrain runner placement when a provider can only reach
+    its target from certain nodes. `volumes` and `volume_mounts` add files to the runner pod,
+    such as a CA bundle a provider verifies against.
     """
     directory = artifact_directory(module)
     name = posixpath.basename(directory)
@@ -178,6 +182,7 @@ def gitops_terraform(
         ]
         or None,
         node_selector=node_selector,
+        affinity=affinity,
         volumes=volumes,
         volume_mounts=volume_mounts,
     )

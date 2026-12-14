@@ -20,6 +20,11 @@ def _quantile(metric: str, q: float = 0.95, *, group: str = "", filters: str = "
     return f"histogram_quantile({q}, sum by ({labels}) (rate({buckets}[5m])))"
 
 
+def _replica(expr: str) -> str:
+    # Keep the full instance ID for matching. Shorten only the legend.
+    return f'label_replace({expr}, "replica", "$1", "instance", "(.{{1,8}}).*")'
+
+
 def build_dashboard() -> dashboard.Dashboard:
     result = AgentplaneDashboard(
         "Sampler and services",
@@ -309,4 +314,99 @@ def build_dashboard() -> dashboard.Dashboard:
             (sends, "Shared sends"),
             (f"clamp_min({sends} - ({measured} or vector(0)), 0)", "Without phases"),
         )
+    phase = "sampler_database_transaction_phase_seconds"
+    setup = (
+        "Provider evidence transactions by sampler instance over five minutes. Begin includes waiting for a "
+        "connection and starting the transaction. Name is the query that sets the PostgreSQL application name. "
+        "An idle replica has no timing samples."
+    )
+    result.chart(
+        34,
+        "Evidence transaction setup · mean",
+        "s",
+        setup,
+        (
+            _replica(
+                f"sum by (instance, phase) (rate({phase}_sum{{{_JOB}}}[5m]))"
+                f" / sum by (instance, phase) (rate({phase}_count{{{_JOB}}}[5m]))"
+            ),
+            "{{replica}} · {{phase}}",
+        ),
+    )
+    result.chart(
+        35,
+        "Evidence transaction setup · p95",
+        "s",
+        setup + " Phase percentiles cannot be added.",
+        (_replica(_quantile("database_transaction_phase", group="instance, phase")), "{{replica}} · {{phase}}"),
+    )
+    in_use = f"sampler_database_connections_in_use{{{_JOB}}}"
+    limit = f"sampler_database_connections_limit{{{_JOB}}}"
+    result.chart(
+        36,
+        "Database pool connections",
+        "short",
+        "Open connections include idle connections. Each sampler instance shares its pool across all operations.",
+        (_replica(f"sampler_database_connections_open{{{_JOB}}}"), "{{replica}} · open"),
+        (_replica(in_use), "{{replica}} · in use"),
+    )
+    result.chart(
+        37,
+        "Database pool utilization",
+        "percentunit",
+        "Connections in use divided by the configured limit on each sampler. Sampling can miss short spikes.",
+        (_replica(f"{in_use} / ({limit} > 0)"), "{{replica}}"),
+    )
+    result.chart(
+        38,
+        "Database pool waits · 5 min",
+        "short",
+        "Estimated number of requests that waited for a free connection across all operations on each sampler.",
+        (_replica(f"increase(sampler_database_pool_waits_total{{{_JOB}}}[5m])"), "{{replica}}"),
+    )
+    result.chart(
+        39,
+        "Database pool wait time · 5 min",
+        "s",
+        "Total time spent waiting for a free connection on each sampler. Concurrent waits add up. "
+        "Includes all operations and excludes time executing SQL.",
+        (_replica(f"increase(sampler_database_pool_wait_seconds_total{{{_JOB}}}[5m])"), "{{replica}}"),
+    )
+
+    rows = "sampler_provider_render_cache_rows_total"
+    renders = f"sampler_provider_render_cache_renders_total{{{_JOB}}}"
+    total = f"sum(increase({rows}{{{_JOB}}}[5m]))"
+    reused = f'sum(increase({rows}{{{_JOB},source="working_set"}}[5m]))'
+    result.chart(
+        40,
+        "Provider content rows · 5 min",
+        "short",
+        "Estimated verified rows used by successful renders with a matching turn checkpoint. "
+        "Each distinct row counts once per render, either reused from the previous working set or fetched from PostgreSQL.",
+        (f"sum by (source) (increase({rows}{{{_JOB}}}[5m]))", "{{source}}"),
+    )
+    result.chart(
+        41,
+        "Provider content · fraction of rows reused",
+        "percentunit",
+        "Share of verified rows served by the previous working set over five minutes. A partial hit contributes "
+        "only its reused rows. Gaps mean no rows were observed.",
+        (f"({reused} or vector(0)) / ({total} > 0)", "Rows reused"),
+    )
+    result.chart(
+        42,
+        "Provider renders · cache reuse · 5 min",
+        "short",
+        "Estimated successful renders with a matching turn checkpoint. Cold means no previous working set. "
+        "With a previous set, a hit reused at least one row and a miss reused none.",
+        (f"sum by (reuse) (increase({renders}[5m]))", "{{reuse}}"),
+    )
+    result.chart(
+        43,
+        "Provider renders · cache retention · 5 min",
+        "short",
+        "The same renders grouped by whether their working set was retained for the next request. "
+        "A render can reuse rows and still exceed the 1 MiB or 1,024-row limit. Oversized sets are discarded in full.",
+        (f"sum by (result) (increase({renders}[5m]))", "{{result}}"),
+    )
     return result.build()

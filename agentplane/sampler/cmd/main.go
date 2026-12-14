@@ -30,7 +30,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
 	samplerrpc "github.com/agentydragon/ducktape/agentplane/sampler/internal/rpc"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
@@ -41,7 +40,10 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
 
-const samplerDatabaseURLEnv = "AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL"
+const (
+	samplerConfigEnv      = "AGENTPLANE_CENTRAL_SAMPLER_CONFIG"
+	samplerDatabaseURLEnv = "AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL"
+)
 
 type startupFailure struct {
 	stage string
@@ -105,7 +107,7 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 		return atStartupStage("service_database", err)
 	}
 	defer db.Close()
-	poolMetrics, err := samplermetrics.RegisterDatabasePoolMetrics(otel.Meter("agentplane/sampler/database"), db.Stats)
+	poolMetrics, err := observability.RegisterDatabasePoolMetrics(otel.Meter("agentplane/sampler/database"), "sampler", db.Stats)
 	if err != nil {
 		return atStartupStage("database_pool_metrics", err)
 	}
@@ -164,6 +166,7 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 		running.Go(func() error {
 			return historyexport.Run(runningCtx, store, settings.HistoryTarget, settings.HistoryTokenFile, sessionstore.OutboxChannel, hub, settings.HistoryTLS, historyexport.Paging{
 				PageEntries: settings.ExportPageEntries(), PagesPerTurn: settings.ExportPagesPerTurn(), Timeout: settings.HistoryExportTimeout(),
+				PendingScanInterval: settings.HTTPBodyGCInterval(),
 			})
 		})
 	}
@@ -239,6 +242,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "prune-http-bodies" {
+		if err := runPruneHTTPBodies(ctx, os.Args[2:]); err != nil {
+			slog.Error("central sampler HTTP body pruning stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if handled, err := runOwnershipCommand(ctx, os.Args[1:], os.Stdout); handled {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "central-sampler ownership:", err)
@@ -246,7 +256,7 @@ func main() {
 		}
 		return
 	}
-	configuration := flag.String("config", os.Getenv("AGENTPLANE_CENTRAL_SAMPLER_CONFIG"), "JSON settings path")
+	configuration := flag.String("config", os.Getenv(samplerConfigEnv), "JSON settings path")
 	flag.Parse()
 	settings, err := samplersettings.LoadSettings(*configuration)
 	if err == nil {

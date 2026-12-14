@@ -22,6 +22,47 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "separation",
+    srcs = ["GuaranteeAudit/Separation.lean"],
+    module_system = True,
+    deps = [":vacuity"],
+)
+
+lean_proof_test(
+    name = "separation_axioms_test",
+    modules = ["GuaranteeAudit.Separation"],
+    required_theorems = [
+        "GuaranteeAudit.Separation.immediate_unknown",
+        "GuaranteeAudit.Separation.logged_unknown",
+        "GuaranteeAudit.Separation.spin_fuel",
+        "GuaranteeAudit.Separation.endings_without_stops",
+        "GuaranteeAudit.Separation.output_before_stop",
+        "GuaranteeAudit.Separation.engine_error",
+        "GuaranteeAudit.Separation.user_throw",
+        "GuaranteeAudit.Separation.stops_without_all_outcomes",
+        "GuaranteeAudit.Separation.user_distinguished",
+    ],
+    deps = [":separation"],
+)
+
+lean_library(
+    name = "handed_stop",
+    srcs = ["GuaranteeAudit/HandedStop.lean"],
+    module_system = True,
+    deps = [":separation"],
+)
+
+lean_proof_test(
+    name = "handed_stop_axioms_test",
+    modules = ["GuaranteeAudit.HandedStop"],
+    required_theorems = [
+        "GuaranteeAudit.HandedStop.offer_unknown",
+        "GuaranteeAudit.HandedStop.handed_before_stop",
+    ],
+    deps = [":handed_stop"],
+)
+
+lean_library(
     name = "probe_modules",
     srcs = ["GuaranteeAudit/Probe.lean"],
     module_system = True,
@@ -70,4 +111,11 @@ js_test(
         "PROBE": "$(rootpath :probe)",
     },
     tags = ["manual"],
+)
+
+js_test(
+    name = "startup_separation_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "startup_separation_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )

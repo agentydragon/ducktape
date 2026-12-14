@@ -1,9 +1,10 @@
 # Storage representations, content sharing and compression
 
-**Unscheduled design follow-up, requested 2026-11-12.** Reduce the physical cost of retaining
+**Storage design follow-up, requested 2026-11-12.** Reduce the physical cost of retaining
 Agentplane activity, including the several representations of the same content in central sampler,
-History and hosted harnesses. This plan records measured targets and design requirements; it does
-not select a shared storage service or authorize a data reset.
+History and hosted harnesses. The broader content ownership and sharing work remains a design
+follow-up. The historical HTTP body migration and ongoing WAL investigation below are active work.
+This plan does not select a shared storage service or authorize a data reset.
 
 Coordinate durable content ownership with the
 [authored-conversation design](task_dag.md#agent_authored_conversations_design--conversations-agents-act-on-through-tools).
@@ -114,23 +115,260 @@ storage code it would retire. Keeping the stopgap is an available outcome.
 
 ## Design work
 
+The [architecture review](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
+leaves long-term journal ownership open. Direct packing preserves the event contract.
+
+### Avoid writing History events twice
+
+[History append](../history_service/internal/storage/store.go) now settles the pending batch
+against the durable prefix and [writes complete blocks directly](../history_service/internal/storage/pack.go)
+for every configured kind. Each append persists its own unfinished tail. A later append that
+completes a block still deletes the ordinary rows it consumes.
+
+Measure WAL per event by append size and event kind across checkpoints. Compare table, index
+and TOAST growth, Session lock time and append latency. The estimate for unwritten rows uses
+wire length, so check large compressible frames against PostgreSQL’s actual storage costs.
+Use the distribution of small appends to evaluate any further batching. Preserve timely
+acknowledgements, exact replay, filtered reads and rebuilt Threads.
+
+### Make raw HTTP capture optional
+
+The [Sampler capture settings](../sampler/README.md#provider-http-diagnostics) and
+[History retention window](../history_service/README.md#runner-ingress) apply across provider
+APIs. Native harness frames, request recipes and provider-side `store` are separate decisions.
+Check release after handoff and the seven-day window on new staging traffic before each
+historical maintenance run.
+
+For normal production, propose **release after export** in the sampler and **none** in History.
+When both choices are explicit, the deployment can skip capture at the source and save both
+the temporary write and the transfer. Pin that choice for the attempt. An unreachable History
+never implies a discard decision. With export disabled, choose local capture or no capture
+explicitly. There is no handoff to wait for.
+
+For time-limited debugging, pair **release after export** with a **duration**. History becomes
+the only place to inspect the exchange after handoff. Its time limit applies to its own copy.
+The sampler can hold pending bytes longer during an outage, or keep them indefinitely if
+configured to do so. These two settings alone cannot guarantee a deletion deadline across
+both stores.
+
+If History is restored behind the released prefix, replay the immutable events and report
+unavailable diagnostics explicitly. A missing body must never cause a provider or tool call
+to run again. Define backup retention and check expiry on restore. A change of destination
+cannot inherit another receiver's acknowledgement.
+
+#### Complete the historical HTTP body migration
+
+The remaining work covers old inline `provider_wire/received` fragments in both journals.
+Keep the capture, handoff and retention settings for new traffic in service. Deployment alone
+does not start a rewrite.
+
+**December 14 staging canary completed.** The [read-only History lookup](../history_service/internal/ingress/http_body_maintenance.go)
+confirmed receipt for an idle Session whose original Identity had retired. The History
+maintenance run had already removed the expired inline bodies when
+[Sampler](../sampler/historyexport/http_body_handoff.go) checked the acknowledgement.
+Both journals still had 998 contiguous events after cleanup. The 875 non-HTTP events, HTTP
+metadata and 123 body digests matched before and after. Repeat previews found no remaining
+inline bodies or skipped ranges in this Session.
+
+| Store   | Blocks rewritten | Stored payload bytes saved | WAL bytes attributed to block updates |
+| ------- | ---------------: | -------------------------: | ------------------------------------: |
+| Sampler |               20 |                    266,924 |                               835,084 |
+| History |               14 |                    244,847 |                             1,138,595 |
+
+**Next batch.** Start with Sampler. Preview one idle Session in each store using the
+[guarded cleanup procedure](../httpbody/maintenance/README.md). Sampler estimates from its
+local checkpoint during preview. Release only the prefix confirmed by live History, even if a
+restore moved History behind that checkpoint. Apply requires the receiver to confirm the recorded
+writer, Session, journal source, executor and original Identity including UIDs. A mismatch
+must leave the bytes in Sampler. A same-name successor cannot act as the original Identity.
+The lookup cannot bind a writer, reopen a seal or advance a cursor. Check History expiry
+independently. Repeat both previews and verify the event and digest checks after each run.
+
+Use both source bytes and changed blocks to estimate update WAL. The canary and an earlier
+Sampler sample imply 1.67–2.21 bytes per source byte or 42–63 kB per changed block. For the
+next preview, target at most 16 MiB of changed source, 512 blocks and no changed ordinary rows.
+The larger estimate at those limits is about 36 MiB of statement WAL. Actual WAL can
+exceed the estimate. Allow separately for commits and vacuum. Reserve the full raw WAL estimate for the
+archive before accounting for replication. Measure the actual ratio before expanding.
+Smaller payloads allow reuse after vacuum without guaranteeing a smaller filesystem footprint.
+
+1. **Budget each expansion.** Compare compressed bytes rewritten and saved with WAL generated,
+   vacuum progress and actual free space. Allow for live traffic, scheduled backups, archive
+   replication and placement on each disk. Review backup coverage and restore options. Pace
+   bounded batches and recheck cumulative usage between them. The guard limits immediate
+   pressure but cannot reserve space for future writes.
+2. **Finish both journals.** Drain pending exports and investigate every malformed, oversized,
+   changed, busy or otherwise skipped range. Collect missing handoffs separately from successful
+   scans. History applies the current retention window from each original capture. Repeat the
+   full scan once the last inline capture has aged out of the seven-day staging window.
+3. **Prove completion before removing readers.** Independently audit ordinary rows and packed
+   blocks in both journals. Require zero legacy inline bodies, pending legacy exports and
+   unresolved skips. Verify detached formats separately. Check supported rollback images and
+   restores. Keep a compatible restore image for older backups until they expire.
+4. **Remove the temporary paths.** Delete both prune commands, the maintenance RPC and client,
+   Job renderer, publisher, guards, legacy converters and readers, and their dedicated tests
+   and documentation. Remove obsolete database support with forward migrations. Preserve
+   current capture and compression, delegated export, handoff acknowledgements, digest reads,
+   replay and History expiry. Remove this checklist when retirement is complete.
+
+#### Measure steady-state WAL production
+
+Compare ordinary traffic over multiple checkpoints, excluding migration runs. Record
+`pg_stat_wal` deltas and group `pg_stat_statements` WAL by database, operation and relation.
+Check counter resets and statement evictions. Report WAL per hour and per event, including
+the share outside tracked statements. Compare full-page images, table and TOAST growth,
+archive compression and replication.
+
+Use the largest contributors to choose the next write-path experiment. Compare identical
+workloads for WAL, stored bytes, append latency, recovery and replay before rollout.
+
+**December 14 staging baseline.** At 18:16 UTC, the primary had generated 111.5 GiB of WAL in
+29 h 14 min since its restart, averaging 3.8 GiB/h (91.6 GiB/day). Top-level statements account for
+82.7 GiB (74%). The statement counters started with the primary and reported zero evictions.
+A second sample 56 seconds later added 159 MiB. Use a longer window for capacity estimates.
+The 29-hour window includes scheduled backup and background maintenance.
+
+- History generated 43.9 GiB of attributed WAL, including 22.5 GiB inserting ordinary events,
+  6.6 GiB inserting packed blocks and 1.5 GiB deleting ordinary events. The writer inserted events
+  before sealing their tail.
+- Sampler generated 30.2 GiB of attributed WAL. The append-and-advance statement generated 13.3 GiB,
+  and the statement that packed and deleted the tail generated 8.0 GiB. Table counters recorded
+  10.9 million ordinary event inserts and about as many deletes. The two HTTP-body insert statements
+  generated 1.5 GiB combined. Evaluate body retention against its own footprint and handoff requirements.
+- The cluster recorded 8.1 million full-page images and 376 checkpoints, including 100 requested,
+  with `wal_compression=off`. Measure full-page image bytes and vacuum/maintenance work in the
+  28.8 GiB outside top-level statement attribution. Test `wal_compression=lz4` at matched traffic
+  if full-page images dominate. Compare CPU, commit latency, raw WAL and compressed archive bytes.
+
+**December 14 rollout.** Both staging replicas of
+[History](https://github.com/agentydragon/ducktape/pull/24696) and
+[Sampler](https://github.com/agentydragon/ducktape/pull/24698) were ready by 18:40 UTC on
+revisions `c2d06cd` and `4b62b2d`, respectively.
+
+Between 18:43:17 and 19:02:01 UTC, the primary generated 4.20 GiB of WAL (323 GiB/day at that
+interval's pace, versus the 91.6 GiB/day baseline). Top-level statements accounted for 41% of
+the bytes. History rose from 36.1 to 74.9 GiB/day and Sampler from 24.8 to 47.3 GiB/day in
+statement-attributed WAL. The interval included 449,319 full-page images and eight checkpoints,
+six requested. The WAL and statement counters kept their reset times and reported zero statement
+evictions.
+
+Statements inserting ordinary journal rows reported 272,476 rows in History and 45,809 in
+Sampler. The respective aggregate cursors advanced by 300,439 and 329,611. The Sampler-to-History
+export gap grew from 2,309 to 47,685 cursor positions. This short, busy interval measures
+observed write shapes and WAL cost. Repeat at comparable event volume, payload mix and checkpoint
+activity over a normal backup cycle to estimate the writer changes' effect on WAL.
+
+#### Compare WAL compression and checkpoint frequency
+
+**Keep the staging settings for the cleanup.** In a burst, LZ4 and a larger checkpoint budget
+together reduced raw WAL by 10.5% and the gzip archive by 1.1%. Rewriting packed payloads
+saved less than 0.5% with LZ4. Revisit LZ4 if replication bandwidth or WAL writes become
+the constraint. Budget archive space for the cleanup independently.
+
+**December 14 experiment.** The disposable PostgreSQL 18.6 instances used logical WAL,
+full-page writes, fsync and synchronous commit. Each measurement started after a checkpoint.
+We compared WAL insert positions around matched workloads. We compressed the measured WAL
+ranges with gzip at 16 MiB segment boundaries to estimate the
+[archive](../../cluster/cdk8s/cnpg/backup.py) cost. Transaction latency excludes archive
+measurement. No staging setting changed.
+
+At `max_wal_size=1GB`, switching `wal_compression` from `off` to `lz4` gave these medians.
+The latency column gives the median of the runs' 95th percentiles. CPU covers the
+PostgreSQL client backend only.
+
+| Workload                                                                                     | Raw WAL (MiB) |    Gzip (MiB) | Backend CPU (ms) |      p95 (ms) |
+| -------------------------------------------------------------------------------------------- | ------------: | ------------: | ---------------: | ------------: |
+| Mixed writes                                                                                 | 49.59 → 41.25 | 29.56 → 29.51 |        647 → 546 |   4.20 → 3.64 |
+| Packed payload rewrites                                                                      | 57.33 → 57.08 | 57.16 → 57.07 |        301 → 256 |   2.05 → 2.01 |
+| [History appends](https://app.buildbuddy.io/invocation/fb4ea868-16fd-4aa9-9bf2-a8c8398101d1) |   5.61 → 5.03 | 2.213 → 2.211 |    2,345 → 2,359 | 70.30 → 66.92 |
+
+The [SQL workloads](https://app.buildbuddy.io/invocation/1b05f561-624f-4d1f-ad7d-9452157032e6)
+used three runs per setting, each measuring 192 commits. Mixed writes appended high-entropy
+blocks and updated indexed metadata. Rewrites replaced eight high-entropy 24,948-byte values
+with 11,602-byte values per transaction. These model packed data in TOAST.
+With LZ4, `pg_walinspect` reported a drop in full-page image bytes from 10.89 to 2.56 MiB
+for mixed writes and from 37.58 to 37.34 MiB for rewrites.
+
+The [History writer](../history_service/internal/storage/store.go) appended 5,592 synthetic events
+to 24 prefilled Sessions in 240 calls per run. The four trials per setting reused Session IDs
+with autovacuum off to isolate append WAL. Its latency includes the whole append. In a
+[separate run](https://app.buildbuddy.io/invocation/6d9c167c-1f13-4f10-b4b5-d4c28126a0d7)
+with new IDs and cluster autovacuum enabled, median raw WAL fell 4.7% and gzip size rose 4.0%.
+CPU and latency varied across runners and trial order. Use these measurements to compare
+bytes. They do not establish a latency improvement.
+
+For a [1,550-transaction burst](https://app.buildbuddy.io/invocation/0ac6980a-857a-407c-91fa-953cd4ff149e),
+each transaction appended fourteen 32 KiB high-entropy values and updated 80 metadata rows.
+We reversed the budget order for each codec on the second run. The repeats below include
+gzip measurements. Each burst triggered one checkpoint at 1 GB and none at 4 GB.
+
+| WAL compression                                                                  | `max_wal_size` | Raw WAL (MiB) | Gzip (MiB) |
+| -------------------------------------------------------------------------------- | -------------: | ------------: | ---------: |
+| [Off](https://app.buildbuddy.io/invocation/42de2e74-4fc9-4107-a48e-c8998f897724) |           1 GB |         948.1 |      738.0 |
+| Off                                                                              |           4 GB |         893.5 |      730.2 |
+| [LZ4](https://app.buildbuddy.io/invocation/62391d97-0e73-44a2-99ee-e6eeb2893a61) |           1 GB |         863.6 |      737.3 |
+| LZ4                                                                              |           4 GB |         848.7 |      729.6 |
+
+Staging logged 27 checkpoint starts from 19:16:50 to 21:16:55 UTC on December 14.
+WAL triggered ten, four within ten seconds of the five-minute timer. The 26 intervals
+spanned about 24 timer periods and 9.85 GiB of WAL. A larger WAL budget can delay a
+volume-triggered checkpoint but leaves the timer in effect. It also allows more WAL
+to accumulate locally and can increase crash recovery time. Neither setting reclaims
+journal space.
+
+#### Verify archive recoverability
+
+Barman exhausted its multipart upload retries on the December 14 base backup. SeaweedFS reported
+no writable or free volumes for the staging backup collection at the time. The failed backup has
+metadata only. The PostgreSQL archiver last failed at 03:18 UTC. It archived 271 additional
+segments between the 18:43 and 19:02 samples with no new failures or queued segments at either
+sample.
+
+The Barman ObjectStore status reports December 13 at 05:13:45 UTC as both the last successful
+backup and the first recoverability point. The CNPG Cluster status leaves both fields empty.
+SeaweedFS listed the 57.7 GiB compressed December 13 base and all 10,438 timeline-16 WAL segments
+from the start of that backup through 18:45 UTC on December 14. Those WAL objects total 97.7 GiB
+compressed, about 60% of the raw segment capacity. Object names and sizes establish continuity
+in the listing. Time an isolated restore at both ends of the intended recovery window to verify
+that the base archive and WAL contents replay successfully.
+
+Keep the [daily bases and one-day retention](../../cluster/cdk8s/agentplane/db_backups.py) while
+verifying restore and SeaweedFS disk headroom. Use measured base and compressed WAL sizes to
+revisit the three-day target. The [November inventory](../debug/2026_11_25_staging_storage.md) has
+a historical size breakdown.
+
+#### Rollout checks
+
+- Exercise both sampler choices with all three History policies. Include lost acknowledgements,
+  concurrent exporters, partial batches, restart, expiry during an active Session, an outage
+  longer than the retention period, independent restores and deletion. Verify each store separately.
+- Cover the [shared transport](../sampler/internal/providerio/http.go), [overlapping reads](../sampler/internal/providerio/sse.go)
+  and each adapter's HTTP error handling. Use a marker unique to the raw exchange, such as an
+  SSE comment or unrecognized error field. Only authorized diagnostic reads in stores that still
+  retain the body may return it. Check parsed events, intent results, projections, traces and
+  proxy logs for extra copies. Exclude credentials and authentication headers in every mode.
+- With no raw bytes available, verify context reconstruction, signed or encrypted items, partial
+  tool calls, compaction, aggregate usage and crash recovery. Preserve effect outcomes, progress
+  and source links. Exercise malformed streams and incomplete SSE tails.
+- Check the [evidence contract](../sampler/SPEC.md#evidence-and-continuation) across a
+  rolling deployment. Verify binary and older JSON records, pending bytes and oldest
+  pending age, handoff after a restart, and expiry during continued use.
+
 ### Remove redundant response capture
 
 Trace [transport capture](../sampler/protocol/evidence.go),
 [provider evidence](../sampler/internal/sessionstore/provider_evidence.go), provider stream readers and the
 [final intent audit](../sampler/internal/sessionstore/intents.go). Decide which representation each
-consumer actually needs. Prefer one retained stream with references from the completed operation
-over another full `events` array. Keep final response content only where it supplies information
-that cannot be referenced or derived from retained items. A 2026-11-12 staging sample found 17
+consumer actually needs. Reference retained native items from the completed operation.
+Keep final response content only where it supplies information that cannot be referenced
+or derived from retained items. A 2026-11-12 staging sample found 17
 OpenAI responses retaining 370 KB of `instructions` and 151 KB of `tools`, which request profiles
 already represent.
 
-Separate optional raw transport diagnostics from data required for recovery or acknowledged
-history. Use existing typed configuration for capture/retention policy, considering per-Session
-capture when needed. Preserve malformed/partial-response diagnosis and the existing rule that
-failed evidence persistence stops processing. Each stream event and wire chunk is persisted by its
-own `ResponseEvidence.Record` transaction before the stream advances (`EvidenceSink`); batching
-those writes changes that rule. An unknown provider outcome must not trigger replay.
+Preserve the rule that failed persistence of required evidence stops processing.
+[RecordBatch](../sampler/internal/sessionstore/provider_evidence.go)
+commits ordered evidence and its derived observations together. An unknown provider outcome
+must not trigger replay.
 
 The bounded source probe found a narrower first change: successful sampling and compaction audits
 copy `Response.Events` into both `sampler_intent.result` and result-phase boundary evidence. No
@@ -146,13 +384,50 @@ compaction and continuation passed for OpenAI and Anthropic.
 See the [staging cutover evidence](https://github.com/agentydragon/ducktape/blob/9860064cb82ba09a55442f3af8e7a9d8e629412a/agentplane/debug/2026_11_12_sampler_audit_dedup.md)
 and the [current Sampler and History baselines](../postgres/migrate/README.md#sampler-and-history-baselines).
 
-Raw wire capture remains a separate policy decision because the SPEC promises received bytes,
-including incomplete SSE tails. The other response representations remain to be addressed.
+**TODO** After limited retention is in use, measure the space taken by `sampler_http_body` and
+`session_http_body`. If it remains substantial, compare per-fragment zstd with
+compressing bounded groups of fragments from the same HTTP response. Check the cost of reading
+one fragment, releasing an acknowledged prefix and expiring old fragments independently.
+
+A successful Responses call can carry the same `usage.attribution.items` breakdown
+in the wire stream, parsed terminal event, sampling
+result boundary and `sampler_intent.result_json`. The [context budget](../sampler/providers/responses/responses.go)
+uses `usage.total_tokens`. [Codex](https://github.com/openai/codex/blob/9596d6e4c133bab37753d10b1595fc7c8d772d38/codex-rs/core/src/client.rs#L3193-L3204)
+requests `x-codex-exclude: tools,usage.attribution` to omit echoed tools and detailed attribution.
+The pinned [CLIProxyAPI header builder](https://github.com/agentydragon/CLIProxyAPI/blob/4122f254516d2acfa56f044bfc45f6a1eb44ebfd/internal/runtime/executor/codex_executor_request.go#L513-L583)
+does not forward that header by default. Verify the upstream request and returned fields on
+each route, including that aggregate usage survives. A server that ignores exclusions must
+still work without storing the breakdown in each audit.
 
 `FollowEvents` and History export expose the result boundary records unchanged, so the new summary
 shape is an externally visible evidence-contract change even without a serving decoder for its
 `events` field. Preserve the correlated provider boundaries and source links used by partial-item
 reconciliation, and cover both export and direct event reads in the consumer checks.
+
+### Can we send less context on each Responses call?
+
+The sampler [stores references](../sampler/internal/sessionstore/provider_request.go) to shared
+items and a request profile. It [posts](../sampler/providers/responses/provider.go) the full
+active context over HTTP. Measure request bytes separately from retained evidence. Asking the
+provider to store a response does not by itself shorten the next request or remove a local copy.
+
+**TODO — provider storage deferred.** Keep sending `store: false`. Revisit the
+[per-route opt-in](https://github.com/agentydragon/ducktape/pull/24504) when the subscription
+route supports stored Responses end to end. Confirm the deployment permits provider retention
+of earlier turns before opting in.
+
+The subscription route has two constraints. The pinned CLIProxyAPI Codex
+[translator](https://github.com/agentydragon/CLIProxyAPI/blob/4122f254516d2acfa56f044bfc45f6a1eb44ebfd/internal/translator/codex/openai/responses/codex_openai-responses_request.go#L31-L32)
+sets `store` to false and its [HTTP stream executor](https://github.com/agentydragon/CLIProxyAPI/blob/4122f254516d2acfa56f044bfc45f6a1eb44ebfd/internal/runtime/executor/codex_executor_stream.go#L73)
+removes `previous_response_id`. The proxy's [WebSocket handler](https://github.com/agentydragon/CLIProxyAPI/blob/4122f254516d2acfa56f044bfc45f6a1eb44ebfd/sdk/api/handlers/openai/openai_responses_websocket_requests.go#L121-L147)
+can forward incremental input on a compatible connection. Today [LLM ingress](../llm_ingress/internal/server/server.go)
+removes `Upgrade`. Verify support through ingress and LiteLLM, including authorization and usage
+attribution for each turn, before relying on that path.
+
+Test a tool round trip using only the new items and the last response ID. Compare the input
+actually forwarded upstream, returned usage detail and retained bytes with a full replay.
+Keep enough local state to send a complete request after a reconnect, compaction or route change.
+Only retry an outstanding call if its outcome is known to permit replay.
 
 ### Share bodies across events and projections
 
@@ -161,6 +436,10 @@ Inventory the paths from native harness/provider observations to semantic comple
 Distinguish observation identity, body identity, derived display state and provider continuation
 state. Store immutable body content once where ownership permits, with references from its
 observations and views. Equal outputs from distinct calls share bytes without merging call identity.
+
+One candidate is the `enabled_tools` catalog in `javascript/send` records. Compare exact catalog
+bytes within a Session and count the compressed catalog, references and indexes in the cost.
+Reconstruct the original event byte for byte, even when a later call changes one tool.
 
 Evaluate content addressing at useful boundaries: whole provider items/messages, content blocks,
 message text and tool-output bodies. Keep tool-call arguments and signed reasoning blocks together
@@ -217,8 +496,8 @@ required current value before that target expires. Subscription/inbox lifetimes 
 
 ## Suggested order
 
-1. Review a concrete retention/reference design for sampler response evidence and remove redundant
-   aggregate stream capture. This can land independently of the conversation redesign.
+1. Verify handoff and expiry on new traffic before scheduling any historical rewrite. Review
+   redundant parsed response evidence independently of the conversation redesign.
 2. Prototype shared message/tool-output bodies across History's native, semantic and projected
    representations; measure savings and specify their owner and read/retention behavior.
 3. Evaluate projection key/chunk/revision compaction and webhook storage independently, using the

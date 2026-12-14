@@ -75,30 +75,6 @@ fn id(name: &str) -> Id {
 }
 
 #[test]
-fn local_swap_split_brain_reports_unrewritten_residual_call() {
-    let mut module = parse(
-        "function nY(t) { return `vendor:${t.name}`; }\nconst schema = nY(URL);\nexport { schema };\n",
-    );
-    let symbols = BTreeMap::from([(
-        "zodInstanceof".to_string(),
-        PartialSwapSymbol {
-            package: "zod".to_string(),
-            kind: PartialSwapKind::Named,
-            upstream_export: Some("instanceof".to_string()),
-            local: Some("nY".to_string()),
-        },
-    )]);
-
-    let err = strip_one_chunk(&mut module, &symbols, "chunk.js")
-        .expect_err("unrewritten local call should be split-brain");
-
-    assert!(
-        err.to_string().contains("split-brain vendor swap"),
-        "wrong error: {err}",
-    );
-}
-
-#[test]
 fn strips_swapped_island() {
     // Swapping `swapped` out removes the declarations, side effects and
     // mutations only that export reaches, and keeps what a residual export
@@ -131,37 +107,36 @@ fn strips_swapped_island() {
             &["oldImpl"],
         ),
         (
-            "shared Vite dependency map helper",
-            "const mapDeps = (i, m = mapDeps, d = m.f || (m.f = [\"a.js\", \"b.js\"])) => i.map((i) => d[i]);\n\
-             const oldImpl = () => mapDeps([0]);\n\
-             const keep = () => mapDeps([1]);\n\
+            "shared indexed dependency helper",
+            "const dependencyPaths = (indices, state = dependencyPaths, paths = state.paths || (state.paths = [\"a.js\", \"b.js\"])) => indices.map((index) => paths[index]);\n\
+             const oldImpl = () => dependencyPaths([0]);\n\
+             const keep = () => dependencyPaths([1]);\n\
              export { oldImpl as swapped, keep };\n",
-            &["mapDeps"],
+            &["dependencyPaths"],
             &["oldImpl"],
         ),
         (
-            "shared Vite preload helper cluster",
-            "const rel = \"modulepreload\";\n\
-             const base = function(path) { return \"/\" + path; };\n\
-             const seen = {};\n\
-             const preload = function(load, deps) {\n\
+            "shared asynchronous dependency loader",
+            "const resourceKind = \"script\";\n\
+             const normalizePath = function(path) { return \"/\" + path; };\n\
+             const seenPaths = {};\n\
+             const loadWithDependencies = function(load, dependencies) {\n\
                  let promise = Promise.resolve();\n\
-                 if (deps && deps.length > 0) {\n\
-                     promise = Promise.allSettled(deps.map((dep) => {\n\
-                         dep = base(dep);\n\
-                         if (dep in seen) return;\n\
-                         seen[dep] = true;\n\
-                         const link = document.createElement(\"link\");\n\
-                         link.rel = rel;\n\
+                 if (dependencies && dependencies.length > 0) {\n\
+                     promise = Promise.allSettled(dependencies.map((dependency) => {\n\
+                         dependency = normalizePath(dependency);\n\
+                         if (dependency in seenPaths) return;\n\
+                         seenPaths[dependency] = true;\n\
+                         return { kind: resourceKind, path: dependency };\n\
                      }));\n\
                  }\n\
-                 function onError(error) { window.dispatchEvent(error); throw error; }\n\
+                 function onError(error) { globalThis.lastError = error; throw error; }\n\
                  return promise.then(() => load().catch(onError));\n\
              };\n\
-             const oldImpl = () => preload(() => Promise.resolve(\"old\"), [\"old.js\"]);\n\
-             const keep = () => preload(() => Promise.resolve(\"keep\"), [\"keep.js\"]);\n\
+             const oldImpl = () => loadWithDependencies(() => Promise.resolve(\"old\"), [\"old.js\"]);\n\
+             const keep = () => loadWithDependencies(() => Promise.resolve(\"keep\"), [\"keep.js\"]);\n\
              export { oldImpl as swapped, keep };\n",
-            &["modulepreload", "seen"],
+            &["resourceKind", "seenPaths"],
             &["oldImpl"],
         ),
         (
@@ -212,32 +187,32 @@ fn strips_swapped_island() {
         ),
         (
             "CommonJS module wrapper",
-            "var module = { exports: {} };\n(function (target) { (function () { var has = {}.hasOwnProperty; function clsx() {} target.exports ? ((clsx.default = clsx), (target.exports = clsx)) : (window.classNames = clsx); })(); })(module);\nvar clsx = module.exports;\nconst make = () => clsx;\nexport { make as swapped };\n",
+            "var module = { exports: {} };\n(function (target) { (function () { function createValue() {} target.exports ? ((createValue.default = createValue), (target.exports = createValue)) : (globalThis.sharedValue = createValue); })(); })(module);\nvar importedValue = module.exports;\nconst make = () => importedValue;\nexport { make as swapped };\n",
             &[],
-            &["module", "clsx", "classNames"],
+            &["module", "createValue", "sharedValue"],
         ),
         (
             "CommonJS wrapper reading the shared global fallback",
             "var root = typeof globalThis < \"u\" ? globalThis : typeof window < \"u\" ? window : typeof global < \"u\" ? global : typeof self < \"u\" ? self : {};\n\
              var module = { exports: {} };\n\
-             (function (target) { (function (global, factory) { target.exports = factory(); })(root, function () { function dayjs() {} return dayjs; }); })(module);\n\
-             var dayjs = module.exports;\n\
+             (function (target) { (function (global, factory) { target.exports = factory(); })(root, function () { function createClient() {} return createClient; }); })(module);\n\
+             var importedClient = module.exports;\n\
              const keep = root;\n\
-             export { dayjs as swapped, keep };\n",
+             export { importedClient as swapped, keep };\n",
             &["globalThis", "keep"],
-            &["dayjs", "factory", "module"],
+            &["createClient", "factory", "module"],
         ),
         (
             "object-iteration prototype mutation",
-            "const define = Object.defineProperty;\nvar methods = { clear: function () { return this.splice(0); } };\nfunction ObservableArray() {}\nObject.entries(methods).forEach(function (entry) { var key = entry[0], value = entry[1]; key !== \"concat\" && define(ObservableArray.prototype, key, value); });\nconst make = () => ObservableArray;\nexport { make as swapped };\n",
+            "const define = Object.defineProperty;\nvar methods = { clear: function () { return this.splice(0); } };\nfunction ListStore() {}\nObject.entries(methods).forEach(function (entry) { var key = entry[0], value = entry[1]; key !== \"length\" && define(ListStore.prototype, key, value); });\nconst make = () => ListStore;\nexport { make as swapped };\n",
             &[],
-            &["ObservableArray", "Object.entries", "methods"],
+            &["ListStore", "Object.entries", "methods"],
         ),
         (
             "object-iteration wrapper mutation",
-            "function define(target, key, value) { Object.defineProperty(target, key, { configurable: true, value }); }\nvar methods = { clear: function () { return this.splice(0); } };\nfunction ObservableArray() {}\nObject.entries(methods).forEach(function (entry) { var key = entry[0], value = entry[1]; key !== \"concat\" && define(ObservableArray.prototype, key, value); });\nconst make = () => ObservableArray;\nexport { make as swapped };\n",
+            "function define(target, key, value) { Object.defineProperty(target, key, { configurable: true, value }); }\nvar methods = { clear: function () { return this.splice(0); } };\nfunction ListStore() {}\nObject.entries(methods).forEach(function (entry) { var key = entry[0], value = entry[1]; key !== \"length\" && define(ListStore.prototype, key, value); });\nconst make = () => ListStore;\nexport { make as swapped };\n",
             &[],
-            &["ObservableArray", "Object.entries", "methods"],
+            &["ListStore", "Object.entries", "methods"],
         ),
         (
             "local namespace augmentation",
@@ -313,11 +288,11 @@ fn drops_mutation_targeting_swapped_import_rewrite() {
 #[test]
 fn allows_residual_use_of_replacement_facade() {
     let mut module = parse(
-        "import __debundle_bps_react_default from \"./vendor/react.js\";\nimport __debundle_bps_react_ns from \"./vendor/react.js\";\nfunction merge(ns, extras) { return ns; }\nconst ReactFacade = merge({ __proto__: null, default: __debundle_bps_react_default }, [__debundle_bps_react_ns]);\nconst oldImpl = () => ReactFacade;\nconst residualHook = ReactFacade.useInsertionEffect ? ReactFacade.useInsertionEffect : false;\nexport { oldImpl as swapped, residualHook };\n",
+        "import __debundle_bps_library_default from \"./vendor/library.js\";\nimport __debundle_bps_library_ns from \"./vendor/library.js\";\nfunction merge(ns, extras) { return ns; }\nconst libraryFacade = merge({ __proto__: null, default: __debundle_bps_library_default }, [__debundle_bps_library_ns]);\nconst oldImpl = () => libraryFacade;\nconst residualUtility = libraryFacade.utility ? libraryFacade.utility : false;\nexport { oldImpl as swapped, residualUtility };\n",
     );
     let replacement_import_locals = BTreeSet::from([
-        id("__debundle_bps_react_default"),
-        id("__debundle_bps_react_ns"),
+        id("__debundle_bps_library_default"),
+        id("__debundle_bps_library_ns"),
     ]);
     strip_one_chunk_with_replacement_imports(
         &mut module,
@@ -329,7 +304,7 @@ fn allows_residual_use_of_replacement_facade() {
     .unwrap();
     let emitted = emit(&module);
     assert!(
-        emitted.contains("ReactFacade") && emitted.contains("residualHook"),
+        emitted.contains("libraryFacade") && emitted.contains("residualUtility"),
         "residual use of replacement facade should remain:\n{emitted}",
     );
     assert!(

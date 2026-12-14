@@ -18,7 +18,13 @@ from kubernetes_asyncio.client.exceptions import ApiException
 from agentplane.environments.v1.environment_service_pb2 import CreateEnvironmentRequest
 from agentplane.grpc.calls import ServiceError, dial
 from agentplane.history_service.client import HistoryServiceClient
-from agentplane.proto.identity_pb2 import EnvironmentTarget, Identity, SandboxDestination, ServiceAccount
+from agentplane.proto.identity_pb2 import (
+    EnvironmentTarget,
+    Identity,
+    IdentitySelector,
+    SandboxDestination,
+    ServiceAccount,
+)
 from agentplane.sampler.api import sampler_admin_pb2_grpc
 from agentplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2_grpc
@@ -94,7 +100,7 @@ async def _owned_native_sandbox(
         identity = await create_scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
         target = await environment.create_environment(
             CreateEnvironmentRequest(
-                name=name, template=template, identity=identity["name"], identity_uid=identity["uid"]
+                name=name, template=template, acting_identity=IdentitySelector(uid=identity["uid"])
             )
         )
         owned: list[EnvironmentTarget] = []

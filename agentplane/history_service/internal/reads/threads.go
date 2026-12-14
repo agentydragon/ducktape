@@ -9,6 +9,7 @@ import (
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/threadfold"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
@@ -48,8 +49,9 @@ func (r *Reader) ReadThreadEntities(ctx context.Context, request *historypb.Read
 	default:
 		return nil, invalid("entity window")
 	}
+	// The fold commits the checkpoint and the rows it covers together. Read both from one snapshot.
 	var response *historypb.ReadThreadEntitiesResponse
-	err = snapshot(ctx, r.DB, func(tx *sql.Tx) error {
+	err = postgres.ReadTransaction(ctx, r.DB, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		if err := r.requireSession(ctx, tx, sessionID); err != nil {
 			return err
 		}

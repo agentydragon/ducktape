@@ -13,6 +13,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -105,11 +106,7 @@ func newServiceAccessServer(
 ) (testServer, func(*testing.T, string) historypb.HistoryServiceClient) {
 	t.Helper()
 	db := postgres.Open(t, integrationDatabase.URL)
-	hub, err := wakeups.Listen(t.Context(), integrationDatabase.URL, storage.ChannelHistory, projection.ChannelSummaries, storage.ChannelSessions)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { hub.Close() })
+	hub := testwakeups.NewHub(t, integrationDatabase.URL, storage.ChannelHistory, projection.ChannelSummaries, storage.ChannelSessions)
 	history := storage.NewStore(db, storage.Options{SettleDeltas: true})
 	service := NewService(Options{
 		Reader:  &reads.Reader{DB: db, History: history, NativeFrameReadBatchSize: 200},

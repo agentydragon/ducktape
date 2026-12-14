@@ -13,6 +13,18 @@ _SERVICE = Runfiles.CreateOrRaise().root() / "ducktape/agentplane/session_dispat
 _VERSION = "runner_gateway_dispatcher_goose_version"
 
 
+def test_migration_and_serving_require_different_inputs() -> None:
+    migration = subprocess.run(
+        [_SERVICE, "--migrate-only"], env={}, text=True, capture_output=True, timeout=10, check=False
+    )
+    assert migration.returncode == 1
+    assert "AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL" in migration.stderr
+
+    serving = subprocess.run([_SERVICE], env={}, text=True, capture_output=True, timeout=10, check=False)
+    assert serving.returncode == 2
+    assert "AGENTPLANE_SESSIONS_CONFIG_FILE" in serving.stderr
+
+
 def _run(url: str) -> None:
     result = subprocess.run(
         [_SERVICE, "--migrate-only"],
@@ -45,7 +57,7 @@ def test_concurrent_runners_serialize(empty_postgres_url: str, empty_postgres_en
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(_run, (empty_postgres_url, empty_postgres_url)))
     with empty_postgres_engine.connect() as conn:
-        assert conn.scalar(text(f"SELECT count(*) FROM {_VERSION} WHERE version_id=45 AND is_applied")) == 1
+        assert conn.scalar(text(f"SELECT count(*) FROM {_VERSION} WHERE version_id=49 AND is_applied")) == 1
 
 
 if __name__ == "__main__":

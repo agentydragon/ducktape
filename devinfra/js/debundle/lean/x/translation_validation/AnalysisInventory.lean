@@ -2,7 +2,7 @@ module
 
 import EsmSplit.ESTree.Decode
 import EsmSplit.ESTreeUnits
-import EsmSplit.Effects
+import Effects
 
 public section
 

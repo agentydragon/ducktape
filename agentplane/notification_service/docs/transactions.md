@@ -32,8 +32,9 @@ shared runner, `internal/subscriptionstore.Store` and the `internal/mailbox` app
 Source-owned projectors build the event to append and the checkpoint step in the same operation.
 
 Subscription creation accepts the closed `sourceadapter.Authorization` sum:
-`ActionsAuthorization` or `GitHubAuthorization`. Sourceadapter dispatches source
-locking, binding and initialization explicitly. `internal/subscriptionstore` owns
+`ActionsAuthorization` or `GitHubAuthorization`. Before taking locks, `sourceadapter.PrepareSubscription`
+checks the authorization against the source and encodes the creation. The resulting
+value carries the same GitHub access and subject through locking, binding and initialization. `internal/subscriptionstore` owns
 idempotency replay, quotas and the subscription insert. Replay returns before
 source grants or snapshots are written; new GitHub subscriptions establish their
 grant before the subscription insert. Binding values use the existing relational
@@ -68,6 +69,15 @@ GitHub records individual deliveries and observations in `github_subscription_de
 `github_subscription_observation`. A later association can therefore make an older delivery
 eligible without replaying the rest of the page.
 
+For PR comments, webhook processing and REST completion claim the same retained version in
+`github_comment_event` under the GitHub lock. A webhook stores only a marker, leaving its compact
+fact and delivery identity in the receipt. A poll stores an immutable payload and publishes
+a subject wake in the same transaction. If it wins, a later matching receipt records the latest
+eligible subscription start time in `comment_covered_through`. This keeps the raw match decision
+stable across cleanup. Explicit action-only followers still see the webhook. Every follower
+uses its own creation boundary, including when it joins between a shared API read and commit.
+Only a complete, successful list read advances that category's refresh time.
+
 ## Atomicity, ordering and wakeups
 
 GitHub publication takes the shared GitHub lock before locking subscriptions in ID order.
@@ -93,11 +103,25 @@ apply installation grants, event and action filters, creation boundaries and che
   Investigate these pages before cutover. Independent repairs, startup and in-flight pages can
   also provide work. Multiple changes can coalesce, so this comparison is per drain window and
   cannot prove coverage for each individual webhook.
-- `targeted` schedules named subjects and followers of CI revisions qualified by head repository
-  and SHA. A newly learned association wakes its own followers even when they filter out the
+- `targeted` schedules named subjects and followers of CI revisions qualified by the subscribed
+  repository and SHA. A newly learned association wakes its own followers even when they filter out the
   triggering event. A base change also includes open PRs on that base and PRs with an unknown
   or invalidated snapshot, including a racing refresh. Installation changes retain broad coverage.
   Webhooks and polled observations use the same adapter.
+
+In `targeted` mode, compare the current schedule with a narrower CI event prediction using
+`agentplane_notifications_github_event_shadow_pages_total{candidate,matched}`. A targeted
+wake opens a comparison window. A later match can promote the prediction on an already-due
+row without changing its generation or deadline or notifying workers. The window closes on
+a complete drain. The two comparisons share the window column, so exclude mixed-version
+and mixed-mode rollouts when evaluating coverage.
+
+Each successful checkpoint writes the effective CI event names alongside the existing schedule.
+An unknown selection keeps the candidate. An empty selection predicts no wake for CI.
+A revision-only change needs a selected CI event. A directly named subject with any CI
+interest stays eligible because a new revision link can expose earlier events. The prediction
+keeps all non-CI publications and leaves action filters and grants to workers. Investigate
+`candidate="false",matched="true"` before considering a scheduling change.
 
 In both shadow and targeted modes, the publisher locks the selected rows in ID order before
 checking their claims. An unclaimed, already-due row can read the committed facts on its next
@@ -149,6 +173,14 @@ Under the shared GitHub lock a worker selects the oldest position, applies its o
 links, schedules followers and removes the work row in one commit. A failed transaction leaves
 that position first for retry. An inline writer takes the shared lock before the receipt lock
 and joins a nonempty queue so a configuration roll preserves order.
+
+A check-run, review or PR lifecycle poll takes the highest pending receipt position before
+calling GitHub. When the poll succeeds it records that boundary on each returned entity,
+even when its state is unchanged. Earlier queued receipts still publish their links and raw
+actions, but cannot overwrite that entity's polled state. A receipt accepted during the read
+can still represent a new transition, including a rerun of the same check ID. Commit statuses
+already use the provider's increasing status ID. This orders accepted work relative to polls,
+not events that GitHub itself sends out of order.
 
 With zero body retention the transaction stores no request body. Body cleanup nulls only expired bodies.
 It takes row locks with `SKIP LOCKED` outside the GitHub advisory lock. A concurrent deletion

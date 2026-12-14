@@ -56,7 +56,7 @@ files and run the browser checks on the tree the checker actually accepted.
 
 The [v0.18.1 allocation audit](audits/allocation_v0181/README.md) records historical Rust output counts by input chunk and known original owner, with emitted bytes and historical overlap reported separately.
 
-The [unchanged-artifact baseline](identity_baseline.md) compares the original
+The [historical unchanged-artifact baseline](identity_baseline.md) compared the original
 Excalidraw and library files byte for byte. The [main renderer trial](main.md)
 describes the proof obligations for retained module metadata and bare imports.
 
@@ -73,8 +73,7 @@ accounts for 1,656 units and main for 1,161. These counts measure the requested
 placements. A recovery rate also needs an inventory of retained, misplaced,
 generated and unattributed implementations.
 
-- [Chromium](browser_smoke_test.py) compares the original editor and the
-  placement preview with the same startup inputs. The [smoke tests passed](https://app.buildbuddy.io/invocation/ddb80972-ebc1-4ac1-af81-795ef3aeb58a).
+- [Chromium](browser_smoke_test.py) draws a rectangle with the split editor and checks Undo.
 - [Default publication refused](https://app.buildbuddy.io/invocation/3795bae1-d8fb-45ad-9bd1-61578951295d)
   before producing a tree. [The test](operations_resolved.mjs) permits this
   outcome and checks the reason. Run it with `--test_output=all` to see the verdict.
@@ -86,9 +85,8 @@ generated and unattributed implementations.
 
 The production Operations build requires `all-outcomes` and normal modeled
 startup for the complete [active spec](../../../excalidraw/spec). The current
-full layout earns `up-to-stop`. The browser replay uses a test-only placement
-preview, so it can still compare each requested owner and readable rename with
-the active module YAMLs. Code outside those requests stays in the original chunks.
+full layout earns `up-to-stop`. The browser smoke uses a test-only placement
+preview. Code outside the requested moves stays in the original chunks.
 
 The [restoration backlog](../../../excalidraw/deferred_placements.md) tracks
 remaining declarations from the original 61 deferred owners. The [strict placement pin](operations_accepted_placements.json) lists
@@ -171,30 +169,16 @@ private `var` is initialized and the same object afterwards. Constructing the
 object eagerly in the dependency misses an option installed during setup and
 changes which exception escapes.
 
-## Scroll source and runtime controls
+## Browser smoke
 
-The active Operations spec places `isOutsideViewPort` (#1336) and
-`centerScrollOn` (#1337) in `packages/excalidraw/scene/scroll.mjs`.
-The [wrapper fixture](scroll_refusal.md) traces the pinned editor's first
-CommonJS wrapper to its provider and tests the loader's cache on reentry.
-The [visible-elements fixture](visible_elements_region.md) isolates the
-filter called by `calculateScrollCenter` (#1338) and exercises its linked
-predicates in Node.
-
-## Browser deployment replay
-
-The smoke serves the test-only `operations_placement_preview` at the original
-bundle routes. It checks the report against the authored owners, requested
-renames and [pinned source units](operations_accepted_placements.json).
-Chromium runs the original first, then reuses its clock and random inputs for
-the preview. The test compares startup effects through synchronous module
-return, including listener changes, scheduler calls, DOM markers and image
-sources. It also checks file-system requests, drawing, namespace and geometry.
-The paired observations are in `startup-observations.json`.
+Serve the test-only `operations_placement_preview` over the original app routes. Chromium
+must fetch a split module, render the toolbar, draw a rectangle and enable Undo without
+console, page or network errors. The optional original-editor target runs the same interaction.
+Use small standalone inputs for browser module semantics such as bare imports.
 
 `operations_publication_test` exercises the production gate separately. It runs
 the full spec with the [Window deployment](../../../excalidraw/spec/deployment.json)
-and checks that refusal leaves no output tree. The browser comparison supplies
+and checks that refusal leaves no output tree. The browser smoke supplies
 no startup certificate.
 
 ```sh
@@ -211,15 +195,6 @@ executes an allocation in the declaration's own region and proves it has the
 same result and state as the linked statement. The replay rejects a recognized
 site for which it cannot establish that lookup. Other placement obligations,
 including visibility of the initialized binding, still apply.
-
-For pinned main unit 1560 (`YOUTUBE_VIDEO_STATES = new Map()`), run
-`bbr test //devinfra/js/debundle/lean/integration/excalidraw:video_state_map_site_test`.
-It instruments the original and emitted initializer in fresh Chromium contexts.
-At each site it checks the global's own data property, the actual lexical
-constructor, and the native map size. A getter returning native Map and a
-replacement constructor exercise the two ways that check can fail. The browser
-observations cover those two executions; the page model supplies its binding
-data independently.
 
 ### Synchronous editor page
 
@@ -394,7 +369,7 @@ census. [Census and inheritance differential suite](https://app.buildbuddy.io/in
 
 ## Class creation and parent replacement
 
-The [heritage test](roughjs_heritage_test.mjs) defines a subclass before
+The [heritage test](../../operations/class_parent_replacement_test.mjs) defines a subclass before
 or after a call that replaces its parent with zero. In the first order,
 the implicit constructor and explicit `super` call forward the same object
 to the original parent. In the second, defining the subclass throws a
@@ -407,21 +382,6 @@ binding. Operations refuses that move. Putting the assignment in a
 function that moves with the parent makes the import legal, but advancing
 the subclass past the call would suppress the throw. The test checks that
 Operations refuses that exchange and writes no files in either case.
-
-## RoughJS public bindings and facade
-
-The [terminal-export test](roughjs_terminal_exports_test.mjs) runs Operations
-on the complete pinned RoughJS chunk. The placement moves an independent
-class ahead of two subclasses into `prefix.mjs`. Operations accepts the
-preview at `up-to-stop` and the reference run finishes normally.
-
-Node loads the original entry, the split entry and the original
-`vendor/roughjs.js` facade. All three expose the same seeded geometry and
-drawing effects. The test checks the constructors behind those results
-and the public bindings in each graph. It also checks that the facade's
-default resolves to the chunk's live `c` export and preserves the original
-callable source text. The [earlier constructor regression](https://app.buildbuddy.io/invocation/f0012e65-f9d9-4679-8815-b8d1f53226c8)
-records the historical 11-unit split and disk reread.
 
 ## How much can be split without modeling module URLs?
 

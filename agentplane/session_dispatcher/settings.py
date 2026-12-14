@@ -52,6 +52,12 @@ class CentralSamplerTarget(BaseModel):
         return self
 
 
+class SubscriptionLimits(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    active_per_session: int = Field(ge=1)
+    sessions_per_identity: int = Field(ge=1)
+
+
 class Settings(BaseModel):
     """Complete non-secret static settings authored in the mounted YAML file."""
 
@@ -128,6 +134,14 @@ class Settings(BaseModel):
     )
     runner_request_timeout_seconds: int = Field(default=10, ge=1, description="Per-Sandbox Runner call timeout.")
 
+    subscription_cutover_before: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="One-time staging resubscription notice for open Sessions created before this RFC3339 timestamp.",
+    )
+    subscription_limits: SubscriptionLimits | None = Field(
+        default=None, description="Enable Dispatcher subscription management only when a provider is ready."
+    )
     central_sampler: CentralSamplerTarget | None = Field(
         default=None, description="Central sampler target; omission disables central session admission."
     )

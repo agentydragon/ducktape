@@ -277,11 +277,11 @@ fn captured_member_return_runs_through_the_real_cli_without_derived_writes() {
 
 #[test]
 fn captured_fluent_and_derived_array_values_share_cli_analysis() {
-    let provider = "const toolkit = { object(shape) { return { shape, extend(more) { return { shape: Object.assign({}, this.shape, more) }; } }; } };\nexport { toolkit as e4 };\nvar captured = globalThis.runtimeSettings.state;\nObject.assign(captured, { ready: true });\nexport function isReady() { if (captured.ready) return false; return true; }\n";
-    let source = "import './opaque.js';\nimport { e4, isReady } from './peer.js';\nconst mapped = [1].map((value) => value + 1);\nconst copied = mapped.slice();\nconst base = e4.object({ value: copied[0] });\nconst schema = base.extend({ ready: true });\nconsole.log(schema.shape.value, schema.shape.ready, isReady(), globalThis.runtimeSettings.events.join(','));\nexport { schema };\n";
+    let provider = "const schemaApi = { object(shape) { return { shape, extend(more) { return { shape: Object.assign({}, this.shape, more) }; } }; } };\nexport { schemaApi };\nvar captured = globalThis.runtimeSettings.state;\nObject.assign(captured, { ready: true });\nexport function isReady() { if (captured.ready) return false; return true; }\n";
+    let source = "import './opaque.js';\nimport { schemaApi, isReady } from './peer.js';\nconst mapped = [1].map((value) => value + 1);\nconst copied = mapped.slice();\nconst base = schemaApi.object({ value: copied[0] });\nconst schema = base.extend({ ready: true });\nconsole.log(schema.shape.value, schema.shape.ready, isReady(), globalThis.runtimeSettings.events.join(','));\nexport { schema };\n";
     let chunks = [("static/peer", provider)];
     let fluent = [ChunkExportPurityBuilder::new("static/peer")
-        .with_fluent_exports(&["e4"])
+        .with_fluent_exports(&["schemaApi"])
         .build()];
     let fixture = run_fixture_with_graphs(
         FixtureOpts::new(source, vec![])

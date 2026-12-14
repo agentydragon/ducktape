@@ -170,6 +170,82 @@ text-dependent binary requires an isolated pre-00034 database backup and the mat
 binary; restoring that backup over later writes would lose data. Historical migration tests
 retain the mixed-version coverage for the rollout.
 
+## Subscription management
+
+Migration 49 adds per-Session creation keys and revisions to the subscriptions from migration 48.
+Leave `subscription_limits` absent while the old Notification Service owns watches. The Dispatcher
+then refuses subscription management with `UNAVAILABLE`. Before enabling the field, deploy readers
+on every replica and verify the provider can discover watches, authorize their sources and deliver
+decisions. The current service uses 64 active subscriptions per Session and 64 Sessions per account.
+The equivalent Dispatcher configuration counts distinct Sessions per Identity UID.
+
+```yaml
+subscription_limits:
+  active_per_session: 64
+  sessions_per_identity: 64
+```
+
+Only the Session's owning Identity can manage its subscriptions. Creation retries compare the
+normalized source and original lifetime within the Session, even after renewal or cancellation.
+Pending and accepted watches consume quota until expiry or cancellation. Rejection releases the
+slot. Renew with the last observed version. An expired watch must reacquire quota.
+
+List and watch return current rows ordered by revision. Start at zero and upsert by subscription ID.
+Resume within the same Session after the latest version on disconnect or lease expiry. Expiry is
+the supplied absolute timestamp, so clients can mark it locally without another write or wakeup.
+Closing admission cancels live watches and appends one summary of the cancelled sources
+in the same transaction. Archive uses the same transition. Reopening makes that entry
+eligible for an inbox notice and leaves the watches cancelled. See the
+[rollout steps](../notification_service/README.md#dispatcher-subscription-cutover) before
+enabling subscription management or sending the one-time resubscription notice.
+
+## Mailbox storage
+
+Migration 46 splits each entry into immutable bytes or text in `mailbox_content` and a
+`mailbox_delivery` with its Session, cursor, timestamp, subscription matches or sender metadata.
+The store still reads and appends through `mailbox_entry`. This view also supports the existing
+subscription merge, so version 45 replicas can serve during the roll and after a binary rollback.
+The migration copies the table under an exclusive lock and swaps in the view in one transaction.
+Allow space for both copies and their indexes. Reads and appends wait during the copy.
+Acknowledgement advances a mailbox cursor. Session retention deletes the deliveries by cascade
+and reclaims their content.
+
+Migration 47 shares event bytes across Sessions when the provider, source event key and exact
+payload all match. It locks the view and its underlying tables during backfill. A digest indexes
+the tuple and a byte comparison guards against substituting different content. An event key
+can still have different payloads in different mailboxes. Within one mailbox the original
+conflict and subscription merge rules apply. Direct messages always get separate content rows.
+
+Concurrent appends hold a key-share lock on reused content through delivery insertion.
+Retention locks affected content in UUID order and checks remaining references in a separate
+statement under PostgreSQL's default read committed isolation. Acknowledging or deleting one
+recipient's entry cannot remove another's payload. Neither the internal content ID nor the
+digest is part of the RPC contract.
+
+### Provider subscriptions
+
+The [Dispatcher provider RPCs](dispatcher/api/session/session_dispatcher.proto) are available to
+the configured Notification Service over mTLS. Each subscription also pins its provider's
+SPIFFE ID. The RPCs serve Dispatcher subscriptions only. Existing Notification Service watches
+continue to use their own storage until the provider workers switch.
+
+1. Scan `ListProviderSubscriptions` for `github` or `actions`. Each page returns currently pending
+   and accepted watches. Repeat full scans to pick up new UUIDs that sort before the last page.
+   Decode `source_spec` as a [Source](../notification_service/api/notifications/notifications.proto).
+   Verify the Session Identity's UID and source access, including ownership of an Action request,
+   before accepting a watch or disclosing source data. A missing Identity cannot authorize access.
+2. Call `DecideProviderSubscription` with the subscription ID and initial state or a safe rejection
+   reason. Leave transient failures pending. The first decision commits with its inbox entry.
+   A retry returns that decision, even if the Session subsequently closed.
+3. Call `DeliverProviderObservation` with the matching subscription IDs, stable event key and
+   exact payload bytes. Dispatcher locks the destination Sessions in ID order, checks eligibility
+   and commits one entry per eligible inbox in the same transaction. A conflict in any inbox
+   rolls back the batch. A retry can add matches to an existing entry only if their acceptance
+   precedes that entry. Previously committed matches keep their cursor after cancellation.
+
+Advance provider checkpoints only after the delivery receipt. Retry an uncertain result with
+the original key and bytes. Pending subscriptions still need a decision before delivery.
+
 ## Optional central sampler
 
 The optional `central_sampler` configures one gRPC target and its service TLS credentials.

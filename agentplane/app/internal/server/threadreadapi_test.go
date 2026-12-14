@@ -18,8 +18,6 @@ import (
 	threadhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/threads"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/server/testauth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/threads"
-	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
-	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -30,7 +28,10 @@ import (
 type threadReadStoreFake struct {
 	threadhttp.NoticeStore
 	threadhttp.DraftStore
-	rows []threads.Thread
+	rows  []threads.Thread
+	limit int
+	after *threads.PageCursor
+	next  *threads.PageCursor
 }
 
 func (f *threadReadStoreFake) GetThread(_ context.Context, id uuid.UUID) (*threads.Thread, error) {
@@ -44,19 +45,8 @@ func (f *threadReadStoreFake) GetThread(_ context.Context, id uuid.UUID) (*threa
 }
 
 func (f *threadReadStoreFake) ListPage(_ context.Context, limit int, after *threads.PageCursor) (threads.Page, error) {
-	page := threads.Page{Threads: make([]threads.Thread, 0, limit)}
-	for _, row := range f.rows {
-		if after != nil && !(row.CreatedAt.Before(after.CreatedAt) || (row.CreatedAt.Equal(after.CreatedAt) && row.ID.String() < after.ID.String())) {
-			continue
-		}
-		if len(page.Threads) == limit {
-			last := page.Threads[len(page.Threads)-1]
-			page.Next = &threads.PageCursor{CreatedAt: last.CreatedAt, ID: last.ID}
-			break
-		}
-		page.Threads = append(page.Threads, row)
-	}
-	return page, nil
+	f.limit, f.after = limit, after
+	return threads.Page{Threads: f.rows, Next: f.next}, nil
 }
 
 func (f *threadReadStoreFake) Rename(_ context.Context, id uuid.UUID, name *string) (threads.Thread, error) {
@@ -72,39 +62,33 @@ func (f *threadReadStoreFake) Rename(_ context.Context, id uuid.UUID, name *stri
 }
 
 type threadReadDispatcherFake struct {
-	session     *dispatcherpb.Session
-	err         error
-	calls       int
-	requestedID string
+	session *dispatcherpb.Session
+	err     error
+	wantID  string
 }
 
 func (f *threadReadDispatcherFake) GetSession(_ context.Context, request *dispatcherpb.GetSessionRequest) (*dispatcherpb.GetSessionResponse, error) {
-	f.calls++
-	f.requestedID = request.GetSessionId()
+	if request.GetSessionId() != f.wantID {
+		return nil, status.Errorf(codes.Internal, "requested Session %q, want %q", request.GetSessionId(), f.wantID)
+	}
 	return &dispatcherpb.GetSessionResponse{Session: f.session}, f.err
 }
 
-func threadReadIdleSession(id uuid.UUID) *dispatcherpb.Session {
-	return &dispatcherpb.Session{SessionId: id.String(), Status: &dispatcherpb.SessionStatus{Activity: &dispatcherpb.SessionActivity{
-		Kind: &dispatcherpb.SessionActivity_Observed{Observed: &harnesshostpb.Session{SessionId: id.String(), Host: &harnesshostpb.Session_EnvironmentHosted{
-			EnvironmentHosted: &harnesshostpb.EnvironmentHostedSession{Setup: sessionpb.SetupState_SETUP_STATE_NOT_REQUIRED, Harness: &harnesshostpb.HarnessAttachment{State: harnesshostpb.HarnessAttachment_STATE_DETACHED}},
-		}}},
-	}}}
+func threadReadSession(id uuid.UUID) *dispatcherpb.Session {
+	return &dispatcherpb.Session{SessionId: id.String()}
 }
 
 func TestThreadMetadataPageToken(t *testing.T) {
 	// An App replica can serve the next page after a rollout.
 	const previous = `{"listing":{},"created_at":"2026-01-01T00:00:00Z","id":"00000000-0000-0000-0000-000000000002"}`
-	id := uuid.MustParse("00000000-0000-0000-0000-000000000001")
-	created := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	handler := threadhttp.NewHandler(threadhttp.Dependencies{Store: &threadReadStoreFake{rows: []threads.Thread{
-		{ID: uuid.MustParse("00000000-0000-0000-0000-000000000002"), CreatedAt: created},
-		{ID: id, CreatedAt: created},
-	}}})
+	cursor := threads.PageCursor{ID: uuid.UUID{15: 2}, CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	store := &threadReadStoreFake{}
+	handler := threadhttp.NewHandler(threadhttp.Dependencies{Store: store})
 	for _, encoding := range []*base64.Encoding{base64.URLEncoding, base64.RawURLEncoding} {
-		page, err := handler.ListThreadMetadata(t.Context(), &apppb.ListThreadMetadataRequest{PageToken: encoding.EncodeToString([]byte(previous))})
-		if err != nil || len(page.Threads) != 1 || page.Threads[0].ThreadId != id.String() {
-			t.Fatalf("resume from previous replica: page %v, err %v", page, err)
+		store.after = nil
+		_, err := handler.ListThreadMetadata(t.Context(), &apppb.ListThreadMetadataRequest{PageToken: encoding.EncodeToString([]byte(previous))})
+		if err != nil || store.after == nil || *store.after != cursor {
+			t.Fatalf("resume from previous replica: cursor %v, err %v", store.after, err)
 		}
 	}
 	for _, invalid := range []string{
@@ -121,41 +105,35 @@ func TestThreadMetadataPageToken(t *testing.T) {
 }
 
 func TestListThreadMetadataPagesAppRowsWithoutHistory(t *testing.T) {
-	ids := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
-	store := &threadReadStoreFake{rows: []threads.Thread{
-		{ID: ids[0], CreatedAt: time.Unix(3, 0)},
-		{ID: ids[1], CreatedAt: time.Unix(2, 0), Name: proto.String("test-title")},
-		{ID: ids[2], CreatedAt: time.Unix(1, 0)},
-	}}
+	row := threads.Thread{ID: uuid.New(), CreatedAt: time.Unix(2, 0).UTC(), Name: proto.String("test-title")}
+	cursor := threads.PageCursor{ID: row.ID, CreatedAt: row.CreatedAt}
+	store := &threadReadStoreFake{rows: []threads.Thread{row}, next: &cursor}
 	handler := threadhttp.NewHandler(threadhttp.Dependencies{Store: store})
-	token := ""
-	for index, id := range ids {
-		page, err := handler.ListThreadMetadata(t.Context(), &apppb.ListThreadMetadataRequest{Limit: 1, PageToken: token})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(page.Threads) != 1 || page.Threads[0].GetThreadId() != id.String() {
-			t.Fatalf("page %d = %v", index, page)
-		}
-		if (page.NextPageToken != "") != (index < len(ids)-1) {
-			t.Fatalf("page %d token = %q", index, page.NextPageToken)
-		}
-
-		token = page.NextPageToken
-	}
 	page, err := handler.ListThreadMetadata(t.Context(), &apppb.ListThreadMetadataRequest{})
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || store.limit != 50 || store.after != nil {
+		t.Fatalf("default request: limit %d, cursor %v, err %v", store.limit, store.after, err)
 	}
-	if len(page.Threads) != 3 || page.Threads[1].GetThreadId() != ids[1].String() || page.Threads[1].GetName() != "test-title" {
-		t.Fatalf("default page = %v", page)
+	if len(page.Threads) != 1 || page.Threads[0].ThreadId != row.ID.String() || page.Threads[0].GetName() != *row.Name || page.NextPageToken == "" {
+		t.Fatalf("default page: %v", page)
+	}
+	store.rows, store.next = nil, nil
+	last, err := handler.ListThreadMetadata(t.Context(), &apppb.ListThreadMetadataRequest{Limit: threads.MaxPage, PageToken: page.NextPageToken})
+	if err != nil || store.limit != threads.MaxPage || store.after == nil || *store.after != cursor || last.NextPageToken != "" {
+		t.Fatalf("last page %v, limit %d, cursor %v, err %v", last, store.limit, store.after, err)
+	}
+	_, err = handler.ListThreadMetadata(t.Context(), &apppb.ListThreadMetadataRequest{Limit: threads.MaxPage + 1})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("oversized page: %v", err)
 	}
 }
 
 type threadMetadataChangesFake struct {
+	connected    atomic.Bool
 	updates      chan struct{}
 	unsubscribed chan struct{}
 }
+
+func (f *threadMetadataChangesFake) Connected() bool { return f.connected.Load() }
 
 func (f *threadMetadataChangesFake) Subscribe(...string) (<-chan struct{}, func(), error) {
 	return f.updates, func() { close(f.unsubscribed) }, nil
@@ -167,11 +145,10 @@ func TestThreadMetadataWatchStreamsUpdatesAndCloses(t *testing.T) {
 			fixture := testauth.New(t)
 			authentication := fixture.Auth
 			changes := &threadMetadataChangesFake{updates: make(chan struct{}, 1), unsubscribed: make(chan struct{})}
-			var connected atomic.Bool
-			connected.Store(true)
+			changes.connected.Store(true)
 			server := newHTTPServer(authentication)
 			threadMetadata := threadhttp.NewHandler(threadhttp.Dependencies{
-				Store: &threadReadStoreFake{}, Updates: changes, UpdatesConnected: connected.Load, DrainDone: server.DrainDone(),
+				Store: &threadReadStoreFake{}, Updates: changes, DrainDone: server.DrainDone(),
 			})
 			if err := threadMetadata.RegisterRoutes(server); err != nil {
 				t.Fatal(err)
@@ -212,9 +189,12 @@ func TestThreadMetadataWatchStreamsUpdatesAndCloses(t *testing.T) {
 				}
 			}
 			readFrame(true)
-			connected.Store(false)
+			changes.connected.Store(false)
 			changes.updates <- struct{}{}
 			readFrame(false)
+			changes.connected.Store(true)
+			changes.updates <- struct{}{}
+			readFrame(true)
 			if stop == "cancel" {
 				cancel()
 			} else {
@@ -293,8 +273,8 @@ func TestThreadMutationGateway(t *testing.T) {
 	}
 }
 
-// The App stores the operator's attention only after it establishes access to the requested Session.
-func TestNoticeAcknowledgementScope(t *testing.T) {
+// Each draft and notice operation requires both the requested Session and a verified operator.
+func TestDraftAndNoticeScope(t *testing.T) {
 	id := uuid.New()
 	notice := &apppb.CommandNoticeRevision{CommandId: "c", ReceiptVersion: proto.Int64(40000000000000001)}
 	for _, tc := range []struct {
@@ -305,10 +285,12 @@ func TestNoticeAcknowledgementScope(t *testing.T) {
 	}{
 		{"missing Session", nil, status.Error(codes.NotFound, "Session missing"), codes.NotFound},
 		{"forbidden", nil, status.Error(codes.PermissionDenied, "Session forbidden"), codes.PermissionDenied},
-		{"different Session", threadReadIdleSession(uuid.New()), nil, codes.Unavailable},
+		{"missing reply", nil, nil, codes.Unavailable},
+		{"no operator", threadReadSession(id), nil, codes.Unauthenticated},
+		{"different Session", threadReadSession(uuid.New()), nil, codes.Unavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := threadhttp.NewHandler(threadhttp.Dependencies{Dispatcher: &threadReadDispatcherFake{session: tc.session, err: tc.err}})
+			h := threadhttp.NewHandler(threadhttp.Dependencies{Dispatcher: &threadReadDispatcherFake{wantID: id.String(), session: tc.session, err: tc.err}})
 			_, err := h.AcknowledgeCommandNotice(t.Context(), &apppb.AcknowledgeCommandNoticeRequest{ThreadId: id.String(), Notice: notice})
 			if status.Code(err) != tc.code {
 				t.Fatalf("acknowledge: %v", err)
@@ -320,6 +302,14 @@ func TestNoticeAcknowledgementScope(t *testing.T) {
 			_, err = h.ListCommandNoticeAcknowledgements(t.Context(), &apppb.ListCommandNoticeAcknowledgementsRequest{ThreadId: id.String()})
 			if status.Code(err) != tc.code {
 				t.Fatalf("history: %v", err)
+			}
+			_, err = h.ListThreadDrafts(t.Context(), &apppb.ThreadMetadataTarget{ThreadId: id.String()})
+			if status.Code(err) != tc.code {
+				t.Fatalf("list drafts: %v", err)
+			}
+			_, err = h.WriteThreadDraft(t.Context(), &apppb.WriteThreadDraftRequest{ThreadId: id.String()})
+			if status.Code(err) != tc.code {
+				t.Fatalf("write draft: %v", err)
 			}
 		})
 	}

@@ -346,12 +346,7 @@ func TestRunServesTheReadAPIAndTheIngressOnOneConfiguredListener(t *testing.T) {
 		t.Fatal(err)
 	}
 	dial := func(target string) *grpc.ClientConn {
-		connection, err := grpc.NewClient(target, grpc.WithTransportCredentials(security))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { connection.Close() })
-		return connection
+		return grpcserver.NewClient(t, target, grpc.WithTransportCredentials(security))
 	}
 	call, stop := context.WithTimeout(t.Context(), callDeadline)
 	defer stop()

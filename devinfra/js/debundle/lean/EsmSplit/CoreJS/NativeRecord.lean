@@ -10,7 +10,7 @@ def slot : Name :=
   ":import.meta"
 
 def resolver (id : Nat) :=
-  Func.opaque (.fixed "resolve") .method false 1 id 0 [] none
+  Func.opaque (.fixed "resolve") .method false 1 id 0 [] .world
 
 /-- The resolver is a fresh nonconstructor. Its code identity is private to
 the entry record, with no JS binding capabilities. A call runs the common
@@ -23,8 +23,8 @@ set_option maxHeartbeats 1000000 in
 realm and cells, output, and the arbitrary world's entire state survive. The
 result has exactly two own data properties; its resolver captures no cells. -/
 theorem initial_heap (url : String) (id : Nat) (vars : List (Name × Addr)) (realm : Array Obj)
-    (cells : Array (Array Binding)) (out : Array String) (host : Host W) (display : Display) :
-    let s : State W := ⟨#[realm, #[]], cells, 1, out, host, display⟩
+    (cells : Array (Array Binding)) (out : Array String) (jobs : Array Job) (host : Host W) (display : Display) :
+    let s : State W := ⟨#[realm, #[]], cells, 1, out, jobs, host, display⟩
     let a : Addr := ⟨1, 0⟩
     let f : Addr := ⟨1, 1⟩
     let record : Obj :=

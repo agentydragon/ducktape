@@ -43,6 +43,15 @@ const drops = checkMutations(...repeated);
 assert.equal(drops.total, 1);
 assert.equal(drops.rejected.dropStatement, 1);
 
+// Literal edits alone must not mask an applicable swap past an equal pair.
+const later = fixture("console.log(1, 1, 2);");
+assert.equal(checkMutations(...later, { count: 2 }).rejected.swapArguments, 1);
+assert.throws(() => checkMutations(...later, { count: 1 }), /misses applicable kind swapArguments/);
+
+// Even a single statement can be dropped. Here it is the only possible edit.
+const singleton = fixture("function stop() { return; }");
+assert.equal(checkMutations(...singleton).rejected.dropStatement, 1);
+
 // A real alpha-renaming changes the output but still passes with the original certificate.
 const renamed = fixture(program.replace("a, b", "x, b").replace("a + b", "x + b"));
 const { modules } = JSON.parse(readFileSync(renamed[1], "utf8"));

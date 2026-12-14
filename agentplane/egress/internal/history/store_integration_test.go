@@ -142,7 +142,7 @@ func TestAnIdentitysDecisionsAreItsOwn(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	account := uniqueSubject()
-	identity := decision.Identity{Name: account.Name + "-" + uuid.NewString()}
+	identity := decision.Identity{Name: account.Name + "-" + uuid.NewString(), UID: uuid.NewString()}
 	namesake := decision.ServiceAccount{Namespace: account.Namespace, Name: identity.Name}
 	store := testStore(t, 200)
 	changes, err := NewChanges(integrationDatabase.URL, time.Hour)
@@ -153,7 +153,7 @@ func TestAnIdentitysDecisionsAreItsOwn(t *testing.T) {
 	updates := make(chan Change, 4)
 	ended := make(chan error, 1)
 	go func() {
-		ended <- changes.Follow(ctx, identity, func(change Change) error {
+		ended <- changes.Follow(ctx, decision.Identity{UID: identity.UID}, func(change Change) error {
 			if _, initial := change.(Initial); initial {
 				close(following)
 			} else {
@@ -215,12 +215,22 @@ func TestIdentityUIDFiltersBeforeLimiting(t *testing.T) {
 	if err := store.Append(ctx, records); err != nil {
 		t.Fatal(err)
 	}
-	for subject, index := range map[decision.Identity]int{legacy: 2, old: 0, current: 2} {
-		got, err := store.Recent(ctx, subject)
-		if err != nil {
-			t.Fatal(err)
-		}
-		equal(t, got, records[index:index+1])
+	for _, test := range []struct {
+		name    string
+		subject decision.Identity
+		want    []decision.Record
+	}{
+		{name: "unknown UID", subject: legacy},
+		{name: "previous incarnation", subject: decision.Identity{UID: old.UID}, want: records[:1]},
+		{name: "current incarnation", subject: current, want: records[2:]},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := store.Recent(ctx, test.subject)
+			if err != nil {
+				t.Fatal(err)
+			}
+			equal(t, got, test.want)
+		})
 	}
 }
 

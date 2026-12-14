@@ -8,8 +8,8 @@ removes seven and migration 45 removes two. These merges update source code and 
 migrations; source status and deployment status are tracked separately below and in
 [`AGENT_JSON_PERSISTENCE`](task_dag.md#agent_json_persistence--preserve-agent-controlled-json).
 This count covers persisted columns, not temporary JSONB expressions.
-The next persisted-data work is in GitHub notifications. Keep the App's pending login attempts
-together.
+The typed GitHub fields below leave all nine Notification payloads available for replay.
+Keep the App’s pending login attempts together.
 
 ## 1. Dispatcher — typed service attribution
 
@@ -39,17 +39,16 @@ repair or unbind against staging.
 
 ## 3. GitHub notifications — move comparisons and filters out of payloads (9)
 
-- [ ] **Commit observations.** Extract provider ID and check app ID (bigint), check name,
-      status and conclusion or commit status context and state, plus observed time
-      (timestamptz) from `github_commit_current.payload`. Reuse the existing head SHA and
-      entity key. Project check status on `github_commit_event` for completed-only filters.
-      Test legacy key aliases, missing app ID fallback, rerun selection, retention cutoff and
-      equivalent REST/webhook observations with different timestamps or URLs.
-- [ ] **PR observations.** Extract state, action, head SHA and base ref for lifecycle rows
-      and reviewer ID, review state and commit SHA for reviews from `github_pr_state_current.payload`.
-      Reuse entity ID. Project action on `github_pr_state_event` for filters. Verify close,
-      reopen, dismissal and stale review handling. A changed reviewer login or review body
-      alone must not advance the sequence. Compare initial snapshots and subsequent fanout.
+- [x] **Commit observations in source.** [Migration 41](../notification_service/migrations/notifications/00041_github_commit_observations.sql)
+      projects provider ID, check App ID, name, status, conclusion, commit state and observation
+      time on current rows. Status context already lives in `entity_key`. Events carry check
+      status for completed-only filters. Triggers project payload-only writes before the
+      resumable 500-row backfill. Verify rerun selection, retention and delivery on rollout.
+- [x] **PR observations in source.** [Migration 42](../notification_service/migrations/notifications/00042_github_pr_observations.sql)
+      uses stored generated columns for lifecycle state, head SHA, base ref, reviewer ID,
+      review state and commit SHA. Both current rows and events carry the action. PostgreSQL
+      rewrites these two small tables when adding the columns. Verify that initial snapshots
+      and later delivery agree and a dismissed review cannot be revived by a stale poll.
 - [ ] **Delivery retention, lower priority.** Replace the JSON null sentinel in
       `github_delivery.fact` with SQL NULL for no fact. Change both partial indexes and
       fanout predicates together. Keep the signed `github_delivery.payload` as opaque bytes
@@ -67,7 +66,7 @@ repair or unbind against staging.
 [Lifecycle reads](../notification_service/internal/sources/github/state/mergeability.go) ·
 [Filters](../notification_service/internal/sources/github/filters/filters.go) ·
 [Snapshots](../notification_service/internal/sources/github/publication/subscription.go) ·
-[Retention](../notification_service/internal/sources/github/publication/fanout/ingest.go) ·
+[Retention](../notification_service/internal/sources/github/publication/fanout/retention.go) ·
 [Delivery fanout](../notification_service/internal/sources/github/publication/fanout/deliveries.go)
 
 ## 4. App — keep pending logins together (1)

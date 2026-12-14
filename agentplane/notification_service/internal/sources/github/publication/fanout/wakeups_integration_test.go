@@ -5,11 +5,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
-	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
-	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 )
 
 const awaitBound = 30 * time.Second
@@ -30,27 +29,7 @@ func TestSharedGitHubChangesWakeOnlyAffectedSessionWatches(t *testing.T) {
 	other := newGitHubFixtureAt(t, first.databaseURL)
 	sub := first.follow(t, first.source(githubmodel.PullRequestSubject{Number: 7}), "first")
 	other.follow(t, other.source(githubmodel.PullRequestSubject{Number: 7}), "other")
-	const barrier = "notification_session_watch_barrier"
-	hub, err := wakeups.Listen(t.Context(), first.databaseURL, wakeup.SubscriptionChannel, barrier)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer hub.Close()
-	firstSignal, stopFirst, err := hub.SubscribeKey(wakeup.SubscriptionChannel, first.sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer stopFirst()
-	otherSignal, stopOther, err := hub.SubscribeKey(wakeup.SubscriptionChannel, other.sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer stopOther()
-	settled, stopSettled, err := hub.Subscribe(barrier)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer stopSettled()
+	observe := testwakeups.ObserveKeys(t, first.db, first.databaseURL, wakeup.SubscriptionChannel, first.sessionID, other.sessionID)
 	for name, update := range map[string]func(){
 		"repository access": func() {
 			postgres.Exec(t, first.db, `UPDATE github_repository_access SET checked_at=now() WHERE app_id=$1 AND installation_id=$2 AND repository_id=$3`, first.app, first.installation, first.repository)
@@ -59,22 +38,55 @@ func TestSharedGitHubChangesWakeOnlyAffectedSessionWatches(t *testing.T) {
 			postgres.Exec(t, first.db, `UPDATE github_subject SET last_success_at=now() WHERE repository_id=$1 AND kind=$2 AND subject_key=$3`, sub.Subject.RepositoryID, sub.Subject.Kind, sub.Subject.Key)
 		},
 	} {
-		update()
-		postgres.Exec(t, first.db, `SELECT pg_notify($1, '')`, barrier)
-		select {
-		case <-settled:
-		case <-time.After(awaitBound):
-			t.Fatal("no barrier")
+		woken := observe(update)
+		if !woken[first.sessionID] || woken[other.sessionID] {
+			t.Errorf("%s: affected Session woke = %v, unrelated Session woke = %v", name, woken[first.sessionID], woken[other.sessionID])
 		}
-		select {
-		case <-firstSignal:
-		default:
-			t.Errorf("%s did not wake the affected Session", name)
+	}
+}
+
+func TestIdleRepairWakesWorkersOnlyForNewDeadlines(t *testing.T) {
+	g := newGitHubFixture(t)
+	branch := g.follow(t, g.source(githubmodel.BranchSubject{Name: "devel"}), "branch")
+	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
+	postgres.Exec(t, g.db, "UPDATE subscription SET next_attempt = NULL WHERE id IN ($1, $2)", branch.ID, pr.ID)
+	check := observeFanoutWakeups(t, g)
+	branches := func() {
+		if err := g.coordinator.ScheduleIdleBranches(t.Context(), time.Now()); err != nil {
+			t.Fatal(err)
 		}
-		select {
-		case <-otherSignal:
-			t.Errorf("%s woke an unrelated Session", name)
-		default:
+	}
+	pulls := func() {
+		if err := g.coordinator.ScheduleIdlePullRequests(t.Context(), g.app, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("idle branch", true, branches)
+	check("already scheduled branch", false, branches)
+	check("idle PR", true, pulls)
+	check("already scheduled PR", false, pulls)
+}
+
+func TestAccessWatchWakesOnlyTheBoundRepository(t *testing.T) {
+	g := newGitHubFixture(t)
+	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
+	fork := g.fork(42)
+	grant := g.grant(t, g.installation+1, fork)
+
+	// A separate subscription follows the contributor repository directly.
+	other := g
+	other.repository, other.installation = fork.ID, grant.InstallationID
+	source := other.source(githubmodel.CommitSubject{SHA: commitA})
+	source.Repository = fork.Name
+	direct := other.followIn(t, "direct", source, "commit")
+	observe := testwakeups.ObserveKeys(t, g.db, g.databaseURL, wakeup.SubscriptionChannel, pr.SessionID, direct.SessionID)
+	for _, query := range []string{
+		`UPDATE github_repository_access SET checked_at = now() WHERE app_id = $1 AND installation_id = $2`,
+		`UPDATE github_installation SET generation = generation + 1 WHERE app_id = $1 AND installation_id = $2`,
+	} {
+		woken := observe(func() { postgres.Exec(t, g.db, query, g.app, grant.InstallationID) })
+		if woken[pr.SessionID] || !woken[direct.SessionID] {
+			t.Errorf("%s woke %v, want only the direct subscription", query, woken)
 		}
 	}
 }

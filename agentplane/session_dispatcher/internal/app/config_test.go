@@ -352,3 +352,17 @@ func TestSettingsIgnoreAdditions(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSubscriptionLimits(t *testing.T) {
+	for _, yaml := range []string{"{}", "{active_per_session: 2}", "{sessions_per_identity: 2, active_per_session: -1}"} {
+		path := configtest.WriteSettings(t, requiredFile+"subscription_limits: "+yaml+"\n")
+		if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path)); err == nil {
+			t.Fatalf("accepted invalid limits %s", yaml)
+		}
+	}
+	path := configtest.WriteSettings(t, requiredFile+"subscription_limits: {active_per_session: 3, sessions_per_identity: 4}\n")
+	c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
+	if err != nil || c.SubscriptionLimits == nil || c.SubscriptionLimits.PerSession != 3 || c.SubscriptionLimits.SessionsPerIdentity != 4 {
+		t.Fatalf("subscription limits were not loaded: %v", err)
+	}
+}

@@ -37,7 +37,8 @@ type Owner struct {
 // ownerPredicate selects subscriptions created for the exact execution Identity. A Sandbox is not part
 // of ownership: workloads running as the same Identity may manage the Session's subscriptions.
 func ownerPredicate(owner Owner, alias string, first int) (string, []any) {
-	return fmt.Sprintf("%[1]sowner_identity_name = $%[2]d AND %[1]sowner_identity_uid = $%[3]d AND $%[2]d <> '' AND $%[3]d <> ''",
+	// Provider scheduling rows have no legacy owner-facing management surface.
+	return fmt.Sprintf("%[1]ssession_id <> ('dispatcher:' || %[1]sid::text) AND %[1]sowner_identity_name = $%[2]d AND %[1]sowner_identity_uid = $%[3]d AND $%[2]d <> '' AND $%[3]d <> ''",
 			alias, first, first+1),
 		[]any{owner.Identity.Name, owner.Identity.UID}
 }

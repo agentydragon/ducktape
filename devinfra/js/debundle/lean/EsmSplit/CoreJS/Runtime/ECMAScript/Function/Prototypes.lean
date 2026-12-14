@@ -34,7 +34,7 @@ def functionPrototype : Obj :=
     props :=
       [(PropertyKey.str "length", Property.data (.num 0) false false true),
           ("name", .data (.str "") false false true),
-          (.wellKnownSymbol .hasInstance,
+          (.symbol (.wellKnown .hasInstance),
             .data (.host "Function.prototype[Symbol.hasInstance]") false false false),
           hostAccessor "Function.prototype" "arguments",
           hostAccessor "Function.prototype" "caller"] ++
@@ -55,7 +55,7 @@ def asyncFunctionPrototype : Obj :=
       [("constructor", .data (.host "AsyncFunction") false false true), stringTag "AsyncFunction"] }
 
 def hostTagAccessor : PropertyKey × Property :=
-  (.wellKnownSymbol .toStringTag,
+  (.symbol (.wellKnown .toStringTag),
     .accessor (.host "get Iterator.prototype[Symbol.toStringTag]")
       (.host "set Iterator.prototype[Symbol.toStringTag]") false true)
 

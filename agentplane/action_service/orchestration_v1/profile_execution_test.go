@@ -19,7 +19,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -41,7 +40,7 @@ func TestCallerIdentityOrchestrationUsesOnlyDelegatedPeers(t *testing.T) {
 	caller := store.IdentityCaller{Identity: store.Identity{Name: callerIdentity.GetName(), UID: callerIdentity.GetUid()}}
 	sessionID := uuid.NewString()
 	peer := &orchestrationProfilePeer{
-		identities: map[string]*identitypb.Identity{owned.Name: callerIdentity, foreign.Name: f.sandboxIdentity(t, foreign)},
+		environments: map[string]*environmentpb.EnvironmentDescriptor{string(owned.UID): f.sandbox(t, owned.Name), string(foreign.UID): f.sandbox(t, foreign.Name)},
 		session: &dispatcherpb.Session{
 			SessionId: sessionID,
 			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
@@ -166,7 +165,7 @@ type orchestrationProfilePeer struct {
 
 	mu                    sync.Mutex
 	calls                 []orchestrationProfileCall
-	identities            map[string]*identitypb.Identity
+	environments          map[string]*environmentpb.EnvironmentDescriptor
 	rejectEnvironmentName string
 	session               *dispatcherpb.Session
 }
@@ -214,13 +213,16 @@ func (p *orchestrationProfilePeer) count(suffix string) int {
 
 func (p *orchestrationProfilePeer) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
 	p.mu.Lock()
-	rejected := request.GetTarget().GetName() == p.rejectEnvironmentName
-	identity := p.identities[request.GetTarget().GetName()]
+	env := p.environments[request.GetEnvironment().GetUid()]
+	rejected := env.GetTarget().GetName() == p.rejectEnvironmentName
 	p.mu.Unlock()
 	if rejected {
 		return nil, status.Error(codes.PermissionDenied, "caller cannot read this Sandbox")
 	}
-	return &environmentpb.EnvironmentDescriptor{Target: proto.CloneOf(request.GetTarget()), IdentityName: proto.String(identity.GetName()), IdentityUid: proto.String(identity.GetUid())}, nil
+	if env == nil {
+		return nil, status.Error(codes.NotFound, "environment not found")
+	}
+	return proto.CloneOf(env), nil
 }
 
 func (p *orchestrationProfilePeer) ListEnvironments(context.Context, *environmentpb.ListEnvironmentsRequest) (*environmentpb.ListEnvironmentsResponse, error) {

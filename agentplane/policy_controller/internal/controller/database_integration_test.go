@@ -147,7 +147,7 @@ type testEnvironments map[types.UID]error
 func (e testEnvironments) GetEnvironment(
 	_ context.Context, request *environmentpb.GetEnvironmentRequest, _ ...grpc.CallOption,
 ) (*environmentpb.EnvironmentDescriptor, error) {
-	if err := e[types.UID(request.GetTarget().GetUid())]; err != nil {
+	if err := e[types.UID(request.GetEnvironment().GetUid())]; err != nil {
 		return nil, err
 	}
 	return &environmentpb.EnvironmentDescriptor{Target: request.GetTarget()}, nil
@@ -240,6 +240,20 @@ func updateStoredPolicy(t *testing.T, store *identitystore.Store, object client.
 		}
 		object.SetGeneration(object.GetGeneration() + 1)
 		return updatePolicyObject(tx, &record, object)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func updateStoredPolicyJSON(t *testing.T, store *identitystore.Store, kind identitystore.PolicyKind, name string, object json.RawMessage) {
+	t.Helper()
+	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
+		record, err := tx.Policy(kind, name)
+		if err != nil {
+			return err
+		}
+		record.Object = object
+		return tx.Update(&record)
 	}); err != nil {
 		t.Fatal(err)
 	}

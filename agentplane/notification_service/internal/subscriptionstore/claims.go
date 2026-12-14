@@ -76,12 +76,27 @@ func (s *Store) ClaimSource(ctx context.Context) (*Claim, error) {
 // FenceClaimTx locks the claimed subscription for update, or fails with ErrClaimLost when the claim no longer
 // holds it.
 func FenceClaimTx(ctx context.Context, tx transaction.Tx, claim Claim) error {
-	if err := subscriptionLease.Fence(ctx, tx, claim.held); errors.Is(err, lease.ErrLost) {
+	return FenceClaimRow(ctx, tx, claim).Scan()
+}
+
+// FencedClaimRow locks and fences the claimed subscription while reading additional columns in the same
+// statement. Scan returns ErrClaimLost when the claim no longer holds the row.
+type FencedClaimRow struct {
+	row *lease.FencedRow
+}
+
+// FenceClaimRow combines the claim fence with a projection of subscription columns.
+func FenceClaimRow(ctx context.Context, tx transaction.Tx, claim Claim, columns ...string) FencedClaimRow {
+	return FencedClaimRow{row: subscriptionLease.FenceRow(ctx, tx, claim.held, columns...)}
+}
+
+// Scan verifies the claim and scans the projection supplied to FenceClaimRow.
+func (r FencedClaimRow) Scan(dest ...any) error {
+	if err := r.row.Scan(dest...); errors.Is(err, lease.ErrLost) {
 		return ErrClaimLost
-	} else if err != nil {
+	} else {
 		return err
 	}
-	return nil
 }
 
 // fencedTransaction runs f in a transaction that holds the claimed subscription locked.
@@ -138,7 +153,7 @@ type DueSubscription struct {
 func (s *Store) Source(ctx context.Context, claim Claim) (*DueSubscription, error) {
 	var afterSequence, app, installation, repository sql.NullInt64
 	var generation int64
-	subscription, err := scanSubscription(s.db.QueryRowContext(ctx, `
+	subscription, _, err := scanSubscription(s.db.QueryRowContext(ctx, `
 		SELECT `+subscriptionColumns+`, s.actions_after_sequence, s.generation, s.github_app_id, s.github_installation_id,
 			s.github_repository_id FROM subscription s
 		WHERE s.id = $1 AND NOT s.cancelled AND s.expires_at > now() AND s.next_attempt <= now()`, claim.SubscriptionID),
@@ -187,12 +202,14 @@ func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscripti
 	return nil
 }
 
-// SourceDeferred postpones the subscription's next attempt to until, without recording a failure.
-func (s *Store) SourceDeferred(ctx context.Context, claim Claim, source Subscription, until time.Time) error {
+// SourceDeferred postpones the subscription's next attempt to until, without recording a failure. A newer
+// generation means an ingress wake arrived after the source was read, so the deferred result must not postpone it.
+func (s *Store) SourceDeferred(ctx context.Context, claim Claim, source DueSubscription, until time.Time) error {
 	return s.fencedTransaction(ctx, claim, func(tx transaction.Tx) error {
 		result, err := tx.ExecContext(ctx,
-			`UPDATE subscription SET next_attempt = $3 WHERE id = $1 AND session_id = $2 AND NOT cancelled AND version = $4`,
-			source.ID, claim.SessionID, until, source.Version)
+			`UPDATE subscription SET next_attempt = $3
+				WHERE id = $1 AND session_id = $2 AND NOT cancelled AND version = $4 AND generation = $5`,
+			source.ID, claim.SessionID, until, source.Version, source.Generation)
 		if err != nil {
 			return err
 		}

@@ -350,7 +350,7 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         identity = await identities.enter_async_context(scenario_identity(cluster, sandbox, policies))
         target_handle = await environment.create_environment(
             environments_pb.CreateEnvironmentRequest(
-                name=sandbox, template=POD_TEMPLATE, identity=identity["name"], identity_uid=identity["uid"]
+                name=sandbox, template=POD_TEMPLATE, acting_identity=identity_pb2.IdentitySelector(uid=identity["uid"])
             )
         )
         uid = target_handle.uid
@@ -636,7 +636,8 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                 scenario_identity(cluster, f"{sandbox}-next", policies)
             )
             change = environments_pb.SetEnvironmentIdentityRequest(
-                target=target_handle, identity_name=next_identity["name"], identity_uid=next_identity["uid"]
+                environment=environments_pb.EnvironmentSelector(uid=target_handle.uid),
+                acting_identity=identity_pb2.IdentitySelector(uid=next_identity["uid"]),
             )
             await _assert_running_identity_change_rejected(environment, change, identity["name"])
             await environment.suspend_environment(target_handle)
@@ -748,8 +749,7 @@ async def _wakes_only_opted_in_sandbox(
         environments_pb.CreateEnvironmentRequest(
             name=sandbox,
             template=POD_TEMPLATE,
-            identity=identity["name"],
-            identity_uid=identity["uid"],
+            acting_identity=identity_pb2.IdentitySelector(uid=identity["uid"]),
             wake_on_send=True,
             idle_suspend_after=Duration(seconds=60),
         )

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"net"
 	"time"
@@ -27,6 +26,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
+	"github.com/agentydragon/ducktape/agentplane/servicecmd"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/wake"
@@ -86,6 +86,15 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	}
 	defer db.Close()
 	queueStore := store.NewStore(db, c.QueueCap)
+	if c.SubscriptionCutoverBefore != "" {
+		before, err := time.Parse(time.RFC3339, c.SubscriptionCutoverBefore)
+		if err != nil || before.After(time.Now()) || c.SubscriptionLimits == nil {
+			return errors.New("subscription_cutover_before requires a past RFC3339 timestamp and subscription_limits")
+		}
+		if err := queueStore.AnnounceSubscriptionCutover(ctx, before, store.ServiceCaller{SPIFFEID: peertls.SessionsURI}); err != nil {
+			return fmt.Errorf("announce subscription cutover: %w", err)
+		}
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, *c.PolicyService, identitycache.StandardGrace)
@@ -195,6 +204,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		Sandboxes:    catalog,
 		SessionRules: sessionRules, EnvironmentRules: dispatchEnvironmentRules, PolicyReady: dispatchPolicyReady,
 		CentralTarget: c.CentralSampler, Hub: hub, WatchLease: time.Duration(c.WatchLeaseSeconds) * time.Second,
+		SubscriptionLimits:    c.SubscriptionLimits,
 		MailboxLimits:         store.MailboxLimits{MessageBodyBytes: c.MailboxMessageBodyBytes, UnacknowledgedMessagesPerSender: c.MailboxMessagesPerSender},
 		MailboxNoticeDebounce: noticeDebounce,
 		SendRules:             dispatchSendRules,
@@ -212,7 +222,12 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	if err != nil {
 		return err
 	}
+	providers, err := auth.Services([]string{peertls.NotificationsURI})
+	if err != nil {
+		return err
+	}
 	methods := auth.HealthMethods()
+	maps.Copy(methods, dispatcher.ProviderMethods(providers))
 	maps.Copy(methods, dispatcher.Methods(dispatcherRule))
 	maps.Copy(methods, dispatcher.AdmissionMethods(appOnly, closeRule))
 
@@ -257,28 +272,9 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 // Main loads deployment settings, runs migrations and serves until ctx is canceled.
 // Its return value preserves the command's configuration and runtime exit codes.
 func Main(ctx context.Context, args []string) int {
-	if handled, err := migrate.RunOnly(ctx, args, dispatcherDatabaseURLEnv, migrations.Up); handled {
-		if err != nil {
-			slog.Error("Runner Gateway migration failed", "error", err)
-			return 1
-		}
-		return 0
-	}
-	c, err := loadConfig()
-	if err != nil {
-		slog.Error("invalid Runner Gateway configuration", "error", err)
-		return 2
-	}
-	shutdownTracing, err := observability.Init(ctx, "runner-gateway")
-	if err != nil {
-		slog.Error("Runner Gateway tracing setup failed", "error", err)
-		return 1
-	}
-	err = run(ctx, c)
-	shutdownTracing()
-	if err != nil && !errors.Is(err, context.Canceled) {
-		slog.Error("Runner Gateway stopped", "error", err)
-		return 1
-	}
-	return 0
+	return servicecmd.Command[config]{
+		Name: "Runner Gateway", TelemetryName: "runner-gateway",
+		DatabaseURLEnv: dispatcherDatabaseURLEnv, Up: migrations.Up,
+		Load: loadConfig, Run: run,
+	}.Execute(ctx, args)
 }

@@ -206,10 +206,14 @@ func TestVerifiedWorkingSetOwnsPayloadsAndRetainsOnlyCurrentRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	added, err := writer.PutContent(content.ContentText, json.RawMessage(`"new"`))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := writer.Save(); err != nil {
 		t.Fatal(err)
 	}
-	if writer.TakeWorkingSet() != nil {
+	if set, _ := writer.TakeWorkingSet(); set != nil {
 		t.Fatal("write transaction was allowed to share uncommitted content")
 	}
 	if err := tx.Commit(); err != nil {
@@ -222,7 +226,7 @@ func TestVerifiedWorkingSetOwnsPayloadsAndRetainsOnlyCurrentRows(t *testing.T) {
 	defer read.Rollback()
 
 	reader := NewCachedReader(ctx, read, providerrequest.ContentReferences, nil)
-	if err := reader.Prefetch([]content.ContentID{selected, discarded}); err != nil {
+	if err := reader.Prefetch([]content.ContentID{selected, discarded, selected}); err != nil {
 		t.Fatal(err)
 	}
 	row, err := reader.GetContent(selected)
@@ -230,9 +234,9 @@ func TestVerifiedWorkingSetOwnsPayloadsAndRetainsOnlyCurrentRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	row.Payload[1] = 'x'
-	first := reader.TakeWorkingSet()
-	if first == nil {
-		t.Fatal("small render did not retain its rows")
+	first, reads := reader.TakeWorkingSet()
+	if first == nil || reads != (WorkingSetReads{Fetched: 2}) {
+		t.Fatalf("cold render counts: %+v, retained=%t", reads, first != nil)
 	}
 
 	reader = NewCachedReader(ctx, read, providerrequest.ContentReferences, first)
@@ -241,8 +245,14 @@ func TestVerifiedWorkingSetOwnsPayloadsAndRetainsOnlyCurrentRows(t *testing.T) {
 		t.Fatalf("mutation before publication changed a verified payload: %q, %v", row.Payload, err)
 	}
 	row.Payload[1] = 'y'
-	latest := reader.TakeWorkingSet()
-	if latest == nil || len(latest.rows) != 1 || string(latest.rows[selected].Payload) != `"kept"` || string(first.rows[selected].Payload) != `"kept"` {
+	if err := reader.Prefetch([]content.ContentID{selected, added, added}); err != nil {
+		t.Fatal(err)
+	}
+	latest, reads := reader.TakeWorkingSet()
+	if reads != (WorkingSetReads{Reused: 1, Fetched: 1, HadPrevious: true}) {
+		t.Fatalf("extended render counts: %+v", reads)
+	}
+	if latest == nil || len(latest.rows) != 2 || string(latest.rows[selected].Payload) != `"kept"` || string(first.rows[selected].Payload) != `"kept"` || latest.rows[discarded].ID != "" {
 		t.Fatal("a later render retained unused content or changed a shared payload")
 	}
 }
@@ -256,7 +266,8 @@ func TestVerifiedWorkingSetEntryLimit(t *testing.T) {
 		}
 		reader.cache[row.ID] = row
 	}
-	if reader.TakeWorkingSet() != nil {
-		t.Fatal("a working set above the entry limit was retained")
+	set, reads := reader.TakeWorkingSet()
+	if set != nil || reads != (WorkingSetReads{Fetched: maxWorkingSetEntries + 1}) {
+		t.Fatalf("oversized render counts: %+v, retained=%t", reads, set != nil)
 	}
 }

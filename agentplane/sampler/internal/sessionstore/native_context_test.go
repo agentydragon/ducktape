@@ -125,6 +125,68 @@ func TestToolResultsResolveTranscriptProvenanceInCompactedContext(t *testing.T) 
 	}
 }
 
+func TestInputCheckpointForHostCheckAndFirstAdvance(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	ctx := WithTurnCheckpoint(t.Context(), owner)
+	admitInput(t, store, session.ID, "turn", "start")
+
+	// Force the Session write to fail after recording the input in the conversation.
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_session ADD CONSTRAINT reject_turn CHECK (active_turn IS NULL)`)
+	if _, err := store.NextCommand(ctx, owner, session.ID); err == nil || turnCheckpoint(ctx).snapshot.Load() != nil {
+		t.Fatalf("failed input must leave the checkpoint empty, err=%v", err)
+	}
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_session DROP CONSTRAINT reject_turn`)
+	if cmd, err := store.NextCommand(ctx, owner, session.ID); err != nil || cmd == nil || cmd.ID != "turn" {
+		t.Fatalf("retry input: command=%v err=%v", cmd, err)
+	}
+
+	// A reload now fails. Both reads must use independent copies of the committed input.
+	postgres.Exec(t, store.DB(), `UPDATE sampler_content SET payload=$2 WHERE id=(
+		SELECT c.content_id FROM sampler_context c JOIN sampler_conversation v ON v.transcript_context_id=c.id
+		WHERE v.id=$1)`, owner.ConversationID, []byte("unreadable"))
+	if _, err := store.Read(WithTurnCheckpoint(t.Context(), owner), owner); err == nil {
+		t.Fatal("a fresh turn reused the previous turn's transcript")
+	}
+	host, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.appendUserCommand("local", "uncommitted"); err != nil {
+		t.Fatal(err)
+	}
+	step, err := store.ReadAdvance(ctx, owner, session.ID, false)
+	if err != nil || step.Conversation == nil {
+		t.Fatalf("first advance after input: %v", err)
+	}
+	transcript := step.Conversation.Transcript
+	last := transcript.OriginAt(transcript.RecordCount() - 1)
+	if last.Kind != protocol.RecordOriginUserInput || last.SourceID != "turn" {
+		t.Fatalf("first advance has wrong input origin: %+v", last)
+	}
+	expireLease(t, store, session)
+	if _, err := store.Read(ctx, owner); !errors.As(err, new(*LostOwnershipError)) {
+		t.Fatalf("checkpoint bypassed the lease fence: %v", err)
+	}
+}
+
+func TestInputCheckpointRespectsDisabledSourceWrites(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	store.contextSourceWrites = false
+	ctx := WithTurnCheckpoint(t.Context(), owner)
+	admitInput(t, store, session.ID, "turn", "start")
+	if cmd, err := store.NextCommand(ctx, owner, session.ID); err != nil || cmd == nil || cmd.ID != "turn" {
+		t.Fatalf("input: command=%v err=%v", cmd, err)
+	}
+	conversation, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transcript := conversation.Transcript
+	if transcript.RecordCount() == 0 || transcript.OriginAt(transcript.RecordCount()-1).Kind != protocol.RecordOriginUnknown {
+		t.Fatal("checkpoint retained an input origin that was not persisted")
+	}
+}
+
 func TestTurnCheckpointAfterSettlement(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	admitInput(t, store, session.ID, "turn", "start")

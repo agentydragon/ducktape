@@ -6,6 +6,7 @@ import { type JSX, useState } from "react";
 
 import { VirtualizedHistory, type HistoryItem } from "../virtualized_history";
 
+import "./scroll_trace";
 import "./virtualized_history_scroll.css";
 
 interface FixtureRow {

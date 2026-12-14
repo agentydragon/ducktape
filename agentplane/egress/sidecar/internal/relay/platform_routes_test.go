@@ -49,15 +49,10 @@ func startPlatformClient(t *testing.T, routes map[string]platformRouteConfig, pa
 			t.Errorf("platform route server stopped with error: %v", err)
 		}
 	})
-	client, err := grpc.NewClient(bound.listen.Addr().String(),
+	return grpcserver.NewClient(t, bound.listen.Addr().String(),
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithDefaultCallOptions(grpc.ForceCodec(rawCodec{})),
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = client.Close() })
-	return client
 }
 
 func TestPlatformRouteRecoversAfterSilentUpstreamBlackhole(t *testing.T) {

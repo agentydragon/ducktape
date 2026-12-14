@@ -108,6 +108,61 @@ func TestRedeliveryStoresNothingAndReusedIDIsRefused(t *testing.T) {
 	}
 }
 
+func TestConcurrentRetriesQueueOneReceipt(t *testing.T) {
+	g := newGitHubFixture(t)
+	d := g.delivery("issue_comment", onPullRequest(7))
+	type result struct {
+		created bool
+		err     error
+	}
+	start := make(chan struct{})
+	results := make(chan result, 8)
+	for range cap(results) {
+		go func() {
+			<-start
+			created, err := g.coordinator.Receive(t.Context(), d, true)
+			results <- result{created, err}
+		}()
+	}
+	close(start)
+	var created int
+	for range cap(results) {
+		r := <-results
+		if r.err != nil {
+			t.Error(r.err)
+		}
+		if r.created {
+			created++
+		}
+	}
+	if created != 1 || g.deliveries(t) != 1 {
+		t.Fatalf("%d requests reported a new receipt, %d stored", created, g.deliveries(t))
+	}
+	for _, want := range []bool{true, false} {
+		if applied, err := g.coordinator.applyNext(t.Context()); err != nil || applied != want {
+			t.Fatalf("apply = %t, %v, want %t", applied, err, want)
+		}
+	}
+}
+
+func TestUnstorableWorkDoesNotReserveDeliveryID(t *testing.T) {
+	g := newGitHubFixture(t)
+	d := g.delivery("issue_comment", onPullRequest(7))
+	d.Payload = nil
+	d.Fact = []byte("{}")
+	d.HeadSHA = new("bad\x00value")
+	if created, err := g.coordinator.Receive(t.Context(), d, true); err == nil || created {
+		t.Fatalf("unpublishable work accepted = %t, %v", created, err)
+	}
+	if got := g.deliveries(t); got != 0 {
+		t.Fatalf("%d receipts left after queue failure", got)
+	}
+	d.HeadSHA = nil
+	if created, err := g.coordinator.Receive(t.Context(), d, true); err != nil || !created {
+		t.Fatalf("retry = %t, %v", created, err)
+	}
+}
+
 func TestBodyExpirySkipsLockedReceiptWhileIngressHoldsGitHubLock(t *testing.T) {
 	g := newGitHubFixture(t)
 	first := g.deliver(t, "issue_comment", onPullRequest(7), labelled("first"))
@@ -233,11 +288,11 @@ func TestSubjectKeepsEveryCommitItHasBeenSeenAt(t *testing.T) {
 	g := newGitHubFixture(t)
 	g.deliver(t, "pull_request", withAction("synchronize"), onPullRequest(7), atCommit(commitB))
 	// A delayed, older observation does not replace the newer one.
-	g.deliver(t, "pull_request", withAction("synchronize"), onPullRequest(7), atCommit(commitA), inFork(g.repository+1, "test-fork-owner/test-repo"))
+	g.deliver(t, "pull_request", withAction("synchronize"), onPullRequest(7), atCommit(commitA))
 	g.deliver(t, "check_run", withAction("completed"), onPullRequest(7), atCommit(commitB))
 
 	rows, err := g.db.QueryContext(t.Context(), `
-		SELECT head_repository_id, sha FROM github_subject_revision WHERE repository_id = $1 AND kind = 'pull_request' AND subject_key = '7'`,
+		SELECT sha FROM github_subject_revision WHERE repository_id = $1 AND kind = 'pull_request' AND subject_key = '7'`,
 		g.repository)
 	if err != nil {
 		t.Fatal(err)
@@ -245,20 +300,19 @@ func TestSubjectKeepsEveryCommitItHasBeenSeenAt(t *testing.T) {
 	defer rows.Close()
 	var got []string
 	for rows.Next() {
-		var repository int64
 		var sha string
-		if err := rows.Scan(&repository, &sha); err != nil {
+		if err := rows.Scan(&sha); err != nil {
 			t.Fatal(err)
 		}
-		got = append(got, fmt.Sprintf("%d/%s", repository-g.repository, sha))
+		got = append(got, sha)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 	slices.Sort(got)
-	want := []string{"0/" + commitA, "0/" + commitB, "1/" + commitA}
+	want := []string{commitA, commitB}
 	if !slices.Equal(got, want) {
 		t.Errorf("revisions = %v, want %v", got, want)
-	}
-	if name := g.repositoryName(t, g.repository+1); name != "test-fork-owner/test-repo" {
-		t.Errorf("fork named %q", name)
 	}
 }
 
@@ -291,8 +345,8 @@ func TestInstallationEventNamingNoRepositoryIsStoredWithoutOne(t *testing.T) {
 	if stored.repository.Valid {
 		t.Errorf("repository_id = %d, want none", stored.repository.Int64)
 	}
-	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_installation WHERE app_id = $1 AND installation_id = $2`, g.app, g.installation); got != 1 {
-		t.Errorf("%d installation rows, want 1", got)
+	if got := postgres.Count(t, g.db, `SELECT generation FROM github_installation WHERE app_id = $1 AND installation_id = $2`, g.app, g.installation); got != 1 {
+		t.Errorf("first installation generation = %d, want 1", got)
 	}
 }
 
@@ -361,10 +415,32 @@ func TestInstallationEventsInvalidateWhatWasLearnedUnderTheInstallation(t *testi
 			if _, err := g.state.Fence(t.Context(), g.access()); err == nil {
 				t.Error("a fence was taken on an invalidated grant")
 			}
+			// A worker can revalidate access after acknowledgement but before publication.
+			// Neither a retry from an inline replica nor queued processing may revoke it again.
+			g.validate(t, g.access())
+			renewed := g.invalidationState(t, sub.Subject)
+			if renewed.accessValidUntil == nil {
+				t.Fatal("expected a revalidated grant")
+			}
+			conflict := d
+			digest := sha256.Sum256([]byte("different installation change"))
+			conflict.Digest = digest[:]
+			for _, async := range []bool{false, true} {
+				if created, err := g.coordinator.Receive(t.Context(), d, async); err != nil || created {
+					t.Fatalf("installation retry = %t, %v", created, err)
+				}
+				if _, err := g.coordinator.Receive(t.Context(), conflict, async); !errors.Is(err, githubstate.ErrDeliveryReused) {
+					t.Fatalf("installation ID reuse = %v, want conflict", err)
+				}
+				requireEqual(t, g.invalidationState(t, sub.Subject), renewed)
+			}
 			if applied, err := g.coordinator.applyNext(t.Context()); err != nil || !applied {
 				t.Fatalf("apply installation = %v, %v", applied, err)
 			}
-			requireEqual(t, g.invalidationState(t, sub.Subject), after)
+			requireEqual(t, g.invalidationState(t, sub.Subject), renewed)
+			if applied, err := g.coordinator.applyNext(t.Context()); err != nil || applied {
+				t.Fatalf("queue after installation retries = %t, %v, want empty", applied, err)
+			}
 		})
 	}
 }
@@ -385,12 +461,8 @@ func TestInstallationEventStopsALeaseInFlightFromRecording(t *testing.T) {
 
 			g.deliver(t, event, withAction("removed"))
 
-			for name, lease := range map[string]*githubstate.RefreshLease{"access": access, "subject": subject} {
-				var deferred *githubstate.RefreshDeferredError
-				if err := completeEmptyRefresh(t.Context(), g.state, *lease); !errors.As(err, &deferred) {
-					t.Errorf("recording the %s refresh = %v, want it deferred", name, err)
-				}
-			}
+			requireDeferred(t, g.state.CompleteAccess(t.Context(), *access, nil))
+			requireDeferred(t, g.state.CompleteSubject(t.Context(), *subject, githubstate.AccessFence{Key: g.access()}, githubstate.SubjectObservation{}))
 			if _, err := g.state.Fence(t.Context(), g.access()); err == nil {
 				t.Error("the grant is valid though its refresh was refused")
 			}
@@ -398,7 +470,7 @@ func TestInstallationEventStopsALeaseInFlightFromRecording(t *testing.T) {
 			if err != nil || replacement == nil {
 				t.Fatalf("replacement lease = %v, %v", replacement, err)
 			}
-			if err := completeEmptyRefresh(t.Context(), g.state, *replacement); err != nil {
+			if err := g.state.CompleteAccess(t.Context(), *replacement, nil); err != nil {
 				t.Fatal(err)
 			}
 			if again, err := g.state.Acquire(t.Context(), g.access()); err != nil || again != nil {
@@ -528,10 +600,14 @@ func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) 
 	if created, err := g.coordinator.Receive(t.Context(), d, true); err != nil || !created {
 		t.Fatalf("receive = %v, %v", created, err)
 	}
+	postgres.Exec(t, g.db, "UPDATE github_delivery SET received_at = now() - interval '15 seconds' WHERE delivery_id = $1", d.DeliveryID)
 	if applied, err := g.coordinator.applyNext(t.Context()); err == nil || applied {
 		t.Fatalf("apply with a failing publication = %v, %v", applied, err)
 	}
 	failed := collect()
+	if _, observed := failed[queuePrefix+"publication_seconds_count"]; observed {
+		t.Fatal("rolled-back publication contributed a latency sample")
+	}
 	requireEqual(t, failed[queuePrefix+"failures_total"], float64(1))
 	requireEqual(t, failed[queuePrefix+"applied_total"], float64(0))
 	requireEqual(t, failed[queuePrefix+"depth"], float64(1))
@@ -545,6 +621,7 @@ func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) 
 	}
 	postgres.Exec(t, g.db, "ALTER TABLE subscription DISABLE TRIGGER reject_mailbox_publication")
 	restarted := New(g.db, g.runner, g.Store, g.mailbox, g.coordinator.publication)
+	retryMetrics := observeReceiptQueue(t, restarted)
 	// A new worker must discover the rollback even though it missed the notification.
 	signals := testwakeups.ListenWakeups(t, g.databaseURL, wakeup.WorkChannel)
 	ctx, stop := context.WithCancel(t.Context())
@@ -566,9 +643,14 @@ func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) 
 	if created, err := restarted.Receive(t.Context(), d, true); err != nil || created {
 		t.Fatalf("redelivery after retry = %v, %v", created, err)
 	}
+	retried := retryMetrics()
+	requireEqual(t, retried[queuePrefix+"publication_seconds_count"], float64(1))
+	if elapsed := retried[queuePrefix+"publication_seconds_sum"]; elapsed < 15 {
+		t.Fatalf("retry lost the original receipt timestamp: latency = %v seconds", elapsed)
+	}
 }
 
-func TestStoredDeliveriesAreWhatPythonStores(t *testing.T) {
+func TestStoredDeliveryProjectionsMatchGolden(t *testing.T) {
 	for _, vector := range githubfixture.LoadGolden(t, goldenRlocation).Deliveries {
 		t.Run(vector.Name, func(t *testing.T) {
 			g := newGitHubFixture(t)
@@ -601,15 +683,12 @@ func TestStoredDeliveriesAreWhatPythonStores(t *testing.T) {
 				t.Errorf("links = %v, want %v", got, slices.Compact(wantLinks))
 			}
 			for _, subject := range ingest.Subjects {
-				for _, revision := range ingest.Revisions {
+				if ingest.HeadSHA != nil {
 					if got := postgres.Count(t, g.db, `
 						SELECT count(*) FROM github_subject_revision
-						WHERE repository_id = $1 AND kind = $2 AND subject_key = $3 AND head_repository_id = $4 AND sha = $5`,
-						subject.RepositoryID, subject.Kind, subject.Key, revision.Repository.ID, revision.SHA); got != 1 {
-						t.Errorf("%d rows for revision %+v of %+v, want 1", got, revision, subject)
-					}
-					if name := g.repositoryName(t, revision.Repository.ID); name != revision.Repository.Name {
-						t.Errorf("repository %d named %q, want %q", revision.Repository.ID, name, revision.Repository.Name)
+						WHERE repository_id = $1 AND kind = $2 AND subject_key = $3 AND sha = $4`,
+						subject.RepositoryID, subject.Kind, subject.Key, *ingest.HeadSHA); got != 1 {
+						t.Errorf("%d rows for revision %s of %+v, want 1", got, *ingest.HeadSHA, subject)
 					}
 				}
 			}
@@ -703,7 +782,7 @@ func TestGitHubRetentionDeletesReceiptsAndLinksButPreservesMailboxCopies(t *test
 		t.Fatal(err)
 	}
 	g.requireDelivered(t, "copied", "boundary", "recent")
-	// Raw IDs/digests expire too. Redelivery is new to ingress, but not to an mailbox holding it.
+	// Raw IDs/digests expire too. Redelivery is new to ingress, but not to a mailbox holding it.
 	if !g.ingest(t, delivered) {
 		t.Fatal("expired ID was still deduplicated")
 	}
@@ -719,7 +798,7 @@ func TestGitHubRetentionBoundsEachDeletionBatch(t *testing.T) {
 	postgres.Exec(t, g.db, `INSERT INTO github_delivery
 		(app_id, delivery_id, installation_id, event, digest, payload, fact, received_at)
 		SELECT app_id, gen_random_uuid(), installation_id, event, digest, payload, fact, now() - interval '8 days'
-		FROM github_delivery CROSS JOIN generate_series(1,1001) WHERE delivery_id = $1`, seed.DeliveryID)
+		FROM github_delivery CROSS JOIN generate_series(1,$2::int) WHERE delivery_id = $1`, seed.DeliveryID, retentionPageSize+1)
 	cutoff := time.Now().Add(-7 * 24 * time.Hour)
 	if err := g.coordinator.Cleanup(t.Context(), cutoff); err != nil {
 		t.Fatal(err)
@@ -739,7 +818,7 @@ func TestPendingReceiptsKeepCreationBoundaryAndOrderAcrossRoll(t *testing.T) {
 	g := newGitHubFixture(t)
 	source := g.source(githubmodel.CommitSubject{SHA: commitA})
 	first := g.follow(t, source, "first")
-	g.addRevisions(t, first.Subject, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA})
+	g.addRevision(t, first.Subject, commitA)
 	receive := func(label string, async bool) {
 		t.Helper()
 		d := g.delivery("check_run", withAction("completed"), atCommit(commitA), labelled(label))
@@ -754,27 +833,56 @@ func TestPendingReceiptsKeepCreationBoundaryAndOrderAcrossRoll(t *testing.T) {
 	if err := g.coordinator.CleanupPayloads(t.Context(), cutoff); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.coordinator.Cleanup(t.Context(), cutoff); err != nil {
-		t.Fatal(err)
+	if got := postgres.Count(t, g.db, "SELECT count(*) FROM github_delivery WHERE app_id = $1 AND payload IS NULL", g.app); got != 2 {
+		t.Fatalf("pending receipts with expired bodies = %d, want both", got)
 	}
-	if g.deliveries(t) != 2 {
-		t.Fatal("cleanup deleted pending work")
+	// Both receipts are past the same cutoff. Each publication releases just
+	// its own receipt for cleanup, even while the other is still queued.
+	cleanup := func(pending int, delivered ...string) {
+		t.Helper()
+		if err := g.coordinator.Cleanup(t.Context(), cutoff); err != nil {
+			t.Fatal(err)
+		}
+		if got := g.deliveries(t); got != pending {
+			t.Fatalf("receipts after cleanup = %d, want %d pending", got, pending)
+		}
+		g.reconcileAll(t, first, late)
+		g.requireDelivered(t, delivered...)
 	}
-	g.reconcileAll(t, first, late)
-	g.requireDelivered(t)
-	for _, want := range []string{"early", "late"} {
+	publish := func() {
+		t.Helper()
 		if ok, err := g.coordinator.applyNext(t.Context()); err != nil || !ok {
 			t.Fatalf("apply = %v, %v", ok, err)
 		}
 		g.reconcileAll(t, first, late)
-		if want == "early" {
-			g.requireDelivered(t, "early")
-			requireEqual(t, g.mailboxEntries(t)[0].SubscriptionIDs, []string{first.ID.String()})
-		} else {
-			g.requireDelivered(t, "early", "late")
-		}
 	}
+	cleanup(2)
+	publish()
+	cleanup(1, "early")
+	requireEqual(t, g.mailboxEntries(t)[0].SubscriptionIDs, []string{first.ID.String()})
+	publish()
+	cleanup(0, "early", "late")
 	if ok, err := g.coordinator.applyNext(t.Context()); err != nil || ok {
 		t.Fatalf("drained = %v, %v", ok, err)
+	}
+}
+
+func TestQueuedPRCommentMarkersUseCompactFacts(t *testing.T) {
+	g := newGitHubFixture(t)
+	for _, event := range []string{"issue_comment", "pull_request_review_comment"} {
+		delivery := g.delivery(event, withAction("created"), onPullRequest(7))
+		delivery.Fact = []byte(`{"comment":{"id":123,"body":"feedback","updated_at":"2026-10-27T01:05:00Z"}}`)
+		created, err := g.coordinator.Receive(t.Context(), delivery, true)
+		if err != nil || !created {
+			t.Fatalf("receipt: %v, %v", created, err)
+		}
+		postgres.Exec(t, g.db, `UPDATE github_delivery SET payload=NULL`)
+		if applied, err := g.coordinator.applyNext(t.Context()); err != nil || !applied {
+			t.Fatalf("apply: %v, %v", applied, err)
+		}
+	}
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_comment_event WHERE payload IS NULL
+        AND comment_id=123 AND pull_request_number=7 AND repository_id=$1`, g.repository); got != 2 {
+		t.Fatalf("retained %d version markers, want one per category", got)
 	}
 }

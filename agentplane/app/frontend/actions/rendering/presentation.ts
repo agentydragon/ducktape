@@ -56,6 +56,14 @@ export interface ActionPresentation {
   compactCardExpands?: (args: unknown) => boolean;
 }
 
+/** Use the same operation names on cards and in React-free push notifications. */
+export function withTitles<Name extends string>(
+  titles: Readonly<Record<Name, string>>,
+  renderers: readonly [NoInfer<Name>, ActionPresentation][]
+): [Name, ActionPresentation][] {
+  return renderers.map(([name, renderer]) => [name, { ...renderer, fallbackLabel: titles[name] }]);
+}
+
 /** `compactCardExpands` for an Action whose closed card shows every argument `schema` accepts: only arguments it
     rejects open, to their recorded data. */
 export function expandsForRejectedArguments(schema: z.ZodType): (args: unknown) => boolean {

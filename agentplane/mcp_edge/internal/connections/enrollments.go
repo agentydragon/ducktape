@@ -207,7 +207,7 @@ func (s *Store) decideEnrollment(ctx context.Context, handle string, d decision,
 			if d.allow.identity == nil {
 				return refusedCaller
 			}
-			live, err := s.selectableIdentity(ctx, *d.allow.identity)
+			selected, live, err := s.selectableIdentity(ctx, *d.allow.identity)
 			if err != nil {
 				return err
 			}
@@ -215,11 +215,11 @@ func (s *Store) decideEnrollment(ctx context.Context, handle string, d decision,
 				return status.Error(codes.FailedPrecondition, refusedCaller.Error())
 			}
 			decided = verdictAllow
-			uid, err := parseIdentityUID(*d.allow.identity)
+			uid, err := parseIdentityUID(selected)
 			if err != nil {
 				return err
 			}
-			identityName, identityUID = d.allow.identity.Name, uid
+			identityName, identityUID = selected.Name, uid
 			switch choice := d.allow.connection.(type) {
 			case newConnection:
 				displayName = &choice.displayName

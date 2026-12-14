@@ -6,12 +6,15 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/lib/pq"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
 
 func beginWorkingSetFixture(t *testing.T, ctx context.Context, store *Store, session *Session, owner Owner) (string, []byte, *ProviderRequest) {
@@ -102,10 +105,29 @@ func TestProviderRenderReusesWorkingSetAcrossContextChanges(t *testing.T) {
 	}
 }
 
+func providerRenderCacheCounts(t *testing.T) map[string]int64 {
+	t.Helper()
+	got := metrics.Collect(t, integrationMetrics)["sampler_provider_render_cache_renders_total"]
+	counts := make(map[string]int64)
+	if sum, ok := got.Data.(metricdata.Sum[int64]); ok {
+		for _, point := range sum.DataPoints {
+			reuse, _ := point.Attributes.Value("reuse")
+			result, _ := point.Attributes.Value("result")
+			counts[reuse.AsString()+"/"+result.AsString()] = point.Value
+		}
+	}
+	return counts
+}
+
 func TestProviderRenderBypassesOversizedWorkingSet(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	ctx := WithTurnCheckpoint(t.Context(), owner)
+	counts := providerRenderCacheCounts(t)
 	id, _, _ := beginWorkingSetFixture(t, ctx, store, session, owner)
+	counts["cold/retained"]++
+	if got := providerRenderCacheCounts(t); !maps.Equal(got, counts) {
+		t.Fatalf("cold render counters = %v, want %v", got, counts)
+	}
 	checkpoint := turnCheckpoint(ctx)
 	if checkpoint.providerContent.Load() == nil {
 		t.Fatal("initial render did not retain a working set")
@@ -115,12 +137,24 @@ func TestProviderRenderBypassesOversizedWorkingSet(t *testing.T) {
 	if err := store.AppendInput(ctx, owner, large); err != nil {
 		t.Fatal(err)
 	}
-	_, wire, _ := beginWorkingSetFixture(t, ctx, store, session, owner)
+	id, wire, recipe := beginWorkingSetFixture(t, ctx, store, session, owner)
 	if !bytes.Contains(wire, []byte(large)) {
 		t.Fatal("oversized render lost the input")
 	}
 	if checkpoint.providerContent.Load() != nil {
 		t.Fatal("oversized render retained a partial or stale working set")
+	}
+	counts["hit/oversized"]++
+	if got := providerRenderCacheCounts(t); !maps.Equal(got, counts) {
+		t.Fatalf("warm oversized render counters = %v, want %v", got, counts)
+	}
+	_, cold, err := store.renderStartedProviderRequest(ctx, owner, id, recipe)
+	if err != nil || !bytes.Equal(wire, cold) {
+		t.Fatalf("oversized rerender = %d bytes, %v", len(cold), err)
+	}
+	counts["cold/oversized"]++
+	if got := providerRenderCacheCounts(t); !maps.Equal(got, counts) {
+		t.Fatalf("cold oversized render counters = %v, want %v", got, counts)
 	}
 }
 
@@ -134,6 +168,7 @@ func TestProviderWorkingSetSurvivesRollbackAndDispatchFences(t *testing.T) {
 	if published == nil {
 		t.Fatal("initial render did not retain a working set")
 	}
+	counts := providerRenderCacheCounts(t)
 	finishWorkingSetFixture(t, ctx, store, owner, id)
 	if err := store.AppendInput(ctx, owner, "fixture projection that must roll back"); err != nil {
 		t.Fatal(err)
@@ -179,6 +214,9 @@ func TestProviderWorkingSetSurvivesRollbackAndDispatchFences(t *testing.T) {
 	var pending InterruptPendingError
 	if len(body) != 0 || !errors.As(err, &pending) || turnCheckpoint(ctx).providerContent.Load() != published {
 		t.Fatalf("interrupted render altered the working set or returned bytes: %d bytes, %v", len(body), err)
+	}
+	if got := providerRenderCacheCounts(t); !maps.Equal(got, counts) {
+		t.Fatalf("ineligible or rejected renders changed counters from %v to %v", counts, got)
 	}
 }
 

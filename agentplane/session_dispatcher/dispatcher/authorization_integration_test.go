@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
@@ -104,6 +105,7 @@ func (i *authorityInventory) failSandboxRead(err error) {
 }
 
 type authorityPeers struct {
+	owner             *identitypb.Identity
 	component         dispatcherpb.SessionDispatcherClient
 	sameNamedIdentity dispatcherpb.SessionDispatcherClient
 	otherIdentity     dispatcherpb.SessionDispatcherClient
@@ -125,7 +127,8 @@ func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorit
 	service := &Service{
 		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI),
 		Sandboxes: inventory, Hub: hub, WatchLease: 10 * time.Second,
-		EnvironmentRules: access.NewIndex(), PolicyReady: func() error { return nil },
+		SubscriptionLimits: &store.SubscriptionLimits{PerSession: 1, SessionsPerIdentity: 1},
+		EnvironmentRules:   access.NewIndex(), PolicyReady: func() error { return nil },
 	}
 	ca := transporttesting.NewCA(t)
 	serverTLS, err := ca.Issue(t, peertls.SessionDispatcherURI).WorkloadServerTLSConfigWithServices(peertls.SessionDispatcherURI, true)
@@ -139,7 +142,7 @@ func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorit
 		t.Helper()
 		return authoritySVIDClient(t, serverAddr, uri, ca, ca.Issue(t, uri))
 	}
-	return authorityPeers{component: dial(peertls.AppURI), sameNamedIdentity: dial(sameNamed.URI), otherIdentity: dial(other.URI)}
+	return authorityPeers{owner: &identitypb.Identity{Name: sameNamed.Identity.Name, Uid: sameNamed.Identity.UID}, component: dial(peertls.AppURI), sameNamedIdentity: dial(sameNamed.URI), otherIdentity: dial(other.URI)}
 }
 
 func authoritySVIDContext(t *testing.T) context.Context {
@@ -170,15 +173,11 @@ func authoritySVIDClient(
 	clientTLS.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 		return &pair, nil
 	}
-	connection, err := grpc.NewClient(
+	connection := grpcserver.NewClient(t,
 		address,
 		grpc.WithTransportCredentials(credentials.NewTLS(clientTLS)),
 		grpc.WithNoProxy(),
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = connection.Close() })
 	return dispatcherpb.NewSessionDispatcherClient(connection)
 }
 
@@ -213,8 +212,8 @@ func serveAuthoritySVIDServer(
 	if err != nil {
 		t.Fatal(err)
 	}
-	queueStore := testStore(t, 10)
-	hub := testWatchHub(t, queueStore)
+	queueStore, databaseURL := testStoreWithURL(t, 10)
+	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	service := &Service{
 		Store:     queueStore,
 		Sandboxes: inventory, EnvironmentRules: environmentRules, PolicyReady: func() error { return nil },
@@ -333,13 +332,13 @@ func TestDispatcherIdentitySVIDDoesNotInheritSameNamedAccountAuthority(t *testin
 }
 
 func TestRPCIdentityOnlyOwnershipKeepsServiceBackendReads(t *testing.T) {
-	queueStore := testStore(t, 10)
+	queueStore, databaseURL := testStoreWithURL(t, 10)
 	ownerIdentity := &identitypb.Identity{Name: "authority-owner", Uid: "00000000-0000-4000-8000-00000000a003"}
 	inventory := &authorityInventory{
 		sandbox:  SandboxSnapshot{Name: caller.Name, Namespace: caller.Namespace, UID: authoritySandboxUID},
 		identity: ownerIdentity,
 	}
-	hub := testWatchHub(t, queueStore)
+	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	peers := authorityClients(t, queueStore, inventory, hub)
 	client := peers.component
 

@@ -29,6 +29,7 @@ const UpdatesChannel = "agentplane_connection_updates"
 
 // IdentityCatalog is the current live view of Identities the operator may bind to Connections.
 type IdentityCatalog interface {
+	LookupUID(string) (auth.Identity, bool, error)
 	// ConnectionIdentities returns the live Identities in name order, and whether the view is current: none when it is not.
 	ConnectionIdentities() ([]auth.Identity, bool)
 }
@@ -57,14 +58,15 @@ func (s *Store) liveIdentity(ctx context.Context, identity auth.Identity) (bool,
 	return found && uid != "" && uid == identity.UID, nil
 }
 
-// selectableIdentity requires the operator-facing Identity view to be current and contain the exact incarnation,
-// then checks that UID directly against Kubernetes before storing consent or a rebind.
-func (s *Store) selectableIdentity(ctx context.Context, identity auth.Identity) (bool, error) {
-	identities, current := s.identities.ConnectionIdentities()
-	if !current || !slices.Contains(identities, identity) {
-		return false, nil
+// Resolve the selected UID from a current catalog, then recheck liveness
+// against the authoritative Identity reader before storing consent or a rebind.
+func (s *Store) selectableIdentity(ctx context.Context, requested auth.Identity) (auth.Identity, bool, error) {
+	candidate, found, err := s.identities.LookupUID(requested.UID)
+	if err != nil || !found || candidate.UID != requested.UID || (requested.Name != "" && requested.Name != candidate.Name) {
+		return auth.Identity{}, false, nil
 	}
-	return s.liveIdentity(ctx, identity)
+	live, err := s.liveIdentity(ctx, candidate)
+	return candidate, live, err
 }
 
 type grantStatus string
@@ -121,7 +123,7 @@ func (s *Store) transaction(ctx context.Context, f func(*sql.Tx) error) error {
 
 // read runs f on one snapshot, so a Connection and its grants agree.
 func (s *Store) read(ctx context.Context, f func(*sql.Tx) error) error {
-	return postgres.ReadTransaction(ctx, s.db, sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}, f)
+	return postgres.ReadTransaction(ctx, s.db, postgres.SnapshotOptions(), f)
 }
 
 func parseIdentityUID(identity auth.Identity) (uuid.UUID, error) {
@@ -347,7 +349,7 @@ func (s *Store) rebind(ctx context.Context, id uuid.UUID, expectedVersion int64,
 		if !slices.ContainsFunc(c.grants, func(g grant) bool { return g.status == grantActive }) {
 			return false, status.Error(codes.FailedPrecondition, "the Connection has no active grant")
 		}
-		live, err := s.selectableIdentity(ctx, identity)
+		identity, live, err := s.selectableIdentity(ctx, identity)
 		if err != nil {
 			return false, err
 		}
