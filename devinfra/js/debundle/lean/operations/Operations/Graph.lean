@@ -304,15 +304,54 @@ def GraphModule.dependencies (file : GraphModule) : Except String (List String) 
     | _ => pure ()
   return deps.toList
 
-/-- Resolvable relative string-literal `import()` targets in one source unit. Unresolvable requests
-are deferred to CoreJS, which stops modeling if the request is reached. Other requests stay under
-the deployment premise in the README's dynamic import section. -/
+private def hexDigit (b : UInt8) : Except String UInt8 :=
+  if 48 ≤ b && b ≤ 57 then .ok (b - 48)
+  else if 65 ≤ b && b ≤ 70 then .ok (b - 55)
+  else if 97 ≤ b && b ≤ 102 then .ok (b - 87)
+  else .error "invalid percent escape in local import() path"
+
+/-- Decode once, after separating the URL suffix. Encoded separators cannot
+be interpreted as path components in a local file URL. -/
+private def decodePath : List UInt8 → ByteArray → Except String String
+  | [], bytes => do
+    let some path := String.fromUTF8? bytes | throw "invalid UTF-8 in local import() path"
+    return path
+  | 37 :: hi :: lo :: rest, bytes => do
+    let b := (← hexDigit hi) * 16 + (← hexDigit lo)
+    if b == 0 || b == 47 || b == 92 then throw "unsupported encoded separator or NUL in local import() path"
+    decodePath rest (bytes.push b)
+  | 37 :: _, _ => .error "incomplete percent escape in local import() path"
+  | 0 :: _, _ => .error "NUL in local import() path"
+  | b :: rest, bytes => decodePath rest (bytes.push b)
+
+/-- Physical reservation only, never a module cache key or a replacement
+specifier. For relative file URLs, discard raw trailing URL whitespace
+before decoding (a final %20 is part of the filename). Resolve dot segments
+before collapsing repeated filesystem separators: an empty URL segment
+can itself be the component removed by "..". -/
+private def dynamicResource (importer request : String) : Except String String := do
+  let chars := (request.toList.reverse.dropWhile (·.toNat ≤ 32)).reverse
+  let path := String.ofList (((chars.takeWhile fun c => c != '?' && c != '#').filter
+    fun c => c != '\t' && c != '\n' && c != '\r').map fun c => if c == '\\' then '/' else c)
+  let decoded ← decodePath path.toUTF8.data.toList ByteArray.empty
+  let mut dir := (importer.splitOn "/").reverse.drop 1
+  for part in decoded.splitOn "/" do
+    if part == ".." then
+      match dir with
+      | [] | ".." :: _ => dir := ".." :: dir
+      | _ :: parent => dir := parent
+    else if part != "." then
+      dir := part :: dir
+  return "/".intercalate (dir.reverse.filter (!·.isEmpty))
+
+/-- Reserve relative literal resources even for pinned requests the
+static linker cannot resolve. -/
 private partial def literalDynamicTargets (importer : String) (n : ESTree.Node) :
     Except String (List String) := do
   let own ← if let .expr (.importCall (.literal l) _) := n then do
       let request ← ESTreeName.stringLiteral l
       if request.startsWith "./" || request.startsWith "../" then
-        pure (ModuleInput.resolve importer request).toOption.toList
+        pure [← dynamicResource importer request]
       else pure []
     else pure []
   return own ++ (← n.children.toList.flatMapM (literalDynamicTargets importer))
@@ -554,7 +593,7 @@ def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : ESTre
       throw s!"expected a local .mjs or .js dependency: {req.source}"
     deps := deps.push req.source
   let targets ← summary.dynamicImports.mapM fun request =>
-    (ModuleInput.resolve name request).mapError fun why => s!"dynamic import {request}: {why}"
+    (dynamicResource name request).mapError fun why => s!"dynamic import {request}: {why}"
   let uses := input.standInUses
   let uses : LocationUses :=
     { dependent := uses.dependent || summary.dependent

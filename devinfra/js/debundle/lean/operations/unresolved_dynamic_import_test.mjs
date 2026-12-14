@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -119,4 +119,27 @@ for (const [name, request, flags] of [
     assert.match(JSON.parse(result.stdout).reason, /uses import\(\) or import.meta and must stay/);
     assert.throws(() => readFileSync(path.join(out, "loaders/loader.mjs")), { code: "ENOENT" });
   });
+}
+
+const move = { source: "entry.mjs", target: "part.mjs", units: [0] };
+
+for (const [mode, operation] of [
+  ["single", move],
+  ["batch", { op: "batch", moves: [move] }],
+]) {
+  for (const request of ["./part.mjs?v", "./part.mjs#v", "./p%61rt.mjs"]) {
+    test(`${mode} refuses creation of the resource requested by ${request}`, async () => {
+      const source = `export const value = 6; export function load() { return import("${request}"); }`;
+      const { entry, out, result } = run("alias", source, [operation]);
+      const original = await import(entry);
+      await assert.rejects(original.load(), { code: "ERR_MODULE_NOT_FOUND" });
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      const verdict = JSON.parse(result.stdout);
+      assert.equal(verdict.status, "rejected");
+      assert.equal(verdict.mode, "certified-startup");
+      assert.match(verdict.reason, /requested by import/);
+      assert.equal(verdict.certificateStartup, undefined);
+      assert.equal(existsSync(out), false);
+    });
+  }
 }
