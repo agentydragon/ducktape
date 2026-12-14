@@ -2254,6 +2254,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/ConstantCallSwap.lean"],
     module_system = True,
     deps = [
+        ":corejs_callee_read_prefix",
         ":corejs_cell_footprint",
         ":corejs_indep_swap",
         ":corejs_link_world",
