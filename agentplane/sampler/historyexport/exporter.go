@@ -27,6 +27,7 @@ import (
 // than the event prefix it is prepared to send.
 type Snapshot struct {
 	Description *sampleradminpb.GetSessionResponse
+	SourceID    string
 	Cursor      uint64
 }
 

@@ -122,6 +122,13 @@ incarnation UID, receives the existing seal. Runtime-generated seals carry the i
 
 ### Temporary cleanup of inline HTTP bodies
 
+The read-only `HTTPBodyMaintenance.GetHTTPBodyHandoff` RPC on the ingress listener admits only
+the configured Sampler service SVID, without delegation. One database read matches the Session,
+writer, source ID, executor namespace/name/UID and execution Identity name/UID. History returns
+the committed cursor and seal status for this journal even after the Identity retires or a body
+expires. A missing or mismatched binding yields no acknowledgement. The RPC cannot create a
+binding or reopen a seal. Normal `Push` authorization still checks live delegated Identities.
+
 `history-service prune-http-bodies` applies the deployed `ingress.http_body_retention` to legacy
 inline `provider_wire` / `received` fragments from `ingress.sampler_service_actor`. It reads
 `AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE` and `AGENTPLANE_HISTORY_SERVICE_DATABASE_URL`. Both ingress

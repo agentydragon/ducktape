@@ -15,6 +15,26 @@ service SessionJournalIngress {
   rpc Push(stream PushFrame) returns (stream Acknowledgement);
 }
 
+// Temporary, read-only proof for pruning legacy inline Sampler bodies. Only the
+// configured Sampler service can call this method, without Identity delegation.
+service HTTPBodyMaintenance {
+  rpc GetHTTPBodyHandoff(GetHTTPBodyHandoffRequest) returns (GetHTTPBodyHandoffResponse);
+}
+
+message GetHTTPBodyHandoffRequest {
+  string session_id = 1;
+  string source_id = 2;
+  // Both bindings must match the retained journal, even after retirement.
+  agentplane.proto.Identity execution_identity = 3;
+  agentplane.proto.EnvironmentTarget executor = 4;
+}
+
+message GetHTTPBodyHandoffResponse {
+  // The same durable prefix as a Push acknowledgement. No writer is bound,
+  // seal reopened, or snapshot committed by this lookup.
+  Acknowledgement acknowledgement = 1;
+}
+
 message PushFrame {
   oneof frame {
     // First frame, exactly once: the Session's snapshot. Its `session_id` is the UUID the client

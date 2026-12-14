@@ -4,7 +4,10 @@ package(default_visibility = ["//agentplane/history_service:__subpackages__"])
 
 go_library(
     name = "ingress",
-    srcs = ["ingress.go"],
+    srcs = [
+        "http_body_maintenance.go",
+        "ingress.go",
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/history_service/internal/ingress",
     deps = [
         "//agentplane/environments/reference",
