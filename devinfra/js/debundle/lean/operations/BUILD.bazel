@@ -2628,6 +2628,18 @@ lean_proof_test(
     deps = [":operations_prefix_outcomes"],
 )
 
+executable_test(
+    name = "prefix_outcomes_test",
+    src = "Operations/PrefixOutcomesTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph_realization",
+        ":operations_prefix_outcomes",
+        ":operations_retained_alias",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 lean_library(
     name = "operations_exchange_cut",
     testonly = True,
