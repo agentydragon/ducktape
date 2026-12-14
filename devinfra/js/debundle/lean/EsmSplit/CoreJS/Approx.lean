@@ -131,6 +131,48 @@ private theorem getOrdinaryFromWith_approx (a : Addr) (base : Val) (k : Property
   unfold getOrdinaryFromWith
   repeat' first | exact h _ _ _ | approx_step
 
+private theorem primitiveResult_approx (v : Val) {next : M W Val} {next' : Nat → M W Val}
+    (hn : Approx next next') :
+    Approx (primitiveResult v next) fun n => primitiveResult v (next' n) := by
+  cases v <;> first | exact hn | exact Approx.refl _
+
+private theorem ordinaryPrimitiveStep_approx (a : Addr) (name : String) {next : M W Val}
+    {next' : Nat → M W Val} (hn : Approx next next') :
+    Approx (ordinaryPrimitiveStep call a name next)
+      fun n => ordinaryPrimitiveStep (F n) a name (next' n) := by
+  unfold ordinaryPrimitiveStep
+  refine Approx.bind (getOrdinaryFromWith_approx h a (.obj a) (.str name)) ?_
+  intro method
+  cases method <;> first
+    | exact hn
+    | exact Approx.bind (Approx.refl _) fun _ => by
+        split
+        · exact Approx.bind (h _ _ _) fun result => primitiveResult_approx result hn
+        · exact hn
+    | dsimp only; split <;> first | exact hn | exact Approx.refl _
+
+private theorem defaultPrimitive_approx (v : Val) :
+    Approx (defaultPrimitive call v) fun n => defaultPrimitive (F n) v := by
+  cases v <;> try exact Approx.refl _
+  case obj a =>
+    unfold defaultPrimitive
+    refine Approx.bind (getOrdinaryFromWith_approx h a (.obj a) (.symbol (.wellKnown .toPrimitive))) ?_
+    intro hook
+    have ordinary := ordinaryPrimitiveStep_approx h a "valueOf"
+      (ordinaryPrimitiveStep_approx h a "toString" (Approx.refl _))
+    cases hook <;> first
+      | exact ordinary
+      | exact Approx.refl _
+      | exact Approx.bind (h _ _ _) fun result => primitiveResult_approx result (Approx.refl _)
+
+theorem applyBinary_approx (op : BinOp) (x y : Val) :
+    Approx (applyBinary call op x y) fun n => applyBinary (F n) op x y := by
+  unfold applyBinary
+  split
+  · exact Approx.bind (defaultPrimitive_approx h x) fun _ =>
+      Approx.bind (defaultPrimitive_approx h y) fun _ => Approx.refl _
+  · exact Approx.refl _
+
 /-- Compare a single dispatch, leaving both nested reads abstract. -/
 private theorem getFromStep_approx {read : Addr → Val → PropertyKey → M W Val}
     {read' : Nat → Addr → Val → PropertyKey → M W Val}
