@@ -520,6 +520,26 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_machine_observation",
+    srcs = ["EsmSplit/CoreJS/MachineObservation.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine_complete",
+        ":corejs_throw_equivalent",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_machine_observation_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineObservation"],
+    required_theorems = [
+        "CoreJS.Machine.exists_run_iff",
+        "CoreJS.LinkedBehavior.Strength.Holds.machine",
+    ],
+    deps = [":corejs_machine_observation"],
+)
+
+lean_library(
     name = "corejs_rule_approx",
     srcs = ["EsmSplit/CoreJS/RuleApprox.lean"],
     module_system = True,
