@@ -3642,6 +3642,17 @@ js_library(
 )
 
 js_test(
+    name = "stack_frame_contract_test",
+    data = [
+        "fixtures/stack_presentation/entry.mjs",
+        ":reporter_parser",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "stack_frame_contract_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "reporter_parser_test",
     data = [
         ":reporter_parser",
