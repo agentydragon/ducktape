@@ -158,84 +158,59 @@ The sampler can hold pending bytes longer during an outage, or keep them indefin
 configured to do so. These two settings alone cannot guarantee a deletion deadline across
 both stores.
 
-#### Complete the historical HTTP body migration
-
-This is active work. It removes old inline HTTP bodies already present in the Sampler and History
-journals, then retires the migration-only commands and compatibility code. Keep the agreed capture,
-handoff and retention settings for new traffic in service. A bulk migration is not authorized by
-this plan; each run needs a scoped canary and a measured storage budget.
-
-**Unblock Sampler cleanup of retired Sessions.** Normal export connects as Sampler and delegates to
-the Session's recorded execution Identity. That authorization correctly rejects a retired
-Identity, even when History already has the Session's complete durable prefix. Add a narrowly
-scoped, read-only History RPC for Sampler maintenance to retrieve that prefix. Authenticate the
-Sampler service identity directly and verify the exact Session and recorded Sampler writer. The
-RPC must not create or bind Sessions, accept events, advance cursors, or provide any write
-capability. It must not impersonate a retired Identity. Leave normal ingress and its delegated
-authorization unchanged. Test active and retired identities, a different writer, a missing or
-partial prefix, retained and expired bodies, and an unauthorized service caller.
-
-**Migrate one bounded scope at a time.** Use the [guarded cleanup](../httpbody/maintenance/README.md)
-separately from service deployment.
-
-1. Preview one idle Session in both stores. Apply Sampler cleanup only through History's durable
-   handoff prefix. Then apply History expiry only to captures older than its configured window.
-   For each store, verify cursors, non-HTTP events, body metadata and SHA-256 digests. Repeat both
-   previews and record changed rows, compressed source and replacement sizes, WAL, replication,
-   archive use, database free space and vacuum progress.
-2. Include a genuinely old Session whose execution Identity has been retired. Verify that the new
-   read-only proof lets Sampler release only bodies covered by History's durable prefix. Verify
-   History expiry separately and confirm that Sampler retains its copy until its handoff check
-   succeeds. Keep malformed, oversized, changed, busy, pending and otherwise unexplained skips
-   visible for investigation.
-3. Before expanding, establish a cumulative WAL budget for ordinary traffic plus maintenance.
-   Confirm a successful recent backup, room for database and WAL growth, and headroom on every
-   archive replica after reserves. Pace small batches and stop when replica lag, archive queue,
-   backup progress or free-space thresholds approach their operational limits. Re-estimate after
-   each batch. WAL and a smaller SQL payload alone do not establish filesystem space reclaimed.
-4. Continue Sampler scans until all eligible acknowledged inline bodies are removed. In History,
-   retain recent inline bodies through the configured window. After the last legacy capture has
-   aged out, repeat a complete scan and independently audit both journals. Account for still-valid
-   bodies, pending exports, malformed data, detached HTTP-body rows and backups containing older
-   formats rather than counting them as migrated.
-
-**Retire the migration machinery only after the data is clear.** Exit criteria are a complete
-Sampler scan with no unexplained eligible or pending fragments, a complete History scan with no
-eligible expired inline bodies, and an independent repeat scan confirming the same result. The
-seven-day window begins at the last legacy capture, not when a retention setting changes. Confirm
-that supported backups and restore procedures no longer require the old readers, or keep the
-corresponding restore tooling until those backups expire.
-
-Then inventory references and remove the migration-only Sampler and History CLI handlers, the
-manual Job renderer, guard publisher and guard flags, migration-only History RPC, conversion code,
-tests and docs. Remove legacy format readers and schema support only after verifying that no live
-row or supported restore path uses them. Use forward schema migrations to remove obsolete database
-support; do not edit migrations that have already landed. Preserve new HTTP capture, the normal
-delegated export and acknowledgement path, current body retention and digest reads, event replay,
-and support for the formats still written by current services. No migration-only code should remain
-after the completion checklist is empty.
-
-#### Measure steady-state WAL production
-
-The rewrite is a one-time cost. Reducing ongoing storage growth also requires finding which normal
-Agentplane writes produce the most WAL per unit of useful activity.
-
-- Measure `pg_stat_wal` over representative windows and attribute statement WAL to the large
-  journal and evidence tables. Check counter reset, server restart and statement-stat eviction
-  before comparing snapshots. Separate Sampler and History writes from other Agentplane databases,
-  checkpoints and background maintenance.
-- Report both WAL per hour and WAL per newly stored byte or event. Compare table and TOAST growth,
-  inserts, updates, full-page images, archive compression, replication, backup traffic and physical
-  free space. Use workload activity counts to distinguish growth per agent request from a change in
-  total traffic.
-- Identify the largest ongoing contributors and propose targeted changes with measured expected
-  storage and WAL effects. Validate those changes against event replay, export, recovery and the
-  configured retention guarantees before broad rollout.
-
 If History is restored behind the released prefix, replay the immutable events and report
 unavailable diagnostics explicitly. A missing body must never cause a provider or tool call
 to run again. Define backup retention and check expiry on restore. A change of destination
 cannot inherit another receiver's acknowledgement.
+
+#### Complete the historical HTTP body migration
+
+The remaining work covers old inline `provider_wire/received` fragments in both journals.
+Keep the capture, handoff and retention settings for new traffic in service. Deployment alone
+does not start a rewrite.
+
+1. **Verify handoff after Identity retirement.** Normal export delegates to the Session's
+   execution Identity. A retired Identity can no longer authorize a push. For maintenance,
+   deploy a read-only History lookup authenticated as Sampler. Match the recorded writer,
+   Session, journal source, executor and original Identity including UIDs. A missing or mismatched
+   binding must leave the bytes in Sampler. Prove that a same-name successor cannot write as
+   the original Identity and that the lookup cannot bind a writer, reopen a seal or advance a
+   cursor.
+2. **Canary one idle Session with a retired Identity.** Follow the
+   [guarded cleanup procedure](../httpbody/maintenance/README.md). Preview both stores. Verify
+   that Sampler releases only the prefix acknowledged by the live receiver, even if a restored
+   History has fallen behind the local checkpoint. Check History expiry independently. Compare
+   cursors, non-HTTP events, body metadata and SHA-256 digests before and after each run.
+   Repeat both previews.
+3. **Budget each expansion.** Compare compressed bytes rewritten and saved with WAL generated,
+   vacuum progress and actual free space. Allow for live traffic, scheduled backups, archive
+   replication and placement on each disk. Review backup coverage and restore options. Pace
+   bounded batches and recheck cumulative usage between them. The guard limits immediate
+   pressure but cannot reserve space for future writes.
+4. **Finish both journals.** Drain pending exports and investigate every malformed, oversized,
+   changed, busy or otherwise skipped range. Collect missing handoffs separately from successful
+   scans. History applies the current retention window from each original capture. Repeat the
+   full scan once the last inline capture has aged out of the seven-day staging window.
+5. **Prove completion before removing readers.** Independently audit ordinary rows and packed
+   blocks in both journals. Require zero legacy inline bodies, pending legacy exports and
+   unresolved skips. Verify detached formats separately. Check supported rollback images and
+   restores. Keep a compatible restore image for older backups until they expire.
+6. **Remove the temporary paths.** Delete both prune commands, the maintenance RPC and client,
+   Job renderer, publisher, guards, legacy converters and readers, and their dedicated tests
+   and documentation. Remove obsolete database support with forward migrations. Preserve
+   current capture and compression, delegated export, handoff acknowledgements, digest reads,
+   replay and History expiry. Remove this checklist when retirement is complete.
+
+#### Measure steady-state WAL production
+
+Compare ordinary traffic over multiple checkpoints, excluding migration runs. Record
+`pg_stat_wal` deltas and group `pg_stat_statements` WAL by database, operation and relation.
+Check counter resets and statement evictions. Report WAL per hour and per event, including
+the share outside tracked statements. Compare full-page images, table and TOAST growth,
+archive compression and replication.
+
+Use the largest contributors to choose the next write-path experiment. Compare identical
+workloads for WAL, stored bytes, append latency, recovery and replay before rollout.
 
 #### Rollout checks
 
