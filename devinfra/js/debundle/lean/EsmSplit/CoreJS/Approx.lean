@@ -131,6 +131,7 @@ private theorem getOrdinaryFromWith_approx (a : Addr) (base : Val) (k : Property
   unfold getOrdinaryFromWith
   repeat' first | exact h _ _ _ | approx_step
 
+omit h in
 private theorem primitiveResult_approx (v : Val) {next : M W Val} {next' : Nat → M W Val}
     (hn : Approx next next') :
     Approx (primitiveResult v next) fun n => primitiveResult v (next' n) := by
@@ -158,12 +159,13 @@ private theorem defaultPrimitive_approx (v : Val) :
     unfold defaultPrimitive
     refine Approx.bind (getOrdinaryFromWith_approx h a (.obj a) (.symbol (.wellKnown .toPrimitive))) ?_
     intro hook
-    have ordinary := ordinaryPrimitiveStep_approx h a "valueOf"
-      (ordinaryPrimitiveStep_approx h a "toString" (Approx.refl _))
+    have ordinaryToString := ordinaryPrimitiveStep_approx h a "toString" (Approx.refl conversionFailure)
+    have ordinary := ordinaryPrimitiveStep_approx h a "valueOf" ordinaryToString
     cases hook <;> first
       | exact ordinary
       | exact Approx.refl _
-      | exact Approx.bind (h _ _ _) fun result => primitiveResult_approx result (Approx.refl _)
+      | exact Approx.bind (h _ _ _) fun result =>
+          primitiveResult_approx result (Approx.refl conversionFailure)
 
 theorem applyBinary_approx (op : BinOp) (x y : Val) :
     Approx (applyBinary call op x y) fun n => applyBinary (F n) op x y := by
