@@ -2364,6 +2364,7 @@ executable_test(
     src = "Operations/GraphReadbackTraceTest.lean",
     module_system = True,
     deps = [
+        ":operations_graph_readback_continuation",
         ":operations_graph_readback_rejection",
         ":operations_graph_readback_then_step",
         ":operations_graph_readback_trace",
