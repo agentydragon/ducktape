@@ -13,18 +13,21 @@ open CoreJS
 /-- The ECMAScript startup world records the two resolving functions against
 the promise in each `PromiseCapability`. Require that exact pair before
 stepping a queued job. -/
-private def validCapability (s : State ECMAScriptStartup.world) (promise : Addr)
+def validCapability (s : State ECMAScriptStartup.world) (promise : Addr)
     (capability : PromiseCapability) : Bool :=
   match capability.resolve, capability.reject with
   | .host resolve, .host reject =>
     match s.world.handed.toList.findIdx? (· == promise) with
     | none => false
     | some handle =>
-      let target := WVal.handle handle
       let resolvers := s.world.state.toState.promises.resolvers
-      resolve != reject &&
-        resolvers.lookup resolve == some (target, false) &&
-        resolvers.lookup reject == some (target, true)
+      let resolvesPromise := match resolvers.lookup resolve with
+        | some (.handle target, false) => target == handle
+        | _ => false
+      let rejectsPromise := match resolvers.lookup reject with
+        | some (.handle target, true) => target == handle
+        | _ => false
+      resolve != reject && resolvesPromise && rejectsPromise
   | _, _ => false
 
 /-- Run only one ordinary fulfilled `.then` job whose handler returns
