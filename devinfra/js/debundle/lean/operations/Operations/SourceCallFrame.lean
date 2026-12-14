@@ -164,7 +164,7 @@ private theorem init_kept {env : Env} {x : Name} {dest : Addr} {v : Val}
   refine ⟨?_, fun _ _ => rfl, rfl⟩
   intro a ha
   have diff : a.region ≠ dest.region := fun eq => away (eq ▸ ha)
-  simp [State.cellAt, Array.getElem?_modify, diff, Ne.symm diff]
+  simp [State.cellAt, Array.getElem?_modify, Ne.symm diff]
 
 /-- The only other write is the const declaration's own store. -/
 def step? (rows : List Nat) (s : State World.probe) (u : LinkedUnit) (n : Nat) :

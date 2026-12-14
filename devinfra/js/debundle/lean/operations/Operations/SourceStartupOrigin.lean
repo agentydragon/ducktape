@@ -2,6 +2,7 @@ module
 
 public import Operations.SourceLinkOrigin
 public import Operations.SourceReadFrame
+public import Operations.SourceCallFrame
 
 @[expose] public section
 
@@ -140,6 +141,7 @@ open SourceReadFrame
 
 inductive Path where
   | independentDecls
+  | checkedCalls
   | revalidate
 
 /-- The same obligations at the intrinsic boundary, discharged either by a
@@ -151,10 +153,27 @@ def AtRead {start : S} {fn : Addr} {arg : Val} (a : Allocation origin start fn a
   callFn (k + 7) (.obj a.addr) .undef [] s = .ok arg s ∧
   invoke c (k + 4) (.obj functionToString) (.obj a.addr) [] s = .ok (.str origin.text) s
 
+/-- Reached call checks and syntax-only declaration checks both produce
+the same preservation certificate. Neither falls back to revalidation. -/
+def kept? (path : Path) (rows : List Nat) (read : Position c (k + 6) xs s) :
+    Option (PLift (Kept rows s read.before)) := do
+  match path with
+  | .independentDecls =>
+    if ok : read.pre.all (independent rows) then
+      return ⟨preserves (invoke c) ok read.reached⟩
+    else none
+  | .checkedCalls =>
+    match hk : k with
+    | 0 => none
+    | n + 1 =>
+      let ⟨bound⟩ ← SourceCallFrame.prefix? c.view rows n s read.pre
+      return ⟨by subst k; exact bound () read.before read.reached⟩
+  | .revalidate => none
+
 /-- Establish the reader facts at the initializer. The intervening operations
-are checked on linked syntax only. No lookup of the receiver object, binding
+must certify confinement. No lookup of the receiver object, binding
 value or captured parameter is performed on the endpoint state. -/
-def carried? {start : S} {fn : Addr} {arg : Val} (a : Allocation origin start fn arg)
+def carried? (path : Path) {start : S} {fn : Addr} {arg : Val} (a : Allocation origin start fn arg)
     (env : Env) (name : Name) (saved : S)
     (initialized : initVar env name (.obj a.addr) a.state = .ok () saved)
     (read : Position c (k + 6) xs { saved with region := 0 }) :
@@ -175,27 +194,25 @@ def carried? {start : S} {fn : Addr} {arg : Val} (a : Allocation origin start fn
   let ⟨plain⟩ ← SyntaxMatch.scalarEq method.proxy none
   let ⟨code⟩ ← SyntaxMatch.optionEq StateMatch.codeMatch method.code
     (some (.host IntrinsicName.functionPrototypeToString))
-  if ok : read.pre.all (independent (footprint binding a.addr param)) then
-    return ⟨by
-      have initial : ReaderAt origin.d a.env binding a.addr param arg saved := by
-        refine ⟨bound, ?_, cap, value⟩
-        obtain ⟨o, atAddr, ordinary, closure⟩ := a.live
-        simp only [initVar, slot, setCell] at initialized
-        cases initialized
-        exact ⟨o, atAddr, ordinary, closure⟩
-      have frame := preserves (invoke c) ok read.reached
-      have kept : Kept (footprint binding a.addr param) saved read.inside :=
-        ⟨frame.cell, frame.obj, frame.display⟩
-      have current := initial.carry kept
-      refine ⟨?_, current.live, current.call args target (k + 3), ?_⟩
-      · simp only [readVar, dest, M.bind_apply, getState, current.bound]
-        rfl
-      · obtain ⟨o, atAddr, ordinary, closure⟩ := current.live
-        have methodAt := (kept.obj functionToString (by simp [footprint])).trans found
-        unfold invoke
-        rw [RecursiveSource.intrinsic, dispatch_lookup c.view (kept.display.trans shown)
-          methodAt plain code atAddr ordinary closure (by rfl) (key := origin.d.key) (by rfl), origin.row]⟩
-  else none
+  let ⟨frame⟩ ← kept? path (footprint binding a.addr param) read
+  return ⟨by
+    have initial : ReaderAt origin.d a.env binding a.addr param arg saved := by
+      refine ⟨bound, ?_, cap, value⟩
+      obtain ⟨o, atAddr, ordinary, closure⟩ := a.live
+      simp only [initVar, slot, setCell] at initialized
+      cases initialized
+      exact ⟨o, atAddr, ordinary, closure⟩
+    have kept : Kept (footprint binding a.addr param) saved read.inside :=
+      ⟨frame.cell, frame.obj, frame.display⟩
+    have current := initial.carry kept
+    refine ⟨?_, current.live, current.call args target (k + 3), ?_⟩
+    · simp only [readVar, dest, M.bind_apply, getState, current.bound]
+      rfl
+    · obtain ⟨o, atAddr, ordinary, closure⟩ := current.live
+      have methodAt := (kept.obj functionToString (by simp [footprint])).trans found
+      unfold invoke
+      rw [RecursiveSource.intrinsic, dispatch_lookup c.view (kept.display.trans shown)
+        methodAt plain code atAddr ordinary closure (by rfl) (key := origin.d.key) (by rfl), origin.row]⟩
 
 /-- Only the two unit IDs are requests. Recover both statements and all
 intermediate states from the installation's real linked schedule. -/
@@ -215,7 +232,7 @@ def startup? (h : Hoist origin program) (k makeId readId : Nat)
     let ⟨source⟩ ← SyntaxMatch.stmtEq read.stmt (.decl .const result (display name))
     let ⟨receiver, live, capture, intrinsic⟩ ← (show Option (PLift (AtRead a read.inside read.env name k)) from
       match path with
-      | .independentDecls => carried? a make.env name saved initialized read
+      | .independentDecls | .checkedCalls => carried? path a make.env name saved initialized read
       | .revalidate => do
         let ⟨receiver⟩ ← returns? (readVar read.env name) read.inside (.obj a.addr) read.inside
         let ⟨_, live, _⟩ ← a.check? read.inside a.addr (k + 3)

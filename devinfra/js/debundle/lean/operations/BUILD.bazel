@@ -3166,6 +3166,7 @@ lean_library(
     srcs = ["Operations/SourceStartupOrigin.lean"],
     module_system = True,
     deps = [
+        ":operations_source_call_frame",
         ":operations_source_link_origin",
         ":operations_source_read_frame",
     ],

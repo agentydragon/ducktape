@@ -62,7 +62,12 @@ private def allocationSource :=
   "export const first = a.toString(); export const repeat = b.toString();" ++
   "export const fresh = makeA(11); const alias = fresh; export const refs = [alias, fresh];" ++
   "export const via = fresh.toString();" ++
-  "export const patched = makeA(11); patched.note = 1; export const changed = patched.toString();"
+  "export const patched = makeA(11); patched.note = 1; export const changed = patched.toString();" ++
+  "export const kept = makeA(13); export const shownText = show(kept);" ++
+  "export const extra = makeA(14); export const keptText = kept.toString();" ++
+  "function touch(fn){const other = fn; other.note = 2; return leftText;}" ++
+  "export const written = makeA(13); export const sameText = touch(written);" ++
+  "export const writtenText = written.toString();"
 
 private def linkedReads {p tree} {cert : SourceReplayWorld.Certified p tree}
     (site other : SourceAllocation.Origin cert) (program : Program)
@@ -82,11 +87,20 @@ private def linkedReads {p tree} {cert : SourceReplayWorld.Certified p tree}
     throw (IO.userError "silently fell back to receiver revalidation")
   -- Units 4 and 5 call the same factory. Units 9 and 10 read those readers
   -- directly after the other allocations and two intervening calls to show.
-  let some a := SourceStartupOrigin.startup? h 194 4 9 .revalidate | throw (IO.userError "first startup read")
+  let some a := SourceStartupOrigin.startup? h 194 4 9 .checkedCalls | throw (IO.userError "first startup read")
   let some b := SourceStartupOrigin.startup? h 194 5 10 .revalidate | throw (IO.userError "second startup read")
   unless a.arg == 7 && b.arg == 9 && a.allocation.addr != b.allocation.addr &&
       a.read.pre.map LinkedUnit.id == [5, 6, 7, 8] do
     throw (IO.userError "missing distinct allocations or intervening units")
+  -- A returned intrinsic read followed by a second factory allocation.
+  let some kept := SourceStartupOrigin.startup? h 194 18 21 .checkedCalls
+    | throw (IO.userError "reader did not survive show and factory")
+  unless kept.read.pre.map LinkedUnit.id == [19, 20] && kept.arg == 13 do
+    throw (IO.userError "missing call prefix")
+  -- The alias write returns exactly the same text as show. It does not
+  -- qualify for the frame even though normal startup succeeds.
+  if (SourceStartupOrigin.startup? h 194 23 25 .checkedCalls).isSome then
+    throw (IO.userError "accepted a write through the reader alias")
   if (SourceStartupOrigin.startup? wrong 194 4 9).isSome then
     throw (IO.userError "accepted wrong linked factory")
   if (a.allocation.check? a.read.inside b.allocation.addr 197).isSome then
