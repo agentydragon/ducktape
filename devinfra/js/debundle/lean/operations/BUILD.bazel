@@ -1186,6 +1186,27 @@ js_test(
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
+lean_library(
+    name = "operations_vm_global_probe",
+    testonly = True,
+    srcs = ["Operations/VmGlobalProbe.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_global_resolution",
+        "//devinfra/js/debundle/lean:corejs_host_promise",
+    ],
+)
+
+lean_proof_test(
+    name = "vm_global_probe_axioms_test",
+    modules = ["Operations.VmGlobalProbe"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.VmGlobalProbe.fallback",
+        "EsmSplit.Approaches.Operations.VmGlobalProbe.property",
+    ],
+    deps = [":operations_vm_global_probe"],
+)
+
 js_test(
     name = "host_profile_test",
     data = [
