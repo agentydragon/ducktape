@@ -320,6 +320,12 @@ Use the subscription ID to deduplicate that first decision. Retrying after a los
 must not append a second entry. A temporary provider outage leaves the request pending.
 If cancellation or expiry wins the race, a late acknowledgment cannot activate it.
 
+**Staging cutover.** Start Dispatcher with no subscriptions. Once the new path works
+end to end, retire the old watches and send each ongoing Session a one-time message
+asking it to resubscribe to anything it still needs. Preserve existing inbox entries.
+Sessions should check current source state when resubscribing because they may miss
+updates during the gap.
+
 Suppose A and B watch comments on a PR and C watches only mergeability. GitHub's worker
 selects A and B for a comment. If B closes before delivery, Dispatcher can report delivery
 to A and cancellation for B. If Dispatcher's reply is lost, retrying the observation should
