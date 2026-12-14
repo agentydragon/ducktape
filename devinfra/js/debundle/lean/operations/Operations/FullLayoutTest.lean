@@ -76,6 +76,42 @@ private def decode (input : GraphInput) (name source : String) : Except String G
   let parsed ← NativeJs.resolveSource source
   input.push (← GraphModule.fromAST name parsed.program (some parsed.writtenImports.toList))
 
+/-- A summarized provider can consist entirely of concrete field helper
+rows. Adding a fully decoded dependency afterwards must keep the marker. -/
+private def providerOrigin (source : String) (selective : Bool) : IO Unit := do
+  let entry := "entry.mjs"
+  let dep := "helper.mjs"
+  let input ← IO.ofExcept (decode {} entry
+    "import { field } from './helper.mjs'; import './tail.mjs'; export { field };")
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let summary ← IO.ofExcept (ESTree.StandInSummary.summarize parsed.program parsed.writtenImports.toList)
+  let tail ← IO.ofExcept (NativeJs.resolveSource "export const after = 2;")
+  let file ← IO.ofExcept (GraphModule.fromAST "tail.mjs" tail.program)
+  let promises := [HostPromise.intrinsic .objectDefineProperty]
+  let deployment : WindowDeployment := { window := {}, startup := {}, checkStartup := true, json := .null }
+  match added : input.pushStandIn dep summary with
+  | .error why => throw (IO.userError why)
+  | .ok (preview, _) =>
+    match rest : [file].foldlM GraphInput.push preview with
+    | .error why => throw (IO.userError why)
+    | .ok discovered =>
+      match initialized : GraphState.init promises entry discovered with
+      | .error why => throw (IO.userError why)
+      | .ok state =>
+        have _flag := GraphState.init_standIn added rest initialized
+        let some provider := state.installed.find dep | throw (IO.userError "missing provider")
+        match selective, provider.body with
+        | true, [(_, .decl _ _ (.get _ _)), (_, .decl _ _ (.func _)), (_, .decl _ _ (.func _))] => pure ()
+        | false, [(_, .opaque ..)] => pure ()
+        | _, _ => throw (IO.userError "unexpected summarized provider shape")
+        let .error reason := state.checkDeploymentStartup deployment
+          | throw (IO.userError "certified a summarized provider")
+        unless reason == "deployment startup requires a fully lowered graph" do throw (IO.userError reason)
+  let provider ← IO.ofExcept (GraphModule.fromAST dep parsed.program)
+  let full ← IO.ofExcept (input.push provider)
+  let state ← IO.ofExcept (GraphState.init promises entry (← IO.ofExcept (full.push file)))
+  let _ ← IO.ofExcept (state.checkDeploymentStartup deployment)
+
 /-- An expression the lowering refuses (an array hole beside a spread) refuses decoding when initialization needs it.
 The same expression in an exported function can survive startup as a deferred body. -/
 def main : IO Unit := do
@@ -105,6 +141,10 @@ def main : IO Unit := do
       let .unknown (.model reason) _ := callFn 32 fn .undef [] s
         | throw (IO.userError "unexpected outcome from the deferred function")
       unless reason.contains "unsupported array hole" do throw (IO.userError reason)
+  providerOrigin ("const define = Object.defineProperty; " ++
+    "const write = (o,k,v) => k in o ? define(o,k,{value:v}) : o[k] = v; " ++
+    "const field = (o,k,v) => (write(o,k,v), v); export { field };") true
+  providerOrigin "export const field = 1;" false
   retainedProvider
   retainedLog
 
