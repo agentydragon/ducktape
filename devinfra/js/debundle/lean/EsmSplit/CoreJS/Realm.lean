@@ -48,17 +48,25 @@ def realmSlotObject : RealmSlot → Obj
   | .integerViewPrototype kind => integerViewPrototypeObject kind
   | .integerViewConstructor kind => integerViewConstructorObject kind
 
-/-- Region 0 of the initial heap: the hand-written realm, then the spec intrinsics it lacks
-(`SpecRealm.freshObjects`). In the hand-written objects every member is a value of the host. `Function.prototype` is
-itself callable. -/
-def builtins : Array Obj :=
+/-- The intrinsic prototypes, with every member a value of the host. `Function.prototype` is itself callable. -/
+def handWritten : Array Obj :=
   #[objectPrototype, functionPrototype, arrayPrototype,
       asyncFunctionPrototype, iteratorPrototype, generatorPrototype, generatorFunctionPrototype,
       asyncIteratorPrototype, asyncGeneratorPrototype, asyncGeneratorFunctionPrototype,
       regexpPrototype] ++
     (regexpGetters.map fun (k, g) => regexpGetterObject k g).toArray ++
     #[arrayIteratorPrototype] ++
-    (realmSlots.map realmSlotObject).toArray ++ SpecRealm.freshObjects
+    (realmSlots.map realmSlotObject).toArray
+
+theorem handWritten_size : handWritten.size = arrayIteratorProto.index + 1 + realmSlots.length := by decide
+
+/-- Region 0 of the initial heap: the hand-written realm, then the spec intrinsics it lacks
+(`SpecRealm.freshObjects`). -/
+def builtins : Array Obj :=
+  handWritten ++ SpecRealm.freshObjects
+
+theorem builtins_getElem?_handWritten {i : Nat} (h : i < handWritten.size) : builtins[i]? = handWritten[i]? := by
+  simp [builtins, Array.getElem?_append_left h]
 
 example : realmSlots.eraseDups.length = realmSlots.length := by decide
 

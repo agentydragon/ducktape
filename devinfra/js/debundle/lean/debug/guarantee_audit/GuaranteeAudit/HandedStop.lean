@@ -12,6 +12,8 @@ set_option maxRecDepth 8000
 set_option maxHeartbeats 2000000
 
 attribute [local cbv_eval] List.mergeSort_singleton
+-- The realm heap is large, and these runs never read it.
+attribute [local cbv_opaque] builtins
 
 /-! The probe world declines the property write after the object is handed
 over. The reason, output and host are identical, including the handle. Only
