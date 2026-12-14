@@ -139,14 +139,27 @@ func (s *Service) RenewSubscription(ctx context.Context, r *dispatcherpb.RenewSu
 }
 
 func (s *Service) ListSubscriptions(ctx context.Context, r *dispatcherpb.ListSubscriptionsRequest) (*dispatcherpb.ListSubscriptionsResponse, error) {
-	owner, err := s.subscriptionOwner(ctx, r.GetSessionId())
+	// The Notifications diagnostic stream reads on behalf of its authorized
+	// app operator. Never forward creation keys, or grant mutation access.
+	caller, err := s.caller(ctx)
 	if err != nil {
+		return nil, err
+	}
+	service, internal := caller.(store.ServiceCaller)
+	if internal {
+		if service.SPIFFEID != peertls.NotificationsURI {
+			return nil, status.Error(codes.PermissionDenied, "only Notifications may read diagnostics")
+		}
+		if s.SubscriptionLimits == nil {
+			return nil, status.Error(codes.Unavailable, "Dispatcher subscription management is disabled")
+		}
+	} else if _, err := s.subscriptionOwner(ctx, r.GetSessionId()); err != nil {
 		return nil, err
 	}
 	if r.AfterVersion < 0 {
 		return nil, status.Error(codes.InvalidArgument, "after_version must be nonnegative")
 	}
-	rows, err := s.Store.ListSubscriptions(ctx, r.SessionId, r.AfterVersion, owner)
+	rows, err := s.Store.ListSubscriptions(ctx, r.SessionId, r.AfterVersion, caller)
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -155,6 +168,9 @@ func (s *Service) ListSubscriptions(ctx context.Context, r *dispatcherpb.ListSub
 		sub, err := subscriptionResult(row, nil)
 		if err != nil {
 			return nil, err
+		}
+		if internal {
+			sub.IdempotencyKey = ""
 		}
 		page.Subscriptions = append(page.Subscriptions, sub)
 	}

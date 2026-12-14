@@ -416,6 +416,38 @@ Redelivering a pending ID only confirms the duplicate. To roll back, first disab
 `async_receipts` on every replica and verify the queue drains before reverting to a
 binary without a worker. Leave the additive migration in place.
 
+### Dispatcher subscription cutover
+
+Use the deployment's `subscription_rollout` setting in order. Each step requires a
+completed rollout. Do not switch existing watches in place.
+
+1. **legacy** (default). Deploy the Dispatcher, Notifications and CLI builds that understand
+   both modes. Verify every replica and rollback image before changing settings.
+2. **providers**. Dispatcher accepts new watches. Notifications scans both providers every
+   ten seconds. Existing clients and watches continue on their old path. Once all workers
+   have rolled, run a canary with `AGENTPLANE_SUBSCRIPTION_BACKEND=dispatcher` and
+   `AGENTPLANE_SESSION_ID` set. Follow a PR and an Action owned by that Identity. Verify
+   an acceptance before updates, denial of another Identity's Action, and no duplicates
+   after a worker restart. Close and reopen the canary Session and verify one cancellation
+   summary. Check that the legacy CLI still lists only its own watches.
+3. **dispatcher**. Drain legacy writers before starting this phase. Notifications
+   cancels legacy watches on startup. Roll all clients, including existing runner
+   processes: templates apply the backend variable only to newly started processes.
+   Verify the CLI can create, list, renew and cancel through the Sessions route and
+   the app can read the Session's watches. Use `--session` for another owned Session;
+   list pagination now uses the last version as `--after`.
+4. Once existing clients can resubscribe, set `subscription_cutover_before` to the fixed
+   RFC3339 cutover instant. Dispatcher sends one inbox event to each still-open Session
+   created before it. Reusing the same cutoff and event key is safe. Remove the setting
+   after rollout. Old entries remain readable; changes in the gap may require a fresh
+   source read.
+
+During the canary, roll back clients before providers. After retiring old watches, keep
+provider support running and roll forward: returning to legacy mode cannot restore
+cancelled subscriptions. The Notification Service retains source checkpoints under a
+per-watch scheduling key. Dispatcher checks current eligibility at every delivery, even
+if the provider's two-minute scheduling lease has not expired.
+
 ### Subscription delivery
 
 Check subscription and mailbox state separately. HTTP acceptance alone cannot confirm that a
