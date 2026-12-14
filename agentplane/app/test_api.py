@@ -104,7 +104,7 @@ async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
     record = await gateway_access.policy_controller.create_identity("route-identity", "Environment API test identity")
     response = await http.post(
         "/upstream/environments/v1/environments",
-        json={"name": "created", "template": "test-template", "actingIdentity": {"uid": record.identity.uid}},
+        json={"name": "created", "template": "test-template", "actingIdentityUid": record.identity.uid},
     )
     assert response.status_code == 200, response.text
     assert response.json()["name"] == "created"
@@ -163,7 +163,7 @@ async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
 
     invalid = await http.post(
         "/upstream/environments/v1/environments",
-        json={"name": "missing-template", "actingIdentity": {"uid": record.identity.uid}},
+        json={"name": "missing-template", "actingIdentityUid": record.identity.uid},
     )
     assert invalid.status_code == 400
 

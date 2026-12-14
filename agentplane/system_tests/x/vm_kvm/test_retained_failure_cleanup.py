@@ -19,7 +19,6 @@ import pytest
 import pytest_bazel
 
 from agentplane.environments.v1 import environment_service_pb2
-from agentplane.proto import identity_pb2
 from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.deployment import rendered_fixture, stack as stack_module
 from agentplane.system_tests.deployment.stack import StackInputs, running_stack
@@ -307,9 +306,7 @@ async def _start_sandbox(
     async with native_sandbox_clients(cluster) as platform:
         target = await platform.environment.create_environment(
             environment_service_pb2.CreateEnvironmentRequest(
-                name=name,
-                template=SUPERVISION_TEMPLATE,
-                acting_identity=identity_pb2.IdentitySelector(uid=identity["uid"]),
+                name=name, template=SUPERVISION_TEMPLATE, acting_identity_uid=identity["uid"]
             )
         )
         evidence["sandbox"] = {"name": target.name, "uid": target.uid}

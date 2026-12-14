@@ -87,7 +87,7 @@ func (b *RecordingBackend) GetEnvironment(ctx context.Context, request *environm
 	b.GotGet = proto.CloneOf(request)
 	// The Sandbox acts as the delegating Identity.
 	descriptor := &environmentpb.EnvironmentDescriptor{
-		Target: &identitypb.EnvironmentTarget{Namespace: CallerNamespace, Name: CallerName, Uid: request.GetEnvironment().GetUid()}, IdentityName: proto.String("test-identity"),
+		Target: &identitypb.EnvironmentTarget{Namespace: CallerNamespace, Name: CallerName, Uid: request.GetEnvironmentUid()}, IdentityName: proto.String("test-identity"),
 	}
 	if b.Identity != nil || !b.Direct {
 		identity := b.recordedIdentity()
@@ -117,7 +117,7 @@ func (b *RecordingBackend) ResumeEnvironment(ctx context.Context, request *envir
 		return proto.CloneOf(b.ResumeResponse), nil
 	}
 	return &environmentpb.ResumeEnvironmentResponse{
-		Target:  &identitypb.EnvironmentTarget{Namespace: CallerNamespace, Name: CallerName, Uid: request.GetEnvironment().GetUid()},
+		Target:  &identitypb.EnvironmentTarget{Namespace: CallerNamespace, Name: CallerName, Uid: request.GetEnvironmentUid()},
 		Outcome: environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED,
 	}, nil
 }

@@ -61,7 +61,7 @@ func (queueCatalog) WaitSynced(context.Context) bool { return true }
 
 type queueWake struct{}
 
-func (queueWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
+func (queueWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest, string) (*environmentlifecyclepb.WakeAssessment, error) {
 	return &environmentlifecyclepb.WakeAssessment{State: environmentlifecyclepb.WakeState_WAKE_STATE_NOT_NEEDED}, nil
 }
 

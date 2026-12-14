@@ -77,7 +77,7 @@ func (e *testEnvironments) requestDeletion(sandbox *sandboxRecord) {
 func (e *testEnvironments) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest, _ ...grpc.CallOption) (*environmentpb.EnvironmentDescriptor, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	uid := request.GetEnvironment().GetUid()
+	uid := request.GetEnvironmentUid()
 	var key types.NamespacedName
 	var sandbox sandboxRecord
 	for k, candidate := range e.sandboxes {

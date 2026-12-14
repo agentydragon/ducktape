@@ -309,7 +309,7 @@ async def preserves_live_guest(
     async def runtime_diagnostics() -> session_pb2.EnvironmentRuntimeStatus:
         response: environment_service_pb2.GetRuntimeDiagnosticsResponse = await environment.unary(
             environment.stub.GetRuntimeDiagnostics,
-            environment_service_pb2.GetRuntimeDiagnosticsRequest(target=view.target),
+            environment_service_pb2.GetRuntimeDiagnosticsRequest(environment_uid=view.target.uid),
         )
         assert response.target == view.target
         assert response.incarnation_uid == pod.uid

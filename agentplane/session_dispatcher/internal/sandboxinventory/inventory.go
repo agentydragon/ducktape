@@ -269,7 +269,7 @@ func (i *Inventory) GetEnvironment(ctx context.Context, sandbox dispatcher.Sandb
 	if err := i.check(target); err != nil {
 		return nil, false, err
 	}
-	environment, err := i.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: sandbox.UID}})
+	environment, err := i.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: sandbox.UID})
 	if status.Code(err) == codes.NotFound {
 		return nil, false, nil
 	}

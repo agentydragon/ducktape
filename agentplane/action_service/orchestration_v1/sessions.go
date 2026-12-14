@@ -43,7 +43,7 @@ func dispatchResult(response interface{ GetDispatch() *dispatcherpb.Dispatch }, 
 // the current UID too.
 func (e *Executor) requireSandbox(ctx context.Context, backend backendClients, ref contract.SandboxRef) (*environmentpb.EnvironmentDescriptor, error) {
 	environment, err := backend.environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
-		Environment: &environmentpb.EnvironmentSelector{Uid: string(ref.UID)},
+		EnvironmentUid: string(ref.UID),
 	})
 	switch {
 	case err == nil:
