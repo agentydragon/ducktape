@@ -709,6 +709,10 @@ How would each resumed Session learn that files it remembers may no longer exist
 Attaching a different existing workspace would be a useful option later, but has no
 immediate use case. A fresh workspace requires neither moving nor forking an existing one.
 
+Defer tracking which Identity previously used a workspace. If operators need help avoiding
+accidental exposure of sensitive files, the app could show that information when attaching
+a workspace. Prior use would neither grant nor block attachment.
+
 Use [quiescence](#what-must-stop-before-an-environment-can-go-away) to test proposed object
 boundaries. For each part we could replace or delete independently, ask which work must stop
 and which obligations survive. Could a separate Session host record track responsibility for
