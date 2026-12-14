@@ -308,10 +308,6 @@ for (const sourceArg of process.argv.slice(2)) {
   assert.equal(Buffer.byteLength(code), bytes);
   assert.equal(units.length, n);
   const unitOrigins = units.map(({ node, start, end }, ordinal) => ({ ordinal, start, end, type: node.type }));
-  assert.deepEqual(
-    unitOrigins.map(({ ordinal }) => ordinal),
-    Array.from({ length: n }, (_, ordinal) => ordinal)
-  );
   assert(
     unitOrigins.every(
       ({ start, end }, ordinal) =>
@@ -324,12 +320,14 @@ for (const sourceArg of process.argv.slice(2)) {
     ),
     `${library}: invalid or overlapping source-unit ranges`
   );
+  const unitOriginsSha256 = sha256(JSON.stringify(unitOrigins));
   const censusSource = census.sources.find(({ variant, sha256 }) => variant === library && sha256 === pin);
   if (censusSource) assert.deepEqual(censusSource.unitOrigins, unitOrigins);
   else {
     const historicalSource = census.sources.find(({ variant }) => variant === library);
     assert(historicalSource, `${library}: no archived source census`);
     assert.notEqual(historicalSource.sha256, pin, `${library}: census lookup unexpectedly missed a matching digest`);
+    assert.equal(unitOriginsSha256, pins[library].unitOriginsSha256, `${library}: fresh source unit origins changed`);
   }
   const map = json(prefix + ".map");
   const { rows, inputs } = attribute(library, code, units, map, json(prefix + ".meta.json"), sourceHome(library, map));
@@ -340,6 +338,7 @@ for (const sourceArg of process.argv.slice(2)) {
     library,
     sha256: pin,
     bytes,
+    unitOriginsSha256,
     unitOrigins,
     outsideUnitBytes: bytes - total.inputBytes,
     total,
@@ -362,6 +361,8 @@ for (const sourceArg of process.argv.slice(2)) {
     writeFileSync(spec, specText);
     const specSha256 = sha256(specText);
     if (id === "halves") assert.equal(specSha256, historicalHalves.specSha256);
+    if (id === "fresh_halves")
+      assert.equal(specSha256, pins[library].freshHalvesSpecSha256, `${library}: fresh halves placement changed`);
     const owners = requestedOwners(placement, rows);
     const rust = await replayRust(source, parsed, units, rows, placement, owners, work, library, baseline);
     const outputGrouping = (output, residual) => {
@@ -403,6 +404,15 @@ for (const sourceArg of process.argv.slice(2)) {
   }
 }
 assert.equal(sources.length, Object.keys(pins).length);
+for (const [library, pin] of Object.entries(pins)) {
+  const source = sources.find(({ library: name }) => name === library);
+  if (pin.unitOriginsSha256) assert.equal(source.unitOriginsSha256, pin.unitOriginsSha256);
+  if (pin.freshHalvesSpecSha256) {
+    const freshHalves = placements.find(({ library: name, id }) => name === library && id === "fresh_halves");
+    assert(freshHalves, `${library}: fresh halves placement missing from source ownership ledger`);
+    assert.equal(freshHalves.specSha256, pin.freshHalvesSpecSha256);
+  }
+}
 writeFileSync(
   path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "source-ownership.json.gz"),
   gzipSync(JSON.stringify({ sources, placements }) + "\n", { level: 9 })

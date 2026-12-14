@@ -7,7 +7,9 @@
   "lodash": {
     "sha256": "643f8290e44bcc8e2ee433798aaf6bf317d544159caa7aae7c27ce7516b0005c",
     "bytes": 276330,
-    "units": 1792
+    "units": 1792,
+    "unitOriginsSha256": "2ad4c722e63aa08ffd2746cfe63fa3623025fe866ea61999504f4130ecfd97bc",
+    "freshHalvesSpecSha256": "a3f947bfabe4cd98b75cfc115fe9bd97dd1d9a9cdb5818e29d79e28209e8d1d6"
   },
   "semver": {
     "sha256": "9a1ab71f40d915f55f3985c314a844d7686f936b1a097dd78ded2c92cf84ba44",
@@ -17,6 +19,8 @@
   "zod": {
     "sha256": "d206933414e1ccd622ead80069a33b7bc3eab295d95735f3af6f2701ad5e430d",
     "bytes": 771376,
-    "units": 1071
+    "units": 1071,
+    "unitOriginsSha256": "694e76465970e84648f5526dedd415d263fc8869911d25156d8cae4b5463280b",
+    "freshHalvesSpecSha256": "793641957b3fa3014d1df2677dd380c1ae8337f061d203d30b4436c5fe2fba1c"
   }
 }
