@@ -1972,6 +1972,24 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_graph_readback_continuation",
+    testonly = True,
+    srcs = ["Operations/GraphReadbackContinuation.lean"],
+    module_system = True,
+    deps = [":operations_graph_readback_rejection"],
+)
+
+lean_proof_test(
+    name = "operations_graph_readback_continuation_axioms_test",
+    modules = ["Operations.GraphReadbackContinuation"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ReactionTrace.resolveReturn_success",
+        "EsmSplit.Approaches.Operations.ReactionTrace.resume_staged_eq",
+    ],
+    deps = [":operations_graph_readback_continuation"],
+)
+
+lean_library(
     name = "operations_graph_readback_rejection",
     testonly = True,
     srcs = ["Operations/GraphReadbackRejection.lean"],

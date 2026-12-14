@@ -1,0 +1,89 @@
+module
+
+public import Operations.GraphReadbackRejection
+
+@[expose] public section
+
+namespace EsmSplit.Approaches.Operations.ReactionTrace
+
+open CoreJS
+
+variable {w : World}
+
+/-- A normally returning fulfillment or rejection handler resolves its
+own capability. Only accept an immediate fulfillment with that exact
+value. Throws, unsupported resolution and fuel stops propagate. -/
+def resolveReturn (fuel : Nat) (cap : PromiseCapability) (handler : Addr) (arg : Val) : M w Val := do
+  let value ← callFn fuel (.obj handler) .undef [arg]
+  let .undef ← callFn fuel cap.resolve .undef [value]
+    | unknown "unsupported then resolve result"
+  pure value
+
+theorem resolveReturn_success {fuel : Nat} {cap : PromiseCapability}
+    {handler : Addr} {arg value : Val} {before after : State w}
+    (ok : resolveReturn fuel cap handler arg before = .ok value after) :
+    ∃ returned, callFn fuel (.obj handler) .undef [arg] before = .ok value returned ∧
+      callFn fuel cap.resolve .undef [value] returned = .ok .undef after := by
+  unfold resolveReturn at ok
+  cases invoked : callFn fuel (.obj handler) .undef [arg] before with
+  | ok result returned =>
+    simp only [M.bind_apply, invoked] at ok
+    cases resolved : callFn fuel cap.resolve .undef [result] returned with
+    | ok v settled =>
+      cases v <;> simp [resolved, pure, unknown] at ok
+      obtain ⟨rfl, rfl⟩ := ok
+      exact ⟨returned, rfl, resolved⟩
+    | _ => simp [resolved] at ok
+  | _ => simp [M.bind_apply, invoked] at ok
+
+/-- The expected record is only a check. The actual FIFO supplies
+the handler, argument and capability to the two calls. -/
+def step (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bool)
+    (capture : State w → Addr → Bool) (expected : Job) : M w Val := do
+  let .reaction kind .. := expected | unknown "expected an ordinary reaction"
+  unless (← getState).jobs[0]? == some expected do unknown "unexpected FIFO head"
+  let (promise, cap, handler, arg) ← takeReactionHead kind valid capture
+  let value ← resolveReturn fuel cap handler arg
+  unless (← getNonProxyObj promise).promise == some (.fulfilled value) do
+    unknown "the reaction did not fulfill its own capability with the returned value"
+  pure value
+
+/-- A finite list of expected heads bounds the continuation. Record the
+full post-state after each step without assuming the queue ends there. -/
+def steps (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bool)
+    (capture : State w → Addr → Bool) : List Job → M w (List (Val × State w))
+  | [] => pure []
+  | job :: rest => do
+    let value ← step fuel valid capture job
+    let state ← getState
+    let later ← steps fuel valid capture rest
+    pure ((value, state) :: later)
+
+/-- Only the real successful rejection state may seed the continuation. -/
+def resume (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bool)
+    (capture : State w → Addr → Bool) (jobs : List Job) :
+    Res w ThenRejection.Observation → Res w (List (Val × State w))
+  | .ok _ state => steps fuel valid capture jobs state
+  | .throw value state => .throw value state
+  | .unknown why state => .unknown why state
+  | .fuel => .fuel
+  | .violated promise => .violated promise
+
+/-- Both runs include the intermediate states, their exact residual jobs
+and any non-success outcome, even if a later step stops. -/
+theorem resume_staged_eq {source installed : Program} {actual : Except String Program}
+    {templates : List LinkedInput.TemplateSite} {display : Display} {fuel : Nat}
+    {module : String} {final : State w} (valid : State w → Addr → PromiseCapability → Bool)
+    (cells : ThenRejection.Cells) (sourceRun : runProgram w display fuel source = .ok () final)
+    (installation : (actual >>= (LinkedInput.installTemplates · templates)) = .ok installed)
+    (readback : StartupTraceReadback installed display fuel module "progress"
+      cells.progress final (.ok ()) (readCell cells.progress final))
+    (capture : State w → Addr → Bool) (jobs : List Job) :
+    (resume fuel valid capture jobs <$> ThenRejection.staged w valid cells display fuel actual templates) =
+      .ok (resume fuel valid capture jobs (ThenRejection.run w valid cells display fuel source)) := by
+  rw [ThenRejection.staged_eq valid cells sourceRun installation readback]
+  rfl
+
+end EsmSplit.Approaches.Operations.ReactionTrace
+
+end

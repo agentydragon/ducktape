@@ -133,7 +133,7 @@ private def checkStagedThenStep
       let unsupportedJob := .reaction .reject (some capability) (some (.obj handler)) argument
       let some unsupportedState := replaceJobHead final unsupportedJob
         | throw (IO.userError "could not mutate the traced FIFO head for the unsupported-head control")
-      expectUnsupportedControl "the FIFO head is not a supported fulfilled then reaction"
+      expectUnsupportedControl "unexpected reaction type at the FIFO head"
         unsupportedState.jobs (runThenFulfillmentHead fuel validCapabilityFor validHandlerFor unsupportedState)
     | some (.ok (_, _) _) => throw (IO.userError "the staged then step returned an unsupported handler result")
     | some (.throw _ _) => throw (IO.userError "the staged then handler threw")
