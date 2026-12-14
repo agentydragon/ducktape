@@ -16,7 +16,9 @@ private def source (first : String) :=
   "const pair = make(); let current = pair[0]; const alias = current; current = pair[1];" ++
   "let order = ''; const saved = alias.toString;" ++
   "const box = { get value(){ order += 'g'; return current; } };" ++
-  "export const a = alias.toString();" ++
+  "function show(fn){return fn.toString();}" ++
+  "function read(fn, again){return (again ? read : show)(again ? fn[0] : fn, false);}" ++
+  "export const a = read(pair, true);" ++
   "export const b = box.value.toString((order += 'a', current = alias));" ++
   "if (a !== '" ++ left ++ "' || b !== '" ++ right ++ "' || order !== 'ga') throw 'wrong receiver';" ++
   "alias.toString = function(){order += 'o'; return this === alias ? 'override' : 'wrong';};" ++
@@ -28,12 +30,12 @@ private def source (first : String) :=
 
 private def plan (first : String) (edit := false) (tail := "") : Except String CallableReceiver.Plan :=
   let ops : List Operation := [.move ⟨entry, target, [1], .exact []⟩, .rename ⟨entry, "marker", "shown"⟩]
-  let tail := if edit then "const text = make.toString();" else tail
+  let tail := if edit then "const text = read([make], true);" else tail
   let ops := if edit then ops ++ [.rename ⟨target, "make", "build"⟩] else ops
   CallableReceiver.prepare [(entry, source first ++ tail)] entry ops
 
 private inductive Case where
-  | normal | tamper | omitted | edited | fuel | stale | mismatch | stripped | earlier
+  | normal | tamper | omitted | edited | wrong | fuel | stale | mismatch | stripped | earlier
   deriving BEq
 
 private def stage (root : System.FilePath) (name : String) (author p : CallableReceiver.Plan)
@@ -62,26 +64,28 @@ private def stage (root : System.FilePath) (name : String) (author p : CallableR
       let fewer := view.input.entries.drop 1
       discard <| IO.ofExcept (CallablePromotion.check p tree fewer)
       return (InputSlices.checkRequired p tree fewer).map fun _ => ()
-    if kind == .edited then
+    if kind == .edited || kind == .wrong then
       let (.unknown (.model "unverified ordinary callable source") _,
            .unknown (.model "unverified ordinary callable source") _) ←
-          IO.ofExcept (LiveClosureSource.replay view 200) |
-        throw (IO.userError "edited receiver did not stop both runs")
+          IO.ofExcept (LiveClosureSource.replay view 200 SourceEvidenceReplay.invoke) |
+        throw (IO.userError "unverified receiver did not stop both runs")
       return accept
     if kind == .earlier then
       let (.throw (.str (.text "before")) _, .throw (.str (.text "before")) _) ←
-          IO.ofExcept (LiveClosureSource.replay view 200) |
+          IO.ofExcept (LiveClosureSource.replay view 200 SourceEvidenceReplay.invoke) |
         throw (IO.userError "argument throw did not precede dispatch")
       return accept
     if kind == .fuel then
-      let (.fuel, .fuel) ← IO.ofExcept (LiveClosureSource.replay view 0) |
+      let (.fuel, .fuel) ← IO.ofExcept (LiveClosureSource.replay view 0 SourceEvidenceReplay.invoke) |
         throw (IO.userError "expected exhaustion")
       return accept
+    let (.unknown .., .unknown ..) ← IO.ofExcept (LiveClosureSource.replay view 200) |
+      throw (IO.userError "outer-only dispatch unexpectedly answered a returned call")
     let witness ← IO.ofExcept checked
     if kind == .stale then
       let decoded ← IO.ofExcept (GraphRealization.decode p.input p.final tree)
       let installed ← IO.ofExcept (LinkedInput.installTemplates decoded p.final.templates)
-      let stale := LiveClosureSource.run (LiveClosureSource.dispatch view) [] 200 installed
+      let stale := LiveClosureSource.run (SourceEvidenceReplay.invoke view) [] 200 installed
       let .unknown (.model "stale callable display") _ := stale |
         throw (IO.userError "expected stale display refusal")
       return (SourceEvidenceReplay.agree (.ok () witness.state) stale).map fun _ => ()
@@ -113,6 +117,8 @@ public def main (args : List String) : IO Unit := do
   stage root "tamper" altered original .tamper
   let edited ← IO.ofExcept (plan left true)
   stage root "edited" edited edited .edited
+  let wrong ← IO.ofExcept (plan left false "const text = read([{toString: saved}], true);")
+  stage root "wrong" wrong wrong .wrong
   stage root "stripped" original original .stripped
   stage root "mismatch" original original .mismatch
   let earlier ← IO.ofExcept (plan left false

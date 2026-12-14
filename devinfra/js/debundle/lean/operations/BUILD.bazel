@@ -2797,6 +2797,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.LiveClosureSource.dispatch_frame",
         "EsmSplit.Approaches.Operations.LiveClosureSource.dispatch_le",
         "EsmSplit.Approaches.Operations.LiveClosureSource.dispatch_lookup",
+        "EsmSplit.Approaches.Operations.LiveClosureSource.read_frame",
         "EsmSplit.Approaches.Operations.LiveClosureSource.replay_installed",
         "EsmSplit.Approaches.Operations.LiveClosureSource.run_stock",
     ],
@@ -2839,12 +2840,33 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_recursive_source",
+    testonly = True,
+    srcs = ["Operations/RecursiveSource.lean"],
+    module_system = True,
+    deps = [":operations_live_closure_source"],
+)
+
+lean_proof_test(
+    name = "recursive_source_axioms_test",
+    modules = ["Operations.RecursiveSource"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.RecursiveSource.call_le",
+        "EsmSplit.Approaches.Operations.RecursiveSource.call_stock",
+        "EsmSplit.Approaches.Operations.RecursiveSource.site_frame",
+        "EsmSplit.Approaches.Operations.RecursiveSource.intrinsic",
+        "EsmSplit.Approaches.Operations.RecursiveSource.run_stock",
+    ],
+    deps = [":operations_recursive_source"],
+)
+
+lean_library(
     name = "operations_source_evidence_replay",
     testonly = True,
     srcs = ["Operations/SourceEvidenceReplay.lean"],
     module_system = True,
     deps = [
-        ":operations_live_closure_source",
+        ":operations_recursive_source",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
@@ -2872,9 +2894,16 @@ test_runner(
 
 js_test(
     name = "source_evidence_replay_test",
-    data = [":source_evidence_replay_runner"],
+    data = [
+        "check_move.mjs",
+        ":source_evidence_replay_runner",
+        "//devinfra/js/debundle/lean:operations",
+    ],
     entry_point = "source_evidence_replay_test.mjs",
-    env = {"SOURCE_REPLAY_RUNNER": "$(rootpath :source_evidence_replay_runner)"},
+    env = {
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+        "SOURCE_REPLAY_RUNNER": "$(rootpath :source_evidence_replay_runner)",
+    },
 )
 
 executable_test(
