@@ -28,7 +28,8 @@ async def _create_agent(client: Client, *, sandbox_uid: str = "00000000-0000-400
         client,
         create_autospec(SessionDispatcherClient, instance=True),
         sandbox=environment_service_pb2.EnvironmentDescriptor(
-            target=identity_pb2.EnvironmentTarget(name="test-sandbox", uid=sandbox_uid), identity_name="test-identity"
+            target=identity_pb2.EnvironmentTarget(name="test-sandbox", uid=sandbox_uid),
+            identity_uid="test-identity-uid",
         ),
         harness=session_pb2.HARNESS_CODEX,
         model="test-model",
@@ -55,16 +56,15 @@ async def test_agent_create_retries_unavailable_without_creating_another_session
 
     first, retry = client.create_session_and_wait.call_args_list
     assert first == retry
-    assert first.args[0] == "test-sandbox"
     assert first.kwargs["sandbox_uid"] == "00000000-0000-4000-8000-000000000001"
-    assert first.kwargs["identity_name"] == "test-identity"
-    assert isinstance(first.args[1], UUID)
+    assert first.kwargs["identity_uid"] == "test-identity-uid"
+    assert isinstance(first.args[0], UUID)
     assert first.kwargs["overrides"]["model"] == "test-model"
     assert first.kwargs["overrides"]["placement"]["environmentHosted"] == {
         "environment": {"name": "test-sandbox", "uid": "00000000-0000-4000-8000-000000000001"},
         "harness": "HARNESS_CODEX",
     }
-    client.wait_for_thread_projection.assert_awaited_once_with(first.args[1], timeout_s=RUNNER_ANSWERS_SECONDS)
+    client.wait_for_thread_projection.assert_awaited_once_with(first.args[0], timeout_s=RUNNER_ANSWERS_SECONDS)
 
 
 @pytest.mark.parametrize("status", [409, 500, 502])

@@ -90,11 +90,7 @@ async def failed_bridge_state(
 async def _create(http: httpx.AsyncClient, spec: session_pb2.SessionSpec, sandbox: SandboxCluster) -> UUID:
     """Create a Session through the app, then wait for App metadata and History projection."""
     session = await Client(http).create_session(
-        sandbox.name,
-        uuid4(),
-        sandbox_uid=sandbox.uid,
-        identity_name=sandbox.execution_identity_name,
-        overrides=MessageToDict(spec),
+        uuid4(), sandbox_uid=sandbox.uid, identity_uid=sandbox.execution_identity_uid, overrides=MessageToDict(spec)
     )
     thread_id = UUID(session.session_id)
     async for attempt in AsyncRetrying(
