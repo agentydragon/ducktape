@@ -284,7 +284,7 @@ example, after a restore, an open Session should still block deletion of its Ide
 - [ ] **MCP edge — `mcp_edge`.** _Discussed._ External Connections, enrollment and OAuth client, authorization and token records. Should the public listener and Connection authority share a process or database with Actions?
 - [ ] **Egress proxy — `egress`.** _Decision recorded._ Admission decision logs live here. Rules and grants come from policy, and upstream credential references resolve to secret material. Agentplane owns the [credential definitions](#where-does-an-egress-credential-get-its-value). The proxy writes and [serves its decision history](#what-happens-if-the-proxy-cannot-record-a-decision). [Proxy placement](#where-should-the-proxy-run)
 - [ ] **Sessions / Session Dispatcher — `session_dispatcher`.** _Discussed._ Session identity and placement, commands, delivery leases, mailbox and acknowledgements. Which of these must share the Session's creation and deletion transaction?
-- [ ] **Notifications — `notifications`.** _Inventoried._ Provider subscriptions, source receipts and checkpoints. Dispatcher owns the mailbox and schedules notices. How should the two services coordinate [cancellation on Session close](session_lifecycle.md#2-what-does-stop-do-to-subscriptions)?
+- [ ] **Notifications — `notifications`.** _Direction recorded._ Today Notifications stores subscriptions, source receipts and checkpoints. [Subscription ownership](#who-matches-observations-and-who-delivers-them) would move subscription lifecycle to Dispatcher.
 - [ ] **History Service — `sandbox_service`.** _Discussed._ Retained events, settlements and derived Thread views. Which data needs durable retention, which can be rebuilt, and when should a deployment need History at all?
 - [ ] **Central sampler — `central_sampler`.** _Discussed._ Provider continuation, commands, leases and journal outbox. Which state must survive to resume sampling, and what belongs to the Session as a whole? Preserve the option to run native harnesses without the sampler.
 - [ ] **Integration app — `app`.** _Inventoried._ Thread titles and archive flags, operator browser sessions and UI acknowledgements. Launch presets come from app configuration. Which data is specific to the UI? If a backend needs a record, who should own it when the app is absent?
@@ -299,6 +299,32 @@ example, after a restore, an open Session should still block deletion of its Ide
 - [ ] **Kubernetes credentials and grants.** _Decision recorded._ Account requests, grants, role sets, [egress credential definitions](#where-does-an-egress-credential-get-its-value) and workload registrations live in the policy database. Which reconciliation workers should share its process and privileges? [Credential migration](#where-does-workload-registration-end-and-provisioning-begin)
 - [ ] **Agentplane Crossplane provider.** _Decision recorded._ Keep the Git-authored Identity declaration. The provider reconciles through the Identity API and reports status in Kubernetes. Which objects benefit from this optional writer, and which state does Agentplane need when it is absent?
 - [ ] **LLM ingress.** _Decision recorded._ Move inference handling into the central proxy. Which Identities may spend through the gateway is still open. [Decision and cutover](#should-llm-ingress-run-in-the-central-egress-proxy)
+
+### Who matches observations and who delivers them?
+
+**Preferred design.** Dispatcher owns the subscription, its destination Session, expiry
+and cancellation. Each provider reads the active subscriptions for its sources, interprets
+their typed specifications and decides which observations match. It submits a stable
+observation key, payload and matching subscription IDs. Dispatcher resolves the inboxes,
+checks the provider's authority and each subscription's current eligibility, and
+deduplicates delivery within each inbox.
+
+Suppose A and B watch comments on a PR and C watches only mergeability. GitHub's worker
+selects A and B for a comment. If B closes before delivery, Dispatcher can report delivery
+to A and cancellation for B. If Dispatcher's reply is lost, retrying the observation should
+leave one entry in A's inbox. The worker can share its view of the PR across authorized
+subscribers and track delivery progress separately.
+
+The GitHub worker owns reconciliation, including how to resume scans and when to advance
+checkpoints. Webhooks speed up discovery. After an outage, a subscriber should eventually
+learn about a new comment still visible on GitHub, even if no webhook arrived. A poll
+cannot reconstruct every edit or a comment deleted between scans. Describe the state
+being watched and the changes observed. Expose health and the last successful
+reconciliation time on the subscription; no separate outage notice is needed.
+
+[Closing a Session](session_lifecycle.md#2-what-does-stop-do-to-subscriptions) should work
+while the provider is down. The interface could be local or remote. The choice of storage
+for provider progress and the scope of any shared GitHub mirror remain open.
 
 ### What should keep running during a service outage?
 

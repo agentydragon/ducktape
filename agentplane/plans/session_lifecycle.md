@@ -197,14 +197,14 @@ Reopening leaves these subscriptions cancelled. The agent uses the existing
 subscription commands with fresh idempotency keys. Reusing an old key returns the cancelled record.
 GitHub may omit events from the gap. No separate `resubscribe` command is needed.
 
-**Proposed implementation.** Dispatcher records each close in the admission transaction so it
-can proceed even when Notifications is down. A watch of current state alone can miss a close
-followed by a quick reopen. Notifications cancels the affected subscriptions and saves the list
-in one transaction in its own database, then sends the summary to Dispatcher for delivery on
-reopen. Keep ordinary mailbox appends blocked while closed.
+**Preferred implementation.** With [Dispatcher owning subscriptions](service_and_storage_boundaries.md#who-matches-observations-and-who-delivers-them),
+close admission, cancel active subscriptions and record any cancellation summary in the
+mailbox in one transaction. No provider needs to be online. Keep ordinary mailbox appends
+blocked while closed. On reopen, the usual inbox notice can start a turn automatically.
 
 - Key cancellation and the summary by Session and close generation. Reject creation and renewal
-  while closed. Cover races with both operations, including delayed cleanup after a reopen.
+  while closed. Check that a provider delivering against an old subscription ID after
+  reopen cannot reach the new subscription.
 - Verify that retries and service restarts neither duplicate the message nor cancel new
   subscriptions. Closing an already closed Session and unarchiving it produce no extra notice.
 - Plan a separate catch-up pass for Sessions already closed at rollout. Recheck that each is
