@@ -49,6 +49,32 @@ function expectMissingObject(input, moves, destination) {
   return verdict;
 }
 
+// Independent of the package: a spelling alone cannot authorize an intrinsic.
+// Moving a local Object must preserve its value. Without that binding the
+// same read needs a host answer, even with no calls or Wasm involved.
+async function checkBindingResolution() {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "binding-"));
+  const input = path.join(root, "entry.mjs");
+  const moves = path.join(root, "moves.json");
+  writeFileSync(moves, JSON.stringify([{ source: "entry.mjs", target: "part.mjs", units: [0] }]));
+
+  writeFileSync(input, "const Object = 7; export const result = Object;");
+  const published = path.join(root, "published");
+  const control = run([input, moves, published], 0);
+  assert.equal(control.status, "accepted");
+  assert.equal(control.mode, "certified-startup");
+  assert.equal(control.guarantee, "all-outcomes");
+  assert.equal(control.reference.end, "normal");
+  assert.equal(control.certificateStartup.candidateCertifiedNormal, true);
+  const api = await import(pathToFileURL(path.join(published, "entry.mjs")));
+  assert.equal(api.result, 7);
+
+  writeFileSync(input, "const marker = 7; export const result = Object;");
+  expectMissingObject(input, moves, path.join(root, "unanswered"));
+}
+
+if (!process.argv[2]) await checkBindingResolution();
+
 const strict = expectMissingObject(original, operations, path.join(workspace, "strict"));
 assert.equal(strict.guarantee, "all-outcomes");
 assert.equal(strict.guarantees.length, JSON.parse(readFileSync(operations, "utf8")).length);
