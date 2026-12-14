@@ -2001,6 +2001,16 @@ lean_proof_test(
     deps = [":operations_ordered_global_read"],
 )
 
+executable_test(
+    name = "ordered_global_read_test",
+    src = "Operations/OrderedGlobalReadTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_ordered_global_read",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
+    ],
+)
+
 lean_library(
     name = "operations_ordered_machine",
     testonly = True,
