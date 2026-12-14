@@ -16,7 +16,7 @@ private def bundle : Bundle :=
 
 private def request : ModuleAssignment :=
   { entry := "entry.mjs"
-    modules := [("provider.mjs", [.stmt 0]), ("consumer.mjs", [.stmt 1]), ("entry.mjs", [.stmt 2])]
+    modules := [("provider.mjs", [0]), ("consumer.mjs", [1]), ("entry.mjs", [2])]
     order := ["provider.mjs", "consumer.mjs"]
     sequential := true }
 

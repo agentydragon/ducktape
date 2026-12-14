@@ -21,7 +21,7 @@ private def bundle (n : Nat) : EsmSplit.Bundle :=
 private def spec (n cut : Nat) : EsmSplit.ModuleAssignment :=
   { entry
     modules :=
-      [(worker, ((List.range n).take cut).map .stmt), (entry, ((List.range n).drop cut).map .stmt)]
+      [(worker, (List.range n).take cut), (entry, (List.range n).drop cut)]
     order := [worker]
     sequential := true }
 
@@ -53,22 +53,15 @@ private def check (n : Nat) : IO Unit := do
   unless (assignments plan).length == n do
     throw (IO.userError s!"{n}: placement count changed")
   for pair in assignments plan do
-    unless s.claimants b pair.1 == [pair.2] do
+    unless s.claimants pair.1 == [pair.2] do
       throw (IO.userError "authored owner changed")
 
 private def test : IO Unit := do
   for n in [0, 1, 3, 7, 16] do
     check n
-  let named : EsmSplit.ModuleAssignment :=
-    { entry, modules := [(worker, [.name "v0", .name "v1"]), (entry, [.name "v2"])] }
-  let namedPlan := EsmSplit.mkPlan (bundle 3) named
-  unless
-    assignments namedPlan == [(0, worker), (1, worker), (2, entry)] &&
-      decide (EsmSplit.Faithful (bundle 3) named namedPlan) do
-    throw (IO.userError "name selectors did not retain authored owners")
   let b := bundle 2
   let bad : EsmSplit.ModuleAssignment :=
-    { entry, modules := [(worker, [.stmt 0]), (entry, [.stmt 0, .stmt 1])] }
+    { entry, modules := [(worker, [0]), (entry, [0, 1])] }
   let plan := EsmSplit.mkPlan b bad
   unless !decide (((assignments plan).map Prod.fst).Perm (List.range 2)) do
     throw (IO.userError "duplicate unit passed source-plan coverage")

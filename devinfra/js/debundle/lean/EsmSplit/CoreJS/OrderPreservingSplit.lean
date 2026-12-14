@@ -48,7 +48,7 @@ def summarize (source : Program) : EsmSplit.Bundle :=
   | _ => []
 
 def placementOf (bundle : EsmSplit.Bundle) (spec : EsmSplit.ModuleAssignment) : List UnitPlacement :=
-  (spec.picked bundle).flatMap fun (owner, units) => units.map (·, owner)
+  (spec.picked bundle.length).flatMap fun (owner, units) => units.map (·, owner)
 
 /-- Resolve selectors against source units to obtain the requested owners. -/
 def requestedPlacement (source : Program) (spec : EsmSplit.ModuleAssignment) : List UnitPlacement :=

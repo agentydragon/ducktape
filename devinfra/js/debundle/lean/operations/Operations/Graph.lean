@@ -418,7 +418,7 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment
     exports := part.original.exports.map fun (pub, loc) => (pub, some loc) }
   let bundle : EsmSplit.Bundle := summaries.toList ++ [publicRow]
   let spec := { spec with modules := spec.modules.map fun (owner, units) =>
-    (owner, if owner == spec.entry then units ++ [.stmt interface] else units) }
+    (owner, if owner == spec.entry then units ++ [interface] else units) }
   let plan := EsmSplit.mkPlan bundle spec
   let rowsOf := bundle.toArray
   let modules ← plan.mods.mapM fun planned => do
@@ -509,8 +509,8 @@ private def GraphPart.moveAll (part : GraphPart) (requests : List MoveOperation)
       modules := (current.modules.map fun m =>
         (m.name, m.body.filterMap fun (id, _) =>
           if m.name == part.file.name && moved.contains (FileUnitOrdinal.ofNat id) then none
-          else some (UnitRef.stmt id))) ++
-        requests.map fun r => (r.target, r.units.map .stmt) }
+          else some id)) ++
+        requests.map fun r => (r.target, r.units) }
   let declared := requests.foldl (fun d r => d.insert r.target r.importOrder.order) part.declared
   let modules ← part.build spec (fun name => (declared[name]?).getD []) (fun _ => false) none
   return { part with modules, declared }
