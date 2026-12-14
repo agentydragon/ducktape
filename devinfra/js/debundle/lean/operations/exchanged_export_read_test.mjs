@@ -324,8 +324,22 @@ for (const completion of ["return", "throw"]) {
   });
 }
 
-for (const layout of ["ordered", "exchange"]) {
-  const exchange = layout === "exchange";
+const callMove = { ...graphReadbackTraceMove, units: [0, 1, 3] };
+for (const [layout, prefix, operand, move] of [
+  [
+    "ordered",
+    "function tag(strings) { return 7; }",
+    "tag`x`",
+    { source: "entry.mjs", target: "tag.mjs", units: [0], importOrder: [] },
+  ],
+  ["exchange", "const left = 5; const right = 2;", "left + right", graphReadbackTraceMove],
+  [
+    "call",
+    'function make() { return 7; } const alias = make; const left = make(); const marker = "ready"; export { alias, make, marker };',
+    "left",
+    callMove,
+  ],
+]) {
   for (const reject of [false, true]) {
     test(`${layout} split resumes an expression await: ${reject ? "caught rejection" : "fulfillment"}`, async () => {
       const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-resume-"));
@@ -336,12 +350,12 @@ for (const layout of ["ordered", "exchange"]) {
       writeFileSync(
         entry,
         `
-      ${exchange ? "const left = 5; const right = 2;" : "function tag(strings) { return 7; }"}
+      ${prefix}
       export var live;
       async function start() {
         live = 1;
         try {
-          live = ${exchange ? "left + right" : "tag`x`"} + (await Promise.${reject ? "reject" : "resolve"}(2)) + late;
+          live = ${operand} + (await Promise.${reject ? "reject" : "resolve"}(2)) + late;
         } catch (reason) {
           live = late - reason;
         }
@@ -355,10 +369,7 @@ for (const layout of ["ordered", "exchange"]) {
       );
       writeFileSync(
         operations,
-        JSON.stringify([
-          exchange ? graphReadbackTraceMove : { source: "entry.mjs", target: "tag.mjs", units: [0], importOrder: [] },
-          { op: "rename", module: "entry.mjs", binding: "start", to: "renamedStart" },
-        ])
+        JSON.stringify([move, { op: "rename", module: "entry.mjs", binding: "start", to: "renamedStart" }])
       );
       const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
         encoding: "utf8",
@@ -382,6 +393,11 @@ for (const layout of ["ordered", "exchange"]) {
       assert.equal(emitted.status, 0, emitted.stdout + emitted.stderr);
       for (const file of [entry, path.join(out, "entry.mjs")]) {
         const api = await import(pathToFileURL(file));
+        if (layout === "call") {
+          assert.equal(api.alias, api.make);
+          assert.equal(api.alias(), 7);
+          assert.equal(api.marker, "ready");
+        }
         assert.notEqual(api.result, api.decoy);
         const returned = api.result;
         assert.equal(await returned, expected + 1);
@@ -393,6 +409,37 @@ for (const layout of ["ordered", "exchange"]) {
     });
   }
 }
+
+test("a conditional callee replacement can expose the marker before the await", async () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-replace-"));
+  const entry = path.join(root, "entry.mjs");
+  const control = path.join(root, "reordered.mjs");
+  const operations = path.join(root, "operations.json");
+  const out = path.join(root, "out");
+  const source = (first, second) => `
+    function make() { return 7; }
+    if (make) make = () => marker;
+    ${first}
+    ${second}
+    async function start() { return left + (await Promise.resolve(2)); }
+    export const result = start();`;
+  const call = "const left = make();";
+  const marker = 'const marker = "ready";';
+  writeFileSync(entry, source(call, marker));
+  writeFileSync(control, source(marker, call));
+  await assert.rejects(import(pathToFileURL(entry)), ReferenceError);
+  assert.equal(await (await import(pathToFileURL(control))).result, "ready2");
+
+  writeFileSync(operations, JSON.stringify([callMove]));
+  const verdict = check(entry, operations, out, 1);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 2 and 3\b/);
+  const emitted = spawnSync(process.env.MACHINE_EMITTER, [entry, out, "fulfill", "call"], { encoding: "utf8" });
+  assert.ifError(emitted.error);
+  assert.equal(emitted.status, 1, emitted.stdout + emitted.stderr);
+  assert.match(emitted.stderr, /missing all-outcomes move/);
+  assert.equal(existsSync(out), false);
+});
 
 test("the suspended exchange refuses to hide a temporal dead zone", async () => {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-tdz-"));

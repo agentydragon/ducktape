@@ -95,7 +95,10 @@ private def checkRun {p : Program} {w : World} {d : Display}
     throw (IO.userError "a budget stop or missing continuation counted as completion")
   return ⟨cells, resolved, paused, hit, live, result, promise, saved, .num expected, answer, success⟩
 
-private def check (source : String) (outputDir : System.FilePath) (reject exchange twice : Bool) : IO Unit := do
+private def check (source : String) (outputDir : System.FilePath) (reject twice : Bool) (layout : String) : IO Unit := do
+  let callPrefix := layout == "call"
+  let exchange := callPrefix || layout == "exchange"
+  let count := if callPrefix then 3 else 2
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program
     (some parsed.writtenImports.toList))
@@ -104,7 +107,8 @@ private def check (source : String) (outputDir : System.FilePath) (reject exchan
   match initialized : GraphState.init [HostPromise.ecmascript] "entry.mjs" input with
   | .error why => throw (IO.userError why)
   | .ok graph =>
-    let move : MoveOperation := if exchange then ⟨"entry.mjs", "right.mjs", [1], .exact []⟩
+    let move : MoveOperation := if callPrefix then ⟨"entry.mjs", "right.mjs", [0, 1, 3], .exact []⟩
+      else if exchange then ⟨"entry.mjs", "right.mjs", [1], .exact []⟩
       else ⟨"entry.mjs", "tag.mjs", [0], .exact []⟩
     let rename : RenameOperation := ⟨"entry.mjs", "start", "renamedStart"⟩
     let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
@@ -147,7 +151,7 @@ private def check (source : String) (outputDir : System.FilePath) (reject exchan
           IO.ofExcept (ConstructedOutput.checkNoWrittenImports printed.writtenImports)
           unless printed.files.size > 1 do
             throw (IO.userError "expected a physical split")
-          let staged ← IO.ofExcept (MachineStartup.stage (n := 248) initialized log printed 2 src)
+          let staged ← IO.ofExcept (MachineStartup.stage (n := 248) initialized log printed count src)
           have _both := staged.both
           let actual := GraphRealization.decode input next printed
           have decoded : actual = .ok checked.program := staged.decoded
@@ -173,7 +177,11 @@ private def check (source : String) (outputDir : System.FilePath) (reject exchan
           else if exchange then
             let .isTrue strength := (inferInstance : Decidable (next.layout.strength = .allOutcomes))
               | throw (IO.userError "expected all-outcomes layout")
-            let c ← IO.ofExcept (SuspendExchange.check graph.installed next.layout.installed 2 248)
+            if callPrefix then
+              let .error "unsupported source prefix" :=
+                  SuspendExchange.check graph.installed next.layout.installed count 7
+                | throw (IO.userError "expected refusal below the direct call budget")
+            let c ← IO.ofExcept (SuspendExchange.check graph.installed next.layout.installed count 248)
             match h : graph.before.modules.find? (·.name == graph.entry) with
             | none => throw (IO.userError "missing entry module")
             | some m =>
@@ -217,4 +225,4 @@ private def check (source : String) (outputDir : System.FilePath) (reject exchan
 public def main (args : List String) : IO Unit := do
   let [entry, output, path, layout] := args
     | throw (IO.userError "expected entry, output, await path, layout")
-  check (← IO.FS.readFile entry) output (path == "reject") (layout == "exchange") (path == "twice")
+  check (← IO.FS.readFile entry) output (path == "reject") (path == "twice") layout
