@@ -45,7 +45,7 @@ async def test_running_environment_patch_is_refused(view: VisualPage, app: Agent
     response = await view.page.evaluate("""async () => {
       const result = await fetch('/upstream/environments/v1/environment-uids/0f9c1d2e-0000-4000-8000-00000000a1b2:identity', {
         method: 'PATCH', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({identityUid: 'unreferenced-uid'})
+        body: JSON.stringify({actingIdentity: {uid: 'unreferenced-uid'}})
       });
       return {status: result.status, body: await result.json()};
     }""")
