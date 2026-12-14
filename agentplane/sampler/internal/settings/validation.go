@@ -230,6 +230,9 @@ func (s Settings) Validate() error {
 		return err
 	}
 
+	if s.OmitHTTPBodyCapture && valueOr(s.KeepHTTPBodiesAfterExport, true) {
+		return invalidSetting("omit_http_body_capture", "requires keep_http_bodies_after_export=false")
+	}
 	history := s.HistoryTarget != ""
 	if !history && (s.HistoryTokenFile != "" || s.HistoryTLS != nil) {
 		return invalidSetting("history_target,history_token_file,history_tls", "History transport settings require history_target")

@@ -188,6 +188,43 @@ when the shared host exits.
 TODO: Evaluate a stronger kernel-enforced isolation boundary for cells or Sessions if aggregate
 container limits stop meeting the production resource contract.
 
+## Provider HTTP diagnostics
+
+The sampler reconstructs requests from the saved context and request recipe. It captures raw
+response reads by default, including HTTP error bodies and incomplete streams. These diagnostics
+are optional for Responses, Chat Completions and Anthropic Messages, including retries and
+compaction. Parsed provider events, model context, usage and tool outcomes remain available.
+
+| Sampler `keep_http_bodies_after_export` | History `ingress.http_body_retention` | Where new response bodies remain                                                                    |
+| --------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `true` or omitted                       | `indefinite` or omitted               | Both databases                                                                                      |
+| `true` or omitted                       | `none` or a duration                  | Sampler keeps its copy. History discards its copy or expires it after the duration.                 |
+| `false`                                 | `indefinite` or omitted               | Only History after acknowledgement                                                                  |
+| `false`                                 | A duration such as `24h` or `7d`      | Only History after acknowledgement, until the duration elapses from capture                         |
+| `false`                                 | `none`                                | Neither. The deployment sets `omit_http_body_capture: true` to skip the initial write and transfer. |
+
+Without a History target, `false` skips capture. With an independently configured target, set
+`omit_http_body_capture` only when History also discards bodies. An outage never disables capture.
+Pending bodies can outlive History's retention period while the sampler waits for handoff.
+Changing the settings leaves existing inline evidence and backups intact. The separate
+[LLM ingress debug log](../llm_ingress/README.md) is governed by `log_llm_requests`.
+
+Deploy the updated readers and History ingress everywhere before enabling release or expiry.
+During rollback, drain pending rows in `sampler_http_body` against their original destination
+before disabling release. Keep readers that understand detached bodies while references exist.
+Changing the target cannot acknowledge the old target's pending rows. See the
+[evidence contract](SPEC.md#evidence-and-continuation) for replay and recovery.
+
+To check a backlog or verify that an old destination has drained, run this read-only query
+against the sampler database. It counts the stored JSON fragment bytes, excluding table overhead.
+
+```sql
+SELECT destination, count(*) AS fragments, sum(octet_length(payload)) AS pending_bytes,
+       statement_timestamp() - min(queued_at) AS oldest_pending_age
+FROM sampler_http_body
+GROUP BY destination;
+```
+
 ## APB v1 journal repacking and verification
 
 Sampler stores a journal event as a standalone protobuf row until it can pack it into an APB v1

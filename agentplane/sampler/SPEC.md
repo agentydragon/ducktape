@@ -921,10 +921,12 @@ bytes are absent from the persisted intent. The retained contract is equivalent 
 `SamplerAdmin.ReadProviderRequest` streams the request metadata and body for an authorized Session/request pair;
 content hashes alone grant no read access. The public read metadata and new dispatch boundaries expose
 the request ID and route, not private content, context or profile IDs.
-Transport
-bytes, HTTP status/request ID, ordered native events, partial streams, errors, final content and
-usage are retained; credentials and authentication headers are excluded. Parsing buffers are capped
-at 64 MiB per response; received bytes are recorded before parsing, including incomplete SSE tails.
+The sampler retains HTTP status and request ID, ordered native events, errors, final content and
+usage. Credentials and authentication headers are excluded. Parsing buffers are capped at 64 MiB
+per response. When [HTTP capture](README.md#provider-http-diagnostics) is enabled, the sampler
+also records received bytes before parsing, including incomplete SSE tails. A provider attempt
+uses the same capture setting throughout the call. Errors retain status metadata without a second
+copy of the HTTP body.
 Database operations are bounded by `database_operation_timeout_seconds` (or `rpc_timeout_seconds` when omitted) and the caller's earlier cancellation or
 deadline. Expiry does not establish the outcome of a dispatched effect.
 `executor_cleanup_timeout_seconds` bounds individual executor process and cell termination requests
@@ -945,8 +947,8 @@ observations retain exact fragment references in `source_sequences`. Failure dia
 transient event collections. `SamplerAdmin.FollowEvents` and History expose this same compact result shape.
 Thread is a lossy display projection; it is not suitable for reconstructing provider continuation.
 Raw records use at most 1 MiB byte fragments with a shared record ID, zero-based fragment index
-and total count. Concatenating payload bytes in index order reconstructs the full UTF-8 JSON
-record; derived Events reference every fragment sequence. Normalized display strings cap at
+and total count. When all fragments are available, concatenating their payloads in index order
+reconstructs the full UTF-8 JSON record. Derived Events reference every fragment sequence. Normalized display strings cap at
 256 KiB with an explicit truncation marker. Exact full content remains in raw evidence and
 continuation. At startup and during periodic reconciliation, a replica queries pending commands
 for locally held lease tokens and scans pending work whose Session lease is unowned or expired.
@@ -964,6 +966,20 @@ never decrease within a call, must not report a seal, and cannot exceed the curr
 sampler journal. The exporter validates newer cursors against a fresh source read. Its sent cursor
 remains separate from the acknowledged cursor: entries within one stream stay consecutive even
 when a peer advances History ahead of it. Gaps and conflicting retained entries remain errors.
+
+With `keep_http_bodies_after_export: false`, each captured `provider_wire/received` fragment
+commits in `sampler_http_body` alongside its immutable journal entry. The entry contains the
+SHA-256 digest of the exact fragment payload. Export and authorized `FollowEvents` reads attach
+the verified bytes while available. A digest with an absent payload identifies an unavailable
+fragment. When capture is skipped there is no wire record. Recovery uses the original source links,
+request recipe and parsed observations regardless of byte availability.
+
+A validated `http_body_handoff` acknowledgement from the configured destination permits deletion
+through its cursor, including on reconnect. Each deletion batch is bounded by
+`history_export_page_entries`. Pending fragments survive an interrupted cleanup and the startup
+scan retries them even if another exporter has completed the snapshot. A receiver without handoff
+support cannot accept detached entries. Restoring History behind a released cursor can recover
+the journal references without their diagnostic bytes.
 
 The durable local export checkpoint records a completed snapshot, not an intermediate data ACK.
 It advances monotonically to the announced snapshot's cursor only after History covers that cursor

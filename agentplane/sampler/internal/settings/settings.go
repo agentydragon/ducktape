@@ -32,6 +32,8 @@ type Settings struct {
 	CodeModeHost                           string                      `json:"code_mode_host"`
 	ExecutorCodex                          string                      `json:"executor_codex"`
 	Logs                                   string                      `json:"logs"`
+	KeepHTTPBodiesAfterExport              *bool                       `json:"keep_http_bodies_after_export,omitempty"`
+	OmitHTTPBodyCapture                    bool                        `json:"omit_http_body_capture,omitempty"`
 	HistoryTarget                          string                      `json:"history_target"`
 	HistoryTokenFile                       string                      `json:"history_token_file"`
 	GatewayTarget                          string                      `json:"gateway_target"`
@@ -80,6 +82,18 @@ func valueOr[T any](value *T, fallback T) T {
 		return fallback
 	}
 	return *value
+}
+
+// HTTPBodyReleaseTarget pins each pending body to the History destination configured at capture.
+func (s Settings) HTTPBodyReleaseTarget() string {
+	if valueOr(s.KeepHTTPBodiesAfterExport, true) {
+		return ""
+	}
+	return s.HistoryTarget
+}
+
+func (s Settings) SkipHTTPBodyCapture() bool {
+	return s.OmitHTTPBodyCapture || (s.HistoryTarget == "" && !valueOr(s.KeepHTTPBodiesAfterExport, true))
 }
 
 func (s Settings) ExportPageEntries() int {

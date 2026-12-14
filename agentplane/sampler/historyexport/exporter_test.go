@@ -14,7 +14,14 @@ import (
 	"k8s.io/client-go/util/workqueue"
 )
 
-type acknowledgementOutbox struct{ cursor uint64 }
+type acknowledgementOutbox struct {
+	cursor      uint64
+	acknowledge func(string, string, uint64) error
+}
+
+func (o acknowledgementOutbox) AcknowledgeHTTPBodies(_ context.Context, sessionID, target string, through uint64) error {
+	return o.acknowledge(sessionID, target, through)
+}
 
 func (o acknowledgementOutbox) ExportSnapshot(context.Context, string) (Snapshot, error) {
 	return Snapshot{Description: &sampleradminpb.GetSessionResponse{Attached: &sessionpb.Attached{}}, Cursor: o.cursor - 1}, nil
@@ -55,11 +62,35 @@ func TestAcknowledgementValidatesTheSessionJournal(t *testing.T) {
 		{"sealed", &ingresspb.Acknowledgement{Cursor: journalCursor, Sealed: true}, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			err := checkExportAcknowledgement(t.Context(), outbox, "session", test.ack, journalCursor, journalCursor)
+			err := checkExportAcknowledgement(t.Context(), outbox, "session", "target", test.ack, journalCursor, journalCursor)
 			if (err != nil) != test.invalid {
 				t.Fatalf("ack=%v err=%v invalid=%v", test.ack, err, test.invalid)
 			}
 		})
+	}
+}
+
+func TestOnlyValidatedHandoffReleasesHTTPBodies(t *testing.T) {
+	var released []uint64
+	outbox := acknowledgementOutbox{cursor: 8, acknowledge: func(sessionID, target string, through uint64) error {
+		if sessionID != "session" || target != "target" {
+			t.Fatalf("wrong handoff destination %s/%s", sessionID, target)
+		}
+		released = append(released, through)
+		return nil
+	}}
+	for _, ack := range []*ingresspb.Acknowledgement{
+		{Cursor: 6}, // A legacy receiver only acknowledges journal delivery.
+		{Cursor: 6, HttpBodyHandoff: true, Sealed: true},
+		{Cursor: 9, HttpBodyHandoff: true},
+		{Cursor: 4, HttpBodyHandoff: true},
+		{Cursor: 6, HttpBodyHandoff: true},
+		{Cursor: 8, HttpBodyHandoff: true}, // A concurrent export went beyond our snapshot.
+	} {
+		_ = checkExportAcknowledgement(t.Context(), outbox, "session", "target", ack, 5, 6)
+	}
+	if !slices.Equal(released, []uint64{6, 8}) {
+		t.Fatalf("released prefixes %v", released)
 	}
 }
 

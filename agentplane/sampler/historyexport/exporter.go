@@ -37,6 +37,7 @@ type Outbox interface {
 	Events(context.Context, string, uint64, int) ([]*eventlogpb.EventEntry, error)
 	Checkpoint(context.Context, string, string) (*uint64, error)
 	CommitCheckpoint(context.Context, string, string, uint64) error
+	AcknowledgeHTTPBodies(context.Context, string, string, uint64) error
 	PendingSessionIDs(context.Context, string, string, int) ([]string, error)
 }
 
@@ -114,7 +115,7 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 			if err != nil {
 				return fmt.Errorf("History initial acknowledgement: %w", err)
 			}
-			if err := checkExportAcknowledgement(callCtx, outbox, sessionID, first, 0, session.Cursor); err != nil {
+			if err := checkExportAcknowledgement(callCtx, outbox, sessionID, target, first, 0, session.Cursor); err != nil {
 				return err
 			}
 			acknowledged, sent := first.GetCursor(), first.GetCursor()
@@ -125,6 +126,13 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 				}
 				if len(entries) == 0 {
 					return errors.New("sampler journal missing committed evidence")
+				}
+				if !first.GetHttpBodyHandoff() {
+					for _, entry := range entries {
+						if len(entry.GetEvent().GetBoundaryRecord().GetHttpBodySha256()) != 0 {
+							return errors.New("History does not support HTTP body handoff")
+						}
+					}
 				}
 				through := entries[len(entries)-1].GetCursor()
 				tasks, pageCtx := errgroup.WithContext(callCtx)
@@ -139,7 +147,7 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 				next := acknowledged
 				tasks.Go(func() error {
 					var err error
-					next, err = acknowledgeExportPage(pageCtx, outbox, sessionID, call, acknowledged, through, session.Cursor)
+					next, err = acknowledgeExportPage(pageCtx, outbox, sessionID, target, call, acknowledged, through, session.Cursor)
 					if err != nil {
 						cancel()
 					}
@@ -165,7 +173,7 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 				if err != nil {
 					return err
 				}
-				if err := checkExportAcknowledgement(callCtx, outbox, sessionID, ack, acknowledged, session.Cursor); err != nil {
+				if err := checkExportAcknowledgement(callCtx, outbox, sessionID, target, ack, acknowledged, session.Cursor); err != nil {
 					return err
 				}
 				acknowledged = ack.GetCursor()
@@ -207,13 +215,13 @@ func sendExportPage(call grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb
 	return call.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_Heartbeat{Heartbeat: &ingresspb.Heartbeat{}}})
 }
 
-func acknowledgeExportPage(ctx context.Context, outbox Outbox, sessionID string, call grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb.Acknowledgement], after, through, journalCursor uint64) (uint64, error) {
+func acknowledgeExportPage(ctx context.Context, outbox Outbox, sessionID, target string, call grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb.Acknowledgement], after, through, journalCursor uint64) (uint64, error) {
 	for after < through {
 		ack, err := call.Recv()
 		if err != nil {
 			return 0, fmt.Errorf("History batch acknowledgement: %w", err)
 		}
-		if err := checkExportAcknowledgement(ctx, outbox, sessionID, ack, after, journalCursor); err != nil {
+		if err := checkExportAcknowledgement(ctx, outbox, sessionID, target, ack, after, journalCursor); err != nil {
 			return 0, err
 		}
 		after = ack.GetCursor()
@@ -221,20 +229,24 @@ func acknowledgeExportPage(ctx context.Context, outbox Outbox, sessionID string,
 	return after, nil
 }
 
-func checkExportAcknowledgement(ctx context.Context, outbox Outbox, sessionID string, ack *ingresspb.Acknowledgement, previous, journalCursor uint64) error {
+func checkExportAcknowledgement(ctx context.Context, outbox Outbox, sessionID, target string, ack *ingresspb.Acknowledgement, previous, journalCursor uint64) error {
 	if ack.GetSealed() || ack.GetCursor() < previous {
 		return errors.New("History acknowledgement conflicts with sampler journal")
 	}
-	if ack.GetCursor() <= journalCursor {
-		return nil
+	if ack.GetCursor() > journalCursor {
+		// Another copier can export commits newer than this call's snapshot.
+		current, err := outbox.CurrentCursor(ctx, sessionID)
+		if err != nil {
+			return err
+		}
+		if ack.GetCursor() > current {
+			return errors.New("History acknowledgement exceeds sampler journal")
+		}
 	}
-	// Another copier can export commits newer than this call's snapshot.
-	current, err := outbox.CurrentCursor(ctx, sessionID)
-	if err != nil {
-		return err
-	}
-	if ack.GetCursor() > current {
-		return errors.New("History acknowledgement exceeds sampler journal")
+	// Only a receiver that commits a retention decision together with the
+	// cursor can release the body. The initial ACK also covers lost replies.
+	if ack.GetHttpBodyHandoff() && ack.GetCursor() > previous {
+		return outbox.AcknowledgeHTTPBodies(ctx, sessionID, target, ack.GetCursor())
 	}
 	return nil
 }

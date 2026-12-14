@@ -909,6 +909,31 @@ func TestContextCompatibilityGroup(t *testing.T) {
 	}
 }
 
+func TestHTTPBodyRetention(t *testing.T) {
+	s := fixtureSettings()
+	if s.SkipHTTPBodyCapture() || s.HTTPBodyReleaseTarget() != "" {
+		t.Fatal("default must keep local HTTP bodies")
+	}
+	s.OmitHTTPBodyCapture = true
+	if err := s.Validate(); err == nil {
+		t.Fatal("accepted omission while keeping a local copy")
+	}
+	s.OmitHTTPBodyCapture = false
+	keep := false
+	s.KeepHTTPBodiesAfterExport = &keep
+	if !s.SkipHTTPBodyCapture() || s.HTTPBodyReleaseTarget() != "" {
+		t.Fatal("no export and no local copy must disable capture")
+	}
+	s.HistoryTarget = "history"
+	if s.SkipHTTPBodyCapture() || s.HTTPBodyReleaseTarget() != "history" {
+		t.Fatal("release requires capture until acknowledgement")
+	}
+	s.OmitHTTPBodyCapture = true
+	if !s.SkipHTTPBodyCapture() {
+		t.Fatal("both services opted out")
+	}
+}
+
 func TestSettingsRejectPartialAndUnknownConfiguration(t *testing.T) {
 	for name, edit := range map[string]func(*Settings){
 		"history token missing": func(s *Settings) { s.HistoryTarget = "history.invalid:8080" },

@@ -112,6 +112,16 @@ def test_admin_service_callers_are_separate_and_omitted_when_empty() -> None:
         Settings.model_validate({**settings_data(), "admin_service_callers": ["not-a-service"]})
 
 
+def test_http_body_capture_requires_explicit_opt_out() -> None:
+    fields = {"keep_http_bodies_after_export": False, "omit_http_body_capture": True}
+    assert Settings(**settings_data()).model_dump(include=set(fields)) == {}
+    assert Settings.model_validate({**settings_data(), **fields}).model_dump(include=set(fields)) == fields
+    with pytest.raises(ValidationError, match="keep_http_bodies_after_export"):
+        Settings.model_validate({**settings_data(), "omit_http_body_capture": True})
+    with pytest.raises(ValidationError):
+        Settings.model_validate({**settings_data(), "keep_http_bodies_after_export": "false"})
+
+
 def test_journal_paging_only_emitted_when_configured() -> None:
     paging = {"history_export_page_entries": 64, "history_export_pages_per_turn": 4, "follow_events_page_entries": 32}
     assert Settings(**settings_data()).model_dump(include=set(paging)) == {}
