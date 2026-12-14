@@ -136,6 +136,7 @@ class Settings(BaseModel):
 
     subscription_cutover_before: str | None = Field(
         default=None,
+        exclude_if=lambda value: value is None,
         description="One-time staging resubscription notice for open Sessions created before this RFC3339 timestamp.",
     )
     subscription_limits: SubscriptionLimits | None = Field(
