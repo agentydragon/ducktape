@@ -370,6 +370,7 @@ for (const layout of ["ordered", "exchange"]) {
       assert.equal(verdict.status, "rejected");
       assert.equal(verdict.reference.end, "stopped");
       assert.equal(verdict.reference.cause, "model");
+      assert.equal(verdict.certificateStartup, undefined);
       assert.match(verdict.reference.reason, /await outside a top-level await statement needs a machine that suspends/);
       assert.equal(existsSync(out), false);
 

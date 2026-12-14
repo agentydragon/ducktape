@@ -2031,6 +2031,7 @@ test_runner(
     deps = [
         ":operations_graph_realization",
         ":operations_ordered_machine",
+        ":operations_reference",
         ":operations_suspend_exchange",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",

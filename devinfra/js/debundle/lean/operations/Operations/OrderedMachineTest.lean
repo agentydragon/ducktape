@@ -1,6 +1,7 @@
 module
 
 import Operations.OrderedMachine
+import Operations.Reference
 import Operations.SuspendExchange
 import Operations.GraphRealization
 import EsmSplit.CoreJS.ConstructedOutput
@@ -111,6 +112,16 @@ private def check (source : String) (outputDir : System.FilePath) (reject exchan
       unless refused.isEmpty && levels.toList == [some (.allOutcomes, [move]), none] &&
           next.startupDisplay.any (fun (_, v) => v == "renamedStart") do
         throw (IO.userError "missing all-outcomes move or final rename")
+      -- Same linked input, final display and ECMAScript world as the strict
+      -- CLI. MachineObservation covers only this non-suspending mode.
+      let probe ← IO.ofExcept (checkLink graph.installed)
+      let reference := ReferenceRun.of probe [.ecmascript] (display := next.startupDisplay)
+      let .stopped (.unknown (.model reason)) _ _ := reference.ending
+        | throw (IO.userError "expected an unsupported reference expression")
+      let .unknown (.model stopped) _ := Machine.runProgram false world next.startupDisplay 256 graph.installed
+        | throw (IO.userError "the non-suspending machine did not stop")
+      unless reason == stopped && reason.contains "await" && !reference.certificate.isOk do
+        throw (IO.userError "unexpected reference certificate or stop")
       let checked := next.checked
       let mut parts : List EsmSplit.ModuleFiles.OutputPart := []
       for part in checked.parts do
