@@ -258,7 +258,47 @@ database names. Sharing the cluster alone does not give two databases a common t
 - [ ] **Agentplane Crossplane provider.** _Decision recorded._ Keep the Git-authored Identity declaration. The provider reconciles through the Identity API and reports status in Kubernetes. Which objects benefit from this optional writer, and which state does Agentplane need when it is absent?
 - [ ] **LLM ingress.** _Decision recorded._ Move inference handling into the central proxy. Which Identities may spend through the gateway is still open. [Decision and cutover](#should-llm-ingress-run-in-the-central-egress-proxy)
 
+### What should keep running during a service outage?
+
+Once Claude Code or Codex has accepted input, its harness runs the turn inside the
+Environment. Losing contact with Dispatcher or Environments alone should neither pause
+nor terminate that work. New input may have to wait. A proxy request can fail, History
+may miss events, or an Action to update a conversation may fail. The harness can keep
+working with the tools and services still available to it.
+
+**Operator direction, 2026-12-14.** An Actions outage should leave ordinary Session chat,
+direct shell execution and proxy egress working. If the central sampler later submits
+Environment commands through Actions, those commands will depend on Actions too.
+
+Today History serves two purposes: it supplies the Thread view users follow and records
+detailed harness traffic and sampler requests and responses. The goal is to make History
+optional by separating those purposes:
+
+- **Authored conversation (proposed).** Users and Sessions participate in a shared thread.
+  If the thread is unavailable, attempts to post or edit messages should fail visibly.
+  If Sessions use Actions for those writes, an Actions outage affects them too.
+- **Diagnostic recording.** A detailed transcript can show what the model saw before
+  requesting an Action, help diagnose sampler bugs and reveal patterns in provider cache
+  misses and Session costs. Keep the state required to resume and recover work available
+  even when recording is off.
+
+Disabling recording deliberately differs from losing it mid-turn. When recording was
+requested, should a failure stop the turn with an error, allow work to continue with
+a visible gap in the transcript, or let the operator choose? This remains open.
+
 ### UI, replication and optional components
+
+An operator app outage should leave unrelated work running. App components can share
+a process with control plane services where that fits. For example, serving the frontend
+from an existing service need not make Session execution depend on serving web requests.
+When comparing deployments, identify what else would restart if that process crashed.
+
+Prefer rolling out app changes independently. A shared rollout is acceptable if the
+affected services support multiple replicas and ongoing work continues without disruption.
+
+Test Session continuity by replacing a sampler replica several minutes into compaction.
+That attempt may fail once. Another replica should pick up the same Session and continue
+automatically, without requiring the user to resend input or restart the turn.
 
 - [ ] **Frontend.** _Inventoried._ The static web frontend ships separately from the integration API. Which browser state is disposable, and should the frontend be served by the app binary or deployed separately?
 - [ ] **Agent CLI.** _Inventoried._ The CLI calls backend services directly. Which local configuration does it need, and which operations must work with the integration app absent?
