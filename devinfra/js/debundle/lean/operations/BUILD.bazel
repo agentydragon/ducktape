@@ -2611,6 +2611,24 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_prefix_outcomes",
+    testonly = True,
+    srcs = ["Operations/PrefixOutcomes.lean"],
+    module_system = True,
+    deps = [":operations_exchange_cut"],
+)
+
+lean_proof_test(
+    name = "prefix_outcomes_axioms_test",
+    modules = ["Operations.PrefixOutcomes"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.PrefixOutcomes.installed",
+        "EsmSplit.Approaches.Operations.PrefixOutcomes.reaches_iff",
+    ],
+    deps = [":operations_prefix_outcomes"],
+)
+
+lean_library(
     name = "operations_exchange_cut",
     testonly = True,
     srcs = ["Operations/ExchangeCut.lean"],
