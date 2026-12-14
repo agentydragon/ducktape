@@ -190,22 +190,21 @@ _BEARER = EgressCredentialSpecForProviderTargets(
 
 
 def _postscanmail_read(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
-    name = POSTSCANMAIL_READ_POLICY
     source = _copy_secret(
         scope,
-        name,
+        POSTSCANMAIL_READ_POLICY,
         reader=reader,
         credentials_namespace=credentials_namespace,
         source_namespace="postscanmail-mcp",
         source="postscanmail-mcp-api-key",
         key="POSTSCANMAIL_API_KEY",
-        target=name,
+        target=POSTSCANMAIL_READ_POLICY,
     )
     _present(
         scope,
-        name,
+        POSTSCANMAIL_READ_POLICY,
         namespace=namespace,
-        credential=name,
+        credential=POSTSCANMAIL_READ_POLICY,
         description="Read PostScan Mail items and automation rules using the account API key.",
         source=source,
         targets=[
@@ -215,7 +214,7 @@ def _postscanmail_read(scope: Construct, *, reader: ServiceAccount, namespace: s
         ],
         rules=[
             _rule(
-                name,
+                POSTSCANMAIL_READ_POLICY,
                 "api.postscanmail.com",
                 method=PolicySetSpecForProviderRulesMethods.GET,
                 paths=["/api/account-docs/**"],
