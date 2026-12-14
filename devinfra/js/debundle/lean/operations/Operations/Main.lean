@@ -707,7 +707,8 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     moves.set resolved
     let renames := renamesOf resolved
     let (run, found) ← ofLog refusal
-      (← IO.ofExcept (explainLog (SelectorReadback.execute init existing sequentialMode steps)))
+      (← IO.ofExcept (explainLog (SelectorReadback.executePreferred init existing sequentialMode chunks steps)))
+    moves.set run.moves
     -- Renames are numbered after the moves, one per move even in a batch.
     let claims := Resolved.renameClaims renames
     let names ← ofLog refusal (renames.zipIdx.foldlM (init := SelectorReadback.unchanged run.state facts claims)
@@ -749,11 +750,11 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       ⟨start, SelectorCoverage.noneRefused start, {}, #[]⟩)
     pure ⟨true, run, failed, checked⟩
   let ⟨_, run, failed, checked⟩ ← if sequentialMode then sequential else
-    match ← IO.ofExcept (explainLog (SelectorReadback.execute init existing false steps)) with
+    match ← IO.ofExcept (explainLog (SelectorReadback.executePreferred init existing false chunks steps)) with
     | .ok (run, _) =>
       let accepted := (List.range resolved.length).map (· + 1)
       pure ⟨false, run, SelectorCoverage.noneRefused run,
-        { accepted, levels := (accepted.zip resolved).map fun (n, move) => (n, run.state.layout.strength, [move.operation]) }⟩
+        { accepted, levels := (accepted.zip run.moves).map fun (n, move) => (n, run.state.layout.strength, [move.operation]) }⟩
     | .error refused => do
       batchRefusal.set (some refused)
       sequential

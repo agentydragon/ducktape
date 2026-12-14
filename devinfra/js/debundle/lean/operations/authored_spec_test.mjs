@@ -717,3 +717,72 @@ import_order: {main: [piece]}
   assert.equal(emitted.value, 6);
   await assert.rejects(emitted.load(), { code: "ERR_MODULE_NOT_FOUND" });
 });
+
+test("inferred owner imports can enter a retained dependency through its continuation", async () => {
+  const dir = path.join(tmp, "retained-dependency");
+  const owners = path.join(dir, "modules");
+  mkdirSync(path.join(owners, "input"), { recursive: true });
+  const spec = path.join(dir, "config.yaml");
+  const entry = path.join(dir, "entry.mjs");
+  writeFileSync(entry, 'import { snapshot, here, state } from "./data.mjs"; export { snapshot, here, state };');
+  writeFileSync(
+    path.join(dir, "data.mjs"),
+    `
+    export const here = () => import.meta.url;
+    export const state = { value: 42 };
+    const snapshot = state;
+    export { snapshot };
+  `
+  );
+  writeFileSync(path.join(dir, "js-files.txt"), "entry.mjs\ndata.mjs\n");
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+module_roots: {input: data}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {data: {kind: inline_in_entry}}
+import_order: {data: [copy]}
+`
+  );
+  function attempt(name, imports) {
+    writeFileSync(
+      path.join(owners, "input/copy.yaml"),
+      `members:
+  - name: saved
+    selector: {binding: {name: snapshot, kind: variable_declarator}}
+${imports}`
+    );
+    const out = path.join(dir, name);
+    const args = [
+      "--lower-all",
+      "--renames=on",
+      "--spec-config",
+      spec,
+      "--modules-root",
+      owners,
+      "--chunk",
+      "main=entry.mjs",
+      "--chunk",
+      "data=data.mjs",
+      entry,
+      out,
+    ];
+    const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
+    assert.ifError(result.error);
+    return { out, status: result.status, verdict: JSON.parse(result.stdout) };
+  }
+  const inferred = attempt("inferred", "");
+  certified(inferred);
+  for (const base of [dir, inferred.out]) {
+    const api = await import(path.join(base, "entry.mjs"));
+    assert.deepEqual(Object.keys(api), ["here", "snapshot", "state"]);
+    assert.equal(api.snapshot, api.state);
+    assert.equal(api.here(), pathToFileURL(path.join(base, "data.mjs")).href);
+  }
+  assert.equal(inferred.verdict.renames[0].module, "data/copy.mjs");
+  assert.equal(inferred.verdict.renames[0].to, "saved");
+  const locked = attempt("locked", "imports: [{chunk: main}]\n");
+  assert.equal(locked.status, 1, JSON.stringify(locked.verdict));
+  assert.match(locked.verdict.reason, /missing data\.mjs/);
+  assert.equal(existsSync(locked.out), false);
+});

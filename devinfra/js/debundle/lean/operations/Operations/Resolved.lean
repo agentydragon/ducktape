@@ -356,6 +356,33 @@ def Step.batch (steps : List Step) : Operation :=
   let targets := moves.map (·.target)
   .batch moves (imports.filter fun (m, _) => !targets.contains m)
 
+/-- Ask the phase planner for an exact schedule using the existing physical
+owners. In particular, never split an owner, move an unclaimed interval, or
+drop a selected unit to make a schedule fit. Only import lists are inferred.
+The caller checks the resulting batch again, including its selector readback. -/
+def sourceOrder? (initial : GraphState) (existing : List String) (chunks : List ChunkPlacement)
+    (steps : List Step) : Option Step := do
+  guard (chunks.all fun c => c.placement.imports.isEmpty && c.placement.chunkImports.isNone)
+  let moves := steps.flatMap (·.moves)
+  guard (!moves.isEmpty)
+  let mut state := initial
+  for source in (moves.map (·.operation.source)).eraseDups do
+    let phases := moves.filterMap fun m =>
+      if m.operation.source == source then
+        some ({ target := m.operation.target, units := m.operation.units } : StartupPhase)
+      else none
+    let sorted := phases.mergeSort fun a b => a.units.headD 0 ≤ b.units.headD 0
+    let next ← (state.extractPhases existing source sorted).toOption
+    state := next.val
+  let lists := state.parts.toList.flatMap (·.declared.toList)
+  let orders := Std.HashMap.ofList lists
+  let targets := Std.HashSet.ofList (moves.map (·.operation.target))
+  let planned ← moves.mapM fun move => do
+    let order ← orders[move.operation.target]?
+    return { move with derived := order, operation := { move.operation with importOrder := .declared order } }
+  let imports := lists.filter fun (name, _) => !targets.contains name
+  return { moves := planned, imports }
+
 end EsmSplit.Approaches.Operations.Resolved
 
 end

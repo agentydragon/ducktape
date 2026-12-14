@@ -35,6 +35,21 @@ def execute (initial : GraphState) (existing : List String) (sequential : Bool) 
       rw [List.toList_toArray]
       exact GraphState.applyAll_accepted ran⟩, levels)
 
+/-- Keep an already ordered batch. Otherwise prefer a checked source-order
+proposal when all imports are inferred. Explicit sequential steps keep their
+own boundaries and the original refusal remains available for recovery. -/
+def executePreferred (initial : GraphState) (existing : List String) (sequential : Bool)
+    (chunks : List ChunkPlacement) (steps : List Step) :
+    Except LogRefusal (Selection initial existing sequential × Array (Option Level)) := do
+  let ordinary := execute initial existing sequential steps
+  if sequential then return ← ordinary
+  if let .ok (run, _) := ordinary then
+    if run.state.startupUnits == initial.startupUnits then return ← ordinary
+  if let some proposal := sourceOrder? initial existing chunks steps then
+    if let .ok (run, levels) := execute initial existing sequential [proposal] then
+      if run.state.startupUnits == initial.startupUnits then return (run, levels)
+  ordinary
+
 def empty (initial : GraphState) (existing : List String) : Selection initial existing true :=
   ⟨#[], initial, applyAll_nil _ _⟩
 
