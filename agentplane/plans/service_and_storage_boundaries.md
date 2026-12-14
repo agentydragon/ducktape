@@ -838,9 +838,17 @@ microVM leaves the workspace and any persistent harness state intact.
 How should the operator distinguish an intentionally idle Environment from one waiting
 for a requested compute instance to start?
 
-Trace a [hosted Session](session_environment_model.md#session-relationships) across compute
-replacement. What still identifies its host, where does its harness storage live, and which
-object enforces workload isolation and the single acting Identity?
+**Proposal for replacing a shared host (2026-12-14).** Can [hosted Sessions](session_environment_model.md#session-relationships)
+resume from references to their workspace, harness store and shared acting Identity
+without a permanent Environment record? A provisioner could select a compatible template,
+recheck the Identity UID and authorization, and issue a fresh workload credential for
+the replacement compute. Decide when a default template suffices and when the operator
+needs to pin one.
+
+Test this with two Sessions that share a harness store and wake simultaneously. Both
+should reach one replacement host. Could the store ID coordinate those requests even
+after a workspace change? A stale request naming the old workspace must not start a
+second host against the same store.
 
 **Decided, 2026-12-14.** Manage workspace and harness storage independently. An operator
 can delete a workspace and attach a fresh one while retaining the native Session stores.
