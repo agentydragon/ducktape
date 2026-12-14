@@ -86,6 +86,15 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	}
 	defer db.Close()
 	queueStore := store.NewStore(db, c.QueueCap)
+	if c.SubscriptionCutoverBefore != "" {
+		before, err := time.Parse(time.RFC3339, c.SubscriptionCutoverBefore)
+		if err != nil || before.After(time.Now()) || c.SubscriptionLimits == nil {
+			return errors.New("subscription_cutover_before requires a past RFC3339 timestamp and subscription_limits")
+		}
+		if err := queueStore.AnnounceSubscriptionCutover(ctx, before, store.ServiceCaller{SPIFFEID: peertls.SessionsURI}); err != nil {
+			return fmt.Errorf("announce subscription cutover: %w", err)
+		}
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, *c.PolicyService, identitycache.StandardGrace)

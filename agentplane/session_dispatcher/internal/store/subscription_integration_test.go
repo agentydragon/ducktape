@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/google/uuid"
@@ -210,5 +211,33 @@ func TestArchiveSummarizesLiveSubscriptionsOnce(t *testing.T) {
 	event := entries[2].Content.(MailboxEvent)
 	if len(event.SubscriptionIDs) != 2 || !slices.Contains(event.SubscriptionIDs, active.String()) || !slices.Contains(event.SubscriptionIDs, pending.String()) || bytes.Count(event.Payload, []byte(`"repository":"a"`)) != 2 {
 		t.Fatalf("summary: %+v %s", event, event.Payload)
+	}
+}
+
+func TestSubscriptionCutoverAudience(t *testing.T) {
+	ctx := t.Context()
+	s := mailboxFixture(t, "old")
+	for _, id := range []string{"closed", "new"} {
+		if _, err := createSession(s, ctx, id, "sandbox-m", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.CloseSession(ctx, "closed", testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+	cutoff := time.Now().Add(time.Hour)
+	if _, err := s.DB.ExecContext(ctx, "UPDATE session SET created_at=$1 WHERE session_id='new'", cutoff); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := s.AnnounceSubscriptionCutover(ctx, cutoff, testStoreCaller()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id, want := range map[string]int64{"old": 1, "closed": 0, "new": 0} {
+		box, err := s.GetMailbox(ctx, id, testStoreCaller())
+		if err != nil || box.LastCursor != want {
+			t.Fatalf("%s: got %+v %v", id, box, err)
+		}
 	}
 }

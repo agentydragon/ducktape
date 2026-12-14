@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Literal
 from urllib.parse import urlsplit
 
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySetSpecForProviderRules
@@ -258,6 +259,9 @@ class Environment:
     # Whether this environment has VM Sandboxes: the runner VM template (environment_vm.py) and the egress
     # relay for their KubeVirt launchers (launcher_relay.py).
     vm_sandboxes: bool
+    # Deploy compatible readers before enabling providers, then switch clients.
+    subscription_rollout: Literal["legacy", "providers", "dispatcher"] = "legacy"
+    subscription_cutover_before: str | None = None
     history_event_block_writes: bool = False
     history_http_body_retention: str | None = None
     history_http_body_gc_batch_size: int | None = None
@@ -296,6 +300,8 @@ class Environment:
     harness_inherited_env: Sequence[str] = ("TZDIR",)
 
     def __post_init__(self) -> None:
+        if self.subscription_cutover_before and self.subscription_rollout != "dispatcher":
+            raise ValueError("subscription notice requires Dispatcher clients and providers")
         if self.firecracker_sandboxes and self.vm_resources is None:
             raise ValueError("firecracker_sandboxes requires vm_resources")
         if self.vm_storage_class is not None:

@@ -134,6 +134,10 @@ class Settings(BaseModel):
     )
     runner_request_timeout_seconds: int = Field(default=10, ge=1, description="Per-Sandbox Runner call timeout.")
 
+    subscription_cutover_before: str | None = Field(
+        default=None,
+        description="One-time staging resubscription notice for open Sessions created before this RFC3339 timestamp.",
+    )
     subscription_limits: SubscriptionLimits | None = Field(
         default=None, description="Enable Dispatcher subscription management only when a provider is ready."
     )
