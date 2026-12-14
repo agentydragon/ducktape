@@ -140,7 +140,10 @@ answers only an ordinary zero-argument call on those two intrinsic identities.
 A same-named function has a different identity. The record adds no binding
 observations or permission to compile strings. The example uses
 `--host-promise ecmascript` to resolve the original intrinsics. The CLI rejects
-a different record or a conflicting `window-startup` promise.
+a different record or a conflicting `window-startup` or `ecmascript-global`
+promise. A program requiring both native source and string compilation
+therefore has no compatible startup configuration here. Measuring them in
+separate runs does not establish that one deployment supports both.
 
 The tests measure the call in separate fresh realms for the original and
 emitted entries. They check the own data descriptors and identities again
@@ -206,6 +209,20 @@ current Function and Object prototype links and descriptors without calling
 a getter. A direct tag read, a change to the observed host method or a
 different prototype chain remains unsupported. The method observation and
 the WeakMap observation are independent.
+
+For the original method, a deployment may additionally include
+`"ordinaryCallable": true` inside `definePropertyTag`. This asserts that
+the receiver is callable, is neither an array nor an arguments object
+and is not a proxy. These facts justify the builtin Function tag before
+[Object.prototype.toString](https://tc39.es/ecma262/#sec-object.prototype.tostring)
+reads `Symbol.toStringTag`. They supply no source text or tag value.
+The Node tests check these facts separately from the call result.
+
+For `Object.prototype.toString.call(Object.defineProperty)` the inherited
+`call` lookup below must also succeed. CoreJS answers only a zero-argument
+invocation with no own or inherited tag descriptor at that point. Even a
+getter returning `undefined` can run code. The callable classification
+does not authorize skipping that getter or reading the tag directly.
 
 The independent `inheritedCall` field records one other prototype link.
 

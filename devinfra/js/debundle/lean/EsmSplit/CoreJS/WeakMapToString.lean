@@ -12,28 +12,42 @@ variable {W : World}
 /-- Eligibility supplies both the original callable's builtin tag and a
 side-effect-free read with the actual receiver. In particular an inherited
 getter returning undefined cannot be justified by its result alone. -/
-theorem weakMapToStringEligible_read {s : State W} {this : Val} {args : List Val}
-    (eligible : weakMapToStringEligible s this args = true) (call : Call W) :
-    this = .host CollectionKind.weakMap.identity ∧ args = [] ∧
-    (∃ host, W.hostObject CollectionKind.weakMap.identity = some host ∧
-      host.identity = CollectionKind.weakMap.identity ∧ host.htmlDda = false ∧
+theorem callableToStringEligible_read {s : State W} {this : Val} {args : List Val}
+    (eligible : callableToStringEligible s this args = true) (call : Call W) :
+    ∃ name, this = .host name ∧ args = [] ∧
+    (∃ host, W.hostObject name = some host ∧ host.identity = name ∧ host.htmlDda = false ∧
       host.ownFunctionTag = some false ∧ host.builtinFunctionTag = true) ∧
-    weakMapTag? s CollectionKind.weakMap.identity = some false ∧
+    functionTag? s name = some false ∧
     getFrom call functionProto this (.symbol (.wellKnown .toStringTag)) s = .ok .undef s := by
-  unfold weakMapToStringEligible at eligible
+  unfold callableToStringEligible at eligible
   split at eligible
   · rename_i name
     obtain ⟨measured, absent⟩ := Bool.and_eq_true_iff.mp eligible
     have missing := beq_iff_eq.mp absent
-    obtain ⟨rfl, host, own, _, _, found, original, ordinary, _, observed, _, _, _, _, _, _, absent⟩ :=
-      weakMapTag?_evidence missing
+    have evidence := functionTag?_evidence missing
+    have read := evidence.absent_getFrom call
+    obtain ⟨host, own, _, _, found, original, ordinary, _, observed, _, _, _, _, _, _, absent⟩ := evidence
     have inherited := observed.trans (congrArg some (absent.mp rfl).1)
-    exact ⟨rfl, rfl, ⟨host, found, original, ordinary, inherited, by simpa [found] using measured⟩,
-      missing, weakMapTag?_absent_getFrom call missing⟩
+    exact ⟨name, rfl, rfl, ⟨host, found, original, ordinary, inherited, by simpa [found] using measured⟩,
+      missing, read⟩
   · contradiction
 
+/-- The constructor case still requires WeakMap's own observation. -/
+theorem weakMapToStringEligible_read {s : State W} {args : List Val}
+    (eligible : callableToStringEligible s (.host CollectionKind.weakMap.identity) args = true) (call : Call W) :
+    args = [] ∧
+    (∃ host, W.hostObject CollectionKind.weakMap.identity = some host ∧
+      host.identity = CollectionKind.weakMap.identity ∧ host.htmlDda = false ∧
+      host.ownFunctionTag = some false ∧ host.builtinFunctionTag = true) ∧
+    weakMapTag? s CollectionKind.weakMap.identity = some false ∧
+    getFrom call functionProto (.host CollectionKind.weakMap.identity) (.symbol (.wellKnown .toStringTag)) s =
+      .ok .undef s := by
+  obtain ⟨name, same, empty, measured, missing, read⟩ := callableToStringEligible_read eligible call
+  cases same
+  exact ⟨empty, measured, by simpa [weakMapTag?] using missing, read⟩
+
 theorem hostAnswers_objectToString (s : State W) (this : Val) (args : List Val) :
-    hostAnswers s Object.prototypeToStringHandle this args = weakMapToStringEligible s this args := by
+    hostAnswers s Object.prototypeToStringHandle this args = callableToStringEligible s this args := by
   have untyped : Object.prototypeToStringHandle.startsWith "get TypedArray.prototype." = false :=
     String.startsWith_string_eq_false_iff.mpr (by decide)
   have skipped : regexpWordReplaceEligible s Object.prototypeToStringHandle this args = false := by
@@ -41,7 +55,7 @@ theorem hostAnswers_objectToString (s : State W) (this : Val) (args : List Val) 
     split <;> rfl
   unfold hostAnswers
   rw [untyped, skipped]
-  cases weakMapToStringEligible s this args <;> rfl
+  cases callableToStringEligible s this args <;> rfl
 
 /-- The evaluator reads the live tag on a branded arguments object.
 Otherwise it retains the guarded callable case and the complete fallback
@@ -51,7 +65,7 @@ theorem callFn_objectToString (s : State W) (n : Nat) (this : Val) (args : List 
       match strictArgumentsReceiver s this with
       | some a => (getFrom (callFn n) a this (.symbol (.wellKnown .toStringTag)) >>= argumentsTagResult) s
       | none =>
-        if weakMapToStringEligible s this args then .ok (.str "[object Function]") s
+        if callableToStringEligible s this args then .ok (.str "[object Function]") s
         else (do
           let receiver ← toW this
           let argv ← args.mapM toW
@@ -67,9 +81,9 @@ theorem callFn_objectToString (s : State W) (n : Nat) (this : Val) (args : List 
     show (Object.prototypeToStringHandle == Object.getOwnPropertyDescriptorsHandle) = false from rfl,
     show (Object.prototypeToStringHandle == Object.hasOwnHandle) = false from rfl,
     Bool.false_eq_true, ↓reduceIte]
-  change (if weakMapToStringEligible s this args then weakMapToString this args else _) s = _
-  cases h : weakMapToStringEligible s this args <;>
-    simp only [Bool.false_eq_true, ↓reduceIte, weakMapToString, h, M.bind_apply]
+  change (if callableToStringEligible s this args then callableToString this args else _) s = _
+  cases h : callableToStringEligible s this args <;>
+    simp only [Bool.false_eq_true, ↓reduceIte, callableToString, h, M.bind_apply]
 
 end CoreJS
 

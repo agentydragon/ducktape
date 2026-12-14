@@ -168,9 +168,13 @@ private def GraphState.unitIds (state : GraphState) (move : MoveOperation) : Lis
 private def GraphState.locate (state : GraphState) (id : Nat) : Option (String × Nat) :=
   (state.locateUnit (GraphUnitId.ofNat id)).map fun (source, ordinal) => (source, ordinal.toNat)
 
+private structure MethodTag where
+  own : Bool
+  ordinaryCallable : Bool
+
 private structure NodeObservations where
   weakMapTag : Bool
-  definePropertyTag : Option Bool
+  definePropertyTag : Option MethodTag
   inheritedCall : Bool
   weakMapToString : Bool
   weakMapSource : Bool
@@ -206,8 +210,9 @@ private def nodeNativeSourceJson (observations : NodeObservations) : Json :=
       let tag := lookup CoreJS.CollectionKind.weakMap.identity CoreJS.WellKnownSymbol.toStringTag.description false
       ("tagLookup", Json.mkObj tag) :: fields
     else fields
-  let fields := if let some own := observations.definePropertyTag then
-      let tag := lookup CoreJS.Object.definePropertyHandle CoreJS.WellKnownSymbol.toStringTag.description own
+  let fields := if let some method := observations.definePropertyTag then
+      let tag := lookup CoreJS.Object.definePropertyHandle CoreJS.WellKnownSymbol.toStringTag.description method.own
+      let tag := if method.ordinaryCallable then ("ordinaryCallable", Json.bool true) :: tag else tag
       ("definePropertyTag", Json.mkObj tag) :: fields
     else fields
   let fields := if observations.inheritedCall then
@@ -226,9 +231,13 @@ private def Deployment.parse (json : Json) : Except String Deployment := do
   let name ← (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
   if name == "window" then return .window (← WindowDeployment.parse json)
   if name == "node-native-source" then
+    let definePropertyTag : Option MethodTag := do
+      let tag ← (json.getObjVal? "definePropertyTag").toOption
+      let own ← (tag.getObjValAs? Bool "own").toOption
+      return { own, ordinaryCallable := (tag.getObjValAs? Bool "ordinaryCallable").toOption.getD false }
     let observations : NodeObservations := {
       weakMapTag := (json.getObjVal? "tagLookup").isOk
-      definePropertyTag := ((json.getObjVal? "definePropertyTag").bind (·.getObjValAs? Bool "own")).toOption
+      definePropertyTag
       inheritedCall := (json.getObjVal? "inheritedCall").isOk
       weakMapToString := (json.getObjVal? "weakMapToString").isOk
       weakMapSource := (json.getObjVal? "weakMapSource").isOk }
@@ -255,8 +264,8 @@ private def Deployment.world (d : Deployment) (ps : List CoreJS.HostPromise) : C
     let base := if observations.weakMapTag then
         CoreJS.NativeSource.withWeakMapTag base observations.weakMapToString
       else base
-    let base := if let some own := observations.definePropertyTag then
-        CoreJS.NativeSource.withFunctionTag base CoreJS.Object.definePropertyHandle own
+    let base := if let some method := observations.definePropertyTag then
+        CoreJS.NativeSource.withFunctionTag base CoreJS.Object.definePropertyHandle method.own method.ordinaryCallable
       else base
     let base := if observations.inheritedCall then CoreJS.NativeSource.withToStringCall base else base
     let base := CoreJS.NativeSource.world base .hasOwnProperty

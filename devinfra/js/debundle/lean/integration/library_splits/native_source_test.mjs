@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { isArgumentsObject, isProxy } from "node:util/types";
 import { entryGraph, nativeSource, toStringCall, weakMapTag } from "./entry_graph.mjs";
 
 const intrinsics = ["--host-promise", "ecmascript"];
@@ -87,9 +88,17 @@ test("the source observation alone supplies no bindings or string compilation", 
   assert.equal(move(compile, deployment, 1).verdict.reference.reason, "unimplemented host function %Function%");
 });
 
-test("the pinned Node profile cannot opt into the isolated compilation world", () => {
+test("no startup profile combines string compilation with native source", async () => {
+  const file = input(`
+    const root = Function("return this")();
+    export const result = Function.prototype.toString.call(root.Object.prototype.hasOwnProperty);
+  `);
+  const { api, observations } = await entryGraph(file, { observe: nativeSource });
+  assert.equal(api.result, observations.deployment.source);
   const isolated = ["--host-promise", "ecmascript-global"];
   const permit = "--reference-string-compilation";
+  assert.equal(move(file, deployment, 1).verdict.reference.reason, "unimplemented host function %Function%");
+  assert.equal(move(file, undefined, 1, [...intrinsics, ...isolated, permit]).verdict.reference.reason, unsupported);
   for (const flags of [
     [...intrinsics, ...isolated],
     [...intrinsics, ...isolated, permit],
@@ -683,6 +692,102 @@ test("method tag absence and a constructor's builtin result do not authorize the
   assert.equal(api.result, "[object Function]");
   const profile = { ...observations.builtin.deployment, ...observations.method.deployment };
   assert.equal(move(file, profile, 1).verdict.reference.reason, unsupportedTagCall);
+});
+
+// Object.prototype.toString checks IsArray and the arguments exotic case
+// before IsCallable. Observe those facts without consulting the result.
+function observeMethodCall(ownDescriptor) {
+  const observeMethod = observeDefineProperty(ownDescriptor);
+  return (context, previous) => {
+    const method = observeMethod(context, previous?.method);
+    const methods = toStringCall(context, previous?.methods);
+    const { fn } = method;
+    const ordinaryCallable = typeof fn === "function" && !isProxy(fn) && !Array.isArray(fn) && !isArgumentsObject(fn);
+    assert.equal(ordinaryCallable, true);
+    const deployment = {
+      ...method.deployment,
+      inheritedCall: methods.deployment.inheritedCall,
+      definePropertyTag: { ...method.deployment.definePropertyTag, ordinaryCallable },
+    };
+    return { method, methods, deployment };
+  };
+}
+
+test("a converted intrinsic method uses its own callable classification and the live tag chain", async () => {
+  const observe = observeMethodCall();
+  for (const setup of [
+    "",
+    `Object.defineProperties(Function.prototype, { [key]: { configurable: true, get() { throw 2; } } });
+     if (!(key in fn)) throw 3;
+     delete Function.prototype[key];`,
+  ]) {
+    const file = input(`
+      const fn = Object(Object.defineProperty);
+      const key = Symbol.toStringTag;
+      ${setup}
+      if (key in fn) throw 4;
+      export const result = Object.prototype.toString.call(fn);
+      if (result !== "[object Function]") throw 5;
+    `);
+    const original = await entryGraph(file, { observe });
+    assert.equal(original.api.result, "[object Function]");
+    const profile = original.observations.deployment;
+    const { entry, verdict } = move(file, profile, 0);
+    assert.equal(verdict.mode, "certified-startup");
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.deepEqual(verdict.deployment, profile);
+    const installed = await entryGraph(entry, { observe });
+    assert.ok(installed.modules.has("inspect.mjs"));
+    assert.deepEqual(installed.observations.deployment, profile);
+    assert.equal(installed.api.result, original.api.result);
+  }
+});
+
+test("a method classification cannot skip an own or inherited descriptor", async () => {
+  const file = input("const fn = Object.defineProperty; export const result = Object.prototype.toString.call(fn);");
+  const own = await entryGraph(file, { observe: observeMethodCall({ value: "Own" }) });
+  assert.equal(own.api.result, "[object Own]");
+  assert.equal(move(file, own.observations.deployment, 1).verdict.reference.reason, unsupportedTagCall);
+  const observe = observeMethodCall();
+  const { observations } = await entryGraph(file, { observe });
+  for (const [owner, descriptor, expected] of [
+    ["Function.prototype", 'value: "Inherited"', "[object Inherited]"],
+    ["Object.prototype", "get() { if (this === fn) throw 37; }", 37],
+  ]) {
+    const changed = input(`
+      const fn = Object.defineProperty;
+      const key = Symbol.toStringTag;
+      if (key in fn) throw 1;
+      Object.defineProperties(${owner}, { [key]: { configurable: true, ${descriptor} } });
+      export const result = Object.prototype.toString.call(fn);
+      delete ${owner}[key];
+    `);
+    if (expected === 37) await assert.rejects(entryGraph(changed, { observe }), (error) => error === 37);
+    else assert.equal((await entryGraph(changed, { observe })).api.result, expected);
+    assert.equal(move(changed, observations.deployment, 1).verdict.reference.reason, unsupportedTagCall);
+  }
+});
+
+test("callable evidence is receiver-specific and gives no direct symbol read", async () => {
+  const observe = observeMethodCall();
+  for (const args of ["WeakMap", "function defineProperty() {}", "Object.defineProperty, 0"]) {
+    const file = input(`const inspect = Object.prototype.toString; export const result = inspect.call(${args});`);
+    const { api, observations } = await entryGraph(file, { observe });
+    assert.equal(api.result, "[object Function]");
+    // Even with a separate negative tag lookup on WeakMap, the method's
+    // structural observation cannot supply the constructor's builtin tag.
+    const profile = { ...observations.deployment, tagLookup: observations.methods.deployment.tagLookup };
+    assert.equal(move(file, profile, 1).verdict.reference.reason, unsupportedTagCall);
+  }
+  const file = input("const fn = Object.defineProperty; export const tag = fn[Symbol.toStringTag];");
+  const { api, observations } = await entryGraph(file, { observe });
+  assert.equal(api.tag, undefined);
+  const profile = observations.deployment;
+  assert.equal(move(file, profile, 1).verdict.reference.reason, missingMethodTag);
+  const invalid = { ...profile, definePropertyTag: { ...profile.definePropertyTag, ordinaryCallable: "true" } };
+  const { verdict } = move(file, invalid, 1);
+  assert.equal(verdict.reference, undefined);
+  assert.match(verdict.reason, /exact pinned Node/);
 });
 
 // The same getter observes a different receiver when read from a prototype.

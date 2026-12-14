@@ -103,7 +103,7 @@ theorem callFn_strictArguments_copy {s : State W} {a : Addr} (values : List Val)
         let argv ← args.mapM toW
         converse n hostCode [] (.host Object.prototypeToStringHandle receiver argv false)) s := by
   rw [callFn_objectToString]
-  simp [strictArgumentsReceiver, copy, Obj.strictArguments, weakMapToStringEligible]
+  simp [strictArgumentsReceiver, copy, Obj.strictArguments, callableToStringEligible]
 
 end CoreJS
 
