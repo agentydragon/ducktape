@@ -31,6 +31,7 @@ from cluster.cdk8s.cnpg.cluster import ClusterPlacement
 from cluster.cdk8s.cnpg.role_credentials import mint_db_role_secret
 
 _ELECTRIC_ROLE = "electric"
+_HTTP_BODY_MONITOR_ROLE = "http_body_monitor"
 
 
 def postgres(env: Environment) -> cnpg.PostgresRef:
@@ -75,6 +76,7 @@ class DbProps:
     resize_in_use_volumes: bool | None = None
     # Log completed statements slower than this environment's configured threshold.
     log_min_duration_statement: str | None = None
+    http_body_monitor: bool = False
 
 
 class Db(Construct):
@@ -95,6 +97,29 @@ class Db(Construct):
         for role in roles:
             _role_credentials(self, f"role-credentials-{role}", cluster=cluster, role=role)
         _role_credentials(self, "role-credentials-electric", cluster=cluster, role=_ELECTRIC_ROLE, database_name="app")
+
+        monitor_roles: list[ClusterSpecManagedRoles] = []
+        if props.http_body_monitor:
+            _role_credentials(
+                self,
+                "role-credentials-http-body-monitor",
+                cluster=cluster,
+                role=_HTTP_BODY_MONITOR_ROLE,
+                database_name="postgres",
+            )
+            # Reconcile ensure: absent before removing this role so CNPG drops the login.
+            monitor_roles.append(
+                ClusterSpecManagedRoles(
+                    name=_HTTP_BODY_MONITOR_ROLE,
+                    ensure=ClusterSpecManagedRolesEnsure.PRESENT,
+                    login=True,
+                    inherit=True,
+                    in_roles=["pg_monitor"],
+                    password_secret=ClusterSpecManagedRolesPasswordSecret(
+                        name=role_secret_name(_HTTP_BODY_MONITOR_ROLE)
+                    ),
+                )
+            )
 
         postgresql_parameters = {
             "max_slot_wal_keep_size": "512MB",
@@ -152,6 +177,7 @@ class Db(Construct):
                         password_secret=ClusterSpecManagedRolesPasswordSecret(name=role_secret_name(_ELECTRIC_ROLE)),
                     )
                 ]
+                + monitor_roles
             ),
         )
 
