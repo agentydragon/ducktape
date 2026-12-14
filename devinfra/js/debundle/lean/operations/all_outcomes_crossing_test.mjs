@@ -116,6 +116,55 @@ for (const [read, first, second] of [
   });
 }
 
+const savedCall = "const retained = alias();";
+
+for (const [first, second] of [
+  [savedCall, marker],
+  [marker, savedCall],
+]) {
+  test(`exchange the saved call and marker: ${second} before ${first}`, () => {
+    const source = [
+      "function make() { return 1; }",
+      "const alias = make;",
+      first,
+      second,
+      "export { make, alias, retained, moved };",
+    ].join("\n");
+    const { entry, ops, out } = split(source, [0, 1, 3]);
+    const original = observeAlias(entry);
+    assert.deepEqual(original, { exports: { retained: 1, moved: "marker", same: true, value: 1 }, output: "" });
+    const verdict = certify(entry, ops, out);
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
+    assert.deepEqual(observeAlias(path.join(out, "entry.mjs")), original);
+  });
+}
+
+test("a setter can replace the supplier before the call is saved", () => {
+  const program = (first, second) =>
+    [
+      "function make() { return 1; }",
+      "function replace() { make = () => moved; }",
+      'if (typeof replaceFactory !== "undefined") replace();',
+      "const alias = make;",
+      first,
+      second,
+      "export { make, alias, retained, moved };",
+    ].join("\n");
+  const units = [0, 1, 2, 3, 5];
+  const { entry, ops, out } = split(program(savedCall, marker), units);
+  const reordered = split(program(marker, savedCall), units).entry;
+  assert.deepEqual(observeAlias(entry), observeAlias(reordered));
+  const replace = path.join(path.dirname(entry), "replace.mjs");
+  writeFileSync(replace, "globalThis.replaceFactory = true;");
+  assert.deepEqual(observeAlias(entry, replace), { output: "", error: "ReferenceError" });
+  assert.deepEqual(observeAlias(reordered, replace), {
+    exports: { retained: "marker", moved: "marker", same: true, value: "marker" },
+    output: "",
+  });
+  const verdict = strictRefusal([entry, ops, out]);
+  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 4 and 5\b/);
+});
+
 test("a captured setter can replace the callee on an unrecorded branch", () => {
   const program = (first, second) =>
     [

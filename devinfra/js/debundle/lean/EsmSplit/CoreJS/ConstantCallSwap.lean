@@ -144,6 +144,55 @@ theorem calleeAfterPrefix {src fn : Addr} {pre : List LinkedUnit} {n : Nat}
     rw [cell, obj]
     simp only [State.cellAt, State.objAt, same, cells, heap, and_self]
 
+/-- Running the declaration copies the linked supplier into the previously
+empty cell. In particular a missing target cannot serve as an alias. -/
+theorem save {src dst fn : Addr} {env : Env} {x f : Name} {id n : Nat}
+    {s t : State w} {writable : Bool} {flow : Flow}
+    (source : env.vars.lookup f = some src) (target : env.vars.lookup x = some dst)
+    (binding : s.cellAt src = some ⟨some (.obj fn), writable⟩)
+    (pending : s.cellAt dst = some ⟨none, false⟩)
+    (run : runUnit n env id (.decl .const x (.var f)) s = .ok flow t) :
+    t.cellAt dst = some ⟨some (.obj fn), false⟩ ∧ t.objAt fn = s.objAt fn := by
+  match n with
+  | 0 | 1 => contradiction
+  | n + 2 =>
+    let active : State w := { s with region := id + 1 }
+    have read : readVar env f active = .ok (.obj fn) active := by
+      simp only [readVar, source, M.bind_apply, getState, show active.cellAt src = _ from binding]
+      rfl
+    have write : runUnit (n + 2) env id (.decl .const x (.var f)) s =
+        .ok .normal (put s dst (.obj fn)) := by
+      dsimp only [active] at read
+      simp only [runUnit, inRegion, execStmt, evalExpr, M.bind_apply, modifyState, read, initVar, target]
+      rfl
+    rw [write] at run
+    cases run
+    refine ⟨?_, rfl⟩
+    exact (s.cellAt_assign_self dst (.obj fn)).trans (by rw [pending]; rfl)
+
+/-- Before the save, protect the supplier, uninitialized destination and
+closure. After the save, only the copy and the closure need protection. -/
+theorem savedAfterPrefix {src dst fn : Addr} {env : Env} {x f : Name} {id : Nat}
+    {before after : List LinkedUnit} {ready : State World.probe} {writable : Bool}
+    (source : env.vars.lookup f = some src) (target : env.vars.lookup x = some dst)
+    (binding : ready.cellAt src = some ⟨some (.obj fn), writable⟩)
+    (pending : ready.cellAt dst = some ⟨none, false⟩)
+    (supplier : before.all (CalleeReadPrefix.checkUnit src fn) = true)
+    (empty : before.all (CalleeReadPrefix.checkUnit dst fn) = true)
+    (kept : after.all (CalleeReadPrefix.checkUnit dst fn) = true)
+    (w : World) (display : Display) (n : Nat) (t : State w)
+    (run : runUnits n (before ++ (id, .decl .const x (.var f), env) :: after)
+      (linkState w display ready) = .ok () t) :
+    t.cellAt dst = some ⟨some (.obj fn), false⟩ ∧ t.objAt fn = ready.objAt fn := by
+  rw [runUnits_append] at run
+  obtain ⟨_, _, pre, rest⟩ := bind_ok run
+  obtain ⟨_, _, copy, tail⟩ := bind_ok rest
+  obtain ⟨cell, obj⟩ := CalleeReadPrefix.preserves supplier pre
+  have fresh := (CalleeReadPrefix.preserves empty pre).1
+  obtain ⟨saved, same⟩ := save source target (cell.trans binding) (fresh.trans pending) copy
+  obtain ⟨live, closure⟩ := CalleeReadPrefix.preserves kept tail
+  exact ⟨live.trans saved, closure.trans (same.trans obj)⟩
+
 private def stable? (ready : State World.probe) (pre : List LinkedUnit) (src fn : Addr) :
     Option (PLift (∀ w display n t, runUnits n pre (linkState w display ready) = .ok () t →
       t.cellAt src = ready.cellAt src ∧ t.objAt fn = ready.objAt fn)) := do
@@ -157,6 +206,43 @@ private def stable? (ready : State World.probe) (pre : List LinkedUnit) (src fn 
       calleeAfterPrefix same nonzero (CoreJS.LinkedBehavior.Access.linkState access) isolated run⟩
   else none
 
+/-- Carry the actual address and mutability into the existing call proof.
+The function object itself must still be the one inspected in ready. -/
+private def callee? (ready : State World.probe) (pre : List LinkedUnit) (src : Addr) :
+    Option (Σ fn : Addr, Σ writable : Bool, PLift (∀ w display n t,
+      runUnits n pre (linkState w display ready) = .ok () t →
+      t.cellAt src = some ⟨some (.obj fn), writable⟩ ∧ t.objAt fn = ready.objAt fn)) := do
+  match binding : ready.cellAt src with
+  | some ⟨some (.obj fn), writable⟩ =>
+    let ⟨stable⟩ ← stable? ready pre src fn
+    return ⟨fn, writable, ⟨fun w d n t run => by
+      obtain ⟨cell, obj⟩ := stable w d n t run
+      exact ⟨cell.trans binding, obj⟩⟩⟩
+  | some ⟨none, false⟩ =>
+    -- Locate the save by linked destination, not by spelling.
+    let i := pre.findIdx fun u => match u.stmt with
+      | .decl .const x (.var _) => u.env.vars.lookup x == some src
+      | _ => false
+    match rest : pre.drop i with
+    | (id, .decl .const x (.var f), env) :: after =>
+      let some supplier := env.vars.lookup f | none
+      if linked : env.vars.lookup f = some supplier ∧ env.vars.lookup x = some src then
+        match found : ready.cellAt supplier with
+        | some ⟨some (.obj fn), _⟩ =>
+          if safe : (pre.take i).all (CalleeReadPrefix.checkUnit supplier fn) = true ∧
+              (pre.take i).all (CalleeReadPrefix.checkUnit src fn) = true ∧
+              after.all (CalleeReadPrefix.checkUnit src fn) = true then
+            return ⟨fn, false, ⟨by
+              intro w display n t run
+              rw [← List.take_append_drop i pre, rest] at run
+              exact savedAfterPrefix linked.1 linked.2 found binding safe.1 safe.2.1 safe.2.2
+                w display n t run⟩⟩
+          else none
+        | _ => none
+      else none
+    | _ => none
+  | _ => none
+
 /-- Reuse the linked closure only with evidence for every state reaching the pair. -/
 def check? (ready : State World.probe) : (pre : List LinkedUnit) → (u v : LinkedUnit) →
     Option (PLift (∀ w display n, runUnits n (pre ++ [u, v]) (linkState w display ready) =
@@ -168,27 +254,24 @@ def check? (ready : State World.probe) : (pre : List LinkedUnit) → (u v : Link
     let some mark := other.vars.lookup label | none
     if linked : env.vars.lookup f = some src ∧ env.vars.lookup result = some dst ∧
         other.vars.lookup label = some mark ∧ src ≠ dst ∧ src ≠ mark ∧ dst ≠ mark then
-      match binding : ready.cellAt src with
-      | some ⟨some (.obj a), writable⟩ =>
-        match obj : ready.objAt a with
-        | some o =>
-          match plain : o.proxy, code : o.code with
-          | none, some (.closure (.mk _ .normal _ [] [.ret (.num _)] site) _ []) =>
-            let ⟨stable⟩ ← stable? ready pre src a
-            return ⟨by
-              intro w display n
-              have h := independent (w := w) (id := i) (j := j) (fn := a) (site := site)
-                (writable := writable)
-                (marker := marker) linked.1 linked.2.1 linked.2.2.1 plain code linked.2.2.2 n
-              simp only [runUnits_append, M.bind_apply]
-              cases run : runUnits n pre (linkState w display ready) with
-              | ok _ t =>
-                obtain ⟨cell, closure⟩ := stable w display n t run
-                exact h.swap [] t ⟨cell.trans binding, closure.trans obj⟩
-              | _ => rfl⟩
-          | _, _ => none
-        | none => none
-      | _ => none
+      let ⟨a, writable, ⟨stable⟩⟩ ← callee? ready pre src
+      match obj : ready.objAt a with
+      | some o =>
+        match plain : o.proxy, code : o.code with
+        | none, some (.closure (.mk _ .normal _ [] [.ret (.num _)] site) _ []) =>
+          return ⟨by
+            intro w display n
+            have h := independent (w := w) (id := i) (j := j) (fn := a) (site := site)
+              (writable := writable)
+              (marker := marker) linked.1 linked.2.1 linked.2.2.1 plain code linked.2.2.2 n
+            simp only [runUnits_append, M.bind_apply]
+            cases run : runUnits n pre (linkState w display ready) with
+            | ok _ t =>
+              obtain ⟨cell, closure⟩ := stable w display n t run
+              exact h.swap [] t ⟨cell, closure.trans obj⟩
+            | _ => rfl⟩
+        | _, _ => none
+      | none => none
     else none
   | _, _, _ => none
 
