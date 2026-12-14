@@ -3315,6 +3315,29 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_ecmascript_spec_realm",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/SpecRealm.lean"],
+    module_system = True,
+)
+
+# The rows of the spec realm, read from the pinned ECMA-262 text (intrinsics/README.md).
+genrule(
+    name = "corejs_runtime_ecmascript_spec_realm_table_source",
+    srcs = ["@ecma262_spec//file"],
+    outs = ["EsmSplit/CoreJS/Runtime/ECMAScript/SpecRealm/Table.lean"],
+    # The js_binary launcher changes to the bin directory, so the spec path is absolute.
+    cmd = "BAZEL_BINDIR=$(BINDIR) $(execpath //devinfra/js/debundle/lean/intrinsics:lean) \"$$PWD/$<\" > $@",
+    tools = ["//devinfra/js/debundle/lean/intrinsics:lean"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_spec_realm_table",
+    srcs = [":corejs_runtime_ecmascript_spec_realm_table_source"],
+    module_system = True,
+    deps = [":corejs_runtime_ecmascript_spec_realm"],
+)
+
+lean_library(
     name = "corejs_runtime_ecmascript_symbol",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Symbol.lean"],
     module_system = True,
