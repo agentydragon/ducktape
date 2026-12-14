@@ -172,47 +172,43 @@ for (const mode of ["alias", "alias-callback", "alias-tail"]) {
   });
 }
 
-// An undefined coordinate helper throws before the later point helper runs.
-// A property read in the argument still happens before the attempted call.
-const bounds = (argument) => `var Bounds = class Local {
-  static calculateBounds(element, context) {
+// The field writer can call read before either captured helper is ready.
+// A plain argument leaves the lookup call first; a getter in the argument
+// runs even when lookup is not callable.
+const reader = (argument) => `var Cache = class {
+  static read(record, key) {
     let result;
-    const [points] = coordinates(${argument}, context);
-    result = fromPoints(points);
+    const [item] = lookup(${argument}, key);
+    result = unwrap(item);
     return result;
   }
 };`;
-const coordinates = 'var coordinates = element => element.type === "freedraw" ? [element.points] : [[]];';
-const fromPoints = "var fromPoints = points => { for (const point of points) return point; };";
-const earlyType = reenter(
-  "early-type",
-  'target.calculateBounds({ get type() { throw new RangeError("type"); } }, null);'
-);
-const method = bounds("element");
+const install = 'field(Cache, "boundsCache", new WeakMap());';
+const lookup = "var lookup = (record, key) => [record[key]];";
+const unwrap = "var unwrap = item => item.value;";
+const readItem = reenter("read-item", 'target.read({ get item() { throw new RangeError("item"); } }, "item");');
+const method = reader("record");
 const uninitialized = { output: "", error: "TypeError" };
 const accessed = { output: "", error: "RangeError" };
-program(method, set, coordinates, fromPoints);
-checkField("bounds-guard");
-assert.deepEqual(observeModule(entry, earlyType), uninitialized);
-const early = split("early-coordinates", [1, 3, 4], 1).verdict.refusal.scheduleFailure;
+program(method, install, lookup, unwrap);
+checkField("lookup-guard");
+assert.deepEqual(observeModule(entry, readItem), uninitialized);
+const early = split("early-lookup", [1, 3, 4], 1).verdict.refusal.scheduleFailure;
 assert.equal(early.obligationCode, "structural_moved_region_access");
-assert.equal(early.regionWitness.cause.access.capture.binding.name, "coordinates");
+assert.equal(early.regionWitness.cause.access.capture.binding.name, "lookup");
 assert.equal(early.regionWitness.accessingUnit, 1);
-assert.deepEqual(observeModule(program(bounds("element.type"), set, coordinates, fromPoints), earlyType), accessed);
-checkField("bounds-getter");
-assert.deepEqual(observeModule(program(method, fromPoints, set, coordinates), earlyType), uninitialized);
-assert.deepEqual(observeModule(program(method, coordinates, fromPoints, set), earlyType), accessed);
+assert.deepEqual(observeModule(program(reader("record.item"), install, lookup, unwrap), readItem), accessed);
+checkField("lookup-getter");
+assert.deepEqual(observeModule(program(method, unwrap, install, lookup), readItem), uninitialized);
+assert.deepEqual(observeModule(program(method, lookup, unwrap, install), readItem), accessed);
 
-const earlyIteration = reenter(
-  "early-iteration",
-  `
-  target.calculateBounds({
-    type: "freedraw", points: { get [Symbol.iterator]() { throw new RangeError("iteration"); } }
-  }, null);
-`
+// Once lookup returns, only an initialized unwrap reaches the second getter.
+const readValue = reenter(
+  "read-value",
+  'target.read({ item: { get value() { throw new RangeError("value"); } } }, "item");'
 );
-assert.deepEqual(observeModule(program(method, coordinates, set, fromPoints), earlyIteration), uninitialized);
-assert.deepEqual(observeModule(program(method, coordinates, fromPoints, set), earlyIteration), accessed);
+assert.deepEqual(observeModule(program(method, lookup, install, unwrap), readValue), uninitialized);
+assert.deepEqual(observeModule(program(method, lookup, unwrap, install), readValue), accessed);
 
 // Check selective lowering and actual execution of the helper body in CoreJS.
 function evaluateHelper(mode, init = "{}") {

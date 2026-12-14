@@ -89,8 +89,6 @@ py_test(
         "//:conftest",
         "//gmail_api:filters",
         "//gmail_api:labels",
-        "//gmail_api:messages",
-        "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],

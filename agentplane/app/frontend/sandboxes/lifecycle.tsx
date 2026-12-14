@@ -5,13 +5,17 @@ import { type JSX, useEffect, useRef, useState } from "react";
  * (`agentplane/environments/internal/service/management/access.go`). The rule is restated here so the UI offers the
  * action when it will be accepted, not so it enforces anything.
  */
-import { ActionIcon, Alert, Button, Checkbox, Group, List, Modal, Stack, Text, Tooltip } from "@mantine/core";
+import { ActionIcon, Alert, Anchor, Button, Checkbox, Group, List, Modal, Stack, Text, Tooltip } from "@mantine/core";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
 import type { Identity } from "../../../policy/v1/policy_service_pb";
 import type { EnvironmentTarget } from "../../../proto/identity_pb";
-import type { Session } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import {
+  type Session,
+  SessionStatus_Admission as Admission,
+} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { displayableError } from "../transport/client";
 import { deleteIdentity, type DeleteOutcome } from "../identities/client";
+import { sessionEnvironment } from "../sessions/client";
 import { listIdentitySessions } from "../sessions/session_client";
 import { identityOrigin } from "../identities/origin";
 import { remainingIdentityReferences } from "../identities/references";
@@ -112,8 +116,20 @@ export function ConfirmDelete({
   const latest = useRef({ inventory, identities, identityError, identity, policy });
   latest.current = { inventory, identities, identityError, identity, policy };
 
-  async function completePreflight(expected: Identity, excludingTarget: boolean): Promise<void> {
-    const listed = await listIdentitySessions();
+  function blockingSessions(listed: Session[]) {
+    return listed.filter((session) => {
+      const environment = sessionEnvironment(session);
+      return (
+        environment?.uid === target.uid &&
+        environment.name === target.name &&
+        session.status?.admission !== Admission.CLOSED
+      );
+    });
+  }
+  const blockers = sessions && blockingSessions(sessions);
+  const canDeleteEnvironment = blockers?.length === 0 && (!selected || canDeleteIdentity);
+
+  function checkIdentity(expected: Identity, excludingTarget: boolean, listed: Session[]): void {
     const state = latest.current;
     if (
       state.identityError ||
@@ -153,7 +169,6 @@ export function ConfirmDelete({
   }
 
   useEffect(() => {
-    if (!identityUid) return;
     let active = true;
     void listIdentitySessions().then(
       (listed) => {
@@ -166,20 +181,23 @@ export function ConfirmDelete({
     return () => {
       active = false;
     };
-  }, [identityUid]);
+  }, []);
 
   async function confirm(): Promise<void> {
-    if (pending || (selected && !canDeleteIdentity)) return;
+    if (pending || !canDeleteEnvironment) return;
     setPending(true);
     setFailure(null);
     try {
-      if (selected && identity) await completePreflight(identity, true);
+      const listed = await listIdentitySessions();
+      setSessions(listed);
+      if (blockingSessions(listed).length) return;
+      if (selected && identity) checkIdentity(identity, true, listed);
       await deleteEnvironment(target);
       setSandboxDeleted(true);
       if (selected && identity) {
         setDeletingIdentity(identity);
         try {
-          await completePreflight(identity, false);
+          checkIdentity(identity, false, await listIdentitySessions());
         } catch (reason: unknown) {
           setOutcome({ case: "failed", error: displayableError(reason) });
           return;
@@ -202,7 +220,7 @@ export function ConfirmDelete({
     if (pending || !deletingIdentity) return;
     setPending(true);
     try {
-      await completePreflight(deletingIdentity, false);
+      checkIdentity(deletingIdentity, false, await listIdentitySessions());
       const result = await deleteIdentity(deletingIdentity);
       if (result.case === "deleted") onDeleted();
       else setOutcome(result);
@@ -222,8 +240,34 @@ export function ConfirmDelete({
     <Modal opened onClose={close} title={`Delete ${target.name}?`}>
       <Stack>
         <Text size="sm">
-          The Pod and its volume go with the sandbox, and everything written on it. Threads already recorded outlive it.
+          Deleting this Environment removes its workspace and harness data. You can still read recorded threads, but you
+          cannot resume Sessions hosted here.
         </Text>
+        {sessionError ? (
+          <Alert color="red" role="alert">
+            Could not check Sessions: {sessionError}. Reopen this dialog to retry.
+          </Alert>
+        ) : !blockers ? (
+          <Text size="sm">Checking for open Sessions…</Text>
+        ) : (
+          blockers.length > 0 && (
+            <Alert color="yellow" title="Close these Sessions before deleting this Environment">
+              <List size="sm">
+                {blockers.map(({ sessionId }) => (
+                  <List.Item key={sessionId}>
+                    <Anchor
+                      size="sm"
+                      href={`/threads/${encodeURIComponent(sessionId)}`}
+                      style={{ overflowWrap: "anywhere" }}
+                    >
+                      {sessionId}
+                    </Anchor>
+                  </List.Item>
+                ))}
+              </List>
+            </Alert>
+          )
+        )}
         {identityName && (
           <Stack gap="xs" component="section" aria-label="Identity cleanup">
             <Checkbox
@@ -237,7 +281,6 @@ export function ConfirmDelete({
               <Text size="sm" c="dimmed">
                 {identityError ??
                   policy.error ??
-                  sessionError ??
                   (!identityUid
                     ? "The Sandbox has no verified Identity binding."
                     : identities && !identity
@@ -286,7 +329,7 @@ export function ConfirmDelete({
             color="red"
             onClick={() => void (sandboxDeleted ? retryIdentityDelete() : confirm())}
             loading={pending}
-            disabled={sandboxDeleted ? !deletingIdentity : selected && !canDeleteIdentity}
+            disabled={sandboxDeleted ? !deletingIdentity : !canDeleteEnvironment}
           >
             {sandboxDeleted ? "Retry identity deletion" : "Delete"}
           </Button>

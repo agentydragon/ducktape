@@ -12,7 +12,7 @@ namespace CoreJS
 
 variable {W : World}
 
-abbrev arrayIteratorKey : PropertyKey := .wellKnownSymbol .iterator
+abbrev arrayIteratorKey : PropertyKey := .symbol (.wellKnown .iterator)
 
 /-- The two own data descriptors needed to acquire a native Array cursor. -/
 def NativeArrayIteration (s : State W) : Prop :=
@@ -91,7 +91,7 @@ private theorem getIterator_native {s : State W} {a : Addr} {o : Obj}
       simp [count, findProp, proxyLookup, proxyLookupStep, hostConstructorLookup, hostConstructorLookupStep,
         different, findOnPrototype, ordinary, ordinaryP,
         propertyAt, source, own, parent, hp, hm, h, integerIndex, arrayIteratorKey, PropertyKey.string?]
-  have method : getProp call (.obj a) (.wellKnownSymbol .iterator) s =
+  have method : getProp call (.obj a) (.symbol (.wellKnown .iterator)) s =
       .ok (.host "Array.prototype.values") s := by
     change getFrom call a (.obj a) arrayIteratorKey s = _
     have noProxy : proxyLookup s a arrayIteratorKey = none := by

@@ -64,9 +64,13 @@ intrinsic construction/stack access have new behavior. -/
         | _ => answer (.unknown "reentrant stack operation") s
     match msg with
     | .host Error.identity target [] true =>
-      if (handle? target).isNone || handle? target != handle? s.ctor || s.captured.isSome then
+      -- hostNew sends the intrinsic identity for the realm's Error. Read
+      -- the live descriptor through the heap handle saved by prepare.
+      let .host Error.identity := target |
         return (.unknown "unsupported Error new target or second capture", s)
-      return ask (.prim .getOwnPropertyDescriptor [target, key "stackTraceLimit"]) .limitDescriptor s
+      if (handle? s.ctor).isNone || s.captured.isSome then
+        return (.unknown "unsupported Error new target or second capture", s)
+      return ask (.prim .getOwnPropertyDescriptor [s.ctor, key "stackTraceLimit"]) .limitDescriptor s
     | .host fn this [] false =>
       if fn == getStack then
         if (handle? this).isNone || (s.receiver.bind handle?) != handle? this then return (.unknown "borrowed stack getter", s)

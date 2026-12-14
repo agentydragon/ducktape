@@ -1,4 +1,4 @@
-// Package threads stores App-owned titles for Sessions.
+// Package threads stores App-owned Thread metadata, drafts and notice acknowledgements.
 package threads
 
 import (
@@ -16,6 +16,18 @@ const (
 	UpdatesChannel = "agentplane_thread_updates"
 	MaxPage        = 200
 )
+
+// Operator identifies the same OIDC account across browser logins and App replicas.
+type Operator struct {
+	Issuer  string
+	Subject string
+}
+
+// OperatorScope confines drafts and notice acknowledgements to one account and Session.
+type OperatorScope struct {
+	Operator
+	ThreadID uuid.UUID
+}
 
 // Thread is App-owned metadata for one Session.
 type Thread struct {
@@ -86,23 +98,13 @@ func (s *Store) ListPage(ctx context.Context, limit int, after *PageCursor) (Pag
 	if limit < 1 || limit > MaxPage {
 		return Page{}, fmt.Errorf("thread page size must be between 1 and %d: %d", MaxPage, limit)
 	}
-	query := `
-		SELECT id, created_at, name
-		  FROM thread
-		 ORDER BY created_at DESC, id DESC
-		 LIMIT $1
-	`
+	query := `SELECT id, created_at, name FROM thread`
 	args := []any{limit + 1}
 	if after != nil {
-		query = `
-			SELECT id, created_at, name
-			  FROM thread
-			 WHERE (created_at, id) < ($1, $2)
-			 ORDER BY created_at DESC, id DESC
-			 LIMIT $3
-		`
-		args = []any{after.CreatedAt, after.ID, limit + 1}
+		query += ` WHERE (created_at, id) < ($2, $3)`
+		args = append(args, after.CreatedAt, after.ID)
 	}
+	query += ` ORDER BY created_at DESC, id DESC LIMIT $1`
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return Page{}, err

@@ -6,6 +6,6 @@ images:
   - name: git.allegedly.works/ducktape-ci/cpap-gateway
     newTag: devel-20261212034817-7712d23 # {"$imagepolicy": "flux-system:cpap-gateway:tag"}
   - name: git.allegedly.works/ducktape-ci/vm-image-restart
-    newTag: devel-20261203095725-c98dd4c # {"$imagepolicy": "flux-system:vm-image-restart:tag"}
+    newTag: devel-20261213010623-a8ebe44 # {"$imagepolicy": "flux-system:vm-image-restart:tag"}
 configurations:
   - kustomizeconfig

@@ -9,10 +9,11 @@ from unittest.mock import Mock
 from urllib.parse import unquote, urlsplit
 
 import pytest
+from googleapiclient.errors import HttpError
 from googleapiclient.http import BatchHttpRequest, HttpMock, HttpRequest
 from googleapiclient.model import JsonModel
 
-from gmail_archiver.gmail_client import GmailClient
+from gmail_archiver.gmail_client import GmailClient, LabelMaps
 from gmail_archiver.models import Email
 
 _BATCH_URI = "https://gmail.googleapis.com/batch/gmail/v1"
@@ -250,7 +251,10 @@ def test_metadata_batch_retries_rate_limited_ids_and_returns_per_id_failures() -
 
     messages, errors = _client(transport).get_messages_metadata_batch(["a", "b"], 2)
 
-    assert [message.id for message in messages] == ["a", "b"]
+    assert [(m.id, m.label_ids, m.internal_date) for m in messages] == [
+        ("a", ["INBOX"], "1700000000000"),
+        ("b", ["INBOX"], "1700000000000"),
+    ]
     assert errors == []
     assert transport.batch_calls == [["a", "b"], ["b"]]
 
@@ -266,20 +270,40 @@ def test_full_message_batch_returns_successes_and_explicit_failures() -> None:
     assert "HTTP 404" in errors[0][1]
 
 
-def test_get_or_create_label_sends_shared_visibility_defaults_and_reuses_label() -> None:
+def test_label_maps_reuse_existing_and_created_labels_with_shared_visibility_defaults() -> None:
     client = object.__new__(GmailClient)
     client.service = Mock()
-    client._label_cache = None
     labels = client.service.users().labels()
-    labels.list.return_value.execute.side_effect = [{}, {"labels": [{"id": "Label_1", "name": "Test receipts"}]}]
+    labels.list.return_value.execute.return_value = {"labels": [{"id": "Label_0", "name": "Existing"}]}
     labels.create.return_value.execute.return_value = {"id": "Label_1"}
 
-    assert client.get_or_create_label("Test receipts") == "Label_1"
-    assert client.get_or_create_label("Test receipts") == "Label_1"
+    catalog = LabelMaps(client)
+    assert catalog.ensure_label("INBOX") == "INBOX"
+    assert catalog.ensure_label("Existing") == "Label_0"
+    assert catalog.ensure_label("Test receipts") == "Label_1"
+    assert catalog.ensure_label("Test receipts") == "Label_1"
+    assert catalog.by_id["Label_1"] == "Test receipts"
+    labels.list.assert_called_once_with(userId="me")
 
     labels.create.assert_called_once_with(
         userId="me", body={"name": "Test receipts", "labelListVisibility": "labelShow", "messageListVisibility": "show"}
     )
+
+
+@pytest.mark.parametrize("name", ["Receipts", "Another label"])
+def test_label_conflict_requires_an_exact_name_match(name: str) -> None:
+    client = object.__new__(GmailClient)
+    client.service = Mock()
+    labels = client.service.users().labels()
+    labels.list.return_value.execute.side_effect = [{}, {"labels": [{"id": "Label_2", "name": name}]}]
+    labels.create.return_value.execute.side_effect = HttpError(Mock(status=409, reason="Conflict"), b"{}")
+
+    catalog = LabelMaps(client)
+    if name == "Receipts":
+        assert catalog.ensure_label("Receipts") == "Label_2"
+    else:
+        with pytest.raises(HttpError):
+            catalog.ensure_label("Receipts")
 
 
 @pytest.mark.parametrize(

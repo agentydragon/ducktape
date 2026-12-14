@@ -64,7 +64,7 @@ print("Ready to begin.")
 def make_improvement_mock() -> CriticDevMock:
     """Create mock for improvement agent that creates files and terminates."""
 
-    @CriticDevMock.mock()
+    @CriticDevMock
     def mock(m: CriticDevMock) -> PlayGen:
         yield None  # First request
         # The image entrypoint initialized the aspect_rules_py venv. A bare

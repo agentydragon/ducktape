@@ -23,8 +23,7 @@ go_test(
     srcs = ["metrics_test.go"],
     embed = [":transaction"],
     deps = [
-        "@io_opentelemetry_go_otel//:otel",
-        "@io_opentelemetry_go_otel_sdk_metric//:metric",
+        "//agentplane/testing/metrics",
         "@io_opentelemetry_go_otel_sdk_metric//metricdata",
     ],
 )

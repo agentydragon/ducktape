@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
-	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	dispatchercontract "github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher/contract"
 	"github.com/google/uuid"
 	"github.com/invopop/jsonschema"
 	"k8s.io/apimachinery/pkg/types"
@@ -22,17 +22,8 @@ const (
 type NoArgs struct{}
 
 type SandboxRef struct {
-	Name string    `json:"name" jsonschema:"minLength=1,maxLength=57,pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"`
+	Name string    `json:"name,omitempty" jsonschema:"minLength=1,maxLength=57,pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"`
 	UID  types.UID `json:"uid" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
-}
-
-type Harness string
-
-func (Harness) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{
-		Type: "string",
-		Enum: []any{sessionpb.Harness_HARNESS_CLAUDE.String(), sessionpb.Harness_HARNESS_CODEX.String(), sessionpb.Harness_HARNESS_CENTRAL_SAMPLER.String()},
-	}
 }
 
 type LaunchArgs struct {
@@ -43,19 +34,19 @@ type LaunchArgs struct {
 	Bootstrap               string   `json:"bootstrap,omitempty" jsonschema_description:"Shell source its runner runs once, before its first Session." jsonschema:"maxLength=65536"`
 	WakeOnSend              bool     `json:"wake_on_send,omitempty" jsonschema_description:"Whether an inbox message or a submitted input resumes it once it is suspended."`
 	IdleSuspendAfterSeconds *int     `json:"idle_suspend_after_seconds,omitempty" jsonschema_description:"How long its runner stays idle before it is suspended. Absent, it never is." jsonschema:"minimum=60,maximum=31536000"`
-	LauncherGrants          []string "json:\"launcher_grants,omitempty\" jsonschema_description:\"What you may then do to this Sandbox without asking again, bound to your authenticated ServiceAccount or Identity incarnation and deleted with the Sandbox: `send_message` to its Session inboxes, session_read or session_control over all Sessions of the launched Identity, session_create including placement on this Sandbox, or individual broker Actions.\" jsonschema:\"uniqueItems=true\""
+	LauncherGrants          []string "json:\"launcher_grants,omitempty\" jsonschema_description:\"What you may then do to this Sandbox without asking again, bound to your authenticated ServiceAccount or Identity incarnation and deleted with the Sandbox: `send_message` to its Session inboxes, session_read or session_control over all Sessions of the launched Identity, session_create including discovery and placement on this Sandbox, or individual broker Actions.\" jsonschema:\"uniqueItems=true\""
 }
 
 type SessionSpec struct {
-	Harness         Harness `json:"harness"`
-	Model           string  `json:"model" jsonschema:"minLength=1"`
-	Cwd             string  "json:\"cwd\" jsonschema_description:\"The working directory; `{session_id}` in it becomes the Session's ID.\" jsonschema:\"minLength=1\""
-	ReasoningEffort string  `json:"reasoning_effort,omitempty" jsonschema:"minLength=1"`
-	Instructions    string  `json:"instructions,omitempty" jsonschema_description:"Standing instructions, fixed for the Session's life. When using a reviewed launch preset, copy its complete create_session.spec, including these instructions; Actions do not add preset instructions automatically."`
+	Harness         dispatchercontract.Harness `json:"harness"`
+	Model           string                     `json:"model" jsonschema:"minLength=1"`
+	Cwd             string                     "json:\"cwd\" jsonschema_description:\"The working directory; `{session_id}` in it becomes the Session's ID.\" jsonschema:\"minLength=1\""
+	ReasoningEffort string                     `json:"reasoning_effort,omitempty" jsonschema:"minLength=1"`
+	Instructions    string                     `json:"instructions,omitempty" jsonschema_description:"Standing instructions, fixed for the Session's life. When using a reviewed launch preset, copy its complete create_session.spec, including these instructions; Actions do not add preset instructions automatically."`
 }
 
 type SessionTarget struct {
-	Sandbox   SandboxRef `json:"sandbox" jsonschema_description:"The Sandbox as launch_sandbox returned it: its name and the UID of that incarnation. A Sandbox deleted and launched again under the name is another one, and is refused."`
+	Sandbox   SandboxRef `json:"sandbox" jsonschema_description:"The Sandbox as launch_sandbox returned it: the UID of that incarnation. A Sandbox deleted and launched again under the name is another one, and is refused."`
 	SessionID uuid.UUID  `json:"session_id" jsonschema_description:"The Session's ID, as supplied to sessions/create."`
 }
 
@@ -88,16 +79,36 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 	if inputs.SubmitInput, err = catalog.NewServiceInput[SubmitInputArgs](patternBudget, ActionSubmitInput, "Send a user message to a Session. "+commandNote, "Submit Session input", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
-	inputs.LaunchSandbox, err = catalog.NewInput[LaunchArgs](catalog.InputOptions{
-		PatternBudget: patternBudget, Name: ActionLaunchSandbox, Title: new("Launch Session Sandbox"),
-		Description: fmt.Sprintf("Launch a Session Sandbox running from a template, with an acting Identity bound to the PolicySets named, and grant yourself what launcher_grants names on it. This workflow writes Identity, PolicySet and PolicyBinding records through the Action Service's PolicyService authority; it does not accept a caller_identity execution profile. Answers with its name and UID once it exists, before it is Ready; %s queues until it is. Repeating the same launch as the same caller answers with the same Sandbox; any other launch of a taken name is refused.", "sessions/create"),
-		Annotations: &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)},
-		Configure:   configureLauncherGrants(inputs.SandboxActions()),
-	})
+	inputs.LaunchSandbox, err = launchInput(patternBudget, inputs.SandboxActions())
 	if err != nil {
 		return Inputs{}, fmt.Errorf("%s input: %w", ActionLaunchSandbox, err)
 	}
 	return inputs, nil
+}
+
+// LaunchForAdmission omits hidden broker operations from new requests. Execution still
+// decodes launches admitted against the earlier, complete grant vocabulary.
+func (inputs Inputs) LaunchForAdmission(patternBudget time.Duration, hidden map[string]struct{}) (catalog.Input[LaunchArgs], error) {
+	grants := inputs.SandboxActions()
+	visible := grants[:0]
+	for _, grant := range grants {
+		if _, ok := hidden[grant]; !ok {
+			visible = append(visible, grant)
+		}
+	}
+	if len(visible) == len(grants) {
+		return inputs.LaunchSandbox, nil
+	}
+	return launchInput(patternBudget, visible)
+}
+
+func launchInput(patternBudget time.Duration, grants []string) (catalog.Input[LaunchArgs], error) {
+	return catalog.NewInput[LaunchArgs](catalog.InputOptions{
+		PatternBudget: patternBudget, Name: ActionLaunchSandbox, Title: new("Launch Session Sandbox"),
+		Description: "Launch a Session Sandbox running from a template, with an acting Identity bound to the PolicySets named, and grant yourself what launcher_grants names on it. This workflow writes Identity, PolicySet and PolicyBinding records through the Action Service's PolicyService authority; it does not accept a caller_identity execution profile. Answers with its name and UID once it exists, before it is Ready; Use sessions/create to open a Session. Repeating the same launch as the same caller answers with the same Sandbox; any other launch of a taken name is refused.",
+		Annotations: &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)},
+		Configure:   configureLauncherGrants(grants),
+	})
 }
 
 func configureLauncherGrants(grants []string) func(*jsonschema.Schema) error {

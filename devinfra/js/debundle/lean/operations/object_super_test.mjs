@@ -12,14 +12,21 @@ function splitAndObserve(operations) {
   const log = path.join(root, "operations.json");
   writeFileSync(log, JSON.stringify(operations));
   const out = path.join(root, "out");
-  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", path.join(fixture, "entry.mjs"), log, out], {
-    encoding: "utf8",
-  });
+  const run = spawnSync(
+    process.env.OPERATIONS,
+    ["--host-promise", "ecmascript", path.join(fixture, "entry.mjs"), log, out],
+    {
+      encoding: "utf8",
+    }
+  );
   assert.ifError(run.error);
   assert.equal(run.status, 0, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
   return {
-    modules: JSON.parse(run.stdout).modules.toSorted(),
+    modules: verdict.modules.toSorted(),
     observed: observeModule(path.join(out, "consumer.mjs")),
   };
 }

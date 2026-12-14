@@ -22,7 +22,7 @@ func TestBaselinePreservesDeployedHistory(t *testing.T) {
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	if postgres.Count(t, db, `SELECT count(*) FROM central_sampler_goose_version WHERE version_id>0 AND is_applied`) != 33 {
+	if postgres.Count(t, db, `SELECT count(*) FROM central_sampler_goose_version WHERE version_id BETWEEN 15 AND 47 AND is_applied`) != 33 {
 		t.Fatal("changed deployed history")
 	}
 }

@@ -84,7 +84,7 @@ private def checkProxyReflection : IO Unit := do
     match runProgram world [] 1000 (.single active) with
     | .ok .. => pure ()
     | _ => throw (IO.userError "key reflection did not call the custom ownKeys trap")
-  let frozen : Obj := { proto := none, props := [("locked", .data .undef false false false)], frozen := true }
+  let frozen : Obj := { proto := none, props := [("locked", .data .undef false false false)], extensible := false }
   match checkProxyKeys frozen ["locked"], checkProxyKeys frozen ["locked", "extra"] with
   | .ok _, .error (.error .type _) => pure ()
   | _, _ => throw (IO.userError "a frozen target requires an exact key set")

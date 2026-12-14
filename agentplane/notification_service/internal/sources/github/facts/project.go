@@ -189,6 +189,12 @@ var (
 	correlationNested = map[string][]string{"pull_requests": {"number", "head"}}
 )
 
+// IsInstallationEvent identifies webhook events that change installation access.
+// They can arrive without a repository and invalidate grants before acknowledgement.
+func IsInstallationEvent(event string) bool {
+	return event == "installation" || event == "installation_repositories"
+}
+
 // Project returns the notification payload for a webhook body. It copies only documented
 // notification fields; it never duplicates the complete signed body.
 func Project(event string, raw []byte) (json.RawMessage, error) {
@@ -239,13 +245,14 @@ func Project(event string, raw []byte) (json.RawMessage, error) {
 	case "create", "delete":
 		put(out, body, "ref")
 		put(out, body, "ref_type")
-	case "installation", "installation_repositories":
+	default:
+		if !IsInstallationEvent(event) {
+			return nil, errors.New("unsupported GitHub webhook event")
+		}
 		putObject(out, body, "installation", []string{"id", "repository_selection", "account"},
 			map[string][]string{"account": {"id", "login", "type"}})
 		putArray(out, body, "repositories_added", repositoryFields, nil)
 		putArray(out, body, "repositories_removed", repositoryFields, nil)
-	default:
-		return nil, errors.New("unsupported GitHub webhook event")
 	}
 
 	encoded, err := json.Marshal(out)

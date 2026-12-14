@@ -61,6 +61,8 @@ message ExecutionShell {
 }
 message ExecutionEnvironmentPolicy {
   string inherit = 1;
+  // Native execution requires true, even for inherit = "none". False or omitted
+  // requests Codex default exclusions, which the native executor does not implement.
   bool ignore_default_excludes = 2;
   repeated string exclude = 3;
   map<string, string> set = 4;
@@ -93,6 +95,8 @@ message StartProcessRequest {
   repeated string argv = 5;
   // Absolute file URI, following the native executor path contract.
   string cwd = 6;
+  // If absent, the native executor inherits nothing. Explicit environment entries
+  // still apply, subject to the mandatory restrictions on child credentials.
   ExecutionEnvironmentPolicy environment_policy = 7;
   map<string, string> environment = 8;
   bool tty = 9;

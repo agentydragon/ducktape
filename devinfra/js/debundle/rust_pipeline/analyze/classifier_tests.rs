@@ -923,7 +923,7 @@ fn declared_pure_new_admits_only_construction() {
 
 #[test]
 fn declared_pure_members_admit_only_static_calls_on_the_named_binding() {
-    // `pure_members: [forwardRef]` on `b` admits `<b>.forwardRef(args)` even
+    // `pure_members: [wrapCallback]` on `b` admits `<b>.wrapCallback(args)` even
     // though the binding's body is unknown (the vendor namespace shape). Args
     // are still classified independently. The trust does not bleed to other
     // props or bindings; computed access `b[expr]` may evaluate to a
@@ -933,7 +933,7 @@ fn declared_pure_members_admit_only_static_calls_on_the_named_binding() {
         (
             "annotated member call",
             r#"import * as b from "vendor";"#,
-            "b.forwardRef(function () {})",
+            "b.wrapCallback(function () {})",
             &[],
         ),
         (
@@ -945,25 +945,25 @@ fn declared_pure_members_admit_only_static_calls_on_the_named_binding() {
         (
             "other binding",
             r#"import * as b from "vendor"; import * as c from "other";"#,
-            "c.forwardRef(1)",
+            "c.wrapCallback(1)",
             &[CALL],
         ),
         (
             "computed access",
-            r#"import * as b from "vendor"; const key = "forwardRef";"#,
+            r#"import * as b from "vendor"; const key = "wrapCallback";"#,
             "b[key](1)",
             &[CALL],
         ),
         (
             "optional chain call",
             r#"import * as b from "vendor";"#,
-            "b?.forwardRef(1)",
+            "b?.wrapCallback(1)",
             &[],
         ),
     ];
     for (case, prefix, src, expected) in cases {
         assert_eq!(
-            classify_with_declared_pure_members(prefix, src, "b", &["forwardRef"]).as_slice(),
+            classify_with_declared_pure_members(prefix, src, "b", &["wrapCallback"]).as_slice(),
             expected,
             "{case}"
         );
@@ -978,70 +978,70 @@ fn fluent_roots_cover_the_api_but_not_caller_arguments() {
     // can admit them. SOUNDNESS: it covers the API's own functions and their
     // results, NOT caller-supplied argument evaluation. Computed access would
     // additionally require a ToPropertyKey-safe key, so the chain stops there.
-    // `const` derivations become roots (zod base-schema reuse); a `let` cell
+    // `const` derivations become roots (schema reuse); a `let` cell
     // can be rebound to an untrusted value later.
     let cases: [AnnotatedCase<'_>; 9] = [
         (
-            "direct root call (zod-style builders are invoked directly)",
-            r#"import { e4 as k } from "vendor";"#,
-            "k({ a: 1 })",
-            &["k"],
+            "direct root call (builder functions can be invoked directly)",
+            r#"import { schemaApi as schema } from "vendor";"#,
+            "schema({ a: 1 })",
+            &["schema"],
             &[],
         ),
         (
             "same call without the assertion",
-            r#"import { e4 as k } from "vendor";"#,
-            "k({ a: 1 })",
+            r#"import { schemaApi as schema } from "vendor";"#,
+            "schema({ a: 1 })",
             &[],
             &[CALL],
         ),
         (
             "chained method calls",
-            r#"import { e4 as k } from "vendor";"#,
-            r#"k.object({ a: 1 }).optional().describe("docs")"#,
-            &["k"],
+            r#"import { schemaApi as schema } from "vendor";"#,
+            r#"schema.object({ a: 1 }).optional().describe("docs")"#,
+            &["schema"],
             &[],
         ),
         (
             "impure inner-link argument",
-            r#"import { e4 as k } from "vendor"; function io() { globalThis.x = 1; return {}; }"#,
-            r#"k.object(io()).describe("docs")"#,
-            &["k"],
+            r#"import { schemaApi as schema } from "vendor"; function io() { globalThis.x = 1; return {}; }"#,
+            r#"schema.object(io()).describe("docs")"#,
+            &["schema"],
             &[CALL],
         ),
         (
             "member read on a derived value",
-            r#"import { e4 as k } from "vendor";"#,
-            r#"k.string().description"#,
-            &["k"],
+            r#"import { schemaApi as schema } from "vendor";"#,
+            r#"schema.string().description"#,
+            &["schema"],
             &[],
         ),
         (
             "computed member",
-            r#"import { e4 as k } from "vendor"; const key = "object";"#,
-            r#"k[key]({ a: 1 })"#,
-            &["k"],
+            r#"import { schemaApi as schema } from "vendor"; const key = "object";"#,
+            r#"schema[key]({ a: 1 })"#,
+            &["schema"],
             &[CALL],
         ),
         (
             "optional chaining",
-            r#"import { e4 as k } from "vendor";"#,
-            r#"k.object({ a: 1 })?.describe?.("docs")"#,
-            &["k"],
+            r#"import { schemaApi as schema } from "vendor";"#,
+            r#"schema.object({ a: 1 })?.describe?.("docs")"#,
+            &["schema"],
             &[],
         ),
         (
             "const derivation",
-            r#"import { e4 as k } from "vendor"; const S = k.object({ a: 1 });"#,
-            r#"S.extend({ b: 2 })"#,
-            &["k"],
+            r#"import { schemaApi as schema } from "vendor"; const value = schema.object({ a: 1 });"#,
+            r#"value.extend({ b: 2 })"#,
+            &["schema"],
             &[],
         ),
         (
             "let derivation",
-            r#"import { e4 as k } from "vendor"; let S = k.object({ a: 1 });"#,
-            r#"S.extend({ b: 2 })"#,
-            &["k"],
+            r#"import { schemaApi as schema } from "vendor"; let value = schema.object({ a: 1 });"#,
+            r#"value.extend({ b: 2 })"#,
+            &["schema"],
             &[CALL],
         ),
     ];
@@ -1058,10 +1058,10 @@ fn fluent_roots_cover_the_api_but_not_caller_arguments() {
 fn fluent_root_body_local_shadow_defeats_trust() {
     // A body-local binding of the same name is a different value than the
     // annotated import; the trust contract doesn't cover it.
-    let local_shadowed = BTreeSet::from(["k".to_string()]);
+    let local_shadowed = BTreeSet::from(["schema".to_string()]);
     let effects = classify_last_const(
-        r#"import { e4 as k } from "vendor";"#,
-        "k.object({ a: 1 })",
+        r#"import { schemaApi as schema } from "vendor";"#,
+        "schema.object({ a: 1 })",
         |body, shadowed, init| {
             let graph = ChunkCodeGraph::build_full(
                 body,
@@ -1070,7 +1070,7 @@ fn fluent_root_body_local_shadow_defeats_trust() {
                 &BTreeSet::new(),
                 &BTreeMap::new(),
                 &BTreeMap::new(),
-                &string_set(&["k"]),
+                &string_set(&["schema"]),
                 &BTreeSet::new(),
                 &sync_effects::interpreter::synchronous_calls::SynchronousShapeRefinement,
             );
@@ -1096,7 +1096,7 @@ fn object_builtins_admit_only_accessor_free_fresh_arguments() {
             &[],
         ),
         (
-            "freeze of vite namespace facade",
+            "freeze of null-prototype namespace facade",
             r#"Object.freeze(Object.defineProperty(
                 { __proto__: null, run: handler },
                 Symbol.toStringTag,

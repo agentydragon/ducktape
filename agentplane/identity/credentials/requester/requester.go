@@ -334,8 +334,8 @@ func specFor(request Request) (workloadapi.WorkloadCredentialSpec, error) {
 	if err := checkOwner(request.Owner); err != nil {
 		return workloadapi.WorkloadCredentialSpec{}, err
 	}
-	if request.Subject.Name == "" {
-		return workloadapi.WorkloadCredentialSpec{}, errors.New("a WorkloadCredential needs an Identity subject")
+	if request.Subject.Name == "" || request.Subject.UID == "" {
+		return workloadapi.WorkloadCredentialSpec{}, errors.New("a WorkloadCredential needs a pinned Identity subject")
 	}
 	var spec workloadapi.WorkloadCredentialSpec
 	spec.Subject.Identity = &workloadapi.IdentitySubject{Name: request.Subject.Name, UID: request.Subject.UID}

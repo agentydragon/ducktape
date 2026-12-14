@@ -1,10 +1,8 @@
 package store
 
 import (
-	"bytes"
-	"encoding/json"
+	"database/sql"
 	"errors"
-	"io"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -26,9 +24,9 @@ func (IdentityServiceDelegation) isIdentityProof() {}
 // ServiceAttribution retains certificate actor proof independently of the effective Identity.
 // An absent Identity denotes the component's own direct authority.
 type ServiceAttribution struct {
-	ActorSPIFFEID string               `json:"actor_spiffe_id"`
-	Identity      *identitypb.Identity `json:"identity,omitempty"`
-	Action        *ActionCorrelation   `json:"action,omitempty"`
+	ActorSPIFFEID string
+	Identity      *identitypb.Identity
+	Action        *ActionCorrelation
 }
 
 func (*ServiceAttribution) isAttribution() {}
@@ -46,36 +44,34 @@ func validateServiceAttribution(a *ServiceAttribution) error {
 	return nil
 }
 
-func serviceAttributionBytes(recorded Attribution) (any, error) {
+// attributionValues follows the workload, then service column order in both INSERTs.
+func attributionValues(recorded Attribution) []any {
+	values := identityAttributionValues(recorded)
 	a, ok := recorded.(*ServiceAttribution)
 	if !ok {
-		return nil, nil
+		return append(values, nil, nil, nil, nil, nil)
 	}
-	if err := validateServiceAttribution(a); err != nil {
-		return nil, err
+	if a.Identity == nil {
+		return append(values, a.ActorSPIFFEID, nil, nil, nil, nil)
 	}
-	data, err := json.Marshal(a)
-	if err != nil {
-		return nil, err
-	}
-	return string(data), nil
+	return append(values, a.ActorSPIFFEID, a.Identity.Name, a.Identity.Uid, a.Action.RequestID, a.Action.ExecutionID)
 }
 
-func scanServiceAttribution(existing Attribution, data []byte) (Attribution, error) {
-	if data == nil {
+type serviceProof struct {
+	actor, name, uid, requestID, executionID sql.NullString
+}
+
+func (p serviceProof) attribution(existing Attribution) (Attribution, error) {
+	if !p.actor.Valid {
 		return existing, nil
 	}
 	if existing != nil {
-		return nil, errors.New("service actor and legacy attribution cannot coexist")
+		return nil, errors.New("service actor and workload attribution cannot coexist")
 	}
-	a := new(ServiceAttribution)
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(a); err != nil {
-		return nil, err
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		return nil, errors.New("trailing service attribution")
+	a := &ServiceAttribution{ActorSPIFFEID: p.actor.String}
+	if p.name.Valid {
+		a.Identity = &identitypb.Identity{Name: p.name.String, Uid: p.uid.String}
+		a.Action = &ActionCorrelation{RequestID: p.requestID.String, ExecutionID: p.executionID.String}
 	}
 	if err := validateServiceAttribution(a); err != nil {
 		return nil, err

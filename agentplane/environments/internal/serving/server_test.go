@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"sync"
@@ -18,6 +17,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
@@ -39,6 +40,7 @@ import (
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -131,8 +133,8 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	policyBinding := &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: "delegated-resume"},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identityName}},
-			PolicySets: []string{policySet.Name},
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identityName}},
+			PolicySetRefs: policyapi.RequestedSets([]string{policySet.Name}),
 		},
 	}
 	policyFixture.SeedPolicies(t, policyBinding)
@@ -257,11 +259,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bearerConnection, err := grpc.NewClient(first.server.Address(), grpc.WithNoProxy(), grpc.WithTransportCredentials(security))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = bearerConnection.Close() })
+	bearerConnection := grpcserver.NewClient(t, first.server.Address(), grpc.WithNoProxy(), grpc.WithTransportCredentials(security))
 	bearerClient := environmentpb.NewEnvironmentServiceClient(bearerConnection)
 	bearerCtx := metadata.AppendToOutgoingContext(t.Context(), "authorization", "Bearer "+bearerToken)
 	if _, err := bearerClient.ListEnvironments(bearerCtx, &environmentpb.ListEnvironmentsRequest{Limit: 10}); status.Code(err) != codes.Unauthenticated {
@@ -405,15 +403,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start leader inventory watch: %v", err)
 	}
-	for {
-		frame, err := watch.Recv()
-		if err != nil {
-			t.Fatalf("read leader inventory snapshot: %v", err)
-		}
-		if frame.GetSnapshotComplete() != nil {
-			break
-		}
-	}
+	grpcstream.Snapshot(t, watch)
 	stopReplica(leader)
 	if leader.server.proxy.health.Available() {
 		t.Fatal("stopped leader retained a ready Runtime proxy inventory")
@@ -579,10 +569,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	probeListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	probeListener := listenertest.Loopback(t)
 	probeAddress := probeListener.Addr().String()
 	if err := probeListener.Close(); err != nil {
 		t.Fatal(err)

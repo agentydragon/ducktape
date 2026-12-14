@@ -10,15 +10,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"net"
 	"net/http"
-	"os"
-	"os/signal"
 	"slices"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -62,6 +58,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
+	"github.com/agentydragon/ducktape/agentplane/servicecmd"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -70,8 +67,6 @@ import (
 )
 
 const (
-	// shutdownGrace bounds how long open calls may finish once the process is told to stop.
-	shutdownGrace = 5 * time.Second
 	// maxConnections and idleConnections size the pool: four kept and two more under load.
 	maxConnections  = 6
 	idleConnections = 4
@@ -262,10 +257,15 @@ func orchestrationExecutors(
 	directWait, patternBudget time.Duration, caller serviceexec.Peers,
 ) (map[string]worker.Executor, error) {
 	return declaredExecutors(groups, func(key string, binding catalog.OrchestrationBinding) (declaredExecutor, error) {
-		return orchestrationv1.NewExecutorWithProfiles(
+		executor, err := orchestrationv1.NewExecutorWithProfiles(
 			key, binding, policy, environment, dispatcher,
 			caller.Environment, caller.Dispatcher, directWait, patternBudget,
 		)
+		if err != nil {
+			return nil, err
+		}
+		group, _ := groups.Group(key)
+		return executor, executor.ConfigureAdmission(patternBudget, group.HiddenActions)
 	})
 }
 
@@ -699,16 +699,11 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	}()
 	failed := make(chan error, 1)
 	go func() { failed <- fmt.Errorf("gRPC listener: %w", grpcServer.Serve(listener)) }()
-	var result error
-	select {
-	case result = <-failed:
-	case <-ctx.Done():
-		result = ctx.Err()
-	}
+	result := graceful.Wait(ctx, failed)
 	health.Drain()
 	admission.Drain()
 	drain()
-	stopped, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
+	stopped, cancel := graceful.DrainContext(ctx)
 	defer cancel()
 	graceful.Stop(stopped, grpcServer)
 	<-worked
@@ -717,31 +712,9 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 }
 
 func main() {
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-	handled, err := migrate.RunOnly(ctx, os.Args[1:], databaseURLSecretEnv, migrations.Up)
-	if err != nil {
-		slog.Error("Action Service migration failed", "error", err)
-		os.Exit(1)
-	}
-	if handled {
-		return
-	}
-	c, err := loadConfig()
-	if err != nil {
-		slog.Error("invalid Action Service configuration", "error", err)
-		os.Exit(2)
-	}
-	shutdownTracing, err := observability.Init(ctx, "action-service")
-	if err != nil {
-		slog.Error("Action Service tracing setup failed", "error", err)
-		os.Exit(1)
-	}
-	err = run(ctx, c)
-	shutdownTracing()
-	if err != nil && !errors.Is(err, context.Canceled) {
-		slog.Error("Action Service stopped", "error", err)
-		os.Exit(1)
-	}
+	servicecmd.Command[config]{
+		Name: "Action Service", TelemetryName: "action-service",
+		DatabaseURLEnv: databaseURLSecretEnv, Up: migrations.Up,
+		Load: loadConfig, Run: run,
+	}.Main()
 }

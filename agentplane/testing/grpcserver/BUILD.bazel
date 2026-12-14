@@ -11,6 +11,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/testing/grpcserver",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
+        "//agentplane/testing/listenertest",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//credentials/insecure",
         "@org_golang_google_grpc//health/grpc_health_v1",

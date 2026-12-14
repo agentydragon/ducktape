@@ -108,10 +108,11 @@ follows it; code that differs converges on it.
 
 ## Server lifecycle
 
-- Go servers use `grpc.Server.Serve` and [`graceful.Stop`](../grpc/graceful/stop.go). LLM ingress
+- Go servers use [`graceful.Stop`](../grpc/graceful/stop.go) for gRPC alone and
+  `graceful.StopAfterHTTP` to drain HTTP before gRPC under one deadline. LLM ingress
   uses `ServeHTTP` on its shared TLS HTTP/2 listener alongside provider-native inference HTTP,
   with separate application authentication for each protocol. Other HTTP routes use a separate
-  listener and Service port that stops before gRPC, so facade calls can finish.
+  listener and Service port. In-flight facade calls can finish their RPCs during the HTTP drain.
 - Python uses [`serving`](../grpc/serving.py) to bind, start, and stop registered servicers.
   Tests bind `127.0.0.1:0` and use zero grace. Use five seconds of grace on service shutdown.
 - Use standard gRPC Health. Native Kubernetes probes call plaintext health listeners, and

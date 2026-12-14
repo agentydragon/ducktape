@@ -1,6 +1,5 @@
 module
 
-public import EsmSplit.CoreJS.Fragment
 public import EsmSplit.CoreJS.LinkedInput
 public import EsmSplit.CoreJS.LinkedInputCensus
 public import EsmSplit.CoreJS.Run
@@ -9,10 +8,11 @@ public import EsmSplit.ESTree.Decode
 
 public section
 
-private def runAst (file : String) (runtime : Option CoreJS.World) : IO UInt32 := do
+private def runAst (evaluator : CoreJS.Evaluator) (file : String) (runtime : Option CoreJS.World) :
+    IO UInt32 := do
   for line in (← IO.FS.lines file) do
     IO.println
-      (CoreJS.runLine 100000 line (runtime := runtime) fun j scripts => do
+      (CoreJS.runLine 100000 line (runtime := runtime) (evaluator := evaluator) fun j scripts => do
         -- Each AST line is the entry Program with optional `providers` and `entry` fields beside its own.
         let providers ←
           match j.getObjVal? "providers" with
@@ -28,14 +28,21 @@ private def runAst (file : String) (runtime : Option CoreJS.World) : IO UInt32 :
           | .ok (.str "open-world-references") => pure CoreJS.HostProfile.openWorldReferences
           | .ok other => throw s!"unsupported replay profile {other.compress}"
           | .error _ =>
-            pure (if runtime.isSome then CoreJS.HostProfile.openWorldReferences else CoreJS.HostProfile.nodeRecording)
+            pure (if runtime.isSome then CoreJS.HostProfile.standaloneECMAScript else CoreJS.HostProfile.nodeRecording)
         CoreJS.LinkedInput.program (← ESTree.Decode.program j) providers
           (Std.HashSet.ofList (scripts.map Prod.fst)) entry profile)
   pure 0
 
+private def run (evaluator : CoreJS.Evaluator) : List String → IO UInt32
+  | ["--ast", file] => runAst evaluator file none
+  | ["--ast-ecmascript", file] => runAst evaluator file (some CoreJS.ECMAScriptStartup.world)
+  | args => CoreJS.main args
+
+/-- `--machine` first runs the programs on the frame-stack machine instead of the evaluator; `--suspend`, on the
+machine that suspends at `await` and then runs the queued jobs. -/
 def main (args : List String) : IO UInt32 := do
   match args with
   | "--lowering-census" :: rest => CoreJS.LinkedInputCensus.runCensusArgs rest
-  | ["--ast", file] => runAst file none
-  | ["--ast-ecmascript", file] => runAst file (some CoreJS.ECMAScriptStartup.world)
-  | _ => CoreJS.main args
+  | "--machine" :: rest => run .machine rest
+  | "--suspend" :: rest => run .suspending rest
+  | _ => run .bigStep args

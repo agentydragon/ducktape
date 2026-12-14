@@ -20,6 +20,21 @@ fixture runner in this directory: [`ErrorRealmTest.lean`](ErrorRealmTest.lean)
 for `model:error_realm_differential_test` and
 [`GlobalEnvTest.lean`](GlobalEnvTest.lean) for `model:global_env_differential_test`.
 
+[`model:writable_global_test`](writable_global_test.mjs) compares a saved
+`Uint8Array` with a fresh read after a callback replaces the global. Node and
+`corejs --ast-ecmascript` run the [same module](fixtures/writable_global/entry.mjs)
+in fresh realms. The test also checks both linked programs for an ordered
+Operations move, runs the emitted entry under Node, and checks that hoisting
+the fresh read ahead of the callback is refused. Reading the same output under
+the open-world profile must fail the CoreJS identity check.
+
+In this standalone profile, the four modeled integer typed-array names refer
+to writable data properties in a private object record. The profile assumes
+a fresh realm with no global object alias. It leaves `globalThis` unsupported.
+The Operations CLI uses world observations for these names by default.
+Its [standalone deployment](../operations/README.md#standalone-ecmascript-deployment)
+selects the same writable bindings for every module and for output readback.
+
 | Landed model feature                                              | Hand-written oracle                                                                                                                                                                                                                                                    | Generated execution                                                                                                                                  |
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Primitive expressions, conversions, assignments, evaluation order | [`cases.mjs`](cases.mjs): numbers, conversions, assignment targets, calls                                                                                                                                                                                              | Recursive expressions including negation; every unary, binary and logical operator in the frontend tables executes on generated operands.            |
@@ -47,7 +62,7 @@ reference (`Prim.wellKnownSymbol`).
 `Symbol.for` and `Symbol.keyFor` are writable members, so their reads are host observations
 (`%Symbol.for%`, `%Symbol.keyFor%`); the Node recording confirms them as
 `forRegistry` and `keyForRegistry`. Calls of those intrinsics follow ECMA-262. A registered symbol
-is a function of its string key (`Val.registeredSymbol`), because the GlobalSymbolRegistry is
+is a function of its string key (`SymbolId.registered`), because the GlobalSymbolRegistry is
 shared by every module and never drops an entry. A key that needs user code to become a string,
 such as an object, ends the run.
 
@@ -245,6 +260,14 @@ the resulting default attributes, plus the permitted `set: undefined` and
 `get: undefined` updates on non-configurable accessors. Rejections that require
 Test262 to inspect a thrown engine `TypeError` remain outside this subset; the
 model still treats engine-error identity and properties as unknown.
+
+[`test262_object_integrity_test`](BUILD.bazel) runs eleven unmodified cases for
+`Object.{preventExtensions,seal,isExtensible,isSealed,isFrozen}` and
+`Reflect.{preventExtensions,isExtensible}` on ordinary objects and arrays. A
+non-extensible prototype still lets an instance gain its own property. Refused
+additions and deletions throw an engine `TypeError`, so
+[`object_integrity_test`](ObjectIntegrityTest.lean) checks them on the model
+directly, together with the primitive arguments.
 
 [`test262_catch_throw_test`](BUILD.bazel) runs three unmodified cases from the
 pinned Test262 archive. The optional-binding case checks that a throw from a

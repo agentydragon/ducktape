@@ -202,3 +202,16 @@ js_test(
     entry_point = "constructor_sites_test.mjs",
     env = {"NATIVE_JS": "$(rootpath :native_js)"},
 )
+
+js_test(
+    name = "syntax_test",
+    data = [
+        ":native_js",
+        "//devinfra/js/debundle/lean/x/translation_validation:lower",
+    ],
+    entry_point = "syntax_test.mjs",
+    env = {
+        "LOWER": "$(rootpath //devinfra/js/debundle/lean/x/translation_validation:lower)",
+        "NATIVE_JS": "$(rootpath :native_js)",
+    },
+)

@@ -3,8 +3,6 @@
 ## From source IDs to a schedule
 
 - **Indexed** means looking up a statement by its original ID. If unit 1 is export metadata, the second executable row may have ID 2. [`indexedNumbered`](../EsmSplit/CoreJS/Split.lean) looks up 2 even though that row occupies position 1.
-- **Projected** order keeps only executable IDs from the plan’s evaluation order. **Sparse** IDs can have gaps: [`SparseProjectedOrder.executableIds`](../EsmSplit/CoreJS/SparseProjectedOrder.lean) takes `[0, 1, 2]` to `[0, 2]` in this example. The caller must justify treating omitted IDs as metadata.
-- **Terminal** metadata comes last. [`TerminalOnly`](../EsmSplit/CoreJS/ProjectedOrder.lean) requires dense executable IDs and the next ID for metadata, so it excludes the gap above. **Kept** in `ProjectedOrder.Kept` means the executable IDs still run in source order.
 - **Linked** means the linker has built the module scopes. A [`LinkedUnit`](../EsmSplit/CoreJS/Eval.lean) pairs a statement and its ID with its module’s environment. `unitsOf` lists these in execution order. The comments above `Program.evalOrder` explain why synchronous import cycles allow this order to be computed in advance.
 - A **stand-in** represents an unchanged module as one opaque unit. [`StandIn.ofSummary`](../EsmSplit/CoreJS/StandIn.lean) retains the imports, exports and bindings. The world supplies the behavior of the body and its opaque functions.
 - The **probe** is the concrete [`World.probe`](../EsmSplit/CoreJS/World.lean) used to check a link. Linking takes no host steps, so [`CheckedLink.forWorld`](../EsmSplit/CoreJS/LinkWorld.lean) can reuse that link in another world. This argument does not transfer a run of the module bodies.

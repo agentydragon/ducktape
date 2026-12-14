@@ -1,7 +1,6 @@
 package client
 
 import (
-	"net/http/httptest"
 	"testing"
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
@@ -16,9 +15,7 @@ func testRevision(sha string) githubmodel.HeadRevision {
 // newTestClient serves fake over HTTP and returns a client for it; edit adjusts the settings first.
 func newTestClient(t *testing.T, fake *fixture.FakeGitHub, edit ...func(*settings.Settings)) *Client {
 	t.Helper()
-	server := httptest.NewServer(fake)
-	t.Cleanup(server.Close)
-	settings := fixture.Settings(server.URL + fake.Prefix)
+	settings := fake.Serve()
 	for _, apply := range edit {
 		apply(&settings)
 	}

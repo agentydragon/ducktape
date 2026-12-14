@@ -8,38 +8,19 @@ import (
 	"time"
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
-	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
-	"github.com/google/uuid"
 )
 
 // A branch-head observation is a current-state snapshot, not a reconstructed GitHub push. Per-subscription
 // checkpoints let an idle follower converge, while the stable version makes mailbox retries idempotent.
-func (c *Coordinator) readBranchHead(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, subject githubstate.SubjectKey, fences []githubstate.AccessFence) (page, error) {
-	if subject.Kind != "branch" {
-		return page{}, nil
-	}
-	var storedID uuid.UUID
-	source, err := githubSourceOf(ctx, tx, subscriptionID, "id", &storedID)
-	if err != nil || !source.Source.BranchHeadObservationsSelected() {
-		return page{}, err
-	}
-	var appID int64
-	for _, fence := range fences {
-		if fence.Key.RepositoryID == subject.RepositoryID {
-			appID = fence.Key.AppID
-			break
-		}
-	}
-	if appID == 0 {
-		return page{}, errors.New("branch observation requires its repository access fence")
-	}
+func (r *Recording) readBranchHead(ctx context.Context, tx transaction.Tx) (page, error) {
+	subscriptionID, subject, appID := r.SubscriptionID, r.Subject, r.Fence.Key.AppID
 	var version int64
 	var repository, branch string
 	var head, previous sql.NullString
 	var observedAt time.Time
 	var webhookSeen sql.NullBool
-	err = tx.QueryRowContext(ctx, `SELECT b.version, b.repository_name, b.branch_name, b.head_sha,
+	err := tx.QueryRowContext(ctx, `SELECT b.version, b.repository_name, b.branch_name, b.head_sha,
 		b.previous_head_sha, b.observed_at, b.webhook_seen
 		FROM github_branch_observation b LEFT JOIN github_branch_subscription_checkpoint c ON c.subscription_id = $3
 		WHERE b.repository_id = $1 AND b.branch_name = $2 AND b.app_id = $4 AND (c.version IS NULL OR c.version < b.version)`,

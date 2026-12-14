@@ -76,17 +76,17 @@ private def decode (input : GraphInput) (name source : String) : Except String G
   let parsed ← NativeJs.resolveSource source
   input.push (← GraphModule.fromAST name parsed.program (some parsed.writtenImports.toList))
 
-/-- A literal needed during initialization refuses decoding. The same
-literal in an exported function can survive startup as a deferred body. -/
+/-- An expression the lowering refuses (an array hole beside a spread) refuses decoding when initialization needs it.
+The same expression in an exported function can survive startup as a deferred body. -/
 def main : IO Unit := do
   let entry := "entry.mjs"
   let dep := "provider.mjs"
   let input ← IO.ofExcept (decode {} entry
     "import { later } from './provider.mjs'; const x = 3; export { later }; export const result = x;")
-  let .error refusal := decode input dep "const n = 2n; export function later() { return n; }"
-    | throw (IO.userError "decoded the eager BigInt")
-  unless refusal == "provider.mjs: statement 0: unsupported literal" do throw (IO.userError refusal)
-  let full ← IO.ofExcept (decode input dep "export function later() { return 2n; }")
+  let .error refusal := decode input dep "const n = [, ...[]]; export function later() { return n; }"
+    | throw (IO.userError "decoded the eager array hole")
+  unless refusal == "provider.mjs: statement 0: unsupported array hole" do throw (IO.userError refusal)
+  let full ← IO.ofExcept (decode input dep "export function later() { return [, ...[]]; }")
   let initial ← IO.ofExcept (GraphState.init [] entry full)
   let request := Operation.move ⟨entry, "worker.mjs", [1], .exact []⟩
   let moved ← IO.ofExcept ((initial.apply request []).mapError (·.reason))
@@ -104,7 +104,7 @@ def main : IO Unit := do
       let .ok fn s := readCell addr final | throw (IO.userError "uninitialized export")
       let .unknown (.model reason) _ := callFn 32 fn .undef [] s
         | throw (IO.userError "unexpected outcome from the deferred function")
-      unless reason.contains "unsupported literal" do throw (IO.userError reason)
+      unless reason.contains "unsupported array hole" do throw (IO.userError reason)
   retainedProvider
   retainedLog
 

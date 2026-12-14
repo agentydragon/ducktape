@@ -232,6 +232,12 @@ func (s *Store) AppendMailboxEvent(ctx context.Context, sessionID string, event 
 	if err := requireServiceCaller(caller); err != nil {
 		return nil, err
 	}
+	return s.appendMailboxEntry(ctx, sessionID, caller, func(ctx context.Context, tx *sql.Tx, mailbox *Mailbox) (*MailboxEntry, error) {
+		return appendMailboxEvent(ctx, tx, mailbox, event)
+	})
+}
+
+func appendMailboxEvent(ctx context.Context, tx *sql.Tx, mailbox *Mailbox, event MailboxEvent) (*MailboxEntry, error) {
 	if event.Provider == "" || event.SourceEventKey == "" {
 		return nil, errors.New("mailbox event requires a provider and source event key")
 	}
@@ -244,36 +250,34 @@ func (s *Store) AppendMailboxEvent(ctx context.Context, sessionID string, event 
 	if payload == nil {
 		payload = []byte{}
 	}
-	return s.appendMailboxEntry(ctx, sessionID, caller, func(ctx context.Context, tx *sql.Tx, mailbox *Mailbox) (*MailboxEntry, error) {
-		existing, err := scanMailboxEntry(tx.QueryRowContext(ctx, `SELECT `+mailboxEntryColumns+` FROM mailbox_entry
+	existing, err := scanMailboxEntry(tx.QueryRowContext(ctx, `SELECT `+mailboxEntryColumns+` FROM mailbox_entry
 			WHERE session_id = $1 AND kind = $2 AND provider = $3 AND source_event_key = $4`,
-			sessionID, mailboxEventKind, event.Provider, event.SourceEventKey))
-		if err == nil {
-			stored := existing.Content.(MailboxEvent)
-			if !bytes.Equal(stored.Payload, payload) {
-				return nil, ErrMailboxEntryConflict
-			}
-			// Subscriptions that match one event are recorded one at a time, so a replay adds its own.
-			merged := sortedUnique(stored.SubscriptionIDs, subscriptions)
-			if slices.Equal(merged, sortedUnique(stored.SubscriptionIDs)) {
-				return existing, nil
-			}
-			if _, err := tx.ExecContext(ctx, `UPDATE mailbox_entry SET subscription_ids = $3 WHERE session_id = $1 AND cursor = $2`,
-				sessionID, existing.Cursor, pq.Array(merged)); err != nil {
-				return nil, err
-			}
-			stored.SubscriptionIDs = merged
-			existing.Content = stored
+		mailbox.SessionID, mailboxEventKind, event.Provider, event.SourceEventKey))
+	if err == nil {
+		stored := existing.Content.(MailboxEvent)
+		if !bytes.Equal(stored.Payload, payload) {
+			return nil, ErrMailboxEntryConflict
+		}
+		// Subscriptions that match one event are recorded one at a time, so a replay adds its own.
+		merged := sortedUnique(stored.SubscriptionIDs, subscriptions)
+		if slices.Equal(merged, sortedUnique(stored.SubscriptionIDs)) {
 			return existing, nil
 		}
-		if !errors.Is(err, sql.ErrNoRows) {
+		if _, err := tx.ExecContext(ctx, `UPDATE mailbox_entry SET subscription_ids = $3 WHERE session_id = $1 AND cursor = $2`,
+			mailbox.SessionID, existing.Cursor, pq.Array(merged)); err != nil {
 			return nil, err
 		}
-		return insertMailboxEntry(ctx, tx, mailbox, `INSERT INTO mailbox_entry
+		stored.SubscriptionIDs = merged
+		existing.Content = stored
+		return existing, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	return insertMailboxEntry(ctx, tx, mailbox, `INSERT INTO mailbox_entry
 			(session_id, cursor, kind, provider, source_event_key, subscription_ids, payload)
 			VALUES ($1, $2, `+fmt.Sprint(mailboxEventKind)+`, $3, $4, $5, $6)`,
-			event.Provider, event.SourceEventKey, pq.Array(subscriptions), payload)
-	})
+		event.Provider, event.SourceEventKey, pq.Array(subscriptions), payload)
 }
 
 // AppendMailboxMessage appends a direct message from a verified sender. A retry under the same

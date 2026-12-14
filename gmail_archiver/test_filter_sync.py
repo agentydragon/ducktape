@@ -5,7 +5,6 @@ import pytest_bazel
 
 from gmail_api.labels import SystemLabel
 from gmail_archiver.filter_sync import NormalizedFilter, normalize_yaml_rule, normalized_to_create_request
-from gmail_archiver.gmail_api_models import CreateFilterRequest, FilterAction, FilterCriteria
 from gmail_archiver.gmail_yaml_filters_models import CompoundCondition, FilterRule
 
 
@@ -81,10 +80,10 @@ def test_archive_only_filter_to_create_request():
 
     request = normalized_to_create_request(normalized, label_name_to_id={})
 
-    assert request == CreateFilterRequest(
-        criteria=FilterCriteria(from_="newsletter@example.com"),
-        action=FilterAction(remove_label_ids=[SystemLabel.INBOX]),
-    )
+    assert request.to_gmail() == {
+        "criteria": {"from": "newsletter@example.com"},
+        "action": {"addLabelIds": [], "removeLabelIds": ["INBOX"]},
+    }
 
 
 if __name__ == "__main__":

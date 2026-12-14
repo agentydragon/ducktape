@@ -103,19 +103,45 @@ func (r *baseReport) warnCleanup(item string, status removalStatus, reason, tras
 	r.warn(message)
 }
 
-func (r *baseReport) inspected(ctx context.Context, finding baseFinding) {
-	r.rows[bazelBases].verdicts[finding.verdict]++
-	r.log.Info("inspected output base", "path", finding.location.path, "workspace", finding.workspace,
-		"verdict", finding.verdict, "reason", finding.reason)
-	if finding.verdict == review {
-		r.warn(fmt.Sprintf("Review %q: %s", finding.location.path, finding.reason))
+func (kind itemKind) detailPrefix() string {
+	if kind == bazelBases {
+		return ""
+	}
+	return string(kind) + " "
+}
+
+func (r *baseReport) recordInspection(kind itemKind, item string, v verdict, reason string) {
+	r.rows[kind].verdicts[v]++
+	if v == review {
+		prefix := strings.ToLower(kind.detailPrefix())
+		if kind == repoCacheEntries {
+			prefix += "entry "
+		}
+		r.warn(fmt.Sprintf("Review %s%q: %s", prefix, item, reason))
 	}
 	if r.showAll {
-		fmt.Fprintf(r.out, "%s %q: %s\n", finding.verdict, finding.location.path, finding.reason)
+		fmt.Fprintf(r.out, "%s%s %q: %s\n", kind.detailPrefix(), v, item, reason)
 	}
-	if r.sizes && finding.verdict == candidate && ctx.Err() == nil {
-		r.sizeQueue = append(r.sizeQueue, finding.location.path)
+}
+
+func (r *baseReport) recordRemoval(kind itemKind, item string, status removalStatus) {
+	r.rows[kind].removals[status]++
+	if r.showAll {
+		fmt.Fprintf(r.out, "%s%s %q\n", kind.detailPrefix(), status, item)
 	}
+}
+
+func (r *baseReport) queueSize(ctx context.Context, path string, v verdict) {
+	if r.sizes && v == candidate && ctx.Err() == nil {
+		r.sizeQueue = append(r.sizeQueue, path)
+	}
+}
+
+func (r *baseReport) inspected(ctx context.Context, finding baseFinding) {
+	r.log.Info("inspected output base", "path", finding.location.path, "workspace", finding.workspace,
+		"verdict", finding.verdict, "reason", finding.reason)
+	r.recordInspection(bazelBases, finding.location.path, finding.verdict, finding.reason)
+	r.queueSize(ctx, finding.location.path, finding.verdict)
 }
 
 func (r *baseReport) printSize(ctx context.Context, path string) {
@@ -149,18 +175,11 @@ func (r *baseReport) measureSizes(ctx context.Context) {
 }
 
 func (r *baseReport) finished(result removalResult) {
-	r.rows[bazelBases].removals[result.status]++
 	r.log.Info("output base cleanup", "path", result.path, "status", result.status, "reason", result.reason, "quarantine", result.trash)
 	if result.status != removed {
 		r.warnCleanup(result.path, result.status, result.reason, result.trash)
 	}
-	if r.showAll {
-		fmt.Fprintf(r.out, "%s %q\n", result.status, result.path)
-	}
-}
-
-func (r *baseReport) addGitInventory(inventory gitInventory) {
-	r.addInventory(inventory.kind, inventory.total)
+	r.recordRemoval(bazelBases, result.path, result.status)
 }
 
 func (r *baseReport) addInventory(kind itemKind, total int) {
@@ -170,56 +189,35 @@ func (r *baseReport) addInventory(kind itemKind, total int) {
 }
 
 func (r *baseReport) gitInspected(item gitFinding) {
-	r.rows[item.kind].verdicts[item.verdict]++
 	r.log.Info("inspected Git item", "kind", item.kind, "item", item.item, "verdict", item.verdict, "reason", item.reason)
-	if item.verdict == review {
-		r.warn(fmt.Sprintf("Review %s %q: %s", strings.ToLower(string(item.kind)), item.item, item.reason))
-	}
-	if r.showAll {
-		fmt.Fprintf(r.out, "%s %s %q: %s\n", item.kind, item.verdict, item.item, item.reason)
-	}
+	r.recordInspection(item.kind, item.item, item.verdict, item.reason)
 }
 
 func (r *baseReport) gitFinished(item gitOutcome) {
-	r.rows[item.kind].removals[item.status]++
 	r.log.Info("Git cleanup", "kind", item.kind, "item", item.item, "status", item.status, "reason", item.reason)
 	if item.status != removed || item.reason != "" {
 		r.warnCleanup(item.item, item.status, item.reason, "")
 	}
-	if r.showAll {
-		fmt.Fprintf(r.out, "%s %s %q\n", item.kind, item.status, item.item)
-	}
+	r.recordRemoval(item.kind, item.item, item.status)
 }
 
 func (r *baseReport) cacheInspected(ctx context.Context, item repoCacheFinding) {
-	row := r.rows[repoCacheEntries]
-	if item.promoted {
-		row.verdicts[keep]--
-	}
-	row.verdicts[item.verdict]++
 	r.log.Info("inspected repo cache entry", "path", item.path, "verdict", item.verdict, "reason", item.reason, "last_used", item.lastUsed)
-	if item.verdict == review {
-		r.warn(fmt.Sprintf("Review repo cache entry %q: %s", item.path, item.reason))
+	if item.promoted {
+		r.rows[repoCacheEntries].verdicts[keep]--
 	}
-	if r.showAll {
-		fmt.Fprintf(r.out, "Repo cache %s %q: %s\n", item.verdict, item.path, item.reason)
-	}
-	if r.sizes && item.verdict == candidate && ctx.Err() == nil {
-		r.sizeQueue = append(r.sizeQueue, item.path)
-	}
+	r.recordInspection(repoCacheEntries, item.path, item.verdict, item.reason)
+	r.queueSize(ctx, item.path, item.verdict)
 }
 
 func (r *baseReport) cacheFinished(result repoCacheOutcome) {
-	r.rows[repoCacheEntries].removals[result.status]++
 	r.log.Info("repo cache cleanup", "path", result.path, "status", result.status, "reason", result.reason, "trash", result.trash)
 	if result.busy {
 		r.cacheLockSkips++
 	} else if result.status != removed {
 		r.warnCleanup(result.path, result.status, result.reason, result.trash)
 	}
-	if r.showAll {
-		fmt.Fprintf(r.out, "Repo cache %s %q\n", result.status, result.path)
-	}
+	r.recordRemoval(repoCacheEntries, result.path, result.status)
 }
 
 func (r *baseReport) failures() int {

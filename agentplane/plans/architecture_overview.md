@@ -14,6 +14,10 @@ keeps the wider alternatives open.
 
 ## Why the questions are one cluster
 
+One reason to redraw the boundaries is the cost of operating tightly coupled services.
+For each direction, compare [what must run, change and recover together](service_and_storage_boundaries.md#how-to-choose-a-boundary)
+across a whole workflow. A count of deployments alone misses that cost.
+
 Each of these changes the others:
 
 - whether a Sandbox's history outlives it;

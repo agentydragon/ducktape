@@ -1,4 +1,4 @@
-load("//devinfra/python:defs.bzl", "py_library")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 py_library(
     name = "messages_probe",
@@ -8,4 +8,20 @@ py_library(
 py_library(
     name = "antigravity_responses",
     srcs = ["antigravity_responses.py"],
+)
+
+py_library(
+    name = "luna_responses",
+    srcs = ["luna_responses.py"],
+)
+
+py_test(
+    name = "luna_responses_test",
+    srcs = ["luna_responses_test.py"],
+    deps = [
+        ":luna_responses",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
 )

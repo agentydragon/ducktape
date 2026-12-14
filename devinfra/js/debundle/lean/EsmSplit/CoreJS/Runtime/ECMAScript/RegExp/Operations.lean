@@ -5,21 +5,21 @@ public import EsmSplit.CoreJS.Runtime.Object.Access
 
 @[expose] public section
 
-/-! Construction and literal replacement for the modeled RegExp objects. -/
+/-! Construction and guarded string replacement for modeled RegExp objects. -/
 
 namespace CoreJS
 
 variable {W : World}
 
 def regexpObject (data : RegExpData) : Obj :=
-  { proto := some regexpProto, regexp := some data,
+  { proto := some regexpProto, kind := .regexp data,
     props := [("lastIndex", .data (.num 0) true false false)] }
 
 /-- Validate the source and flags before allocating the instance. Restrict the
 constructor to patterns whose stored spelling is already their observable source. -/
 def regexpConstructorData (args : List Val) : Except String RegExpData := do
   let (input, flags) ← match args with
-    | [.str input] => pure (input, "")
+    | [.str input] | [.str input, .undef] => pure (input, "")
     | [.str input, .str rawFlags] => do
       let some flags := rawFlags.toString? | throw "ill-formed RegExp flags"
       pure (input, flags)
@@ -40,10 +40,10 @@ def guardedWordReplacement (obj proto : Obj) (text literal : JSString) :
   let rx ← obj.regexp
   let [(PropertyKey.str "lastIndex", Property.data (.num index) true false false)] := obj.props | none
   guard (index.toBits == 0 && obj.proto == some regexpProto && proto.props == regexpPrototype.props)
-  return (rx.flags.contains 'g', ← rx.replaceLiteral text literal)
+  return (rx.flags.contains 'g', ← rx.replaceString text literal)
 
 /-- Handle the intrinsic String replacement path only for an ordinary, untouched RegExp,
-a literal replacement, and patterns accepted by `RegExpData.replaceLiteral`. -/
+a primitive replacement string, and patterns accepted by `RegExpData.replaceString`. -/
 def regexpWordReplace (receiver search replacement : Val) : M W Val :=
   match search, receiver, replacement with
   | .obj a, .str text, .str literal => do

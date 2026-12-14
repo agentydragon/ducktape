@@ -7,6 +7,7 @@ import (
 	"net"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
@@ -16,10 +17,7 @@ import (
 // closes the listener and joins Serve; caller cleanups registered later run first.
 func Serve(t testing.TB, server *grpc.Server) string {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	serveOn(t, server, listener)
 	return listener.Addr().String()
 }
@@ -45,6 +43,18 @@ func ServeRegistered(t testing.TB, register func(*grpc.Server)) string {
 	return Serve(t, server)
 }
 
+// NewClient creates a gRPC client with the caller's dial options and closes it
+// at test cleanup. As with grpc.NewClient, the first RPC initiates the connection.
+func NewClient(t testing.TB, target string, options ...grpc.DialOption) *grpc.ClientConn {
+	t.Helper()
+	conn, err := grpc.NewClient(target, options...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return conn
+}
+
 // ConnectInMemory serves a configured server and returns a plaintext connection.
 // Test cleanup closes the connection before stopping the server.
 func ConnectInMemory(t testing.TB, server *grpc.Server, options ...grpc.DialOption) *grpc.ClientConn {
@@ -55,10 +65,5 @@ func ConnectInMemory(t testing.TB, server *grpc.Server, options ...grpc.DialOpti
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
 	}, options...)
-	conn, err := grpc.NewClient("passthrough:///bufconn", options...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	return conn
+	return NewClient(t, "passthrough:///bufconn", options...)
 }

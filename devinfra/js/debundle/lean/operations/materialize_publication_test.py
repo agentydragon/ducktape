@@ -37,6 +37,8 @@ import_order:
 """
     )
     (tmp_path / "js-files.txt").write_text("main.js\n")
+    manifest = tmp_path / "modules.json"
+    manifest.write_text(json.dumps([str(modules / "main" / "answer.yaml")]))
     out = tmp_path / "output"
     report = tmp_path / "verdict.json"
     context = runfiles.Create()
@@ -56,6 +58,8 @@ import_order:
             str(config),
             "--modules-root",
             str(modules),
+            "--modules-manifest",
+            str(manifest),
             "--out",
             str(out),
             "--report",
@@ -73,6 +77,8 @@ import_order:
 def test_materialize_certified_program(authored_materialization: tuple[Path, Path, Path]) -> None:
     entry, out, report = authored_materialization
     entry.write_text("const answer = 42; export { answer };")
+    # An adjacent file not in the action inputs must not affect the split.
+    (entry.parent / "modules/main/undeclared.yaml").write_text("invalid: [")
     main()
     verdict = json.loads(report.read_bytes())
     assert verdict["status"] == "accepted"
@@ -80,6 +86,77 @@ def test_materialize_certified_program(authored_materialization: tuple[Path, Pat
     assert verdict["reference"]["end"] == "normal"
     assert (out / "main.js").is_file()
     assert (out / "main" / "answer.mjs").is_file()
+
+
+@pytest.mark.parametrize(
+    ("selectors", "reason"),
+    [
+        (["modules/main/answer.yml"], "expected a .yaml selector"),
+        (["modules-other/main/answer.yaml"], "outside modules root"),
+        (["modules/main/answer.yaml", "modules/main2/answer.yaml"], "outside configured module_roots"),
+        ([], "no declared selector modules"),
+    ],
+)
+def test_rejects_unconsumed_selectors(
+    authored_materialization: tuple[Path, Path, Path], selectors: list[str], reason: str
+) -> None:
+    entry, out, report = authored_materialization
+    entry.write_text("const answer = 42; export { answer };")
+    original = entry.parent / "modules/main/answer.yaml"
+    contents = original.read_bytes()
+    files = [entry.parent / selector for selector in selectors]
+    for file in files:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        if file != original:
+            file.write_bytes(contents)
+    entry.with_name("modules.json").write_text(json.dumps([str(file) for file in files]))
+    with pytest.raises(RuntimeError, match="Operations exited 1") as exc:
+        main()
+    verdict = json.loads(str(exc.value).partition("\n")[2])
+    assert verdict["status"] == "rejected"
+    assert reason in verdict["reason"]
+    if files:
+        assert str(files[-1]) in verdict["reason"]
+    assert not out.exists()
+    assert not report.exists()
+
+
+def test_chunk_imports_without_selectors(
+    authored_materialization: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry, out, report = authored_materialization
+    entry.write_text('import { answer } from "./dep.js"; export { answer };')
+    entry.with_name("dep.js").write_text("export const answer = 42;")
+    config = entry.with_name("config.yaml")
+    config.write_text(
+        "main_chunk_id: main\ninputs: { root: ., js_list_path: js-files.txt }\n"
+        "unassigned_mode: {}\nchunk_imports: { main: [{chunk: dep}] }\n"
+    )
+    entry.with_name("modules.json").write_text("[]")
+    monkeypatch.setattr(sys, "argv", [*sys.argv, "--chunk", "dep", "dep.js"])
+    main()
+    assert json.loads(report.read_bytes())["certificateStartup"]["candidateCertifiedNormal"]
+    assert set(out.iterdir()) == {out / "main.js", out / "dep.js"}
+    assert "./dep.js" in (out / "main.js").read_text()
+
+
+def test_failed_retry_invalidates_previous_verdict(authored_materialization: tuple[Path, Path, Path]) -> None:
+    entry, out, report = authored_materialization
+    entry.write_text("const answer = 42; export { answer };")
+    main()
+    assert json.loads(report.read_bytes())["status"] == "accepted"
+    published = (out / "main" / "answer.mjs").read_bytes()
+
+    # The new program passes startup, but cannot replace the nonempty output directory.
+    entry.write_text("const answer = 43; export { answer };")
+    with pytest.raises(RuntimeError, match="Operations exited 1") as exc:
+        main()
+    verdict = json.loads(str(exc.value).partition("\n")[2])
+    assert verdict["status"] == "rejected"
+    assert verdict["reference"]["end"] == "normal"
+    assert "directory not empty" in verdict["reason"].lower()
+    assert (out / "main" / "answer.mjs").read_bytes() == published
+    assert not report.exists()
 
 
 def test_materialize_reads_window_deployment(

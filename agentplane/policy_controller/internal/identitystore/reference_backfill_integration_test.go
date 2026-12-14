@@ -75,7 +75,7 @@ func TestReferenceBackfillPreservesOpaqueContentAndExistingPins(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stop()
-	if err := Up(ctx, db); err != nil {
+	if err := throughSetBackfill(t).Up(ctx, db); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -86,8 +86,10 @@ func TestReferenceBackfillPreservesOpaqueContentAndExistingPins(t *testing.T) {
 
 	type document struct {
 		Spec struct {
-			PolicySetUIDs map[string]string `json:"policySetUids"`
-			RoleSetUIDs   map[string]string `json:"roleSetUids"`
+			PolicySetRefs []map[string]string `json:"policySetRefs"`
+			RoleSetRefs   []map[string]string `json:"roleSetRefs"`
+			PolicySetUIDs map[string]string   `json:"policySetUids"`
+			RoleSetUIDs   map[string]string   `json:"roleSetUids"`
 			Subject       struct {
 				Identity struct{ UID string }
 			}
@@ -120,7 +122,7 @@ func TestReferenceBackfillPreservesOpaqueContentAndExistingPins(t *testing.T) {
 	if !strings.Contains(string(record.Object), opaqueSchema) {
 		t.Fatalf("migration rewrote the opaque schema: %s", record.Object)
 	}
-	record, binding := read(Binding, "test-binding", before+1)
+	record, binding := read(Binding, "test-binding", before+2)
 	if want := map[string]string{"test-set": setUID.String(), "test-missing": zero, "test-fixed": danglingUID.String()}; !reflect.DeepEqual(binding.Spec.PolicySetUIDs, want) {
 		t.Fatalf("binding pins = %v, want %v", binding.Spec.PolicySetUIDs, want)
 	}
@@ -136,9 +138,19 @@ func TestReferenceBackfillPreservesOpaqueContentAndExistingPins(t *testing.T) {
 	if unresolved.Spec.Subject.Identity.UID != zero {
 		t.Fatalf("unresolved subject gained a pin: %q", unresolved.Spec.Subject.Identity.UID)
 	}
-	_, grant := read(Grant, "test-grant", before+1)
+	_, grant := read(Grant, "test-grant", before+2)
 	if want := map[string]string{"test-role": roleSetUID.String(), "test-missing": zero, "test-old": danglingUID.String()}; !reflect.DeepEqual(grant.Spec.RoleSetUIDs, want) {
 		t.Fatalf("grant pins = %v, want %v", grant.Spec.RoleSetUIDs, want)
+	}
+	for kind, refs := range map[PolicyKind][]map[string]string{Binding: binding.Spec.PolicySetRefs, Grant: grant.Spec.RoleSetRefs} {
+		first, uid, last := "test-set", setUID, "test-fixed"
+		if kind == Grant {
+			first, uid, last = "test-role", roleSetUID, "test-old"
+		}
+		want := []map[string]string{{"name": first, "uid": uid.String()}, {"name": "test-missing", "uid": zero}, {"name": last, "uid": danglingUID.String()}}
+		if !reflect.DeepEqual(refs, want) {
+			t.Fatalf("%s references = %v, want %v", kind, refs, want)
+		}
 	}
 	fixed, _ := read(Set, "test-fixed", before)
 	if string(fixed.Object) != fixedSet {
@@ -147,20 +159,35 @@ func TestReferenceBackfillPreservesOpaqueContentAndExistingPins(t *testing.T) {
 	read(Credential, "test-cred", before)
 	read(RoleSet, "test-role", before)
 
-	// Both a restart and a binary with migration 19 as its latest migration must leave pins intact.
-	older := schema
+	// Both a restart and a provider without the Go migrations must leave pins intact.
+	older := throughSetBackfill(t)
 	older.GoMigrations = nil
 	if err := older.Up(ctx, db); err != nil {
 		t.Fatalf("preceding migration provider could not open the expanded schema: %v", err)
 	}
-	if err := Up(ctx, db); err != nil {
+	if err := throughSetBackfill(t).Up(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	if after, err := store.PolicyRevision(ctx); err != nil || after != before+1 {
-		t.Fatalf("catalog revision after restart = %d, %v, want %d", after, err, before+1)
+	if after, err := store.PolicyRevision(ctx); err != nil || after != before+2 {
+		t.Fatalf("catalog revision after restart = %d, %v, want %d", after, err, before+2)
 	}
-	reopened, _ := read(Binding, "test-binding", before+1)
+	reopened, _ := read(Binding, "test-binding", before+2)
 	if string(reopened.Object) != string(record.Object) {
 		t.Fatalf("restart changed pinned binding: %s", reopened.Object)
+	}
+}
+
+func TestSetReferencesNeverFillMissingPinsByName(t *testing.T) {
+	for _, obj := range []string{
+		`{"spec":{"policySets":["live"]}}`,
+		`{"spec":{"policySets":["live"],"policySetUids":{"live":""}}}`,
+	} {
+		if _, err := addSetReferences(PolicyRecord{Kind: Binding, Object: json.RawMessage(obj)}); err == nil {
+			t.Fatalf("accepted missing pin in %s", obj)
+		}
+	}
+	obj := `{"spec":{"policySets":["old"],"policySetRefs":[{"name":"old","uid":"prior"}]}}`
+	if changed, err := addSetReferences(PolicyRecord{Kind: Binding, Object: json.RawMessage(obj)}); err != nil || changed != nil {
+		t.Fatalf("rewrote direct references: %s, %v", changed, err)
 	}
 }

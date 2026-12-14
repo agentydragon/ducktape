@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
-from typing import Any, BinaryIO
+from typing import Any
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -33,50 +33,28 @@ from ai_session_archive.database import (
     SnapshotFileRow,
     UsageObservationRow,
 )
-from ai_session_archive.ingest import ArchiveSource, IngestReport, SnapshotIngestor
+from ai_session_archive.ingest import IngestReport, SnapshotIngestor
 from ai_session_archive.models import Harness
 from ai_session_archive.queries import list_sessions
 from ai_session_archive.record_payloads import PARSER_VERSION, ParsedRecord
-from ai_session_archive.restic import ResticChange, ResticFile, ResticRepository, ResticSnapshot
+from ai_session_archive.restic import ResticSnapshot
 from ai_session_archive.source_paths import HarnessRoot
+from ai_session_archive.testing import TRANSCRIPT_PATH, MemoryResticRepository, new_ingestor
 from ai_session_archive.version_queries import list_events, list_versions
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 pytest_plugins = ["testing.postgres_fixtures", "ai_session_archive.testing"]
-PATH = "/.claude/projects/project/session.jsonl"
 SNAPSHOT = ResticSnapshot(
     id="snapshot", captured_at=datetime(2026, 1, 1, tzinfo=UTC), parent_id=None, tree_id="tree", paths=("/.claude",)
 )
 
 
-class MemoryRepository(ResticRepository):
-    def __init__(self, contents: bytes):
-        super().__init__(binary="unused", environment={})
-        self.contents = {SNAPSHOT.id: contents}
-        self.snapshots = [SNAPSHOT]
-
-    def list_snapshots(self) -> list[ResticSnapshot]:
-        return list(self.snapshots)
-
-    def list_files(self, snapshot_id: str, path: str | None = None) -> list[ResticFile]:
-        return [ResticFile(path=PATH, file_type="file", byte_size=len(self.contents[snapshot_id]), modified_at=None)]
-
-    def diff_snapshots(self, before_id: str, after_id: str) -> list[ResticChange]:
-        return [ResticChange(path=PATH, modifier="M")]
-
-    def dump_to(self, snapshot_id: str, path: str, destination: BinaryIO) -> None:
-        destination.write(self.contents[snapshot_id])
-
-
 def _ingestor(engine: Engine, contents: bytes, machine_id: str = "batch-test") -> SnapshotIngestor:
-    return SnapshotIngestor(
+    return new_ingestor(
         sessionmaker(engine, expire_on_commit=False),
-        ArchiveSource(
-            machine_id=machine_id,
-            display_name="Batch test",
-            restic=MemoryRepository(contents),
-            roots=(HarnessRoot(Harness.CLAUDE, "/.claude"),),
-        ),
+        MemoryResticRepository([SNAPSHOT], contents),
+        HarnessRoot(Harness.CLAUDE, "/.claude"),
+        machine_id=machine_id,
     )
 
 
@@ -91,7 +69,7 @@ def _contents() -> bytes:
 def _change_identity(engine: Engine, changed_metadata: str) -> None:
     with sessionmaker(engine)() as db, db.begin():
         if changed_metadata == "file":
-            file = db.get(SnapshotFileRow, ("batch-test", SNAPSHOT.id, PATH))
+            file = db.get(SnapshotFileRow, ("batch-test", SNAPSHOT.id, TRANSCRIPT_PATH))
             assert file is not None
             file.modified_at = SNAPSHOT.captured_at
         else:
@@ -128,7 +106,7 @@ def test_committed_batch_survives_crash_without_publishing(postgres_engine: Engi
             assert db.scalar(select(func.count()).select_from(FileVersionRow)) == 0
             assert db.scalar(select(func.count()).select_from(RecordPayloadRow)) == 2
             assert db.scalar(select(func.count()).select_from(UsageObservationRow)) == 1
-            file = db.get(SnapshotFileRow, ("batch-test", SNAPSHOT.id, PATH))
+            file = db.get(SnapshotFileRow, ("batch-test", SNAPSHOT.id, TRANSCRIPT_PATH))
             assert file is not None
             assert file.file_version_id is None
             assert file.status == "pending"
@@ -168,7 +146,7 @@ def test_committed_batch_survives_crash_without_publishing(postgres_engine: Engi
             snapshot.codex_metadata_status,
             snapshot.capture_status,
         ) == ("complete", "complete", "complete", "unknown")
-        file = db.get(SnapshotFileRow, ("batch-test", SNAPSHOT.id, PATH))
+        file = db.get(SnapshotFileRow, ("batch-test", SNAPSHOT.id, TRANSCRIPT_PATH))
         assert file is not None
         assert file.status == "partial"
         events = []
@@ -224,10 +202,9 @@ def test_failed_batch_preserves_current_capture_then_retries(postgres_engine: En
     importer = _ingestor(postgres_engine, old_contents)
     assert importer.ingest().files_complete == 1
     repository = importer._source.restic
-    assert isinstance(repository, MemoryRepository)
+    assert isinstance(repository, MemoryResticRepository)
     next_snapshot = replace(SNAPSHOT, id="next", captured_at=SNAPSHOT.captured_at + timedelta(days=1))
-    repository.snapshots.append(next_snapshot)
-    repository.contents[next_snapshot.id] = _contents()
+    repository.add_snapshot(next_snapshot, _contents())
     with postgres_engine.begin() as connection:
         connection.exec_driver_sql("""
             CREATE FUNCTION reject_second_batch() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -308,12 +285,11 @@ def test_large_checkpoint_and_growing_publication(postgres_engine: Engine) -> No
     with (output / "publication-50000.txt").open("w") as stream:
         pstats.Stats(profile, stream=stream).strip_dirs().sort_stats("cumulative").print_stats(30)
     repository = importer._source.restic
-    assert isinstance(repository, MemoryRepository)
+    assert isinstance(repository, MemoryResticRepository)
     growing = replace(
         SNAPSHOT, id="growing", parent_id=SNAPSHOT.id, captured_at=SNAPSHOT.captured_at + timedelta(days=1)
     )
-    repository.snapshots.append(growing)
-    repository.contents[growing.id] = contents + b'{"type":"user","message":{"content":"new"}}\n'
+    repository.add_snapshot(growing, contents + b'{"type":"user","message":{"content":"new"}}\n')
     store_batch = importer._staging.store_record_batch
     stage_sizes = []
 
@@ -345,25 +321,23 @@ def test_prefix_retry_and_changed_parent_reconstruct_checkpoint(postgres_engine:
     importer = _ingestor(postgres_engine, contents)
     assert importer.ingest().files_complete == 1
     repository = importer._source.restic
-    assert isinstance(repository, MemoryRepository)
+    assert isinstance(repository, MemoryResticRepository)
     ancestor = replace(
         SNAPSHOT, id="ancestor", parent_id=SNAPSHOT.id, captured_at=SNAPSHOT.captured_at + timedelta(days=1)
     )
-    repository.snapshots.append(ancestor)
     lines = contents.splitlines(keepends=True)
     lines[250] = b'{"type":"assistant","message":"changed"}\n'
     contents = b"".join(lines)
-    repository.contents[ancestor.id] = contents
+    repository.add_snapshot(ancestor, contents)
     assert importer.ingest().files_complete == 2
     alternate = replace(SNAPSHOT, id="alternate", captured_at=SNAPSHOT.captured_at + timedelta(days=2))
-    repository.snapshots.append(alternate)
-    repository.contents[alternate.id] = b'{"type":"user","message":{"content":"alternate"}}\n'
+    repository.add_snapshot(alternate, b'{"type":"user","message":{"content":"alternate"}}\n')
     assert importer.ingest().files_complete == 3
     current = replace(
         SNAPSHOT, id="current", parent_id=ancestor.id, captured_at=SNAPSHOT.captured_at + timedelta(days=3)
     )
-    repository.snapshots.append(current)
-    repository.contents[current.id] = contents + b'{"type":"custom-title","customTitle":"new title"}\n'
+    current_contents = contents + b'{"type":"custom-title","customTitle":"new title"}\n'
+    repository.add_snapshot(current, current_contents)
     store_batch = importer._staging.store_record_batch
 
     def crash_after_prefix(*args: Any, **kwargs: Any) -> None:
@@ -408,9 +382,9 @@ def test_prefix_retry_and_changed_parent_reconstruct_checkpoint(postgres_engine:
             cursor = page.next_cursor
             if cursor is None:
                 break
-        assert b"".join(base64.b64decode(event.raw_base64) for event in events) == repository.contents[current.id]
+        assert b"".join(base64.b64decode(event.raw_base64) for event in events) == current_contents
         offset = 0
-        for event, raw_line in zip(events, repository.contents[current.id].splitlines(keepends=True), strict=True):
+        for event, raw_line in zip(events, current_contents.splitlines(keepends=True), strict=True):
             assert event.byte_offset == offset
             offset += len(raw_line)
 
@@ -436,7 +410,7 @@ def test_payload_collision_rejects_version_without_changing_evidence(postgres_en
         payload = db.get(RecordPayloadRow, payload_id)
         assert payload is not None
         assert payload.raw_bytes == b"different bytes"
-        file = db.get(SnapshotFileRow, ("batch-test", SNAPSHOT.id, PATH))
+        file = db.get(SnapshotFileRow, ("batch-test", SNAPSHOT.id, TRANSCRIPT_PATH))
         assert file is not None
         assert file.error is not None
         assert "record SHA-256 collision detected" in file.error

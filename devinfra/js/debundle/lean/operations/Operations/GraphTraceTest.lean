@@ -4,6 +4,7 @@ import Operations.Deployment
 import Operations.DeploymentStartup
 import Operations.Graph
 import Operations.GraphTrace
+import Operations.Reference
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.LinkedBehavior
 import EsmSplit.CoreJS.LinkedInput
@@ -104,7 +105,7 @@ private def scheduleTest : IO Unit := do
   let exchanged := split [second, first]
   let .ok (.exchanged _ proof none) := checkMoveSchedule [] source exchanged true
     | throw (IO.userError "expected an exact exchange of the independent initializers")
-  if exactRun : proof.strength = .runs then
+  if exactRun : proof.strength = .allOutcomes then
     match normal : runProgram World.probe [] 16 source with
     | .ok () final =>
       have _matched : StartupMatch source exchanged World.probe [] 16 final := by
@@ -150,8 +151,8 @@ private def throwTest : IO Unit := do
   let original ← IO.ofExcept (checkLink source)
   match trace : traceUnits 32 0 (unitsOf original.linked) original.ready with
   | .stopped _ _ _ (.threw value) =>
-    if exactRun : proof.strength = .runs then
-      have runs : Strength.Holds .runs (HostPromise.Worlds []) source candidate := exactRun ▸ proof.holds
+    if exactRun : proof.strength = .allOutcomes then
+      have runs : Strength.Holds .allOutcomes (HostPromise.Worlds []) source candidate := exactRun ▸ proof.holds
       have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
       have _transfer := certifiedThrow runs admitted original trace
       pure ()
@@ -182,7 +183,7 @@ private def endingReadTest (raises : Bool) : IO Unit := do
   let checked ← IO.ofExcept ((checkMoveSchedule [] source candidate true).mapError (·.reason))
   unless checked matches .exchanged .. do throw (IO.userError "expected a real exchange")
   let original ← IO.ofExcept (checkLink source)
-  if exactRun : checked.proof.strength = .runs then
+  if exactRun : checked.proof.strength = .allOutcomes then
     have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
     match trace : traceUnits 32 0 (unitsOf original.linked) original.ready with
     | .normal _ final =>
@@ -382,6 +383,31 @@ private def terminalExportTest : IO Unit := do
       throw (IO.userError refusal.reason)
   | _, _, _ => throw (IO.userError "expected a linked terminal call and entry exports")
 
+/-- The two independently valid splits compute the same result but put
+different literals in the worker. Only one is the certified installation. -/
+private def graphReadbackTest : IO Unit := do
+  let graph ← parseGraph "const left = 40; const right = 2; export const answer = left + right;"
+  let split (unit : Nat) : IO GraphState := do
+    let .ok next := graph.apply (.move ⟨graph.entry, "part.mjs", [unit], .exact []⟩) [] |
+      throw (IO.userError "expected an independent literal move")
+    return next
+  let exchanged ← split 1
+  let ordered ← split 0
+  if exchanged.layout.proof matches .ordered _ then
+    throw (IO.userError "expected an exchange, not ordered links")
+  let raw : Except String CoreJS.Program := .ok exchanged.checked.program
+  let ⟨installed⟩ ← IO.ofExcept (exchanged.checkInstallation raw)
+  if exactRun : exchanged.layout.strength = .allOutcomes then
+    let .ok link := checkLink exchanged.installed | throw (IO.userError "link failed")
+    let ⟨completed⟩ ← IO.ofExcept (ReferenceRun.of link exchanged.promises (display := exchanged.startupDisplay)).certificate
+    have matched := completed.transfer exchanged.layout.holds exactRun
+    have checked := exchanged.readback (placementOnly := false) (actual := raw) rfl installed (fun _ => matched)
+    have _startup := checked.startup rfl _ installed
+    pure ()
+  else throw (IO.userError "expected exact startup evidence")
+  if (exchanged.checkInstallation (.ok ordered.checked.program)).isOk then
+    throw (IO.userError "readback accepted another valid graph with the same exports")
+
 /-- A refused batch has already planned its first move. Neither it nor a
 trailing stale request contributes a level. Moving the second literal
 instead of the first gives equal runs by exchange, without ordered links. -/
@@ -398,7 +424,7 @@ private def keepGoingTest : IO Unit := do
       have _replay := applyKeepGoing_replay run
       let [first, last] := refused | throw (IO.userError "expected two refusals")
       unless first.operation == 1 && first.refusal.implicated == some [2] && last.operation == 3 &&
-          acceptedNumbers ops.length refused == [2] && levels.toList == [some (.runs, [move])] do
+          acceptedNumbers ops.length refused == [2] && levels.toList == [some (.allOutcomes, [move])] do
         throw (IO.userError "the failed batch leaked into the accepted steps")
       if ordered : (next.layout.proof matches .ordered _) = true then
         unless unit == 0 do throw (IO.userError "the exchange gained ordered evidence")
@@ -436,13 +462,17 @@ private def checkedLayoutTest : IO Unit := do
     | ((next, levels), refused) =>
       let [failure] := refused | throw (IO.userError "expected just the middle refusal")
       unless failure.operation == 2 && failure.refusal.reason.contains "dependency import order" &&
-          levels.toList == [some (.runs, [tag]), some (.runs, [site])] do
+          levels.toList == [some (.allOutcomes, [tag]), some (.allOutcomes, [site])] do
         throw (IO.userError failure.refusal.reason)
       let .isTrue ordered := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
         | throw (IO.userError "the retained steps lost their ordered schedule")
       have _layout := GraphState.applyKeepGoing_checkedLayout initialized run ordered World.probe []
       let raw := next.checked.program
       let output ← IO.ofExcept (LinkedInput.installTemplates raw next.templates)
+      discard <| IO.ofExcept (next.checkInstallation (.ok raw))
+      let stripped := { next with templates := [] }
+      if (stripped.checkInstallation (.ok raw)).isOk then
+        throw (IO.userError "accepted a tagged graph without its template provider")
       unless (raw.find templateProviderName).isNone && (output.find templateProviderName).isSome &&
           (raw.find tag.target).isSome && (raw.find site.target).isSome && (raw.find bad.target).isNone &&
           (SyntaxMatch.programEq output next.layout.installed).isSome do
@@ -482,5 +512,6 @@ public def main : IO Unit := do
   EsmSplit.Approaches.Operations.orderedGraphTest
   EsmSplit.Approaches.Operations.reachedCallTest
   EsmSplit.Approaches.Operations.terminalExportTest
+  EsmSplit.Approaches.Operations.graphReadbackTest
   EsmSplit.Approaches.Operations.keepGoingTest
   EsmSplit.Approaches.Operations.checkedLayoutTest

@@ -5,7 +5,16 @@ import { z } from "zod";
 import { Line } from "../../ui/line";
 import { JsonBlock } from "../../ui/text_block";
 import { defineCallPreview, type PreviewProps } from "./entry";
-import { apiId, batchOutcome, createResult, displayRef, GROCY_BASE, grocyRequest, objectLink } from "./grocy_shared";
+import {
+  type GrocyRenderer,
+  apiId,
+  batchOutcome,
+  createResult,
+  displayRef,
+  GROCY_BASE,
+  grocyRequest,
+  objectLink,
+} from "./grocy_shared";
 import { type ActionPresentation, expandsForRejectedArguments } from "./presentation";
 import { defineResultPreview, type ResultPreview } from "./result_entry";
 
@@ -314,9 +323,9 @@ function FileReview({ args }: { args: z.infer<typeof fileRead> }) {
 const fileBytes = z.string().regex(base64);
 const returnedFile = defineResultPreview(fileBytes, () => <Line>File contents returned</Line>);
 const noArguments = z.strictObject({});
-function noInput(label: string, result: ResultPreview): ActionPresentation {
+function noInput(result: ResultPreview): ActionPresentation {
   return {
-    ...grocyRequest(label, noArguments, () => null, result),
+    ...grocyRequest(noArguments, () => null, result),
     compactCardExpands: expandsForRejectedArguments(noArguments),
   };
 }
@@ -339,13 +348,11 @@ const changedTime = defineResultPreview(z.object({ changed_time: z.string().min(
 ));
 
 function acknowledged<S extends z.ZodType>(
-  label: string,
   schema: S,
   preview: (props: PreviewProps<z.infer<S>>) => ReactNode,
   message: string
 ): ActionPresentation {
   const presentation = grocyRequest(
-    label,
     schema,
     preview,
     defineResultPreview(z.null(), () => <Line>{message}</Line>)
@@ -353,11 +360,11 @@ function acknowledged<S extends z.ZodType>(
   return { ...presentation, details: { ...presentation.details, emptyResult: <Line>{message}</Line> } };
 }
 
-export const grocyEntityRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
+export const grocyEntityRenderers: readonly GrocyRenderer[] = [
   [
     "entities_create",
     {
-      ...grocyRequest("Create Grocy records", create, NewEntities, createdReceipt),
+      ...grocyRequest(create, NewEntities, createdReceipt),
       call: defineCallPreview(create, createResult, ({ args, result }) => (
         <Stack gap="sm">
           <NewEntities args={args} />
@@ -371,7 +378,6 @@ export const grocyEntityRenderers: ReadonlyMap<string, ActionPresentation> = new
     "entities_get",
     {
       ...grocyRequest(
-        "Fetch Grocy records by ID",
         get,
         ({ args }) => (
           <Line>
@@ -391,17 +397,11 @@ export const grocyEntityRenderers: ReadonlyMap<string, ActionPresentation> = new
   ],
   [
     "entities_list",
-    grocyRequest(
-      "List Grocy records by type",
-      list,
-      ({ args }) => <Line>{args.entity_types.map(entityName).join(", ")}</Line>,
-      entitiesReceipt
-    ),
+    grocyRequest(list, ({ args }) => <Line>{args.entity_types.map(entityName).join(", ")}</Line>, entitiesReceipt),
   ],
   [
     "entity_delete",
     acknowledged(
-      "Delete Grocy record",
       target,
       ({ args }) => <Line>Permanently delete {namedTarget(args.entity, args.objectId)}</Line>,
       "Record deleted"
@@ -410,7 +410,6 @@ export const grocyEntityRenderers: ReadonlyMap<string, ActionPresentation> = new
   [
     "entity_update",
     acknowledged(
-      "Update Grocy record",
       update,
       ({ args }) => (
         <Stack gap={4}>
@@ -424,7 +423,7 @@ export const grocyEntityRenderers: ReadonlyMap<string, ActionPresentation> = new
   [
     "file_get",
     {
-      ...grocyRequest("Read Grocy file", fileRead, FileReview, returnedFile),
+      ...grocyRequest(fileRead, FileReview, returnedFile),
       call: defineCallPreview(fileRead, fileBytes, ({ args, result }) => (
         <Stack gap={4}>
           <FileReview args={args} />
@@ -443,7 +442,6 @@ export const grocyEntityRenderers: ReadonlyMap<string, ActionPresentation> = new
   [
     "file_upload",
     acknowledged(
-      "Upload Grocy file",
       fileWrite,
       ({ args }) => (
         <Stack gap={4}>
@@ -454,6 +452,6 @@ export const grocyEntityRenderers: ReadonlyMap<string, ActionPresentation> = new
       "File uploaded"
     ),
   ],
-  ["get_current_user", noInput("View current Grocy user", currentUser)],
-  ["get_db_changed_time", noInput("View Grocy database last change", changedTime)],
-]);
+  ["get_current_user", noInput(currentUser)],
+  ["get_db_changed_time", noInput(changedTime)],
+];

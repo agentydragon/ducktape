@@ -18,7 +18,7 @@ function binding(name: string, subject: string, ownerUid: string | null, legacyO
     ownerReferences: ownerUid && legacyOwnerReference ? [{ kind: "Identity", name: subject, uid: ownerUid }] : [],
     spec: {
       subject: { identity: { name: subject, ...(subject === "fake-agent" ? { uid: ownerUid ?? "current" } : {}) } },
-      policySets: ["base"],
+      policySetRefs: [{ name: "base", uid: "base-uid" }],
     },
   });
 }
@@ -34,7 +34,10 @@ it("splits the bindings naming an identity into its own and those referencing it
     binding("other-agent", "other-agent", null),
     create(PolicyBindingSchema, {
       identity: { namespace: "policies", name: "account", uid: "uid-account" },
-      spec: { subject: { namespace: "policies", name: "fake-agent" }, policySets: ["base"] },
+      spec: {
+        subject: { namespace: "policies", name: "fake-agent" },
+        policySetRefs: [{ name: "base", uid: "base-uid" }],
+      },
     }),
   ]);
   expect(split.own.map((item) => item.identity?.name)).toEqual(["launch"]);
@@ -45,7 +48,7 @@ it("does not match bindings without a resolved subject UID to an incomplete Iden
   const incomplete = create(IdentitySchema, { identity: { namespace: "policies", name: "fake-agent", uid: "" } });
   const unresolved = create(PolicyBindingSchema, {
     identity: { namespace: "policies", name: "unresolved", uid: "uid-unresolved" },
-    spec: { subject: { identity: { name: "fake-agent" } }, policySets: ["base"] },
+    spec: { subject: { identity: { name: "fake-agent" } }, policySetRefs: [{ name: "base", uid: "base-uid" }] },
   });
   expect(identityBindings(incomplete, [unresolved])).toEqual({ own: [], referencing: [] });
 });

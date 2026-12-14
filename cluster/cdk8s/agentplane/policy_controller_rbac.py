@@ -68,15 +68,13 @@ class PolicyControllerRbac(Construct):
         RoleBinding(
             self, "role-binding", metadata=ApiObjectMetadata(name=NAME, namespace=namespace), role=role
         ).add_subjects(account)
-        # ManagedServiceAccounts' ServiceAccounts, created and pruned only in the accounts namespace.
         accounts_role = Role(
             self,
             "accounts-role",
             metadata=ApiObjectMetadata(name=f"{NAME}-accounts", namespace=accounts_namespace),
             rules=[
                 RolePolicyRule(
-                    resources=[as_api_resource(ApiResource.SERVICE_ACCOUNTS)],
-                    verbs=["create", "delete", "get", "list", "watch"],
+                    resources=[as_api_resource(ApiResource.SERVICE_ACCOUNTS)], verbs=["get", "list", "watch"]
                 )
             ],
         )

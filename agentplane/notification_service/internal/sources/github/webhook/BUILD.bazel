@@ -35,11 +35,25 @@ go_test(
         "//agentplane/notification_service/internal/sources/github/settings",
         "//agentplane/notification_service/internal/sources/github/state",
         "//agentplane/notification_service/internal/subscriptionstore",
+        "//agentplane/notification_service/internal/testlog",
         "//agentplane/notification_service/internal/transaction",
         "//agentplane/notification_service/internal/wakeup",
         "//agentplane/notification_service/migrations",
+        "//agentplane/testing/jsonassert",
+        "//agentplane/testing/listenertest",
         "//agentplane/testing/postgres",
         "//agentplane/testing/wakeups",
         "@com_github_google_uuid//:uuid",
+    ],
+)
+
+go_test(
+    name = "metrics_test",
+    srcs = ["metrics_test.go"],
+    embed = [":webhook"],
+    deps = [
+        "//agentplane/notification_service/internal/sources/github/settings",
+        "//agentplane/testing/metrics",
+        "@io_opentelemetry_go_otel_sdk_metric//metricdata",
     ],
 )

@@ -6,8 +6,7 @@ type Repository struct {
 	Name string
 }
 
-// HeadRevision is a commit that a subject has been seen at, in the repository holding it, which for a
-// pull request may be a fork.
+// HeadRevision pairs a subject's observed commit with the subscribed repository.
 type HeadRevision struct {
 	Repository Repository
 	SHA        string

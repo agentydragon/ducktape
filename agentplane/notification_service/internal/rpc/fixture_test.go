@@ -24,6 +24,7 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -227,11 +228,7 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	if _, err := db.ExecContext(t.Context(), `TRUNCATE subscription CASCADE`); err != nil {
 		t.Fatal(err)
 	}
-	hub, err := wakeups.Listen(t.Context(), integrationDatabase.URL, wakeup.WorkChannel, wakeup.SubscriptionChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { hub.Close() })
+	hub := testwakeups.NewHub(t, integrationDatabase.URL, wakeup.WorkChannel, wakeup.SubscriptionChannel)
 	// Identities live in this test's PolicyService only, so its workloads and the service's Identity reads share it.
 	policy := policyservice.New(t, testNamespace, peertls.NotificationsURI)
 	identityWorkload := newIdentityWorkload(t, policy, sandboxName)
@@ -263,6 +260,7 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	}
 	server.notifications = NewNotifications(options)
 	svidResolver := identityWorkload.SVIDResolver(t, []string{testNamespace}, identities)
+	var err error
 	server.methods, err = Methods(options, svidResolver)
 	if err != nil {
 		t.Fatal(err)

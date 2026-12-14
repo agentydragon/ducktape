@@ -28,7 +28,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/operator/testissuer"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -250,11 +249,7 @@ func serveWithPolicyOptions(t *testing.T, groups *catalog.Catalog, namespace pol
 	db := postgres.Open(t, dsn)
 	// The LISTEN connection is named so a test can drop it.
 	listening := postgres.URLWithApplicationName(t, dsn, updatesConnection)
-	updates, err := wakeups.Listen(t.Context(), listening.String(), store.UpdatesChannel, linkage.UpdatesChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { updates.Close() })
+	updates := testwakeups.NewHub(t, listening.String(), store.UpdatesChannel, linkage.UpdatesChannel)
 	s := &served{
 		store: store.New(db), db: db, issuer: testissuer.New(t), policy: namespace.name, namespace: namespace, index: index, databaseURL: dsn,
 	}
@@ -266,6 +261,7 @@ func serveWithPolicyOptions(t *testing.T, groups *catalog.Catalog, namespace pol
 	if err := linkage.Validate(configured, linkage.ClientMetadata{}); err != nil {
 		t.Fatal(err)
 	}
+	var err error
 	if s.linkages, err = linkage.New(db, configured, linkage.ClientMetadata{}); err != nil {
 		t.Fatal(err)
 	}

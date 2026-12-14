@@ -97,7 +97,7 @@ def decodeResolvedOwnership (j : Json) : Except PlacementError ResolvedOwnership
 
 /-- Check ownership against the actual entry and source-unit census. -/
 def resolvedOwnershipSpec (placement : ResolvedOwnership) (chunk entry : String) (unitCount : Nat) :
-    Except PlacementError Spec := do
+    Except PlacementError ModuleAssignment := do
   unless placement.chunk == chunk do
     field "chunk_id" (invalid "resolved placement chunk ID differs")
   let owners := placement.owners
@@ -107,7 +107,7 @@ def resolvedOwnershipSpec (placement : ResolvedOwnership) (chunk entry : String)
   PlacementError.lift (validateModulePaths names)
   unless names.Nodup do
     field "import_order" (invalid "duplicate module in resolved placement")
-  let mut groups : Std.HashMap String (List Selector) := {}
+  let mut groups : Std.HashMap String (List Nat) := {}
   unless placement.units.size == unitCount do
     field "units" (invalid "resolved placement unit count differs from source")
   let allowed := Std.HashSet.ofList owners
@@ -120,7 +120,7 @@ def resolvedOwnershipSpec (placement : ResolvedOwnership) (chunk entry : String)
         unless allowed.contains owner do
           field "units" <| index i <| field "owner" <| invalid s!"resolved owner {owner} absent from import priority"
         pure (owner ++ ".mjs")
-    groups := groups.insert dest (.stmt i :: groups.getD dest [])
+    groups := groups.insert dest (i :: groups.getD dest [])
   unless order.all groups.contains do
     field "import_order" (invalid "resolved import priority includes an owner with no units")
   return { entry, modules := names.map fun name => (name, (groups.getD name []).reverse), order }

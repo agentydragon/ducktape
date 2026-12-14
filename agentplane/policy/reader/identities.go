@@ -35,7 +35,9 @@ func followView(w *Watches, view *identitycache.Cache, replace *[]func([]auth.Id
 // replaceIdentities makes identities the live Identities.
 func (i *Index[R]) replaceIdentities(identities []auth.Identity, current bool) {
 	live := make(map[string]string, len(identities))
+	namesByUID := make(map[string]string, len(identities))
 	for _, identity := range identities {
+		namesByUID[identity.UID] = identity.Name
 		live[identity.Name] = identity.UID
 	}
 	i.mu.Lock()
@@ -46,6 +48,7 @@ func (i *Index[R]) replaceIdentities(identities []auth.Identity, current bool) {
 	i.identitiesStale = !current
 	if current {
 		i.identities = live
+		i.namesByUID = namesByUID
 	}
 	i.notifyChanged()
 }

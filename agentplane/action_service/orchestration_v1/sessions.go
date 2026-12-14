@@ -16,8 +16,6 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -45,13 +43,19 @@ func dispatchResult(response interface{ GetDispatch() *dispatcherpb.Dispatch }, 
 // the current UID too.
 func (e *Executor) requireSandbox(ctx context.Context, backend backendClients, ref contract.SandboxRef) (*environmentpb.EnvironmentDescriptor, error) {
 	environment, err := backend.environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
-		Target: &identitypb.EnvironmentTarget{Namespace: e.binding.Namespace, Name: ref.Name, Uid: string(ref.UID)},
+		Environment: &environmentpb.EnvironmentSelector{Uid: string(ref.UID)},
 	})
 	switch {
 	case err == nil:
-		return environment, nil
+		target := environment.GetTarget()
+		if target.GetUid() == string(ref.UID) && target.GetNamespace() == e.binding.Namespace && (ref.Name == "" || target.GetName() == ref.Name) {
+			return environment, nil
+		}
 	case status.Code(err) != codes.NotFound:
 		return nil, environmentError("reading the Sandbox", err)
+	}
+	if ref.Name == "" {
+		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_NOT_FOUND, "no Sandbox with UID %s exists", ref.UID)
 	}
 	// GetEnvironment does not tell a same-name replacement from no Sandbox at all.
 	replaced, err := e.anyEnvironmentFrom(ctx, backend.environment, func(environment *environmentpb.EnvironmentDescriptor) bool {
@@ -135,7 +139,7 @@ func (e *Executor) checkCommandPlacement(ctx context.Context, backend backendCli
 		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_READ_FAILED, "reading the Session Dispatcher: %v", err)
 	}
 	placement := sessionplacement.Target(session.GetSession().GetPlacement())
-	if placement.GetName() != ref.Name || placement.GetUid() != string(ref.UID) {
+	if ref.Name != "" && placement.GetName() != ref.Name || placement.GetUid() != string(ref.UID) {
 		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SESSION_NOT_FOUND, "Session does not belong to the approved Sandbox")
 	}
 	return nil

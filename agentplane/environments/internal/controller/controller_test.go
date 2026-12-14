@@ -215,6 +215,19 @@ func changeSpec(t *testing.T, r *Reconciler, change func(*sandboxapi.SandboxSpec
 	}
 }
 
+// recordLegacySpec bypasses current writer validation to model a historical row that predates exact Identity pins.
+func recordLegacySpec(t *testing.T, r *Reconciler, change func(*sandboxapi.SandboxSpec)) {
+	t.Helper()
+	sandbox := getSandbox(t, r)
+	change(&sandbox.Spec)
+	recordLegacySandbox(t, r, sandbox)
+}
+
+func recordLegacySandbox(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox) {
+	t.Helper()
+	recordstoretesting.Record(t, recordDatabases[r.Rows], sandbox)
+}
+
 func setRunning(t *testing.T, r *Reconciler, running bool) {
 	t.Helper()
 	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.Running = running })
@@ -991,6 +1004,39 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 }
 
 // Without the Sandbox CR its children carry no owner reference, so teardown finds them by the UID label alone.
+func TestTeardownPreservesReplacementsOfPinnedClaims(t *testing.T) {
+	r, c := newReconciler(t, true, workspaceTemplate("pod", templatespec.DirectoryTree))
+	reconcileOnce(t, r)
+	setRunning(t, r, false)
+	reconcileOnce(t, r)
+	reconcileOnce(t, r)
+
+	// Recreate both claims with their original names, labels and annotations.
+	claims := []*corev1.PersistentVolumeClaim{getPVC(t, c), getWorkspacePVC(t, c)}
+	for _, pvc := range claims {
+		if err := c.Delete(t.Context(), pvc); err != nil {
+			t.Fatal(err)
+		}
+		pvc.ResourceVersion = ""
+		pvc.UID += "-replacement"
+		if err := c.Create(t.Context(), pvc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deleteSandbox(t, r)
+	reconcileOnce(t, r)
+	reconcileOnce(t, r)
+	if _, err := r.Rows.Get(t.Context(), sandboxKey); !apierrors.IsNotFound(err) {
+		t.Fatalf("replacements blocked Sandbox deletion: %v", err)
+	}
+	for _, pvc := range claims {
+		got := getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKeyFromObject(pvc))
+		if got == nil || got.UID != pvc.UID || !got.DeletionTimestamp.IsZero() {
+			t.Errorf("teardown did not preserve replacement %s", pvc.Name)
+		}
+	}
+}
+
 func TestTeardownWaitsForEveryChildCarryingTheUIDLabel(t *testing.T) {
 	unowned := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
 		Namespace: namespace, Name: "test-unowned-claim", UID: "uid-test-unowned-claim", Finalizers: []string{"test.example/hold"},

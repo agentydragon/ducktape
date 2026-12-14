@@ -7,48 +7,11 @@ import { readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { acorn, eslintScope } from "../frontend/parser.mjs";
 import { parseModule, topLevelStatements } from "../frontend/scope_metadata.mjs";
+import { scopeFootprints, compareReads } from "./scope_footprints.mjs";
 import { statementShape } from "./statement_shape.mjs";
 
 const LOWER = resolve(process.env.LOWER ?? new URL("../.lake/build/bin/lower", import.meta.url).pathname);
 const files = process.argv.slice(2);
-const set = (a) => new Set(a);
-const missing = (need, have) => [...need].filter((x) => !have.has(x));
-
-/** Independent oracle from eslint-scope's resolved references and the JS model's unit boundaries. */
-function scopeFootprints(scopes, units) {
-  const find = (pos) => {
-    let lo = 0;
-    let hi = units.length - 1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      if (pos < units[mid].start) hi = mid - 1;
-      else if (pos >= units[mid].end) lo = mid + 1;
-      else return mid;
-    }
-    return -1;
-  };
-  const oracle = units.map(() => ({ free: new Set(), eager: new Set(), ambiguous: new Set() }));
-  for (const scope of scopes.scopes) {
-    for (const ref of scope.references) {
-      if (ref.init) continue;
-      const i = find(ref.identifier.start);
-      if (i < 0) continue;
-      const v = ref.resolved;
-      if (v && v.scope.type !== "global" && v.scope.type !== "module") continue;
-      let inFn = false;
-      let inInit = false;
-      for (let s = ref.from; s && s.type !== "module" && s.type !== "global"; s = s.upper) {
-        if (s.type === "function") inFn = true;
-        if (s.type === "class-field-initializer" || s.type === "class-static-block") inInit = true;
-      }
-      const name = ref.identifier.name;
-      oracle[i].free.add(name);
-      if (!inFn && !inInit) oracle[i].eager.add(name);
-      if (!inFn && inInit) oracle[i].ambiguous.add(name);
-    }
-  }
-  return oracle;
-}
 
 function closureSizes(fps) {
   const owners = new Map();
@@ -115,21 +78,17 @@ for (const file of files) {
     const { node } = unit;
     const src = unitSource(unit, parsed.code);
     const f = fps[i];
-    const lean = set([...f.rawEager, ...f.rawLazy]);
-    const { free, eager, ambiguous } = oracle[i];
-    const miss = missing(free, lean);
+    const { miss, missE, extra } = compareReads(oracle[i], f);
     if (miss.length) {
       unsound++;
       if (examples.length < 3)
         examples.push(`stmt ${i} (${node.type}): lean misses ${miss.slice(0, 4)} :: ${src.slice(0, 60)}`);
     }
-    const missE = missing(eager, set(f.rawEager)).filter((x) => !ambiguous.has(x));
     if (missE.length) {
       unsoundEager++;
       if (examples.length < 3)
         examples.push(`stmt ${i}: lean calls eager ${missE.slice(0, 4)} lazy :: ${src.slice(0, 60)}`);
     }
-    const extra = missing(lean, free);
     if (!miss.length && !extra.length) exact++;
     extraNames += extra.length;
     if (f.fallback.length) {
@@ -205,3 +164,4 @@ console.table(
     })
   )
 );
+if (rows.some((row) => row.unsound || row.unsoundEager)) throw new Error("missing free or eager reads");

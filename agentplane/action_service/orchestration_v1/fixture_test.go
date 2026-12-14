@@ -61,7 +61,7 @@ func TestMain(m *testing.M) {
 // PolicyService and Session Dispatcher it calls.
 type fixture struct {
 	namespace  string
-	caller     store.ServiceAccount
+	caller     store.IdentityCaller
 	dispatcher *recordingDispatcher
 	executor   *Executor
 	// records are the Sandboxes EnvironmentService launched.
@@ -101,8 +101,9 @@ func newFixture(t *testing.T) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	caller := identities.CreateIdentityAndWait(t, "test-caller")
 	return fixture{
-		namespace: namespace, caller: store.ServiceAccount{Namespace: namespace, Name: "test-caller"},
+		namespace: namespace, caller: store.IdentityCaller{Identity: store.Identity{Name: caller.Name, UID: caller.UID}},
 		dispatcher: dispatcher, executor: executor, records: records,
 		identities: identities, policy: policy,
 	}
@@ -153,11 +154,11 @@ func serve(t *testing.T, register func(*grpc.Server), serverOptions ...grpc.Serv
 
 // attempt runs one attempt at action as caller. Execute is attempt under worker.Hold, whose lease only the worker
 // makes.
-func (f fixture) attempt(t *testing.T, caller store.ServiceAccount, action, arguments string) executortest.Attempt {
+func (f fixture) attempt(t *testing.T, caller store.Caller, action, arguments string) executortest.Attempt {
 	t.Helper()
 	outcome, err := f.executor.attempt(t.Context(), store.ExecutionRequest{
 		RequestID: uuid.New(), Action: store.ActionIdentity{Group: f.executor.group, Name: action},
-		Arguments: json.RawMessage(arguments), Caller: store.ServiceAccountCaller{Account: caller},
+		Arguments: json.RawMessage(arguments), Caller: caller,
 	})
 	return executortest.Attempt{T: t, Outcome: outcome, Err: err}
 }

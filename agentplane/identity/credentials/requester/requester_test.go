@@ -79,15 +79,25 @@ func issue(t *testing.T, record *workloadapi.WorkloadCredential, id string, acce
 }
 
 const (
-	firstID   = "0123456789abcdef0123456789abcdef"
-	secondID  = "fedcba9876543210fedcba9876543210"
-	firstPod  = types.UID("11111111-1111-4111-8111-111111111111")
-	secondPod = types.UID("22222222-2222-4222-8222-222222222222")
+	firstID         = "0123456789abcdef0123456789abcdef"
+	secondID        = "fedcba9876543210fedcba9876543210"
+	testIdentityUID = types.UID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+	firstPod        = types.UID("11111111-1111-4111-8111-111111111111")
+	secondPod       = types.UID("22222222-2222-4222-8222-222222222222")
 )
+
+func TestARequestRequiresAnIdentityUID(t *testing.T) {
+	requester := newRequester()
+	request := Request{Owner: owner("test-missing-identity-uid", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), Subject: Identity{Name: "test-agent"}}
+	if _, err := requester.Ensure(t.Context(), request); err == nil {
+		t.Fatal("a name-only Identity subject was accepted")
+	}
+	requireGone(t, request.Owner.Name)
+}
 
 func TestARequestIsPendingUntilIssuedForItsCurrentSpec(t *testing.T) {
 	requester := newRequester()
-	request := Request{Owner: owner("test-lifecycle", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), Subject: Identity{Name: "test-agent"}}
+	request := Request{Owner: owner("test-lifecycle", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), Subject: Identity{Name: "test-agent", UID: testIdentityUID}}
 	if credential := ensure(t, requester, request); credential != (Pending{Reason: "Requested", Message: "WorkloadCredential test-requests/test-lifecycle is waiting for issuance"}) {
 		t.Fatalf("first Ensure = %+v", credential)
 	}
@@ -138,7 +148,7 @@ func TestARequestIsPendingUntilIssuedForItsCurrentSpec(t *testing.T) {
 
 func TestAnEarlierOwnersRecordIsReplacedAndAForeignOneKept(t *testing.T) {
 	requester := newRequester()
-	earlier := Request{Owner: owner("test-reused", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"), Subject: Identity{Name: "test-agent"}}
+	earlier := Request{Owner: owner("test-reused", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"), Subject: Identity{Name: "test-agent", UID: testIdentityUID}}
 	ensure(t, requester, earlier)
 	later := earlier
 	later.Owner = owner("test-reused", "cccccccc-cccc-4ccc-8ccc-cccccccccccc")
@@ -152,7 +162,7 @@ func TestAnEarlierOwnersRecordIsReplacedAndAForeignOneKept(t *testing.T) {
 
 	foreign := Request{
 		Owner:   Owner{Namespace: testNamespace, Name: "test-reused", Holder: Unowned{Labels: map[string]string{"test.example/owner-uid": "foreign"}}},
-		Subject: Identity{Name: "test-agent"},
+		Subject: Identity{Name: "test-agent", UID: testIdentityUID},
 	}
 	if credential, ok := ensure(t, requester, foreign).(Pending); !ok || credential.Reason != "RecordConflict" {
 		t.Fatalf("another holder's record = %+v", credential)
@@ -214,7 +224,7 @@ func TestAnUnownedRecordIsKnownByItsLabels(t *testing.T) {
 // A Sandbox's record is not an unowned owner's, even with its labels, nor the Sandbox's any more.
 func TestASandboxRecordIsNotAnUnownedOnes(t *testing.T) {
 	requester := newRequester()
-	held := Request{Owner: owner("test-held", "dddddddd-dddd-4ddd-8ddd-dddddddddddd"), Subject: Identity{Name: "test-agent"}}
+	held := Request{Owner: owner("test-held", "dddddddd-dddd-4ddd-8ddd-dddddddddddd"), Subject: Identity{Name: "test-agent", UID: testIdentityUID}}
 	ensure(t, requester, held)
 	existing := record(t, "test-held")
 	labels := map[string]string{"test.example/owner-uid": "first"}
@@ -222,7 +232,7 @@ func TestASandboxRecordIsNotAnUnownedOnes(t *testing.T) {
 	if err := stored.Update(t.Context(), existing); err != nil {
 		t.Fatal(err)
 	}
-	unowned := Request{Owner: Owner{Namespace: testNamespace, Name: "test-held", Holder: Unowned{Labels: labels}}, Subject: Identity{Name: "test-agent"}}
+	unowned := Request{Owner: Owner{Namespace: testNamespace, Name: "test-held", Holder: Unowned{Labels: labels}}, Subject: Identity{Name: "test-agent", UID: testIdentityUID}}
 	for name, request := range map[string]Request{"unowned": unowned, "Sandbox": held} {
 		if credential, ok := ensure(t, requester, request).(Pending); !ok || credential.Reason != "RecordConflict" {
 			t.Errorf("%s: a record with both holders' labels = %+v, want RecordConflict", name, credential)

@@ -37,9 +37,9 @@ the approval gateway for any MCP-capable LLM product, exposed externally through
   client of them. Its static browser shell has a separate [frontend image](app/frontend/serving/README.md).
 
 A future SSH proxy for access to machines could use [sshpiper](https://github.com/tg123/sshpiper)
-and its [Pipe CRD](https://github.com/tg123/sshpiper/blob/v1.6.1/plugin/kubernetes/crd.yaml).
-The cluster is configured to retain that CRD through a [non-pruning Flux Kustomization](../cluster/cdk8s/sshpiper_crds/flux_kustomizations.py);
-this does not imply an SSH proxy is currently deployed.
+and its [Pipe CRD](https://github.com/tg123/sshpiper/blob/v1.6.2/plugin/kubernetes/crd.yaml).
+The cluster is configured to retain that CRD through a [non-pruning Flux Kustomization](../cluster/cdk8s/flux_sources.py).
+The CRD can outlive individual proxy deployments. Check for Pipe resources cluster-wide before removing it.
 
 The opt-in [Sampler](sampler/README.md) keeps sampling, JavaScript
 and continuation in a separate service and database; the Sandbox supplies only its executor.

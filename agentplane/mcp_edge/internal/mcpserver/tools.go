@@ -1,9 +1,7 @@
 package mcpserver
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -199,30 +197,8 @@ func (t *tools) getActionGroup(ctx context.Context, input getActionGroupInput) (
 }
 
 type getActionPolicyInput struct {
-	Target        policyTarget `json:"target"`
-	IncludeFields []string     `json:"include_fields"`
-}
-
-// policyTarget is "self", or a named ServiceAccount.
-type policyTarget struct {
-	account *identitypb.ServiceAccount
-}
-
-func (t *policyTarget) UnmarshalJSON(data []byte) error {
-	if bytes.Equal(data, []byte(`"self"`)) {
-		return nil
-	}
-	var named struct {
-		ServiceAccount struct {
-			Namespace string `json:"namespace"`
-			Name      string `json:"name"`
-		} `json:"service_account"`
-	}
-	if err := json.Unmarshal(data, &named); err != nil {
-		return err
-	}
-	t.account = &identitypb.ServiceAccount{Namespace: named.ServiceAccount.Namespace, Name: named.ServiceAccount.Name}
-	return nil
+	Target        string   `json:"target"`
+	IncludeFields []string `json:"include_fields"`
 }
 
 type requestActionInput struct {
@@ -357,9 +333,21 @@ func (t *tools) getAction(ctx context.Context, input getActionInput) (*mcp.CallT
 }
 
 func (t *tools) getActionPolicy(ctx context.Context, input getActionPolicyInput) (*mcp.CallToolResult, error) {
-	response, err := t.core.GetActionPolicy(ctx, &pb.GetActionPolicyRequest{Subject: input.Target.account})
+	request := &pb.GetActionPolicyRequest{}
+	if input.Target != "" && input.Target != "self" {
+		id, err := uuid.Parse(input.Target)
+		if err != nil || id == uuid.Nil || id.String() != input.Target {
+			return nil, toolError("target must be self or a canonical Identity UID")
+		}
+		request.IdentitySelector = &identitypb.IdentitySelector{Uid: input.Target}
+	}
+	response, err := t.core.GetActionPolicy(ctx, request)
 	if err != nil {
 		return nil, err
+	}
+	// Older Action services ignore unknown selectors and default to self.
+	if selected := request.GetIdentitySelector(); selected != nil && response.GetActionPolicy().GetIdentity().GetUid() != selected.GetUid() {
+		return nil, toolError("Action Service did not confirm the selected Identity")
 	}
 	d := &viewDecoder{}
 	view := d.policyView(response.GetActionPolicy(), input.IncludeFields)

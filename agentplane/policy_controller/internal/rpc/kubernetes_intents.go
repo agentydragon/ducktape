@@ -43,7 +43,7 @@ func newKubernetesIntent[T, Spec any, O intentObject[T]](s *Service, name string
 	if err := decodeSpec(wire, desired); err != nil {
 		return nil, err
 	}
-	if err := validateKubernetesIntent(name, desired); err != nil {
+	if err := validateKubernetesIntent(desired); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -67,6 +67,10 @@ func removeKubernetesIntent[T any, O intentObject[T]](ctx context.Context, s *Se
 	if s.policies == nil {
 		return errPolicyDatabaseRequired
 	}
+	name, err := s.recordName(ctx, kind, name, uid)
+	if err != nil {
+		return err
+	}
 	if err := checkedPolicyName(name); err != nil {
 		return err
 	}
@@ -89,11 +93,6 @@ func removeKubernetesIntent[T any, O intentObject[T]](ctx context.Context, s *Se
 		if object.GetDeletionTimestamp() != nil {
 			return nil
 		}
-		if kind == identitystore.Account {
-			if err := tx.RemoveAccountUse(object); err != nil {
-				return err
-			}
-		}
 		now := metav1.Now()
 		object.SetDeletionTimestamp(&now)
 		record.Object, err = json.Marshal(object)
@@ -106,8 +105,6 @@ func removeKubernetesIntent[T any, O intentObject[T]](ctx context.Context, s *Se
 
 func kubernetesExpiry(spec any) *metav1.Time {
 	switch spec := spec.(type) {
-	case *policyapi.ManagedServiceAccountSpec:
-		return spec.ExpiresAt
 	case *policyapi.ServiceAccountGrantSpec:
 		return spec.ExpiresAt
 	default:
@@ -115,18 +112,13 @@ func kubernetesExpiry(spec any) *metav1.Time {
 	}
 }
 
-func validateKubernetesIntent(name string, spec any) error {
+func validateKubernetesIntent(spec any) error {
 	validName := func(s string) bool { return checkedPolicyName(s) == nil }
 	validNamespace := func(s string) bool { return len(validation.IsDNS1123Label(s)) == 0 }
 	switch spec := spec.(type) {
-	case *policyapi.ManagedServiceAccountSpec:
-		// The generated EgressCredential and PolicySet both add this prefix.
-		if !validName("k8s-account-" + name) {
-			return status.Error(codes.InvalidArgument, "account name is too long for its use objects")
-		}
 	case *policyapi.ServiceAccountGrantSpec:
-		if !validName(spec.ServiceAccount.Name) || !validNamespace(spec.ServiceAccount.Namespace) || len(spec.RoleSets) == 0 ||
-			slices.ContainsFunc(spec.RoleSets, func(name string) bool { return !validName(name) }) {
+		if !validName(spec.ServiceAccount.Name) || !validNamespace(spec.ServiceAccount.Namespace) || len(spec.RoleSetRefs) == 0 ||
+			slices.ContainsFunc(spec.RoleSetRefs, func(ref policyapi.SetReference) bool { return !validName(ref.Name) }) {
 			return status.Error(codes.InvalidArgument, "grant must name a ServiceAccount and at least one role set")
 		}
 	case *policyapi.KubernetesRoleSetSpec:
@@ -160,70 +152,6 @@ func removalRequestedAt(deletion *metav1.Time) *timestamppb.Timestamp {
 		return nil
 	}
 	return timestamppb.New(deletion.Time)
-}
-
-func accountRecordMessage(record identitystore.PolicyRecord) (*policypb.ManagedServiceAccount, error) {
-	var object policyapi.ManagedServiceAccount
-	if err := record.Decode(&object); err != nil {
-		return nil, err
-	}
-	spec, err := resourceproto.Encode(object.Spec, &resourcepb.ManagedServiceAccountSpec{})
-	if err != nil {
-		return nil, err
-	}
-	wire, err := resourceproto.Encode(object.Status, &resourcepb.ManagedServiceAccountStatus{})
-	if err != nil {
-		return nil, err
-	}
-	return &policypb.ManagedServiceAccount{
-		Identity: identity(object.ObjectMeta), Spec: spec, RemovalRequestedAt: removalRequestedAt(object.DeletionTimestamp),
-		Generation: object.Generation, Conditions: wire.Conditions, ServiceAccount: wire.ServiceAccount,
-	}, nil
-}
-
-func (s *Service) GetManagedServiceAccount(ctx context.Context, request *policypb.GetManagedServiceAccountRequest) (*policypb.GetManagedServiceAccountResponse, error) {
-	record, err := s.readPolicy(ctx, identitystore.Account, request.GetName(), request.GetCreateIdempotencyKey())
-	if err != nil {
-		return nil, policyError(ctx, err)
-	}
-	out, err := accountRecordMessage(record)
-	return &policypb.GetManagedServiceAccountResponse{Record: out}, policyError(ctx, err)
-}
-
-func (s *Service) CreateManagedServiceAccount(ctx context.Context, request *policypb.CreateManagedServiceAccountRequest) (*policypb.CreateManagedServiceAccountResponse, error) {
-	object, err := newKubernetesIntent[policyapi.ManagedServiceAccount](s, request.GetName(), request.GetSpec(), func(object *policyapi.ManagedServiceAccount) *policyapi.ManagedServiceAccountSpec {
-		return &object.Spec
-	})
-	if err != nil {
-		return nil, err
-	}
-	record, err := createPolicy(ctx, s, identitystore.Account, object, request.GetSpec(), request.GetIdempotencyKey())
-	if err != nil {
-		return nil, err
-	}
-	out, err := accountRecordMessage(record)
-	return &policypb.CreateManagedServiceAccountResponse{Record: out}, policyError(ctx, err)
-}
-
-func (s *Service) UpdateManagedServiceAccount(ctx context.Context, request *policypb.UpdateManagedServiceAccountRequest) (*policypb.UpdateManagedServiceAccountResponse, error) {
-	spec := func(object *policyapi.ManagedServiceAccount) *policyapi.ManagedServiceAccountSpec {
-		return &object.Spec
-	}
-	desired, err := newKubernetesIntent[policyapi.ManagedServiceAccount](s, request.GetName(), request.GetSpec(), spec)
-	if err != nil {
-		return nil, err
-	}
-	record, err := editKubernetesIntent(ctx, s, identitystore.Account, request.GetRecordUid(), desired, spec)
-	if err != nil {
-		return nil, err
-	}
-	out, err := accountRecordMessage(record)
-	return &policypb.UpdateManagedServiceAccountResponse{Record: out}, policyError(ctx, err)
-}
-
-func (s *Service) DeleteManagedServiceAccount(ctx context.Context, request *policypb.DeleteManagedServiceAccountRequest) (*policypb.DeleteManagedServiceAccountResponse, error) {
-	err := removeKubernetesIntent[policyapi.ManagedServiceAccount](ctx, s, identitystore.Account, request.GetName(), request.GetRecordUid())
-	return &policypb.DeleteManagedServiceAccountResponse{}, err
 }
 
 func grantRecordMessage(record identitystore.PolicyRecord) (*policypb.ServiceAccountGrant, error) {
@@ -269,7 +197,11 @@ func (s *Service) CreateServiceAccountGrant(ctx context.Context, request *policy
 
 func (s *Service) UpdateServiceAccountGrant(ctx context.Context, request *policypb.UpdateServiceAccountGrantRequest) (*policypb.UpdateServiceAccountGrantResponse, error) {
 	spec := func(object *policyapi.ServiceAccountGrant) *policyapi.ServiceAccountGrantSpec { return &object.Spec }
-	desired, err := newKubernetesIntent[policyapi.ServiceAccountGrant](s, request.GetName(), request.GetSpec(), spec)
+	name, err := s.recordName(ctx, identitystore.Grant, request.GetName(), request.GetRecordUid())
+	if err != nil {
+		return nil, err
+	}
+	desired, err := newKubernetesIntent[policyapi.ServiceAccountGrant](s, name, request.GetSpec(), spec)
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +256,11 @@ func (s *Service) CreateKubernetesRoleSet(ctx context.Context, request *policypb
 
 func (s *Service) UpdateKubernetesRoleSet(ctx context.Context, request *policypb.UpdateKubernetesRoleSetRequest) (*policypb.UpdateKubernetesRoleSetResponse, error) {
 	spec := func(object *policyapi.KubernetesRoleSet) *policyapi.KubernetesRoleSetSpec { return &object.Spec }
-	desired, err := newKubernetesIntent[policyapi.KubernetesRoleSet](s, request.GetName(), request.GetSpec(), spec)
+	name, err := s.recordName(ctx, identitystore.RoleSet, request.GetName(), request.GetRecordUid())
+	if err != nil {
+		return nil, err
+	}
+	desired, err := newKubernetesIntent[policyapi.KubernetesRoleSet](s, name, request.GetSpec(), spec)
 	if err != nil {
 		return nil, err
 	}

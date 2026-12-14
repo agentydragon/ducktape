@@ -144,6 +144,9 @@ flowchart LR
     sampler -.->|optional Action tools: service mTLS and Session delegation, gRPC| actions
     sampler -->|Executor gRPC via environments:8082, sampler SVID mTLS| sandboxctl
     sampler -->|mTLS sampler SVID + typed Session delegation: journal push| hs
+    cleanup[Manual HTTP body cleanup Job] -->|sampler SVID mTLS for read-only handoff| hs
+    cleanup -->|monitor reads replication and archive statistics| primary[(PostgreSQL primary)]
+    cleanup -->|monitor queries disk capacity over HTTP| mimir[Mimir gateway]
     sampler -->|Responses HTTPS: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
     sampler -->|direct Anthropic Messages API| anthropic
     notif -->|Workload credential resolution: Notifications SVID mTLS| policy
@@ -454,9 +457,15 @@ flowchart LR
     runtime -->|direct Executor calls| execution
     execution -->|loopback gRPC or Codex WebSocket| executor
     sampler -->|mTLS sampler SVID + typed Session delegation: acknowledged journal outbox| history
+    cleanup[Manual HTTP body cleanup Job] -->|sampler SVID mTLS for read-only handoff| history
+    cleanup -->|monitor reads replication and archive statistics| primary[(PostgreSQL primary)]
+    cleanup -->|monitor queries disk capacity over HTTP| mimir[Mimir gateway]
     sampler -->|Responses HTTPS: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
     sampler -->|Anthropic Messages API| anthropic
 ```
+
+The [bulk cleanup Job](../httpbody/maintenance/README.md) runs only on operator request.
+Its monitor uses a separate database login. The serving processes do not query Mimir.
 
 The App measures Sampler and History journal storage every five minutes. The System page reads
 the last successful measurement for each store from the App cache.

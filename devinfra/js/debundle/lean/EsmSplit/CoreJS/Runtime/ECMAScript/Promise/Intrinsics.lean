@@ -28,7 +28,7 @@ def Promise.prototype (objectPrototype : Addr) : Obj :=
 
 /-- Modeled Promises start pending and inherit from the realm's Promise prototype. -/
 def Promise.pendingObject (prototype : Addr) : Obj :=
-  { proto := some prototype, props := [], promise := some .pending }
+  { proto := some prototype, props := [], kind := .promise (.pending []) }
 
 end CoreJS
 

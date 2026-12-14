@@ -31,7 +31,7 @@ from agentplane.system_tests.scenarios.session import (
     submit_exact_input,
     wait_for_execution_progress,
     wait_for_folded_turn,
-    wait_for_turn_status,
+    wait_for_history_fold,
 )
 from agentplane.testing.codex_model import CodexModel
 from agentplane.testing.scripted_model import ModelRequest, ShellCall, Text, ToolOutput
@@ -168,7 +168,7 @@ async def _wait_for_executor_dispatch_after(
             if not event.HasField("boundary_record"):
                 continue
             boundary = event.boundary_record
-            if boundary.fragment_count != 1:
+            if boundary.boundary not in {"javascript", "tool", "executor"} or boundary.fragment_count != 1:
                 continue
             payload = json.loads(boundary.payload)
             if boundary.boundary == "javascript" and boundary.direction == "send":
@@ -272,7 +272,7 @@ async def _wait_for_failed_proxy_resume(
                 if not event.HasField("boundary_record"):
                     continue
                 boundary = event.boundary_record
-                if boundary.fragment_count != 1:
+                if boundary.boundary not in {"cell", "executor"} or boundary.fragment_count != 1:
                     continue
                 payload = json.loads(boundary.payload)
                 if boundary.boundary == "cell" and boundary.direction == "result":
@@ -300,21 +300,12 @@ async def _wait_for_failed_proxy_resume(
 
 async def _wait_for_active_history_through(deployed: CentralStack, session_id: str, cursor: int) -> int:
     """Require user-facing History to project the failed resume before the Runtime proxy returns."""
-    async with asyncio.timeout(10):
-        while True:
-            try:
-                summary = await deployed.history.get_session_summary(session_id)
-            except ServiceError as error:
-                if error.code != grpc.StatusCode.NOT_FOUND:
-                    raise
-            else:
-                if summary.folded_through >= cursor:
-                    assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE, summary
-                    entities = await read_thread_entities(deployed, session_id)
-                    (view,) = [entity.view_state for entity in entities.entities if entity.HasField("view_state")]
-                    assert view.operational.status == history_service_pb2.THREAD_FEED_STATUS_ACTIVE, view
-                    return summary.folded_through
-            await asyncio.sleep(0.1)
+    summary = await wait_for_history_fold(deployed, session_id, cursor, timeout_s=10)
+    assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE, summary
+    entities = await read_thread_entities(deployed, session_id)
+    (view,) = [entity.view_state for entity in entities.entities if entity.HasField("view_state")]
+    assert view.operational.status == history_service_pb2.THREAD_FEED_STATUS_ACTIVE, view
+    return summary.folded_through
 
 
 async def _wait_for_cell_result_in_history(
@@ -515,11 +506,31 @@ def _gateway_process_read_cell(*, process_handle: str, expected_output: str | No
     return source
 
 
+async def _check_next_input(
+    deployed: CentralStack, model: CodexModel, session_id: str, first_command: str, *, after: str, turn_timeout_s: float
+) -> str:
+    """Require both turns to settle once and leave History ready for more input."""
+    await wait_for_folded_turn(deployed, session_id, first_command, turn_timeout_s=turn_timeout_s)
+    await assert_projected_ready_for_input(deployed, session_id)
+
+    second_command = str(uuid4())
+    prompt = f"Confirm this Session accepts input after {after}."
+    await submit_exact_input(deployed, session_id, command_id=second_command, text=prompt)
+    request = await asyncio.wait_for(model.request(), timeout=30)
+    assert request.native.client_metadata.session_id == session_id
+    assert any(prompt in text for text in request.user_texts), request.user_texts
+    await model.reply(request, Text(f"The next input completed after {after}."))
+    await wait_for_folded_turn(deployed, session_id, second_command, turn_timeout_s=turn_timeout_s)
+    await assert_projected_ready_for_input(deployed, session_id)
+    await assert_single_command_settlement(deployed, session_id, first_command, second_command)
+    return second_command
+
+
 async def gateway_roll_keeps_live_central_read_and_turn(
     cluster: Cluster, scripted: ScriptedUpstream, executor: Executor
 ) -> None:
     """A real Gateway outage interrupts process/read, then the same call and turn finish."""
-    session_id, first_command, second_command = str(uuid4()), str(uuid4()), str(uuid4())
+    session_id, first_command = str(uuid4()), str(uuid4())
     async with central_stack(cluster, template=executor.template) as deployed:
         model, request = await start_codex_turn(
             deployed,
@@ -583,18 +594,9 @@ async def gateway_roll_keeps_live_central_read_and_turn(
         marker_text = _code_mode_shell_stdout(marker_output)
         assert marker_text == "once\n", f"the executor mutation was replayed or lost: {marker_text}"
         await model.reply(request, Text("The running process finished after the Gateway recovered; marker: once."))
-        await wait_for_turn_status(deployed, session_id, first_command, event_pb2.TURN_STATUS_COMPLETED)
-        await wait_for_folded_turn(deployed, session_id, first_command)
-        await assert_projected_ready_for_input(deployed, session_id)
-        await submit_exact_input(
-            deployed, session_id, command_id=second_command, text="Confirm the Session still accepts another input."
+        second_command = await _check_next_input(
+            deployed, model, session_id, first_command, after="the Gateway roll", turn_timeout_s=60
         )
-        request = await asyncio.wait_for(model.request(), timeout=30)
-        assert any("Confirm the Session still accepts" in text for text in request.user_texts)
-        await model.reply(request, Text("The same Session accepted the next input."))
-        await wait_for_turn_status(deployed, session_id, second_command, event_pb2.TURN_STATUS_COMPLETED)
-        await wait_for_folded_turn(deployed, session_id, second_command)
-        await assert_projected_ready_for_input(deployed, session_id)
         snapshot = await get_sampler_session(deployed, session_id)
         assert not snapshot.blocked
         entities = await read_thread_entities(deployed, session_id)
@@ -718,7 +720,6 @@ async def deployed_history_endpoint_recovers_after_roll(
             deployed, scripted, session_id, cwd=executor.cwd, command_id=command_id, text="Create retained History."
         )
         await model.reply(request, Text("Retained before the History rollout."))
-        await wait_for_turn_status(deployed, session_id, command_id, event_pb2.TURN_STATUS_COMPLETED)
         await wait_for_folded_turn(deployed, session_id, command_id)
         await _check_deployed_history_endpoint_recovery(cluster, deployed, session_id)
 
@@ -748,8 +749,8 @@ async def _wait_for_action_policy_readiness(cluster: Cluster) -> None:
 async def gateway_crash_settles_live_central_read_and_accepts_next_input(
     cluster: Cluster, scripted: ScriptedUpstream, executor: Executor, crictl_command: tuple[str, ...]
 ) -> None:
-    """A killed Gateway leaves its Lease held; the active read still settles truthfully."""
-    session_id, first_command, second_command = str(uuid4()), str(uuid4()), str(uuid4())
+    """The active read settles truthfully after an abrupt Runtime proxy crash."""
+    session_id, first_command = str(uuid4()), str(uuid4())
     async with central_stack(cluster, template=executor.template) as deployed:
         model, request = await start_codex_turn(
             deployed,
@@ -796,20 +797,9 @@ async def gateway_crash_settles_live_central_read_and_accepts_next_input(
         (marker_output,) = [output for output in request.tool_outputs if output.call_id == "verify-crash-once"]
         assert _code_mode_shell_stdout(marker_output) == "once\n", marker_output
         await model.reply(request, Text("The Gateway crash did not repeat the process mutation."))
-        await wait_for_folded_turn(deployed, session_id, first_command)
-        await assert_projected_ready_for_input(deployed, session_id)
-        await submit_exact_input(
-            deployed,
-            session_id,
-            command_id=second_command,
-            text="Confirm this Session accepts input after the Gateway crash.",
+        await _check_next_input(
+            deployed, model, session_id, first_command, after="the Gateway crash", turn_timeout_s=10
         )
-        request = await asyncio.wait_for(model.request(), timeout=30)
-        assert any("after the Gateway crash" in text for text in request.user_texts)
-        await model.reply(request, Text("The next input completed after the Gateway crash."))
-        await wait_for_folded_turn(deployed, session_id, second_command)
-        await assert_projected_ready_for_input(deployed, session_id)
-        await assert_single_command_settlement(deployed, session_id, first_command, second_command)
 
 
 async def _assert_budget_probe_not_dispatched(
@@ -842,7 +832,7 @@ async def gateway_retry_exhaustion_reports_unknown_and_accepts_next_input(
     cluster: Cluster, scripted: ScriptedUpstream, executor: Executor
 ) -> None:
     """An outage beyond the resume budget settles the read without blocking History or input."""
-    session_id, first_command, second_command = str(uuid4()), str(uuid4()), str(uuid4())
+    session_id, first_command = str(uuid4()), str(uuid4())
     async with central_stack(cluster, template=executor.template) as deployed:
         model, request = await start_codex_turn(
             deployed,
@@ -933,27 +923,14 @@ async def gateway_retry_exhaustion_reports_unknown_and_accepts_next_input(
         if not lost_native_session:
             await _wait_for_native_session(deployed, session_id, probe_cursor, native_session_id, expect="resume")
         await model.reply(request, Text("The uncertain read did not replay the process mutation."))
-        await wait_for_folded_turn(deployed, session_id, first_command)
-        await assert_projected_ready_for_input(deployed, session_id)
-        await submit_exact_input(
-            deployed,
-            session_id,
-            command_id=second_command,
-            text="Confirm this Session accepts input after retry exhaustion.",
-        )
-        request = await asyncio.wait_for(model.request(), timeout=30)
-        assert any("after retry exhaustion" in text for text in request.user_texts)
-        await model.reply(request, Text("The next input completed after retry exhaustion."))
-        await wait_for_folded_turn(deployed, session_id, second_command)
-        await assert_projected_ready_for_input(deployed, session_id)
-        await assert_single_command_settlement(deployed, session_id, first_command, second_command)
+        await _check_next_input(deployed, model, session_id, first_command, after="retry exhaustion", turn_timeout_s=10)
 
 
 async def gateway_outage_restarts_exec_server_then_notifies_model(
     cluster: Cluster, scripted: ScriptedUpstream, executor: Executor
 ) -> None:
     """An in-flight read loses its native server during Gateway outage and the model sees the loss."""
-    session_id, first_command, second_command = str(uuid4()), str(uuid4()), str(uuid4())
+    session_id, first_command = str(uuid4()), str(uuid4())
     async with central_stack(cluster, template=executor.template) as deployed:
         model, request = await start_codex_turn(
             deployed,
@@ -1019,21 +996,9 @@ async def gateway_outage_restarts_exec_server_then_notifies_model(
                     break
                 await asyncio.sleep(0.1)
         await model.reply(request, Text("The new executor continued without replaying the old operation."))
-        await wait_for_turn_status(deployed, session_id, first_command, event_pb2.TURN_STATUS_COMPLETED)
-        await wait_for_folded_turn(deployed, session_id, first_command)
-        await assert_projected_ready_for_input(deployed, session_id)
-        await submit_exact_input(
-            deployed,
-            session_id,
-            command_id=second_command,
-            text="Confirm the replacement executor left this Session able to accept another input.",
+        await _check_next_input(
+            deployed, model, session_id, first_command, after="executor replacement", turn_timeout_s=60
         )
-        request = await asyncio.wait_for(model.request(), timeout=30)
-        assert any("Confirm the replacement executor" in text for text in request.user_texts)
-        await model.reply(request, Text("The replacement executor Session accepted the next input."))
-        await wait_for_turn_status(deployed, session_id, second_command, event_pb2.TURN_STATUS_COMPLETED)
-        await wait_for_folded_turn(deployed, session_id, second_command)
-        await assert_projected_ready_for_input(deployed, session_id)
         (undeclared_outputs_dir() / "central-sampler-gateway-native-loss.json").write_text(
             json.dumps(
                 {

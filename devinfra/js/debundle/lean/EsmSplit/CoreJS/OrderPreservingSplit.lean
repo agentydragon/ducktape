@@ -25,7 +25,7 @@ def initializedValue : Expr → Bool
   | _ => true
 
 def supportedUnit : Stmt → Bool
-  | .funDecl (.mk _ .normal false [] [.ret value]) => simpleValue value
+  | .funDecl (.mk _ .normal false [] [.ret value] _) => simpleValue value
   | .decl .const _ (.call (.var _) []) => true
   | .decl .const _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
   | .decl .let_ _ value =>
@@ -34,7 +34,7 @@ def supportedUnit : Stmt → Bool
 
 /-- Planner reads and definitions for one executable row, with the public
 names attached to its declaration. -/
-def summarizeStmt (exports : List (Name × Name)) (stmt : Stmt) : EsmSplit.Stmt :=
+def summarizeStmt (exports : List (Name × Name)) (stmt : Stmt) : EsmSplit.UnitSummary :=
   let defs := stmt.bindings.map Prod.fst
   { src := "", defs, eager := stmt.free.filter fun name => !defs.contains name,
     exports := (exports.filter fun (_, binding) => defs.contains binding).map fun (name, binding) =>
@@ -42,19 +42,19 @@ def summarizeStmt (exports : List (Name × Name)) (stmt : Stmt) : EsmSplit.Stmt 
     effect := true }
 
 /-- The source-derived bundle used by the checked constructor. -/
-def summarize (source : Program) : EsmSplit.Bundle :=
+def summarize (source : Program) : EsmSplit.UnitSummaries :=
   match source.modules with
   | [m] => m.body.map fun (_, stmt) => summarizeStmt m.exports stmt
   | _ => []
 
-def placementOf (bundle : EsmSplit.Bundle) (spec : EsmSplit.Spec) : List UnitPlacement :=
-  (spec.picked bundle).flatMap fun (owner, units) => units.map (·, owner)
+def placementOf (bundle : EsmSplit.UnitSummaries) (spec : EsmSplit.ModuleAssignment) : List UnitPlacement :=
+  (spec.picked bundle.length).flatMap fun (owner, units) => units.map (·, owner)
 
 /-- Resolve selectors against source units to obtain the requested owners. -/
-def requestedPlacement (source : Program) (spec : EsmSplit.Spec) : List UnitPlacement :=
+def requestedPlacement (source : Program) (spec : EsmSplit.ModuleAssignment) : List UnitPlacement :=
   placementOf (summarize source) spec
 
-def Sound (source : Program) (spec : EsmSplit.Spec) (requested : Guarantee) (output : Program) :
+def Sound (source : Program) (spec : EsmSplit.ModuleAssignment) (requested : Guarantee) (output : Program) :
     Prop :=
   Places (requestedPlacement source spec) source output ∧
     SameExports source output ∧ ScheduleEquivalent requested (fun _ => True) source output
@@ -68,10 +68,10 @@ def sourceStatements (source : Program) : List Stmt :=
 
 /-- The layout used to construct the program is also available to an artifact
 writer. The guarantee is tied to the CoreJS program. -/
-structure Construction (source : Program) (spec : EsmSplit.Spec) (requested : Guarantee)
-    (makePlan : EsmSplit.Bundle → EsmSplit.Plan := (EsmSplit.mkPlan · spec)) where
-  bundle : EsmSplit.Bundle
-  plan : EsmSplit.Plan
+structure Construction (source : Program) (spec : EsmSplit.ModuleAssignment) (requested : Guarantee)
+    (makePlan : EsmSplit.UnitSummaries → EsmSplit.ModulePlan := (EsmSplit.mkPlan · spec)) where
+  bundle : EsmSplit.UnitSummaries
+  plan : EsmSplit.ModulePlan
   program : Program
   sound : Sound source spec requested program
   footprints : FootprintsOfSyntax (sourceStatements source) bundle
@@ -80,7 +80,7 @@ structure Construction (source : Program) (spec : EsmSplit.Spec) (requested : Gu
 
 /-- Check the source and plan, then construct the sole candidate. Successful
 results carry the requested guarantee for every CoreJS world. -/
-def checkedSplit (source : Program) (spec : EsmSplit.Spec) (requested : Guarantee) :
+def checkedSplit (source : Program) (spec : EsmSplit.ModuleAssignment) (requested : Guarantee) :
     Except String (Construction source spec requested) := do
   unless !spec.privateEntryBody && (spec.sequential || spec.order.isEmpty) do
     throw

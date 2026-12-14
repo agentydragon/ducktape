@@ -116,7 +116,15 @@ func (s *Store) Create(ctx context.Context, name, description string, keyed *Key
 
 // Get returns the live Identity named name, or ErrNotFound.
 func (s *Store) Get(ctx context.Context, name string) (Record, error) {
-	record, err := scanRecord(s.db.QueryRowContext(ctx, `SELECT `+recordColumns+` FROM identity WHERE name = $1 AND deleted_at IS NULL`, name))
+	return liveRecord(s.db.QueryRowContext(ctx, `SELECT `+recordColumns+` FROM identity WHERE name = $1 AND deleted_at IS NULL`, name))
+}
+
+func (s *Store) GetByUID(ctx context.Context, uid uuid.UUID) (Record, error) {
+	return liveRecord(s.db.QueryRowContext(ctx, `SELECT `+recordColumns+` FROM identity WHERE uid = $1 AND deleted_at IS NULL`, uid))
+}
+
+func liveRecord(row scanner) (Record, error) {
+	record, err := scanRecord(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Record{}, ErrNotFound
 	}
@@ -197,7 +205,7 @@ type Snapshot struct {
 // Snapshot reads the record set in one consistent read, and the deletion revisions of the incarnations in held.
 func (s *Store) Snapshot(ctx context.Context, held []uuid.UUID) (Snapshot, error) {
 	var snapshot Snapshot
-	err := postgres.ReadTransaction(ctx, s.db, sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}, func(tx *sql.Tx) error {
+	err := postgres.ReadTransaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		if err := tx.QueryRowContext(ctx, `SELECT revision FROM identity_revision`).Scan(&snapshot.Revision); err != nil {
 			return fmt.Errorf("read Identity revision: %w", err)
 		}

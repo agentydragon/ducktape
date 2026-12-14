@@ -14,7 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/google/uuid"
 )
 
@@ -116,7 +115,7 @@ func TestIssueAndPullRequestSubjectsAreKeptApart(t *testing.T) {
 func TestDefaultFiltersMatchBySubjectLinkOrByCommit(t *testing.T) {
 	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
-	g.addRevisions(t, sub.Subject, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA})
+	g.addRevision(t, sub.Subject, commitA)
 
 	g.deliver(t, "check_run", withAction("created"), atCommit(commitA), labelled("check run not completed"))
 	g.deliver(t, "check_run", withAction("completed"), atCommit(commitA), labelled("check run"))
@@ -146,7 +145,7 @@ func TestWorkflowJobsMatchByCommitAndAction(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			g := newGitHubFixture(t)
 			sub := g.follow(t, g.source(subject, githubmodel.EventFilter{Event: githubmodel.EventWorkflowJob, Actions: []string{"completed"}}), "follow")
-			g.addRevisions(t, sub.Subject, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA})
+			g.addRevision(t, sub.Subject, commitA)
 
 			g.deliver(t, "workflow_job", withAction("in_progress"), atCommit(commitA), labelled("in progress"))
 			g.deliver(t, "workflow_job", withAction("completed"), atCommit(commitB), labelled("another commit"))
@@ -166,7 +165,7 @@ func TestBranchFollowsItsActivityAndCommitFollowsOnlyItsCI(t *testing.T) {
 			sub := g.follow(t, g.source(subject), "follow")
 			if name == "commit" {
 				// A fixed commit is the revision its refresh records.
-				g.addRevisions(t, sub.Subject, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA})
+				g.addRevision(t, sub.Subject, commitA)
 			}
 
 			g.deliver(t, "push", onBranch("devel"), atCommit(commitA), labelled("push"))
@@ -202,7 +201,7 @@ func TestACommitSeenLaterBringsInTheDeliveriesThatWaitedForIt(t *testing.T) {
 				// The check run before the subscription is no replay when the commit turns out to be the subject's.
 				g.deliver(t, "check_run", withAction("completed"), atCommit(commitB), labelled("before the subscription"))
 				sub := g.follow(t, g.source(subject), "follow")
-				g.addRevisions(t, sub.Subject, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA})
+				g.addRevision(t, sub.Subject, commitA)
 				if ciFirst {
 					g.deliver(t, "check_run", withAction("completed"), atCommit(commitB), labelled("check run of the new commit"))
 				} else {
@@ -367,38 +366,17 @@ func TestMatchingPagesAndLongRevisionHistoryAreNotCapped(t *testing.T) {
 	}
 }
 
-func TestADeliveryOfAForkNeedsTheForksGrant(t *testing.T) {
+func TestPRMatchesOnlyBaseCIWithAccessToBothRepositories(t *testing.T) {
 	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
-	forkRepository := g.fork(1000)
-	const forkInstallation, strangerInstallation = 22, 33
-	fork := g.grant(t, g.installation+forkInstallation, forkRepository)
-	g.deliver(t, "pull_request", withAction("synchronize"), onPullRequest(7), atCommit(commitB), inFork(forkRepository.ID, forkRepository.Name), labelled("fork head"))
-	forkCheck := func(installation int64, label string) {
-		g.deliver(t, "check_run", withAction("completed"), inRepository(forkRepository.ID, forkRepository.Name), atCommit(commitB),
-			inInstallation(installation), labelled(label))
-	}
-	forkCheck(g.installation+forkInstallation, "fork check")
-	// The same commit in an unrelated installation is never admitted.
-	forkCheck(g.installation+strangerInstallation, "stranger check")
+	fork := g.fork(1000)
+	grant := g.grant(t, g.installation+1, fork)
+	g.validate(t, grant)
 
-	// The installation has no access to the fork yet: its deliveries are not owed.
-	lease, err := g.state.Acquire(t.Context(), fork)
-	if err != nil || lease == nil {
-		t.Fatalf("lease = %v, %v", lease, err)
-	}
-	if _, err := g.state.Fail(t.Context(), *lease, model.FailureAccessDenied, "not installed", 10*time.Minute); err != nil {
-		t.Fatal(err)
-	}
+	g.deliver(t, "pull_request", withAction("synchronize"), onPullRequest(7), atCommit(commitB), labelled("fork head"))
+	g.deliver(t, "check_run", withAction("completed"), inRepository(fork.ID, fork.Name), atCommit(commitB),
+		inInstallation(grant.InstallationID), labelled("fork check"))
+	g.deliver(t, "check_run", withAction("completed"), atCommit(commitB), labelled("base check"))
 	g.reconcileAll(t, sub)
-	g.requireDelivered(t, "fork head")
-
-	// Once it has, they are, and a webhook wakes the source to take them.
-	postgres.Exec(t, g.db, `
-		UPDATE github_repository_access SET error = NULL, error_kind = NULL, error_since = NULL, error_observed_at = NULL,
-			next_attempt = NULL WHERE app_id = $1 AND repository_id = $2`, g.app, forkRepository.ID)
-	g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("comment"))
-	g.reconcileAll(t, sub)
-
-	g.requireDelivered(t, "fork head", "fork check", "comment")
+	g.requireDelivered(t, "fork head", "base check")
 }

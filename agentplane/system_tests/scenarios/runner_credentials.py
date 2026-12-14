@@ -40,15 +40,7 @@ async def _open_agent(
     harness: session_pb2.Harness,
     model_name: str,
 ) -> Agent:
-    agent = await Agent.create(
-        client,
-        dispatcher,
-        sandbox=view.target.name,
-        sandbox_uid=view.target.uid,
-        identity_name=view.identity_name,
-        harness=harness,
-        model=model_name,
-    )
+    agent = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=model_name)
     await client.wait_for_thread_feed(agent.thread_id, timeout_s=REQUEST_SECONDS)
     return agent
 

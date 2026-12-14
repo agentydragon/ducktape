@@ -67,7 +67,7 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 				Identity: identity,
 				Proof: store.IdentityServiceDelegation{
 					ActorSPIFFEID: peertls.ActionsURI,
-					Action:        store.ActionCorrelation{RequestID: "fake-action-request", ExecutionID: "fake-action-execution"},
+					Action:        store.ActionCorrelation{RequestID: uuid.NewString(), ExecutionID: uuid.NewString()},
 				},
 			}
 			if _, err := createSessionForCaller(queueStore, ctx, sessionID, sandbox.Name, sandbox.GetUid(), spec, nil,

@@ -1,5 +1,6 @@
 import type { PolicyBinding, PolicySet } from "../../../policy/v1/policy_service_pb";
 import type { BindingStateKind } from "../ui/status_mark";
+import { matchesPolicySetReference } from "./metadata";
 
 export interface BindingState {
   kind: BindingStateKind;
@@ -22,24 +23,47 @@ export function matchesPolicySetVersion(
 /** Conditions belong to policy readers, and only apply to the binding generation they observed. */
 export function bindingState(binding: PolicyBinding, sets: ReadonlyMap<string, PolicySet>): BindingState {
   const conditions = binding.status?.conditions ?? [];
+  const references = binding.spec?.policySetRefs ?? [];
   const diagnostics = binding.egressDiagnostics;
   const egressNotes = diagnostics
     ? diagnostics.resolvedSets
         .filter((entry) => {
-          const set = sets.get(entry.identity?.name ?? "");
-          return entry.ruleIndices.length > 0 && matchesPolicySetVersion(entry, set);
+          const name = entry.identity?.name ?? "";
+          const set = sets.get(name);
+          return (
+            entry.ruleIndices.length > 0 &&
+            references.some((reference) => reference.name === name && reference.uid === entry.identity?.uid) &&
+            matchesPolicySetVersion(entry, set)
+          );
         })
         .map((set) => `PolicySet ${set.identity?.name}: ${set.ruleIndices.length} egress rules resolve`)
     : ["Egress catalog diagnostics unavailable"];
+  const missingSets = diagnostics
+    ? diagnostics.missingSets.filter(
+        (name) => references.some((reference) => reference.name === name) && !sets.has(name)
+      )
+    : references.filter((reference) => !sets.has(reference.name)).map((reference) => reference.name);
   const refusals = [
+    ...(references.length === 0 ? ["PolicyBinding has no pinned PolicySet references"] : []),
+    ...references.flatMap((reference) => {
+      if (!reference.name) return ["PolicyBinding has an empty PolicySet reference"];
+      const set = sets.get(reference.name);
+      if (!reference.uid) return [`PolicySet ${reference.name} reference has no UID`];
+      if (set && !matchesPolicySetReference(reference, set)) {
+        return [`PolicySet ${reference.name} was recreated; explicitly rebind the current PolicySet UID`];
+      }
+      return [];
+    }),
+    ...missingSets.map((name) => `PolicySet ${name} is missing`),
     ...(
-      diagnostics?.missingSets.filter((name) => !sets.has(name)) ??
-      (binding.spec?.policySets ?? []).filter((name) => !sets.has(name))
-    ).map((name) => `PolicySet ${name} is missing`),
-    ...(
-      diagnostics?.invalidSets.filter((entry) =>
-        matchesPolicySetVersion(entry, sets.get(entry.identity?.name ?? ""))
-      ) ?? []
+      diagnostics?.invalidSets.filter((entry) => {
+        const name = entry.identity?.name ?? "";
+        const set = sets.get(name);
+        return (
+          references.some((reference) => reference.name === name && reference.uid === entry.identity?.uid) &&
+          matchesPolicySetVersion(entry, set)
+        );
+      }) ?? []
     ).map((set) => `PolicySet ${set.identity?.name}: ${set.reason}`),
     ...conditions
       .filter((condition) => condition.status === "False" && condition.observedGeneration === binding.generation)
@@ -50,21 +74,29 @@ export function bindingState(binding: PolicyBinding, sets: ReadonlyMap<string, P
   const waiting = [
     ...(!diagnostics && conditions.length === 0 ? ["No current binding diagnostics"] : []),
     ...(diagnostics
-      ? (binding.spec?.policySets ?? [])
-          .filter((name) => {
+      ? references
+          .filter((reference) => {
+            const { name } = reference;
             const set = sets.get(name);
+            if (!reference.uid) return false;
+            if (!set) return !diagnostics.missingSets.includes(name);
+            if (!matchesPolicySetReference(reference, set)) return false;
             return (
-              (!set && !diagnostics.missingSets.includes(name)) ||
-              (set &&
-                !diagnostics.resolvedSets.some(
-                  (entry) => entry.identity?.name === name && matchesPolicySetVersion(entry, set)
-                ) &&
-                !diagnostics.invalidSets.some(
-                  (entry) => entry.identity?.name === name && matchesPolicySetVersion(entry, set)
-                ))
+              !diagnostics.resolvedSets.some(
+                (entry) =>
+                  entry.identity?.name === name &&
+                  entry.identity?.uid === reference.uid &&
+                  matchesPolicySetVersion(entry, set)
+              ) &&
+              !diagnostics.invalidSets.some(
+                (entry) =>
+                  entry.identity?.name === name &&
+                  entry.identity?.uid === reference.uid &&
+                  matchesPolicySetVersion(entry, set)
+              )
             );
           })
-          .map((name) => `PolicySet ${name}: egress resolution unavailable for this version`)
+          .map(({ name }) => `PolicySet ${name}: egress resolution unavailable for this version`)
       : []),
     ...conditions.flatMap((condition) =>
       condition.status === "Unknown"

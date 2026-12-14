@@ -5,7 +5,6 @@ import (
 	"log/slog"
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -33,7 +32,7 @@ func (s *Service) sandbox(ctx context.Context, namespace, name, uid string) (liv
 		return liveSandbox{}, errSandboxEvidenceUnavailable
 	}
 	descriptor, err := s.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
-		Target: &identitypb.EnvironmentTarget{Namespace: namespace, Name: name, Uid: uid},
+		Environment: &environmentpb.EnvironmentSelector{Uid: uid},
 	})
 	if status.Code(err) == codes.NotFound {
 		return liveSandbox{}, errSandboxNotFound
@@ -44,6 +43,10 @@ func (s *Service) sandbox(ctx context.Context, namespace, name, uid string) (liv
 		}
 		slog.ErrorContext(ctx, "PolicyService Environment read failed", "error", err)
 		return liveSandbox{}, status.Error(codes.Unavailable, "Sandbox is unavailable")
+	}
+	target := descriptor.GetTarget()
+	if uid == "" || target.GetUid() != uid || target.GetNamespace() != namespace || target.GetName() != name {
+		return liveSandbox{}, errSandboxNotFound
 	}
 	return liveSandbox{
 		identity: descriptor.GetIdentityName(),

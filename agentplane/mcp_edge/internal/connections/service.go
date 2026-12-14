@@ -97,19 +97,21 @@ func displayName(name string) (string, error) {
 	return trimmed, nil
 }
 
-func parseIdentity(field string, identity *identitypb.Identity) (auth.Identity, error) {
-	if identity.GetName() == "" || identity.GetUid() == "" {
-		return auth.Identity{}, invalid("%s must set both name and UID", field)
+func parseIdentity(field string, identity *identitypb.Identity, selector *identitypb.IdentitySelector) (auth.Identity, error) {
+	if selector != nil {
+		if identity != nil {
+			return auth.Identity{}, invalid("set only one %s selector", field)
+		}
+		identity = &identitypb.Identity{Uid: selector.GetUid()}
+	}
+	if identity.GetUid() == "" {
+		return auth.Identity{}, invalid("%s must set a UID", field)
 	}
 	return auth.Identity{Name: identity.GetName(), UID: identity.GetUid()}, nil
 }
 
 func identityRef(identity auth.Identity) *identitypb.Identity {
 	return &identitypb.Identity{Name: identity.Name, Uid: identity.UID}
-}
-
-func serviceAccount(account auth.Account) *identitypb.ServiceAccount {
-	return &identitypb.ServiceAccount{Namespace: account.Namespace, Name: account.Name}
 }
 
 func timestamp(t *time.Time) *timestamppb.Timestamp {
@@ -148,9 +150,6 @@ func connectionView(c connection) (*pb.Connection, error) {
 			Issuer: g.issuer, ClientId: g.clientID, Status: grantStatus,
 			CreatedAt:   timestamppb.New(g.createdAt),
 			ActivatedAt: timestamp(g.activatedAt), RevokedAt: timestamp(g.revokedAt),
-		}
-		if g.caller != nil {
-			apiGrant.Caller = serviceAccount(*g.caller)
 		}
 		if g.identity != nil {
 			apiGrant.Identity = identityRef(*g.identity)
@@ -243,7 +242,7 @@ func (s *Service) RebindConnection(ctx context.Context, request *pb.RebindConnec
 	if err := checkVersion("expected_version", request.GetExpectedVersion()); err != nil {
 		return nil, err
 	}
-	identity, err := parseIdentity("identity", request.GetIdentity())
+	identity, err := parseIdentity("identity", request.GetIdentity(), request.GetIdentitySelector())
 	if err != nil {
 		return nil, err
 	}
@@ -290,7 +289,7 @@ func parseDecision(request *pb.DecideConnectionEnrollmentRequest) (decision, err
 	case *pb.DecideConnectionEnrollmentRequest_Deny:
 		return d, nil
 	case *pb.DecideConnectionEnrollmentRequest_Allow:
-		identity, err := parseIdentity("allow.identity", choice.Allow.GetIdentity())
+		identity, err := parseIdentity("allow.identity", choice.Allow.GetIdentity(), choice.Allow.GetIdentitySelector())
 		if err != nil {
 			return decision{}, err
 		}

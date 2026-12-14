@@ -196,3 +196,13 @@ func decode(object []byte, version, templateUID, identityName, identityUID strin
 	}
 	return &sandbox, nil
 }
+
+// NameByUID resolves a live record. Callers must still check the UID at use.
+func (s *Store) NameByUID(ctx context.Context, namespace, uid string) (string, error) {
+	var name string
+	err := s.db.QueryRowContext(ctx, `SELECT name FROM sandbox_record WHERE namespace = $1 AND uid = $2`, namespace, uid).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", apierrors.NewNotFound(sandboxResource, uid)
+	}
+	return name, err
+}

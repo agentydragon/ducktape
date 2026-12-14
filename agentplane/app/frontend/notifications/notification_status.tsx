@@ -91,6 +91,11 @@ function sourceLabel(source: Source | undefined): string {
       return "Unknown source";
   }
 }
+function isPullRequestSubscription(subscription: Subscription): boolean {
+  const subject =
+    subscription.source?.provider.case === "github" ? subscription.source.provider.value.subject : undefined;
+  return subject?.subject.case === "pullRequest";
+}
 function subscriptionLabel(sub: Subscription): string {
   if (sub.cancelled) return "cancelled";
   if (sub.expired) return "expired";
@@ -368,6 +373,12 @@ function InboxDetails({
               <SharedRefresh label="Shared commit statuses" state={sub.github.commitStatuses} />
             )}
             {sub.github?.reviews && <SharedRefresh label="Shared reviews" state={sub.github.reviews} />}
+            {isPullRequestSubscription(sub) && sub.github?.issueComments && (
+              <SharedRefresh label="Shared conversation comments" state={sub.github.issueComments} />
+            )}
+            {isPullRequestSubscription(sub) && sub.github?.reviewComments && (
+              <SharedRefresh label="Shared inline review comments" state={sub.github.reviewComments} />
+            )}
             {sub.error && (
               <Text c="red" size="sm">
                 Source: {sub.error}
