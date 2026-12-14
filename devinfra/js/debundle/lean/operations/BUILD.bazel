@@ -3035,6 +3035,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.RecursiveSource.call_frame",
         "EsmSplit.Approaches.Operations.RecursiveSource.call_le",
+        "EsmSplit.Approaches.Operations.RecursiveSource.call_return",
         "EsmSplit.Approaches.Operations.RecursiveSource.call_stock",
         "EsmSplit.Approaches.Operations.RecursiveSource.site_frame",
         "EsmSplit.Approaches.Operations.RecursiveSource.intrinsic",
