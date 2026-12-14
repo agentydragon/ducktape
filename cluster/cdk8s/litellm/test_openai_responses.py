@@ -1,4 +1,4 @@
-"""HTTP contract for the direct OpenAI route through the pinned LiteLLM proxy."""
+"""HTTP contract for the direct OpenAI and ChatGPT subscription routes through the pinned LiteLLM proxy."""
 
 import copy
 import json
@@ -17,14 +17,20 @@ from cluster.cdk8s.litellm.config import main_proxy_config
 from testing.asgi import serve_app_in_loop
 
 
-async def test_direct_openai_responses_preserves_tool_continuation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("model_name", "key"),
+    [
+        ("openai/oai-responses/gpt-6-luna", "OPENAI_API_KEY"),
+        ("chatgpt-sub/oai-responses/gpt-6-luna", "CLIPROXY_CLIENT_KEY"),
+    ],
+)
+async def test_openai_responses_preserves_tool_continuation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model_name: str, key: str
 ) -> None:
-    model_name = "openai/oai-responses/gpt-6-luna"
     entry = copy.deepcopy(next(e for e in main_proxy_config()["model_list"] if e["model_name"] == model_name))
     assert entry["litellm_params"]["model"] == "openai/gpt-6-luna"
     assert entry["model_info"]["mode"] == "responses"
-    assert entry["litellm_params"]["api_key"] == "os.environ/OPENAI_API_KEY"
+    assert entry["litellm_params"]["api_key"] == f"os.environ/{key}"
 
     upstream = FastAPI()
     requests: list[tuple[str, str | None, dict[str, Any]]] = []
@@ -175,6 +181,7 @@ async def test_direct_openai_responses_preserves_tool_continuation(
                     **headers,
                     "x-openai-internal-codex-responses-lite": "true",
                     "x-codex-beta-features": "remote_compaction_v2",
+                    "x-codex-exclude": "tools,usage.attribution",
                 },
                 json={
                     "model": model_name,
@@ -205,6 +212,7 @@ async def test_direct_openai_responses_preserves_tool_continuation(
             ], lines
             assert stream_events[1]["item"]["encrypted_content"] == "opaque-test"
             assert stream_events[2]["response"]["output"][0]["encrypted_content"] == "opaque-test"
+            assert stream_events[2]["response"]["usage"]["total_tokens"] == 9
 
     assert len(requests) == 3
     assert [path for path, _, _ in requests] == ["/v1/responses"] * 3
@@ -221,6 +229,8 @@ async def test_direct_openai_responses_preserves_tool_continuation(
     assert second_input[1] == {"type": "function_call_output", "call_id": "call_test", "output": "Maple is a tree."}
     assert request_headers[2]["x-openai-internal-codex-responses-lite"] == "true"
     assert request_headers[2]["x-codex-beta-features"] == "remote_compaction_v2"
+    assert "x-codex-exclude" not in request_headers[0]
+    assert request_headers[2]["x-codex-exclude"] == "tools,usage.attribution"
     compact_body = requests[2][2]
     assert compact_body["model"] == "gpt-6-luna"
     assert compact_body["input"] == compaction_input

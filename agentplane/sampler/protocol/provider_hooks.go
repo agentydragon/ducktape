@@ -2,6 +2,8 @@ package protocol
 
 // ProviderHooks connects durable provider evidence to runtime progress policy.
 type ProviderHooks struct {
+	// ExtraHeaders are the validated public headers pinned to this provider request.
+	ExtraHeaders    map[string]string
 	BatchEvents     int
 	ReadBufferBytes int
 	// OmitHTTPBodyCapture disables raw HTTP response body evidence. Parsed provider records,

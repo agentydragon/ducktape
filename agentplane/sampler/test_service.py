@@ -442,6 +442,35 @@ async def test_reasoning_summaries_are_requested_and_reach_history(
     assert summaries == ["Weighing the answer."]
 
 
+async def test_extra_headers_reach_provider_and_request_inspection(
+    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path
+) -> None:
+    extra = {"x-codex-exclude": "tools,usage.attribution", "provider-option": "a b"}
+    config.models["test-model"].extra_headers = extra
+    async with service(config) as stub:
+        request = create_request(tmp_path)
+        await stub.harness_host.CreateSession(request, timeout=10)
+        await submit_input(stub, session_id=request.session_id, command_id="headers", text="Reply briefly.")
+        async with await endpoint.next() as exchange:
+            headers = {name.lower(): value for name, value in exchange.headers.items()}
+            assert extra.items() <= headers.items()
+            assert headers["x-openai-internal-codex-responses-lite"] == "true"
+            assert exchange.request.body["input"][0]["tools"]
+            [intent] = await store.intents()
+            metadata = await assert_provider_request(
+                stub,
+                sampler_admin_pb2.ReadProviderRequestRequest(session_id=request.session_id, request_id=intent.id),
+                exchange.request.body,
+            )
+            assert dict(metadata.headers) == {
+                "content-type": "application/json",
+                "x-openai-internal-codex-responses-lite": "true",
+                **extra,
+            }
+            await exchange.send(*response_stream([Message("Done.")], model="test-model").events)
+        assert (await turn_completed(stub, request.session_id, "headers")).status == event_pb2.TURN_STATUS_COMPLETED
+
+
 async def test_restart_abandons_cut_provider_request_and_resamples(
     endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path
 ) -> None:
@@ -462,10 +491,12 @@ async def test_restart_abandons_cut_provider_request_and_resamples(
             assert intents[0].result is None
             intent_id = intents[0].id
             await active.aclose()
+    config.models["test-model"].extra_headers = {"x-codex-exclude": "tools,usage.attribution"}
     async with service(config) as stub:
         # The successor abandons the cut request without committing its stream and samples
         # again; the abandoned request itself is never re-sent.
         async with await endpoint.next() as exchange:
+            assert exchange.headers["X-Codex-Exclude"] == "tools,usage.attribution"
             await exchange.send(*response_stream([Message("resampled")], model="test-model").events)
         terminal = await turn_completed(stub, SESSION_ID, "lost")
         assert terminal.status == event_pb2.TURN_STATUS_COMPLETED
@@ -1252,6 +1283,7 @@ async def test_json_exec_runs_shell_resumes_and_recovers(
                 assert properties[name]["minimum"] == 0
             assert properties["terminate"]["type"] == "boolean"
             headers = {name.lower(): value for name, value in exchange.headers.items()}
+            assert "x-codex-exclude" not in headers
             if dialect == "lite":
                 assert body["reasoning"]["context"] == "all_turns"
                 assert headers["x-openai-internal-codex-responses-lite"] == "true"

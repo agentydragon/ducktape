@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"strings"
 
@@ -96,6 +97,13 @@ func ProviderRequestProjectionMatches(config samplersettings.ModelConfig, reques
 	return request != nil && providerrequest.ProjectionFor(config) == request.ProjectionKey
 }
 
+func (r *ProviderRequest) allHeaders() map[string]string {
+	headers := make(map[string]string, len(r.Headers)+len(r.ExtraHeaders))
+	maps.Copy(headers, r.ExtraHeaders)
+	maps.Copy(headers, r.Headers)
+	return headers
+}
+
 // ProviderRequestHeadersWithoutAuthentication returns provider request headers safe to expose
 // through the request-inspection RPC and dispatch event.
 func ProviderRequestHeadersWithoutAuthentication(headers map[string]string) map[string]string {
@@ -127,7 +135,7 @@ func ProviderRequestIntent(kind PendingIntentKind, connection samplersettings.Co
 	}
 	request := IntentPayload{Kind: kind, ProviderRequest: &ProviderRequest{
 		API: config.API, Connection: config.Connection, ProviderModel: config.ProviderModel, Method: http.MethodPost,
-		URL: strings.TrimRight(connection.BaseURL, "/") + path, Headers: headers,
+		URL: strings.TrimRight(connection.BaseURL, "/") + path, Headers: headers, ExtraHeaders: config.ExtraHeaders,
 	}}
 	if kind == PendingIntentCompaction {
 		request.ProjectionKey = providerrequest.ProjectionFor(config)

@@ -223,12 +223,15 @@ type IntentPayload struct {
 // ProviderRequest records a provider call before dispatch. Authentication is deliberately absent:
 // it is committed in the same transaction as the pending intent, before any upstream request.
 type ProviderRequest struct {
-	API             protocol.APIStyle `json:"api"`
-	Connection      string            `json:"connection"`
-	ProviderModel   string            `json:"provider_model"`
-	Method          string            `json:"method"`
-	URL             string            `json:"url"`
-	Headers         map[string]string `json:"headers"`
+	API           protocol.APIStyle `json:"api"`
+	Connection    string            `json:"connection"`
+	ProviderModel string            `json:"provider_model"`
+	Method        string            `json:"method"`
+	URL           string            `json:"url"`
+	Headers       map[string]string `json:"headers"`
+	// Keep optional headers separate so recovery can verify the adapter's protocol
+	// headers and replay the original options across a settings change.
+	ExtraHeaders    map[string]string `json:"extra_headers,omitempty"`
 	ContextID       string            `json:"context_id,omitempty"`
 	ProfileID       content.ContentID `json:"profile_id"`
 	SourceContextID string            `json:"source_context_id,omitempty"`
@@ -449,5 +452,5 @@ func (request IntentPayload) dispatchEvidence(id string) any {
 		return request
 	}
 	body := request.ProviderRequest
-	return map[string]any{"kind": request.Kind, "request_id": id, "api": body.API, "connection": body.Connection, "provider_model": body.ProviderModel, "method": body.Method, "url": body.URL, "headers": ProviderRequestHeadersWithoutAuthentication(body.Headers)}
+	return map[string]any{"kind": request.Kind, "request_id": id, "api": body.API, "connection": body.Connection, "provider_model": body.ProviderModel, "method": body.Method, "url": body.URL, "headers": ProviderRequestHeadersWithoutAuthentication(body.allHeaders())}
 }

@@ -1,5 +1,6 @@
 """Typed JSON configuration schema for the central sampler Go service."""
 
+import re
 from ipaddress import ip_address
 from pathlib import Path
 from typing import ClassVar, Literal, Self
@@ -202,6 +203,11 @@ class ModelConfig(BaseModel):
 
     connection: str
     provider_model: str
+    extra_headers: dict[str, str] = Field(
+        default_factory=dict,
+        exclude_if=lambda headers: not headers,
+        description="Public HTTP request headers retained in provider evidence. Never put credentials here.",
+    )
     response_header_timeout_seconds: int | None = Field(default=None, gt=0, le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS)
     auto_compact_tokens: int | None = Field(default=None, gt=0)
     api: Literal["responses", "anthropic_messages", "chat_completions"]
@@ -212,6 +218,51 @@ class ModelConfig(BaseModel):
     reasoning_efforts: set[str] = Field(min_length=1)
 
     _serialize_reasoning_efforts = field_serializer("reasoning_efforts", return_type=list[str])(sorted)
+
+    @field_validator("extra_headers")
+    @classmethod
+    def validate_extra_headers(cls, headers: dict[str, str]) -> dict[str, str]:
+        # Keep in sync with ValidateExtraHeaders in internal/settings/model.go.
+        reserved = {
+            "authorization",
+            "proxy-authorization",
+            "cookie",
+            "x-api-key",
+            "api-key",
+            "x-auth-token",
+            "x-access-token",
+            "host",
+            "connection",
+            "proxy-connection",
+            "keep-alive",
+            "upgrade",
+            "te",
+            "trailer",
+            "transfer-encoding",
+            "content-type",
+            "content-length",
+            "content-encoding",
+            "accept-encoding",
+            "expect",
+            "forwarded",
+            "traceparent",
+            "tracestate",
+            "baggage",
+            "anthropic-version",
+            "anthropic-beta",
+            "x-openai-internal-codex-responses-lite",
+            "x-codex-beta-features",
+        }
+        for name, value in headers.items():
+            if (
+                not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name)
+                or name in reserved
+                or name.startswith(("x-agentplane-", "agentplane-", "x-litellm-", "x-forwarded-"))
+            ):
+                raise ValueError("expected a lowercase, non-reserved provider header name")
+            if not re.fullmatch(r"[ -~]+", value) or value.strip() != value:
+                raise ValueError("expected a nonempty printable ASCII value without surrounding whitespace")
+        return headers
 
     @model_validator(mode="after")
     def check_api_settings(self) -> Self:
