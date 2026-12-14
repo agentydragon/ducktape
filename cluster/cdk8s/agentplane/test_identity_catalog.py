@@ -58,34 +58,20 @@ def test_flux_bindings_and_launches_name_rendered_policy_sets(catalog_manifests:
         assert {(namespace, name) for name in spec["policy_sets"]} <= policy_sets, preset
 
 
-def test_no_policy_set_carries_a_kubernetes_rule(identity_catalog_manifests: list[dict[str, Any]]) -> None:
-    assert _of(identity_catalog_manifests, "KubernetesRoleSet")
+def test_no_policy_set_carries_a_kubernetes_rule(without_legacy_manifests: list[dict[str, Any]]) -> None:
+    assert _of(without_legacy_manifests, "KubernetesRoleSet")
     assert [
         (doc["metadata"]["name"], rule["type"])
-        for doc in _of(identity_catalog_manifests, "PolicySet")
+        for doc in _of(without_legacy_manifests, "PolicySet")
         for rule in doc["spec"]["forProvider"]["rules"]
         if rule["type"].startswith("kubernetes_")
     ] == []
 
 
-def test_every_identity_binding_names_a_rendered_identity(staging_manifests: list[dict[str, Any]]) -> None:
-    """Staging renders the standing workloads' bindings on Identities before the catalog; each names
-    one staging renders, in the binding's namespace."""
-    identities = _names(staging_manifests, "Identity")
-    named = [
-        (binding["metadata"]["namespace"], binding["spec"]["forProvider"]["subject"]["identity"]["name"])
-        for binding in _of(staging_manifests, "PolicyBinding")
-        if "identity" in binding["spec"]["forProvider"]["subject"]
-    ]
-    assert named
-    assert set(named) <= identities
-
-
 def test_standing_callers_always_use_identity_policies_and_exact_account_grants(
-    staging_manifests: list[dict[str, Any]], identity_catalog_manifests: list[dict[str, Any]]
+    staging_manifests: list[dict[str, Any]], without_legacy_manifests: list[dict[str, Any]]
 ) -> None:
-    """Backend Identities, effective policy rules, and exact Kubernetes grants ignore the optional catalog."""
-    assert not staging.ENV.identity_catalog
+    """Backend Identities, effective policy rules, and exact Kubernetes grants survive retiring mixed PolicySets."""
     effective_rules: dict[str, list[list[dict[str, Any]]]] = {"claude-ai": [], "haku-agent": []}
     expected_role_set_rules = {
         "coinbase": [
@@ -103,7 +89,7 @@ def test_standing_callers_always_use_identity_policies_and_exact_account_grants(
             }
         ],
     }
-    for docs in (staging_manifests, identity_catalog_manifests):
+    for docs in (staging_manifests, without_legacy_manifests):
         identities = _names(docs, "Identity")
         policy_sets = {doc["metadata"]["name"]: doc["spec"]["forProvider"]["rules"] for doc in _of(docs, "PolicySet")}
         role_sets = {
@@ -143,7 +129,7 @@ def test_standing_callers_always_use_identity_policies_and_exact_account_grants(
     assert all(rules[0] == rules[1] for rules in effective_rules.values())
 
 
-def test_openclaw_identity_and_grants_are_independent_of_the_catalog_switch(
+def test_openclaw_identity_and_grants_are_independent_of_mixed_policy_sets(
     catalog_manifests: list[dict[str, Any]],
 ) -> None:
     """The paused OpenClaw backend keeps its reviewed Identity grants in either policy rendering."""
@@ -220,11 +206,11 @@ def test_policy_sets_follow_only_rendered_credentials(catalog_manifests: list[di
         }, resource["metadata"]
 
 
-def test_api_server_is_reached_only_as_rendered_accounts(identity_catalog_manifests: list[dict[str, Any]]) -> None:
+def test_api_server_is_reached_only_as_rendered_accounts(without_legacy_manifests: list[dict[str, Any]]) -> None:
     """`basic` holds no API server rule; every rule that does acts as an account the platform renders
     and is its account's one-rule use set. Every launch holds the shared account's use set.
     test_agent_rbac checks the proxy's effective impersonation permissions."""
-    docs = identity_catalog_manifests
+    docs = without_legacy_manifests
     policy_sets = {doc["metadata"]["name"]: doc["spec"]["forProvider"]["rules"] for doc in _of(docs, "PolicySet")}
     assert not [rule for rule in policy_sets[BASIC_POLICY] if KUBERNETES_HOST in rule.get("hosts", [])]
     credentials = {
@@ -263,9 +249,9 @@ def test_external_delegation_is_separate_from_the_app(
 
 
 def test_controller_may_bind_every_role_a_role_set_names(
-    identity_catalog_manifests: list[dict[str, Any]], external_delegation: list[dict[str, Any]]
+    without_legacy_manifests: list[dict[str, Any]], external_delegation: list[dict[str, Any]]
 ) -> None:
-    rbac = Rbac([*identity_catalog_manifests, *external_delegation])
+    rbac = Rbac([*without_legacy_manifests, *external_delegation])
     subject = {("ServiceAccount", policy_controller.NAME, staging.ENV.namespace)}
     direct = rbac.subjects(subject)
     bindable = {

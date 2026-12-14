@@ -112,9 +112,9 @@ ASSIGNABLE_EGRESS_RULES = {
 }
 
 
-def identity_egress_set_name(name: str, *, identity_catalog: bool) -> str:
-    """Mixed catalogs keep the unsuffixed name for the set that also grants Kubernetes access."""
-    return name if identity_catalog else f"{name}-identity"
+def identity_egress_set_name(name: str) -> str:
+    """Keep names stable for existing Identity bindings when legacy PolicySets retire."""
+    return f"{name}-identity"
 
 
 # The Action PolicySets created below that the launch presets bind, named because a
@@ -170,14 +170,14 @@ def caller_role_sets() -> list[str]:
     return [name for name in _HAKU_CLAUDE_BASE_POLICIES if name in access.POLICY_SETS]
 
 
-def _identity_caller_policies(policies: Sequence[str], *, identity_catalog: bool) -> list[str]:
+def _identity_caller_policies(policies: Sequence[str]) -> list[str]:
     """Identity-compatible policies, replacing mixed Kubernetes sets with their pure-egress sibling."""
     selected: list[str] = []
     for name in policies:
         if name not in access.POLICY_SETS:
             selected.append(name)
         elif name in ASSIGNABLE_EGRESS_RULES:
-            selected.append(identity_egress_set_name(name, identity_catalog=identity_catalog))
+            selected.append(identity_egress_set_name(name))
     return selected
 
 
@@ -427,10 +427,8 @@ _GROCY_SF_READS_ACTIONS = [
 _KUBERNETES_INSPECTION_READS_ACTIONS = ["nodes_stats_summary", "nodes_top", "pods_top"]
 
 
-def add_staging_action_policies(
-    scope: Construct, *, identity_catalog: bool, haku_ui: Identity, haku_gitlab_ci: Identity
-) -> None:
-    """Render Haku's standing workload Identities and caller grants independently of the optional catalog."""
+def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_gitlab_ci: Identity) -> None:
+    """Render Haku's standing workload Identities and caller grants."""
     # The principal a Connection enrolled from the Claude.ai MCP connector acts as, picked by
     # the operator at OAuth consent, and the Identity its boxes run as. The reviewed Identity
     # binding grants auto-approval; this ServiceAccount has no Action-caller label.
@@ -772,7 +770,7 @@ def add_staging_action_policies(
     # identity the same *logical* Haku agent runs as from Claude.ai/Claude Code's own
     # out-of-cluster infrastructure, so it still needs Haku's credentials (haku/TODO.md). Revisit
     # whether claude-ai should keep carrying them once haku-agent has been in use for a while.
-    shared_policies = _identity_caller_policies(_HAKU_CLAUDE_BASE_POLICIES, identity_catalog=identity_catalog)
+    shared_policies = _identity_caller_policies(_HAKU_CLAUDE_BASE_POLICIES)
     _account_binding(
         scope,
         CLAUDE_AI,
