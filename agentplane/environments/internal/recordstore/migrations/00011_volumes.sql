@@ -11,8 +11,9 @@ CREATE TABLE environment_volume (
 );
 
 -- A pin records the original claim, even after Kubernetes stops serving it.
-CREATE TABLE environment_volume_claim (
+CREATE TABLE environment_volume_kubernetes_claim (
     volume_uid uuid PRIMARY KEY REFERENCES environment_volume(uid),
+    -- Stable identifier shared with the reader for this Kubernetes cluster.
     cluster_id text NOT NULL CHECK (cluster_id <> ''),
     namespace text NOT NULL CHECK (namespace <> ''),
     name text NOT NULL CHECK (name <> ''),

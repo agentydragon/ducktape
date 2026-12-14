@@ -53,7 +53,7 @@ func (s *Store) CreateVolume(ctx context.Context, v Volume) error {
 
 // PinClaim never changes a pin, even if a new PVC now occupies the same name.
 func (s *Store) PinClaim(ctx context.Context, uid uuid.UUID, p ClaimPin) error {
-	result, err := s.db.ExecContext(ctx, `INSERT INTO environment_volume_claim (volume_uid, cluster_id, namespace, name, claim_uid)
+	result, err := s.db.ExecContext(ctx, `INSERT INTO environment_volume_kubernetes_claim (volume_uid, cluster_id, namespace, name, claim_uid)
 		VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, uid, p.ClusterID, p.Namespace, p.Name, p.UID)
 	if err != nil {
 		return err
@@ -77,7 +77,7 @@ func (s *Store) Volume(ctx context.Context, uid uuid.UUID) (Volume, *ClaimPin, e
 	v := Volume{UID: uid}
 	var cluster, namespace, name, claim sql.NullString
 	err := s.db.QueryRowContext(ctx, `SELECT v.purpose, v.layout, v.filesystem, c.cluster_id, c.namespace, c.name, c.claim_uid
-		FROM environment_volume v LEFT JOIN environment_volume_claim c ON c.volume_uid = v.uid
+		FROM environment_volume v LEFT JOIN environment_volume_kubernetes_claim c ON c.volume_uid = v.uid
 		WHERE v.uid = $1`, uid).Scan(&v.Purpose, &v.Layout.Type, &v.Layout.Filesystem, &cluster, &namespace, &name, &claim)
 	if err != nil {
 		return Volume{}, nil, err
