@@ -72,13 +72,16 @@ private inductive Case where
   | unchanged | tampered | omitted | empty | renamed | captured
   deriving BEq
 
-private def stage (root : System.FilePath) (label : String) (author p : CallableReceiver.Plan)
-    (kind : Case) : IO Unit := do
-  let parts ← author.final.checked.parts.mapM fun part => do
+private def outputParts (author : CallableReceiver.Plan) : IO (List OutputPart) :=
+  author.final.checked.parts.mapM fun part => do
     let programs ← IO.ofExcept (ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
       author.final.nodes part.file.source (some part.file.name) part.renames.display)
     pure ({ programs, source := part.file.source, sourceNodes := part.file.nodes,
             renames := part.renames } : OutputPart)
+
+private def stage (root : System.FilePath) (label : String) (author p : CallableReceiver.Plan)
+    (kind : Case) : IO Unit := do
+  let parts ← outputParts author
   let out := root / label
   let verdict ← certifyOutput parts out (root / "work") fun tree => do
     let _ ← IO.ofExcept <| (GraphRealization.check p.input p.initial p.final tree).mapError
@@ -113,7 +116,44 @@ private def stage (root : System.FilePath) (label : String) (author p : Callable
   unless verdict.isOk == accept && (← out.pathExists) == accept do
     throw (IO.userError s!"{label}: unexpected promotion {repr verdict}")
 
-public def main : IO Unit := IO.FS.withTempDir fun root => do
+private def kept := "function kept(){ return 3; }"
+private def callback (tag : String) := "function(){ /* 🌱 " ++ tag ++ " */ return 7; }"
+
+private def apiPlan (root : System.FilePath) (tag : String) : IO CallableReceiver.Plan := do
+  let source := "/* 🌱 */ const api = { read: " ++ callback tag ++ " }; " ++ kept ++
+    " export const text = kept + ''; export const read = api.read;"
+  IO.FS.writeFile (root / (tag ++ ".mjs")) source
+  IO.ofExcept (CallableReceiver.prepare [(entry, source)] entry [.move ⟨entry, target, [0], .exact []⟩])
+
+private def apiStage (root : System.FilePath) (label : String) (author p : CallableReceiver.Plan)
+    (tag : String) (stale := false) : IO Unit := do
+  let out := root / label
+  let verdict ← certifyOutput (← outputParts author) out (root / "work") fun tree => do
+    let _ ← IO.ofExcept (GraphRealization.check p.input p.initial p.final tree)
+    -- This nonempty subset passes even on the other author's tree.
+    let sibling := [((1, 1), kept)]
+    let _ ← IO.ofExcept (CallablePromotion.check p tree sibling)
+    if (InputSlices.checkRequired p tree sibling).isOk then
+      throw (IO.userError "omitted the callback from the required view")
+    let rows := ((0, 1), callback tag) :: sibling
+    unless (InputSlices.checkRequired p tree rows).isOk == !stale do
+      throw (IO.userError "wrong physical source verdict")
+    let joined := LiveClosureSource.check p tree
+    if let .ok view := joined then
+      unless view.input.entries == rows do throw (IO.userError "wrong property source or site")
+    return joined.map fun _ => ()
+  unless verdict.isOk == !stale && (← out.pathExists) == !stale do
+    throw (IO.userError s!"{label}: unexpected promotion {repr verdict}")
+
+public def main (args : List String) : IO Unit := do
+  let [dir] := args | throw (IO.userError "expected output directory")
+  let root := System.FilePath.mk dir
+  let a ← apiPlan root "left"
+  let b ← apiPlan root "edit"
+  apiStage root "left" a a "left"
+  apiStage root "edit" b b "edit"
+  -- Cross-check a different, independently valid split against the first plan.
+  apiStage root "stale" b a "left" (stale := true)
   let original ← IO.ofExcept (split left)
   stage root "moved" original original .unchanged
   stage root "omitted" original original .omitted

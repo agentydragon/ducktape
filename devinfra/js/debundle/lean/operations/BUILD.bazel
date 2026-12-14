@@ -2700,8 +2700,8 @@ lean_proof_test(
     deps = [":operations_live_closure_source"],
 )
 
-executable_test(
-    name = "source_evidence_test",
+test_runner(
+    name = "source_evidence_test_runner",
     src = "Operations/SourceEvidenceTest.lean",
     module_system = True,
     deps = [
@@ -2709,6 +2709,13 @@ executable_test(
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
     ],
+)
+
+js_test(
+    name = "source_evidence_test",
+    data = [":source_evidence_test_runner"],
+    entry_point = "source_evidence_test.mjs",
+    env = {"SOURCE_RUNNER": "$(rootpath :source_evidence_test_runner)"},
 )
 
 executable_test(
