@@ -590,9 +590,6 @@ func TestExplicitForkCommitSubscriptionGetsOnlyForkChecks(t *testing.T) {
 	h.world.update(func(w *world) { w.fork = true })
 	pr := h.follow(pullRequestSource(7), "pr")
 	fork := h.follow(githubmodel.Source{Repository: "fork/repo", Subject: githubmodel.CommitSubject{SHA: fixture.SHA}}, "fork")
-	// An old PR association must not expand access just because another subscription has a fork grant.
-	postgres.Exec(t, h.db, `INSERT INTO github_subject_revision (repository_id, kind, subject_key, head_repository_id, sha)
-		VALUES ($1, 'pull_request', '7', $2, $3)`, baseRepository, forkRepository, fixture.SHA)
 	h.ingest("check_run", checkInFork(fixture.SHA, forkInstallation))
 	h.ingest("check_run", check(fixture.SHA))
 	h.reconcileAll(h.claim())

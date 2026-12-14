@@ -78,7 +78,7 @@ func (r *Recording) readCommitObservations(ctx context.Context, tx transaction.T
 	}
 	match := selected + ` AND EXISTS (SELECT 1 FROM github_subject_revision r
 		WHERE r.repository_id = $6 AND r.kind = $7 AND r.subject_key = $8
-		AND r.head_repository_id = e.repository_id AND r.sha = e.head_sha)`
+		AND r.sha = e.head_sha)`
 	return r.readObservations(ctx, tx, "github_commit", match, args)
 }
 

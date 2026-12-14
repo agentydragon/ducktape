@@ -42,7 +42,6 @@ func (p *Provider) refreshSubject(ctx context.Context, source githubmodel.Source
 // readSubject checks the subject through the base installation without writing
 // shared state. Only a refresh persists the observation.
 func (p *Provider) readSubject(ctx context.Context, name string, subject githubmodel.Subject, base githubstate.AccessKey) (githubstate.SubjectObservation, error) {
-	here := githubmodel.Repository{ID: base.RepositoryID, Name: name}
 	var observation githubstate.SubjectObservation
 	switch s := subject.(type) {
 	case githubmodel.PullRequestSubject:
@@ -51,7 +50,6 @@ func (p *Provider) readSubject(ctx context.Context, name string, subject githubm
 			return observation, err
 		}
 		observation.PullRequest = &pr
-		observation.Revisions = []githubmodel.HeadRevision{{Repository: here, SHA: pr.HeadSHA}}
 	case githubmodel.IssueSubject:
 		return observation, p.client.CheckIssue(ctx, name, int(s.Number), base.InstallationID)
 	case githubmodel.BranchSubject:
@@ -60,14 +58,10 @@ func (p *Provider) readSubject(ctx context.Context, name string, subject githubm
 			return observation, err
 		}
 		observation.Branch = &githubstate.BranchObservation{Found: found, SHA: sha}
-		if found {
-			observation.Revisions = []githubmodel.HeadRevision{{Repository: here, SHA: sha}}
-		}
 	case githubmodel.CommitSubject:
 		if err := p.client.CheckCommit(ctx, name, s.SHA, base.InstallationID); err != nil {
 			return observation, err
 		}
-		observation.Revisions = []githubmodel.HeadRevision{{Repository: here, SHA: s.SHA}}
 	default:
 		return observation, fmt.Errorf("unsupported GitHub subject %T", s)
 	}

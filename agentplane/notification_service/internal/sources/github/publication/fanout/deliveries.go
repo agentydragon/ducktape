@@ -106,7 +106,7 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		) OR (d.event IN (` + strings.Join(ci, ", ") + `) AND EXISTS (
 			SELECT 1 FROM github_subject_revision r
 			WHERE r.repository_id = $1 AND r.kind = $2 AND r.subject_key = $3
-				AND r.head_repository_id = d.repository_id AND r.sha = d.head_sha
+				AND r.sha = d.head_sha
 		)))`
 	} else {
 		candidates := make([]string, 0, 2)
@@ -120,9 +120,9 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		if len(ci) > 0 {
 			candidates = append(candidates, `SELECT ci.position
 				FROM github_subject_revision r
-				JOIN github_delivery ci ON ci.app_id = $5 AND ci.repository_id = r.head_repository_id AND ci.head_sha = r.sha
+				JOIN github_delivery ci ON ci.app_id = $5 AND ci.repository_id = r.repository_id AND ci.head_sha = r.sha
 				WHERE r.repository_id = $1 AND r.kind = $2 AND r.subject_key = $3
-					AND r.head_repository_id = r.repository_id AND ci.event IN (`+strings.Join(ci, ", ")+`) AND ci.position > `+start)
+					AND ci.event IN (`+strings.Join(ci, ", ")+`) AND ci.position > `+start)
 		}
 		if len(candidates) == 0 {
 			return nil, nil

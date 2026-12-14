@@ -236,7 +236,7 @@ func TestSubscriptionSnapshotsUseOnlyTheBoundBaseInstallation(t *testing.T) {
 	g, seed, table := snapshotSubscription(t, githubmodel.EventCheckRun, 1)
 	base := githubmodel.Repository{ID: g.repository, Name: testRepositoryName}
 	fork := g.fork(10)
-	g.legacyForkRevision(t, seed.Subject, fork, commitA)
+
 	// Both extra installations have valid grants and current checks on the same SHA.
 	for i, repository := range []githubmodel.Repository{base, fork} {
 		key := g.grant(t, g.installation+int64(i)+1, repository)

@@ -302,24 +302,16 @@ func (g githubFixture) refreshSubject(t *testing.T, subject githubstate.SubjectK
 	}
 }
 
-// addRevisions records commits the subject is known at, as its refresh does.
-func (g githubFixture) addRevisions(t *testing.T, subject githubstate.SubjectKey, revisions ...githubmodel.HeadRevision) {
+// addRevision records a commit discovered by a subject refresh.
+func (g githubFixture) addRevision(t *testing.T, subject githubstate.SubjectKey, sha string) {
 	t.Helper()
 	err := g.runner.Run(t.Context(), func(tx transaction.Tx) error {
-		_, err := githubstate.AddRevisionsTx(t.Context(), tx, subject, revisions)
+		_, err := githubstate.AddRevisionTx(t.Context(), tx, subject, sha)
 		return err
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-}
-
-// legacyForkRevision seeds a cross-repository association written before PRs became base-only.
-func (g githubFixture) legacyForkRevision(t *testing.T, subject githubstate.SubjectKey, fork githubmodel.Repository, sha string) {
-	t.Helper()
-	postgres.Exec(t, g.db, `INSERT INTO github_repository (repository_id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`, fork.ID, fork.Name)
-	postgres.Exec(t, g.db, `INSERT INTO github_subject_revision (repository_id, kind, subject_key, head_repository_id, sha)
-		VALUES ($1, $2, $3, $4, $5)`, subject.RepositoryID, subject.Kind, subject.Key, fork.ID, sha)
 }
 
 // forkName is the name of the repository a pull request's head is in.

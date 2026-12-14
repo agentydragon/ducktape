@@ -234,28 +234,16 @@ func FencesValidTx(ctx context.Context, q transaction.Tx, fences []AccessFence) 
 	return true, nil
 }
 
-// AddRevisionsTx records commits seen in the subject's own repository.
-func AddRevisionsTx(ctx context.Context, tx transaction.Tx, key SubjectKey, revisions []githubmodel.HeadRevision) (bool, error) {
-	changed := false
-	for _, revision := range revisions {
-		// Receipts queued by older replicas can also name the PR author's repository.
-		if revision.Repository.ID != key.RepositoryID {
-			continue
-		}
-		result, err := tx.ExecContext(ctx, `
-			INSERT INTO github_subject_revision (repository_id, kind, subject_key, head_repository_id, sha)
-			VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
-			key.RepositoryID, key.Kind, key.Key, revision.Repository.ID, revision.SHA)
-		if err != nil {
-			return false, err
-		}
-		n, err := result.RowsAffected()
-		if err != nil {
-			return false, err
-		}
-		changed = changed || n > 0
+// AddRevisionTx associates a subject with a commit in its repository.
+func AddRevisionTx(ctx context.Context, tx transaction.Tx, key SubjectKey, sha string) (bool, error) {
+	result, err := tx.ExecContext(ctx, `
+		INSERT INTO github_subject_revision (repository_id, kind, subject_key, sha)
+		VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, key.RepositoryID, key.Kind, key.Key, sha)
+	if err != nil {
+		return false, err
 	}
-	return changed, nil
+	n, err := result.RowsAffected()
+	return n > 0, err
 }
 
 // State is the refresh state shared by every subscription that reads the same repository access or

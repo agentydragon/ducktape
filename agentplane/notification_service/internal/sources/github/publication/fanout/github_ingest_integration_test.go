@@ -292,7 +292,7 @@ func TestSubjectKeepsEveryCommitItHasBeenSeenAt(t *testing.T) {
 	g.deliver(t, "check_run", withAction("completed"), onPullRequest(7), atCommit(commitB))
 
 	rows, err := g.db.QueryContext(t.Context(), `
-		SELECT head_repository_id, sha FROM github_subject_revision WHERE repository_id = $1 AND kind = 'pull_request' AND subject_key = '7'`,
+		SELECT sha FROM github_subject_revision WHERE repository_id = $1 AND kind = 'pull_request' AND subject_key = '7'`,
 		g.repository)
 	if err != nil {
 		t.Fatal(err)
@@ -300,15 +300,17 @@ func TestSubjectKeepsEveryCommitItHasBeenSeenAt(t *testing.T) {
 	defer rows.Close()
 	var got []string
 	for rows.Next() {
-		var repository int64
 		var sha string
-		if err := rows.Scan(&repository, &sha); err != nil {
+		if err := rows.Scan(&sha); err != nil {
 			t.Fatal(err)
 		}
-		got = append(got, fmt.Sprintf("%d/%s", repository-g.repository, sha))
+		got = append(got, sha)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 	slices.Sort(got)
-	want := []string{"0/" + commitA, "0/" + commitB}
+	want := []string{commitA, commitB}
 	if !slices.Equal(got, want) {
 		t.Errorf("revisions = %v, want %v", got, want)
 	}
@@ -688,15 +690,12 @@ func TestStoredDeliveryProjectionsMatchGolden(t *testing.T) {
 				t.Errorf("links = %v, want %v", got, slices.Compact(wantLinks))
 			}
 			for _, subject := range ingest.Subjects {
-				for _, revision := range ingest.Revisions {
+				if ingest.HeadSHA != nil {
 					if got := postgres.Count(t, g.db, `
 						SELECT count(*) FROM github_subject_revision
-						WHERE repository_id = $1 AND kind = $2 AND subject_key = $3 AND head_repository_id = $4 AND sha = $5`,
-						subject.RepositoryID, subject.Kind, subject.Key, revision.Repository.ID, revision.SHA); got != 1 {
-						t.Errorf("%d rows for revision %+v of %+v, want 1", got, revision, subject)
-					}
-					if name := g.repositoryName(t, revision.Repository.ID); name != revision.Repository.Name {
-						t.Errorf("repository %d named %q, want %q", revision.Repository.ID, name, revision.Repository.Name)
+						WHERE repository_id = $1 AND kind = $2 AND subject_key = $3 AND sha = $4`,
+						subject.RepositoryID, subject.Kind, subject.Key, *ingest.HeadSHA); got != 1 {
+						t.Errorf("%d rows for revision %s of %+v, want 1", got, *ingest.HeadSHA, subject)
 					}
 				}
 			}
@@ -826,7 +825,7 @@ func TestPendingReceiptsKeepCreationBoundaryAndOrderAcrossRoll(t *testing.T) {
 	g := newGitHubFixture(t)
 	source := g.source(githubmodel.CommitSubject{SHA: commitA})
 	first := g.follow(t, source, "first")
-	g.addRevisions(t, first.Subject, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA})
+	g.addRevision(t, first.Subject, commitA)
 	receive := func(label string, async bool) {
 		t.Helper()
 		d := g.delivery("check_run", withAction("completed"), atCommit(commitA), labelled(label))

@@ -183,12 +183,24 @@ func (lease RefreshLease) markPRPoll(ctx context.Context, tx transaction.Tx, app
 	return err
 }
 
-// SubjectObservation is the revision association learned by one subject refresh.
-// PullRequest is present only when the subject is a pull request.
+// SubjectObservation holds the state returned by a successful subject refresh.
 type SubjectObservation struct {
-	Revisions   []githubmodel.HeadRevision
 	PullRequest *githubmodel.PullRequestObservation
 	Branch      *BranchObservation
+}
+
+// A fixed commit is its own revision. Deleted branches and issues have none.
+func (o SubjectObservation) revision(subject SubjectKey) string {
+	switch {
+	case o.PullRequest != nil:
+		return o.PullRequest.HeadSHA
+	case o.Branch != nil && o.Branch.Found:
+		return o.Branch.SHA
+	case subject.Kind == "commit":
+		return subject.Key
+	default:
+		return ""
+	}
 }
 
 // CompleteSubject commits a subject read and its PR observation together under the subject lease.
@@ -200,9 +212,13 @@ func (g *State) CompleteSubject(ctx context.Context, lease RefreshLease, fences 
 		if !ok {
 			return errors.New("subject observations require a subject refresh lease")
 		}
-		changed, err := AddRevisionsTx(ctx, tx, subject, observation.Revisions)
-		if err != nil {
-			return err
+		var changed bool
+		if sha := observation.revision(subject); sha != "" {
+			var err error
+			changed, err = AddRevisionTx(ctx, tx, subject, sha)
+			if err != nil {
+				return err
+			}
 		}
 		at := now()
 		if observation.Branch != nil {

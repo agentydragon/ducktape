@@ -309,3 +309,49 @@ func TestCommitObservationBackfillResumesAfterFailedBatch(t *testing.T) {
 		}
 	}
 }
+
+func TestSubjectRevisionsDuringRepositoryCutover(t *testing.T) {
+	db := cloneDatabase(t)
+	migratetest.UpTo(t, db, schema, 45)
+	postgres.Exec(t, db, `INSERT INTO github_repository (repository_id, full_name) VALUES (1, 'owner/repo'), (2, 'fork/repo')`)
+	postgres.Exec(t, db, `INSERT INTO github_subject (repository_id, kind, subject_key, generation)
+		VALUES (1, 'pull_request', '7', 0), (2, 'branch', 'main', 0)`)
+	const oldInsert = `INSERT INTO github_subject_revision (repository_id, kind, subject_key, head_repository_id, sha)
+		VALUES (1, 'pull_request', '7', 1, $1), (1, 'pull_request', '7', 2, $1), (2, 'branch', 'main', 2, $1)
+		ON CONFLICT DO NOTHING`
+	postgres.Exec(t, db, oldInsert, strings.Repeat("a", 40))
+	postgres.Exec(t, db, `INSERT INTO github_installation (app_id, installation_id, generation) VALUES (1, 2, 0)`)
+	postgres.Exec(t, db, `INSERT INTO github_repository_access (app_id, installation_id, repository_id, generation)
+		VALUES (1, 2, 1, 0)`)
+	id := uuid.New()
+	postgres.Exec(t, db, `INSERT INTO subscription
+		(id, idempotency_key, version, cancelled, expires_at, generation, github_start_position,
+		 github_app_id, github_installation_id, github_repository_id, github_subject_kind, github_subject_key,
+		 creation_proto, source_provider, session_id, owner_identity_name, owner_identity_uid)
+		VALUES ($1, 'follow', 1, false, now() + interval '1 day', 0, 0, 1, 2, 1, 'pull_request', '7',
+		 'fixture', 'github', 'session', 'owner', 'uid')`, id)
+	postgres.Exec(t, db, `INSERT INTO github_commit_subscription_snapshot
+		(subscription_id, app_id, installation_id, repository_id, event, sequence, payload)
+		VALUES ($1, 1, 2, 1, 'status', 1, '{}'), ($1, 1, 3, 2, 'status', 2, '{}')`, id)
+
+	migratetest.UpTo(t, db, schema, 46)
+	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_subscription_snapshot`); got != 1 {
+		t.Fatalf("retained %d snapshots, want only the PR repository", got)
+	}
+	if got := postgres.Count(t, db, `SELECT count(*) FROM github_commit_subscription_snapshot WHERE repository_id = 1`); got != 1 {
+		t.Fatal("lost the PR repository snapshot")
+	}
+	postgres.Exec(t, db, oldInsert, strings.Repeat("b", 40))
+	const insert = `INSERT INTO github_subject_revision (repository_id, kind, subject_key, sha)
+		VALUES (1, 'pull_request', '7', $1) ON CONFLICT DO NOTHING`
+	postgres.Exec(t, db, insert, strings.Repeat("c", 40))
+	if got := postgres.Count(t, db, `SELECT count(*) FROM github_subject_revision WHERE head_repository_id <> repository_id`); got != 0 {
+		t.Fatalf("found %d cross-repository links during rollout", got)
+	}
+	if got := postgres.Count(t, db, `SELECT count(*) FROM github_subject_revision WHERE head_repository_id = 1`); got != 3 {
+		t.Fatalf("old reader sees %d revisions, want all three PR commits", got)
+	}
+	if got := postgres.Count(t, db, `SELECT count(*) FROM github_subject_revision WHERE repository_id = 2`); got != 2 {
+		t.Fatalf("direct branch retained %d commits, want two", got)
+	}
+}

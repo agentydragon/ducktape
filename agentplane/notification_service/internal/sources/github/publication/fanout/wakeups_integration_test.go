@@ -67,12 +67,12 @@ func TestIdleRepairWakesWorkersOnlyForNewDeadlines(t *testing.T) {
 	check("already scheduled PR", false, pulls)
 }
 
-func TestAccessWatchIgnoresLegacyForkAssociations(t *testing.T) {
+func TestAccessWatchWakesOnlyTheBoundRepository(t *testing.T) {
 	g := newGitHubFixture(t)
 	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
 	fork := g.fork(42)
 	grant := g.grant(t, g.installation+1, fork)
-	g.legacyForkRevision(t, pr.Subject, fork, commitA)
+
 	// A separate subscription follows the contributor repository directly.
 	other := g
 	other.repository, other.installation = fork.ID, grant.InstallationID
