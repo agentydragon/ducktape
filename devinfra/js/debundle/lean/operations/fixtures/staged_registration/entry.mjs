@@ -11,4 +11,4 @@ function reader(next) {
 const saved = register;
 var flag = undefined;
 export const result = saved(reader);
-export const seen = live;
+export const seen = flag === undefined && live;
