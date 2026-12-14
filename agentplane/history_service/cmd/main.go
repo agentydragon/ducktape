@@ -325,6 +325,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "prune-http-bodies" {
+		if err := runPruneHTTPBodies(ctx, os.Args[2:]); err != nil {
+			slog.Error("History inline HTTP body cleanup stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	c, err := loadConfig()
 	if err != nil {
 		slog.Error("invalid History Service configuration", "error", err)

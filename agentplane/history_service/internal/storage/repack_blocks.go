@@ -7,6 +7,7 @@ import (
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"google.golang.org/protobuf/proto"
@@ -70,11 +71,15 @@ func decodeStoredBlock(payload []byte) ([]rawFrame, error) {
 	if err != nil {
 		return nil, err
 	}
+	return storedBlockFrames(entries, wire), nil
+}
+
+func storedBlockFrames(entries []*eventlogpb.EventEntry, wire [][]byte) []rawFrame {
 	frames := make([]rawFrame, len(entries))
 	for i, entry := range entries {
 		frames[i] = rawFrame{cursor: entry.Cursor, kind: historypb.EventKind(observationNumber(entry)), size: proto.Size(entry), payload: wire[i]}
 	}
-	return frames, nil
+	return frames
 }
 
 func insertRawFrame(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, frame rawFrame) error {
