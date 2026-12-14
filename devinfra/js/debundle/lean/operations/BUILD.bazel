@@ -1930,6 +1930,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.OrderedMachine.direct_same",
         "EsmSplit.Approaches.Operations.OrderedMachine.filter_inert",
+        "EsmSplit.Approaches.Operations.OrderedMachine.observed_success",
         "EsmSplit.Approaches.Operations.OrderedMachine.ordered",
         "EsmSplit.Approaches.Operations.OrderedMachine.run_same",
         "EsmSplit.Approaches.Operations.OrderedMachine.staged",

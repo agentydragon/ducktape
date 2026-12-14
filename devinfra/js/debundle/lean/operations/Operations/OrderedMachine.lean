@@ -200,6 +200,44 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
   exact ⟨by rw [decoded]; exact installed, ready, units,
     ordered (GraphState.applyKeepGoing_orderedLinks runLog inOrder) l r ok n, exports⟩
 
+/-- A normal machine result, a live read at the requested export and
+settlement of the promise identified before draining. A stopped machine
+has no observation, even if both sides stopped alike. -/
+def observed (cells : EntryExports.Bindings) (live result promise : Addr)
+    (value answer : Val) : Res w Unit → Bool
+  | .ok () final =>
+    cells.lookup "live" == some live && cells.lookup "result" == some result &&
+    (final.cellAt live).bind Binding.value == some value &&
+    (final.cellAt result).bind Binding.value == some (.obj promise) &&
+    (final.objAt promise).bind Obj.promise == some (.fulfilled answer)
+  | _ => false
+
+private theorem read_at {s : State w} {a : Addr} {v : Val}
+    (h : (s.cellAt a).bind Binding.value = some v) : readCell a s = .ok v s := by
+  cases cell : s.cellAt a with
+  | none => simp [cell] at h
+  | some b =>
+    obtain ⟨value, flag⟩ := b
+    simp [cell] at h
+    subst value
+    simp only [readCell, M.bind_apply, getState, cell]
+    rfl
+
+theorem observed_success {cells : EntryExports.Bindings} {live result promise : Addr}
+    {value answer : Val} {out : Res w Unit}
+    (ok : observed cells live result promise value answer out = true) :
+    cells.lookup "live" = some live ∧ cells.lookup "result" = some result ∧
+    ∃ final, out = .ok () final ∧ readCell live final = .ok value final ∧
+      readCell result final = .ok (.obj promise) final ∧
+      (final.objAt promise).bind Obj.promise = some (.fulfilled answer) := by
+  cases out with
+  | ok unit final =>
+    cases unit
+    simp only [observed, Bool.and_eq_true, beq_iff_eq] at ok
+    obtain ⟨⟨⟨⟨named, exported⟩, read⟩, identity⟩, settled⟩ := ok
+    exact ⟨named, exported, final, rfl, read_at read, read_at identity, settled⟩
+  | _ => simp [observed] at ok
+
 end EsmSplit.Approaches.Operations.OrderedMachine
 
 end

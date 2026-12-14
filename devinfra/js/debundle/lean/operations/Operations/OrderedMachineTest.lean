@@ -37,15 +37,34 @@ private def checkRun {p : Program} {w : World} {d : Display}
       target == promise && (paused.objAt promise).bind Obj.promise == some (.pending []) do
     throw (IO.userError "the pending job does not resume the exported promise")
   let expected : Float := if reject then 38 else 49
-  match Machine.runProgram true w d 256 p with
-  | .ok () final =>
-    let .ok (.num value) _ := readCell live final | throw (IO.userError "missing live cell")
-    let .ok (.obj addr) _ := readCell result final | throw (IO.userError "missing result")
-    unless value == expected && addr == promise && final.jobs.isEmpty &&
-        (final.objAt promise).bind Obj.promise == some (.fulfilled (.num (expected + 1))) do
-      throw (IO.userError s!"wrong resumed result at live={value}")
-  | .unknown why _ => throw (IO.userError s!"machine stopped: {why}")
-  | _ => throw (IO.userError "incomplete machine run")
+  let answer := Val.num (expected + 1)
+  let observe := fun (a id : Addr) (out : Res w Unit) =>
+    OrderedMachine.observed cells a result id (.num expected) answer out
+  let full := Machine.runProgram true w d 256 p
+  let .isTrue success := (inferInstance : Decidable (observe live promise full = true))
+    | throw (IO.userError "the machine did not complete the named delivery")
+  have _reads := OrderedMachine.observed_success success
+  let .ok () final := full | throw (IO.userError "missing final state")
+  let twin ← cell "twin"
+  let decoy ← cell "decoy"
+  let .ok (.obj other) _ := readCell decoy final | throw (IO.userError "missing decoy promise")
+  unless final.jobs.isEmpty && twin != live && other != promise &&
+      (final.cellAt twin).bind Binding.value == some (.num expected) &&
+      (final.objAt other).bind Obj.promise == some (.fulfilled answer) do
+    throw (IO.userError "expected distinct cells and promises with identical results")
+  if observe twin promise full || observe live other full then
+    throw (IO.userError "matched a different cell or promise by value")
+
+  let small := Machine.runProgram true w d 8 p
+  let .fuel := small | throw (IO.userError "expected machine budget exhaustion")
+  let noJobs := Machine.drainJobs 256 0 paused
+  let .fuel := noJobs | throw (IO.userError "an exhausted job budget ran the continuation")
+  let lost := Machine.drainJobs 256 256 { paused with jobs := #[] }
+  let .ok () skipped := lost | throw (IO.userError "empty drain should return normally")
+  unless (skipped.objAt promise).bind Obj.promise == some (.pending []) do
+    throw (IO.userError "the missing continuation settled the async promise")
+  if [small, noJobs, lost].any (observe live promise) then
+    throw (IO.userError "a budget stop or missing continuation counted as completion")
 
 private def check (source : String) (outputDir : System.FilePath) (reject : Bool) : IO Unit := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
