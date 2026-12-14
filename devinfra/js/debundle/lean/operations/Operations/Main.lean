@@ -998,12 +998,7 @@ def main (args : List String) : IO UInt32 := do
       else fields
   let finish (fields : List (String × Json)) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty
-    let evidence := (← startup.get).toList.map fun result =>
-      -- The Window logger belongs to the execution witness, not the equivalence premises.
-      let certificate := match deployment with
-        | .window _ => result.setObjVal! "modeledConsoleLog" (.str "primitive-output-then-undefined")
-        | _ => result
-      ("certificateStartup", certificate)
+    let evidence := (← startup.get).toList.map fun result => ("certificateStartup", result)
     let evidence := evidence ++ (← frameMap.get).toList.map fun result => ("frameMap", result)
     IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
     return if refusedAny then 2 else 0
