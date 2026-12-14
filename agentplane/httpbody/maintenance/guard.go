@@ -51,6 +51,7 @@ func (g *Guard) Validate(apply bool) error {
 // Zero lag and an empty archive queue are healthy. Missing measurements must
 // never be interpreted as either.
 type sample struct {
+	Primary     string    `json:"primary"`
 	Pause       bool      `json:"pause"`
 	UpdatedAt   time.Time `json:"updated_at"`
 	SlotsOK     bool      `json:"slots_ok"`

@@ -1,4 +1,4 @@
-package main
+package maintenance
 
 import (
 	"encoding/json"
@@ -39,7 +39,7 @@ var disks = []disk{
 
 // Fetch bytes and the *scrape* times in one instant query. The outer Prometheus
 // result timestamp is the evaluation time, even for cached samples.
-func diskQuery() string {
+func DiskQuery() string {
 	var terms []string
 	for _, d := range disks {
 		for _, reading := range []string{"bytes", "observed"} {
@@ -53,12 +53,14 @@ func diskQuery() string {
 	return strings.Join(terms, " or ")
 }
 
-type capacity struct {
-	observed          time.Time
-	free, archiveFree int64
+// Capacity gives the minimum free space and the oldest scrape in a single round.
+type Capacity struct {
+	Observed          time.Time
+	Free, ArchiveFree int64
 }
 
-func diskCapacity(raw []byte, started, now time.Time) (capacity, error) {
+// DiskCapacity requires one value and source timestamp for every expected disk.
+func DiskCapacity(raw []byte, started, now time.Time) (Capacity, error) {
 	var response struct {
 		Status   string
 		Warnings []string
@@ -71,17 +73,17 @@ func diskCapacity(raw []byte, started, now time.Time) (capacity, error) {
 		}
 	}
 	if err := json.Unmarshal(raw, &response); err != nil {
-		return capacity{}, err
+		return Capacity{}, err
 	}
 	if response.Status != "success" || len(response.Warnings) != 0 || response.Data.ResultType != "vector" {
-		return capacity{}, errors.New("incomplete Mimir query")
+		return Capacity{}, errors.New("incomplete Mimir query")
 	}
-	c := capacity{observed: started, free: math.MaxInt64, archiveFree: math.MaxInt64}
+	c := Capacity{Observed: started, Free: math.MaxInt64, ArchiveFree: math.MaxInt64}
 	expected := make(map[string]*int64)
 	for _, d := range disks {
-		dest := &c.free
+		dest := &c.Free
 		if d.archive {
-			dest = &c.archiveFree
+			dest = &c.ArchiveFree
 		}
 		for _, name := range d.instances {
 			key := d.label + "=" + name
@@ -93,7 +95,7 @@ func diskCapacity(raw []byte, started, now time.Time) (capacity, error) {
 		reading := row.Metric["reading"]
 		delete(row.Metric, "reading")
 		if len(row.Metric) != 1 || len(row.Value) != 2 {
-			return capacity{}, errors.New("unexpected disk series")
+			return Capacity{}, errors.New("unexpected disk series")
 		}
 		var key string
 		for label, name := range row.Metric {
@@ -102,12 +104,12 @@ func diskCapacity(raw []byte, started, now time.Time) (capacity, error) {
 		dest, ok := expected[key]
 		var text string
 		if !ok || json.Unmarshal(row.Value[1], &text) != nil {
-			return capacity{}, fmt.Errorf("unexpected, duplicate or malformed disk reading %q", key)
+			return Capacity{}, fmt.Errorf("unexpected, duplicate or malformed disk reading %q", key)
 		}
 		delete(expected, key)
 		n, err := strconv.ParseFloat(text, 64)
 		if err != nil || math.IsNaN(n) || n < 0 || n >= math.MaxInt64 {
-			return capacity{}, fmt.Errorf("invalid disk reading %q", key)
+			return Capacity{}, fmt.Errorf("invalid disk reading %q", key)
 		}
 		if reading == "bytes" {
 			*dest = min(*dest, int64(n))
@@ -115,15 +117,15 @@ func diskCapacity(raw []byte, started, now time.Time) (capacity, error) {
 			seconds, fraction := math.Modf(n)
 			at := time.Unix(int64(seconds), int64(fraction*1e9)).UTC()
 			if n == 0 || at.After(now) {
-				return capacity{}, fmt.Errorf("invalid scrape time for %q", key)
+				return Capacity{}, fmt.Errorf("invalid scrape time for %q", key)
 			}
-			if at.Before(c.observed) {
-				c.observed = at
+			if at.Before(c.Observed) {
+				c.Observed = at
 			}
 		}
 	}
 	for key := range expected {
-		return capacity{}, fmt.Errorf("missing disk reading %q", key)
+		return Capacity{}, fmt.Errorf("missing disk reading %q", key)
 	}
 	return c, nil
 }

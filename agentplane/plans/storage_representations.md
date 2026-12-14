@@ -175,8 +175,10 @@ inline bodies or skipped ranges in this Session.
 | Sampler |               20 |                    266,924 |                               835,084 |
 | History |               14 |                    244,847 |                             1,138,595 |
 
-**Next batch.** Start with Sampler. Preview one idle Session in each store using the
-[guarded cleanup procedure](../httpbody/maintenance/README.md). Sampler estimates from its
+**Next run.** Use the [bulk staging Job](../httpbody/maintenance/README.md) to cover all
+Sessions under one approval. Preview and review the full scope. Run Sampler first and History
+second, with automatic pauses for database, replication and archive pressure. Size the extra
+archive threshold for the next base backup and live traffic. Sampler estimates from its
 local checkpoint during preview. Release only the prefix confirmed by live History, even if a
 restore moved History behind that checkpoint. Apply requires the receiver to confirm the recorded
 writer, Session, journal source, executor and original Identity including UIDs. A mismatch
@@ -185,14 +187,13 @@ The lookup cannot bind a writer, reopen a seal or advance a cursor. Check Histor
 independently. Repeat both previews and verify the event and digest checks after each run.
 
 Use both source bytes and changed blocks to estimate update WAL. The canary and an earlier
-Sampler sample imply 1.67–2.21 bytes per source byte or 42–63 kB per changed block. For the
-next preview, target at most 16 MiB of changed source, 512 blocks and no changed ordinary rows.
-The larger estimate at those limits is about 36 MiB of statement WAL. Actual WAL can
-exceed the estimate. Allow separately for commits and vacuum. Reserve the full raw WAL estimate for the
-archive before accounting for replication. Measure the actual ratio before expanding.
+Sampler sample imply 1.67–2.21 bytes per source byte or 42–63 kB per changed block. Treat these ratios
+as planning estimates. Allow separately for commits and vacuum. Budget close to raw WAL size
+for packed rewrites before accounting for archive replication. Compare measured WAL with
+payload savings and the available headroom during the run.
 Smaller payloads allow reuse after vacuum without guaranteeing a smaller filesystem footprint.
 
-1. **Budget each expansion.** Compare compressed bytes rewritten and saved with WAL generated,
+1. **Budget the run.** Compare compressed bytes rewritten and saved with WAL generated,
    vacuum progress and actual free space. Allow for live traffic, scheduled backups, archive
    replication and placement on each disk. Review backup coverage and restore options. Pace
    bounded batches and recheck cumulative usage between them. The guard limits immediate
@@ -206,8 +207,10 @@ Smaller payloads allow reuse after vacuum without guaranteeing a smaller filesys
    unresolved skips. Verify detached formats separately. Check supported rollback images and
    restores. Keep a compatible restore image for older backups until they expire.
 4. **Remove the temporary paths.** Delete both prune commands, the maintenance RPC and client,
-   Job renderer, publisher, guards, legacy converters and readers, and their dedicated tests
-   and documentation. Remove obsolete database support with forward migrations. Preserve
+   Job renderer, publishers, guards, legacy converters and readers, and their dedicated tests
+   and documentation. Remove the Job's Mimir egress policies. Reconcile the temporary
+   `http_body_monitor` role to `ensure: absent` before removing the managed role and credentials.
+   Remove obsolete database support with forward migrations. Preserve
    current capture and compression, delegated export, handoff acknowledgements, digest reads,
    replay and History expiry. Remove this checklist when retirement is complete.
 
