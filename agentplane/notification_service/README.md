@@ -290,6 +290,17 @@ lookups have a separate App budget. Token mints and subsequent pages count again
 An admitted multi-page read can borrow future credit to finish. GitHub's rate-limit reset and
 `Retry-After` suspend requests within that scope.
 
+The following gauges use one database snapshot per scrape. They count each resource selected
+by an active PR subscription once, even when multiple followers share it. Use `max by (resource)`
+across replicas. A failed snapshot omits the gauges.
+
+- `agentplane_notifications_github_pr_refresh_outstanding` counts missing, stale, failed and
+  in-flight refreshes. A stale cache can be waiting for its normal jittered repair deadline.
+- `agentplane_notifications_github_pr_refresh_oldest_success_seconds` reports the age of the
+  oldest retained success. It is absent for a resource with no retained successes.
+- `agentplane_notifications_github_pr_refresh_without_success` counts selected refreshes
+  with no retained success, including rows whose success was invalidated.
+
 A successful reconciliation can still reschedule individual resources. To diagnose slow repair,
 compare these counters by shared `resource` and budget `scope` (`installation` or `app`).
 
