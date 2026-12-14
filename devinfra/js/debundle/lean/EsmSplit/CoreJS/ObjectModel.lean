@@ -20,6 +20,7 @@ inductive ErrorKind where
   | syntax
   | range
   | uri
+  | eval
   deriving DecidableEq, Repr
 
 /-- The identity of a Symbol value (ECMA-262 § 6.1.5.1). A value and a property key share it. -/

@@ -114,8 +114,15 @@ private def parseClipboard (json : Json) : Except String ClipboardFeatures := do
     item := ← optionalField path json "item" Json.getBool?
     toBlob := ← optionalField path json "toBlob" Json.getBool? }
 
+private def parseStringCompilation (json : Json) : Except String Startup.StringCompilation := do
+  match ← json.getStr? with
+  | "allowed" => pure .allowed
+  | "blocked" => pure .blocked
+  | other => throw s!"expected \"allowed\" or \"blocked\", got {repr other}"
+
 private def parseFeatures (json : Json) : Except String WindowEnvironment := do
-  checkFields "features" ["workerType", "clipboard", "topLevel", "windowPresence", "openFilePicker", "outsideEvent"] json
+  checkFields "features" ["workerType", "clipboard", "topLevel", "windowPresence", "openFilePicker", "outsideEvent",
+    "stringCompilation"] json
   let workerType ← optionalField "features" json "workerType" fun value => do
     let text ← value.getStr?
     let some tag := TypeofTag.ofText? text | throw s!"invalid ECMAScript typeof result {repr text}"
@@ -335,11 +342,15 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
     return ratio.toBits
   let navigator ← optionalField "deployment" json "navigator" parseNavigator
   let features ← optionalField "deployment" json "features" parseFeatures
+  let stringCompilation ← match json.getObjVal? "features" with
+    | .ok features => optionalField "features" features "stringCompilation" parseStringCompilation
+    | .error _ => pure none
   let window := { features.getD {} with origin, devicePixelRatioBits, navigator := navigator.getD {} }
   let dom ← optionalField "deployment" json "dom" (parseDom window)
   let dom := dom.getD {}
   let startup ← optionalField "deployment" json "startup" (parseStartup window dom)
   let (config, replay) := startup.getD ({dom}, {})
+  let config := {config with stringCompilation}
   let deployment : WindowDeployment := {json, startup := config, replay, checkStartup := startup.isSome, window}
   -- Check the composed world: profile, feature and DOM answers can mask
   -- startup data even when the two startup maps are disjoint.
