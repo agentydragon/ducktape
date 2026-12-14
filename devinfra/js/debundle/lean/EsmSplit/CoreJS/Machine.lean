@@ -196,14 +196,22 @@ def Ret.keys? : Ret → M W (List (Bool × PropertyKey))
   | .keys ks => pure ks
   | _ => mismatch
 
-/-- A throw of `m` becomes the control, over `k`. -/
-def guarded (k : List Frame) (m : M W Config) : M W Config := do
+/-- What one step leaves above the frames it did not touch: a control and the frames it pushed, the innermost
+first. -/
+abbrev Next := Control × List Frame
+
+/-- A throw of `m` becomes the control. -/
+def guarded (m : M W Next) : M W Next := do
   match ← attempt m with
   | .ok c => pure c
-  | .error v => pure (.raise v, k)
+  | .error v => pure (.raise v, [])
 
-def give (k : List Frame) (r : Ret) : M W Config :=
-  pure (.ret r, k)
+def give (r : Ret) : M W Next :=
+  pure (.ret r, [])
+
+/-- `next` over the frames `k`. -/
+def Next.over (k : List Frame) (next : Next) : Config :=
+  (next.1, next.2 ++ k)
 
 /-- `buildBaseClass` up to its members: the prototype and the class, and the class's scope. -/
 def baseClassStart (env : Env) (name : DisplayName) (ctor : Func) (members : List ClassMember) :
@@ -270,302 +278,302 @@ def derivedClassFinish (eval : Env → Expr → M W Val) (env : Env) (name : Dis
       pure (.obj c)
 
 /-- The next turn of a loop after its body or post-test: fresh `let` bindings, then the update. -/
-def loopAdvance (k : List Frame) (env : Env) (fresh : List Name) (test update : Expr) (body : Stmt)
-    (postTest : Bool) : M W Config := do
+def loopAdvance (env : Env) (fresh : List Name) (test update : Expr) (body : Stmt)
+    (postTest : Bool) : M W Next := do
   let env ← copyBindings env fresh
-  pure (.expr env update, .loopUpdate env fresh test update body postTest :: k)
+  pure (.expr env update, [.loopUpdate env fresh test update body postTest])
 
-/-- Start evaluating a control over the stack `k`. -/
-def enter (h : Hooks W) (k : List Frame) : Control → M W Config
+/-- Start evaluating a control. -/
+def enter (h : Hooks W) : Control → M W Next
   | .expr env e =>
     match e with
-    | .undef => give k (.val .undef)
-    | .null => give k (.val .null)
-    | .bool b => give k (.val (.bool b))
-    | .num x => give k (.val (.num x))
-    | .str s => give k (.val (.str s))
-    | .regexp data => do give k (.val (.obj (← alloc (regexpObject data))))
-    | .var x => do give k (.val (← readVar env x))
-    | .host name => give k (.val (.host name))
-    | .this => give k (.val env.this)
-    | .func f => do give k (.val (← makeFunc env f))
+    | .undef => give (.val .undef)
+    | .null => give (.val .null)
+    | .bool b => give (.val (.bool b))
+    | .num x => give (.val (.num x))
+    | .str s => give (.val (.str s))
+    | .regexp data => do give (.val (.obj (← alloc (regexpObject data))))
+    | .var x => do give (.val (← readVar env x))
+    | .host name => give (.val (.host name))
+    | .this => give (.val env.this)
+    | .func f => do give (.val (← makeFunc env f))
     | .obj props => do
       let a ← alloc { proto := some objectProto, props := [] }
-      pure (.props env a props, .objectDone a :: k)
-    | .arr elems => pure (.args env elems, .arrayDone :: k)
+      pure (.props env a props, [.objectDone a])
+    | .arr elems => pure (.args env elems, [.arrayDone])
     | .spreadArg _ => unknown "spread outside an element or argument list"
     | .cls name self ctor members => do
       let env ← selfScope env self name.spelling
       let (proto, c, closed) ← baseClassStart env name ctor members
-      pure (.members env proto c members, .baseClassMembers env name self ctor members c closed :: k)
+      pure (.members env proto c members, [.baseClassMembers env name self ctor members c closed])
     | .derived name self parent members ctor => do
       let env ← selfScope env self name.spelling
-      pure (.expr env parent, .derivedParent env name self members ctor :: k)
-    | .get o key => pure (.expr env o, .getBase env key :: k)
-    | .getSuper key => pure (.expr env key, .superGetKey env :: k)
-    | .chain base steps superReceiver => pure (.expr env base, .chainBase env steps superReceiver :: k)
-    | .hasProp key o => pure (.expr env key, .hasKey env o :: k)
-    | .delete o key => pure (.expr env o, .deleteBase env key :: k)
-    | .assign t rhs => pure (.target env t, .assignTarget env rhs :: k)
-    | .assignOp t op rhs => pure (.target env t, .assignOpTarget env op rhs :: k)
-    | .assignLogical t op rhs => pure (.target env t, .assignLogicalTarget env op rhs :: k)
-    | .update t inc pre => pure (.target env t, .updateTarget env inc pre :: k)
-    | .call f args => pure (.expr env f, .callCallee env args :: k)
-    | .callMethod o key args => pure (.expr env o, .methodBase env key args :: k)
-    | .callSuper key args => pure (.expr env key, .superCallKey env args :: k)
-    | .new f args => pure (.expr env f, .newCallee env args :: k)
-    | .prim p args => pure (.args env args, .primArgs p :: k)
+      pure (.expr env parent, [.derivedParent env name self members ctor])
+    | .get o key => pure (.expr env o, [.getBase env key])
+    | .getSuper key => pure (.expr env key, [.superGetKey env])
+    | .chain base steps superReceiver => pure (.expr env base, [.chainBase env steps superReceiver])
+    | .hasProp key o => pure (.expr env key, [.hasKey env o])
+    | .delete o key => pure (.expr env o, [.deleteBase env key])
+    | .assign t rhs => pure (.target env t, [.assignTarget env rhs])
+    | .assignOp t op rhs => pure (.target env t, [.assignOpTarget env op rhs])
+    | .assignLogical t op rhs => pure (.target env t, [.assignLogicalTarget env op rhs])
+    | .update t inc pre => pure (.target env t, [.updateTarget env inc pre])
+    | .call f args => pure (.expr env f, [.callCallee env args])
+    | .callMethod o key args => pure (.expr env o, [.methodBase env key args])
+    | .callSuper key args => pure (.expr env key, [.superCallKey env args])
+    | .new f args => pure (.expr env f, [.newCallee env args])
+    | .prim p args => pure (.args env args, [.primArgs p])
     | .unary .typeof (.var x) =>
-      if (env.vars.lookup x).isNone then give k (.val (.str "undefined"))
+      if (env.vars.lookup x).isNone then give (.val (.str "undefined"))
       else do
         let v ← readVar env x
-        give k (.val (← lift (unop (← getState) .typeof v)))
-    | .unary op a => pure (.expr env a, .unaryOperand op :: k)
-    | .binary op a b => pure (.expr env a, .binaryLeft env op b :: k)
-    | .logical op a b => pure (.expr env a, .logicalLeft env op b :: k)
-    | .cond c t e => pure (.expr env c, .condTest env t e :: k)
-    | .seq a b => pure (.expr env a, .seqLeft env b :: k)
-  | .args _ [] => give k (.vals [])
+        give (.val (← lift (unop (← getState) .typeof v)))
+    | .unary op a => pure (.expr env a, [.unaryOperand op])
+    | .binary op a b => pure (.expr env a, [.binaryLeft env op b])
+    | .logical op a b => pure (.expr env a, [.logicalLeft env op b])
+    | .cond c t e => pure (.expr env c, [.condTest env t e])
+    | .seq a b => pure (.expr env a, [.seqLeft env b])
+  | .args _ [] => give (.vals [])
   | .args env (e :: es) =>
     let (spread, operand) := e.argument
-    pure (.expr env operand, .argHead env spread es :: k)
-  | .target _ (.var x) => give k (.ref (.name x))
-  | .target _ (.frozen x) => give k (.ref (.frozen x))
-  | .target env (.member o key) => pure (.expr env o, .targetBase env key :: k)
-  | .target env (.superMember key) => pure (.expr env key, .targetSuperKey env :: k)
-  | .props _ _ [] => give k .unit
+    pure (.expr env operand, [.argHead env spread es])
+  | .target _ (.var x) => give (.ref (.name x))
+  | .target _ (.frozen x) => give (.ref (.frozen x))
+  | .target env (.member o key) => pure (.expr env o, [.targetBase env key])
+  | .target env (.superMember key) => pure (.expr env key, [.targetSuperKey env])
+  | .props _ _ [] => give .unit
   | .props env a (p :: ps) =>
-    let k := .propsRest env a ps :: k
+    let rest : Frame := .propsRest env a ps
     match p with
-    | .init key v => pure (.expr env key, .propKey env a (.init key v) :: k)
-    | .method key f => pure (.expr env key, .propKey env a (.method key f) :: k)
-    | .getter key f => pure (.expr env key, .propKey env a (.getter key f) :: k)
-    | .setter key f => pure (.expr env key, .propKey env a (.setter key f) :: k)
-    | .spread source excluded => pure (.expr env source, .propSpread a excluded :: k)
-    | .proto v => pure (.expr env v, .propProto a :: k)
-  | .members _ _ _ [] => give k (.keys [])
+    | .init key v => pure (.expr env key, [.propKey env a (.init key v), rest])
+    | .method key f => pure (.expr env key, [.propKey env a (.method key f), rest])
+    | .getter key f => pure (.expr env key, [.propKey env a (.getter key f), rest])
+    | .setter key f => pure (.expr env key, [.propKey env a (.setter key f), rest])
+    | .spread source excluded => pure (.expr env source, [.propSpread a excluded, rest])
+    | .proto v => pure (.expr env v, [.propProto a, rest])
+  | .members _ _ _ [] => give (.keys [])
   | .members env proto c (m :: ms) =>
     match m with
     | .method _ key _ | .getter _ key _ | .setter _ key _ | .field _ key _ =>
-      pure (.expr env key, .memberKey env proto c m ms :: k)
-    | .staticBlock _ => pure (.members env proto c ms, .membersCons none :: k)
-  | .fields _ _ [] => give k .unit
-  | .fields env a ((key, init) :: rest) => pure (.expr env init, .fieldValue env a key init rest :: k)
-  | .chain _ [] value _ _ => give k (.val value)
-  | .chain env (.boundary :: tail) value receiver _ => pure (.chain env tail value receiver false, k)
-  | .chain env (_ :: tail) value receiver true => pure (.chain env tail value receiver true, k)
+      pure (.expr env key, [.memberKey env proto c m ms])
+    | .staticBlock _ => pure (.members env proto c ms, [.membersCons none])
+  | .fields _ _ [] => give .unit
+  | .fields env a ((key, init) :: rest) => pure (.expr env init, [.fieldValue env a key init rest])
+  | .chain _ [] value _ _ => give (.val value)
+  | .chain env (.boundary :: tail) value receiver _ => pure (.chain env tail value receiver false, [])
+  | .chain env (_ :: tail) value receiver true => pure (.chain env tail value receiver true, [])
   | .chain env (.guard :: tail) value receiver false => do
     if ← lift (shortCircuits .nullish value W.hostObject) then
-      pure (.chain env tail value receiver false, k)
+      pure (.chain env tail value receiver false, [])
     else
-      pure (.chain env tail .undef .undef true, k)
-  | .chain env (.get key :: tail) value _ false => pure (.expr env key, .chainGet env tail value :: k)
+      pure (.chain env tail .undef .undef true, [])
+  | .chain env (.get key :: tail) value _ false => pure (.expr env key, [.chainGet env tail value])
   | .chain env (.call argv :: tail) value receiver false =>
-    pure (.args env argv, .chainCall env tail value receiver :: k)
+    pure (.args env argv, [.chainCall env tail value receiver])
   | .bind env kind (.name x) value => do
     if kind == .var then writeVar env x value else initVar env x value
-    give k .unit
+    give .unit
   | .bind env kind (.object props) value =>
     match value with
     | .undef | .null => throwErr .type "cannot destructure undefined or null"
-    | _ => pure (.bindProps env kind props value, k)
+    | _ => pure (.bindProps env kind props value, [])
   | .bind env kind (.array elements rest) value => do
     let cursor ← getIterator h.call value
-    pure (.bindElems env kind elements (some cursor) rest, k)
+    pure (.bindElems env kind elements (some cursor) rest, [])
   | .bind env kind (.defaultValue target init) value =>
     if let .undef := value then
-      pure (.expr env init, .bindDefault env kind target :: k)
+      pure (.expr env init, [.bindDefault env kind target])
     else
-      pure (.bind env kind target value, k)
-  | .bindProps _ _ [] _ => give k .unit
+      pure (.bind env kind target value, [])
+  | .bindProps _ _ [] _ => give .unit
   | .bindProps env kind ((key, field) :: rest) value =>
-    pure (.expr env key, .bindPropKey env kind field rest value :: k)
-  | .bindElems env kind [] cursor rest => pure (.bindRest env kind cursor rest, k)
+    pure (.expr env key, [.bindPropKey env kind field rest value])
+  | .bindElems env kind [] cursor rest => pure (.bindRest env kind cursor rest, [])
   | .bindElems env kind (pattern :: elements) cursor rest => do
     let result ← cursor.elim (pure none) (fun cursor => iteratorStep h.call cursor pattern.isSome)
     let value := (result.map Prod.fst).getD .undef
     let next := result.map Prod.snd
     match pattern with
-    | none => pure (.bindElems env kind elements next rest, k)
-    | some p => pure (.bind env kind p value, .bindElemGuard env kind elements next rest :: k)
-  | .bindRest _ _ none none => give k .unit
+    | none => pure (.bindElems env kind elements next rest, [])
+    | some p => pure (.bind env kind p value, [.bindElemGuard env kind elements next rest])
+  | .bindRest _ _ none none => give .unit
   | .bindRest _ _ (some cursor) none => do
     iteratorClose h.call cursor (.ok ())
-    give k .unit
+    give .unit
   | .bindRest env kind next (some p) => do
     let values ← next.elim (pure []) (collectIterator h.call h.fuel)
-    pure (.bind env kind p (.obj (← alloc (arrayObject values))), k)
+    pure (.bind env kind p (.obj (← alloc (arrayObject values))), [])
   | .stmt env s =>
     match s with
-    | .expr e => pure (.expr env e, .exprStmt :: k)
-    | .decl kind x e => pure (.expr env e, .declStmt env kind x :: k)
-    | .bind kind pattern e => pure (.expr env e, .bindStmt env kind pattern :: k)
-    | .varDecl _ | .funDecl _ => give k (.flow .normal)
-    | .ret e => pure (.expr env e, .retStmt :: k)
-    | .ite c t e => pure (.expr env c, .iteTest env t e :: k)
-    | .block ss => do pure (.stmts (← enterBlock env ss) ss, k)
+    | .expr e => pure (.expr env e, [.exprStmt])
+    | .decl kind x e => pure (.expr env e, [.declStmt env kind x])
+    | .bind kind pattern e => pure (.expr env e, [.bindStmt env kind pattern])
+    | .varDecl _ | .funDecl _ => give (.flow .normal)
+    | .ret e => pure (.expr env e, [.retStmt])
+    | .ite c t e => pure (.expr env c, [.iteTest env t e])
+    | .block ss => do pure (.stmts (← enterBlock env ss) ss, [])
     | .loop init test update body postTest => do
       let env ← enterBlock env init
-      pure (.stmts env init, .loopInit env init test update body postTest :: k)
-    | .breakScope body => pure (.stmt env body, .breakScope :: k)
+      pure (.stmts env init, [.loopInit env init test update body postTest])
+    | .breakScope body => pure (.stmt env body, [.breakScope])
     | .forOf kind pattern source body => do
       let sourceEnv ← enterBlock env [Stmt.bind kind pattern .undef]
-      pure (.expr sourceEnv source, .forOfSource env kind pattern body :: k)
-    | .brk => give k (.flow .brk)
-    | .cont => give k (.flow .cont)
-    | .breakTo label => give k (.flow (.breakTo label))
-    | .continueTo label => give k (.flow (.continueTo label))
-    | .labelScope label body => pure (.stmt env body, .labelScope label :: k)
-    | .labelContinue label body => pure (.stmt env body, .labelContinue label :: k)
-    | .throw e => pure (.expr env e, .throwStmt :: k)
-    | .tryCatch body param handler => pure (.stmt env body, .catch env param handler :: k)
-    | .tryFinally body finalizer => pure (.stmt env body, .finally env finalizer :: k)
+      pure (.expr sourceEnv source, [.forOfSource env kind pattern body])
+    | .brk => give (.flow .brk)
+    | .cont => give (.flow .cont)
+    | .breakTo label => give (.flow (.breakTo label))
+    | .continueTo label => give (.flow (.continueTo label))
+    | .labelScope label body => pure (.stmt env body, [.labelScope label])
+    | .labelContinue label body => pure (.stmt env body, [.labelContinue label])
+    | .throw e => pure (.expr env e, [.throwStmt])
+    | .tryCatch body param handler => pure (.stmt env body, [.catch env param handler])
+    | .tryFinally body finalizer => pure (.stmt env body, [.finally env finalizer])
     | .opaque code decls funs free .world => do
       let _ ←
         h.converse code (opaqueCells env decls funs free)
             (.run code 0 (.prim .undef) (← toW env.this) [] false)
-      give k (.flow .normal)
+      give (.flow .normal)
     | .opaque code decls funs free (.closures fns) => do
       initClosures code (opaqueCells env decls funs free) env decls fns (funs.length + 1)
-      give k (.flow .normal)
-  | .stmts _ [] => give k (.flow .normal)
-  | .stmts env (s :: ss) => pure (.stmt env s, .stmtsRest env ss :: k)
+      give (.flow .normal)
+  | .stmts _ [] => give (.flow .normal)
+  | .stmts env (s :: ss) => pure (.stmt env s, [.stmtsRest env ss])
   | .loop env fresh test update body postTest =>
     if postTest then
-      pure (.stmt env body, .loopBody env fresh test update body postTest :: k)
+      pure (.stmt env body, [.loopBody env fresh test update body postTest])
     else
-      pure (.expr env test, .loopTest env fresh test update body postTest :: k)
+      pure (.expr env test, [.loopTest env fresh test update body postTest])
   | .forOfNext env kind pattern body cursor => do
-    let some (value, next) ← iteratorStep h.call cursor | give k (.flow .normal)
-    pure (.forOfTurn env kind pattern body value, .forOfTurn env kind pattern body next :: k)
+    let some (value, next) ← iteratorStep h.call cursor | give (.flow .normal)
+    pure (.forOfTurn env kind pattern body value, [.forOfTurn env kind pattern body next])
   | .forOfTurn env kind pattern body value => do
     let iterationEnv ← enterBlock env [Stmt.bind kind pattern .undef]
-    pure (.bind iterationEnv kind pattern value, .forOfBound iterationEnv body :: k)
-  | .ret r => give k r
-  | .raise v => pure (.raise v, k)
+    pure (.bind iterationEnv kind pattern value, [.forOfBound iterationEnv body])
+  | .ret r => give r
+  | .raise v => pure (.raise v, [])
 
-/-- Hand the result `r` to the frame `f` over `k`. -/
-def resume (h : Hooks W) (k : List Frame) (r : Ret) : Frame → M W Config
-  | .objectDone a => do r.unit?; give k (.val (.obj a))
-  | .arrayDone => do give k (.val (.obj (← alloc (arrayObject (← r.vals?)))))
+/-- Hand the result `r` to the frame `f`. -/
+def resume (h : Hooks W) (r : Ret) : Frame → M W Next
+  | .objectDone a => do r.unit?; give (.val (.obj a))
+  | .arrayDone => do give (.val (.obj (← alloc (arrayObject (← r.vals?)))))
   | .baseClassMembers env name self ctor members c closed => do
-    give k (.val (← baseClassFinish h.expr env name self ctor members c closed (← r.keys?)))
+    give (.val (← baseClassFinish h.expr env name self ctor members c closed (← r.keys?)))
   | .derivedParent env name self members ctor => do
     let parents ← classParents h.call (← r.val?)
     let (proto, c, ctorEnv) ← derivedClassStart env name parents ctor
-    pure (.members env proto c members, .derivedMembers env name self members ctor c ctorEnv :: k)
+    pure (.members env proto c members, [.derivedMembers env name self members ctor c ctorEnv])
   | .derivedMembers env name self members ctor c ctorEnv => do
-    give k (.val (← derivedClassFinish h.expr env name self members ctor c ctorEnv (← r.keys?)))
-  | .getBase env key => do pure (.expr env key, .getKey (← r.val?) :: k)
-  | .getKey base => do give k (.val (← getProp h.call base (← r.val?)))
-  | .superGetKey env => do give k (.val (← getSuperProp h.call env.home env.this (← r.val?)))
+    give (.val (← derivedClassFinish h.expr env name self members ctor c ctorEnv (← r.keys?)))
+  | .getBase env key => do pure (.expr env key, [.getKey (← r.val?)])
+  | .getKey base => do give (.val (← getProp h.call base (← r.val?)))
+  | .superGetKey env => do give (.val (← getSuperProp h.call env.home env.this (← r.val?)))
   | .chainBase env steps superReceiver => do
-    pure (.chain env steps (← r.val?) (if superReceiver then env.this else .undef) false, k)
+    pure (.chain env steps (← r.val?) (if superReceiver then env.this else .undef) false, [])
   | .chainGet env tail value => do
     let property ← getProp h.call value (← r.val?)
-    pure (.chain env tail property value false, k)
+    pure (.chain env tail property value false, [])
   | .chainCall env tail value receiver => do
     let result ← h.call value receiver (← r.vals?)
-    pure (.chain env tail result .undef false, k)
-  | .hasKey env o => do pure (.expr env o, .hasBase (← r.val?) :: k)
-  | .hasBase key => do give k (.val (← hasProp key (← r.val?)))
-  | .deleteBase env key => do pure (.expr env key, .deleteKey (← r.val?) :: k)
-  | .deleteKey base => do give k (.val (← deleteProp base (← r.val?)))
-  | .assignTarget env rhs => do pure (.expr env rhs, .assignPut env (← r.ref?) :: k)
+    pure (.chain env tail result .undef false, [])
+  | .hasKey env o => do pure (.expr env o, [.hasBase (← r.val?)])
+  | .hasBase key => do give (.val (← hasProp key (← r.val?)))
+  | .deleteBase env key => do pure (.expr env key, [.deleteKey (← r.val?)])
+  | .deleteKey base => do give (.val (← deleteProp base (← r.val?)))
+  | .assignTarget env rhs => do pure (.expr env rhs, [.assignPut env (← r.ref?)])
   | .assignPut env ref => do
     let v ← r.val?
     putRef h.call env ref v
-    give k (.val v)
+    give (.val v)
   | .assignOpTarget env op rhs => do
     let ref ← r.ref?
     let old ← getRef h.call env ref
-    pure (.expr env rhs, .assignOpRhs env ref op old :: k)
+    pure (.expr env rhs, [.assignOpRhs env ref op old])
   | .assignOpRhs env ref op old => do
     let v ← lift (binop op old (← r.val?) W.hostObject)
     putRef h.call env ref v
-    give k (.val v)
+    give (.val v)
   | .assignLogicalTarget env op rhs => do
     let ref ← r.ref?
     let old ← getRef h.call env ref
     if ← lift (shortCircuits op old W.hostObject) then
-      give k (.val old)
+      give (.val old)
     else
-      pure (.expr env rhs, .assignPut env ref :: k)
+      pure (.expr env rhs, [.assignPut env ref])
   | .updateTarget env inc pre => do
     let ref ← r.ref?
     match ← getRef h.call env ref with
     | .bigint old =>
       let new := if inc then old + 1 else old - 1
       putRef h.call env ref (.bigint new)
-      give k (.val (.bigint (if pre then new else old)))
+      give (.val (.bigint (if pre then new else old)))
     | v =>
       let old ← lift (toNumber v)
       let new := if inc then old + 1.0 else old - 1.0
       putRef h.call env ref (.num new)
-      give k (.val (.num (if pre then new else old)))
-  | .callCallee env args => do pure (.args env args, .callArgs (← r.val?) .undef :: k)
-  | .callArgs callee this => do give k (.val (← h.call callee this (← r.vals?)))
-  | .methodBase env key args => do pure (.expr env key, .methodKey env (← r.val?) args :: k)
+      give (.val (.num (if pre then new else old)))
+  | .callCallee env args => do pure (.args env args, [.callArgs (← r.val?) .undef])
+  | .callArgs callee this => do give (.val (← h.call callee this (← r.vals?)))
+  | .methodBase env key args => do pure (.expr env key, [.methodKey env (← r.val?) args])
   | .methodKey env base args => do
     let callee ← getProp h.call base (← r.val?)
-    pure (.args env args, .callArgs callee base :: k)
+    pure (.args env args, [.callArgs callee base])
   | .superCallKey env args => do
     let callee ← getSuperProp h.call env.home env.this (← r.val?)
-    pure (.args env args, .callArgs callee env.this :: k)
-  | .newCallee env args => do pure (.args env args, .newArgs (← r.val?) :: k)
-  | .newArgs callee => do give k (.val (← h.construct callee callee (← r.vals?)))
-  | .primArgs p => do give k (.val (← prim h.call p (← r.vals?)))
+    pure (.args env args, [.callArgs callee env.this])
+  | .newCallee env args => do pure (.args env args, [.newArgs (← r.val?)])
+  | .newArgs callee => do give (.val (← h.construct callee callee (← r.vals?)))
+  | .primArgs p => do give (.val (← prim h.call p (← r.vals?)))
   | .unaryOperand op => do
     let v ← r.val?
-    give k (.val (← lift (unop (← getState) op v)))
-  | .binaryLeft env op b => do pure (.expr env b, .binaryRight op (← r.val?) :: k)
-  | .binaryRight op x => do give k (.val (← lift (binop op x (← r.val?) W.hostObject)))
+    give (.val (← lift (unop (← getState) op v)))
+  | .binaryLeft env op b => do pure (.expr env b, [.binaryRight op (← r.val?)])
+  | .binaryRight op x => do give (.val (← lift (binop op x (← r.val?) W.hostObject)))
   | .logicalLeft env op b => do
     let x ← r.val?
-    if ← lift (shortCircuits op x W.hostObject) then give k (.val x) else pure (.expr env b, k)
+    if ← lift (shortCircuits op x W.hostObject) then give (.val x) else pure (.expr env b, [])
   | .condTest env t e => do
-    if ← lift (toBoolean (← r.val?) W.hostObject) then pure (.expr env t, k) else pure (.expr env e, k)
+    if ← lift (toBoolean (← r.val?) W.hostObject) then pure (.expr env t, []) else pure (.expr env e, [])
   | .seqLeft env b => do
     let _ ← r.val?
-    pure (.expr env b, k)
+    pure (.expr env b, [])
   | .argHead env spread es => do
     let v ← r.val?
     let values ← if spread then iteratorValues h.fuel h.call v else pure [v]
-    pure (.args env es, .argTail values :: k)
-  | .argTail vs => do give k (.vals (vs ++ (← r.vals?)))
-  | .targetBase env key => do pure (.expr env key, .targetKey (← r.val?) :: k)
-  | .targetKey base => do give k (.ref (.prop base (← r.val?)))
+    pure (.args env es, [.argTail values])
+  | .argTail vs => do give (.vals (vs ++ (← r.vals?)))
+  | .targetBase env key => do pure (.expr env key, [.targetKey (← r.val?)])
+  | .targetKey base => do give (.ref (.prop base (← r.val?)))
   | .targetSuperKey env => do
     let key ← r.val?
     let some home := env.home | unknown "super property requires a home object"
-    give k (.ref (.superProp home (← getNonProxyObj home).proto env.this key))
+    give (.ref (.superProp home (← getNonProxyObj home).proto env.this key))
   | .propsRest env a ps => do
     r.unit?
-    pure (.props env a ps, k)
+    pure (.props env a ps, [])
   | .propKey env a p => do
     let key ← toKey (← r.val?)
     match p with
-    | .init _ v => pure (.expr env v, .propValue a key :: k)
+    | .init _ v => pure (.expr env v, [.propValue a key])
     | .method _ f =>
       createData a key (← makeClassMethod env a key "" f)
-      give k .unit
+      give .unit
     | .getter _ f =>
       defineOwn a key
           { get := some (← makeClassMethod env a key "get " f), enumerable := some true,
             configurable := some true }
-      give k .unit
+      give .unit
     | .setter _ f =>
       defineOwn a key
           { set := some (← makeClassMethod env a key "set " f), enumerable := some true,
             configurable := some true }
-      give k .unit
+      give .unit
     | _ => mismatch
   | .propValue a key => do
     createData a key (← r.val?)
-    give k .unit
+    give .unit
   | .propSpread a excluded => do
     copySpread h.call a excluded (← r.val?)
-    give k .unit
+    give .unit
   | .propProto a => do
     match ← r.val? with
     | .obj parent =>
@@ -576,7 +584,7 @@ def resume (h : Hooks W) (k : List Frame) (r : Ret) : Frame → M W Config
       unknown s!"host value {name} is inspected"
     | _ =>
       pure ()
-    give k .unit
+    give .unit
   | .memberKey env proto c m ms => do
     let home (static : Bool) : Addr := if static then c else proto
     let key ← toKey (← r.val?)
@@ -599,126 +607,126 @@ def resume (h : Hooks W) (k : List Frame) (r : Ret) : Frame → M W Config
         pure none
       | .field static _ _ => pure (some (static, key))
       | .staticBlock _ => mismatch
-    pure (.members env proto c ms, .membersCons field :: k)
-  | .membersCons field => do give k (.keys (field.toList ++ (← r.keys?)))
+    pure (.members env proto c ms, [.membersCons field])
+  | .membersCons field => do give (.keys (field.toList ++ (← r.keys?)))
   | .fieldValue env a key init rest => do
     let v ← r.val?
     unless init.installsPrivate do
       createData a key v
-    pure (.fields env a rest, k)
+    pure (.fields env a rest, [])
   | .bindPropKey env kind field rest value => do
     let v ← getProp h.call value (← r.val?)
-    pure (.bind env kind field v, .bindPropsRest env kind rest value :: k)
+    pure (.bind env kind field v, [.bindPropsRest env kind rest value])
   | .bindPropsRest env kind rest value => do
     r.unit?
-    pure (.bindProps env kind rest value, k)
+    pure (.bindProps env kind rest value, [])
   | .bindElemGuard env kind elements cursor rest => do
     r.unit?
-    pure (.bindElems env kind elements cursor rest, k)
-  | .bindDefault env kind target => do pure (.bind env kind target (← r.val?), k)
+    pure (.bindElems env kind elements cursor rest, [])
+  | .bindDefault env kind target => do pure (.bind env kind target (← r.val?), [])
   | .exprStmt => do
     let _ ← r.val?
-    give k (.flow .normal)
+    give (.flow .normal)
   | .declStmt env kind x => do
     let v ← r.val?
     if kind == .var then writeVar env x v else initVar env x v
-    give k (.flow .normal)
-  | .bindStmt env kind pattern => do pure (.bind env kind pattern (← r.val?), .unitNormal :: k)
+    give (.flow .normal)
+  | .bindStmt env kind pattern => do pure (.bind env kind pattern (← r.val?), [.unitNormal])
   | .unitNormal => do
     r.unit?
-    give k (.flow .normal)
-  | .retStmt => do give k (.flow (.ret (← r.val?)))
+    give (.flow .normal)
+  | .retStmt => do give (.flow (.ret (← r.val?)))
   | .iteTest env t e => do
-    if ← lift (toBoolean (← r.val?) W.hostObject) then pure (.stmt env t, k) else pure (.stmt env e, k)
+    if ← lift (toBoolean (← r.val?) W.hostObject) then pure (.stmt env t, []) else pure (.stmt env e, [])
   | .loopInit env init test update body postTest => do
     let _ ← r.flow?
     let fresh := (lexDecls init).filterMap fun (x, mutable) => if mutable then some x else none
-    pure (.loop (← copyBindings env fresh) fresh test update body postTest, k)
+    pure (.loop (← copyBindings env fresh) fresh test update body postTest, [])
   | .loopTest env fresh test update body postTest => do
     if ← lift (toBoolean (← r.val?) W.hostObject) then
-      pure (.stmt env body, .loopBody env fresh test update body postTest :: k)
+      pure (.stmt env body, [.loopBody env fresh test update body postTest])
     else
-      give k (.flow .normal)
+      give (.flow .normal)
   | .loopBody env fresh test update body postTest => do
     match ← r.flow? with
-    | .brk => give k (.flow .normal)
-    | .ret v => give k (.flow (.ret v))
-    | .breakTo target => give k (.flow (.breakTo target))
-    | .continueTo target => give k (.flow (.continueTo target))
+    | .brk => give (.flow .normal)
+    | .ret v => give (.flow (.ret v))
+    | .breakTo target => give (.flow (.breakTo target))
+    | .continueTo target => give (.flow (.continueTo target))
     | _ =>
       if postTest then
-        pure (.expr env test, .loopPostTest env fresh test update body postTest :: k)
+        pure (.expr env test, [.loopPostTest env fresh test update body postTest])
       else
-        loopAdvance k env fresh test update body postTest
+        loopAdvance env fresh test update body postTest
   | .loopPostTest env fresh test update body postTest => do
     if ← lift (toBoolean (← r.val?) W.hostObject) then
-      loopAdvance k env fresh test update body postTest
+      loopAdvance env fresh test update body postTest
     else
-      give k (.flow .normal)
+      give (.flow .normal)
   | .loopUpdate env fresh test update body postTest => do
     let _ ← r.val?
-    pure (.loop env fresh test update body postTest, k)
+    pure (.loop env fresh test update body postTest, [])
   | .breakScope => do
     match ← r.flow? with
-    | .brk => give k (.flow .normal)
-    | flow => give k (.flow flow)
+    | .brk => give (.flow .normal)
+    | flow => give (.flow flow)
   | .forOfSource env kind pattern body => do
     let cursor ← getIterator h.call (← r.val?)
-    pure (.forOfNext env kind pattern body cursor, k)
+    pure (.forOfNext env kind pattern body cursor, [])
   | .forOfBound env body => do
     r.unit?
-    pure (.stmt env body, k)
+    pure (.stmt env body, [])
   | .forOfTurn env kind pattern body next => do
     match ← r.flow? with
-    | .normal | .cont => pure (.forOfNext env kind pattern body next, k)
-    | .brk => do give k (.flow (← iteratorClose h.call next (.ok .normal)))
-    | .ret v => do give k (.flow (← iteratorClose h.call next (.ok (.ret v))))
-    | .breakTo label => do give k (.flow (← iteratorClose h.call next (.ok (.breakTo label))))
-    | .continueTo label => do give k (.flow (← iteratorClose h.call next (.ok (.continueTo label))))
+    | .normal | .cont => pure (.forOfNext env kind pattern body next, [])
+    | .brk => do give (.flow (← iteratorClose h.call next (.ok .normal)))
+    | .ret v => do give (.flow (← iteratorClose h.call next (.ok (.ret v))))
+    | .breakTo label => do give (.flow (← iteratorClose h.call next (.ok (.breakTo label))))
+    | .continueTo label => do give (.flow (← iteratorClose h.call next (.ok (.continueTo label))))
   | .labelScope label => do
     match ← r.flow? with
-    | .breakTo target => give k (.flow (if label == target then .normal else .breakTo target))
-    | flow => give k (.flow flow)
+    | .breakTo target => give (.flow (if label == target then .normal else .breakTo target))
+    | flow => give (.flow flow)
   | .labelContinue label => do
     match ← r.flow? with
-    | .continueTo target => give k (.flow (if label == target then .cont else .continueTo target))
-    | flow => give k (.flow flow)
+    | .continueTo target => give (.flow (if label == target then .cont else .continueTo target))
+    | flow => give (.flow flow)
   | .throwStmt => do throwVal (← r.val?)
-  | .catch _ _ _ => do give k (.flow (← r.flow?))
-  | .finally env finalizer => do pure (.stmt env finalizer, .afterFinally (.ok (← r.flow?)) :: k)
+  | .catch _ _ _ => do give (.flow (← r.flow?))
+  | .finally env finalizer => do pure (.stmt env finalizer, [.afterFinally (.ok (← r.flow?))])
   | .afterFinally body => do
     match ← r.flow? with
     | .normal =>
       match body with
-      | .ok flow => give k (.flow flow)
+      | .ok flow => give (.flow flow)
       | .error reason => throwVal reason
-    | jump => give k (.flow jump)
+    | jump => give (.flow jump)
   | .stmtsRest env ss => do
     match ← r.flow? with
-    | .normal => pure (.stmts env ss, k)
-    | jump => give k (.flow jump)
+    | .normal => pure (.stmts env ss, [])
+    | jump => give (.flow jump)
 
-/-- A throw `v` reaches the frame `f` over `k`. Only the frames that catch do anything; the others are dropped. -/
-def unwind (h : Hooks W) (k : List Frame) (v : Val) : Frame → M W Config
+/-- A throw `v` reaches the frame `f`. Only the frames that catch do anything; the others are dropped. -/
+def unwind (h : Hooks W) (v : Val) : Frame → M W Next
   | .catch env param handler => do
     let env ←
       match param with
       | some x => declare env [(x, { value := some v, mutable := true })]
       | none => pure env
-    pure (.stmt env handler, k)
-  | .finally env finalizer => pure (.stmt env finalizer, .afterFinally (.error v) :: k)
+    pure (.stmt env handler, [])
+  | .finally env finalizer => pure (.stmt env finalizer, [.afterFinally (.error v)])
   | .bindElemGuard _ _ _ none _ => throwVal v
   | .bindElemGuard env kind _ (some cursor) rest => do
     let next ← (iteratorClose h.call cursor (.error v) : M W (Option IteratorCursor))
-    pure (.bindRest env kind next rest, k)
-  | .forOfTurn _ _ _ _ next => do give k (.flow (← iteratorClose h.call next (.error v)))
-  | _ => pure (.raise v, k)
+    pure (.bindRest env kind next rest, [])
+  | .forOfTurn _ _ _ _ next => do give (.flow (← iteratorClose h.call next (.error v)))
+  | _ => pure (.raise v, [])
 
 /-- One step. A throw of the step's runtime operations becomes the control, over the frames below the step. -/
 def step (h : Hooks W) : Config → M W Config
-  | (.ret r, f :: k) => guarded k (resume h k r f)
-  | (.raise v, f :: k) => guarded k (unwind h k v f)
-  | (c, k) => guarded k (enter h k c)
+  | (.ret r, f :: k) => Next.over k <$> guarded (resume h r f)
+  | (.raise v, f :: k) => Next.over k <$> guarded (unwind h v f)
+  | (c, k) => Next.over k <$> guarded (enter h c)
 
 /-- Ends with the result of a finished machine, or the throw that left it. -/
 def Config.finished? : Config → Option (M W Ret)
