@@ -242,10 +242,10 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
                         let _nameReadback := GraphState.applyKeepGoing_startupReadback
                           initialized run exactRun staged.decoded admitted source trace
                           (original := sourceModule) sourceMember (cells := sourceCells) resolved nameMember
-                        pure (.error s!"synchronous startup trace threw {reprStr value}")
+                        pure (.error "synchronous startup trace threw")
                       match stagedPublication.result with
                       | .error why =>
-                        unless why == s!"synchronous startup trace threw {reprStr value}" do
+                        unless why == "synchronous startup trace threw" do
                           throw (IO.userError s!"unexpected strict refusal: {why}")
                       | .ok _ => throw (IO.userError "strict publication accepted a throwing startup trace")
                       unless !stagedPublication.outputExists do
