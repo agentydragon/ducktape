@@ -1,6 +1,7 @@
 module
 
 public import Operations.GraphReadbackRejection
+import EsmSplit.CoreJS.Frame
 
 @[expose] public section
 
@@ -40,8 +41,8 @@ theorem resolveReturn_success {fuel : Nat} {cap : PromiseCapability}
 the handler, argument and capability to the two calls. -/
 def step (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bool)
     (capture : State w → Addr → Bool) (expected : Job) : M w Val := do
-  let .reaction kind .. := expected | unknown "expected an ordinary reaction"
   unless (← getState).jobs[0]? == some expected do unknown "unexpected FIFO head"
+  let .reaction kind .. := expected | unknown "expected an ordinary reaction"
   let (promise, cap, handler, arg) ← takeReactionHead kind valid capture
   let value ← resolveReturn fuel cap handler arg
   unless (← getNonProxyObj promise).promise == some (.fulfilled value) do
@@ -59,10 +60,31 @@ def steps (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bool)
     let later ← steps fuel valid capture rest
     pure ((value, state) :: later)
 
+/-- Each recorded intermediate state comes from stepping the actual FIFO
+head. In particular, a successful prefix cannot hide a stopped tail. -/
+theorem steps_cons_success {fuel : Nat} {valid : State w → Addr → PromiseCapability → Bool}
+    {capture : State w → Addr → Bool} {job : Job} {rest : List Job} {value : Val}
+    {before mid after : State w} {later : List (Val × State w)}
+    (ok : steps fuel valid capture (job :: rest) before = .ok ((value, mid) :: later) after) :
+    before.jobs[0]? = some job ∧ step fuel valid capture job before = .ok value mid ∧
+      steps fuel valid capture rest mid = .ok later after := by
+  rw [steps] at ok
+  obtain ⟨v, s, ran, tail⟩ := bind_ok ok
+  simp only [M.bind_apply, getState] at tail
+  cases more : steps fuel valid capture rest s with
+  | ok vs stop =>
+    simp [more, pure] at tail
+    obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩ := tail
+    refine ⟨?_, ran, more⟩
+    apply Classical.byContradiction
+    intro mismatch
+    simp [step, M.bind_apply, getState, mismatch, unknown] at ran
+  | _ => simp [more] at tail
+
 /-- Only the real successful rejection state may seed the continuation. -/
 def resume (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bool)
     (capture : State w → Addr → Bool) (jobs : List Job) :
-    Res w ThenRejection.Observation → Res w (List (Val × State w))
+    Res w (ThenRejection.Observation × State w) → Res w (List (Val × State w))
   | .ok _ state => steps fuel valid capture jobs state
   | .throw value state => .throw value state
   | .unknown why state => .unknown why state
