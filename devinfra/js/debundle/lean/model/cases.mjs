@@ -1504,10 +1504,15 @@ export const cases = [
     },
   },
   {
-    name: "the conversion of an object to a primitive is not modelled",
+    name: "object addition converts an object through valueOf",
     source: `console.log("before"); const o = { valueOf() { return 1; } }; console.log(o + 1);`,
+    end: "normal",
+  },
+  {
+    name: "object addition stops when valueOf reads an unanswered host property",
+    source: `console.log("before"); const o = { valueOf() { return Math.E; } }; console.log(o + 1);`,
     end: "unknown",
-    expectedStop: { region: 3, detail: "an object is converted to a primitive", left: 0, out: ["before"] },
+    expectedStop: { region: 3, detail: "unsupported host reference %Math%.E", left: 0, out: ["before"] },
   },
   {
     name: "console.log of an object is the host's formatting",
