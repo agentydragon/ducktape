@@ -322,6 +322,7 @@ async function render(
       return Promise.resolve(Response.json({ detail: "not found" }, { status: 404 }));
     }
     if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+:(un)?archive$/.test(path)) return threadActions(request);
+    if (path === "/upstream/dispatcher/v1/sessions") return sessions(request);
     if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+$/.test(path)) return sessions(request);
     const threadPath = /^\/threads\/([^/]+)$/.exec(path);
     if (threadPath && request.method === "GET") {
@@ -1424,7 +1425,7 @@ it("preserves the new Thread draft when switching Sandbox tabs", async () => {
 });
 
 it("offers Delete in the actions menu only for a suspended Sandbox", async () => {
-  await render(async () => Response.json([]));
+  await render(async () => Response.json({ sessions: [] }));
   const deleteItem = () => {
     const item = [...document.querySelectorAll('[role="menuitem"]')].find((node) =>
       node.textContent?.startsWith("Delete")
