@@ -1,0 +1,186 @@
+module
+
+public import Operations.CallableReceiver
+public import EsmSplit.ModulePath
+
+public section
+
+namespace EsmSplit.Approaches.Operations
+
+open CoreJS
+
+namespace InputSliceCheck
+
+abbrev Key := Nat × Nat
+
+private def pathsOK (paths : List String) : Bool :=
+  paths.all safeModulePath && decide (paths.map String.toLower).Nodup
+
+/-- The plan has already run parse/push, init and strict applyAll. Also
+exclude path aliases, including names that coincide on case folding. -/
+def canonical (p : CallableReceiver.Plan) : Bool :=
+  pathsOK (p.sources.map Prod.fst) && pathsOK (p.final.checked.program.modules.map (·.name))
+
+/- Deliberately small set of lowering contexts. A missing context can
+only lose coverage. Do not enumerate offsets as if they were Func IDs:
+arrows, deferred code and folded-away expressions need not have one. -/
+mutual
+private partial def inFunction (f : Func) : List Key :=
+  if f.kind == .normal then f.sourceSite.toList ++ f.body.flatMap inStatement else []
+
+private partial def inExpression : Expr → List Key
+  | .func f => inFunction f
+  | .arr xs => xs.flatMap inExpression
+  | .call f args | .new f args => inExpression f ++ args.flatMap inExpression
+  | .cond c t e => inExpression c ++ inExpression t ++ inExpression e
+  | _ => []
+
+private partial def inStatement : CoreJS.Stmt → List Key
+  | .funDecl f => inFunction f
+  | .ret e | .decl _ _ e | .expr e => inExpression e
+  | .block ss => ss.flatMap inStatement
+  | .ite c t e => inExpression c ++ inStatement t ++ inStatement e
+  | _ => []
+end
+
+/-- Postorder over the same tree that the printer visits. An edit spoils
+the complete containing interval, even across several function boundaries.
+Reject all dynamic requests in relocated code, including ones that might
+happen to retain their spelling. Classes and methods fail ranges? below. -/
+private partial def inspect (unit : Nat) (renames : Renames) (moved : Bool)
+    (node : ESTree.Node) (clean : Std.HashSet Nat) : Bool × Std.HashSet Nat := Id.run do
+  let mut touched := match node with
+    | .identifier id => id.binding == some .module && (renames.lookup id.name).isSome
+    | .expr (.importCall ..) => moved
+    | _ => false
+  let mut parts := clean
+  for child in node.children do
+    let (edit, next) := inspect unit renames moved child parts
+    parts := next
+    touched := touched || edit
+  match node with
+  | .stmt (.declaration (.function_ f)) | .expr (.function_ f) =>
+    if let some site := f.site then
+      if !touched && site.unit == unit && site.ranged && !site.scripted && !f.async && !f.generator then
+        parts := parts.insert site.part
+  | _ => pure ()
+  return (touched, parts)
+
+private abbrev Owners := Std.HashMap Nat (List (String × CoreJS.Stmt))
+
+private def owners (p : Program) : Owners := Id.run do
+  let mut index : Owners := {}
+  for m in p.modules do
+    for (id, stmt) in m.body do
+      index := index.insert id ((m.name, stmt) :: index.getD id [])
+  return index
+
+structure Origin (p : CallableReceiver.Plan) (unit : Nat) where
+  src : GraphUnitSource
+  text : String
+  found : p.initial.locateUnitSource (.ofNat unit) = .ok src
+  kept : p.final.locateUnit (.ofNat unit) = some (src.module, src.ordinal)
+  listed : (src.module, text) ∈ p.sources
+  eligible : List Nat
+
+/-- Match a unique executable unit on each side to the original graph
+coordinate. All text comes from the raw list indexed by the strict plan. -/
+private def resolve (p : CallableReceiver.Plan) (before after : Owners) (unit : Nat) :
+    Option (Origin p unit) := do
+  let [(source, original)] ← before[unit]? | none
+  let [(owner, final)] ← after[unit]? | none
+  let keys := inStatement original
+  guard (!keys.isEmpty && keys == inStatement final && decide keys.Nodup && keys.all (·.1 == unit))
+  let ⟨src, h⟩ ← (match found : p.initial.locateUnitSource (.ofNat unit) with
+    | .ok src => some (⟨src, found⟩ : {x // p.initial.locateUnitSource (.ofNat unit) = .ok x})
+    | .error _ => none)
+  guard (src.module == source)
+  let .isTrue kept := (inferInstance : Decidable
+    (p.final.locateUnit (.ofNat unit) = some (src.module, src.ordinal))) | none
+  let [raw] := p.sources.attach.filter (·.val.1 == source) | none
+  let text := raw.val.2
+  let .isTrue named := (inferInstance : Decidable (raw.val.1 = src.module)) | none
+  let [part] := p.final.parts.toList.filter (·.file.name == source) | none
+  guard (part.file.source == text && part.modules.any (·.name == owner))
+  let spans ← CallableSource.ranges? unit src.node.item
+  let (_, clean) := inspect unit part.renames (source != owner) (LinkedInput.numberedSyntax unit src.node.item) {}
+  let mut eligible := []
+  for (_, k) in keys do
+    guard (0 < k && k ≤ spans.size)
+    if clean.contains k then eligible := k :: eligible
+  return ⟨src, text, h, kept, by rw [← named]; exact raw.property, eligible.mergeSort⟩
+
+def origin? (p : CallableReceiver.Plan) : (unit : Nat) → Option (Origin p unit) :=
+  resolve p (owners p.initial.installed) (owners p.final.layout.installed)
+
+private def unitEntries {p : CallableReceiver.Plan} (unit : Nat) (src : Option (Origin p unit)) : List (Key × String) :=
+  match src with
+  | none => []
+  | some row => row.eligible.filterMap fun part =>
+    (CallableSource.raw? ⟨row.text, row.src.node⟩ unit part).map fun text => ((unit, part), text)
+
+/-- Stable graph-unit then lexical-part order for whole-list comparison. -/
+def projection (p : CallableReceiver.Plan) : List (Key × String) :=
+  let find := origin? p
+  (List.range p.input.nextUnit.toNat).flatMap fun unit => unitEntries unit (find unit)
+
+end InputSliceCheck
+
+/-- Pre-startup only. The neutral projection still needs independent
+physical readback before promotion and an authenticated runtime receiver. -/
+structure InputSlices (p : CallableReceiver.Plan) (display : Display) where
+  entries : List ((Nat × Nat) × String)
+  shown : display = p.final.startupDisplay
+  valid : InputSliceCheck.canonical p = true
+  derived : entries = InputSliceCheck.projection p
+  distinct : (entries.map Prod.fst).Nodup
+
+namespace InputSlices
+
+open InputSliceCheck
+
+def derive? (p : CallableReceiver.Plan) : Option (InputSlices p p.final.startupDisplay) :=
+  if ok : canonical p = true then
+    let entries := projection p
+    if unique : (entries.map Prod.fst).Nodup then
+      some ⟨entries, rfl, ok, rfl, unique⟩
+    else none
+  else none
+
+variable {p : CallableReceiver.Plan} {d d' : Display} {u k : Nat} {a b : String}
+
+/-- Every neutral pair denotes an eligible original interval, with the
+same file coordinate in the accepted layout. No inverse lookup by text. -/
+theorem projected (s : InputSlices p d) (mem : ((u, k), a) ∈ s.entries) :
+    ∃ row : Origin p u, origin? p u = some row ∧ k ∈ row.eligible ∧
+      CallableSource.raw? ⟨row.text, row.src.node⟩ u k = some a := by
+  rw [s.derived, projection] at mem
+  obtain ⟨unit, _, hit⟩ := List.mem_flatMap.mp mem
+  cases found : origin? p unit with
+  | none => simp [found, unitEntries] at hit
+  | some row =>
+    rw [found, unitEntries] at hit
+    obtain ⟨part, inside, entry⟩ := List.mem_filterMap.mp hit
+    obtain ⟨text, raw, eq⟩ := Option.map_eq_some_iff.mp entry
+    cases eq
+    exact ⟨row, found, inside, raw⟩
+
+theorem exact (s : InputSlices p d) (mem : ((u, k), a) ∈ s.entries) :
+    ∃ src text, p.initial.locateUnitSource (.ofNat u) = .ok src ∧
+      p.final.locateUnit (.ofNat u) = some (src.module, src.ordinal) ∧
+      (src.module, text) ∈ p.sources ∧ CallableSource.raw? ⟨text, src.node⟩ u k = some a := by
+  obtain ⟨row, _, _, raw⟩ := s.projected mem
+  exact ⟨row.src, row.text, row.found, row.kept, row.listed, raw⟩
+
+theorem unique (s : InputSlices p d) (t : InputSlices p d')
+    (ha : ((u, k), a) ∈ s.entries) (hb : ((u, k), b) ∈ t.entries) : a = b := by
+  obtain ⟨x, hx, _, left⟩ := s.projected ha
+  obtain ⟨y, hy, _, right⟩ := t.projected hb
+  cases Option.some.inj (hx.symm.trans hy)
+  exact Option.some.inj (left.symm.trans right)
+
+end InputSlices
+
+end EsmSplit.Approaches.Operations
+
+end
