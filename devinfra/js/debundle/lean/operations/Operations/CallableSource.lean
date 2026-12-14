@@ -78,8 +78,12 @@ def locations? (input : GraphInput) (initial final : GraphState) (tree : Readbac
   let site ← (GraphRealization.locate initial final owner physical restored
     (LinkedInput.executableSlots physical) unit rank).toOption
   let [(source, _, _)] := input.files.toList.filter (fun f => f.1.name == site.val.source) | none
+  let [origin] := initial.parts.toList.filter (fun p => p.file.name == site.val.source) | none
+  guard (source.source == origin.file.source)
   reparsed? source.source source.nodes
   let original ← source.nodes[site.val.ordinal.toNat]?
+  let located ← (initial.locateUnitSource (.ofNat unit)).toOption
+  guard (original == located.node)
   let shown ← physical[site.val.slot]?
   return (⟨source.source, original⟩, ⟨text, shown⟩)
 
@@ -99,6 +103,14 @@ theorem Evidence.exact (e : Evidence input initial final tree unit part) :
     ∃ src dst, locations? input initial final tree unit = some (src, dst) ∧
       raw? src unit part = some e.text ∧ raw? dst unit part = some e.text :=
   ⟨_, _, e.found, e.before, e.after⟩
+
+theorem Evidence.unique (a b : Evidence input initial final tree unit part) :
+    a.text = b.text := by
+  have same : a.original = b.original :=
+    congrArg Prod.fst (Option.some.inj (a.found.symm.trans b.found))
+  have left := a.before
+  rw [same, b.before] at left
+  exact (Option.some.inj left).symm
 
 /-- Use only inside physical readback. A successful syntax or planned
 presentation check alone never supplies text evidence. -/

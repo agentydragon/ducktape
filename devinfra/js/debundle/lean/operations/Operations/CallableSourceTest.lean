@@ -7,7 +7,7 @@ open EsmSplit EsmSplit.Approaches.Operations ModuleFiles
 open EsmSplit.Approaches.Operations.CallableSource
 
 private def left := "function () { /* 🌱 left */ return seed; }"
-private def right := "function () { /* right */ return seed; }"
+private def right := "function () { /* 🌵 next */ return seed; }"
 
 private def outer (a b : String) :=
   "function make() {\n  return [" ++ a ++ ", " ++ b ++ "];\n}"
@@ -41,15 +41,29 @@ private def stage (root : System.FilePath) (name : String) (author expected : Sp
     pure ({ programs, source := part.file.source, sourceNodes := part.file.nodes,
             renames := part.renames } : OutputPart)
   let verdict ← certifyOutput parts (root / name) (root / "work") fun tree => do
-    let _ ← IO.ofExcept ((GraphRealization.check author.input author.initial author.final tree).mapError fun why => s!"{name} author: {why}")
-    let ⟨valid⟩ ← IO.ofExcept ((GraphRealization.check expected.input expected.initial expected.final tree).mapError fun why => s!"{name} expected: {why}")
+    let _ ← IO.ofExcept <| (GraphRealization.check author.input author.initial author.final tree).mapError
+      fun why => s!"{name} author: {why}"
+    let ⟨valid⟩ ← IO.ofExcept <| (GraphRealization.check expected.input expected.initial expected.final tree).mapError
+      fun why => s!"{name} expected: {why}"
     let staged ← NativeJs.readSource (tree.directory / target)
     let some file := tree.files.get? target | throw (IO.userError "missing generated module")
     unless file.sourceText == some staged do throw (IO.userError "missing physical text")
     -- Entry consumes IDs 0 and 1; library unit 1 is graph unit 3.
-    let some (_, dst) := locations? expected.input expected.initial expected.final tree 3
+    let some (src, dst) := locations? expected.input expected.initial expected.final tree 3
       | throw (IO.userError s!"{name}: cannot recover the relocated function")
     unless dst.text == staged do throw (IO.userError "wrong physical owner")
+    if name == "moved" then
+      unless src.text.contains (outer left right) && src.text != staged do
+        throw (IO.userError "lost original module text")
+      let missing := { tree with files := tree.files.erase target }
+      let stripped := { tree with files := tree.files.insert target { file with sourceText := none } }
+      for bad in [missing, stripped] do
+        if (locations? expected.input expected.initial expected.final bad 3).isSome then
+          throw (IO.userError "missing staged source acquired evidence")
+    -- The swapped bodies have equal width and identical normalized syntax.
+    -- Supplying the other graph's original text must not authenticate them.
+    if name == "swapped" && (locations? author.input expected.initial expected.final tree 3).isSome then
+      throw (IO.userError "accepted text from a different input graph")
     for (want, index) in wanted.zipIdx do
       let part := index + 1
       let found := check? valid 3 part
@@ -68,12 +82,23 @@ private def malformed : IO Unit := do
     let bad := Id.run <| ESTree.Map.moduleItem { function := fun f => pure { f with span }, taggedQuasi := pure } unit.item
     if let some got := ranges? 3 bad then
       throw (IO.userError s!"accepted missing or duplicate ranges {repr span}: {repr got}")
-  if (slice? "a🌱b" ⟨1, 2⟩).isSome then throw (IO.userError "split a surrogate pair")
+  let method ← IO.ofExcept (NativeJs.resolveSource "const o = { method() { return 1; } };")
+  let #[obj] := method.program.body | throw (IO.userError "expected one object unit")
+  if (raw? ⟨method.program.sourceText.getD "", obj⟩ 3 1).isSome then
+    throw (IO.userError "licensed a method's synthetic function node")
+  let arrow ← IO.ofExcept (NativeJs.resolveSource "const f = () => 7;")
+  let #[expr] := arrow.program.body | throw (IO.userError "expected one arrow unit")
+  if (ranges? 3 expr.item).isSome then throw (IO.userError "accepted a nonordinary site")
+  for span in [⟨1, 2⟩, ⟨2, 3⟩, ⟨3, 3⟩, ⟨3, 1⟩, ⟨0, 5⟩] do
+    if (slice? "a🌱b" span).isSome then throw (IO.userError s!"accepted invalid span {repr span}")
 
 public def main : IO Unit := IO.FS.withTempDir fun root => do
   malformed
   let original ← IO.ofExcept (split (outer left right))
   stage root "moved" original original [some (outer left right), some left, some right]
+  let nested := "function () { return " ++ left ++ "; }"
+  let deeper ← IO.ofExcept (split (outer nested right))
+  stage root "deeper" deeper deeper [some (outer nested right), some nested, some left, some right]
   let comment ← IO.ofExcept (split (outer (left.replace "left" "other") right))
   stage root "comment" comment original [none, none, some right]
   let space ← IO.ofExcept (split (outer left (right.replace "return " "return  ")))
