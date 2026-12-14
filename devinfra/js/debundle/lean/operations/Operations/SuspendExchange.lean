@@ -112,7 +112,7 @@ def waiting (s : State w) (result promise : Addr) (reject : Bool) : Bool :=
     | _ => false
   | _ => false
 
-private theorem completes (l : CheckedLink p w d) {fuel : Nat} {paused final : State w}
+theorem completes (l : CheckedLink p w d) {fuel : Nat} {paused final : State w}
     (hit : startup l fuel = .ok () paused)
     (done : Machine.drainJobs fuel fuel paused = .ok () final) :
     Machine.runProgram true w d fuel p = .ok () final := by
